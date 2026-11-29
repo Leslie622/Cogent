@@ -258,7 +258,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
               scrollPos.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft }
             }}
           >
-            <Virtualizer className={codeWrap ? 'h-full overflow-auto' : 'scrollbar-native h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
+            <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
               <MultiFileDiff
                 key={`${diff.revision}:${diffStyle}`}
                 oldFile={oldFile}

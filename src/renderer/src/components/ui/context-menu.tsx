@@ -76,8 +76,8 @@ function ContextMenuContent({
           sideOffset={sideOffset}
         >
           <ContextMenuPrimitive.Popup
-            data-slot="context-menu-content"
-            className={cn(contextMenuContentVariants({ size: resolved }), className)}
+                        data-slot="context-menu-content"
+            className={cn("scroll-fade-y scroll-fade-edges", contextMenuContentVariants({ size: resolved }), className)}
             {...props}
           >
             {slide ? <MenuSlideRows>{children}</MenuSlideRows> : children}

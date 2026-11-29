@@ -452,44 +452,70 @@
 
 /* ── 滚动渐隐（scroll-fade-*）：内容滚出视口边界处透明度渐隐，不硬截断 ──
    ChatGPT 同款手法：mask 渐变（不是叠色块，任意底色通用，滚动条也随带渐隐）。
-   base-luma 组件（message-scroller / attachment / code-block）类名里引用了这组
-   工具类但样式表从未定义（一直是空引用），在此补齐。
-   --scroll-fade-size 可按需覆盖；默认 24px = 消息流 py-6 的呼吸垫 —— 静置在
-   顶/底时首末条消息恰好落在渐隐带外，不吃虚。 */
-.scroll-fade-b,
-.scroll-fade-y {
+   四侧各一个变量（--scroll-fade-top/bottom/left/right）控制该侧渐隐带宽度，0 = 不遮。
+
+   一、方向（mask 怎么画）：-x 横向、-y 纵向（-b 是 -y 的旧别名）、-xy 双向（两层 mask 取交集）。
+   二、按需（哪一侧画）：叠 .scroll-fade-edges 后只有还能滚向的那一侧渐隐，滚到头与短内容
+       完全不遮。实现是脚本（lib/scroll-fade.ts 的全局管理器）按滚动位置写
+       data-scroll-left/right/top/bottom；全项目滚动容器统一走这一档，业务侧只挂两个类。
+       曾试过纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测内容在滚到末尾时收缩
+       scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留，故弃用。
+   CodeMirror 视口（.cm-scroller）由管理器直接纳入，样式同 -y + edges。
+   --scroll-fade-size 可按需覆盖，默认 24px（= 消息流 py-6 的呼吸垫）。 */
+:where(.scroll-fade-x, .scroll-fade-y, .scroll-fade-xy, .scroll-fade-b, .cm-scroller) {
   --scroll-fade-size: 24px;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    black var(--scroll-fade-size),
-    black calc(100% - var(--scroll-fade-size)),
-    transparent
-  );
+  --scroll-fade-left: var(--scroll-fade-size);
+  --scroll-fade-right: var(--scroll-fade-size);
+  --scroll-fade-top: var(--scroll-fade-size);
+  --scroll-fade-bottom: var(--scroll-fade-size);
 }
-.scroll-fade-x {
-  --scroll-fade-size: 24px;
+
+/* 方向 */
+:where(.scroll-fade-x) {
   mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--scroll-fade-left, var(--scroll-fade-size)),
-    black calc(100% - var(--scroll-fade-right, var(--scroll-fade-size))),
+    black var(--scroll-fade-left),
+    black calc(100% - var(--scroll-fade-right)),
     transparent
   );
 }
+:where(.scroll-fade-b, .scroll-fade-y, .cm-scroller) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--scroll-fade-top),
+    black calc(100% - var(--scroll-fade-bottom)),
+    transparent
+  );
+}
+:where(.scroll-fade-xy) {
+  mask-image:
+    linear-gradient(to right, transparent, black var(--scroll-fade-left), black calc(100% - var(--scroll-fade-right)), transparent),
+    linear-gradient(to bottom, transparent, black var(--scroll-fade-top), black calc(100% - var(--scroll-fade-bottom)), transparent);
+  mask-composite: intersect;
+}
 
-/* 面包屑与标签栏只在尚可滚动的一侧渐隐；深色主题也透出原底色。 */
-.scroll-fade-edges {
+/* 按需：默认四侧全 0，脚本写了哪侧的 data 属性哪侧才画；一个都没有时干脆不挂 mask。 */
+:where(.scroll-fade-edges, .cm-scroller) {
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
+  --scroll-fade-top: 0px;
+  --scroll-fade-bottom: 0px;
 }
-.scroll-fade-edges[data-scroll-left] {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-left] {
   --scroll-fade-left: var(--scroll-fade-size);
 }
-.scroll-fade-edges[data-scroll-right] {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-right] {
   --scroll-fade-right: var(--scroll-fade-size);
 }
-.scroll-fade-edges:not([data-scroll-left]):not([data-scroll-right]) {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-top] {
+  --scroll-fade-top: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-bottom] {
+  --scroll-fade-bottom: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller):not([data-scroll-left]):not([data-scroll-right]):not([data-scroll-top]):not([data-scroll-bottom]) {
   mask-image: none;
 }
 

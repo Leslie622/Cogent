@@ -737,7 +737,7 @@ export function ComposerLexicalEditor(props: ComposerLexicalEditorProps) {
                 </div>
               }
               className={cn(
-                'content-typography max-h-52 min-h-[3.5rem] w-full overflow-y-auto px-4 pt-5 pb-2 outline-none break-words',
+                'scroll-fade-y scroll-fade-edges content-typography max-h-52 min-h-[3.5rem] w-full overflow-y-auto px-4 pt-5 pb-2 outline-none break-words',
                 props.disabled && 'cursor-not-allowed opacity-60'
               )}
             />

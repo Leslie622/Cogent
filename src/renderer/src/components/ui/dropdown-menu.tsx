@@ -68,8 +68,8 @@ function DropdownMenuContent({
           sideOffset={sideOffset}
         >
           <MenuPrimitive.Popup
-            data-slot="dropdown-menu-content"
-            className={cn(dropdownMenuContentVariants({ size: resolved }), className)}
+                        data-slot="dropdown-menu-content"
+            className={cn("scroll-fade-y scroll-fade-edges", dropdownMenuContentVariants({ size: resolved }), className)}
             {...props}
           >
             {slide ? <MenuSlideRows>{children}</MenuSlideRows> : children}

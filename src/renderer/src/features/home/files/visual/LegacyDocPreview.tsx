@@ -74,7 +74,7 @@ function LegacyDocument({ model, ...props }: VisualPreviewProps & { model: DocMo
       <Button variant="ghost" size="sm" onClick={() => setZoom(null)}>适配</Button>
       <Button variant="ghost" size="sm" onClick={() => setZoom(Math.min(4, scale + 0.25))}>放大</Button>
     </div>
-    <div ref={scroll.ref} onScroll={onScroll} className="min-h-0 min-w-0 flex-1 overflow-auto p-3">
+    <div ref={scroll.ref} onScroll={onScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 min-w-0 flex-1 overflow-auto p-3">
       <div className="relative mx-auto" data-doc-scaled-frame style={natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
         <div ref={content} className="w-max select-text" data-doc-content style={natural.width > 0 ? { position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' } : undefined}>
           <DocxEditorViewer editor={editor} mode="read-only" pageGapBackgroundColor="transparent" pageVirtualization={pageVirtualization} onPageCountChange={setPageCount} />

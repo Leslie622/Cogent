@@ -136,7 +136,7 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
         {slide.pill}
         <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索标签页" placeholder="搜索标签页…" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
         <p className="text-xs text-muted-foreground">打开的标签页</p>
-        <ItemGroup className="max-h-72 overflow-y-auto">
+        <ItemGroup className="scroll-fade-y scroll-fade-edges max-h-72 overflow-y-auto">
           {filtered.map(tab => <Item size="xs" variant={tab.id === activeId ? 'muted' : 'default'} className="relative" key={tab.id}>
             <Button variant="ghost" className="absolute inset-0 h-full w-full" data-hover-slide aria-label={tab.title} aria-current={tab.id === activeId ? 'page' : undefined} onClick={() => { useWorkspaceStore.getState().activate(tab.id); setListOpen(false) }} />
             <ItemMedia variant="icon" className="pointer-events-none relative"><TabIcon tab={tab} /></ItemMedia>

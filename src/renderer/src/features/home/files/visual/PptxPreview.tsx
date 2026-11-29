@@ -129,7 +129,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl }: 
   return <div className="flex h-full min-h-0 flex-col" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
     {error !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">无法预览幻灯片：{error}</p>}
     {warning !== null && <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">部分内容未能呈现：{warning}</p>}
-    <div ref={viewport} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto" data-pptx-viewport>
+    <div ref={viewport} onScroll={onScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto" data-pptx-viewport>
       {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4">
         <div className="relative shrink-0 overflow-hidden bg-white [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface /></div>

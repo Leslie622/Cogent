@@ -85,7 +85,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     {status !== null && <p role="status" className="px-3 py-2 text-xs">{status}</p>}
     {searchOpen && active && <CodeSearch query={query} onChange={changeQuery} count={result.matches.length} index={matchIndex} truncated={result.truncated} error={result.error} onMove={move} onClose={() => setSearchOpen(false)} />}
     <div ref={view.container} className="code-typography min-h-0 flex-1">
-      <Virtualizer className={codeWrap ? 'h-full overflow-auto' : 'scrollbar-native h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
+      <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
         <File key={view.lineHeight} file={file} options={options} metrics={view.metrics} selectedLines={selectedLines} className="min-h-full" style={style} />
       </Virtualizer>
     </div>

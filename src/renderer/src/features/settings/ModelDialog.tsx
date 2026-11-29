@@ -349,7 +349,7 @@ export function ModelDialog({
             </TabsTrigger>
             <TabsTrigger value="compat" className="px-0">端点兼容</TabsTrigger>
           </TabsList>
-          <TabsContent value="basic" keepMounted className="-mx-6 min-h-0 overflow-y-auto px-6 pb-2">
+          <TabsContent value="basic" keepMounted className="-mx-6 min-h-0 scroll-fade-y scroll-fade-edges overflow-y-auto px-6 pb-2">
             <div className="flex flex-col gap-5">
               <section className="flex flex-col gap-5" aria-labelledby={`${fieldId}-capacity`}>
                 <h3 id={`${fieldId}-capacity`} className="text-xs text-muted-foreground">容量</h3>
@@ -394,7 +394,7 @@ export function ModelDialog({
               </section>
             </div>
           </TabsContent>
-          <TabsContent value="thinking" keepMounted className="-mx-6 min-h-0 overflow-y-auto px-6 pb-2">
+          <TabsContent value="thinking" keepMounted className="-mx-6 min-h-0 scroll-fade-y scroll-fade-edges overflow-y-auto px-6 pb-2">
             <div className="flex flex-col gap-5">
               <div className="flex items-center justify-between gap-4">
                 <div>
@@ -493,7 +493,7 @@ export function ModelDialog({
               )}
             </div>
           </TabsContent>
-          <TabsContent value="compat" keepMounted className="-mx-6 min-h-0 overflow-y-auto px-6 pb-2">
+          <TabsContent value="compat" keepMounted className="-mx-6 min-h-0 scroll-fade-y scroll-fade-edges overflow-y-auto px-6 pb-2">
             <div className="flex flex-col gap-5">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-muted-foreground">

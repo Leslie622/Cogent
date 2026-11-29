@@ -41,7 +41,7 @@ export function McpServerDetails({ server, scope, busy, onExposure }: {
         {(server.runtime?.tools ?? []).map((tool) => <div key={tool.name} className="flex flex-col gap-2 border-b border-border pb-3 last:border-b-0">
           <div className="flex flex-wrap items-center gap-2"><code className="mr-auto text-xs">{tool.name}</code>{tool.annotations?.readOnlyHint === true && <span className={BADGE}>只读</span>}{tool.annotations?.destructiveHint === true && <span className={BADGE}>破坏性</span>}<Switch aria-label={`${tool.name} 工具启用`} disabled={busy} checked={tool.effectiveExposure !== 'hidden'} onCheckedChange={(enabled) => onExposure(tool.name, enabled ? server.exposure === 'hidden' ? 'deferred' : server.exposure : 'hidden')} />{exposureSelect(tool.effectiveExposure, tool.name)}</div>
           {tool.description !== undefined && <p className="text-sm text-muted-foreground">{tool.description}</p>}
-          <Collapsible><CollapsibleTrigger render={<Button variant="disclosure" size="xs" />}>参数 Schema</CollapsibleTrigger><CollapsibleContent><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{JSON.stringify(tool.inputSchema, null, 2)}</pre></CollapsibleContent></Collapsible>
+          <Collapsible><CollapsibleTrigger render={<Button variant="disclosure" size="xs" />}>参数 Schema</CollapsibleTrigger><CollapsibleContent><pre className="scroll-fade-y scroll-fade-edges mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{JSON.stringify(tool.inputSchema, null, 2)}</pre></CollapsibleContent></Collapsible>
         </div>)}
         {(server.runtime?.tools.length ?? 0) === 0 && <p className="text-sm text-muted-foreground">暂无可用工具</p>}
       </TabsContent>
@@ -57,7 +57,7 @@ export function McpServerDetails({ server, scope, busy, onExposure }: {
         {server.runtime?.serverInfo !== undefined && <p className="text-sm">{server.runtime.serverInfo.name} · {server.runtime.serverInfo.version}</p>}
         {server.runtime?.protocolVersion !== undefined && <p className="text-xs text-muted-foreground">协议 {server.runtime.protocolVersion}</p>}
         {server.runtime?.error !== undefined && <p role="alert" className="whitespace-pre-wrap break-all text-sm text-destructive">{server.runtime.error}</p>}
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{server.runtime?.stderrTail || '暂无 stderr 日志'}</pre>
+        <pre className="scroll-fade-y scroll-fade-edges max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{server.runtime?.stderrTail || '暂无 stderr 日志'}</pre>
         <Button variant="outline" size="xs" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ name: server.name, source: server.source, runtime: server.runtime }, null, 2)).catch((cause: unknown) => setError(unwrapIpcError(cause)))}>复制诊断</Button>
         {error !== undefined && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </TabsContent>
