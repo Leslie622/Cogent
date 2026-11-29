@@ -157,9 +157,11 @@ export function FontPicker({
               <ComboboxInput aria-label={`搜索${FONT_SCRIPTS[script]}`} placeholder="搜索字体…" />
             </div>
             {status && <ComboboxStatus className="text-xs text-muted-foreground">{status}</ComboboxStatus>}
-            <div className="min-h-0 basis-48 overflow-y-auto">
+            {/* 唯一滚动区：外层定高（basis-72）滚，内层 List 显式 max-h-none! + overflow-visible，
+                避免两套 max-h/overflow 规则叠加出第二个无滚动条的滚动容器（2026-11-30 列表滚不动排查） */}
+            <div className="scroll-fade-y scroll-fade-edges min-h-0 basis-72 overflow-y-auto">
               <ComboboxEmpty className="text-sm text-muted-foreground empty:hidden">没有匹配的字体</ComboboxEmpty>
-              <ComboboxList className="max-h-none">
+              <ComboboxList className="max-h-none! overflow-visible overscroll-auto">
                 {(font: FontChoice) => <ComboboxItem key={font} value={font}>{optionLabel(font)}</ComboboxItem>}
               </ComboboxList>
             </div>

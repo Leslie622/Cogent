@@ -13,7 +13,8 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message)
 }
 
-window.cogent = { onWindowState: () => () => {}, onEngineEvent: () => () => {}, onBrowserEvent: () => () => {} } as unknown as typeof window.cogent
+// 设置现为盖在首页上的弹窗：底层 HomeSidebar / HomeMain 会随壳挂载，engineRequest 挂起即可（本页只核对设置内容）
+window.cogent = { onWindowState: () => () => {}, onEngineEvent: () => () => {}, onBrowserEvent: () => () => {}, engineRequest: () => new Promise(() => {}) } as unknown as typeof window.cogent
 useUiStore.setState({ view: 'settings' })
 useSettingsStore.setState({ section: 'appearance' })
 useAppearanceStore.setState({ interfaceSkin: 'mint', colorMode: 'light' })

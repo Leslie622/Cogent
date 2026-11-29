@@ -47,7 +47,11 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {/* 嵌套弹窗（设置页内的二级弹窗）Base UI 默认不渲染 Backdrop（DialogBackdrop.js
+          `enabled: forceRender || !nested`），而父弹窗是一块大白面板，子弹窗打开时面板上
+          就没有任何遮罩（2026-11-30 字体弹窗实测）。强制渲染：子 Portal 排在父 Popup 之后、
+          同为 z-50，后者居上，盖住面板而不盖住子弹窗。 */}
+      <DialogOverlay forceRender />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         // 限高 + 纵向 flex（本地定制）：内容超视口时上下截断、按钮够不着

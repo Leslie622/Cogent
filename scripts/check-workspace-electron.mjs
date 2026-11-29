@@ -278,19 +278,21 @@ async function driver(config) {
       value.guestId = guest.id
       value.form = await guest.executeJavaScript('document.querySelector("#field").value')
       measurements.focusTransitions.push({ stage, ...value })
-      const selectionPreserved = stage === '设置之中' ? value.selected === undefined && value.workspaceInert : value.selected === 'Workspace fixture'
+      // 设置是盖在首页上的模态弹窗：工作区与标签选中保持原状（只被遮罩覆盖，不再 inert 隐藏）
+      const selectionPreserved = value.selected === 'Workspace fixture' && (stage !== '设置之中' || value.workspaceInert === false)
       if (!selectionPreserved || value.form !== 'keep-form-identity') throw new Error('工作区选中或网页状态被改变 ' + stage + '：' + JSON.stringify(value))
     }
     await inspectFocus('设置之前')
     await click('[aria-label=设置]')
     await textButton('设置', '[role=menu]')
-    await wait(() => evaluate('document.querySelector("[data-workspace]")?.getAttribute("inert")!==null'), '设置页隐藏工作区并解除焦点入口')
+    await wait(() => evaluate('document.querySelector("[data-slot=dialog-content]")!==null'), '设置弹窗打开且工作区保持原状')
     await inspectFocus('设置之中')
-    await textButton('外观', '[data-sidebar-clip]')
+    await textButton('外观', '[data-slot=dialog-content]')
     await click('[aria-label=深色浅色]')
     await textButton('跟随系统', '[role=listbox]')
     if (config.extraUi) { await click('[aria-label=界面字号]'); await textButton('16 px', '[role=listbox]') }
-    await click('[aria-label=首页]')
+    await click('[data-slot=dialog-content] [data-slot=dialog-close]')
+    await wait(() => evaluate('document.querySelector("[data-slot=dialog-content]")===null'), '设置弹窗关闭回到首页')
     await inspectFocus('回到首页')
     if (await guest.executeJavaScript('document.querySelector("#field").value') !== 'keep-form-identity') throw new Error('设置往返重建网页')
     checks.push('设置往返保留表单')

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { McpExposure, McpPromptInfo, McpResourceInfo, McpResourceTemplateInfo, McpScope, McpServerSummary } from '@shared/mcp'
@@ -32,7 +32,11 @@ export function McpServerDetails({ server, scope, busy, onExposure }: {
   }, [cwd, projectId, server.name, server.runtime?.state, server.runtime?.revision])
   const exposureSelect = (value: McpExposure, tool?: string) => <Select value={value === 'codemode' ? 'deferred' : value} onValueChange={(next) => { if (next !== null) onExposure(tool, next) }}>
     <SelectTrigger aria-label={tool === undefined ? `${server.name} 暴露档` : `${tool} 暴露档`} disabled={busy}><SelectValue /></SelectTrigger>
-    <SelectContent>{(['deferred', 'direct', 'hidden'] as const).map((exposure) => <SelectItem key={exposure} value={exposure}>{exposure}</SelectItem>)}</SelectContent>
+    {/* 必须包 SelectGroup：Base UI 默认按「选中项文字盖住触发器文字」定位弹层，弹层又与触发器等宽；
+        Group 的 p-1 让选中项文字缩进（1+4+6）与触发器（border 1 + pl-2.5 10）只差 1px，弹层 ring 恰好压住
+        触发器左边框。不包时缩进差 5px，弹层右移下移，触发器圆角框从弹层左上角露出，看起来像重影/错位
+        （2026-11-29 MCP 页截图实录，其余设置页均有 Group）。 */}
+    <SelectContent><SelectGroup>{(['deferred', 'direct', 'hidden'] as const).map((exposure) => <SelectItem key={exposure} value={exposure}>{exposure}</SelectItem>)}</SelectGroup></SelectContent>
   </Select>
   return <div className="flex flex-col gap-4 border-t border-border px-5 py-4">
     <div className="flex items-center justify-between gap-3"><span className="text-sm">服务器默认暴露档</span>{exposureSelect(server.exposure)}</div>

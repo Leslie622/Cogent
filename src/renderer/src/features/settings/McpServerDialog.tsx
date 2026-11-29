@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { IconLoader2 } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -66,7 +67,8 @@ export function McpServerDialog({
   const [timeout, setTimeoutValue] = useState('')
   const [sanitizeHostEnv, setSanitizeHostEnv] = useState(true)
   const [oauth, setOauth] = useState('')
-  const [pending, setPending] = useState(false)
+  /** 进行中的操作：探测与保存互斥，但转圈要落在各自的按钮上；null = 空闲 */
+  const [pending, setPending] = useState<'probe' | 'save' | null>(null)
   const [probeResult, setProbeResult] = useState<string | null>(null)
   const generation = useRef(0)
   const [mode, setMode] = useState<'form' | 'json'>('form')
@@ -100,7 +102,7 @@ export function McpServerDialog({
     setJsonText('')
     setFormError(null)
     setProbeResult(null)
-    setPending(false)
+    setPending(null)
   }, [open, initial, applyDef])
 
   /** 表单态 → def（空可选字段省略；不做校验 —— JSON 序列化半成品也要能出，校验在保存） */
@@ -189,7 +191,7 @@ export function McpServerDialog({
 
   const save = async (): Promise<void> => {
     const operation = generation.current
-    setPending(true)
+    setPending('save')
     try {
     if (mode === 'json') {
       if (jsonText.trim().length === 0) {
@@ -219,12 +221,12 @@ export function McpServerDialog({
     }
     await onSave(buildDef(), initial?.name ?? null)
     } catch (error) { if (generation.current === operation) setFormError(unwrapIpcError(error)) }
-    finally { if (generation.current === operation) setPending(false) }
+    finally { if (generation.current === operation) setPending(null) }
   }
 
   const probe = async (): Promise<void> => {
     const operation = generation.current
-    setPending(true); setFormError(null); setProbeResult(null)
+    setPending('probe'); setFormError(null); setProbeResult(null)
     try {
       const parsed = mode === 'json' ? parseJsonDef() : { def: buildDef(), error: null }
       if (parsed.def === null) throw new Error(parsed.error ?? '配置无效')
@@ -232,7 +234,7 @@ export function McpServerDialog({
       if (generation.current !== operation) return
       setProbeResult(result.state === 'connected' ? `连接成功 · ${result.tools.length} 个工具${result.latencyMs === undefined ? '' : ` · ${result.latencyMs} ms`}` : result.error ?? (result.state === 'needs-auth' ? '服务器需要 OAuth 登录，保存后可登录' : '连接未就绪'))
     } catch (error) { if (generation.current === operation) setFormError(unwrapIpcError(error)) }
-    finally { if (generation.current === operation) setPending(false) }
+    finally { if (generation.current === operation) setPending(null) }
   }
 
   return (
@@ -254,7 +256,7 @@ export function McpServerDialog({
           </TabsList>
           {/* 中段滚动区（ui/dialog DialogContent 注释的长内容弹窗形态）：头/尾
               钉住；-mx-4 px-4 全出血 → 滚动条贴右缘（头尾在外，轨道不穿圆角） */}
-          <div className="-mx-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+          <div className="-mx-4 flex min-h-0 flex-1 flex-col scroll-fade-y scroll-fade-edges overflow-y-auto px-4">
             <TabsContent value="form" className="flex flex-col gap-4">
               <div>
                 <div className={FIELD_LABEL}>名称</div>
@@ -384,15 +386,22 @@ export function McpServerDialog({
         </Tabs>
 
         {formError !== null && <div className="mt-3 text-sm text-destructive">{formError}</div>}
+        {/* 进行中与结果占同一个 status 槽位：探测是临时连接（默认 60s 超时，stdio 经 npx 首次启动还要下载依赖），
+            只靠按钮变灰会被当成"点了没反应"（2026-11-29 用户反馈） */}
+        {pending === 'probe' && <p role="status" className="text-sm text-muted-foreground">正在连接并测速…stdio 服务器首次启动可能需要下载依赖（默认 60 秒超时）</p>}
         {probeResult !== null && <p role="status" className="text-sm text-muted-foreground">{probeResult}</p>}
 
         <DialogFooter>
-          <Button variant="outline" disabled={pending} onClick={() => void probe()}>测试连接</Button>
-          <Button variant="ghost" size="default" disabled={pending} onClick={onClose}>
+          <Button variant="outline" disabled={pending !== null} aria-busy={pending === 'probe'} onClick={() => void probe()}>
+            {pending === 'probe' && <IconLoader2 className="size-4 animate-spin" aria-hidden />}
+            {pending === 'probe' ? '测试中…' : '测试连接'}
+          </Button>
+          <Button variant="ghost" size="default" disabled={pending !== null} onClick={onClose}>
             取消
           </Button>
-          <Button size="default" disabled={pending} onClick={() => void save()}>
-            保存
+          <Button size="default" disabled={pending !== null} aria-busy={pending === 'save'} onClick={() => void save()}>
+            {pending === 'save' && <IconLoader2 className="size-4 animate-spin" aria-hidden />}
+            {pending === 'save' ? '保存中…' : '保存'}
           </Button>
         </DialogFooter>
       </DialogContent>
