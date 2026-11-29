@@ -130,7 +130,7 @@ function DropdownMenuItem({
   ...props
 }: MenuPrimitive.Item.Props & {
   inset?: boolean
-  variant?: "default" | "destructive" | "warning"
+  variant?: "default" | "destructive" | "warning" | "accent"
 }) {
   const size = React.useContext(MenuSizeContext)
   const slide = React.useContext(MenuSlideContext)
@@ -145,7 +145,8 @@ function DropdownMenuItem({
         // `**:text-accent-foreground` 会把所有后代强制染黑，子元素自定义色打不过
         // 它 —— 强调色必须在 item 层以变体声明并从通配染色中排除（权限菜单
         // 「完全访问」warning 琥珀 hover 变黑的修复）
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:not-data-[variant=warning]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=warning]:text-warning data-[variant=warning]:focus:bg-warning/10 data-[variant=warning]:focus:text-warning data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive data-[variant=warning]:*:[svg]:text-warning",
+        // accent 变体同款（2026-11-16）：自主模式 chrome-accent 蓝，hover 保持蓝底/蓝字
+        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:not-data-[variant=warning]:not-data-[variant=accent]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=warning]:text-warning data-[variant=warning]:focus:bg-warning/10 data-[variant=warning]:focus:text-warning data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive data-[variant=warning]:*:[svg]:text-warning data-[variant=accent]:text-chrome-accent data-[variant=accent]:focus:bg-chrome-accent/10 data-[variant=accent]:focus:text-chrome-accent data-[variant=accent]:*:[svg]:text-chrome-accent",
         size === "lg" && "gap-2 rounded-lg px-2 py-1.5",
         className
       )}
