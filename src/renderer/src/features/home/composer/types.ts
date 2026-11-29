@@ -26,6 +26,9 @@ export type ComposerEntity =
       name: string
       scope: 'user' | 'project' | 'bundled'
       eco?: boolean
+      /** 插件技能：来源插件身份与限定引用（提交时透传给 agent.submit.skills） */
+      pluginId?: string
+      ref?: string
     }
   | {
       id: string
@@ -35,6 +38,8 @@ export type ComposerEntity =
     }
   | { id: string; kind: 'mcp-resource'; name: string; server: string; uri: string }
   | { id: string; kind: 'mcp-prompt'; name: string; server: string; arguments?: Record<string, string> }
+  /** MCP Apps 面板划词/选区引用（ui/update-model-context）：可见、可删、带来源/锚点；提交时以 <context> 块附在正文后 */
+  | { id: string; kind: 'context-ref'; label: string; server: string; resourceUri: string; anchor?: string; content: string }
 
 export type TriggerKind = '/' | '$' | '@'
 
@@ -84,7 +89,7 @@ export interface ComposerSuggestionItem {
   keywords: readonly string[]
   payload:
     | { kind: 'command'; command: SlashCommandDef }
-    | { kind: 'skill'; name: string; scope: 'user' | 'project' | 'bundled'; eco?: boolean }
+    | { kind: 'skill'; name: string; scope: 'user' | 'project' | 'bundled'; eco?: boolean; pluginId?: string; ref?: string }
     | { kind: 'mcp-resource'; name: string; server: string; uri: string }
     | { kind: 'mcp-prompt'; prompt: McpPromptInfo }
 }
@@ -98,7 +103,9 @@ export function isComposerEntity(value: unknown): value is ComposerEntity {
       typeof item.name === 'string' &&
       item.name.length > 0 &&
       (item.scope === 'user' || item.scope === 'project' || item.scope === 'bundled') &&
-      (item.eco === undefined || typeof item.eco === 'boolean')
+      (item.eco === undefined || typeof item.eco === 'boolean') &&
+      (item.pluginId === undefined || typeof item.pluginId === 'string') &&
+      (item.ref === undefined || typeof item.ref === 'string')
     )
   }
   if (item.kind === 'command') {
@@ -109,6 +116,7 @@ export function isComposerEntity(value: unknown): value is ComposerEntity {
   }
   if (item.kind === 'mcp-resource') return typeof item.name === 'string' && item.name !== '' &&
     typeof item.server === 'string' && item.server !== '' && typeof item.uri === 'string' && item.uri !== ''
+  if (item.kind === 'context-ref') return typeof item.label === 'string' && typeof item.server === 'string' && typeof item.resourceUri === 'string' && typeof item.content === 'string' && (item.anchor === undefined || typeof item.anchor === 'string')
   if (item.kind === 'mcp-prompt') {
     const args: unknown = item.arguments
     return typeof item.name === 'string' && item.name !== '' && typeof item.server === 'string' && item.server !== '' &&
@@ -125,5 +133,6 @@ export function composerEntityText(entity: ComposerEntity): string {
     case 'command': return `/${entity.name}`
     case 'mcp-resource': return `@${entity.server}:${entity.name}`
     case 'mcp-prompt': return `/mcp:${entity.server}:${entity.name}`
+    case 'context-ref': return `「${entity.label}」`
   }
 }

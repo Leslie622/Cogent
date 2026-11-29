@@ -18,9 +18,18 @@ import {
   scanMainExternalImports,
   verifyUnpackedBundle
 } from '../../../packaging/runtime-closure.mjs'
+import { ensureOfficeNativeClosure } from '../../../packaging/office-native.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
 const tempDirs: string[] = []
+
+it('办公原生闭包按目标平台筛选，已有锁定本机依赖时不安装外部包', () => {
+  const target = process.platform === 'win32' ? 'win32-x64' : `linux-${process.arch}`
+  const roots = collectRuntimeClosure({ rootPackages: ['@deepseek-ai/libreoffice-kit', '@napi-rs/canvas'], projectRoot: repoRoot })
+  const selected = ensureOfficeNativeClosure({ projectRoot: repoRoot, targetPlatformKey: target, cacheRoot: makeTempDir('cogent-native-cache-'), closure: [...roots, { name: '@napi-rs/canvas-darwin-arm64', version: '0', sourceDir: '', relativeDir: '' }] })
+  expect(selected.some(item => item.name === '@napi-rs/canvas-darwin-arm64')).toBe(false)
+  expect(selected.some(item => item.name === `@deepseek-ai/libreoffice-kit-${target}${process.platform === 'linux' ? '-glibc' : ''}`)).toBe(true)
+}, 30_000)
 
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -130,20 +139,22 @@ describe('AST 外部导入扫描与白名单闭包审计', () => {
     ])
   })
 
-  it('真实项目闭包收口排除纯前端包和 @napi-rs/canvas', () => {
+  it('真实项目闭包保留办公原生依赖，排除前端包与未使用 WASM 引擎', () => {
     const closure = collectRuntimeClosure({
-      rootPackages: ['@earendil-works/pi-ai', 'pdfjs-dist', 'exceljs'],
+      rootPackages: ['@earendil-works/pi-ai', 'pdfjs-dist', 'exceljs', '@napi-rs/canvas', '@deepseek-ai/libreoffice-kit'],
       projectRoot: repoRoot,
-      excludeOptional: ['@napi-rs/canvas', '@napi-rs/canvas-*']
+      excludeOptional: ['@deepseek-ai/libreoffice-kit-wasm']
     })
     const names = new Set(closure.map((item) => item.name))
     expect(names.has('@earendil-works/pi-ai')).toBe(true)
     expect(names.has('pdfjs-dist')).toBe(true)
     expect(names.has('exceljs')).toBe(true)
-    expect(names.has('@napi-rs/canvas')).toBe(false)
+    expect(names.has('@napi-rs/canvas')).toBe(true)
+    expect(names.has('@deepseek-ai/libreoffice-kit')).toBe(true)
+    expect(names.has('@deepseek-ai/libreoffice-kit-wasm')).toBe(false)
     expect(names.has('react')).toBe(false)
     expect(names.has('mermaid')).toBe(false)
-  })
+  }, 30_000)
 
   it('verifyUnpackedBundle 对缺失入口、泄漏禁用包或非目标平台原生目录 fail-closed', () => {
     const resourcesDir = makeTempDir('cogent-audit-')

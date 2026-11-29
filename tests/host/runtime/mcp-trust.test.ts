@@ -19,6 +19,14 @@ function fixture(): { root: string; cwd: string; filePath: string; store: McpTru
 }
 
 describe('McpTrustStore', () => {
+  it('兼容旧记录与显式 project-file 判别字段', () => {
+    const { root, cwd, filePath, store } = fixture(), inspected = store.inspect(filePath)
+    store.decide({ projectId: 'one', cwd, ...inspected, decision: 'trust' })
+    const file = join(root, 'mcp-trust.json'), state = JSON.parse(readFileSync(file, 'utf8')) as { records: Array<Record<string, unknown>> }
+    state.records[0].sourceKind = 'project-file'; writeFileSync(file, JSON.stringify(state))
+    const restored = new McpTrustStore(root)
+    expect(restored.errors).toEqual([]); expect(restored.isTrusted('one', inspected.filePath, inspected.sha256, 'demo')).toBe(true)
+  })
   it('授权持久化可恢复，同一文件也不得跨项目借用信任', () => {
     const { root, cwd, filePath, store } = fixture()
     const inspected = store.inspect(filePath)
@@ -68,5 +76,30 @@ describe('McpTrustStore', () => {
     const inspected = store.inspect(filePath)
     expect(broken.errors).toHaveLength(1)
     expect(broken.isTrusted('one', inspected.filePath, inspected.sha256, 'demo')).toBe(false)
+  })
+
+  it('插件来源记录：按 (projectId, pluginId, 快照摘要) 授权，与项目文件记录互不混用，可持久化恢复', () => {
+    const { root, cwd, filePath, store } = fixture()
+    const pluginRoot = join(root, 'dev-plugin')
+    mkdirSync(pluginRoot)
+    store.decidePlugin({ projectId: 'one', pluginId: 'dev:abcd1234:tool', canonicalPluginRoot: pluginRoot, manifestFormat: 'zcode-compat', snapshotSha256: 'a'.repeat(64), decision: 'trust' })
+    expect(store.isTrustedPlugin('one', 'dev:abcd1234:tool', 'a'.repeat(64), 'tool')).toBe(true)
+    expect(store.isTrustedPlugin('one', 'dev:abcd1234:tool', 'a'.repeat(64), 'other-server')).toBe(true)
+    expect(store.isTrustedPlugin('one', 'dev:abcd1234:tool', 'b'.repeat(64), 'tool')).toBe(false)
+    expect(store.isTrustedPlugin('two', 'dev:abcd1234:tool', 'a'.repeat(64), 'tool')).toBe(false)
+    expect(store.isTrustedPlugin(undefined, 'dev:abcd1234:tool', 'a'.repeat(64), 'tool')).toBe(false)
+    // 与项目文件记录互不串用
+    expect(store.isTrusted('one', pluginRoot, 'a'.repeat(64), 'tool')).toBe(false)
+    const restored = new McpTrustStore(root)
+    expect(restored.errors).toEqual([])
+    expect(restored.isTrustedPlugin('one', 'dev:abcd1234:tool', 'a'.repeat(64), 'tool')).toBe(true)
+    // 同身份重新裁决（reject）替换旧记录
+    restored.decidePlugin({ projectId: 'one', pluginId: 'dev:abcd1234:tool', canonicalPluginRoot: pluginRoot, manifestFormat: 'zcode-compat', snapshotSha256: 'a'.repeat(64), decision: 'reject' })
+    expect(restored.isTrustedPlugin('one', 'dev:abcd1234:tool', 'a'.repeat(64), 'tool')).toBe(false)
+    // 摘要格式非法直接拒绝；项目文件裁决不受插件记录影响
+    expect(() => restored.decidePlugin({ projectId: 'one', pluginId: 'x', canonicalPluginRoot: cwd, manifestFormat: 'agent-plugins-1.0', snapshotSha256: 'zz', decision: 'trust' })).toThrow('非法')
+    const inspected = restored.inspect(filePath)
+    restored.decide({ projectId: 'one', cwd, ...inspected, decision: 'trust' })
+    expect(restored.isTrusted('one', inspected.filePath, inspected.sha256, 'demo')).toBe(true)
   })
 })

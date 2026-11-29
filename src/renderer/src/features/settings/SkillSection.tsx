@@ -93,6 +93,7 @@ function draftError(name: string, description: string): string | null {
 
 function originBadgeLabel(origin: SkillOrigin | undefined, eco: boolean | undefined): string | null {
   if (origin === 'bundled') return '内置'
+  if (origin === 'plugin') return '插件'
   if (origin === 'claude') return '生态 · .claude'
   if (origin === 'agents') return '生态 · .agents'
   if (origin === 'custom') return '自定义目录'

@@ -419,4 +419,37 @@ describe('SkillStore', () => {
     )
     expect(() => store.importFromPath('user', undefined, evilZip)).toThrow(/非法路径/)
   })
+
+  it('第 2 级插件技能根：位于 bundled 之上、用户目录之下；限定引用与 pluginId 透传；同名被用户技能覆盖并留诊断', () => {
+    const root = newRoot()
+    const pluginDir = join(root, 'plugins')
+    placeSkill(pluginDir, 'pdf', '插件 PDF 技能')
+    placeSkill(pluginDir, 'sheets', '插件表格技能')
+    const store = new SkillStore(root, join(root, 'agents'), {
+      bundledDir: join(root, 'bundled'),
+      pluginRoots: (cwds) => cwds.length > 0 && cwds[0] === 'none' ? [] : [{ pluginId: 'bundled:office', scope: 'bundled', dir: join(pluginDir, 'pdf') }, { pluginId: 'local:sheets', scope: 'user', dir: join(pluginDir, 'sheets') }]
+    })
+    placeSkill(join(root, 'bundled'), 'pdf', '内置垫底技能')
+    let { skills, errors } = store.list()
+    const pdf = skills.find((s) => s.name === 'pdf')
+    expect(pdf).toMatchObject({ scope: 'bundled', origin: 'plugin', pluginId: 'bundled:office', qualifiedRef: 'bundled:office:pdf', readonly: true, description: '插件 PDF 技能' })
+    expect(errors.some((e) => e.includes('同名冲突'))).toBe(true)
+    expect(skills.find((s) => s.name === 'sheets')).toMatchObject({ scope: 'user', origin: 'plugin', pluginId: 'local:sheets', qualifiedRef: 'local:sheets:sheets' })
+    // 用户自有同名技能按 7 级优先级覆盖插件技能；限定引用仍能精确命中插件版
+    placeSkill(join(root, 'skills'), 'pdf', '用户 PDF 技能')
+    ;({ skills, errors } = store.list())
+    expect(skills.find((s) => s.name === 'pdf')?.origin).toBe('cogent')
+    expect(skills.find((s) => s.name === 'pdf')?.pluginId).toBeUndefined()
+    expect(store.loadForExecution('bundled:office:pdf', { requireModelInvocable: false })).toMatchObject({ name: 'pdf', origin: 'plugin', pluginId: 'bundled:office' })
+    expect(store.loadForExecution({ name: 'pdf', pluginId: 'bundled:office' }, { requireModelInvocable: false }).baseDir).toBe(join(pluginDir, 'pdf'))
+    expect(store.loadForExecution('pdf', { requireModelInvocable: false })).toMatchObject({ origin: 'cogent' })
+    expect(store.snapshot().skills.find((s) => s.name === 'pdf')?.pluginId).toBeUndefined()
+    // 旧客户端短名与限定引用均可通过 submit 前置校验；不存在的限定引用被拒绝
+    expect(() => store.assertSkillsAvailable(['pdf', 'bundled:office:pdf', { name: 'sheets', ref: 'local:sheets:sheets' }])).not.toThrow()
+    expect(() => store.assertSkillsAvailable(['bundled:office:nope'])).toThrow('不存在或已禁用')
+    expect([...store.resolveSkillIdentities(['bundled:office:pdf', 'pdf'])]).toEqual(['bundled:office:pdf', ':pdf'])
+    expect(store.parseSkillCommand('/skill:bundled:office:pdf 参数')).toEqual({ name: 'pdf', ref: 'bundled:office:pdf', args: '参数' })
+    // 提供者按 cwd 活算：禁用插件后技能根消失
+    expect(new SkillStore(root, join(root, 'agents'), { pluginRoots: (cwds) => cwds[0] === 'none' ? [] : [{ pluginId: 'x', scope: 'user', dir: pluginDir }] }).snapshot('none').skills.some((s) => s.origin === 'plugin')).toBe(false)
+  })
 })

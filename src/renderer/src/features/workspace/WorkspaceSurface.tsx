@@ -23,6 +23,7 @@ import { WorkspaceAnimatingContext } from './motion'
 import { clearLegacyWorkspaceCache } from './legacy-cache'
 import type { BrowserState } from '@shared/browser'
 const DiffPreview = lazy(() => import('@/features/home/files/DiffPreview'))
+const McpAppTab = lazy(() => import('./McpAppTab').then(m => ({ default: m.McpAppTab })))
 
 function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'browser' }>; active: boolean }) {
   const [previewLeaseId, setPreviewLeaseId] = useState<string | undefined>()
@@ -65,13 +66,15 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
     onReleased={() => releaseHeldTab(tab.id)} /></div>
   </div>
 }
-function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' }>; active: boolean }) {
+function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' }>; active: boolean }) {
   const [visited, setVisited] = useState(active)
   useEffect(() => { if (active) setVisited(true) }, [active])
   return <section id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!active} inert={!active} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0" style={{ display: active ? 'block' : 'none' }}>
     {(active || visited) && (
       tab.kind === 'start'
         ? (active ? <WorkspaceLauncher /> : null)
+        : tab.kind === 'mcp-app'
+          ? <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">正在加载协同面板…</p>}><McpAppTab tab={tab} active={active} /></Suspense>
         : tab.kind === 'diff'
           ? <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">正在加载差异视图…</p>}><DiffPreview tab={tab} active={active} /></Suspense>
           : <BrowserOwnedPane tab={tab} active={active} />
@@ -241,7 +244,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
         <FileWorkspacePane tabs={all.filter(tab => tab.kind === 'file' || tab.kind === 'files')} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={show && (activeTab?.kind === 'file' || activeTab?.kind === 'files')} activeTabId={scope.activeId}
           onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
       </WorkspaceAnimatingContext.Provider>
-      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && held[tab.id] === undefined} />)}
+      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && held[tab.id] === undefined} />)}
     </div>
     </div></div>
   </aside>, workspaceHost)}

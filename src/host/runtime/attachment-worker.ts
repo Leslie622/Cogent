@@ -12,6 +12,6 @@ for (const method of ['log', 'warn'] as const) {
 }
 
 void parseAttachment(workerData as ParseRequest).then(
-  (result) => parentPort!.postMessage({ result: { ...result, warnings: [...result.warnings, ...diagnostics] } }),
-  (error: unknown) => parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) })
+  (result) => { parentPort!.postMessage({ result: { ...result, warnings: [...result.warnings, ...diagnostics] } }); parentPort!.close() },
+  (error: unknown) => { parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) }); parentPort!.close() }
 )

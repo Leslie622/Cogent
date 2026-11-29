@@ -10,6 +10,19 @@ import {
 } from '../../../../src/renderer/src/features/home/composer/commands'
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../../../src/renderer/src/features/home/composer/types'
 
+describe('面板选区引用', () => {
+  it('引用可独立提交，正文保留可读来源且不会默默丢掉选区', () => {
+    const entity: ComposerEntity = { id: 'selection', kind: 'context-ref', label: '预算.xlsx', server: 'office', resourceUri: 'ui://office/panel.html', anchor: '汇总!A1:B2', content: '收入 42' }
+    const result = prepareComposerSubmission(ENTITY_SENTINEL, [entity], 0)
+    expect(result).toMatchObject({ kind: 'message', skills: [] })
+    if (result.kind !== 'message') throw new Error('引用被错误地当成空消息')
+    expect(result.text).toContain('「预算.xlsx」')
+    expect(result.text).toContain('汇总!A1:B2')
+    expect(result.text).toContain('收入 42')
+    expect(prepareComposerSubmission('', [], 0)).toEqual({ kind: 'empty' })
+  })
+})
+
 describe('buildCommandSuggestions', () => {
   it('新聊天草稿态不提供 /compact、/continue、/rename，无工作区时不提供 /init', () => {
     const ids = buildCommandSuggestions({
@@ -62,6 +75,16 @@ describe('buildSkillSuggestions', () => {
       { label: 'e', badge: '内置', argumentHint: undefined }
     ])
   })
+
+  it('插件技能候选以 pluginId 区分身份，徽标显示来源插件，payload 透传 pluginId 与限定引用', () => {
+    const items = buildSkillSuggestions([
+      { name: 'pdf', description: '插件 PDF', scope: 'bundled', origin: 'plugin', path: '/p', baseDir: '/', manualOnly: false, enabled: true, userDisabled: false, pluginId: 'bundled:pdf', qualifiedRef: 'bundled:pdf:pdf' },
+      { name: 'pdf', description: '用户 PDF', scope: 'user', origin: 'cogent', path: '/u', baseDir: '/', manualOnly: false, enabled: true, userDisabled: false }
+    ])
+    expect(items.map((x) => [x.id, x.badge])).toEqual([['skill:bundled:pdf:pdf', '插件 · pdf'], ['skill:user:pdf', '用户']])
+    expect(items[0].payload).toEqual({ kind: 'skill', name: 'pdf', scope: 'bundled', pluginId: 'bundled:pdf', ref: 'bundled:pdf:pdf' })
+    expect(items[1].payload).toEqual({ kind: 'skill', name: 'pdf', scope: 'user' })
+  })
 })
 
 describe('prepareComposerSubmission', () => {
@@ -105,18 +128,21 @@ describe('prepareComposerSubmission', () => {
     expect(prepareComposerSubmission(`${ENTITY_SENTINEL} 多余参数`, [cont], 0).kind).toBe('error')
   })
 
-  it('技能实体与 /init 命令可自由组合并自动去重', () => {
+  it('技能实体与 /init 命令可自由组合并自动去重；插件技能按限定引用去重并透传 pluginId/ref', () => {
     const entities: ComposerEntity[] = [
       { id: 'c3', kind: 'command', name: 'init', mode: 'prompt' },
       { id: 's1', kind: 'skill', name: 'browser', scope: 'user' },
-      { id: 's2', kind: 'skill', name: 'browser', scope: 'user' }
+      { id: 's2', kind: 'skill', name: 'browser', scope: 'user' },
+      // 同短名的插件技能与用户技能是两枚不同实体：按限定引用各自保留
+      { id: 's3', kind: 'skill', name: 'browser', scope: 'bundled', pluginId: 'bundled:web', ref: 'bundled:web:browser' },
+      { id: 's4', kind: 'skill', name: 'browser', scope: 'bundled', pluginId: 'bundled:web', ref: 'bundled:web:browser' }
     ]
     expect(
-      prepareComposerSubmission(`${ENTITY_SENTINEL} ${ENTITY_SENTINEL} ${ENTITY_SENTINEL} 重点写测试规范`, entities, 0)
+      prepareComposerSubmission(`${ENTITY_SENTINEL} ${ENTITY_SENTINEL} ${ENTITY_SENTINEL} ${ENTITY_SENTINEL} ${ENTITY_SENTINEL} 重点写测试规范`, entities, 0)
     ).toEqual({
       kind: 'message',
       text: '重点写测试规范',
-      skills: ['browser'],
+      skills: [{ name: 'browser' }, { name: 'browser', pluginId: 'bundled:web', ref: 'bundled:web:browser' }],
       command: { name: 'init' }
     })
   })

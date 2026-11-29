@@ -101,7 +101,7 @@ export const PackConfigSchema = z.object({
       asar: z.boolean().default(true),
       compression: z.enum(['store', 'normal', 'maximum']).default('normal'),
       electronLanguages: z.array(z.string().min(1)).min(1).default(['en-US', 'zh-CN']),
-      excludeOptionalDeps: z.array(z.string().min(1)).default(['@napi-rs/canvas', '@napi-rs/canvas-*']),
+      excludeOptionalDeps: z.array(z.string().min(1)).default(['@deepseek-ai/libreoffice-kit-wasm']),
       extraExternalRoots: z.array(z.string().min(1)).default([]),
       extraPrunePatterns: z.array(z.string().min(1)).default([])
     })
@@ -109,7 +109,7 @@ export const PackConfigSchema = z.object({
       asar: true,
       compression: 'normal',
       electronLanguages: ['en-US', 'zh-CN'],
-      excludeOptionalDeps: ['@napi-rs/canvas', '@napi-rs/canvas-*'],
+      excludeOptionalDeps: ['@deepseek-ai/libreoffice-kit-wasm'],
       extraExternalRoots: [],
       extraPrunePatterns: []
     }),

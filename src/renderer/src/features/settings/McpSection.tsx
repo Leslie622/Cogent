@@ -338,7 +338,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
                   {!s.enabled && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>已禁用</span>}
                   <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.exposure}</span>
                   {s.overrideApplied === true && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>项目覆盖</span>}
-                  {s.origin !== undefined && s.origin !== 'user' && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.origin === 'project-file' ? '项目 .mcp.json' : '项目 .cogent'}</span>}
+                  {s.origin !== undefined && s.origin !== 'user' && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.origin === 'plugin' ? '插件' : s.origin === 'project-file' ? '项目 .mcp.json' : '项目 .cogent'}</span>}
                   {s.runtime !== undefined && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.runtime.tools.length} 工具</span>}
                   {s.runtime?.latencyMs !== undefined && <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{s.runtime.latencyMs} ms</span>}
                 </div>

@@ -20,6 +20,11 @@ import { registerSettingsIpc } from './settings'
 import { registerStorageIpc } from './storage'
 import { registerAttachmentIpc } from './attachments'
 import { registerSkillsIpc } from './skills'
+import { registerPluginsIpc } from './plugins'
+import { registerRuntimeToolchainIpc } from './runtime-toolchain'
+import type { RuntimeToolchainManager } from '../runtime-toolchain'
+import { registerMcpAppsIpc } from './mcp-apps'
+import type { McpAppsSandbox } from '../sandbox-protocol'
 import { registerFileIpc } from './files'
 import { registerFileViewsIpc } from './file-views'
 import { registerBrowserIpc } from './browser'
@@ -29,6 +34,9 @@ export interface IpcDeps {
   host: HostManager
   /** 主窗口引用（窗口域外的零星转发用；事件转发已广播化，见 ipc/engine.ts） */
   getWindow: () => BrowserWindow | null
+  /** MCP Apps 沙箱（协议源 + 实例登记；缺省 = 未装配，相关 IPC 不注册） */
+  mcpApps?: McpAppsSandbox
+  runtimeToolchain?: RuntimeToolchainManager
 }
 
 export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
@@ -46,6 +54,9 @@ export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
   registerStorageIpc()
   registerAttachmentIpc(deps)
   registerSkillsIpc(deps)
+  registerPluginsIpc(deps)
+  if (deps.runtimeToolchain !== undefined) registerRuntimeToolchainIpc(deps, deps.runtimeToolchain)
+  if (deps.mcpApps !== undefined) registerMcpAppsIpc(deps, deps.mcpApps)
   registerFileIpc(deps)
   registerFileViewsIpc(deps)
   registerBrowserIpc({ ...deps, resolveBrowserPreview: (source, selectedRoot) => createFileViewPreviewSource(deps, source.leaseId, selectedRoot) })

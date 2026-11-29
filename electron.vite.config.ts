@@ -65,6 +65,7 @@ export default defineConfig({
           '@earendil-works/pi-coding-agent',
           'typebox',
           'zod',
+          '@modelcontextprotocol/sdk',
           'hono',
           '@hono/node-server',
           'ws',
@@ -92,7 +93,8 @@ export default defineConfig({
           'search-worker': resolve('src/host/runtime/search/worker.ts'),
           'attachment-worker': resolve('src/host/runtime/attachment-worker.ts'),
           'file-view-worker': resolve('src/host/runtime/file-views/scan-worker.ts'),
-          'change-diff-worker': resolve('src/host/runtime/changes/diff-worker.ts')
+          'change-diff-worker': resolve('src/host/runtime/changes/diff-worker.ts'),
+          'office-worker': resolve('src/host/runtime/office/worker-main.ts')
         }
       }
     }

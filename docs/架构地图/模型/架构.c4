@@ -81,6 +81,8 @@ model {
         technology 'HostManager · Node 22'
         description '定位自带 Node 22 并拉起 Host，维护 stdio 管道与重启恢复。'
       }
+      sandbox = component 'MCP Apps 沙箱' { technology '双 iframe · CSP · 专属协议' }
+      toolchains = component '托管工具链' { technology '固定哈希 · 离线归档 · 原子指针' }
     }
   }
 
@@ -157,6 +159,9 @@ model {
       credentials = component '凭据桥' { technology '宿主密钥注入' }
       observability = component '执行观测' { technology '事件 · 运行记录' }
       configuration = component '能力配置' { technology '管配置真源与快照（不跑模型）' }
+      plugins = component '插件分发' { technology '标准包 · 技能/MCP 投影' }
+      mcpApps = component '协同面板实例' { technology '会话归属 · 页面工具 · 取消' }
+      office = component '办公作业进程' { technology '原生引擎 · 有界队列 · 只读输入' }
     }
 
     runtime = system 'KernelRunner' {
@@ -198,6 +203,9 @@ model {
     api -[call]<-> services '业务 RPC ⇄ 事件'
     services.configuration -[configuration]-> runtime.capabilities '配置快照供给'
     services.sessions -[call]<-> runtime 'submit ⇄ delta/tool'
+    services.plugins -[configuration]-> services.configuration '技能根与 MCP 定义'
+    services.sessions -[call]<-> services.mcpApps '登记页面工具与审批'
+    services.mcpApps -[call]-> services.office '受控文件渲染'
     runtime.capabilities -[assembly]-> runtime.kernel '装配工具 · 段 · 钩子'
     runtime -[call]<-> provider '方言适配 ⇄ SSE 流'
   }
@@ -242,6 +250,8 @@ model {
       technology 'pi/ JSONL 真源'
       description '由 pi 内核在 message_end 追加；搜索与历史回查仅做只读解析。'
     }
+    plugins = component '插件索引与缓存' { technology 'plugins/ · 单提交点' }
+    toolchains = component '工具链版本与附加区' { technology 'toolchains/<版本>/overlay/' }
   }
 
   users = component '用户系统' {
@@ -261,18 +271,23 @@ model {
   desktop.preload.guest -[call]<-> desktop.main.browser 'webview 策略'
   desktop.main.ipc -[call]<-> desktop.main.credentials '凭据读写'
   desktop.main.ipc -[call]<-> desktop.main.hostManager '引擎代理与审批'
+  desktop.main.ipc -[call]<-> desktop.main.sandbox '注册资源与撤销实例'
+  desktop.main.ipc -[call]-> desktop.main.toolchains '导入/导出/下载'
+  desktop.main.toolchains -[configuration]-> desktop.main.hostManager '固定活动版本'
   desktop.main.hostManager -[call]<-> access.stdio 'IPC 转管道'
   desktop.preload.guest -[call]<-> access.network 'HTTP/WS + token'
 
   // 存储归属（单写者）
   desktop.main -[call]-> storageRoot.shellPrefs '原子写'
   desktop.main -[call]-> storageRoot.credentials 'safeStorage 写'
+  desktop.main -[call]-> storageRoot.toolchains '版本写'
   host.services -[call]-> storageRoot.business '业务配置写'
   host.services -[call]-> storageRoot.sessions '单文档写'
   host.services -[call]-> storageRoot.outputs '字节与清单写'
   host.services -[call]-> storageRoot.inspect '追加落盘'
   host.services -[call]-> storageRoot.attachments '对象与引用写'
   host.services -[call]-> storageRoot.searchIndex 'worker 派生写'
+  host.services -[call]-> storageRoot.plugins '索引写'
   host.runtime.kernel -[call]-> storageRoot.transcript 'append-only'
 
   // 引擎总览主链与外围关系

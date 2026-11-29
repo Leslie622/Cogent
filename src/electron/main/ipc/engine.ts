@@ -44,11 +44,20 @@ export function registerEngineIpc(deps: IpcDeps): void {
     // 诊断日志：帧截到 200 字符（run.completed 的 message.content 是整段回复，
     // 全量打印会淹没终端）。message.delta 与 inspect.event 是逐 token/逐条目
     // 高频帧，流式期间每秒数十条，不滤会把终端刷爆且 JSON.stringify 白烧主进程
-    if (rpcEvent.method !== 'message.delta' && rpcEvent.method !== 'inspect.event') {
+    if (rpcEvent.method !== 'message.delta' && rpcEvent.method !== 'inspect.event' && !rpcEvent.method.startsWith('mcpApps.')) {
       console.log('[main] engine event:', JSON.stringify(rpcEvent).slice(0, 200))
     }
+    // MCP Apps 实例事件只发向持有对应活实例的主窗口（按 instanceId 查沙箱登记），不向其他窗口广播
+    const mcpAppsTarget = rpcEvent.method.startsWith('mcpApps.') ? deps.mcpApps?.get((rpcEvent.params as { instanceId?: string }).instanceId ?? '')?.windowId : undefined
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed() && isTrustedContents(window.webContents)) window.webContents.send(IPC.engineEvent, rpcEvent)
+      if (window.isDestroyed() || !isTrustedContents(window.webContents)) continue
+      if (rpcEvent.method.startsWith('mcpApps.')) {
+        if (window.webContents.id === mcpAppsTarget) window.webContents.send(IPC.mcpAppsEvent, rpcEvent)
+        continue
+      }
+      window.webContents.send(IPC.engineEvent, rpcEvent)
+      if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(window.webContents.id)
     }
+    if (rpcEvent.method === 'mcpApps.closed') deps.mcpApps?.revoke((rpcEvent.params as { instanceId: string }).instanceId)
   })
 }

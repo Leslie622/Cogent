@@ -93,6 +93,27 @@ export const METHOD_ACCESS = {
   'skills.export': { rendererAllowed: false },
   'skills.revealTarget': { rendererAllowed: false },
 
+  // ———— 插件座（docs/计划/插件座实现.md §4.5；机制见 docs/模块/插件座.md）————
+  'plugins.list': { httpScope: 'readonly', rendererAllowed: true },
+  'plugins.read': { httpScope: 'readonly', rendererAllowed: true },
+  'plugins.setEnabled': { httpScope: 'write', rendererAllowed: true },
+  'plugins.uninstall': { httpScope: 'write', rendererAllowed: true },
+  'plugins.refreshDevDir': { httpScope: 'write', rendererAllowed: true },
+  'plugins.trust.decide': { httpScope: 'write', rendererAllowed: true },
+  // 原生选择器特权安装与打开目录：仅壳内，renderer 不传任意磁盘路径
+  'plugins.install': { rendererAllowed: false },
+  'plugins.revealTarget': { rendererAllowed: false },
+
+  // ———— MCP Apps 宿主（docs/模块/MCPApps.md）：全部仅壳内，主窗口经专属 IPC 调度 ————
+  'mcpApps.prepare': { rendererAllowed: false },
+  'mcpApps.close': { rendererAllowed: false },
+  'mcpApps.bindDraft': { rendererAllowed: false },
+  'mcpApps.callTool': { rendererAllowed: false },
+  'mcpApps.cancel': { rendererAllowed: false },
+  'mcpApps.readResource': { rendererAllowed: false },
+  'mcpApps.pageTools.sync': { rendererAllowed: false },
+  'mcpApps.pageTool.respond': { rendererAllowed: false },
+
   // ———— 附件（仅壳内） ————
   'attachments.describe': { rendererAllowed: true },
   'attachments.importPath': { rendererAllowed: true },

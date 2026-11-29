@@ -18,3 +18,6 @@ coverage/
 
 # 自带 Node 运行时（构建期 fetch-runtime.mjs 下载，二进制不入库）
 resources/runtime/
+
+# 四个内置办公包由 scripts/build-office-plugins.mjs 从 src/plugins/office 构建
+resources/plugins/

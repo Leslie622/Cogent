@@ -408,11 +408,11 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.skills.discover': {
     name: '2. 七级多源活扫与祖先合并',
-    kind: 'bundled 垫底 · .claude/.agents · 向上扫至 .git',
+    kind: 'bundled/插件 · 生态目录 · 祖先至 .git',
     runtimeOwner: 'Host + pi 工具库',
     codeKind: 'loadSkillsFromDir · resolveProjectAncestors · snapshotMany',
     cardPoints: [
-      '项目（近→远至 .git）> 自定义 > 用户（.cogent/.agents/.claude）> bundled',
+      '项目 > 自定义 > 用户与生态 > 插件 > bundled',
       '多根工作区主根优先，realpathSync.native 去重防 8.3 短名失配',
       '每回合无缓存重扫，不用常驻文件监视器',
     ],
@@ -477,7 +477,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: [
       '统一封装 <skill_content> 外壳、Base directory 与同级附属文件清单，并记录 skill.loaded 审计条目。',
     ],
-    boundary: '正文替换强制 allowSensitive: false（Token 严禁进 Prompt）；远期插件技能根接入于用户层与 bundled 之间。',
+    boundary: '正文替换强制 allowSensitive: false；插件根在第 2 级，限定引用可以精确选择被短名遮蔽的技能。',
     sources: [
       { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
@@ -788,15 +788,15 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
   },
   'flow.hooks.extensions': {
-    name: '4. 外部扩展与插件预留',
+    name: '4. 外部扩展与插件分发',
     kind: '不自研插件运行时 · 插件仅作静态分发',
-    runtimeOwner: 'pi 内核 / 规划目标',
+    runtimeOwner: 'pi 内核 / Cogent Host',
     icon: PlugIcon,
     status: 'partial',
     showStatus: false,
-    summary: '内核自带扩展目录默认对会话存活；未来本地插件仅作打包分发层，直接复用技能座与 MCP 座装载。',
+    summary: '内核扩展目录与 Host 插件分发并存；插件提供技能/MCP/面板组件，直接复用既有能力座。',
     responsibilities: ['保持架构克制，不引入重型独立插件运行时或第三方进程钩子引擎。'],
-    boundary: '本地插件分发层当前暂缓实施，待真实生态分发需求出现时启用。',
+    boundary: '插件脚本/钩子字段只产诊断，不把插件包变成通用私有代码运行时。',
     sources: [
       { path: 'docs/模块/钩子座.md', symbol: '是什么' },
       { path: 'docs/计划/插件座实现.md', symbol: '目标与动机' },
@@ -821,20 +821,20 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.hooks.extensions.plugins': {
     name: '本地插件分发层',
-    kind: '规划三路径清单 · 复用技能与 MCP 座',
-    runtimeOwner: '规划目标',
-    codeKind: 'planned · 决定 37 三路径 manifest 静态分发',
+    kind: '四路清单 · 复用技能与 MCP 座',
+    runtimeOwner: 'Cogent Host',
+    codeKind: 'PluginStore · SkillStore · McpConfigStore',
     cardPoints: [
-      '支持三路径清单元数据，解压防穿越校验',
+      '标准入口优先，兼容三类生态清单',
       '复用技能座与 MCP 座装载，零新运行时',
-      '当前暂缓实施，脚本与钩子字段仅诊断',
+      '两级启停与限定技能引用，脚本/钩子仅诊断',
     ],
     icon: BlocksIcon,
-    status: 'planned',
-    summary: '规划中的本地目录/压缩包静态分发层，经防穿越原子安装后将技能与 MCP 分别喂给既有能力座。',
-    responsibilities: ['支持用户与项目两级启停，技能末位命名空间隔离、MCP 加前缀隔离。'],
-    boundary: '暂缓实施；不执行外部自定义代码或进程钩子。',
-    sources: [{ path: 'docs/计划/插件座实现.md', symbol: '目标与动机' }],
+    status: 'implemented',
+    summary: '本地目录/ZIP 经原子安装后，技能根与 MCP 定义分别交给对应能力座，surfaces 补充面板入口。',
+    responsibilities: ['用户与项目两级启停；技能限定引用与 MCP 注册名前缀隔离身份。'],
+    boundary: '不执行通用插件自定义代码或进程钩子。',
+    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
   },
 
   // ———— 5b. 钩子与扩展机制（源码调用图） ————
@@ -965,14 +965,14 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.hooksCode.plugins': {
     name: '本地插件分发层（决定 37）',
-    kind: 'manifest 三路径回退 · 暂缓实施',
-    runtimeOwner: '规划目标',
+    kind: 'PluginStore · 技能/MCP 投影',
+    runtimeOwner: 'Cogent Host',
     icon: BlocksIcon,
-    status: 'planned',
-    summary: '规划按 .cogent/.claude/.codex 三路径读 manifest，复用技能座与 MCP 座静态装载。',
+    status: 'implemented',
+    summary: '根 plugin.json 优先，兼容 .claude/.codex/.zcode 三类入口；已选格式损坏不降级。',
     responsibilities: ['原子缓存安装与防穿越校验，不自研动态插件运行时。'],
-    boundary: '当前暂缓实施。',
-    sources: [{ path: 'docs/计划/插件座实现.md', symbol: '目标与动机' }],
+    boundary: '独立于 pi 原生脚本扩展目录，只有组件投影进入内核。',
+    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
   },
 }
 
@@ -1241,12 +1241,12 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     rules: ['兼容上游脚本扩展生态。'],
     sources: [{ path: 'src/host/kernel/pi-session-factory.ts', symbol: 'DefaultResourceLoader' }],
   },
-  'flow.hooks.extensions.native>flow.hooks.extensions.plugins': {
-    title: '内核原生扩展目录 → 本地插件分发层（规划）',
-    kind: '规划接管包分发',
-    contract: '规划将本地插件包作为静态打包分发层，复用技能座与 MCP 座装载而不自研运行时。',
-    rules: ['当前暂缓实施。'],
-    sources: [{ path: 'docs/计划/插件座实现.md', symbol: '目标与动机' }],
+  'flow.hooks.assembly>flow.hooks.extensions.plugins': {
+    title: 'Host 装配 → 插件组件提供者',
+    kind: '装配插件组件',
+    contract: 'Host 将启用插件的技能根与 MCP 定义供给既有能力座，独立于原生扩展目录。',
+    rules: ['不加载第三方进程钩子。'],
+    sources: [{ path: 'src/host/host-main.ts', symbol: 'setPluginProvider' }],
   },
 
   // 5b. flowHooksCode
@@ -1313,12 +1313,12 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     rules: ['仅屏蔽静态技能发现。'],
     sources: [{ path: 'src/host/kernel/pi-session-factory.ts', symbol: 'DefaultResourceLoader' }],
   },
-  'flow.hooksCode.nativeExt>flow.hooksCode.plugins': {
-    title: '.pi/extensions → 本地插件分发层（规划）',
-    kind: '规划静态包分发',
-    contract: '未来以静态 manifest 分发复用既有技能与 MCP 底座。',
-    rules: ['暂缓实施。'],
-    sources: [{ path: 'docs/计划/插件座实现.md', symbol: '目标与动机' }],
+  'flow.hooksCode.factory>flow.hooksCode.plugins': {
+    title: 'Host 会话装配 → PluginStore 投影',
+    kind: '插件组件提供者',
+    contract: 'SkillStore/McpConfigStore 在会话装配时消费 Host 统一提供的插件组件。',
+    rules: ['能力座不重复安装或缓存插件包。'],
+    sources: [{ path: 'src/host/host-main.ts', symbol: 'setPluginProvider' }],
   },
 }
 
@@ -1433,12 +1433,12 @@ export const capabilitiesHooksViews: Record<
     status: 'partial',
     showStatus: false,
     verifiedAt: '2026-11-26',
-    summary: '会话惰性装配中心按三层挂载：上层官方内联扩展事件（水位/提示/压缩/嵌套审批）、中层公开链式包裹（审批/结算/取消/观测）、下层原生扩展目录与规划中的静态插件分发层。',
+    summary: '会话惰性装配中心挂载官方内联扩展与公开链式包裹；原生扩展目录和 Host 插件组件提供者分别供给能力。',
     responsibilities: [
       '全部宿主干预沿 pi 官方事件与链式包裹接入，不魔改上游源码也不覆盖原链。',
-      '坚持不自研插件运行时，本地插件仅规划为静态打包分发复用既有能力座。',
+      '插件以标准组件分发复用技能/MCP/面板宿主，不另建私有代码运行时。',
     ],
-    boundary: '本地插件分发层（决定 37）暂缓实施；原生扩展目录默认开启但无图形管理面。',
+    boundary: '插件管理已实现；pi 原生脚本扩展目录保持开启，尚无专属图形管理面。',
     comparisons: [
       {
         repo: 'deepseek-harness',
@@ -1448,7 +1448,7 @@ export const capabilitiesHooksViews: Record<
       {
         repo: 'zcode',
         approach: '提供 7 类进程级外部命令钩子（带匹配器、60 秒超时、工作区信任审查与审批双应答竞速），并用三路径清单打包分发技能与 MCP。',
-        diff: 'Cogent 当前无第三方进程钩子场景，刻意不建外部子进程钩子引擎，全部留在进程内；规划中的本地插件分发层直接对标其三路径清单与原子缓存形态。',
+        diff: 'Cogent 复用内核进程内钩子，插件分发采用标准入口与三类兼容清单、原子缓存及来源信任，不加载插件进程钩子。',
       },
     ],
     sources: [
@@ -1465,7 +1465,7 @@ export const capabilitiesHooksViews: Record<
     status: 'partial',
     showStatus: false,
     verifiedAt: '2026-11-26',
-    summary: '展示 createPiSession 装配的三大泳道：cogent-hooks + file-references 内联扩展、四路公开 Agent 链式包裹、以及 MCP / 原生 .pi/extensions / 规划插件层。',
+    summary: '展示内联扩展、公开 Agent 链式包裹、MCP/原生扩展目录和 Host 插件投影的独立供给链路。',
     responsibilities: ['明确区分哪些挂在 extensionFactories，哪些作为公开属性链式包裹。'],
     boundary: 'SessionInspector 物理留驻厂商回调，不迁入缺少 model 上下文的扩展事件。',
     sources: [

@@ -373,7 +373,7 @@ export class SessionInspector {
       'tool.started',
       `工具 · ${toolName}`,
       undefined,
-      [{ name: '调用参数', format: 'json', content: safeStringify(args) }]
+      [{ name: '调用参数', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { omitted: '页面工具参数仅记录名称，选区正文不入 inspect' } : args) }]
     )
   }
 
@@ -385,7 +385,7 @@ export class SessionInspector {
         { label: '结果', value: isError ? '错误' : '正常' },
         ...(durationMs !== undefined ? [{ label: '耗时', value: `${durationMs} ms` }] : [])
       ],
-      [{ name: '执行结果', format: 'json', content: safeStringify(result) }]
+      [{ name: '执行结果', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { isError, omitted: '页面工具内容不入 inspect' } : result) }]
     )
   }
 
@@ -442,6 +442,8 @@ export class SessionInspector {
     name: string
     trigger: 'tool' | 'explicit'
     origin: string
+    /** 插件技能：来源插件安装身份（观测归因，不记正文） */
+    pluginId?: string
     truncated?: boolean
     resourceCount?: number
   }): void {
@@ -451,13 +453,17 @@ export class SessionInspector {
       `技能加载 · ${info.name}`,
       [
         { label: '触发', value: triggerLabel },
-        { label: '来源', value: info.origin },
+        { label: '来源', value: info.pluginId !== undefined ? `插件 ${info.pluginId}` : info.origin },
         ...(info.resourceCount !== undefined && info.resourceCount > 0
           ? [{ label: '附带文件', value: `${info.resourceCount} 个` }]
           : []),
         ...(info.truncated === true ? [{ label: '截断', value: '已截断至 100KB' }] : [])
       ]
     )
+  }
+
+  mcpAppEvent(kind: 'mcpApps.opened' | 'mcpApps.closed' | 'mcpApps.toolCall' | 'mcpApps.pageToolCall' | 'document.imported', metadata: Record<string, string | number>): void {
+    this.record(kind, kind, Object.entries(metadata).map(([label, value]) => ({ label, value: String(value).slice(0, 256) })))
   }
 
   // ———— 读取（inspect.entries / inspect.entry 的后端）————

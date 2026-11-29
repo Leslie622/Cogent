@@ -17,6 +17,7 @@ import { ArchivedChatsSection } from './ArchivedChatsSection'
 import { StorageSection } from './StorageSection'
 import { McpSection } from './McpSection'
 import { SkillSection } from './SkillSection'
+import { PluginsSection } from './PluginsSection'
 import { findSettingsItem } from './data'
 import { useSettingsStore, type SettingsSectionId } from '@/stores/settings'
 import { BackToSearchResultsButton, SettingsSearchBox } from './search/SettingsSearchBox'
@@ -32,6 +33,7 @@ const SECTIONS: Partial<Record<SettingsSectionId, ComponentType>> = {
   storage: StorageSection,
   connections: McpSection,
   skills: SkillSection,
+  plugins: PluginsSection,
 }
 
 export function SettingsMain({ sidebarCollapsed = false }: { sidebarCollapsed?: boolean }) {

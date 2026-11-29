@@ -1,0 +1,55 @@
+/** 使用真实子进程验证并发、超时与排空；避免只测队列内部实现。 */
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { OfficeRuntimeOwner } from '../../../src/host/runtime/office-runtime-owner'
+const cleanup: Array<() => Promise<void>> = []
+afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose() })
+function fixture(timeoutMs = 5000) {
+  const root = mkdtempSync(join(tmpdir(), 'cogent-office-owner-'))
+  const worker = join(root, 'worker.mjs')
+  writeFileSync(worker, `import {createInterface} from 'node:readline';import {basename} from 'node:path';createInterface({input:process.stdin}).on('line',line=>{const frame=JSON.parse(line);setTimeout(()=>{process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{outputDir:frame.params.outputDir,files:[],backend:'javascript',warnings:[]}})+'\\n')},Number(basename(frame.params.input.path).split('.')[0]))})`)
+  const owner = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker, concurrency: 1, defaultTimeoutMs: timeoutMs })
+  cleanup.push(async () => { await owner.dispose(); rmSync(root, { recursive: true, force: true }) })
+  return Object.assign(owner, { input: (delay: number) => { const path = join(root, `${delay}.txt`); writeFileSync(path, 'fixture'); return { path } } })
+}
+describe('OfficeRuntimeOwner', () => {
+  it('预先取消和队列中取消都会结束 Promise，槽位在进程退出后释放', async () => {
+    const owner = fixture()
+    const controller = new AbortController(); controller.abort()
+    await expect(owner.convert(owner.input(1), 'txt', controller.signal)).rejects.toThrow()
+    const first = owner.convert(owner.input(300), 'txt')
+    const waiting = new AbortController()
+    const queued = owner.convert(owner.input(1), 'txt', waiting.signal)
+    const rejected = expect(queued).rejects.toThrow()
+    waiting.abort(); await rejected; await first
+    expect(owner.status()).toMatchObject({ busy: 0, queued: 0 })
+  })
+  it('运行超时回收 worker；后续作业可继续使用槽位', async () => {
+    const owner = fixture(1500)
+    await expect(owner.convert(owner.input(60000), 'txt')).rejects.toThrow('超时')
+    await expect(owner.convert(owner.input(1), 'txt')).resolves.toMatchObject({ files: [] })
+  })
+  it('关闭运行时时在途和排队调用均被拒绝，没有悬挂 Promise', async () => {
+    const owner = fixture()
+    const one = owner.convert(owner.input(60000), 'txt'), two = owner.convert(owner.input(1), 'txt')
+    const rejected = Promise.all([expect(one).rejects.toThrow(), expect(two).rejects.toThrow()])
+    await owner.dispose(); await rejected
+    expect(owner.status()).toMatchObject({ busy: 0, queued: 0 })
+  })
+  it('取消作业会连同 worker 拉起的孙进程一起结束', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-office-tree-')), worker = join(root, 'worker.mjs'), marker = join(root, 'grandchild.pid')
+    writeFileSync(worker, `import {spawn} from 'node:child_process';import {writeFileSync} from 'node:fs';const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});writeFileSync(${JSON.stringify(marker)},String(child.pid));setInterval(()=>{},1000);`)
+    const owner = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker })
+    cleanup.push(async () => { await owner.dispose(); rmSync(root, { recursive: true, force: true }) })
+    const controller = new AbortController()
+    const job = owner.capabilities(controller.signal), rejected = expect(job).rejects.toThrow('Aborted')
+    const deadline = Date.now() + 5000
+    while (!existsSync(marker) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    expect(existsSync(marker)).toBe(true)
+    const pid = Number(readFileSync(marker, 'utf8'))
+    controller.abort(); await rejected
+    expect(() => process.kill(pid, 0)).toThrow()
+  })
+})

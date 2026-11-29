@@ -18,7 +18,7 @@
  */
 import { beginHistory, cancelHistory, finishHistory } from './hydration'
 import { create } from 'zustand'
-import type { ChatMessage, PermissionMode } from '@/env.d'
+import type { ChatMessage, PermissionMode, SubmittedSkillRef } from '@/env.d'
 import { useHomeStore } from '@/stores/home'
 import { disposeWorkspaceScope } from '@/features/workspace/runtime'
 import { useProjectStore } from '@/stores/project'
@@ -324,7 +324,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
   },
 
-  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills = [], command, mcpResources = [], mcpPrompts = []) => {
+  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = []) => {
     // 会话物化条件：**新聊天视图态优先于 activeSessionId**。
     // startNewChat 只翻视图态不清 activeSessionId —— 只看 id 会把"新聊天"里的
     // 首条消息落进残留的旧会话（权限暂存位随之被绕过：新聊天切自主，发消息后
@@ -351,7 +351,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       content: text,
       ...(attachments.length > 0 && { attachments }),
       ...(directories.length > 0 && { directories }),
-      ...(skills.length > 0 && { skills: skills.map((name) => ({ name })) }),
+      ...(skills.length > 0 && { skills }),
       ...(command !== undefined && { command }),
       timestamp: Date.now()
     }

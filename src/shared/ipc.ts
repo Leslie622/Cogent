@@ -7,6 +7,10 @@
  */
 
 export const IPC = {
+  runtimeToolchainStatus: 'runtimeToolchain:status',
+  runtimeToolchainImport: 'runtimeToolchain:import',
+  runtimeToolchainExport: 'runtimeToolchain:export',
+  runtimeToolchainDownload: 'runtimeToolchain:download',
   filesAction: 'files:action',
   filesConfigureEditor: 'files:configure-editor',
   attachmentsPick: 'attachments:pick',
@@ -19,6 +23,23 @@ export const IPC = {
   skillsExport: 'skills:export',
   /** renderer → main：经 Host 核验后在系统文件管理器打开技能目录 */
   skillsReveal: 'skills:reveal',
+  /** renderer → main：选择插件目录或 .zip 安装（路径不经 renderer，main 弹窗后直调 Host plugins.install） */
+  pluginsInstall: 'plugins:install',
+  /** renderer → main：经 Host 核验后在系统文件管理器打开插件目录 */
+  pluginsReveal: 'plugins:reveal',
+  /** MCP Apps 宿主专属通道（插件座 §5.3）：全部经 handleTrusted 校验窗口角色与文档代次，
+   * Main 独占 token / generation 并转 Host；沙箱代理只拿 sandboxUrl */
+  mcpAppsPrepare: 'mcp-apps:prepare',
+  mcpAppsCancel: 'mcp-apps:cancel',
+  mcpAppsClose: 'mcp-apps:close',
+  mcpAppsCallTool: 'mcp-apps:call-tool',
+  mcpAppsReadResource: 'mcp-apps:read-resource',
+  mcpAppsCapture: 'mcp-apps:capture',
+  mcpAppsPageToolsSync: 'mcp-apps:page-tools-sync',
+  mcpAppsPageToolRespond: 'mcp-apps:page-tool-respond',
+  mcpAppsBindDraft: 'mcp-apps:bind-draft',
+  /** main → renderer：引擎 mcpApps.* 事件按实例归属窗口定向转发（载荷 = protocol RpcEvent） */
+  mcpAppsEvent: 'mcp-apps:event',
   /** renderer → main：查询 Agent 引擎服务连接状态 */
   appStatus: 'app:status',
   appRestart: 'app:restart',
@@ -94,6 +115,29 @@ export const IPC = {
   /** main → renderer：最大化状态变化（payload: boolean isMaximized） */
   windowState: 'window:state-changed'
 } as const
+
+/** MCP Apps 面板实例（renderer 侧只拿这些；token/generation 留在 Main） */
+export interface McpAppsOpenPanel {
+  initialToolInput?: Record<string, unknown>
+  initialToolResult?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }
+  instanceId: string
+  generation: number
+  sandboxId: string
+  /** cogent-sandbox://shell-<sandboxId>/index.html（外层代理壳） */
+  sandboxUrl: string
+  resourceUri: string
+  serverName: string
+  protocolVersion: string
+  hostCapabilities: { experimental: Record<string, object> }
+}
+
+export interface McpAppsPageTool {
+  name: string
+  title?: string
+  description?: string
+  inputSchema: Record<string, unknown>
+  annotations?: Record<string, unknown>
+}
 
 /** 存储根顶层条目（storage:usage 响荷）：目录条目的 bytes = 递归累计 */
 export interface StorageUsageEntry {

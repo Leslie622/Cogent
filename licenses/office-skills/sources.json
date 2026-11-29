@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/postcheck.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "eda55026c1472225ff5fabc9b5d3cbf1d9b1d4659abe3b31c579f4c94edfbb00",
+      "destination": "src/plugins/office/skills/docx/scripts/postcheck.py",
+      "license": "Apache-2.0",
+      "changes": "Dedicated cogent-python command examples and attribution; no bundled fonts or binaries."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/toc_validate.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6ee7b15ff006c4a913adb038d3f94f90515972682d7cabbb0885c1a5f3e68163",
+      "destination": "src/plugins/office/skills/pdf/scripts/toc_validate.py",
+      "license": "Apache-2.0",
+      "changes": "Dedicated cogent-python command examples and attribution; no bundled fonts or binaries."
+    }
+  ],
+  "notes": "Scoped LICENSE.txt and repository LICENSE are Apache-2.0. Upstream SKILL frontmatter says Proprietary inconsistently; no upstream SKILL.md is copied. Cogent guides are rewritten for its own tools."
+}

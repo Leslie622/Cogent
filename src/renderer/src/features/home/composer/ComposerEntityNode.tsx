@@ -12,7 +12,7 @@ import {
   type SerializedLexicalNode,
   type Spread
 } from 'lexical'
-import { IconDatabase, IconPlug, IconTerminal2, IconWand } from '@tabler/icons-react'
+import { IconDatabase, IconPlug, IconQuote, IconTerminal2, IconWand } from '@tabler/icons-react'
 import { cn } from '@/lib/utils'
 import { composerEntityText, ENTITY_SENTINEL, type ComposerEntity } from './types'
 
@@ -38,12 +38,12 @@ export function EntityChip({
         className
       )}
     >
-      {kind === 'mcp-resource' ? <IconDatabase className="size-3.5 shrink-0" /> : kind === 'mcp-prompt' ? <IconPlug className="size-3.5 shrink-0" /> : isSkill ? (
+      {kind === 'context-ref' ? <IconQuote className="size-3.5 shrink-0" /> : kind === 'mcp-resource' ? <IconDatabase className="size-3.5 shrink-0" /> : kind === 'mcp-prompt' ? <IconPlug className="size-3.5 shrink-0" /> : isSkill ? (
         <IconWand className="size-3.5 shrink-0 stroke-[2]" />
       ) : (
         <IconTerminal2 className="size-3.5 shrink-0 stroke-[2]" />
       )}
-      <span>{isSkill ? name : kind === 'mcp-resource' ? `@${name}` : kind === 'mcp-prompt' ? `/mcp:${name}` : `/${name}`}</span>
+      <span>{isSkill || kind === 'context-ref' ? name : kind === 'mcp-resource' ? `@${name}` : kind === 'mcp-prompt' ? `/mcp:${name}` : `/${name}`}</span>
     </span>
   )
 }
@@ -87,7 +87,7 @@ export class ComposerEntityNode extends DecoratorNode<ReactElement> {
     const span = document.createElement('span')
     span.className = 'inline-block mx-0.5 align-baseline'
     span.setAttribute('data-lexical-entity', this.__entity.kind)
-    span.setAttribute('data-lexical-entity-name', this.__entity.name)
+    span.setAttribute('data-lexical-entity-name', this.__entity.kind === 'context-ref' ? this.__entity.label : this.__entity.name)
     return span
   }
 
@@ -123,7 +123,7 @@ export class ComposerEntityNode extends DecoratorNode<ReactElement> {
 
   decorate(): ReactElement {
     const entity = this.__entity
-    return <EntityChip kind={entity.kind} name={entity.kind === 'mcp-resource' || entity.kind === 'mcp-prompt' ? `${entity.server}:${entity.name}` : entity.name} />
+    return <EntityChip kind={entity.kind} name={entity.kind === 'context-ref' ? entity.label : entity.kind === 'mcp-resource' || entity.kind === 'mcp-prompt' ? `${entity.server}:${entity.name}` : entity.name} />
   }
 }
 

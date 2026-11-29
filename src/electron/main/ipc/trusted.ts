@@ -49,6 +49,11 @@ export function registerTrustedContents(contents: WebContents, role: Role, docum
   contents.on('render-process-gone', () => { identity.generation++ })
   contents.once('destroyed', () => identities.delete(contents))
 }
+/** 当前文档代次（IPC 载荷携带的 docGen 必须与此一致才代表活文档；MCP Apps 实例绑定用它） */
+export function documentGeneration(contents: WebContents): number {
+  return identities.get(contents)?.generation ?? -1
+}
+
 export function captureCaller(event: IpcMainInvokeEvent, roles: readonly Role[]): () => void {
   const identity = identities.get(event.sender)
   const frame = event.senderFrame

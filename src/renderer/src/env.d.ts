@@ -24,6 +24,7 @@ import type { OutputMethods, TurnOutputs } from '@shared/outputs'
 import type { ChangeMethods, TurnChangesSummary } from '@shared/changes'
 import type { FileViewMethods } from '@shared/file-views'
 import type { RendererSettingsPatch } from '@shared/ipc'
+import type { McpAppsOpenPanel, McpAppsPageTool } from '@shared/ipc'
 import type { BrowserMethods, BrowserEvent } from '@shared/browser'
 import type { SessionSearchMethods } from '@shared/session-search'
 type SearchParams = { [K in keyof SessionSearchMethods]: SessionSearchMethods[K]['params'] }
@@ -71,6 +72,30 @@ declare global {
         cwd?: string
         name: string
       }) => Promise<{ ok: true }>
+      /** 选择插件目录或 .zip 安装（主进程弹窗选源后直调 Host） */
+      installPlugin: (params: { kind: 'directory' | 'zip' }) => Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; mcpServers: string[]; diagnostics: PluginDiagnostic[] }>
+      /** 经 Host 核验路径后在系统文件管理器中打开插件目录 */
+      revealPluginDir: (params: { pluginId: string; cwd?: string }) => Promise<{ ok: true }>
+      /** MCP Apps 宿主（插件座 §5.3）：prepare 由 Main 校验窗口/文档代次并独占 token；其余按 instanceId 定向 */
+      mcpApps: {
+        capture: (params: { instanceId: string; rect: { x: number; y: number; width: number; height: number } }) => Promise<{ data: string; mimeType: 'image/png' }>
+        cancel: (params: { instanceId: string; requestId: string }) => Promise<{ ok: true }>
+        prepare: (params: { projectId?: string; sessionId: string; serverName: string; resourceUri: string; launchMode: 'tool-result' | 'surface' | 'file-route'; pluginId?: string; surfaceId?: string; fileLeaseId?: string; toolInput?: Record<string, unknown> }) => Promise<McpAppsOpenPanel>
+        close: (params: { instanceId: string; reason?: 'tab-close' | 'reload' | 'disable' | 'rebind' | 'host-shutdown' }) => Promise<{ ok: true }>
+;
+        bindDraft: (params: { instanceId: string; sessionId: string }) => Promise<{ ok: true; generation: number }>
+        callTool: (params: { instanceId: string; toolName: string; args: Record<string, unknown>; requestId?: string }) => Promise<{ content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }>
+        readResource: (params: { instanceId: string; uri: string }) => Promise<{ contents: Array<{ uri: string; mimeType?: string; text?: string; blob?: string }> }>
+        pageToolsSync: (params: { instanceId: string; tools: McpAppsPageTool[] }) => Promise<{ ok: true }>
+        pageToolRespond: (params: { instanceId: string; requestId: string; result?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }; error?: string }) => Promise<{ ok: true }>
+        onEvent: (callback: (event: { method: string; params: Record<string, unknown>; sequence?: number }) => void) => () => void
+      }
+      runtimeToolchain: {
+        status: () => Promise<import('@shared/runtime-toolchain').RuntimeToolchainStatus>
+        importArchive: () => Promise<{ canceled: boolean; status?: import('@shared/runtime-toolchain').RuntimeToolchainStatus }>
+        exportArchive: () => Promise<{ canceled: boolean }>
+        download: (params: { url: string; sha256: string }) => Promise<import('@shared/runtime-toolchain').RuntimeToolchainStatus>
+      }
       /** 查询 Agent 引擎服务连接状态（诊断） */
       restartHost: () => Promise<unknown>
       getStatus: () => Promise<{
@@ -205,6 +230,12 @@ export type EngineMethod =
   | 'skills.save'
   | 'skills.delete'
   | 'skills.setEnabled'
+  | 'plugins.list'
+  | 'plugins.read'
+  | 'plugins.setEnabled'
+  | 'plugins.uninstall'
+  | 'plugins.refreshDevDir'
+  | 'plugins.trust.decide'
 
 /**
  * 会话级偏好文件形状（与 shared/ipc.ts SettingsFile 镜像；preload 侧同源导出）。
@@ -321,7 +352,7 @@ export interface EngineMethodParams extends DefaultsParams, AttachmentParams, Fi
     attachmentIds?: string[]
     inputId?: string
     directories?: DirectoryRef[]
-    skills?: string[]
+    skills?: Array<string | SubmittedSkillRef>
     mcpResources?: McpResourceRef[]
     mcpPrompts?: McpPromptRef[]
     command?: { name: 'init' }
@@ -340,6 +371,12 @@ export interface EngineMethodParams extends DefaultsParams, AttachmentParams, Fi
   'inspect.entry': { sessionId: string; seq: number }
   'skills.list': { cwd?: string }
   'skills.read': { scope: SkillScope; name: string; cwd?: string }
+  'plugins.list': { cwd?: string; projectId?: string }
+  'plugins.read': { pluginId: string; cwd?: string; projectId?: string }
+  'plugins.setEnabled': { pluginId: string; scope: 'user' | 'project'; cwd?: string; value: 'enabled' | 'disabled' | 'inherit' }
+  'plugins.uninstall': { pluginId: string; deleteData?: boolean }
+  'plugins.refreshDevDir': { cwd?: string }
+  'plugins.trust.decide': { projectId: string; cwd: string; pluginId: string; snapshotSha256: string; decision: 'trust' | 'reject' }
   'skills.save': {
     scope: 'user' | 'project'
     name: string
@@ -407,13 +444,67 @@ export interface EngineMethodResult extends DefaultsResults, AttachmentResults, 
   'skills.save': { ok: true }
   'skills.delete': { ok: true }
   'skills.setEnabled': { ok: true }
+  'plugins.list': PluginListResult
+  'plugins.read': PluginDetail
+  'plugins.setEnabled': { ok: true }
+  'plugins.uninstall': { ok: true }
+  'plugins.refreshDevDir': { ok: true }
+  'plugins.trust.decide': { ok: true }
 }
 
 /** 技能定义所在作用域（与 protocol SkillScope 镜像） */
 export type SkillScope = 'user' | 'project' | 'bundled'
 
-/** 技能发现来源类别（与 protocol SkillOrigin 镜像） */
-export type SkillOrigin = 'cogent' | 'agents' | 'claude' | 'custom' | 'bundled'
+/** 技能发现来源类别（与 protocol SkillOrigin 镜像；plugin = 插件座第 2 级） */
+export type SkillOrigin = 'cogent' | 'agents' | 'claude' | 'custom' | 'bundled' | 'plugin'
+
+/** 用户消息显式携带的技能引用（与 protocol SubmittedSkillRef 镜像；旧转录只有 name） */
+export interface SubmittedSkillRef {
+  name: string
+  pluginId?: string
+  ref?: string
+}
+
+/** 插件座类型（与 protocol plugins.ts 镜像；插件座 §4.2 身份分离） */
+export type PluginSourceKind = 'bundled' | 'local' | 'dev'
+export type PluginManifestFormat = 'agent-plugins-1.0' | 'claude-compat' | 'codex-compat' | 'zcode-compat'
+export interface PluginDiagnostic {
+  level: 'error' | 'warn'
+  component?: 'manifest' | 'skills' | 'mcp' | 'surface' | 'storage'
+  code: string
+  message: string
+}
+export interface PluginSkillComponent { name: string; qualifiedRef: string; dir: string }
+export interface PluginMcpComponent { serverKey: string; registeredName: string; isolation: 'global' | 'workspace'; detail: string }
+export interface PluginSurface { id: string; title: string; serverName: string; resourceUri: string; extensions?: string[] }
+export interface PluginDescriptor {
+  pluginId: string
+  sourceKind: PluginSourceKind
+  manifestFormat: PluginManifestFormat
+  name: string
+  version?: string
+  description?: string
+  author?: string
+  license?: string
+  storageKey?: string
+  root: string
+  dataDir: string
+  skills: PluginSkillComponent[]
+  mcpServers: PluginMcpComponent[]
+  surfaces: PluginSurface[]
+  diagnostics: PluginDiagnostic[]
+  enabled: boolean
+  userDisabled: boolean
+  override?: boolean
+  /** 当前项目尚未受信的插件 MCP（dev 来源需项目显式审阅） */
+  pendingTrust?: { snapshotSha256: string; servers: Array<{ name: string; type: 'stdio' | 'http' | 'sse'; detail: string; envKeys: string[]; headerKeys: string[] }> }
+  builtin: boolean
+  uninstallable: boolean
+}
+export interface PluginListResult { plugins: PluginDescriptor[]; errors: string[] }
+export interface PluginDetail extends PluginDescriptor {
+  mcpDefs: Array<{ serverKey: string; registeredName: string; def: McpServerDef }>
+}
 
 /** 技能单条诊断（与 protocol SkillDiagnosticItem 镜像） */
 export interface SkillDiagnosticItem {
@@ -439,6 +530,9 @@ export interface SkillSummary {
   unsupportedRuntime?: 'context-fork'
   resourceCount?: number
   readonly?: boolean
+  /** 插件技能：来源插件安装身份与限定引用（agent.submit.skills / skill 工具精确寻址） */
+  pluginId?: string
+  qualifiedRef?: string
   enabled: boolean
   userDisabled: boolean
   /** 项目级状态文件对本名的显式覆盖（缺省 = 无覆盖） */
@@ -465,6 +559,7 @@ type EngineEventBody =
   | { method: 'host.disconnected'; params: { message: string } }
   | { method: 'session.defaultsChanged'; params: SessionDefaults }
   | { method: 'providers.custom.changed'; params: Record<string, never> }
+  | { method: 'plugins.changed'; params: { reason: 'install' | 'uninstall' | 'enabled' | 'disabled' | 'refresh' | 'trust'; pluginId?: string } }
   | { method: 'fileViews.directoryChanged'; params: { contextId: string; directoryId: string; generation: number; error?: string } }
   | { method: 'message.source'; params: { sessionId: string; turnId: string; role: 'user' | 'assistant'; sourceId: string } }
   | { method: 'outputs.updated'; params: TurnOutputs }
@@ -586,6 +681,11 @@ export type InspectEntryKind =
   | 'approval.asked'
   | 'approval.decided'
   | 'skill.loaded'
+  | 'mcpApps.opened'
+  | 'mcpApps.closed'
+  | 'mcpApps.toolCall'
+  | 'mcpApps.pageToolCall'
+  | 'document.imported'
   | 'title.started'
   | 'title.finished'
 
@@ -613,7 +713,7 @@ export interface ChatMessage {
   fileContext?: FileContext
   attachments?: AttachmentRef[]
   directories?: DirectoryRef[]
-  skills?: Array<{ name: string }>
+  skills?: SubmittedSkillRef[]
   command?: { name: 'init' }
   id: string
   role: 'user' | 'assistant' | 'compaction'

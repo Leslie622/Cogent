@@ -174,7 +174,7 @@ model {
         ui = component '设置页管理、导入导出与两道校验' { technology '用户/项目切换 · 目录/ZIP 导入 · 名称 64 / 描述 1024' }
         store = component '无损原子写盘与两级启停文件' { technology '合并保留扩展头信息 · 记禁用与覆盖表' }
       }
-      discover = component '2. 七级多源活扫与祖先合并' { technology 'bundled 垫底 · .claude/.agents · 向上扫至 .git' }
+      discover = component '2. 七级多源活扫与祖先合并' { technology 'bundled/插件 · 生态目录 · 祖先至 .git' }
       budget = component '3. 清单预算三级降级' { technology '20K 预算 / 250 字截断 · 超限纯 names-only' }
       refresh = component '4. 分段增量热刷新' { technology '关闭内核静态扫描 · 变更才打补丁' }
       consume = system '5. 双路统一执行加载与变量替换' {
@@ -224,10 +224,10 @@ model {
         cancel = component '请求取消守卫' { technology '请求前后双检取消信号 · 入网前收口' }
         observe = component '流量观测与附件守卫' { technology '核查附件额度 · 尽力落盘不炸对话' }
       }
-      extensions = system '4. 外部扩展与插件预留' {
-        technology '原生目录与静态包规划'
+      extensions = system '4. 外部扩展与插件分发' {
+        technology '原生目录与标准组件分发'
         native = component '内核原生扩展目录' { technology '默认发现用户与项目脚本扩展' }
-        plugins = component '本地插件分发层' { technology '规划三路径清单 · 复用技能与 MCP 座' }
+        plugins = component '本地插件分发层' { technology '四路清单 · 复用技能与 MCP 座' }
       }
 
       assembly -[call]-> extHooks.turn '挂载内联扩展'
@@ -237,7 +237,7 @@ model {
       wrappers.approval -[call]-> wrappers.cancel '包裹请求准备链'
       wrappers.cancel -[call]-> wrappers.observe '挂载流量观测'
       assembly -[call]-> extensions.native '默认发现原生扩展'
-      extensions.native -[call]-> extensions.plugins '规划接管包分发' { #planned }
+      assembly -[configuration]-> extensions.plugins '装配插件组件'
     }
 
     // 5b. 钩子与扩展机制（源码调用图）
@@ -254,7 +254,7 @@ model {
 
       mcpExt = component 'createCogentMcpExtension · bindExtensions' { technology 'mode: rpc · 回合热同步' }
       nativeExt = component '.pi/extensions (jiti)' { technology 'DefaultResourceLoader 原生发现' }
-      plugins = component '本地插件分发层（决定 37）' { technology 'manifest 三路径回退 · 暂缓实施' }
+      plugins = component '本地插件分发层（决定 37）' { technology 'PluginStore · 技能/MCP 投影' }
 
       factory -[call]-> turnHook 'extensionFactories'
       turnHook -[call]-> ctxHook '同一内联扩展'
@@ -265,7 +265,7 @@ model {
       cancelWrap -[call]-> inspector '厂商三回调'
       factory -[call]-> mcpExt '可选挂载 MCP 扩展'
       mcpExt -[call]-> nativeExt '共存原生扩展目录'
-      nativeExt -[call]-> plugins '规划静态包分发' { #planned }
+      factory -[configuration]-> plugins '插件投影'
     }
 
     // 6a. 上下文工程与压缩转录（逻辑版：范本，保持不动）

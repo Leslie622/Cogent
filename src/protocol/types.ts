@@ -1,4 +1,6 @@
 import type { McpMethods, McpEvents, McpResourceRef, McpPromptRef } from './mcp'
+import type { PluginEvents, PluginInstallParams, PluginInstallResult, PluginMethods, PluginSetEnabledParams, PluginTrustDecideParams, PluginUninstallParams, PluginRevealResult, PluginListResult, PluginDetail } from './plugins'
+import type { McpAppsEvents, McpAppsMethods, McpAppsBindDraftParams, McpAppsBindDraftResult, McpAppsCloseParams, McpAppsPageToolRespondParams, McpAppsPageToolsSyncParams, McpAppsPrepareParams, McpAppsPrepareResult, McpAppsReadResourceParams, McpAppsReadResourceResult, McpAppsCallToolParams } from './mcp-apps'
 /**
  * Cogent Agent 服务协议 —— 对外契约，跨项目复用边界。
  *
@@ -236,8 +238,14 @@ export interface ToolCallRecord {
  * 工具循环落地 —— 段化投影，见 run.completed.messages 注释）；
  * 完整块结构化（phase/签名透传等）仍是路线第 1 项，届时继续以 optional 字段扩展。
  */
+/**
+ * 用户消息显式携带的技能实体。旧转录只有 `{ name }`（短名按 7 级优先级解析，无损回放）；
+ * 插件技能可带 pluginId / 限定引用 ref = `<pluginId>:<name>`（插件座 §4.2，精确命中目标插件技能）。
+ */
 export interface SubmittedSkillRef {
   name: string
+  pluginId?: string
+  ref?: string
 }
 
 export interface SubmittedCommandRef {
@@ -868,6 +876,8 @@ export interface ProvidersCustomSyncResult {
 
 // MCP 独立契约保持原出口，协议运行时仍为零依赖。
 export type * from './mcp'
+export type * from './plugins'
+export * from './mcp-apps'
 
 // ———— 技能座（docs/模块/技能座.md & docs/计划/技能座升级实现.md）————
 //
@@ -879,8 +889,8 @@ export type * from './mcp'
 /** 技能定义所在作用域（user = 用户级、project = 项目级、bundled = 内置只读层） */
 export type SkillScope = 'user' | 'project' | 'bundled'
 
-/** 技能发现来源：自有目录 / 生态兼容目录（.agents / .claude）/ 自定义额外目录 / 随包内置 */
-export type SkillOrigin = 'cogent' | 'agents' | 'claude' | 'custom' | 'bundled'
+/** 技能发现来源：自有目录 / 生态兼容目录（.agents / .claude）/ 自定义额外目录 / 随包内置 / 插件（第 2 级） */
+export type SkillOrigin = 'cogent' | 'agents' | 'claude' | 'custom' | 'bundled' | 'plugin'
 
 /** 技能单条诊断级别（warning = 仍可用但有规范或覆盖提示；error = 加载失败不可启用） */
 export type SkillDiagnosticSeverity = 'warning' | 'error'
@@ -916,8 +926,12 @@ export interface SkillSummary {
   unsupportedRuntime?: 'context-fork'
   /** 同级附属文件数量（scripts/references/assets 等，不含 SKILL.md 本身） */
   resourceCount?: number
-  /** 是否只读来源（eco / custom / bundled 不可在 UI 编辑或删除） */
+  /** 是否只读来源（eco / custom / bundled / plugin 不可在 UI 编辑或删除） */
   readonly?: boolean
+  /** 插件技能：来源插件安装身份（bundled:<name> | local:<name> | dev:<rootHash8>:<name>） */
+  pluginId?: string
+  /** 插件技能：限定引用 `<pluginId>:<name>`，供 agent.submit.skills / skill 工具精确寻址 */
+  qualifiedRef?: string
   /** 两级启停求值后的生效值（清单注入与工具加载按此过滤；invalid=true 时恒为 false） */
   enabled: boolean
   /** user 级禁用名单命中（项目覆盖重新启用时 enabled=true 但此项仍为 true） */
@@ -1080,6 +1094,11 @@ export type InspectEntryKind =
   | 'approval.asked'
   | 'approval.decided'
   | 'skill.loaded'
+  | 'mcpApps.opened'
+  | 'mcpApps.closed'
+  | 'mcpApps.toolCall'
+  | 'mcpApps.pageToolCall'
+  | 'document.imported'
   | 'title.started'
   | 'title.finished'
 
@@ -1131,7 +1150,7 @@ export interface CapabilityIssueResult {
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends McpMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods {
+export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods {
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
@@ -1188,6 +1207,24 @@ export interface ProtocolMethods extends McpMethods, DefaultsMethods, Attachment
   'skills.export': { params: SkillExportParams; result: SkillWriteResult }
   /** 技能座：核验并返回技能目录真实路径（仅主进程打开文件夹前调用） */
   'skills.revealTarget': { params: SkillDeleteParams; result: SkillRevealResult }
+  /** 插件座：合并视图 / 详情 / 两级启停 / 卸载 / 开发目录刷新 / 插件 MCP 信任裁决；
+   * install 与 revealTarget 仅壳内（main/ipc/plugins.ts 经 handleTrusted 原生弹窗后直调） */
+  'plugins.list': { params: { cwd?: string; projectId?: string }; result: PluginListResult }
+  'plugins.read': { params: { pluginId: string; cwd?: string; projectId?: string }; result: PluginDetail }
+  'plugins.setEnabled': { params: PluginSetEnabledParams; result: { ok: true } }
+  'plugins.uninstall': { params: PluginUninstallParams; result: { ok: true } }
+  'plugins.refreshDevDir': { params: { cwd?: string }; result: { ok: true } }
+  'plugins.trust.decide': { params: PluginTrustDecideParams; result: { ok: true } }
+  'plugins.install': { params: PluginInstallParams; result: PluginInstallResult }
+  'plugins.revealTarget': { params: { pluginId: string; cwd?: string }; result: PluginRevealResult }
+  /** MCP Apps 宿主（docs/模块/MCPApps.md）：全部仅壳内，主窗口经 main/ipc/mcp-apps.ts 调度 */
+  'mcpApps.prepare': { params: McpAppsPrepareParams; result: McpAppsPrepareResult }
+  'mcpApps.close': { params: McpAppsCloseParams; result: { ok: true } }
+  'mcpApps.bindDraft': { params: McpAppsBindDraftParams; result: McpAppsBindDraftResult }
+  'mcpApps.callTool': { params: McpAppsCallToolParams; result: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean } }
+  'mcpApps.readResource': { params: McpAppsReadResourceParams; result: McpAppsReadResourceResult }
+  'mcpApps.pageTools.sync': { params: McpAppsPageToolsSyncParams; result: { ok: true } }
+  'mcpApps.pageTool.respond': { params: McpAppsPageToolRespondParams; result: { ok: true } }
   /** 控制台：拉会话的观测条目摘要（时间线数据源；ring 上限内全量，超出只留最近） */
   'inspect.entries': { params: InspectEntriesParams; result: InspectEntriesResult }
   /** 控制台：按 seq 拉单条详情（请求体全文 / SSE 分片 / 系统提示词…） */
@@ -1198,7 +1235,7 @@ export interface ProtocolMethods extends McpMethods, DefaultsMethods, Attachment
 
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
-export interface ProtocolEvents extends McpEvents {
+export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
   'providers.custom.changed': Record<string, never>

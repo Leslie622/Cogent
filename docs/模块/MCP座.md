@@ -7,7 +7,7 @@
 
 | 职责 | 入口与真源 |
 | --- | --- |
-| 配置、作用域、信任 | `runtime/mcp-config.ts`、`mcp-trust.ts`；Host 单写 `mcp.json` / `mcp-trust.json` |
+| 配置、作用域、信任 | `runtime/mcp-config.ts`、`mcp-trust.ts`；Host 单写 `mcp.json` / `mcp-trust.json`；[插件座](插件座.md) 经 `setPluginProvider` 投影插件 MCP（合并序 `{ ...插件, ...用户, ...项目 }`，命名空间碰撞时插件让位） |
 | 连接、状态、能力目录 | `runtime/mcp-runtime.ts` 的 `McpRuntimeManager`；Host 单实例，复用 pi-mcp `McpClient` |
 | 传输 | `runtime/mcp-transports.ts`；stdio、Streamable HTTP、Legacy SSE，关闭时回收子进程树 |
 | 会话工具桥 | `kernel/cogent-mcp-extension.ts`、`pi-session-factory.ts`；pi 扩展与 `tool_search` |
@@ -36,9 +36,13 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
 - 系统提示的 `mcp_servers` 段把 deferred 工具的目录亮给模型：按服务列工具名和描述首行，
   外部文本并成单行并转义；整段超过 4000 字符先降为只列名字，再退回服务名加数量。
   目录只让能力可见，不替模型选工具。
-- `${VAR}`、`${env:VAR}`、`${VAR:-default}`、`${workspaceFolder}`、
-  `${COGENT_PROJECT_DIR}` 只在连接瞬间单遍展开；缺失必需值报错。
+- 建连、重连、probe、`oauthAuthorized` 与 OAuth 辅助 `authDef` 共用唯一入口 `resolveMcpEntryForRuntime → { def, secrets }`，脱敏值由本次展开直接收集。
+  用户/项目 `mcp.json` 的 `${VAR}`、`${env:VAR}`、`${VAR:-default}`、`${workspaceFolder}`、
+  `${COGENT_PROJECT_DIR}` 只在连接瞬间单遍展开，缺失必需值报错；插件来源只替换 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`
+  （及格式别名），未知 `${...}` 保持字面量，`command`/`url`/`headers` 绝不展开，`cwd` 必须落在包根/数据目录内。
   stdio 默认清洗宿主敏感 env，server 显式声明的键正常注入；不改技能正文模板语义。
+- Streamable HTTP 经注入 `fetch` 包装统一走 `redirect: 'manual'`（≤ 5 跳）：同 origin 跟随并保留 headers，
+  跨 origin 凡携带配置 headers 或 `Authorization` 即拒绝；插件 MCP 信任走 `mcp-trust.json` 的 `plugin-source` 记录（见插件座）。
 - 用户配置按校验后的原定义保存，不自动迁移静态 env/header/clientSecret/URL 凭据。
   不支持 `${secret:KEY}`；旧引用明确报错并提示改用环境变量，读取不改配置；
   旧凭据文件在显式 OAuth 写入成功前保留供恢复。
@@ -71,6 +75,9 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
   保留为弃用兼容，见[附件](图片与文件附件.md)。
 
 ## 验收
+
+标准 UI 元信息、visibility 与面板工具不依赖 Cogent manifest；服务结果 `_meta` 只投递 UI，
+模型结果移除私有元信息。交互实例、专属通道和沙箱合同见 [MCP Apps](MCPApps.md)。
 
 验收：配置/变量/信任/连接池/OAuth/壳桥/交互/输入引用各有 `tests/host/runtime/mcp-*.test.ts`
 及 `tests/electron/main/` 定向回归；`tests/integration/mcp.test.ts` 与 `mcp-primitives.test.ts`

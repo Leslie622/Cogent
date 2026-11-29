@@ -83,6 +83,23 @@ export function resolveBundledSkillsPath(options: {
   return join(options.mainDir, '..', '..', 'resources', 'skills')
 }
 
+/** 随包资源根（打包态：process.resourcesPath；开发态：仓库根 resources/） */
+export function resolveResourcesDir(options: { isPackaged: boolean; resourcesPath: string; mainDir: string }): string {
+  return options.isPackaged ? options.resourcesPath : join(options.mainDir, '..', '..', 'resources')
+}
+
+/** 随包内置插件目录（插件座 M1：resources/plugins；由 Host 以 COGENT_BUNDLED_PLUGINS_DIR 发现 bundled 层） */
+export function resolveExistingBundledPluginsDir(): string | null {
+  const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'plugins')
+  return existsSync(candidate) ? candidate : null
+}
+
+/** 随包运行时资源根（Node 22 / node-tools / python overlay / libreoffice-kit 的共同父目录；插件座 §6.3） */
+export function resolveExistingRuntimeResourcesDir(): string | null {
+  const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'runtime')
+  return existsSync(candidate) ? candidate : null
+}
+
 export function resolveExistingBundledSkillsDir(): string | null {
   const candidate = resolveBundledSkillsPath({
     isPackaged: app.isPackaged,

@@ -11,21 +11,39 @@ import type { LoadedMcpConfig, McpServerEntry } from '@earendil-works/pi-coding-
 import type { McpExposure, McpListResult, McpPendingTrustFile, McpServerDef, McpServerSummary } from '../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../protocol'
 import { mcpFileDigest, McpTrustStore, writeMcpFileAtomically } from './mcp-trust'
+import type { PluginVariableAliases } from './plugin-manifest'
 
 const OVERRIDE_KEYS = ['enabled', 'exposure', 'toolExposure'] as const
 const EXPOSURES: readonly McpExposure[] = ['codemode', 'deferred', 'direct', 'hidden']
 const KNOWN_FIELDS = new Set(['type', 'command', 'args', 'env', 'cwd', 'sanitizeHostEnv', 'url', 'headers', 'oauth', 'description', 'enabled', 'exposure', 'toolExposure', 'timeout'])
+
+/** 插件来源的 MCP 条目附带的解析上下文（docs/计划/插件座实现.md §3.1）：建连时按来源分流变量展开 */
+export interface PluginMcpSource {
+  pluginId: string
+  serverKey: string
+  isolation: 'global' | 'workspace'
+  aliases: PluginVariableAliases
+  root: string
+  dataDir: string
+}
+
+/** 插件 MCP 投影提供者（PluginStore 注入；每轮 resolve 活算，不缓存） */
+export type PluginMcpProvider = (cwd: string | undefined, projectId: string | undefined) => { entries: CogentMcpEntry[]; errors: string[] }
 
 export interface CogentMcpEntry {
   name: string
   config: McpServerDef
   source: string
   scope: 'global' | 'project'
-  origin: 'user' | 'project-file' | 'project-cogent'
+  origin: 'user' | 'project-file' | 'project-cogent' | 'plugin'
   trusted: boolean
   override?: string
   /** 原始定义供 UI 回填；运行配置中的默认值与 override 不回写。 */
   definition?: McpServerDef
+  /** origin=plugin 时存在：交给 resolveMcpEntryForRuntime 构造插件变量上下文 */
+  plugin?: PluginMcpSource
+  /** origin=plugin 且为 local 已装版本时的不可变目录键（升级/卸载排空定位旧版本连接） */
+  pluginStorageKey?: string
 }
 
 export interface McpSettingsPatch {
@@ -148,11 +166,15 @@ export function validateMcpDefinitions(definitions: readonly McpServerDef[]): Re
 export class McpConfigStore {
   private readonly userFile: string
   readonly trust: McpTrustStore
+  private plugins?: PluginMcpProvider
 
   constructor(root: string, trust?: McpTrustStore) {
     this.userFile = join(root, 'mcp.json')
     this.trust = trust ?? new McpTrustStore(root)
   }
+
+  /** 注入插件投影（PluginStore 装配后调用）；合并序 {...插件, ...用户, ...项目}，绝不回写用户 mcp.json */
+  setPluginProvider(provider: PluginMcpProvider | undefined): void { this.plugins = provider }
 
   private projectFile(cwd: string): string { return join(cwd, '.cogent', 'mcp.json') }
 
@@ -160,6 +182,11 @@ export class McpConfigStore {
     const entries = new Map<string, CogentMcpEntry>()
     const errors = [...this.trust.errors]
     const pending = new Map<string, McpPendingTrustFile>()
+    // 插件投影先入：同名的用户/项目定义按合并序覆盖；命名空间与用户定义碰撞的插件条目最终让位
+    const projected = this.plugins?.(cwd, projectId)
+    const pluginEntries: CogentMcpEntry[] = projected?.entries ?? []
+    errors.push(...(projected?.errors ?? []))
+    for (const entry of pluginEntries) entries.set(entry.name, entry)
     const files: Array<{ path: string; origin: CogentMcpEntry['origin'] }> = [{ path: this.userFile, origin: 'user' }]
     if (cwd !== undefined) files.push({ path: join(cwd, '.mcp.json'), origin: 'project-file' }, { path: this.projectFile(cwd), origin: 'project-cogent' })
     const seen = new Set<string>()
@@ -182,7 +209,8 @@ export class McpConfigStore {
             continue
           }
           const definition = parseMcpServerDefinition(name, raw)
-          checkNamespace(name, entries)
+          // 插件条目不参与用户定义的命名空间冲突判定（用户/项目定义优先，插件让位）
+          checkNamespace(name, new Map([...entries].filter(([, entry]) => entry.origin !== 'plugin')))
           const trusted = origin === 'user' || this.trust.isTrusted(projectId, file.source, file.sha256, name)
           entries.set(name, { name, config: effectiveConfig(definition), definition, source: file.source, scope: origin === 'user' ? 'global' : 'project', origin, trusted })
           if (!trusted) {
@@ -195,6 +223,17 @@ export class McpConfigStore {
               envKeys: definition.type === 'stdio' ? Object.keys(definition.env ?? {}) : [], headerKeys: definition.type === 'stdio' ? [] : Object.keys(definition.headers ?? {}) })
           }
         } catch (error) { errors.push(`${path}: ${errorText(error)}`) }
+      }
+    }
+    // 让位的插件条目：与任何用户/项目定义命名空间碰撞（或已被同名覆盖后不再是插件条目）即剔除并记诊断
+    const owned = [...entries.values()].filter((entry) => entry.origin !== 'plugin')
+    for (const entry of pluginEntries) {
+      const current = entries.get(entry.name)
+      if (current === undefined || current.origin !== 'plugin') continue
+      const collision = owned.find((other) => mcpNamespace(other.name) === mcpNamespace(entry.name))
+      if (collision !== undefined) {
+        entries.delete(entry.name)
+        errors.push(`插件 MCP "${entry.name}" 与 "${collision.name}" 工具命名空间冲突，已忽略插件定义`)
       }
     }
     const pendingTrustFiles = [...pending.values()].map((file) => ({ ...file,

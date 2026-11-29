@@ -7,6 +7,7 @@ import type { FileLinkScope } from '@/features/home/files/FileLink'
 import type { BrowserMethods } from '@shared/browser'
 import { bindFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
 import { WORKSPACE_DEFAULT_WIDTH } from '@/features/workspace/layout'
+import { officeRouteFor } from './plugins'
 type BrowserHistory = BrowserMethods['history']['result']
 
 export interface FileTabSource {
@@ -21,6 +22,22 @@ export type WorkspaceTab =
   | (TabBase & { kind: 'file'; source: FileTabSource; resourceKey: string; aliasKeys?: string[]; navigation: number; navigationMode?: 'current' })
   | (TabBase & { kind: 'diff'; sessionId: string; turnId: string; changeId: string; path: string; absolutePath: string; revision: number })
   | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean })
+  /** MCP Apps 面板标签（docs/模块/MCPApps.md）：instanceId 对应 Host 实例；fileSource 为 file-route 来源（lease 由面板自取） */
+  | (TabBase & {
+      kind: 'mcp-app'
+      instanceId?: string
+      sessionId: string
+      launchMode: 'tool-result' | 'surface' | 'file-route'
+      pluginId?: string
+      serverName: string
+      resourceUri: string
+      surfaceId?: string
+      title: string
+      fileSource?: FileTabSource
+      resourceKey?: string
+      revealSeq?: number
+      lastAnchor?: string
+    })
 export interface WorkspaceScope {
   projectId?: string
   tabs: WorkspaceTab[]
@@ -42,6 +59,11 @@ export interface WorkspaceState {
   openBrowser: (url?: string, privateGroupId?: string, scopeId?: string, background?: boolean) => string
   openPreview: (source: FileTabSource) => string
   openFile: (source: FileTabSource, scopeId: string) => string
+  /** 打开（或聚焦）协同面板标签；同 (sessionId, serverName, resourceUri, resourceKey) 去重 */
+  openMcpApp: (params: { sessionId: string; launchMode: 'tool-result' | 'surface' | 'file-route'; serverName: string; resourceUri: string; title: string; pluginId?: string; surfaceId?: string; fileSource?: FileTabSource }, scopeId?: string, background?: boolean) => string
+  /** 模型定向定位：viewId 为 Host instanceId；标签 id 仅用于旧调用兼容。 */
+  revealMcpApp: (sessionId: string, viewId: string | undefined, anchor: string) => boolean
+  updateMcpApp: (id: string, patch: { title?: string; sessionId?: string; instanceId?: string }) => void
   openDiff: (params: { sessionId: string; turnId: string; changeId: string; path: string; absolutePath: string; revision: number }, scopeId?: string) => string
   navigateFile: (id: string, source: FileTabSource) => boolean
   identifyFile: (id: string, canonicalKey: string, descriptor: FileDescriptor) => string
@@ -119,7 +141,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const draft = state.scopes[draftScope]
       if (draft === undefined) return state
       bindFileNavigatorScope(draftScope, sessionId)
-      const scopes = { ...state.scopes, [sessionId]: { ...draft, tabs: draft.tabs.map(t => t.kind === 'file' ? ({ ...t, scopeId: sessionId, source: { ...t.source, scope: { ...t.source.scope, workspaceScopeId: sessionId } } }) : ({ ...t, scopeId: sessionId })) } }
+      const scopes = { ...state.scopes, [sessionId]: { ...draft, tabs: draft.tabs.map(t => t.kind === 'file' ? ({ ...t, scopeId: sessionId, source: { ...t.source, scope: { ...t.source.scope, workspaceScopeId: sessionId } } }) : t.kind === 'mcp-app' ? ({ ...t, scopeId: sessionId, sessionId }) : ({ ...t, scopeId: sessionId })) } }
       delete scopes[draftScope]
       return { scopes, recent: state.recent.map(tab => tab.scopeId === draftScope ? { ...tab, scopeId: sessionId } : tab), activeScopeId: state.activeScopeId === draftScope ? sessionId : state.activeScopeId }
     }),
@@ -136,6 +158,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
     openFile: (source, scopeId) => {
       const scope = get().scopes[scopeId] ?? initialScope()
+      // 插件座 §7.3 文件打开路由：对应办公插件启用且有面板 → 优先进协同面板（面板故障显示错误与重试，不静默回退）
+      // 历史交付快照继续使用已有 FilePanel，避免与当前可协同文档的状态混淆。
+      const route = source.outputTarget === undefined ? officeRouteFor(scopeId, source.target) : undefined
+      if (route !== undefined) {
+        return get().openMcpApp({ sessionId: scopeId, launchMode: 'file-route', serverName: route.surface.serverName, resourceUri: route.surface.resourceUri, title: titleFor(source.target), pluginId: route.pluginId, surfaceId: route.surface.id, fileSource: source }, scopeId)
+      }
       const resourceKey = sourceKey(source)
       const existing = scope.tabs.find(t => t.kind === 'file' && (t.resourceKey === resourceKey || t.aliasKeys?.includes(resourceKey) === true))
       if (existing !== undefined) { get().activate(existing.id); return existing.id }
@@ -180,6 +208,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       set(state => ({ activeScopeId: scopeId, autoCollapsed: false, scopes: { ...state.scopes, [scopeId]: insert(scope, tab) } }))
       return tab.id
     },
+    openMcpApp: (params, scopeId = get().activeScopeId, background = false) => {
+      const scope = get().scopes[scopeId] ?? initialScope()
+      const resourceKey = params.fileSource !== undefined ? sourceKey(params.fileSource) : `${params.sessionId}\n${params.serverName}\n${params.resourceUri}`
+      const existing = scope.tabs.find(t => t.kind === 'mcp-app' && t.sessionId === params.sessionId && t.serverName === params.serverName && t.resourceUri === params.resourceUri && (t.resourceKey === resourceKey || params.launchMode !== 'file-route' && t.launchMode !== 'file-route'))
+      if (existing !== undefined) { get().activate(existing.id); return existing.id }
+      const tab: WorkspaceTab = { ...params, id: crypto.randomUUID(), scopeId, createdAt: Date.now(), kind: 'mcp-app', title: params.title, resourceKey }
+      set(state => ({ activeScopeId: background ? state.activeScopeId : scopeId, autoCollapsed: background ? state.autoCollapsed : false, scopes: { ...state.scopes, [scopeId]: background ? { ...scope, tabs: [...scope.tabs, tab] } : insert(scope, tab) } }))
+      return tab.id
+    },
+    revealMcpApp: (sessionId, viewId, anchor) => {
+      const tabs = Object.values(get().scopes).flatMap(s => s.tabs).filter((t): t is Extract<WorkspaceTab, { kind: 'mcp-app' }> => t.kind === 'mcp-app' && t.sessionId === sessionId)
+      const scope = get().scopes[get().activeScopeId]
+      const target = viewId !== undefined ? tabs.find(t => t.instanceId === viewId || t.id === viewId) : tabs.find(t => t.id === scope?.activeId) ?? (tabs.length === 1 ? tabs[0] : undefined)
+      if (target === undefined) return false
+      set(state => ({ scopes: { ...state.scopes, [target.scopeId]: { ...state.scopes[target.scopeId], tabs: state.scopes[target.scopeId].tabs.map(t => t.id === target.id && t.kind === 'mcp-app' ? { ...t, revealSeq: (t.revealSeq ?? 0) + 1, lastAnchor: anchor } : t) } } }))
+      get().activate(target.id)
+      return true
+    },
+    updateMcpApp: (id, patch) => set(state => {
+      const tab = findTab(state.scopes, id)
+      if (tab === undefined || tab.kind !== 'mcp-app') return state
+      return { scopes: { ...state.scopes, [tab.scopeId]: { ...state.scopes[tab.scopeId], tabs: state.scopes[tab.scopeId].tabs.map(t => t.id === id && t.kind === 'mcp-app' ? { ...t, ...patch } : t) } } }
+    }),
     navigateFile: (id, source) => {
       const tab = findTab(get().scopes, id)
       // 原生选择器返回时，原标签可能已经关闭；迟到结果不能改写别的标签或重新建页。

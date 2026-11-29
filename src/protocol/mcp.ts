@@ -68,7 +68,7 @@ export interface McpServerSummary {
   def: McpServerDef
   overrideApplied?: boolean
   override?: { enabled?: boolean; exposure?: McpExposure; toolExposure?: Record<string, McpExposure> }
-  origin?: 'user' | 'project-file' | 'project-cogent'
+  origin?: 'user' | 'project-file' | 'project-cogent' | 'plugin'
   source?: string
   trusted?: boolean
   runtime?: McpServerRuntimeStatus
@@ -91,6 +91,7 @@ export interface McpPromptInfo { server: string; name: string; description?: str
 export interface McpResourceRef { server: string; uri: string }
 export interface McpPromptRef { server: string; name: string; arguments?: Record<string, string> }
 export interface McpToolPresentation {
+  app?: { serverName: string; resourceUri: string; sessionId: string }
   structuredContent?: unknown
   images?: Array<{ data: string; mimeType: string }>
   resourceLinks?: Array<{ uri: string; name: string; description?: string }>
