@@ -23,7 +23,7 @@ export function ConsoleSidebar() {
     <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1 flex-col px-3 py-4">
         <span className="mb-2 px-2 text-base font-semibold">会话</span>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-y-auto">
           {sessions.length === 0 ? (
             <p className="px-2 py-6 text-xs leading-relaxed text-muted-foreground">
               暂无会话。去主窗口发一条消息，这里就会出现观测记录。

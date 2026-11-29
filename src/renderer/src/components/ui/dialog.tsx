@@ -47,7 +47,11 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {/* 嵌套弹窗（设置页内的二级弹窗）Base UI 默认不渲染 Backdrop（DialogBackdrop.js
+          `enabled: forceRender || !nested`），而父弹窗是一块大白面板，子弹窗打开时面板上
+          就没有任何遮罩（2026-11-30 字体弹窗实测）。强制渲染：子 Portal 排在父 Popup 之后、
+          同为 z-50，后者居上，盖住面板而不盖住子弹窗。 */}
+      <DialogOverlay forceRender />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         // 限高 + 纵向 flex（本地定制）：内容超视口时上下截断、按钮够不着
@@ -57,7 +61,7 @@ function DialogContent({
         // -mx-4 通栏（首版整弹窗滚动即栽此坑）。本体 overflow-y-auto 仅作
         // 未包滚动区时的兜底。
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100%-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "scroll-fade-y scroll-fade-edges fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100%-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}

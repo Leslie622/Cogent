@@ -4,6 +4,7 @@ import App from './App'
 import { ConsoleApp } from './features/console/ConsoleApp'
 import { EmbeddedDemo } from './features/embedded/EmbeddedDemo'
 import { bindAppearanceDom } from './lib/appearance-dom'
+import { startScrollFadeEdges } from './lib/scroll-fade'
 import './globals.css'
 
 // 窗口分流：控制台/内嵌 demo 是独立 BrowserWindow（ipc/console.ts、ipc/embedded.ts），
@@ -12,6 +13,10 @@ const hash = window.location.hash
 
 const unbindAppearance = bindAppearanceDom()
 if (import.meta.hot) import.meta.hot.dispose(unbindAppearance)
+
+// 挂了 scroll-fade-edges 的滚动容器（含 Portal 弹层）按滚动位置渐隐边缘，全局挂一次
+const stopScrollFade = startScrollFadeEdges()
+if (import.meta.hot) import.meta.hot.dispose(stopScrollFade)
 
 const mount = () => {
   createRoot(document.getElementById('root')!).render(

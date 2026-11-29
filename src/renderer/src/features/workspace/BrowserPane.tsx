@@ -6,7 +6,7 @@ import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserSitePermission, BrowserState } from '@shared/browser'
@@ -272,7 +272,7 @@ export function BrowserPane(props: BrowserPaneProps) {
             <label className="text-sm" htmlFor={id}>{value.permission === 'media' ? value.mediaTypes?.includes('audio') ? '麦克风' : '摄像头' : PERMISSION_NAMES[value.permission] ?? value.permission}</label>
             <Select value={value.decision} items={PERMISSION_DECISIONS} onValueChange={decision => { if (decision !== null) void changePermission(value, decision) }}>
               <SelectTrigger id={id} size="sm"><SelectValue /></SelectTrigger>
-              <SelectContent align="end" alignItemWithTrigger={false}>{PERMISSION_DECISIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+              <SelectContent align="end" alignItemWithTrigger={false}><SelectGroup>{PERMISSION_DECISIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectGroup></SelectContent>
             </Select>
           </div>
         })}

@@ -91,7 +91,7 @@ export function ConsoleTimeline() {
         </Button>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div ref={scrollRef} className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {sessionId === null ? (
           <EmptyHint text="左侧选择一个会话，或去主窗口发一条消息。" />
         ) : groups.length === 0 ? (

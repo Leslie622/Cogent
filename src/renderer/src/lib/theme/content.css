@@ -169,3 +169,15 @@ html[data-code-wrap] .md-body [data-streamdown='code-block'] pre {
   --text-base: var(--ui-text-base);
   font-family: var(--font-sans);
 }
+
+/* 消息首尾不留块距：主流排版惯例是块距只在元素之间生效、容器边缘清零
+   （GitHub markdown-body 的 `> *:first-child { margin-top: 0 !important } /
+   > *:last-child { margin-bottom: 0 !important }`；Tailwind Typography prose
+   各字号档同款 `> :first-child / > :last-child` 清零），容器边缘留白归消息
+   布局（MessageContent 的 gap）。Streamdown 容器默认类自带同款清零
+   （[&>*:first-child]:mt-0 [&>*:last-child]:mb-0），但工具类在 @layer
+   utilities，层叠上恒低于未分层的 Themd 基准，被 .md-body p 等底距规则
+   压制，需在宿主层显式接管。特异性 (0,2,0) 与上文 code-block 段平级，
+   置于文件末尾靠源序压过其 1.25em 底距。 */
+.md-body > :first-child { margin-top: 0; }
+.md-body > :last-child { margin-bottom: 0; }

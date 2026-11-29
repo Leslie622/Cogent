@@ -17,7 +17,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 export function WorkspaceLauncher() {
   const workspace = useWorkspaceStore.getState()
 
-  return <div className="h-full overflow-y-auto" data-workspace-launcher>
+  return <div className="scroll-fade-y scroll-fade-edges h-full overflow-y-auto" data-workspace-launcher>
     <div className="mx-auto w-full max-w-3xl space-y-8 px-6 py-8">
       <h1 className="text-base font-semibold">新标签页</h1>
       <ItemGroup aria-label="工作区功能">

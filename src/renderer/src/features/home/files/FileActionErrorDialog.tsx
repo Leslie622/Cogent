@@ -6,7 +6,7 @@ export function FileActionErrorDialog({ file, error, onClose }: { file: string; 
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>文件操作失败</AlertDialogTitle>
-        <AlertDialogDescription className="max-h-64 overflow-y-auto whitespace-pre-wrap wrap-anywhere">{file}：{error}</AlertDialogDescription>
+        <AlertDialogDescription className="scroll-fade-y scroll-fade-edges max-h-64 overflow-y-auto whitespace-pre-wrap wrap-anywhere">{file}：{error}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter><AlertDialogAction onClick={onClose}>知道了</AlertDialogAction></AlertDialogFooter>
     </AlertDialogContent>

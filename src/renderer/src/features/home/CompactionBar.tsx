@@ -48,7 +48,7 @@ export function CompactionBar({ message }: { message: ChatMessage }) {
           )}
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="max-h-64 overflow-y-auto select-text">
+      <TraceCollapsibleContent className="scroll-fade-y scroll-fade-edges max-h-64 overflow-y-auto select-text">
         <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed">{message.content}</pre>
       </TraceCollapsibleContent>
     </TraceCollapsible>

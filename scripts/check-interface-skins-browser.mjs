@@ -25,6 +25,8 @@ app.whenReady().then(async()=>{
  win.webContents.on('console-message',details=>{if(details.level==='error')console.error(details.message)});
  console.log('正在加载界面皮肤验收页');
  await win.loadURL('http://127.0.0.1:5196/tests/renderer/features/settings/interface-skins.browser.html');
+ // 设置是首次打开才懒加载、经 portal 挂载的弹窗：loadURL 返回时分区别未上屏，等皮肤单选组出现再开矩阵
+ for(let i=0;i<600&&!(await win.webContents.executeJavaScript('!!document.querySelector("[data-slot=dialog-content] [role=radiogroup]")'));i++) await new Promise(done=>setTimeout(done,50));
  console.log('验收页已加载，开始明暗与宽度矩阵');
  const rows=[];
  const palettes=[];
@@ -45,7 +47,7 @@ app.whenReady().then(async()=>{
      // 离屏窗口没有桌面材质，截图用中性明暗底承接 alpha，避免暗色被默认白底冲淡。
      win.setBackgroundColor(dark?'#171717':'#ffffff');
      await win.webContents.executeJavaScript('window.interfaceSkinHarness.select('+JSON.stringify(id)+','+dark+')');
-     await win.webContents.executeJavaScript('document.querySelector(".scrollbar-gutter-stable").scrollTop=0');
+     await win.webContents.executeJavaScript('document.querySelector("[data-slot=dialog-content] .scrollbar-gutter-stable").scrollTop=0');
      await new Promise(resolve=>setTimeout(resolve,200));
      writeFileSync(join(output,id+'-'+(dark?'dark':'light')+'-'+width+'.png'),(await win.webContents.capturePage()).toPNG());
    }

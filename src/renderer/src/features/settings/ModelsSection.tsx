@@ -314,7 +314,7 @@ export function ModelsSection() {
               inert={rail.collapsed ? true : undefined}
               className={cn(
                 listSlide.containerClassName,
-                'absolute inset-y-0 left-0 min-w-44 overflow-y-auto px-3 pb-3 transition-opacity duration-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+                'scroll-fade-y scroll-fade-edges absolute inset-y-0 left-0 min-w-44 overflow-y-auto px-3 pb-3 transition-opacity duration-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                 rail.collapsed && 'opacity-0'
               )}
               style={{ width: rail.widthPx }}
@@ -382,7 +382,7 @@ export function ModelsSection() {
             <div
               inert={!rail.collapsed ? true : undefined}
               className={cn(
-                'absolute inset-y-0 left-0 w-12 overflow-y-auto transition-opacity duration-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+                'scroll-fade-y scroll-fade-edges absolute inset-y-0 left-0 w-12 overflow-y-auto transition-opacity duration-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                 !rail.collapsed && 'opacity-0'
               )}
             >
@@ -437,7 +437,7 @@ export function ModelsSection() {
             onReset={rail.reset}
           />
 
-          <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="scroll-fade-y scroll-fade-edges min-w-0 flex-1 overflow-y-auto">
             {/* key 挂详情：切换供应商时重置本地草稿态；上边距 24px 比下边距
                 收小一档（详情头自带视觉重量，等距显得头重脚空） */}
             <div className="mx-auto max-w-2xl px-8 pt-6 pb-8">

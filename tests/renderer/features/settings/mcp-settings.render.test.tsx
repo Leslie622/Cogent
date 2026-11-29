@@ -124,6 +124,39 @@ describe('MCP settings', () => {
     expect(request.mock.calls[0][0]).toBe('mcp.probe')
   })
 
+  it('测试连接进行中有加载态：按钮转圈改名、status 行提示进行中，结果到达后替换', async () => {
+    let complete!: (value: McpServerRuntimeStatus) => void
+    const probing = new Promise<McpServerRuntimeStatus>((resolve) => { complete = resolve })
+    vi.stubGlobal('cogent', { engineRequest: vi.fn(() => probing) })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    const busy = screen.getByRole('button', { name: '测试中…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toBeDisabled()
+    expect(busy.querySelector('svg.animate-spin')).not.toBeNull()
+    const progress = screen.getByText(/正在连接并测速/)
+    expect(progress).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '取消' })).toBeDisabled()
+    await act(async () => { complete({ ...runtime('connected'), latencyMs: 16 }); await probing })
+    expect(await screen.findByText('连接成功 · 1 个工具 · 16 ms')).toBeVisible()
+    expect(screen.queryByText(/正在连接并测速/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
+  })
+
+  it('保存进行中转圈只落在保存按钮上，测试连接保持原名', async () => {
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { finish = resolve })
+    vi.stubGlobal('cogent', { engineRequest: vi.fn() })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => saving} />)
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.getByRole('button', { name: '保存中…' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled()
+    expect(screen.queryByText(/正在连接并测速/)).not.toBeInTheDocument()
+    await act(async () => { finish(); await saving })
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeEnabled())
+  })
+
   it('本机配置检测只列路径，用户选择后才读取并预览正文', async () => {
     const detect = vi.fn((paths?: string[]) => Promise.resolve(paths === undefined ? [{ label: 'Cursor', path: 'C:/cursor.json' }] : [{ label: 'Cursor', path: 'C:/cursor.json', content: '{"mcpServers":{"demo":{"command":"node"}}}' }]))
     const onImport = vi.fn().mockResolvedValue(true)

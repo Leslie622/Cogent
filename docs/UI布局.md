@@ -30,8 +30,9 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
           ├─ app-sidebar   50px 固定图标栏：路由、设置
           └─ content       白卡：左上圆角、左描边、紧投影
              ├─ content-sidebar   240–360px 像素宽，可折至 0
-             ├─ content-main → WorkspaceFrame（常驻，home / settings 主内容）
+             ├─ content-main → WorkspaceFrame（常驻，home 主内容；tasks / plugins 占位）
              └─ WorkspaceSurface（portal 到静止白卡，右侧绝对定位，不含标签头）
+设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页）
 ```
 
 - header 的三个区块宽度与下方各列同源（`shell-panes.ts` 内联写入），边缘重合：侧栏块 = 图标栏 + 内容卡左边框 + 会话侧栏 + 把手，
@@ -167,7 +168,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 | 侧栏折叠 | `CollapsibleContent variant="navigation"`，200ms ease-out，仅过渡 grid 轨道；裁剪层与自然高度列表分开，间距固定，不整块淡出；起步样式只在恢复显示时生效；keepMounted，收起 inert，结束后 hidden |
 | 等待确认 tag | 占行尾动作簇的位置，常显；emerald `/15` 背景 + 实色深绿文字 + 小呼吸点 |
 | 输入区 | `InputGroup variant="composer"`：`rounded-2xl` 大圆角、薄边、浮层投影 `shadow-composer` token（浅 `0 4px 12px rgb(0 0 0/0.05)`，深同几何提黑 alpha 0.4；shadcn 无官方阴影 token，自建于 globals.css）；浅色白卡，深色用抬亮的 card 底色。发送钮禁用不降低整卡透明度；聚焦不改变描边、底色与阴影。新聊天的灰色信息条两侧内收 16px、下沿被输入卡覆盖 12px，形成前后叠层；外观原理见[输入区外观](技术笔记/输入区外观.md) |
-| 附件区 | 同一 InputGroup 内、正文上方的 block-start addon；空时不占位。输入区 AttachmentGroup 自动换行，最高 160px，超过后纵向滚动；不加边缘渐隐 mask，单卡也完整显示；图片和文件卡外层统一 rounded-lg（10px）；图片用 Attachment image 变体的 45px 正方形缩略图，不显示文件名/大小/读取说明，简短导入/错误状态放底部，重试放左上；文件/视频用 sm、file 变体，最小高 45px、按内容收缩且最大宽度 180px，文件名单行省略，悬停显示全名；关闭统一用 AttachmentRemove 放右上角，悬停卡片或按钮获键盘焦点时显示，图片/文件同位置同尺寸，文件预留按钮位置避免遮挡或跳动；输入与历史沿用同一尺寸规则 |
+| 附件区 | 同一 InputGroup 内、正文上方的 block-start addon；空时不占位。输入区 AttachmentGroup 自动换行，最高 160px，超过后纵向滚动；挂按需边缘渐隐（滚到顶/底的那侧不遮，单卡不遮，见[滚动边缘渐隐](技术笔记/滚动边缘渐隐.md)）；图片和文件卡外层统一 rounded-lg（10px）；图片用 Attachment image 变体的 45px 正方形缩略图，不显示文件名/大小/读取说明，简短导入/错误状态放底部，重试放左上；文件/视频用 sm、file 变体，最小高 45px、按内容收缩且最大宽度 180px，文件名单行省略，悬停显示全名；关闭统一用 AttachmentRemove 放右上角，悬停卡片或按钮获键盘焦点时显示，图片/文件同位置同尺寸，文件预留按钮位置避免遮挡或跳动；输入与历史沿用同一尺寸规则 |
 | 附件反馈 | 排队项显示“等待导入”/图片“等待中”，复制项显示进度；部分接收后的未添加数量位于输入卡底部，ghost/xs按钮打开Popover查看全部文件名与原因，明细最高160px纵向滚动，icon-xs按钮清除提示；不在正常就绪卡添加内部机制说明 |
 | 目录引用 | 加号触发DropdownMenu，含“添加图片或文件”“引用文件夹”；目录沿用最小45px高、最大180px、10px圆角文件卡，文件夹图标、名称、路径副标题，整卡可打开目录；无大小/另存，移除仍右上hover显示；历史与普通文件同行靠右 |
 | 底部工具行 | +、权限、计划 chip、上下文、模型；加号为InputGroupButton icon-sm（28×28px），与发送/停止钮等高；其余文字操作Button xs原生档、h-7；图标沿组件档位 |
@@ -214,6 +215,11 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 
 设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题、圆角和行分隔线的组卡，`SettingsRow` 左文右控件。
 左栏按「基础设置」「Agent 能力」分组，顶部放搜索；分区项为 `text-sm`。搜索结果整行可点，标记继承文字色。交互和保活见[设置](模块/设置页.md)。
+设置以模态 Dialog 呈现（`features/settings/SettingsDialog.tsx`，`view === 'settings'` 时由 `AppShell` 挂载）：
+`sm:max-w-5xl` 实色 `bg-popover` 本体、高 `min(42rem, 100%-2rem)`、`p-0`，内为
+「左栏 240px（叠 `bg-muted/50` + 右边线）+ 内容列 `max-w-3xl`」两栏各自滚动，与原页面侧栏 240px 时同一套列位；
+右上角原生关闭钮。窗口 <880px 不显示左栏，内容区顶部提供搜索与返回入口。关闭（关闭钮 / Escape / 点遮罩）
+回首页，底层对话与工作区保持可见、保活；嵌套弹窗与取色浮层 portal 在其上，Escape 只关最上层。
 
 | 部件 | 视觉与组件配方 |
 | --- | --- |
@@ -242,7 +248,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
   Tooltip 提供原因/复制，整行不染红。bash 进度为定高两行尾部 + 扫光细条。
 - 工具命令摘要、展开的普通输出与直播尾行统一使用 `text-muted-foreground`，
   展开内容不切成正文黑色；输出颜色由 CodeBlock 默认变体统一提供，明暗主题同口径。
-  工具内容不使用边缘渐隐遮罩，普通输出与 diff 均完整显示；长内容保留原生滚动。
+  工具内容的长输出与 diff 走按需边缘渐隐（只遮还能滚向的一侧，滚到头完整显示，见[滚动边缘渐隐](技术笔记/滚动边缘渐隐.md)）；长内容保留原生滚动。
 - 详细模式的思考默认单行收起，摘要横向滚动并渐隐；展开限高内部滚动。
   简洁模式仅保留思考状态行与耗时，工具与思考均无详情入口，底部统计行不显示。
 - 终态“用时 / 已停止 / 出错了”与折叠内容同级左缘，无分割线和导线。
@@ -282,7 +288,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 - 对话内容消费 Themd 令牌，默认正文和代码保留 14px，由用户字体和字号覆盖最终生效。[内容主题](技术笔记/对话内容主题.md)
 - 正文短批 300ms 淡入，代码与表格只动新行。完整动效、合批预算和终态见[流式呈现动效](技术笔记/流式呈现动效.md)。
 - `.shimmer` 必须用 Tailwind `@utility` 注册；前景实色 + 透明淡带，300% 底、扫 2s 停 2s。
-  `.scroll-fade-b/-y/-x` 使用 24px mask，消费区域需留足边距，避免淡化首尾文字。
+  `.scroll-fade-x/-y/-xy` 用 24px mask；叠 `.scroll-fade-edges` 走按需档（全局管理器按滚动位置写属性，只有还能滚向的一侧渐隐，滚到头与短内容不遮），全项目滚动容器统一用这一档；单独用 `-b` 是恒渐隐，消费区域需留足边距。
 
 ## 会话搜索浮层
 

@@ -1,0 +1,121 @@
+/** 滚动边缘提示：按滚动位置把 data-scroll-left/right/top/bottom 投影到 DOM，
+ *  样式由 globals.css 的 .scroll-fade-* + .scroll-fade-edges 负责（只有还能滚向的那一侧渐隐）。
+ *
+ *  两层入口：
+ *  - startScrollFadeEdges()：渲染进程启动时挂一次的全局管理器。MutationObserver 扫描带
+ *    .scroll-fade-edges 的元素（含 Portal 弹层的挂载/卸载、class 增减），自动订阅与清理；
+ *    子树内的 childList 变动会顺带让最近的受管容器重新量边。业务容器因此只需挂类：
+ *    `scroll-fade-y scroll-fade-edges`（横向 scroll-fade-x，双向 scroll-fade-xy）。
+ *  - observeScrollFade()：单节点订阅，供需要 RefObject 的横向面包屑/标签栏（use-horizontal-scroll-fade）复用。
+ *
+ *  为什么不用纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测，内容在滚到末尾时收缩
+ *  （消息流压缩、列表过滤）scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留；
+ *  ResizeObserver + scroll 监听没有这个问题。 */
+import type { RefObject } from 'react'
+
+export type ScrollFadeAxis = 'x' | 'y' | 'both'
+export type ScrollFadeTarget = HTMLElement | RefObject<HTMLElement | null> | null | undefined
+
+/** LTR 视口在端点可能有不到 1px 的取整差，不能让已完整露出的内容继续被遮淡。 */
+const EDGE_TOLERANCE_PX = 1
+
+const EDGES = {
+  x: ['data-scroll-left', 'data-scroll-right'],
+  y: ['data-scroll-top', 'data-scroll-bottom'],
+} as const
+
+export type ScrollFadeSubscription = { measure: () => void; stop: () => void }
+
+/** 订阅一个滚动容器的边缘状态。measure 可由外部在子树变动后主动触发。 */
+export function subscribeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): ScrollFadeSubscription {
+  const axes: ('x' | 'y')[] = axis === 'both' ? ['x', 'y'] : [axis]
+  const observer = new ResizeObserver(measure)
+  function measure() {
+    for (const child of node.children) observer.observe(child)
+    for (const a of axes) {
+      const [start, end] = EDGES[a]
+      if (a === 'x') {
+        node.toggleAttribute(start, node.scrollLeft > EDGE_TOLERANCE_PX)
+        node.toggleAttribute(end, node.scrollWidth - node.clientWidth - node.scrollLeft > EDGE_TOLERANCE_PX)
+      } else {
+        node.toggleAttribute(start, node.scrollTop > EDGE_TOLERANCE_PX)
+        node.toggleAttribute(end, node.scrollHeight - node.clientHeight - node.scrollTop > EDGE_TOLERANCE_PX)
+      }
+    }
+  }
+  observer.observe(node)
+  node.addEventListener('scroll', measure, { passive: true })
+  measure()
+  return {
+    measure,
+    stop: () => {
+      observer.disconnect()
+      node.removeEventListener('scroll', measure)
+      for (const a of axes) {
+        node.removeAttribute(EDGES[a][0])
+        node.removeAttribute(EDGES[a][1])
+      }
+    },
+  }
+}
+
+/** 单节点订阅，返回取消函数。 */
+export function observeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): () => void {
+  return subscribeScrollFade(node, axis).stop
+}
+
+/** 由方向类名推断要观察的轴（scroll-fade-edges 元素必须带其一）；CodeMirror 视口固定纵向。 */
+export function scrollFadeAxisOf(node: Element): ScrollFadeAxis | null {
+  if (node.classList.contains('cm-scroller')) return 'y'
+  if (node.classList.contains('scroll-fade-xy')) return 'both'
+  if (node.classList.contains('scroll-fade-x')) return 'x'
+  if (node.classList.contains('scroll-fade-y') || node.classList.contains('scroll-fade-b')) return 'y'
+  return null
+}
+
+/** 受管选择器：显式挂 .scroll-fade-edges 的容器 + CodeMirror 视口（统一纵向）。 */
+const SELECTOR = '.scroll-fade-edges, .cm-scroller'
+
+/** 全局管理器：渲染进程启动时挂到 document.body 一次，返回整体停止函数。无 ResizeObserver 的环境静默跳过。 */
+export function startScrollFadeEdges(root: ParentNode = document.body): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {}
+  const managed = new Map<HTMLElement, ScrollFadeSubscription>()
+  const attach = (node: Element) => {
+    const axis = scrollFadeAxisOf(node)
+    if (axis !== null && !managed.has(node as HTMLElement)) managed.set(node as HTMLElement, subscribeScrollFade(node as HTMLElement, axis))
+  }
+  const detach = (node: Element) => {
+    managed.get(node as HTMLElement)?.stop()
+    managed.delete(node as HTMLElement)
+  }
+  const visit = (node: Node, fn: (element: Element) => void) => {
+    if (!(node instanceof Element)) return
+    if (node.matches(SELECTOR)) fn(node)
+    if (node.firstElementChild !== null) node.querySelectorAll(SELECTOR).forEach(fn)
+  }
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      const target = record.target
+      if (!(target instanceof Element)) continue
+      if (record.type === 'attributes') {
+        // class 增减或换轴：先清再挂
+        detach(target)
+        attach(target)
+        continue
+      }
+      record.removedNodes.forEach((node) => visit(node, detach))
+      record.addedNodes.forEach((node) => visit(node, attach))
+      // 子树变动（列表过滤、折叠展开、整批替换）后让最近的受管容器重新量边
+      const owner = target.closest(SELECTOR)
+      if (owner !== null) managed.get(owner as HTMLElement)?.measure()
+    }
+  })
+  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+  visit(root, attach)
+  if (!(root instanceof Element)) root.querySelectorAll(SELECTOR).forEach(attach)
+  return () => {
+    observer.disconnect()
+    for (const subscription of managed.values()) subscription.stop()
+    managed.clear()
+  }
+}

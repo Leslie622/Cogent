@@ -28,7 +28,7 @@ export function McpPromptArgumentsDialog({ prompt, onCancel, onConfirm }: {
           if (absent.length > 0) return
           onConfirm(Object.fromEntries(args.filter(argument => (values[argument.name] ?? '') !== '').map(argument => [argument.name, values[argument.name]])))
         }}>
-          <div className="-mx-4 min-h-0 flex-1 space-y-4 overflow-y-auto px-4">
+          <div className="-mx-4 min-h-0 flex-1 space-y-4 scroll-fade-y scroll-fade-edges overflow-y-auto px-4">
             {args.map((argument, index) => (
               <div key={argument.name} className="space-y-1.5">
                 <label htmlFor={`${id}-${index}`} className="text-sm font-medium">{argument.name}{argument.required === true ? '（必填）' : '（可选）'}</label>

@@ -191,7 +191,7 @@ export function ProjectPicker({
               className="h-full w-full min-w-0 border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-placeholder"
             />
           </div>
-          <div className="flex max-h-64 flex-col overflow-y-auto">
+          <div className="scroll-fade-y scroll-fade-edges flex max-h-64 flex-col overflow-y-auto">
             {filtered.map((project) => (
               <ProjectOption
                 key={project.id}

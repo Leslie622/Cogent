@@ -71,7 +71,7 @@ function PendingPlanCard({ pending, autoFocus }: { pending: PendingPlan; autoFoc
         实现计划待审批
       </div>
       {/* 方案预览：滚动限高（长方案不撑爆面板；全文模型侧有，面板预览够用） */}
-      <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/40 p-3 text-sm leading-relaxed text-foreground">
+      <pre className="scroll-fade-y scroll-fade-edges mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/40 p-3 text-sm leading-relaxed text-foreground">
         {pending.plan}
       </pre>
       <div ref={slide.containerRef} className={cn(slide.containerClassName, 'mt-3 flex flex-col gap-1')}>

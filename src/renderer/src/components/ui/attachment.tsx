@@ -214,7 +214,7 @@ function AttachmentGroup({ className, layout = "scroll", align = "start", ...pro
       className={cn(
         "flex min-w-0 gap-3 py-1 *:data-[slot=attachment]:flex-none",
         layout === "scroll" ? "snap-x snap-mandatory scroll-px-1 scrollbar-none overflow-x-auto overscroll-x-contain *:data-[slot=attachment]:snap-start" : "flex-wrap",
-        layout === "composer" && "max-h-40 overflow-y-auto overscroll-y-contain",
+        layout === "composer" && "scroll-fade-y scroll-fade-edges max-h-40 overflow-y-auto overscroll-y-contain",
         align === "end" && "justify-end",
         className
       )}

@@ -115,7 +115,7 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
     }
   }, [selectedIndex, selectedPath, virtualizer])
   return (
-    <div ref={viewport} className="min-h-0 flex-1 overflow-auto px-2 pb-2" data-testid="file-navigator-tree-scroll">
+    <div ref={viewport} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto px-2 pb-2" data-testid="file-navigator-tree-scroll">
       <div
         {...tree.getContainerProps('项目文件') as HTMLAttributes<HTMLDivElement>}
         ref={treeSlide.containerRef}
@@ -187,7 +187,7 @@ function SearchResults({ owner, snapshot, onOpen }: {
       </div>
       {search.error !== null && <div role="alert" className="px-2 py-2 text-sm">{search.error}<Button size="xs" variant="ghost" onClick={() => void owner.retrySearch()}>重试搜索</Button></div>}
       {search.warnings.map((warning) => <p key={warning} className="px-2 py-1 text-xs text-muted-foreground">{warning}</p>)}
-      <div ref={viewport} className="min-h-0 flex-1 overflow-auto" role="list" aria-label="文件搜索结果">
+      <div ref={viewport} className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-auto" role="list" aria-label="文件搜索结果">
         <div ref={searchSlide.containerRef} className={cn(searchSlide.containerClassName, 'relative')} style={{ height: virtualizer.getTotalSize() }}>
           {searchSlide.pill}
           {virtualizer.getVirtualItems().map((row) => {

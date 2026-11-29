@@ -134,7 +134,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       <Button variant="ghost" size="sm" onClick={() => setZoom(Math.min(4, scale + 0.25))}>放大</Button>
     </div>
     {error !== null && <p role="alert" className="break-words p-3 text-sm">无法预览 {name}：{error}</p>}
-    <div ref={scroll.ref} onScroll={saveScroll} className="min-h-0 min-w-0 flex-1 overflow-auto p-3" aria-hidden={!ready}>
+    <div ref={scroll.ref} onScroll={saveScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 min-w-0 flex-1 overflow-auto p-3" aria-hidden={!ready}>
       <div className="relative mx-auto" data-docx-scaled-frame style={ready && natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
         <div ref={content} data-docx-content className="w-max select-text" style={ready && natural.width > 0 ? { position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' } : undefined}>
           <div ref={host} />

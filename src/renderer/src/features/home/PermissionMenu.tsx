@@ -57,6 +57,8 @@ export function ModeItem({
     /* 完全访问的强调 = 警告（warning 琥珀）非错误（2026-11-11 用户定调，曾用
        destructive 红）—— 用原语 warning 变体在 item 层声明：focus 高亮的
        通配黑染会压掉子元素自定义色，变体级才能在 hover 下保持琥珀 */
+    /* 自主模式同理走 accent 变体（chrome-accent 蓝，与触发钮同色）：hover 出
+       蓝 10% 底 + 蓝字，而非通配黑染 */
     <DropdownMenuItem
       /* 事件必须挂 onClick：本组件树是 base-luma（Base UI 原语），MenuItem
          没有 Radix 的 onSelect 语义 —— onSelect 会静默落到 DOM 原生 select
@@ -64,7 +66,7 @@ export function ModeItem({
          整个权限菜单点了没反应）。项目内其他菜单（ModelMenu/HomeSidebar）
          均用 onClick */
       onClick={() => onSelect(mode)}
-      variant={mode === 'auto' ? 'warning' : 'default'}
+      variant={mode === 'auto' ? 'warning' : mode === 'autonomous' ? 'accent' : 'default'}
       className="gap-2.5 py-2"
     >
       {/* 图标 size-4.5（2026-11-11 用户定调两轮：16 太小、20 太大，18px 定稿）。

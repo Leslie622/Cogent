@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useChatStore } from '@/stores/chat'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { McpElicitationRequest } from '@/env.d'
@@ -37,7 +37,7 @@ function ElicitationForm({ request }: { request: McpElicitationRequest }) {
         <label className="text-sm" htmlFor={`${request.requestId}-${name}`}>{label}{required.includes(name) ? ' *' : ''}</label>
         {choices ? <Select value={values[name] === undefined ? null : fieldText(values[name])} onValueChange={(value) => setValues((old) => ({ ...old, [name]: field.type === 'boolean' ? value === 'true' : field.type === 'number' || field.type === 'integer' ? Number(value) : value }))}>
           <SelectTrigger id={`${request.requestId}-${name}`} className="w-full"><SelectValue placeholder="请选择" /></SelectTrigger>
-          <SelectContent>{choices.map((choice) => <SelectItem key={String(choice)} value={String(choice)}>{String(choice)}</SelectItem>)}</SelectContent>
+          <SelectContent><SelectGroup>{choices.map((choice) => <SelectItem key={String(choice)} value={String(choice)}>{String(choice)}</SelectItem>)}</SelectGroup></SelectContent>
         </Select> : field.type === 'boolean' ? <Checkbox id={`${request.requestId}-${name}`} checked={values[name] === true} onCheckedChange={(checked) => setValues((old) => ({ ...old, [name]: checked === true }))} /> :
           <Input id={`${request.requestId}-${name}`} autoFocus={index === 0} required={required.includes(name)}
             type={field.type === 'number' || field.type === 'integer' ? 'number' : 'text'} step={field.type === 'integer' ? 1 : 'any'}
