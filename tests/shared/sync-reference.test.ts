@@ -125,7 +125,7 @@ it('tag 策略：钉板跟随已安装版本，sparse 只取登记目录，升�
   const drifted = run(root, 'check')
   expect(drifted.status).toBe(1)
   expect(drifted.stdout).toContain('已安装 @scope/kernel 1.1.0 ≠ 钉板 v1.0.0 → npm run reference:update kernel')
-  expect(drifted.stdout).toContain('上游最新 v1.1.0，钉板落后 1 个 release')
+  expect(drifted.stdout).toContain('上游已到 v1.1.0，钉板落后 1 个 release')
 
   const updated = run(root, 'update', 'kernel')
   expect(updated.status, updated.stderr).toBe(0)
