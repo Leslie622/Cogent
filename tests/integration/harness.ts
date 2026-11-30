@@ -9,7 +9,7 @@
  * 测的是打包后的真协议链路，与单测（直读源码）分层互补。
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -361,8 +361,14 @@ export function check(label: string, ok: unknown, detail = ''): void {
 
 // ———— 临时目录 ————
 
+/**
+ * 临时目录一律返回原生真实路径：GitHub windows-latest 的 `tmpdir()` 是 8.3 短名
+ * （`C:\Users\RUNNER~1\…`），而引擎侧按设计用 `realpathSync.native` 规范化、PowerShell 的
+ * `(Get-Location).Path` 也回报长名（`runneradmin`）。fixture 不在源头对齐，断言就会在
+ * runner 上拿短名比长名而开发机上恰好相等（2026-11 CI 实测，#4）。
+ */
 export function makeTempDir(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix))
+  return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)))
 }
 
 export function removeDir(dir: string): void {
