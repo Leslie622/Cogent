@@ -32,7 +32,8 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
              ├─ content-sidebar   240–360px 像素宽，可折至 0
              ├─ content-main → WorkspaceFrame（常驻，home 主内容；tasks / plugins 占位）
              └─ WorkspaceSurface（portal 到静止白卡，右侧绝对定位，不含标签头）
-设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页）
+设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页；纵向只占应用头以下：
+      中心下移 16px、限高 100% − 48 − 32，最高的长弹窗右上角关闭钮不压进头部拖拽区）
 ```
 
 - header 的三个区块宽度与下方各列同源（`shell-panes.ts` 内联写入），边缘重合：侧栏块 = 图标栏 + 内容卡左边框 + 会话侧栏 + 把手，
@@ -223,6 +224,8 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 「左栏 240px（叠 `bg-muted/50` + 右边线）+ 内容列 `max-w-3xl`」两栏各自滚动，与原页面侧栏 240px 时同一套列位；
 右上角原生关闭钮。窗口 <880px 不显示左栏，内容区顶部提供搜索与返回入口。关闭（关闭钮 / Escape / 点遮罩）
 回首页，底层对话与工作区保持可见、保活；嵌套弹窗与取色浮层 portal 在其上，Escape 只关最上层。
+通用 Dialog 与 AlertDialog 遮罩统一用 `bg-black/5` + `backdrop-blur-lg`（16px），轻度压暗并模糊文字，保留底层色彩与界面轮廓；黑色透明度与高斯模糊半径分别控制压暗与细节消除。
+Windows Acrylic 下 body 始终透明，弹窗打开时对 `.shell-panes` 源内容追加16px模糊，最外层遮罩不二次模糊；进出同步用100ms过渡，不切换头部和侧栏底板。嵌套遮罩仍模糊父弹窗，减少动画时直接切换。见[界面主题色](技术笔记/界面主题色.md#窗口材质与弹窗遮罩)。
 
 | 部件 | 视觉与组件配方 |
 | --- | --- |

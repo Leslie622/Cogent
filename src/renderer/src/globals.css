@@ -1036,6 +1036,27 @@
 html[data-backdrop] > body {
   background: transparent;
 }
+/* Windows Acrylic 的透明页面底板会让整窗 backdrop-filter 混入未模糊的文字；
+   直接模糊源内容，让 body 始终透明。弹窗 Portal 在 body 下，不进入 .shell-panes 的滤镜。
+   按 data-open 同步遮罩进出，嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。
+   详见 docs/技术笔记/界面主题色.md。 */
+html[data-backdrop] .shell-panes {
+  filter: blur(0px);
+  transition: filter 100ms ease-out;
+}
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]) .shell-panes {
+  filter: blur(16px);
+}
+/* 最外层已在源内容上模糊，不再二次采样透明画布，避免重复混色让外壳先变亮再恢复。
+   Base UI 的嵌套 Portal 在父 Portal 内；内层遮罩仍需 backdrop-filter 虚化父弹窗。 */
+html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  backdrop-filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-backdrop] .shell-panes {
+    transition: none;
+  }
+}
 
 /* 原生 input 不参与统一轮廓，组合件只画外层。 */
 :where(button, input[data-slot='input'], textarea, select, a[href], summary,
