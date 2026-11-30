@@ -103,7 +103,7 @@ it('branch 策略：sync 克隆到钉板，check 报上游漂移，update 快进
   run(root, 'sync', 'up')
   expect(head(root, 'up')).toBe(second)
   expect(run(root, 'update', 'up').stdout).toContain(`已是 ${second.slice(0, 9)}`)
-})
+}, 30_000) // 每步 spawn node→git，本机 2.3s，runner 满载时超 5s 默认值
 
 it('tag 策略：钉板跟随已安装版本，sparse 只取登记目录，升版本后 check 不一致、update 切到新 tag', () => {
   const remote = upstream('kernel')
@@ -140,7 +140,7 @@ it('tag 策略：钉板跟随已安装版本，sparse 只取登记目录，升�
   expect(readFileSync(join(root, 'reference', 'kernel', 'packages', 'agent', 'a.ts'), 'utf8').trim()).toBe('export const a = 2')
   expect(existsSync(join(root, 'reference', 'kernel', 'packages', 'other', 'b.ts'))).toBe(false)
   expect(run(root, 'check').stdout).toContain('一致')
-})
+}, 30_000) // 同上，本机 1.7s
 
 it('清单缺字段或子命令不明直接拒绝，不碰 reference/', () => {
   const root = project({ up: { url: 'https://example.invalid/up', strategy: 'tag', commit: 'a'.repeat(40) } })
