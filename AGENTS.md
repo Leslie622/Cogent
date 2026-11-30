@@ -9,6 +9,7 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 - 源码在 `src/`：`electron/`（main、preload）、`host/`（独立 Node 引擎进程，另有对外 MCP Server 入口）、`node/`、`protocol/`、`renderer/`、`shared/`。构建产物在 `out/`；路径别名 `@` → `src/renderer/src`、`@shared` → `src/shared`（tsconfig 与 vitest 保持一致）。
 - 测试统一在 `tests/`，按环境分三个 project：`node`（host/shared/electron）、`web`（renderer，jsdom）、`integration`（mock SSE + 真构建产物，串行运行，缺失或过期会先自动 build）。
 - `packaging/` 打包脚本，`scripts/` 各类检查脚本，`docs/` 项目文档，`licenses/` 许可清单，`resources/` 资源（含官方 node22 runtime）。
+- 产品平台只有 Windows 与 Linux（`packaging/pack.config.json`、CI）；macOS 仅保证 `npm run dev` 开发态可起（实验性，无打包与 CI），不是产品验收平台。
 
 ## 按任务找入口
 
