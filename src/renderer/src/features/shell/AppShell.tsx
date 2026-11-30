@@ -8,8 +8,9 @@
  * 写）：裁剪窗、面板、对话留位与应用头部的区块各写自己的 width / padding，同一条过渡、同帧起止，
  * 因此对齐不靠 JS 逐帧镜像宽度。
  */
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { SessionSearch } from '@/features/home/search/SessionSearch'
+import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { AppHeader } from '@/features/shell/AppHeader'
 import { AppSidebar } from '@/features/shell/AppSidebar'
 import { SIDEBAR_PANE, writeShellPane } from '@/features/shell/shell-panes'
@@ -17,9 +18,6 @@ import { HomeSidebar } from '@/features/home/HomeSidebar'
 import { HomeMain } from '@/features/home/HomeMain'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 
-const SettingsDialog = lazy(() =>
-  import('@/features/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
-)
 import {
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
@@ -43,7 +41,8 @@ export function AppShell() {
   // 它们成为真实页面前设置一直叠在首页之上
   const settingsOpen = view === 'settings'
   const contentView = settingsOpen ? 'home' : view
-  // 首次打开才加载设置代码；此后保持挂载，关闭只收起弹窗内容，退出动画由 Dialog 自行完成
+  // 设置代码随启动加载（渲染层功能代码不分包）；首次打开才挂载，此后保持挂载，
+  // 关闭只收起弹窗内容，退出动画由 Dialog 自行完成
   const [settingsMounted, setSettingsMounted] = useState(settingsOpen)
   if (settingsOpen && !settingsMounted) setSettingsMounted(true)
   const sidebarAutoCollapsed = useWindowMediaQuery('(max-width: 760px)')
@@ -71,11 +70,7 @@ export function AppShell() {
   return (
     <div className="shell-panes chrome-surface flex h-dvh flex-col text-sidebar-foreground">
       <SessionSearch />
-      {settingsMounted && (
-        <Suspense fallback={null}>
-          <SettingsDialog open={settingsOpen} onClose={() => setView('home')} />
-        </Suspense>
-      )}
+      {settingsMounted && <SettingsDialog open={settingsOpen} onClose={() => setView('home')} />}
       <AppHeader view={contentView} sidebarCollapsed={sidebarCollapsed} sidebarToggleDisabled={sidebarAutoCollapsed} onToggleSidebar={sidebar.toggle} tabsHeaderRef={tabsHeader} />
       <div className="flex min-h-0 flex-1">
         {/* 应用侧栏：上/下两组路由钮（chrome 底色与 header 融合） */}

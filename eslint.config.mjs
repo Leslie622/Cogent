@@ -30,6 +30,8 @@ export default tseslint.config(
       'scripts/**',
       'packaging/**',
       'tmp/**',
+      // resources/ 是随包资源与 fetch 产物（runtime、插件 dist 等，.gitignore 同口径），无入库源码
+      'resources/**',
       'reference/**',
       'tests/run-tests.mjs',
       'tests/integration/*.mjs'

@@ -3,17 +3,14 @@
  *  工作区宽度在这里按状态写入（shell-panes.ts）：面板与应用头部中块/右块经 writeShellPane 一次
  *  写全，对话留位由这里写 padding-right；都是内联普通样式、同一条过渡（globals.css「外壳分栏宽度」），
  *  开合与拖拽只改这一个数，几处线性相关、天然对齐。 */
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useHomeStore } from '@/stores/home'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore, EMPTY_WORKSPACE } from '@/stores/workspace'
 import { useWorkspaceRuntime } from './runtime'
 import { workspaceWidth } from './layout'
+import { WorkspaceSurface } from './WorkspaceSurface'
 import { WORKSPACE_PANE, writeShellPane } from '@/features/shell/shell-panes'
-
-const WorkspaceSurface = lazy(() =>
-  import('./WorkspaceSurface').then((m) => ({ default: m.WorkspaceSurface }))
-)
 
 export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, workspaceHost, children }: {
   visible: boolean
@@ -38,13 +35,12 @@ export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, wor
   const shouldActivateSurface = (visible && !scope.collapsed && !temporarilyCollapsed) || scope.tabs.length > 0 || heldCount > 0
   const [surfaceMounted, setSurfaceMounted] = useState(shouldActivateSurface)
   if (shouldActivateSurface && !surfaceMounted) setSurfaceMounted(true)
+  // 面板代码随启动加载；空闲预热只剩提前挂载一件事（首开的开合过渡不等挂载）
   useEffect(() => {
     if (!visible || surfaceMounted) return
     let cancelled = false
     const warmup = () => {
       if (cancelled) return
-      void import('./WorkspaceSurface')
-      void import('../home/files/TextPreview')
       setSurfaceMounted(true)
     }
     if (typeof window.requestIdleCallback === 'function') {
@@ -92,9 +88,7 @@ export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, wor
   return <div ref={ref} data-workspace-frame className="relative h-full min-w-0 overflow-hidden">
     <div ref={chat} data-workspace-chat className="shell-pane-inset h-full min-w-0" inert={expanded}>{children}</div>
     {surfaceMounted && workspaceHost !== null && (
-      <Suspense fallback={null}>
-        <WorkspaceSurface contentWidth={width} visible={visible} tabsHeader={tabsHeader} chat={chat} workspaceHost={workspaceHost} />
-      </Suspense>
+      <WorkspaceSurface contentWidth={width} visible={visible} tabsHeader={tabsHeader} chat={chat} workspaceHost={workspaceHost} />
     )}
   </div>
 }

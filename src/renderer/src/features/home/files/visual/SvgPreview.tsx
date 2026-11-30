@@ -1,11 +1,10 @@
 /** SVG在img隔离文档里呈现；源码沿用文本坐标，保存仍由宿主取原始字节。 */
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FileLocation } from '@shared/files'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import ImagePreview from './ImagePreview'
-
-const TextPreview = lazy(() => import('../TextPreview'))
+import TextPreview from '../TextPreview'
 
 export default function SvgPreview({ text, name, tabId, active, location, onSave }: {
   text: string; name: string; tabId: string; active: boolean; location?: FileLocation
@@ -28,8 +27,8 @@ export default function SvgPreview({ text, name, tabId, active, location, onSave
     <TabsContent value="render" keepMounted className="min-h-0 flex-1">
       {image?.text === text && <ImagePreview url={image.url} name={name} tabId={tabId} active={active && mode === 'render'} onSave={onSave} scrollMode="render" />}
     </TabsContent>
-    <TabsContent value="source" keepMounted className="min-h-0 flex-1"><Suspense fallback={<p className="p-3 text-sm">正在加载查看器…</p>}>
+    <TabsContent value="source" keepMounted className="min-h-0 flex-1">
       <TextPreview text={text} name={name} location={location} tabId={tabId} active={active && mode === 'source'} />
-    </Suspense></TabsContent>
+    </TabsContent>
   </Tabs>
 }

@@ -1,10 +1,7 @@
-/** 壳层常驻搜索入口：仅保活 Ctrl+K 快捷键，首次打开时懒加载搜索弹窗。 */
-import { lazy, Suspense, useEffect, useState } from 'react'
+/** 壳层常驻搜索入口：仅保活 Ctrl+K 快捷键，首次打开时挂载搜索弹窗（代码随启动加载）。 */
+import { useEffect, useState } from 'react'
+import { SessionSearchDialog } from './SessionSearchDialog'
 import { useSearchStore } from '@/stores/search'
-
-const SessionSearchDialog = lazy(() =>
-  import('./SessionSearchDialog').then((m) => ({ default: m.SessionSearchDialog }))
-)
 
 export function SessionSearch() {
   const open = useSearchStore((state) => state.open)
@@ -24,9 +21,5 @@ export function SessionSearch() {
   }, [setOpen])
 
   if (!mounted) return null
-  return (
-    <Suspense fallback={null}>
-      <SessionSearchDialog />
-    </Suspense>
-  )
+  return <SessionSearchDialog />
 }

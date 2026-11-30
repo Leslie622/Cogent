@@ -9,6 +9,10 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useProjectStore } from '@/stores/project'
 import type { FileViewContext, FileViewDirectory, FileViewSource } from '@shared/file-views'
 
+// PdfPreview 改为静态引入后会在 jsdom 求值 react-pdf（顶层取 DOMMatrix，jsdom 没有）；
+// 本文件不测 PDF 行为，mock 掉。真实版式由 Electron 验收覆盖。
+vi.mock('@/features/home/files/PdfPreview', () => ({ default: () => null }))
+
 const scopes = new Set<string>()
 let rootName = '项目', rootPath = 'C:/项目', contextVersion = 1
 const entry = { id: 'tree-image', rootId: 'root', path: 'C:/项目/预览.png', relativePath: '预览.png', name: '预览.png', kind: 'file' as const, symlink: false }

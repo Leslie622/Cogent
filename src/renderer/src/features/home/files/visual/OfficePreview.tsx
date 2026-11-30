@@ -1,11 +1,10 @@
-/** 原始Office字节只在本tab中解码；格式组件懒加载，取消/回收不允许迟到解析覆盖另一文件。 */
-import { lazy, Suspense, useEffect, useState } from 'react'
+/** 原始Office字节只在本tab中解码；格式组件随启动加载，取消/回收不允许迟到解析覆盖另一文件。 */
+import { useEffect, useState } from 'react'
 import { unzipSync } from 'fflate'
+import Docx from './DocxPreview'
+import Xlsx from './XlsxPreview'
+import Pptx from './PptxPreview'
 import type { VisualPreviewProps } from './types'
-
-const Docx = lazy(() => import('./DocxPreview'))
-const Xlsx = lazy(() => import('./XlsxPreview'))
-const Pptx = lazy(() => import('./PptxPreview'))
 
 export function validateOfficeArchive(buffer: ArrayBuffer, name: string): void {
   if (!/\.(docx|xlsx|xlsm|pptx)$/i.test(name)) return
@@ -37,5 +36,5 @@ export default function OfficePreview({ url, ...props }: Omit<VisualPreviewProps
   if (error !== null) return <p role="alert" className="p-3 text-sm text-destructive">{error}</p>
   if (loaded?.url !== url) return <p role="status" className="p-3 text-sm text-muted-foreground">正在读取文档…</p>
   const Viewer = /\.(xlsx|xlsm|xls)$/i.test(props.name) ? Xlsx : /\.pptx$/i.test(props.name) ? Pptx : Docx
-  return <Suspense fallback={<p role="status" className="p-3 text-sm text-muted-foreground">正在加载文档查看器…</p>}><Viewer {...props} buffer={loaded.buffer} /></Suspense>
+  return <Viewer {...props} buffer={loaded.buffer} />
 }

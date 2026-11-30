@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-condition -- byTab/views 为稀疏动态索引，tsconfig 未启用 noUncheckedIndexedAccess。 */
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/features/workspace/motion'
 import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X } from 'lucide-react'
 import type { FileAction, FileKind } from '@shared/files'
@@ -19,10 +19,10 @@ import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 import ImagePreview from './visual/ImagePreview'
 import SvgPreview from './visual/SvgPreview'
-const TextPreview = lazy(() => import('./TextPreview'))
-const PdfPreview = lazy(() => import('./PdfPreview'))
-const OfficePreview = lazy(() => import('./visual/OfficePreview'))
-const DocumentMarkdown = lazy(() => import('./visual/DocumentMarkdown'))
+import TextPreview from './TextPreview'
+import PdfPreview from './PdfPreview'
+import OfficePreview from './visual/OfficePreview'
+import DocumentMarkdown from './visual/DocumentMarkdown'
 const ICONS = { text: FileText, markdown: FileText, image: Image, office: FileSpreadsheet, audio: Music, video: Video, directory: Folder, pdf: FileText, other: File } satisfies Record<FileKind, typeof File>
 
 function useFileScroll(tabId: string, active: boolean, renderedMarkdown = false) {
@@ -225,8 +225,8 @@ export function FilePanel({ tabId, active, showHeader = true }: { tabId: string;
     )}
     {preview.loading && <p role="status" className="p-3 text-sm">正在读取当前文件…</p>}
     {preview.evicted && !preview.loading && <div className="p-3 text-sm"><p>预览内容已回收，阅读位置仍保留。</p><Button variant="ghost" size="sm" onClick={() => void useFilePreviewStore.getState().loadTab(tabId)}>恢复预览</Button></div>}
-    {preview.error === null && <div className="min-h-0 flex-1 overflow-hidden"><Suspense fallback={<p className="p-3 text-sm">正在加载查看器…</p>}>
+    {preview.error === null && <div className="min-h-0 flex-1 overflow-hidden">
       {showContent && <FileContent key={preview.generation} preview={preview} active={active} />}
-    </Suspense></div>}
+    </div>}
   </aside>
 }

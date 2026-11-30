@@ -8,7 +8,14 @@ import { installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
 import type { VisualPreviewProps } from './types'
 
-setWasmSource(wasmUrl)
+// WASM 源是一次性全局配置：挪到首次渲染 .doc 时执行（静态引入后模块顶层调用会先于
+// 测试异步 mock 工厂解析，实测拿到真实现导致断言空转）；真实路径同样只在首个旧文档前置一次。
+let wasmConfigured = false
+function ensureWasmSource(): void {
+  if (wasmConfigured) return
+  wasmConfigured = true
+  setWasmSource(wasmUrl)
+}
 
 export default function LegacyDocPreview(props: VisualPreviewProps) {
   // useDocxModel 自己取消旧 worker；新 buffer 仍须换掉只读取初始 starterModel 的 editor controller。
@@ -17,6 +24,7 @@ export default function LegacyDocPreview(props: VisualPreviewProps) {
 }
 
 function LegacyParser(props: VisualPreviewProps) {
+  ensureWasmSource()
   const [started, setStarted] = useState(props.active)
   useEffect(() => { if (props.active) setStarted(true) }, [props.active])
   const { model, error, isLoading } = useDocxModel(started ? props.buffer : undefined)

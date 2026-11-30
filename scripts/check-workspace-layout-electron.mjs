@@ -108,7 +108,7 @@ async function driver(config) {
     throw new Error('超时：' + label)
   }
   const settle = () => evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  // 等分栏开合过渡（200ms）播完再量终值：过渡的起点会被懒加载面板的挂载往后推，只等两帧不够 ——
+  // 等分栏开合过渡（200ms）播完再量终值：过渡的起点会被工作区面板的空闲预热挂载往后推，只等两帧不够 ——
   // 至少 250ms，且等文档里的过渡全部结束（上限 1.5s）
   const settlePanes = () => evaluate(() => new Promise(resolve => {
     const started = performance.now()

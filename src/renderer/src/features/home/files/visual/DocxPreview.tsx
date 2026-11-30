@@ -1,13 +1,12 @@
 /** DOCX 以独立离屏根排版后提交；第三方解析不可取消，旧代次始终只能清理自己的 DOM。 */
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { renderAsync, type Options } from 'docx-preview'
 import { Button } from '@/components/ui/button'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
+import LegacyDocPreview from './LegacyDocPreview'
 import type { VisualPreviewProps } from './types'
-
-const LegacyDocPreview = lazy(() => import('./LegacyDocPreview'))
 const DOCX_OPTIONS = {
   breakPages: true, experimental: true,
   ignoreFonts: false, ignoreHeight: false, ignoreWidth: false,
@@ -22,7 +21,7 @@ interface NaturalSize { width: number; height: number; available: number }
 
 export default function DocxPreview(props: VisualPreviewProps) {
   return /\.doc$/i.test(props.name)
-    ? <Suspense fallback={<div aria-busy="true" />}><LegacyDocPreview {...props} /></Suspense>
+    ? <LegacyDocPreview {...props} />
     : <ModernDocxPreview {...props} />
 }
 

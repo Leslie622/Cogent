@@ -47,7 +47,7 @@ afterEach(() => { cleanup(); useWorkspaceStore.getState().reset(); vi.restoreAll
 it('收起期间内容区变宽不逐帧进状态，打开时按现量宽度', async () => {
   act(() => { useWorkspaceStore.getState().setLayout({ collapsed: true }) })
   render(<Subject visible autoCollapsed={false}>{<textarea aria-label="对话" />}</Subject>)
-  // 面板懒加载，等它挂上
+  // 面板空闲预热挂载，等它挂上
   await screen.findByTestId('surface')
   const renders = surfaceRender.mock.calls.length
   expect(shellWidth()).toBe('0px')

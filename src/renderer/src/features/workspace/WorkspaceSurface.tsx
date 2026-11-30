@@ -4,7 +4,7 @@
  *  面板宽度不在本组件：WorkspaceFrame 按状态写入，拖拽时这里直写（面板与应用头部中块/右块经
  *  shell-panes.ts，对话留位写 padding-right）。标签头因此 portal
  *  进头部，React 归属仍在本组件 —— 开合寿命、错误上报、焦点交接都留在这里。 */
-import { memo, useEffect, useLayoutEffect, useRef, useState, lazy, Suspense, type RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
@@ -22,7 +22,7 @@ import { useWorkspaceRuntime, registerTabClose, releaseHeldTab, closeWorkspaceTa
 import { WorkspaceAnimatingContext } from './motion'
 import { clearLegacyWorkspaceCache } from './legacy-cache'
 import type { BrowserState } from '@shared/browser'
-const DiffPreview = lazy(() => import('@/features/home/files/DiffPreview'))
+import DiffPreview from '@/features/home/files/DiffPreview'
 
 function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'browser' }>; active: boolean }) {
   const [previewLeaseId, setPreviewLeaseId] = useState<string | undefined>()
@@ -73,7 +73,7 @@ function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 's
       tab.kind === 'start'
         ? (active ? <WorkspaceLauncher /> : null)
         : tab.kind === 'diff'
-          ? <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">正在加载差异视图…</p>}><DiffPreview tab={tab} active={active} /></Suspense>
+          ? <DiffPreview tab={tab} active={active} />
           : <BrowserOwnedPane tab={tab} active={active} />
     )}
   </section>
@@ -105,7 +105,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
   // 头部标签页区块在应用头部（React 树之外的位置），提交后把它的裁剪窗记进状态再 portal
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => { setTabsSlot(tabsHeader.current) }, [tabsHeader])
-  // 面板是分栏宽的消费端：晚于上一次写入才挂上（懒加载）时照当前宽度补写
+  // 面板是分栏宽的消费端：晚于上一次写入才挂上（空闲预热挂载）时照当前宽度补写
   useShellPane(WORKSPACE_PANE)
   // 宽度过渡跑在面板自己的 width 上，transitionend 就落在面板根节点
   useEffect(() => {

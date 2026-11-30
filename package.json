@@ -24,6 +24,7 @@
     "test:outputs-electron": "node scripts/check-outputs-electron.mjs",
     "test:workspace-electron": "node scripts/check-workspace-memory-electron.mjs",
     "test:workspace-performance": "node scripts/check-workspace-performance-electron.mjs",
+    "test:startup-phases": "node scripts/check-startup-phases-electron.mjs",
     "fetch:runtime": "node scripts/fetch-runtime.mjs",
     "reference:sync": "node scripts/sync-reference.mjs sync",
     "reference:check": "node scripts/sync-reference.mjs check",
