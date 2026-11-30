@@ -72,7 +72,7 @@ function SkillBlock({ name, content }: { name: string; content: string }) {
           </span>
         )}
       </div>
-      <div className="code-typography max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2.5 font-mono text-foreground/90">
+      <div className="scroll-fade-xy scroll-fade-edges code-typography max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2.5 font-mono text-foreground/90">
         {content}
       </div>
     </div>

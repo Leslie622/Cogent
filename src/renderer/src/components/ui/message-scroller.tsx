@@ -375,7 +375,7 @@ function MessageScrollerViewport({
       ref={nodes.setViewport}
       data-slot="message-scroller-viewport"
       className={cn(
-        "min-h-0 min-w-0 flex-1 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
+        "min-h-0 min-w-0 flex-1 scroll-fade-y scroll-fade-edges scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
         className
       )}
       {...props}

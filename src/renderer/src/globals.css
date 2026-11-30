@@ -452,44 +452,70 @@
 
 /* ── 滚动渐隐（scroll-fade-*）：内容滚出视口边界处透明度渐隐，不硬截断 ──
    ChatGPT 同款手法：mask 渐变（不是叠色块，任意底色通用，滚动条也随带渐隐）。
-   base-luma 组件（message-scroller / attachment / code-block）类名里引用了这组
-   工具类但样式表从未定义（一直是空引用），在此补齐。
-   --scroll-fade-size 可按需覆盖；默认 24px = 消息流 py-6 的呼吸垫 —— 静置在
-   顶/底时首末条消息恰好落在渐隐带外，不吃虚。 */
-.scroll-fade-b,
-.scroll-fade-y {
+   四侧各一个变量（--scroll-fade-top/bottom/left/right）控制该侧渐隐带宽度，0 = 不遮。
+
+   一、方向（mask 怎么画）：-x 横向、-y 纵向（-b 是 -y 的旧别名）、-xy 双向（两层 mask 取交集）。
+   二、按需（哪一侧画）：叠 .scroll-fade-edges 后只有还能滚向的那一侧渐隐，滚到头与短内容
+       完全不遮。实现是脚本（lib/scroll-fade.ts 的全局管理器）按滚动位置写
+       data-scroll-left/right/top/bottom；全项目滚动容器统一走这一档，业务侧只挂两个类。
+       曾试过纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测内容在滚到末尾时收缩
+       scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留，故弃用。
+   CodeMirror 视口（.cm-scroller）由管理器直接纳入，样式同 -y + edges。
+   --scroll-fade-size 可按需覆盖，默认 24px（= 消息流 py-6 的呼吸垫）。 */
+:where(.scroll-fade-x, .scroll-fade-y, .scroll-fade-xy, .scroll-fade-b, .cm-scroller) {
   --scroll-fade-size: 24px;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    black var(--scroll-fade-size),
-    black calc(100% - var(--scroll-fade-size)),
-    transparent
-  );
+  --scroll-fade-left: var(--scroll-fade-size);
+  --scroll-fade-right: var(--scroll-fade-size);
+  --scroll-fade-top: var(--scroll-fade-size);
+  --scroll-fade-bottom: var(--scroll-fade-size);
 }
-.scroll-fade-x {
-  --scroll-fade-size: 24px;
+
+/* 方向 */
+:where(.scroll-fade-x) {
   mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--scroll-fade-left, var(--scroll-fade-size)),
-    black calc(100% - var(--scroll-fade-right, var(--scroll-fade-size))),
+    black var(--scroll-fade-left),
+    black calc(100% - var(--scroll-fade-right)),
     transparent
   );
 }
+:where(.scroll-fade-b, .scroll-fade-y, .cm-scroller) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--scroll-fade-top),
+    black calc(100% - var(--scroll-fade-bottom)),
+    transparent
+  );
+}
+:where(.scroll-fade-xy) {
+  mask-image:
+    linear-gradient(to right, transparent, black var(--scroll-fade-left), black calc(100% - var(--scroll-fade-right)), transparent),
+    linear-gradient(to bottom, transparent, black var(--scroll-fade-top), black calc(100% - var(--scroll-fade-bottom)), transparent);
+  mask-composite: intersect;
+}
 
-/* 面包屑与标签栏只在尚可滚动的一侧渐隐；深色主题也透出原底色。 */
-.scroll-fade-edges {
+/* 按需：默认四侧全 0，脚本写了哪侧的 data 属性哪侧才画；一个都没有时干脆不挂 mask。 */
+:where(.scroll-fade-edges, .cm-scroller) {
   --scroll-fade-left: 0px;
   --scroll-fade-right: 0px;
+  --scroll-fade-top: 0px;
+  --scroll-fade-bottom: 0px;
 }
-.scroll-fade-edges[data-scroll-left] {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-left] {
   --scroll-fade-left: var(--scroll-fade-size);
 }
-.scroll-fade-edges[data-scroll-right] {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-right] {
   --scroll-fade-right: var(--scroll-fade-size);
 }
-.scroll-fade-edges:not([data-scroll-left]):not([data-scroll-right]) {
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-top] {
+  --scroll-fade-top: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-bottom] {
+  --scroll-fade-bottom: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller):not([data-scroll-left]):not([data-scroll-right]):not([data-scroll-top]):not([data-scroll-bottom]) {
   mask-image: none;
 }
 
@@ -1009,6 +1035,27 @@
 }
 html[data-backdrop] > body {
   background: transparent;
+}
+/* Windows Acrylic 的透明页面底板会让整窗 backdrop-filter 混入未模糊的文字；
+   直接模糊源内容，让 body 始终透明。弹窗 Portal 在 body 下，不进入 .shell-panes 的滤镜。
+   按 data-open 同步遮罩进出，嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。
+   详见 docs/技术笔记/界面主题色.md。 */
+html[data-backdrop] .shell-panes {
+  filter: blur(0px);
+  transition: filter 100ms ease-out;
+}
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]) .shell-panes {
+  filter: blur(16px);
+}
+/* 最外层已在源内容上模糊，不再二次采样透明画布，避免重复混色让外壳先变亮再恢复。
+   Base UI 的嵌套 Portal 在父 Portal 内；内层遮罩仍需 backdrop-filter 虚化父弹窗。 */
+html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  backdrop-filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-backdrop] .shell-panes {
+    transition: none;
+  }
 }
 
 /* 原生 input 不参与统一轮廓，组合件只画外层。 */

@@ -10,6 +10,7 @@ import type { McpOAuthController } from './mcp-oauth'
 import type { McpElicitationService } from './mcp-elicitation'
 import type { ProjectRegistry } from './project'
 import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime } from './mcp-env'
+import { COMMON_FIELD_NAMES, formatZodError, type FieldLabel } from '../../shared/zod-message'
 
 const text = z.string().trim().min(1)
 const exposure = z.enum(['direct', 'deferred', 'codemode', 'hidden'])
@@ -33,9 +34,22 @@ export function parseMcpReferences(value: unknown) {
     mcpPrompts: z.array(z.object({ server: text, name: text, arguments: stringMap.optional() })).max(20).optional()
   }), value)
 }
+/** 参数校验失败的字段中文名：MCP 域词表叠在通用词表上；路径先剥掉容器段（def / servers / oauth / 序号），
+ *  未登记的原样用字段名 */
+const FIELD_NAMES: Record<string, string> = {
+  ...COMMON_FIELD_NAMES,
+  exposure: '暴露档', toolExposure: '工具暴露档', cwd: '工作目录', sanitizeHostEnv: '隔离宿主环境变量', extraFields: '扩展字段',
+  decision: '裁决', filePath: '文件路径', sha256: '文件摘要', uri: 'URI', server: '服务器', arguments: '参数表'
+}
+const mcpFieldLabel: FieldLabel = path => {
+  const segments = path.filter(segment => segment !== 'def' && segment !== 'servers' && segment !== 'oauth' && typeof segment !== 'number')
+  const last = String(segments[segments.length - 1] ?? '')
+  return FIELD_NAMES[last] ?? last
+}
+/** 校验失败抛给人读的中文（InvalidParams），不直出 zod 的 issues JSON */
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value)
-  if (!parsed.success) throw new ProtocolError(RpcErrorCode.InvalidParams, parsed.error.message)
+  if (!parsed.success) throw new ProtocolError(RpcErrorCode.InvalidParams, formatZodError(parsed.error, mcpFieldLabel))
   return parsed.data
 }
 function pathIdentity(path: string): string {

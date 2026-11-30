@@ -9,6 +9,7 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 - 源码在 `src/`：`electron/`（main、preload）、`host/`（独立 Node 引擎进程，另有对外 MCP Server 入口）、`node/`、`protocol/`、`renderer/`、`shared/`。构建产物在 `out/`；路径别名 `@` → `src/renderer/src`、`@shared` → `src/shared`（tsconfig 与 vitest 保持一致）。
 - 测试统一在 `tests/`，按环境分三个 project：`node`（host/shared/electron）、`web`（renderer，jsdom）、`integration`（mock SSE + 真构建产物，串行运行，缺失或过期会先自动 build）。
 - `packaging/` 打包脚本，`scripts/` 各类检查脚本，`docs/` 项目文档，`licenses/` 许可清单，`resources/` 资源（含官方 node22 runtime）。
+- 产品平台只有 Windows 与 Linux（`packaging/pack.config.json`、CI）；macOS 仅保证 `npm run dev` 开发态可起（实验性，无打包与 CI），不是产品验收平台。
 
 ## 按任务找入口
 
@@ -35,6 +36,7 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 - 完整四关（仅在[触发条件](docs/约定.md#14-验证范围)满足时）：`npm run lint && npm run typecheck && npm run build && npm test`
 - 定向单测：`npx vitest run <path>` 或 `node tests/run-tests.mjs run --project node|web|integration`；全量监听 `npm run test:watch`，覆盖率 `npm run coverage`。
 - 打包：`npm run pack`（可选 `--win-only` / `--deb-only`）。
+- 提交前钩子：`npm run hooks:install`（每个 clone 一次）后，`git commit` 会检暂存文件的大小、ESLint、字号、文档链接与受影响工程的类型检查；`git commit --no-verify` 绕过，细节见[测试](docs/模块/测试.md#提交前检查)。
 - 环境前提（Windows 沙箱 `TEMP` 隐藏目录、`tools.test.ts` 的 `rg`/`fd` 路径）见[测试边界](docs/模块/测试.md#测试边界)。
 
 ## 协作与工作区

@@ -89,7 +89,7 @@ function PdfDocumentPreview({ url, tabId, active }: { url: string; tabId?: strin
     {error !== null && <p role="alert" className="p-3 text-sm text-destructive">{error}</p>}
     {pixels > 40_000_000 && <p role="alert" className="p-3 text-sm">页面像素超过预览预算，请缩小倍率或用系统打开。</p>}
     {/* 预留滚动条位置，避免 Canvas/加载占位交替改变 clientWidth，再反向触发缩放重绘。 */}
-    <div ref={node => { viewport.current = node; scroll.ref.current = node }} onScroll={scroll.onScroll} className="scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
+    <div ref={node => { viewport.current = node; scroll.ref.current = node }} onScroll={scroll.onScroll} className="scroll-fade-xy scroll-fade-edges scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
       <Document file={url} options={options} onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }} onLoadError={cause => setError(cause.message)} loading={<p role="status" className="text-sm">正在加载PDF…</p>}>
         {ready && <Page key={page} pageNumber={page} scale={scale} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>} onRenderSuccess={() => { if (latestRender.current === renderGeneration) setRendered(renderGeneration) }} onRenderError={cause => setError(cause.message)} />}
       </Document>

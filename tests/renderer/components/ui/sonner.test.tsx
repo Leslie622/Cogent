@@ -1,6 +1,6 @@
 /**
  * showErrorToast 测试 —— 钉错误 toast 的呈现契约（配置在 components/ui/sonner）：
- * 标题「出错了」、详情进 description、5s 自动消失、右侧 action 槽带关闭钮
+ * 标题「出错了」（可传第二参覆盖）、详情进 description、5s 自动消失、右侧 action 槽带关闭钮
  * （点击由 sonner 自动 dismiss，无需手动dismiss）。
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -27,7 +27,7 @@ describe('showErrorToast', () => {
     }
     expect(opts.description).toBe('连接失败')
     expect(opts.duration).toBe(5000)
-    expect(opts.style['--width']).toBe('560px')
+    expect(opts.style['--width']).toContain('560px')
     expect(opts.action.onClick).toBeInstanceOf(Function)
     // label 是 JSX 图标元素（渲染细节，只钉存在）
     expect(opts.action.label).not.toBeNull()

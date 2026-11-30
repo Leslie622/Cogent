@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { File, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { projectFileRoots, type FileViewRoot } from '@shared/file-views'
 import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty'
 import { Hint } from '@/components/Hint'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
@@ -140,7 +141,7 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
         {tabs.map(tab => {
           const visible = active && tab.scopeId === scopeId && tab.id === activeTabId
           return <section key={tab.id} id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!visible} inert={!visible} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0 min-w-0" style={{ display: visible ? 'block' : 'none' }}>
-            {tab.kind === 'file' ? <FilePanel tabId={tab.id} active={visible} showHeader={false} /> : <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-muted-foreground"><File className="size-6" /><p className="text-sm">选择文件以预览</p></div>}
+            {tab.kind === 'file' ? <FilePanel tabId={tab.id} active={visible} showHeader={false} /> : <Empty className="h-full p-4"><EmptyHeader><EmptyMedia variant="icon"><File aria-hidden="true" /></EmptyMedia><EmptyDescription>选择文件以预览</EmptyDescription></EmptyHeader></Empty>}
           </section>
         })}
       </div>

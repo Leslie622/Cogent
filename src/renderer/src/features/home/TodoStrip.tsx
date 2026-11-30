@@ -129,7 +129,7 @@ export function TodoStrip() {
             </Button>
           </div>
           {/* 限高滚动：长清单不把浮动卡撑出内容区 */}
-          <div className="mt-1 max-h-56 overflow-y-auto">
+          <div className="scroll-fade-y scroll-fade-edges mt-1 max-h-56 overflow-y-auto">
             {todos.map((item, i) => (
               <TodoRow key={`${i}-${item.content}`} item={item} />
             ))}

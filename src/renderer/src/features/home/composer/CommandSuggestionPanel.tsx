@@ -182,7 +182,7 @@ export function CommandSuggestionPanel({
         'animate-in fade-in-0 slide-in-from-bottom-1 duration-150'
       )}
     >
-      <div ref={scrollRef} className="max-h-72 overflow-y-auto scroll-smooth px-1.5 pb-1.5">
+      <div ref={scrollRef} className="scroll-fade-y scroll-fade-edges max-h-72 overflow-y-auto scroll-smooth px-1.5 pb-1.5">
         {items.length === 0 ? (
           <div className="px-3 py-5 text-center text-xs text-muted-foreground">
             {error ?? (loading

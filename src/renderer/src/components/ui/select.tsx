@@ -9,6 +9,13 @@ import { MenuSlideRows, useMenuSlideEnabled } from "@/components/ui/menu-slide"
  * 走焦点（悬停与方向键都移焦点）：开 = List 内包行容器 + 胶囊、行加 data-hover-slide，focus:bg-*
  * 原类不动；关 = 原样。Base UI Select 不暴露 resetOnPointerLeave，指针压到分组留白时高亮照旧清空。
  */
+/**
+ * 弹层里的选项要包在 Group 里（Group 的 p-1 就是弹层的内边距，Popup 本体不带 padding）。Base UI 默认
+ * alignItemWithTrigger：弹层按「选中项文字盖住触发器文字」定位且与触发器等宽，Group 在时文字缩进
+ * （1+4+6）与触发器（border 1 + pl-2.5 10）只差 1px，ring 正好压住触发器左边框；不包则差 5px，
+ * 弹层右移下移、触发器圆角框从左上角露出（2026-11-29 MCP 页截图实录）。关闭 alignItemWithTrigger
+ * 的用法也建议包，否则选项贴着弹层边缘（DropdownMenu 的 Content 自带 p-1，Select 靠 Group）。
+ */
 const Select = SelectPrimitive.Root
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
@@ -74,6 +81,7 @@ function SelectContent({
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
   >) {
   const slide = useMenuSlideEnabled()
+  // 上下缘已有 SelectScrollUp/DownButton 作端点提示，不再叠 mask（会把箭头一起淡掉）
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner

@@ -73,7 +73,7 @@ function MediaPreview({ preview, active }: { preview: Preview; active: boolean }
     onError: () => setError(true), onTimeUpdate: time, onPause: time,
     onLoadedMetadata: restoreTime, ref: (element: HTMLMediaElement | null) => { media.current = element }
   }
-  return <div className="h-full overflow-auto p-3">
+  return <div className="scroll-fade-xy scroll-fade-edges h-full overflow-auto p-3">
     {preview.descriptor!.kind === 'audio' ? <audio {...common} className="w-full" /> : <video {...common} className="max-h-full w-full" />}
     {error && <p role="alert" className="text-sm">该媒体格式或编码无法解码，请用系统打开。</p>}
   </div>
@@ -98,7 +98,7 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
     if (file.kind !== 'markdown') return source
     return <Tabs value={mode} onValueChange={(value: unknown) => { if (value === 'render' || value === 'source') useFilePreviewStore.getState().setView(preview.tabId, { markdownMode: value }) }} className="h-full min-h-0">
       <TabsList className="mx-3 mt-2"><TabsTrigger value="render">预览</TabsTrigger><TabsTrigger value="source">源码</TabsTrigger></TabsList>
-      <TabsContent value="render" keepMounted {...scroll} className="min-h-0 flex-1 overflow-auto p-3"><FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} /></FileLinkContext.Provider></TabsContent>
+      <TabsContent value="render" keepMounted {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3"><FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} /></FileLinkContext.Provider></TabsContent>
       <TabsContent value="source" keepMounted className="min-h-0 flex-1">{source}</TabsContent>
     </Tabs>
   }

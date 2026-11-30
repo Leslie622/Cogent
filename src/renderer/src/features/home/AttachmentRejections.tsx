@@ -10,7 +10,7 @@ export function AttachmentRejections({ items, onClear }: { items: AttachmentReje
         {items.length} 个文件未添加
       </PopoverTrigger>
       <PopoverContent side="top" align="start">
-        <ul className="max-h-40 space-y-2 overflow-y-auto select-text">
+        <ul className="scroll-fade-y scroll-fade-edges max-h-40 space-y-2 overflow-y-auto select-text">
           {items.map((item, index) => <li key={index} className="break-words"><span>{item.name}</span>：{item.reason}</li>)}
         </ul>
       </PopoverContent>

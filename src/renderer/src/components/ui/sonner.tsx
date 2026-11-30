@@ -6,9 +6,9 @@
  * - 配色走主题 CSS 变量（--popover/--border/--radius），明暗切换随 token 翻转；
  * - registry 的 toast classNames（cn-toast）是 CLI 安装期 style marker
  *   （约定.md：非真实类），已剥 —— toast 皮肤用 sonner 缺省；
- * - 宽度按条定（2026-11-20 用户定调）：toaster 恒缺省 356px（短反馈紧凑），
- *   长内容的错误 toast 在 showErrorToast 里按条覆盖 --width 560px ——
- *   var 挂在 toast 元素上（styles.css width:var(--width)），内联即覆盖继承；
+ * - 宽度随内容（2026-11-30 用户定调，推翻 11-20「按条定宽」）：toast 不定宽，只限最小 / 最大 ——
+ *   最小 160px、最大 = --width（缺省 356px，长错误详情放宽到 560px）。sonner 的
+ *   styles.css 是 width:var(--width)，这里用 toast 类名压成 fit-content + max-width；
  * - 字体对齐应用：sonner 硬编码系统栈（Windows 上 Segoe UI/雅黑）+ 13/12px
  *   固定，不跟项目的 Inter + HarmonyOS Sans SC 双字体栈与统一字号档 ——
  *   fontFamily inherit 吃 body 栈，toast/description 挂 text-sm!/text-xs!
@@ -23,6 +23,7 @@
  * showErrorToast：错误 toast 配方（useErrorToast 的呈现端，2026-11-20 用户
  * 定调）：标题「出错了」+ 详情 description、5s 自动消失（详情引擎控制台
  * 留痕）、右侧 action 槽 ghost 图标关闭钮（点击后 sonner 自动 dismiss）。
+ * 标题可传（第二参，如「连接失败」）。
  */
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { toast } from "sonner"
@@ -57,6 +58,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       style={
         {
           fontFamily: "inherit",
+          // 条宽上限（非定宽）：缺省 356，长错误详情按条放宽（showErrorToast）
+          "--width": "min(356px, calc(100vw - 32px))",
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
@@ -67,7 +70,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           actionButton:
             "ml-3! bg-current/10! px-3! rounded-md! text-inherit! transition-colors! hover:bg-current/20!",
-          toast: "text-sm!",
+          // 随内容宽：fit-content，最小 160、最大 --width（width 由 sonner 样式表的 var 提供，这里压掉）
+          toast: "text-sm! w-fit! min-w-40! max-w-(--width)",
+          // sonner 给正文 flex:1 + min-width:0，max-content 贡献趋零、fit-content 量不出文字宽；改回按内容
+          content: "flex-none! min-w-0!",
           description: "text-xs!",
         },
       }}
@@ -77,12 +83,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
 }
 
 /** 错误 toast 配方（见文件头注）；返回 toast id（当前无消费方，留作扩展） */
-export function showErrorToast(description: string): string | number {
-  return toast.error("出错了", {
+export function showErrorToast(description: string, title = "出错了"): string | number {
+  return toast.error(title, {
     description,
     duration: 5000,
-    // 长错误详情专用宽度（见文件头注：宽度按条定）
-    style: { "--width": "560px" } as React.CSSProperties,
+    // 长错误详情放宽上限（仍随内容宽，见文件头注）
+    style: { "--width": "min(560px, calc(100vw - 32px))" } as React.CSSProperties,
     action: {
       // onClick 类型必填；sonner 点击 action 后自行 deleteToast，无需手动 dismiss
       onClick: () => {},

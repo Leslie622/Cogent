@@ -191,7 +191,7 @@ export function ModelDiscoveryDialog({
               </Button>
             </div>
 
-            <div className="min-h-0 max-h-80 flex-1 overflow-y-auto -mx-4 px-4">
+            <div className="scroll-fade-y scroll-fade-edges min-h-0 max-h-80 flex-1 overflow-y-auto -mx-4 px-4">
               <div ref={slide.containerRef} className={cn(slide.containerClassName, 'divide-y divide-border rounded-lg border border-border')}>
                 {slide.pill}
                 {filtered.map((m) => {

@@ -8,6 +8,10 @@ import { McpServerDialog } from '@/features/settings/McpServerDialog'
 import { McpImportDialog, McpOAuthDialog } from '@/features/settings/McpManagementDialogs'
 import { useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
+import { showErrorToast } from '@/components/ui/sonner'
+import { pickScope } from './scope-menu'
+
+vi.mock('@/components/ui/sonner', () => ({ showErrorToast: vi.fn() }))
 
 const chat = useChatStore.getState()
 const projects = useProjectStore.getState()
@@ -48,15 +52,14 @@ describe('MCP settings', () => {
   })
 
   it.each(['user', 'project'] as const)('%s 视图只接收当前完整作用域的状态广播，同名无 runtime 项不能串入', async (scope) => {
-    if (scope === 'project') {
-      useProjectStore.setState({ projects: [{ id: 'scope-project', name: '当前项目', cwds: ['C:/scope-work'], createdAt: 1 }] })
-      useChatStore.setState({ activeSessionId: 'scope-session', sessions: [{ id: 'scope-session', title: '会话', projectId: 'scope-project', createdAt: 1, updatedAt: 1 }] })
-    }
+    if (scope === 'project') useProjectStore.setState({ projects: [{ id: 'scope-project', name: '当前项目', cwds: ['C:/scope-work'], createdAt: 1 }] })
     const server: McpServerSummary = { name: 'demo', type: 'stdio', detail: 'node', enabled: true, exposure: 'deferred', def: { name: 'demo', type: 'stdio', command: 'node' } }
     let listener: ((event: EngineEvent) => void) | undefined
     const request = vi.fn().mockResolvedValue({ servers: [server], errors: [] })
     vi.stubGlobal('cogent', { engineRequest: request, onEngineEvent: (callback: (event: EngineEvent) => void) => { listener = callback; return () => { listener = undefined } } })
     render(<McpSection />)
+    // 默认用户档：项目视图要经作用域菜单切过去
+    if (scope === 'project') await pickScope('当前项目')
     await screen.findByLabelText('demo 状态：disconnected')
     const matching = scope === 'user' ? {} : { projectId: 'scope-project', cwd: 'C:/scope-work' }
     const otherScopes = scope === 'user'
@@ -91,12 +94,12 @@ describe('MCP settings', () => {
   })
 
   it('项目信任操作携带稳定项目ID、主根与原审阅摘要', async () => {
-    useProjectStore.setState({ projects: [{ id: 'p1', name: '项目', cwds: ['C:/work'], createdAt: 1 }] })
-    useChatStore.setState({ activeSessionId: 's1', sessions: [{ id: 's1', title: '会话', projectId: 'p1', createdAt: 1, updatedAt: 1 }] })
+    useProjectStore.setState({ projects: [{ id: 'p1', name: '工作项目', cwds: ['C:/work'], createdAt: 1 }] })
     const pending = { projectId: 'p1', filePath: 'C:/work/.mcp.json', sha256: 'a'.repeat(64), servers: [{ name: 'local', type: 'stdio' as const, command: 'node', envKeys: ['TOKEN'], headerKeys: [] }] }
     const request = vi.fn((method: string) => method === 'mcp.list' ? Promise.resolve({ servers: [], errors: [], pendingTrustFiles: [pending] }) : Promise.resolve({ ok: true }))
     vi.stubGlobal('cogent', { engineRequest: request, onEngineEvent: () => () => {} })
     render(<McpSection />)
+    await pickScope('工作项目')
     fireEvent.click(await screen.findByRole('button', { name: '信任并启用' }))
     expect(request).toHaveBeenCalledWith('mcp.trust.decide', { projectId: 'p1', cwd: 'C:/work', filePath: pending.filePath, sha256: pending.sha256, decision: 'trust' })
   })
@@ -112,16 +115,67 @@ describe('MCP settings', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ ...initial, exposure: 'deferred' }, 'remote'))
   })
 
-  it('测试连接不会保存配置，失败结果保留正在编辑的表单', async () => {
+  it('测试连接不会保存配置，请求抛错走错误 toast（标题「连接失败」）并保留正在编辑的表单', async () => {
     const save = vi.fn()
     const request = vi.fn().mockRejectedValue(new Error('连接被拒绝'))
     vi.stubGlobal('cogent', { engineRequest: request })
     render(<McpServerDialog open initial={{ name: 'local', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={save} />)
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
-    expect(await screen.findByText('连接被拒绝')).toBeVisible()
+    await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith('连接被拒绝', '连接失败'))
+    expect(screen.queryByText('连接被拒绝')).not.toBeInTheDocument()
     expect(screen.getByDisplayValue('node')).toBeInTheDocument()
     expect(save).not.toHaveBeenCalled()
     expect(request.mock.calls[0][0]).toBe('mcp.probe')
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
+  })
+
+  it('测试连接拿到 failed 结果：错误详情走 toast，不占 status 行；needs-auth 与成功仍原位显示', async () => {
+    vi.mocked(showErrorToast).mockClear()
+    const failed = { ...runtime('failed'), error: 'spawn npx ENOENT' }
+    const request = vi.fn().mockResolvedValueOnce(failed).mockResolvedValueOnce({ ...runtime('needs-auth') })
+    vi.stubGlobal('cogent', { engineRequest: request })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith('spawn npx ENOENT', '连接失败'))
+    expect(screen.queryByText('spawn npx ENOENT')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText('服务器需要 OAuth 登录，保存后可登录')).toBeVisible()
+    expect(showErrorToast).toHaveBeenCalledTimes(1)
+  })
+
+  it('测试连接进行中有加载态：按钮转圈改名、status 行提示进行中，结果到达后替换', async () => {
+    let complete!: (value: McpServerRuntimeStatus) => void
+    const probing = new Promise<McpServerRuntimeStatus>((resolve) => { complete = resolve })
+    vi.stubGlobal('cogent', { engineRequest: vi.fn(() => probing) })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    const busy = screen.getByRole('button', { name: '测试中…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toBeDisabled()
+    expect(busy.querySelector('svg.animate-spin')).not.toBeNull()
+    const progress = screen.getByText(/正在连接并测速/)
+    expect(progress).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '取消' })).toBeDisabled()
+    await act(async () => { complete({ ...runtime('connected'), latencyMs: 16 }); await probing })
+    expect(await screen.findByText('连接成功 · 1 个工具 · 16 ms')).toBeVisible()
+    expect(screen.queryByText(/正在连接并测速/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
+  })
+
+  it('保存进行中转圈只落在保存按钮上，测试连接保持原名', async () => {
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { finish = resolve })
+    vi.stubGlobal('cogent', { engineRequest: vi.fn() })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => saving} />)
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.getByRole('button', { name: '保存中…' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled()
+    expect(screen.queryByText(/正在连接并测速/)).not.toBeInTheDocument()
+    await act(async () => { finish(); await saving })
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeEnabled())
   })
 
   it('本机配置检测只列路径，用户选择后才读取并预览正文', async () => {

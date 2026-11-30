@@ -306,7 +306,7 @@ function SkillDialog({
                         暂无附带文件。可将 scripts/、references/、assets/ 放入技能目录中。
                       </div>
                     ) : (
-                      <div className="mt-1.5 max-h-28 overflow-y-auto rounded-md border border-border bg-muted/20 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
+                      <div className="scroll-fade-y scroll-fade-edges mt-1.5 max-h-28 overflow-y-auto rounded-md border border-border bg-muted/20 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
                         {initial.resourceFiles.map((file) => (
                           <div key={file} className="truncate py-0.5">
                             {file}

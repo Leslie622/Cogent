@@ -14,4 +14,7 @@ npm ci
 npm run dev
 ```
 
+产品平台为 Windows 与 Linux（打包与 CI 仅覆盖这两者）。macOS 只保证 `npm run dev` 开发态可起，实验性、不打包；
+若 `electron-vite` 报 `Electron uninstall`，说明 `electron` 的 postinstall 没跑，手动执行 `node node_modules/electron/install.js`。
+
 构建产物在 `out/`。运行完整本地检查还需安装架构地图的依赖，步骤见[测试](docs/模块/测试.md)。

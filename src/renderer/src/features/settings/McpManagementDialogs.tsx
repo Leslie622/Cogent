@@ -53,7 +53,7 @@ export function McpImportDialog({ open, onClose, onImport }: {
   return <Dialog open={open} onOpenChange={(value) => { if (!value) onClose() }}>
     <DialogContent className="sm:max-w-xl">
       <DialogHeader><DialogTitle>导入 MCP 服务器</DialogTitle></DialogHeader>
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+      <div className="scroll-fade-y scroll-fade-edges flex min-h-0 flex-col gap-3 overflow-y-auto">
         <label className="flex flex-col gap-1.5 text-sm">配置 JSON<Textarea aria-label="导入配置 JSON" rows={10} className="font-mono text-xs" value={text} onChange={(event) => { setText(event.target.value); setError(undefined); setWarnings([]) }} placeholder="粘贴 Claude / Cursor、VS Code 或 OpenCode 配置" /></label>
         <Button variant="outline" disabled={busy} onClick={() => void detect()}>检测本机客户端配置</Button>
         {external.map((candidate) => <Button key={candidate.path} variant="ghost" disabled={busy} onClick={() => void read(candidate.path)} title={candidate.path}>{candidate.label} · 读取配置</Button>)}

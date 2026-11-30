@@ -1,7 +1,8 @@
 /** 只拖动标签头。内容节点在另一个稳定的父节点按创建次序呈现。
  *  标签头本身由 WorkspaceSurface portal 进应用头部的标签页区块（AppHeader 右块），与面板同一
- *  宽度、同一开合；头部是窗口拖拽区，这里的按钮沿用外壳面的悬停柔光并标 no-drag。 */
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+ *  宽度、同一开合；头部是窗口拖拽区，这里的按钮沿用外壳面的悬停柔光并逐个标 no-drag，
+ *  钮间留白留给窗口拖动。 */
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DndContext, PointerSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -120,13 +121,14 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
     if (tab?.kind === 'file') void useFilePreviewStore.getState().loadTab(tab.id)
     setListOpen(false)
   }
-  /* 标签头 portal 进应用头部（窗口拖拽区）：整条 no-drag 保住标签拖拽排序、弹层与悬停滑动；
-     中间的弹性留白单独标回 drag —— 工作区占满、侧栏又收起时，行里只剩这一段可以拖动窗口 */
-  const drag = { WebkitAppRegion: 'drag' } as CSSProperties
-  return <div ref={node => { header.current = node; toolsSlide.containerRef(node) }} onFocusCapture={event => { lastFocus.current = event.target }} data-workspace-header style={NO_DRAG} className={cn(toolsSlide.containerClassName, 'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2')}>
+  /* 标签头 portal 进应用头部（窗口拖拽区）：no-drag 只逐个落在可交互件上（标签条、各钮），根容器不标。
+     根容器整块标 no-drag 再把中间留白标回 drag 不行 —— Windows 探针（WM_NCHITTEST，Electron 40.9.3 /
+     Chromium 144）实测：no-drag 容器里嵌的 drag 留白只有排在最后一个子节点时才生效，后面还有兄弟就
+     被容器的 no-drag 整块吃掉，标签页头部空白处拖不动窗口（2026-11-30 用户反馈） */
+  return <div ref={node => { header.current = node; toolsSlide.containerRef(node) }} onFocusCapture={event => { lastFocus.current = event.target }} data-workspace-header className={cn(toolsSlide.containerClassName, 'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2')}>
     {toolsSlide.pill}
     <Popover open={listOpen} onOpenChange={open => { setListOpen(open); if (open) setQuery('') }}>
-      <Hint tip="标签页列表" side="bottom"><PopoverTrigger render={<Button variant="ghost" size="icon-sm" className={CHROME_HOVER} aria-label="标签页列表" />}><ChevronsDown /></PopoverTrigger></Hint>
+      <Hint tip="标签页列表" side="bottom"><PopoverTrigger render={<Button variant="ghost" size="icon-sm" className={CHROME_HOVER} style={NO_DRAG} aria-label="标签页列表" />}><ChevronsDown /></PopoverTrigger></Hint>
       <PopoverContent
         ref={slide.containerRef}
         align="start"
@@ -136,7 +138,7 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
         {slide.pill}
         <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索标签页" placeholder="搜索标签页…" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
         <p className="text-xs text-muted-foreground">打开的标签页</p>
-        <ItemGroup className="max-h-72 overflow-y-auto">
+        <ItemGroup className="scroll-fade-y scroll-fade-edges max-h-72 overflow-y-auto">
           {filtered.map(tab => <Item size="xs" variant={tab.id === activeId ? 'muted' : 'default'} className="relative" key={tab.id}>
             <Button variant="ghost" className="absolute inset-0 h-full w-full" data-hover-slide aria-label={tab.title} aria-current={tab.id === activeId ? 'page' : undefined} onClick={() => { useWorkspaceStore.getState().activate(tab.id); setListOpen(false) }} />
             <ItemMedia variant="icon" className="pointer-events-none relative"><TabIcon tab={tab} /></ItemMedia>
@@ -150,25 +152,25 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
         <Button variant="ghost" className="justify-start" data-hover-slide onClick={() => { setListOpen(false); void closeWorkspaceTabs(tabs.map(tab => tab.id)).catch(error => onError(String(error))) }}>关闭全部标签页</Button>
       </PopoverContent>
     </Popover>
-    <Tabs value={activeId} onValueChange={value => { if (typeof value === 'string') useWorkspaceStore.getState().activate(value) }} className="min-w-0 shrink">
+    <Tabs value={activeId} onValueChange={value => { if (typeof value === 'string') useWorkspaceStore.getState().activate(value) }} className="min-w-0 shrink" style={NO_DRAG}>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active, over }) => {
         if (over === null || active.id === over.id) return
         const ids = tabs.map(t => t.id)
         useWorkspaceStore.getState().reorder(tabs[0].scopeId, arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))))
       }}>
         <SortableContext items={tabs.map(t => t.id)} strategy={horizontalListSortingStrategy}>
-          <TabsList ref={tabSlide.containerRef} variant="workspace" aria-label="工作区标签页" className={tabSlide.containerClassName} onWheel={event => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY }}>
+          <TabsList ref={tabSlide.containerRef} variant="workspace" aria-label="工作区标签页" className={tabSlide.containerClassName} onWheel={event => { const list = event.currentTarget; if (list.scrollWidth > list.clientWidth && Math.abs(event.deltaY) > Math.abs(event.deltaX)) list.scrollLeft += event.deltaY }}>
             {tabSlide.pill}
             {tabs.map(tab => <TabHeader key={tab.id} tab={tab} active={tab.id === activeId} onError={onError} />)}
           </TabsList>
         </SortableContext>
       </DndContext>
     </Tabs>
-    <Hint tip="新建标签页（Ctrl+T）" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} aria-label="新建标签页" onClick={() => useWorkspaceStore.getState().newTab()}><Plus /></Button></Hint>
-    <div className="min-w-0 flex-1" style={drag} />
+    <Hint tip="新建标签页（Ctrl+T）" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} style={NO_DRAG} aria-label="新建标签页" onClick={() => useWorkspaceStore.getState().newTab()}><Plus /></Button></Hint>
+    <div className="min-w-0 flex-1" />
     {tools && <>
-      <Hint tip={expanded ? '恢复并排' : '占满内容区'} side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide aria-label={expanded ? '恢复并排' : '展开工作区'} onClick={() => useWorkspaceStore.getState().setLayout({ expanded: !expanded })}>{expanded ? <Minimize2 /> : <Expand />}</Button></Hint>
-      <Hint tip="收起工作区" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide aria-label="收起工作区" onClick={() => useWorkspaceStore.getState().setLayout({ collapsed: true })}><PanelRightClose /></Button></Hint>
+      <Hint tip={expanded ? '恢复并排' : '占满内容区'} side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide style={NO_DRAG} aria-label={expanded ? '恢复并排' : '展开工作区'} onClick={() => useWorkspaceStore.getState().setLayout({ expanded: !expanded })}>{expanded ? <Minimize2 /> : <Expand />}</Button></Hint>
+      <Hint tip="收起工作区" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide style={NO_DRAG} aria-label="收起工作区" onClick={() => useWorkspaceStore.getState().setLayout({ collapsed: true })}><PanelRightClose /></Button></Hint>
     </>}
   </div>
 }

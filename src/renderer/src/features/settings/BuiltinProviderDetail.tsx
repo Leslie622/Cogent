@@ -160,7 +160,7 @@ export function BuiltinProviderDetail({
         {/* 目录全量展示（2026-11-20 撤前 8 截断 + 尾行计数）：列表限高
             max-h-96（= 8 行 × 48px，保留旧截断的视觉高度），滚动发生在
             列表内部不推长右栏页面 */}
-        <div className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+        <div className="scroll-fade-y scroll-fade-edges mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
           {merged.map(({ def: row, shadowed }) => (
             <ProviderModelRow
               key={row.id}

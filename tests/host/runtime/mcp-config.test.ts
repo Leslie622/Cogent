@@ -17,8 +17,9 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+/** 临时根直接返回原生真实路径：store 按设计用 `realpathSync.native` 规范化，fixture 不对齐就会在短名 tmpdir 的 runner 上拿短名比长名（#4）。 */
 const newRoot = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'cogent-mcp-config-'))
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'cogent-mcp-config-')))
   roots.push(dir)
   return dir
 }

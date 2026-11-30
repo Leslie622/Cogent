@@ -200,11 +200,12 @@ async function driver(config) {
   const colorMode = async label => {
     await click('[aria-label=设置]')
     await clickText('设置', '[role=menuitem]')
-    await clickText('外观', '[data-sidebar-clip] button')
+    await clickText('外观', '[data-slot=dialog-content] button')
     await click('[aria-label=深色浅色]')
     await clickText(label, '[role=option]')
-    await click('[aria-label=首页]')
-    await wait(() => evaluate(() => document.querySelector('[data-workspace]')?.inert === false), '设置返回真实工作区')
+    // 设置是盖在首页上的模态弹窗：关闭钮收回，不能点被遮罩盖住的首页路由钮
+    await click('[data-slot=dialog-content] [data-slot=dialog-close]')
+    await wait(() => evaluate(() => !document.querySelector('[data-slot=dialog-content]') && document.querySelector('[data-workspace]')?.inert === false), '设置返回真实工作区')
   }
   const canvasPixels = selector => evaluate(selector => [...document.querySelectorAll(selector)].filter(canvas => canvas.width > 0 && canvas.height > 0).map(canvas => {
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data

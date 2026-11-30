@@ -256,6 +256,24 @@ describe('useHoverSlide', () => {
     expect(first.style.transition).toBe('color 150ms')
   })
 
+  it.each([false, true])('悬停行移除后清除旧胶囊几何，避免透明层撑出空白滚动区（先离开：%s）', async (leaveFirst) => {
+    stubHoverBackground()
+    render(<Harness />)
+    const list = screen.getByTestId('list')
+    const second = screen.getByRole('button', { name: '乙' })
+    mockRect(list, { left: 0, top: 0, width: 200, height: 32 })
+    mockRect(second, { left: 180, top: 0, width: 176, height: 32 })
+    fireEvent.pointerOver(second, { clientX: 190, clientY: 16 })
+    const pill = pillOf(list)
+    expect(pill.style.getPropertyValue('--pill-x')).toBe('180px')
+    if (leaveFirst) fireEvent.pointerLeave(list)
+    await act(async () => { second.remove(); await Promise.resolve() })
+    expect(pill).toHaveAttribute('data-visible', 'false')
+    for (const axis of ['x', 'y', 'w', 'h']) expect(pill.style.getPropertyValue(`--pill-${axis}`)).toBe('')
+    expect(second).not.toHaveAttribute('data-pill-over')
+    expect(pill.style.transition).toBe('')
+  })
+
   it('换行滑过去并换成新行的底色；同一行内重入不重读（否则会读到被压制的透明）', () => {
     stubHoverBackground()
     render(<Harness />)

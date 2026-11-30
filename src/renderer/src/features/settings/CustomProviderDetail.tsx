@@ -181,7 +181,7 @@ export function CustomProviderDetail({
         </div>
         {modelRows.length > 0 && (
           // 限高 + 内部滚动同内置详情（max-h-96 = 8 行），多模型不推长右栏页面
-          <div className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+          <div className="scroll-fade-y scroll-fade-edges mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
             {modelRows.map((row) => (
               <ProviderModelRow
                 key={row.id}

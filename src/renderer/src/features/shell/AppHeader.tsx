@@ -172,9 +172,11 @@ export function AppHeader({
         <div ref={tabsHeaderRef} data-shell-pane={WORKSPACE_PANE} data-shell-pane-offset={-1} data-shell-pane-preserve className="app-header-tabs-clip h-full shrink-0" />
       </div>
 
-      {/* 窗口控制三钮：绝对定位钉在行右端。gap-1.5（2026-11-16 用户定调两轮拉开：0.5→1→1.5）+ Hint */}
-      <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-2" style={NO_DRAG}>
-        <div ref={rightSlide.containerRef} className={cn(rightSlide.containerClassName, 'flex items-center gap-1.5')}>
+      {/* 窗口控制三钮：绝对定位钉在行右端。gap-1.5（2026-11-16 用户定调两轮拉开：0.5→1→1.5）+ Hint。
+          no-drag 只落在三钮这一组上，不落在外层定位容器：外层铺满整个槽位（104px），整块标了
+          no-drag 后槽位里钮外的空隙都拖不动窗口（2026-11-30 用户反馈，Windows WM_NCHITTEST 探针实测） */}
+      <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-2">
+        <div ref={rightSlide.containerRef} className={cn(rightSlide.containerClassName, 'flex items-center gap-1.5')} style={NO_DRAG}>
           {rightSlide.pill}
           <Hint tip="最小化" side="bottom">
             <Button

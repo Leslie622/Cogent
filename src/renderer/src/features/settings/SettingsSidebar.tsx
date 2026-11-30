@@ -32,7 +32,7 @@ export function SettingsSidebar() {
         <span className="text-base font-semibold">设置</span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <SettingsSearchBox />
 
         {hasQuery && viewMode === 'detail' && (

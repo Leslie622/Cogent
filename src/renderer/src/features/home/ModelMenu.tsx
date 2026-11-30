@@ -6,7 +6,7 @@
  * chat store；思考力度滑杆（ThinkingSlider）嵌在面板末段。
  */
 import { useEffect, useMemo } from 'react'
-import { IconCheck, IconChevronDown, IconCube, IconSettingsAi } from '@tabler/icons-react'
+import { IconBuilding, IconCheck, IconChevronDown, IconCube, IconSettingsAi } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { ModelVisionBadge } from '@/components/ModelVisionBadge'
@@ -134,8 +134,14 @@ function ModelMenuPanel() {
 
   return (
     <>
-      {/* 厂商行：钻入厂商子列表（配了 key 的厂商 + 管理模型）。点选厂商 = 活动模型
-          切到该厂商的第一个模型，模型列表随之更新 */}
+      {/* 厂商段：标签 + 钻入厂商子列表（配了 key 的厂商 + 管理模型），与下方
+          模型段同构（标签立方体 → 此处楼房 = 提供商组织单元）。点选厂商 = 活动
+          模型切到该厂商的第一个模型，模型列表随之更新 */}
+      <DropdownMenuGroup>
+        <DropdownMenuLabel className="flex items-center gap-1.5">
+          <IconBuilding className="size-3.5" />
+          提供商
+        </DropdownMenuLabel>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>
           {activeProviderEntry && (
@@ -174,6 +180,7 @@ function ModelMenuPanel() {
           </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
+      </DropdownMenuGroup>
       {/* 模型行：钻入选当前厂商的模型（厂商先行，模型列表跟着厂商走）。
           「模型」标签套 DropdownMenuGroup 提供 Group 语境（base-ui
           MenuGroupLabel 的硬要求：标签必须在 Group/RadioGroup 里） */}
