@@ -21,7 +21,8 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { unwrapIpcError } from '@/lib/ipc'
+import { humanizeError, unwrapIpcError } from '@/lib/ipc'
+import { showErrorToast } from '@/components/ui/sonner'
 import { FIELD_GAP, FIELD_LABEL } from './models-recipes'
 import { defToJsonText, entriesOf, JSON_TEMPLATE, linesOf, parseEntries, parseImport, parseLines } from './mcp-import'
 import type { McpExposure, McpServerDef, McpScope } from '@shared/mcp'
@@ -224,6 +225,9 @@ export function McpServerDialog({
     finally { if (generation.current === operation) setPending(null) }
   }
 
+  /** 测试连接的失败一律走错误 toast（2026-11-30 用户定调：红字报错太 demo 化）—— 引擎校验失败
+   *  （InvalidParams，文案已由 Host 整理成中文，见 mcp-handlers 的 parse）、连接失败与
+   *  请求本身抛错都归这里；成功与「需要 OAuth 登录」仍原位显示在 status 行。 */
   const probe = async (): Promise<void> => {
     const operation = generation.current
     setPending('probe'); setFormError(null); setProbeResult(null)
@@ -232,8 +236,10 @@ export function McpServerDialog({
       if (parsed.def === null) throw new Error(parsed.error ?? '配置无效')
       const result = await window.cogent.engineRequest('mcp.probe', { ...scope, def: parsed.def })
       if (generation.current !== operation) return
-      setProbeResult(result.state === 'connected' ? `连接成功 · ${result.tools.length} 个工具${result.latencyMs === undefined ? '' : ` · ${result.latencyMs} ms`}` : result.error ?? (result.state === 'needs-auth' ? '服务器需要 OAuth 登录，保存后可登录' : '连接未就绪'))
-    } catch (error) { if (generation.current === operation) setFormError(unwrapIpcError(error)) }
+      if (result.state === 'connected') setProbeResult(`连接成功 · ${result.tools.length} 个工具${result.latencyMs === undefined ? '' : ` · ${result.latencyMs} ms`}`)
+      else if (result.state === 'needs-auth') setProbeResult('服务器需要 OAuth 登录，保存后可登录')
+      else showErrorToast(humanizeError(result.error ?? '连接未就绪'), '连接失败')
+    } catch (error) { if (generation.current === operation) showErrorToast(humanizeError(error), '连接失败') }
     finally { if (generation.current === operation) setPending(null) }
   }
 

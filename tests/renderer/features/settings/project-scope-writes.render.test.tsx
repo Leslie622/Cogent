@@ -7,6 +7,7 @@ import { SkillSection } from '@/features/settings/SkillSection'
 import { useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import type { McpServerSummary, SkillSummary } from '@/env.d'
+import { pickScope } from './scope-menu'
 
 vi.mock('@/components/ui/sonner', () => ({ showErrorToast: vi.fn() }))
 
@@ -21,10 +22,7 @@ beforeEach(() => {
     { id: 'a', name: '甲项目', cwds: [a], createdAt: 1 },
     { id: 'b', name: '乙项目', cwds: [b], createdAt: 2 }
   ] })
-  useChatStore.setState({ activeSessionId: 'session-a', sessions: [
-    { id: 'session-a', title: '甲', projectId: 'a', createdAt: 1, updatedAt: 1 },
-    { id: 'session-b', title: '乙', projectId: 'b', createdAt: 2, updatedAt: 2 }
-  ] })
+  useChatStore.setState({ activeSessionId: null, sessions: [] })
 })
 
 afterEach(() => {
@@ -41,8 +39,9 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+/** 作用域默认用户档、不随活跃会话：切换一律走作用域菜单（弹窗开着时菜单点不到，与产品一致） */
 function switchTo(project: 'a' | 'b') {
-  act(() => useChatStore.setState({ activeSessionId: `session-${project}` }))
+  return pickScope(project === 'a' ? '甲项目' : '乙项目')
 }
 
 function mcpList(name: string) {
@@ -67,15 +66,16 @@ it('MCP 旧项目列表不能覆盖新项目，切换时未完成的写入失败
   })
   vi.stubGlobal('cogent', { engineRequest: request, onEngineEvent: vi.fn(() => () => {}) })
   render(<McpSection />)
+  await switchTo('a')
   expect(request).toHaveBeenCalledWith('mcp.list', { cwd: a, projectId: 'a' })
-  switchTo('b')
+  await switchTo('b')
   await screen.findByRole('switch', { name: 'beta-server 启用' })
   await act(async () => { oldList.resolve(mcpList('old-server')); await oldList.promise })
   expect(screen.queryByRole('switch', { name: 'old-server 启用' })).not.toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('switch', { name: 'beta-server 启用' }))
   expect(request).toHaveBeenCalledWith('mcp.override', { cwd: b, name: 'beta-server', enabled: false })
-  switchTo('a')
+  await switchTo('a')
   await screen.findByRole('switch', { name: 'alpha-server 启用' })
   act(() => write.reject(new Error('覆盖写入失败')))
   await waitFor(() => expect(showErrorToast).toHaveBeenCalledExactlyOnceWith('乙项目的 MCP 设置：覆盖写入失败'))
@@ -94,8 +94,9 @@ it('技能迟到正文不能打开新项目弹窗，当前保存失败保留正�
   })
   vi.stubGlobal('cogent', { engineRequest: request })
   render(<SkillSection />)
+  await switchTo('a')
   fireEvent.click(await screen.findByRole('button', { name: '编辑 alpha-skill' }))
-  switchTo('b')
+  await switchTo('b')
   fireEvent.click(await screen.findByRole('button', { name: '编辑 beta-skill' }))
   const dialog = await screen.findByRole('dialog', { name: '编辑技能' })
   await act(async () => { oldBody.resolve({ body: '已离开甲项目', description: '甲项目说明' }); await oldBody.promise })
@@ -106,7 +107,11 @@ it('技能迟到正文不能打开新项目弹窗，当前保存失败保留正�
   expect(request).toHaveBeenCalledWith('skills.save', { cwd: b, scope: 'project', name: 'beta-skill', body: '乙项目正文', description: '乙项目说明' })
 
   fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
-  switchTo('a')
+  // 保存未返回时先关弹窗（取消钮随保存禁用，走右上角关闭钮；模态开着点不到作用域菜单），再切到
+  // 甲项目；迟到的失败仍归乙项目
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await switchTo('a')
   await screen.findByRole('button', { name: '编辑 alpha-skill' })
   act(() => write.reject(new Error('迟到的写入失败')))
   await waitFor(() => expect(showErrorToast).toHaveBeenCalledExactlyOnceWith('乙项目的技能设置：迟到的写入失败'))

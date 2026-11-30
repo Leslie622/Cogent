@@ -1,7 +1,6 @@
 /**
- * useProjectScope 测试 —— 钉选择器契约：默认跟随活跃会话归属的项目（项目
- * 会话 summary 不带 cwd 也按 projectId 选中，延续 2026-11-15「项目会话
- * 误判未绑定」回归点的口径）、手动挑过即固定不随会话漂移、选中项目被删
+ * useProjectScope 测试 —— 钉选择器契约：默认本机·用户、不随活跃会话跳到
+ * 项目档（2026-11-30 用户定调）、手动挑过即固定不随会话漂移、选中项目被删
  * 回落用户档、下拉选项 = 本机·用户 + 各项目。
  */
 import { act, renderHook } from '@testing-library/react'
@@ -36,12 +35,17 @@ describe('useProjectScope', () => {
     expect(result.current.projectCwd).toBeUndefined()
   })
 
-  it('默认跟随活跃会话归属的项目（项目会话无 cwd 也选中）', () => {
+  it('有活跃项目会话也默认用户档（不随会话跳到项目档）', () => {
     useChatStore.setState({ sessions: [session({ projectId: 'p-2' })], activeSessionId: 's-1' })
     const { result } = renderHook(() => useProjectScope())
-    expect(result.current.scope).toBe('project')
+    expect(result.current.scope).toBe('user')
+    expect(result.current.selectValue).toBe('user')
+  })
+
+  it('手动选中项目后 cwd = 主根 cwds[0]（多根项目取首根）', () => {
+    const { result } = renderHook(() => useProjectScope())
+    act(() => result.current.pick('p-2'))
     expect(result.current.project?.id).toBe('p-2')
-    // cwd = 主根 cwds[0]（多根项目取首根）
     expect(result.current.projectCwd).toBe('C:/ws/AxChat4')
   })
 
