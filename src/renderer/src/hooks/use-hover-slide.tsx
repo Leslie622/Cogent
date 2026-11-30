@@ -161,7 +161,7 @@ export function useHoverSlide({
     const hideImmediate = () => {
       clearHideTimer()
       visible = false
-      lastBox = null
+      // 保留 lastBox，行稍后移除时仍能识别并清理已透明的胶囊几何。
       currentRow = null
       rejectedRow = null
       pill.dataset.visible = 'false'
@@ -212,11 +212,24 @@ export function useHoverSlide({
       pill.style.setProperty('--pill-bg', paint.background)
       pill.style.borderRadius = paint.radius
     }
-    const onClassChange = (records: MutationRecord[]) => {
+    const onRowsChange = (records: MutationRecord[]) => {
+      // 透明胶囊仍会计入滚动溢出。标签删除后清掉旧坐标与尺寸（也包括先离开再删除），
+      // 否则只剩一枚标签时，旧胶囊仍在第二枚的位置把标签条撑出一段空白滚动区。
+      if (lastBox !== null && !container.contains(lastBox.row)) {
+        hideImmediate()
+        lastBox = null
+        pill.style.transition = 'none'
+        pill.style.removeProperty('--pill-x')
+        pill.style.removeProperty('--pill-y')
+        pill.style.removeProperty('--pill-w')
+        pill.style.removeProperty('--pill-h')
+        void pill.offsetWidth
+        pill.style.transition = ''
+      }
       if (activeRow !== null && records.some((record) => record.target === activeRow)) repaintRow()
     }
-    const classObserver = new MutationObserver(onClassChange)
-    classObserver.observe(container, { subtree: true, attributes: true, attributeFilter: ['class'] })
+    const classObserver = new MutationObserver(onRowsChange)
+    classObserver.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
 
     /** 行相对容器内边距盒的位置与尺寸；宽高为 0（窄屏下隐藏的行等）视为不可见 */
     const measure = (row: HTMLElement) => {

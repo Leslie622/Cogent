@@ -39,6 +39,19 @@ describe('标签条及关闭协商', () => {
     expect(list.parentElement!.scrollLeft).toBe(0)
   })
 
+  it('纵向滚轮只在标签条实际溢出时映射为横向滚动', () => {
+    useWorkspaceStore.getState().newTab()
+    render(<Subject />)
+    const list = screen.getByRole('tablist')
+    const width = vi.spyOn(list, 'scrollWidth', 'get').mockReturnValue(176)
+    vi.spyOn(list, 'clientWidth', 'get').mockReturnValue(176)
+    fireEvent.wheel(list, { deltaY: 60 })
+    expect(list.scrollLeft).toBe(0)
+    width.mockReturnValue(356)
+    fireEvent.wheel(list, { deltaY: 60 })
+    expect(list.scrollLeft).toBe(60)
+  })
+
   it('批量关闭仅提交快照内标签，不误关等待网页确认时新建的标签', async () => {
     const store = useWorkspaceStore.getState()
     store.newTab(); store.newTab()
