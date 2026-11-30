@@ -265,15 +265,17 @@ export function createRedirectGuardedFetch(configuredHeaders: Record<string, str
     validateUrl(url)
     let method = request.method
     const headers = new Headers(request.headers)
-    let withBody = request.body !== null
+    // 可重放实体：各跳复用同一份字节，保留 Request 的取消、credentials、缓存等语义。
+    // 不能转发 request.clone().body 流：流的 body source 为 null，响应 401 时 fetch 按 HTTP 认证重试处理，
+    // 直接报 expected non-null body source（undici 7，Node 24）——而「未登录 → 401」正是 MCP OAuth 的入口。
+    let body = request.body === null ? null : new Uint8Array(await request.arrayBuffer())
     for (let hop = 0; ; hop++) {
-      // 每跳从未消费的模板克隆实体，保留 Request 的取消、credentials、缓存等语义。
-      const options: RequestInit & { duplex?: 'half' } = {
+      const options: RequestInit = {
         cache: request.cache, credentials: request.credentials, integrity: request.integrity,
         keepalive: request.keepalive, mode: request.mode, referrer: request.referrer,
         referrerPolicy: request.referrerPolicy, signal: request.signal,
         method, headers, redirect: 'manual',
-        ...(withBody ? { body: request.clone().body, duplex: 'half' as const } : {})
+        ...(body !== null ? { body } : {})
       }
       const response = await fetch(url, options)
       if (![301, 302, 303, 307, 308].includes(response.status)) return response
@@ -291,7 +293,7 @@ export function createRedirectGuardedFetch(configuredHeaders: Record<string, str
       // Fetch：301/302 只把 POST 改为 GET；303 转换除 GET/HEAD 外的方法。
       if (((response.status === 301 || response.status === 302) && method === 'POST') || (response.status === 303 && method !== 'GET' && method !== 'HEAD')) {
         method = 'GET'
-        withBody = false
+        body = null
         for (const name of ['content-length', 'content-type', 'content-encoding', 'content-language', 'content-location']) headers.delete(name)
       }
       url = next

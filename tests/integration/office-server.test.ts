@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { DocumentModel } from '../../src/shared/office-documents'
-import { listenLoopback, closeLoopback } from './harness'
+import { listenLoopback, closeLoopback, testEngineNode } from './harness'
 const handles = new Map<string, string>(), ids = [randomUUID(), randomUUID(), randomUUID()]
 const model: DocumentModel = { format: 'pdf', blocks: [{ anchor: 'page:1', kind: 'page', page: 1, text: 'Exact quoted words ⽇本' }, { anchor: 'page:2', kind: 'page', page: 2, text: 'Second PAGE' }], pages: [{ number: 1, width: 100, height: 100 }, { number: 2, width: 100, height: 100 }], sheets: [], warnings: [] }
 const bridge = createServer((req, res) => {
@@ -19,7 +19,8 @@ let endpoint: string
 const client = new Client({ name: 'office-contract-test', version: '1' })
 beforeAll(async () => {
   endpoint = `http://127.0.0.1:${await listenLoopback(bridge)}`
-  const command = process.platform === 'win32' ? resolve('resources/runtime/win-x64/bin/node.exe') : process.execPath
+  // 引擎 Node 走 harness 的三级链：随包运行时缺失（CI 不执行 fetch:runtime）时回退，而不是 ENOENT。
+  const command = testEngineNode()
   await client.connect(new StdioClientTransport({ command, args: [resolve('resources/plugins/pdf/dist/server.mjs')], stderr: 'pipe' }))
   for (const [index, id] of ids.entries()) {
     handles.set(id, `handle-${index}`)

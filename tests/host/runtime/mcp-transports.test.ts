@@ -1,5 +1,7 @@
 /** MCP 传输回归：Streamable HTTP 跨 origin 重定向守卫（插件座 §3.3）。 */
 import { describe, expect, it } from 'vitest'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { createMcpTransport, createRedirectGuardedFetch } from '../../../src/host/runtime/mcp-transports'
 
 function response(status: number, headers: Record<string, string> = {}): Response {
@@ -82,6 +84,33 @@ describe('Streamable HTTP 重定向守卫', () => {
       const result = await createRedirectGuardedFetch(undefined)('https://same.test/old', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': '2' }, body: '{}' })
       expect(result.headers.get('x-method')).toBe('GET')
     } finally { globalThis.fetch = original }
+  })
+
+  it('真实 fetch：带实体的请求收到 401 时原样返回，同 origin 307 重放同一实体', async () => {
+    // 桩 fetch 测不出：实体若以流转发，undici 7 在 401 时报 expected non-null body source，而 401 是 MCP OAuth 的入口。
+    const seen: Array<[method: string, url: string, body: string, type: string | null]> = []
+    const server = createServer((request, response) => {
+      let raw = ''
+      request.setEncoding('utf8')
+      request.on('data', (chunk: string) => { raw += chunk })
+      request.on('end', () => {
+        seen.push([request.method ?? '', request.url ?? '', raw, request.headers['content-type'] ?? null])
+        response.writeHead(request.url === '/start' ? 307 : 401, request.url === '/start' ? { location: '/mcp' } : { 'WWW-Authenticate': 'Bearer resource_metadata="http://127.0.0.1/.well-known/oauth-protected-resource/mcp"' }).end()
+      })
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+      const guarded = createRedirectGuardedFetch(undefined)
+      const payload = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+      const init = { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: payload }
+      const direct = await guarded(`${origin}/mcp`, init)
+      expect(direct.status).toBe(401)
+      expect(direct.headers.get('www-authenticate')).toContain('Bearer')
+      const redirected = await guarded(`${origin}/start`, init)
+      expect(redirected.status).toBe(401)
+      expect(seen).toEqual([['POST', '/mcp', payload, 'application/json'], ['POST', '/start', payload, 'application/json'], ['POST', '/mcp', payload, 'application/json']])
+    } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }
   })
 
   it('createMcpTransport 为 Streamable HTTP 注入守卫 fetch；SSE / stdio 不受影响', () => {
