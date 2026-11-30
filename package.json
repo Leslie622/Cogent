@@ -31,7 +31,8 @@
     "pack": "node packaging/build.mjs",
     "pack:win": "node packaging/build.mjs --win-only",
     "pack:deb": "node packaging/build.mjs --deb-only",
-    "postinstall": "patch-package --error-on-fail"
+    "postinstall": "patch-package --error-on-fail",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.2.4",

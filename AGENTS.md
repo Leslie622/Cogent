@@ -35,6 +35,7 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 - 完整四关（仅在[触发条件](docs/约定.md#14-验证范围)满足时）：`npm run lint && npm run typecheck && npm run build && npm test`
 - 定向单测：`npx vitest run <path>` 或 `node tests/run-tests.mjs run --project node|web|integration`；全量监听 `npm run test:watch`，覆盖率 `npm run coverage`。
 - 打包：`npm run pack`（可选 `--win-only` / `--deb-only`）。
+- 提交前钩子：`npm run hooks:install`（每个 clone 一次）后，`git commit` 会检暂存文件的大小、ESLint、字号、文档链接与受影响工程的类型检查；`git commit --no-verify` 绕过，细节见[测试](docs/模块/测试.md#提交前检查)。
 - 环境前提（Windows 沙箱 `TEMP` 隐藏目录、`tools.test.ts` 的 `rg`/`fd` 路径）见[测试边界](docs/模块/测试.md#测试边界)。
 
 ## 协作与工作区
