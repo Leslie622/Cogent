@@ -23,7 +23,10 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['tests/host/**/*.test.ts', 'tests/shared/**/*.test.ts', 'tests/electron/**/*.test.ts']
+          include: ['tests/host/**/*.test.ts', 'tests/shared/**/*.test.ts', 'tests/electron/**/*.test.ts'],
+          // 默认 5s 在慢 runner 上会把 spawn 子进程、PDF 解析这类本机 2–3s 的用例随机推过线；放宽不逐用例打补丁
+          testTimeout: 20_000,
+          hookTimeout: 20_000
         }
       },
       {
