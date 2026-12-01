@@ -7,9 +7,9 @@
  * - `libreoffice-kit`：固定 0.2.4 原生转换/渲染/重算；未安装报 `OFFICE_BACKEND_REQUIRED`，不隐式回退 WASM。
  * 每次返回所用后端、缺失字体列表与已知限制；不承诺无损。
  */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname, join, posix, win32 } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type { Converter } from '@deepseek-ai/libreoffice-kit'
@@ -173,12 +173,46 @@ export interface OfficeNativeBackend {
   recalculate(input: Buffer, outputDir: string, signal?: AbortSignal): Promise<OfficeJobResult>
 }
 
+/**
+ * 合并平台默认系统/用户字体目录与随包字体目录。
+ * @deepseek-ai/libreoffice-kit 显式传入 fontDirectories 时会替换默认 systemFontDirectories()，
+ * 因此必须显式并入系统目录，既确保断网 Linux 加载随包中文字体，又不丢失系统已有字体。
+ */
+export function resolveOfficeFontDirectories(
+  bundledFontsDir: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): string[] {
+  const dirs: string[] = []
+  if (bundledFontsDir !== undefined && bundledFontsDir.trim() !== '') {
+    dirs.push(bundledFontsDir.trim())
+  }
+  if (platform === 'win32') {
+    dirs.push(
+      win32.join(env.SystemRoot ?? 'C:\\Windows', 'Fonts'),
+      win32.join(env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts')
+    )
+  } else if (platform === 'darwin') {
+    dirs.push('/System/Library/Fonts', '/Library/Fonts', posix.join(home, 'Library/Fonts'))
+  } else {
+    const shared = (env.XDG_DATA_DIRS ?? '/usr/local/share:/usr/share').split(':').filter(Boolean)
+    for (const root of shared) dirs.push(posix.join(root, 'fonts'))
+    dirs.push(posix.join(home, '.fonts'), posix.join(env.XDG_DATA_HOME ?? posix.join(home, '.local/share'), 'fonts'))
+  }
+  return [...new Set(dirs)]
+}
+
 /** 原生 Kit 只在 owner 监管的 worker 内加载；拒绝隐式 WASM 回落。 */
 export async function loadNativeBackend(kitRoot: string | undefined): Promise<OfficeNativeBackend | undefined> {
   const require = createRequire(kitRoot === undefined ? import.meta.url : join(kitRoot, 'package.json'))
   let entry: string
   try { entry = require.resolve('@deepseek-ai/libreoffice-kit') } catch { return undefined }
   const kit = await import(pathToFileURL(entry).href) as typeof import('@deepseek-ai/libreoffice-kit')
+  const bundledFontsRaw = process.env.COGENT_OFFICE_FONTS_DIR?.trim()
+  const fontDirectories = bundledFontsRaw !== undefined && bundledFontsRaw !== '' && existsSync(bundledFontsRaw)
+    ? resolveOfficeFontDirectories(bundledFontsRaw)
+    : undefined
   const run = async (bytes: Buffer, source: OfficeFormat, outputDir: string, signal: AbortSignal | undefined, operation: (converter: Converter, inputPath: string) => Promise<Record<string, unknown>>): Promise<OfficeJobResult> => {
     signal?.throwIfAborted()
     mkdirSync(outputDir, { recursive: true })
@@ -187,7 +221,13 @@ export async function loadNativeBackend(kitRoot: string | undefined): Promise<Of
     try {
       const inputPath = join(temp, `input.${source}`)
       writeFileSync(inputPath, bytes)
-      converter = await kit.createConverter({ maxInputBytes: OFFICE_LIMITS.inputBytes, maxOutputBytes: 128 * 1024 * 1024, maxUncompressedBytes: 256 * 1024 * 1024, timeoutMs: 120_000 })
+      converter = await kit.createConverter({
+        maxInputBytes: OFFICE_LIMITS.inputBytes,
+        maxOutputBytes: 128 * 1024 * 1024,
+        maxUncompressedBytes: 256 * 1024 * 1024,
+        timeoutMs: 120_000,
+        ...(fontDirectories !== undefined && { fontDirectories })
+      })
       if (converter.backend !== 'native') throw new OfficeEngineError('OFFICE_BACKEND_REQUIRED', '当前平台缺少原生 LibreOffice Kit 资产')
       const details = await operation(converter, inputPath)
       const files = collect(outputDir)

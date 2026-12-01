@@ -90,12 +90,6 @@ declare global {
         pageToolRespond: (params: { instanceId: string; requestId: string; result?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }; error?: string }) => Promise<{ ok: true }>
         onEvent: (callback: (event: { method: string; params: Record<string, unknown>; sequence?: number }) => void) => () => void
       }
-      runtimeToolchain: {
-        status: () => Promise<import('@shared/runtime-toolchain').RuntimeToolchainStatus>
-        importArchive: () => Promise<{ canceled: boolean; status?: import('@shared/runtime-toolchain').RuntimeToolchainStatus }>
-        exportArchive: () => Promise<{ canceled: boolean }>
-        download: (params: { url: string; sha256: string }) => Promise<import('@shared/runtime-toolchain').RuntimeToolchainStatus>
-      }
       /** 查询 Agent 引擎服务连接状态（诊断） */
       restartHost: () => Promise<unknown>
       getStatus: () => Promise<{

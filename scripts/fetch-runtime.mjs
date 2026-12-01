@@ -20,17 +20,29 @@
  */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** pin 精确版本：升级只改这里（前提：仍满足 pi engines >= 22.19） */
-const NODE_VERSION = '22.23.5'
+const repoRoot = path.resolve(fileURLToPath(import.meta.url), '../..')
+/** pin 精确版本：单源来自 scripts/toolchain.lock.json（前提：仍满足 pi engines >= 22.19） */
+function readPinnedNodeVersion(root) {
+  const lockFile = path.join(root, 'scripts', 'toolchain.lock.json')
+  if (!existsSync(lockFile)) {
+    throw new Error(`缺少单源锁表：${lockFile}`)
+  }
+  const parsed = JSON.parse(readFileSync(lockFile, 'utf8'))
+  const version = parsed?.node?.version
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
+    throw new Error(`scripts/toolchain.lock.json 缺少合法 node.version：${String(version)}`)
+  }
+  return version
+}
+const NODE_VERSION = readPinnedNodeVersion(repoRoot)
 const MIRROR = process.env.NODE_DIST_MIRROR ?? 'https://nodejs.org/dist'
 const FORCE = process.argv.includes('--force')
-const repoRoot = path.resolve(fileURLToPath(import.meta.url), '../..')
 
 function readFlag(name) {
   const idx = process.argv.indexOf(name)

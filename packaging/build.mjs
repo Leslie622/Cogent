@@ -133,14 +133,10 @@ function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
   runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts', 'fetch-runtime.mjs'), '--platform', osName, '--arch', archName], {
     env
   })
-  const archives = join(REPO_ROOT, 'resources/runtime/archives')
-  mkdirSync(archives, { recursive: true })
-  const archive = join(archives, `cogent-toolchain-${key}.zip`)
-  const bootstrapManifest = join(REPO_ROOT, 'resources/runtime/bootstrap', key, 'runtime.json')
-  const prepared = existsSync(bootstrapManifest) && JSON.parse(readFileSync(bootstrapManifest, 'utf8')).lockId === TOOLCHAIN_LOCK_ID && existsSync(archive) && existsSync(`${archive}.sha256`) && readFileSync(`${archive}.sha256`, 'utf8').startsWith(sha256File(archive) + ' ')
+  const toolchainManifest = join(REPO_ROOT, 'resources/runtime/toolchain', key, 'runtime.json')
+  const prepared = existsSync(toolchainManifest) && JSON.parse(readFileSync(toolchainManifest, 'utf8')).lockId === TOOLCHAIN_LOCK_ID
   if (!prepared) {
-    runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts/prepare-toolchain.mjs'), '--target', key, '--replace', '--export', archive], { env })
-    writeFileSync(`${archive}.sha256`, `${sha256File(archive)}  cogent-toolchain-${key}.zip\n`)
+    runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts/prepare-toolchain.mjs'), '--target', key, '--replace'], { env })
   }
   return key
 }
@@ -199,7 +195,7 @@ function createBuilderConfig({
       filter: ['**/*']
     })
   }
-  if (runtimeDirKey) extraResources.push({ from: wslMode ? `resources/runtime/bootstrap/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/bootstrap', runtimeDirKey), to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
+  if (runtimeDirKey) extraResources.push({ from: wslMode ? `resources/runtime/toolchain/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
   extraResources.push({ from: wslMode ? 'resources/plugins' : join(REPO_ROOT, 'resources/plugins'), to: 'plugins', filter: ['**/*'] })
   const iconsSrc = wslMode ? 'icons' : iconDirAbs
   extraResources.push(
@@ -389,7 +385,7 @@ function buildDebViaWsl({
       recursive: true
     })
   }
-  if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/bootstrap', runtimeDirKey), join(wslStageDir, 'resources/runtime/bootstrap', runtimeDirKey), { recursive: true })
+  if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), join(wslStageDir, 'resources/runtime/toolchain', runtimeDirKey), { recursive: true })
   cpSync(join(REPO_ROOT, 'resources/plugins'), join(wslStageDir, 'resources/plugins'), { recursive: true })
   cpSync(join(REPO_ROOT, 'packaging/office-audit.mjs'), join(wslStageDir, 'office-audit.mjs'))
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
@@ -443,7 +439,7 @@ function buildDebViaWsl({
     [
       `mkdir -p ${ws} ${cacheDir} ${shellQuote(outWsl)}`,
       `rsync -a --delete ${shellQuote(wslSrc + '/')} ${ws}/`,
-      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/bootstrap/${runtimeDirKey}/bin/cogent-node ${ws}/linux/*.sh`,
+      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
       `chmod 755 ${ws}/runtime-node_modules/@deepseek-ai/libreoffice-kit-${targetPlatformKey}-glibc/bin/dsoffice`,
       // ELF 魔数与可执行校验（借鉴 im-2.0/pack 9p 完整性门禁）
       `m=$(head -c 4 ${ws}/resources/runtime/${runtimeDirKey}/bin/node | od -An -tx1 | tr -d ' \\n')`,

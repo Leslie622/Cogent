@@ -35,12 +35,6 @@ type CustomProvidersPayload = { providers: CustomProviderDef[]; overrides: Provi
  * 暴露的 API 形状即 CogentApi，renderer 侧类型由此导出。
  */
 const api = {
-  runtimeToolchain: {
-    status: (): Promise<import('../../shared/runtime-toolchain').RuntimeToolchainStatus> => ipcRenderer.invoke(IPC.runtimeToolchainStatus),
-    importArchive: (): Promise<{ canceled: boolean; status?: import('../../shared/runtime-toolchain').RuntimeToolchainStatus }> => ipcRenderer.invoke(IPC.runtimeToolchainImport),
-    exportArchive: (): Promise<{ canceled: boolean }> => ipcRenderer.invoke(IPC.runtimeToolchainExport),
-    download: (params: { url: string; sha256: string }): Promise<import('../../shared/runtime-toolchain').RuntimeToolchainStatus> => ipcRenderer.invoke(IPC.runtimeToolchainDownload, params)
-  },
   mcp: {
     elicitationRespond: params => ipcRenderer.invoke(MCP_IPC.elicitationRespond, params),
     detectExternalConfigs: (selectedPaths?: string[]) => ipcRenderer.invoke(MCP_IPC.detectExternalConfigs, selectedPaths),

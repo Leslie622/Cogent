@@ -57,5 +57,19 @@
         "until": "2026-11-28"
       }
     ]
+  },
+  "anthropics-skills": {
+    "url": "https://gh-proxy.com/https://github.com/anthropics/skills",
+    "strategy": "branch",
+    "branch": "main",
+    "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+    "syncedAt": "2026-12-01",
+    "sparse": [
+      "skills/docx",
+      "skills/pptx",
+      "skills/xlsx",
+      "skills/pdf"
+    ],
+    "history": []
   }
 }

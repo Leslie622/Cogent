@@ -219,7 +219,7 @@ if (!app.requestSingleInstanceLock()) {
     const engineHost: HostManager = host
     const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
     mcpAppsSandbox.install()
-    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox, runtimeToolchain }, credentialStore)
+    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
     registerMcpIpc(host, mcpCredentialStore)
   // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）
   registerNotifyIpc({ getWindow: () => mainWindow })

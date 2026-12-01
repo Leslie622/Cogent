@@ -30,7 +30,6 @@ import { BADGE } from './models-recipes'
 import { unwrapIpcError } from '@/lib/ipc'
 import { useProjectScope, type ProjectScope } from '@/hooks/use-project-scope'
 import type { PluginDescriptor } from '@/env.d'
-import { RuntimeToolchainSection } from './RuntimeToolchainSection'
 import { useHomeStore } from '@/stores/home'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -207,7 +206,6 @@ function PluginScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; s
         </>
       }
     >
-      <RuntimeToolchainSection />
       {plugins === null ? (
         <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">加载中…</div>
       ) : count === 0 ? (

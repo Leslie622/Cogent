@@ -7,7 +7,6 @@ import type { FileLinkScope } from '@/features/home/files/FileLink'
 import type { BrowserMethods } from '@shared/browser'
 import { bindFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
 import { WORKSPACE_DEFAULT_WIDTH } from '@/features/workspace/layout'
-import { officeRouteFor } from './plugins'
 type BrowserHistory = BrowserMethods['history']['result']
 
 export interface FileTabSource {
@@ -158,12 +157,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
     openFile: (source, scopeId) => {
       const scope = get().scopes[scopeId] ?? initialScope()
-      // 插件座 §7.3 文件打开路由：对应办公插件启用且有面板 → 优先进协同面板（面板故障显示错误与重试，不静默回退）
-      // 历史交付快照继续使用已有 FilePanel，避免与当前可协同文档的状态混淆。
-      const route = source.outputTarget === undefined ? officeRouteFor(scopeId, source.target) : undefined
-      if (route !== undefined) {
-        return get().openMcpApp({ sessionId: scopeId, launchMode: 'file-route', serverName: route.surface.serverName, resourceUri: route.surface.resourceUri, title: titleFor(source.target), pluginId: route.pluginId, surfaceId: route.surface.id, fileSource: source }, scopeId)
-      }
+      // 决定 42：办公文件一律进 FilePanel 原生预览；协同面板休眠，只由显式入口打开（设置页「立即试用」launchMode 'surface'、
+      // 工具结果「打开交互面板」'tool-result'）。plugins.ts 的 officeRouteFor 与 launchMode 'file-route' 保留为预留线，不再自动触发。
       const resourceKey = sourceKey(source)
       const existing = scope.tabs.find(t => t.kind === 'file' && (t.resourceKey === resourceKey || t.aliasKeys?.includes(resourceKey) === true))
       if (existing !== undefined) { get().activate(existing.id); return existing.id }

@@ -49,7 +49,10 @@ export const usePluginStore = create<PluginState>((set) => ({
 
 const EXTENSIONS: Partial<Record<string, OfficeFormat>> = { pdf: 'pdf', docx: 'documents', pptx: 'presentations', xlsx: 'spreadsheets', xlsm: 'spreadsheets' }
 
-/** 文件打开路由：对应办公插件启用且有面板 → 协同面板；否则 undefined（走现有 FilePanel 只读预览） */
+/**
+ * 文件打开路由表（决定 42：休眠）。对应办公插件启用且有面板时返回协同面板路由。
+ * 当前 openFile 不再自动消费它（办公文件一律进 FilePanel）；保留供显式入口或后续方案（docs/计划/会话文档协同.md §9「文件入口路由」）接回。
+ */
 export function officeRouteFor(scopeKey: string, target: string): OfficeRoute | undefined {
   const ext = target.replace(/[?#].*$/, '').split('.').at(-1)?.toLowerCase() ?? ''
   const format = EXTENSIONS[ext]

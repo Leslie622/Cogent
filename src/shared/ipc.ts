@@ -7,10 +7,6 @@
  */
 
 export const IPC = {
-  runtimeToolchainStatus: 'runtimeToolchain:status',
-  runtimeToolchainImport: 'runtimeToolchain:import',
-  runtimeToolchainExport: 'runtimeToolchain:export',
-  runtimeToolchainDownload: 'runtimeToolchain:download',
   filesAction: 'files:action',
   filesConfigureEditor: 'files:configure-editor',
   attachmentsPick: 'attachments:pick',

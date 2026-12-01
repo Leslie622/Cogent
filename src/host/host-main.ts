@@ -150,10 +150,10 @@ async function main(): Promise<void> {
     process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms ${stage}\n`)
   }
   await acquireStorageLease(STORAGE_ROOT, 'host')
-  // 托管工具链投影（插件座 §6.3）：随包 Node 22 + Node 工具箱 + 托管 Python overlay → Host 子进程环境
-  //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，只提供 cogent-node/cogent-python 专用入口
-  const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined)
-  const toolchainEnv = applyToolchainEnvironment(toolchain, process.env)
+  // 托管工具链投影（托管依赖体系）：随包 Node + Node 工具箱 + 完整 Python + 原生办公 CLI + 随包字体 → Host 子进程环境
+  //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，overlay 定址在用户可写目录 STORAGE_ROOT
+  const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined, STORAGE_ROOT)
+  const toolchainEnv = applyToolchainEnvironment(toolchain, process.env, STORAGE_ROOT)
   if (toolchainEnv.ready) for (const change of toolchainEnv.changes) process.stderr.write(`[toolchain] ${change}\n`)
   else process.stderr.write('[toolchain] 未装配托管运行时（COGENT_RUNTIME_RESOURCES_DIR 缺省或布局缺失），脚本依赖系统环境\n')
   startup('初始化模型运行时')

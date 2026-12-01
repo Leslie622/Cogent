@@ -34,6 +34,7 @@
     "postinstall": "patch-package --error-on-fail",
     "predev": "node scripts/build-office-plugins.mjs",
     "prepare:toolchain": "node scripts/prepare-toolchain.mjs",
+    "toolchain": "node scripts/toolchain.mjs",
     "test:office-runtime": "node scripts/check-office-runtime.mjs",
     "hooks:install": "git config core.hooksPath .githooks"
   },
