@@ -64,7 +64,7 @@ export function SettingsMain({ sidebarCollapsed = false }: { sidebarCollapsed?: 
   }, [navToken, navReason])
 
   return (
-    <div ref={scrollRef} className="scroll-fade-y scroll-fade-edges scrollbar-gutter-stable h-full overflow-y-auto">
+    <div ref={scrollRef} className="scrollbar-gutter-stable h-full overflow-y-auto">
       {sidebarCollapsed && (
         <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-10 pt-6">
           <SettingsSearchBox className="min-w-44 flex-1" />

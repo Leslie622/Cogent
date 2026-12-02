@@ -32,8 +32,8 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
              ├─ content-sidebar   240–360px 像素宽，可折至 0
              ├─ content-main → WorkspaceFrame（常驻，home 主内容；tasks / plugins 占位）
              └─ WorkspaceSurface（portal 到静止白卡，右侧绝对定位，不含标签头）
-设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页；纵向只占应用头以下：
-      中心下移 16px、限高 100% − 48 − 32，最高的长弹窗右上角关闭钮不压进头部拖拽区）
+设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页；纵向上下对称留白 48px：
+      中心严格 50%、限高 100% − 96，最高的长弹窗顶边贴应用头下沿，右上角关闭钮不压进头部拖拽区；短弹窗严格居中）
 ```
 
 - header 的三个区块宽度与下方各列同源（`shell-panes.ts` 内联写入），边缘重合：侧栏块 = 图标栏 + 内容卡左边框 + 会话侧栏 + 把手，
@@ -349,7 +349,7 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 | --- | --- |
 | Tailwind 合并 | 带变体的类同变体覆写：`px-2 has-[>svg]:px-2`；裸类压不住组件变体 |
 | Dialog 宽度 | 默认 `sm:max-w-sm`；扩大须同写 `sm:max-w-*`，裸 max-w 在桌面不生效 |
-| 长 Dialog | 本体沿用 `max-h-[calc(100%-4rem)]` 并设 `overflow-hidden`；头尾 `shrink-0`，仅中段 `min-h-0 flex-1 overflow-y-auto -mx-4 px-4` 滚动与渐隐。技能查看正文用 readOnly，保持可选中复制和正常对比度 |
+| 长 Dialog | 本体沿用 `max-h-[calc(100%-6rem)]` 并设 `overflow-hidden`；头尾 `shrink-0`，仅中段 `min-h-0 flex-1 overflow-y-auto -mx-4 px-4` 滚动与渐隐。技能查看正文用 readOnly，保持可选中复制和正常对比度 |
 | Base UI 触发器 | 使用 `render={<Button/>}`，不使用 Radix 的 asChild；复合触发器的内容放外层 children |
 | Portal 事件 | React 沿组件树冒泡；下拉/风险窗内容层各自 stopPropagation，trigger 只能保护自身 |
 | Select 窄触发器 | `w-[var(--anchor-width,fit-content)] min-w-0`；不写代际相关的固定宽度补偿 |

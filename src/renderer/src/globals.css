@@ -1062,14 +1062,19 @@ html[data-backdrop] > body {
 }
 /* Windows Acrylic 的透明页面底板会让整窗 backdrop-filter 混入未模糊的文字；
    直接模糊源内容，让 body 始终透明。弹窗 Portal 在 body 下，不进入 .shell-panes 的滤镜。
-   按 data-open 同步遮罩进出，嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。
-   详见 docs/技术笔记/界面主题色.md。 */
+   仅在遮罩存在期间临时挂 will-change: filter 预提离屏层（常态不提层，保次像素文字清晰），
+   且等 Base UI 摘除 data-starting-style（首帧挂载布局提交完毕）后再起模糊，与弹窗/遮罩同帧起止；
+   嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。详见 docs/技术笔记/界面主题色.md。 */
 html[data-backdrop] .shell-panes {
   filter: blur(0px);
-  transition: filter 100ms ease-out;
+  transition: filter 140ms ease-in;
 }
-html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]) .shell-panes {
-  filter: blur(16px);
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])) .shell-panes {
+  will-change: filter;
+}
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
+  filter: blur(12px);
+  transition: filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* 最外层已在源内容上模糊，不再二次采样透明画布，避免重复混色让外壳先变亮再恢复。
    Base UI 的嵌套 Portal 在父 Portal 内；内层遮罩仍需 backdrop-filter 虚化父弹窗。 */
@@ -1077,7 +1082,8 @@ html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-over
   backdrop-filter: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-backdrop] .shell-panes {
+  html[data-backdrop] .shell-panes,
+  html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
     transition: none;
   }
 }
