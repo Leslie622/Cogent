@@ -8,7 +8,7 @@
  * 写）：裁剪窗、面板、对话留位与应用头部的区块各写自己的 width / padding，同一条过渡、同帧起止，
  * 因此对齐不靠 JS 逐帧镜像宽度。
  */
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { SessionSearch } from '@/features/home/search/SessionSearch'
 import { AppHeader } from '@/features/shell/AppHeader'
 import { AppSidebar } from '@/features/shell/AppSidebar'
@@ -43,8 +43,18 @@ export function AppShell() {
   // 它们成为真实页面前设置一直叠在首页之上
   const settingsOpen = view === 'settings'
   const contentView = settingsOpen ? 'home' : view
-  // 首次打开才加载设置代码；此后保持挂载，关闭只收起弹窗内容，退出动画由 Dialog 自行完成
-  const [settingsMounted, setSettingsMounted] = useState(settingsOpen)
+  // 设置代码按需加载：首帧后空闲即预挂载（open=false 不渲染弹窗内容，只解析 lazy chunk）。
+  // 不能等首开再挂：React 19.3 的 Suspense 回退节流——lazy 首次渲染挂起并提交 fallback 后，
+  // 替换它的内容要等 fallback 显示满 300ms 才允许提交（react-dom performWorkOnRoot 的
+  // FALLBACK_THROTTLE_MS，重试车道的并发渲染完成即被 setTimeout 推迟），首开因此固定多等
+  // ~300ms（2026-12-02 实测 dev/prod 均 ~390-430ms，chunk 本身只需 ~50-130ms；先 import 预加载
+  // 也没用，lazy 的 ctor 总是返回 thenable，首次渲染照样挂起）。用户点击前解析完即只剩挂载成本。
+  // 空闲前就点了设置则照旧立即挂载（仍受节流，属启动极早期）。关闭只收起弹窗内容，退出动画由 Dialog 自行完成
+  const [settingsMounted, setSettingsMounted] = useState(false)
+  useEffect(() => {
+    const id = requestIdleCallback(() => setSettingsMounted(true))
+    return () => cancelIdleCallback(id)
+  }, [])
   if (settingsOpen && !settingsMounted) setSettingsMounted(true)
   const sidebarAutoCollapsed = useWindowMediaQuery('(max-width: 760px)')
   // 自动约束只叠加在呈现层，不能回写用户的手动开合与宽度记忆。
