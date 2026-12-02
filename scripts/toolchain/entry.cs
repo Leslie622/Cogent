@@ -179,7 +179,14 @@ class Entry {
       p.UseShellExecute = false;
       var command = new StringBuilder();
 
-      if (name == "cogent-python") {
+      bool isPip = name == "pip" || name == "pip3";
+      if (isPip) {
+        string[] forwarded = new string[args.Length + 2];
+        forwarded[0] = "-m"; forwarded[1] = "pip";
+        Array.Copy(args, 0, forwarded, 2, args.Length);
+        args = forwarded;
+      }
+      if (name == "cogent-python" || name == "python" || name == "python3" || isPip) {
         string core = Path.Combine(root, "python", "python.exe");
         string lockId = File.ReadAllText(Path.Combine(root, "lock-id")).Trim();
         string overlay = ResolveOverlayPath(lockId);
@@ -193,12 +200,14 @@ class Entry {
           p.EnvironmentVariables["COGENT_OFFICE_FONTS_DIR"] = fonts;
         }
         command.Append(Quote(Path.Combine(root, "office-entry.mjs"))).Append(' ');
-      } else {
+      } else if (name == "cogent-node" || name == "node") {
         target = nodeBin;
         string tools = Path.Combine(root, "node-tools");
         p.EnvironmentVariables["NODE_PATH"] = Path.Combine(tools, "node_modules");
         command.Append("--import ").Append(Quote(new Uri(Path.Combine(tools, "esm-register.mjs")).AbsoluteUri)).Append(' ');
       }
+
+      else { throw new Exception("Unsupported runtime entry: " + name); }
 
       p.FileName = target;
       foreach (string arg in args) command.Append(Quote(arg)).Append(' ');

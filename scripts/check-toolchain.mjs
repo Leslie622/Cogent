@@ -92,19 +92,28 @@ try {
     await writeFile(join(taskRoot, 'shell.py'), "import sys\nassert sys.argv[1]=='中文 参数'\nprint('shell-python-ok')\n")
     const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
     const shellEnv = { ...env, [pathKey]: `${join(root, 'bin')}${delimiter}${env[pathKey] ?? ''}` }
-    const gitExec = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true })
-    const bash = process.env.COGENT_GIT_BASH ?? resolve(gitExec.stdout.trim(), '../../../bin/bash.exe')
+    const bash = join(root, 'bash/usr/bin/bash.exe')
+    shellEnv[pathKey] = [join(root, 'bin'), join(root, 'fallback-bin'), join(root, 'bash/usr/bin'), join(root, 'bash/ucrt64/bin'), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(delimiter)
+    delete shellEnv.BASH_ENV
+    delete shellEnv.ENV
+    const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/cmd.exe')
+    const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
     for (const [shell, args] of [
-      ['cmd.exe', ['/d', '/s', '/c', 'cogent-node shell.cjs "中文 参数" && cogent-python shell.py "中文 参数"']],
-      ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '& cogent-node shell.cjs "中文 参数"; if ($LASTEXITCODE) { exit $LASTEXITCODE }; & cogent-python shell.py "中文 参数"; exit $LASTEXITCODE']],
+      [cmd, ['/d', '/s', '/c', 'cogent-node shell.cjs "中文 参数" && cogent-python shell.py "中文 参数"']],
+      [powershell, ['-NoProfile', '-NonInteractive', '-Command', '& cogent-node shell.cjs "中文 参数"; if ($LASTEXITCODE) { exit $LASTEXITCODE }; & cogent-python shell.py "中文 参数"; exit $LASTEXITCODE']],
       [bash, ['--noprofile', '--norc', '-c', 'cogent-node shell.cjs "中文 参数" && cogent-python shell.py "中文 参数"']]
     ]) {
-      const result = spawnSync(shell, args, { cwd: taskRoot, env: shellEnv, encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: shell === 'cmd.exe', timeout: 30_000 })
+      const result = spawnSync(shell, args, { cwd: taskRoot, env: shellEnv, encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: shell === cmd, timeout: 30_000 })
       if (result.status !== 0 || !result.stdout.includes('shell-node-ok') || !result.stdout.includes('shell-python-ok')) {
         throw new Error(`三壳门禁失败：${shell} (${result.status}): ${result.error ?? result.stderr}\n${result.stdout}`)
       }
       rows.push({ shell, stdout: result.stdout.trim() })
     }
+    const standard = spawnSync(bash, ['--noprofile', '--norc', '-c', 'set -eu; python3 shell.py "中文 参数"; python shell.py "中文 参数"; node shell.cjs "中文 参数"; pip --version; pip3 --version; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d'], {
+      cwd: taskRoot, env: shellEnv, encoding: 'utf8', windowsHide: true, timeout: 30_000
+    })
+    if (standard.status !== 0) throw new Error(`标准入口/随包 GNU 命令门禁失败：${standard.error ?? standard.stderr}\n${standard.stdout}`)
+    rows.push({ check: 'bundled-bash-clean-path-and-standard-aliases', stdout: standard.stdout.trim() })
   }
 
   // 6. pip 隔离验收：存在恶意 pip.ini（含 target/prefix/user）及冲突 PIP_TARGET/PIP_ISOLATED 时仍安装到 overlay 且外部零写入
@@ -131,6 +140,8 @@ try {
   const coreBefore = await readFile(corePypdf)
   const wheelCache = resolve('tmp/toolchain-downloads')
   run('cogent-python', ['-m', 'pip', 'install', '--ignore-installed', '--no-index', '--no-deps', '--find-links', wheelCache, `pypdf==${manifest.pythonPackages.pypdf}`], { customEnv: hostileEnv })
+  const pipAlias = spawnSync(join(root, 'fallback-bin', `pip${ext}`), ['install', '--ignore-installed', '--no-index', '--no-deps', '--find-links', wheelCache, `pypdf==${manifest.pythonPackages.pypdf}`], { cwd: taskRoot, env: hostileEnv, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+  if (pipAlias.status !== 0) throw new Error(`标准 pip 未落入同一隔离 overlay：${pipAlias.stderr || pipAlias.error}`)
   run('cogent-python', ['-c', 'import os, pypdf; assert pypdf.__file__.startswith(os.environ["COGENT_PYTHON_OVERLAY"]), pypdf.__file__; print("pip hostile-config isolation OK")'], { customEnv: hostileEnv })
   if ((await readdir(outsideDir)).length > 0) throw new Error(`pip 泄漏写入到外部 target 目录：${outsideDir}`)
   if (!(await readFile(corePypdf)).equals(coreBefore)) throw new Error('pip 改写了核心运行时')

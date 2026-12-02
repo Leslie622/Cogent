@@ -99,6 +99,9 @@ describe('toolchain lock v2 & CLI', () => {
       'scripts/toolchain.lock.json',
       'scripts/prepare-toolchain.mjs',
       'scripts/toolchain/lock.mjs',
+      'scripts/toolchain/portable-git.mjs',
+      'scripts/toolchain/portable-git-sources.lock.json',
+      'licenses/portable-git/NOTICE.txt',
       'scripts/toolchain/identity.mjs',
       'scripts/toolchain/entry.cs',
       'scripts/toolchain/python-entry.py',
@@ -107,6 +110,7 @@ describe('toolchain lock v2 & CLI', () => {
       'scripts/toolchain/esm-loader.mjs',
       'package-lock.json'
     ]) {
+      mkdirSync(join(tmpRepo, rel, '..'), { recursive: true })
       cpSync(join(REPO, rel), join(tmpRepo, rel))
     }
 

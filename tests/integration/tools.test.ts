@@ -17,7 +17,7 @@
  *  S6 杀引擎重启：session.messages 历史回查 toolCalls 复原
  *  S7 无绑定会话：相对路径按主目录（覆写后的 home）兜底
  *  S8 edit：精确替换/diff、多处匹配、不存在、CRLF 保留、越界（审批层软边界）
- *  S9 shell（win=powershell / 其他=bash）：echo 往返、大输出截断+转存、
+ *  S9 shell（全平台 bash）：echo 往返、大输出截断+转存、
  *     超时击杀、非零退出码、abort 杀树
  *  S10 自主模式 / S11 find·grep context·ls
  *
@@ -48,9 +48,8 @@ const ws = makeTempDir('cogent-tools-ws-')
 const outside = makeTempDir('cogent-tools-outside-')
 const home = makeTempDir('cogent-tools-home-')
 
-// 平台方言：shell 工具名与命令（win 用 pi 的 powershell 工具）
-const IS_WIN = process.platform === 'win32'
-const SHELL = IS_WIN ? 'powershell' : 'bash'
+// 默认执行面全平台统一 Bash，权限与输出仍走原生 pi 管线。
+const SHELL = 'bash'
 
 // ———— 场景数据 ————
 writeFileSync(join(ws, 'hello.txt'), 'hello cogent tools\nsecond line')
@@ -73,8 +72,8 @@ writeFileSync(join(ws, 'edit-me.txt'), 'alpha\nbeta\ngamma\n')
 writeFileSync(join(ws, 'dup.txt'), 'x\nfoo\ny\nfoo\nz\n')
 writeFileSync(join(ws, 'crlf.txt'), 'one\r\ntwo\r\nthree\r\n')
 // S9 shell 工具：平台方言命令 + 心跳孤儿探针脚本
-const bigPrint = IS_WIN ? '1..3000 | ForEach-Object { "line $_" }' : 'for i in $(seq 1 3000); do echo "line $i"; done'
-const longSleep = IS_WIN ? 'Start-Sleep -Seconds 30' : 'sleep 30'
+const bigPrint = 'for ((i=1; i<=3000; i++)); do echo "line $i"; done'
+const longSleep = 'sleep 30'
 // S11 find / grep context / ls 场景数据（pi find 基于 fd：gitignore 语义同款 ——
 // 外层规则 + 嵌套仓边界（仓内自己的规则生效、外层规则止步于仓边界））
 writeFileSync(join(ws, '.gitignore'), 'ignored-dir/\n*.secret\n')
@@ -448,7 +447,7 @@ describe('工具循环集成（S1–S11 场景流，断言对象 = pi 内置工�
     await engine.waitEvent('run.completed', (p) => p.sessionId === s8e)
     check('20b. 越界目标已落盘（完全访问名副其实）', existsSync(join(outside, 'nope.txt')))
 
-    // ———— S9 shell 工具（win=powershell / 其他=bash） ————
+    // ———— S9 shell 工具（全平台 bash） ————
     const bashSession = async (): Promise<string> => {
       const s = await newSession({ cwd: ws })
       await engine.send('session.setPermission', { sessionId: s, mode: 'auto' })
@@ -498,7 +497,7 @@ describe('工具循环集成（S1–S11 场景流，断言对象 = pi 内置工�
     await engine.send('agent.submit', { sessionId: s9e, text: 'B6 abort', model: 'mock' })
     await engine.waitEvent('tool.started', (p) => p.sessionId === s9e && p.callId === 'b6', 15_000)
     // 心跳先真落盘再 abort：按效果等 ≥3 行而非固定 sleep —— Windows 上
-    // powershell→node 启动链可达秒级，tool.started 只代表工具开始跑（进程
+    // shell→node 启动链可达秒级，tool.started 只代表工具开始跑（进程
     // 还在起），固定 1.5s 窗口会在一拍未出时就 abort，断言沦为启动竞速
     // （2026-11-16 干净基线连续红 beat1=2 实证）
     const beatPath = join(ws, 'beat.txt')

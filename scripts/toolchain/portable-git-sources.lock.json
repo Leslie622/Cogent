@@ -1,0 +1,1345 @@
+{
+  "version": 1,
+  "release": "v2.56.1.windows.2",
+  "packages": [
+    {
+      "name": "apr",
+      "version": "1.7.6-3",
+      "archive": "apr-1.7.6-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/apr-1.7.6-3.src.tar.zst",
+      "sha256": "f3f6df6a15cffe43b6600982f8ad11ae6aba132b4d0fb12aafc55aa7ff5bf260",
+      "bytes": 901975
+    },
+    {
+      "name": "apr-util",
+      "version": "1.6.6-1",
+      "archive": "apr-util-1.6.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/apr-util-1.6.6-1.src.tar.zst",
+      "sha256": "67d8e8e8ea7aa50aa9095dc59dbbbe1c9872b8f4f67a3553344b10a8e5d5e390",
+      "bytes": 444199
+    },
+    {
+      "name": "bash",
+      "version": "5.3.020-1",
+      "archive": "bash-5.3.020-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-10-27T20-52-36.106406400Z/bash-5.3.020-1.src.tar.gz",
+      "sha256": "ec6153ecd175f257985af2a621dc17147eb03ecccbe7ea1dfcffc5f9759dad48",
+      "bytes": 11378461
+    },
+    {
+      "name": "brotli",
+      "version": "1.2.1-1",
+      "archive": "brotli-1.2.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/brotli-1.2.1-1.src.tar.zst",
+      "sha256": "d40dc4ef791e65b922b0c5fe2801e6cd0c2d38d3abadcd485467e3e57b898653",
+      "bytes": 644723
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8-4",
+      "archive": "bzip2-1.0.8-4.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/bzip2-1.0.8-4.src.tar.zst",
+      "sha256": "a7e9ea6335ef2902508de0bbbb70e2e9909b6b7b6d05fc207f8fdf0cf44ad053",
+      "bytes": 842603
+    },
+    {
+      "name": "ca-certificates",
+      "version": "20261123-1",
+      "archive": "ca-certificates-20261123-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/ca-certificates-20261123-1.src.tar.zst",
+      "sha256": "89158135eef3b7299a1712445f7957c09e56e66211f26179a571265a597b8e25",
+      "bytes": 281043
+    },
+    {
+      "name": "coreutils",
+      "version": "9.0-1",
+      "archive": "coreutils-9.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/coreutils-9.0-1.src.tar.zst",
+      "sha256": "bddbcc39a8f08539f0ae34e37136155e79e2f2301c59d21239cf448a19b96fa5",
+      "bytes": 5738440
+    },
+    {
+      "name": "dash",
+      "version": "0.5.13.6-1",
+      "archive": "dash-0.5.13.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/dash-0.5.13.6-1.src.tar.zst",
+      "sha256": "d3f2340d954a7c321205eeecae7c05c8276eb97facbe9bf249418c180b305aed",
+      "bytes": 262820
+    },
+    {
+      "name": "diffutils",
+      "version": "3.12-1",
+      "archive": "diffutils-3.12-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/diffutils-3.12-1.src.tar.zst",
+      "sha256": "474c4a3528a2afbb8d9608c65ad1bdbbd81ff42c143a438d7d56272a61b1bfac",
+      "bytes": 1941123
+    },
+    {
+      "name": "dos2unix",
+      "version": "7.5.7-1",
+      "archive": "dos2unix-7.5.7-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/dos2unix-7.5.7-1.src.tar.zst",
+      "sha256": "764266569a7b2a3d170bf66be0fbdab2c8459173c20fbfb1b9c8dd9595dce164",
+      "bytes": 996754
+    },
+    {
+      "name": "expat",
+      "version": "2.11.0-1",
+      "archive": "expat-2.11.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/expat-2.11.0-1.src.tar.zst",
+      "sha256": "925e4ce92ad138d004a6fe3586b5c997e87aa59cd405b51e02bf86cb51f72532",
+      "bytes": 562260
+    },
+    {
+      "name": "file",
+      "version": "5.48-2",
+      "archive": "file-5.48-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/file-5.48-2.src.tar.zst",
+      "sha256": "7a4a7eb759581d20c24a5764f92cdebb4facf5813d62757a83f9c63b74df7087",
+      "bytes": 2694790
+    },
+    {
+      "name": "filesystem",
+      "version": "2026.10.18-3",
+      "archive": "filesystem-2026.10.18-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/filesystem-2026.10.18-3.src.tar.zst",
+      "sha256": "3f3978e59cebba639ff73db2ba288e74754fd0226388b2d22ecf673abec577ae",
+      "bytes": 93173
+    },
+    {
+      "name": "findutils",
+      "version": "4.11.0-2",
+      "archive": "findutils-4.11.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/findutils-4.11.0-2.src.tar.zst",
+      "sha256": "92edf442f61f8873318811a688ba327a0d2878a63a9ed21992b5cce12b0ae146",
+      "bytes": 2454027
+    },
+    {
+      "name": "gawk",
+      "version": "5.4.2-1",
+      "archive": "gawk-5.4.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gawk-5.4.2-1.src.tar.zst",
+      "sha256": "761c111374c9eb08c6e94174d69e0998947a5456afbd7c8c8769d6d0364bc0db",
+      "bytes": 6890663
+    },
+    {
+      "name": "gcc-libs",
+      "version": "16.2.0-1",
+      "archive": "gcc-16.2.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gcc-16.2.0-1.src.tar.zst",
+      "sha256": "19c927f27da78aad25a449a4e6e3bfe8650541cc09ac2e701a4ec4d7e61137b9",
+      "bytes": 107239619
+    },
+    {
+      "name": "gmp",
+      "version": "6.3.0-2",
+      "archive": "gmp-6.3.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gmp-6.3.0-2.src.tar.zst",
+      "sha256": "02356ca25ce362edb883ce7c060050de2cec5f2b1227a1c56ef7c0a0f99ff667",
+      "bytes": 2096699
+    },
+    {
+      "name": "gnupg",
+      "version": "2.4.9-3",
+      "archive": "gnupg-2.4.9-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gnupg-2.4.9-3.src.tar.zst",
+      "sha256": "db8f75af2bf507f5dd638f93560e827ff0e079e7ce958370f57e3e7307b8c5ba",
+      "bytes": 8110267
+    },
+    {
+      "name": "grep",
+      "version": "1~3.12-1",
+      "archive": "grep-1~3.12-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/grep-1~3.12-1.src.tar.zst",
+      "sha256": "731926123f2e03d02f25cdc73a19aff6cef96e201b27ea1902fb361de00fec11",
+      "bytes": 1930441
+    },
+    {
+      "name": "gzip",
+      "version": "1.15-1",
+      "archive": "gzip-1.15-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gzip-1.15-1.src.tar.zst",
+      "sha256": "edf0bbd51c3f366b9d19cf5d6f1f2830caefae68d0fc626ad2befbd25d5f21eb",
+      "bytes": 811076
+    },
+    {
+      "name": "heimdal-libs",
+      "version": "7.8.0-9",
+      "archive": "heimdal-7.8.0-9.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/heimdal-7.8.0-9.src.tar.zst",
+      "sha256": "6ec59cec9b584e8654bdd42335015e0cf8866bdf626d2d041815a10beaa26838",
+      "bytes": 9898510
+    },
+    {
+      "name": "iconv",
+      "version": "1.19.1-1",
+      "archive": "libiconv-1.19.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libiconv-1.19.1-1.src.tar.zst",
+      "sha256": "215b4b911198803ca9488e46c286501d3f5f5bb84099a35d4a51f7a2847be0e0",
+      "bytes": 5110064
+    },
+    {
+      "name": "less",
+      "version": "710-1",
+      "archive": "less-710-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/less-710-1.src.tar.zst",
+      "sha256": "115d438589a12bbc1ebf4fc9c88d0e465b1650a0b272f76b2df06d993832990c",
+      "bytes": 1159335
+    },
+    {
+      "name": "libassuan",
+      "version": "3.0.2-1",
+      "archive": "libassuan-3.0.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libassuan-3.0.2-1.src.tar.zst",
+      "sha256": "723778dd8d9205919c374cbbf694e5cc7e3c568a13d594e4032533f801e33933",
+      "bytes": 1192778
+    },
+    {
+      "name": "libbz2",
+      "version": "1.0.8-4",
+      "archive": "bzip2-1.0.8-4.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/bzip2-1.0.8-4.src.tar.zst",
+      "sha256": "a7e9ea6335ef2902508de0bbbb70e2e9909b6b7b6d05fc207f8fdf0cf44ad053",
+      "bytes": 842603
+    },
+    {
+      "name": "libcbor",
+      "version": "0.15.0-1",
+      "archive": "libcbor-0.15.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libcbor-0.15.0-1.src.tar.zst",
+      "sha256": "db93f7e3d454f7f893130243d814132dae279a55268611c6b9fb69b220c751ff",
+      "bytes": 394192
+    },
+    {
+      "name": "libcurl",
+      "version": "8.23.0-2",
+      "archive": "curl-8.23.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/curl-8.23.0-2.src.tar.zst",
+      "sha256": "94101ac257b4e297aabca3fbc3b3397e2fbed4a562ed0fc9ebde301f185ff517",
+      "bytes": 2993942
+    },
+    {
+      "name": "libdb",
+      "version": "6.2.32-6",
+      "archive": "db-6.2.32-6.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/db-6.2.32-6.src.tar.zst",
+      "sha256": "ca33d813847b2a544faa23cc732fdef5fcb84b6a4b73f1c22eefadb7dbcb7f17",
+      "bytes": 44421183
+    },
+    {
+      "name": "libedit",
+      "version": "20240808_3.1-1",
+      "archive": "libedit-20240808_3.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libedit-20240808_3.1-1.src.tar.zst",
+      "sha256": "a76c0a19cbd69ef01c6c304d4776f96fc5b31dcbca7b446e6d99272affbffb97",
+      "bytes": 540843
+    },
+    {
+      "name": "libexpat",
+      "version": "2.11.0-1",
+      "archive": "expat-2.11.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/expat-2.11.0-1.src.tar.zst",
+      "sha256": "925e4ce92ad138d004a6fe3586b5c997e87aa59cd405b51e02bf86cb51f72532",
+      "bytes": 562260
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.2-1",
+      "archive": "libffi-3.8.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libffi-3.8.2-1.src.tar.zst",
+      "sha256": "fb511665e382213468898eefeb2642ebdece213bf9807f5325d618d2e25dae7c",
+      "bytes": 1678005
+    },
+    {
+      "name": "libfido2",
+      "version": "1.17.0-3",
+      "archive": "libfido2-1.17.0-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libfido2-1.17.0-3.src.tar.zst",
+      "sha256": "a38301f72ffce50c7e5cb604e174faf13bde7ad4fca82fb25de47dcd8326a412",
+      "bytes": 716827
+    },
+    {
+      "name": "libgcrypt",
+      "version": "1.12.4-1",
+      "archive": "libgcrypt-1.12.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libgcrypt-1.12.4-1.src.tar.zst",
+      "sha256": "a51332b5e6495e114eee93107a7d2872b34a28fe7f19af48710acac4185efdfb",
+      "bytes": 4474749
+    },
+    {
+      "name": "libgnutls",
+      "version": "3.8.14-1",
+      "archive": "gnutls-3.8.14-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gnutls-3.8.14-1.src.tar.zst",
+      "sha256": "2af926a4e3ee24078a65c6ad2b3ca13089345360b5a51f693aa6c8ac15277f9e",
+      "bytes": 7379053
+    },
+    {
+      "name": "libgpg-error",
+      "version": "1.61-1",
+      "archive": "libgpg-error-1.61-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libgpg-error-1.61-1.src.tar.zst",
+      "sha256": "760da07c2407b8da443f7b8df3d11ae35ae8f48eebee57cce6ab958b114f2a11",
+      "bytes": 1127088
+    },
+    {
+      "name": "libhogweed",
+      "version": "4.0-1",
+      "archive": "nettle-4.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/nettle-4.0-1.src.tar.zst",
+      "sha256": "25454dea637f906ac5dfb1e7ff8534b289b7f1ad5a1ce60568af8ff1082015b1",
+      "bytes": 2630813
+    },
+    {
+      "name": "libiconv",
+      "version": "1.19.1-1",
+      "archive": "libiconv-1.19.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libiconv-1.19.1-1.src.tar.zst",
+      "sha256": "215b4b911198803ca9488e46c286501d3f5f5bb84099a35d4a51f7a2847be0e0",
+      "bytes": 5110064
+    },
+    {
+      "name": "libidn2",
+      "version": "2.3.8-1",
+      "archive": "libidn2-2.3.8-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libidn2-2.3.8-1.src.tar.zst",
+      "sha256": "c77c550e8cc2f595ed10b4a3996085cc6e6a3f5f650916a14701bd48d5d9fd7d",
+      "bytes": 2147323
+    },
+    {
+      "name": "libintl",
+      "version": "0.22.5-1",
+      "archive": "gettext-0.22.5-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/gettext-0.22.5-1.src.tar.zst",
+      "sha256": "e07a0b3e6716aae86dc0edd2dcdc8864731d56051345592b53659a3840ccfbd8",
+      "bytes": 21732949
+    },
+    {
+      "name": "libksba",
+      "version": "1.9.1-1",
+      "archive": "libksba-1.9.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libksba-1.9.1-1.src.tar.zst",
+      "sha256": "c491060651edd829d3d745570559ace6df0cf7c6611605b5b1bf8b51afd539b2",
+      "bytes": 769870
+    },
+    {
+      "name": "liblz4",
+      "version": "1.11.1-1",
+      "archive": "lz4-1.11.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/lz4-1.11.1-1.src.tar.zst",
+      "sha256": "98f33a047074d2262545d1fc4de03825c071ce2cdc163b8e4d63cd10f52842d9",
+      "bytes": 554666
+    },
+    {
+      "name": "liblzma",
+      "version": "5.8.4-1",
+      "archive": "xz-5.8.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/xz-5.8.4-1.src.tar.zst",
+      "sha256": "dedeb89e94779cdf4a90ce6f6422ac218b7b1ac1e11766dcb915a823e1c4d8ee",
+      "bytes": 1669697
+    },
+    {
+      "name": "libnettle",
+      "version": "4.0-1",
+      "archive": "nettle-4.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/nettle-4.0-1.src.tar.zst",
+      "sha256": "25454dea637f906ac5dfb1e7ff8534b289b7f1ad5a1ce60568af8ff1082015b1",
+      "bytes": 2630813
+    },
+    {
+      "name": "libnghttp2",
+      "version": "1.71.0-2",
+      "archive": "nghttp2-1.71.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/nghttp2-1.71.0-2.src.tar.zst",
+      "sha256": "97b026cafeed7a84be9768c9a386ede50890af20a45e0206c97d7fdf4ff7b310",
+      "bytes": 1997380
+    },
+    {
+      "name": "libnpth",
+      "version": "1.8-1",
+      "archive": "npth-1.8-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/npth-1.8-1.src.tar.zst",
+      "sha256": "632b95011ea51c7a883388e97171618b43d5056f653c1c26c5eeae23a07a398a",
+      "bytes": 319723
+    },
+    {
+      "name": "libopenssl",
+      "version": "4.1.0-1",
+      "archive": "openssl-4.1.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/openssl-4.1.0-1.src.tar.zst",
+      "sha256": "1c8ef9b6efa27b2336059a18d4b8291c1224f30a0e9e6b4be69304061c2e1a65",
+      "bytes": 55630351
+    },
+    {
+      "name": "libp11-kit",
+      "version": "0.26.6-1",
+      "archive": "p11-kit-0.26.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/p11-kit-0.26.6-1.src.tar.zst",
+      "sha256": "5d6f673e517969c236ba7cadcdfbcc3949990edf62eb40c941d24290253f2c67",
+      "bytes": 1152550
+    },
+    {
+      "name": "libpcre2_8",
+      "version": "10.49-1",
+      "archive": "pcre2-10.49-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/pcre2-10.49-1.src.tar.zst",
+      "sha256": "2ea315e233443321a6581ddaefc057289f91fdd4b396c1d0dffae5320e064e4b",
+      "bytes": 2183626
+    },
+    {
+      "name": "libpsl",
+      "version": "0.23.2-2",
+      "archive": "libpsl-0.23.2-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libpsl-0.23.2-2.src.tar.zst",
+      "sha256": "fc300fe6825c8c052c9d1d5693b171d8766fc44aae8d62b6327c2709217aab9d",
+      "bytes": 6949221
+    },
+    {
+      "name": "libreadline",
+      "version": "8.3.006-2",
+      "archive": "readline-8.3.006-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/readline-8.3.006-2.src.tar.zst",
+      "sha256": "baca6acfecb24eb630f593d5cd59dd14b37114b745a70ed9ff977980a416d716",
+      "bytes": 3358072
+    },
+    {
+      "name": "libsasl",
+      "version": "2.1.28-7",
+      "archive": "cyrus-sasl-2.1.28-7.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/cyrus-sasl-2.1.28-7.src.tar.zst",
+      "sha256": "286f9f3fa2cd1f9991449fd93b3b68358e247be156672cb7abb56ca8282d241c",
+      "bytes": 3715301
+    },
+    {
+      "name": "libserf",
+      "version": "1.3.10-4",
+      "archive": "serf-1.3.10-4.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/serf-1.3.10-4.src.tar.zst",
+      "sha256": "45df5eef0fcd52da2fe9747800592c886b4e1942bd08d49b7b31433b714e0f8e",
+      "bytes": 151802
+    },
+    {
+      "name": "libsqlite",
+      "version": "3.54.1-1",
+      "archive": "sqlite-3.54.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/sqlite-3.54.1-1.src.tar.zst",
+      "sha256": "386fa610bb4e4b1ea934fe25e2ab99c1059e5eb5f7cd0a08bd0428d930e3cf36",
+      "bytes": 25799983
+    },
+    {
+      "name": "libssh2",
+      "version": "1.11.1-2",
+      "archive": "libssh2-1.11.1-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libssh2-1.11.1-2.src.tar.zst",
+      "sha256": "a12a881a6332a544afc0d382e801f64b507c10167878499f9e7976a0a2809b49",
+      "bytes": 1095451
+    },
+    {
+      "name": "libtasn1",
+      "version": "4.21.0-1",
+      "archive": "libtasn1-4.21.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libtasn1-4.21.0-1.src.tar.zst",
+      "sha256": "3b3f93112cd0b7c626483b1aa95a2b63f36a682f47f13f5c416547602c4602e8",
+      "bytes": 1732145
+    },
+    {
+      "name": "libunistring",
+      "version": "1.5-1",
+      "archive": "libunistring-1.5-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libunistring-1.5-1.src.tar.zst",
+      "sha256": "587f66c90ba30a06cba92ca5a79dc7166b6747c521526b618a87baf37d3d628a",
+      "bytes": 2859307
+    },
+    {
+      "name": "libutil-linux",
+      "version": "2.42.4-1",
+      "archive": "util-linux-2.42.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/util-linux-2.42.4-1.src.tar.zst",
+      "sha256": "187ffb6a70b69564ecbe96384c6dc4e73eb409b26e7c98a9995cfc1533dc8462",
+      "bytes": 10738289
+    },
+    {
+      "name": "libxcrypt",
+      "version": "4.5.2-1",
+      "archive": "libxcrypt-4.5.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/libxcrypt-4.5.2-1.src.tar.zst",
+      "sha256": "dc3e44cea067417ff61c25c981d7d58bb0f343b824ba10fd2a0a3b8badc55746",
+      "bytes": 672527
+    },
+    {
+      "name": "libzstd",
+      "version": "1.6.0-1",
+      "archive": "zstd-1.6.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/zstd-1.6.0-1.src.tar.zst",
+      "sha256": "c6bda4507cefa11ddee73548abd8f3519edbf516969a39a6e790c2932a793f57",
+      "bytes": 2529960
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-antiword",
+      "version": "0.37-3",
+      "archive": "mingw-w64-antiword-0.37-3.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-antiword-0.37-3.src.tar.zst",
+      "sha256": "f8a3df6bd30c947c441c12fcda67b677577816cb8484be1f9637c1421a7821dd",
+      "bytes": 319512
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.1-1",
+      "archive": "mingw-w64-brotli-1.2.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-brotli-1.2.1-1.src.tar.zst",
+      "sha256": "3dfc69b88a111ef4809928e81d4cb650ea9c7ba5da4ebd1bf28d6effdeeb6bd6",
+      "bytes": 645162
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "archive": "mingw-w64-bzip2-1.0.8-4.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-bzip2-1.0.8-4.src.tar.zst",
+      "sha256": "fd9360917314d1cbccb3cb15ed8450d1e56b8a9f733b606504aba52c52159e54",
+      "bytes": 818825
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-c-ares",
+      "version": "1.34.9-1",
+      "archive": "mingw-w64-c-ares-1.34.9-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-c-ares-1.34.9-1.src.tar.zst",
+      "sha256": "c595d023af3c6ded8108d388390b87629afcfebe60491d41a5536fc3aa9a43aa",
+      "bytes": 1084716
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-ca-certificates",
+      "version": "20261123-1",
+      "archive": "mingw-w64-ca-certificates-20261123-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-ca-certificates-20261123-1.src.tar.zst",
+      "sha256": "f05f6e61d31c82b11ae549e9ef7507946412501e565e2a2ae509366fc62f0917",
+      "bytes": 281126
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-7",
+      "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+      "bytes": 107231432
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-connect",
+      "version": "1.106-1",
+      "archive": "mingw-w64-connect-1.106-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-connect-1.106-1.src.tar.zst",
+      "sha256": "310d91f171c0c19912235ad7f2d7ef91c7062fdc34f9f0182d4b898302326c69",
+      "bytes": 54637
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-curl-openssl-alternate",
+      "version": "8.23.0-3",
+      "archive": "mingw-w64-curl-8.23.0-3.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-23T22-06-41.807672500Z/mingw-w64-curl-8.23.0-3.src.tar.gz",
+      "sha256": "1e6bfae85f954d1507f21b51e4880a81c4b272fe166862f9f70ed3469b38ab64",
+      "bytes": 3461324
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-curl-winssl",
+      "version": "8.23.0-3",
+      "archive": "mingw-w64-curl-8.23.0-3.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-23T22-06-41.807672500Z/mingw-w64-curl-8.23.0-3.src.tar.gz",
+      "sha256": "1e6bfae85f954d1507f21b51e4880a81c4b272fe166862f9f70ed3469b38ab64",
+      "bytes": 3461324
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-docx2txt-rs",
+      "version": "0.2.0-3",
+      "archive": "mingw-w64-docx2txt-rs-0.2.0-3.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-docx2txt-rs-0.2.0-3.src.tar.zst",
+      "sha256": "9ce4c56ffa29b56269dc3c7df79baf80903183e02f8690e6be2c59abd67ec7a0",
+      "bytes": 53696
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-expat",
+      "version": "2.11.0-1",
+      "archive": "mingw-w64-expat-2.11.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-expat-2.11.0-1.src.tar.zst",
+      "sha256": "afc302f73fc25cde665ba49ab43f266d7943a86f57016bb7ac52e42548aca8ec",
+      "bytes": 562497
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "archive": "mingw-w64-gettext-1.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst",
+      "sha256": "cca0d0c8f60353faccc5ad40405240014e4a7ccc8b1c6ca9f4626aef3097d26e",
+      "bytes": 10267655
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-credential-manager",
+      "version": "3.1.0-1",
+      "archive": "mingw-w64-git-credential-manager-3.1.0-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-24T23-44-49.740708500Z/mingw-w64-git-credential-manager-3.1.0-1.src.tar.gz",
+      "sha256": "71010b332b0e1fd82752490d776fe03473cb29fea98fb40eb8317619e60a425b",
+      "bytes": 26053681
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-credential-wincred",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-doc-html",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-extra",
+      "version": "1.1.729.489bfc71c-1",
+      "archive": "mingw-w64-git-extra-1.1.729.489bfc71c-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T14-08-43.494259200Z/mingw-w64-git-extra-1.1.729.489bfc71c-1.src.tar.gz",
+      "sha256": "4826ae4d1fec4ca3d4a6f19d2a1a6742eb4849c57c5bcf4f53ab7c335e5ea0a9",
+      "bytes": 55092
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-for-windows-addons",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-gui",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-lfs",
+      "version": "3.8.1-1",
+      "archive": "mingw-w64-git-lfs-3.8.1-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-10-22T18-58-00.602363900Z/mingw-w64-git-lfs-3.8.1-1.src.tar.gz",
+      "sha256": "ea2ad35abf404c5810e74b1d2e5f2a588647a039c308be065c6c7bcaeb3fee28",
+      "bytes": 6766525
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-perl",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-send-email",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-git-subtree",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gitk",
+      "version": "2.56.1.2-1",
+      "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+      "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+      "bytes": 13109079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "archive": "mingw-w64-gmp-6.3.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gmp-6.3.0-2.src.tar.zst",
+      "sha256": "f288f944fd9609db220bcf6a8dd0703a5674eeb906ef35eb8485bb8192135994",
+      "bytes": 2097066
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gnutls",
+      "version": "3.8.14-1",
+      "archive": "mingw-w64-gnutls-3.8.14-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gnutls-3.8.14-1.src.tar.zst",
+      "sha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
+      "bytes": 7379950
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libffi",
+      "version": "3.8.2-1",
+      "archive": "mingw-w64-libffi-3.8.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libffi-3.8.2-1.src.tar.zst",
+      "sha256": "50461fd8250699079f5a18ba8fb86a2bfd4f0e131c6f31a1d55269501e951700",
+      "bytes": 1677747
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libgcc",
+      "version": "16.2.0-7",
+      "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+      "bytes": 107231432
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "archive": "mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+      "sha256": "ed46bb1b524ad9bd9d843091bf7b18ab23e5cd21fef6de743c8c943bdc11dabe",
+      "bytes": 5104269
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libidn2",
+      "version": "2.3.8-5",
+      "archive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+      "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+      "bytes": 2147264
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libpsl",
+      "version": "0.21.5-3",
+      "archive": "mingw-w64-libpsl-0.21.5-3.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libpsl-0.21.5-3.src.tar.zst",
+      "sha256": "102b4ab4c60322162e808c5c81f545438c346c659e8fb63e0851066f07a0e76b",
+      "bytes": 6829368
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libssh2-wincng",
+      "version": "1.11.1-4",
+      "archive": "mingw-w64-libssh2-1.11.1-4.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libssh2-1.11.1-4.src.tar.zst",
+      "sha256": "454e838ede47a28229f32ec41f0a95ad39c328b4a1ca4ddd9af418a2200652c7",
+      "bytes": 1094642
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libstdc++",
+      "version": "16.2.0-7",
+      "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+      "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+      "bytes": 107231432
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libtasn1",
+      "version": "4.21.0-2",
+      "archive": "mingw-w64-libtasn1-4.21.0-2.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libtasn1-4.21.0-2.src.tar.zst",
+      "sha256": "05f997ad59b7416a575be33e7cd5b1a1d0d46b4cb2872fc1eb4ce5eaf92ec324",
+      "bytes": 1732412
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libunistring",
+      "version": "1.5-1",
+      "archive": "mingw-w64-libunistring-1.5-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libunistring-1.5-1.src.tar.zst",
+      "sha256": "fb3b29814966cc85ae2e44a4e66f59336d38fa597f3262de960d20e3984756ea",
+      "bytes": 4869845
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r757.g7dceb7d77-1",
+      "archive": "mingw-w64-winpthreads-14.0.0.r757.g7dceb7d77-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r757.g7dceb7d77-1.src.tar.zst",
+      "sha256": "1391450dcf760664ff80cfcf648149634cf92dc36fab4a49fde97ee28cf64ae8",
+      "bytes": 62945586
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libzip",
+      "version": "1.12.1-1",
+      "archive": "mingw-w64-libzip-1.12.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libzip-1.12.1-1.src.tar.zst",
+      "sha256": "ce53afa7a5ba3651f0e9016f482a5ec38ddc26a3847de7cb5eb3c902e2f144e4",
+      "bytes": 815503
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nettle",
+      "version": "4.0-1",
+      "archive": "mingw-w64-nettle-4.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-nettle-4.0-1.src.tar.zst",
+      "sha256": "453187e86139bce3c5b94542cc709ead7f523f0fc33ce4cc2b8fe9d5a9719cdd",
+      "bytes": 2630115
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nghttp2",
+      "version": "1.71.0-1",
+      "archive": "mingw-w64-nghttp2-1.71.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-nghttp2-1.71.0-1.src.tar.zst",
+      "sha256": "6a68db57bd52eb46c5710af2edf25fef301a8a5a8ce808347cc9d916012ed47f",
+      "bytes": 1998079
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-odt2txt",
+      "version": "0.5-4",
+      "archive": "mingw-w64-odt2txt-0.5-4.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-odt2txt-0.5-4.src.tar.zst",
+      "sha256": "5c366e7eab4829db087b6e45d270338edb8d9140fc2cb5bd781e3771cb27e158",
+      "bytes": 26202
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-openssl",
+      "version": "4.1.0-1",
+      "archive": "mingw-w64-openssl-4.1.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-openssl-4.1.0-1.src.tar.zst",
+      "sha256": "bff1d415a5919720d844a28fabf04de182e802a6afae5aada4cf836ba84af9ce",
+      "bytes": 55635992
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-p11-kit",
+      "version": "0.26.6-1",
+      "archive": "mingw-w64-p11-kit-0.26.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-p11-kit-0.26.6-1.src.tar.zst",
+      "sha256": "88422fd04de790924798e82133e56dc6731b29d785f4e694b7a086d50f7c6ae2",
+      "bytes": 1161380
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-pcre2",
+      "version": "10.49-2",
+      "archive": "mingw-w64-pcre2-10.49-2.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-pcre2-10.49-2.src.tar.zst",
+      "sha256": "a0834cd8808867aaa3d0065eefcb12a2be09735a6c398c3da9301187e8517ead",
+      "bytes": 2184385
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tcl",
+      "version": "8.6.18-1",
+      "archive": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-tcl-8.6.18-1.src.tar.zst",
+      "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+      "bytes": 11753117
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tk",
+      "version": "8.6.18-1",
+      "archive": "mingw-w64-tk-8.6.18-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-tk-8.6.18-1.src.tar.zst",
+      "sha256": "3aadf0976b1ac80e09014a9c928439f1988d8c0edbc02c43ad0ab2cb556fb068",
+      "bytes": 4565834
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tzdata",
+      "version": "2026f-1",
+      "archive": "mingw-w64-tzdata-2026f-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-tzdata-2026f-1.src.tar.zst",
+      "sha256": "755bf5b647580917d6b0ea72e56b1009fee7d4c1609d46667852cc4e8226913f",
+      "bytes": 695541
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-wineditline",
+      "version": "2.208-1",
+      "archive": "mingw-w64-wineditline-2.208-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-wineditline-2.208-1.src.tar.zst",
+      "sha256": "6ca247e876f0206538ce6c9baea59c78a7377f4369f6f734f6a78343b5580773",
+      "bytes": 27113
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xpdf-tools",
+      "version": "4.06-1",
+      "archive": "mingw-w64-xpdf-4.06-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-xpdf-4.06-1.src.tar.zst",
+      "sha256": "3d246a580de58fef94d794587830d3e80b11295f62a21219d0e6b69e8e8e7a18",
+      "bytes": 996836,
+      "note": "MSYS2 archive supplies the unmodified Xpdf 4.06 source tarball. Git for Windows differs in its build recipe and patches; the exact pre-release recipe commit and its three patches are included separately.",
+      "extraSources": [
+        {
+          "archive": "git-for-windows-xpdf-4.06-1-PKGBUILD",
+          "url": "https://raw.githubusercontent.com/git-for-windows/MINGW-packages/762d8468f5384d8b7015a12f66eb3ff4197fa05c/mingw-w64-xpdf/PKGBUILD",
+          "sha256": "59f2849787f57aa20bbb1d787991c503612ee750f53116870695caf0a1710fbd",
+          "bytes": 2916
+        },
+        {
+          "archive": "git-for-windows-xpdf-4.06-1-002-xpdf-4.00-64bit.patch",
+          "url": "https://raw.githubusercontent.com/git-for-windows/MINGW-packages/762d8468f5384d8b7015a12f66eb3ff4197fa05c/mingw-w64-xpdf/002-xpdf-4.00-64bit.patch",
+          "sha256": "6a9999f85bfe40feca8fc56db13149b14024ea5dd6b33262cc723efc072700db",
+          "bytes": 1948
+        },
+        {
+          "archive": "git-for-windows-xpdf-4.06-1-005-xpdf-4.00-permissions.patch",
+          "url": "https://raw.githubusercontent.com/git-for-windows/MINGW-packages/762d8468f5384d8b7015a12f66eb3ff4197fa05c/mingw-w64-xpdf/005-xpdf-4.00-permissions.patch",
+          "sha256": "85d7c4bb5798d09f42f88cb09fe2c7762daf6395e30804132aa39bcf28b40b31",
+          "bytes": 3799
+        },
+        {
+          "archive": "git-for-windows-xpdf-4.06-1-006-xpdf-4.00-only-tools.patch",
+          "url": "https://raw.githubusercontent.com/git-for-windows/MINGW-packages/762d8468f5384d8b7015a12f66eb3ff4197fa05c/mingw-w64-xpdf/006-xpdf-4.00-only-tools.patch",
+          "sha256": "636b9caa729b6fe686e8b3dd1c1bc91d299687bbd81d0dcd5c4018b7fe255fe8",
+          "bytes": 13136
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xz",
+      "version": "5.8.4-1",
+      "archive": "mingw-w64-xz-5.8.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-xz-5.8.4-1.src.tar.zst",
+      "sha256": "b8acbc56b2bfe08df7bffff423f3bf07ee85dbec4e07416017ab04c8afb9d13e",
+      "bytes": 1569458
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "archive": "mingw-w64-zlib-1.4-2.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst",
+      "sha256": "28415621a0f6c16bc20b0ce50cd1ae3632dd9f27bdc5776ab3ec18e8d2f00dcd",
+      "bytes": 1324155
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.6.0-1",
+      "archive": "mingw-w64-zstd-1.6.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-zstd-1.6.0-1.src.tar.zst",
+      "sha256": "cbb7c46ed61864321b58e272f7330d8c9926d19697d79398d24c91c05e8d459d",
+      "bytes": 2530643
+    },
+    {
+      "name": "mintty",
+      "version": "1~3.8.3-1",
+      "archive": "mintty-1~3.8.3-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/mintty-1~3.8.3-1.src.tar.zst",
+      "sha256": "b0366ca141b4d9e25682dd3a41ca1fd444134c0882a27afb8927ee222265a4d4",
+      "bytes": 3851112
+    },
+    {
+      "name": "mpfr",
+      "version": "4.2.2-1",
+      "archive": "mpfr-4.2.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/mpfr-4.2.2-1.src.tar.zst",
+      "sha256": "e0c56e3af3819471e74dd37e32660e4eb8f58761c4d214dabd2d62f57c548869",
+      "bytes": 1507563
+    },
+    {
+      "name": "msys2-runtime",
+      "version": "3.6.12-1",
+      "archive": "msys2-runtime-3.6.12-1.src.tar.gz",
+      "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-13T16-04-19.968870900Z/msys2-runtime-3.6.12-1.src.tar.gz",
+      "sha256": "f17036958ad58045b41c8a001f6a069d32a8f79f940585093128f97e2ea1e195",
+      "bytes": 148274946
+    },
+    {
+      "name": "nano",
+      "version": "9.3-1",
+      "archive": "nano-9.3-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/nano-9.3-1.src.tar.zst",
+      "sha256": "414492ba9b70bae937ad726fce4afe0846b3328d637a5ba8b484753979f6ebd9",
+      "bytes": 1778989
+    },
+    {
+      "name": "ncurses",
+      "version": "6.6-2",
+      "archive": "ncurses-6.6-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/ncurses-6.6-2.src.tar.zst",
+      "sha256": "f5df12bd297e6b6930e2aa68e8014347b2193592645d93acce6774e05cbf15e6",
+      "bytes": 3785750
+    },
+    {
+      "name": "nettle",
+      "version": "4.0-1",
+      "archive": "nettle-4.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/nettle-4.0-1.src.tar.zst",
+      "sha256": "25454dea637f906ac5dfb1e7ff8534b289b7f1ad5a1ce60568af8ff1082015b1",
+      "bytes": 2630813
+    },
+    {
+      "name": "openssh",
+      "version": "10.6p2-2",
+      "archive": "openssh-10.6p2-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/openssh-10.6p2-2.src.tar.zst",
+      "sha256": "49275e735983e902724cdb9be7a21c7e77cf548fdb5a44326873eb0994eafa76",
+      "bytes": 2354719
+    },
+    {
+      "name": "openssl",
+      "version": "4.1.0-1",
+      "archive": "openssl-4.1.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/openssl-4.1.0-1.src.tar.zst",
+      "sha256": "1c8ef9b6efa27b2336059a18d4b8291c1224f30a0e9e6b4be69304061c2e1a65",
+      "bytes": 55630351
+    },
+    {
+      "name": "p11-kit",
+      "version": "0.26.6-1",
+      "archive": "p11-kit-0.26.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/p11-kit-0.26.6-1.src.tar.zst",
+      "sha256": "5d6f673e517969c236ba7cadcdfbcc3949990edf62eb40c941d24290253f2c67",
+      "bytes": 1152550
+    },
+    {
+      "name": "patch",
+      "version": "2.8.1-1",
+      "archive": "patch-2.8.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/patch-2.8.1-1.src.tar.zst",
+      "sha256": "6c5e245d1f5334240d50e33c4792fb5a37b7cbefdedf2e674699878048747604",
+      "bytes": 943365
+    },
+    {
+      "name": "perl",
+      "version": "5.44.0-1",
+      "archive": "perl-5.44.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-5.44.0-1.src.tar.zst",
+      "sha256": "b15520cdc62a6167bff2230b51b2b4e929e0e5220269e6e2b1c9f9914323f6b0",
+      "bytes": 14936494
+    },
+    {
+      "name": "perl-authen-sasl",
+      "version": "2.2100-2",
+      "archive": "perl-authen-sasl-2.2100-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-authen-sasl-2.2100-2.src.tar.zst",
+      "sha256": "4850d39c6f080d38bbbe2cd93770eff8c4008d21707fa28bb8390c6785ef89dc",
+      "bytes": 43252
+    },
+    {
+      "name": "perl-clone",
+      "version": "0.51-2",
+      "archive": "perl-clone-0.51-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-clone-0.51-2.src.tar.zst",
+      "sha256": "a31c30a24a904873fd7327e5a7fbb9a5476afad0681abc12c2f1a42991698666",
+      "bytes": 195816
+    },
+    {
+      "name": "perl-convert-binhex",
+      "version": "1.125-3",
+      "archive": "perl-convert-binhex-1.125-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-convert-binhex-1.125-3.src.tar.zst",
+      "sha256": "ac4671323b443a402334bd594373844e97cf14e5eb8674159bab846721b534aa",
+      "bytes": 73954
+    },
+    {
+      "name": "perl-encode-locale",
+      "version": "1.05-3",
+      "archive": "perl-encode-locale-1.05-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-encode-locale-1.05-3.src.tar.zst",
+      "sha256": "6bc426315669483806bc6cc151e68c2158fd299e769f0abbc353fe417ac29ecf",
+      "bytes": 9525
+    },
+    {
+      "name": "perl-error",
+      "version": "0.17031-1",
+      "archive": "perl-error-0.17031-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-error-0.17031-1.src.tar.zst",
+      "sha256": "1c06ef49c4ec2dcf4cacfc3d8c1792d72a1f71d2c5cf7bd83dc359a79a2e3a2e",
+      "bytes": 34846
+    },
+    {
+      "name": "perl-file-listing",
+      "version": "6.16-2",
+      "archive": "perl-file-listing-6.16-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-file-listing-6.16-2.src.tar.zst",
+      "sha256": "3dce2446330beb6e7892204af1a116e54cdd9c66d8ffe183685b83e605b4b687",
+      "bytes": 61009
+    },
+    {
+      "name": "perl-html-parser",
+      "version": "3.87-2",
+      "archive": "perl-html-parser-3.87-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-html-parser-3.87-2.src.tar.zst",
+      "sha256": "fb69d422ead3830eac4ee7206f47a84dbb4a5e4c4025deb6a18b36990ae65562",
+      "bytes": 154419
+    },
+    {
+      "name": "perl-html-tagset",
+      "version": "3.24-2",
+      "archive": "perl-html-tagset-3.24-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-html-tagset-3.24-2.src.tar.zst",
+      "sha256": "dab767a706bd067d0bdb23226fbf84f45cf37f34b17e809cd247979a90084619",
+      "bytes": 9193
+    },
+    {
+      "name": "perl-http-cookiejar",
+      "version": "0.014-2",
+      "archive": "perl-http-cookiejar-0.014-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-cookiejar-0.014-2.src.tar.zst",
+      "sha256": "436b32c0be74e7f0eef77b5cc94c952700aa1730f613d505f5ec4fe22abbf40a",
+      "bytes": 30163
+    },
+    {
+      "name": "perl-http-cookies",
+      "version": "6.12-2",
+      "archive": "perl-http-cookies-6.12-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-cookies-6.12-2.src.tar.zst",
+      "sha256": "2159f963c939fecd65b1ef69c4bff90d4b5bb7ed35a3b822af9bfcd3813b63a1",
+      "bytes": 50607
+    },
+    {
+      "name": "perl-http-daemon",
+      "version": "6.17-2",
+      "archive": "perl-http-daemon-6.17-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-daemon-6.17-2.src.tar.zst",
+      "sha256": "d5da0f87bc046d5368678a54c1aa824db78b0043e8659446e87a2cd6227128df",
+      "bytes": 49774
+    },
+    {
+      "name": "perl-http-date",
+      "version": "6.08-2",
+      "archive": "perl-http-date-6.08-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-date-6.08-2.src.tar.zst",
+      "sha256": "7ea8b251ce093c8a60e061beb46227bc7c1876191bb357333dda0ebd31694133",
+      "bytes": 36647
+    },
+    {
+      "name": "perl-http-message",
+      "version": "7.04-2",
+      "archive": "perl-http-message-7.04-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-message-7.04-2.src.tar.zst",
+      "sha256": "5e931132208b85aa353305d979f474f617c3b54b5de4f8cfc3bf162fc77a3cdf",
+      "bytes": 98243
+    },
+    {
+      "name": "perl-http-negotiate",
+      "version": "6.01-4",
+      "archive": "perl-http-negotiate-6.01-4.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-http-negotiate-6.01-4.src.tar.zst",
+      "sha256": "afeae5880678c66a455e4f86b793505bc338f330238b86b93b924a130eb1057c",
+      "bytes": 9798
+    },
+    {
+      "name": "perl-io-html",
+      "version": "1.004-3",
+      "archive": "perl-io-html-1.004-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-io-html-1.004-3.src.tar.zst",
+      "sha256": "a46b72f65a0f0960226d708b3e9abf5b34c7e57a15535e5f3ffedac4e72be1d2",
+      "bytes": 22015
+    },
+    {
+      "name": "perl-io-socket-ssl",
+      "version": "2.099-2",
+      "archive": "perl-io-socket-ssl-2.099-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-io-socket-ssl-2.099-2.src.tar.zst",
+      "sha256": "845f7fa1123f54bbf68de20f5d52e875c141ee012f3fec5e14cf4e8475612ae5",
+      "bytes": 283305
+    },
+    {
+      "name": "perl-io-stringy",
+      "version": "2.113-4",
+      "archive": "perl-io-stringy-2.113-4.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-io-stringy-2.113-4.src.tar.zst",
+      "sha256": "a36003ce241c2896acb20b4f60f1b3f8d9d281b45de2ac24e137430e46f943b1",
+      "bytes": 48931
+    },
+    {
+      "name": "perl-json",
+      "version": "4.11-2",
+      "archive": "perl-json-4.11-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-json-4.11-2.src.tar.zst",
+      "sha256": "1fcfa19fce26f7db0d324b00806775c65f7a1587e4d5baec0e9d1a2bf4de22ad",
+      "bytes": 93514
+    },
+    {
+      "name": "perl-libwww",
+      "version": "6.83-3",
+      "archive": "perl-libwww-6.83-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-libwww-6.83-3.src.tar.zst",
+      "sha256": "788a71037499483111e2a0448419e065c5df848cc721d54f97ec506047019461",
+      "bytes": 192137
+    },
+    {
+      "name": "perl-lwp-mediatypes",
+      "version": "6.05-2",
+      "archive": "perl-lwp-mediatypes-6.05-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-lwp-mediatypes-6.05-2.src.tar.zst",
+      "sha256": "28ee8adc49da4770e95cf47840c5b273c0cfe11b7c06ee7931bd7e3db996a767",
+      "bytes": 41291
+    },
+    {
+      "name": "perl-mailtools",
+      "version": "2.22-2",
+      "archive": "perl-mailtools-2.22-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-mailtools-2.22-2.src.tar.zst",
+      "sha256": "f4b9a53ec11e66128122f10ff4d2128365f6741685771168ce18152df89e1f28",
+      "bytes": 59700
+    },
+    {
+      "name": "perl-mime-tools",
+      "version": "5.518-2",
+      "archive": "perl-mime-tools-5.518-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-mime-tools-5.518-2.src.tar.zst",
+      "sha256": "8143c747ac41d191c155323a40a0c48d1d97301dddd20488b3cbdba5c132d99c",
+      "bytes": 428161
+    },
+    {
+      "name": "perl-net-http",
+      "version": "6.24-2",
+      "archive": "perl-net-http-6.24-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-net-http-6.24-2.src.tar.zst",
+      "sha256": "caf72941bb0ee80d5019d71ec68569a03b81a6dd427a01263ce30a346ba1fa9b",
+      "bytes": 44944
+    },
+    {
+      "name": "perl-net-smtp-ssl",
+      "version": "1.04-3",
+      "archive": "perl-net-smtp-ssl-1.04-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-net-smtp-ssl-1.04-3.src.tar.zst",
+      "sha256": "de49f76a42a14bbcf28f5ae0b5d7d165d61b86c8a2df2f301528d8a0ef53cecf",
+      "bytes": 3550
+    },
+    {
+      "name": "perl-net-ssleay",
+      "version": "1.96-5",
+      "archive": "perl-net-ssleay-1.96-5.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-net-ssleay-1.96-5.src.tar.zst",
+      "sha256": "d8b0a5dbe897407f5dfc0941904ee79ba82ce7b89cca4a7fe1b3196f8485aded",
+      "bytes": 676155
+    },
+    {
+      "name": "perl-termreadkey",
+      "version": "2.38-10",
+      "archive": "perl-termreadkey-2.38-10.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-termreadkey-2.38-10.src.tar.zst",
+      "sha256": "d783c16c451f9aaa18113a7ad20a92800a6ff833d911846804eb82a9ac00de86",
+      "bytes": 86295
+    },
+    {
+      "name": "perl-timedate",
+      "version": "2.35-2",
+      "archive": "perl-timedate-2.35-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-timedate-2.35-2.src.tar.zst",
+      "sha256": "85bfece906cfc69cefcd3f562b6bbb6f87e09257f89a0c7e470a8156d952f860",
+      "bytes": 69821
+    },
+    {
+      "name": "perl-try-tiny",
+      "version": "0.32-2",
+      "archive": "perl-try-tiny-0.32-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-try-tiny-0.32-2.src.tar.zst",
+      "sha256": "f5839ad9faf739fad79b0c79ef2541a3b2b9d9f02360113464d0b0303412c4df",
+      "bytes": 37324
+    },
+    {
+      "name": "perl-uri",
+      "version": "5.40-1",
+      "archive": "perl-uri-5.40-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-uri-5.40-1.src.tar.zst",
+      "sha256": "3263f1408f8ef92f896080530a61a6cc7341e3ab58ece29c61cb25895aa377a3",
+      "bytes": 141762
+    },
+    {
+      "name": "perl-www-robotrules",
+      "version": "6.03-2",
+      "archive": "perl-www-robotrules-6.03-2.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/perl-www-robotrules-6.03-2.src.tar.zst",
+      "sha256": "2e6eb4f4ef6be7d9630f18f00f404e2dc4208d489c814246085294e54620dbc3",
+      "bytes": 30743
+    },
+    {
+      "name": "pinentry",
+      "version": "1.3.3-1",
+      "archive": "pinentry-1.3.3-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/pinentry-1.3.3-1.src.tar.zst",
+      "sha256": "2233f33cda06f84d70c973ad62c77a143c1de8d5d7f7e4c6d33500ccb6262539",
+      "bytes": 623187
+    },
+    {
+      "name": "rebase",
+      "version": "4.6.6-1",
+      "archive": "rebase-4.6.6-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/rebase-4.6.6-1.src.tar.zst",
+      "sha256": "07a2279dc13801718bf9371e089b70aad163f1b6eda2142309e2a9acc3faf26b",
+      "bytes": 347029
+    },
+    {
+      "name": "sed",
+      "version": "4.10-1",
+      "archive": "sed-4.10-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/sed-4.10-1.src.tar.zst",
+      "sha256": "e185f0f687e418979dda82cae8643b2998c1341628e7ce85b1a6f54d63186efc",
+      "bytes": 1735732
+    },
+    {
+      "name": "ssh-pageant",
+      "version": "1.4.r15.gc804ba4-1",
+      "archive": "ssh-pageant-1.4.r15.gc804ba4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/ssh-pageant-1.4.r15.gc804ba4-1.src.tar.zst",
+      "sha256": "21e48b0979d3d79548ca7ea3cff4127c6b835a0b4797f6324a8949f80fac810c",
+      "bytes": 306916
+    },
+    {
+      "name": "subversion",
+      "version": "1.14.5-5",
+      "archive": "subversion-1.14.5-5.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/subversion-1.14.5-5.src.tar.zst",
+      "sha256": "2a8ef2b6ef28d00c47287cdc7a4831fc18cc4115c027941544b505d29c80edeb",
+      "bytes": 8693173
+    },
+    {
+      "name": "tar",
+      "version": "1.35-3",
+      "archive": "tar-1.35-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/tar-1.35-3.src.tar.zst",
+      "sha256": "eeef1210f2f3db98bdf301ab72e0e8886b8348938e58dfc58897639143eebf0b",
+      "bytes": 2322225
+    },
+    {
+      "name": "tig",
+      "version": "2.6.1-1",
+      "archive": "tig-2.6.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/tig-2.6.1-1.src.tar.zst",
+      "sha256": "7052bc63619af7d4b2bba3a42c38d547223321dcf388a1744403466cd8bcc22e",
+      "bytes": 1186075
+    },
+    {
+      "name": "unzip",
+      "version": "6.0-7",
+      "archive": "unzip-6.0-7.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/unzip-6.0-7.src.tar.zst",
+      "sha256": "6fa15d1e0c101adbf8c3d1c20aa15a3ea1d3212fcaea80682747fe151d4a97ea",
+      "bytes": 1587160
+    },
+    {
+      "name": "util-linux",
+      "version": "2.42.4-1",
+      "archive": "util-linux-2.42.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/util-linux-2.42.4-1.src.tar.zst",
+      "sha256": "187ffb6a70b69564ecbe96384c6dc4e73eb409b26e7c98a9995cfc1533dc8462",
+      "bytes": 10738289
+    },
+    {
+      "name": "vim",
+      "version": "9.2.1409-1",
+      "archive": "vim-9.2.1409-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/vim-9.2.1409-1.src.tar.zst",
+      "sha256": "0e9df9cd6368adb7b1f3a83ea99df1556b1694d4e46da491fb909b8c122ca808",
+      "bytes": 20477535
+    },
+    {
+      "name": "which",
+      "version": "2.25-1",
+      "archive": "which-2.25-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/which-2.25-1.src.tar.zst",
+      "sha256": "374eb8f909ee69c57bdf9b4f4baf696459eb6e47e96e3e7f396661614d8628b0",
+      "bytes": 204710
+    },
+    {
+      "name": "winpty",
+      "version": "0.4.3-3",
+      "archive": "winpty-0.4.3-3.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/winpty-0.4.3-3.src.tar.zst",
+      "sha256": "98e542802b6b2d310b4fdca678de5f19957922f19654a2f0c3c1a11aa32578ac",
+      "bytes": 184161
+    },
+    {
+      "name": "zlib",
+      "version": "1.4-1",
+      "archive": "zlib-1.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/msys/sources/zlib-1.4-1.src.tar.zst",
+      "sha256": "5c1d02fab7856be5df5e13c8397f215c19d80b6afa125a627f11993d2a84d730",
+      "bytes": 1322778
+    }
+  ]
+}

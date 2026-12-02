@@ -7,18 +7,15 @@
  * 唯一 kind 源。静态表而非活工具实例的原因：历史回查投影（toChatMessages）
  * 在未装配内核的惰性会话上也要用（那时没有工具实例可查）。
  *
- * 命名映射：v1 旧转录的 glob → pi find；bash 在 Windows 由
- * powershell 替代（无 Git Bash 的 win 机不再依赖系统 bash）。
- * glob 名保留为历史条目 —— v1 旧转录里有它的 toolCall 块。
+ * 命名映射：v1 旧转录的 glob → pi find；默认执行工具跨平台统一 Bash。
+ * glob 与 powershell 名保留为历史条目，供旧转录投影。
  */
-import { platform } from 'node:os'
 import {
   createBashTool,
   createEditTool,
   createFindTool,
   createGrepTool,
   createLsTool,
-  createPowerShellTool,
   createReadTool,
   createWriteTool
 } from '@earendil-works/pi-coding-agent'
@@ -28,13 +25,12 @@ import { attachmentToolDeclaration } from './read-attachment'
 import { outputToolDeclaration } from './outputs/tool'
 import { skillToolDeclaration, summarizeSkillArgs } from './skill-tool'
 
-/** 当前平台的 shell 工具名（allowlist 与元数据表共用） */
-export const SHELL_TOOL_NAME = platform() === 'win32' ? 'powershell' : 'bash'
+/** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
+export const SHELL_TOOL_NAME = 'bash'
 
 /**
  * 会话工具集（pi 内置 8 选 7）：createAgentSession 的 tools allowlist ——
- * 显式列表替换 pi 默认（read/bash/edit/write），保证平台差异只体现在
- * shell 一项上，其余六件跨平台同形。
+ * 显式列表替换 pi 默认（read/bash/edit/write），七件跨平台同形。
  */
 export const COGENT_TOOL_NAMES: string[] = [
   'read',
@@ -145,10 +141,7 @@ export function toolMeta(name: string): { kind: ToolKind; summarize: (args: unkn
  * 声明对象不嵌 cwd（cwd 只进执行闭包），无需传根。
  */
 export function toolDeclarations(): Array<{ name: string; description: string; parameters: unknown }> {
-  const tools =
-    platform() === 'win32'
-      ? [createReadTool(''), createPowerShellTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
-      : [createReadTool(''), createBashTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
+  const tools = [createReadTool(''), createBashTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
   return [
     ...tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
     ...interactToolDeclarations(),

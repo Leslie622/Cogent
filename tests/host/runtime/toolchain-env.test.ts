@@ -87,6 +87,8 @@ describe('toolchain environment', () => {
       expect(layout.overlayDir).not.toContain('readonly-app')
       expect(layout.fontsDir).toBe(join(tcDir, 'fonts'))
       expect(layout.officeBin).toBe(join(tcDir, 'bin', `cogent-office${ext}`))
+      expect(layout.fallbackBinDir).toBe(join(tcDir, 'fallback-bin'))
+      if (process.platform === 'win32') expect(layout.bashPath).toBe(join(tcDir, 'bash', 'usr', 'bin', 'bash.exe'))
 
       const prompt = describeToolchain(layout)!
       expect(prompt).toContain('不含 npm')
@@ -99,6 +101,24 @@ describe('toolchain environment', () => {
     } finally {
       if (prevTcDir !== undefined) process.env.COGENT_TOOLCHAIN_DIR = prevTcDir
     }
+  })
+
+  it('专用入口前置、标准解释器后置兜底，重复应用不改变用户 PATH 优先级', () => {
+    const layout = { ready: true, binDir: '/managed/bin', fallbackBinDir: '/managed/fallback-bin', nodePackages: [] }
+    const env = { PATH: ['/project/.venv/bin', '/user/python', '/managed/bin', '/managed/fallback-bin'].join(delimiter) }
+    applyToolchainEnvironment(layout, env)
+    const expected = ['/managed/bin', '/project/.venv/bin', '/user/python', '/managed/fallback-bin'].join(delimiter)
+    expect(env.PATH).toBe(expected)
+    applyToolchainEnvironment(layout, env)
+    expect(env.PATH).toBe(expected)
+  })
+
+  it.skipIf(process.platform !== 'win32')('WindowsApps 位于标准名兜底之后，GNU 命令优先于 System32 同名命令', () => {
+    const env = { Path: 'C:\\Windows\\System32;C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Python;C:\\project\\.venv\\Scripts', SystemRoot: 'C:\\Windows' }
+    applyToolchainEnvironment({ ready: true, binDir: 'C:\\managed\\bin', fallbackBinDir: 'C:\\managed\\fallback-bin',
+      bashBinDirs: ['C:\\managed\\bash\\usr\\bin'], nodePackages: [] }, env)
+    expect(env.Path.split(';')).toEqual(['C:\\managed\\bin', 'C:\\Python', 'C:\\project\\.venv\\Scripts',
+      'C:\\managed\\fallback-bin', 'C:\\managed\\bash\\usr\\bin', 'C:\\Windows\\System32', 'C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps'])
   })
 
   it('resolveOfficeFontDirectories 合并随包字体目录与平台系统默认字体目录', () => {

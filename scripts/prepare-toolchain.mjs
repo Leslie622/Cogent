@@ -12,6 +12,7 @@ import { unzipSync } from 'fflate'
 import { collectRuntimeClosure } from '../packaging/runtime-closure.mjs'
 import { toolchainIdentity } from './toolchain/identity.mjs'
 import { readToolchainLock } from './toolchain/lock.mjs'
+import { assemblePortableGit, FALLBACK_COMMANDS } from './toolchain/portable-git.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../..')
 const flag = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -277,6 +278,9 @@ try {
 
   const bin = join(staging, 'bin')
   await mkdir(bin, { recursive: true })
+  const fallback = join(staging, 'fallback-bin')
+  await mkdir(fallback, { recursive: true })
+  let shell
   if (target === 'win-x64') {
     const csc = process.env.COGENT_CSC ?? 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     const shim = join(bin, 'cogent-node.exe')
@@ -287,6 +291,8 @@ try {
     if (result.status !== 0) throw new Error(`Windows .exe 入口构建失败：${result.stdout} ${result.stderr}`)
     await cp(shim, join(bin, 'cogent-python.exe'))
     await cp(shim, join(bin, 'cogent-office.exe'))
+    for (const command of FALLBACK_COMMANDS) await cp(shim, join(fallback, `${command}.exe`))
+    shell = await assemblePortableGit({ repo, staging, spec: lock.shell.targets[target], download })
   } else {
     await writeFile(
       join(bin, 'cogent-node'),
@@ -303,6 +309,12 @@ try {
     await chmod(join(bin, 'cogent-node'), 0o755)
     await chmod(join(bin, 'cogent-python'), 0o755)
     await chmod(join(bin, 'cogent-office'), 0o755)
+    for (const command of FALLBACK_COMMANDS) {
+      const isPip = command === 'pip' || command === 'pip3'
+      const entry = command === 'node' ? 'cogent-node' : 'cogent-python'
+      await writeFile(join(fallback, command), '#!/bin/sh\nset -eu\nbase=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$base/bin/' + entry + '" ' + (isPip ? '-m pip ' : '') + '"$@"\n')
+      await chmod(join(fallback, command), 0o755)
+    }
   }
 
   const files = {}
@@ -319,6 +331,7 @@ try {
     nodePackages: nodeVersions,
     pythonPackages: pythonPackageVersions,
     fonts: installedFonts,
+    ...(shell ? { shell } : {}),
     files
   }
   await writeFile(join(staging, 'runtime.json'), JSON.stringify(manifest, null, 2) + '\n')

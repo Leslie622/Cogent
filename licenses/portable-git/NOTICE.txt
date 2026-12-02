@@ -1,0 +1,22 @@
+PortableGit in Cogent
+
+Cogent includes the unmodified official PortableGit distribution from Git for Windows.
+Binary release: v2.56.1.windows.2 (PortableGit 2.56.1.2, Windows x64).
+Binary SHA-256: 61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391
+Upstream: https://gitforwindows.org/
+
+The root LICENSE.txt applies to Git. Other bundled programs and libraries retain
+their own licenses, including GPL, LGPL, BSD, MIT and others. Upstream license
+files remain at their original paths. Bash and GNU command-line programs run as
+independent processes; the Cogent application remains under its own license.
+
+Exact component versions: etc/package-versions.txt.
+Corresponding source archives and their SHA-256 values: sources/index.json.
+The archives include upstream source, applicable patches and package build recipes.
+An index with missing archives is an explicit preparation diagnostic, NOT proof
+of source completeness. Cogent packaging must reject an incomplete source set.
+
+Source collection follows Git for Windows build-extra/get-sources.sh and the
+Git for Windows pacman-repo version indexes, with MSYS2 source repositories for
+unmodified MSYS2 packages. Cogent does not substitute a generic Git source tarball
+for the source code of Bash or of other bundled components.

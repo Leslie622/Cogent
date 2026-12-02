@@ -18,16 +18,15 @@ const readPid = (path: string): Promise<number> => vi.waitFor(() => {
 
 it.each(['ask', 'auto'] as const)('%s：退出收尾当前运行、MCP 连接与真实工具进程，不再受理新任务', async mode => {
   const home = makeTempDir('cogent-shutdown-'), shellPidFile = join(home, 'shell.pid'), mcpPidFile = join(home, 'mcp.pid')
-  const windows = process.platform === 'win32'
-  const command = windows
-    ? `Set-Content -LiteralPath '${shellPidFile.replaceAll("'", "''")}' -Value $PID; Start-Sleep -Seconds 60`
-    : `printf '%s' "$$" > '${shellPidFile.replaceAll("'", "'\\''")}'; sleep 60`
+  // MSYS 的 $$ 是 POSIX pid，不等于 Windows pid；记录原生 Node 子进程才能验证杀树。
+  const quotedPidFile = shellPidFile.replaceAll('\\', '/').replaceAll("'", "'\\''")
+  const command = `node -e 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)' '${quotedPidFile}'`
   const server = createServer((request, response) => {
     request.resume()
     request.on('end', () => {
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       response.end(sse(chunk({ tool_calls: [{ index: 0, id: 'shell', type: 'function', function: {
-        name: windows ? 'powershell' : 'bash', arguments: JSON.stringify({ command })
+        name: 'bash', arguments: JSON.stringify({ command })
       } }] })) + sse(chunk({}, 'tool_calls')) + 'data: [DONE]\n\n')
     })
   })

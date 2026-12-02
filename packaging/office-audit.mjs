@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { FALLBACK_COMMANDS, PORTABLE_GIT_REQUIRED_FILES, packageVersions, sourceClosureProblems } from '../scripts/toolchain/portable-git.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..')
 
@@ -51,6 +52,36 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
   requireFile(`${toolchainRel}/constraints.txt`)
   requireFile(`${toolchainRel}/lock-id`)
   requireFile(`${toolchainRel}/python/${isWin ? 'python.exe' : 'bin/python3'}`)
+  for (const command of FALLBACK_COMMANDS) requireFile(`${toolchainRel}/fallback-bin/${command}${ext}`)
+  if (isWin) {
+    for (const name of PORTABLE_GIT_REQUIRED_FILES) requireFile(`${toolchainRel}/bash/${name}`)
+    requireFile(`${toolchainRel}/bash/COGENT-NOTICE.txt`)
+    requireFile(`${toolchainRel}/bash/sources/index.json`)
+    const sourceIndex = join(resourcesDir, toolchainRel, 'bash/sources/index.json')
+    const packageFile = join(resourcesDir, toolchainRel, 'bash/etc/package-versions.txt')
+    if (existsSync(sourceIndex) && existsSync(packageFile)) {
+      const index = JSON.parse(readFileSync(sourceIndex, 'utf8'))
+      const expectedSourcesPath = join(REPO_ROOT, 'scripts/toolchain/portable-git-sources.lock.json')
+      if (!existsSync(expectedSourcesPath)) {
+        problems.push('发行审计缺少维护者锁定的 PortableGit 对应源码索引')
+      } else {
+        const expectedSources = JSON.parse(readFileSync(expectedSourcesPath, 'utf8'))
+        if (index.release !== expectedSources.release || JSON.stringify(index.packages) !== JSON.stringify(expectedSources.packages)) {
+          problems.push('PortableGit 对应源码索引与维护者钉板不符')
+        }
+      }
+      const actualPackages = packageVersions(readFileSync(packageFile, 'utf8'))
+      problems.push(...sourceClosureProblems(index, actualPackages, name => safePath(name) && existsSync(join(resourcesDir, toolchainRel, 'bash/sources', name))))
+      for (const item of (index.packages ?? []).flatMap(item => [item, ...(item.extraSources ?? [])])) {
+        if (!item.archive || !safePath(item.archive)) continue
+        const file = join(resourcesDir, toolchainRel, 'bash/sources', item.archive)
+        if (existsSync(file) && digest(readFileSync(file)) !== item.sha256) problems.push(`PortableGit 对应源码摘要不符：${item.archive}`)
+      }
+      if (!index.complete || index.release !== expectedLock?.shell?.targets?.['win-x64']?.release) {
+        problems.push('PortableGit 对应源码闭包尚未收齐或与锁定发行版本不符，禁止发布')
+      }
+    }
+  }
 
   const toolbox = join(resourcesDir, toolchainRel, 'runtime.json')
   if (existsSync(toolbox)) {
@@ -61,6 +92,9 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
       if (!manifest.nodePackages?.[name]) problems.push(`Node 工具箱缺少 ${name}`)
     }
     if (!manifest.pythonVersion) problems.push('随包工具链缺少完整 Python 运行时声明')
+    if (isWin && (manifest.shell?.sha256 !== expectedLock?.shell?.targets?.['win-x64']?.sha256 || !manifest.shell?.sourceComplete)) {
+      problems.push('随包 Bash 来源摘要或源码闭包声明不符')
+    }
     const expectedPythonPkgs = expectedLock
       ? Object.values(expectedLock.python.packages).map(p => p.name)
       : Object.keys(manifest.pythonPackages ?? {})
@@ -101,6 +135,17 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
       const unpackedWorker = join(resourcesDir, 'app.asar.unpacked/out/main/office-worker.js')
       if (existsSync(unpackedWorker)) env.COGENT_OFFICE_WORKER = unpackedWorker
       delete env.ELECTRON_RUN_AS_NODE
+      if (isWin) {
+        const toolchainRoot = join(resourcesDir, toolchainRel)
+        const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
+        env[pathKey] = [join(toolchainRoot, 'bin'), join(toolchainRoot, 'fallback-bin'), join(toolchainRoot, 'bash/usr/bin'), join(toolchainRoot, 'bash/ucrt64/bin'), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(';')
+        delete env.BASH_ENV
+        delete env.ENV
+        const bash = spawnSync(join(toolchainRoot, 'bash/usr/bin/bash.exe'), ['--noprofile', '--norc', '-c', 'set -eu; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d >/dev/null; python3 -c "import docx, pypdf"; node --version'], {
+          cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 30_000
+        })
+        if (bash.status !== 0) problems.push(`随包 Bash 干净 PATH 冒烟失败：${bash.error ?? bash.stderr}`)
+      }
 
       const nodeEntry = join(resourcesDir, toolchainRel, `bin/cogent-node${ext}`)
       for (const args of [

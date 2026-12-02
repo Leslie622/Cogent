@@ -363,7 +363,6 @@ function buildDebViaWsl({
   const targetPlatformKey = `linux-${archName}`
   const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
   const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
-  for (const suffix of ['', '.sha256']) cpSync(join(REPO_ROOT, `resources/runtime/archives/cogent-toolchain-${runtimeDirKey}.zip${suffix}`), join(outputDir, `cogent-toolchain-${runtimeDirKey}.zip${suffix}`))
   const wslStageDir = join(stagingRoot, `wsl-${targetPlatformKey}`)
   const wslAppDir = join(wslStageDir, 'app')
   const wslNodeModulesDir = join(wslStageDir, 'runtime-node_modules')
@@ -387,7 +386,13 @@ function buildDebViaWsl({
   }
   if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), join(wslStageDir, 'resources/runtime/toolchain', runtimeDirKey), { recursive: true })
   cpSync(join(REPO_ROOT, 'resources/plugins'), join(wslStageDir, 'resources/plugins'), { recursive: true })
-  cpSync(join(REPO_ROOT, 'packaging/office-audit.mjs'), join(wslStageDir, 'office-audit.mjs'))
+  // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
+  mkdirSync(join(wslStageDir, 'packaging'), { recursive: true })
+  mkdirSync(join(wslStageDir, 'scripts/toolchain'), { recursive: true })
+  cpSync(join(REPO_ROOT, 'packaging/office-audit.mjs'), join(wslStageDir, 'packaging/office-audit.mjs'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git.mjs'), join(wslStageDir, 'scripts/toolchain/portable-git.mjs'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git-sources.lock.json'), join(wslStageDir, 'scripts/toolchain/portable-git-sources.lock.json'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain.lock.json'), join(wslStageDir, 'scripts/toolchain.lock.json'))
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
   if (existsSync(bundledSkillsSrc)) {
     cpSync(bundledSkillsSrc, join(wslStageDir, 'resources', 'skills'), { recursive: true })
@@ -439,14 +444,14 @@ function buildDebViaWsl({
     [
       `mkdir -p ${ws} ${cacheDir} ${shellQuote(outWsl)}`,
       `rsync -a --delete ${shellQuote(wslSrc + '/')} ${ws}/`,
-      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
+      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/fallback-bin/* ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
       `chmod 755 ${ws}/runtime-node_modules/@deepseek-ai/libreoffice-kit-${targetPlatformKey}-glibc/bin/dsoffice`,
       // ELF 魔数与可执行校验（借鉴 im-2.0/pack 9p 完整性门禁）
       `m=$(head -c 4 ${ws}/resources/runtime/${runtimeDirKey}/bin/node | od -An -tx1 | tr -d ' \\n')`,
       `test "$m" = "7f454c46" || { echo "WSL 同步后的 node ELF 魔数校验失败"; exit 1; }`,
       `if [ ! -x ${cacheDir}/node_modules/.bin/electron-builder ]; then npm --prefix ${cacheDir} install --no-save electron-builder@${readInstalledBuilderVersion()} electron@${electronVersion}; fi`,
       `cd ${ws}/app && ${cacheDir}/node_modules/.bin/electron-builder --linux ${config.targets.linux.formats.join(' ')} --${archName} --config ../builder.config.json`,
-      `for r in ${ws}/out-deb/linux*unpacked/resources; do ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/office-audit.mjs "$r" ${targetPlatformKey}; done`,
+      `for r in ${ws}/out-deb/linux*unpacked/resources; do ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/packaging/office-audit.mjs "$r" ${targetPlatformKey}; done`,
       `cp -f ${ws}/out-deb/*.deb ${shellQuote(outWsl + '/')}`
     ].join(' && ')
   )
@@ -523,7 +528,6 @@ async function main() {
         const targetPlatformKey = `win32-${archName}`
         const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
         const runtimeDirKey = ensureRuntimeForTarget('win32', archName, config.mirrors.nodeDist)
-        for (const suffix of ['', '.sha256']) cpSync(join(REPO_ROOT, `resources/runtime/archives/cogent-toolchain-${runtimeDirKey}.zip${suffix}`), join(outputDir, `cogent-toolchain-${runtimeDirKey}.zip${suffix}`))
         const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
         const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
         stagePackagedAppDir({
@@ -574,7 +578,6 @@ async function main() {
           const targetPlatformKey = `linux-${archName}`
           const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
           const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
-          for (const suffix of ['', '.sha256']) cpSync(join(REPO_ROOT, `resources/runtime/archives/cogent-toolchain-${runtimeDirKey}.zip${suffix}`), join(outputDir, `cogent-toolchain-${runtimeDirKey}.zip${suffix}`))
           const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
           const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
           stagePackagedAppDir({

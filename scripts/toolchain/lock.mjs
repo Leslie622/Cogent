@@ -213,6 +213,14 @@ export function validateToolchainLock(lock, packageLock) {
   if (!/^\d+\.\d+\.\d+$/.test(String(lock.node?.version ?? ''))) {
     errors.push(`node.version 非法：${String(lock.node?.version)}`)
   }
+  const shell = lock.shell?.targets?.['win-x64']
+  if (lock.shell?.name !== 'PortableGit' || !shell ||
+      !SHA256_RE.test(String(shell.sha256 ?? '')) ||
+      !String(shell.url ?? '').startsWith('https://github.com/git-for-windows/git/releases/download/') ||
+      !String(shell.archive ?? '').startsWith('PortableGit-') ||
+      !Number.isInteger(shell.bytes) || shell.bytes <= 0) {
+    errors.push('shell.targets["win-x64"] 缺少固定来源、SHA-256 或字节数的官方 PortableGit')
+  }
   const nodePkgs = Array.isArray(lock.node?.packages) ? lock.node.packages : []
   if (nodePkgs.length === 0) {
     errors.push('node.packages 不能为空')

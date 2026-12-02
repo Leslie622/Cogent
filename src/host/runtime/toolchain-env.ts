@@ -1,5 +1,5 @@
 /**
- * 托管工具链环境投影：仅前置包含专用入口的 bin；不修改系统 Node/Python 的全局库解析。
+ * 托管工具链环境投影：前置专用入口，标准名在用户 PATH 后兜底，WindowsApps 别名置后。
  * 常态只读运行随包核心；仅在按需扩展时将 Python overlay 定址到用户可写目录 <STORAGE_ROOT>/runtime-overlay/<lockId>。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,6 +10,9 @@ export interface ToolchainLayout {
   runtimeDir?: string
   toolchainDir?: string
   binDir?: string
+  fallbackBinDir?: string
+  bashPath?: string
+  bashBinDirs?: string[]
   nodeBin?: string
   nodeVersion?: string
   nodeToolsDir?: string
@@ -80,6 +83,11 @@ export function resolveToolchainLayout(runtimeDir: string | undefined, storageRo
     nodeBin,
     nodeVersion: manifest.nodeVersion,
     binDir,
+    fallbackBinDir: join(root, 'fallback-bin'),
+    ...(process.platform === 'win32' && {
+      bashPath: join(root, 'bash', 'usr', 'bin', 'bash.exe'),
+      bashBinDirs: [join(root, 'bash', 'usr', 'bin'), join(root, 'bash', 'ucrt64', 'bin'), join(root, 'bash', 'cmd')]
+    }),
     nodeToolsDir: join(root, 'node-tools'),
     ...(hasPython && { pythonOverlayBin: binDir, pythonVersion: manifest.pythonVersion }),
     ...(existsSync(officeCandidate) && { officeBin: officeCandidate }),
@@ -98,11 +106,26 @@ export function applyToolchainEnvironment(
 ): { ready: boolean; changes: string[]; layout: ToolchainLayout } {
   if (!layout.ready || layout.binDir === undefined) return { ready: false, changes: [], layout }
   const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
-  const entries = (env[pathKey] ?? '').split(delimiter).filter(Boolean)
-  if (!entries.includes(layout.binDir)) env[pathKey] = [layout.binDir, ...entries].join(delimiter)
+  const managed = [layout.binDir, layout.fallbackBinDir, ...(layout.bashBinDirs ?? [])].filter((entry): entry is string => entry !== undefined)
+  const pathIdentity = (entry: string): string => {
+    const clean = entry.replace(/^"|"$/g, '').replace(/[\\/]+$/, '')
+    return process.platform === 'win32' ? clean.toLowerCase() : clean
+  }
+  const managedKeys = new Set(managed.map(pathIdentity))
+  const entries = (env[pathKey] ?? '').split(delimiter).filter(entry => entry && !managedKeys.has(pathIdentity(entry)))
+  const windowsApps = process.platform === 'win32'
+    ? entries.filter(entry => /[\\/]Microsoft[\\/]WindowsApps[\\/]*$/i.test(entry.replace(/^"|"$/g, '')))
+    : []
+  const nativeWindowsKeys = new Set(process.platform === 'win32' && env.SystemRoot
+    ? [env.SystemRoot, join(env.SystemRoot, 'System32')].map(pathIdentity) : [])
+  const nativeWindows = entries.filter(entry => nativeWindowsKeys.has(pathIdentity(entry)))
+  const userEntries = entries.filter(entry => !windowsApps.includes(entry) && !nativeWindows.includes(entry))
+  // 用户解释器优先；标准兜底在 MSYS 命令前，避免发行物自带解释器绕过托管入口。
+  env[pathKey] = [...new Set([layout.binDir, ...userEntries, ...(layout.fallbackBinDir ? [layout.fallbackBinDir] : []), ...(layout.bashBinDirs ?? []), ...nativeWindows, ...windowsApps])].join(delimiter)
   env.COGENT_RUNTIME_READY = '1'
   env.COGENT_NODE = layout.nodeBin
   env.COGENT_NODE_TOOLS = layout.nodeToolsDir
+  if (layout.bashPath !== undefined) env.COGENT_BASH = layout.bashPath
   const ext = process.platform === 'win32' ? '.exe' : ''
   if (layout.pythonOverlayBin !== undefined) env.COGENT_PYTHON = join(layout.binDir, `cogent-python${ext}`)
   if (layout.officeBin !== undefined) env.COGENT_OFFICE = layout.officeBin
@@ -114,6 +137,8 @@ export function applyToolchainEnvironment(
     }
   }
   const changes = [`专用入口：${layout.binDir}`]
+  if (layout.fallbackBinDir !== undefined) changes.push(`标准解释器兜底：${layout.fallbackBinDir}`)
+  if (layout.bashPath !== undefined) changes.push(`随包 Bash：${layout.bashPath}`)
   if (layout.fontsDir !== undefined) changes.push(`随包字体：${layout.fontsDir}`)
   return { ready: true, changes, layout }
 }
@@ -136,6 +161,6 @@ export function describeToolchain(layout: ToolchainLayout): string | null {
   if (layout.fontsDir !== undefined) {
     lines.push('- 随包开源中英文字体已注入原生办公引擎与 Python 环境（COGENT_OFFICE_FONTS_DIR），无网机器中文排版无需下载字体。')
   }
-  lines.push('- 优先使用上述专用入口。系统 node/python3、项目 node_modules 与 venv 保持原解析。')
+  lines.push('- 默认 shell 工具为 Bash，使用 Bash 语法；Windows 原生任务可在 Bash 中显式调用 powershell.exe。优先使用上述专用入口保证预装库可用。真实系统/项目解释器优先，缺少时 python3/python/pip3/pip/node 自动落到托管入口。')
   return lines.join('\n')
 }
