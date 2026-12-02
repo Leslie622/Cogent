@@ -2,11 +2,13 @@
  * content-sidebar 的设置页内容：标题 + 搜索框 + 返回搜索结果 + 两分组分区列表
  * （基础设置 / Agent 能力）。搜索非空时按匹配结果过滤设置页并隐藏空分组；
  * 点击左侧页入口保留搜索词浏览完整设置页顶部。
+ * 列表区用浮层滚动条：侧栏窄，经典条的 13px 轨道会把搜索框和导航项挤窄一截。
  */
 import { SETTINGS_GROUPS } from './data'
 import { cn } from 'cn'
 import { useSettingsStore } from '@/stores/settings'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
+import { OverlayScrollArea } from '@/components/ui/overlay-scroll-area'
 import { BackToSearchResultsButton, SettingsSearchBox } from './search/SettingsSearchBox'
 import { useSettingsSearch } from './search/use-settings-search'
 
@@ -32,7 +34,10 @@ export function SettingsSidebar() {
         <span className="text-base font-semibold">设置</span>
       </div>
 
-      <div className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <OverlayScrollArea
+        className="flex-1"
+        viewportClassName="scroll-fade-y scroll-fade-edges px-2 pb-3"
+      >
         <SettingsSearchBox />
 
         {hasQuery && viewMode === 'detail' && (
@@ -78,7 +83,7 @@ export function SettingsSidebar() {
             ))
           )}
         </div>
-      </div>
+      </OverlayScrollArea>
     </div>
   )
 }

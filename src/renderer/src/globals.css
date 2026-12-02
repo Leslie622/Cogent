@@ -840,6 +840,30 @@
   background: transparent;
 }
 
+/* ── 浮层滚动条（ui/overlay-scroll-area）：原生条隐藏不占布局宽，滑块叠在内容右缘 ──
+   视觉与经典条同款：轨道 13px、滑块可见 5px、黑 18% / hover 30%。显隐沿用 data-scrolling，
+   但标记挂在视口上，轨道是视口的兄弟，故从外壳 :has(> [data-scrolling]) 取。
+   与经典条有意不同（2026-12-02 用户要求）：静止时透明且 pointer-events: none，移入不显形、
+   不可抓；显形后（滚动中 / 悬停 / 抓住）才可操作。三个显形条件：data-scrolling（滚动中，
+   600ms 窗口）、data-hover（显形时移入，组件挂；移出后延时同 600ms 再摘，不能被
+   data-scrolling 到期带着消失）、data-dragging（pointerdown 挂、捕获丢失摘，停手不打断拖拽）。
+   加深 30%：悬停或抓住时；滚轮滚出的显形不加深。不设过渡，与经典条的属性切换一致。
+   滑块长度 / 位置由组件按 scrollHeight 比例写入（不用 CSS scroll() 时间线，原因见
+   lib/scroll-fade.ts 头注）。 */
+.overlay-scroll-area .overlay-scroll-thumb {
+  opacity: 0;
+  pointer-events: none;
+  background-color: oklch(0.205 0 0 / 0.18);
+}
+.overlay-scroll-area:has(> [data-scrolling]) .overlay-scroll-thumb,
+.overlay-scroll-area .overlay-scroll-thumb:is([data-hover], [data-dragging]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.overlay-scroll-area .overlay-scroll-thumb:is(:hover, [data-dragging]) {
+  background-color: oklch(0.205 0 0 / 0.3);
+}
+
 /* 标准属性让 Chromium 使用原生滚动条，保留系统箭头；不参与滑块自动隐藏。 */
 .scrollbar-native {
   scrollbar-width: thin;

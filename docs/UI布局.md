@@ -331,6 +331,15 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 收起后不再溢出的列表不预留滚动条槽。已有轨道的占位不随滑块透明度变化。
 需要防止居中列横跳的设置页和消息视口仍显式保留稳定槽。
 
+设置侧栏用浮层滚动条（`ui/overlay-scroll-area`）：原生条 `[scrollbar-width:none]` 隐藏不占位，滑块叠在内容右缘，
+长度按 scrollHeight 取比例、可拖拽；视觉与经典条同款（轨道 13px、可见 5px、黑 18% / hover 30%），
+显隐同样走 `data-scrolling`（标记在视口上，外壳 `:has(> [data-scrolling])` 取）。与经典条有意不同：
+静止时透明且 `pointer-events: none`，移入不显形、不可抓；滚动中的 600ms 窗口内显形、可拖拽，显形时移入挂
+`data-hover` 保活（`data-scrolling` 到期不消失），移出后延时同 600ms 再摘；抓住时挂 `data-dragging`，停手不打断拖拽。
+滑块盒 13px 用 4px 透明 border + padding-box 裁切，命中区整条 13px。与 tabs / 面包屑 / 模型页的
+彻底隐藏不同：那是不要滚动条，这是要滚动提示和可抓滑块、只是不要轨道宽度。
+滑块位置不用 CSS `animation-timeline: scroll()`，原因同 `lib/scroll-fade.ts` 头注。
+
 `scrollbar-width/color` 非 auto 会让 Chromium 绕过 webkit 定制；会话列表有意使用这条原生路径，
 其余沿用定制样式的容器不要随意加 scrollbar-thin。message-scroller 视口已按 data-slot 恢复 auto，code-block 同理。
 
