@@ -237,37 +237,56 @@ describe('WorkspaceChangesService', () => {
     const origScan = service.storage.captureSide.bind(service.storage)
     const outCanon = canonicalPath(join(ws, 'out'))
     let scanPhase: 'before' | 'after' = 'before'
-    const originalTimeout = CHANGE_LIMITS.scanTimeoutMs
-    ;(CHANGE_LIMITS as { scanTimeoutMs: number }).scanTimeoutMs = 25
-    try {
-      const captureSpy = vi.spyOn(service.storage, 'captureSide').mockImplementation(async (sid, targetPath, budget, signal, statCache) => {
-        if (scanPhase === 'before' && canonicalPath(targetPath).startsWith(outCanon)) {
-          await new Promise((r) => setTimeout(r, 60))
-        }
-        return origScan(sid, targetPath, budget, signal, statCache)
-      })
-
-      const owner = {}
-      service.begin('s-timeout', 't1', owner, [ws])
-      await service.beforeTool('s-timeout', 't1', owner, 'powershell', { command: 'echo ok' }, ws)
-      expect(captureSpy).toHaveBeenCalled()
-
-      // 真实改动 AGENTS.md，并在已扫描完的目录下新建文件；out/ 下的既有文件原封不动
-      await writeFile(join(ws, 'AGENTS.md'), 'old\nnew\n')
-      await writeFile(join(ws, 'scanned-dir', 'created.txt'), 'brand new\n')
-
-      scanPhase = 'after'
-      ;(CHANGE_LIMITS as { scanTimeoutMs: number }).scanTimeoutMs = 5_000
-      await service.finalize('s-timeout', 't1', owner, 'completed')
-
-      const [summary] = await service.get('s-timeout', 't1')
-      expect(summary.coverage).toBe('partial')
-      expect(summary.warnings.some((w) => w.includes('超时'))).toBe(true)
-      expect(summary.items.some((i) => i.path.startsWith('out/'))).toBe(false)
-      expect(summary.items.map((i) => i.path)).toEqual(['AGENTS.md', 'scanned-dir/created.txt'])
-    } finally {
-      ;(CHANGE_LIMITS as { scanTimeoutMs: number }).scanTimeoutMs = originalTimeout
+    const pendingBaseline = new Set([
+      canonicalPath(join(ws, 'AGENTS.md')),
+      canonicalPath(join(ws, 'scanned-dir', 'keep.txt'))
+    ])
+    const scanTimeout = new AbortController()
+    let outCaptureStarted = false
+    const expireScan = (): void => {
+      if (outCaptureStarted && pendingBaseline.size === 0) scanTimeout.abort(new DOMException('测试扫描超时', 'TimeoutError'))
     }
+    // 按捕获进度触发真实扫描超时信号，不假定正常磁盘 I/O 能在 25ms 内完成。
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(scanTimeout.signal)
+    const captureSpy = vi.spyOn(service.storage, 'captureSide').mockImplementation(async (sid, targetPath, budget, signal, statCache) => {
+      if (scanPhase === 'before' && canonicalPath(targetPath).startsWith(outCanon)) {
+        outCaptureStarted = true
+        expireScan()
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve()
+          else signal.addEventListener('abort', () => resolve(), { once: true })
+        })
+        signal.throwIfAborted()
+      }
+      const result = await origScan(sid, targetPath, budget, signal, statCache)
+      if (scanPhase === 'before') {
+        pendingBaseline.delete(canonicalPath(targetPath))
+        expireScan()
+      }
+      return result
+    })
+
+    const owner = {}
+    service.begin('s-timeout', 't1', owner, [ws])
+    await service.beforeTool('s-timeout', 't1', owner, 'powershell', { command: 'echo ok' }, ws)
+    expect(captureSpy).toHaveBeenCalled()
+    expect(timeoutSpy).toHaveBeenCalledWith(CHANGE_LIMITS.scanTimeoutMs)
+    expect(pendingBaseline.size).toBe(0)
+    expect(scanTimeout.signal.aborted).toBe(true)
+    timeoutSpy.mockRestore()
+
+    // 真实改动 AGENTS.md，并在已扫描完的目录下新建文件；out/ 下的既有文件原封不动
+    await writeFile(join(ws, 'AGENTS.md'), 'old\nnew\n')
+    await writeFile(join(ws, 'scanned-dir', 'created.txt'), 'brand new\n')
+
+    scanPhase = 'after'
+    await service.finalize('s-timeout', 't1', owner, 'completed')
+
+    const [summary] = await service.get('s-timeout', 't1')
+    expect(summary.coverage).toBe('partial')
+    expect(summary.warnings.some((w) => w.includes('超时'))).toBe(true)
+    expect(summary.items.some((i) => i.path.startsWith('out/'))).toBe(false)
+    expect(summary.items.map((i) => i.path)).toEqual(['AGENTS.md', 'scanned-dir/created.txt'])
   })
 
   it('起点工作区扫描触发 maxFiles 上限时，终点多扫出的既有文件不会误判为新增', async () => {
