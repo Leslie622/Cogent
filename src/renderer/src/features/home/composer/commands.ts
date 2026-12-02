@@ -4,7 +4,7 @@
  * - 所有实体仅来自面板选中产生的 Draft.entities，绝不对纯文本做 `$xxx` 或 `/xxx` 隐藏解析；
  * - 只能单独发送的命令（/compact、/continue）禁止与技能实体、附件或前置正文混发。
  */
-import type { SkillSummary } from '@/env.d'
+import type { SkillSummary, SubmittedSkillRef } from '@/env.d'
 import type { McpPromptInfo, McpPromptRef, McpResourceInfo, McpResourceRef } from '@shared/mcp'
 import {
   ENTITY_SENTINEL,
@@ -129,18 +129,21 @@ export function buildSkillSuggestions(skills: readonly SkillSummary[]): Composer
   return skills
     .filter((skill) => skill.enabled && skill.userInvocable !== false)
     .map((skill) => ({
-      id: `skill:${skill.scope}:${skill.name}`,
+      // 插件技能以 pluginId 区分候选身份（同名不同来源各自独立）
+      id: `skill:${skill.pluginId ?? skill.scope}:${skill.name}`,
       group: 'skill',
       label: skill.name,
       description: skill.description,
       badge:
-        skill.scope === 'bundled'
-          ? '内置'
-          : skill.eco
-            ? '生态'
-            : skill.scope === 'project'
-              ? '项目'
-              : '用户',
+        skill.pluginId !== undefined
+          ? `插件 · ${skill.pluginId.split(':').at(-1) ?? skill.pluginId}`
+          : skill.scope === 'bundled'
+            ? '内置'
+            : skill.eco
+              ? '生态'
+              : skill.scope === 'project'
+                ? '项目'
+                : '用户',
       ...(skill.argumentHint !== undefined && { argumentHint: skill.argumentHint }),
       keywords: [
         skill.name,
@@ -153,7 +156,9 @@ export function buildSkillSuggestions(skills: readonly SkillSummary[]): Composer
         kind: 'skill',
         name: skill.name,
         scope: skill.scope,
-        ...(skill.eco === true && { eco: true })
+        ...(skill.eco === true && { eco: true }),
+        ...(skill.pluginId !== undefined && { pluginId: skill.pluginId }),
+        ...(skill.qualifiedRef !== undefined && { ref: skill.qualifiedRef })
       }
     }))
 }
@@ -182,7 +187,7 @@ export type PreparedSubmission =
   | { kind: 'error'; message: string }
   | { kind: 'standalone'; name: 'compact'; instructions?: string }
   | { kind: 'standalone'; name: 'continue' }
-  | { kind: 'message'; text: string; skills: string[]; command?: { name: 'init' }; mcpResources?: McpResourceRef[]; mcpPrompts?: McpPromptRef[] }
+  | { kind: 'message'; text: string; skills: SubmittedSkillRef[]; command?: { name: 'init' }; mcpResources?: McpResourceRef[]; mcpPrompts?: McpPromptRef[] }
 
 /**
  * 解析输入区草稿（含 `\uFFFC` 哨兵的 text + 有序 entities）并校验独占命令约束。
@@ -242,22 +247,31 @@ export function prepareComposerSubmission(
     return { kind: 'error', message: '单条消息最多只能包含一个命令实体' }
   }
 
+  // 短名与限定引用（插件技能）都按稳定键去重；旧客户端只传 name 的语义不变
   const skills = [
-    ...new Set(
+    ...new Map(
       entities
         .filter((entity): entity is Extract<ComposerEntity, { kind: 'skill' }> => entity.kind === 'skill')
-        .map((entity) => entity.name)
-    )
+        .map((entity): [string, SubmittedSkillRef] => [
+          entity.ref ?? entity.name,
+          { name: entity.name, ...(entity.pluginId !== undefined && { pluginId: entity.pluginId }), ...(entity.ref !== undefined && { ref: entity.ref }) }
+        ])
+    ).values()
   ]
   const mcpResources = entities.filter((entity): entity is Extract<ComposerEntity, { kind: 'mcp-resource' }> => entity.kind === 'mcp-resource')
     .map(({ server, uri }) => ({ server, uri }))
   const mcpPrompts = entities.filter((entity): entity is Extract<ComposerEntity, { kind: 'mcp-prompt' }> => entity.kind === 'mcp-prompt')
     .map(({ server, name, arguments: args }) => ({ server, name, ...(args !== undefined && { arguments: args }) }))
   let entityIndex = 0
-  const cleanText = rawText.replaceAll(ENTITY_SENTINEL, () => {
+  let cleanText = rawText.replaceAll(ENTITY_SENTINEL, () => {
     const entity = entities.at(entityIndex++)
-    return entity?.kind === 'mcp-resource' || entity?.kind === 'mcp-prompt' ? composerEntityText(entity) : ''
+    return entity?.kind === 'mcp-resource' || entity?.kind === 'mcp-prompt' || entity?.kind === 'context-ref' ? composerEntityText(entity) : ''
   }).trim()
+  const contexts = entities.filter((entity) => entity.kind === 'context-ref')
+  if (contexts.length > 0) {
+    // JSON 编码来源和正文，避免选区内的闭合标签伪造上下文边界。
+    cleanText += `\n\n<context>\n${JSON.stringify(contexts.map(({ label, server, resourceUri, anchor, content }) => ({ label, server, resourceUri, anchor, content })))}\n</context>`
+  }
   const firstPrompt = promptCommands.at(0)
   const command = firstPrompt !== undefined ? { name: firstPrompt.name as 'init' } : undefined
 

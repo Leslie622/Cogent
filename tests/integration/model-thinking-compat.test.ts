@@ -1,12 +1,13 @@
 /**
  * 模型思考映射、compat 覆盖与端点发现集成回归（真 Host + pi + loopback HTTP）。
  *
- * 1. openai-responses 模型配置 off: null 时，即使传入 thinkingLevel: 'off'，引擎也会 clamp 到低档而不发 effort: 'none'；
+ * 1. openai-responses 模型配置 off: null 时，显式请求 off 被拒绝，不静默改档或发送请求；
  * 2. openai-completions 模型配置模型级 compat（deepseek + supportsDeveloperRole:false + maxTokensField:max_tokens）与映射重命名（max->high）按实生效；
  * 3. models.discover 经 Host 真实拉取端点 /models 列表（复用 Host 已保存凭据）。
  */
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import type { InspectEntrySummary } from '../../src/protocol'
 import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
 
 const home = makeTempDir('cogent-model-compat-home-')
@@ -96,7 +97,7 @@ afterAll(async () => {
   for (const dir of [home, ws]) removeDir(dir)
 })
 
-it('禁用 off 的 responses 模型收到 off 会自动 clamp 为 low，不发 effort: none', async () => {
+it('禁用 off 的模型拒绝 off/max，合法 low 可发送且 inspector 记录实际档位', async () => {
   const modelsRes = await engine.send<{ models: Array<{ id: string; provider: string; thinkingLevels: string[] }> }>('models.list', {})
   const o3 = modelsRes.result?.models.find((m) => m.provider === 'custom/resp' && m.id === 'mandatory-o3')
   check('1. models.list 不含 off', JSON.stringify(o3?.thinkingLevels) === JSON.stringify(['low', 'high']))
@@ -106,10 +107,22 @@ it('禁用 off 的 responses 模型收到 off 会自动 clamp 为 low，不发 e
   const sub = await engine.send('agent.submit', {
     sessionId: sid, text: 'hi', model: 'mandatory-o3', provider: 'custom/resp', thinkingLevel: 'off'
   })
-  check('2. submit 受理', sub.result?.accepted === true, JSON.stringify(sub.error ?? {}))
+  expect(sub.error?.message).toContain('不支持思考档 off')
+  const invalidMax = await engine.send('agent.submit', {
+    sessionId: sid, text: 'hi', model: 'mandatory-o3', provider: 'custom/resp', thinkingLevel: 'max'
+  })
+  expect(invalidMax.error?.message).toContain('不支持思考档 max')
+  expect(requests.some(r => r.path === '/v1/responses')).toBe(false)
+  const valid = await engine.send('agent.submit', {
+    sessionId: sid, text: 'hi', model: 'mandatory-o3', provider: 'custom/resp', thinkingLevel: 'low'
+  })
+  check('2. 合法 low 受理', valid.result?.accepted === true, JSON.stringify(valid.error ?? {}))
   await engine.waitEvent('run.completed', (p) => p.sessionId === sid)
   const req = requests.find((r) => r.path === '/v1/responses')
   expect((req?.body?.reasoning as { effort?: string } | undefined)?.effort).toBe('low')
+  const inspection = await engine.send<{ entries: InspectEntrySummary[] }>('inspect.entries', { sessionId: sid })
+  expect(inspection.result?.entries.find(entry => entry.kind === 'run.started')?.overview).toContainEqual({ label: '请求思考力度', value: 'low' })
+  expect(inspection.result?.entries.find(entry => entry.kind === 'run.configured')?.overview).toContainEqual({ label: '实际思考力度', value: 'low' })
 })
 
 it('模型级 compat 与映射重命名生效（deepseek + max_tokens + system + max->high）', async () => {

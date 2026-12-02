@@ -419,4 +419,109 @@ describe('SkillStore', () => {
     )
     expect(() => store.importFromPath('user', undefined, evilZip)).toThrow(/非法路径/)
   })
+
+  it('第 2 级插件技能根：位于 bundled 之上、用户目录之下；限定引用与 pluginId 透传；同名被用户技能覆盖并留诊断', () => {
+    const root = newRoot()
+    const pluginDir = join(root, 'plugins')
+    placeSkill(pluginDir, 'pdf', '插件 PDF 技能')
+    placeSkill(pluginDir, 'sheets', '插件表格技能')
+    const store = new SkillStore(root, join(root, 'agents'), {
+      bundledDir: join(root, 'bundled'),
+      pluginRoots: (cwds) => cwds.length > 0 && cwds[0] === 'none' ? [] : [{ pluginId: 'bundled:office', scope: 'bundled', dir: join(pluginDir, 'pdf') }, { pluginId: 'local:sheets', scope: 'user', dir: join(pluginDir, 'sheets') }]
+    })
+    placeSkill(join(root, 'bundled'), 'pdf', '内置垫底技能')
+    let { skills, errors } = store.list()
+    const pdf = skills.find((s) => s.name === 'pdf')
+    expect(pdf).toMatchObject({ scope: 'bundled', origin: 'plugin', pluginId: 'bundled:office', qualifiedRef: 'bundled:office:pdf', readonly: true, description: '插件 PDF 技能' })
+    expect(errors.some((e) => e.includes('同名冲突'))).toBe(true)
+    expect(skills.find((s) => s.name === 'sheets')).toMatchObject({ scope: 'user', origin: 'plugin', pluginId: 'local:sheets', qualifiedRef: 'local:sheets:sheets' })
+    // 用户自有同名技能按 7 级优先级覆盖插件技能；限定引用仍能精确命中插件版
+    placeSkill(join(root, 'skills'), 'pdf', '用户 PDF 技能')
+    ;({ skills, errors } = store.list())
+    expect(skills.find((s) => s.name === 'pdf')?.origin).toBe('cogent')
+    expect(skills.find((s) => s.name === 'pdf')?.pluginId).toBeUndefined()
+    expect(store.loadForExecution('bundled:office:pdf', { requireModelInvocable: false })).toMatchObject({ name: 'pdf', origin: 'plugin', pluginId: 'bundled:office' })
+    expect(store.loadForExecution({ name: 'pdf', pluginId: 'bundled:office' }, { requireModelInvocable: false }).baseDir).toBe(join(pluginDir, 'pdf'))
+    expect(store.loadForExecution('pdf', { requireModelInvocable: false })).toMatchObject({ origin: 'cogent' })
+    expect(store.snapshot().skills.find((s) => s.name === 'pdf')?.pluginId).toBeUndefined()
+    // 旧客户端短名与限定引用均可通过 submit 前置校验；不存在的限定引用被拒绝
+    expect(() => store.assertSkillsAvailable(['pdf', 'bundled:office:pdf', { name: 'sheets', ref: 'local:sheets:sheets' }])).not.toThrow()
+    expect(() => store.assertSkillsAvailable(['bundled:office:nope'])).toThrow('不存在或已禁用')
+    expect([...store.resolveSkillIdentities(['bundled:office:pdf', 'pdf'])]).toEqual(['bundled:office:pdf', ':pdf'])
+    expect(store.parseSkillCommand('/skill:bundled:office:pdf 参数')).toEqual({ name: 'pdf', ref: 'bundled:office:pdf', args: '参数' })
+    // 提供者按 cwd 活算：禁用插件后技能根消失
+    expect(new SkillStore(root, join(root, 'agents'), { pluginRoots: (cwds) => cwds[0] === 'none' ? [] : [{ pluginId: 'x', scope: 'user', dir: pluginDir }] }).snapshot('none').skills.some((s) => s.origin === 'plugin')).toBe(false)
+  })
+
+  it('附属文件上限提升至 100，超限时输出显式截断提示与子目录计数汇总', () => {
+    const root = newRoot()
+    const store = new SkillStore(root, join(root, 'agents'))
+    const skillDir = join(root, 'skills', 'rich-office')
+    mkdirSync(join(skillDir, 'references'), { recursive: true })
+    mkdirSync(join(skillDir, 'scripts'), { recursive: true })
+    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: rich-office\ndescription: 多文件办公技能\n---\n\n正文\n')
+    for (let i = 0; i < 65; i++) writeFileSync(join(skillDir, 'references', `r-${String(i).padStart(3, '0')}.md`), 'ref')
+    for (let i = 0; i < 10; i++) writeFileSync(join(skillDir, 'scripts', `s-${String(i).padStart(3, '0')}.py`), 'pass')
+
+    const underCap = store.loadForExecution('rich-office', { requireModelInvocable: false })
+    expect(underCap.resourceFiles).toHaveLength(75)
+    expect(underCap.resourceFiles).toContain('scripts/s-009.py')
+    expect(underCap.resourceFilesTruncated).toBeUndefined()
+    expect(underCap.content).not.toContain('Bundled files truncated')
+
+    // 继续写入至超过 100 个文件，确认末尾子目录不会静默消失而是显式汇总
+    mkdirSync(join(skillDir, 'typesetting'), { recursive: true })
+    for (let i = 65; i < 95; i++) writeFileSync(join(skillDir, 'references', `r-${String(i).padStart(3, '0')}.md`), 'ref')
+    for (let i = 0; i < 12; i++) writeFileSync(join(skillDir, 'typesetting', `t-${String(i).padStart(3, '0')}.md`), 'type')
+
+    const overCap = store.loadForExecution('rich-office', { requireModelInvocable: false })
+    expect(overCap.resourceFiles).toHaveLength(100)
+    expect(overCap.resourceFilesTruncated).toBe(true)
+    expect(overCap.content).toContain('[Bundled files truncated: showing 100 of 117 files.')
+    expect(overCap.content).toContain('scripts/ (5)')
+    expect(overCap.content).toContain('typesetting/ (12)')
+  })
+
+  it('内置四套办公生产技能与四套 viewer 技能完整加载：无截断、无未展开变量、关键脚本齐全', () => {
+    const root = newRoot()
+    const officeSkillsRoot = join(process.cwd(), 'src', 'plugins', 'office', 'skills')
+    const store = new SkillStore(root, join(root, 'agents'), {
+      pluginRoots: () => [
+        { pluginId: 'bundled:documents', scope: 'bundled', dir: join(officeSkillsRoot, 'docx') },
+        { pluginId: 'bundled:documents', scope: 'bundled', dir: join(officeSkillsRoot, 'docx-viewer') },
+        { pluginId: 'bundled:presentations', scope: 'bundled', dir: join(officeSkillsRoot, 'pptx') },
+        { pluginId: 'bundled:presentations', scope: 'bundled', dir: join(officeSkillsRoot, 'pptx-viewer') },
+        { pluginId: 'bundled:spreadsheets', scope: 'bundled', dir: join(officeSkillsRoot, 'xlsx') },
+        { pluginId: 'bundled:spreadsheets', scope: 'bundled', dir: join(officeSkillsRoot, 'xlsx-viewer') },
+        { pluginId: 'bundled:pdf', scope: 'bundled', dir: join(officeSkillsRoot, 'pdf') },
+        { pluginId: 'bundled:pdf', scope: 'bundled', dir: join(officeSkillsRoot, 'pdf-viewer') }
+      ]
+    })
+
+    const expectedScripts: Record<string, string[]> = {
+      docx: ['scripts/postcheck.py', 'scripts/add_toc_placeholders.py', 'scripts/fix_footer_fields.py'],
+      pptx: ['LICENSE.txt'],
+      xlsx: ['xlsx.py', 'templates/base.py', 'quality/pipeline.md'],
+      pdf: ['scripts/pdf.py', 'scripts/pdf_qa.py', 'scripts/cover_render.py', 'scripts/toc_validate.py', 'scripts/design_engine.py']
+    }
+
+    for (const [name, requiredFiles] of Object.entries(expectedScripts)) {
+      const loaded = store.loadForExecution(name, { requireModelInvocable: true })
+      expect(loaded.resourceFilesTruncated).toBeUndefined()
+      expect(loaded.content).not.toContain('[SKILL.md content truncated')
+      expect(loaded.content).not.toContain('Bundled files truncated')
+      expect(loaded.content).not.toContain('${COGENT_SKILL_DIR}')
+      expect(loaded.content).not.toContain('${skillDir}')
+      for (const rel of requiredFiles) {
+        expect(loaded.resourceFiles).toContain(rel)
+      }
+    }
+
+    for (const viewer of ['docx-viewer', 'pptx-viewer', 'xlsx-viewer', 'pdf-viewer']) {
+      const loaded = store.loadForExecution(viewer, { requireModelInvocable: true })
+      expect(loaded.resourceFilesTruncated).toBeUndefined()
+      expect(loaded.content).not.toContain('${COGENT_SKILL_DIR}')
+      expect(loaded.content).not.toContain('${skillDir}')
+    }
+  })
 })

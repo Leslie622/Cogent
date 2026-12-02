@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 import { IconEye, IconEyeOff } from '@tabler/icons-react'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Input } from '@/components/ui/input'
 import { useEngineStore } from '@/stores/engine'
 import { FIELD_GAP, FIELD_LABEL } from './models-recipes'
@@ -49,14 +49,11 @@ export function ApiKeyField({ providerId }: { providerId: string }) {
       <div className="flex items-center justify-between">
         <label className={FIELD_LABEL}>API Key</label>
         {committed !== '' && (
-          <Button
-            variant="ghost"
-            size="default"
-            className="text-muted-foreground hover:text-foreground"
+          <SettingsAction
             onClick={() => void clear()}
           >
             清除
-          </Button>
+          </SettingsAction>
         )}
       </div>
       <div className="relative mt-1.5">
@@ -70,15 +67,15 @@ export function ApiKeyField({ providerId }: { providerId: string }) {
           className="rounded-lg pr-9 text-sm"
           autoComplete="off"
         />
-        <button
+        <SettingsAction icon
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => setShow((v) => !v)}
           aria-label={show ? '隐藏 Key' : '显示 Key'}
-          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute top-1/2 right-1 -translate-y-1/2"
         >
           {show ? <IconEyeOff className="size-4" /> : <IconEye className="size-4" />}
-        </button>
+        </SettingsAction>
       </div>
     </div>
   )

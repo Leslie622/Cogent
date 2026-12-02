@@ -1,0 +1,1288 @@
+{
+  "version": 2,
+  "node": {
+    "version": "22.23.5",
+    "packages": [
+      {
+        "name": "docx",
+        "layer": "office-core",
+        "purpose": "Word 文档生成"
+      },
+      {
+        "name": "pptxgenjs",
+        "layer": "office-core",
+        "purpose": "PowerPoint 演示文稿生成"
+      },
+      {
+        "name": "exceljs",
+        "layer": "office-core",
+        "purpose": "电子表格读写"
+      },
+      {
+        "name": "pdf-lib",
+        "layer": "office-core",
+        "purpose": "PDF 轻量编辑与合并"
+      }
+    ]
+  },
+  "native": {
+    "packages": {
+      "@deepseek-ai/libreoffice-kit": "0.2.4",
+      "@napi-rs/canvas": "1.2.1"
+    }
+  },
+  "python": {
+    "version": "3.12.14",
+    "release": "20260901",
+    "direct": [
+      {
+        "name": "python-docx",
+        "layer": "office-core",
+        "purpose": "Word 文档读写与样式编辑",
+        "importName": "docx"
+      },
+      {
+        "name": "python-pptx",
+        "layer": "office-core",
+        "purpose": "PowerPoint 读写与解析",
+        "importName": "pptx"
+      },
+      {
+        "name": "openpyxl",
+        "layer": "office-core",
+        "purpose": "Excel 工作簿与公式读写",
+        "importName": "openpyxl"
+      },
+      {
+        "name": "XlsxWriter",
+        "layer": "office-core",
+        "purpose": "高性能 Excel 生成与图表",
+        "importName": "xlsxwriter"
+      },
+      {
+        "name": "pypdf",
+        "layer": "office-core",
+        "purpose": "PDF 拆分合并与表单读写",
+        "importName": "pypdf"
+      },
+      {
+        "name": "lxml",
+        "layer": "office-core",
+        "purpose": "OOXML/XML 底层解析与校验",
+        "importName": "lxml"
+      },
+      {
+        "name": "Pillow",
+        "layer": "office-core",
+        "purpose": "图像处理与页面拼图",
+        "importName": "PIL"
+      },
+      {
+        "name": "defusedxml",
+        "layer": "office-core",
+        "purpose": "安全 XML 解析（防 XXE）",
+        "importName": "defusedxml"
+      },
+      {
+        "name": "pdfplumber",
+        "layer": "office-core",
+        "purpose": "PDF 文本与表格精准提取",
+        "importName": "pdfplumber"
+      },
+      {
+        "name": "pikepdf",
+        "layer": "office-core",
+        "purpose": "PDF 底层对象编辑与加解密（libqpdf）",
+        "importName": "pikepdf"
+      },
+      {
+        "name": "reportlab",
+        "layer": "data-plot",
+        "purpose": "PDF 报告排版与封面渲染",
+        "importName": "reportlab"
+      },
+      {
+        "name": "matplotlib",
+        "layer": "data-plot",
+        "purpose": "高质量统计图表渲染",
+        "importName": "matplotlib"
+      },
+      {
+        "name": "pandas",
+        "layer": "data-plot",
+        "purpose": "表格数据分析与清洗",
+        "importName": "pandas"
+      },
+      {
+        "name": "numpy",
+        "layer": "data-plot",
+        "purpose": "数值计算与图表坐标运算",
+        "importName": "numpy"
+      }
+    ],
+    "packages": {
+      "cffi": {
+        "name": "cffi",
+        "version": "2.1.1",
+        "importName": "cffi",
+        "license": "MIT-0",
+        "direct": false,
+        "requiredBy": [
+          "cryptography"
+        ]
+      },
+      "charset-normalizer": {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "importName": "charset_normalizer",
+        "license": "MIT",
+        "direct": false,
+        "requiredBy": [
+          "pdfminer-six",
+          "reportlab"
+        ]
+      },
+      "contourpy": {
+        "name": "contourpy",
+        "version": "1.4.0",
+        "importName": "contourpy",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib"
+        ]
+      },
+      "cryptography": {
+        "name": "cryptography",
+        "version": "50.0.2",
+        "importName": "cryptography",
+        "license": "Apache-2.0 OR BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "pdfminer-six"
+        ]
+      },
+      "cycler": {
+        "name": "cycler",
+        "version": "0.12.1",
+        "importName": "cycler",
+        "license": "BSD License",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib"
+        ]
+      },
+      "defusedxml": {
+        "name": "defusedxml",
+        "version": "0.7.1",
+        "importName": "defusedxml",
+        "license": "PSFL",
+        "direct": true,
+        "requiredBy": []
+      },
+      "et-xmlfile": {
+        "name": "et-xmlfile",
+        "version": "2.0.0",
+        "importName": "et_xmlfile",
+        "license": "MIT",
+        "direct": false,
+        "requiredBy": [
+          "openpyxl"
+        ]
+      },
+      "fonttools": {
+        "name": "fonttools",
+        "version": "4.69.1",
+        "importName": "fontTools",
+        "license": "MIT",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib"
+        ]
+      },
+      "kiwisolver": {
+        "name": "kiwisolver",
+        "version": "1.5.1",
+        "importName": "kiwisolver",
+        "license": "BSD License",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib"
+        ]
+      },
+      "lxml": {
+        "name": "lxml",
+        "version": "6.2.1",
+        "importName": "lxml",
+        "license": "BSD-3-Clause",
+        "direct": true,
+        "requiredBy": [
+          "pikepdf",
+          "python-docx",
+          "python-pptx"
+        ]
+      },
+      "matplotlib": {
+        "name": "matplotlib",
+        "version": "3.11.2",
+        "importName": "matplotlib",
+        "license": "Python Software Foundation License",
+        "direct": true,
+        "requiredBy": []
+      },
+      "numpy": {
+        "name": "numpy",
+        "version": "2.5.5",
+        "importName": "numpy",
+        "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+        "direct": true,
+        "requiredBy": [
+          "contourpy",
+          "matplotlib",
+          "pandas"
+        ]
+      },
+      "openpyxl": {
+        "name": "openpyxl",
+        "version": "3.1.5",
+        "importName": "openpyxl",
+        "license": "MIT",
+        "direct": true,
+        "requiredBy": []
+      },
+      "packaging": {
+        "name": "packaging",
+        "version": "26.4",
+        "importName": "packaging",
+        "license": "Apache-2.0 OR BSD-2-Clause",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib",
+          "pikepdf"
+        ]
+      },
+      "pandas": {
+        "name": "pandas",
+        "version": "3.1.2",
+        "importName": "pandas",
+        "license": "BSD-3-Clause",
+        "direct": true,
+        "requiredBy": []
+      },
+      "pdfminer-six": {
+        "name": "pdfminer-six",
+        "version": "20260107",
+        "importName": "pdfminer",
+        "license": "MIT",
+        "direct": false,
+        "requiredBy": [
+          "pdfplumber"
+        ]
+      },
+      "pdfplumber": {
+        "name": "pdfplumber",
+        "version": "0.11.11",
+        "importName": "pdfplumber",
+        "license": "MIT License",
+        "direct": true,
+        "requiredBy": []
+      },
+      "pikepdf": {
+        "name": "pikepdf",
+        "version": "10.18.3",
+        "importName": "pikepdf",
+        "license": "MPL-2.0",
+        "direct": true,
+        "requiredBy": []
+      },
+      "pillow": {
+        "name": "Pillow",
+        "version": "13.0.0",
+        "importName": "PIL",
+        "license": "MIT-CMU",
+        "direct": true,
+        "requiredBy": [
+          "matplotlib",
+          "pdfplumber",
+          "pikepdf",
+          "python-pptx",
+          "reportlab"
+        ]
+      },
+      "pycparser": {
+        "name": "pycparser",
+        "version": "3.12",
+        "importName": "pycparser",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "cffi"
+        ]
+      },
+      "pyparsing": {
+        "name": "pyparsing",
+        "version": "3.3.3",
+        "importName": "pyparsing",
+        "license": "MIT",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib"
+        ]
+      },
+      "pypdf": {
+        "name": "pypdf",
+        "version": "7.2.0",
+        "importName": "pypdf",
+        "license": "BSD-3-Clause",
+        "direct": true,
+        "requiredBy": []
+      },
+      "pypdfium2": {
+        "name": "pypdfium2",
+        "version": "5.15.2",
+        "importName": "pypdfium2",
+        "license": "BSD-3-Clause, Apache-2.0, dependency licenses",
+        "direct": false,
+        "requiredBy": [
+          "pdfplumber"
+        ]
+      },
+      "python-dateutil": {
+        "name": "python-dateutil",
+        "version": "4.0.0",
+        "importName": "dateutil",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "matplotlib",
+          "pandas"
+        ]
+      },
+      "python-docx": {
+        "name": "python-docx",
+        "version": "1.2.0",
+        "importName": "docx",
+        "license": "MIT",
+        "direct": true,
+        "requiredBy": []
+      },
+      "python-pptx": {
+        "name": "python-pptx",
+        "version": "1.0.2",
+        "importName": "pptx",
+        "license": "MIT",
+        "direct": true,
+        "requiredBy": []
+      },
+      "reportlab": {
+        "name": "reportlab",
+        "version": "5.1.3",
+        "importName": "reportlab",
+        "license": "BSD License",
+        "direct": true,
+        "requiredBy": []
+      },
+      "typing-extensions": {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "importName": "typing_extensions",
+        "license": "PSF-2.0",
+        "direct": false,
+        "requiredBy": [
+          "python-docx",
+          "python-pptx"
+        ]
+      },
+      "tzdata": {
+        "name": "tzdata",
+        "version": "2026.6",
+        "importName": "tzdata",
+        "license": "Apache-2.0",
+        "direct": false,
+        "requiredBy": [
+          "pandas",
+          "python-dateutil"
+        ]
+      },
+      "xlsxwriter": {
+        "name": "XlsxWriter",
+        "version": "3.3.5",
+        "importName": "xlsxwriter",
+        "license": "BSD-2-Clause",
+        "direct": true,
+        "requiredBy": [
+          "python-pptx"
+        ]
+      }
+    },
+    "targets": {
+      "win-x64": {
+        "pythonTarget": "x86_64-pc-windows-msvc",
+        "uvPlatform": "x86_64-pc-windows-msvc",
+        "pythonSha256": "7c45c9622400d578709a9b2cddbe8124cc21d382409d9f13406d706d28e31b14",
+        "wheels": [
+          {
+            "name": "cffi",
+            "version": "2.1.1",
+            "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/d9/79/615cc094e2fb508cade7de88d3b4f6c4ec2bab695c97bce9153dc65aadf5/cffi-2.1.1-cp312-cp312-win_amd64.whl",
+            "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a",
+            "size": 185919
+          },
+          {
+            "name": "charset-normalizer",
+            "version": "3.5.3",
+            "filename": "charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/82/78/7913aa5816c1606298274f47caf208efdd4245a0da1e309a13e518cc007b/charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+            "sha256": "40b2ba91f0851aa864994b3c7022e4d96d09026717e6a72e44410d6fb3a74a13",
+            "size": 214472
+          },
+          {
+            "name": "contourpy",
+            "version": "1.4.0",
+            "filename": "contourpy-1.4.0-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/50/a9/dab08786bb4d77ef9a046b3c1be923be4e73c5d07d91f5a54e8ea9b09e41/contourpy-1.4.0-cp312-cp312-win_amd64.whl",
+            "sha256": "6e697d94e69f499ff6bebb899cae97a58d5d14f0e1fe9568b43a0248d2f9af8c",
+            "size": 234083
+          },
+          {
+            "name": "cryptography",
+            "version": "50.0.2",
+            "filename": "cryptography-50.0.2-cp311-abi3-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/9a/4f/adfc442765721292fff86d314ce385d3249d22db42295c0dd057727b60f3/cryptography-50.0.2-cp311-abi3-win_amd64.whl",
+            "sha256": "7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c",
+            "size": 3824692
+          },
+          {
+            "name": "cycler",
+            "version": "0.12.1",
+            "filename": "cycler-0.12.1-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+            "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+            "size": 8321
+          },
+          {
+            "name": "defusedxml",
+            "version": "0.7.1",
+            "filename": "defusedxml-0.7.1-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
+            "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61",
+            "size": 25604
+          },
+          {
+            "name": "et-xmlfile",
+            "version": "2.0.0",
+            "filename": "et_xmlfile-2.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl",
+            "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+            "size": 18059
+          },
+          {
+            "name": "fonttools",
+            "version": "4.69.1",
+            "filename": "fonttools-4.69.1-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/37/a4/c64ac8a6259a43b00e1690898d25df897cc6ccdd61b3336c49048ed7e5bc/fonttools-4.69.1-cp312-cp312-win_amd64.whl",
+            "sha256": "fc373eed76df520e33cdc37709f0e86c2b519a54faa0e84e7d9f772ce88d063a",
+            "size": 2969315
+          },
+          {
+            "name": "kiwisolver",
+            "version": "1.5.1",
+            "filename": "kiwisolver-1.5.1-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/6e/7c/7b210498f9f92e1cd7855f260fa69ef056881087b199ee20c208f0e4189a/kiwisolver-1.5.1-cp312-cp312-win_amd64.whl",
+            "sha256": "06a6917674de9e0fe3f66f5430787f59a9f2ddb64af9b714eaec547e29ef5c19",
+            "size": 70748
+          },
+          {
+            "name": "lxml",
+            "version": "6.2.1",
+            "filename": "lxml-6.2.1-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/37/bd/822783f1e397ccb35974250e765e7cb9b727ca0716a35b82c4be47cb9239/lxml-6.2.1-cp312-cp312-win_amd64.whl",
+            "sha256": "104de12ae0c6fae326225dd5f4b04e73226378acab0e4656b151515a7ab8fff7",
+            "size": 4067467
+          },
+          {
+            "name": "matplotlib",
+            "version": "3.11.2",
+            "filename": "matplotlib-3.11.2-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/04/93/0d239bde12b308262265c2d98909b2f0ecad2b5deeae96241642e822e9c7/matplotlib-3.11.2-cp312-cp312-win_amd64.whl",
+            "sha256": "c5c1c68ee401fc98271263410f0e5ce88285abacf7627132914e8adf3d70ff43",
+            "size": 9349409
+          },
+          {
+            "name": "numpy",
+            "version": "2.5.5",
+            "filename": "numpy-2.5.5-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/numpy-2.5.5-cp312-cp312-win_amd64.whl",
+            "sha256": "919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30",
+            "size": 12580189
+          },
+          {
+            "name": "openpyxl",
+            "version": "3.1.5",
+            "filename": "openpyxl-3.1.5-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl",
+            "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+            "size": 250910
+          },
+          {
+            "name": "packaging",
+            "version": "26.4",
+            "filename": "packaging-26.4-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+            "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+            "size": 140049
+          },
+          {
+            "name": "pandas",
+            "version": "3.1.2",
+            "filename": "pandas-3.1.2-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/c4/2f/df6247a8ae7aec2c14fe5adf0e423c0e66f72f9375e93bf96dde7f643699/pandas-3.1.2-cp312-cp312-win_amd64.whl",
+            "sha256": "32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276",
+            "size": 10679544
+          },
+          {
+            "name": "pdfminer-six",
+            "version": "20260107",
+            "filename": "pdfminer_six-20260107-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/20/8b/28c4eaec9d6b036a52cb44720408f26b1a143ca9bce76cc19e8f5de00ab4/pdfminer_six-20260107-py3-none-any.whl",
+            "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
+            "size": 6592252
+          },
+          {
+            "name": "pdfplumber",
+            "version": "0.11.11",
+            "filename": "pdfplumber-0.11.11-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/25/27/0b40cb094fe566445fef76ff5c458b63031baf17c246b40b116d472ce2ac/pdfplumber-0.11.11-py3-none-any.whl",
+            "sha256": "81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
+            "size": 60456
+          },
+          {
+            "name": "pikepdf",
+            "version": "10.18.3",
+            "filename": "pikepdf-10.18.3-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/3b/95/7d34bfc6f21f3e789b9f32b2618661695bf467aa124343a12be7d5ba7579/pikepdf-10.18.3-cp312-cp312-win_amd64.whl",
+            "sha256": "8c1870c27555662400419c8b957ceac5080341f12f8afa51939d5a3c15e6b18d",
+            "size": 3891892
+          },
+          {
+            "name": "pillow",
+            "version": "13.0.0",
+            "filename": "pillow-13.0.0-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/ff/cd/73a79ecdc822076002eb24b5e1e4a530b0bb5310fcb6d239abbec877110b/pillow-13.0.0-cp312-cp312-win_amd64.whl",
+            "sha256": "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b",
+            "size": 7272166
+          },
+          {
+            "name": "pycparser",
+            "version": "3.12",
+            "filename": "pycparser-3.12-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl",
+            "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+            "size": 62600
+          },
+          {
+            "name": "pyparsing",
+            "version": "3.3.3",
+            "filename": "pyparsing-3.3.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+            "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+            "size": 126420
+          },
+          {
+            "name": "pypdf",
+            "version": "7.2.0",
+            "filename": "pypdf-7.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl",
+            "sha256": "5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1",
+            "size": 428449
+          },
+          {
+            "name": "pypdfium2",
+            "version": "5.15.2",
+            "filename": "pypdfium2-5.15.2-py3-none-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/fe/7f/8aa446529fa14523e5c18f89e823afc95526689f76a75efe68a82a10d850/pypdfium2-5.15.2-py3-none-win_amd64.whl",
+            "sha256": "74d1bace34fb01c660d0b64344d5a4b7d276942b7c6623c88ab59ea21c5acfbd",
+            "size": 4187589
+          },
+          {
+            "name": "python-dateutil",
+            "version": "4.0.0",
+            "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+            "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+            "size": 92853
+          },
+          {
+            "name": "python-docx",
+            "version": "1.2.0",
+            "filename": "python_docx-1.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+            "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+            "size": 252987
+          },
+          {
+            "name": "python-pptx",
+            "version": "1.0.2",
+            "filename": "python_pptx-1.0.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl",
+            "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+            "size": 472788
+          },
+          {
+            "name": "reportlab",
+            "version": "5.1.3",
+            "filename": "reportlab-5.1.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a7/83/2aad21e8b33e2a3e04e20cf2b3d59bbd5951fce9e35a7818618f0b0a65ae/reportlab-5.1.3-py3-none-any.whl",
+            "sha256": "1e2f6879aa1c62c329620f2658204a2bf48dd4203d03d2b221b43aa466deb372",
+            "size": 2017595
+          },
+          {
+            "name": "typing-extensions",
+            "version": "4.16.0",
+            "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+            "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+            "size": 45571
+          },
+          {
+            "name": "tzdata",
+            "version": "2026.6",
+            "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+            "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+            "size": 348210
+          },
+          {
+            "name": "xlsxwriter",
+            "version": "3.3.5",
+            "filename": "xlsxwriter-3.3.5-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
+            "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
+            "size": 192819
+          }
+        ]
+      },
+      "linux-x64": {
+        "pythonTarget": "x86_64-unknown-linux-gnu",
+        "uvPlatform": "x86_64-manylinux_2_28",
+        "pythonSha256": "72748da13197c1fb161e3afeef20a6a385ff24f2165e6e2758e47008e7faba4c",
+        "wheels": [
+          {
+            "name": "cffi",
+            "version": "2.1.1",
+            "filename": "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/b1/db/dceb9dd5b231e1da801793f8acc9f3c52a7e1afe40bb1aae37e02b0faad5/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
+            "size": 221822
+          },
+          {
+            "name": "charset-normalizer",
+            "version": "3.5.3",
+            "filename": "charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/67/92/6db11254f4009dd980e17473a0ee4a4b54945df4d8346af4bef8999ab85a/charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+            "sha256": "e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6",
+            "size": 257134
+          },
+          {
+            "name": "contourpy",
+            "version": "1.4.0",
+            "filename": "contourpy-1.4.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/78/f9/b6831508960d559581c448532ba4df312217072975486dbf2b24fcc5b76f/contourpy-1.4.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "875f42444c9cf48d56f724f2637e60d0f73b3b12c9041e1484580a233edf9591",
+            "size": 383243
+          },
+          {
+            "name": "cryptography",
+            "version": "50.0.2",
+            "filename": "cryptography-50.0.2-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/21/69/64cef1f702bf6657e0cc186ed1a2891d50d29fb41586b254e1c07adea261/cryptography-50.0.2-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "630ebfea3bf689d075f82316324ff7433dc447fe6bc1bfc76524b74b4a9567d2",
+            "size": 4719841
+          },
+          {
+            "name": "cycler",
+            "version": "0.12.1",
+            "filename": "cycler-0.12.1-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+            "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+            "size": 8321
+          },
+          {
+            "name": "defusedxml",
+            "version": "0.7.1",
+            "filename": "defusedxml-0.7.1-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
+            "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61",
+            "size": 25604
+          },
+          {
+            "name": "et-xmlfile",
+            "version": "2.0.0",
+            "filename": "et_xmlfile-2.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl",
+            "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+            "size": 18059
+          },
+          {
+            "name": "fonttools",
+            "version": "4.69.1",
+            "filename": "fonttools-4.69.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/ba/5e/f81d7eb69048a5216b28b32f24c85f4ec6d3502cef7e2ebcb968b6a8e1fb/fonttools-4.69.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "b5d90b9fac1989a85661c3e4b2a9d482f98b62b7fdc817178f117a26e7329118",
+            "size": 6740113
+          },
+          {
+            "name": "kiwisolver",
+            "version": "1.5.1",
+            "filename": "kiwisolver-1.5.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/fc/f4/dadfec469313c7f428efa7e84b4aba9732f813c13ea7131a24b7b008ef57/kiwisolver-1.5.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "34633ecf50d16187ab8e5528b7a2530f2feb4e23f300db4672538b51cfc5cd38",
+            "size": 1477929
+          },
+          {
+            "name": "lxml",
+            "version": "6.2.1",
+            "filename": "lxml-6.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/63/88/924e0dc08694237ebc66e2ac79b20900a9aa86954bf9ee789ead8d24ed7d/lxml-6.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "dbddc40890ba9aa021709f81f74ece3af741cdcc49c2e385822c455695ad37d8",
+            "size": 5114015
+          },
+          {
+            "name": "matplotlib",
+            "version": "3.11.2",
+            "filename": "matplotlib-3.11.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/b8/90/2b3fd67ee273163faeda6d514be70b5596eaa0fd77b60ffc294ad0b34f5f/matplotlib-3.11.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "sha256": "df4f7784aca81a94f254c0a2767d592ee25f407e488f5fa7203e51093fb6ca27",
+            "size": 9860353
+          },
+          {
+            "name": "numpy",
+            "version": "2.5.5",
+            "filename": "numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/99/61/522b973ba38987b22a4a71beaed2ea6ac9fd4f687baaa2bc9a45100625e0/numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507",
+            "size": 15720599
+          },
+          {
+            "name": "openpyxl",
+            "version": "3.1.5",
+            "filename": "openpyxl-3.1.5-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl",
+            "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+            "size": 250910
+          },
+          {
+            "name": "packaging",
+            "version": "26.4",
+            "filename": "packaging-26.4-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+            "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+            "size": 140049
+          },
+          {
+            "name": "pandas",
+            "version": "3.1.2",
+            "filename": "pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/b3/23/bbcf4ce35c6d19c4b124a988bb7826ce524725468c714e2c25509809cecc/pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045",
+            "size": 12029019
+          },
+          {
+            "name": "pdfminer-six",
+            "version": "20260107",
+            "filename": "pdfminer_six-20260107-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/20/8b/28c4eaec9d6b036a52cb44720408f26b1a143ca9bce76cc19e8f5de00ab4/pdfminer_six-20260107-py3-none-any.whl",
+            "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
+            "size": 6592252
+          },
+          {
+            "name": "pdfplumber",
+            "version": "0.11.11",
+            "filename": "pdfplumber-0.11.11-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/25/27/0b40cb094fe566445fef76ff5c458b63031baf17c246b40b116d472ce2ac/pdfplumber-0.11.11-py3-none-any.whl",
+            "sha256": "81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
+            "size": 60456
+          },
+          {
+            "name": "pikepdf",
+            "version": "10.18.3",
+            "filename": "pikepdf-10.18.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/80/88/c6868cead117d8e52e006448f921b386542cf339aaf65d33df4c073446d4/pikepdf-10.18.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "0ef30739c76ab41811dd2037e74766d440d4ae3de55416a540a2f8b9eaef8c22",
+            "size": 2738244
+          },
+          {
+            "name": "pillow",
+            "version": "13.0.0",
+            "filename": "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+            "size": 7144542
+          },
+          {
+            "name": "pycparser",
+            "version": "3.12",
+            "filename": "pycparser-3.12-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl",
+            "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+            "size": 62600
+          },
+          {
+            "name": "pyparsing",
+            "version": "3.3.3",
+            "filename": "pyparsing-3.3.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+            "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+            "size": 126420
+          },
+          {
+            "name": "pypdf",
+            "version": "7.2.0",
+            "filename": "pypdf-7.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl",
+            "sha256": "5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1",
+            "size": 428449
+          },
+          {
+            "name": "pypdfium2",
+            "version": "5.15.2",
+            "filename": "pypdfium2-5.15.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/c8/e5/2e668bc1bc6fe22f9006694b5571a2dd2c9b874d6a21d16ee839c8f7f6ea/pypdfium2-5.15.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "sha256": "dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37",
+            "size": 4020833
+          },
+          {
+            "name": "python-dateutil",
+            "version": "4.0.0",
+            "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+            "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+            "size": 92853
+          },
+          {
+            "name": "python-docx",
+            "version": "1.2.0",
+            "filename": "python_docx-1.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+            "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+            "size": 252987
+          },
+          {
+            "name": "python-pptx",
+            "version": "1.0.2",
+            "filename": "python_pptx-1.0.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl",
+            "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+            "size": 472788
+          },
+          {
+            "name": "reportlab",
+            "version": "5.1.3",
+            "filename": "reportlab-5.1.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a7/83/2aad21e8b33e2a3e04e20cf2b3d59bbd5951fce9e35a7818618f0b0a65ae/reportlab-5.1.3-py3-none-any.whl",
+            "sha256": "1e2f6879aa1c62c329620f2658204a2bf48dd4203d03d2b221b43aa466deb372",
+            "size": 2017595
+          },
+          {
+            "name": "typing-extensions",
+            "version": "4.16.0",
+            "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+            "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+            "size": 45571
+          },
+          {
+            "name": "tzdata",
+            "version": "2026.6",
+            "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+            "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+            "size": 348210
+          },
+          {
+            "name": "xlsxwriter",
+            "version": "3.3.5",
+            "filename": "xlsxwriter-3.3.5-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
+            "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
+            "size": 192819
+          }
+        ]
+      },
+      "linux-arm64": {
+        "pythonTarget": "aarch64-unknown-linux-gnu",
+        "uvPlatform": "aarch64-manylinux_2_28",
+        "pythonSha256": "577b4bec0793ad1ff0cbff9adbd0df078eddde38a4c41bf5d83ad381a85ee39d",
+        "wheels": [
+          {
+            "name": "cffi",
+            "version": "2.1.1",
+            "filename": "cffi-2.1.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/44/de/f98430906df1545ffde0d543dd124a7a439bc2cd32b36b9c53f805df7333/cffi-2.1.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "sha256": "68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890",
+            "size": 222389
+          },
+          {
+            "name": "charset-normalizer",
+            "version": "3.5.3",
+            "filename": "charset_normalizer-3.5.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/12/9b/2e28514323a452c444c0c0f27a6aae1d6d74a5b255e2cb6d09dbea3c06c5/charset_normalizer-3.5.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "70f65dd0c2ed79ea2d9776096e9c7d25e398c2c03eb31877753598d201d91784",
+            "size": 239885
+          },
+          {
+            "name": "contourpy",
+            "version": "1.4.0",
+            "filename": "contourpy-1.4.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/0f/cc/cb989599eec12fda312e127eb8e04a8b21a7a6c94bf7ff1bc68273334a42/contourpy-1.4.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "43c3ccbb32c6294b183dcc8e8c46dacf5ecef809497e3d48a5be298eef185ad0",
+            "size": 356332
+          },
+          {
+            "name": "cryptography",
+            "version": "50.0.2",
+            "filename": "cryptography-50.0.2-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/d9/69/c9bd862c3bf43d6399c433caf002df16e2dffd4be49bdf515cda38038711/cryptography-50.0.2-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "sha256": "79def8d059362e7831389ed3be0ecdf58a89386e1271e35dd9f5af84e81bffd0",
+            "size": 4731146
+          },
+          {
+            "name": "cycler",
+            "version": "0.12.1",
+            "filename": "cycler-0.12.1-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+            "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+            "size": 8321
+          },
+          {
+            "name": "defusedxml",
+            "version": "0.7.1",
+            "filename": "defusedxml-0.7.1-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
+            "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61",
+            "size": 25604
+          },
+          {
+            "name": "et-xmlfile",
+            "version": "2.0.0",
+            "filename": "et_xmlfile-2.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl",
+            "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+            "size": 18059
+          },
+          {
+            "name": "fonttools",
+            "version": "4.69.1",
+            "filename": "fonttools-4.69.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/8e/f9/b6c12bc0f666a8c87bafc57c2213e76179a14578e5845e039a7b38e05b8c/fonttools-4.69.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "1a5db60afd86a933a755e62bef2dcdd2156ea0d7b5c501ecfaf1fbf29d733b4a",
+            "size": 6800900
+          },
+          {
+            "name": "kiwisolver",
+            "version": "1.5.1",
+            "filename": "kiwisolver-1.5.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/6f/35/09c58daac34e6f6ea5c6dee0094b422118e5a7c265586008a95fd135ac5f/kiwisolver-1.5.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "d27c2123977cb9269c30a49ba45f03a4323017ef693e19db4ec9dbe1299a3002",
+            "size": 1278499
+          },
+          {
+            "name": "lxml",
+            "version": "6.2.1",
+            "filename": "lxml-6.2.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/0d/6d/9c7718214ea3ff395a4d79f1f8cf6446eb2b7b7ca98e573dc4f12a81142a/lxml-6.2.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+            "sha256": "1bd7b07157545941773780dbf29556fa6ff6fb09c84fcf3338e3398c6a8c4e50",
+            "size": 4947346
+          },
+          {
+            "name": "matplotlib",
+            "version": "3.11.2",
+            "filename": "matplotlib-3.11.2-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/f4/84/32549e7a462dc311aed2ab62e5d2538028840b5c53a8be0195c789937c3d/matplotlib-3.11.2-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "1b9a7ad579856284135e401ecc918c5f8a017ee30539298862a109f51b971710",
+            "size": 10670348
+          },
+          {
+            "name": "numpy",
+            "version": "2.5.5",
+            "filename": "numpy-2.5.5-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/c2/22/82184e9a5b50a4a298e9f8fe0bd8cfc483672dbfea8a3b57c78e2376b139/numpy-2.5.5-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a",
+            "size": 15284117
+          },
+          {
+            "name": "openpyxl",
+            "version": "3.1.5",
+            "filename": "openpyxl-3.1.5-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl",
+            "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+            "size": 250910
+          },
+          {
+            "name": "packaging",
+            "version": "26.4",
+            "filename": "packaging-26.4-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+            "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+            "size": 140049
+          },
+          {
+            "name": "pandas",
+            "version": "3.1.2",
+            "filename": "pandas-3.1.2-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/99/45/4eb0cdd84c095890624587d3583a18cefc93b4e1703babc2015699dfd739/pandas-3.1.2-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "ac731e4a1a9b03a8d155ea65171aa37124345ef16ec8370d751386b1f1e2dd62",
+            "size": 11487273
+          },
+          {
+            "name": "pdfminer-six",
+            "version": "20260107",
+            "filename": "pdfminer_six-20260107-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/20/8b/28c4eaec9d6b036a52cb44720408f26b1a143ca9bce76cc19e8f5de00ab4/pdfminer_six-20260107-py3-none-any.whl",
+            "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
+            "size": 6592252
+          },
+          {
+            "name": "pdfplumber",
+            "version": "0.11.11",
+            "filename": "pdfplumber-0.11.11-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/25/27/0b40cb094fe566445fef76ff5c458b63031baf17c246b40b116d472ce2ac/pdfplumber-0.11.11-py3-none-any.whl",
+            "sha256": "81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
+            "size": 60456
+          },
+          {
+            "name": "pikepdf",
+            "version": "10.18.3",
+            "filename": "pikepdf-10.18.3-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/a1/e1/ebb34dcaf6f7c06b721769fe5bfe958e6b25ea418ab2b50704a2dd9d0e31/pikepdf-10.18.3-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "b791944e554640f704cb41b835e35eb2d75d75408c674867184051bbf627e0ff",
+            "size": 2517148
+          },
+          {
+            "name": "pillow",
+            "version": "13.0.0",
+            "filename": "pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/3b/bb/9e30e8ed18c20800ee327a12107d5249ad8dc444867b3adfcc21654e3c71/pillow-13.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d",
+            "size": 6519309
+          },
+          {
+            "name": "pycparser",
+            "version": "3.12",
+            "filename": "pycparser-3.12-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl",
+            "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+            "size": 62600
+          },
+          {
+            "name": "pyparsing",
+            "version": "3.3.3",
+            "filename": "pyparsing-3.3.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+            "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4",
+            "size": 126420
+          },
+          {
+            "name": "pypdf",
+            "version": "7.2.0",
+            "filename": "pypdf-7.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl",
+            "sha256": "5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1",
+            "size": 428449
+          },
+          {
+            "name": "pypdfium2",
+            "version": "5.15.2",
+            "filename": "pypdfium2-5.15.2-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/03/1f/7a18e64c50049dce8512239bcdb9f8469d0a0c352dd42ae85b6b01d143f8/pypdfium2-5.15.2-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+            "sha256": "dd46e93c0c3a73f6cea8489baff6d77a5d0759dd53fbbce0aeb49c91830176fc",
+            "size": 3887212
+          },
+          {
+            "name": "python-dateutil",
+            "version": "4.0.0",
+            "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+            "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+            "size": 92853
+          },
+          {
+            "name": "python-docx",
+            "version": "1.2.0",
+            "filename": "python_docx-1.2.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+            "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+            "size": 252987
+          },
+          {
+            "name": "python-pptx",
+            "version": "1.0.2",
+            "filename": "python_pptx-1.0.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl",
+            "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
+            "size": 472788
+          },
+          {
+            "name": "reportlab",
+            "version": "5.1.3",
+            "filename": "reportlab-5.1.3-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a7/83/2aad21e8b33e2a3e04e20cf2b3d59bbd5951fce9e35a7818618f0b0a65ae/reportlab-5.1.3-py3-none-any.whl",
+            "sha256": "1e2f6879aa1c62c329620f2658204a2bf48dd4203d03d2b221b43aa466deb372",
+            "size": 2017595
+          },
+          {
+            "name": "typing-extensions",
+            "version": "4.16.0",
+            "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+            "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+            "size": 45571
+          },
+          {
+            "name": "tzdata",
+            "version": "2026.6",
+            "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+            "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+            "size": 348210
+          },
+          {
+            "name": "xlsxwriter",
+            "version": "3.3.5",
+            "filename": "xlsxwriter-3.3.5-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
+            "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
+            "size": 192819
+          }
+        ]
+      }
+    }
+  },
+  "fonts": [
+    {
+      "kind": "file",
+      "file": "NotoSansSC-Regular.ttf",
+      "family": "Noto Sans SC",
+      "url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG9_FnYw.ttf",
+      "sha256": "450625c8d46ab3df97b7904ded955ec2746d17ec76740cb1e91d1ba63a0f89af",
+      "bytes": 10540644,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSansSC-Bold.ttf",
+      "family": "Noto Sans SC",
+      "url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaGzjCnYw.ttf",
+      "sha256": "0066a522a1ac007c1d72bc4fccb114f80ff7294641c78cead9715bd14d43b9ea",
+      "bytes": 10530408,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSerifSC-Regular.ttf",
+      "family": "Noto Serif SC",
+      "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7SCqyWv.ttf",
+      "sha256": "a513b97fa1503422d78ee1f40415db736926e2d0d8d99701bdcede8cf6f6058e",
+      "bytes": 14785412,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSerifSC-Bold.ttf",
+      "family": "Noto Serif SC",
+      "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7RlrCWv.ttf",
+      "sha256": "478964fe127eb4503248b057f675bbb26c67b2adf6a78643ff52549d28e0a3e9",
+      "bytes": 14784324,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "NotoSC-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt",
+      "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "bytes": 4388,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "tar.gz",
+      "archive": "liberation-fonts-ttf-2.1.5.tar.gz",
+      "family": "Liberation",
+      "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+      "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+      "bytes": 2385008,
+      "license": "OFL-1.1",
+      "extract": [
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf",
+          "to": "LiberationSans-Regular.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf",
+          "to": "LiberationSans-Bold.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSans-Italic.ttf",
+          "to": "LiberationSans-Italic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSans-BoldItalic.ttf",
+          "to": "LiberationSans-BoldItalic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSerif-Regular.ttf",
+          "to": "LiberationSerif-Regular.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSerif-Bold.ttf",
+          "to": "LiberationSerif-Bold.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSerif-Italic.ttf",
+          "to": "LiberationSerif-Italic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationSerif-BoldItalic.ttf",
+          "to": "LiberationSerif-BoldItalic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationMono-Regular.ttf",
+          "to": "LiberationMono-Regular.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationMono-Bold.ttf",
+          "to": "LiberationMono-Bold.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationMono-Italic.ttf",
+          "to": "LiberationMono-Italic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LiberationMono-BoldItalic.ttf",
+          "to": "LiberationMono-BoldItalic.ttf"
+        },
+        {
+          "from": "liberation-fonts-ttf-2.1.5/LICENSE",
+          "to": "Liberation-LICENSE.txt"
+        }
+      ]
+    }
+  ],
+  "shell": {
+    "name": "PortableGit",
+    "targets": {
+      "win-x64": {
+        "version": "2.56.1.2",
+        "release": "v2.56.1.windows.2",
+        "archive": "PortableGit-2.56.1.2-64-bit.7z.exe",
+        "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe",
+        "sha256": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391",
+        "bytes": 69576064
+      }
+    }
+  }
+}

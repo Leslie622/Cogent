@@ -52,6 +52,7 @@ import {
 } from './ComposerEntityNode'
 import { CommandSuggestionPanel } from './CommandSuggestionPanel'
 import { McpPromptArgumentsDialog } from './McpPromptArgumentsDialog'
+import { bindComposerInserter } from './insert-bus'
 import {
   buildCommandSuggestions,
   buildMcpPromptSuggestions,
@@ -229,6 +230,20 @@ function EditorControllerPlugin({
     editor.setEditable(!disabled)
   }, [editor, disabled])
 
+  useEffect(() => bindComposerInserter((entity) => {
+    if (!editor.isEditable()) return false
+    editor.update(() => {
+      const root = $getRoot()
+      let paragraph = root.getLastChild()
+      if (!$isParagraphNode(paragraph)) {
+        paragraph = $createParagraphNode()
+        root.append(paragraph)
+      }
+      if ($isParagraphNode(paragraph)) paragraph.append($createComposerEntityNode(entity), $createTextNode(' '))
+    })
+    return true
+  }), [editor, draftId])
+
   // 草稿切换、初载或发送清空时水合到 Lexical
   useEffect(() => {
     const draftSwitched = lastDraftIdRef.current !== draftId
@@ -400,7 +415,9 @@ function EditorControllerPlugin({
             kind: 'skill',
             name: payload.name,
             scope: payload.scope,
-            ...(payload.eco === true && { eco: true })
+            ...(payload.eco === true && { eco: true }),
+            ...(payload.pluginId !== undefined && { pluginId: payload.pluginId }),
+            ...(payload.ref !== undefined && { ref: payload.ref })
           }
 
           const entityNode = $createComposerEntityNode(entity)

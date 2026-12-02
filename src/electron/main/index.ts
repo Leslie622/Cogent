@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, shell, type WebContents } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
-import { resolveExistingBundledSkillsDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
+import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
+import { McpAppsSandbox } from './sandbox-protocol'
+import { RuntimeToolchainManager, resolveHostToolchainEnv } from './runtime-toolchain'
 import { HostManager } from './host/manager'
 import { refreshMcpAccessFile } from './host/mcp-access'
 import { resolveEngineNode } from './host/runtime'
@@ -57,6 +59,8 @@ const backdropSupported = supportsAcrylicBackdrop(process.platform, release(), h
 // cogent-sound:// 特权协议声明（registerSchemesAsPrivileged 只准 ready 前调）
 registerSoundScheme()
 registerBrowserScheme()
+// MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
+McpAppsSandbox.registerScheme()
 
 let mainWindow: BrowserWindow | null = null
 let host: HostManager | null = null
@@ -191,17 +195,31 @@ if (!app.requestSingleInstanceLock()) {
     // 引擎按"无 key"启动 —— 用户重输 key 后经 credentials:set 即时推送）
     const engineNodeBin = resolveEngineNode()
     const bundledSkillsDir = resolveExistingBundledSkillsDir() ?? undefined
+    const bundledPluginsDir = resolveExistingBundledPluginsDir() ?? undefined
+    // 托管工具链（插件座 §6.3）：随包资源根交给 Host 投影；清单损坏只记诊断不阻塞启动
+    const runtimeResourcesDir = resolveExistingRuntimeResourcesDir()
+    const runtimeToolchain = new RuntimeToolchainManager(storageRoot(), runtimeResourcesDir)
+    runtimeToolchain.pruneInactive()
+    const officeWorkerPath = resolveUnpackedMainEntry('office-worker.js')
+    const toolchainEnv = resolveHostToolchainEnv(runtimeResourcesDir, officeWorkerPath, runtimeToolchain.activeRoot)
     host = new HostManager({
       entryPath: resolveUnpackedMainEntry('host.js'),
       nodeBin: engineNodeBin,
+      // 壳侧进程环境追加工具链定位（HostManager 的 env 展开在 process.env 之上）
+      env: toolchainEnv,
       beforeSend: checkCurrentCaller,
       readCredentials: () => credentialStore.readAll(),
       readMcpCredentials: () => mcpCredentialStore.readAll(),
       ...(bundledSkillsDir !== undefined && { bundledSkillsDir }),
+      ...(bundledPluginsDir !== undefined && { bundledPluginsDir }),
       // HTTP 门默认开（阶段 3a 起：webview 页面消费者需要；loopback + 恒鉴权）
       enableHttpRpc: true
     })
-    registerIpc({ host, getWindow: () => mainWindow }, credentialStore)
+    // MCP Apps 沙箱：实例登记 + 协议源；资源只经 Main 向 Host 读取
+    const engineHost: HostManager = host
+    const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
+    mcpAppsSandbox.install()
+    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
     registerMcpIpc(host, mcpCredentialStore)
   // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）
   registerNotifyIpc({ getWindow: () => mainWindow })

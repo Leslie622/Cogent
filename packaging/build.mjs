@@ -27,6 +27,9 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Arch, Platform, build as electronBuilderBuild } from 'electron-builder'
 import { loadPackConfig, resolveSelectedProjects, validateProjectIcons } from './config-schema.mjs'
+import { auditOfficeBundle } from './office-audit.mjs'
+import { ensureOfficeNativeClosure } from './office-native.mjs'
+import { toolchainIdentity } from '../scripts/toolchain/identity.mjs'
 import {
   collectRuntimeClosure,
   scanMainExternalImports,
@@ -35,6 +38,7 @@ import {
 } from './runtime-closure.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..')
+const TOOLCHAIN_LOCK_ID = await toolchainIdentity(REPO_ROOT)
 const DEFAULT_CONFIG_PATH = join(REPO_ROOT, 'packaging', 'pack.config.json')
 
 function log(message) {
@@ -129,6 +133,11 @@ function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
   runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts', 'fetch-runtime.mjs'), '--platform', osName, '--arch', archName], {
     env
   })
+  const toolchainManifest = join(REPO_ROOT, 'resources/runtime/toolchain', key, 'runtime.json')
+  const prepared = existsSync(toolchainManifest) && JSON.parse(readFileSync(toolchainManifest, 'utf8')).lockId === TOOLCHAIN_LOCK_ID
+  if (!prepared) {
+    runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts/prepare-toolchain.mjs'), '--target', key, '--replace'], { env })
+  }
   return key
 }
 
@@ -186,6 +195,8 @@ function createBuilderConfig({
       filter: ['**/*']
     })
   }
+  if (runtimeDirKey) extraResources.push({ from: wslMode ? `resources/runtime/toolchain/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
+  extraResources.push({ from: wslMode ? 'resources/plugins' : join(REPO_ROOT, 'resources/plugins'), to: 'plugins', filter: ['**/*'] })
   const iconsSrc = wslMode ? 'icons' : iconDirAbs
   extraResources.push(
     { from: join(iconsSrc, 'tray.png'), to: 'icons/tray.png' },
@@ -295,6 +306,7 @@ function createBuilderConfig({
         targetPlatformKey,
         runtimePlatformDir: runtimeDirKey ?? undefined
       })
+      auditOfficeBundle(resourcesDir, targetPlatformKey)
     }
   }
   return builderConfig
@@ -349,6 +361,7 @@ function buildDebViaWsl({
   }
 
   const targetPlatformKey = `linux-${archName}`
+  const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
   const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
   const wslStageDir = join(stagingRoot, `wsl-${targetPlatformKey}`)
   const wslAppDir = join(wslStageDir, 'app')
@@ -361,7 +374,7 @@ function buildDebViaWsl({
     stagingNodeModulesDir: wslNodeModulesDir,
     rootPackageJson: rootPkg,
     projectConfig,
-    closure,
+    closure: targetClosure,
     targetPlatformKey
   })
 
@@ -371,6 +384,15 @@ function buildDebViaWsl({
       recursive: true
     })
   }
+  if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), join(wslStageDir, 'resources/runtime/toolchain', runtimeDirKey), { recursive: true })
+  cpSync(join(REPO_ROOT, 'resources/plugins'), join(wslStageDir, 'resources/plugins'), { recursive: true })
+  // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
+  mkdirSync(join(wslStageDir, 'packaging'), { recursive: true })
+  mkdirSync(join(wslStageDir, 'scripts/toolchain'), { recursive: true })
+  cpSync(join(REPO_ROOT, 'packaging/office-audit.mjs'), join(wslStageDir, 'packaging/office-audit.mjs'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git.mjs'), join(wslStageDir, 'scripts/toolchain/portable-git.mjs'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git-sources.lock.json'), join(wslStageDir, 'scripts/toolchain/portable-git-sources.lock.json'))
+  cpSync(join(REPO_ROOT, 'scripts/toolchain.lock.json'), join(wslStageDir, 'scripts/toolchain.lock.json'))
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
   if (existsSync(bundledSkillsSrc)) {
     cpSync(bundledSkillsSrc, join(wslStageDir, 'resources', 'skills'), { recursive: true })
@@ -422,12 +444,14 @@ function buildDebViaWsl({
     [
       `mkdir -p ${ws} ${cacheDir} ${shellQuote(outWsl)}`,
       `rsync -a --delete ${shellQuote(wslSrc + '/')} ${ws}/`,
-      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/linux/*.sh 2>/dev/null || true`,
+      `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/fallback-bin/* ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
+      `chmod 755 ${ws}/runtime-node_modules/@deepseek-ai/libreoffice-kit-${targetPlatformKey}-glibc/bin/dsoffice`,
       // ELF 魔数与可执行校验（借鉴 im-2.0/pack 9p 完整性门禁）
       `m=$(head -c 4 ${ws}/resources/runtime/${runtimeDirKey}/bin/node | od -An -tx1 | tr -d ' \\n')`,
       `test "$m" = "7f454c46" || { echo "WSL 同步后的 node ELF 魔数校验失败"; exit 1; }`,
       `if [ ! -x ${cacheDir}/node_modules/.bin/electron-builder ]; then npm --prefix ${cacheDir} install --no-save electron-builder@${readInstalledBuilderVersion()} electron@${electronVersion}; fi`,
       `cd ${ws}/app && ${cacheDir}/node_modules/.bin/electron-builder --linux ${config.targets.linux.formats.join(' ')} --${archName} --config ../builder.config.json`,
+      `for r in ${ws}/out-deb/linux*unpacked/resources; do ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/packaging/office-audit.mjs "$r" ${targetPlatformKey}; done`,
       `cp -f ${ws}/out-deb/*.deb ${shellQuote(outWsl + '/')}`
     ].join(' && ')
   )
@@ -486,7 +510,7 @@ async function main() {
     }
 
     const detectedExternal = scanMainExternalImports(join(REPO_ROOT, 'out', 'main'))
-    const requiredRoots = [...new Set([...detectedExternal, ...config.packaging.extraExternalRoots])].sort()
+    const requiredRoots = [...new Set([...detectedExternal, '@deepseek-ai/libreoffice-kit', ...config.packaging.extraExternalRoots])].sort()
     log(`主/引擎 external 根依赖 (${requiredRoots.length}): ${requiredRoots.join(', ')}`)
 
     const closure = collectRuntimeClosure({
@@ -502,6 +526,7 @@ async function main() {
       }
       for (const archName of config.targets.windows.arch) {
         const targetPlatformKey = `win32-${archName}`
+        const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
         const runtimeDirKey = ensureRuntimeForTarget('win32', archName, config.mirrors.nodeDist)
         const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
         const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
@@ -511,7 +536,7 @@ async function main() {
           stagingNodeModulesDir,
           rootPackageJson: rootPkg,
           projectConfig,
-          closure,
+          closure: targetClosure,
           targetPlatformKey
         })
 
@@ -551,6 +576,7 @@ async function main() {
       for (const archName of config.targets.linux.arch) {
         if (process.platform === 'linux') {
           const targetPlatformKey = `linux-${archName}`
+          const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
           const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
           const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
           const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
@@ -560,7 +586,7 @@ async function main() {
             stagingNodeModulesDir,
             rootPackageJson: rootPkg,
             projectConfig,
-            closure,
+            closure: targetClosure,
             targetPlatformKey
           })
           const formats = opts.dirOnly ? ['dir'] : config.targets.linux.formats

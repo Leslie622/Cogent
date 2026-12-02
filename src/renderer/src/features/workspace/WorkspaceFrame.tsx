@@ -8,6 +8,8 @@ import { useHomeStore } from '@/stores/home'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore, EMPTY_WORKSPACE } from '@/stores/workspace'
 import { useWorkspaceRuntime } from './runtime'
+import { usePluginStore } from '@/stores/plugins'
+import { useProjectStore } from '@/stores/project'
 import { workspaceWidth } from './layout'
 import { WorkspaceSurface } from './WorkspaceSurface'
 import { WORKSPACE_PANE, writeShellPane } from '@/features/shell/shell-panes'
@@ -29,6 +31,12 @@ export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, wor
   const sessions = useChatStore(s => s.sessions)
   const scopeId = session.kind === 'chat' ? session.chatId : 'draft:' + (session.draftId ?? 'default')
   const projectId = session.kind === 'new' ? session.projectId : sessions.find(s => s.id === session.chatId)?.projectId
+  const projectCwd = useProjectStore(state => state.projects.find(project => project.id === projectId)?.cwds[0])
+  useEffect(() => {
+    const load = (): void => { void usePluginStore.getState().load(scopeId, { projectId, cwd: projectCwd }) }
+    load()
+    return window.cogent.onEngineEvent(event => { if (event.method === 'plugins.changed' || event.method === 'files.invalidated') load() })
+  }, [scopeId, projectId, projectCwd])
   const scope = useWorkspaceStore(s => s.scopes[s.activeScopeId] ?? EMPTY_WORKSPACE)
   const temporarilyCollapsed = useWorkspaceStore(s => s.autoCollapsed)
   const heldCount = useWorkspaceRuntime(s => Object.keys(s.held).length)

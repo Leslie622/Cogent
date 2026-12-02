@@ -24,6 +24,7 @@ it.skipIf(platformDir === undefined)('只在本机锁定版本的运行时、许
   mkdirSync(join(root, 'scripts'))
   mkdirSync(join(destination, 'bin'), { recursive: true })
   copyFileSync(resolve('scripts/fetch-runtime.mjs'), script)
+  copyFileSync(resolve('scripts/toolchain.lock.json'), join(root, 'scripts', 'toolchain.lock.json'))
   writeFileSync(bin, 'binary', { mode: 0o755 })
 
   const requests: string[] = []

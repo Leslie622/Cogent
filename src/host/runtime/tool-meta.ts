@@ -7,18 +7,15 @@
  * 唯一 kind 源。静态表而非活工具实例的原因：历史回查投影（toChatMessages）
  * 在未装配内核的惰性会话上也要用（那时没有工具实例可查）。
  *
- * 命名映射：v1 旧转录的 glob → pi find；bash 在 Windows 由
- * powershell 替代（无 Git Bash 的 win 机不再依赖系统 bash）。
- * glob 名保留为历史条目 —— v1 旧转录里有它的 toolCall 块。
+ * 命名映射：v1 旧转录的 glob → pi find；默认执行工具跨平台统一 Bash。
+ * glob 与 powershell 名保留为历史条目，供旧转录投影。
  */
-import { platform } from 'node:os'
 import {
   createBashTool,
   createEditTool,
   createFindTool,
   createGrepTool,
   createLsTool,
-  createPowerShellTool,
   createReadTool,
   createWriteTool
 } from '@earendil-works/pi-coding-agent'
@@ -28,13 +25,12 @@ import { attachmentToolDeclaration } from './read-attachment'
 import { outputToolDeclaration } from './outputs/tool'
 import { skillToolDeclaration, summarizeSkillArgs } from './skill-tool'
 
-/** 当前平台的 shell 工具名（allowlist 与元数据表共用） */
-export const SHELL_TOOL_NAME = platform() === 'win32' ? 'powershell' : 'bash'
+/** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
+export const SHELL_TOOL_NAME = 'bash'
 
 /**
  * 会话工具集（pi 内置 8 选 7）：createAgentSession 的 tools allowlist ——
- * 显式列表替换 pi 默认（read/bash/edit/write），保证平台差异只体现在
- * shell 一项上，其余六件跨平台同形。
+ * 显式列表替换 pi 默认（read/bash/edit/write），七件跨平台同形。
  */
 export const COGENT_TOOL_NAMES: string[] = [
   'read',
@@ -53,12 +49,20 @@ export const COGENT_TOOL_NAMES: string[] = [
  * `mcp__*` 通配放行全部 server 工具；资源三件（pi extensions/mcp/resources
  * 按带资源 server 的 exposure 注册）单独列名 —— 它们不带 mcp__ 前缀。
  */
+/** 办公生产运行时三工具名（Host OfficeRuntimeOwner 唯一调用通道） */
+export const OFFICE_TOOL_NAMES = ['office_convert', 'office_render', 'office_recalculate'] as const
+
 export const MCP_TOOL_ALLOWLIST: string[] = [
   'mcp__*',
   'tool_search',
   'list_mcp_resources',
   'list_mcp_resource_templates',
-  'read_mcp_resource'
+  'read_mcp_resource',
+  // MCP Apps 页面工具（插件座 §5.4）：握手 tools/list 登记后由 SessionManager 延迟 registerTool；
+  // 创建会话时只放行白名单，不预注册（未登记即调用会被 pi 工具查找直接拒绝）
+  'app__*',
+  // 办公生产三工具（插件座 §6.2 路径 A）：白名单先放行，技能加载后 pi.registerTool 延迟注册
+  ...OFFICE_TOOL_NAMES
 ]
 
 /** JSON.stringify 的摘要素写：参数对象 → `k1, k2=v2` 一行（值截断防长路径刷屏） */
@@ -93,6 +97,12 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   list_mcp_resources: { kind: 'read', summarize: (a) => summarizeArgs('list_mcp_resources', a) },
   list_mcp_resource_templates: { kind: 'read', summarize: (a) => summarizeArgs('list_mcp_resource_templates', a) },
   read_mcp_resource: { kind: 'read', summarize: (a) => summarizeArgs('read_mcp_resource', a) },
+  // 办公生产三工具（插件座 §6.2）：均只读已授权输入；render 返回 PNG（受像素/字节上限与决定 38
+  // 识图模态校验），convert / recalculate 只写 Host 私有临时输出目录、不改写工作区文件 → read 档
+  //（计划模式可用；把临时产物写入工作区目标路径仍走既有写/执行审批）
+  office_convert: { kind: 'read', summarize: (a) => summarizeArgs('office_convert', a) },
+  office_render: { kind: 'read', summarize: (a) => summarizeArgs('office_render', a) },
+  office_recalculate: { kind: 'read', summarize: (a) => summarizeArgs('office_recalculate', a) },
   // 交互座（4c）：会话内交互工具，无文件/进程副作用 → read 档（审批链放行，
   // plan 档可用 —— 清单维护/澄清提问/方案提交正是 plan 工作流的组成；挂起
   // 交互的"审批"是工具自身的面板，不走工具执行审批）
@@ -116,6 +126,11 @@ export function toolMeta(name: string): { kind: ToolKind; summarize: (args: unkn
   if (name.startsWith('mcp__')) {
     return { kind: 'exec', summarize: (a) => summarizeArgs(name, a) }
   }
+  // MCP Apps 页面工具：保守按 exec 档起步，彻底切断未知页面工具落入 read 兜底放行的路径；
+  // 真实分级由 SessionManager.decideApproval 查活实例元信息后决定（§5.4）
+  if (name.startsWith('app__')) {
+    return { kind: 'exec', summarize: (a) => summarizeArgs(name, a) }
+  }
   return TOOL_METAS[name]
 }
 
@@ -126,10 +141,7 @@ export function toolMeta(name: string): { kind: ToolKind; summarize: (args: unkn
  * 声明对象不嵌 cwd（cwd 只进执行闭包），无需传根。
  */
 export function toolDeclarations(): Array<{ name: string; description: string; parameters: unknown }> {
-  const tools =
-    platform() === 'win32'
-      ? [createReadTool(''), createPowerShellTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
-      : [createReadTool(''), createBashTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
+  const tools = [createReadTool(''), createBashTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
   return [
     ...tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
     ...interactToolDeclarations(),

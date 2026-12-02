@@ -66,6 +66,12 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     label: '会话 · run 完成',
     explain: '引擎循环收尾：最终回复已经过 run.completed 事件送回聊天界面。此处复用同 run 最后一轮的终态消息展示完整回复；记录信息是本次运行各轮次的总账（tokens/成本/耗时）。',
   },
+  'run.configured': {
+    icon: IconTool,
+    layer: 'session',
+    label: '会话 · 生效配置',
+    explain: '模型与思考档位已应用；这里记录实际生效的力度，受理时的请求力度保留在 run 开始条目。',
+  },
   'run.failed': {
     icon: IconCircleX,
     layer: 'session',
@@ -132,6 +138,11 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     label: '审批 · 裁决',
     explain: '审批判定落地：可能是档位/计划开关/工作区规则的自动裁决（放行也留痕），也可能是你对面板的点击，或停止/收尾的中止。read 类不经审批域，不产生审批条目。',
   },
+  'mcpApps.opened': { icon: IconTool, layer: 'tool', label: '面板 · 打开', explain: '创建了新的标准 MCP App 实例，仅记录来源与代次。' },
+  'mcpApps.closed': { icon: IconTool, layer: 'tool', label: '面板 · 关闭', explain: '面板关闭或失效，工具和文件授权随之撤销。' },
+  'mcpApps.toolCall': { icon: IconTool, layer: 'tool', label: '面板 · 服务工具', explain: '面板通过审批链调用所属服务工具，不记录文档或选区正文。' },
+  'mcpApps.pageToolCall': { icon: IconTool, layer: 'tool', label: '面板 · 页面工具', explain: '模型调用活页面工具，执行前复核实例、代次与原生识图能力。' },
+  'document.imported': { icon: IconTool, layer: 'tool', label: '文档 · 副本导入', explain: '用户显式导入的工作区副本，保留原件并纳入改动追踪。' },
   'skill.loaded': {
     icon: IconBook,
     layer: 'tool',

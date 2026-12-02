@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { IconLoader2 } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -362,8 +363,8 @@ export function McpServerDialog({
                 </Select>
               </div>
               <Collapsible>
-                <CollapsibleTrigger render={<Button variant="disclosure" size="xs" />}>高级选项</CollapsibleTrigger>
-                <CollapsibleContent className="flex flex-col gap-4 pt-4">
+                <CollapsibleTrigger render={<SettingsAction />}>高级选项</CollapsibleTrigger>
+                <CollapsibleContent variant="settings" className="flex flex-col gap-4 pt-4">
                   <label className="flex flex-col gap-1.5">请求超时（秒）<Input aria-label="请求超时（秒）" inputMode="decimal" value={timeout} onChange={(event) => setTimeoutValue(event.target.value)} placeholder="60" /></label>
                   {type === 'stdio' ? <>
                     <label className="flex flex-col gap-1.5">工作目录<Input aria-label="工作目录" value={cwd} onChange={(event) => setCwd(event.target.value)} placeholder="${workspaceFolder}" /></label>
@@ -398,13 +399,13 @@ export function McpServerDialog({
         {probeResult !== null && <p role="status" className="text-sm text-muted-foreground">{probeResult}</p>}
 
         <DialogFooter>
-          <Button variant="outline" disabled={pending !== null} aria-busy={pending === 'probe'} onClick={() => void probe()}>
+          <SettingsAction disabled={pending !== null} aria-busy={pending === 'probe'} onClick={() => void probe()}>
             {pending === 'probe' && <IconLoader2 className="size-4 animate-spin" aria-hidden />}
             {pending === 'probe' ? '测试中…' : '测试连接'}
-          </Button>
-          <Button variant="ghost" size="default" disabled={pending !== null} onClick={onClose}>
+          </SettingsAction>
+          <SettingsAction disabled={pending !== null} onClick={onClose}>
             取消
-          </Button>
+          </SettingsAction>
           <Button size="default" disabled={pending !== null} aria-busy={pending === 'save'} onClick={() => void save()}>
             {pending === 'save' && <IconLoader2 className="size-4 animate-spin" aria-hidden />}
             {pending === 'save' ? '保存中…' : '保存'}

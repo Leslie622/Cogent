@@ -51,20 +51,27 @@ export async function parseInWorker(request: ParseRequest, signal?: AbortSignal)
       // PDF/Office 库的诊断绝不能混进 Host stdout 的 JSON-RPC 帧。
       worker.stdout.on('data', (data: Buffer) => process.stderr.write(data))
       worker.stderr.on('data', (data: Buffer) => process.stderr.write(data))
+      let settled = false
+      let reply: { result?: ParsedAttachment; error?: string } | undefined
       const finish = (error?: Error, result?: ParsedAttachment): void => {
+        if (settled) return
+        settled = true
         clearTimeout(timer); signal?.removeEventListener('abort', abort)
-        worker.removeAllListeners(); void worker.terminate()
-        if (error !== undefined) reject(error)
-        else resolve(result!)
+        worker.removeAllListeners()
+        // 终态和取消都等执行单元退出再释放配额；成功时不在 native canvas 清理中强制打断线程。
+        void worker.terminate().then(() => { if (error !== undefined) reject(error); else resolve(result!) }, reject)
       }
       const abort = (): void => finish(new Error('附件读取已取消'))
       const timer = setTimeout(() => finish(new Error('附件解析超过 30 秒，已终止；可缩小文件或改用文档分析工具')), 30_000)
       signal?.addEventListener('abort', abort, { once: true })
       worker.once('error', (error: Error) => finish(error))
-      worker.once('exit', (code) => finish(new Error(`附件解析进程退出（${code}）`)))
+      worker.once('exit', (code) => {
+        if (code !== 0 || reply === undefined) finish(new Error(`附件解析进程退出（${code}）`))
+        else if (reply.error !== undefined) finish(new Error(reply.error))
+        else finish(undefined, reply.result)
+      })
       worker.once('message', (value: { result?: ParsedAttachment; error?: string }) => {
-        if (value.error !== undefined) finish(new Error(value.error))
-        else finish(undefined, value.result)
+        reply = value
       })
     })
   } finally { releaseParser() }

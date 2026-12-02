@@ -32,8 +32,8 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
              ├─ content-sidebar   240–360px 像素宽，可折至 0
              ├─ content-main → WorkspaceFrame（常驻，home 主内容；tasks / plugins 占位）
              └─ WorkspaceSurface（portal 到静止白卡，右侧绝对定位，不含标签头）
-设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页；纵向只占应用头以下：
-      中心下移 16px、限高 100% − 48 − 32，最高的长弹窗右上角关闭钮不压进头部拖拽区）
+设置弹窗（Dialog portal 到 body，盖在整壳之上；底层 content 保持首页；纵向上下对称留白 48px：
+      中心严格 50%、限高 100% − 96，最高的长弹窗顶边贴应用头下沿，右上角关闭钮不压进头部拖拽区；短弹窗严格居中）
 ```
 
 - header 的三个区块宽度与下方各列同源（`shell-panes.ts` 内联写入），边缘重合：侧栏块 = 图标栏 + 内容卡左边框 + 会话侧栏 + 把手，
@@ -218,6 +218,14 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 ## 设置页与通用组件
 
 设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题、圆角和行分隔线的组卡，`SettingsRow` 左文右控件。
+插件页头只保留标题和作用域工具行；已安装区在上，内置插件在下。三页能力列表无外框、无行间分割线、行内左右零内距，
+图标与分组标题对齐；名称与简短状态／描述两行排列，组头动作与行尾控件在窄窗换行。搜索框右对齐、256px 限宽，
+作用域分隔线两侧各留16px。三页复用 40px 彩色 `CapabilityIcon`，
+办公四类依次蓝／红／橙／绿，技能创建器为紫色；深色保持原色。素材见[设计素材库](../resources/design-assets/README.md)。
+行内与工具栏次操作统一 `SettingsAction`（`Button settings-ghost`）：32px 图标正方形或同高正文文字钮，
+动作间距8px、开关与动作组16px；悬停／键盘聚焦用前景色10%软底、深色15%，新建与保存保留主按钮。
+设置里的折叠共用 `CollapsibleContent settings`：只过渡裁剪高度，箭头旋转，内容不淡入；展开用全局时长的2倍与 ease-in-out，
+收起保留全局时长与 ease-out，关闭过渡或减少动画时立即切换。插件／MCP 详情与行左沿对齐，不按图标预留缩进。
 左栏按「基础设置」「Agent 能力」分组，顶部放搜索；分区项为 `text-sm`。搜索结果整行可点，标记继承文字色。交互和保活见[设置](模块/设置页.md)。
 设置以模态 Dialog 呈现（`features/settings/SettingsDialog.tsx`，`view === 'settings'` 时由 `AppShell` 挂载）：
 `sm:max-w-5xl` 实色 `bg-popover` 本体、高 `min(42rem, 100%-2rem)`、`p-0`，内为
@@ -234,8 +242,8 @@ Windows Acrylic 下 body 始终透明，弹窗打开时对 `.shell-panes` 源内
 | 界面色与字体 | 缩略 RadioGroupCard 随明暗，列宽 ≥36rem 时六列，否则三列。字体 Dialog 依次为语言 Tabs、当前字体、搜索、列表与双语预览，打开聚焦英文页签。强调色用棋盘色块、等宽 HEX 与恢复钮。[色板](技术笔记/强调色选择.md) |
 | 常规与通知 | 短 Select 与音量、音调滑杆用 `w-40`。快捷键用 KbdGroup 和弱色加号，键帽有描边。提示音行显示内置或截断文件名，用选择、试听、恢复动作。滑杆右侧各有独立恢复钮，默认时禁用 |
 | 存储 | `h-4 rounded-sm` 分类条按字节分配，空根时收起；分类条、图例与明细样式见 `storage-view.ts`。明细用 200ms 导航折叠；路径等宽、可复制 |
-| 模型 | 主从卡同页头列位。左栏 176–320px、默认 208px、折叠 48px，清单和图标层在 200ms 裁剪时交叉淡出，隐藏层 inert。左右各自滚动。右侧测试/编辑/删除用 sm，悬停或聚焦时显现，测试时常显 |
-| MCP 与技能 | ScopeMenu、计数与搜索同组，已安装组提供刷新、导入、新建。MCP 弹窗用表单/JSON Tabs，技能编辑含名称、说明与等宽正文，校验错误留弹窗。文件诊断单列组卡，空态为虚线卡 |
+| 模型 | 主从卡同页头列位。左栏 176–320px、默认 208px、折叠 48px，清单和图标层在 200ms 裁剪时交叉淡出，隐藏层 inert。左右各自滚动。右侧测试/编辑/删除用 SettingsAction，悬停或聚焦时显现，测试时常显 |
+| MCP 与技能 | ScopeMenu、计数与限宽搜索同组，已安装组提供刷新、导入、新建。MCP 工具以浅底块排列，名称与说明都用正文阶、长说明预览两行；「查看参数」打开独立 Dialog 查看完整说明与 JSON，列表内容不移动。徽标和原始 JSON 用小字阶；资源分组、诊断键值对齐。编辑弹窗保留表单与校验，空态为虚线卡 |
 | 图标与 Tooltip | 首选 Tabler，选中用对应 Filled。ProviderLogo 从 `@lobehub/icons` 导入，尺寸用组件变量。通用提示走 Hint，富交互用 Tooltip 原语；箭头无指针命中，键帽用淡边框 |
 
 ## 消息流的视觉配方
@@ -323,6 +331,15 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 收起后不再溢出的列表不预留滚动条槽。已有轨道的占位不随滑块透明度变化。
 需要防止居中列横跳的设置页和消息视口仍显式保留稳定槽。
 
+设置侧栏用浮层滚动条（`ui/overlay-scroll-area`）：原生条 `[scrollbar-width:none]` 隐藏不占位，滑块叠在内容右缘，
+长度按 scrollHeight 取比例、可拖拽；视觉与经典条同款（轨道 13px、可见 5px、黑 18% / hover 30%），
+显隐同样走 `data-scrolling`（标记在视口上，外壳 `:has(> [data-scrolling])` 取）。与经典条有意不同：
+静止时透明且 `pointer-events: none`，移入不显形、不可抓；滚动中的 600ms 窗口内显形、可拖拽，显形时移入挂
+`data-hover` 保活（`data-scrolling` 到期不消失），移出后延时同 600ms 再摘；抓住时挂 `data-dragging`，停手不打断拖拽。
+滑块盒 13px 用 4px 透明 border + padding-box 裁切，命中区整条 13px。与 tabs / 面包屑 / 模型页的
+彻底隐藏不同：那是不要滚动条，这是要滚动提示和可抓滑块、只是不要轨道宽度。
+滑块位置不用 CSS `animation-timeline: scroll()`，原因同 `lib/scroll-fade.ts` 头注。
+
 `scrollbar-width/color` 非 auto 会让 Chromium 绕过 webkit 定制；会话列表有意使用这条原生路径，
 其余沿用定制样式的容器不要随意加 scrollbar-thin。message-scroller 视口已按 data-slot 恢复 auto，code-block 同理。
 
@@ -332,7 +349,7 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 | --- | --- |
 | Tailwind 合并 | 带变体的类同变体覆写：`px-2 has-[>svg]:px-2`；裸类压不住组件变体 |
 | Dialog 宽度 | 默认 `sm:max-w-sm`；扩大须同写 `sm:max-w-*`，裸 max-w 在桌面不生效 |
-| 长 Dialog | 本体 `max-h-[calc(100%-2rem)]` + flex；中段 `min-h-0 flex-1 overflow-y-auto -mx-4 px-4`，头尾在外 |
+| 长 Dialog | 本体沿用 `max-h-[calc(100%-6rem)]` 并设 `overflow-hidden`；头尾 `shrink-0`，仅中段 `min-h-0 flex-1 overflow-y-auto -mx-4 px-4` 滚动与渐隐。技能查看正文用 readOnly，保持可选中复制和正常对比度 |
 | Base UI 触发器 | 使用 `render={<Button/>}`，不使用 Radix 的 asChild；复合触发器的内容放外层 children |
 | Portal 事件 | React 沿组件树冒泡；下拉/风险窗内容层各自 stopPropagation，trigger 只能保护自身 |
 | Select 窄触发器 | `w-[var(--anchor-width,fit-content)] min-w-0`；不写代际相关的固定宽度补偿 |

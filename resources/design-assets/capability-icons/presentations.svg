@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <defs><linearGradient id="sheet" x1="13" y1="6" x2="37" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#FFB546"/><stop offset="1" stop-color="#F18A16"/></linearGradient></defs>
+  <rect width="48" height="48" rx="13" fill="#FFF3DF"/>
+  <path d="M15 6h13l10 10v22a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z" fill="url(#sheet)"/>
+  <path d="M28 6v7a3 3 0 0 0 3 3h7" fill="#FFDBA2"/>
+  <rect x="16" y="21" width="17" height="11" rx="1.5" stroke="white" stroke-width="2"/>
+  <path d="M24.5 32v4m-4 1 4-2 4 2m-8-9 3-3 3 2 3-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

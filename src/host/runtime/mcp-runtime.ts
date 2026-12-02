@@ -7,23 +7,46 @@ import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, statSy
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import {
   createMcpToolName, McpAuthRequiredError, McpClient, McpError,
-  type AuthProvider, type CallToolResult, type McpTransport, type Resource,
+  type AuthProvider, type CallToolResult, type McpClientOptions, type McpTransport, type Resource,
   type ResourceTemplate, type Tool
 } from '@earendil-works/pi-mcp'
 import type {
   McpExposure, McpListResult, McpPromptInfo, McpResourceInfo, McpResourceTemplateInfo,
   McpScope, McpServerDef, McpServerRuntimeStatus, McpToolInfo
 } from '../../protocol'
+import { MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
 import { McpConfigStore, type CogentMcpEntry } from './mcp-config'
-import { dependsOnProject, expandMcpValue, MCP_SENSITIVE_ENV, resolveMcpEnvironment } from './mcp-env'
+import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime } from './mcp-env'
 import { closeMcpTransport, createMcpTransport, type McpTransportOptions } from './mcp-transports'
 
 export type McpRuntimeScope = McpScope
 export type McpRuntimeStatus = McpServerRuntimeStatus
-export interface McpRuntimeTool extends McpToolInfo { serverName: string; outputSchema?: Record<string, unknown>; serverDescription?: string }
+/** MCP Apps 2026-01-26：工具声明的 UI 资源与可见性（缺省 [model, app]；兼容 _meta["ui/resourceUri"] 写法） */
+export type McpToolVisibility = 'model' | 'app'
+export interface McpToolUi { resourceUri?: string; visibility: McpToolVisibility[] }
+export interface McpRuntimeTool extends McpToolInfo { serverName: string; outputSchema?: Record<string, unknown>; serverDescription?: string; ui?: McpToolUi }
 export interface McpCallContext { sessionId?: string; signal?: AbortSignal }
+/** 页面→服务 tools/call 由 Host 权威注入的 _meta（MCP Apps：progressToken 由调用方按需附） */
+export interface McpCallMeta { _meta?: Record<string, unknown>; progressToken?: string | number }
+/** 受控 resources/read 边界：明确 MIME 白名单与单次解码总量上限（超限整次拒绝、不截断） */
+export interface McpReadResourceBoundary { allowedMimeTypes?: readonly string[]; maxBytes: number }
+
+/** 从 pi-mcp Tool 的 _meta 解析 UI 描述；visibility 缺省 model+app，未知值丢弃，空集视为 app-only */
+export function toolUiOf(tool: Pick<Tool, '_meta'>): McpToolUi | undefined {
+  const meta = tool._meta
+  if (meta === undefined || typeof meta !== 'object') return undefined
+  const ui = meta.ui
+  const legacy = typeof meta['ui/resourceUri'] === 'string' ? meta['ui/resourceUri'] : undefined
+  if (ui === undefined && legacy === undefined) return undefined
+  const record = typeof ui === 'object' && ui !== null ? (ui as Record<string, unknown>) : {}
+  const resourceUri = typeof record.resourceUri === 'string' ? record.resourceUri : legacy
+  const rawVisibility = Array.isArray(record.visibility) ? record.visibility.filter((v): v is McpToolVisibility => v === 'model' || v === 'app') : undefined
+  const visibility: McpToolVisibility[] = rawVisibility ?? ['model', 'app']
+  return { ...(resourceUri !== undefined && resourceUri.length > 0 && { resourceUri }), visibility }
+}
 
 export interface McpRuntimeOptions {
   config: McpConfigStore
@@ -91,28 +114,9 @@ function connectionIdentity(def: McpServerDef): Record<string, unknown> {
   return connection
 }
 
-/** 提取最外层占位符；默认值可含字面量 ${...}，不能把它再次当变量求值。 */
-function templateTokens(value: string): string[] {
-  const tokens: string[] = []
-  let offset = 0
-  while (offset < value.length) {
-    const start = value.indexOf('${', offset)
-    if (start < 0) break
-    let depth = 1; let end = start + 2
-    for (; end < value.length; end++) {
-      if (value[end] === '$' && value[end + 1] === '{') { depth++; end++ }
-      else if (value[end] === '}' && --depth === 0) break
-    }
-    tokens.push(value.slice(start, end + 1)); offset = end + 1
-  }
-  return tokens
-}
-
-/** 只列出真正展开的连接字段；描述、未知扩展与默认值中的字面量不构成凭据依赖。 */
-function transportFields(def: McpServerDef): string[] {
-  return def.type === 'stdio'
-    ? [def.command, ...(def.args ?? []), ...(def.cwd === undefined ? [] : [def.cwd]), ...Object.values(def.env ?? {})]
-    : [def.url, ...Object.values(def.headers ?? {}), ...(def.oauth?.clientSecret === undefined ? [] : [def.oauth.clientSecret])]
+/** 连接瞬间统一解析（唯一入口）：按来源分流变量展开并直接产出脱敏值。 */
+function resolveEntry(entry: CogentMcpEntry, scope: McpRuntimeScope): ReturnType<typeof resolveMcpEntryForRuntime> {
+  return resolveMcpEntryForRuntime(entry.config, contextForEntry(entry, scope.cwd))
 }
 
 function redact(value: string, secrets: readonly string[]): string {
@@ -241,22 +245,12 @@ export class McpRuntimeManager {
   private async connect(record: PoolEntry): Promise<void> {
     const started = performance.now()
     try {
-      const def = resolveMcpEnvironment(record.entry.config, { projectDir: record.scope.cwd })
-      const sensitive: string[] = []
-      const source = record.entry.config
-      for (const token of transportFields(source).flatMap(templateTokens)) {
-        // 环境占位符不一定使用 *_TOKEN 名；诊断脱敏必须覆盖所有展开值。
-        sensitive.push(expandMcpValue(token, { projectDir: record.scope.cwd }))
-      }
+      const { def, secrets } = resolveEntry(record.entry, record.scope)
       if (def.type === 'stdio') {
-        for (const [name, value] of Object.entries(def.env ?? {})) if (MCP_SENSITIVE_ENV.test(name)) sensitive.push(value)
-        // 全局共享 server 的缺省工作目录固定，不能偷偷绑定首个使用它的项目。
+        // 全局共享 server 的缺省工作目录固定，不能偷偷绑定首个使用它的项目（插件来源缺省已是包根）。
         def.cwd ??= homedir()
-      } else {
-        sensitive.push(...Object.values(def.headers ?? {}))
-        if (def.oauth?.clientSecret !== undefined) sensitive.push(def.oauth.clientSecret)
       }
-      record.secrets = [...new Set(sensitive.filter((value) => value.length > 0))].sort((a, b) => b.length - a.length)
+      record.secrets = [...new Set(secrets.filter((value) => value.length > 0))].sort((a, b) => b.length - a.length)
       const transportOptions: McpTransportOptions = {
         authProvider: def.type === 'stdio' ? undefined : this.options.authProvider?.({ ...record.entry, config: def }, record.key.startsWith('global:') ? {} : record.scope),
         onStderr: (text) => {
@@ -270,7 +264,13 @@ export class McpRuntimeManager {
       const project = record.key.startsWith('project:') && record.scope.cwd !== undefined
       const client = new McpClient({
         name: 'Cogent', version: '0.1.0', requestTimeoutMs: (def.timeout ?? 60) * 1000,
-        capabilities: { ...(this.options.onElicitation === undefined ? {} : { elicitation: { form: {}, url: {} } }), ...(project ? { roots: { listChanged: false } } : {}) },
+        // MCP Apps 能力宣告（标准 extensions["io.modelcontextprotocol.ui"]）+ 产品扩展能力位；pi-mcp 原样透传 capabilities
+        capabilities: {
+          ...(this.options.onElicitation === undefined ? {} : { elicitation: { form: {}, url: {} } }),
+          ...(project ? { roots: { listChanged: false } } : {}),
+          ...({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } } as McpClientOptions['capabilities']),
+          ...({ experimental: { 'com.cogent/instanceId': {}, 'com.cogent/office-runtime': {} } } as McpClientOptions['capabilities'])
+        },
         roots: project ? [{ uri: pathToFileURL(actualPath(record.scope.cwd!)).href }] : []
       })
       record.client = client; record.transport = transport
@@ -348,7 +348,8 @@ export class McpRuntimeManager {
         return {
           name: tool.name, qualifiedName, serverName: record.entry.name, description: tool.description,
           inputSchema: tool.inputSchema, annotations: tool.annotations, outputSchema: tool.outputSchema,
-          effectiveExposure: exposureOf(record.entry.config, tool.name)
+          effectiveExposure: exposureOf(record.entry.config, tool.name),
+          ...(toolUiOf(tool) !== undefined && { ui: toolUiOf(tool) })
         }
       })
       if (this.isCurrent(record)) record.tools = projected
@@ -427,8 +428,7 @@ export class McpRuntimeManager {
   private oauthAuthorized(entry: CogentMcpEntry, scope: McpRuntimeScope): boolean {
     if (entry.config.type === 'stdio' || this.options.oauthAuthorized === undefined) return false
     try {
-      const def = resolveMcpEnvironment(entry.config, { projectDir: scope.cwd })
-      return this.options.oauthAuthorized(def, this.key(entry, scope).startsWith('global:') ? {} : scope)
+      return this.options.oauthAuthorized(resolveEntry(entry, scope).def, this.key(entry, scope).startsWith('global:') ? {} : scope)
     } catch {
       // 缺失环境变量等连接诊断由 connect 发布，列表读取不因状态投影失败。
       return false
@@ -477,6 +477,21 @@ export class McpRuntimeManager {
     }
     await this.scopeWork.get(scopeId(scope))
     await this.ensureScope(scope)
+  }
+
+  /**
+   * 插件升级/卸载排空（§4.3 Graceful Drain）：立即关闭该插件（或其旧 storageKey）关联的全部连接，
+   * 拦截新调用；旧子进程按 transport 预算回收，后续 ensureScope 按新配置重建。
+   */
+  async drainPlugin(pluginId: string, oldStorageKey?: string): Promise<void> {
+    const matches = [...this.pool.values()].filter((record) =>
+      record.entry.plugin?.pluginId === pluginId && (oldStorageKey === undefined || record.entry.pluginStorageKey === oldStorageKey)
+    )
+    for (const record of matches) {
+      await this.close(record)
+      if (this.pool.get(record.key) === record) this.pool.delete(record.key)
+      for (const view of this.scopes.values()) view.keys = view.keys.filter((key) => key !== record.key)
+    }
   }
 
   async probe(def: McpServerDef, scope: McpRuntimeScope = {}): Promise<McpServerRuntimeStatus> {
@@ -548,16 +563,78 @@ export class McpRuntimeManager {
   }
 
   async callTool(scope: McpRuntimeScope, qualifiedName: string, args: Record<string, unknown>, context: McpCallContext = {}): Promise<CallToolResult> {
+    return this.callToolWithMeta(scope, qualifiedName, args, {}, context)
+  }
+
+  /**
+   * 带 _meta 的 tools/call 窄适配（MCP Apps）：模型路径只注入 session_id；页面路径的
+   * _meta 由 McpAppsOwner 权威构造（instanceId / generation），页面不可伪造。复用同一串行队列、
+   * 信任复核、超时与取消；visibility 不含调用方的工具在此拒绝。
+   */
+  async callToolWithMeta(scope: McpRuntimeScope, qualifiedName: string, args: Record<string, unknown>, meta: McpCallMeta, context: McpCallContext = {}): Promise<CallToolResult> {
     await this.ensureScope(scope)
-    const tool = this.getTools(scope).find((candidate) => candidate.qualifiedName === qualifiedName && candidate.effectiveExposure !== 'hidden')
+    const lookup = (): McpRuntimeTool | undefined => this.getTools(scope).find((candidate) => candidate.qualifiedName === qualifiedName && candidate.effectiveExposure !== 'hidden')
+    const tool = lookup()
     if (tool === undefined) throw new Error(`MCP tool "${qualifiedName}" is unavailable`)
+    const caller = meta._meta?.['com.cogent/instanceId'] === undefined ? 'model' : 'app'
+    if (tool.ui?.visibility.includes(caller) === false) {
+      throw new Error(`MCP tool "${qualifiedName}" is not visible to ${caller}`)
+    }
     const record = await this.connected(scope, tool.serverName)
     // 协议 incoming elicitation 不带原 tools/call 的 ID。按连接串行，才能正确归属用户会话。
     return this.withCallContext(record, scope, context, async (client) => {
-      if (!this.getTools(scope).some((candidate) => candidate.qualifiedName === qualifiedName && candidate.effectiveExposure !== 'hidden')) throw new Error('MCP tool was disabled while queued')
-      return client.callTool(tool.name, args, { signal: context.signal, timeoutMs: (record.entry.config.timeout ?? 60) * 1000 })
+      if (lookup() === undefined) throw new Error('MCP tool was disabled while queued')
+      const params: Record<string, unknown> = { name: tool.name, arguments: args }
+      if (meta._meta !== undefined || meta.progressToken !== undefined) {
+        params._meta = { ...(meta._meta ?? {}), ...(meta.progressToken !== undefined && { progressToken: meta.progressToken }) }
+      }
+      const result = await client.request<unknown>('tools/call', params, { signal: context.signal, timeoutMs: (record.entry.config.timeout ?? 60) * 1000 })
+      // pi-mcp 1.5.2 接受省略 content 与任意 JSON structuredContent；保留该兼容合同。
+      const parsed = CallToolResultSchema.omit({ structuredContent: true }).partial({ content: true }).passthrough().parse(result)
+      return { ...parsed, content: parsed.content ?? [] }
     })
   }
+
+  /** 已连接 server 的协议版本（McpAppsOwner 握手回填；未连接为 undefined） */
+  protocolVersionOf(scope: McpRuntimeScope, server: string): string | undefined {
+    return this.records(scope).find((record) => record.entry.name === server && record.status.state === 'connected')?.client?.protocolVersion
+  }
+
+  /** 当前 server 是否有工具声明了给定 ui:// 资源（Mcp Apps 结果路由依据） */
+  hasUiResource(scope: McpRuntimeScope, server: string, resourceUri: string): boolean {
+    return this.getTools(scope).some((tool) => tool.serverName === server && tool.ui?.resourceUri === resourceUri)
+  }
+
+  pluginIdOfServer(scope: McpRuntimeScope, server: string): string | undefined { return this.policy(scope, server)?.plugin?.pluginId }
+
+  /** 页面→服务调用：只允许 app 可见工具，且 server 必须是实例绑定的那个 */
+  appVisibleTool(scope: McpRuntimeScope, server: string, originalToolName: string): McpRuntimeTool | undefined {
+    return this.getTools(scope).find((tool) => tool.serverName === server && tool.name === originalToolName && tool.effectiveExposure !== 'hidden' && tool.ui?.visibility.includes('app') !== false)
+  }
+
+  /** 受控 resources/read：仅当前服务资源；MIME 白名单（拒绝可执行类型与无 MIME blob）与 8 MiB 解码上限 */
+  async readResourceBounded(scope: McpRuntimeScope, server: string, uri: string, boundary: McpReadResourceBoundary, context: McpCallContext = {}): Promise<import('@earendil-works/pi-mcp').ReadResourceResult> {
+    const record = await this.connected(scope, server)
+    return this.withCallContext(record, scope, context, async (client) => {
+      if (this.policy(scope, server)?.config.exposure === 'hidden') throw new Error('MCP resources are hidden')
+      const result = await client.readResource(uri, { signal: context.signal })
+      let total = 0
+      for (const item of result.contents) {
+        const text = 'text' in item && typeof item.text === 'string' ? Buffer.byteLength(item.text, 'utf8') : 0
+        const blob = 'blob' in item && typeof item.blob === 'string' ? Buffer.byteLength(item.blob, 'base64') : 0
+        total += text + blob
+        if (total > boundary.maxBytes) throw new Error(`MCP resource exceeds ${boundary.maxBytes} bytes (rejected whole)`)
+        const mime = 'mimeType' in item && typeof item.mimeType === 'string' ? item.mimeType : undefined
+        if (mime === undefined && blob > 0) throw new Error('MCP resource blob without mimeType rejected')
+        if (mime !== undefined && !isAllowedMcpAppMimeType(mime) && !(boundary.allowedMimeTypes ?? []).some((allowed) => allowed === mime || mime.startsWith(`${allowed};`))) {
+          throw new Error(`MCP resource mimeType not allowed: ${mime}`)
+        }
+      }
+      return result
+    })
+  }
+
+  static readonly defaultResourceBoundary: McpReadResourceBoundary = { maxBytes: MCP_APP_RESOURCE_MAX_BYTES }
 
   async resourcesList(scope: McpRuntimeScope = {}, server?: string): Promise<{ resources: McpResourceInfo[]; resourceTemplates: McpResourceTemplateInfo[] }> {
     await this.ensureScope(scope)

@@ -16,7 +16,9 @@ afterEach(async () => {
 function parse(path: string, name: string, extra: { cursor?: number; sheet?: string; range?: string } = {}): Promise<{ result?: { text: string; warnings: string[] }; error?: string }> {
   return new Promise((done, reject) => {
     const worker = new Worker(resolve('out/main/attachment-worker.js'), { workerData: { path, name, cursor: 0, ...extra }, stdout: true, stderr: true })
-    workers.push(worker); worker.once('message', done); worker.once('error', reject)
+    let reply: { result?: { text: string; warnings: string[] }; error?: string } | undefined
+    workers.push(worker); worker.once('message', (value: { result?: { text: string; warnings: string[] }; error?: string }) => { reply = value }); worker.once('error', reject)
+    worker.once('exit', code => { if (code === 0 && reply !== undefined) done(reply); else reject(new Error(`附件 worker 退出：${code}`)) })
   })
 }
 describe('附件 worker 构建产物', () => {
@@ -55,4 +57,10 @@ describe('附件 worker 构建产物', () => {
     const pptx = await parse(sample('通用关系与绝对路径.pptx'), '通用关系.pptx', { cursor: 1 })
     expect(pptx.error).toBeUndefined(); expect(pptx.result?.text).toContain('NOTE-B28-5927')
   })
+  it('并发 PDF 提取重复创建并自然排空线程，不在 native 清理期间强行终止', async () => {
+    for (let round = 0; round < 4; round++) {
+      const results = await Promise.all([parse(sample('中文离线映射.pdf'), 'a.pdf'), parse(sample('中文离线映射.pdf'), 'b.pdf')])
+      for (const result of results) { expect(result.error).toBeUndefined(); expect(result.result?.text).toContain('宋体') }
+    }
+  }, 30_000)
 })

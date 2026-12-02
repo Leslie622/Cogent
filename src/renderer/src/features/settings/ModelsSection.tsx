@@ -27,6 +27,7 @@ import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Collapsible,
   CollapsibleContent,
@@ -267,9 +268,7 @@ export function ModelsSection() {
             <div className="ml-auto flex items-center gap-2">
               <Hint tip="刷新模型目录" side="bottom">
                 {/* 圆角随 Button 默认 lg 档（2026-11-20 用户定调），与旁边「添加供应商」同排一致 */}
-                <Button
-                  variant="outline"
-                  size="default"
+                <SettingsAction icon
                   aria-label="刷新"
                   onClick={() => {
                     void refreshKeys()
@@ -277,7 +276,7 @@ export function ModelsSection() {
                   }}
                 >
                   <IconRefresh className="size-4" />
-                </Button>
+                </SettingsAction>
               </Hint>
               <Button size="default" className="gap-1 rounded-lg text-sm" onClick={addProvider}>
                 <IconPlus className="size-4" />
@@ -344,7 +343,7 @@ export function ModelsSection() {
                         <span>更多内置供应商（{extraBuiltinProviders.length}）</span>
                       </CollapsibleTrigger>
                     </div>
-                    <CollapsibleContent className="flex flex-col gap-0.5 pt-0.5">
+                    <CollapsibleContent variant="settings" className="flex flex-col gap-0.5 pt-0.5">
                       {extraBuiltinProviders.map((provider) => (
                         <ProviderNavRow
                           key={provider.id}

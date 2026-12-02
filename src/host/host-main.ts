@@ -23,12 +23,13 @@
  */
 import { providersSchema, defaultsSchema } from './runtime/business-config'
 import { acquireStorageLease } from '../node/storage-lease'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { validateSearchQuery } from './runtime/search/validation'
 
 import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
 import { validateTitleSettings } from './runtime/session-title-config'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { getStorageDirName } from '../shared/brand'
 import {
   PROTOCOL_VERSION,
@@ -56,6 +57,10 @@ import {
   type SkillScope,
   type SkillSetEnabledParams,
   type SkillWriteResult,
+  type PluginInstallParams,
+  type PluginInstallResult,
+  type PluginRevealResult,
+  type SubmittedSkillRef,
   type PermissionMode,
   type ProtocolEvents,
   type ProvidersCustomSyncResult,
@@ -83,6 +88,13 @@ import { McpOAuthController } from './runtime/mcp-oauth'
 import { McpElicitationService } from './runtime/mcp-elicitation'
 import { mcpHandlers, parseMcpSecretSnapshot, parseMcpReferences } from './runtime/mcp-handlers'
 import { SkillStore } from './runtime/skill-store'
+import { PluginStore } from './runtime/plugin-store'
+import { pluginHandlers } from './runtime/plugin-handlers'
+import { FileLeaseBridge } from './runtime/file-views/lease-bridge'
+import { McpAppsOwner } from './runtime/mcp-apps-owner'
+import { OfficeRuntimeOwner } from './runtime/office-runtime-owner'
+import { applyToolchainEnvironment, describeToolchain, resolveToolchainLayout } from './runtime/toolchain-env'
+import type { McpAppsCloseParams, McpAppsPrepareParams, McpAppsPrepareResult, McpAppsPageToolRespondParams, McpAppsPageToolsSyncParams, McpAppsBindDraftParams, McpAppsCallToolParams, McpAppsReadResourceParams } from '../protocol'
 import { InspectStore, JsonStorageDriver } from './storage'
 import { startHttpRpc } from './http/server'
 import { createCapabilityStore, createRootSecret } from './http/auth'
@@ -114,6 +126,8 @@ const AGENTS_ROOT = join(homedir(), '.agents')
 const CLAUDE_ROOT = join(homedir(), '.claude')
 /** 随包内置技能目录（由主进程经环境变量显式注入，未设则不挂内置层以保持测试隔离） */
 const BUNDLED_SKILLS_DIR = process.env.COGENT_BUNDLED_SKILLS_DIR?.trim() || undefined
+/** 随包内置插件目录（镜像 COGENT_BUNDLED_SKILLS_DIR；只读不可删，仅支持禁用） */
+const BUNDLED_PLUGINS_DIR = process.env.COGENT_BUNDLED_PLUGINS_DIR?.trim() || undefined
 
 // 方言模块预热：pi-ai 的 API 方言是**首次请求时**才动态 import（lazyApi），
 // 冷启动会拉起整个厂商 SDK，首次文件访问可占数秒；文件打开慢已由探针确认，
@@ -136,6 +150,12 @@ async function main(): Promise<void> {
     process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms ${stage}\n`)
   }
   await acquireStorageLease(STORAGE_ROOT, 'host')
+  // 托管工具链投影（托管依赖体系）：随包 Node + Node 工具箱 + 完整 Python + 原生办公 CLI + 随包字体 → Host 子进程环境
+  //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，overlay 定址在用户可写目录 STORAGE_ROOT
+  const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined, STORAGE_ROOT)
+  const toolchainEnv = applyToolchainEnvironment(toolchain, process.env, STORAGE_ROOT)
+  if (toolchainEnv.ready) for (const change of toolchainEnv.changes) process.stderr.write(`[toolchain] ${change}\n`)
+  else process.stderr.write('[toolchain] 未装配托管运行时（COGENT_RUNTIME_RESOURCES_DIR 缺省或布局缺失），脚本依赖系统环境\n')
   startup('初始化模型运行时')
   // pi 运行时（模型目录 + 鉴权 + 请求路由）：底层配**空 CredentialStore** ——
   // Cogent 的 key 真源是壳侧 safeStorage（经 initialize/credentials.set 进
@@ -185,12 +205,59 @@ async function main(): Promise<void> {
     onStatus: (servers, scope) => notify('mcp.statusChanged', { servers, ...scope }),
     onElicitation: (params, context) => mcpElicitation.request(params, context)
   })
-  // 技能目录（7 级发现链：bundled 垫底 + 用户/项目 .cogent/.agents/.claude + 祖先至 .git）
+  // 插件座（docs/模块/插件座.md）：发现/安装/启停/信任单写者；技能与 MCP 只产出投影给既有两座。
+  // 升级/卸载提交索引后立即排空旧版本连接，再把技能根与 MCP 定义交给 SkillStore / McpConfigStore。
+  const pluginStore = new PluginStore(join(STORAGE_ROOT, 'plugins'), mcpTrust, {
+    ...(BUNDLED_PLUGINS_DIR !== undefined && { bundledDir: BUNDLED_PLUGINS_DIR }),
+    onDrain: (request) => mcpRuntime.drainPlugin(request.pluginId, request.oldStorageKey)
+  })
+  mcpConfig.setPluginProvider((cwd, projectId) => pluginStore.mcpEntries(cwd, projectId))
+  pluginStore.subscribe((reason, pluginId) => notify('plugins.changed', { reason, ...(pluginId !== undefined && { pluginId }) }))
+  startup('插件座启动对账')
+  for (const error of pluginStore.reconcile().errors) process.stderr.write(`[plugins] ${error}\n`)
+  // 技能目录（7 级发现链：bundled 垫底 + 插件技能根 + 用户/项目 .cogent/.agents/.claude + 祖先至 .git）
   const skillStore = new SkillStore(STORAGE_ROOT, AGENTS_ROOT, {
     claudeRoot: CLAUDE_ROOT,
-    ...(BUNDLED_SKILLS_DIR !== undefined && { bundledDir: BUNDLED_SKILLS_DIR })
+    ...(BUNDLED_SKILLS_DIR !== undefined && { bundledDir: BUNDLED_SKILLS_DIR }),
+    pluginRoots: (cwds) => pluginStore.skillRoots(cwds)
   })
-  const sessions = new SessionManager(
+  // MCP Apps 宿主 + 文件租约桥 + 办公运行时（插件座 §5/§6/§7.3）：Host 内单写；McpAppsOwner 的回调与
+  // FileLeaseBridge 的服务都延迟绑定（构造期无回查），避开 sessions → apps → fileViews → sessions 的构造环
+  // eslint-disable-next-line prefer-const -- 构造环：FileViewsService 依赖 sessions.outputs，只能延迟赋值
+  let fileViews!: FileViewsService
+  const leaseBridge = new FileLeaseBridge(() => fileViews, () => officeRuntime)
+  const officeRuntime = new OfficeRuntimeOwner({
+    hostRoot: STORAGE_ROOT,
+    workerPath: process.env.COGENT_OFFICE_WORKER?.trim() || join(import.meta.dirname, 'office-worker.js'),
+    ...(process.env.COGENT_LIBREOFFICE_KIT_ROOT?.trim() ? { kitRoot: process.env.COGENT_LIBREOFFICE_KIT_ROOT.trim() } : {})
+  })
+  for (const removed of officeRuntime.cleanup()) process.stderr.write(`[office] 清理过期输出目录：${removed}\n`)
+  // eslint-disable-next-line prefer-const -- 构造环：McpAppsOwner 回调引用 sessions，sessions 构造又要 apps
+  let sessions: SessionManager
+  const mcpApps = new McpAppsOwner({
+    runtime: mcpRuntime,
+    leaseBridge,
+    notify: (method, params) => notify(method, params as ProtocolEvents[typeof method]),
+    scopeOfSession: (sessionId) => sessions.mcpScopeOf(sessionId),
+    scopeOfDraft: (projectId) => {
+      if (projectId === undefined) return { cwd: homedir() }
+      const project = projects.get(projectId)
+      if (project === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '项目不存在')
+      return { projectId, cwd: project.cwds[0] }
+    },
+    authorizeServerTool: (sessionId, serverName, toolName, args, signal) => sessions.authorizeMcpAppServerTool(sessionId, serverName, toolName, args, signal),
+    importCopy: (sessionId, input, signal) => sessions.importMcpAppCopy(sessionId, input, signal),
+    audit: (kind, sessionId, metadata) => {
+      try {
+        const root = join(STORAGE_ROOT, 'plugins')
+        mkdirSync(root, { recursive: true })
+        appendFileSync(join(root, 'audit.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), kind, sessionId, ...metadata })}\n`)
+        sessions.recordMcpAppEvent(sessionId, kind, metadata)
+      } catch (error) { process.stderr.write(`[mcpApps] 审计写入失败：${error instanceof Error ? error.message : String(error)}\n`) }
+    },
+    onPageToolsChanged: (sessionId) => sessions.syncPageTools(sessionId)
+  })
+  sessions = new SessionManager(
     credentials,
     storage,
     (method, params) => notify(method, params),
@@ -202,10 +269,16 @@ async function main(): Promise<void> {
     modelRuntime,
     STORAGE_ROOT,
     mcpRuntime,
-    mcpElicitation
+    mcpElicitation,
+    { mcpApps, office: officeRuntime, leaseBridge }
   )
+  sessions.runtimeSection = describeToolchain(toolchain)
+  mcpRuntime.subscribe(() => mcpApps.invalidateUnavailable())
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId))
-  const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value))
+  fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value))
+  await leaseBridge.ensureEndpoint()
+  // 插件 stdio MCP 子进程经 COGENT_LEASE_BRIDGE_URL 读取受控 grant（OfficeRuntimeOwner 不需要：worker 按作业显式拿 url）
+  process.env.COGENT_LEASE_BRIDGE_URL = leaseBridge.endpointUrl
   startup('装配请求路由')
 
   /**
@@ -234,8 +307,8 @@ async function main(): Promise<void> {
   function notify<E extends keyof ProtocolEvents>(method: E, params: ProtocolEvents[E]): void {
     const frame: RpcEvent = { jsonrpc: '2.0', method, params, sequence: ++eventWatermark }
     writeStdout(JSON.stringify(frame) + '\n')
-    // OAuth 凭据和浏览器指令只沿宿主管道传递，不广播到 HTTP/WS 消费者。
-    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl') broadcastEvent?.(frame)
+    // OAuth 凭据和浏览器指令只沿宿主管道传递；MCP Apps 实例事件只发向持有实例的主窗口，都不广播到 HTTP/WS。
+    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.')) broadcastEvent?.(frame)
   }
 
   /** 响应发送 */
@@ -260,11 +333,14 @@ async function main(): Promise<void> {
     shutdownPromise = (async () => {
       try { await sessions.shutdown() }
       catch (error) { process.stderr.write(`[host] 退出清理: ${String(error)}\n`) }
+      mcpApps.dispose('host-shutdown')
       mcpElicitation.dispose()
       await mcpOAuth.dispose()
       await mcpRuntime.disposeAll()
       mcpSecrets.dispose()
       fileViews.dispose()
+      await leaseBridge.dispose()
+      await officeRuntime.dispose()
       await httpServer?.close()
     })()
     return shutdownPromise
@@ -538,15 +614,28 @@ async function main(): Promise<void> {
     if (p.attachmentIds !== undefined && (!Array.isArray(p.attachmentIds) ||
       !p.attachmentIds.every((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)))) throw new Error('attachmentIds 不合法')
     if (p.inputId !== undefined && (typeof p.inputId !== 'string' || p.inputId.length > 100)) throw new Error('inputId 不合法')
-    let skills: string[] = []
+    let skills: SubmittedSkillRef[] = []
     if (p.skills !== undefined) {
-      if (
-        !Array.isArray(p.skills) ||
-        !p.skills.every((name): name is string => typeof name === 'string' && name.length > 0 && name.length <= 64)
-      ) {
-        throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 skills 必须是非空字符串数组')
+      // 短名（旧客户端）与限定引用（插件座 §4.2：pluginId / ref 逐段验证，总长有界）均接受；
+      // 按稳定键去重（限定引用优先于 pluginId+name，最后短名）
+      if (!Array.isArray(p.skills)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 skills 必须是数组')
+      const collected = new Map<string, SubmittedSkillRef>()
+      for (const item of p.skills as unknown[]) {
+        if (typeof item === 'string') {
+          if (item.length === 0 || item.length > 200) throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的技能名必须是非空字符串且不超过 200 字符')
+          collected.set(item, { name: item })
+          continue
+        }
+        const ref = item as Partial<SubmittedSkillRef> | null
+        if (ref === null || typeof ref !== 'object' || typeof ref.name !== 'string' || ref.name.length === 0 || ref.name.length > 64
+          || (ref.pluginId !== undefined && (typeof ref.pluginId !== 'string' || ref.pluginId.length === 0 || ref.pluginId.length > 128))
+          || (ref.ref !== undefined && (typeof ref.ref !== 'string' || ref.ref.length === 0 || ref.ref.length > 200))) {
+          throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 skills 元素必须是 string 或 { name, pluginId?, ref? }')
+        }
+        const typed: SubmittedSkillRef = { name: ref.name, ...(ref.pluginId !== undefined && { pluginId: ref.pluginId }), ...(ref.ref !== undefined && { ref: ref.ref }) }
+        collected.set(typed.ref ?? `${typed.pluginId ?? ''}:${typed.name}`, typed)
       }
-      skills = [...new Set(p.skills)]
+      skills = [...collected.values()]
     }
     let command: { name: 'init' } | undefined
     if (p.command !== undefined) {
@@ -886,6 +975,96 @@ async function main(): Promise<void> {
     return { dir: skillStore.revealDir(target.scope, target.cwd, target.name) }
   }
 
+  /** mcpApps.*（仅壳内）：参数形状在此唯一一次显式收窄，owner 只消费已收窄的值 */
+  const mcpAppsScope = (value: unknown): { instanceId: string; token?: string; generation?: number } => {
+    const p = value as Partial<{ instanceId: unknown; token: unknown; generation: unknown }> | null | undefined
+    if (typeof p?.instanceId !== 'string' || p.instanceId.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.* 需要 { instanceId: string }')
+    if (p.token !== undefined && typeof p.token !== 'string') throw new ProtocolError(RpcErrorCode.InvalidParams, 'token 必须是 string')
+    if (p.generation !== undefined && (!Number.isInteger(p.generation) || (p.generation as number) < 0)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'generation 必须是非负整数')
+    return { instanceId: p.instanceId, ...(p.token !== undefined && { token: p.token }), ...(p.generation !== undefined && { generation: p.generation as number }) }
+  }
+  const argsRecord = (value: unknown, label: string): Record<string, unknown> => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new ProtocolError(RpcErrorCode.InvalidParams, `${label} 必须是对象`)
+    return value as Record<string, unknown>
+  }
+  async function handleMcpAppsPrepare(params: unknown): Promise<McpAppsPrepareResult> {
+    const p = params as Partial<McpAppsPrepareParams> | null | undefined
+    if (typeof p?.windowId !== 'number' || !Number.isInteger(p.windowId) || typeof p.docGen !== 'number' || typeof p.sessionId !== 'string' || p.sessionId.length === 0
+      || typeof p.serverName !== 'string' || p.serverName.length === 0 || typeof p.resourceUri !== 'string' || !/^ui:\/\//.test(p.resourceUri)
+      || (p.launchMode !== 'tool-result' && p.launchMode !== 'surface' && p.launchMode !== 'file-route')) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.prepare 需要 { windowId, docGen, sessionId, serverName, resourceUri(ui://), launchMode }')
+    }
+    if (p.toolInput !== undefined) argsRecord(p.toolInput, 'toolInput')
+    return mcpApps.prepare({
+      ...(p.projectId !== undefined && { projectId: typeof p.projectId === 'string' ? p.projectId : (() => { throw new ProtocolError(RpcErrorCode.InvalidParams, 'projectId 必须为 string') })() }),
+      windowId: p.windowId, docGen: p.docGen, sessionId: p.sessionId, serverName: p.serverName, resourceUri: p.resourceUri, launchMode: p.launchMode,
+      ...(p.pluginId !== undefined && { pluginId: p.pluginId }), ...(p.surfaceId !== undefined && { surfaceId: p.surfaceId }),
+      ...(p.fileLeaseId !== undefined && { fileLeaseId: p.fileLeaseId }), ...(p.toolInput !== undefined && { toolInput: p.toolInput })
+    })
+  }
+  function handleMcpAppsClose(params: unknown): { ok: true } {
+    const p = params as Partial<McpAppsCloseParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (p?.reason !== undefined && !(['tab-close', 'reload', 'disable', 'rebind', 'host-shutdown'] as const).includes(p.reason)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'reason 非法')
+    mcpApps.close({ instanceId: scope.instanceId, ...(scope.generation !== undefined && { generation: scope.generation }), ...(p?.reason !== undefined && { reason: p.reason }) })
+    return { ok: true }
+  }
+  function handleMcpAppsBindDraft(params: unknown): Promise<{ ok: true; generation: number }> {
+    const p = params as Partial<McpAppsBindDraftParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (typeof p?.sessionId !== 'string' || p.sessionId.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.bindDraft 需要 { sessionId }')
+    return mcpApps.bindDraft({ instanceId: scope.instanceId, sessionId: p.sessionId })
+  }
+  async function handleMcpAppsCallTool(params: unknown): Promise<unknown> {
+    const p = params as Partial<McpAppsCallToolParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (scope.token === undefined || scope.generation === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.callTool 需要 token 与 generation')
+    if (typeof p?.toolName !== 'string' || p.toolName.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, 'toolName 必须是非空 string')
+    if (p.requestId !== undefined && (typeof p.requestId !== 'string' || p.requestId.length > 128)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'requestId 非法')
+    return mcpApps.callServerTool({ instanceId: scope.instanceId, token: scope.token, generation: scope.generation, toolName: p.toolName, args: argsRecord(p.args, 'args'), ...(p.requestId !== undefined && { requestId: p.requestId }) })
+  }
+  function handleMcpAppsReadResource(params: unknown): Promise<unknown> {
+    const p = params as Partial<McpAppsReadResourceParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (scope.token === undefined || scope.generation === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.readResource 需要 token 与 generation')
+    if (typeof p?.uri !== 'string' || p.uri.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, 'uri 必须是非空 string')
+    return mcpApps.readResource({ instanceId: scope.instanceId, token: scope.token, generation: scope.generation, uri: p.uri })
+  }
+  function handleMcpAppsPageToolsSync(params: unknown): { ok: true } {
+    const p = params as Partial<McpAppsPageToolsSyncParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (scope.token === undefined || scope.generation === undefined || !Array.isArray(p?.tools)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.pageTools.sync 需要 token、generation 与 tools 数组')
+    mcpApps.syncPageTools({ instanceId: scope.instanceId, token: scope.token, generation: scope.generation, tools: p.tools })
+    return { ok: true }
+  }
+  function handleMcpAppsPageToolRespond(params: unknown): { ok: true } {
+    const p = params as Partial<McpAppsPageToolRespondParams> | null | undefined
+    const scope = mcpAppsScope(p)
+    if (scope.generation === undefined || typeof p?.requestId !== 'string') throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.pageTool.respond 需要 generation 与 requestId')
+    if (p.result !== undefined) argsRecord(p.result, 'result')
+    mcpApps.respondPageTool({ instanceId: scope.instanceId, generation: scope.generation, requestId: p.requestId, ...(p.result !== undefined && { result: p.result }), ...(p.error !== undefined && { error: p.error }) })
+    return { ok: true }
+  }
+
+  /** plugins.install（仅壳内）：主进程原生选择器给出的绝对路径直装；提交后刷新 MCP 池 */
+  async function handlePluginsInstall(params: unknown): Promise<PluginInstallResult> {
+    const p = params as Partial<PluginInstallParams> | null | undefined
+    if (typeof p?.sourcePath !== 'string' || !isAbsolute(p.sourcePath)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'plugins.install 需要 { sourcePath: 绝对路径 string }')
+    }
+    const result = pluginStore.install(p.sourcePath)
+    await mcpRuntime.refresh()
+    return result
+  }
+
+  /** plugins.revealTarget（仅壳内）：核验插件根真实路径供 shell.openPath */
+  function handlePluginsRevealTarget(params: unknown): PluginRevealResult {
+    const p = params as Partial<{ pluginId: unknown; cwd: unknown }> | null | undefined
+    if (typeof p?.pluginId !== 'string' || p.pluginId.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, 'plugins.revealTarget 需要 { pluginId: string }')
+    if (p.cwd !== undefined && (typeof p.cwd !== 'string' || p.cwd.length === 0)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'plugins.revealTarget 的 cwd 必须是非空 string')
+    return { dir: pluginStore.revealTarget(p.pluginId, p.cwd) }
+  }
+
   /**
    * 方法注册表：method 名 → handler。
    * handler 内部信任协议类型（边界校验已在入口完成），业务异常直接 throw，
@@ -965,6 +1144,26 @@ async function main(): Promise<void> {
     ['skills.import', handleSkillsImport],
     ['skills.export', handleSkillsExport],
     ['skills.revealTarget', handleSkillsRevealTarget],
+    // 插件座：list/read/setEnabled/uninstall/refreshDevDir/trust.decide 经注册表；install 与
+    // revealTarget 仅壳内（main/ipc/plugins.ts 经 handleTrusted 原生弹窗后直调）
+    ...pluginHandlers({ store: pluginStore, runtime: mcpRuntime, projects }),
+    ['plugins.install', handlePluginsInstall],
+    ['plugins.revealTarget', handlePluginsRevealTarget],
+    // MCP Apps 宿主（仅壳内；main/ipc/mcp-apps.ts 经 handleTrusted 校验窗口角色与文档代次后直调）
+    ['mcpApps.prepare', handleMcpAppsPrepare],
+    ['mcpApps.close', handleMcpAppsClose],
+    ['mcpApps.bindDraft', handleMcpAppsBindDraft],
+    ['mcpApps.callTool', handleMcpAppsCallTool],
+    ['mcpApps.cancel', (value) => {
+      const scope = mcpAppsScope(value)
+      const requestId = argsRecord(value, 'params').requestId
+      if (scope.token === undefined || scope.generation === undefined || typeof requestId !== 'string' || requestId.length > 128) throw new ProtocolError(RpcErrorCode.InvalidParams, 'mcpApps.cancel 参数非法')
+      mcpApps.cancel({ instanceId: scope.instanceId, token: scope.token, generation: scope.generation, requestId })
+      return { ok: true }
+    }],
+    ['mcpApps.readResource', handleMcpAppsReadResource],
+    ['mcpApps.pageTools.sync', handleMcpAppsPageToolsSync],
+    ['mcpApps.pageTool.respond', handleMcpAppsPageToolRespond],
     ['inspect.entries', handleInspectEntries],
     ['inspect.entry', handleInspectEntry],
     // 票据签发（决定 23）：main 经 stdio 发起（血缘全权）；HTTP 门侧由档位表

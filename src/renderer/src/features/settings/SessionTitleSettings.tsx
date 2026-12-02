@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { SessionTitleSettings as TitleSettings } from '@shared/session-title'
 import { Switch } from '@/components/ui/switch'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { unwrapIpcError } from '@/lib/ipc'
 import { SettingsRow } from './SettingsParts'
 import { SETTING_COPY } from './search/catalog'
@@ -54,7 +54,7 @@ export function SessionTitleSettings() {
       />
     </SettingsRow>
     {error !== undefined && <SettingsRow title={<span role="alert">{error}</span>}>
-      <Button variant="outline" disabled={busy || reading} onClick={() => setReload((value) => value + 1)}>重新读取</Button>
+      <SettingsAction disabled={busy || reading} onClick={() => setReload((value) => value + 1)}>重新读取</SettingsAction>
     </SettingsRow>}
   </>
 }

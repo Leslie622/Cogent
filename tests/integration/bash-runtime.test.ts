@@ -1,0 +1,65 @@
+/** 真 Host + pi + 随包 Bash：干净 PATH 的第三方原文技能执行标准解释器，无系统 Git/Python/Node 依赖。 */
+import { createServer } from 'node:http'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { expect, it } from 'vitest'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+
+const runtime = resolve('resources/runtime/toolchain/win-x64')
+const ready = process.platform === 'win32' && existsSync(join(runtime, 'bash/usr/bin/bash.exe'))
+
+it.skipIf(!ready)('第三方技能不改原文，真实 Bash/标准名兜底可在干净 PATH 完成执行', async () => {
+  const home = makeTempDir('cogent-bash-runtime-')
+  const workspace = join(home, '工作区 空格'), skillDir = join(workspace, '.cogent/skills/third-party-bash')
+  mkdirSync(skillDir, { recursive: true })
+  const skillPath = join(skillDir, 'SKILL.md')
+  const originalSkill = '---\nname: third-party-bash\ndescription: Test standard Bash skill execution\n---\nRun python3 original.py && node original.cjs using Bash.\n'
+  writeFileSync(skillPath, originalSkill)
+  writeFileSync(join(workspace, 'original.py'), 'import sys, json, docx, pypdf\nprint("PYTHON=" + sys.executable)\nprint("中文 参数")\n')
+  writeFileSync(join(workspace, 'original.cjs'), 'console.log("NODE=" + process.execPath); require("docx");\n')
+  const requests: Array<{ tools?: Array<{ function: { name: string } }>; messages?: unknown[] }> = []
+  const actions = [
+    { name: 'skill', arguments: JSON.stringify({ name: 'third-party-bash' }) },
+    { name: 'bash', arguments: JSON.stringify({ command: 'set -eu; test -n "$BASH_VERSION"; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d; python3 original.py && node original.cjs' }) }
+  ]
+  const server = createServer((request, response) => {
+    let body = ''
+    request.setEncoding('utf8').on('data', (part: string) => { body += part })
+    request.on('end', () => {
+      requests.push(JSON.parse(body) as typeof requests[number])
+      const action = actions.shift()
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (action) response.end(sse(chunk({ tool_calls: [{ index: 0, id: `call-${requests.length}`, type: 'function', function: action }] })) + sse(chunk({}, 'tool_calls')) + 'data: [DONE]\n\n')
+      else response.end(sse(chunk({ content: 'done' })) + sse(chunk({}, 'stop')) + 'data: [DONE]\n\n')
+    })
+  })
+  const engine = startEngine(home, {
+    PATH: [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), join(home, 'Microsoft/WindowsApps')].join(';'),
+    COGENT_RUNTIME_RESOURCES_DIR: resolve('resources/runtime'),
+    BASH_ENV: join(home, 'forbidden.sh'),
+    'BASH_FUNC_python3%%': '() { printf INJECTED_PYTHON; }'
+  })
+  writeFileSync(join(home, 'forbidden.sh'), 'exit 99\n')
+  try {
+    const port = await listenLoopback(server)
+    await initEngine(engine, { client: 'bash-runtime-test', providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['mock'] }] })
+    const session = (await engine.send<{ id: string }>('session.create', { cwd: workspace, permissionMode: 'auto' })).result!
+    expect((await engine.send('agent.submit', { sessionId: session.id, text: 'run third-party-bash', model: 'mock' })).error).toBeUndefined()
+    await engine.waitEvent('run.completed', params => params.sessionId === session.id, 30_000)
+    expect(requests[0].tools?.some(tool => tool.function.name === 'bash')).toBe(true)
+    expect(requests[0].tools?.some(tool => tool.function.name === 'powershell')).toBe(false)
+    const completed = engine.events.filter(event => event.method === 'tool.completed')
+    expect(completed).toHaveLength(2)
+    expect(completed.every(event => event.params.isError !== true)).toBe(true)
+    const result = JSON.stringify(requests.at(-1)?.messages)
+    expect(result).toContain('中文 参数')
+    expect(result).toContain('PYTHON=')
+    expect(result).toContain('NODE=')
+    expect(result).not.toContain('INJECTED_PYTHON')
+    expect(readFileSync(skillPath, 'utf8')).toBe(originalSkill)
+  } finally {
+    await engine.stop()
+    await closeLoopback(server)
+    removeDir(home)
+  }
+}, 45_000)

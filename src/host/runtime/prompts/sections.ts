@@ -3,7 +3,7 @@
  *
  * 顺序纪律（保护 Prefix Cache）：
  * 稳定段在前、高频变化段在后：
- * cogent_outputs → skills → cogent_permission → cogent_plan_active → cogent_plan → cogent_todos。
+ * cogent_outputs → cogent_runtime → session_assets → skills → cogent_permission → cogent_plan_active → cogent_plan → cogent_todos。
  * 这样在 `supportsMidConvoSystemMessages: false` 的端点经 pi 折叠回首条 system 消息时，
  * 高频更新的 `cogent_todos` 仅影响系统提示词最尾部。
  */
@@ -46,6 +46,8 @@ export interface DynamicSectionsInput {
   planSection: string | null
   /** 压缩后恢复的活跃附件与目录引用索引（无压缩或无影子区资产时为 null） */
   sessionAssetsSection?: string | null
+  /** 托管工具链摘要（cogent-node / cogent-python 与核心库；未装配时缺省 = 不设该段） */
+  runtimeSection?: string | null
 }
 
 /**
@@ -55,6 +57,7 @@ export interface DynamicSectionsInput {
 export function buildDynamicSections(input: DynamicSectionsInput): Record<string, string | null> {
   return {
     cogent_outputs: outputsSectionText(),
+    cogent_runtime: input.runtimeSection ?? null,
     cogent_session_assets: input.sessionAssetsSection ?? null,
     skills: input.skillsSection,
     cogent_permission: permissionSectionText(input.permissionMode),
@@ -67,6 +70,7 @@ export function buildDynamicSections(input: DynamicSectionsInput): Record<string
 /** 动态段标准顺序（供单测与可观测性对照）。 */
 export const DYNAMIC_SECTION_ORDER = [
   'cogent_outputs',
+  'cogent_runtime',
   'cogent_session_assets',
   'skills',
   'cogent_permission',

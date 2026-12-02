@@ -8,7 +8,7 @@ const AUTO_CONTINUE_PREFIX = '[cogent:continue]'
 /** MCP 富内容来自工具结果；只投影声明的图像/链接字段，不执行服务器返回的标记。 */
 export function extractMcpResult(result: unknown, name: string): McpToolPresentation | undefined {
   if (!name.startsWith('mcp__') || typeof result !== 'object' || result === null) return undefined
-  const source = result as { content?: unknown[]; details?: { structuredContent?: unknown; mcpContent?: unknown[] }; structuredContent?: { content?: unknown[]; structuredContent?: unknown } }
+  const source = result as { content?: unknown[]; details?: { mcpApp?: McpToolPresentation['app']; structuredContent?: unknown; mcpContent?: unknown[] }; structuredContent?: { content?: unknown[]; structuredContent?: unknown } }
   const content = source.details?.mcpContent ?? source.structuredContent?.content ?? source.content ?? []
   const images: NonNullable<McpToolPresentation['images']> = []
   const resourceLinks: NonNullable<McpToolPresentation['resourceLinks']> = []
@@ -23,8 +23,9 @@ export function extractMcpResult(result: unknown, name: string): McpToolPresenta
     if (block.type === 'resource_link' && typeof block.uri === 'string' && typeof block.name === 'string') resourceLinks.push({ uri: block.uri, name: block.name, ...(typeof block.description === 'string' && { description: block.description }) })
   }
   const structuredContent = source.details?.structuredContent ?? source.structuredContent?.structuredContent
-  if (structuredContent === undefined && images.length === 0 && resourceLinks.length === 0) return undefined
-  return { ...(structuredContent !== undefined && { structuredContent }), ...(images.length > 0 && { images }), ...(resourceLinks.length > 0 && { resourceLinks }) }
+  const app = source.details?.mcpApp
+  if (structuredContent === undefined && images.length === 0 && resourceLinks.length === 0 && app === undefined) return undefined
+  return { ...(app !== undefined && { app }), ...(structuredContent !== undefined && { structuredContent }), ...(images.length > 0 && { images }), ...(resourceLinks.length > 0 && { resourceLinks }) }
 }
 function persistedMcpKind(details: unknown): ToolKind | undefined {
   if (typeof details !== 'object' || details === null) return undefined

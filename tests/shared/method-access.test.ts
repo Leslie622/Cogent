@@ -19,7 +19,9 @@ describe('protocol/method-access', () => {
       'fileViews.acquire',
       'skills.import',
       'skills.export',
-      'skills.revealTarget'
+      'skills.revealTarget',
+      'plugins.install',
+      'plugins.revealTarget'
     ]) {
       expect(allowed.has(restricted)).toBe(false)
     }
@@ -37,6 +39,10 @@ describe('protocol/method-access', () => {
     expect(httpMethodMinScope('capability.issue')).toBe('admin')
     expect(httpMethodMinScope('session.list')).toBe('readonly')
     expect(httpMethodMinScope('agent.abort')).toBe('write')
+    expect(httpMethodMinScope('plugins.install')).toBeUndefined()
+    expect(httpMethodMinScope('plugins.list')).toBe('readonly')
+    expect(httpMethodMinScope('plugins.trust.decide')).toBe('write')
+    expect(rendererAllowedMethods().has('plugins.setEnabled')).toBe(true)
     expect(Object.keys(METHOD_ACCESS).length).toBeGreaterThan(60)
   })
 })

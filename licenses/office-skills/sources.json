@@ -1,0 +1,996 @@
+{
+  "version": 2,
+  "upstream": {
+    "repository": "https://github.com/zai-org/ZCode",
+    "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+    "license": "Apache-2.0",
+    "noticeFile": "licenses/office-skills/ZCode-NOTICE.txt",
+    "licenseFile": "licenses/office-skills/ZCode-Apache-2.0.txt"
+  },
+  "records": [
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/LICENSE.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a14e8d7dc01e3612bdc22e86bb19059488831df981295313a71eedfc7247ba3e",
+      "destination": "src/plugins/office/skills/pptx/LICENSE.txt",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/SKILL.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "08f5fbe51c3586cce751fb112460959fc6661d148eb9c88bbd963ef01fb3e24c",
+      "destination": "src/plugins/office/skills/pptx/SKILL.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/env_setup/libreoffice-unmanaged.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "95fb8a3cfa134d1b56db2503ea0536a382936a90fb5c0b8694f1b767e3f46d25",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/env_setup/setup.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "c15c437bea5e1c9c56277f3d48218472c52c4e85a8b7da64434f6c5094a67653",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/LICENSE.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a14e8d7dc01e3612bdc22e86bb19059488831df981295313a71eedfc7247ba3e",
+      "destination": "src/plugins/office/skills/docx/LICENSE.txt",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/SKILL.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "bf11310c4fced75b2e31f15f8616b90c3cf10c2d39d9c40d527ac97049eb77c1",
+      "destination": "src/plugins/office/skills/docx/SKILL.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added page_map.py TOC back-fill route for restarted/roman numbering and the batch-fixes-not-checks visual QA rule."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/env_check.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a875da37d0af71ed1c7dc9f813087f7400b24475a01305d6c970f175a9cdb1c0",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/font_list.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "90dabcc8b2bf2917a922f997e4324e56d2320b8b9d3da0ffb0802ea54b339f9d",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/libreoffice-unmanaged.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "04ae26fa53269811aa119a103f92c604b270526807e9c22ce0ee0eee2c51305b",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/setup.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "c01a204f69172ef3fddfdfde4b9c65ad6df6e242f1c0c6ea120902e6128703ae",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/setup_mac_linux.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "aabd5b9d312f67ffdaee3d6483d508dea91fecf51f900387586ed41ed5153a84",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/setup_windows.ps1",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "e7b0c2ac5046fe9c41e23132c63e36b56014cb980fe814dfba82434a92edfe2d",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/chart-templates.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ced9828a56830cfecaf6f06c9e59169ddd127552853d12ee8329d0778ff8f819",
+      "destination": "src/plugins/office/skills/docx/references/chart-templates.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced require(\"image-size\") with zero-dependency PNG IHDR dimension reader; adapted runtime commands to cogent-node/cogent-python."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/common-rules.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "1d75386af6b35f98adef08856954ef91eb88b3c44b133e75a0856176e5c08b0f",
+      "destination": "src/plugins/office/skills/docx/references/common-rules.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/decorations.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "5f8dfe26904fd4f1f1f26f8864225551d45e096f7909ff5dd4d9ac255e6e2cb1",
+      "destination": "src/plugins/office/skills/docx/references/decorations.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/design-system.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "42e2f47759bf55aa4f44c3dfb13f8ccfb6de69853c4ed6f579af44c7ef44b753",
+      "destination": "src/plugins/office/skills/docx/references/design-system.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced require(\"image-size\") with zero-dependency PNG IHDR dimension reader; adapted runtime commands to cogent-node/cogent-python."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/docx-js-advanced.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "2b1b8770d00386062c82aef423efa0874be7ddc782d84f7ea275a4d8b1ddb3ec",
+      "destination": "src/plugins/office/skills/docx/references/docx-js-advanced.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/docx-js-core.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f3c41b891f26219ddedb74664bb0bd27f5b7eb5ea3436e5ebb520f76587dff60",
+      "destination": "src/plugins/office/skills/docx/references/docx-js-core.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/faq.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "8e5451347528cc060e49c8047fda47c960737996f9ec9a40f845af5950099736",
+      "destination": "src/plugins/office/skills/docx/references/faq.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/math-formulas.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "3dca23b48a4ebbdcf399527316de46d63280c313404cc74befebe544fc3a22f4",
+      "destination": "src/plugins/office/skills/docx/references/math-formulas.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/ooxml.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "b625a1e62f8b3d74d4e8c1687a949ee220faf46950ae957ca94444ef7fbcd323",
+      "destination": "src/plugins/office/skills/docx/references/ooxml.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/toc.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "d27ca47b54b213b76bbf4f8d75b5532687412dfe5e523741ea6e775f10d08d4c",
+      "destination": "src/plugins/office/skills/docx/references/toc.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Explain pending dynamic page references, final-layout verification, and explicit page-number input. Documented export/from-pdf/re-export/verify loop, duplicate destinations, explicit page labels, and verified manual entries for unrepresented section numbering. Documented scripts/page_map.py for restarted/roman section numbering."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/comment.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "effc6123b11952af20f2280da36b2ff43eafca08b4317c34ff23b5ba65164e8d",
+      "destination": "src/plugins/office/skills/docx/routes/comment.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/create.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "2c3f264fe19d8afe4ffbd08870cfecc7c47e055641b3f5d876149dd53ab44cc1",
+      "destination": "src/plugins/office/skills/docx/routes/create.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Replaced bun run with cogent-node and prescribed the one-step TOC page-number route (--from-pdf or page_map.py --entries)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/edit.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "b301757f496cdee97ec0dd40d7227b6b004f4170d7dea4dc9078be8b968f022e",
+      "destination": "src/plugins/office/skills/docx/routes/edit.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/format.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ce61befb6dfbc5cb840a2ae810a8e0384124121632255f29145e8b3bc4862f0d",
+      "destination": "src/plugins/office/skills/docx/routes/format.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/read.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "8b389096faf9bf132f5274b26a60d4c9c082c369e9211c0cdc46208de2eba7d3",
+      "destination": "src/plugins/office/skills/docx/routes/read.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/academic.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "febcd540eecbd6437a96e62f9ed77106fbc69be601cabb80a04e685f57273f32",
+      "destination": "src/plugins/office/skills/docx/scenes/academic.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/contract.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "cfae37745c3c8a95081e396fdde1614302943fc8ce1cd0aba9fb222df26f7d7c",
+      "destination": "src/plugins/office/skills/docx/scenes/contract.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/copywriting.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "4e07937dae9cf3a528994e566bccc56673db89a929638f7b06b6992f60fe9635",
+      "destination": "src/plugins/office/skills/docx/scenes/copywriting.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/exam.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ada45e0f91a17de1654827dffc90eaeff3dbab6b73f5abd0296c31d1bdf311d0",
+      "destination": "src/plugins/office/skills/docx/scenes/exam.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/official-doc.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "0638afde81969d26b0ebaa42235314993edd186868d187497e8afd9ed0e2c415",
+      "destination": "src/plugins/office/skills/docx/scenes/official-doc.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/report.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6ec0217bec65384848f504ad1a482f257e8d6ffa576ffd0db7aedd47ab8bceb4",
+      "destination": "src/plugins/office/skills/docx/scenes/report.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scenes/resume.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "37dc5f81e2746dab90244732351222769610def578adde8824723864e215a1b3",
+      "destination": "src/plugins/office/skills/docx/scenes/resume.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/__init__.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "c9f456f19e3112a11da3c60632de6cdef897c1546db8a8e7b28f8017ea842208",
+      "destination": "src/plugins/office/skills/docx/scripts/__init__.py",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/add_toc_placeholders.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "dae7862c653d2845fbad62766b641bc241ef6a4aa08bd6b835af4058b979acb2",
+      "destination": "src/plugins/office/skills/docx/scripts/add_toc_placeholders.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. P3 fix: replace guessed page numbers with explicitly pending dynamic PAGEREF fields; mark TOC fields dirty and preserve existing heading bookmarks on repeated runs. Added --from-pdf destination/outline based page-label resolution and --verify-pdf final-layout drift detection; reject duplicate/missing destinations and unrepresented Word section numbering; parse TOC styles per XML node to avoid cross-style regex errors."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/document.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "28f37215bf685edb1fc6660db3f9569d38d04eff77b2ec9cc877c48f4f7ef22b",
+      "destination": "src/plugins/office/skills/docx/scripts/document.py",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/fix_footer_fields.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "7f4f9d39a3fd3d230cc9a1c2c67591fce7e3b5f4812a3ea96ce309972eacbc90",
+      "destination": "src/plugins/office/skills/docx/scripts/fix_footer_fields.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/postcheck.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "eda55026c1472225ff5fabc9b5d3cbf1d9b1d4659abe3b31c579f4c94edfbb00",
+      "destination": "src/plugins/office/skills/docx/scripts/postcheck.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted runtime invocation examples to cogent-python."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/templates/comments.xml",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "533d3ce3111182f6bb41b07ab76f7a3b28a8782139f222b24d7bc51dca618496",
+      "destination": "src/plugins/office/skills/docx/scripts/templates/comments.xml",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/templates/commentsExtended.xml",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f9d3945015714144bf34278fd5610da8515433a8b9c6e0606d00b89927ec84dd",
+      "destination": "src/plugins/office/skills/docx/scripts/templates/commentsExtended.xml",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/templates/commentsExtensible.xml",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ebde32f647c95846610b72b292acf99ee1ab983a12528055228dd9f85ab3efad",
+      "destination": "src/plugins/office/skills/docx/scripts/templates/commentsExtensible.xml",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/templates/commentsIds.xml",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ae9f422a4a554a4635860a8ecfc4e8dede4050952f4e4cd0a8a772816c7346ff",
+      "destination": "src/plugins/office/skills/docx/scripts/templates/commentsIds.xml",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/templates/people.xml",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "1463c677cafbc21b6608462ddf086bf3a463d6a3bb6a0363ab9e6d797e69f163",
+      "destination": "src/plugins/office/skills/docx/scripts/templates/people.xml",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/utilities.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f2cb2c4d3f8c0480a8bc85ba3e2367260062d21e5a2fb6153f6f61c05135a7c6",
+      "destination": "src/plugins/office/skills/docx/scripts/utilities.py",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/setup.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "d92f6490403cfcb9b394c35b342c12c0656d4c4a43ccdf87d798c55bb26a34fa",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Excluded in Cogent Phase 1 offline scope."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/LICENSE.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a14e8d7dc01e3612bdc22e86bb19059488831df981295313a71eedfc7247ba3e",
+      "destination": "src/plugins/office/skills/xlsx/LICENSE.txt",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/SKILL.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "708071f5dbcd13c0d11ee0f63e37260dd9e1249a320355109a4fa2753787a2e1",
+      "destination": "src/plugins/office/skills/xlsx/SKILL.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Render tool wording made neutral: office_render inspects the exported pages and its receipt reports total vs rendered pages (no representative-page sampling hint)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/engines/chart-templates.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "7ffb3f019a8c51d000e8c5fab41cd057f0e2af2f56892aba2b3726a404699091",
+      "destination": "src/plugins/office/skills/xlsx/engines/chart-templates.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/engines/chart.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f1fa630d23eeb86bbf63d434194d6d1ea5bd13a65901a1b1099e937409bf6b51",
+      "destination": "src/plugins/office/skills/xlsx/engines/chart.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/engines/design.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ee6ccc2543748d299f9809d9e4f1362ec5eb46e77a950d8238cff621f06a9534",
+      "destination": "src/plugins/office/skills/xlsx/engines/design.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/engines/vba-templates.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "3b28f39b8120bcc49d8773fc0644a30065e5dcb66e83d0a43001a474bcd9d3f7",
+      "destination": "src/plugins/office/skills/xlsx/engines/vba-templates.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/env_check.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "08eb12766027aa951db1a95be05f36a650f86312c81d73781600fa4789c4395c",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/font_list.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "90dabcc8b2bf2917a922f997e4324e56d2320b8b9d3da0ffb0802ea54b339f9d",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/libreoffice-unmanaged.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "8d8f2ea708fc694b50acb399e51afc6a4bdf421c0151ede55d75f6ffbac33186",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/setup.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "bcce3436306400c98ffaafe3ae22a29c36c8bf7ccf85197143d622f1e9ef136b",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/setup_mac_linux.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "eab423b9a063d1e28affae9cc91eb5196868490b4182b527fc78722f484e124a",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/env_setup/setup_windows.ps1",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6769d29e7e6f50af9ccad250f16b9dd10215c85fc3c4ae2ceb1aab440c4687b9",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/quality/pipeline.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f890679e156aac28860263413980897c437dc7d8a8c5497ced61ca313eeea97a",
+      "destination": "src/plugins/office/skills/xlsx/quality/pipeline.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/advanced.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "57eadfea236f606770cb4b401ceedb8ca24bb6c66802a63659bceba37c3d2723",
+      "destination": "src/plugins/office/skills/xlsx/scenes/advanced.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/analyze-recipes.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ef2f3689ee4f139734b11484c0f578e8e1e529feeafca3075f936387292519f8",
+      "destination": "src/plugins/office/skills/xlsx/scenes/analyze-recipes.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/analyze.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ff83433c1dfe17de51045431177e340f03e258dcc0195392eeee55faee7a4670",
+      "destination": "src/plugins/office/skills/xlsx/scenes/analyze.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/convert.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "97fa92ec774100d18eae63da5c56f5cd92910b9cd6a69b542a5cbf20e9a74e92",
+      "destination": "src/plugins/office/skills/xlsx/scenes/convert.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/create.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "fef7910edb5d59853b9b765a3758cd588ca50819cbf437075d06a9c4e2bb5a7e",
+      "destination": "src/plugins/office/skills/xlsx/scenes/create.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/edit-patterns.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "7be8cba6da2dac7bae227df1ae04791410d45ad97d468b14b7b8da284036a392",
+      "destination": "src/plugins/office/skills/xlsx/scenes/edit-patterns.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/edit.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "56f2e47c13d42d408428e36845454b120cf459e16bfc5571c6fc387964263912",
+      "destination": "src/plugins/office/skills/xlsx/scenes/edit.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/finance.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "50cbdb48ad632519c800eee1763145241f0beabf54d2d02c42f569fd9443c0d5",
+      "destination": "src/plugins/office/skills/xlsx/scenes/finance.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/finance_lite.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "68aff6931638868aa79043c29b2e83505658f26a5c1e14ceb9c52bf3e1f8a09a",
+      "destination": "src/plugins/office/skills/xlsx/scenes/finance_lite.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/vba.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "d5265906c572db24205e574fb126ca9ac5a7d199847075d1300ff3035d13d690",
+      "destination": "src/plugins/office/skills/xlsx/scenes/vba.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/setup.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "214beb55e0202fb433fa7955e4d1f1939ec585c8b2534c0f0475c552176189da",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Excluded in Cogent Phase 1 offline scope."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/templates/base.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "02adace10850a81101f7414e2634c049e074f042735a8978d526c254345eb972",
+      "destination": "src/plugins/office/skills/xlsx/templates/base.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Aligned Linux/Windows/macOS font chains to bundled Noto Sans SC and Liberation Serif TrueType fonts. P3 fix: measure formula display values only from an optional recalculated data_only worksheet; preserve conservative row heights when caches are unavailable."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/templates/palettes.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "834c95d46feed0ca9c5bc4aefc83373c365a1f1fafe85a582f0573a4e301e5c9",
+      "destination": "src/plugins/office/skills/xlsx/templates/palettes.py",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/xlsx.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "9466198577229ec8d6dfd17e07075c147d5913422464e9d6aeb34569f3fe388b",
+      "destination": "src/plugins/office/skills/xlsx/xlsx.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced zcode_libreoffice with bundled cogent-office recalculate; enforced non-overwriting recalc output (<stem>_recalculated<ext>) and temp-dir isolation for read-only audit/chart-verify."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/LICENSE.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a14e8d7dc01e3612bdc22e86bb19059488831df981295313a71eedfc7247ba3e",
+      "destination": "src/plugins/office/skills/pdf/LICENSE.txt",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/SKILL.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "f3c65a1c0b67176dbb8e2d4348ebf9eae2e782300438c3602698c9795ddc52a6",
+      "destination": "src/plugins/office/skills/pdf/SKILL.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/academic.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "df7c4aeb89d1c91be3fc5f914b68bad748da85dc0e2888825708318454da2cee",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Tectonic/LaTeX pipeline requires online TeX package downloads; academic docs route to ReportLab or docx + office_convert."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/creative-fixed-canvas.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "09daf5deb8d52c87a3593628f2f7c4700487b67cee2294ca6348abdf35eeb86f",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium fixed-canvas HTML pipeline deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/creative-flow.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "64e53cf20f5cb124b82acd7f8a861c7a53e8f240947c9ae3b3526590194da0f8",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium HTML flow pipeline deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/creative.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ac042328dde8397368e2a7a0be4601e87ff122e97fe68ad24e7b6f90ae82a6e6",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium HTML creative PDF pipeline deferred to Phase 2 (not bundled offline in Phase 1)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/poster.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6814a8b4c8f42b248b0eca75e375f3f065a207b2d673d59d599fc5b972acf286",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium poster HTML pipeline deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/process-advanced.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "85847689e671bd40278343453838cafd25ec753252a8d39b562d2337d0376aae",
+      "destination": "src/plugins/office/skills/pdf/briefs/process-advanced.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced Poppler/qpdf/Tesseract/zcode_libreoffice references with Cogent offline stack (office_convert, office_render, pypdfium2, pdfplumber, pikepdf, pypdf)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/process.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "a9d6c739289a81e621087b26cb8fc246659c9cee5bf5f7c02fd127a1ced49885",
+      "destination": "src/plugins/office/skills/pdf/briefs/process.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced Poppler/qpdf/Tesseract/zcode_libreoffice references with Cogent offline stack (office_convert, office_render, pypdfium2, pdfplumber, pikepdf, pypdf). Documented the form.fill editable-font subset and --full-font."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/report.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "574608e0524f24b8e4e1e00f1f2eb3fb18a93446a7d4a17d5d37ab30621659e7",
+      "destination": "src/plugins/office/skills/pdf/briefs/report.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Aligned ReportLab and matplotlib font registration to bundled TrueType fonts in COGENT_OFFICE_FONTS_DIR and removed online/Playwright/LaTeX dependencies."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/resume.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "5de17a3ce17c907b535fd6726be6892bdbc82a7ff040a4be2fba2ed4179ea31b",
+      "destination": "src/plugins/office/skills/pdf/briefs/resume.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Aligned ReportLab and matplotlib font registration to bundled TrueType fonts in COGENT_OFFICE_FONTS_DIR and removed online/Playwright/LaTeX dependencies."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/configs/components.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "03bba5c7b95575b2634ddae26bc3cdd89b4585d92de88f6fff29171016abacf9",
+      "destination": "src/plugins/office/skills/pdf/configs/components.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/configs/fonts.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "d23bc1affb3cddc792f111fd7e5ebde51c3152e6a5d14defd1c5e07bc5a2a18b",
+      "destination": "src/plugins/office/skills/pdf/configs/fonts.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Aligned ReportLab and matplotlib font registration to bundled TrueType fonts in COGENT_OFFICE_FONTS_DIR and removed online/Playwright/LaTeX dependencies."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/configs/visual_framework.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "7a418458cd3d6132d21e10e94cc2eade8c4af02fc06b9925ace162768faf282a",
+      "destination": "src/plugins/office/skills/pdf/configs/visual_framework.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/env_check.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "b942f02c39b98e67f260f793e214d2d9400bf1b33a92656e407ecace3587f881",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/font_list.txt",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "b0d8000f4b702d1409f58ced33f706d802805e15530bc9c5ace641205b091598",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/libreoffice-unmanaged.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "e2e11f02993ec49e6db70c26193d7d2b5bd4f900caa9175d7f58d5c5b5e4af59",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/setup.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "5e7b5efde798807475243ff81a6d365c25cd980b3ce0b99c1681f253d10070c7",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/setup_mac_linux.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "4d500620be0715cbd30fa6a448cc1ba7e62d98182a47e8c734308244271d5539",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/env_setup/setup_windows.ps1",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "185e30ab495d1ca58304a8fba25aa1a7b873f6b18d0c61100d69d14b314cddc1",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode host-managed environment setup guide replaced by Cogent pre-bundled offline runtime toolchain."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/references/resume-academic.tex",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6d982a99c840de9eca60ac8e585bf5cade68815301eceafcea9c9cbdcfe9f6dc",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "LaTeX template excluded (Tectonic requires online package downloads)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/references/resume-altacv.tex",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6caf5b3594f1b8c598192ae617fd6f99dd0088ef5e77a6a93539ef21b9556300",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "LaTeX template excluded (Tectonic requires online package downloads)."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/cover_render.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "8678eb795434ca85162fee1f0d17fe2b32f6e462c233aa0ca05751e3df18cb38",
+      "destination": "src/plugins/office/skills/pdf/scripts/cover_render.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Prioritized Cogent bundled TrueType fonts from COGENT_OFFICE_FONTS_DIR before host OS fallback."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/cover_validate.js",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "1e9256fe10ab05ef826efb2586765d8f24655ae3004a54023a5a6de5fc582f16",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Legacy HTML cover validator for Playwright deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/design_engine.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "06991f4496edd74c6550589d888fb5e69819fe8433672a60828d545a0b4b7eb8",
+      "destination": "src/plugins/office/skills/pdf/scripts/design_engine.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/html2pdf-next.js",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "abf3c8a6f59e55af88c606c95d27c8f0779ff625f42a5e6ac21140e336ab3cf6",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium HTML-to-PDF script deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/html2poster.js",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ea499503912366fcc7ec07056a9ffb6f98386f5cb1def37da5451e4c19273feb",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/Chromium poster script deferred to Phase 2."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/pdf.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "448901198c05d01ea857ff9d855948e11f5a25cd3231113915ea2ad9d2e183a1",
+      "destination": "src/plugins/office/skills/pdf/scripts/pdf.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced zcode_libreoffice with cogent-office convert, pdf2image with bundled pypdfium2 + Pillow, fitz with pypdfium2/pdfplumber in font.check, disabled env.fix auto pip install, extended FONT_FALLBACK_CHAIN for bundled TrueType fonts, and scoped env.check to Cogent offline dependencies. P3 fixes: preserve PDF catalog and metadata when branding; embed bundled TrueType glyphs in editable text/choice widget appearance streams; initialize PDFium form environment and close render handles. Continued-editing DA/DR uses a full embedded Type0 Identity-H BMP font and Unicode mapping; unsupported non-BMP values/missing glyph fonts fail explicitly; both PDFium paths initialize forms. form.fill now embeds a GB2312 level-1 + ASCII + filled-value TrueType subset (retain_gids) as the editable /DR font by default; --full-font keeps the complete BMP font."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/pdf_qa.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "9841b400ec5056bc951f768082c7da30a7c85e2fcd52d912265a34c07027347d",
+      "destination": "src/plugins/office/skills/pdf/scripts/pdf_qa.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced PyMuPDF/fitz with a compatibility layer backed by bundled pdfplumber + pypdf preserving all QA checks offline."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/poster_validate.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "e09c69f332c45a54300554adc4dc506b69046ecc3e247f439f9d78b98b863213",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "Playwright/LaTeX validator excluded in Phase 1 offline scope."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/setup.sh",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "7a28d4b47a3a8186f1331e7619611ab49a7d96d8f70811aadf2823a4363fcc85",
+      "destination": null,
+      "disposition": "excluded",
+      "license": "Apache-2.0",
+      "reason": "ZCode interactive online installer script excluded; Cogent bundles all offline dependencies."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/scripts/toc_validate.py",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6ee7b15ff006c4a913adb038d3f94f90515972682d7cabbb0885c1a5f3e68163",
+      "destination": "src/plugins/office/skills/pdf/scripts/toc_validate.py",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/charts.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "09ded45a19af7ff92f8a629c96cbf553cb530e1b1059cf67341c52a433e2d1f4",
+      "destination": "src/plugins/office/skills/pdf/typesetting/charts.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced adjustText dependency with a self-contained pure matplotlib + numpy bounding-box collision resolver."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/cover-backgrounds.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "1345521b728e8be6ca42e9b5dd722be7e64dd20996942488c007515f7c4fb6e8",
+      "destination": "src/plugins/office/skills/pdf/typesetting/cover-backgrounds.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/cover.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "fb0aa5d3bd290ac264f9e26b80618664a4baee05368653c78c3e0f594976e8e1",
+      "destination": "src/plugins/office/skills/pdf/typesetting/cover.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/fill-engine.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "e1aeddb0c16e66d9f2be9f69950859fb3f41b785776bfae9dbac4a87cf4daa30",
+      "destination": "src/plugins/office/skills/pdf/typesetting/fill-engine.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/geometry.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "6885b62abca468baad9d4320b28e4f27d96dde3b4f8c355b0bae2e96df9fff55",
+      "destination": "src/plugins/office/skills/pdf/typesetting/geometry.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/overflow.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "625ff7d22cadc23c134f8a6011ed2bdbdf8e6b21654e1c8bf24f3d39879c60e0",
+      "destination": "src/plugins/office/skills/pdf/typesetting/overflow.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/pagination.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "0851817b06c4241067b08ae6d7463bd5456bfae2c72609d34c67c00ad9f022c3",
+      "destination": "src/plugins/office/skills/pdf/typesetting/pagination.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/palette.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "ae7a57995fe57e32a281e097356eb004e16e2bf5a508d368d6afc46fa1825d8d",
+      "destination": "src/plugins/office/skills/pdf/typesetting/palette.md",
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+    },
+    {
+      "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/typography.md",
+      "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+      "sourceSha256": "c2d804008e9e070836d59b150de31252cd749ee8c9ec2652aa4bff56c4eba001",
+      "destination": "src/plugins/office/skills/pdf/typesetting/typography.md",
+      "disposition": "verbatim",
+      "license": "Apache-2.0"
+    }
+  ],
+  "notes": "Full per-file provenance ledger for all 4 ZCode production office skills (pptx, docx, xlsx, pdf) pinned at commit a4b4445141eb7d3b3e99eada9292775383bfc44e. Scoped LICENSE.txt, repository LICENSE, and root NOTICE.md confirm Apache-2.0. All Cogent adaptations, UI, MCP server, and *-viewer skills are MIT."
+}

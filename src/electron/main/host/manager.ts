@@ -66,6 +66,15 @@ export interface HostOptions {
   enableHttpRpc?: boolean
   /** 随包内置技能目录（注入 COGENT_BUNDLED_SKILLS_DIR 供 Host 发现 bundled 层） */
   bundledSkillsDir?: string
+  /** 壳侧追加的 Host 进程环境（工具链定位等；覆盖 process.env 同名键） */
+  env?: Record<string, string>
+  /** 随包内置插件目录（插件座：注入 COGENT_BUNDLED_PLUGINS_DIR） */
+  bundledPluginsDir?: string
+  /** 随包运行时资源根（注入 COGENT_RUNTIME_RESOURCES_DIR：Node 22 / node-tools / python overlay） */
+  runtimeResourcesDir?: string
+  /** 办公引擎子进程入口与原生 Kit 根（注入 COGENT_OFFICE_WORKER / COGENT_LIBREOFFICE_KIT_ROOT） */
+  officeWorkerPath?: string
+  libreofficeKitRoot?: string
 }
 
 export class HostManager {
@@ -161,9 +170,14 @@ export class HostManager {
     const child = spawn(this.opts.nodeBin, [this.opts.entryPath], {
       env: {
         ...process.env,
+        ...this.opts.env,
         ...(asElectronNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         ...(this.opts.enableHttpRpc ? { COGENT_HTTP_RPC: '1' } : {}),
-        ...(this.opts.bundledSkillsDir !== undefined ? { COGENT_BUNDLED_SKILLS_DIR: this.opts.bundledSkillsDir } : {})
+        ...(this.opts.bundledSkillsDir !== undefined ? { COGENT_BUNDLED_SKILLS_DIR: this.opts.bundledSkillsDir } : {}),
+        ...(this.opts.bundledPluginsDir !== undefined ? { COGENT_BUNDLED_PLUGINS_DIR: this.opts.bundledPluginsDir } : {}),
+        ...(this.opts.runtimeResourcesDir !== undefined ? { COGENT_RUNTIME_RESOURCES_DIR: this.opts.runtimeResourcesDir } : {}),
+        ...(this.opts.officeWorkerPath !== undefined ? { COGENT_OFFICE_WORKER: this.opts.officeWorkerPath } : {}),
+        ...(this.opts.libreofficeKitRoot !== undefined ? { COGENT_LIBREOFFICE_KIT_ROOT: this.opts.libreofficeKitRoot } : {})
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true

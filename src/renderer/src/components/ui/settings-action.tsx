@@ -1,0 +1,12 @@
+/** 设置页行内动作：统一高度、字阶、图标占位与悬停；新建、保存等主操作由 Button 自身表达。 */
+import type { ComponentProps } from 'react'
+import { cn } from '@/lib/utils'
+import { Button } from './button'
+
+export function SettingsAction({ icon = false, ...props }: Omit<ComponentProps<typeof Button>, 'variant' | 'size'> & { icon?: boolean }) {
+  return <Button variant="settings-ghost" size={icon ? 'icon' : 'default'} {...props} />
+}
+
+export function SettingsActions({ className, ...props }: ComponentProps<'div'>) {
+  return <div data-slot="settings-actions" className={cn('flex max-w-full shrink-0 flex-wrap items-center gap-2', className)} {...props} />
+}

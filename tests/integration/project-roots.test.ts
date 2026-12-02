@@ -79,9 +79,9 @@ it('A→B 的指令/技能/MCP/相对工具和新来源一致，显式 cwd、多
     expect(second[0].tools?.some(tool => tool.function.name === 'mcp__roots__echo')).toBe(false)
     expect(toolResult(second[1])).toContain('FILE_CONTENT_B')
     await f.engine.send('session.setPermission', { sessionId: inherited.id, mode: 'auto' })
-    f.actions.push({ tool: process.platform === 'win32' ? 'powershell' : 'bash', args: { command: process.platform === 'win32' ? '(Get-Location).Path' : 'pwd' } })
+    f.actions.push({ tool: 'bash', args: { command: process.platform === 'win32' ? 'pwd -W' : 'pwd' } })
     const shell = await f.run(inherited.id, '检查命令目录', false)
-    expect(toolResult(shell[1])).toContain(JSON.stringify(B).slice(1, -1))
+    expect(toolResult(shell[1])).toContain(JSON.stringify(B.replaceAll('\\', '/')).slice(1, -1))
     expect(readFileSync(originalFile, 'utf8').startsWith(originalBytes)).toBe(true)
     expect(findPiTranscriptFile(B, f.home, inherited.id)).toBeUndefined()
     const history = (await f.engine.send<{ messages: ChatMessage[] }>('session.messages', { sessionId: inherited.id })).result!.messages

@@ -74,6 +74,30 @@ const api = {
     cwd?: string
     name: string
   }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.skillsReveal, params),
+  /** 选择插件目录或 .zip 安装（主进程弹窗选源后直调 Host plugins.install） */
+  installPlugin: (params: { kind: 'directory' | 'zip' }): Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; mcpServers: string[]; diagnostics: import('../../protocol').PluginDiagnostic[] }> =>
+    ipcRenderer.invoke(IPC.pluginsInstall, params),
+  /** 经 Host 核验路径后在系统文件管理器中打开插件目录 */
+  revealPluginDir: (params: { pluginId: string; cwd?: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.pluginsReveal, params),
+  /** MCP Apps 宿主（插件座 §5.3）：prepare 由 Main 校验窗口/文档代次并独占 token；其余按 instanceId 定向 */
+  mcpApps: {
+    capture: (params: { instanceId: string; rect: { x: number; y: number; width: number; height: number } }): Promise<{ data: string; mimeType: 'image/png' }> => ipcRenderer.invoke(IPC.mcpAppsCapture, params),
+    cancel: (params: { instanceId: string; requestId: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.mcpAppsCancel, params),
+    prepare: (params: { projectId?: string; sessionId: string; serverName: string; resourceUri: string; launchMode: 'tool-result' | 'surface' | 'file-route'; pluginId?: string; surfaceId?: string; fileLeaseId?: string; toolInput?: Record<string, unknown> }): Promise<import('../../shared/ipc').McpAppsOpenPanel> =>
+      ipcRenderer.invoke(IPC.mcpAppsPrepare, params),
+    close: (params: { instanceId: string; reason?: 'tab-close' | 'reload' | 'disable' | 'rebind' | 'host-shutdown' }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.mcpAppsClose, params),
+    bindDraft: (params: { instanceId: string; sessionId: string }): Promise<{ ok: true; generation: number }> => ipcRenderer.invoke(IPC.mcpAppsBindDraft, params),
+    callTool: (params: { instanceId: string; toolName: string; args: Record<string, unknown>; requestId?: string }): Promise<{ content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }> => ipcRenderer.invoke(IPC.mcpAppsCallTool, params),
+    readResource: (params: { instanceId: string; uri: string }): Promise<{ contents: Array<{ uri: string; mimeType?: string; text?: string; blob?: string }> }> => ipcRenderer.invoke(IPC.mcpAppsReadResource, params),
+    pageToolsSync: (params: { instanceId: string; tools: Array<import('../../shared/ipc').McpAppsPageTool> }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.mcpAppsPageToolsSync, params),
+    pageToolRespond: (params: { instanceId: string; requestId: string; result?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }; error?: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.mcpAppsPageToolRespond, params),
+    /** Main → renderer：按实例归属窗口定向转发的 mcpApps.* 事件（RpcEvent 帧） */
+    onEvent: (callback: (event: { method: string; params: Record<string, unknown>; sequence?: number }) => void): (() => void) => {
+      const listener = (_event: unknown, frame: { method: string; params: Record<string, unknown>; sequence?: number }): void => callback(frame)
+      ipcRenderer.on(IPC.mcpAppsEvent, listener)
+      return () => ipcRenderer.removeListener(IPC.mcpAppsEvent, listener)
+    }
+  },
   /** 查询 Agent 引擎服务连接状态（诊断） */
   restartHost: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.appRestart),
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.appStatus),

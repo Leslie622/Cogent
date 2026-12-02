@@ -1,16 +1,20 @@
-/** MCP 连接诊断与工具治理；所有切换由父级按原作用域持久化。 */
+﻿/** MCP 详情以工具卡、资源组和诊断键值排列；配置仍由父级按原作用域持久化。 */
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { IconCopy } from '@tabler/icons-react'
+import { SettingsAction, SettingsActions } from '@/components/ui/settings-action'
 import { Switch } from '@/components/ui/switch'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { McpExposure, McpPromptInfo, McpResourceInfo, McpResourceTemplateInfo, McpScope, McpServerSummary } from '@shared/mcp'
 import { BADGE } from './models-recipes'
 
-export function McpServerDetails({ server, scope, busy, onExposure }: {
-  server: McpServerSummary; scope: McpScope; busy: boolean
+const CODE = 'scroll-fade-y scroll-fade-edges max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-accent-foreground/5 p-3 font-mono text-xs leading-relaxed text-muted-foreground'
+const EXPOSURE_LABELS = { deferred: '按需调用', direct: '直接调用', hidden: '已隐藏', codemode: '按需调用' }
+
+export function McpServerDetails({ server, scope, busy, readOnly = false, onExposure }: {
+  server: McpServerSummary; scope: McpScope; busy: boolean; readOnly?: boolean
   onExposure: (tool: string | undefined, exposure: McpExposure) => void
 }) {
   const [resources, setResources] = useState<McpResourceInfo[]>([])
@@ -26,45 +30,91 @@ export function McpServerDetails({ server, scope, busy, onExposure }: {
       window.cogent.engineRequest('mcp.prompts.list', { cwd, projectId })
     ]).then(([resourceResult, promptResult]) => {
       if (!active) return
-      setResources(resourceResult.resources); setTemplates(resourceResult.resourceTemplates); setPrompts(promptResult.prompts.filter((prompt) => prompt.server === server.name)); setError(undefined)
+      setResources(resourceResult.resources)
+      setTemplates(resourceResult.resourceTemplates)
+      setPrompts(promptResult.prompts.filter((prompt) => prompt.server === server.name))
+      setError(undefined)
     }, (cause: unknown) => { if (active) setError(unwrapIpcError(cause)) })
     return () => { active = false }
   }, [cwd, projectId, server.name, server.runtime?.state, server.runtime?.revision])
-  const exposureSelect = (value: McpExposure, tool?: string) => <Select value={value === 'codemode' ? 'deferred' : value} onValueChange={(next) => { if (next !== null) onExposure(tool, next) }}>
-    <SelectTrigger aria-label={tool === undefined ? `${server.name} 暴露档` : `${tool} 暴露档`} disabled={busy}><SelectValue /></SelectTrigger>
-    {/* 必须包 SelectGroup：Base UI 默认按「选中项文字盖住触发器文字」定位弹层，弹层又与触发器等宽；
-        Group 的 p-1 让选中项文字缩进（1+4+6）与触发器（border 1 + pl-2.5 10）只差 1px，弹层 ring 恰好压住
-        触发器左边框。不包时缩进差 5px，弹层右移下移，触发器圆角框从弹层左上角露出，看起来像重影/错位
-        （2026-11-29 MCP 页截图实录，其余设置页均有 Group）。 */}
-    <SelectContent><SelectGroup>{(['deferred', 'direct', 'hidden'] as const).map((exposure) => <SelectItem key={exposure} value={exposure}>{exposure}</SelectItem>)}</SelectGroup></SelectContent>
-  </Select>
-  return <div className="flex flex-col gap-4 border-t border-border px-5 py-4">
-    <div className="flex items-center justify-between gap-3"><span className="text-sm">服务器默认暴露档</span>{exposureSelect(server.exposure)}</div>
-    <Tabs defaultValue="tools"><TabsList variant="line"><TabsTrigger value="tools">工具（{server.runtime?.tools.length ?? 0}）</TabsTrigger><TabsTrigger value="resources">资源与提示词</TabsTrigger><TabsTrigger value="diagnostics">诊断与日志</TabsTrigger></TabsList>
-      <TabsContent value="tools" className="flex flex-col gap-3 pt-3">
-        {(server.runtime?.tools ?? []).map((tool) => <div key={tool.name} className="flex flex-col gap-2 border-b border-border pb-3 last:border-b-0">
-          <div className="flex flex-wrap items-center gap-2"><code className="mr-auto text-xs">{tool.name}</code>{tool.annotations?.readOnlyHint === true && <span className={BADGE}>只读</span>}{tool.annotations?.destructiveHint === true && <span className={BADGE}>破坏性</span>}<Switch aria-label={`${tool.name} 工具启用`} disabled={busy} checked={tool.effectiveExposure !== 'hidden'} onCheckedChange={(enabled) => onExposure(tool.name, enabled ? server.exposure === 'hidden' ? 'deferred' : server.exposure : 'hidden')} />{exposureSelect(tool.effectiveExposure, tool.name)}</div>
-          {tool.description !== undefined && <p className="text-sm text-muted-foreground">{tool.description}</p>}
-          <Collapsible><CollapsibleTrigger render={<Button variant="disclosure" size="xs" />}>参数 Schema</CollapsibleTrigger><CollapsibleContent><pre className="scroll-fade-y scroll-fade-edges mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{JSON.stringify(tool.inputSchema, null, 2)}</pre></CollapsibleContent></Collapsible>
-        </div>)}
-        {(server.runtime?.tools.length ?? 0) === 0 && <p className="text-sm text-muted-foreground">暂无可用工具</p>}
-      </TabsContent>
-      <TabsContent value="resources" className="flex flex-col gap-3 pt-3">
-        {resources.map((resource) => <div key={resource.uri}><p className="text-sm">{resource.name}</p><p className="break-all text-xs text-muted-foreground">{resource.uri}</p></div>)}
-        {templates.map((template) => <div key={template.uriTemplate}><p className="text-sm">{template.name}</p><p className="break-all text-xs text-muted-foreground">{template.uriTemplate}</p></div>)}
-        {prompts.map((prompt) => <div key={prompt.name}><code className="text-xs">/mcp:{server.name}:{prompt.name}</code><p className="text-sm text-muted-foreground">{prompt.description}</p></div>)}
-        {resources.length === 0 && templates.length === 0 && prompts.length === 0 && <p className="text-sm text-muted-foreground">此服务器未提供资源或提示词</p>}
-        {error !== undefined && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      </TabsContent>
-      <TabsContent value="diagnostics" className="flex flex-col gap-3 pt-3">
-        <p className="break-all text-xs text-muted-foreground">来源：{server.source ?? '用户配置'}</p>
-        {server.runtime?.serverInfo !== undefined && <p className="text-sm">{server.runtime.serverInfo.name} · {server.runtime.serverInfo.version}</p>}
-        {server.runtime?.protocolVersion !== undefined && <p className="text-xs text-muted-foreground">协议 {server.runtime.protocolVersion}</p>}
-        {server.runtime?.error !== undefined && <p role="alert" className="whitespace-pre-wrap break-all text-sm text-destructive">{server.runtime.error}</p>}
-        <pre className="scroll-fade-y scroll-fade-edges max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{server.runtime?.stderrTail || '暂无 stderr 日志'}</pre>
-        <Button variant="outline" size="xs" onClick={() => void navigator.clipboard.writeText(JSON.stringify({ name: server.name, source: server.source, runtime: server.runtime }, null, 2)).catch((cause: unknown) => setError(unwrapIpcError(cause)))}>复制诊断</Button>
-        {error !== undefined && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      </TabsContent>
-    </Tabs>
-  </div>
+
+  const exposureSelect = (value: McpExposure, tool?: string) => readOnly ? (
+    <span className={BADGE}>{EXPOSURE_LABELS[value]}</span>
+  ) : (
+    <Select value={value === 'codemode' ? 'deferred' : value} onValueChange={(next) => { if (next !== null) onExposure(tool, next) }}>
+      <SelectTrigger aria-label={tool === undefined ? `${server.name} 暴露档` : `${tool} 暴露档`} disabled={busy}><SelectValue /></SelectTrigger>
+      {/* SelectGroup 的内距让 Base UI 选中项与触发器正确重合，见设置页模块。 */}
+      <SelectContent><SelectGroup>{(['deferred', 'direct', 'hidden'] as const).map((exposure) => <SelectItem key={exposure} value={exposure}>{exposure}</SelectItem>)}</SelectGroup></SelectContent>
+    </Select>
+  )
+  const tools = server.runtime?.tools ?? []
+  return (
+    <div data-slot="mcp-details" className="flex min-w-0 flex-col gap-5 pb-4 pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-muted-foreground">服务器默认暴露档</span>
+        {exposureSelect(server.exposure)}
+      </div>
+      <Tabs defaultValue="tools" className="min-w-0 gap-4">
+        <TabsList variant="line" className="h-auto flex-wrap justify-start gap-3">
+          <TabsTrigger value="tools">工具（{tools.length}）</TabsTrigger>
+          <TabsTrigger value="resources">资源与提示词</TabsTrigger>
+          <TabsTrigger value="diagnostics">诊断与日志</TabsTrigger>
+        </TabsList>
+        <TabsContent value="tools" className="flex min-w-0 flex-col gap-3">
+          {tools.map((tool) => (
+            <div key={tool.name} data-slot="mcp-tool" className="min-w-0 rounded-lg bg-accent-foreground/[0.03] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
+                  <code className="min-w-0 break-all text-sm font-medium">{tool.name}</code>
+                  {tool.annotations?.readOnlyHint === true && <span className={BADGE}>只读</span>}
+                  {tool.annotations?.destructiveHint === true && <span className={BADGE}>破坏性</span>}
+                </div>
+                <div className="ml-auto flex max-w-full flex-wrap items-center gap-3">
+                  {!readOnly && <Switch aria-label={`${tool.name} 工具启用`} disabled={busy} checked={tool.effectiveExposure !== 'hidden'} onCheckedChange={(enabled) => onExposure(tool.name, enabled ? server.exposure === 'hidden' ? 'deferred' : server.exposure : 'hidden')} />}
+                  {exposureSelect(tool.effectiveExposure, tool.name)}
+                  <Dialog>
+                    <DialogTrigger render={<SettingsAction aria-label={`查看 ${tool.name} 参数`} />}>查看参数</DialogTrigger>
+                    <DialogContent className="sm:max-w-2xl">
+                      <DialogHeader><DialogTitle className="break-all pr-8">{tool.name} 参数</DialogTitle></DialogHeader>
+                      <div className="scroll-fade-y scroll-fade-edges -mx-4 flex min-h-0 flex-col gap-4 overflow-y-auto px-4">
+                        {tool.description !== undefined && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{tool.description}</p>}
+                        <pre className={CODE}>{JSON.stringify(tool.inputSchema, null, 2)}</pre>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+              </div>
+              {tool.description !== undefined && <p className="mt-2 line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">{tool.description}</p>}
+            </div>
+          ))}
+          {tools.length === 0 && <p className="py-4 text-sm text-muted-foreground">暂无可用工具</p>}
+        </TabsContent>
+        <TabsContent value="resources" className="flex min-w-0 flex-col gap-5">
+          {resources.length > 0 && <section className="flex min-w-0 flex-col gap-3"><h4 className="text-sm font-medium">资源</h4>{resources.map((resource) => (
+            <div key={resource.uri} className="min-w-0 rounded-lg bg-accent-foreground/[0.03] p-4"><p className="text-sm font-medium">{resource.name}</p><p className="mt-1 break-all text-sm text-muted-foreground">{resource.uri}</p></div>
+          ))}</section>}
+          {templates.length > 0 && <section className="flex min-w-0 flex-col gap-3"><h4 className="text-sm font-medium">资源模板</h4>{templates.map((template) => (
+            <div key={template.uriTemplate} className="min-w-0 rounded-lg bg-accent-foreground/[0.03] p-4"><p className="text-sm font-medium">{template.name}</p><p className="mt-1 break-all text-sm text-muted-foreground">{template.uriTemplate}</p></div>
+          ))}</section>}
+          {prompts.length > 0 && <section className="flex min-w-0 flex-col gap-3"><h4 className="text-sm font-medium">提示词</h4>{prompts.map((prompt) => (
+            <div key={prompt.name} className="min-w-0 rounded-lg bg-accent-foreground/[0.03] p-4"><code className="break-all text-sm">/mcp:{server.name}:{prompt.name}</code><p className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{prompt.description}</p></div>
+          ))}</section>}
+          {resources.length === 0 && templates.length === 0 && prompts.length === 0 && <p className="py-4 text-sm text-muted-foreground">此服务器未提供资源或提示词</p>}
+        </TabsContent>
+        <TabsContent value="diagnostics" className="flex min-w-0 flex-col gap-4">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
+            <dt className="text-muted-foreground">注册名称</dt><dd className="break-all font-mono">{server.name}</dd>
+            {server.pluginServerKey !== undefined && <><dt className="text-muted-foreground">配置名称</dt><dd className="break-all font-mono">{server.pluginServerKey}</dd></>}
+            <dt className="text-muted-foreground">来源</dt><dd className="break-all">{server.source ?? '用户配置'}</dd>
+            {server.runtime?.serverInfo !== undefined && <><dt className="text-muted-foreground">服务器</dt><dd className="break-words">{server.runtime.serverInfo.name} · {server.runtime.serverInfo.version}</dd></>}
+            {server.runtime?.protocolVersion !== undefined && <><dt className="text-muted-foreground">协议</dt><dd>{server.runtime.protocolVersion}</dd></>}
+          </dl>
+          {server.runtime?.error !== undefined && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-destructive">{server.runtime.error}</p>}
+          <pre className={CODE}>{server.runtime?.stderrTail || '暂无 stderr 日志'}</pre>
+          <SettingsActions className="justify-end"><SettingsAction onClick={() => void navigator.clipboard.writeText(JSON.stringify({ name: server.name, source: server.source, runtime: server.runtime }, null, 2)).catch((cause: unknown) => setError(unwrapIpcError(cause)))}><IconCopy className="size-4" />复制诊断</SettingsAction></SettingsActions>
+        </TabsContent>
+      </Tabs>
+      {error !== undefined && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
+    </div>
+  )
 }

@@ -9,10 +9,12 @@ import { mcpNamespace, normalizeMcpInputSchema, toLlmContent } from '@earendil-w
 import type { ExtensionFactory, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../runtime/mcp-runtime'
+import type { McpAppsOwner } from '../runtime/mcp-apps-owner'
 
 export interface CogentMcpExtensionOptions extends McpRuntimeScope {
   runtime: McpRuntimeManager
   sessionId: string
+  mcpApps?: McpAppsOwner
 }
 
 /**
@@ -83,7 +85,10 @@ function toolDefinition(options: CogentMcpExtensionOptions, tool: McpRuntimeTool
       content: Type.Array(Type.Unknown()), structuredContent: Type.Optional(Type.Unknown()), isError: Type.Optional(Type.Boolean())
     }),
     async execute(_toolCallId, args, signal) {
-      const result = await options.runtime.callTool(options, tool.qualifiedName, args as Record<string, unknown>, { signal, sessionId: options.sessionId })
+      // 模型路径只注入 session_id（MCP Apps 结果路由依据）；instanceId/generation 只由 McpAppsOwner 注入
+      const result = await options.runtime.callToolWithMeta(options, tool.qualifiedName, args as Record<string, unknown>, { _meta: { session_id: options.sessionId } }, { signal, sessionId: options.sessionId })
+      // MCP Apps：模型发起的服务工具结果路由到声明该 UI 资源的活面板（ontoolresult；Host 注入的 _meta 不出引擎）
+      options.mcpApps?.routeToolResult(options.sessionId, tool.serverName, tool.ui?.resourceUri, result, args as Record<string, unknown>)
       const { _meta: _metadata, ...scriptResult } = result
       const content = toLlmContent(result)
       if (result.isError === true && !content.some((block) => block.type === 'text' && block.text.trim() !== '')) {
@@ -92,6 +97,7 @@ function toolDefinition(options: CogentMcpExtensionOptions, tool: McpRuntimeTool
       return {
         content, structuredContent: JSON.parse(JSON.stringify(scriptResult)) as JsonValue,
         details: {
+          ...(tool.ui?.resourceUri !== undefined && { mcpApp: { serverName: tool.serverName, resourceUri: tool.ui.resourceUri, sessionId: options.sessionId } }),
           server: tool.serverName, tool: tool.name, structuredContent: result.structuredContent,
           // 文字已在content与structuredContent各有消费；详情只保留可视富内容，避免再复制大正文。
           mcpContent: result.content.filter((block) => block.type === 'image' || block.type === 'resource_link' ||
@@ -111,7 +117,8 @@ export function createCogentMcpExtension(options: CogentMcpExtensionOptions): Ex
     let resourcesRegistered = false
 
     const sync = (): void => {
-      const tools = options.runtime.getTools(options)
+      // 模型只看得见 visibility 含 model 的工具（app-only 工具仅供页面经 McpAppsOwner 调用，四处强制之一）
+      const tools = options.runtime.getTools(options).filter((tool) => tool.ui?.visibility.includes('model') !== false)
       const visible = new Set(tools.filter((tool) => tool.effectiveExposure !== 'hidden').map((tool) => tool.qualifiedName))
       const previousActive = pi.getActiveTools()
       const activate: string[] = []
@@ -173,7 +180,7 @@ export function createCogentMcpExtension(options: CogentMcpExtensionOptions): Ex
     pi.on('before_agent_start', async (event) => {
       await options.runtime.ensureScope(options)
       sync()
-      const deferred = options.runtime.getTools(options).filter((tool) => tool.effectiveExposure === 'deferred' || tool.effectiveExposure === 'codemode')
+      const deferred = options.runtime.getTools(options).filter((tool) => tool.ui?.visibility.includes('model') !== false && (tool.effectiveExposure === 'deferred' || tool.effectiveExposure === 'codemode'))
       const statuses = options.runtime.getStatuses(options)
       const catalog = buildMcpCatalog(deferred, (server) => statuses.find((status) => status.name === server)?.instructions)
       if (catalog === null) delete event.systemPromptOptions.sections.mcp_servers

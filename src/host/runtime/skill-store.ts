@@ -4,7 +4,8 @@
  *
  * 完整 7 级发现优先级（后者覆盖前者，近者胜 + 冲突诊断；同文件经 realpathSync.native 去重）：
  * 1. bundled 内置技能层（垫底只读，随包分发）
- * 2. [预留：插件技能根]
+ * 2. 插件技能根（docs/模块/插件座.md；由 PluginStore 注入已启用插件的技能目录，
+ *    插件内部按 bundled → local → dev 顺序；同包/跨包短名冲突按先到先得）
  * 3. 用户生态 ~/.claude/skills（只读）
  * 4. 用户生态 ~/.agents/skills（只读）
  * 5. 用户自有 ~/.cogent/skills（可读写）
@@ -46,10 +47,12 @@ import type {
   SkillListResult,
   SkillOrigin,
   SkillReadResult,
-  SkillScope
+  SkillScope,
+  SubmittedSkillRef
 } from '../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../protocol'
 import { expandTemplateVars } from './template-vars'
+import { parseQualifiedSkillRef, qualifiedSkillRef, type PluginSkillRoot } from './plugin-manifest'
 
 /** Agent Skills 规范上限（镜像 pi skills.ts:11-14） */
 const MAX_NAME_LENGTH = 64
@@ -58,8 +61,11 @@ const MAX_DESCRIPTION_LENGTH = 1024
 /** 技能正文单次加载字节上限（对齐 zcode core/src/tool/handlers/skill.ts:18） */
 export const MAX_SKILL_BYTES = 100_000
 
-/** 附属文件枚举上限（供技能正文提示与编辑页展示） */
-const MAX_RESOURCE_FILES = 50
+/** 附属文件枚举上限（供技能正文提示与编辑页展示；覆盖多文件办公技能且超限时显式提示） */
+export const MAX_RESOURCE_FILES = 100
+
+/** 附属文件统计扫描安全阀（仅统计超限数量与子目录分布，防止极端目录拖慢加载） */
+const MAX_RESOURCE_SCAN_COUNT = 5_000
 
 /** zip 导入安全护栏（对齐 zcode zip-source 防护线） */
 const MAX_IMPORT_ZIP_BYTES = 50 * 1024 * 1024
@@ -84,6 +90,8 @@ export interface SkillStoreOptions {
   bundledDir?: string
   /** 用户配置的额外只读技能目录列表 */
   customDirs?: readonly string[]
+  /** 第 2 级：已启用插件的技能目录（PluginStore 按工作区根每回合活算；缺省则无插件层） */
+  pluginRoots?: (cwds: readonly string[]) => readonly PluginSkillRoot[]
 }
 
 export interface SkillSaveOptions {
@@ -109,10 +117,14 @@ export interface LoadedSkillResult {
   filePath: string
   scope: SkillScope
   origin: SkillOrigin
+  /** 插件技能：来源插件安装身份 */
+  pluginId?: string
   /** 渲染完成的 `<skill_content>` 完整文本（已完成变量替换） */
   content: string
   truncated: boolean
   resourceFiles: string[]
+  /** 附属文件清单是否因超出 MAX_RESOURCE_FILES 发生截断 */
+  resourceFilesTruncated?: boolean
 }
 
 /** 技能发现内部记录（携带完整解析后的标准/扩展元数据） */
@@ -122,6 +134,8 @@ export interface DiscoveredSkill extends Skill {
   readonly: boolean
   eco: boolean
   userInvocable: boolean
+  /** 插件技能：来源插件安装身份（限定引用 = `${pluginId}:${name}`） */
+  pluginId?: string
   whenToUse?: string
   argumentHint?: string
   license?: string
@@ -202,6 +216,7 @@ function translateSkillDiagnostic(message: string): string {
 
 function formatSkillSourceLabel(scope: SkillScope, origin: SkillOrigin): string {
   if (origin === 'bundled' || scope === 'bundled') return '内置'
+  if (origin === 'plugin') return '插件'
   if (origin === 'claude') return `${scope === 'project' ? '项目' : '用户'} .claude`
   if (origin === 'agents') return `${scope === 'project' ? '项目' : '用户'} .agents`
   if (origin === 'custom') return '自定义目录'
@@ -476,17 +491,28 @@ function resolveProjectAncestors(cwd: string): string[] {
   return dirs.reverse()
 }
 
+export interface SkillResourceScan {
+  files: string[]
+  totalCount: number
+  truncated: boolean
+  /** 超出 limit 后被省略的文件按顶层目录名分组计数（根目录文件归为 `.`） */
+  omittedBySubdir: Record<string, number>
+}
+
 /**
- * 列出技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
- * 返回排序后的 POSIX 相对路径数组，最多 `limit` 条。
+ * 扫描技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
+ * 返回排序后的前 `limit` 条 POSIX 相对路径；若超出 `limit`，继续统计总数与被省略文件的子目录分布，避免静默截断。
  */
-export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): string[] {
-  if (!existsSync(baseDir)) return []
+export function scanSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): SkillResourceScan {
+  if (!existsSync(baseDir)) return { files: [], totalCount: 0, truncated: false, omittedBySubdir: {} }
   const realBase = nativeRealpath(baseDir)
-  const results: string[] = []
+  const files: string[] = []
+  const omittedBySubdir: Record<string, number> = {}
+  let totalCount = 0
+  const scanCap = Math.max(limit, MAX_RESOURCE_SCAN_COUNT)
 
   const walk = (dir: string): void => {
-    if (results.length >= limit) return
+    if (totalCount >= scanCap) return
     let entries
     try {
       entries = readdirSync(dir, { withFileTypes: true })
@@ -495,7 +521,7 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
-      if (results.length >= limit) return
+      if (totalCount >= scanCap) return
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
       const fullPath = join(dir, entry.name)
       const rel = relative(baseDir, fullPath).split(sep).join('/')
@@ -508,7 +534,14 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
         if (st.isDirectory()) {
           walk(fullPath)
         } else if (st.isFile()) {
-          results.push(rel)
+          totalCount++
+          if (files.length < limit) {
+            files.push(rel)
+          } else {
+            const slash = rel.indexOf('/')
+            const bucket = slash === -1 ? '.' : `${rel.slice(0, slash)}/`
+            omittedBySubdir[bucket] = (omittedBySubdir[bucket] ?? 0) + 1
+          }
         }
       } catch {
         continue
@@ -517,7 +550,15 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
   }
 
   walk(baseDir)
-  return results
+  return { files, totalCount, truncated: totalCount > limit, omittedBySubdir }
+}
+
+/**
+ * 列出技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
+ * 返回排序后的 POSIX 相对路径数组，最多 `limit` 条。
+ */
+export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): string[] {
+  return scanSkillResources(baseDir, limit).files
 }
 
 /** 按字节上限截断正文（保证 UTF-8 字符边界完整不截断半个多字节字符） */
@@ -563,6 +604,8 @@ export class SkillStore {
   private readonly bundledDir?: string
   /** 额外自定义只读技能目录 */
   private readonly customDirs: readonly string[]
+  /** 第 2 级插件技能根提供者（PluginStore 注入；按工作区根活算） */
+  private readonly pluginRoots?: (cwds: readonly string[]) => readonly PluginSkillRoot[]
 
   constructor(root: string, agentsRoot: string, opts: SkillStoreOptions = {}) {
     this.userDir = join(root, 'skills')
@@ -571,6 +614,7 @@ export class SkillStore {
     this.userClaudeDir = opts.claudeRoot !== undefined ? join(opts.claudeRoot, 'skills') : undefined
     this.bundledDir = opts.bundledDir
     this.customDirs = opts.customDirs ?? []
+    this.pluginRoots = opts.pluginRoots
   }
 
   private projectDir(cwd: string): string {
@@ -595,17 +639,21 @@ export class SkillStore {
    * - `cwds` 非空 = 逆序遍历绑定根（次根先入、主根 `cwds[0]` 最后入），每根向上扫描至 `.git` 根。
    */
   private discoverMany(cwds: readonly string[] = []): {
+    /** 按短名求值后的有效集（同名后者覆盖前者） */
     skills: DiscoveredSkill[]
+    /** 全部发现记录（含被同名覆盖的插件技能）：限定引用 `<pluginId>:<name>` 必须仍能精确命中被遮蔽的内置版 */
+    allSkills: DiscoveredSkill[]
     invalidSkills: InvalidSkillRecord[]
     errors: string[]
   } {
     const errors: string[] = []
     const byName = new Map<string, DiscoveredSkill>()
+    const allSkills: DiscoveredSkill[] = []
     const invalidSkills: InvalidSkillRecord[] = []
     const realPaths = new Set<string>()
     const seenInvalidPaths = new Set<string>()
 
-    const addDir = (dir: string, scope: SkillScope, origin: SkillOrigin): void => {
+    const addDir = (dir: string, scope: SkillScope, origin: SkillOrigin, pluginId?: string): void => {
       if (!existsSync(dir)) return
       const { skills, diagnostics } = loadSkillsFromDir({ dir, source: scope })
       errors.push(...diagnosticsToErrors(diagnostics))
@@ -649,10 +697,12 @@ export class SkillStore {
           origin,
           readonly,
           eco,
+          ...(pluginId !== undefined && { pluginId }),
           ...ext,
           ...(skillDiagnostics.length > 0 && { diagnostics: skillDiagnostics })
         }
         byName.set(skill.name, discovered)
+        allSkills.push(discovered)
         realPaths.add(realPath)
       }
 
@@ -671,7 +721,12 @@ export class SkillStore {
       addDir(this.bundledDir, 'bundled', 'bundled')
     }
 
-    // 2. 用户生态（.claude → .agents）与用户自有（.cogent）
+    // 2. 插件技能根（每个目录即一枚技能；提供者已按 bundled → local → dev 排序，先到先得）
+    for (const pluginRoot of this.pluginRoots?.(cwds) ?? []) {
+      addDir(pluginRoot.dir, pluginRoot.scope, 'plugin', pluginRoot.pluginId)
+    }
+
+    // 3. 用户生态（.claude → .agents）与用户自有（.cogent）
     if (this.userClaudeDir !== undefined) {
       addDir(this.userClaudeDir, 'user', 'claude')
     }
@@ -693,7 +748,7 @@ export class SkillStore {
       }
     }
 
-    return { skills: [...byName.values()], invalidSkills, errors }
+    return { skills: [...byName.values()], allSkills, invalidSkills, errors }
   }
 
   private loadStatesMany(cwds: readonly string[] = []): {
@@ -751,6 +806,7 @@ export class SkillStore {
         ...(skill.unsupportedRuntime !== undefined && { unsupportedRuntime: skill.unsupportedRuntime }),
         ...(resourceCount > 0 && { resourceCount }),
         ...(skill.readonly && { readonly: true }),
+        ...(skill.pluginId !== undefined && { pluginId: skill.pluginId, qualifiedRef: qualifiedSkillRef(skill.pluginId, skill.name) }),
         enabled: SkillStore.effective(skill, states.userDisabled, states.projectOverrides),
         userDisabled: states.userDisabled.has(skill.name),
         ...(states.projectOverrides.has(skill.name) && { override: states.projectOverrides.get(skill.name) }),
@@ -787,12 +843,14 @@ export class SkillStore {
     return this.snapshotMany(cwd !== undefined ? [cwd] : [])
   }
 
-  /** 多根工作区活快照（主根 `cwds[0]` 优先） */
-  snapshotMany(cwds: readonly string[]): { skills: DiscoveredSkill[]; errors: string[] } {
+  /** 多根工作区活快照（主根 `cwds[0]` 优先）；all 含被同名遮蔽但仍有效的记录，供限定引用精确寻址 */
+  snapshotMany(cwds: readonly string[]): { skills: DiscoveredSkill[]; all: DiscoveredSkill[]; errors: string[] } {
     const discovered = this.discoverMany(cwds)
     const states = this.loadStatesMany(cwds)
+    const active = (s: DiscoveredSkill): boolean => SkillStore.effective(s, states.userDisabled, states.projectOverrides)
     return {
-      skills: discovered.skills.filter((s) => SkillStore.effective(s, states.userDisabled, states.projectOverrides)),
+      skills: discovered.skills.filter(active),
+      all: discovered.allSkills.filter(active),
       errors: [...discovered.errors, ...states.errors]
     }
   }
@@ -1001,13 +1059,60 @@ export class SkillStore {
   }
 
   /**
+   * 统一技能引用解析器（专用 `skill` 工具、`/skill:`、agent.submit.skills 三路共用）：
+   * - 限定引用 `<pluginId>:<name>`（字符串含分隔符或对象带 ref）→ 精确命中目标插件技能；
+   - 对象带 pluginId → 按 (pluginId, name) 精确寻址；
+   * - 其余按短名（7 级优先级求值后的活快照）。
+   */
+  findSkillByRef(snapshot: { skills: DiscoveredSkill[]; all?: DiscoveredSkill[] }, ref: string | SubmittedSkillRef): DiscoveredSkill | undefined {
+    // 限定引用 / pluginId 在全集里精确命中（可越过同名遮蔽）；短名只看有效集
+    const exact = snapshot.all ?? snapshot.skills
+    if (typeof ref === 'string') {
+      const qualified = parseQualifiedSkillRef(ref)
+      if (qualified !== undefined) return exact.find((s) => s.pluginId === qualified.pluginId && s.name === qualified.name)
+      return snapshot.skills.find((s) => s.name === ref)
+    }
+    if (ref.ref !== undefined && ref.ref.length > 0) {
+      const qualified = parseQualifiedSkillRef(ref.ref)
+      if (qualified !== undefined) return exact.find((s) => s.pluginId === qualified.pluginId && s.name === qualified.name)
+      return snapshot.skills.find((s) => s.name === ref.ref)
+    }
+    if (ref.pluginId !== undefined && ref.pluginId.length > 0) {
+      return exact.find((s) => s.pluginId === ref.pluginId && s.name === ref.name)
+    }
+    return snapshot.skills.find((s) => s.name === ref.name)
+  }
+
+  /** 显式技能的稳定身份：`<pluginId>:<name>`（非插件为 `:<name>`），供 skill 工具桥判定模型调用是否命中用户显式携带 */
+  static skillIdentity(skill: Pick<DiscoveredSkill, 'name' | 'pluginId'>): string {
+    return `${skill.pluginId ?? ''}:${skill.name}`
+  }
+
+  /** 把用户显式携带的技能引用解析为身份集合（submit 期一次性求值；不存在的引用已由 assertSkillsAvailable 拒绝） */
+  resolveSkillIdentities(refs: readonly (string | SubmittedSkillRef)[], cwdOrRoots?: string | readonly string[]): Set<string> {
+    const cwds: readonly string[] = cwdOrRoots === undefined ? [] : typeof cwdOrRoots === 'string' ? [cwdOrRoots] : cwdOrRoots
+    const snapshot = this.snapshotMany(cwds)
+    const identities = new Set<string>()
+    for (const ref of refs) {
+      const skill = this.findSkillByRef(snapshot, ref)
+      if (skill !== undefined) identities.add(SkillStore.skillIdentity(skill))
+    }
+    return identities
+  }
+
+  /** 引用的展示/提示词用名：限定引用原样（模型据此调 `skill` 工具），短名即 name */
+  static refLabel(ref: string | SubmittedSkillRef): string {
+    return typeof ref === 'string' ? ref : ref.ref ?? ref.name
+  }
+
+  /**
    * 统一技能执行加载管线（专用 `skill` 工具、结构化 `$`/`/` 实体、`/skill:` 命令三路共用）：
    * 1. 无缓存活快照查名；
    * 2. 模型调用路径严格拦截 `disable-model-invocation`；
    * 3. 100KB 字节截断 + 通用变量替换（正文强制 `allowSensitive: false`）；
    * 4. 封装 `<skill_content>` 规范外壳 + `Base directory` + 附属资源列表。
    */
-  loadForExecution(name: string, ctx: SkillExecutionContext): LoadedSkillResult {
+  loadForExecution(ref: string | SubmittedSkillRef, ctx: SkillExecutionContext): LoadedSkillResult {
     const cwds: readonly string[] =
       ctx.cwdOrRoots === undefined
         ? []
@@ -1015,12 +1120,13 @@ export class SkillStore {
           ? [ctx.cwdOrRoots]
           : ctx.cwdOrRoots
     const snapshot = this.snapshotMany(cwds)
-    const skill = snapshot.skills.find((s) => s.name === name)
+    const skill = this.findSkillByRef(snapshot, ref)
+    const refLabel = SkillStore.refLabel(ref)
     if (skill === undefined) {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${name}" 不存在或已禁用`)
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${refLabel}" 不存在或已禁用`)
     }
     if (ctx.requireModelInvocable && skill.disableModelInvocation) {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${name}" 已设为仅手动调用，不允许模型自动加载`)
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${refLabel}" 已设为仅手动调用，不允许模型自动加载`)
     }
 
     let rawContent: string
@@ -1029,7 +1135,7 @@ export class SkillStore {
     } catch (error) {
       throw new ProtocolError(
         RpcErrorCode.InvalidParams,
-        `读取技能 "${name}" 失败：${error instanceof Error ? error.message : String(error)}`
+        `读取技能 "${refLabel}" 失败：${error instanceof Error ? error.message : String(error)}`
       )
     }
 
@@ -1047,7 +1153,8 @@ export class SkillStore {
       { allowSensitive: false }
     )
 
-    const resourceFiles = listSkillResources(skill.baseDir)
+    const resourceScan = scanSkillResources(skill.baseDir)
+    const resourceFiles = resourceScan.files
     const lines: string[] = [
       `<skill_content name="${skill.name}">`,
       `# Skill: ${skill.name}`,
@@ -1060,6 +1167,15 @@ export class SkillStore {
     if (resourceFiles.length > 0) {
       lines.push('Bundled files:')
       for (const file of resourceFiles) lines.push(`- ${file}`)
+      if (resourceScan.truncated) {
+        const summary = Object.entries(resourceScan.omittedBySubdir)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([dirName, count]) => `${dirName} (${count})`)
+          .join(', ')
+        lines.push(
+          `[Bundled files truncated: showing ${resourceFiles.length} of ${resourceScan.totalCount} files. Omitted by directory: ${summary}. Inspect remaining files relative to the base directory as needed.]`
+        )
+      }
     }
     if (truncated) {
       lines.push('[Skill content truncated]')
@@ -1072,34 +1188,36 @@ export class SkillStore {
       filePath: skill.filePath,
       scope: skill.scope,
       origin: skill.origin,
+      ...(skill.pluginId !== undefined && { pluginId: skill.pluginId }),
       content: lines.join('\n'),
       truncated,
-      resourceFiles
+      resourceFiles,
+      ...(resourceScan.truncated && { resourceFilesTruncated: true })
     }
   }
 
-  /** 校验用户显式指定的技能均存在且已启用（submit 前置快速失败，不提前读全文） */
-  assertSkillsAvailable(names: readonly string[], cwdOrRoots?: string | readonly string[]): void {
-    if (names.length === 0) return
+  /** 校验用户显式指定的技能均存在且已启用（submit 前置快速失败，不提前读全文）；短名与限定引用均接受 */
+  assertSkillsAvailable(refs: readonly (string | SubmittedSkillRef)[], cwdOrRoots?: string | readonly string[]): void {
+    if (refs.length === 0) return
     const cwds: readonly string[] =
       cwdOrRoots === undefined
         ? []
         : typeof cwdOrRoots === 'string'
           ? [cwdOrRoots]
           : cwdOrRoots
-    const active = new Set(this.snapshotMany(cwds).skills.map((s) => s.name))
-    for (const name of names) {
-      if (!active.has(name)) {
-        throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${name}" 不存在或已禁用`)
+    const snapshot = this.snapshotMany(cwds)
+    for (const ref of refs) {
+      if (this.findSkillByRef(snapshot, ref) === undefined) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, `技能 "${SkillStore.refLabel(ref)}" 不存在或已禁用`)
       }
     }
   }
 
-  /** 解析 `/skill:name args` 纯文本命令（仅在技能存在且已启用时命中） */
+  /** 解析 `/skill:<name|ref> args` 纯文本命令（仅在技能存在且已启用时命中） */
   parseSkillCommand(
     text: string,
     cwdOrRoots?: string | readonly string[]
-  ): { name: string; args: string } | undefined {
+  ): { name: string; ref: string; args: string } | undefined {
     if (!text.startsWith('/skill:')) return undefined
     const rest = text.slice(7)
     const spaceIndex = rest.indexOf(' ')
@@ -1111,9 +1229,9 @@ export class SkillStore {
         : typeof cwdOrRoots === 'string'
           ? [cwdOrRoots]
           : cwdOrRoots
-    const skill = this.snapshotMany(cwds).skills.find((s) => s.name === name)
+    const skill = this.findSkillByRef(this.snapshotMany(cwds), name)
     if (skill === undefined) return undefined
-    return { name: skill.name, args }
+    return { name: skill.name, ref: name, args }
   }
 
   /**
@@ -1121,13 +1239,13 @@ export class SkillStore {
    * 复用 `loadForExecution`（requireModelInvocable: false），返回完整结果供会话记录观测。
    */
   expandSkillsDetailed(
-    names: readonly string[],
+    refs: readonly (string | SubmittedSkillRef)[],
     cwdOrRoots?: string | readonly string[],
     runtimeCtx?: { projectDir?: string; sessionId?: string }
   ): LoadedSkillResult[] {
-    if (names.length === 0) return []
-    return names.map((name) =>
-      this.loadForExecution(name, {
+    if (refs.length === 0) return []
+    return refs.map((ref) =>
+      this.loadForExecution(ref, {
         cwdOrRoots,
         projectDir: runtimeCtx?.projectDir,
         sessionId: runtimeCtx?.sessionId,
@@ -1138,15 +1256,15 @@ export class SkillStore {
 
   /** 向后兼容包装：直接返回展开后的 `<skill_content>` 块字符串数组 */
   expandSkillsByName(
-    names: readonly string[],
+    refs: readonly (string | SubmittedSkillRef)[],
     cwdOrRoots?: string | readonly string[],
     runtimeCtx?: { projectDir?: string; sessionId?: string }
   ): string[] {
-    return this.expandSkillsDetailed(names, cwdOrRoots, runtimeCtx).map((r) => r.content)
+    return this.expandSkillsDetailed(refs, cwdOrRoots, runtimeCtx).map((r) => r.content)
   }
 
   /**
-   * `/skill:name args` 活展开（Cogent submit 路径委托）：
+   * `/skill:<name|ref> args` 活展开（Cogent submit 路径委托）：
    * 命中禁用/不存在技能原样透传；成功则统一走 `loadForExecution`（含 `$ARGUMENTS` 替换）。
    */
   expandSkillCommand(
@@ -1173,7 +1291,7 @@ export class SkillStore {
         : typeof cwdOrRoots === 'string'
           ? [cwdOrRoots]
           : cwdOrRoots
-    const skill = this.snapshotMany(cwds).skills.find((s) => s.name === name)
+    const skill = this.findSkillByRef(this.snapshotMany(cwds), name)
     if (skill === undefined) return { prompt: text }
     try {
       const loaded = this.loadForExecution(name, {

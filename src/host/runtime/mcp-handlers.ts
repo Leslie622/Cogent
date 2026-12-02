@@ -9,7 +9,7 @@ import type { McpSecretBridge } from './mcp-secrets'
 import type { McpOAuthController } from './mcp-oauth'
 import type { McpElicitationService } from './mcp-elicitation'
 import type { ProjectRegistry } from './project'
-import { dependsOnProject, resolveMcpEnvironment } from './mcp-env'
+import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime } from './mcp-env'
 import { COMMON_FIELD_NAMES, formatZodError, type FieldLabel } from '../../shared/zod-message'
 
 const text = z.string().trim().min(1)
@@ -78,11 +78,12 @@ export function mcpHandlers(deps: { config: McpConfigStore; runtime: McpRuntimeM
     const parsed = parse(named, value)
     return { ...parsed, ...validateMcpScope(parsed, deps.projects) }
   }
+  /** OAuth 辅助路径与建连共用同一解析入口（含插件来源分流）；这里只取 def，脱敏值由建连自行收集。 */
   const authDef = (value: McpScope & { name: string }) => {
     const entry = deps.config.resolve(value.cwd, value.projectId).servers.find((entry) => entry.name === value.name)
     if (!entry || !entry.trusted || entry.config.enabled === false) throw new ProtocolError(RpcErrorCode.InvalidParams, 'MCP 服务器不存在、未受信或已禁用')
     if (entry.config.type === 'stdio') throw new ProtocolError(RpcErrorCode.InvalidParams, 'stdio MCP 不使用远程 OAuth')
-    return { entry, def: resolveMcpEnvironment(entry.config, { projectDir: value.cwd }) }
+    return { entry, def: resolveMcpEntryForRuntime(entry.config, contextForEntry(entry, value.cwd)).def }
   }
   return [
     ['mcp.list', (value) => deps.runtime.list(readScope(value))],

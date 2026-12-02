@@ -37,22 +37,33 @@ import { toChatMessages, summarizeToolResult, tailToolResult, extractResultDiff,
 export { toChatMessages } from './message-projection'
 
 import type { Agent, AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
+import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
-import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, JsonValue, Model, MutableModels } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type {
   AgentSession,
   AgentSessionEvent,
-  ModelRuntime
+  ExtensionAPI,
+  ModelRuntime,
+  ToolDefinition
 } from '@earendil-works/pi-coding-agent'
-import { resizeImage, formatDimensionNote } from '@earendil-works/pi-coding-agent'
+import { defineTool, resizeImage, formatDimensionNote } from '@earendil-works/pi-coding-agent'
+import type { McpAppsPageTool } from '../../protocol'
+import type { McpAppsOwner, PageToolMeta } from './mcp-apps-owner'
+import type { OfficeRuntimeOwner } from './office-runtime-owner'
+import type { FileLeaseBridge } from './file-views/lease-bridge'
+import { createOfficeTools } from './office-tools'
+import { OFFICE_TOOL_NAMES } from './tool-meta'
 import { assertAttachmentRequest, assertNewImageMessage } from './attachment-request-limits'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, mkdirSync, realpathSync } from 'node:fs'
+import { writeFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, resolve, relative, sep } from 'node:path'
 import { ProtocolError, RpcErrorCode } from '../../protocol'
 import { McpRuntimeManager } from './mcp-runtime'
 import type { McpElicitationService } from './mcp-elicitation'
-import type { McpPromptRef, McpResourceRef } from '../../protocol'
+import type { McpPromptRef, McpResourceRef, SubmittedSkillRef } from '../../protocol'
 import { prepareMcpInput } from './mcp-input'
 import type {
   ChatMessage,
@@ -187,9 +198,10 @@ interface StreamingState {
   fileContext?: FileContext
   fileReferences: Map<string, FileReference[]>
   attachmentInput?: { inputId: string; text: string; attachments: AttachmentRef[]; directories?: DirectoryRef[]; bound: boolean }
-  skillInput?: { text: string; skills?: Array<{ name: string }>; command?: { name: 'init' }; bound: boolean }
+  skillInput?: { text: string; skills?: SubmittedSkillRef[]; command?: { name: 'init' }; bound: boolean }
   mcpInput?: { text: string; resources: McpResourceRef[]; prompts: McpPromptRef[]; bound: boolean }
   /** 本轮用户显式点名的技能集（`$skill` 实体或 `/skill:` 命令）：放行 `disable-model-invocation` 技能走 `skill` 工具 */
+  /** 用户显式携带技能的稳定身份集（SkillStore.skillIdentity），模型调 skill 工具命中即免 manualOnly 限制 */
   explicitSkills?: Set<string>
   images?: import('@earendil-works/pi-ai').ImageContent[]
   attachmentPreparation?: AbortController
@@ -321,6 +333,8 @@ export class SessionManager implements CogentKernel {
   private hostRoot: string
   readonly businessConfig: BusinessConfig
   readonly attachments: AttachmentService
+  /** 托管工具链摘要段（host-main 装配工具链后赋值；null = 不设段） */
+  runtimeSection: string | null = null
 
   constructor(
     private credentials: CredentialRegistry,
@@ -334,7 +348,9 @@ export class SessionManager implements CogentKernel {
     modelRuntime: ModelRuntime,
     hostRoot: string,
     readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
-    private readonly mcpElicitation?: McpElicitationService
+    private readonly mcpElicitation?: McpElicitationService,
+    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
+    private readonly apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge }
   ) {
     this.projects = projects
     this.approvals = approvals
@@ -636,6 +652,10 @@ export class SessionManager implements CogentKernel {
     this.settleInteractions(sessionId)
     this.sessions.delete(sessionId)
     this.approvals.clearMcp(sessionId)
+    // MCP Apps：撤销该会话全部活实例（页面工具目录随之失效）与延迟注册的工具记忆
+    this.apps?.mcpApps.closeSession(sessionId, 'host-shutdown')
+    this.releaseExtensionApi(sessionId)
+    this.officeSkillsLoaded.delete(sessionId)
     this.streaming.delete(sessionId)
     this.compacting.delete(sessionId)
     this.trackDeletion(sessionId, closing.then(() => this.cleanupDeleted(sessionId, this.transcriptCwd(session))))
@@ -740,7 +760,8 @@ export class SessionManager implements CogentKernel {
           planEnabled: session.summary.planEnabled === true,
           skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
           todosSection: todosSectionText(session.todos),
-          planSection: session.plan !== undefined ? planSectionText(session.plan) : null
+          planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+          runtimeSection: this.runtimeSection
         })
       )
     for (let i = projected.length - 1; i >= 0; i--) {
@@ -860,7 +881,7 @@ export class SessionManager implements CogentKernel {
     attachmentIds: string[] = [],
     inputId: string = crypto.randomUUID(),
     directories: DirectoryRef[] = [],
-    skills: string[] = [],
+    skills: SubmittedSkillRef[] = [],
     command?: { name: 'init' },
     mcpResources: McpResourceRef[] = [],
     mcpPrompts: McpPromptRef[] = []
@@ -894,6 +915,9 @@ export class SessionManager implements CogentKernel {
         : this.models.getModel(DEFAULT_PROVIDER, model) ?? this.models.getModels().find((m) => m.id === model)
       if (!target) throw new Error(`未知模型: ${model}`)
     }
+    if (target !== undefined && thinkingLevel !== undefined && !getSupportedThinkingLevels(target).includes(thinkingLevel as ThinkingLevel)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${target.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(target).join(', ')}`)
+    }
 
     const attachments = this.attachments.claim(attachmentIds, sessionId)
     const firstInput = session.autoTitle === 'ready'
@@ -905,7 +929,7 @@ export class SessionManager implements CogentKernel {
     if (firstInput && !previousInput && session.summary.titleManual !== true) {
       const entityFallback = [
         ...(command !== undefined ? [`/${command.name}`] : []),
-        ...skills.map((name) => `$${name}`),
+        ...skills.map((ref) => `$${SkillStore.refLabel(ref)}`),
         ...[...attachments, ...directories].map((a) => a.name)
       ].join('、')
       session.summary.title = (text.trim() || entityFallback).slice(0, TITLE_MAX_CHARS) || session.summary.title
@@ -920,8 +944,7 @@ export class SessionManager implements CogentKernel {
     if (firstInput && !previousInput) this.notify('session.summaryChanged', { summary: { ...session.summary } })
 
     const runId = crypto.randomUUID()
-    const inspector = this.ensureInspector(session)
-    inspector.runStarted(text, this.ensureSystemPrompt(session), thinkingLevel ?? 'off')
+    this.ensureInspector(session).runStarted(text, this.ensureSystemPrompt(session), thinkingLevel)
     const streaming: StreamingState = {
       workspace,
       runId,
@@ -945,7 +968,7 @@ export class SessionManager implements CogentKernel {
         text: Array.from([
           text,
           ...(command !== undefined ? [`/${command.name}`] : []),
-          ...skills.map((name) => `$${name}`),
+          ...skills.map((ref) => `$${SkillStore.refLabel(ref)}`),
           ...attachments.map((item) => item.name),
           ...directories.map((item) => item.name)
         ].join('\n')).slice(0, 4_000).join('')
@@ -956,11 +979,11 @@ export class SessionManager implements CogentKernel {
     if (skills.length > 0 || command !== undefined) {
       streaming.skillInput = {
         text,
-        ...(skills.length > 0 && { skills: skills.map((name) => ({ name })) }),
+        ...(skills.length > 0 && { skills }),
         ...(command !== undefined && { command }),
         bound: false
       }
-      if (skills.length > 0) streaming.explicitSkills = new Set(skills)
+      if (skills.length > 0) streaming.explicitSkills = this.skillStore.resolveSkillIdentities(skills, workspace.roots)
     }
     this.streaming.set(sessionId, streaming)
     this.notify('run.started', { sessionId, runId, turnId: inputId, input: streaming.input! })
@@ -1013,12 +1036,14 @@ export class SessionManager implements CogentKernel {
       // streamFn 选项），setModel 不动它，此处直赋（字段公开，官方同款手法）
       pi.agent.thinkingBudgets = model.thinkingBudgets
     }
+    if (thinkingLevel !== undefined && pi.model !== undefined && !getSupportedThinkingLevels(pi.model).includes(thinkingLevel as ThinkingLevel)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${pi.model.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(pi.model).join(', ')}`)
+    }
     if (thinkingLevel !== undefined && pi.thinkingLevel !== thinkingLevel) {
-      // 'off' 合法：pi 原生档（关闭思考）；setThinkingLevel 会向模型能力
-      // clamp（非能力档显式拒于 dispatch 入口的值域白名单，到不了这）。
-      // 判等防每回合堆 thinking_level_change 空条目（同 setModel 注释）
+      // 已按当前模型能力拒绝不支持的档位，不能让 pi 静默钳制后仍展示请求值。
       pi.setThinkingLevel(thinkingLevel as ThinkingLevel)
     }
+    this.ensureInspector(session).runConfigured(pi.thinkingLevel)
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
     // 触发与模型自主触发共享同一条工具调用链、UI 技能卡与注意力聚焦。
@@ -1030,14 +1055,16 @@ export class SessionManager implements CogentKernel {
         ...(text.trim().length > 0 ? [text] : [])
       ]
       const taskText = taskParts.join('\n\n')
-      const explicitNames = streaming.skillInput.skills?.map((s) => s.name) ?? []
+      const explicitNames = streaming.skillInput.skills?.map((ref) => SkillStore.refLabel(ref)) ?? []
+      this.activateExplicitOfficeSkills(session, explicitNames)
       prompt = explicitNames.length > 0 ? buildManualSkillPrompt(explicitNames, taskText) : taskText
     } else {
       const roots = this.workspaceRoots(session)
       const parsed = this.skillStore.parseSkillCommand(text, roots)
       if (parsed !== undefined) {
-        streaming.explicitSkills = new Set([parsed.name])
-        prompt = buildManualSkillPrompt([parsed.name], parsed.args)
+        streaming.explicitSkills = this.skillStore.resolveSkillIdentities([parsed.ref], roots)
+        this.activateExplicitOfficeSkills(session, [parsed.ref])
+        prompt = buildManualSkillPrompt([parsed.ref], parsed.args)
       } else {
         prompt = text
       }
@@ -1415,6 +1442,7 @@ export class SessionManager implements CogentKernel {
       this.settleApprovals(sessionId, '引擎退出')
       this.settleInteractions(sessionId)
     }
+    this.apps?.mcpApps.dispose('host-shutdown')
     this.sessions.clear()
     this.streaming.clear()
     this.compacting.clear()
@@ -1554,6 +1582,205 @@ export class SessionManager implements CogentKernel {
     }
   }
 
+  // ———— MCP Apps 页面工具 / 办公生产工具（插件座 §5.4 / §6.2）————
+
+  /** 匹配的办公生产技能名（任一来源；viewer 类技能不授予生产工具） */
+  private static readonly OFFICE_PRODUCTION_SKILLS = new Set(['pdf', 'pptx', 'xlsx', 'docx'])
+  /** 会话 → pi ExtensionAPI（内联扩展装配时捕获；registerTool 只能在扩展活动期调用） */
+  private readonly extensionApis = new Map<string, ExtensionAPI>()
+  /** 会话 → 本进程内已加载的办公生产技能名（重启恢复的会话未重新加载前保持未注册） */
+  private readonly officeSkillsLoaded = new Map<string, Set<string>>()
+  /** 会话 → 已注册的办公工具（幂等键） */
+  private readonly officeToolsRegistered = new Set<string>()
+  /** 会话 → 已注册的 app__* 页面工具限定名 */
+  private readonly pageToolsRegistered = new Map<string, Set<string>>()
+
+  attachExtensionApi(sessionId: string, pi: ExtensionAPI): void {
+    this.extensionApis.set(sessionId, pi)
+    // 会话重建（换根 / 恢复）后把已登记的页面工具与已加载的办公技能重新注册到新 pi 实例
+    const tools = this.apps?.mcpApps.pageToolsOf(sessionId) ?? []
+    if (tools.length > 0) this.syncPageTools(sessionId)
+    if ((this.officeSkillsLoaded.get(sessionId)?.size ?? 0) > 0) this.registerOfficeTools(sessionId)
+  }
+
+  releaseExtensionApi(sessionId: string): void {
+    this.extensionApis.delete(sessionId)
+    this.officeToolsRegistered.delete(sessionId)
+    this.pageToolsRegistered.delete(sessionId)
+  }
+
+  /** 会话 → MCP 作用域（McpAppsOwner 页面调用与结果路由据此求值） */
+  mcpScopeOf(sessionId: string): { cwd?: string; projectId?: string } | undefined {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) return undefined
+    return { cwd: this.captureWorkspace(session).cwd, projectId: this.projectIdOf(session) }
+  }
+
+  modelSupportsImage(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.pi?.model?.input.includes('image') === true
+  }
+
+  recordMcpAppEvent(sessionId: string, kind: Parameters<SessionInspector['mcpAppEvent']>[0], metadata: Record<string, string | number>): void {
+    const session = this.sessions.get(sessionId)
+    if (session !== undefined) this.ensureInspector(session).mcpAppEvent(kind, metadata)
+  }
+
+  /** 面板显式导入：授权已由 callServerTool 完成；只复制到当前工作区受控目录并记录真实改动。 */
+  async importMcpAppCopy(sessionId: string, input: { name: string; bytes: Buffer }, signal: AbortSignal): Promise<{ path: string; turnId: string }> {
+    const session = this.requireSession(sessionId)
+    const workspace = this.captureWorkspace(session)
+    if (workspace.roots.length === 0) throw new Error('导入副本前请先绑定工作区')
+    const root = realpathSync.native(workspace.cwd)
+    let directory = root
+    for (const segment of ['.cogent', 'document-imports', crypto.randomUUID()]) {
+      const next = join(directory, segment)
+      if (existsSync(next)) {
+        const delta = relative(root, realpathSync.native(next))
+        if (isAbsolute(delta) || delta === '..' || delta.startsWith(`..${sep}`)) throw new Error('导入目录逃逸工作区')
+      } else mkdirSync(next)
+      directory = realpathSync.native(next)
+    }
+    const verify = (): void => {
+      const delta = relative(root, realpathSync.native(directory))
+      if (isAbsolute(delta) || delta === '..' || delta.startsWith(`..${sep}`) || resolve(root, delta) !== realpathSync.native(directory)) throw new Error('导入目录逃逸工作区')
+    }
+    verify(); signal.throwIfAborted()
+    const path = join(directory, basename(input.name))
+    const staging = join(directory, '.copy.tmp')
+    const streaming = this.streaming.get(sessionId)
+    const owner = streaming ?? {}
+    const turnId = streaming?.turnId ?? `app-import-${crypto.randomUUID()}`
+    const standalone = streaming?.turnId === undefined
+    if (standalone) this.changes.begin(sessionId, turnId, owner, workspace.roots)
+    let committed = false
+    try {
+      await this.changes.beforeTool(sessionId, turnId, owner, 'write', { path }, root, signal)
+      verify(); await writeFile(staging, input.bytes, { signal, flag: 'wx' })
+      verify(); signal.throwIfAborted(); await rename(staging, path); committed = true
+      await this.changes.afterTool(sessionId, turnId, owner, 'write', { path }, root)
+      this.ensureInspector(session).mcpAppEvent('document.imported', { path, turnId, bytes: input.bytes.length })
+      return { path, turnId }
+    } finally {
+      await rm(staging, { force: true })
+      if (standalone) await this.changes.finalize(sessionId, turnId, owner, committed ? 'completed' : signal.aborted ? 'aborted' : 'error')
+    }
+  }
+
+  /**
+   * 页面→服务工具的审批（与 mcp__ 同一矩阵）：qualifiedName 走 decideApproval；
+   * 挂起期间用户在面板裁决，拒绝/中止即 block。
+   */
+  authorizeMcpAppServerTool(sessionId: string, serverName: string, originalToolName: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ block: boolean; reason?: string }> {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined || this.apps === undefined) return Promise.resolve({ block: true, reason: '会话不存在' })
+    const qualifiedName = this.mcpRuntime.appVisibleTool(this.mcpScopeOf(sessionId) ?? {}, serverName, originalToolName)?.qualifiedName
+    if (qualifiedName === undefined) return Promise.resolve({ block: true, reason: 'MCP 页面工具不可用' })
+    const meta = this.mcpRuntime.getToolMeta(this.mcpScopeOf(sessionId) ?? {}, qualifiedName)
+    if (meta === undefined) return Promise.resolve({ block: true, reason: `MCP 工具 "${qualifiedName}" 不可用` })
+    const audit = this.ensureInspector(session)
+    // 复用 decideApproval 的 mcp__ 分支：它按 getToolMeta 分级、走会话内记忆与 ask 面板
+    return this.decideApproval(session, qualifiedName, `app-${crypto.randomUUID()}`, args, signal).then((verdict) => {
+      if (verdict.block) audit.approvalDecided({ toolName: qualifiedName, verdict: 'denied' })
+      return verdict
+    })
+  }
+
+  /** 页面工具目录变化（握手 / list_changed / 关闭撤销）→ 同步 pi 的 app__* 注册 */
+  syncPageTools(sessionId: string): void {
+    const pi = this.extensionApis.get(sessionId)
+    if (pi === undefined || this.apps === undefined) return
+    const live = new Map(this.apps.mcpApps.pageToolsOf(sessionId).map((meta) => [meta.qualifiedName, meta]))
+    const registered = this.pageToolsRegistered.get(sessionId) ?? new Set<string>()
+    for (const name of registered) if (!live.has(name)) {
+      // pi 不提供 unregister：按官方 MCP 扩展同样重新注册为 hidden
+      pi.registerTool({ ...this.pageToolDefinition(sessionId, name, { name: name.split('__').at(-1) ?? name, inputSchema: { type: 'object' } }, { qualifiedName: name, sessionId, instanceId: '', generation: -1, serverName: '', originalToolName: '' }), exposure: 'hidden', defaultActive: false })
+      registered.delete(name)
+    }
+    for (const [name, meta] of live) {
+      if (registered.has(name)) continue
+      const tool = this.apps.mcpApps.live(meta.instanceId)?.pageTools.find(t => t.name === meta.originalToolName)
+      pi.registerTool(this.pageToolDefinition(sessionId, name, tool ?? { name: meta.originalToolName, inputSchema: { type: 'object' } }, meta))
+      registered.add(name)
+    }
+    this.pageToolsRegistered.set(sessionId, registered)
+  }
+
+  private pageToolDefinition(sessionId: string, qualifiedName: string, tool: McpAppsPageTool, meta: PageToolMeta): ToolDefinition {
+    const schema = typeof tool.inputSchema === 'object' && 'type' in tool.inputSchema ? tool.inputSchema : { type: 'object', properties: {} }
+    return defineTool({
+      name: qualifiedName,
+      label: `${tool.title ?? tool.name}（${meta.serverName} 面板）`,
+      description: tool.description?.trim() || `MCP App 页面工具 ${tool.name}（服务 ${meta.serverName}）`,
+      parameters: schema,
+      annotations: meta.annotations,
+      exposure: 'direct',
+      // 执行前代次复核：标签关闭 / 换文档 / 重载 / 禁用后旧代次调用一律拒绝
+      execute: async (_callId, params, signal) => {
+        const current = this.apps?.mcpApps.getPageToolMeta(sessionId, qualifiedName)
+        if (current === undefined || current.generation !== meta.generation || current.instanceId !== meta.instanceId) throw new Error('页面工具所属面板已关闭或已换代')
+        signal?.throwIfAborted()
+        return this.apps!.mcpApps.callPageTool(sessionId, qualifiedName, params as Record<string, unknown>, { signal, modelSupportsImage: this.modelSupportsImage(sessionId) }).then((result): AgentToolResult => ({
+          // pi 工具结果只收文本/图片块；其余块（resource_link / resource / audio）降为 JSON 文本
+          content: result.content.flatMap((block): AgentToolResult['content'] => block.type === 'text' || block.type === 'image' ? [block] : [{ type: 'text', text: JSON.stringify(block) }]),
+          ...(result.isError === true && { isError: true as const }),
+          details: { serverName: meta.serverName, tool: meta.originalToolName, instanceId: meta.instanceId, generation: meta.generation, ...(result.structuredContent !== undefined && { structuredContent: JSON.parse(JSON.stringify(result.structuredContent)) as JsonValue }) }
+        }))
+      }
+    })
+  }
+
+  /** 办公生产技能加载后幂等注册三工具（pi refreshTools 因 allowlist 已放行立即激活） */
+  registerOfficeTools(sessionId: string): void {
+    const pi = this.extensionApis.get(sessionId)
+    if (pi === undefined || this.apps === undefined || this.officeToolsRegistered.has(sessionId)) return
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) return
+    for (const tool of createOfficeTools({
+      sessionId,
+      roots: () => this.workspaceRoots(session),
+      cwd: () => session.workspace?.cwd ?? session.summary.cwd ?? homedir(),
+      owner: this.apps.office,
+      leaseBridge: this.apps.leaseBridge,
+      modelSupportsImage: () => this.modelSupportsImage(sessionId),
+      officeSkillsActive: () => {
+        const snapshot = this.skillStore.snapshotMany(this.workspaceRoots(session))
+        return [...(this.officeSkillsLoaded.get(sessionId) ?? [])].some(ref => this.skillStore.findSkillByRef(snapshot, ref) !== undefined)
+      },
+      resolveGrant: (handle) => {
+        for (const instance of this.apps!.mcpApps.instancesOf(sessionId)) {
+          if (instance.grantHandle === handle) {
+            const grant = this.apps!.leaseBridge.live(handle, instance.instanceId)
+            if (grant !== undefined) return { instanceId: instance.instanceId, handle, size: grant.size, name: grant.name }
+          }
+        }
+        return undefined
+      }
+    })) pi.registerTool(tool)
+    this.officeToolsRegistered.add(sessionId)
+    this.ensureInspector(session).skillLoaded({ name: OFFICE_TOOL_NAMES.join('/'), trigger: 'tool', origin: 'office-runtime', pluginId: 'bundled:office-runtime' })
+  }
+
+  private noteSkillLoaded(sessionId: string, skill: { name: string; pluginId?: string }): void {
+    if (!SessionManager.OFFICE_PRODUCTION_SKILLS.has(skill.name)) return
+    const set = this.officeSkillsLoaded.get(sessionId) ?? new Set<string>()
+    set.add(skill.pluginId === undefined ? skill.name : `${skill.pluginId}:${skill.name}`)
+    this.officeSkillsLoaded.set(sessionId, set)
+    this.registerOfficeTools(sessionId)
+  }
+
+  /** 用户显式选择的生产技能在首个模型请求前实读并激活；随后 skill 卡沿用现有展示链。 */
+  private activateExplicitOfficeSkills(session: Session, refs: readonly string[]): void {
+    const roots = this.workspaceRoots(session)
+    const snapshot = this.skillStore.snapshotMany(roots)
+    for (const ref of refs) {
+      const skill = this.skillStore.findSkillByRef(snapshot, ref)
+      if (skill === undefined || !SessionManager.OFFICE_PRODUCTION_SKILLS.has(skill.name)) continue
+      const loaded = this.skillStore.loadForExecution(ref, { cwdOrRoots: roots, projectDir: roots[0], sessionId: session.summary.id, requireModelInvocable: false })
+      this.noteSkillLoaded(session.summary.id, loaded)
+      session.inspector?.skillLoaded({ name: loaded.name, trigger: 'explicit', origin: loaded.origin, ...(loaded.pluginId !== undefined && { pluginId: loaded.pluginId }) })
+    }
+  }
+
   private decideApproval(
     session: Session,
     toolName: string,
@@ -1565,21 +1792,39 @@ export class SessionManager implements CogentKernel {
     // 未知名字兜底 read：与事件转译同口径（pi 只执行注册过的工具，未知 =
     // 注册表 bug，stderr 已在转译层留诊断，这里按无害的只读放行）
     const mcp = toolName.startsWith('mcp__') ? this.mcpRuntime.getToolMeta({ cwd: this.captureWorkspace(session).cwd, projectId: this.projectIdOf(session) }, toolName) : undefined
+    // MCP Apps 页面工具（app__*）：只认活实例登记的元信息，查不到或非运行态直接拒绝（绝不回落只读）；
+    // 仅所属服务已受信且显式声明 readOnlyHint && !destructiveHint（如 capture_view）归 read，其余一律 exec
+    const page = toolName.startsWith('app__') ? this.apps?.mcpApps.getPageToolMeta(session.summary.id, toolName) : undefined
+    if (toolName.startsWith('app__') && page === undefined) {
+      this.ensureInspector(session).approvalDecided({ toolName, verdict: 'denied' })
+      return Promise.resolve({ block: true, reason: `页面工具 "${toolName}" 没有运行中的面板实例` })
+    }
+    const pageTrusted = page !== undefined && this.mcpRuntime.getTools(this.mcpScopeOf(session.summary.id) ?? {}).some(tool => tool.serverName === page.serverName && tool.effectiveExposure !== 'hidden')
+    if (page !== undefined && !pageTrusted) return Promise.resolve({ block: true, reason: '页面所属服务已禁用或信任已撤销' })
+    const pageReadOnly = page !== undefined && pageTrusted && page.annotations?.readOnlyHint === true && page.annotations.destructiveHint !== true
     const mcpReadOnly = mcp?.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true
-    const kind = toolName.startsWith('mcp__') ? (mcpReadOnly ? 'read' : 'exec') : meta?.kind ?? 'read'
-    const mcpMeta = mcp === undefined ? undefined : { serverName: mcp.serverName, originalToolName: mcp.originalToolName, destructive: mcp.annotations?.destructiveHint === true, openWorld: mcp.annotations?.openWorldHint === true }
+    const kind = toolName.startsWith('mcp__') ? (mcpReadOnly ? 'read' : 'exec') : toolName.startsWith('app__') ? (pageReadOnly ? 'read' : 'exec') : meta?.kind ?? 'read'
+    const external = mcp ?? page
+    const externalReadOnly = mcp === undefined ? pageReadOnly : mcpReadOnly
+    const mcpMeta = external === undefined ? undefined : { serverName: external.serverName, originalToolName: external.originalToolName, destructive: external.annotations?.destructiveHint === true, openWorld: external.annotations?.openWorldHint === true }
     // 审计纪律（钩子座 4d）：read 类不经审批域，零条目；其余每条判定路径
     // 都落 approval.decided（放行也留痕），ask 路径另有 approval.asked 成对
     const audit = this.ensureInspector(session)
     const mode = session.summary.permissionMode ?? 'ask'
-    if (kind === 'read' && (mcp === undefined || mode !== 'ask' || session.summary.planEnabled === true)) return Promise.resolve({ block: false })
+    // 页面工具：ask 档下即使只读也询问（支持会话内记忆）；计划模式放行只读、拦截其余
+    if (kind === 'read' && page !== undefined && (mode !== 'ask' || session.summary.planEnabled === true)) {
+      audit.approvalDecided({ toolName, verdict: session.summary.planEnabled === true ? 'plan' : mode === 'auto' ? 'auto' : 'autonomous' })
+      return Promise.resolve({ block: false })
+    }
+    if (kind === 'read' && ((mcp === undefined && page === undefined) || mode !== 'ask' || session.summary.planEnabled === true)) return Promise.resolve({ block: false })
     // 计划开关短路优先于档位放行（zcode permission/service.ts:148 同序）：
     // 「完全访问 + 计划开着」= 只读 —— 开关语义不受档位影响
     if (session.summary.planEnabled === true) {
       audit.approvalDecided({ toolName, verdict: 'plan' })
       return Promise.resolve({ block: true, reason: '计划模式（只读）下写类与执行类工具被禁止' })
     }
-    if (mcp !== undefined && this.approvals.allowsMcp(session.summary.id, toolName, mcp.serverName, mcpReadOnly)) {
+    if (external !== undefined && this.approvals.allowsMcp(session.summary.id, toolName, external.serverName, externalReadOnly)) {
+      if (page !== undefined) audit.approvalDecided({ toolName, verdict: 'always-session' })
       return this.prepareToolChanges(session, toolName, kind, args, signal)
     }
     if (mode === 'auto') {
@@ -1601,7 +1846,7 @@ export class SessionManager implements CogentKernel {
       return this.prepareToolChanges(session, toolName, kind, args, signal)
     }
     // 写类只匹配覆盖本次目标的已授权根，新增根不会沿用旧根的规则。
-    if (mcp === undefined && roots.length > 0 && withinRoots && this.approvals.allows(isFileWrite ? targetRoots : roots, kind)) {
+    if (external === undefined && roots.length > 0 && withinRoots && this.approvals.allows(isFileWrite ? targetRoots : roots, kind)) {
       audit.approvalDecided({ toolName, verdict: 'always-workspace' })
       return this.prepareToolChanges(session, toolName, kind, args, signal)
     }
@@ -1820,6 +2065,7 @@ export class SessionManager implements CogentKernel {
       hostRoot: this.hostRoot,
       sessionId,
       mcpRuntime: this.mcpRuntime,
+      ...(this.apps !== undefined && { mcpApps: this.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.attachExtensionApi(sessionId, pi) }),
       projectId: this.projectIdOf(session),
       onUserEntry: (entryId, cwd) => {
         // 装配期间导入的是历史条目，当前回合的输入由接管后的 pi 保存。
@@ -1875,7 +2121,8 @@ export class SessionManager implements CogentKernel {
           skillsSection: formatSkillsSection(this.skillStore.snapshotMany(boundRoots).skills),
           todosSection: todosSectionText(session.todos),
           planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
-          sessionAssetsSection
+          sessionAssetsSection,
+          runtimeSection: this.runtimeSection
         }),
       // 压缩后的资产索引带原件路径：记录和原件都在才给，模型据此用工具读取早期附件。
       attachmentPath: (id) => this.attachments.existingPath(id),
@@ -1889,7 +2136,9 @@ export class SessionManager implements CogentKernel {
         createSkillTool({
           load: (name, args) => {
             const roots = this.workspaceRoots(session)
-            const explicit = this.streaming.get(sessionId)?.explicitSkills?.has(name) === true
+            // 模型调用名可以是短名或限定引用；按解析后的稳定身份判定是否命中用户显式携带（免 manualOnly）
+            const found = this.skillStore.findSkillByRef(this.skillStore.snapshotMany(roots), name)
+            const explicit = found !== undefined && this.streaming.get(sessionId)?.explicitSkills?.has(SkillStore.skillIdentity(found)) === true
             const loaded = this.skillStore.loadForExecution(name, {
               cwdOrRoots: roots,
               projectDir: roots[0],
@@ -1902,8 +2151,10 @@ export class SessionManager implements CogentKernel {
               trigger: explicit ? 'explicit' : 'tool',
               origin: loaded.origin,
               truncated: loaded.truncated,
-              resourceCount: loaded.resourceFiles.length
+              resourceCount: loaded.resourceFiles.length,
+              ...(loaded.pluginId !== undefined && { pluginId: loaded.pluginId })
             })
+            this.noteSkillLoaded(sessionId, loaded)
             return loaded
           }
         }),

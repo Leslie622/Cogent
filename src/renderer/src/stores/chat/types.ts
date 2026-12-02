@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, TodoItem } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, TodoItem } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '../../../../protocol/mcp'
@@ -233,7 +233,7 @@ export interface ChatState {
     provider?: string,
     attachments?: AttachmentRef[],
     directories?: DirectoryRef[],
-    skills?: string[],
+    skills?: SubmittedSkillRef[],
     command?: { name: 'init' },
     mcpResources?: McpResourceRef[],
     mcpPrompts?: McpPromptRef[]

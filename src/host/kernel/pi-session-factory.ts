@@ -30,6 +30,7 @@ import {
   SettingsManager,
   type AgentSession,
   type AgentSessionEvent,
+  type ExtensionAPI,
   type LoadedMcpConfig,
   type McpServerEntry,
   type ModelRuntime,
@@ -49,6 +50,8 @@ import {
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
 import type { McpSettingsPatch } from '../runtime/mcp-config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
+import { createCogentBashTool } from '../runtime/bash-execution'
+import type { McpAppsOwner } from '../runtime/mcp-apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp-runtime'
 import type { FileContext, FileReference } from '../../shared/files'
@@ -123,6 +126,13 @@ export interface PiSessionOptions {
    * 注册不激活）。缺省 = 无自定义工具。
    */
   customTools?: ToolDefinition[]
+  /**
+   * 内联扩展装配后把 pi ExtensionAPI 交给调用方（插件座 §5.4/§6.2）：MCP Apps 页面工具与办公三工具
+   * 由 SessionManager 在握手 / 技能加载后延迟 registerTool（allowlist 已放行，pi 立即激活）。
+   */
+  onExtensionApi?: (pi: ExtensionAPI) => void
+  /** MCP Apps 宿主（模型发起的服务工具结果按 _meta.ui.resourceUri 路由到活面板） */
+  mcpApps?: McpAppsOwner
   settleOutput?: (callId: string, successful: boolean) => Promise<import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined>
   outputReminder?: () => Promise<string | undefined>
   approval: ApprovalBridge
@@ -243,7 +253,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       // 因此下方链式包裹的 beforeToolCall 审批对 mcp__* 同样生效，零新增链路。
       // 连接后台跑；direct 工具的 server 首请求最多等 startupWaitMs（默认 10s）。
       ...(opts.mcpRuntime !== undefined
-        ? [createCogentMcpExtension({ runtime: opts.mcpRuntime, cwd: opts.cwd, projectId: opts.projectId, sessionId: opts.sessionId }), createToolSearchExtension()]
+        ? [createCogentMcpExtension({ runtime: opts.mcpRuntime, cwd: opts.cwd, projectId: opts.projectId, sessionId: opts.sessionId, ...(opts.mcpApps !== undefined && { mcpApps: opts.mcpApps }) }), createToolSearchExtension()]
         : mcp !== undefined
         ? [
             createMcpExtension({
@@ -254,6 +264,8 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
           ]
         : []),
       // 钩子座（4d）：段注入（before_agent_start）、L1 压力裁剪与 L2 中文黑盒压缩委托
+      // 内联扩展：仅捕获 ExtensionAPI 供延迟工具注册（不注册任何工具、不挂事件）
+      ...(opts.onExtensionApi !== undefined ? [(pi: ExtensionAPI) => { opts.onExtensionApi!(pi) }] : []),
       createCogentHooks({
         sections:
           opts.sections !== undefined
@@ -315,14 +327,14 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     settingsManager,
     ...(model !== undefined && { model }),
     thinkingLevel: 'off',
-    // 工具集：pi 内置 8 选 7，shell 项按平台（win=powershell，见
+    // 工具集：pi 内置 8 选 7，shell 全平台统一 Bash（见
     // tool-meta.ts 的 COGENT_TOOL_NAMES）。显式 allowlist 替换 pi 默认
     // （read/bash/edit/write）—— Cogent 的只读三件（grep/find/ls）也进集；
     // MCP 工具另按 MCP_TOOL_ALLOWLIST 放行（tools 列表会过滤扩展工具，
     // 不列名则 direct 档 mcp__ 工具注册但不声明给模型，见 tool-meta 注释）。
     // 交互座（4c）：customTools 的名称并入白名单（customTools 同样过
     // _isAllowedTool 过滤，不列名 = 注册不激活）
-    ...(opts.customTools !== undefined && { customTools: opts.customTools }),
+    customTools: [createCogentBashTool(opts.cwd), ...(opts.customTools ?? [])],
     tools: [...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.customTools?.map((t) => t.name) ?? [])]
   })
   sessionRef.current = session

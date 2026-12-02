@@ -840,6 +840,30 @@
   background: transparent;
 }
 
+/* ── 浮层滚动条（ui/overlay-scroll-area）：原生条隐藏不占布局宽，滑块叠在内容右缘 ──
+   视觉与经典条同款：轨道 13px、滑块可见 5px、黑 18% / hover 30%。显隐沿用 data-scrolling，
+   但标记挂在视口上，轨道是视口的兄弟，故从外壳 :has(> [data-scrolling]) 取。
+   与经典条有意不同（2026-12-02 用户要求）：静止时透明且 pointer-events: none，移入不显形、
+   不可抓；显形后（滚动中 / 悬停 / 抓住）才可操作。三个显形条件：data-scrolling（滚动中，
+   600ms 窗口）、data-hover（显形时移入，组件挂；移出后延时同 600ms 再摘，不能被
+   data-scrolling 到期带着消失）、data-dragging（pointerdown 挂、捕获丢失摘，停手不打断拖拽）。
+   加深 30%：悬停或抓住时；滚轮滚出的显形不加深。不设过渡，与经典条的属性切换一致。
+   滑块长度 / 位置由组件按 scrollHeight 比例写入（不用 CSS scroll() 时间线，原因见
+   lib/scroll-fade.ts 头注）。 */
+.overlay-scroll-area .overlay-scroll-thumb {
+  opacity: 0;
+  pointer-events: none;
+  background-color: oklch(0.205 0 0 / 0.18);
+}
+.overlay-scroll-area:has(> [data-scrolling]) .overlay-scroll-thumb,
+.overlay-scroll-area .overlay-scroll-thumb:is([data-hover], [data-dragging]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.overlay-scroll-area .overlay-scroll-thumb:is(:hover, [data-dragging]) {
+  background-color: oklch(0.205 0 0 / 0.3);
+}
+
 /* 标准属性让 Chromium 使用原生滚动条，保留系统箭头；不参与滑块自动隐藏。 */
 .scrollbar-native {
   scrollbar-width: thin;
@@ -1038,14 +1062,19 @@ html[data-backdrop] > body {
 }
 /* Windows Acrylic 的透明页面底板会让整窗 backdrop-filter 混入未模糊的文字；
    直接模糊源内容，让 body 始终透明。弹窗 Portal 在 body 下，不进入 .shell-panes 的滤镜。
-   按 data-open 同步遮罩进出，嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。
-   详见 docs/技术笔记/界面主题色.md。 */
+   仅在遮罩存在期间临时挂 will-change: filter 预提离屏层（常态不提层，保次像素文字清晰），
+   且等 Base UI 摘除 data-starting-style（首帧挂载布局提交完毕）后再起模糊，与弹窗/遮罩同帧起止；
+   嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。详见 docs/技术笔记/界面主题色.md。 */
 html[data-backdrop] .shell-panes {
   filter: blur(0px);
-  transition: filter 100ms ease-out;
+  transition: filter 140ms ease-in;
 }
-html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]) .shell-panes {
-  filter: blur(16px);
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])) .shell-panes {
+  will-change: filter;
+}
+html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
+  filter: blur(12px);
+  transition: filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* 最外层已在源内容上模糊，不再二次采样透明画布，避免重复混色让外壳先变亮再恢复。
    Base UI 的嵌套 Portal 在父 Portal 内；内层遮罩仍需 backdrop-filter 虚化父弹窗。 */
@@ -1053,7 +1082,8 @@ html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-over
   backdrop-filter: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-backdrop] .shell-panes {
+  html[data-backdrop] .shell-panes,
+  html[data-backdrop]:has(:is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
     transition: none;
   }
 }

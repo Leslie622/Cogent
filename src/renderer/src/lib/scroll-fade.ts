@@ -29,9 +29,17 @@ export type ScrollFadeSubscription = { measure: () => void; stop: () => void }
 /** 订阅一个滚动容器的边缘状态。measure 可由外部在子树变动后主动触发。 */
 export function subscribeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): ScrollFadeSubscription {
   const axes: ('x' | 'y')[] = axis === 'both' ? ['x', 'y'] : [axis]
+  const observedChildren = new WeakSet<Element>()
   const observer = new ResizeObserver(measure)
+  function observeNewChildren() {
+    for (const child of node.children) {
+      if (observedChildren.has(child)) continue
+      observedChildren.add(child)
+      observer.observe(child)
+    }
+  }
   function measure() {
-    for (const child of node.children) observer.observe(child)
+    observeNewChildren()
     for (const a of axes) {
       const [start, end] = EDGES[a]
       if (a === 'x') {
@@ -94,6 +102,7 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
     if (node.firstElementChild !== null) node.querySelectorAll(SELECTOR).forEach(fn)
   }
   const observer = new MutationObserver((records) => {
+    const dirty = new Set<HTMLElement>()
     for (const record of records) {
       const target = record.target
       if (!(target instanceof Element)) continue
@@ -105,10 +114,11 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
       }
       record.removedNodes.forEach((node) => visit(node, detach))
       record.addedNodes.forEach((node) => visit(node, attach))
-      // 子树变动（列表过滤、折叠展开、整批替换）后让最近的受管容器重新量边
+      // 子树变动（列表过滤、折叠展开、整批替换）后让最近的受管容器重新量边；同批合并去重
       const owner = target.closest(SELECTOR)
-      if (owner !== null) managed.get(owner as HTMLElement)?.measure()
+      if (owner !== null && managed.has(owner as HTMLElement)) dirty.add(owner as HTMLElement)
     }
+    for (const owner of dirty) managed.get(owner)?.measure()
   })
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   visit(root, attach)

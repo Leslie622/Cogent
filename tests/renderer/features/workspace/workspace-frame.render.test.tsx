@@ -29,6 +29,7 @@ const contentWidth = () => surfaceRender.mock.lastCall![0].current
 let clientWidth: MockInstance<() => number>
 let observers: ResizeObserverCallback[]
 beforeEach(() => {
+  vi.stubGlobal('cogent', { engineRequest: vi.fn(() => Promise.resolve({ plugins: [] })), onEngineEvent: vi.fn(() => () => {}) })
   surfaceRender.mockClear()
   tabsHeader = { current: null }
   observers = []

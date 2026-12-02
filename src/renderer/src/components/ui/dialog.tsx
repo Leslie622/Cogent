@@ -29,7 +29,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/5 duration-100 supports-backdrop-filter:backdrop-blur-lg data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-black/5 supports-backdrop-filter:backdrop-blur-lg transition-opacity duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[140ms] data-ending-style:ease-in motion-reduce:transition-none",
         className
       )}
       {...props}
@@ -41,9 +41,11 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  scrollFade = true,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  scrollFade?: boolean
 }) {
   return (
     <DialogPortal>
@@ -61,11 +63,19 @@ function DialogContent({
         // -mx-4 通栏（首版整弹窗滚动即栽此坑）。本体 overflow-y-auto 仅作
         // 未包滚动区时的兜底。
         // 让出窗口拖拽区：主窗口顶上 48px 是应用头（app-region: drag），弹到最高的
-        // 长弹窗（max-h 贴视口）右上角关闭钮正好压在头里 —— 拖拽区吞掉指针事件，
-        // 关闭钮只剩头下沿外的几像素能 hover / 点（2026-11-30 用户反馈）。纵向可用区
-        // = 头下 16px 到视口底 16px：中心下移 16px（48/2 − 16/2），限高 100% − 48 − 32。
+        // 长弹窗（max-h 贴视口）若严格居中，右上角关闭钮会压进头里 —— 拖拽区吞掉指针
+        // 事件，关闭钮只剩头下沿外的几像素能 hover / 点（2026-11-30 用户反馈）。
+        // 上下对称留白 48px：中心严格取 50%，限高 100% − 48×2。最高的长弹窗顶边正好
+        // 落在头下沿，关闭钮（top-2）在其下 8px；短弹窗严格居中。首版改成中心下移
+        // 16px + 限高 100% − 64，结果所有弹窗（含短弹窗）都整体偏下，上边距比下边距
+        // 大 32px（2026-12-02 用户反馈），故改为对称。
+        // 进出场走 Base UI 原生 data-starting-style / data-ending-style + 纯合成器属性
+        // （opacity + translate3d），不用 tw-animate-css 的 scale3d + filter:blur(0)：
+        // Windows 禁用 GPU 栅格化时缩放/滤镜关键帧会每帧在 CPU 重光栅整张大弹窗并反压主线程，
+        // 且关键帧在挂载卡顿期就已开始计时；改用 starting-style 在首帧布局提交后再起跳。
         className={cn(
-          "scroll-fade-y scroll-fade-edges fixed top-[calc(50%+1rem)] left-1/2 z-50 flex max-h-[calc(100%-4rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          scrollFade && "scroll-fade-y scroll-fade-edges",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100%-6rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm transition-[opacity,transform] duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] data-starting-style:opacity-0 data-starting-style:[transform:translate3d(0,8px,0)] data-ending-style:opacity-0 data-ending-style:[transform:translate3d(0,4px,0)] data-ending-style:duration-[140ms] data-ending-style:ease-in motion-reduce:transition-none",
           className
         )}
         {...props}

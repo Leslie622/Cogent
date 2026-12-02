@@ -26,9 +26,11 @@ import { authApprovalEdges, authApprovalModules, authApprovalViews } from './流
 import { capabilitiesHooksEdges, capabilitiesHooksModules, capabilitiesHooksViews } from './流程说明/能力与扩展'
 import { outputsModelsEdges, outputsModelsModules, outputsModelsViews } from './流程说明/产物与模型'
 import { promptsEdges, promptsModules, promptsViews } from './流程说明/提示词工程'
+import { officeEdges, officeModules } from './办公插件说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
 
 export const moduleDetails: Record<string, ModuleDetail> = {
+  ...officeModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -1517,6 +1519,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
 }
 
 export const edgeDetails: Record<string, EdgeDetail> = {
+  ...officeEdges,
   // ———— 架构总览主链与边界 ————
   'desktop>access.stdio': {
     title: '主 UI 桌面壳 ⇄ stdio JSON-RPC',

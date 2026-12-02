@@ -10,7 +10,7 @@ import { IconLoader2, IconPencil, IconPlugConnected, IconPlus, IconTrash } from 
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import { Hint } from '@/components/Hint'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Switch } from '@/components/ui/switch'
 import { ModelVisionBadge } from '@/components/ModelVisionBadge'
 import { providerDisplayName, useEngineStore } from '@/stores/engine'
@@ -87,46 +87,40 @@ function ModelRowActions({
   }
   const testTip = !providerEnabled ? '请先启用供应商' : !enabled ? '请先启用模型' : '测试模型'
   return (
-    // right-13 = 行右内距 16 + 开关 32 + 缝 4：簇右缘贴开关左侧；
+    // right-15 = 行右内距 16 + 开关 32 + 间隔 12：簇与开关之间保留可辨认的空隙；
     // 动作簇带同色底 + 左侧柔化渐变，窄行时遮盖下方徽标防图标与文字叠穿；
     // 非悬停时禁指针事件，避免隐形按钮拦截点击；键盘聚焦与探测期间保持可见。
     <div
       className={cn(
-        'pointer-events-none absolute right-13 z-10 flex items-center gap-0.5 rounded-md bg-background pl-1 opacity-0',
+        'pointer-events-none absolute right-15 z-10 flex items-center gap-2 rounded-md bg-background pl-1 opacity-0',
         'before:pointer-events-none before:absolute before:inset-y-0 before:-left-4 before:w-4 before:bg-gradient-to-r before:from-transparent before:to-background',
         'group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
         testing && 'pointer-events-auto opacity-100'
       )}
     >
       <Hint tip={testTip}>
-        <Button
-          variant="ghost"
-          size="sm"
+        <SettingsAction icon
           aria-label={`测试模型 ${modelId}`}
           aria-busy={testing}
           disabled={testing || !providerEnabled || !enabled}
           onClick={() => void test()}
         >
-          {testing ? <IconLoader2 className="size-3.5 animate-spin" /> : <IconPlugConnected className="size-3.5" />}
-        </Button>
+          {testing ? <IconLoader2 className="size-4 animate-spin" /> : <IconPlugConnected className="size-4" />}
+        </SettingsAction>
       </Hint>
-      <Button
-        variant="ghost"
-        size="sm"
+      <SettingsAction icon
         aria-label={`编辑模型 ${modelId}`}
         onClick={onEdit}
       >
-        <IconPencil className="size-3.5" />
-      </Button>
+        <IconPencil className="size-4" />
+      </SettingsAction>
       {onDelete && (
-        <Button
-          variant="ghost"
-          size="sm"
+        <SettingsAction icon
           aria-label={`删除模型 ${modelId}`}
           onClick={onDelete}
         >
-          <IconTrash className="size-3.5" />
-        </Button>
+          <IconTrash className="size-4" />
+        </SettingsAction>
       )}
     </div>
   )
@@ -167,18 +161,15 @@ export function ProviderModelRow({
   )
 }
 
-/** 「添加模型」按钮在两种供应商详情中共用（2026-11-20 用户定调降 sm 档，
-    与字段标签行的小号视觉量级协调）。 */
+/** 两种供应商详情共用同一设置动作，与获取模型列表保持等高。 */
 export function AddModelButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button
-      variant="secondary"
-      size="sm"
+    <SettingsAction
       onClick={onClick}
     >
-      <IconPlus className="size-3.5" />
+      <IconPlus className="size-4" />
       添加模型
-    </Button>
+    </SettingsAction>
   )
 }
 

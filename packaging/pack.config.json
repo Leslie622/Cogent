@@ -24,7 +24,7 @@
     "asar": true,
     "compression": "normal",
     "electronLanguages": ["en-US", "zh-CN"],
-    "excludeOptionalDeps": ["@napi-rs/canvas", "@napi-rs/canvas-*"],
+    "excludeOptionalDeps": ["@deepseek-ai/libreoffice-kit-wasm"],
     "extraExternalRoots": [],
     "extraPrunePatterns": []
   },

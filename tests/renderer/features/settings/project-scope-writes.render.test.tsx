@@ -92,7 +92,7 @@ it('技能迟到正文不能打开新项目弹窗，当前保存失败保留正�
     if (method === 'skills.save') return retries++ === 0 ? Promise.reject(new Error('正文写入失败')) : write.promise
     throw new Error(`未预期请求：${method}`)
   })
-  vi.stubGlobal('cogent', { engineRequest: request })
+  vi.stubGlobal('cogent', { engineRequest: request, onEngineEvent: vi.fn(() => () => {}) })
   render(<SkillSection />)
   await switchTo('a')
   fireEvent.click(await screen.findByRole('button', { name: '编辑 alpha-skill' }))

@@ -162,7 +162,8 @@ describe('全视图通用几何不变量', () => {
           const s1 = allSegments[i]
           const s2 = allSegments[j]
           if (s1.edgeId === s2.edgeId) continue
-          expect(segmentsOverlap(s1.a, s1.b, s2.a, s2.b), `${viewId}: ${s1.edgeId} 与 ${s2.edgeId} 共享线段`).toBe(false)
+          const edgeName = (id: string): string => { const edge = graph.edges.find(item => item.id === id)!; return `${edge.source}>${edge.target}` }
+          expect(segmentsOverlap(s1.a, s1.b, s2.a, s2.b), `${viewId}: ${edgeName(s1.edgeId)} 与 ${edgeName(s2.edgeId)} 共享线段 ${JSON.stringify([s1.a, s1.b, s2.a, s2.b])}`).toBe(false)
         }
       }
 
@@ -170,7 +171,7 @@ describe('全视图通用几何不变量', () => {
       const labelBoxes = graph.edges.flatMap((e) => (e.data!.labelBox === null ? [] : [{ id: e.id, box: e.data!.labelBox }]))
       for (const item of labelBoxes) {
         for (const leaf of leafBoxes) {
-          expect(boxesOverlap(item.box, leaf), `${viewId}: 标签 ${item.id} 覆盖节点 ${leaf.id}`).toBe(false)
+          expect(boxesOverlap(item.box, leaf), `${viewId}: 标签 ${item.id} 覆盖节点 ${leaf.id} ${JSON.stringify({ label: item.box, leaf, route: graph.edges.find(edge => edge.id === item.id)?.data?.route })}`).toBe(false)
         }
       }
       for (let i = 0; i < labelBoxes.length; i++) {

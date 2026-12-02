@@ -245,6 +245,62 @@ export interface McpTransportOptions {
   onStderr?: (text: string) => void
 }
 
+const MAX_REDIRECTS = 5
+
+/**
+ * Streamable HTTP 跨 origin 重定向守卫（docs/计划/插件座实现.md §3.3；Agent Plugins 1.0.0 §7.2 MUST NOT）：
+ * 统一覆盖初始连接、请求、SSE 流、重连与 OAuth 401 重试全链路（pi-mcp 所有请求都经注入的 fetch）。
+ * - 同 origin（协议 + 主机 + 端口）：跟随并保留配置 headers / Authorization；
+ * - 跨 origin：凡携带配置 headers 或 Authorization 且未经用户显式授权 → 拒绝并返回明确诊断；
+ *   无任何凭据头的请求才允许跟随（跟随后不再附加原凭据）。
+ */
+export function createRedirectGuardedFetch(configuredHeaders: Record<string, string> | undefined): typeof fetch {
+  const hasConfiguredHeaders = configuredHeaders !== undefined && Object.keys(configuredHeaders).length > 0
+  return async (input, init) => {
+    const request = new Request(input, init)
+    let url = new URL(request.url)
+    const validateUrl = (value: URL): void => {
+      if (!['http:', 'https:'].includes(value.protocol) || value.username !== '' || value.password !== '') throw new Error('MCP_REDIRECT_BLOCKED: 仅允许无内嵌凭据的 HTTP(S) 地址')
+    }
+    validateUrl(url)
+    let method = request.method
+    const headers = new Headers(request.headers)
+    // 可重放实体：各跳复用同一份字节，保留 Request 的取消、credentials、缓存等语义。
+    // 不能转发 request.clone().body 流：流的 body source 为 null，响应 401 时 fetch 按 HTTP 认证重试处理，
+    // 直接报 expected non-null body source（undici 7，Node 24）——而「未登录 → 401」正是 MCP OAuth 的入口。
+    let body = request.body === null ? null : new Uint8Array(await request.arrayBuffer())
+    for (let hop = 0; ; hop++) {
+      const options: RequestInit = {
+        cache: request.cache, credentials: request.credentials, integrity: request.integrity,
+        keepalive: request.keepalive, mode: request.mode, referrer: request.referrer,
+        referrerPolicy: request.referrerPolicy, signal: request.signal,
+        method, headers, redirect: 'manual',
+        ...(body !== null ? { body } : {})
+      }
+      const response = await fetch(url, options)
+      if (![301, 302, 303, 307, 308].includes(response.status)) return response
+      const location = response.headers.get('location')
+      if (location === null) return response
+      await response.body?.cancel()
+      if (hop >= MAX_REDIRECTS) throw new Error(`MCP_REDIRECT_LIMIT: 重定向超过 ${MAX_REDIRECTS} 跳`)
+      const next = new URL(location, url)
+      validateUrl(next)
+      if (next.origin !== url.origin) {
+        if (hasConfiguredHeaders || headers.has('authorization') || headers.has('cookie') || request.credentials === 'include') {
+          throw new Error(`MCP_REDIRECT_BLOCKED: 拒绝携带凭据头跨 origin 重定向（${url.origin} → ${next.origin}）`)
+        }
+      }
+      // Fetch：301/302 只把 POST 改为 GET；303 转换除 GET/HEAD 外的方法。
+      if (((response.status === 301 || response.status === 302) && method === 'POST') || (response.status === 303 && method !== 'GET' && method !== 'HEAD')) {
+        method = 'GET'
+        body = null
+        for (const name of ['content-length', 'content-type', 'content-encoding', 'content-language', 'content-location']) headers.delete(name)
+      }
+      url = next
+    }
+  }
+}
+
 /** def 必须已通过受控变量解析；stdio 显式禁用再次继承宿主 env。 */
 export function createMcpTransport(def: McpServerDef, options: McpTransportOptions = {}): McpTransport {
   if (def.type === 'stdio') {
@@ -256,7 +312,7 @@ export function createMcpTransport(def: McpServerDef, options: McpTransportOptio
   if (def.type === 'sse') {
     return new SseTransport({ url: def.url, headers: def.headers, authProvider: options.authProvider })
   }
-  return new StreamableHttpTransport({ url: def.url, headers: def.headers, authProvider: options.authProvider })
+  return new StreamableHttpTransport({ url: def.url, headers: def.headers, authProvider: options.authProvider, fetch: createRedirectGuardedFetch(def.headers) })
 }
 
 /** pi stdio 已管理进程组；再加宿主关闭预算，防异常管道拖住退出。 */
