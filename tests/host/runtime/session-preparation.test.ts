@@ -197,6 +197,7 @@ describe('Host 准备阶段停止与运行预约', () => {
 
   it('submit装配时停止：不调用prompt，已提交user进入树且唯一aborted终态', async () => {
     manager.submit(sid, '准备期问题')
+    expect(manager.inspectEntries(sid).filter(entry => entry.kind === 'run.started')).toMatchObject([{ run: 1 }])
     expect(manager.abort(sid)).toBe(true)
     expect(terminal).toEqual([])
     build.resolve(); await tick()
@@ -208,6 +209,8 @@ describe('Host 准备阶段停止与运行预约', () => {
       runId: expect.any(String) as string, turnId: expect.any(String) as string,
       sessionId: sid, reason: 'aborted', message: '已停止', messages: []
     } }])
+    expect(manager.inspectEntries(sid).filter(entry => entry.kind === 'run.failed')).toMatchObject([{ run: 1 }])
+    expect(manager.inspectEntries(sid).filter(entry => entry.kind === 'run.configured')).toEqual([])
   })
 
   it('continue首await前预约：同会话其它启动被拒，停止保留原截断前缀', async () => {

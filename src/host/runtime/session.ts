@@ -40,6 +40,7 @@ import type { Agent, AgentMessage, ThinkingLevel } from '@earendil-works/pi-agen
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import type { Api, AssistantMessage, JsonValue, Model, MutableModels } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -914,6 +915,9 @@ export class SessionManager implements CogentKernel {
         : this.models.getModel(DEFAULT_PROVIDER, model) ?? this.models.getModels().find((m) => m.id === model)
       if (!target) throw new Error(`未知模型: ${model}`)
     }
+    if (target !== undefined && thinkingLevel !== undefined && !getSupportedThinkingLevels(target).includes(thinkingLevel as ThinkingLevel)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${target.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(target).join(', ')}`)
+    }
 
     const attachments = this.attachments.claim(attachmentIds, sessionId)
     const firstInput = session.autoTitle === 'ready'
@@ -940,8 +944,7 @@ export class SessionManager implements CogentKernel {
     if (firstInput && !previousInput) this.notify('session.summaryChanged', { summary: { ...session.summary } })
 
     const runId = crypto.randomUUID()
-    const inspector = this.ensureInspector(session)
-    inspector.runStarted(text, this.ensureSystemPrompt(session), thinkingLevel ?? 'off')
+    this.ensureInspector(session).runStarted(text, this.ensureSystemPrompt(session), thinkingLevel)
     const streaming: StreamingState = {
       workspace,
       runId,
@@ -1033,12 +1036,14 @@ export class SessionManager implements CogentKernel {
       // streamFn 选项），setModel 不动它，此处直赋（字段公开，官方同款手法）
       pi.agent.thinkingBudgets = model.thinkingBudgets
     }
+    if (thinkingLevel !== undefined && pi.model !== undefined && !getSupportedThinkingLevels(pi.model).includes(thinkingLevel as ThinkingLevel)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${pi.model.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(pi.model).join(', ')}`)
+    }
     if (thinkingLevel !== undefined && pi.thinkingLevel !== thinkingLevel) {
-      // 'off' 合法：pi 原生档（关闭思考）；setThinkingLevel 会向模型能力
-      // clamp（非能力档显式拒于 dispatch 入口的值域白名单，到不了这）。
-      // 判等防每回合堆 thinking_level_change 空条目（同 setModel 注释）
+      // 已按当前模型能力拒绝不支持的档位，不能让 pi 静默钳制后仍展示请求值。
       pi.setThinkingLevel(thinkingLevel as ThinkingLevel)
     }
+    this.ensureInspector(session).runConfigured(pi.thinkingLevel)
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
     // 触发与模型自主触发共享同一条工具调用链、UI 技能卡与注意力聚焦。

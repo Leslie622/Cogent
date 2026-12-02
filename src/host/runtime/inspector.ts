@@ -127,13 +127,13 @@ export class SessionInspector {
 
   // ———— 会话层 ————
 
-  /** run 开始（submit 受理后）：分组号 +1，并记本轮生效的系统提示词全文与思考力度 */
-  runStarted(userText: string, systemPrompt: string, thinkingLevel: string): void {
+  /** submit 同步受理即分配观测 run，准备期失败不能串到上一轮；这里记录请求配置。 */
+  runStarted(userText: string, systemPrompt: string, thinkingLevel?: string): void {
     this.run += 1
     this.runTurns = 0
     const preview = userText.trim().slice(0, 24) || '(空)'
     this.record('run.started', `run #${this.run} · “${preview}”`, [
-      { label: '思考力度', value: thinkingLevel }
+      { label: '请求思考力度', value: thinkingLevel ?? '沿用当前/模型默认' }
     ])
     // 每个 run 都记（而非只记首个）：AGENTS.md/工具集在会话中途可能变化，
     // 分组内”本轮实际生效的提示词”独立成行才可对照；体积由详情环形上限兜住
@@ -143,6 +143,11 @@ export class SessionInspector {
       [{ label: '长度', value: `${systemPrompt.length.toLocaleString()} 字符` }],
       [{ name: '提示词全文', format: 'text', content: systemPrompt }]
     )
+  }
+
+  /** 模型与档位实际应用后独立记录生效值，不把受理时的请求值冒充运行配置。 */
+  runConfigured(thinkingLevel: string): void {
+    this.record('run.configured', '运行配置已应用', [{ label: '实际思考力度', value: thinkingLevel }])
   }
 
   /**

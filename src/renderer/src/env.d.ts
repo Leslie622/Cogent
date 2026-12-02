@@ -662,6 +662,7 @@ type EngineEventBody =
  */
 export type InspectEntryKind =
   | 'run.started'
+  | 'run.configured'
   | 'run.completed'
   | 'run.failed'
   | 'system.prompt'

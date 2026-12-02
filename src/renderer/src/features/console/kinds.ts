@@ -66,6 +66,12 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     label: '会话 · run 完成',
     explain: '引擎循环收尾：最终回复已经过 run.completed 事件送回聊天界面。此处复用同 run 最后一轮的终态消息展示完整回复；记录信息是本次运行各轮次的总账（tokens/成本/耗时）。',
   },
+  'run.configured': {
+    icon: IconTool,
+    layer: 'session',
+    label: '会话 · 生效配置',
+    explain: '模型与思考档位已应用；这里记录实际生效的力度，受理时的请求力度保留在 run 开始条目。',
+  },
   'run.failed': {
     icon: IconCircleX,
     layer: 'session',
