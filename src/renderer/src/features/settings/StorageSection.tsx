@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { IconChevronDown, IconFolderOpen, IconRefresh } from '@tabler/icons-react'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { StorageUsageResult } from '@/env.d'
@@ -77,15 +77,13 @@ export function StorageSection() {
               应用数据共占用
               <span className="ml-2 font-semibold tabular-nums">{formatBytes(usage.totalBytes)}</span>
             </span>
-            <Button
-              variant="outline"
-              size="icon-sm"
+            <SettingsAction icon
               disabled={scanning}
               onClick={() => void refresh()}
               aria-label="重新统计占用"
             >
               <IconRefresh className="size-4" />
-            </Button>
+            </SettingsAction>
           </div>
           {/* 分段条：flexGrow 按字节数分宽（免百分比取整误差）；空根（0 字节）不画。
               圆角 sm 档（2026-11-20 用户定调弃胶囊）：条高 h-4 仅 16px，CSS 会把
@@ -132,12 +130,9 @@ export function StorageSection() {
                 />
               </CollapsibleTrigger>
             </SettingsLocateTarget>
-            {/* 导航变体承载 200ms 高度+透明度过渡（归档组同款）；变体内层的
-                pt-0.5 行间隙是给侧栏悬停行备的，明细卡自带 border-t 贴着触发行，
-                归零覆盖防 2px 透缝 */}
-            <CollapsibleContent
-              variant="navigation"
-              className="data-open:[&>div]:pt-0 data-starting-style:[&>div]:pt-0 data-ending-style:[&>div]:pt-0"
+            {/* 与其余设置页共用高度过渡；保留挂载以维持明细状态。 */}
+            <CollapsibleContent variant="settings"
+              keepMounted
             >
               <div className="flex flex-col divide-y divide-border border-t border-border">
                 {detail.map((row) => (
@@ -163,10 +158,10 @@ export function StorageSection() {
             <span className="select-text break-all font-mono">{usage.root}</span>
           }
         >
-          <Button size="default" onClick={() => void openRoot()}>
+          <SettingsAction onClick={() => void openRoot()}>
             <IconFolderOpen className="size-4" />
             浏览
-          </Button>
+          </SettingsAction>
         </SettingsRow>
       </SettingsGroup>
     </SettingsPage>

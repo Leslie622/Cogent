@@ -31,6 +31,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Collapsible,
   CollapsibleContent,
@@ -320,9 +321,7 @@ function ArchiveGroupCard({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
+              <SettingsAction icon
                 disabled={disabled}
                 aria-label={`${group.label}的归档操作`}
               />
@@ -350,7 +349,7 @@ function ArchiveGroupCard({
           导航变体承载 200ms 开合过渡（与侧栏分区同款）：内容常驻挂载
           （keepMounted）—— 回收站量级小，换过渡与行状态保留比省这点 DOM 划算，
           与 zcode「收起不挂载」的取舍不同，量级判断见文件头注释 */}
-      <CollapsibleContent variant="navigation">
+      <CollapsibleContent variant="settings" keepMounted>
         <div className="mt-2 flex flex-col divide-y divide-border rounded-lg border border-border">
           {group.chats.map((chat) => (
             <div key={chat.id} className="flex items-center gap-4 px-5 py-3">
@@ -363,24 +362,20 @@ function ArchiveGroupCard({
                 </div>
               </div>
               {/* 行动作：恢复文字钮 + 删除 icon 钮（回收站页动作即主线，常显不 hover 藏） */}
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
+              <div className="flex shrink-0 items-center gap-2">
+                <SettingsAction
                   disabled={disabled}
                   onClick={() => void onRestore([chat.id])}
                 >
                   取消归档
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
+                </SettingsAction>
+                <SettingsAction icon
                   disabled={disabled}
                   aria-label={`永久删除 ${chat.title}`}
                   onClick={() => onAskDelete({ ids: [chat.id] })}
                 >
                   <IconTrash className="size-4" />
-                </Button>
+                </SettingsAction>
               </div>
             </div>
           ))}

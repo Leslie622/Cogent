@@ -11,7 +11,7 @@ import { IconArrowBackUp, IconVolume } from '@tabler/icons-react'
 import { NOTIFY_SOUND_FILE_FIELDS } from '@shared/ipc'
 import { toast } from 'sonner'
 import { Hint } from '@/components/Hint'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Select,
   SelectContent,
@@ -69,18 +69,18 @@ function SoundFileRow({ kind, searchId }: { kind: NotifyKind; searchId: SettingI
       <div className="flex items-center gap-2">
         {/* 当前声音源：自定义文件名截断显示，缺省使用随应用分发的音频。 */}
         <span className="max-w-40 truncate text-xs text-muted-foreground">{name ?? '内置提示音'}</span>
-        <Button variant="outline" size="default" disabled={saving} onClick={() => void changeSource(false)}>
+        <SettingsAction disabled={saving} onClick={() => void changeSource(false)}>
           选择文件
-        </Button>
+        </SettingsAction>
         <Hint tip="试听">
-          <Button variant="ghost" size="icon" onClick={preview} aria-label="试听">
+          <SettingsAction icon onClick={preview} aria-label="试听">
             <IconVolume />
-          </Button>
+          </SettingsAction>
         </Hint>
         {file !== null && (
-          <Button variant="ghost" size="default" disabled={saving} onClick={() => void changeSource(true)}>
+          <SettingsAction disabled={saving} onClick={() => void changeSource(true)}>
             恢复默认
-          </Button>
+          </SettingsAction>
         )}
       </div>
     </SettingsRow>
@@ -198,13 +198,11 @@ export function NotificationsSection() {
             }
             desc={SETTING_COPY['notifications.system-settings'].desc}
           >
-            <Button
-              variant="outline"
-              size="default"
+            <SettingsAction
               onClick={() => void window.cogent.openNotificationSettings()}
             >
               打开系统设置
-            </Button>
+            </SettingsAction>
           </SettingsRow>
         )}
       </SettingsGroup>
@@ -227,15 +225,13 @@ export function NotificationsSection() {
               thumbAriaLabel="提示音音量"
             />
             <Hint tip="恢复默认音量">
-              <Button
-                variant="ghost"
-                size="icon"
+              <SettingsAction icon
                 disabled={notify.soundVolume === NOTIFY_SOUND_DEFAULTS.soundVolume}
                 onClick={() => patch({ soundVolume: NOTIFY_SOUND_DEFAULTS.soundVolume })}
                 aria-label="恢复默认音量"
               >
                 <IconArrowBackUp />
-              </Button>
+              </SettingsAction>
             </Hint>
           </div>
         </SettingsRow>
@@ -256,15 +252,13 @@ export function NotificationsSection() {
               thumbAriaLabel="内置提示音音调"
             />
             <Hint tip="恢复默认音调">
-              <Button
-                variant="ghost"
-                size="icon"
+              <SettingsAction icon
                 disabled={notify.soundPitch === NOTIFY_SOUND_DEFAULTS.soundPitch}
                 onClick={() => patch({ soundPitch: NOTIFY_SOUND_DEFAULTS.soundPitch })}
                 aria-label="恢复默认音调"
               >
                 <IconArrowBackUp />
-              </Button>
+              </SettingsAction>
             </Hint>
           </div>
         </SettingsRow>

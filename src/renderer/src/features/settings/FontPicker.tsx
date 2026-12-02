@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxStatus,
 } from '@/components/ui/combobox'
@@ -177,7 +178,7 @@ export function FontPicker({
           <p className="text-xs text-muted-foreground">默认字体来自「对话内容」样式：{themeName}。</p>
         </div>
         <DialogFooter className="shrink-0">
-          <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
+          <DialogClose render={<SettingsAction />}>取消</DialogClose>
           <Button onClick={() => { onSave(draft); setOpen(false) }}>保存</Button>
         </DialogFooter>
       </DialogContent>

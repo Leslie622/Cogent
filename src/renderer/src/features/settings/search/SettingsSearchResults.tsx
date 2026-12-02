@@ -2,7 +2,7 @@
  * 设置搜索结果页：复用 SettingsPage / SettingsGroup 骨架，将具体配置项与
  * 页面级入口分组呈现、分别计数；点击「打开」进入所属页并触发精确定位或顶部浏览。
  */
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { useSettingsStore } from '@/stores/settings'
 import { SettingsGroup, SettingsPage } from '../SettingsParts'
 import { splitHighlightSegments } from './match'
@@ -46,9 +46,9 @@ export function SettingsSearchResults() {
           <div className="text-sm text-muted-foreground">
             没有找到与“{trimmed}”相关的设置
           </div>
-          <Button variant="outline" size="default" onClick={() => setQuery('')}>
+          <SettingsAction onClick={() => setQuery('')}>
             清空搜索
-          </Button>
+          </SettingsAction>
         </div>
       ) : (
         <>
@@ -78,9 +78,7 @@ export function SettingsSearchResults() {
                     )}
                   </div>
                   <div className="shrink-0">
-                    <Button
-                      variant="outline"
-                      size="default"
+                    <SettingsAction
                       aria-label={`打开 ${entry.title}`}
                       onClick={() =>
                         openSearchResult({
@@ -91,7 +89,7 @@ export function SettingsSearchResults() {
                       }
                     >
                       打开
-                    </Button>
+                    </SettingsAction>
                   </div>
                 </div>
               ))}
@@ -122,14 +120,12 @@ export function SettingsSearchResults() {
                     )}
                   </div>
                   <div className="shrink-0">
-                    <Button
-                      variant="outline"
-                      size="default"
+                    <SettingsAction
                       aria-label={`打开 ${entry.title}`}
                       onClick={() => openSearchResult({ section: entry.section })}
                     >
                       打开
-                    </Button>
+                    </SettingsAction>
                   </div>
                 </div>
               ))}

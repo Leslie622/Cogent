@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react'
 import { IconChevronDown, IconDots, IconDownload, IconTrash } from '@tabler/icons-react'
 import { Hint } from '@/components/Hint'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Collapsible,
   CollapsibleContent,
@@ -121,9 +121,7 @@ export function CustomProviderDetail({
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button
-                variant="ghost"
-                size="default"
+              <SettingsAction icon
                 aria-label="更多操作"
               />
             }
@@ -166,15 +164,13 @@ export function CustomProviderDetail({
           <label className={FIELD_LABEL}>模型列表</label>
           <div className="flex items-center gap-1.5">
             <Hint tip={baseUrl.trim() ? '从 /models 接口自动获取可用模型' : '请先填写 Base URL'}>
-              <Button
-                variant="outline"
-                size="sm"
+              <SettingsAction
                 disabled={!baseUrl.trim()}
                 onClick={() => setDiscoverOpen(true)}
               >
-                <IconDownload className="size-3.5" />
+                <IconDownload className="size-4" />
                 获取模型列表
-              </Button>
+              </SettingsAction>
             </Hint>
             <AddModelButton onClick={() => setDialog({ initial: null })} />
           </div>
@@ -199,11 +195,11 @@ export function CustomProviderDetail({
 
       {/* 低频兼容默认放在主要连接与模型配置之后，不打断必填路径。 */}
       <Collapsible className="mt-6">
-        <CollapsibleTrigger render={<Button variant="disclosure" size="xs" className="group -ml-2" />}>
+        <CollapsibleTrigger render={<SettingsAction className="group -ml-2" />}>
           供应商兼容设置
           <IconChevronDown className="transition-transform group-data-panel-open:rotate-180" aria-hidden="true" />
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <CollapsibleContent variant="settings">
           <div className="mt-4">
             <CompatFields value={def.compat} apiFormat={apiFormat} onChange={(compat) => patch({ compat })} />
           </div>

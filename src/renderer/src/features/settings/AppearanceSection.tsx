@@ -16,6 +16,7 @@ import { ColorPicker } from '@/components/ColorPicker'
 import { Hint } from '@/components/Hint'
 import { InterfaceSkinPicker } from '@/components/InterfaceSkinPicker'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
@@ -106,15 +107,13 @@ function AccentControl() {
         </PopoverContent>
       </Popover>
       {/* 图标钮与 McpSection 重置钮同款（ghost + IconArrowBackUp），无文字 */}
-      <Button
-        variant="ghost"
-        size="default"
+      <SettingsAction icon
         disabled={accent === 'default'}
         onClick={() => setAccent('default')}
         aria-label="恢复默认强调色"
       >
         <IconArrowBackUp className="size-4" />
-      </Button>
+      </SettingsAction>
     </div>
   )
 }
@@ -162,15 +161,13 @@ function SliderRow({
           thumbAriaLabel={title}
         />
         <Hint tip={resetLabel}>
-          <Button
-            variant="ghost"
-            size="icon"
+          <SettingsAction icon
             disabled={disabled || value === defaultValue}
             onClick={() => onChange(defaultValue)}
             aria-label={resetLabel}
           >
             <IconArrowBackUp />
-          </Button>
+          </SettingsAction>
         </Hint>
       </div>
     </SettingsRow>
@@ -456,24 +453,22 @@ export function AppearanceSection() {
               className="hidden"
               onChange={(e) => void onPickFile(e.target.files?.[0])}
             />
-            <Button
-              variant="outline"
+            <SettingsAction
               aria-label="导入主题包"
               onClick={() => fileInputRef.current?.click()}
             >
-              <IconFileImport className="size-3.5" />
+              <IconFileImport className="size-4" />
               导入
-            </Button>
-            <Button
-              variant="outline"
+            </SettingsAction>
+            <SettingsAction
               aria-label="删除当前主题"
               // 默认主题不可删（内置常量，不占用户存储）
               disabled={activeThemeId === DEFAULT_THEME_ID}
               onClick={() => removeTheme(activeThemeId)}
             >
-              <IconTrash className="size-3.5" />
+              <IconTrash className="size-4" />
               删除
-            </Button>
+            </SettingsAction>
           </div>
         </SettingsRow>
       </SettingsGroup>

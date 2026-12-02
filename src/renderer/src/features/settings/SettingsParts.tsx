@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { cn } from 'cn'
+import { SettingsActions } from '@/components/ui/settings-action'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingItemId } from './search/catalog'
 
@@ -120,22 +121,27 @@ export function SettingsHeader({
 export function SettingsGroup({
   label,
   actions,
+  variant = 'card',
+  empty = false,
   children
 }: {
   label?: string
   /** 标题行右侧动作（整组级按钮，如刷新/新建） */
   actions?: ReactNode
+  variant?: 'card' | 'plain' | 'muted'
+  empty?: boolean
   children: ReactNode
 }) {
   return (
-    <section className="mt-8">
+    <section aria-label={label} className="mt-8">
       {(label !== undefined || actions !== undefined) && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           {label !== undefined && <h3 className="text-base font-semibold">{label}</h3>}
-          {actions !== undefined && <div className="flex items-center gap-1">{actions}</div>}
+          {actions !== undefined && <SettingsActions>{actions}</SettingsActions>}
         </div>
       )}
-      <div className="mt-3 flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+      <div className={cn('mt-3 flex flex-col overflow-hidden rounded-lg',
+        variant === 'card' && 'divide-y divide-border border border-border', variant === 'muted' && 'bg-accent-foreground/[0.03]', empty && 'border border-dashed border-border')}>
         {children}
       </div>
     </section>

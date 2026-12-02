@@ -87,6 +87,7 @@ it('不展示配置诊断区块；警告与错误行内展示，不可用技能�
   const revealSkillDir = vi.fn(() => Promise.resolve({ ok: true }))
   vi.stubGlobal('cogent', {
     engineRequest: request,
+    onEngineEvent: vi.fn(() => () => {}),
     revealSkillDir,
     importSkills: vi.fn(),
     exportSkill: vi.fn()

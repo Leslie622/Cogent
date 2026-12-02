@@ -1,6 +1,7 @@
 /** MCP 设置的配置导入与 OAuth 授权交互。 */
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -55,12 +56,12 @@ export function McpImportDialog({ open, onClose, onImport }: {
       <DialogHeader><DialogTitle>导入 MCP 服务器</DialogTitle></DialogHeader>
       <div className="scroll-fade-y scroll-fade-edges flex min-h-0 flex-col gap-3 overflow-y-auto">
         <label className="flex flex-col gap-1.5 text-sm">配置 JSON<Textarea aria-label="导入配置 JSON" rows={10} className="font-mono text-xs" value={text} onChange={(event) => { setText(event.target.value); setError(undefined); setWarnings([]) }} placeholder="粘贴 Claude / Cursor、VS Code 或 OpenCode 配置" /></label>
-        <Button variant="outline" disabled={busy} onClick={() => void detect()}>检测本机客户端配置</Button>
-        {external.map((candidate) => <Button key={candidate.path} variant="ghost" disabled={busy} onClick={() => void read(candidate.path)} title={candidate.path}>{candidate.label} · 读取配置</Button>)}
+        <SettingsAction disabled={busy} onClick={() => void detect()}>检测本机客户端配置</SettingsAction>
+        {external.map((candidate) => <SettingsAction key={candidate.path} disabled={busy} onClick={() => void read(candidate.path)} title={candidate.path}>{candidate.label} · 读取配置</SettingsAction>)}
         {warnings.map((warning) => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
         {error !== undefined && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
-      <DialogFooter><Button variant="ghost" disabled={busy} onClick={onClose}>取消</Button><Button disabled={busy} onClick={() => void run()}>导入</Button></DialogFooter>
+      <DialogFooter><SettingsAction disabled={busy} onClick={onClose}>取消</SettingsAction><Button disabled={busy} onClick={() => void run()}>导入</Button></DialogFooter>
     </DialogContent>
   </Dialog>
 }
@@ -100,9 +101,9 @@ export function McpOAuthDialog({ server, scope, onClose, onComplete }: {
     <DialogHeader><DialogTitle>登录 {server}</DialogTitle></DialogHeader>
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">在浏览器完成授权，连接状态会自动更新。</p>
-      {login !== undefined && <><Button variant="outline" onClick={() => void window.cogent.mcp.openUrl(login.authUrl).catch((cause: unknown) => setError(unwrapIpcError(cause)))}>打开授权页面</Button><Input aria-label="授权链接" readOnly value={login.authUrl} /><label className="flex flex-col gap-1.5 text-sm">手动粘贴回调 URL<Input aria-label="手动回调 URL" value={redirectUrl} onChange={(event) => setRedirectUrl(event.target.value)} /></label></>}
+      {login !== undefined && <><SettingsAction onClick={() => void window.cogent.mcp.openUrl(login.authUrl).catch((cause: unknown) => setError(unwrapIpcError(cause)))}>打开授权页面</SettingsAction><Input aria-label="授权链接" readOnly value={login.authUrl} /><label className="flex flex-col gap-1.5 text-sm">手动粘贴回调 URL<Input aria-label="手动回调 URL" value={redirectUrl} onChange={(event) => setRedirectUrl(event.target.value)} /></label></>}
       {error !== undefined && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
-    <DialogFooter><Button variant="ghost" onClick={onClose}>取消登录</Button><Button disabled={busy || redirectUrl.trim() === ''} onClick={() => void manual()}>完成授权</Button></DialogFooter>
+    <DialogFooter><SettingsAction onClick={onClose}>取消登录</SettingsAction><Button disabled={busy || redirectUrl.trim() === ''} onClick={() => void manual()}>完成授权</Button></DialogFooter>
   </DialogContent></Dialog>
 }

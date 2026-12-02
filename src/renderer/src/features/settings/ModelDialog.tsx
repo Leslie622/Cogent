@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { IconAlertCircle, IconCheck, IconChevronDown, IconLock, IconSparkles } from '@tabler/icons-react'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import {
   Collapsible,
   CollapsibleContent,
@@ -334,10 +335,10 @@ export function ModelDialog({
               </span>
             </Hint>
           ) : (catalogHit || presetHit) && (
-            <Button type="button" variant="ghost" size="xs" onClick={() => applyPrefill(id, true)}>
+            <SettingsAction type="button" onClick={() => applyPrefill(id, true)}>
               <IconSparkles aria-hidden="true" />
               套用{catalogHit ? '目录' : '家族'}预设
-            </Button>
+            </SettingsAction>
           )}
         </div>
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-5">
@@ -457,13 +458,13 @@ export function ModelDialog({
                   </div>
                   <Collapsible>
                     <div className="flex items-center gap-2">
-                      <CollapsibleTrigger render={<Button type="button" variant="disclosure" size="xs" className="group -ml-2" />}>
+                      <CollapsibleTrigger render={<SettingsAction type="button" className="group -ml-2" />}>
                         高级设置
                         <IconChevronDown className="transition-transform group-data-panel-open:rotate-180" aria-hidden="true" />
                       </CollapsibleTrigger>
                       {hasThinkingOverrides && <span className="text-xs text-muted-foreground">已自定义</span>}
                     </div>
-                    <CollapsibleContent keepMounted>
+                    <CollapsibleContent variant="settings" keepMounted>
                       <div className="mt-3 ml-1 flex flex-col gap-5 border-l pl-3">
                         <section className="flex flex-col gap-2" aria-labelledby={`${fieldId}-mapping`}>
                           <h3 id={`${fieldId}-mapping`} className="text-xs text-muted-foreground">协议映射</h3>
@@ -499,14 +500,14 @@ export function ModelDialog({
                 <span className="text-xs text-muted-foreground">
                   {apiFormat === 'anthropic-messages' ? 'Anthropic Messages' : apiFormat === 'openai-responses' ? 'OpenAI Responses' : 'OpenAI Chat Completions'}
                 </span>
-                <Button type="button" variant="ghost" size="xs" disabled={compat === undefined} onClick={() => setCompat(undefined)}>恢复自动</Button>
+                <SettingsAction type="button" disabled={compat === undefined} onClick={() => setCompat(undefined)}>恢复自动</SettingsAction>
               </div>
               <CompatFields value={compat} apiFormat={apiFormat} onChange={setCompat} />
             </div>
           </TabsContent>
         </Tabs>
         <DialogFooter className="-mx-6 -mb-6 px-6">
-          <Button variant="ghost" onClick={onClose}>取消</Button>
+          <SettingsAction onClick={onClose}>取消</SettingsAction>
           <Button onClick={save} disabled={!canSave}>保存</Button>
         </DialogFooter>
       </DialogContent>

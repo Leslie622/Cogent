@@ -140,7 +140,7 @@ it('MCP 搜索保留服务器页入口，不再提供附件分析配置入口', 
   await user.clear(input)
   await user.type(input, 'MCP')
   await user.click(screen.getByRole('button', { name: '打开 MCP 服务器' }))
-  await screen.findByRole('button', { name: '新建 MCP 服务器' })
+  await screen.findByRole('button', { name: '新建' })
   expect(screen.queryByRole('button', { name: '高级 · 附件分析工具' })).not.toBeInTheDocument()
   expect(window.cogent.engineRequest).not.toHaveBeenCalledWith('attachments.media', expect.anything())
 })

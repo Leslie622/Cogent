@@ -6,20 +6,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   IconArrowBackUp,
-  IconChevronDown,
   IconChevronRight,
   IconDownload,
   IconPencil,
   IconPlus,
   IconRefresh,
   IconSearch,
-  IconTerminal2,
-  IconTrash,
-  IconWorld
+  IconTrash
 } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
+import { SettingsAction, SettingsActions } from '@/components/ui/settings-action'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { showErrorToast } from '@/components/ui/sonner'
 import { Switch } from '@/components/ui/switch'
+import { CapabilityIcon } from '@/components/CapabilityIcon'
+import { capabilityIcon, groupCapabilities, mcpDisplayName, pluginPresentation } from '@/lib/capability-presentation'
 import { SettingsGroup, SettingsPage } from './SettingsParts'
 import { ScopeMenu } from './ScopeMenu'
 import { BADGE } from './models-recipes'
@@ -119,6 +120,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
   }, [refresh])
 
   useEffect(() => window.cogent.onEngineEvent((event) => {
+    if (event.method === 'plugins.changed') { void refresh(); return }
     if (event.method !== 'mcp.statusChanged') return
     if (scope === 'user') {
       if (event.params.projectId !== undefined || event.params.cwd !== undefined) return
@@ -133,7 +135,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
       return next
     })
     for (const server of event.params.servers) if (server.state === 'connected') setLoginServer((current) => current === server.name ? null : current)
-  }), [scope, projectCwd, projectId, scopeKey])
+  }), [scope, projectCwd, projectId, scopeKey, refresh])
 
   const write = async (operation: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
@@ -157,6 +159,8 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
     }
   }
 
+  const configured = (servers ?? []).filter((server) => server.origin !== 'plugin')
+
   const sync = (next: McpServerDef[]) => write(() => window.cogent.engineRequest('mcp.sync', { servers: next }))
 
   /** 项目 override 写入（项目作用域写路径）：全量替换该项 override */
@@ -171,7 +175,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
   const saveFromDialog = async (def: McpServerDef, originalName: string | null): Promise<boolean> => {
     // 替换同名条目（编辑）或追加（新增）—— mcp.sync 是全量替换，重名以表单为准
     const next = [
-      ...(servers ?? [])
+      ...configured
         .filter((s) => s.name !== def.name && s.name !== originalName)
         .map((s) => s.def),
       def
@@ -183,7 +187,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
 
   /** 导入合并：重名覆盖（导入值是用户刚确认的最新意图），其余保留，新增追加 */
   const importFromDialog = async (defs: McpServerDef[]): Promise<boolean> => {
-    const merged = new Map((servers ?? []).map((s) => [s.name, s.def]))
+    const merged = new Map(configured.map((s) => [s.name, s.def]))
     for (const def of defs) merged.set(def.name, def)
     return sync([...merged.values()])
   }
@@ -197,19 +201,19 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
       })
       return
     }
-    const next = (servers ?? []).map((s) => (s.name === summary.name ? { ...s.def, enabled } : s.def))
+    const next = configured.map((s) => (s.name === summary.name ? { ...s.def, enabled } : s.def))
     void sync(next)
   }
 
   const remove = (summary: McpServerSummary): void => {
-    const next = (servers ?? []).filter((s) => s.name !== summary.name).map((s) => s.def)
+    const next = configured.filter((s) => s.name !== summary.name).map((s) => s.def)
     void sync(next)
   }
 
   const changeExposure = (summary: McpServerSummary, tool: string | undefined, exposure: McpExposure): void => {
     const patch = tool === undefined ? { exposure } : { toolExposure: { ...summary.toolExposure, [tool]: exposure } }
     if (scope === 'project') void applyOverride(summary.name, { ...summary.override, ...patch })
-    else void sync((servers ?? []).map((server) => server.name === summary.name ? { ...server.def, ...patch } : server.def))
+    else void sync(configured.map((server) => server.name === summary.name ? { ...server.def, ...patch } : server.def))
   }
 
   const trust = (file: McpPendingTrustFile, decision: 'trust' | 'reject'): void => {
@@ -222,8 +226,84 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
   // 搜索 = 本地过滤（名称 / 命令行·URL / 描述）
   const q = query.trim().toLowerCase()
   const visible = q === '' ? (servers ?? []) : (servers ?? []).filter((s) =>
-    `${s.name} ${s.detail} ${s.description ?? ''}`.toLowerCase().includes(q)
+    `${s.name} ${mcpDisplayName(s)} ${s.pluginServerKey ?? ''} ${pluginPresentation(s.pluginId ?? '', '').name} ${s.detail} ${s.description ?? ''}`.toLowerCase().includes(q)
   )
+
+  const grouped = groupCapabilities(visible, (server) => ({ pluginId: server.origin === 'plugin' ? server.pluginId ?? 'plugin' : undefined }))
+
+  const renderServer = (s: McpServerSummary) => {
+    const managed = s.origin === 'plugin'
+    const displayName = mcpDisplayName(s)
+    const state = s.runtime?.state ?? (s.enabled ? 'disconnected' : 'disabled')
+    const status = state === 'connected' ? '已连接' : state === 'connecting' ? '连接中…' : state === 'needs-auth' ? '需要登录' : state === 'untrusted' ? '等待审阅' : state === 'failed' ? '连接失败' : state === 'disabled' ? '已禁用' : '未连接'
+    return (
+      <Collapsible key={s.name} open={expanded.has(s.name)} onOpenChange={(open) => setExpanded((current) => { const next = new Set(current); if (open) next.add(s.name); else next.delete(s.name); return next })}>
+      <div className="flex flex-wrap items-center gap-3 py-4">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+          <CapabilityIcon kind={capabilityIcon(managed ? s.pluginId : undefined, 'mcp')} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span aria-label={`${s.name} 状态：${s.runtime?.state ?? (s.enabled ? 'disconnected' : 'disabled')}`} className={`size-2 shrink-0 rounded-full ${s.runtime?.state === 'connected' ? 'bg-emerald-500' : s.runtime?.state === 'connecting' ? 'animate-pulse bg-blue-500' : s.runtime?.state === 'failed' ? 'bg-destructive' : s.runtime?.state === 'needs-auth' || s.runtime?.state === 'untrusted' ? 'bg-amber-500' : 'bg-muted-foreground/50'}`} />
+              <span className="truncate text-sm font-medium">{displayName}</span>
+              {!s.enabled && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>已禁用</span>}
+              {!managed && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.exposure}</span>}
+              {s.overrideApplied === true && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>项目覆盖</span>}
+              {!managed && s.origin !== undefined && s.origin !== 'user' && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.origin === 'project-file' ? '项目 .mcp.json' : '项目 .cogent'}</span>}
+              {s.runtime !== undefined && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.runtime.tools.length} 工具</span>}
+              {s.runtime?.latencyMs !== undefined && <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{s.runtime.latencyMs} ms</span>}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              {managed ? status : s.detail}
+              {!managed && s.description !== undefined ? ` · ${s.description}` : ''}
+            </div>
+          </div>
+        </div>
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center gap-4">
+          {(!managed || !userScope) && <Switch
+            checked={s.enabled}
+            disabled={busy}
+            onCheckedChange={(checked: boolean) => toggle(s, checked)}
+            aria-label={`${s.name} 启用`}
+          />}
+          <SettingsActions>
+            {s.runtime?.state === 'needs-auth' && <SettingsAction disabled={busy} onClick={() => setLoginServer(s.name)}>登录</SettingsAction>}
+            {s.runtime?.oauthAuthorized === true && <SettingsAction disabled={busy} onClick={() => void write(() => window.cogent.engineRequest('mcp.oauth.logout', { ...rpcScope, name: s.name }))}>登出</SettingsAction>}
+            <SettingsAction icon disabled={busy || !s.enabled || s.trusted === false} onClick={() => void write(() => window.cogent.engineRequest('mcp.reconnect', { ...rpcScope, name: s.name }))} aria-label={`重连 ${s.name}`}><IconRefresh className="size-4" /></SettingsAction>
+
+            {managed && userScope ? <SettingsAction onClick={() => useSettingsStore.getState().setSection('plugins')}>管理插件</SettingsAction> : userScope ? (
+              <>
+                <SettingsAction icon
+                  disabled={busy}
+                  onClick={() => {
+                    setEditing(s.def)
+                    setDialogOpen(true)
+                  }}
+                  aria-label={`编辑 ${s.name}`}
+                >
+                  <IconPencil className="size-4" />
+                </SettingsAction>
+                <SettingsAction icon disabled={busy} onClick={() => remove(s)} aria-label={`删除 ${s.name}`}>
+                  <IconTrash className="size-4" />
+                </SettingsAction>
+              </>
+            ) : (
+              s.overrideApplied === true && (
+                /* 项目档专属：清除覆盖（空 patch = 回落用户级） */
+                <SettingsAction icon
+                  disabled={busy}
+                  onClick={() => void applyOverride(s.name, {})}
+                  aria-label={`重置 ${s.name} 的项目覆盖`}
+                >
+                  <IconArrowBackUp className="size-4" />
+                </SettingsAction>
+              )
+            )}
+            <CollapsibleTrigger render={<SettingsAction icon aria-label={`详情 ${s.name}`} />}><IconChevronRight className="size-4 transition-transform duration-(--hover-transition-duration) group-aria-expanded/button:rotate-90 motion-reduce:transition-none" /></CollapsibleTrigger>
+          </SettingsActions>
+        </div>
+      </div><CollapsibleContent variant="settings"><McpServerDetails server={s} scope={rpcScope} busy={busy} readOnly={managed && userScope} onExposure={(tool, exposure) => changeExposure(s, tool, exposure)} /></CollapsibleContent></Collapsible>
+    )
+  }
 
   return (
     <SettingsPage
@@ -232,12 +312,12 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
         <div className="flex w-full flex-wrap items-center gap-2">
           <ScopeMenu state={scopeState} />
           {/* 总计数（zcode 同位：竖分隔线 + 「服务器 N」） */}
-          <div className="h-4 w-px bg-border" />
+          <div className="mx-2 h-4 w-px shrink-0 bg-border" />
           <div className="shrink-0 whitespace-nowrap text-sm">
             服务器 <span className="text-muted-foreground">{count}</span>
           </div>
           {/* 搜索框：与侧栏同款裸 input 手搭（黑 5% 软叠底）；圆角 lg 档与表单控件统一 */}
-          <div className="ml-auto flex h-8 min-w-0 flex-1 basis-52 items-center gap-2 rounded-lg bg-accent-foreground/5 px-3">
+          <div className="ml-auto flex h-8 w-64 max-w-full shrink-0 items-center gap-2 rounded-lg bg-accent-foreground/5 px-3">
             <IconSearch className="size-4 shrink-0 text-muted-foreground" />
             <input
               type="text"
@@ -253,148 +333,28 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
       {pendingTrust.map((file) => <div key={file.filePath} className="mt-6 flex flex-col gap-3 rounded-lg border border-border p-4">
         <p className="text-sm font-medium">审阅项目 MCP 配置</p><p className="break-all text-xs text-muted-foreground">{file.filePath}</p>
         {file.servers.map((server) => <div key={server.name}><p className="text-sm">{server.name} · {server.type}</p><code className="block break-all text-xs">{server.command ?? server.url}</code><p className="text-xs text-muted-foreground">环境变量：{server.envKeys.join('、') || '无'} · 请求头：{server.headerKeys.join('、') || '无'}</p></div>)}
-        <div className="flex gap-2"><Button size="xs" disabled={busy || projectId === undefined} onClick={() => trust(file, 'trust')}>信任并启用</Button><Button variant="outline" size="xs" disabled={busy || projectId === undefined} onClick={() => trust(file, 'reject')}>拒绝</Button></div>
+        <div className="flex gap-2"><Button size="xs" disabled={busy || projectId === undefined} onClick={() => trust(file, 'trust')}>信任并启用</Button><SettingsAction disabled={busy || projectId === undefined} onClick={() => trust(file, 'reject')}>拒绝</SettingsAction></div>
       </div>)}
       {servers === null ? (
         <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">加载中…</div>
-      ) : count === 0 ? (
-        userScope ? (
-          /* 空态（zcode 形态）：虚线卡 + 主副文案 + 新建/导入双入口 */
-          <div className="mt-8 flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-12 text-center">
-            <div className="text-sm font-medium">尚未安装 MCP 服务器</div>
-            <div className="text-xs text-muted-foreground">手动新建服务器，或导入已有配置。</div>
-            <div className="mt-2 flex items-center gap-2">
-              <Button
-                size="default"
-                disabled={busy}
-                onClick={() => {
-                  setEditing(null)
-                  setDialogOpen(true)
-                }}
-              >
-                <IconPlus className="size-4" />
-                新建 MCP 服务器
-              </Button>
-              <Button variant="outline" size="default" disabled={busy} onClick={() => setImportOpen(true)}>
-                <IconDownload className="size-4" />
-                导入
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-8 rounded-lg border border-dashed border-border px-6 py-10 text-center text-xs text-muted-foreground">
-            没有可覆盖的服务器 —— 先在「本机 · 用户」作用域添加 MCP 服务器。
-          </div>
-        )
-      ) : visible.length === 0 ? (
-        <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">
-          没有匹配「{query.trim()}」的服务器
-        </div>
       ) : (
-        <SettingsGroup
-          label={`已安装 ${count}`}
-          actions={
+        <>
+          <SettingsGroup variant="plain" label={`已安装 ${configured.length}`} empty={grouped.installed.length === 0} actions={
             <>
-              <Button variant="outline" size="default" disabled={busy} onClick={() => void refresh()} aria-label="刷新">
-                <IconRefresh className="size-4" />
-              </Button>
-              {userScope && (
-                <>
-                  <Button variant="outline" size="default" disabled={busy} onClick={() => setImportOpen(true)}>
-                    <IconDownload className="size-4" />
-                    导入
-                  </Button>
-                  <Button
-                    size="default"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditing(null)
-                      setDialogOpen(true)
-                    }}
-                  >
-                    <IconPlus className="size-4" />
-                    新建
-                  </Button>
-                </>
-              )}
+              <SettingsAction icon disabled={busy} onClick={() => void refresh()} aria-label="刷新"><IconRefresh className="size-4" /></SettingsAction>
+              {userScope && <>
+                <SettingsAction disabled={busy} onClick={() => setImportOpen(true)}><IconDownload className="size-4" />导入</SettingsAction>
+                <Button disabled={busy} onClick={() => { setEditing(null); setDialogOpen(true) }}><IconPlus className="size-4" />新建</Button>
+              </>}
             </>
-          }
-        >
-          {visible.map((s) => (
-            <div key={s.name}><div className="flex flex-wrap items-center gap-3 px-5 py-4">
-              <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-              {/* 传输图标与连接状态分开，远程 SSE/HTTP 共用网络图标。 */}
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background">
-                {s.type !== 'stdio' ? (
-                  <IconWorld className="size-[18px] text-muted-foreground" />
-                ) : (
-                  <IconTerminal2 className="size-[18px] text-muted-foreground" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span aria-label={`${s.name} 状态：${s.runtime?.state ?? (s.enabled ? 'disconnected' : 'disabled')}`} className={`size-2 shrink-0 rounded-full ${s.runtime?.state === 'connected' ? 'bg-emerald-500' : s.runtime?.state === 'connecting' ? 'animate-pulse bg-blue-500' : s.runtime?.state === 'failed' ? 'bg-destructive' : s.runtime?.state === 'needs-auth' || s.runtime?.state === 'untrusted' ? 'bg-amber-500' : 'bg-muted-foreground/50'}`} />
-                  <span className="truncate text-sm font-medium">{s.name}</span>
-                  {!s.enabled && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>已禁用</span>}
-                  <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.exposure}</span>
-                  {s.overrideApplied === true && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>项目覆盖</span>}
-                  {s.origin !== undefined && s.origin !== 'user' && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.origin === 'plugin' ? '插件' : s.origin === 'project-file' ? '项目 .mcp.json' : '项目 .cogent'}</span>}
-                  {s.runtime !== undefined && <span className={`${BADGE} shrink-0 whitespace-nowrap`}>{s.runtime.tools.length} 工具</span>}
-                  {s.runtime?.latencyMs !== undefined && <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{s.runtime.latencyMs} ms</span>}
-                </div>
-                <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {s.detail}
-                  {s.description !== undefined ? ` · ${s.description}` : ''}
-                </div>
-              </div>
-              </div>
-              <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center gap-1">
-                {s.runtime?.state === 'needs-auth' && <Button variant="outline" size="xs" disabled={busy} onClick={() => setLoginServer(s.name)}>登录</Button>}
-                {s.runtime?.oauthAuthorized === true && <Button variant="ghost" size="xs" disabled={busy} onClick={() => void write(() => window.cogent.engineRequest('mcp.oauth.logout', { ...rpcScope, name: s.name }))}>登出</Button>}
-                <Button variant="ghost" size="xs" disabled={busy || !s.enabled || s.trusted === false} onClick={() => void write(() => window.cogent.engineRequest('mcp.reconnect', { ...rpcScope, name: s.name }))} aria-label={`重连 ${s.name}`}><IconRefresh className="size-4" /></Button>
-                <Switch
-                  checked={s.enabled}
-                  disabled={busy}
-                  onCheckedChange={(checked: boolean) => toggle(s, checked)}
-                  aria-label={`${s.name} 启用`}
-                />
-                {userScope ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="default"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditing(s.def)
-                        setDialogOpen(true)
-                      }}
-                      aria-label={`编辑 ${s.name}`}
-                    >
-                      <IconPencil className="size-4" />
-                    </Button>
-                    <Button variant="ghost" size="default" disabled={busy} onClick={() => remove(s)} aria-label={`删除 ${s.name}`}>
-                      <IconTrash className="size-4" />
-                    </Button>
-                  </>
-                ) : (
-                  s.overrideApplied === true && (
-                    /* 项目档专属：清除覆盖（空 patch = 回落用户级） */
-                    <Button
-                      variant="ghost"
-                      size="default"
-                      disabled={busy}
-                      onClick={() => void applyOverride(s.name, {})}
-                      aria-label={`重置 ${s.name} 的项目覆盖`}
-                    >
-                      <IconArrowBackUp className="size-4" />
-                    </Button>
-                  )
-                )}
-                <Button variant="ghost" size="xs" aria-expanded={expanded.has(s.name)} aria-label={`详情 ${s.name}`} onClick={() => setExpanded((current) => { const next = new Set(current); if (next.has(s.name)) next.delete(s.name); else next.add(s.name); return next })}>{expanded.has(s.name) ? <IconChevronDown className="size-4" /> : <IconChevronRight className="size-4" />}</Button>
-              </div>
-            </div>{expanded.has(s.name) && <McpServerDetails server={s} scope={rpcScope} busy={busy} onExposure={(tool, exposure) => changeExposure(s, tool, exposure)} />}</div>
-          ))}
-        </SettingsGroup>
+          }>
+            {grouped.installed.length === 0 ? <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+              <p className="text-sm font-medium">{q !== '' ? `没有匹配「${query.trim()}」的已安装服务器` : '尚未安装 MCP 服务器'}</p>
+              {q === '' && <p className="text-xs text-muted-foreground">{userScope ? '新建服务器，或导入已有配置。' : '在用户设置中添加服务器，或使用项目配置。'}</p>}
+            </div> : grouped.installed.map(renderServer)}
+          </SettingsGroup>
+          {grouped.groups.map((group) => <SettingsGroup key={group.id} label={`${group.label} ${group.items.length}`} variant="plain">{group.items.map(renderServer)}</SettingsGroup>)}
+        </>
       )}
 
       {fileErrors.length > 0 && (

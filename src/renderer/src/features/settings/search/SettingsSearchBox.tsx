@@ -4,7 +4,7 @@
  */
 import { useRef, useState } from 'react'
 import { IconArrowLeft, IconSearch, IconX } from '@tabler/icons-react'
-import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { useSettingsStore } from '@/stores/settings'
 import { cn } from 'cn'
 
@@ -58,14 +58,12 @@ export function SettingsSearchBox({ className }: { className?: string }) {
 export function BackToSearchResultsButton({ className }: { className?: string }) {
   const backToResults = useSettingsStore((s) => s.backToResults)
   return (
-    <Button
-      variant="ghost"
-      size="sm"
+    <SettingsAction
       onClick={backToResults}
       className={cn('justify-start gap-1.5 text-muted-foreground hover:text-foreground', className)}
     >
       <IconArrowLeft className="size-3.5" aria-hidden="true" />
       返回搜索结果
-    </Button>
+    </SettingsAction>
   )
 }

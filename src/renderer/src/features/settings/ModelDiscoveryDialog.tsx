@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { IconLoader2, IconSearch } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
+import { SettingsAction } from '@/components/ui/settings-action'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -183,12 +184,12 @@ export function ModelDiscoveryDialog({
                   autoComplete="off"
                 />
               </div>
-              <Button type="button" variant="ghost" size="sm" onClick={selectAllVisible} disabled={newVisible.length === 0}>
+              <SettingsAction type="button" onClick={selectAllVisible} disabled={newVisible.length === 0}>
                 全选
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={clearVisible} disabled={newVisible.length === 0}>
+              </SettingsAction>
+              <SettingsAction type="button" onClick={clearVisible} disabled={newVisible.length === 0}>
                 清空
-              </Button>
+              </SettingsAction>
             </div>
 
             <div className="scroll-fade-y scroll-fade-edges min-h-0 max-h-80 flex-1 overflow-y-auto -mx-4 px-4">
@@ -233,9 +234,9 @@ export function ModelDiscoveryDialog({
         )}
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <SettingsAction onClick={onClose}>
             取消
-          </Button>
+          </SettingsAction>
           <Button onClick={confirm} disabled={loading || error !== null || selectedNewCount === 0}>
             添加所选{selectedNewCount > 0 ? `（${selectedNewCount}）` : ''}
           </Button>
