@@ -1,8 +1,8 @@
 /** Host 办公作业单一 owner：有界队列、独立 worker、取消后等待整棵进程树退出再释放槽位。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, utimesSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, utimesSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { OFFICE_LIMITS, readInput, type OfficeInput } from './office/input'
 import type { OfficeEngine, OfficeJobResult } from './office/engine'
 
@@ -20,6 +20,7 @@ export class OfficeRuntimeOwner {
   private readonly outputRoot: string
   private capabilitiesCache?: Capabilities
   private readonly cache = new Map<string, OfficeJobResult>()
+  private readonly outputs = new Map<string, { sha256: string; sessions: Set<string> }>()
   constructor(private readonly options: OfficeRuntimeOwnerOptions) { this.outputRoot = join(options.hostRoot, 'tmp', 'office') }
 
   private acquire(priority: Waiter['priority'], signal: AbortSignal): Promise<() => void> {
@@ -44,12 +45,56 @@ export class OfficeRuntimeOwner {
     for (const name of readdirSync(this.outputRoot)) {
       const dir = join(this.outputRoot, name)
       if (this.activeOutputs.has(dir) || !/^[a-f0-9-]{36}$/.test(name)) continue
-      try { if (Date.now() - statSync(dir).mtimeMs > maxAgeMs) { rmSync(dir, { recursive: true, force: true }); removed.push(name) } } catch { /* 被占用时留待下一轮 */ }
+      try {
+        if (Date.now() - statSync(dir).mtimeMs > maxAgeMs) {
+          const real = realpathSync.native(dir)
+          rmSync(dir, { recursive: true, force: true })
+          for (const path of this.outputs.keys()) if (path.startsWith(real + sep)) this.outputs.delete(path)
+          removed.push(name)
+        }
+      } catch { /* 被占用时留待下一轮 */ }
     }
     return removed
   }
   status(): { busy: number; queued: number; nativeKitAvailable: boolean; capabilities?: Capabilities } {
     return { busy: this.running, queued: this.queue.length, nativeKitAvailable: this.capabilitiesCache?.recalculate.includes('xlsx') === true, ...(this.capabilitiesCache !== undefined && { capabilities: this.capabilitiesCache }) }
+  }
+
+  /** 私有产物域优先于工作区根授权；工作区可以是主目录/磁盘，不能借此越过会话隔离。 */
+  isPrivateOutputPath(path: string): boolean {
+    const roots = [resolve(this.outputRoot), ...(existsSync(this.outputRoot) ? [realpathSync.native(this.outputRoot)] : [])]
+    const paths = [resolve(path), ...(existsSync(path) ? [realpathSync.native(path)] : [])]
+    return roots.some(root => paths.some(candidate => {
+      const delta = relative(root, candidate)
+      return delta === '' || (delta !== '..' && !delta.startsWith(`..${sep}`) && !isAbsolute(delta))
+    }))
+  }
+
+  /** 仅接受成功作业逐文件登记的产物；知道 tmp 路径不等于获得跨会话读取权限。 */
+  resolveSessionOutput(sessionId: string, path: string): OfficeInput | undefined {
+    if (!existsSync(path)) return undefined
+    const real = realpathSync.native(path)
+    if (this.outputs.get(real)?.sessions.has(sessionId) !== true) return undefined
+    return { path: real, outputSessionId: sessionId }
+  }
+
+  private registerOutputs(result: OfficeJobResult, sessionId: string | undefined): void {
+    const root = realpathSync.native(result.outputDir)
+    const jobName = relative(realpathSync.native(this.outputRoot), root)
+    if (!/^[a-f0-9-]{36}$/.test(jobName)) throw new OfficeRuntimeError('OFFICE_INVALID_OUTPUT', '办公输出目录不属于当前运行时作业')
+    const candidates = new Map<string, { sha256: string; sessions: Set<string> }>()
+    for (const file of result.files) {
+      const real = realpathSync.native(file.path)
+      const delta = relative(root, real)
+      if (delta === '' || delta === '..' || delta.startsWith(`..${sep}`) || isAbsolute(delta)) throw new OfficeRuntimeError('OFFICE_INVALID_OUTPUT', '办公产物不在作业输出目录内')
+      const sha256 = createHash('sha256').update(readFileSync(real)).digest('hex')
+      const previous = this.outputs.get(real)
+      const record = { sha256, sessions: new Set(previous?.sha256 === sha256 ? previous.sessions : []) }
+      if (sessionId !== undefined) record.sessions.add(sessionId)
+      candidates.set(real, record)
+    }
+    // 整份回包校验成功后才授予会话权限，避免后一个坏路径导致部分成功登记。
+    for (const [path, record] of candidates) this.outputs.set(path, record)
   }
 
   private killTree(child: ChildProcess): void {
@@ -69,9 +114,15 @@ export class OfficeRuntimeOwner {
         if (op !== 'capabilities') {
           const input = params.input as OfficeInput
           const source = await readInput(input, combined)
+          if (input.outputSessionId !== undefined) {
+            const record = input.path === undefined ? undefined : this.outputs.get(realpathSync.native(input.path))
+            if (record?.sessions.has(input.outputSessionId) !== true || record.sha256 !== createHash('sha256').update(source.bytes).digest('hex')) {
+              throw new OfficeRuntimeError('OFFICE_INVALID_INPUT', '办公产物已变化、已回收或不属于当前会话')
+            }
+          }
           cacheKey = createHash('sha256').update(source.bytes).update(JSON.stringify([op, params.targetFormat, params.options, basename(source.name)])).digest('hex')
           const cached = this.cache.get(cacheKey)
-          if (cached !== undefined && cached.files.every(file => existsSync(file.path) && statSync(file.path).size === file.bytes)) {
+          if (cached !== undefined && cached.files.every(file => existsSync(file.path) && statSync(file.path).size === file.bytes && this.outputs.get(realpathSync.native(file.path))?.sha256 === createHash('sha256').update(readFileSync(file.path)).digest('hex'))) {
             const outputDir = params.outputDir as string
             rmSync(outputDir, { recursive: true, force: true })
             utimesSync(cached.outputDir, new Date(), new Date())
@@ -131,17 +182,21 @@ export class OfficeRuntimeOwner {
   }
 
   async capabilities(signal?: AbortSignal): Promise<Capabilities> { return this.capabilitiesCache ??= await this.exec<Capabilities>('capabilities', {}, signal) }
-  private async documentJob(op: string, input: OfficeInput, params: Record<string, unknown>, signal?: AbortSignal, priority?: Waiter['priority']): Promise<OfficeJobResult> {
+  private async documentJob(op: string, input: OfficeInput, params: Record<string, unknown>, signal?: AbortSignal, priority?: Waiter['priority'], sessionId?: string): Promise<OfficeJobResult> {
     const outputDir = this.newOutputDir(); this.activeOutputs.add(outputDir)
-    try { return await this.exec<OfficeJobResult>(op, { input, outputDir, ...params }, signal, priority) }
+    try {
+      const result = await this.exec<OfficeJobResult>(op, { input, outputDir, ...params }, signal, priority)
+      this.registerOutputs(result, sessionId)
+      return result
+    }
     catch (error) { rmSync(outputDir, { recursive: true, force: true }); throw error }
     finally { this.activeOutputs.delete(outputDir); this.cleanup() }
   }
-  convert(input: OfficeInput, targetFormat: string, signal?: AbortSignal, priority?: Waiter['priority']): Promise<OfficeJobResult> { return this.documentJob('convert', input, { targetFormat }, signal, priority) }
-  render(input: OfficeInput, options: { pages?: number[]; scale?: number }, signal?: AbortSignal): Promise<OfficeJobResult> {
+  convert(input: OfficeInput, targetFormat: string, signal?: AbortSignal, priority?: Waiter['priority'], sessionId?: string): Promise<OfficeJobResult> { return this.documentJob('convert', input, { targetFormat }, signal, priority, sessionId) }
+  render(input: OfficeInput, options: { pages?: number[]; scale?: number }, signal?: AbortSignal, sessionId?: string): Promise<OfficeJobResult> {
     if ((options.pages?.length ?? 0) > OFFICE_LIMITS.renderPages || options.pages?.some(page => !Number.isSafeInteger(page) || page < 1)) return Promise.reject(new Error('渲染页码非法或超过页数上限'))
-    return this.documentJob('render', input, { options }, signal)
+    return this.documentJob('render', input, { options }, signal, undefined, sessionId)
   }
-  recalculate(input: OfficeInput, signal?: AbortSignal): Promise<OfficeJobResult> { return this.documentJob('recalculate', input, {}, signal) }
-  async dispose(): Promise<void> { this.lifetime.abort(); await Promise.allSettled([...this.jobs]); this.cache.clear(); if (existsSync(this.outputRoot)) rmSync(this.outputRoot, { recursive: true, force: true }) }
+  recalculate(input: OfficeInput, signal?: AbortSignal, sessionId?: string): Promise<OfficeJobResult> { return this.documentJob('recalculate', input, {}, signal, undefined, sessionId) }
+  async dispose(): Promise<void> { this.lifetime.abort(); await Promise.allSettled([...this.jobs]); this.cache.clear(); this.outputs.clear(); if (existsSync(this.outputRoot)) rmSync(this.outputRoot, { recursive: true, force: true }) }
 }

@@ -1,16 +1,147 @@
 /** 四包由同一份源码裁剪构建；产物零 CDN/零 reference/ 运行时依赖。 */
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile, cp, readdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile, cp, readdir, rm } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { Script } from 'node:vm'
+
 const repo = resolve(import.meta.dirname, '..')
+const MAX_SKILL_BYTES = 100_000
+const MAX_DESCRIPTION_LENGTH = 1024
+
 const formats = [
   { name: 'pdf', skill: 'pdf', extension: 'pdf', title: 'PDF' },
   { name: 'documents', skill: 'docx', extension: 'docx', title: 'Word 文档' },
   { name: 'presentations', skill: 'pptx', extension: 'pptx', title: '演示文稿' },
   { name: 'spreadsheets', skill: 'xlsx', extension: 'xlsx', title: '电子表格' }
 ]
+
+const FORBIDDEN_PYTHON_IMPORT_RE = /(?:^\s*(?:import|from)\s+(?:fitz|pymupdf|pdf2image|adjustText)\b|importlib\.import_module\(\s*['"](?:fitz|pymupdf|pdf2image|adjustText)['"])/m
+const FORBIDDEN_PY_PIP_INSTALL_RE = /['"](?:pip3?|uv)['"]\s*,\s*['"]install['"]|['"]-m['"]\s*,\s*['"]pip['"]\s*,\s*['"]install['"]/
+const ONLINE_INSTALL_CMD_RE = /\b(?:pip3?\s+install|uv\s+pip\s+install|npm\s+(?:install|i)\s+-g|brew\s+install|apt(?:-get)?\s+install|winget\s+install|choco\s+install|dnf\s+install|yum\s+install)\b/i
+const BARE_CLI_CMD_RE = /(?:^|(?:&&|\|\||;|\|)\s*)(?:[$>]\s*)?(?:python3?|pip3?|node|soffice|libreoffice|pdftoppm|pdftotext|pdfimages|qpdf|pandoc|tectonic|playwright)(?=\s|$)/
+
+function parseFrontmatterSimple(text) {
+  const normalized = text.replace(/\r\n/g, '\n')
+  if (!normalized.startsWith('---\n')) return null
+  const end = normalized.indexOf('\n---', 4)
+  if (end === -1) return null
+  const block = normalized.slice(4, end)
+  const fields = {}
+  let currentKey = null
+  for (const rawLine of block.split('\n')) {
+    const keyMatch = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(rawLine)
+    if (keyMatch) {
+      currentKey = keyMatch[1]
+      const val = keyMatch[2].trim()
+      if (val === '>' || val === '|' || val === '>-' || val === '|-') {
+        fields[currentKey] = ''
+      } else {
+        fields[currentKey] = val.replace(/^["']|["']$/g, '')
+      }
+    } else if (currentKey && /^\s+/.test(rawLine)) {
+      const part = rawLine.trim()
+      fields[currentKey] = fields[currentKey] ? `${fields[currentKey]} ${part}` : part
+    }
+  }
+  return fields
+}
+
+function validateMarkdownCodeBlocks(file, text) {
+  const normalized = text.replace(/\r\n/g, '\n')
+  const lines = normalized.split('\n')
+  let inFence = false
+  let fenceChar = ''
+  let fenceLen = 0
+  let fenceLang = ''
+  let blockLines = []
+
+  const checkBlock = (lang, content) => {
+    const lower = lang.toLowerCase()
+    if (lower === 'python' || lower === 'py') {
+      if (FORBIDDEN_PYTHON_IMPORT_RE.test(content)) {
+        throw new Error(`${file} 的 Python 代码块包含禁用依赖导入（fitz/pymupdf/pdf2image/adjustText）`)
+      }
+      if (FORBIDDEN_PY_PIP_INSTALL_RE.test(content)) {
+        throw new Error(`${file} 的 Python 代码块包含运行期 pip install 调用`)
+      }
+      return
+    }
+    const isShell = lower === '' || ['sh', 'bash', 'zsh', 'shell', 'powershell', 'pwsh', 'ps1', 'cmd', 'bat', 'console'].includes(lower)
+    if (!isShell) return
+    if (ONLINE_INSTALL_CMD_RE.test(content)) {
+      throw new Error(`${file} 的命令行代码块包含联网装包指令（请改用随包离线工具链）`)
+    }
+    for (const rawLine of content.split('\n')) {
+      const line = rawLine.trim()
+      if (!line || line.startsWith('#') || line.startsWith('//') || line.startsWith('REM ')) continue
+      if (BARE_CLI_CMD_RE.test(line)) {
+        throw new Error(`${file} 的命令行代码块包含未适配的系统命令：${line}`)
+      }
+    }
+  }
+
+  for (const line of lines) {
+    if (!inFence) {
+      const open = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_-]*)/.exec(line)
+      if (open) {
+        inFence = true
+        fenceChar = open[1][0]
+        fenceLen = open[1].length
+        fenceLang = open[2] ?? ''
+        blockLines = []
+      }
+    } else {
+      const close = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`)
+      if (close.test(line)) {
+        checkBlock(fenceLang, blockLines.join('\n'))
+        inFence = false
+        fenceLang = ''
+        blockLines = []
+      } else {
+        blockLines.push(line)
+      }
+    }
+  }
+}
+
+function validateSkillFile(file, text, isSkillRoot) {
+  if (/\bzcode-(?:python|node|soffice)\b|\bzcode_libreoffice\b|\bZCODE_PREINSTALLED_TOOLS_AVAILABLE\b/.test(text)) {
+    throw new Error(`${file} 存在未适配的上游运行时入口或环境变量（zcode-* / zcode_libreoffice）`)
+  }
+  if (/\$\{skillDir\}/.test(text)) {
+    throw new Error(`${file} 存在未替换的 \${skillDir} 占位符（请改用 \${COGENT_SKILL_DIR} 或相对路径）`)
+  }
+  if (file.endsWith('.py')) {
+    if (FORBIDDEN_PYTHON_IMPORT_RE.test(text)) {
+      throw new Error(`${file} 包含禁用 Python 依赖导入（fitz/pymupdf/pdf2image/adjustText）`)
+    }
+    if (FORBIDDEN_PY_PIP_INSTALL_RE.test(text)) {
+      throw new Error(`${file} 包含运行期 pip install 调用`)
+    }
+  }
+  if (file.endsWith('.md')) {
+    validateMarkdownCodeBlocks(file, text)
+    if (isSkillRoot) {
+      const bytes = Buffer.byteLength(text, 'utf8')
+      if (bytes > MAX_SKILL_BYTES) {
+        throw new Error(`${file} 体积 ${bytes} 字节超出技能正文上限 ${MAX_SKILL_BYTES} 字节`)
+      }
+      const fm = parseFrontmatterSimple(text)
+      if (!fm || !fm.name || !fm.description) {
+        throw new Error(`${file} 缺少有效 frontmatter（name / description）`)
+      }
+      if (fm.description.length > MAX_DESCRIPTION_LENGTH) {
+        throw new Error(`${file} description 长度 ${fm.description.length} 超出上限 ${MAX_DESCRIPTION_LENGTH}`)
+      }
+      if (/^proprietary\b/i.test(fm.license ?? '')) {
+        throw new Error(`${file} frontmatter 仍残留 Proprietary 许可声明`)
+      }
+    }
+  }
+}
+
 const ui = await build({ entryPoints: [join(repo, 'src/plugins/office/ui.ts')], bundle: true, write: false, metafile: true, format: 'iife', platform: 'browser', target: 'chrome144', minify: true })
 const script = ui.outputFiles[0].text.replaceAll('</script', '<\/script')
 const css = await readFile(join(repo, 'src/plugins/office/ui.css'), 'utf8')
@@ -18,6 +149,7 @@ const css = await readFile(join(repo, 'src/plugins/office/ui.css'), 'utf8')
 const html = (await readFile(join(repo, 'src/plugins/office/panel.html'), 'utf8')).replace('/*COGENT_CSS*/', () => css).replace('/*COGENT_SCRIPT*/', () => script)
 new Script(html.slice(html.lastIndexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>')), { filename: 'office-panel.js' })
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
+
 async function thirdPartyNotices(metafiles, skill) {
   const packages = new Map()
   for (const input of metafiles.flatMap(meta => Object.keys(meta.inputs))) {
@@ -30,10 +162,37 @@ async function thirdPartyNotices(metafiles, skill) {
       directory = dirname(directory)
     }
   }
-  const sections = ['Cogent Office source and rewritten workflow guides: MIT. No fonts or third-party binaries copied into skills.']
+  const sections = [
+    'Cogent Office plugin runtime, UI, viewer skills, and Cogent-authored adaptations: MIT License (Copyright (c) Cogent).',
+    'No third-party binaries or proprietary fonts are copied into skill directories; fonts are bundled separately with their OFL licenses in the runtime toolchain.'
+  ]
   const audit = JSON.parse(await readFile(join(repo, 'licenses/office-skills/sources.json'), 'utf8'))
-  for (const record of audit.records.filter(record => record.destination.includes(`/skills/${skill}/`))) {
-    sections.push(`Adapted script: ${record.destination}\nSource: ${record.source}\nCommit: ${record.commit}\nSHA-256: ${record.sourceSha256}\nCopyright (c) 2026 Z.ai\nChanges: ${record.changes}\n${await readFile(join(repo, 'licenses/office-skills/ZCode-Apache-2.0.txt'), 'utf8')}`)
+  const matched = audit.records.filter(record =>
+    typeof record.destination === 'string' &&
+    record.destination.includes(`/skills/${skill}/`) &&
+    record.disposition !== 'excluded'
+  )
+  if (matched.length > 0) {
+    const fileLines = matched.map(record => {
+      const mode = record.disposition ?? 'adapted'
+      return [
+        `- Destination: ${record.destination} (${mode})`,
+        `  Source: ${record.source}`,
+        `  Commit: ${record.commit}`,
+        `  Source SHA-256: ${record.sourceSha256}`,
+        `  License: ${record.license}`,
+        ...(record.changes ? [`  Changes: ${record.changes}`] : [])
+      ].join('\n')
+    })
+    const noticePath = join(repo, 'licenses/office-skills/ZCode-NOTICE.txt')
+    if (!existsSync(noticePath)) {
+      throw new Error('缺少 ZCode Apache-2.0 §4(d) 根声明文件：licenses/office-skills/ZCode-NOTICE.txt')
+    }
+    const zcodeNotice = `\n\n--- Upstream Root NOTICE (ZCode) ---\n${(await readFile(noticePath, 'utf8')).trim()}`
+    const apacheText = (await readFile(join(repo, 'licenses/office-skills/ZCode-Apache-2.0.txt'), 'utf8')).trim()
+    sections.push(
+      `=== Reused / Adapted Skill Assets (Apache-2.0, ZCode) ===\nCopyright (c) 2026 Z.ai\n\nFiles included in this plugin:\n${fileLines.join('\n')}${zcodeNotice}\n\n--- Apache License 2.0 ---\n${apacheText}`
+    )
   }
   for (const [identity, { directory, pkg }] of [...packages].sort(([a], [b]) => a.localeCompare(b))) {
     const files = (await readdir(directory)).filter(name => /^(?:LICEN[CS]E|COPYING|NOTICE)(?:[.-]|$)/i.test(name))
@@ -42,25 +201,28 @@ async function thirdPartyNotices(metafiles, skill) {
   }
   return sections.join('\n\n') + '\n'
 }
+
 for (const format of formats) {
   for (const skill of [format.skill, `${format.skill}-viewer`]) {
     const dir = join(repo, 'src/plugins/office/skills', skill)
     for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !/\.(?:md|py|m?js|sh|ps1)$/i.test(entry.name)) continue
-      const file = join(entry.parentPath, entry.name), skillText = await readFile(file, 'utf8')
-      if (/\bzcode-(?:python|node)\b/.test(skillText)) throw new Error(`${file} 存在未适配的上游运行时入口`)
-      if (/(?:^|[`\n;]|&&|\|\|)\s*(?:python3?|pip3?|node)(?=[\s`]|$)/m.test(skillText)) throw new Error(`${file} 必须使用 cogent-python/cogent-node 专用入口`)
+      const file = join(entry.parentPath, entry.name)
+      const skillText = await readFile(file, 'utf8')
+      const isSkillRoot = entry.name === 'SKILL.md' && resolve(entry.parentPath) === resolve(dir)
+      validateSkillFile(file, skillText, isSkillRoot)
     }
   }
   const root = join(repo, 'resources/plugins', format.name)
   const dist = join(root, 'dist'); await mkdir(join(dist, 'ui'), { recursive: true })
-  const manifest = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: format.name, version: '1.0.0', description: `${format.title} 生产与协同审阅`, license: 'MIT', author: 'Cogent', extensions: { 'com.cogent': { surfaces: [{ id: format.name, title: format.title, server: 'office', resourceUri: `ui://cogent-${format.extension}/panel.html`, extensions: [format.extension] }], mcpPolicy: { office: { isolation: 'workspace' } } } } }
+  const manifest = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: format.name, version: '1.0.0', description: `${format.title} 生产与协同审阅`, license: 'MIT AND Apache-2.0', author: 'Cogent', extensions: { 'com.cogent': { surfaces: [{ id: format.name, title: format.title, server: 'office', resourceUri: `ui://cogent-${format.extension}/panel.html`, extensions: [format.extension] }], mcpPolicy: { office: { isolation: 'workspace' } } } } }
   const mcp = { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { office: { type: 'stdio', command: 'cogent-node', args: ['${PLUGIN_ROOT}/dist/server.mjs'], env: { COGENT_OFFICE_FORMAT: format.extension }, timeout: 180, exposure: 'deferred' } } }
   await writeFile(join(root, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n')
   await writeFile(join(root, 'mcp.json'), JSON.stringify(mcp, null, 2) + '\n')
   const server = await build({ entryPoints: [join(repo, 'src/plugins/office/server.ts')], outfile: join(dist, 'server.mjs'), bundle: true, metafile: true, platform: 'node', format: 'esm', target: 'node22', minify: true, banner: { js: "import { createRequire as __cogentCreateRequire } from 'node:module';const require=__cogentCreateRequire(import.meta.url);" } })
   await writeFile(join(dist, 'ui/panel.html'), html)
   await writeFile(join(dist, 'ui/assets.json'), JSON.stringify({ version: 1, assets: [{ path: 'panel.html', sha256: sha(html), bytes: Buffer.byteLength(html) }], external: [] }, null, 2) + '\n')
+  await rm(join(root, 'skills'), { recursive: true, force: true })
   await cp(join(repo, 'src/plugins/office/skills', format.skill), join(root, 'skills', format.skill), { recursive: true })
   await cp(join(repo, 'src/plugins/office/skills', `${format.skill}-viewer`), join(root, 'skills', `${format.skill}-viewer`), { recursive: true })
   await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), await thirdPartyNotices([ui.metafile, server.metafile], format.skill))

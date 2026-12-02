@@ -1,6 +1,7 @@
 ---
 name: docx-viewer
-description: 只读查看、搜索与协同审阅 DOCX，定位原文、引用选区和截图；不注册办公生产工具。
+description: 仅当 DOCX 文档已在当前会话的协同审阅面板打开、需要读取用户选区、高亮定位原文或截取面板视图时使用；不注册办公生产工具。工作区普通 DOCX 文件的深度阅读、提取与制作请使用 docx 技能。
+license: MIT
 ---
 
 # DOCX 协同审阅

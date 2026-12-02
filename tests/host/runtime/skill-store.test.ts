@@ -452,4 +452,76 @@ describe('SkillStore', () => {
     // 提供者按 cwd 活算：禁用插件后技能根消失
     expect(new SkillStore(root, join(root, 'agents'), { pluginRoots: (cwds) => cwds[0] === 'none' ? [] : [{ pluginId: 'x', scope: 'user', dir: pluginDir }] }).snapshot('none').skills.some((s) => s.origin === 'plugin')).toBe(false)
   })
+
+  it('附属文件上限提升至 100，超限时输出显式截断提示与子目录计数汇总', () => {
+    const root = newRoot()
+    const store = new SkillStore(root, join(root, 'agents'))
+    const skillDir = join(root, 'skills', 'rich-office')
+    mkdirSync(join(skillDir, 'references'), { recursive: true })
+    mkdirSync(join(skillDir, 'scripts'), { recursive: true })
+    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: rich-office\ndescription: 多文件办公技能\n---\n\n正文\n')
+    for (let i = 0; i < 65; i++) writeFileSync(join(skillDir, 'references', `r-${String(i).padStart(3, '0')}.md`), 'ref')
+    for (let i = 0; i < 10; i++) writeFileSync(join(skillDir, 'scripts', `s-${String(i).padStart(3, '0')}.py`), 'pass')
+
+    const underCap = store.loadForExecution('rich-office', { requireModelInvocable: false })
+    expect(underCap.resourceFiles).toHaveLength(75)
+    expect(underCap.resourceFiles).toContain('scripts/s-009.py')
+    expect(underCap.resourceFilesTruncated).toBeUndefined()
+    expect(underCap.content).not.toContain('Bundled files truncated')
+
+    // 继续写入至超过 100 个文件，确认末尾子目录不会静默消失而是显式汇总
+    mkdirSync(join(skillDir, 'typesetting'), { recursive: true })
+    for (let i = 65; i < 95; i++) writeFileSync(join(skillDir, 'references', `r-${String(i).padStart(3, '0')}.md`), 'ref')
+    for (let i = 0; i < 12; i++) writeFileSync(join(skillDir, 'typesetting', `t-${String(i).padStart(3, '0')}.md`), 'type')
+
+    const overCap = store.loadForExecution('rich-office', { requireModelInvocable: false })
+    expect(overCap.resourceFiles).toHaveLength(100)
+    expect(overCap.resourceFilesTruncated).toBe(true)
+    expect(overCap.content).toContain('[Bundled files truncated: showing 100 of 117 files.')
+    expect(overCap.content).toContain('scripts/ (5)')
+    expect(overCap.content).toContain('typesetting/ (12)')
+  })
+
+  it('内置四套办公生产技能与四套 viewer 技能完整加载：无截断、无未展开变量、关键脚本齐全', () => {
+    const root = newRoot()
+    const officeSkillsRoot = join(process.cwd(), 'src', 'plugins', 'office', 'skills')
+    const store = new SkillStore(root, join(root, 'agents'), {
+      pluginRoots: () => [
+        { pluginId: 'bundled:documents', scope: 'bundled', dir: join(officeSkillsRoot, 'docx') },
+        { pluginId: 'bundled:documents', scope: 'bundled', dir: join(officeSkillsRoot, 'docx-viewer') },
+        { pluginId: 'bundled:presentations', scope: 'bundled', dir: join(officeSkillsRoot, 'pptx') },
+        { pluginId: 'bundled:presentations', scope: 'bundled', dir: join(officeSkillsRoot, 'pptx-viewer') },
+        { pluginId: 'bundled:spreadsheets', scope: 'bundled', dir: join(officeSkillsRoot, 'xlsx') },
+        { pluginId: 'bundled:spreadsheets', scope: 'bundled', dir: join(officeSkillsRoot, 'xlsx-viewer') },
+        { pluginId: 'bundled:pdf', scope: 'bundled', dir: join(officeSkillsRoot, 'pdf') },
+        { pluginId: 'bundled:pdf', scope: 'bundled', dir: join(officeSkillsRoot, 'pdf-viewer') }
+      ]
+    })
+
+    const expectedScripts: Record<string, string[]> = {
+      docx: ['scripts/postcheck.py', 'scripts/add_toc_placeholders.py', 'scripts/fix_footer_fields.py'],
+      pptx: ['LICENSE.txt'],
+      xlsx: ['xlsx.py', 'templates/base.py', 'quality/pipeline.md'],
+      pdf: ['scripts/pdf.py', 'scripts/pdf_qa.py', 'scripts/cover_render.py', 'scripts/toc_validate.py', 'scripts/design_engine.py']
+    }
+
+    for (const [name, requiredFiles] of Object.entries(expectedScripts)) {
+      const loaded = store.loadForExecution(name, { requireModelInvocable: true })
+      expect(loaded.resourceFilesTruncated).toBeUndefined()
+      expect(loaded.content).not.toContain('[SKILL.md content truncated')
+      expect(loaded.content).not.toContain('Bundled files truncated')
+      expect(loaded.content).not.toContain('${COGENT_SKILL_DIR}')
+      expect(loaded.content).not.toContain('${skillDir}')
+      for (const rel of requiredFiles) {
+        expect(loaded.resourceFiles).toContain(rel)
+      }
+    }
+
+    for (const viewer of ['docx-viewer', 'pptx-viewer', 'xlsx-viewer', 'pdf-viewer']) {
+      const loaded = store.loadForExecution(viewer, { requireModelInvocable: true })
+      expect(loaded.resourceFilesTruncated).toBeUndefined()
+      expect(loaded.content).not.toContain('${COGENT_SKILL_DIR}')
+      expect(loaded.content).not.toContain('${skillDir}')
+    }
+  })
 })

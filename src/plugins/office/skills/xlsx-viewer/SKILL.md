@@ -1,6 +1,7 @@
 ---
 name: xlsx-viewer
-description: 只读查看、搜索与协同审阅 XLSX，定位原文、引用选区和截图；不注册办公生产工具。
+description: 仅当 XLSX 表格已在当前会话的协同审阅面板打开、需要读取用户选区、高亮定位单元格或截取面板视图时使用；不注册办公生产工具。工作区普通 XLSX 文件的深度阅读、提取、分析与制作请使用 xlsx 技能。
+license: MIT
 ---
 
 # XLSX 协同审阅

@@ -61,8 +61,11 @@ const MAX_DESCRIPTION_LENGTH = 1024
 /** 技能正文单次加载字节上限（对齐 zcode core/src/tool/handlers/skill.ts:18） */
 export const MAX_SKILL_BYTES = 100_000
 
-/** 附属文件枚举上限（供技能正文提示与编辑页展示） */
-const MAX_RESOURCE_FILES = 50
+/** 附属文件枚举上限（供技能正文提示与编辑页展示；覆盖多文件办公技能且超限时显式提示） */
+export const MAX_RESOURCE_FILES = 100
+
+/** 附属文件统计扫描安全阀（仅统计超限数量与子目录分布，防止极端目录拖慢加载） */
+const MAX_RESOURCE_SCAN_COUNT = 5_000
 
 /** zip 导入安全护栏（对齐 zcode zip-source 防护线） */
 const MAX_IMPORT_ZIP_BYTES = 50 * 1024 * 1024
@@ -120,6 +123,8 @@ export interface LoadedSkillResult {
   content: string
   truncated: boolean
   resourceFiles: string[]
+  /** 附属文件清单是否因超出 MAX_RESOURCE_FILES 发生截断 */
+  resourceFilesTruncated?: boolean
 }
 
 /** 技能发现内部记录（携带完整解析后的标准/扩展元数据） */
@@ -486,17 +491,28 @@ function resolveProjectAncestors(cwd: string): string[] {
   return dirs.reverse()
 }
 
+export interface SkillResourceScan {
+  files: string[]
+  totalCount: number
+  truncated: boolean
+  /** 超出 limit 后被省略的文件按顶层目录名分组计数（根目录文件归为 `.`） */
+  omittedBySubdir: Record<string, number>
+}
+
 /**
- * 列出技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
- * 返回排序后的 POSIX 相对路径数组，最多 `limit` 条。
+ * 扫描技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
+ * 返回排序后的前 `limit` 条 POSIX 相对路径；若超出 `limit`，继续统计总数与被省略文件的子目录分布，避免静默截断。
  */
-export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): string[] {
-  if (!existsSync(baseDir)) return []
+export function scanSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): SkillResourceScan {
+  if (!existsSync(baseDir)) return { files: [], totalCount: 0, truncated: false, omittedBySubdir: {} }
   const realBase = nativeRealpath(baseDir)
-  const results: string[] = []
+  const files: string[] = []
+  const omittedBySubdir: Record<string, number> = {}
+  let totalCount = 0
+  const scanCap = Math.max(limit, MAX_RESOURCE_SCAN_COUNT)
 
   const walk = (dir: string): void => {
-    if (results.length >= limit) return
+    if (totalCount >= scanCap) return
     let entries
     try {
       entries = readdirSync(dir, { withFileTypes: true })
@@ -505,7 +521,7 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
-      if (results.length >= limit) return
+      if (totalCount >= scanCap) return
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
       const fullPath = join(dir, entry.name)
       const rel = relative(baseDir, fullPath).split(sep).join('/')
@@ -518,7 +534,14 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
         if (st.isDirectory()) {
           walk(fullPath)
         } else if (st.isFile()) {
-          results.push(rel)
+          totalCount++
+          if (files.length < limit) {
+            files.push(rel)
+          } else {
+            const slash = rel.indexOf('/')
+            const bucket = slash === -1 ? '.' : `${rel.slice(0, slash)}/`
+            omittedBySubdir[bucket] = (omittedBySubdir[bucket] ?? 0) + 1
+          }
         }
       } catch {
         continue
@@ -527,7 +550,15 @@ export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE
   }
 
   walk(baseDir)
-  return results
+  return { files, totalCount, truncated: totalCount > limit, omittedBySubdir }
+}
+
+/**
+ * 列出技能目录内的附属文件相对路径（不含 SKILL.md、隐藏目录、.git、node_modules，拒绝逃逸 symlink）。
+ * 返回排序后的 POSIX 相对路径数组，最多 `limit` 条。
+ */
+export function listSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): string[] {
+  return scanSkillResources(baseDir, limit).files
 }
 
 /** 按字节上限截断正文（保证 UTF-8 字符边界完整不截断半个多字节字符） */
@@ -1122,7 +1153,8 @@ export class SkillStore {
       { allowSensitive: false }
     )
 
-    const resourceFiles = listSkillResources(skill.baseDir)
+    const resourceScan = scanSkillResources(skill.baseDir)
+    const resourceFiles = resourceScan.files
     const lines: string[] = [
       `<skill_content name="${skill.name}">`,
       `# Skill: ${skill.name}`,
@@ -1135,6 +1167,15 @@ export class SkillStore {
     if (resourceFiles.length > 0) {
       lines.push('Bundled files:')
       for (const file of resourceFiles) lines.push(`- ${file}`)
+      if (resourceScan.truncated) {
+        const summary = Object.entries(resourceScan.omittedBySubdir)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([dirName, count]) => `${dirName} (${count})`)
+          .join(', ')
+        lines.push(
+          `[Bundled files truncated: showing ${resourceFiles.length} of ${resourceScan.totalCount} files. Omitted by directory: ${summary}. Inspect remaining files relative to the base directory as needed.]`
+        )
+      }
     }
     if (truncated) {
       lines.push('[Skill content truncated]')
@@ -1150,7 +1191,8 @@ export class SkillStore {
       ...(skill.pluginId !== undefined && { pluginId: skill.pluginId }),
       content: lines.join('\n'),
       truncated,
-      resourceFiles
+      resourceFiles,
+      ...(resourceScan.truncated && { resourceFilesTruncated: true })
     }
   }
 

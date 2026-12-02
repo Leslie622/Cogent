@@ -8,7 +8,7 @@
  * 每次返回所用后端、缺失字体列表与已知限制；不承诺无损。
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, extname, join, posix, win32 } from 'node:path'
+import { basename, dirname, extname, join, posix, win32 } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -203,6 +203,42 @@ export function resolveOfficeFontDirectories(
   return [...new Set(dirs)]
 }
 
+/** 视觉验收以最终 PDF 分页为准，避免编辑视图的节页码、域底纹和 Calc 数据区裁切。 */
+export async function renderNativePdfPages(
+  converter: Pick<Converter, 'convert' | 'renderImages'>,
+  inputPath: string,
+  source: OfficeFormat,
+  outputDir: string,
+  options: { pages?: number[]; scale?: number },
+  signal?: AbortSignal
+): Promise<Record<string, unknown>> {
+  let pdfPath = inputPath
+  let exportFonts: string[] = []
+  if (source !== 'pdf') {
+    // 中间 PDF 只属于本次私有输入目录，不混入对外产物清单。
+    pdfPath = join(dirname(inputPath), 'rendered.pdf')
+    const converted = await converter.convert({ inputPath, outputPath: pdfPath }, signal)
+    exportFonts = converted.missingFonts
+  }
+  signal?.throwIfAborted()
+  const result = await converter.renderImages({
+    inputPath: pdfPath,
+    outputDir: join(outputDir, 'pages'),
+    ...(options.pages !== undefined && options.pages.length > 0 && { pages: options.pages }),
+    dpi: 96 * Math.min(Math.max(options.scale ?? 1.5, 0.25), 2),
+    maxPages: OFFICE_LIMITS.renderPages,
+    maxPixels: 16_777_216
+  }, signal)
+  return {
+    missingFonts: [...new Set([...exportFonts, ...result.missingFonts])],
+    pages: result.images.map(image => ({ page: image.page, width: image.width, height: image.height })),
+    totalPages: result.pageCount,
+    sourceFormat: source,
+    pageLayout: 'pdf',
+    rasterEngine: result.rasterEngine
+  }
+}
+
 /** 原生 Kit 只在 owner 监管的 worker 内加载；拒绝隐式 WASM 回落。 */
 export async function loadNativeBackend(kitRoot: string | undefined): Promise<OfficeNativeBackend | undefined> {
   const require = createRequire(kitRoot === undefined ? import.meta.url : join(kitRoot, 'package.json'))
@@ -241,10 +277,8 @@ export async function loadNativeBackend(kitRoot: string | undefined): Promise<Of
       if (!/^(pdf|docx|odt|txt|xlsx|ods|csv|pptx|odp)$/.test(target)) throw new OfficeEngineError('OFFICE_UNSUPPORTED', `不支持目标格式 ${target}`)
       return run(input, source, outputDir, signal, async (converter, inputPath) => ({ ...await converter.convert({ inputPath, outputPath: join(outputDir, `converted.${target}`) }, signal) }))
     },
-    render: (input, source, outputDir, options, signal) => run(input, source, outputDir, signal, async (converter, inputPath) => {
-      const result = await converter.renderImages({ inputPath, outputDir: join(outputDir, 'pages'), ...(source !== 'xlsx' && options.pages !== undefined && options.pages.length > 0 && { pages: options.pages }), dpi: 96 * Math.min(Math.max(options.scale ?? 1, 0.25), 2), maxPages: OFFICE_LIMITS.renderPages, maxPixels: 16_777_216 }, signal)
-      return { missingFonts: result.missingFonts, pages: result.images.map(image => ({ page: image.page, sheet: image.sheet, range: image.range, width: image.width, height: image.height })), totalPages: result.pageCount }
-    }),
+    render: (input, source, outputDir, options, signal) => run(input, source, outputDir, signal,
+      (converter, inputPath) => renderNativePdfPages(converter, inputPath, source, outputDir, options, signal)),
     recalculate: (input, outputDir, signal) => run(input, 'xlsx', outputDir, signal, async (converter, inputPath) => ({ ...await converter.recalculate({ inputPath, outputPath: join(outputDir, 'recalculated.xlsx') }, signal) }))
   }
 }

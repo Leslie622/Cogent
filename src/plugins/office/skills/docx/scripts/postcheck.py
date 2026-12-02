@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Adapted for Cogent: dedicated runtime entry; original Copyright (c) 2026 Z.ai, Apache-2.0.
 """
 postcheck.py — Document business rule self-check script
 

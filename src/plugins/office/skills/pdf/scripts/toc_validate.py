@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Adapted for Cogent: dedicated runtime entry; original Copyright (c) 2026 Z.ai, Apache-2.0.
 """
 toc_validate.py - Table of Contents Validation for DOCX and PDF files.
 
@@ -699,7 +698,7 @@ def check_pdf(pdf_path: str) -> dict[str, Any]:
     except ImportError:
         return make_result(source, "pdf-toc",
                            [make_item("DEPENDENCY_MISSING",
-                                      "pdfplumber is not installed. Run: \"cogent-python\" -m pip install pdfplumber",
+                                      "pdfplumber is not installed. Run: \"$(command -v cogent-python || command -v python3)\" -m pip install pdfplumber",
                                       "error")],
                            [], [])
 

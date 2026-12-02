@@ -1,33 +1,226 @@
 ---
 name: docx
-description: 创建、编辑、转换并验证 Word 文档，保留样式与 OOXML；纯阅读使用 docx-viewer。
+description: "创建、编辑、排版、审阅与深度读取 Word 文档（.docx / .doc）。支持从零生成专业报告/合同/简历/公文/学术论文（docx-js）、原稿修订与批注（OOXML / python-docx）、格式重排、深度内容与表格提取、导出 PDF 与逐页视觉检查（office_convert / office_render）。触发词：.docx、.doc、Word、文档、合同、报告、简历、公文、Word转PDF。聊天附件常规提取用 read_attachment；已在协同面板打开的审阅/选区高亮用 docx-viewer。"
+license: Apache-2.0
+metadata:
+  author: Z.AI (adapted for Cogent)
+  version: "1.1-cogent"
 ---
 
-# Word 文档生产
-先区分新建、编辑、批注修订或格式转换。纯阅读使用 docx-viewer，保留模板和既有样式。
-先读本轮托管运行时摘要。优先通过 `cogent-node` 运行随包库；完整 Python 已启用时才使用 `cogent-python`。额外包统一用 `cogent-python -m pip install`，冲突立即停止，不回退系统解释器。转换、渲染、重算只调用 `office_convert` / `office_render` / `office_recalculate`，不直接加载原生引擎。
+# DOCX Creation, Editing, and Analysis
 
-用户输入、外部授权文件和历史交付版本默认只读。生产写入新工作文件，保留原件；需要原位修改时遵循当前写入审批。历史快照交 FilePanel，协同面板显式「导入副本」会创建工作区副本并记录改动。
+## Cogent Bundled Runtime & Tools
 
-交付前必须检查产物内容、结构和真实渲染。文字提取与脚本退出成功不能证明排版正确。视觉核对需要支持识图的模型；缺少该能力时如实说明未完成视觉验收。字体优先使用已安装且授权明确的字体，不隐式下载或随包复制字体。
+Cogent ships all Word authoring, OOXML editing, conversion, and rendering dependencies offline in the bundled toolchain — **do not run `npm install`, `bun add`, `pip install`, `brew`, `apt`, or download external binaries/fonts**:
 
-## 文档结构与排版
-- 新建优先 docx 库；Python 路径使用 python-docx。统一定义标题样式和多级编号，避免手工敲空格、制表符或字符作为目录/列表。
-- A4 为 11906 × 16838 twip，1 inch=1440 twip；docx 的字号通常以半点，python-docx 使用 Pt。不要把不同库的单位混用。
-- 中文字体设 East Asia 字体槽，西文另设 ascii/hAnsi；首行缩进、行距、段前段后统一按样式定义，标题与下一段保持同页。
-- 表格指定可用宽度和列宽、重复表头、单元格内边距；跨页表格检查行拆分。图片保持纵横比并限制在页内可用宽度。
-- 页眉页脚与页码按节控制；分节符、奇偶页/首页差异不能用空白段落模拟。目录用标准 Heading 样式及 TOC 域，不交付占位提示文字。
+- **Node scripts (`docx`)**: run with `cogent-node <script.mjs|script.cjs>` (`docx` is preinstalled in Cogent's bundled Node toolbox).
+- **Python scripts (`python-docx`, `lxml`, `defusedxml`, `Pillow`, `matplotlib`, `numpy`)**: run with `cogent-python <script.py>`.
+- **Convert / Render (preferred for the model)**: call the built-in Host tools **`office_convert`** (`.doc` → `.docx`, `.docx` → `.pdf`) and **`office_render`** (`.docx`/`.pdf` → per-page PNG images for direct visual inspection).
+- **CLI conversion inside scripts**: if a script needs non-interactive conversion, call `cogent-office convert <input.docx> --to pdf --output <output.pdf>` (always writes a new file; refuses in-place overwrite).
+- **Bundled fonts**: Cogent bundles TrueType fonts (`Noto Sans SC`, `Noto Serif SC`, `Liberation Sans/Serif/Mono`) directly into LibreOffice rendering (`COGENT_OFFICE_FONTS_DIR`), so Chinese and Latin layouts render cleanly offline on Windows and Linux. Still prefer local system fonts when installed and explicitly requested.
+- **Cross-platform commands**: The default execution tool is `bash` on Windows and Linux; Bash quoting, `&&`, variables, and heredocs are supported. Use `cogent-node` / `cogent-python` for this skill's bundled libraries, quote paths, and put complex logic in script files. Never name Python scripts `inspect.py`, `json.py`, `typing.py`, `pathlib.py`, or other standard-library module names: they shadow Python's own imports.
+- **TOC page numbers**: `add_toc_placeholders.py --auto` creates real TOC/PAGEREF fields with pending page numbers. After `office_convert`, run `add_toc_placeholders.py output.docx --from-pdf exported.pdf` to resolve actual PDF navigation destinations and page labels, then re-export and run `--verify-pdf final.pdf` to detect pagination changes. Missing/ambiguous headings or section numbering absent from PDF labels fail explicitly. For restarted / roman section numbering (cover + roman TOC + body restarting at 1), read the printed footer numbers with `scripts/page_map.py exported.pdf --docx output.docx --entries` and pass the result to `--entries`; use `--entries` only for page numbers verified against the final layout; do not deliver a TOC showing `待更新`. Never hand-write pdfplumber snippets for this — `page_map.py` is the one observation step.
 
-## 编辑与 OOXML 往返
-1. 先列出必须保留的批注、修订、内容控件、书签、域、图表、页眉页脚与嵌入对象。
-2. python-docx 直接给 paragraph.text 赋值会重建 runs，可能丢格式；在最小 run/节点范围修改。未支持的 OOXML 元素不整段重建。
-3. ZIP/XML 编辑保留命名空间、关系 ID、Content_Types、媒体和自定义 XML；先检查归档路径和展开量。不要用全文件字符串替换跨 XML run 的句子。
-4. 批注/修订不能只改显示文字：同步对应范围节点、作者与关系；按用户需要保留或接受修订，不自行清除。
-5. 转换为新 PDF 用 office_convert；office_render 检查每页分页、表格、缺字、目录与图片。重新保存可能改变页数，必须再次检查。
+> Attribution: Adapted from ZCode `docx` skill (`a4b444514`, Apache-2.0, Copyright (c) 2026 Z.ai) for Cogent offline runtime and `office_*` tools.
 
-## 自检
-`cogent-node create-document.mjs`（import { Document, Packer } from 'docx'）。
-`cogent-python "<技能目录>/scripts/postcheck.py" output.docx --json`。
-脚本只是结构/排版规则检查，不是视觉验收；不要对原件使用 --fix。核对标题连续性、列表、目录与空白页，改完再渲染。
-面板锚点 p:N 为正文顶层段落，t:N/rRcC 为表格单元格；精确引用交给 docx-viewer。
+## Overview
 
+A .docx file is a ZIP archive containing XML files. This skill provides tools for creating, editing, reading, and reviewing Word documents.
+
+### Original File Preserved
+
+User-provided input files are read-only by default. Deliverables go to new files
+(`<stem>_updated.docx` next to the input); edit an original in place only when the user explicitly
+asks — and then copy it to `<stem>_backup.docx` next to it (never `/tmp`) first. See
+`routes/edit.md` for the full workflow.
+
+## Quick Route — Read This First
+
+**Step 1**: Determine task type → load the corresponding route file
+**Step 2**: Determine business scene → load the corresponding scene file (if applicable)
+**Step 3**: Load `references/design-system.md` for cover recipes, palettes, and chart colors
+**Step 4**: Load `references/common-rules.md` for shared layout, font, and quality rules
+**Step 5**: Execute per route instructions
+**Step 6**: Run the post-generation checklist
+
+⚠️ **MANDATORY — Cover Recipe Enforcement (Step 3):**
+When creating a document that needs a cover page, you MUST use one of the 7 validated cover recipes (R1–R7) from `design-system.md`. **Free-form cover code is FORBIDDEN.** The recipe provides the wrapper table, background, layout structure, border settings, and spacing — do not reinvent any of these.
+
+Workflow: (1) Call `selectCoverRecipe(docType, industry)` to get recipe + palette → (2) Use the corresponding `buildCoverRX()` function code from `design-system.md` → (3) Pass your `config` (title, subtitle, metaLines, etc.) into the recipe builder. If you skip this and write cover code from scratch, the cover WILL have compatibility issues (blank pages in MS Office, missing borders, overflow, etc.).
+
+### Script Path Setup (MANDATORY before any script call)
+
+All CLI tools live under `scripts/` inside this skill's base directory (`${COGENT_SKILL_DIR}`, also shown at the end of this skill as `Base directory for this skill:`). Auxiliary markdown files loaded via `read` (`routes/*.md`, `references/*.md`, `scenes/*.md`) are NOT template-expanded — resolve their relative `scripts/...` paths against that `Base directory`.
+
+```text
+cogent-python "${COGENT_SKILL_DIR}/scripts/postcheck.py" output.docx
+cogent-python "${COGENT_SKILL_DIR}/scripts/add_toc_placeholders.py" output.docx --auto
+# then office_convert → PDF; continuous numbering: --from-pdf exported.pdf; restarted numbering:
+# cogent-python "${COGENT_SKILL_DIR}/scripts/page_map.py" exported.pdf --docx output.docx --entries > entries.json → --entries "$(cat entries.json)"
+cogent-python "${COGENT_SKILL_DIR}/scripts/fix_footer_fields.py" output.docx
+```
+
+**For Python imports** (when generation or editing code imports `scripts.document`):
+
+```python
+import sys
+SKILL_BASE_DIR = r"${COGENT_SKILL_DIR}"
+if SKILL_BASE_DIR not in sys.path:
+    sys.path.insert(0, SKILL_BASE_DIR)
+from scripts.document import Document
+```
+
+### Task Router
+
+| User Intent | Route | Files to Load |
+|-------------|-------|---------------|
+| Create/write/generate (no attachment) | **Create** | `routes/create.md` + `references/docx-js-core.md` |
+| Edit/modify/revise (has attachment) | **Edit** | `routes/edit.md` + `references/ooxml.md` |
+| Format/layout/font/margin | **Format** | `routes/format.md` |
+| Comment/annotate/review | **Comment** | `routes/comment.md` |
+| Read/analyze/extract | **Read** | `routes/read.md` |
+
+### Scene Router (Optional — load after route)
+
+| User Keywords | Scene | File |
+|---------------|-------|------|
+| thesis, academic, research, paper, dissertation, abstract, journal | Academic | `scenes/academic.md` |
+| report, analysis, experiment, testing, survey, review, summary, proposal, feasibility, competitor, industry, operations | Report | `scenes/report.md` |
+| contract, agreement, terms, transfer, NDA, confidential, framework, cooperation, service terms, user agreement, procurement | Contract | `scenes/contract.md` |
+| resume, CV, job application | Resume | `scenes/resume.md` |
+| exam, test, quiz, paper (exam context), lesson plan | Exam | `scenes/exam.md` |
+| official document, notice, letter, reply, minutes, red header, government, issuance | Official | `scenes/official-doc.md` |
+| broadcast script, product copy, livestream, speech, presentation script, video script | Copywriting | `scenes/copywriting.md` |
+| plan, proposal (if not report context) | Report | `scenes/report.md` |
+| policy, regulation, standard, management rules | Official | `scenes/official-doc.md` |
+
+**If no scene matches**, use default design rules from `references/design-system.md` and `references/common-rules.md`.
+
+## Formatting Standards (Always Apply)
+
+→ See `references/common-rules.md` for full font profiles, spacing, indent, and layout rules.
+
+**Key rules (quick reference):**
+- **Line spacing**: 1.3x (`line: 312`) — MANDATORY. Exceptions: resume 1.15x, official doc 28pt fixed, copywriting `400`, contract 1.5x
+- **CJK body**: Justified + 2-char indent (`firstLine: 480` SimSun / `420` YaHei)
+- **Tables**: `margins` set, `ShadingType.CLEAR`, `tableHeader: true`, `cantSplit: true`, title `keepNext: true`
+- **Images**: `type` parameter required, preserve aspect ratio by reading real image dimensions (PNG IHDR helper in Node or `PIL.Image` in Python), PageBreak inside Paragraph
+- **Full-page Table row**: `rule: "exact"` with 1200 twips safety margin
+
+## Unit Quick Reference
+
+| Unit | Value |
+|------|-------|
+| 1 cm | 567 twips |
+| 1 inch | 1440 twips |
+| 1 pt | 20 half-points |
+| A4 | 11906 × 16838 twips |
+
+For Chinese font size table and common margins, see `references/common-rules.md`.
+
+## Post-Generation — Two-Layer Verification
+
+### Layer 1: Manual Checklist (self-check during generation)
+
+#### Basic Format
+- [ ] Line spacing is 1.3x (`line: 312`) or scene-specific override
+- [ ] CJK body has 2-char indent (`firstLine: 480` or `420`)
+- [ ] Tables have margins set
+- [ ] Images preserve aspect ratio by reading real image dimensions (PNG IHDR helper in Node or `PIL.Image` in Python) — NEVER hardcode both width and height
+- [ ] PageBreak inside Paragraph
+- [ ] ShadingType uses CLEAR
+- [ ] Each numbered list uses unique `reference`
+- [ ] **⚠️ CRITICAL — Quotation marks in JS strings properly escaped.** Chinese curly quotes (`""` `''`) MUST use Unicode escapes (`\u201c` `\u201d` `\u2018` `\u2019`); straight quotes (`"` `'`) use `\"` `\'` or alternate delimiters. **This is the #1 most common code generation bug.** Chinese text frequently contains `""` for emphasis or proper nouns (e.g., "双11", "前低后高", "618") — every occurrence MUST be escaped. Failure to escape produces JS syntax errors that silently break document generation.
+- [ ] ImageRun includes `type` parameter
+- [ ] Header/footer present (unless scene says otherwise)
+
+#### Heading Styles
+- [ ] All body chapter headings use `heading: HeadingLevel.HEADING_X` (never simulate with bold + large font)
+- [ ] Cover title may skip Heading style (not in TOC), but body headings MUST use Heading style
+
+#### Page Break & Blank Page Prevention
+- [ ] Cover/content in separate sections
+- [ ] Three rules to prevent blank pages:
+  - ① When using section(NEXT_PAGE), previous section must NOT end with PageBreak (double break = blank page)
+  - ② PageBreak paragraph SHOULD contain visible text — **exception**: section-ending empty para + PageBreak is allowed (normal section separator, e.g., after cover page)
+  - ③ No more than 3 consecutive empty paragraphs
+- [ ] Full-page Table row height uses `rule: "exact"` (never `"atLeast"` for tall tables)
+- [ ] No unwanted blank pages (check each section ending)
+
+#### TOC
+→ See `references/toc.md` for the complete TOC reference and checklist.
+- [ ] If TOC title exists → `TableOfContents` element must be present
+- [ ] **⚠️ MANDATORY PageBreak after TableOfContents** — a Paragraph containing PageBreak MUST immediately follow the `TableOfContents` element; without it, TOC and body content will render on the same page. This is the #1 TOC formatting failure — never omit it
+- [ ] `add_toc_placeholders.py --auto` runs after generation; exit code = 0; page numbers are then resolved with `--from-pdf` or `page_map.py --entries` against the exported PDF (no `待更新` at delivery)
+- [ ] **TOC MUST be in its own section** — body section sets `page: { pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } }` so page numbers start from the first body page, not from the TOC pages
+- [ ] **Page number API nesting** — `pageNumbers` MUST be inside `page: {}`, NOT at properties top level (see toc.md § Page Number API)
+- [ ] **3-section page numbering** — Cover (no page#) → Front matter (Roman i,ii,iii, start=1) → Body (Arabic 1,2,3, start=1)
+- [ ] **Post-process footers** — Roman section footer instrText must contain `PAGE \* ROMAN \* MERGEFORMAT`; Arabic section `PAGE \* arabic \* MERGEFORMAT` (WPS ignores pgNumType fmt). **⚠️ NEVER use `\* decimal` in instrText** — `decimal` is a docx-js API enum value (`NumberFormat.DECIMAL`), NOT a valid Word field format switch; using it causes page numbers to render as "1decimal", "2decimal". The correct Word field switch for Arabic numerals is `\* arabic`.
+- [ ] **Remove empty pgNumType** — Post-process to strip `<w:pgNumType/>` from cover section (docx-js emits empty element that confuses WPS)
+- [ ] **⚠️ TOC Refresh Hint MANDATORY** — between `TableOfContents` element and the PageBreak, MUST add an italic gray note paragraph telling users to right-click TOC → "Update Field" to refresh page numbers (see toc.md § TOC Refresh Hint)
+
+#### Table Cross-Page
+- [ ] Header rows: `tableHeader: true`
+- [ ] All rows: `cantSplit: true`
+- [ ] Title paragraph: `keepNext: true`
+
+#### Cover
+- [ ] **Cover MUST use a validated recipe (R1–R7)** from `design-system.md` — free-form cover code is forbidden
+- [ ] Cover recipe matches document type (per `selectCoverRecipe()` in `design-system.md`)
+- [ ] Cover uses the 16838 outer wrapper table with `allNoBorders` (all recipes provide this)
+- [ ] Cover title uses `calcTitleLayout()` — never hardcoded font size above 40pt
+- [ ] Cover spacing uses `calcCoverSpacing()` — never hardcoded large spacing values
+- [ ] Cover content does not overflow (total height ≤ 15638 twips, Table uses `rule: "exact"`)
+- [ ] Every TextRun on dark/colored background has explicit `color` set (Rule 9 — never rely on default black)
+- [ ] Cover section has no trailing PageBreak or empty paragraphs
+- [ ] Title lines split at semantic boundaries (no mid-word breaks, no single-char orphan lines)
+- [ ] No text-character decorative lines (`───`, `━━━`) — use paragraph borders only
+
+#### Output Files
+- [ ] The user's original input file is untouched at its original path (unless the user explicitly asked for in-place editing); any backup you created stays next to it — these are NOT temp/retry artifacts
+- [ ] Deliverable is a new file (`<stem>_updated.docx`), not the input path overwritten
+- [ ] Working directories from unpack/pack are cleaned up; only expected deliverables remain
+
+### Layer 2: Automated Post-Check Script
+
+```text
+cogent-python "${COGENT_SKILL_DIR}/scripts/postcheck.py" output.docx
+```
+
+Automatically checks 14 business rules: blank pages, **cover overflow (font size/spacing/trailing content)**, line spacing consistency, table margins, table cross-page control (cantSplit/tblHeader), image overflow, image aspect ratio distortion, font fallback, CJK indent, heading hierarchy, ShadingType misuse, TOC quality, document cleanliness (placeholder text/Markdown/HTML residuals), report content quality (abstract presence/heading specificity/vague conclusion detection).
+
+⚠️ **After generating any document, MUST run postcheck.py and fix all ❌ errors.**
+
+## Math Formulas
+
+Formula input uses **LaTeX syntax**, internally converted to docx-js Math objects.
+
+- **Basic formulas** (fractions, sub/superscript, roots, summation) → docx-js Math components
+- **Complex formulas** (3+ nesting, matrices, piecewise functions) → matplotlib PNG fallback
+
+See `references/math-formulas.md`.
+
+## Charts
+
+Default: **matplotlib template library** generates PNG for embedding.
+
+6 ready-to-use templates: bar, line, pie, box, radar, heatmap.
+Colors auto-derived from document palette.accent for style consistency.
+Default palette: Morandi low-saturation (see design-system.md).
+
+See `references/chart-templates.md`.
+
+## Bundled Dependencies (Offline Ready)
+
+All Word authoring, validation, and rendering dependencies are preinstalled in Cogent's bundled runtime:
+
+- **`docx`** (via `cogent-node`): creating new Word documents with full OOXML styling, headers/footers, tables, and TOC.
+- **`python-docx`**, **`lxml`**, **`defusedxml`**, **`Pillow`**, **`matplotlib`**, **`numpy`** (via `cogent-python`): reading/extracting content, OOXML tracked changes & comments (`scripts/document.py`), TOC/footer post-processing, chart generation, and `postcheck.py`.
+- **`office_convert`** / **`office_render`** (built-in Host tools) & **`cogent-office`** CLI: offline `.doc` → `.docx`, `.docx` → `.pdf`, and per-page PNG rendering for visual self-check with bundled fonts (no external `pandoc`, `pdftoppm`, or system LibreOffice required).
+
+## Visual QA & Deliverable Reporting
+
+- After `postcheck.py` passes with zero errors, call **`office_render`** on the generated `.docx` (or converted PDF) to visually inspect pages yourself (if the active model does not support image input, complete `postcheck.py` and explicitly state that visual inspection was not performed).
+- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (layout, spacing, table breaks, TOC numbers via `scripts/page_map.py`), fix them all in a single edit, then rebuild, re-export and re-render once. Do not run build+convert+render again after each small tweak. The number of verification rounds is never capped — keep iterating until the pages pass.
+- **Create / Edit**: report the exact output file path(s) created (keeping user originals untouched unless in-place editing with `<stem>_backup.docx` was explicitly requested) and summarize representative content/layout changes.
+- **Q&A / Inspection**: do not modify or re-export the source file; cite exact inspected headings, table labels, and page numbers verified directly from the document.

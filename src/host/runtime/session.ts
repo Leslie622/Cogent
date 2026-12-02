@@ -1738,6 +1738,7 @@ export class SessionManager implements CogentKernel {
     for (const tool of createOfficeTools({
       sessionId,
       roots: () => this.workspaceRoots(session),
+      cwd: () => session.workspace?.cwd ?? session.summary.cwd ?? homedir(),
       owner: this.apps.office,
       leaseBridge: this.apps.leaseBridge,
       modelSupportsImage: () => this.modelSupportsImage(sessionId),

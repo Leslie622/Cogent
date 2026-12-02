@@ -3,14 +3,16 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { writeFileSync, readFileSync, existsSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { PDFDocument } from 'pdf-lib'
 import { Document, Packer, Paragraph } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import ExcelJS from 'exceljs'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
 import type { PluginListResult, McpAppsPrepareResult } from '../../src/protocol'
 import type { FileViewContext, FileViewLease } from '../../src/shared/file-views'
-import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, type EngineHandle } from './harness'
+import { OfficeRuntimeOwner } from '../../src/host/runtime/office-runtime-owner'
+import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, testEngineNode, type EngineHandle } from './harness'
 
 const home = makeTempDir('cogent-office-home-'), ws = makeTempDir('cogent-office-ws-')
 const requests: Array<{ tools?: Array<{ function: { name: string } }>; messages?: Array<{ role: string; content: unknown }> }> = []
@@ -46,6 +48,51 @@ beforeAll(async () => {
 afterAll(async () => { if (nativeReady) { await engine.stop(); await closeLoopback(llm) }; removeDir(home); removeDir(ws) })
 
 describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目标平台原生包）', () => {
+  it('多节 DOCX 渲染与最终 PDF 分页及像素一致，产物可在同会话回流', async () => {
+    const source = join(ws, 'three-sections.docx')
+    writeFileSync(source, await Packer.toBuffer(new Document({ sections: Array.from({ length: 3 }, (_v, index) => ({
+      children: [new Paragraph(`Section ${index + 1}: first page`), new Paragraph({ text: `Section ${index + 1}: second page`, pageBreakBefore: true })]
+    })) })))
+    const original = readFileSync(source)
+    const hostRoot = makeTempDir('cogent-office-pagination-')
+    const owner = new OfficeRuntimeOwner({ hostRoot, workerPath: resolve('out/main/office-worker.js'), nodeBin: testEngineNode() })
+    try {
+      const converted = await owner.convert({ path: source }, 'pdf', undefined, undefined, 'pagination')
+      const pdf = converted.files.find(file => file.path.endsWith('.pdf'))!
+      const generated = owner.resolveSessionOutput('pagination', pdf.path)!
+      expect(owner.resolveSessionOutput('other-session', pdf.path)).toBeUndefined()
+      const rendered = await owner.render({ path: source }, { scale: 0.5 }, undefined, 'pagination')
+      const fromPdf = await owner.render(generated, { scale: 0.5 }, undefined, 'pagination')
+      expect(converted.details?.pageCount).toBe(6)
+      expect(rendered.details).toMatchObject({ totalPages: 6, pageLayout: 'pdf', rasterEngine: 'pdfium' })
+      const hashes = (result: typeof rendered) => result.files.filter(file => file.mime === 'image/png').map(file => createHash('sha256').update(readFileSync(file.path)).digest('hex'))
+      expect(hashes(rendered)).toHaveLength(6)
+      expect(hashes(rendered)).toEqual(hashes(fromPdf))
+      expect(readFileSync(source)).toEqual(original)
+    } finally {
+      await owner.dispose()
+      removeDir(hostRoot)
+    }
+  }, 60_000)
+
+  it('XLSX 默认打印布局包含单元格数据区域外的图表', async () => {
+    const hostRoot = makeTempDir('cogent-office-chart-')
+    const owner = new OfficeRuntimeOwner({ hostRoot, workerPath: resolve('out/main/office-worker.js'), nodeBin: testEngineNode() })
+    try {
+      // 本项目用 openpyxl 合成：A1:B4 四行数据，红色柱状图锚定 D10，无显式 print_area。
+      const result = await owner.render({ path: resolve('tests/fixtures/附件兼容/数据区外图表.xlsx') }, { scale: 1 })
+      let redPixels = 0
+      for (const file of result.files.filter(file => file.mime === 'image/png')) {
+        const image = await loadImage(file.path), canvas = createCanvas(image.width, image.height), context = canvas.getContext('2d')
+        context.drawImage(image, 0, 0)
+        const pixels = context.getImageData(0, 0, image.width, image.height).data
+        for (let n = 0; n < pixels.length; n += 4) if (pixels[n] > 180 && pixels[n + 1] < 100 && pixels[n + 2] < 100) redPixels++
+      }
+      expect(result.details).toMatchObject({ pageLayout: 'pdf', rasterEngine: 'pdfium' })
+      expect(redPixels).toBeGreaterThan(200)
+    } finally { await owner.dispose(); removeDir(hostRoot) }
+  }, 60_000)
+
   it('四包发现，四格式文件租约→stdio MCP→OfficeRuntimeOwner→只读页面资源', async () => {
     expect(plugins.filter(plugin => plugin.sourceKind === 'bundled').map(plugin => plugin.name).sort()).toEqual(['documents', 'pdf', 'presentations', 'spreadsheets'])
     const context = await engine.send<FileViewContext>('fileViews.registerContext', { windowId: 1, scopeId: 'draft:office', roots: [{ id: 'office-root', path: ws, name: 'office', kind: 'directory' }] })

@@ -7,6 +7,8 @@ import { FILE_LIMITS } from '../../../shared/files'
 export interface OfficeInput {
   path?: string
   grant?: { url: string; instanceId: string; handle: string; size: number; name?: string }
+  /** 仅由 Host 工具签入；Owner 在排队结束读取时复核已登记产物，worker 只收到输入快照路径。 */
+  outputSessionId?: string
 }
 export class OfficeEngineError extends Error {
   constructor(readonly code: 'OFFICE_BACKEND_REQUIRED' | 'OFFICE_INVALID_INPUT' | 'OFFICE_UNSUPPORTED' | 'OFFICE_CORRUPT' | 'OFFICE_LIMIT', message: string) { super(message) }
