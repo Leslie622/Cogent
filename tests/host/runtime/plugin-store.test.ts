@@ -325,12 +325,14 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     const resolved = config.resolve()
     expect(resolved.servers.map((s) => [s.name, s.origin])).toEqual([[result.mcpServers.length ? expect.stringMatching(/^plugin__local-m_/) : '', 'plugin']])
     expect(resolved.errors).toEqual([])
+    expect(config.list().servers[0]).toMatchObject({ pluginId: 'local:m', pluginServerKey: 'm' })
     // 用户文件与插件同名 server：用户覆盖（同名）；清洗后命名空间碰撞：插件让位并记诊断
     const registered = resolved.servers[0].name
     writeJson(join(home, 'mcp.json'), { mcpServers: { [registered]: { command: 'user-node' } } })
     const overridden = config.resolve()
     expect(overridden.servers[0]).toMatchObject({ origin: 'user', source: join(home, 'mcp.json') })
     expect(overridden.servers).toHaveLength(1)
+    expect(config.list().servers[0].pluginId).toBeUndefined()
     // mcpNamespace 只把 - 归一为 _：改一个连字符为下划线即构成真实碰撞
     writeJson(join(home, 'mcp.json'), { mcpServers: { [registered.replace('-', '_')]: { command: 'user-node' } } })
     const collision = config.resolve()

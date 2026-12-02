@@ -1,4 +1,4 @@
-/** 折叠原语：导航变体统一承载列表过渡，其他消费方保持各自的呈现。 */
+/** 折叠原语：导航保留常驻列表；设置内容以裁剪层过渡高度，关闭后交由 Base UI 卸载。 */
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible"
 import { cn } from "cn"
 
@@ -18,8 +18,18 @@ function CollapsibleContent({
   className,
   children,
   ...props
-}: CollapsiblePrimitive.Panel.Props & { variant?: "default" | "navigation" }) {
+}: CollapsiblePrimitive.Panel.Props & { variant?: "default" | "navigation" | "settings" }) {
   const navigation = variant === "navigation"
+  if (variant === "settings") return (
+    <CollapsiblePrimitive.Panel
+      data-slot="collapsible-content"
+      className="grid min-w-0 grid-rows-[minmax(0,0fr)] transition-[grid-template-rows] duration-(--hover-transition-duration) ease-out data-open:grid-rows-[minmax(0,1fr)] data-open:duration-[calc(var(--hover-transition-duration)*2)] data-open:ease-in-out data-starting-style:grid-rows-[minmax(0,0fr)] data-ending-style:grid-rows-[minmax(0,0fr)] motion-reduce:transition-none"
+      {...props}
+      render={(panelProps, state) => <div {...panelProps}>
+        <div className="min-h-0 min-w-0 overflow-hidden"><div className={typeof className === 'function' ? className(state) : className}>{children}</div></div>
+      </div>}
+    />
+  )
   return (
     <CollapsiblePrimitive.Panel
       data-slot="collapsible-content"

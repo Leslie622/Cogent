@@ -69,6 +69,9 @@ export interface McpServerSummary {
   overrideApplied?: boolean
   override?: { enabled?: boolean; exposure?: McpExposure; toolExposure?: Record<string, McpExposure> }
   origin?: 'user' | 'project-file' | 'project-cogent' | 'plugin'
+  /** 插件组件的安装身份与原始服务名；展示分组不解析注册名或磁盘路径。 */
+  pluginId?: string
+  pluginServerKey?: string
   source?: string
   trusted?: boolean
   runtime?: McpServerRuntimeStatus

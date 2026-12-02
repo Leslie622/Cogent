@@ -259,6 +259,7 @@ export class McpConfigStore {
         ...(entry.config.description !== undefined && { description: entry.config.description }),
         enabled: entry.config.enabled !== false, exposure: effectiveExposure(entry.config.exposure), def: definition,
         origin: entry.origin, source: entry.source, trusted: entry.trusted,
+        ...(entry.plugin !== undefined && { pluginId: entry.plugin.pluginId, pluginServerKey: entry.plugin.serverKey }),
         ...(entry.config.toolExposure !== undefined && { toolExposure: entry.config.toolExposure }),
         ...(entry.override !== undefined && { overrideApplied: true, ...(override !== undefined && { override }) })
       }

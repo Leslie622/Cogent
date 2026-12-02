@@ -14,6 +14,9 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
+        // 设置行内操作统一为透明底；浅底列表和深色下均保留清晰的悬停层。
+        "settings-ghost":
+          "hover:bg-accent-foreground/10 hover:text-foreground focus-visible:bg-accent-foreground/10 aria-expanded:bg-accent-foreground/10 dark:hover:bg-accent-foreground/15 dark:focus-visible:bg-accent-foreground/15 dark:aria-expanded:bg-accent-foreground/15",
         // 侧栏入口与会话行使用同深度的软叠背景，明暗主题均沿用同一配方。
         "ghost-soft":
           "hover:bg-accent-foreground/5 hover:text-foreground aria-expanded:bg-accent-foreground/5 aria-expanded:text-foreground",

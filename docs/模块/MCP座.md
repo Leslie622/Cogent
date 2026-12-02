@@ -70,6 +70,7 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
 - Form/URL Elicitation 按调用会话挂起，走 `mcp.elicitation.request/resolved` 与专属 IPC；
   非法答案保留表单，取消/超时/断开清理。共享连接串行归属交互，避免串会话回填。
 - 设置页展示连接状态、工具暴露档、资源/提示词、诊断、重连、信任与 OAuth 登录。
+  插件摘要携带 `pluginId` 与 `pluginServerKey` 供[设置页](设置页.md#各件机制)分组与展示短名称，注册名仍负责请求寻址。
   仅 `oauthAuthorized` 为真才显示登出；状态事件严格按当前用户/项目作用域接收。
   不提供密钥管理或附件参数绑定入口；附件读取不委托 MCP，`attachments.media` / `saveMedia`
   保留为弃用兼容，见[附件](图片与文件附件.md)。
