@@ -26,7 +26,7 @@ import { Switch } from '@/components/ui/switch'
 import { Hint } from '@/components/Hint'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { pluginPresentation } from '@/lib/capability-presentation'
-import { SettingsGroup, SettingsPage } from './SettingsParts'
+import { SettingsGroup, SettingsLoading, SettingsPage } from './SettingsParts'
 import { ScopeMenu } from './ScopeMenu'
 import { BADGE } from './models-recipes'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -377,10 +377,10 @@ function PluginScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; s
       }
     >
       {plugins === null ? (
-        <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">加载中…</div>
+        <SettingsLoading />
       ) : (
         <>
-          <SettingsGroup variant="plain" label={`已安装 ${installed.length}`} empty={installed.length === 0} actions={
+          <SettingsGroup variant="plain" label="已安装" count={installed.length} empty={installed.length === 0} actions={
             <>
               <SettingsAction icon disabled={busy} onClick={() => void refresh()} aria-label="刷新"><IconRefresh className="size-4" /></SettingsAction>
               {canInstall && <>
@@ -394,8 +394,8 @@ function PluginScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; s
               <p className="text-xs text-muted-foreground">从本地目录或 ZIP 安装插件。</p>
             </div> : installed.map(renderPlugin)}
           </SettingsGroup>
-          {development.length > 0 && <SettingsGroup variant="plain" label={`项目开发目录 ${development.length}`}>{development.map(renderPlugin)}</SettingsGroup>}
-          {bundled.length > 0 && <SettingsGroup label={`内置 ${bundled.length}`} variant="plain">{bundled.map(renderPlugin)}</SettingsGroup>}
+          {development.length > 0 && <SettingsGroup variant="plain" label="项目开发目录" count={development.length} dense={installed.length > 0}>{development.map(renderPlugin)}</SettingsGroup>}
+          {bundled.length > 0 && <SettingsGroup label="内置" count={bundled.length} variant="plain" dense={installed.length > 0 || development.length > 0}>{bundled.map(renderPlugin)}</SettingsGroup>}
         </>
       )}
 

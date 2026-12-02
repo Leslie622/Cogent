@@ -51,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { SettingsPage } from './SettingsParts'
+import { SettingsLoading, SettingsPage } from './SettingsParts'
 import { useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import {
@@ -206,9 +206,7 @@ export function ArchivedChatsSection() {
       }
     >
       {archived === null ? (
-        <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">
-          加载中…
-        </div>
+        <SettingsLoading />
       ) : total === 0 ? (
         /* 空态文案对齐主流产品（ChatGPT 同款口吻） */
         <div className="mt-8 flex flex-col items-center gap-1 rounded-lg border border-dashed border-border px-6 py-12 text-center">
@@ -223,7 +221,7 @@ export function ArchivedChatsSection() {
           <div className="text-xs text-muted-foreground">调整搜索词或筛选条件再试。</div>
         </div>
       ) : (
-        <div ref={groupsSlide.containerRef} className={cn(groupsSlide.containerClassName, 'mt-8 flex flex-col gap-5')}>
+        <div ref={groupsSlide.containerRef} className={cn(groupsSlide.containerClassName, 'mt-8 flex flex-col gap-3')}>
           {groupsSlide.pill}
           {groups.map((group) => (
             <ArchiveGroupCard
@@ -273,9 +271,9 @@ export function ArchivedChatsSection() {
 }
 
 /**
- * 归档分组卡：组头 = 折叠触发（文件夹 + 名 + 旋转箭头）+ 计数 + 组级批量
- * 菜单（全部取消归档 / 全部永久删除，作用于该组经筛选后的可见集）；
- * 组体内容常驻（导航变体 keepMounted）—— zcode 收起组不挂载行 DOM 是
+ * 归档分组卡：整组一体式折叠卡片 —— 组头通栏（旋转箭头 + 文件夹 + 名 + 右置计数 +
+ * 组级批量菜单），展开后以细分隔线直接续接组内聊天行；
+ * 组体内容常驻（keepMounted）—— zcode 收起组不挂载行 DOM 是
  * 为万级行量做的取舍，回收站量级小，取过渡与行状态保留。
  */
 function ArchiveGroupCard({
@@ -295,92 +293,100 @@ function ArchiveGroupCard({
   const ids = group.chats.map((c) => c.id)
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="flex items-center gap-2">
-        {/* 组头触发：裸 button（无库形态可套，hover/展开态就地给基础档；
-            展开态由本地 open 状态控制 —— 不赌原语挂在 trigger 上的 data-*） */}
-        <CollapsibleTrigger
-          render={
-            <button
-              type="button"
-              data-hover-slide
-              aria-label={`${group.label} 的归档聊天`}
-              className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium outline-none hover:bg-muted ${open ? 'bg-muted' : ''}`}
-            />
-          }
+      <div className="overflow-hidden rounded-lg border border-border">
+        <div
+          data-hover-slide
+          className={cn(
+            'flex items-center gap-2 pr-5 transition-colors duration-(--hover-transition-duration) hover:bg-accent-foreground/5 has-[[data-popup-open]]:bg-accent-foreground/5 motion-reduce:transition-none',
+            open ? 'rounded-t-[calc(var(--radius)-1px)]' : 'rounded-[calc(var(--radius)-1px)]'
+          )}
         >
-          <IconFolder className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate" title={group.label}>
-            {group.label}
-          </span>
-          {/* 折叠箭头（侧栏同语言）：折叠态 -90° 指右，展开回正 */}
-          <IconChevronDown
-            className={`size-[13px] shrink-0 text-muted-foreground transition-transform ${!open ? '-rotate-90' : ''}`}
-          />
-        </CollapsibleTrigger>
-        <span className="shrink-0 text-sm text-muted-foreground">{group.chats.length} 个聊天</span>
-        <DropdownMenu>
-          <DropdownMenuTrigger
+          <CollapsibleTrigger
             render={
-              <SettingsAction icon
-                disabled={disabled}
-                aria-label={`${group.label}的归档操作`}
+              <button
+                type="button"
+                aria-label={`${group.label} 的归档聊天`}
+                className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-5 pr-1 text-left outline-none"
               />
             }
           >
-            <IconDots className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto min-w-36">
-            <DropdownMenuItem disabled={disabled} onClick={() => void onRestore(ids)}>
-              <IconArrowBackUp className="size-4" />
-              全部取消归档
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={disabled}
-              onClick={() => onAskDelete({ ids })}
-            >
-              <IconTrash className="size-4" />
-              全部永久删除
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {/* 组体：行卡（divide-y），标题 + 时间（随排序档切换）| 取消归档 / 删除。
-          导航变体承载 200ms 开合过渡（与侧栏分区同款）：内容常驻挂载
-          （keepMounted）—— 回收站量级小，换过渡与行状态保留比省这点 DOM 划算，
-          与 zcode「收起不挂载」的取舍不同，量级判断见文件头注释 */}
-      <CollapsibleContent variant="settings" keepMounted>
-        <div className="mt-2 flex flex-col divide-y divide-border rounded-lg border border-border">
-          {group.chats.map((chat) => (
-            <div key={chat.id} className="flex items-center gap-4 px-5 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium" title={chat.title}>
-                  {chat.title}
-                </div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {new Date(sort === 'created' ? chat.createdAt : chat.updatedAt).toLocaleDateString()}
-                </div>
-              </div>
-              {/* 行动作：恢复文字钮 + 删除 icon 钮（回收站页动作即主线，常显不 hover 藏） */}
-              <div className="flex shrink-0 items-center gap-2">
-                <SettingsAction
-                  disabled={disabled}
-                  onClick={() => void onRestore([chat.id])}
-                >
-                  取消归档
-                </SettingsAction>
+            {/* 折叠箭头：折叠态 -90° 指右，展开回正 */}
+            <IconChevronDown
+              className={cn(
+                'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none',
+                !open && '-rotate-90'
+              )}
+            />
+            <IconFolder className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate text-sm font-medium" title={group.label}>
+              {group.label}
+            </span>
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+              {group.chats.length} 个聊天
+            </span>
+          </CollapsibleTrigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
                 <SettingsAction icon
                   disabled={disabled}
-                  aria-label={`永久删除 ${chat.title}`}
-                  onClick={() => onAskDelete({ ids: [chat.id] })}
-                >
-                  <IconTrash className="size-4" />
-                </SettingsAction>
-              </div>
-            </div>
-          ))}
+                  aria-label={`${group.label}的归档操作`}
+                />
+              }
+            >
+              <IconDots className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-36">
+              <DropdownMenuItem disabled={disabled} onClick={() => void onRestore(ids)}>
+                <IconArrowBackUp className="size-4" />
+                全部取消归档
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={disabled}
+                onClick={() => onAskDelete({ ids })}
+              >
+                <IconTrash className="size-4" />
+                全部永久删除
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </CollapsibleContent>
+        {/* 组体：行卡（divide-y），标题 + 时间（随排序档切换）| 取消归档 / 删除。
+            settings 变体承载高度过渡，keepMounted 保留行状态。 */}
+        <CollapsibleContent variant="settings" keepMounted>
+          <div className="flex flex-col divide-y divide-border border-t border-border">
+            {group.chats.map((chat) => (
+              <div key={chat.id} className="flex items-center gap-4 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium" title={chat.title}>
+                    {chat.title}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    {new Date(sort === 'created' ? chat.createdAt : chat.updatedAt).toLocaleDateString()}
+                  </div>
+                </div>
+                {/* 行动作：恢复文字钮 + 删除 icon 钮（回收站页动作即主线，常显不 hover 藏） */}
+                <div className="flex shrink-0 items-center gap-2">
+                  <SettingsAction
+                    disabled={disabled}
+                    onClick={() => void onRestore([chat.id])}
+                  >
+                    取消归档
+                  </SettingsAction>
+                  <SettingsAction icon
+                    disabled={disabled}
+                    aria-label={`永久删除 ${chat.title}`}
+                    onClick={() => onAskDelete({ ids: [chat.id] })}
+                  >
+                    <IconTrash className="size-4" />
+                  </SettingsAction>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CollapsibleContent>
+      </div>
     </Collapsible>
   )
 }

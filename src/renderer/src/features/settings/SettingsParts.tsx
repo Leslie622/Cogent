@@ -5,8 +5,10 @@
  *   SettingsGroup        —— 组标题 + 圆角描边卡片（行间 divide-y 细分隔线）
  *   SettingsRow          —— 左标题+描述、右控件的横行（可选 searchId 接入搜索定位）
  *   SettingsLocateTarget —— 供非标准行（如主题色、存储统计块）共用的定位与高亮容器
+ *   SettingsLoading      —— 列表首载占位：spinner + 文案，在内容区垂直水平居中
  */
 import { useEffect, useRef, type ReactNode } from 'react'
+import { IconLoader2 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { SettingsActions } from '@/components/ui/settings-action'
 import { useSettingsStore } from '@/stores/settings'
@@ -123,6 +125,8 @@ export function SettingsGroup({
   actions,
   variant = 'card',
   empty = false,
+  dense = false,
+  count,
   children
 }: {
   label?: string
@@ -130,21 +134,38 @@ export function SettingsGroup({
   actions?: ReactNode
   variant?: 'card' | 'plain' | 'muted'
   empty?: boolean
+  /** 紧凑分组：承接上一组的行，标题上下空白各 26px 对称（默认 mt-8 会让标题上方比下方多 20px） */
+  dense?: boolean
+  /** 标题右侧的数量标签 */
+  count?: number
   children: ReactNode
 }) {
   return (
-    <section aria-label={label} className="mt-8">
+    <section aria-label={count !== undefined ? `${label} ${count}` : label} className={dense ? 'mt-2' : 'mt-8'}>
       {(label !== undefined || actions !== undefined) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {label !== undefined && <h3 className="text-base font-semibold">{label}</h3>}
+          <div className="flex items-center gap-2">
+            {label !== undefined && <h3 className="text-base font-semibold">{label}</h3>}
+            {count !== undefined && <span aria-label={`${count} 项`} className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{count}</span>}
+          </div>
           {actions !== undefined && <SettingsActions>{actions}</SettingsActions>}
         </div>
       )}
-      <div className={cn('mt-3 flex flex-col overflow-hidden rounded-lg',
+      <div className={cn(dense ? 'mt-2' : 'mt-3', 'flex flex-col overflow-hidden rounded-lg',
         variant === 'card' && 'divide-y divide-border border border-border', variant === 'muted' && 'bg-accent-foreground/[0.03]', empty && 'border border-dashed border-border')}>
         {children}
       </div>
     </section>
+  )
+}
+
+/** 首载占位：不用描边卡片，spinner 与文案在内容区居中（min-h 对齐空态高度） */
+export function SettingsLoading({ label = '加载中…' }: { label?: string }) {
+  return (
+    <div role="status" aria-live="polite" className="flex min-h-48 flex-col items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
+      <IconLoader2 className="size-5 animate-spin text-muted-foreground/70 motion-reduce:animate-none" aria-hidden />
+      <span>{label}</span>
+    </div>
   )
 }
 

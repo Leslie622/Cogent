@@ -102,7 +102,8 @@ it('不展示配置诊断区块；警告与错误行内展示，不可用技能�
   expect(screen.queryByText('raw error should not create diagnostic group')).not.toBeInTheDocument()
 
   // 工具栏仅计入可用技能数量（PDF助手 = 1）
-  expect(screen.getByText('已安装 1')).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: '已安装 1' })).toBeInTheDocument()
+  expect(screen.getByLabelText('1 项')).toBeInTheDocument()
 
   // 行内徽标与本地化提示文案
   expect(screen.getByText('规范提示')).toBeInTheDocument()

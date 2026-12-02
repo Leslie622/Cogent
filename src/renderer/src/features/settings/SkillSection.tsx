@@ -43,7 +43,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { SettingsGroup, SettingsPage } from './SettingsParts'
+import { SettingsGroup, SettingsLoading, SettingsPage } from './SettingsParts'
 import { ScopeMenu } from './ScopeMenu'
 import { BADGE, FIELD_GAP, FIELD_LABEL } from './models-recipes'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -755,10 +755,10 @@ function SkillScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
       }
     >
       {skills === null ? (
-        <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">加载中…</div>
+        <SettingsLoading />
       ) : (
         <>
-          <SettingsGroup variant="plain" label={`已安装 ${installedCount}`} empty={grouped.installed.length === 0} actions={
+          <SettingsGroup variant="plain" label="已安装" count={installedCount} empty={grouped.installed.length === 0} actions={
             <>
               <SettingsAction icon disabled={busy} onClick={() => void refresh()} aria-label="刷新"><IconRefresh className="size-4" /></SettingsAction>
               {canImportExport && <>
@@ -773,7 +773,7 @@ function SkillScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
               {q === '' && <p className="text-xs text-muted-foreground">新建技能，或导入已有技能。</p>}
             </div> : grouped.installed.map(renderSkill)}
           </SettingsGroup>
-          {grouped.groups.map((group) => <SettingsGroup key={group.id} label={`${group.label} ${group.items.filter((skill) => skill.invalid !== true).length}`} variant="plain">{group.items.map(renderSkill)}</SettingsGroup>)}
+          {grouped.groups.map((group, i) => <SettingsGroup key={group.id} label={group.label} count={group.items.filter((skill) => skill.invalid !== true).length} variant="plain" dense={i > 0}>{group.items.map(renderSkill)}</SettingsGroup>)}
         </>
       )}
 

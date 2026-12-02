@@ -21,7 +21,7 @@ import { showErrorToast } from '@/components/ui/sonner'
 import { Switch } from '@/components/ui/switch'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { capabilityIcon, groupCapabilities, mcpDisplayName, pluginPresentation } from '@/lib/capability-presentation'
-import { SettingsGroup, SettingsPage } from './SettingsParts'
+import { SettingsGroup, SettingsLoading, SettingsPage } from './SettingsParts'
 import { ScopeMenu } from './ScopeMenu'
 import { BADGE } from './models-recipes'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -336,10 +336,10 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
         <div className="flex gap-2"><Button size="xs" disabled={busy || projectId === undefined} onClick={() => trust(file, 'trust')}>信任并启用</Button><SettingsAction disabled={busy || projectId === undefined} onClick={() => trust(file, 'reject')}>拒绝</SettingsAction></div>
       </div>)}
       {servers === null ? (
-        <div className="mt-8 rounded-lg border border-border px-5 py-4 text-xs text-muted-foreground">加载中…</div>
+        <SettingsLoading />
       ) : (
         <>
-          <SettingsGroup variant="plain" label={`已安装 ${configured.length}`} empty={grouped.installed.length === 0} actions={
+          <SettingsGroup variant="plain" label="已安装" count={configured.length} empty={grouped.installed.length === 0} actions={
             <>
               <SettingsAction icon disabled={busy} onClick={() => void refresh()} aria-label="刷新"><IconRefresh className="size-4" /></SettingsAction>
               {userScope && <>
@@ -353,7 +353,7 @@ function McpScope({ scopeState, scopeKey }: { scopeState: ProjectScope; scopeKey
               {q === '' && <p className="text-xs text-muted-foreground">{userScope ? '新建服务器，或导入已有配置。' : '在用户设置中添加服务器，或使用项目配置。'}</p>}
             </div> : grouped.installed.map(renderServer)}
           </SettingsGroup>
-          {grouped.groups.map((group) => <SettingsGroup key={group.id} label={`${group.label} ${group.items.length}`} variant="plain">{group.items.map(renderServer)}</SettingsGroup>)}
+          {grouped.groups.map((group, i) => <SettingsGroup key={group.id} label={group.label} count={group.items.length} variant="plain" dense={i > 0}>{group.items.map(renderServer)}</SettingsGroup>)}
         </>
       )}
 
