@@ -4,22 +4,30 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { HostManager } from '../../../../src/electron/main/host/manager'
 import { McpCredentialStore } from '../../../../src/electron/main/credentials/mcp-store'
 
-const { spawn, cipher } = vi.hoisted(() => ({ spawn: vi.fn(), cipher: {
+const { spawn, execFile, cipher } = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn(), cipher: {
   isEncryptionAvailable: vi.fn(() => true), getSelectedStorageBackend: vi.fn(() => 'keychain'),
   decryptString: vi.fn((value: Buffer) => value.toString().slice(7))
 } }))
-vi.mock('node:child_process', () => ({ spawn }))
+vi.mock('node:child_process', () => ({ spawn, execFile }))
 vi.mock('electron', () => ({ safeStorage: cipher }))
 vi.mock('../../../../src/electron/main/storage-root', () => ({ storageRoot: () => '/unused' }))
 
 function makeChild() {
+  // 与真实 ChildProcess 一致：存活期间 exitCode/signalCode 为 null
   return Object.assign(new EventEmitter(), {
-    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn()
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), pid: 4242,
+    exitCode: null as number | null, signalCode: null as NodeJS.Signals | null
   })
+}
+
+let killGroup: MockInstance<typeof process.kill>
+function expectTreeTermination(): void {
+  if (process.platform === 'win32') expect(execFile).toHaveBeenCalledWith('taskkill', ['/PID', '4242', '/T', '/F'], expect.objectContaining({ windowsHide: true, timeout: 3000 }), expect.any(Function))
+  else expect(killGroup).toHaveBeenCalledWith(-4242, 'SIGTERM')
 }
 
 describe('HostManager 启动诊断', () => {
@@ -28,6 +36,8 @@ describe('HostManager 启动诊断', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    execFile.mockImplementation((_file, _args, _options, callback: (error: Error | null) => void) => callback(null))
+    killGroup = vi.spyOn(process, 'kill').mockReturnValue(true)
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
     cipher.isEncryptionAvailable.mockReturnValue(true)
@@ -58,7 +68,7 @@ describe('HostManager 启动诊断', () => {
     const message = '引擎握手超时（60000ms）；最后阶段：[startup] +80ms 初始化模型运行时'
     expect(await started).toEqual(new Error(message))
     expect(await pending).toEqual(new Error(message))
-    expect(child.kill).toHaveBeenCalledOnce()
+    expectTreeTermination()
     expect(host.getStatus()).toEqual({ state: 'failed', nodeVersion: null, error: message })
     child.emit('exit', null)
     expect(host.getStatus().state).toBe('failed')
@@ -103,7 +113,10 @@ describe('HostManager 启动诊断', () => {
     child.emit('error', new Error('spawn ENOENT'))
     expect(await started).toEqual(new Error('host closed: spawn ENOENT'))
     expect(host.getStatus().state).toBe('failed')
-    expect(vi.getTimerCount()).toBe(0)
+    // 握手失败路径已结束子进程；真正的 exit 到达后结束等待不再留计时器
+    expectTreeTermination()
+    child.emit('exit', 1)
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0))
   })
 
   it('启动期的新增、替换、删除逐项应用，普通请求等到凭据交接完成', async () => {
@@ -143,6 +156,7 @@ describe('HostManager 启动诊断', () => {
     child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
     const starting = host.start()
     old.emit('exit', 1)
+    await vi.advanceTimersByTimeAsync(0)
     old.stdout.write(JSON.stringify({ id: frames[0].id, result: { node: 'v1.0.0' } }) + '\n')
     child.stdout.write(JSON.stringify({ id: frames[0].id, result: { node: 'v22.23.5' } }) + '\n')
     await starting
@@ -255,8 +269,10 @@ describe('HostManager 启动诊断', () => {
     expect(frames.at(-1)!.method).toBe('host.shutdown')
     expect(child.kill).not.toHaveBeenCalled()
     child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, result: { ok: true } }) + '\n')
+    await vi.waitFor(expectTreeTermination)
+    child.emit('exit', 0)
     await stopping
-    expect(child.kill).toHaveBeenCalledOnce()
+    expectTreeTermination()
     expect(host.getStatus().state).toBe('stopped')
   })
 
@@ -297,5 +313,134 @@ describe('HostManager 启动诊断', () => {
     expect(await requested).toBeInstanceOf(Error)
     expect(frames.some(frame => frame.method === 'session.list')).toBe(false)
     expect(await host.revokeCapability('old-document', host.getGeneration())).toEqual({ revoked: false })
+  })
+})
+
+describe('HostManager 进程边界', () => {
+  let child: ReturnType<typeof makeChild>
+  let host: HostManager
+  let frames: Array<{ id: number; method: string }>
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    killGroup = vi.spyOn(process, 'kill').mockReturnValue(true)
+    execFile.mockReset().mockImplementation((_file, _args, _options, callback: (error: Error | null) => void) => callback(null))
+    child = makeChild()
+    spawn.mockReset().mockReturnValue(child)
+    frames = []
+    child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
+    host = new HostManager({ entryPath: '/app/host.js', nodeBin: '/runtime/node', maxFrameBytes: 1024 })
+  })
+  afterEach(async () => {
+    const stopped = host.stop().catch(() => {})
+    child.emit('exit', 0)
+    await stopped
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+    vi.useRealTimers(); vi.restoreAllMocks()
+  })
+  async function ready(): Promise<void> {
+    const starting = host.start()
+    child.stdout.write(JSON.stringify({ id: frames[0].id, result: { node: 'v22.23.5', httpPort: 1234 } }) + '\n')
+    await starting
+  }
+  it.each(['provider', 'mcp'] as const)('%s 凭据同步失败仍向保存者报错，普通请求与后续同步不被永久阻断', async kind => {
+    await ready()
+    const change = (): Promise<void> => kind === 'provider' ? host.applyCredential('test', 'new') : host.applyMcpCredentials({ oauthStates: {} })
+    const changed = change().catch((error: unknown) => error)
+    const listed = host.request('session.list', {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frames.at(-1)!.method).toBe(kind === 'provider' ? 'credentials.set' : 'mcp.secrets.sync')
+    child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, error: { message: 'synthetic sync failure' } }) + '\n')
+    expect((await changed as Error).message).toContain('已保存')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frames.at(-1)!.method).toBe('session.list')
+    child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, result: [] }) + '\n')
+    expect(await listed).toEqual([])
+    const retry = change()
+    await vi.advanceTimersByTimeAsync(0)
+    child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, result: { ok: true } }) + '\n')
+    await retry
+    expect(host.getStatus().state).toBe('running')
+  })
+  it('stdin EPIPE 不炸主进程，在途请求拒绝并落 failed', async () => {
+    await ready()
+    const pending = host.request('session.list', {}).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(() => child.stdin.emit('error', new Error('write EPIPE'))).not.toThrow()
+    expect(await pending).toEqual(new Error('host closed: 引擎标准输入不可写: write EPIPE'))
+    expect(host.getStatus()).toMatchObject({ state: 'failed', error: '引擎标准输入不可写: write EPIPE' })
+    expectTreeTermination()
+    await expect(host.request('session.list', {})).rejects.toThrow('host closed')
+  })
+  it.each(['', '\n'])('stdout 超限不因末尾换行 %j 放过，并拒绝在途请求', async newline => {
+    await ready()
+    const pending = host.request('session.list', {}).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(0)
+    child.stdout.write('x'.repeat(1025) + newline)
+    expect(await pending).toEqual(new Error('host closed: 引擎输出帧超过上限（1025 字节）'))
+    expect(host.getStatus().state).toBe('failed')
+    expectTreeTermination()
+  })
+  it('stderr 超限按失败收尾，避免只停读使管道反压卡住 Host', async () => {
+    await ready()
+    child.stderr.write('y'.repeat(1024 * 1024 + 1) + '\n')
+    expect(host.getStatus().state).toBe('failed')
+    expect(host.getStatus().error).toContain('诊断行超过上限')
+    expectTreeTermination()
+  })
+  it('合法 JSON 的 null/原始值/数组畸形响应不炸主进程', async () => {
+    await ready()
+    expect(() => child.stdout.write('null\ntrue\n[]\n')).not.toThrow()
+    expect(host.getStatus().state).toBe('running')
+  })
+  it('stop 在进程真实退出前保持等待；重启不能越过旧进程终止', async () => {
+    await ready()
+    const stopped = host.stop()
+    child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, result: { ok: true } }) + '\n')
+    await vi.advanceTimersByTimeAsync(0)
+    expectTreeTermination()
+    const completed = vi.fn()
+    void stopped.then(completed)
+    const replacement = makeChild()
+    const replacementFrames: Array<{ id: number }> = []
+    replacement.stdin.on('data', (line: Buffer) => replacementFrames.push(JSON.parse(line.toString()) as { id: number }))
+    spawn.mockReturnValue(replacement)
+    const restarted = host.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(completed).not.toHaveBeenCalled()
+    expect(spawn).toHaveBeenCalledOnce()
+    child.emit('exit', 0)
+    await stopped
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawn).toHaveBeenCalledTimes(2)
+    replacement.stdout.write(JSON.stringify({ id: replacementFrames[0].id, result: { node: 'v22.23.5' } }) + '\n')
+    await restarted
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+    child = replacement
+    expect(host.getStatus().state).toBe('running')
+  })
+  it('未确认退出时 stop 拒绝而不伪报成功；失败进程仍须先收回再重启', async () => {
+    await ready()
+    const stopped = host.stop().catch((error: unknown) => error)
+    child.stdout.write(JSON.stringify({ id: frames.at(-1)!.id, result: { ok: true } }) + '\n')
+    await vi.advanceTimersByTimeAsync(6001)
+    expect(await stopped).toEqual(new Error('引擎强制终止后仍未确认退出'))
+    expect(host.getStatus().state).toBe('failed')
+    const replacement = makeChild()
+    const replacementFrames: Array<{ id: number }> = []
+    replacement.stdin.on('data', (line: Buffer) => replacementFrames.push(JSON.parse(line.toString()) as { id: number }))
+    spawn.mockReturnValue(replacement)
+    const restarted = host.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawn).toHaveBeenCalledOnce()
+    child.emit('exit', 0)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawn).toHaveBeenCalledTimes(2)
+    replacement.stdout.write(JSON.stringify({ id: replacementFrames[0].id, result: { node: 'v22.23.5' } }) + '\n')
+    await restarted
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+    child = replacement
+    expect(host.getStatus().state).toBe('running')
   })
 })

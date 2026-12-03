@@ -96,6 +96,23 @@ wrapper 在动态 import 前输出阶段日志，能区分“还没进入 Host �
 收尾由 HostManager 拥有：握手失败 → 终止子进程 → 拒绝并发请求 → failed。
 拒绝信息携带原始原因，避免一串无上下文的 `host closed` 掩盖首个错误。
 
+### stdio 与退出确认（2026-12）
+
+`line-splitter.ts` 在 UTF-8 解码前按字节限额，检查有换行的完整帧及跨块残帧；几何增长缓冲避免大量小块堆积对象。
+stdout 64 MiB 为 MCP Apps base64 资源保留空间，stderr 1 MiB；超限收尾整个 Host，避免只停读导致管道反压。
+`stdin` 的 error 监听与 write 回调各有职责：前者关闭失效连接，后者拒绝对应请求。凭据操作保留原拒绝给保存者，
+内部排序尾部只等待完成，单次业务失败不会永久毒化请求队列；关闭与代次检查仍在发送前执行。
+
+`process-lifecycle.ts` 负责确认退出。Windows 先按仍存活的父 PID 异步 taskkill 整树，不能先 kill 父进程再找后代；
+POSIX 在 spawn 时 detached，TERM 独立组、3 秒后 KILL，父进程先退出也清组内后代。未确认 exit 时拒绝，保留句柄供重试，
+不让新 Host 越过清理；Electron 退出入口捕获并记录最终清理失败。进程组和 taskkill 不覆盖主动脱离该所有权范围的工具。
+
+本次实读：pi checkout `74dcca7d414` `packages/coding-agent/src/modes/rpc/rpc-client.ts:120–127,151–174`
+监听 stdin error 并等待退出，但 SIGKILL 后按超时返回不能作为退出证明；该 checkout 与当前钉板 `b4afdddf4` 不同。
+ZCode `a4b444514` `packages/zcode-server-cli/src/supervisor/supervisor.ts:244–284` 在未确认终态时保留引用并报错；
+deepseek-harness `841f76d3c` `packages/subprocess/subprocess-local/src/linux-scope.ts:597–617` 区分信号提交与真实退出，
+并覆盖进程组与直接进程。Cogent 沿用现有单 Host，不引入其 systemd scope 或 Windows Job runner。
+
 ## 7. 首次安装的依赖加载
 
 未合并的 ESM 入口会实际加载再导出的模块图；pi 根入口包含 CLI 与交互模式

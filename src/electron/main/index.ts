@@ -275,10 +275,11 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting || !host) return
     event.preventDefault()
     quitting = true
-    void host.stop().finally(() => { clearMcpAccessFile(); app.quit() })
+    void host.stop().catch((error: unknown) => { console.error('[main] 引擎退出失败:', error) })
+      .finally(() => { clearMcpAccessFile(); app.quit() })
   })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
-    else void host?.stop()
+    else void host?.stop().catch((error: unknown) => { console.error('[main] 引擎退出失败:', error) })
   })
 }

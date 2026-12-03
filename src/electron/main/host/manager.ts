@@ -16,7 +16,8 @@
  * - 引擎崩溃不拖垮壳：状态置 failed、在途请求全部拒绝，UI 呈现，重启策略后续加。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createInterface } from 'node:readline'
+import { STDERR_MAX_LINE_BYTES, splitLines } from './line-splitter'
+import { endProcess } from './process-lifecycle'
 import {
   PROTOCOL_VERSION,
   isRpcEvent,
@@ -76,6 +77,8 @@ export interface HostOptions {
   /** 办公引擎子进程入口与原生 Kit 根（注入 COGENT_OFFICE_WORKER / COGENT_LIBREOFFICE_KIT_ROOT） */
   officeWorkerPath?: string
   libreofficeKitRoot?: string
+  /** stdout 单帧字节上限（缺省 64 MiB）；测试用小值触发超限处置。 */
+  maxFrameBytes?: number
 }
 
 export class HostManager {
@@ -89,6 +92,7 @@ export class HostManager {
   private starting: Promise<void> | null = null
   private credentialsTail: Promise<void> = Promise.resolve()
   private shutdownPromise: Promise<void> | null = null
+  private termination: Promise<void> | null = null
   private manualStop = false
   private closed = true
   /** HTTP 门端口（initialize 响应带回；引擎停了端口随之失效，close 时清） */
@@ -154,7 +158,7 @@ export class HostManager {
    */
   start(): Promise<void> {
     if (this.starting) return this.starting
-    if (!this.closed) return Promise.resolve()
+    if (!this.closed && !this.shutdownPromise) return Promise.resolve()
     const promise = this.startGeneration()
     this.starting = promise
     void promise.finally(() => { if (this.starting === promise) this.starting = null }).catch(() => {})
@@ -162,6 +166,10 @@ export class HostManager {
   }
 
   private async startGeneration(): Promise<void> {
+    if (this.shutdownPromise) await this.shutdownPromise.catch(() => {})
+    if (this.termination) await this.termination.catch(() => {})
+    // 终止未确认退出时仍保留句柄；重试必须先结束旧进程，不能生成第二个 Host。
+    if (this.closed && this.child !== null) await this.terminate(this.status.error)
     if (!this.closed) return // start 是一次性语义，进行中/已启动时静默幂等
     const generation = ++this.generation
     this.credentialsTail = Promise.resolve()
@@ -187,23 +195,37 @@ export class HostManager {
         ...(this.opts.libreofficeKitRoot !== undefined ? { COGENT_LIBREOFFICE_KIT_ROOT: this.opts.libreofficeKitRoot } : {})
       },
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       windowsHide: true
     })
     this.child = child
     let startupStage = '尚未收到 Host 启动阶段日志'
     console.info(`[main] host starting (bin ${this.opts.nodeBin}, entry ${this.opts.entryPath})`)
 
-    child.once('error', (error) => { if (this.generation === generation) this.close(error.message) })
+    child.on('error', (error) => {
+      if (this.child === child && this.generation === generation) void this.terminate(error.message)
+    })
     child.once('exit', (code) => {
       if (this.child !== child || this.generation !== generation) return
       this.child = null
       this.close(this.manualStop ? null : `引擎进程意外退出（code ${code ?? 'unknown'}）`)
     })
     // stdio 配置为 pipe，Node 类型重载已把流标记为非空，无需断言
-    createInterface({ input: child.stdout }).on('line', (line) => { if (this.child === child && this.generation === generation) this.onLine(line) })
-    createInterface({ input: child.stderr }).on('line', (line) => {
+    const detachOut = splitLines(child.stdout, (line) => { if (this.ownsProcess(child, generation)) this.onLine(line) }, (bytes) => {
+      if (this.ownsProcess(child, generation)) void this.terminate(`引擎输出帧超过上限（${bytes} 字节）`)
+    }, this.opts.maxFrameBytes)
+    const detachErr = splitLines(child.stderr, (line) => {
+      if (!this.ownsProcess(child, generation)) return
       if (line.startsWith('[startup] ')) startupStage = line
       console.error('[host]', line)
+    }, (bytes) => {
+      if (this.ownsProcess(child, generation)) void this.terminate(`引擎诊断行超过上限（${bytes} 字节）`)
+    }, STDERR_MAX_LINE_BYTES)
+    child.once('exit', () => { detachOut(); detachErr() })
+    // Host 先死再 write 会得到 EPIPE：write 回调只拒绝当次请求，流上的 error 事件没有监听就会炸主进程。
+    child.stdin.on('error', (error) => {
+      console.error('[main] host stdin error:', error.message)
+      if (this.child === child && this.generation === generation) void this.terminate(`引擎标准输入不可写: ${error.message}`)
     })
 
     let snapshot
@@ -212,7 +234,7 @@ export class HostManager {
       snapshot = this.opts.readCredentials?.() ?? this.opts.handshakeCredentials
       mcpSnapshot = this.opts.readMcpCredentials?.()
     }
-    catch (error) { this.terminate((error as Error).message); throw error }
+    catch (error) { void this.terminate((error as Error).message); throw error }
     const handshake = withTimeout(
       this.send('initialize', {
         client: 'cogent-main',
@@ -234,7 +256,7 @@ export class HostManager {
       // stop() 默认落 'stopped'（正常关停语义），这里是失败路径：显式改写 failed
       // + 错误信息（与下方版本守卫失败路径的收尾姿势一致）
       if (this.generation !== generation || this.child !== child) throw error
-      this.terminate((error as Error).message)
+      void this.terminate((error as Error).message)
       this.status = { state: 'failed', nodeVersion: null, error: (error as Error).message }
       throw error
     }
@@ -243,7 +265,7 @@ export class HostManager {
       ensureNodeVersion(info.node, MIN_NODE)
     } catch (error) {
       if (this.generation !== generation || this.child !== child) throw error
-      this.terminate((error as Error).message)
+      void this.terminate((error as Error).message)
       this.status = { state: 'failed', nodeVersion: info.node, error: (error as Error).message }
       throw error
     }
@@ -254,7 +276,7 @@ export class HostManager {
       let tail: Promise<void>
       do { tail = this.credentialsTail; await tail } while (tail !== this.credentialsTail)
     } catch (error) {
-      if (this.generation === generation && this.child === child) this.terminate((error as Error).message)
+      if (this.generation === generation && this.child === child) void this.terminate((error as Error).message)
       throw error
     }
     if (!this.ownsProcess(child, generation)) throw new Error('Host 启动已取消')
@@ -299,8 +321,7 @@ export class HostManager {
       if (apiKey === undefined) await this.send('credentials.remove', { providerId })
       else await this.send('credentials.set', { providerId, apiKey })
     })
-    this.credentialsTail = operation
-    void operation.catch(() => {})
+    this.credentialsTail = operation.catch(() => {})
     return operation.catch(cause => { throw new Error(`凭据已保存，应用到引擎失败: ${(cause as Error).message}`, { cause }) })
   }
 
@@ -315,8 +336,7 @@ export class HostManager {
       const current = this.opts.readMcpCredentials?.() ?? snapshot
       await this.send('mcp.secrets.sync', { oauthStates: current.oauthStates })
     })
-    this.credentialsTail = operation
-    void operation.catch(() => {})
+    this.credentialsTail = operation.catch(() => {})
     return operation.catch(cause => { throw new Error(`MCP 凭据已保存，应用到引擎失败: ${(cause as Error).message}`, { cause }) })
   }
 
@@ -347,27 +367,36 @@ export class HostManager {
     })
   }
 
-  /** 停止引擎（窗口关闭/版本守卫失败时调用）；幂等。 */
+  /** 停止引擎（窗口关闭/版本守卫失败时调用）；幂等。等到进程真正退出（含进程树兜底）才 resolve，退出前不丢孤儿。 */
   stop(): Promise<void> {
+    if (this.termination) return this.termination
     if (this.shutdownPromise) return this.shutdownPromise
-    if (this.closed) return Promise.resolve()
+    if (this.closed) return this.child === null ? Promise.resolve() : this.terminate(this.status.error)
     const child = this.child, generation = this.generation
     this.shutdownPromise = (async () => {
       this.manualStop = true
       try { await withTimeout(this.send('host.shutdown', {}), 8_000, () => '引擎退出超时') }
       catch (error) { console.error('[main] graceful shutdown:', (error as Error).message) }
-      if (this.child === child && this.generation === generation) this.terminate(null)
+      if (this.child === child && this.generation === generation) await this.terminate(null)
     })()
     return this.shutdownPromise
   }
 
-  /** 启动失败时保留原始原因，让并发 IPC 请求的拒绝信息能指回握手故障。 */
-  private terminate(error: string | null): void {
-    this.manualStop = true
-    this.child?.kill()
-    this.child = null
+  /** 启动失败时保留原始原因，让并发 IPC 请求的拒绝信息能指回握手故障；结束进程并等其退出。 */
+  private terminate(error: string | null): Promise<void> {
+    if (this.termination) return this.termination
+    this.manualStop = error === null
+    const child = this.child
     this.close(error)
     if (error !== null) this.status = { ...this.status, state: 'failed', error }
+    if (child === null) return Promise.resolve()
+    const ending = endProcess(child).finally(() => { if (this.termination === ending) this.termination = null })
+    this.termination = ending
+    void ending.catch(cause => {
+      console.error('[main] host termination failed:', (cause as Error).message)
+      this.status = { ...this.status, state: 'failed', error: error ?? (cause as Error).message }
+    })
+    return ending
   }
 
   /** 关停收尾：拒绝全部在途请求、落状态。幂等。 */
@@ -407,6 +436,10 @@ export class HostManager {
       return
     }
 
+    if (frame === null || typeof frame !== 'object' || Array.isArray(frame)) {
+      console.error('[main] host sent invalid response frame')
+      return
+    }
     const id = (frame as { id?: unknown }).id
     if (typeof id === 'number' && this.pending.has(id)) {
       const pending = this.pending.get(id)!
