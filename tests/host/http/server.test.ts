@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
+import { createConnection } from 'node:net'
 import { createCapabilityStore, createRootSecret, signToken } from '../../../src/host/http/auth'
 import { startHttpRpc, type FrameHandler, type HttpRpcServer } from '../../../src/host/http/server'
 import type { RpcResponse } from '../../../src/protocol'
@@ -301,7 +302,65 @@ function wsNextMessage(ws: WebSocket): Promise<string> {
   return new Promise((resolve) => ws.once('message', (data) => resolve((data as Buffer).toString())))
 }
 
+/** 原始请求目标不经客户端 URL 解析，才能覆盖服务端 upgrade 前的非法 URL 边界。 */
+function rawUpgrade(base: string, target: string): Promise<string> {
+  const url = new URL(base)
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: url.hostname, port: Number(url.port) })
+    let response = ''
+    socket.setEncoding('utf8')
+    socket.setTimeout(2000, () => socket.destroy(new Error('Upgrade 响应超时')))
+    socket.once('error', reject)
+    socket.on('data', (chunk: string) => { response += chunk })
+    socket.once('close', () => resolve(response))
+    socket.once('connect', () => {
+      socket.write(`GET ${target} HTTP/1.1\r\nHost: ${url.host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`)
+    })
+  })
+}
+
 describe('WS 门（2c）', () => {
+  it.each(['http://[', '//['])('畸形 Upgrade 目标 %s 在鉴权前返回 400，服务继续响应', async (target) => {
+    const handler = vi.fn(echoHandler)
+    const { base, token } = await start(handler)
+    expect(await rawUpgrade(base, target)).toMatch(/^HTTP\/1\.1 400 Bad Request\r\n/)
+    expect(handler).not.toHaveBeenCalled()
+    const ws = await wsOpen(`${base}/ws?token=${token('readonly')}`)
+    const reply = wsNextMessage(ws)
+    ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.list', params: {} }))
+    expect((JSON.parse(await reply) as RpcResponse).result).toEqual({ echo: 'session.list' })
+  })
+
+  it('响应序列化失败只关闭该 WS，后续连接仍能请求', async () => {
+    const { base, token } = await start(raw => {
+      const request = JSON.parse(raw) as { id: number }
+      return request.id === 1
+        ? Promise.resolve({ jsonrpc: '2.0', id: 1, result: { value: BigInt(1) } })
+        : echoHandler(raw)
+    })
+    const ws = await wsOpen(`${base}/ws?token=${token('readonly')}`)
+    const closed = new Promise<number>(resolve => ws.once('close', resolve))
+    ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.list', params: {} }))
+    expect(await closed).toBe(1011)
+    const next = await wsOpen(`${base}/ws?token=${token('readonly')}`)
+    const reply = wsNextMessage(next)
+    next.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'session.list', params: {} }))
+    expect((JSON.parse(await reply) as RpcResponse).result).toEqual({ echo: 'session.list' })
+  })
+
+  it('WS 业务错误保持原帧，连接可继续使用', async () => {
+    const { base, token } = await start(() => Promise.resolve({
+      jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'invalid params' }
+    }))
+    const ws = await wsOpen(`${base}/ws?token=${token('readonly')}`)
+    for (let index = 0; index < 2; index++) {
+      const reply = wsNextMessage(ws)
+      ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session.list', params: {} }))
+      expect((JSON.parse(await reply) as RpcResponse).error).toEqual({ code: -32602, message: 'invalid params' })
+    }
+    expect(ws.readyState).toBe(WebSocket.OPEN)
+  })
+
   it('单连接在途到上限后拒绝额外请求，断线不取消已受理工作', async () => {
     const releases: Array<() => void> = []
     const handler = vi.fn<FrameHandler>(raw => new Promise(resolve => {

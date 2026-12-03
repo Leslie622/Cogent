@@ -48,6 +48,11 @@ readonly/write/admin 是方法最低 scope，不是模型会话权限档。两�
 调用同一个 verifyToken/scopeAllows；不能抄两份看似相同的条件。
 WS 不能回 HTTP 403 时，用明确 JSON-RPC 错误帧表达越档。
 
+Upgrade 事件不经过 Hono 的异常边界，解析请求目标也属于入口校验：畸形 URL 要在鉴权前
+返回 400，不能让同步 TypeError 退出 Host。WS 回复的 Promise 必须连同序列化和发送一起收口；
+`then(success, failure)` 不能接住 success 内的异常。原始 TCP 畸形目标与不可序列化回复的回归
+分别验证两条边界，另保留普通业务错误帧及其他连接继续服务的正例。
+
 浏览器 WebSocket 构造器没有自定义 Authorization 头，query 或子协议字段是实际选择。
 依据：[WebSockets API](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API)、
 [Sec-WebSocket-Protocol](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-WebSocket-Protocol)。

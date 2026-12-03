@@ -163,7 +163,8 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
       client.terminate()
       return
     }
-    client.send(line)
+    // 写入故障属于连接边界；回收该消费者，不让异步发送错误影响其他连接。
+    client.send(line, error => { if (error) client.terminate() })
   }
 
   return new Promise((resolve) => {
@@ -197,7 +198,13 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     // 按 node:http 文档签名显式注参（upgrade 事件三参形状固定）
     server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
       if (closing || clients.size >= MAX_CLIENTS) { socket.destroy(); return }
-      const url = new URL(request.url ?? '/', 'http://localhost')
+      let url: URL
+      try { url = new URL(request.url ?? '/', 'http://localhost') }
+      catch {
+        // upgrade 不经过 Hono 异常边界；在鉴权前拒绝畸形目标并等拒绝帧写出后关 socket。
+        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy())
+        return
+      }
       if (url.pathname !== '/ws') {
         socket.destroy()
         return
@@ -237,9 +244,12 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
             return
           }
           pending++; inflight++
-          void handleFrame(raw).then(response => {
+          void Promise.resolve().then(() => handleFrame(raw)).then(response => {
             if (response) send(ws, JSON.stringify(response))
-          }, () => { ws.close(1011, 'request failed') }).finally(() => { pending--; inflight-- })
+          }).catch(() => {
+            // 同时收敛处理器、响应序列化与同步发送失败；业务错误帧仍按原样发送。
+            ws.close(1011, 'request failed')
+          }).finally(() => { pending--; inflight-- })
         })
         // error 后 ws 必发 close，双挂 delete 幂等（防御边界外的清理动作）
         ws.on('close', () => clients.delete(ws))
