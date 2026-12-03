@@ -1,5 +1,5 @@
 /** 在临时存储根中通过真实注册器验证提示音提交与设置字段归属。 */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -10,8 +10,16 @@ const mocks = vi.hoisted(() => ({
   userData: vi.fn(),
   pickFile: vi.fn(),
   protocolHandle: vi.fn(),
-  fetch: vi.fn()
+  fetch: vi.fn(),
+  failSettingsCommit: false
 }))
+vi.mock('node:fs', async original => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, renameSync: ((source, target) => {
+    if (mocks.failSettingsCommit && String(target).endsWith('settings.json')) throw new Error('settings commit denied')
+    return fs.renameSync(source, target)
+  }) as typeof fs.renameSync }
+})
 vi.mock('electron', () => ({
   app: { getPath: mocks.userData },
   ipcMain: { handle: (name: string, fn: (event: unknown, payload: unknown) => unknown) => mocks.handlers.set(name, fn) },
@@ -26,6 +34,7 @@ let root: string
 let previousRoot: string | undefined
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.failSettingsCommit = false
   mocks.handlers.clear()
   previousRoot = process.env.COGENT_HOME
   root = mkdtempSync(join(tmpdir(), 'cogent-notify-test-'))
@@ -75,13 +84,14 @@ it('同名文件重新选择换播放版本，失败保留当前音源，恢复�
   expect(protocolHandler(address(second)).ok).toBe(true)
   expect(protocolHandler(address(first)).status).toBe(404)
 
-  const blocked = join(root, 'settings.json.tmp')
-  mkdirSync(blocked)
-  await expect(invoke(IPC.soundPickFile, 'approval')).rejects.toThrow()
-  expect(() => invoke(IPC.soundClearFile, 'approval')).toThrow()
+  // 壳侧原子写使用随机临时名；在真实提交点注入故障，不依赖临时文件命名。
+  mocks.failSettingsCommit = true
+  await expect(invoke(IPC.soundPickFile, 'approval')).rejects.toThrow('settings commit denied')
+  expect(() => invoke(IPC.soundClearFile, 'approval')).toThrow('settings commit denied')
   expect(readSettingsFile().approvalSoundFile).toBe(second)
   expect(readdirSync(sounds)).toEqual([second])
-  rmSync(blocked, { recursive: true })
+  expect(readdirSync(root).filter(name => name.startsWith('settings.json.') && name.endsWith('.tmp'))).toEqual([])
+  mocks.failSettingsCommit = false
   expect(invoke(IPC.soundClearFile, 'approval')).toEqual({ ok: true })
   expect(readSettingsFile().approvalSoundFile).toBeUndefined()
   expect(readdirSync(sounds)).toEqual([])
