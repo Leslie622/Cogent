@@ -19,7 +19,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync
+  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync
 } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { loadSkillsFromDir } from '@earendil-works/pi-coding-agent'
@@ -175,6 +175,7 @@ export class PluginStore {
   private readonly installed: InstalledRecord[]
   /** 索引损坏时置 true：启动对账不得把未索引目录当孤儿清扫 */
   private indexCorrupt = false
+  private writes: Promise<void> = Promise.resolve()
 
   constructor(root: string, private readonly trust: McpTrustStore, private readonly options: PluginStoreOptions = {}) {
     this.cacheRoot = join(root, 'cache')
@@ -192,6 +193,13 @@ export class PluginStore {
   }
 
   subscribe(listener: PluginChangeListener): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  /** 安装绕过 RPC handler，因此写序列必须由持有索引的 store 自己维护。失败只交给本次调用，不阻断后续操作。 */
+  private mutate<T>(operation: () => T | Promise<T>): Promise<T> {
+    const current = this.writes.then(operation)
+    this.writes = current.then(() => {}, () => {})
+    return current
+  }
+  drain(): Promise<void> { return this.writes }
   private emit(reason: PluginChangeReason, pluginId?: string): void {
     const record = this.installed.find(item => item.pluginId === pluginId)
     try {
@@ -485,7 +493,8 @@ export class PluginStore {
   }
 
   /** 写盘成功后才发布：启停提交后通知监听者（技能清单/MCP 目录下一回合边界热刷新） */
-  setEnabled(params: PluginSetEnabledParams): void {
+  setEnabled(params: PluginSetEnabledParams): Promise<void> { return this.mutate(() => this.setEnabledNow(params)) }
+  private setEnabledNow(params: PluginSetEnabledParams): void {
     const pluginId = params.pluginId.trim()
     if (pluginId.length === 0) invalid(['plugins.setEnabled 需要 pluginId: string'])
     const cwd = params.scope === 'project' ? params.cwd : undefined
@@ -514,7 +523,8 @@ export class PluginStore {
   }
 
   /** 项目开发目录重扫（手动刷新）：清解析缓存后通知；若插件 mcp 定义引用文件已变，信任快照自然失效 */
-  refreshDevDir(): void {
+  refreshDevDir(): Promise<void> { return this.mutate(() => this.refreshDevDirNow()) }
+  private refreshDevDirNow(): void {
     this.parsed.clear()
     this.emit('refresh')
   }
@@ -529,7 +539,8 @@ export class PluginStore {
    * 事务安装（§4.3）：校验 → staging + contentSha256 → tx 日志 → rename 不可变版本目录 →
    * 原子提交 installed.json（唯一提交点，失败回滚）→ 删 tx（失败只记诊断）→ 排空旧版本。
    */
-  async install(sourcePath: string, signal?: AbortSignal): Promise<PluginInstallResult> {
+  install(sourcePath: string, signal?: AbortSignal): Promise<PluginInstallResult> { return this.mutate(() => this.installNow(sourcePath, signal)) }
+  private async installNow(sourcePath: string, signal?: AbortSignal): Promise<PluginInstallResult> {
     signal?.throwIfAborted()
     if (!isAbsolute(sourcePath) || !existsSync(sourcePath)) invalid([`安装源不存在：${sourcePath}`])
     const txId = randomUUID()
@@ -607,7 +618,10 @@ export class PluginStore {
       txFile = undefined
       this.invalidate(target)
       this.emit('install', pluginId)
-      if (previous !== undefined && previous.storageKey !== storageKey) void this.options.onDrain?.({ pluginId, oldStorageKey: previous.storageKey })
+      if (previous !== undefined && previous.storageKey !== storageKey) {
+        try { await this.options.onDrain?.({ pluginId, oldStorageKey: previous.storageKey }) }
+        catch (error) { process.stderr.write(`[plugins] 安装已提交，旧版本排空失败，保留旧缓存：${errorText(error)}\n`) }
+      }
       return {
         pluginId, storageKey, ...(record.version !== undefined && { version: record.version }),
         skills: built.skills.map((s) => s.name), mcpServers: built.mcpServers.map((s) => s.serverKey), diagnostics: built.diagnostics
@@ -621,7 +635,8 @@ export class PluginStore {
   }
 
   /** 卸载：拒绝 bundled；提交索引后排空再回收版本目录；data 默认保留 */
-  uninstall(params: PluginUninstallParams): void {
+  uninstall(params: PluginUninstallParams): Promise<void> { return this.mutate(() => this.uninstallNow(params)) }
+  private async uninstallNow(params: PluginUninstallParams): Promise<void> {
     const pluginId = params.pluginId.trim()
     if (pluginId.startsWith('bundled:')) invalid(['内置插件（bundled）不可卸载，可通过启停开关禁用'])
     const record = this.installed.find((item) => item.pluginId === pluginId)
@@ -630,22 +645,37 @@ export class PluginStore {
     writeMcpFileAtomically(this.indexFile, `${JSON.stringify({ version: 1, plugins: next } satisfies InstalledIndex, null, 2)}\n`)
     this.installed.splice(0, this.installed.length, ...next)
     const safeId = safePluginId(pluginId)
-    // 先拦截新调用并关闭旧版本连接，再回收目录；Windows 短暂占用留待下次启动对账
-    const drained = this.options.onDrain !== undefined ? this.options.onDrain({ pluginId }) : Promise.resolve()
-    void drained.catch(() => undefined).finally(() => {
-      try { rmSync(join(this.cacheRoot, safeId), { recursive: true, force: true }) }
-      catch (error) { process.stderr.write(`[plugins] 旧版本目录占用中，启动对账将重试：${errorText(error)}\n`) }
-      if (params.deleteData === true) rmSync(join(this.dataRoot, safeId), { recursive: true, force: true })
-    })
-    const { state } = readJsonState(this.userStateFile, checkUserState)
-    if (state.disabled.includes(pluginId)) {
-      writeMcpFileAtomically(this.userStateFile, `${JSON.stringify({ disabled: state.disabled.filter((id) => id !== pluginId) }, null, 2)}\n`)
-    }
+    try {
+      const { state } = readJsonState(this.userStateFile, checkUserState)
+      if (state.disabled.includes(pluginId)) {
+        writeMcpFileAtomically(this.userStateFile, `${JSON.stringify({ disabled: state.disabled.filter((id) => id !== pluginId) }, null, 2)}\n`)
+      }
+    } catch (error) { process.stderr.write(`[plugins] 卸载已提交，禁用状态清理失败：${errorText(error)}\n`) }
     this.emit('uninstall', pluginId)
+    // 索引先撤销可见性；排空及清理仍在同一写序列内，后续重装不能越过旧代 deleteData。
+    try { await this.options.onDrain?.({ pluginId, oldStorageKey: record.storageKey }) }
+    catch (error) {
+      process.stderr.write(`[plugins] 卸载已提交，连接排空失败，保留版本与数据：${errorText(error)}\n`)
+      return
+    }
+    try {
+      rmSync(join(this.cacheRoot, safeId, record.storageKey), { recursive: true, force: true })
+      // 只收回本次版本；空壳只做非递归 rmdir，不整删可能含其他版本的父目录。
+      if (existsSync(join(this.cacheRoot, safeId)) && readdirSync(join(this.cacheRoot, safeId)).length === 0) {
+        rmdirSync(join(this.cacheRoot, safeId))
+      }
+    } catch (error) { process.stderr.write(`[plugins] 旧版本目录占用中，启动对账将重试：${errorText(error)}\n`) }
+    if (params.deleteData === true) {
+      try { rmSync(join(this.dataRoot, safeId), { recursive: true, force: true }) }
+      catch (error) { process.stderr.write(`[plugins] 卸载已提交，数据目录清理失败：${errorText(error)}\n`) }
+    }
   }
 
   /** 插件来源 MCP 信任裁决：仅允许对当前为该项目登记的 dev 来源发起；写盘前二次实时核验摘要 */
-  decideTrust(params: PluginTrustDecideParams, projects: { get(id: string): { cwds: string[] } | undefined }): void {
+  decideTrust(params: PluginTrustDecideParams, projects: { get(id: string): { cwds: string[] } | undefined }): Promise<void> {
+    return this.mutate(() => this.decideTrustNow(params, projects))
+  }
+  private decideTrustNow(params: PluginTrustDecideParams, projects: { get(id: string): { cwds: string[] } | undefined }): void {
     if (params.projectId.trim() === '') invalid(['插件信任需要有效 projectId'])
     const project = projects.get(params.projectId)
     if (project === undefined) invalid(['项目不存在'])

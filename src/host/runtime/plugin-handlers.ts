@@ -44,36 +44,30 @@ function validateScope<T extends { cwd?: string; projectId?: string }>(value: T,
 }
 
 export function pluginHandlers(deps: { store: PluginStore; runtime: McpRuntimeManager; projects: ProjectRegistry }): Array<[string, (params: unknown) => unknown]> {
-  let writes: Promise<unknown> = Promise.resolve()
-  const mutate = <T>(operation: () => Promise<T>): Promise<T> => {
-    const current = writes.then(operation)
-    writes = current.then(() => undefined, () => undefined)
-    return current
-  }
   return [
     ['plugins.list', (value) => { const parsed = validateScope(parse(scope, value), deps.projects); return deps.store.list(parsed.cwd, parsed.projectId) }],
     ['plugins.read', (value) => { const parsed = validateScope(parse(scope.extend({ pluginId }), value), deps.projects); return deps.store.read(parsed.pluginId, parsed.cwd, parsed.projectId) }],
     // 提交落盘后刷新 MCP 连接池（插件投影随 McpConfigStore.resolve 活算），下一回合边界技能清单热刷新
-    ['plugins.setEnabled', (value) => mutate(async () => {
+    ['plugins.setEnabled', async (value) => {
       const parsed = parse(setEnabled, value)
       validateScope(parsed, deps.projects)
-      deps.store.setEnabled({ pluginId: parsed.pluginId, scope: parsed.scope, cwd: parsed.cwd, value: parsed.value })
+      await deps.store.setEnabled({ pluginId: parsed.pluginId, scope: parsed.scope, cwd: parsed.cwd, value: parsed.value })
       await deps.runtime.refresh()
       return { ok: true as const }
-    })],
-    ['plugins.uninstall', (value) => mutate(async () => {
+    }],
+    ['plugins.uninstall', async (value) => {
       const parsed = parse(uninstall, value)
-      deps.store.uninstall(parsed)
+      await deps.store.uninstall(parsed)
       await deps.runtime.refresh()
       return { ok: true as const }
-    })],
-    ['plugins.refreshDevDir', (value) => mutate(async () => { parse(scope, value); deps.store.refreshDevDir(); await deps.runtime.refresh(); return { ok: true as const } })],
-    ['plugins.trust.decide', (value) => mutate(async () => {
+    }],
+    ['plugins.refreshDevDir', async (value) => { parse(scope, value); await deps.store.refreshDevDir(); await deps.runtime.refresh(); return { ok: true as const } }],
+    ['plugins.trust.decide', async (value) => {
       const parsed = validateScope(parse(trust, value), deps.projects)
       if (parsed.cwd === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '插件信任需要项目工作目录')
-      deps.store.decideTrust({ projectId: parsed.projectId, cwd: parsed.cwd, pluginId: parsed.pluginId, snapshotSha256: parsed.snapshotSha256, decision: parsed.decision }, deps.projects)
+      await deps.store.decideTrust({ projectId: parsed.projectId, cwd: parsed.cwd, pluginId: parsed.pluginId, snapshotSha256: parsed.snapshotSha256, decision: parsed.decision }, deps.projects)
       await deps.runtime.refresh()
       return { ok: true as const }
-    })]
+    }]
   ]
 }

@@ -4,7 +4,7 @@
  * 索引损坏不误删）、两级启停、开发目录发现与同名先到先得、插件 MCP 投影与来源信任快照、
  * 技能根注入、卸载排空与 data 保留。
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -195,59 +195,117 @@ describe('PluginStore · 崩溃恢复对账', () => {
 })
 
 describe('PluginStore · 两级启停与卸载', () => {
+  it.each(['1.0.0', '2.0.0'])('卸载排空未完成时重装 %s 与启停排队，旧清理不删除新版本/新数据', async version => {
+    const home = newRoot('serial-home'), source = newRoot('serial-source')
+    let finish!: () => void, entered!: () => void
+    const draining = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { finish = resolve })
+    const store = new PluginStore(join(home, 'plugins'), new McpTrustStore(home), { onDrain: () => { entered(); return gate } })
+    makePlugin(source, 'serial', '1.0.0')
+    const first = await store.install(source)
+    const data = store.dataDirFor(first.pluginId)
+    mkdirSync(data, { recursive: true }); writeFileSync(join(data, 'old.txt'), 'old')
+    // 旧升级缓存故意保留，卸载不能整删父目录。
+    const unrelated = join(home, 'plugins', 'cache', 'local-serial', 'v-old-unrelated')
+    mkdirSync(unrelated)
+    const removed = store.uninstall({ pluginId: first.pluginId, deleteData: true })
+    await draining
+    expect(store.list().plugins).toEqual([])
+    makePlugin(source, 'serial', version)
+    const installed = store.install(source)
+    const enabled = store.setEnabled({ pluginId: first.pluginId, scope: 'user', value: 'disabled' })
+    const completed = vi.fn()
+    void installed.then(completed)
+    await Promise.resolve()
+    expect(completed).not.toHaveBeenCalled()
+    expect(existsSync(join(data, 'old.txt'))).toBe(true)
+    finish()
+    await removed
+    const next = await installed
+    await enabled
+    expect(existsSync(join(home, 'plugins', 'cache', 'local-serial', next.storageKey, 'plugin.json'))).toBe(true)
+    expect(existsSync(unrelated)).toBe(true)
+    expect(existsSync(data)).toBe(false)
+    mkdirSync(data, { recursive: true }); writeFileSync(join(data, 'new.txt'), 'new')
+    await store.drain()
+    expect(readFileSync(join(data, 'new.txt'), 'utf8')).toBe('new')
+    expect(store.list().plugins[0]).toMatchObject({ storageKey: next.storageKey, enabled: false })
+  })
+
+  it.each(['sync', 'async'] as const)('排空 %s 失败保留旧字节并记录诊断，后续写序列仍可继续', async kind => {
+    const home = newRoot('failed-drain'), source = newRoot('failed-source')
+    const log = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const store = new PluginStore(join(home, 'plugins'), new McpTrustStore(home), { onDrain: () => {
+      if (kind === 'sync') throw new Error('drain failed')
+      return Promise.reject(new Error('drain failed'))
+    } })
+    try {
+      makePlugin(source, 'keep', '1.0.0')
+      const previous = await store.install(source)
+      const data = store.dataDirFor(previous.pluginId)
+      mkdirSync(data, { recursive: true }); writeFileSync(join(data, 'keep.txt'), 'keep')
+      await store.uninstall({ pluginId: previous.pluginId, deleteData: true })
+      expect(store.list().plugins).toEqual([])
+      expect(existsSync(join(home, 'plugins', 'cache', 'local-keep', previous.storageKey))).toBe(true)
+      expect(readFileSync(join(data, 'keep.txt'), 'utf8')).toBe('keep')
+      expect(log.mock.calls.some(([text]) => String(text).includes('排空失败'))).toBe(true)
+      makePlugin(source, 'keep', '2.0.0')
+      expect((await store.install(source)).version).toBe('2.0.0')
+    } finally { log.mockRestore() }
+  })
   it('user 禁用 / 项目覆盖 / inherit 回落；写盘后才发布；不存在的 pluginId 拒绝', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'p'), 'p', '1.0.0')
     await store.install(join(root, 'p'))
     const events: string[] = []
     store.subscribe((reason, id) => events.push(`${reason}:${id ?? ''}`))
-    store.setEnabled({ pluginId: 'local:p', scope: 'user', value: 'disabled' })
+    await store.setEnabled({ pluginId: 'local:p', scope: 'user', value: 'disabled' })
     expect(JSON.parse(readFileSync(join(home, 'plugins', 'state.json'), 'utf8')) as { disabled: string[] }).toEqual({ disabled: ['local:p'] })
     expect(store.list().plugins[0]).toMatchObject({ enabled: false, userDisabled: true })
     expect(store.skillRoots([])).toEqual([])
     expect(store.mcpEntries().entries).toEqual([])
     const project = newRoot('project')
-    store.setEnabled({ pluginId: 'local:p', scope: 'project', cwd: project, value: 'enabled' })
+    await store.setEnabled({ pluginId: 'local:p', scope: 'project', cwd: project, value: 'enabled' })
     expect(JSON.parse(readFileSync(join(project, '.cogent', 'plugins.json'), 'utf8')) as { enabledById: Record<string, boolean> }).toEqual({ enabledById: { 'local:p': true } })
     expect(store.list(project).plugins[0]).toMatchObject({ enabled: true, userDisabled: true, override: true })
     expect(store.list().plugins[0].enabled).toBe(false)
-    store.setEnabled({ pluginId: 'local:p', scope: 'project', cwd: project, value: 'inherit' })
+    await store.setEnabled({ pluginId: 'local:p', scope: 'project', cwd: project, value: 'inherit' })
     expect(store.list(project).plugins[0].enabled).toBe(false)
     expect(store.list(project).plugins[0].override).toBeUndefined()
     expect(events).toEqual(['disabled:local:p', 'enabled:local:p', 'disabled:local:p'])
-    expect(() => store.setEnabled({ pluginId: 'local:nope', scope: 'user', value: 'disabled' })).toThrow('不存在')
-    expect(() => store.setEnabled({ pluginId: 'local:p', scope: 'user', value: 'inherit' })).toThrow('inherit')
+    await expect(store.setEnabled({ pluginId: 'local:nope', scope: 'user', value: 'disabled' })).rejects.toThrow('不存在')
+    await expect(store.setEnabled({ pluginId: 'local:p', scope: 'user', value: 'inherit' })).rejects.toThrow('inherit')
   })
 
   it('卸载：拒绝 bundled；排空后回收版本目录；data 默认保留、显式 deleteData 才清理；user 禁用名单同步清理', async () => {
     const { root, home, store, drains } = fixture()
     makePlugin(join(root, 'u'), 'u', '1.0.0')
-    await store.install(join(root, 'u'))
-    store.setEnabled({ pluginId: 'local:u', scope: 'user', value: 'disabled' })
+    const installed = await store.install(join(root, 'u'))
+    await store.setEnabled({ pluginId: 'local:u', scope: 'user', value: 'disabled' })
     mkdirSync(join(home, 'plugins', 'data', 'local-u'), { recursive: true })
-    expect(() => store.uninstall({ pluginId: 'bundled:x' })).toThrow('不可卸载')
-    expect(() => store.uninstall({ pluginId: 'dev:abcd:efgh:u' })).toThrow('不是已安装')
-    store.uninstall({ pluginId: 'local:u' })
-    expect(drains).toEqual([{ pluginId: 'local:u', oldStorageKey: undefined }])
+    await expect(store.uninstall({ pluginId: 'bundled:x' })).rejects.toThrow('不可卸载')
+    await expect(store.uninstall({ pluginId: 'dev:abcd:efgh:u' })).rejects.toThrow('不是已安装')
+    await store.uninstall({ pluginId: 'local:u' })
+    expect(drains).toEqual([{ pluginId: 'local:u', oldStorageKey: installed.storageKey }])
     expect(store.list().plugins).toEqual([])
     expect(JSON.parse(readFileSync(join(home, 'plugins', 'state.json'), 'utf8')) as { disabled: string[] }).toEqual({ disabled: [] })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(readdirSync(join(home, 'plugins', 'cache'))).toEqual([])
     expect(readdirSync(join(home, 'plugins', 'data'))).toEqual(['local-u'])
     await store.install(join(root, 'u'))
-    store.uninstall({ pluginId: 'local:u', deleteData: true })
+    await store.uninstall({ pluginId: 'local:u', deleteData: true })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(readdirSync(join(home, 'plugins', 'data'))).toEqual([])
   })
 })
 
 describe('PluginStore · 发现合并、开发目录与信任', () => {
-  it('同长度同时间戳改写定义仍撤销信任；二次复核变更从未写入 trust', () => {
+  it('同长度同时间戳改写定义仍撤销信任；二次复核变更从未写入 trust', async () => {
     const { home, store, trust } = fixture(), project = newRoot('fresh'), root = join(project, 'dev')
     makePlugin(root, 'fresh', '1.0.0'); writeJson(join(project, '.cogent', 'plugins.json'), { dirs: ['dev'] })
     const projects = { get: () => ({ cwds: [project] }) }
     const plugin = store.list(project, 'p').plugins[0], params = { projectId: 'p', cwd: project, pluginId: plugin.pluginId, snapshotSha256: plugin.pendingTrust!.snapshotSha256, decision: 'trust' as const }
-    store.decideTrust(params, projects)
+    await store.decideTrust(params, projects)
     const path = join(root, 'mcp.json'), original = readFileSync(path, 'utf8'), stats = statSync(path)
     writeFileSync(path, original.replace('node', 'ruby')); utimesSync(path, stats.atime, stats.mtime)
     expect(store.mcpEntries(project, 'p').entries[0].trusted).toBe(false)
@@ -259,7 +317,7 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
       if (++reads === 2) writeFileSync(path, original.replace('node', 'java'))
       return result
     })
-    expect(() => store.decideTrust({ ...params, snapshotSha256: latest.pendingTrust!.snapshotSha256 }, projects)).toThrow('审阅期间变更')
+    await expect(store.decideTrust({ ...params, snapshotSha256: latest.pendingTrust!.snapshotSha256 }, projects)).rejects.toThrow('审阅期间变更')
     expect(write).not.toHaveBeenCalled(); spy.mockRestore()
     expect(new McpTrustStore(home).isTrustedPlugin('p', plugin.pluginId, latest.pendingTrust!.snapshotSha256, 'fresh')).toBe(false)
   })
@@ -288,7 +346,7 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(bundledStore.list().plugins.map((p) => p.sourceKind)).toEqual(['bundled', 'local'])
   })
 
-  it('dev 来源 MCP 需项目信任：pendingTrust 带快照；裁决后受信；文件变更即失效；技能不受信任影响', () => {
+  it('dev 来源 MCP 需项目信任：pendingTrust 带快照；裁决后受信；文件变更即失效；技能不受信任影响', async () => {
     const { home, store } = fixture()
     const project = newRoot('project')
     makePlugin(join(project, 'dev-plugins', 'tool'), 'tool', '1.0.0')
@@ -304,9 +362,9 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(entries[0].plugin).toMatchObject({ pluginId: plugin.pluginId, serverKey: 'tool', isolation: 'global' })
     // 技能根照常注入（技能是只读文本，与 MCP 可执行定义的信任分离）
     expect(store.skillRoots([project]).map((s) => s.pluginId)).toEqual([plugin.pluginId])
-    expect(() => store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: plugin.pluginId, snapshotSha256: 'f'.repeat(64), decision: 'trust' }, projects)).toThrow('已变更')
-    expect(() => store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: 'local:nothing', snapshotSha256: 'f'.repeat(64), decision: 'trust' }, projects)).toThrow('不是该项目登记')
-    store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: plugin.pluginId, snapshotSha256: plugin.pendingTrust!.snapshotSha256, decision: 'trust' }, projects)
+    await expect(store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: plugin.pluginId, snapshotSha256: 'f'.repeat(64), decision: 'trust' }, projects)).rejects.toThrow('已变更')
+    await expect(store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: 'local:nothing', snapshotSha256: 'f'.repeat(64), decision: 'trust' }, projects)).rejects.toThrow('不是该项目登记')
+    await store.decideTrust({ projectId: 'proj-1', cwd: project, pluginId: plugin.pluginId, snapshotSha256: plugin.pendingTrust!.snapshotSha256, decision: 'trust' }, projects)
     expect(store.list(project, 'proj-1').plugins[0].pendingTrust).toBeUndefined()
     expect(store.mcpEntries(project, 'proj-1').entries[0].trusted).toBe(true)
     // 新信任账本实例可恢复（持久化）
@@ -357,7 +415,7 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(() => store.revealTarget('local:nope')).toThrow('不存在')
     const events: string[] = []
     store.subscribe((reason) => events.push(reason))
-    store.refreshDevDir()
+    await store.refreshDevDir()
     expect(events).toEqual(['refresh'])
     expect(installed.pluginId).toBe('local:r')
   })

@@ -337,6 +337,7 @@ async function main(): Promise<void> {
     stopping = true
     shutdownPromise = (async () => {
       await archiveExtractor.dispose()
+      await pluginStore.drain()
       try { await sessions.shutdown() }
       catch (error) { process.stderr.write(`[host] 退出清理: ${String(error)}\n`) }
       mcpApps.dispose('host-shutdown')
