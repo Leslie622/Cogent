@@ -63,11 +63,12 @@ interface StagedManifest {
 }
 interface OfficeAuditApi {
   findDeclarationLeaks: (nodeModulesDir: string) => string[]
+  parseGlibcRequirements: (readelfOutput: string, ceiling?: string) => { versions: string[]; exceeded: string[]; unknown: string[] }
   auditOfficeBundle: (resourcesDir: string, targetPlatformKey: string) => void
 }
 const { NOTICE_TEMPLATE, unresolvedNoticeProblems, loadShellSourceManifest, buildBundledSourcesManifest } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../scripts/toolchain/source-manifest.mjs')).href)) as SourceManifestApi
 const { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, isReleaseBuild, resolveComplianceBaseUrl, stageToolchainForPack, writeBundleSizeReport } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/release-staging.mjs')).href)) as ReleaseStagingApi
-const { findDeclarationLeaks, auditOfficeBundle } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/office-audit.mjs')).href)) as OfficeAuditApi
+const { findDeclarationLeaks, parseGlibcRequirements, auditOfficeBundle } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/office-audit.mjs')).href)) as OfficeAuditApi
 
 const repo = resolve(import.meta.dirname, '../..')
 const lockId = 'a'.repeat(64)
@@ -364,5 +365,25 @@ describe('分项体积账单与声明泄漏门禁', () => {
     rmSync(join(modules, '@earendil-works/pi-tui/dist'), { recursive: true })
     expect(findDeclarationLeaks(modules)).toEqual([])
     expect(findDeclarationLeaks(join(root, 'missing'))).toEqual([])
+  })
+
+  it('parseGlibcRequirements 放行两段与三段 <= 2.28 版本，拦截越界版本与未知标记', () => {
+    const ok = parseGlibcRequirements([
+      '  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 2',
+      '  0x0020:   Name: GLIBC_2.3.2  Flags: none  Version: 3',
+      '  0x0030:   Name: GLIBC_2.3.4  Flags: none  Version: 4',
+      '  0x0040:   Name: GLIBC_2.17  Flags: none  Version: 5',
+      '  0x0050:   Name: GLIBC_2.28  Flags: none  Version: 6'
+    ].join('\n'))
+    expect(ok).toEqual({ versions: ['2.2.5', '2.3.2', '2.3.4', '2.17', '2.28'], exceeded: [], unknown: [] })
+
+    const bad = parseGlibcRequirements([
+      '  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 2',
+      '  0x0020:   Name: GLIBC_2.28.1  Flags: none  Version: 3',
+      '  0x0030:   Name: GLIBC_2.34  Flags: none  Version: 4',
+      '  0x0040:   Name: GLIBC_PRIVATE  Flags: none  Version: 5'
+    ].join('\n'))
+    expect(bad.exceeded).toEqual(['GLIBC_2.28.1', 'GLIBC_2.34'])
+    expect(bad.unknown).toEqual(['GLIBC_PRIVATE'])
   })
 })

@@ -226,11 +226,28 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
   if (problems.length > 0) throw new Error(problems.join('\n'))
 }
 
+function compareVersionTuple(left, right) {
+  const a = left.split('.').map(Number), b = right.split('.').map(Number)
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0)
+    if (diff !== 0) return diff
+  }
+  return 0
+}
+
+/** 解析 `readelf -V` 中的 GLIBC 版本需求：兼容两段（GLIBC_2.28）与三段基线（GLIBC_2.2.5 / GLIBC_2.3.4）。 */
+export function parseGlibcRequirements(readelfOutput, ceiling = '2.28') {
+  const symbols = [...new Set([...String(readelfOutput).matchAll(/Name: (GLIBC_[A-Za-z0-9_.]+)/g)].map(match => match[1]))]
+  const versions = symbols.filter(name => /^GLIBC_\d+\.\d+(?:\.\d+)?$/.test(name)).map(name => name.slice(6))
+  const unknown = symbols.filter(name => !/^GLIBC_\d+\.\d+(?:\.\d+)?$/.test(name))
+  const exceeded = versions.filter(version => compareVersionTuple(version, ceiling) > 0).map(version => `GLIBC_${version}`)
+  return { versions, exceeded, unknown }
+}
+
 /** 在目标 Linux 机检查实际 ELF 的版本需求，Windows 上不伪造 ABI 验收。 */
 export function auditElfAbi(root, ceiling = '2.28') {
   if (process.platform !== 'linux') throw new Error('ELF ABI 门禁必须在 Linux 上运行')
   const rows = [], failures = []
-  const newer = version => { const a = version.split('.').map(Number), b = ceiling.split('.').map(Number); return a[0] > b[0] || a[0] === b[0] && a[1] > b[1] }
   const walk = directory => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const file = join(directory, entry.name)
@@ -241,11 +258,11 @@ export function auditElfAbi(root, ceiling = '2.28') {
       if (!magic.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) continue
       const probe = spawnSync('readelf', ['-V', file], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
       if (probe.status !== 0) throw new Error(`readelf 失败：${file}: ${probe.error ?? probe.stderr}`)
-      const symbols = [...new Set([...probe.stdout.matchAll(/Name: (GLIBC_[A-Za-z0-9_.]+)/g)].map(match => match[1]))]
-      const versions = symbols.filter(name => /^GLIBC_\d+\.\d+$/.test(name)).map(name => name.slice(6))
-      const unknown = symbols.filter(name => !/^GLIBC_\d+\.\d+$/.test(name))
-      rows.push({ file: relative(root, file), versions, unknown })
-      if (versions.some(newer) || unknown.length > 0) failures.push(relative(root, file))
+      const { versions, exceeded, unknown } = parseGlibcRequirements(probe.stdout, ceiling)
+      const rel = relative(root, file)
+      rows.push({ file: rel, versions, unknown })
+      const bad = [...exceeded, ...unknown]
+      if (bad.length > 0) failures.push(`${rel} (${bad.join(', ')})`)
     }
   }
   walk(root)
