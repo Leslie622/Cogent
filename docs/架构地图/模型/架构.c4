@@ -82,7 +82,7 @@ model {
         description '定位自带 Node 22 并拉起 Host，维护 stdio 管道与重启恢复。'
       }
       sandbox = component 'MCP Apps 沙箱' { technology '双 iframe · CSP · 专属协议' }
-      toolchains = component '托管工具链' { technology '固定哈希 · 离线归档 · 原子指针' }
+      toolchains = component '托管工具链' { technology '固定哈希 · 随包只读 · 身份校验' }
     }
   }
 
@@ -251,7 +251,7 @@ model {
       description '由 pi 内核在 message_end 追加；搜索与历史回查仅做只读解析。'
     }
     plugins = component '插件索引与缓存' { technology 'plugins/ · 单提交点' }
-    toolchains = component '工具链版本与附加区' { technology 'toolchains/<版本>/overlay/' }
+    toolchains = component 'Python 用户附加区' { technology 'runtime-overlay/<lockId>/' }
   }
 
   users = component '用户系统' {
@@ -272,15 +272,14 @@ model {
   desktop.main.ipc -[call]<-> desktop.main.credentials '凭据读写'
   desktop.main.ipc -[call]<-> desktop.main.hostManager '引擎代理与审批'
   desktop.main.ipc -[call]<-> desktop.main.sandbox '注册资源与撤销实例'
-  desktop.main.ipc -[call]-> desktop.main.toolchains '导入/导出/下载'
-  desktop.main.toolchains -[configuration]-> desktop.main.hostManager '固定活动版本'
+  desktop.main.toolchains -[configuration]-> desktop.main.hostManager '固定随包入口'
   desktop.main.hostManager -[call]<-> access.stdio 'IPC 转管道'
   desktop.preload.guest -[call]<-> access.network 'HTTP/WS + token'
 
   // 存储归属（单写者）
   desktop.main -[call]-> storageRoot.shellPrefs '原子写'
   desktop.main -[call]-> storageRoot.credentials 'safeStorage 写'
-  desktop.main -[call]-> storageRoot.toolchains '版本写'
+  desktop.main -[call]-> storageRoot.toolchains '旧附加区回收'
   host.services -[call]-> storageRoot.business '业务配置写'
   host.services -[call]-> storageRoot.sessions '单文档写'
   host.services -[call]-> storageRoot.outputs '字节与清单写'

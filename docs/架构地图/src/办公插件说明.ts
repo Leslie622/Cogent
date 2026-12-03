@@ -11,9 +11,9 @@ export const officeModules: Record<string, ModuleDetail> = {
     sources: [{ path: 'src/electron/main/sandbox-protocol.ts', symbol: 'McpAppsSandbox' }, { path: 'src/renderer/src/features/workspace/McpAppTab.tsx', symbol: 'AppBridge' }],
   },
   'desktop.main.toolchains': {
-    name: '托管工具链', kind: '固定哈希 · 离线归档 · 原子指针', icon: BlocksIcon, status: 'implemented',
-    summary: '管理经过文件集合与摘要校验的不可变版本，完整 Python 可从离线档或镜像启用。',
-    responsibilities: ['先校验并提交 current.json，再要求重启生效。', '当前 Host 保留旧版本，后续启动才回收不再引用的版本与附加区。'],
+    name: '托管工具链', kind: '固定哈希 · 随包只读 · 身份校验', icon: BlocksIcon, status: 'implemented',
+    summary: '定位安装包内按锁表交付的 Node/Python 工具链，向 Host 提供固定入口。',
+    responsibilities: ['读取 runtime.json 确认平台与 lockId，启动前定位资源。', '仅身份已知时回收旧附加区；未知身份保留，单项失败不阻断启动。'],
     boundary: '只设置 cogent-node/cogent-python 子进程解析，不劫持系统解释器和项目依赖。',
     sources: [{ path: 'src/node/runtime-toolchain.ts', symbol: 'RuntimeToolchainManager' }, { path: 'docs/模块/办公运行时.md', symbol: '工具链发布与生效' }],
   },
@@ -45,9 +45,9 @@ export const officeModules: Record<string, ModuleDetail> = {
     sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
   },
   'storageRoot.toolchains': {
-    name: '工具链版本与附加区', kind: 'toolchains/<版本>/overlay/', icon: DatabaseIcon, status: 'implemented',
-    summary: 'Main 发布版本指针，专用 Python 使用当前最终版本路径现场创建的 venv。',
-    responsibilities: ['核心版本不变，升级获得空附加区；旧 Host 结束后延迟回收。'], boundary: '不同版本的依赖不自动互相迁移。',
+    name: 'Python 用户附加区', kind: 'runtime-overlay/<lockId>/', icon: DatabaseIcon, status: 'implemented',
+    summary: '核心工具链随包只读；专用 Python 仅在需要扩展时初始化用户 venv。',
+    responsibilities: ['同 lockId 换安装路径保留扩展包并重定位。', 'Main 启动时按已确认身份清理旧区。'], boundary: '不同 lockId 的依赖不自动迁移；无运行时或坏清单时不删除附加区。',
     sources: [{ path: 'src/node/runtime-toolchain.ts', symbol: 'pruneInactive' }],
   },
 }
@@ -57,12 +57,8 @@ export const officeEdges: Record<string, EdgeDetail> = {
     title: '注册资源与撤销实例', kind: '专属 IPC', contract: 'Main 校验当前文档与实例归属后登记/撤销随机协议资源。',
     rules: ['重载和 Host 失联清理资源。'], sources: [{ path: 'src/electron/main/ipc/mcp-apps.ts', symbol: 'registerMcpAppsIpc' }],
   },
-  'desktop.main.ipc>desktop.main.toolchains': {
-    title: '导入/导出/下载', kind: '可信壳入口', contract: '原生选择器产生归档路径；下载必须为 HTTPS 且带已核实的摘要。',
-    rules: ['同一时间只运行一个工具链操作。'], sources: [{ path: 'src/electron/main/ipc/runtime-toolchain.ts', symbol: 'registerRuntimeToolchainIpc' }],
-  },
   'desktop.main.toolchains>desktop.main.hostManager': {
-    title: '固定活动版本', kind: '启动配置', contract: 'Host 启动环境取得当前 activeRoot，升级只改变下一次启动选择。',
+    title: '固定随包入口', kind: '启动配置', contract: 'Host 启动环境取得随包 activeRoot、办公 worker 与字体位置。',
     rules: ['不改写运行中的 Host 解释器路径。'], sources: [{ path: 'src/electron/main/index.ts', symbol: 'resolveHostToolchainEnv' }],
   },
   'host.services.plugins>host.services.configuration': {
@@ -78,8 +74,8 @@ export const officeEdges: Record<string, EdgeDetail> = {
     rules: ['原件与交付快照只读。'], sources: [{ path: 'src/host/runtime/file-views/lease-bridge.ts', symbol: 'FileLeaseBridge' }],
   },
   'desktop.main>storageRoot.toolchains': {
-    title: '版本发布与延迟清理', kind: 'Main 单写版本', contract: '校验全部文件后原子发布 current.json，保护活动 Host 引用版本。',
-    rules: ['旧 overlay 在后续启动回收。'], sources: [{ path: 'src/node/runtime-toolchain.ts', symbol: 'RuntimeToolchainManager' }],
+    title: '旧附加区回收', kind: '启动清理', contract: 'Main 仅在取得有效 activeLockId 后尝试回收旧 overlay 与旧版 toolchains 缓存。',
+    rules: ['未知身份保留全部用户区，删除失败留诊断并继续。'], sources: [{ path: 'src/node/runtime-toolchain.ts', symbol: 'pruneInactive' }],
   },
   'host.services>storageRoot.plugins': {
     title: '索引与版本缓存写', kind: 'Host 单写', contract: 'installed.json 是提交点，事务日志清理失败不回滚已提交版本。',
