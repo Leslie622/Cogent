@@ -107,7 +107,7 @@ import { fileViewHandlers } from './runtime/file-views/handlers'
 import { outputHandlers } from './runtime/outputs/handlers'
 import { changeHandlers } from './runtime/changes/handlers'
 import { fileHandlers } from './runtime/files/handlers'
-import { prepareDirectoryReferences } from './runtime/directory-references'
+import { isDirectoryRef } from '../shared/attachments'
 
 /**
  * 存储根：第一方数据唯一根（见 docs/模块/工作区与项目.md）。
@@ -594,6 +594,7 @@ async function main(): Promise<void> {
       attachmentIds: unknown
       inputId: unknown
       directories: unknown
+      draftId: unknown
       skills: unknown
       command: unknown
     }>
@@ -651,7 +652,9 @@ async function main(): Promise<void> {
       }
       command = { name: 'init' }
     }
-    const directories = p.directories === undefined ? [] : prepareDirectoryReferences(p.directories)
+    if (p.draftId !== undefined && (typeof p.draftId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(p.draftId))) throw new Error('draftId 不合法')
+    if (p.directories !== undefined && (!Array.isArray(p.directories) || !p.directories.every(isDirectoryRef))) throw new Error('文件夹引用不合法')
+    const directories = p.directories ?? []
     const mcpRefs = parseMcpReferences(p)
     if (
       p.text.trim().length === 0 &&
@@ -662,7 +665,7 @@ async function main(): Promise<void> {
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
     }
-    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts)
+    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts, p.draftId)
     return { accepted: true as const, ...run }
   }
 
@@ -1083,7 +1086,7 @@ async function main(): Promise<void> {
     ...fileViewHandlers(fileViews),
     ...outputHandlers(sessions.outputs, files, (sessionId) => { sessions.fileContext(sessionId) }),
     ...changeHandlers(sessions.changes, (sessionId) => { sessions.fileContext(sessionId) }),
-    ...attachmentHandlers(sessions.attachments, new AttachmentConfig(STORAGE_ROOT)),
+    ...attachmentHandlers(sessions.attachments, new AttachmentConfig(STORAGE_ROOT, sessions.directoryGrants)),
     ['session.list', () => sessions.list()],
     ['session.search', handleSessionSearch],
     ['session.search.rebuild', () => sessions.searchService.rebuild()],

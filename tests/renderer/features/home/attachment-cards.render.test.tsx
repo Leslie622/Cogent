@@ -20,9 +20,9 @@ afterEach(() => { cleanup(); window.cogent = previous })
 
 describe('附件图片布局', () => {
   it('目录卡显示文件夹与路径，无大小/另存，纯目录消息不会落空白气泡', async () => {
-    const directory: DirectoryRef = { kind: 'directory', name: '资料.png', path: 'C:/资料.png' }
+    const directory: DirectoryRef = { kind: 'directory', name: '资料.png', path: 'C:/资料.png', id: image.id, owner: { kind: 'session', sessionId: 's', turnId: 't' } }
     request.mockResolvedValue(directory)
-    const openPath = vi.fn().mockResolvedValue(null); window.cogent.openPath = openPath
+    const openPath = vi.fn().mockResolvedValue(null); window.cogent.openAttachmentDirectory = openPath
     const { container } = render(<MessageRow message={{ id: 'dir-u', role: 'user', content: '', timestamp: 1, directories: [directory] }} />)
     expect(screen.getByText(directory.name)).toBeInTheDocument()
     expect(screen.getByText(directory.path)).toBeInTheDocument()
@@ -30,7 +30,7 @@ describe('附件图片布局', () => {
     expect(container.querySelector('[data-slot=bubble]')).toBeNull()
     expect(screen.queryByText('0 B')).not.toBeInTheDocument()
     expect(screen.queryByRole('button',{name:/另存/})).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button',{name:'打开文件夹 资料.png'})); await waitFor(() => expect(openPath).toHaveBeenCalledWith(directory.path))
+    fireEvent.click(screen.getByRole('button',{name:'打开文件夹 资料.png'})); await waitFor(() => expect(openPath).toHaveBeenCalledWith(directory.id, directory.owner))
   })
   it('未添加反馈能展开看到每个文件及原因，清除只处理提示', async () => {
     const clear = vi.fn()

@@ -292,7 +292,7 @@ function ChatComposer({
   const reportError = (error: unknown): void => {
     useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, error: unwrapIpcError(error) } } }))
   }
-  const add = (files: Array<File | string>): void => useAttachmentStore.getState().add(draftId, files)
+  const add = (files: import('@shared/attachments').AttachmentSource[]): void => useAttachmentStore.getState().add(draftId, files)
   const projects = useProjectStore((s) => s.projects)
   const sessions = useChatStore((s) => s.sessions)
   const { scrollToEnd } = useMessageScroller()
@@ -391,7 +391,8 @@ function ChatComposer({
           prepared.skills,
           prepared.command,
           prepared.mcpResources,
-          prepared.mcpPrompts
+          prepared.mcpPrompts,
+          draftId
         )
         if (acceptedSessionId === false) return
         const consumed = useAttachmentStore.getState().consume(draftId, draft, token)
@@ -476,7 +477,7 @@ function ChatComposer({
               定调，曾 gap-2 偏松）；分隔线自身 mx 已归零由本 gap 接管间距 */}
           <InputGroupAddon align="block-end" ref={toolSlide.containerRef} className={cn(toolSlide.containerClassName, 'composer-toolbar gap-1 p-2')}>
             {toolSlide.pill}
-            <AttachmentMenu disabled={!draft.loaded} onAdd={add} onError={reportError} />
+            <AttachmentMenu draftId={draftId} disabled={!draft.loaded} onAdd={add} onError={reportError} />
             {/* 权限模式菜单（三档单选 + 顶部计划开关项）+ 计划开关外置 chip
                 （正交开关 v3：chip 常显开关态，菜单项等价入口，两处同源同步） */}
             <PermissionMenu session={session} />

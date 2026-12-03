@@ -63,7 +63,7 @@ export function StorageSection() {
 
   /** 打开存储根（资源管理器）；失败错误串就地呈现，不抛 */
   const openRoot = async (): Promise<void> => {
-    const failure = await window.cogent.openPath(usage.root)
+    const failure = await window.cogent.openPath({ kind: 'storage' })
     if (failure !== null) setError(failure)
   }
 

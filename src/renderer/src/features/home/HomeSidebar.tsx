@@ -321,7 +321,7 @@ const ProjectRow = memo(function ProjectRow({
       onClick: () => {
         const project = useProjectStore.getState().projects.find((p) => p.id === projectId)
         if (project !== undefined) {
-          void window.cogent.openPath(project.cwds[0]).then((error) => {
+          void window.cogent.openPath({ kind: 'project', projectId: project.id, rootIndex: 0 }).then((error) => {
             if (error !== null) console.error(`打开项目目录失败：${error}`)
           })
         }

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { MCP_IPC, type McpShellApi } from '../../shared/mcp-ipc'
 import type { FileActionRequest } from '../../shared/files'
+import type { AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from '../../shared/attachments'
 import { FILE_VIEWS_CHANNEL, type FileViewMethods } from '../../shared/file-views'
 import { BROWSER_CHANNEL, type BrowserMethods, type BrowserEvent } from '../../shared/browser'
 import {
@@ -13,7 +14,8 @@ import {
   type RendererSettingsPatch,
   type SettingsFile,
   type StorageUsageResult,
-  type WindowCloseAnswer
+  type WindowCloseAnswer,
+  type DirectoryOpenTarget
 } from '../../shared/ipc'
 import type {
   CustomProviderDef,
@@ -50,9 +52,17 @@ const api = {
   },
   fileAction: (request: FileActionRequest): Promise<{ canceled: boolean }> => ipcRenderer.invoke(IPC.filesAction, request),
   configureFileEditor: (): Promise<{ canceled: boolean }> => ipcRenderer.invoke(IPC.filesConfigureEditor),
-  filePath: (file: File): string => webUtils.getPathForFile(file),
-  pickAttachments: (): Promise<string[]> => ipcRenderer.invoke(IPC.attachmentsPick),
-  clipboardFiles: (): Promise<string[]> => ipcRenderer.invoke(IPC.attachmentsClipboard),
+  pickAttachments: (draftId: string): Promise<NativeAttachmentSelection[]> => ipcRenderer.invoke(IPC.attachmentsPick, draftId),
+  pickAttachmentDirectory: (draftId: string): Promise<NativeAttachmentSelection[]> => ipcRenderer.invoke(IPC.attachmentsPickDirectory, draftId),
+  clipboardFiles: (draftId: string): Promise<NativeAttachmentSelection[]> => ipcRenderer.invoke(IPC.attachmentsClipboard, draftId),
+  attachmentFromFile: (draftId: string, file: File): Promise<NativeAttachmentSelection | null> => {
+    // 原生 API 校验真实 File；不能把 renderer 自报字符串当成拖入/粘贴来源。
+    const path = webUtils.getPathForFile(file)
+    return path === '' ? Promise.resolve(null) : ipcRenderer.invoke(IPC.attachmentsFromFile, { draftId, path })
+  },
+  importAttachmentSelection: (draftId: string, selectionId: string, operationId: string): Promise<AttachmentRef> => ipcRenderer.invoke(IPC.attachmentsImportSelection, { draftId, selectionId, operationId }),
+  releaseAttachmentSelection: (draftId: string, selectionId: string): Promise<void> => ipcRenderer.invoke(IPC.attachmentsReleaseSelection, { draftId, selectionId }),
+  openAttachmentDirectory: (id: string, owner: DirectoryOwner): Promise<string | null> => ipcRenderer.invoke(IPC.attachmentsOpenDirectory, { id, owner }),
   attachmentPreview: (id: string, thumbnail: boolean): Promise<string> => ipcRenderer.invoke(IPC.attachmentsPreview, { id, thumbnail }),
   attachmentAction: (id: string, action: 'reveal' | 'save'): Promise<void> => ipcRenderer.invoke(IPC.attachmentsAction, { id, action }),
   /** 选择本地目录或 .zip 导入技能（主进程弹窗选源后直调 Host） */
@@ -186,7 +196,7 @@ const api = {
   pickDirectory: (): Promise<string | null> => ipcRenderer.invoke(IPC.workspacePickDirectory),
 
   /** 系统默认程序打开路径/目录（目录 = 资源管理器）；成功 null，失败错误串 */
-  openPath: (path: string): Promise<string | null> => ipcRenderer.invoke(IPC.shellOpenPath, path),
+  openPath: (target: DirectoryOpenTarget): Promise<string | null> => ipcRenderer.invoke(IPC.shellOpenPath, target),
 
   /** 窗口控制（自绘 header 专用，白名单动作） */
   minimizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.windowMinimize),

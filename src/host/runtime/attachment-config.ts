@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ATTACHMENT_LIMITS, isDirectoryRef, type DirectoryRef, type AttachmentMethods, type MediaBindings } from '../../shared/attachments'
 import type { AttachmentService } from './attachments'
+import { DirectoryGrants } from './directory-grants'
 
 export function validateMediaBindings(value: unknown): asserts value is MediaBindings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('媒体绑定必须是对象')
@@ -28,7 +29,7 @@ export function validateMediaBindings(value: unknown): asserts value is MediaBin
 
 export class AttachmentConfig {
   private directory: string
-  constructor(root: string) { this.directory = join(root, 'attachments', 'v1'); mkdirSync(join(this.directory, 'drafts'), { recursive: true }) }
+  constructor(root: string, readonly directories = new DirectoryGrants(root)) { this.directory = join(root, 'attachments', 'v1'); mkdirSync(join(this.directory, 'drafts'), { recursive: true }) }
   private draftPath(id: string): string {
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('草稿 id 不合法')
     return join(this.directory, 'drafts', `${id}.json`)
@@ -37,13 +38,20 @@ export class AttachmentConfig {
     const temp = `${path}.${randomUUID()}.tmp`
     writeFileSync(temp, JSON.stringify(data)); renameSync(temp, path)
   }
-  readDraft(id: string): { id: string; text: string; attachmentIds: string[]; directories?: DirectoryRef[] } {
+  readDraft(id: string, includePending = true): { id: string; text: string; attachmentIds: string[]; directories?: DirectoryRef[] } {
     const path = this.draftPath(id)
-    if (!existsSync(path)) return { id, text: '', attachmentIds: [] }
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    const draft = raw as { version?: number; id?: string; text?: unknown; attachmentIds?: unknown; directories?: unknown }
-    if (draft.version !== 1 || draft.id !== id) throw new Error('草稿版本或身份不合法')
-    return this.validateDraft(draft)
+    let draft: ReturnType<AttachmentConfig['validateDraft']> = { id, text: '', attachmentIds: [] }
+    if (existsSync(path)) {
+      const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
+      const stored = raw as { version?: number; id?: string; text?: unknown; attachmentIds?: unknown; directories?: unknown }
+      if (stored.version !== 1 || stored.id !== id) throw new Error('草稿版本或身份不合法')
+      draft = this.validateDraft(stored)
+    }
+    const directories = this.directories.restore({ kind: 'draft', draftId: id }, draft.directories ?? [])
+    if (includePending) for (const pending of this.directories.pending(id)) {
+      if (!directories.some(ref => ref.id === pending.id)) directories.push(pending)
+    }
+    return { ...draft, ...(directories.length > 0 || draft.directories !== undefined ? { directories } : {}) }
   }
   validateDraft(value: unknown): { id: string; text: string; attachmentIds: string[]; directories?: DirectoryRef[] } {
     const p = value as { id?: unknown; text?: unknown; attachmentIds?: unknown; directories?: unknown }
@@ -57,7 +65,11 @@ export class AttachmentConfig {
   }
   saveDraft(value: unknown): void {
     const draft = this.validateDraft(value)
-    this.write(this.draftPath(draft.id), { version: 1, ...draft })
+    const previous = this.readDraft(draft.id, false)
+    const directories = this.directories.prepare(draft.id, draft.directories ?? [])
+    this.write(this.draftPath(draft.id), { version: 1, ...draft, ...(draft.directories !== undefined && { directories }) })
+    this.directories.acknowledge(draft.id, directories)
+    for (const ref of previous.directories ?? []) if (ref.id !== undefined && !directories.some(current => current.id === ref.id)) this.directories.release(ref.id, draft.id)
   }
   references(id: string): boolean {
     return readdirSync(join(this.directory, 'drafts')).filter((name) => name.endsWith('.json'))
@@ -88,6 +100,20 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
       const p = object(raw); const path = string(p, 'path')
       return service.importPathOperation(p.operationId === undefined ? randomUUID() : string(p, 'operationId'), path)
     }],
+    ['attachments.registerDirectory', (raw) => {
+      const p = object(raw); return config.directories.register(string(p, 'draftId'), string(p, 'path'), p.expectedRealPath === undefined ? undefined : string(p, 'expectedRealPath'))
+    }],
+    ['attachments.directory', (raw) => {
+      const p = object(raw)
+      return config.directories.resolve(string(p, 'id'), p.owner as import('../../shared/attachments').DirectoryOwner)
+    }],
+    ['attachments.directoryTarget', (raw) => {
+      const p = object(raw)
+      return { path: config.directories.target(string(p, 'id'), p.owner as import('../../shared/attachments').DirectoryOwner) }
+    }],
+    ['attachments.releaseDirectory', (raw) => {
+      const p = object(raw); config.directories.release(string(p, 'id'), string(p, 'draftId')); return { ok: true }
+    }],
     ['attachments.begin', (raw) => {
       const p = object(raw)
       if (typeof p.size !== 'number') throw new Error('附件 size 必须为数字')
@@ -105,7 +131,8 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
     ['attachments.draft', (raw) => {
       const d = config.readDraft(string(object(raw), 'id'))
       return { id: d.id, text: d.text, attachments: d.attachmentIds.map((id) => service.get(id)),
-        ...(d.directories !== undefined && { directories: d.directories }) }
+        ...(d.directories !== undefined && { directories: d.directories }),
+        pendingDirectories: config.directories.pending(d.id) }
     }],
     ['attachments.saveDraft', (raw) => {
       const d = config.validateDraft(raw); d.attachmentIds.forEach((id) => service.get(id))

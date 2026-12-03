@@ -150,7 +150,9 @@ it('首次发送导入 v1 时，目录附件、回合和直播来源只绑定本
 
     restored = startEngine(home)
     await initEngine(restored, { client: 'v1-import-test', providers: [{ id: 'custom/mock', name: 'mock', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['mock'] }] })
-    const submitted = await restored.send('agent.submit', { sessionId, text: newText, model: 'mock', provider: 'custom/mock', inputId, directories: [directory] })
+    const selected = await restored.send<import('../../src/shared/attachments').DirectoryRef>('attachments.registerDirectory', { draftId: 'v1-current-draft', path: directory.path })
+    expect(selected.error).toBeUndefined()
+    const submitted = await restored.send('agent.submit', { sessionId, text: newText, model: 'mock', provider: 'custom/mock', inputId, draftId: 'v1-current-draft', directories: [selected.result!] })
     expect(submitted.error).toBeUndefined()
     await restored.waitEvent('run.completed', (params) => params.sessionId === sessionId)
 
@@ -159,7 +161,7 @@ it('首次发送导入 v1 时，目录附件、回合和直播来源只绑定本
     expect(users.map((message) => message.content)).toEqual([oldText, newText])
     expect(users[0].fileContext).toBeUndefined()
     expect(users[0].directories).toBeUndefined()
-    expect(users[1]).toMatchObject({ turnId: inputId, directories: [directory], fileContext: { turnId: inputId } })
+    expect(users[1]).toMatchObject({ turnId: inputId, directories: [{ ...directory, id: selected.result!.id, owner: { kind: 'session', sessionId, turnId: inputId } }], fileContext: { turnId: inputId } })
     const liveSources = restored.events.filter((event) => event.method === 'message.source' &&
       event.params.sessionId === sessionId && event.params.role === 'user')
     expect(liveSources.map((event) => event.params.sourceId)).toEqual([users[1].sources![0].id])

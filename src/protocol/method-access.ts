@@ -118,8 +118,12 @@ export const METHOD_ACCESS = {
   'mcpApps.pageTool.respond': { rendererAllowed: false },
 
   // ———— 附件（仅壳内） ————
-  'attachments.describe': { rendererAllowed: true },
-  'attachments.importPath': { rendererAllowed: true },
+  'attachments.describe': { rendererAllowed: false },
+  'attachments.importPath': { rendererAllowed: false },
+  'attachments.registerDirectory': { rendererAllowed: false },
+  'attachments.directory': { rendererAllowed: true },
+  'attachments.directoryTarget': { rendererAllowed: false },
+  'attachments.releaseDirectory': { rendererAllowed: true },
   'attachments.begin': { rendererAllowed: true },
   'attachments.chunk': { rendererAllowed: true },
   'attachments.finish': { rendererAllowed: true },

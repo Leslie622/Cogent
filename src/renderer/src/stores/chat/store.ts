@@ -324,7 +324,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
   },
 
-  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = []) => {
+  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = [], draftId) => {
     // 会话物化条件：**新聊天视图态优先于 activeSessionId**。
     // startNewChat 只翻视图态不清 activeSessionId —— 只看 id 会把"新聊天"里的
     // 首条消息落进残留的旧会话（权限暂存位随之被绕过：新聊天切自主，发消息后
@@ -383,11 +383,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
         provider,
         ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
         inputId: userMessage.id,
+        ...(draftId !== undefined && { draftId }),
         ...(directories.length > 0 && { directories }),
         ...(skills.length > 0 && { skills }),
         ...(command !== undefined && { command }),
         ...(mcpResources.length > 0 && { mcpResources }),
         ...(mcpPrompts.length > 0 && { mcpPrompts })
+      })
+      if (directories.length > 0) set(state => {
+        const bucket = state.bySession[sessionId]
+        if (bucket === undefined || !bucket.messages.some(message => message.id === userMessage.id)) return state
+        return patchBucket(state, sessionId, current => ({ ...current,
+          messages: current.messages.map(message => message.id === userMessage.id ? { ...message,
+            directories: directories.map(ref => ({ ...ref, owner: { kind: 'session' as const, sessionId, turnId: userMessage.id } })) } : message)
+        }))
       })
       return sessionId
     } catch (error) {

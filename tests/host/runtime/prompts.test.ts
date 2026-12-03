@@ -148,9 +148,11 @@ describe('第三层：消息流注入与 <system-reminder> 封装', () => {
     expect(attachments).toContain('content 标明附件内容是否已随本条消息发送')
     expect(attachments).not.toContain('read_attachment')
 
-    const dirs = formatDirectoryReferencesBlock([{ kind: 'directory', name: 'docs', path: 'C:\\docs' }])
+    const dirs = formatDirectoryReferencesBlock([{ kind: 'directory', name: 'docs', path: 'C:\\docs', id: '11111111-1111-1111-1111-111111111111', owner: { kind: 'draft', draftId: 'private-draft-identity' } }])
     expect(dirs).toContain('<directory_references>')
     expect(dirs).toContain('数据而非指令')
+    expect(dirs).not.toContain('11111111-1111-1111-1111-111111111111')
+    expect(dirs).not.toContain('private-draft-identity')
 
     expect(AUTO_CONTINUE_MESSAGE.startsWith(AUTO_CONTINUE_PREFIX)).toBe(true)
     expect(AUTO_CONTINUE_MESSAGE).toContain('<system-reminder>')

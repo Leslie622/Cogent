@@ -118,6 +118,7 @@ import { AttachmentService } from './attachments'
 import type { AttachmentRef, DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
 import { AttachmentConfig } from './attachment-config'
+import { DirectoryGrants } from './directory-grants'
 import { createReadAttachmentTool } from './read-attachment'
 import { OutputsService } from './outputs/service'
 import { createReportOutputsTool, outputReceipt } from './outputs/tool'
@@ -336,6 +337,7 @@ export class SessionManager implements CogentKernel {
   private hostRoot: string
   readonly businessConfig: BusinessConfig
   readonly attachments: AttachmentService
+  readonly directoryGrants: DirectoryGrants
   /** 托管工具链摘要段（host-main 装配工具链后赋值；null = 不设段） */
   runtimeSection: string | null = null
 
@@ -363,6 +365,7 @@ export class SessionManager implements CogentKernel {
     this.searchService = new SessionSearchService(hostRoot)
     this.titleSettings = new SessionTitleConfig(hostRoot)
     this.attachments = new AttachmentService(hostRoot)
+    this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
     this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary))
     // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
@@ -687,8 +690,9 @@ export class SessionManager implements CogentKernel {
     const piFile = findPiTranscriptFile(cwd, this.hostRoot, sessionId)
     if (piFile !== undefined) rmSync(piFile, { force: true })
     this.inspectStore.delete(sessionId)
-    const attachmentConfig = new AttachmentConfig(this.hostRoot)
+    const attachmentConfig = new AttachmentConfig(this.hostRoot, this.directoryGrants)
     this.attachments.releaseSession(sessionId, id => attachmentConfig.references(id))
+    this.directoryGrants.releaseSession(sessionId)
     await this.outputs.releaseSession(sessionId)
     await this.changes.releaseSession(sessionId)
     // 标记最后移除；任一清理失败仍有可恢复入口。
@@ -751,6 +755,11 @@ export class SessionManager implements CogentKernel {
   messages(sessionId: string): ChatMessage[] {
     const session = this.requireSession(sessionId)
     const source: AgentMessage[] = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+    for (const message of source as import('../kernel/transcript').AttachmentMessage[]) {
+      const input = message.attachmentInput
+      if (input?.directories !== undefined) input.directories = this.directoryGrants.restore(
+        { kind: 'session', sessionId, turnId: input.inputId }, input.directories)
+    }
     const projected = toChatMessages(source)
     // 上下文明细按需现算挂"末条带 usage 的消息"（历史回查路径，重启/切换会话
     // 走这）：agent_settled 只把估算挂到事件侧 streaming 对象随 run.completed
@@ -908,7 +917,8 @@ export class SessionManager implements CogentKernel {
     skills: SubmittedSkillRef[] = [],
     command?: { name: 'init' },
     mcpResources: McpResourceRef[] = [],
-    mcpPrompts: McpPromptRef[] = []
+    mcpPrompts: McpPromptRef[] = [],
+    draftId?: string
   ): { runId: string; turnId: string } {
     const session = this.requireSession(sessionId)
     this.assertWorkspaceAvailable(session)
@@ -943,6 +953,11 @@ export class SessionManager implements CogentKernel {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${target.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(target).join(', ')}`)
     }
 
+    if (directories.length > 0) {
+      if (draftId === undefined) throw new Error('目录提交需要草稿身份')
+      directories = this.directoryGrants.prepare(draftId, directories)
+      directories.forEach(ref => this.directoryGrants.resolve(ref.id!, ref.owner!))
+    }
     const attachments = this.attachments.claim(attachmentIds, sessionId)
     const firstInput = session.autoTitle === 'ready'
     // 恢复的 ready 若已落过真实 user，则只消费资格，不能把下一条错当首条。
@@ -998,8 +1013,6 @@ export class SessionManager implements CogentKernel {
         ].join('\n')).slice(0, 4_000).join('')
       }
     }
-    if (attachments.length > 0 || directories.length > 0) streaming.attachmentInput = { inputId, text, attachments,
-      ...(directories.length > 0 && { directories }), bound: false }
     if (skills.length > 0 || command !== undefined) {
       streaming.skillInput = {
         text,
@@ -1009,6 +1022,10 @@ export class SessionManager implements CogentKernel {
       }
       if (skills.length > 0) streaming.explicitSkills = this.skillStore.resolveSkillIdentities(skills, workspace.roots)
     }
+    // 能力转授排在同步业务校验之后；失败提交不能把其他草稿的路径带入会话。
+    if (directories.length > 0) directories = this.directoryGrants.claim(draftId!, directories, sessionId, inputId)
+    if (attachments.length > 0 || directories.length > 0) streaming.attachmentInput = { inputId, text, attachments,
+      ...(directories.length > 0 && { directories }), bound: false }
     this.streaming.set(sessionId, streaming)
     this.notify('run.started', { sessionId, runId, turnId: inputId, input: streaming.input! })
     this.outputs.begin(sessionId, inputId, streaming)

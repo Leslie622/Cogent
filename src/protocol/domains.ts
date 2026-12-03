@@ -84,8 +84,9 @@ export interface AttachmentRef {
   sha256: string
 }
 export type AttachmentMetadata = Pick<AttachmentRef, 'name' | 'size' | 'mime'>
-/** 目录只保留实时路径；不伪造文件摘要/大小，也不进入上传和原件引用计数。 */
-export interface DirectoryRef { kind: 'directory'; name: string; path: string }
+export type DirectoryOwner = { kind: 'draft'; draftId: string } | { kind: 'session'; sessionId: string; turnId: string }
+/** 路径用于展示；访问使用 Host 登记的 id + owner。可选字段仅兼容旧磁盘资料。 */
+export interface DirectoryRef { kind: 'directory'; name: string; path: string; id?: string; owner?: DirectoryOwner }
 export type AttachmentPathInfo = AttachmentMetadata | DirectoryRef
 export interface AttachmentRejection { name: string; reason: string }
 export interface AttachmentDraft {
@@ -93,6 +94,8 @@ export interface AttachmentDraft {
   text: string
   attachments: AttachmentRef[]
   directories?: DirectoryRef[]
+  /** 已经原生登记、尚未被草稿保存确认的目录；用于跨回包恢复。 */
+  pendingDirectories?: DirectoryRef[]
 }
 export type MediaCapability = 'image' | 'video' | 'document'
 export interface MediaBinding {
@@ -109,6 +112,11 @@ export type MediaBindings = Partial<Record<MediaCapability, MediaBinding>>
 export interface AttachmentMethods {
   'attachments.describe': { params: { path: string }; result: AttachmentPathInfo }
   'attachments.importPath': { params: { path: string; operationId?: string }; result: AttachmentRef }
+  /** 仅 main 可由原生选择登记目录；renderer 只能按已登记身份复查。 */
+  'attachments.registerDirectory': { params: { draftId: string; path: string; expectedRealPath?: string }; result: DirectoryRef }
+  'attachments.directory': { params: { id: string; owner: DirectoryOwner }; result: DirectoryRef }
+  'attachments.directoryTarget': { params: { id: string; owner: DirectoryOwner }; result: { path: string } }
+  'attachments.releaseDirectory': { params: { id: string; draftId: string }; result: { ok: true } }
   'attachments.begin': { params: { name: string; size: number; mime: string }; result: { id: string } }
   'attachments.chunk': { params: { id: string; base64: string }; result: { ok: true } }
   'attachments.finish': { params: { id: string }; result: AttachmentRef }

@@ -11,6 +11,11 @@ export const IPC = {
   filesConfigureEditor: 'files:configure-editor',
   attachmentsPick: 'attachments:pick',
   attachmentsClipboard: 'attachments:clipboard',
+  attachmentsPickDirectory: 'attachments:pick-directory',
+  attachmentsFromFile: 'attachments:from-file',
+  attachmentsImportSelection: 'attachments:import-selection',
+  attachmentsReleaseSelection: 'attachments:release-selection',
+  attachmentsOpenDirectory: 'attachments:open-directory',
   attachmentsPreview: 'attachments:preview',
   attachmentsAction: 'attachments:action',
   /** renderer → main：选择目录或 .zip 导入技能（路径不经 renderer，main 弹窗后直调 Host） */
@@ -75,7 +80,7 @@ export const IPC = {
   storageUsage: 'storage:usage',
   /** renderer → main：弹系统目录选择框（创建项目/工作区绑定用）；返回所选绝对路径或 null */
   workspacePickDirectory: 'workspace:pick-directory',
-  /** renderer → main：系统默认程序打开路径/目录（项目「在资源管理器中打开」等）；
+  /** renderer → main：按存储根/项目身份打开目录（项目「在资源管理器中打开」等）；
       成功返回 null，失败返回错误串（shell.openPath 的口径，供调用方呈现） */
   shellOpenPath: 'shell:open-path',
   /** renderer → main：打开（或聚焦已开的）运行时控制台窗口 */
@@ -111,6 +116,8 @@ export const IPC = {
   /** main → renderer：最大化状态变化（payload: boolean isMaximized） */
   windowState: 'window:state-changed'
 } as const
+
+export type DirectoryOpenTarget = { kind: 'storage' } | { kind: 'project'; projectId: string; rootIndex: number }
 
 /** MCP Apps 面板实例（renderer 侧只拿这些；token/generation 留在 Main） */
 export interface McpAppsOpenPanel {

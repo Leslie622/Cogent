@@ -212,11 +212,12 @@ it.each(['file', 'directory'] as const)('只有 %s 无正文时用显示名称�
   const path = join(root, '需求说明.txt')
   writeFileSync(path, '不应进入标题调用的文件内容')
   const ids = kind === 'file' ? [(await manager.attachments.importPath(path)).id] : []
+  const directory = kind === 'directory' ? manager.directoryGrants.register('title-draft', root) : undefined
   manager.submit(sid, '', undefined, undefined, undefined, ids, 'input-attachments',
-    kind === 'directory' ? [{ kind: 'directory', name: '项目资料', path: root }] : [])
+    directory === undefined ? [] : [directory], [], undefined, [], [], 'title-draft')
   await vi.waitFor(() => expect(requests).toHaveLength(1))
   const input = (JSON.parse(requests[0].input) as { input: string }).input
-  expect(input.trim()).toBe(kind === 'file' ? '需求说明.txt' : '项目资料')
+  expect(input.trim()).toBe(kind === 'file' ? '需求说明.txt' : directory!.name)
   expect(input).not.toContain(root)
   expect(input).not.toContain('不应进入标题调用的文件内容')
 })

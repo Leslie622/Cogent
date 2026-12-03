@@ -829,13 +829,14 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     kind: 'attachments/v1/ · AttachmentService',
     icon: DatabaseIcon,
     status: 'implemented',
-    summary: '按内容 SHA256 去重保存上传图片与文档字节，并在 records JSON 中登记会话归属引用。',
+    summary: '按内容 SHA256 保存图片与文档字节，records 登记会话引用；directory-grants 持久登记原生所选目录的草稿/回合归属。',
     responsibilities: [
       '仅在所有关联会话与草稿释放后才物理回收底层对象文件。',
       '支持解析文档为受控附件文本并注入对话上下文。',
+      '目录只按 id + owner 复查，回合认领有单个原子提交点，不扩大工作区或写信任。',
     ],
     boundary: '用户文件名只作元数据保留，磁盘路径由随机 ID 与内容摘要决定，与交付产物分域。',
-    sources: [{ path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService' }],
+    sources: [{ path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService' }, { path: 'src/host/runtime/directory-grants.ts', symbol: 'DirectoryGrants' }],
     relatedFlows: ['flowOutputs'],
   },
   'storageRoot.searchIndex': {

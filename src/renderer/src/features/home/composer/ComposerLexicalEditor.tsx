@@ -89,7 +89,7 @@ export interface ComposerLexicalEditorProps {
   onChange: (text: string, entities: ComposerEntity[]) => void
   onSend: () => void
   onExecuteAction: (action: LocalSlashAction) => void
-  onPasteFiles: (files: Array<File | string>) => void
+  onPasteFiles: (files: import('@shared/attachments').AttachmentSource[]) => void
   onPasteError: (error: unknown) => void
 }
 
@@ -524,7 +524,7 @@ function EditorControllerPlugin({
         ) {
           event.preventDefault()
           void window.cogent
-            .clipboardFiles()
+            .clipboardFiles(draftId)
             .then(callbacksRef.current.onPasteFiles, callbacksRef.current.onPasteError)
           return true
         }
@@ -542,7 +542,7 @@ function EditorControllerPlugin({
       },
       COMMAND_PRIORITY_HIGH
     )
-  }, [editor])
+  }, [editor, draftId])
 
   // 键盘导航、实体整块删除与发送快捷键
   useEffect(() => {

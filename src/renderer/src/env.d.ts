@@ -18,12 +18,12 @@ type DefaultsResults = { [K in keyof DefaultsMethods]: DefaultsMethods[K]['resul
  * 协议类型（ChatMessage/ModelSummary/SessionSummary 等）从 @shared 不可达（它们在
  * src/protocol，属于引擎协议而非壳契约），故此处按需内联渲染所需的最小形状。
  */
-import type { AttachmentMethods, AttachmentRef, DirectoryRef } from '@shared/attachments'
+import type { AttachmentMethods, AttachmentRef, DirectoryRef, DirectoryOwner, NativeAttachmentSelection } from '@shared/attachments'
 import type { FileMethods, FileContext, FileReference, FileActionRequest } from '@shared/files'
 import type { OutputMethods, TurnOutputs } from '@shared/outputs'
 import type { ChangeMethods, TurnChangesSummary } from '@shared/changes'
 import type { FileViewMethods } from '@shared/file-views'
-import type { RendererSettingsPatch } from '@shared/ipc'
+import type { RendererSettingsPatch, DirectoryOpenTarget } from '@shared/ipc'
 import type { McpAppsOpenPanel, McpAppsPageTool } from '@shared/ipc'
 import type { BrowserMethods, BrowserEvent } from '@shared/browser'
 import type { SessionSearchMethods } from '@shared/session-search'
@@ -51,9 +51,13 @@ declare global {
       onBrowserEvent: (callback: (event: BrowserEvent) => void) => () => void
       fileAction: (request: FileActionRequest) => Promise<{ canceled: boolean }>
       configureFileEditor: () => Promise<{ canceled: boolean }>
-      filePath: (file: File) => string
-      pickAttachments: () => Promise<string[]>
-      clipboardFiles: () => Promise<string[]>
+      pickAttachments: (draftId: string) => Promise<NativeAttachmentSelection[]>
+      pickAttachmentDirectory: (draftId: string) => Promise<NativeAttachmentSelection[]>
+      clipboardFiles: (draftId: string) => Promise<NativeAttachmentSelection[]>
+      attachmentFromFile: (draftId: string, file: File) => Promise<NativeAttachmentSelection | null>
+      importAttachmentSelection: (draftId: string, selectionId: string, operationId: string) => Promise<AttachmentRef>
+      releaseAttachmentSelection: (draftId: string, selectionId: string) => Promise<void>
+      openAttachmentDirectory: (id: string, owner: DirectoryOwner) => Promise<string | null>
       attachmentPreview: (id: string, thumbnail: boolean) => Promise<string>
       attachmentAction: (id: string, action: 'reveal' | 'save') => Promise<void>
       importSkills: (params: {
@@ -143,7 +147,7 @@ declare global {
       /** 弹系统目录选择框（创建项目用）；用户取消返回 null */
       pickDirectory: () => Promise<string | null>
       /** 系统默认程序打开路径/目录（目录 = 资源管理器）；成功 null，失败错误串 */
-      openPath: (path: string) => Promise<string | null>
+      openPath: (target: DirectoryOpenTarget) => Promise<string | null>
       /** 打开（或聚焦已开的）运行时控制台窗口 */
       openConsole: () => Promise<void>
       /** 打开（或聚焦已开的）内嵌页面 demo 窗口（webview 容器，阶段 3a） */
@@ -345,6 +349,7 @@ export interface EngineMethodParams extends DefaultsParams, AttachmentParams, Fi
     thinkingLevel?: string
     attachmentIds?: string[]
     inputId?: string
+    draftId?: string
     directories?: DirectoryRef[]
     skills?: Array<string | SubmittedSkillRef>
     mcpResources?: McpResourceRef[]

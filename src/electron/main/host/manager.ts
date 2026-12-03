@@ -311,6 +311,17 @@ export class HostManager {
     return await this.request(method, params)
   }
 
+  /** 旧文档撤销导入的内部清理；不复用过期 IPC 身份，也不碰新一代 Host。 */
+  async cleanupAttachmentImport(generation: number, value: { operationId?: string; attachmentId?: string; directory?: { id: string; draftId: string } }): Promise<void> {
+    const current = (): boolean => generation === this.generation && !this.closed && !this.shutdownPromise
+    if (!current()) return
+    if (value.operationId !== undefined) await this.send('attachments.cancel', { id: value.operationId })
+    if (!current()) return
+    if (value.attachmentId !== undefined) await this.send('attachments.release', { id: value.attachmentId })
+    if (!current()) return
+    if (value.directory !== undefined) await this.send('attachments.releaseDirectory', value.directory)
+  }
+
   /** 安全存储已提交后登记；离线只保存，下次启动现读，不让旧代队列越过进程身份。 */
   applyCredential(providerId: string, apiKey?: string): Promise<void> {
     if (this.closed) return Promise.resolve()

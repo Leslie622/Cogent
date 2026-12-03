@@ -236,7 +236,8 @@ export interface ChatState {
     skills?: SubmittedSkillRef[],
     command?: { name: 'init' },
     mcpResources?: McpResourceRef[],
-    mcpPrompts?: McpPromptRef[]
+    mcpPrompts?: McpPromptRef[],
+    draftId?: string
   ) => Promise<string | false>
   abort: () => Promise<void>
   /** 审批裁决（专属 IPC 通道）：先收面板/落痕迹行（乐观），引擎侧竞态失败不回滚；

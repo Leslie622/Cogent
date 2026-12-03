@@ -31,7 +31,7 @@ import type {
   TurnOutputs
 } from './domains'
 /** 协议版本：语义承诺 = 帧格式与既有 method 语义不变，新增能力走可选字段/新 method */
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 // ———— JSON-RPC 2.0 极简子集 ————
 
@@ -403,6 +403,8 @@ export interface AgentSubmitParams {
   /** 随消息显式选中的内置 Prompt 型命令实体 */
   command?: SubmittedCommandRef
   inputId?: string
+  /** 目录能力必须属于正在提交的草稿；单靠 renderer 展示路径不能认领。 */
+  draftId?: string
   sessionId: string
   text: string
   /** 本次请求使用的模型（provider 内模型 id）；省略时沿用会话当前模型 */

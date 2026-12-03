@@ -1,17 +1,27 @@
 /** 草稿异步身份与同步恢复日志，覆盖页面卸载之外的存活边界。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindChatDraft, EMPTY_DRAFT, useAttachmentStore } from '@/stores/attachments'
-import { attachmentMime, type AttachmentRef, type DirectoryRef } from '@shared/attachments'
+import { attachmentMime, type AttachmentRef, type DirectoryRef, type NativeAttachmentSelection } from '@shared/attachments'
 
 const previous = window.cogent
 const ref: AttachmentRef = { id: '11111111-1111-1111-1111-111111111111', name: 'a.txt', size: 3, mime: 'text/plain', sha256: 'a'.repeat(64) }
 const request = vi.fn()
+const selectedPaths = new Map<string, string>()
+let describeSource = (path: string): AttachmentRef => reference(path)
+const select = (path: string, directory?: DirectoryRef): NativeAttachmentSelection => {
+  const selectionId = crypto.randomUUID(); selectedPaths.set(selectionId, path)
+  return { selectionId, info: directory ?? describeSource(path) }
+}
+const folder = (draftId: string, path: string, name = path.split('/').at(-1)!): DirectoryRef => ({
+  kind: 'directory', id: crypto.randomUUID(), owner: { kind: 'draft', draftId }, name, path
+})
 function draft(id: string) { return useAttachmentStore.getState().drafts[id]! }
 function reference(path: string, size = 3): AttachmentRef {
   const name = path.split(/[\\/]/).at(-1)!
   return { ...ref, id: crypto.randomUUID(), name, size, mime: attachmentMime(name) }
 }
 function sourceMock(importer: (path: string) => Promise<AttachmentRef>, size: (path: string) => number = () => 3) {
+  describeSource = path => reference(path, size(path))
   const previousRequest = request.getMockImplementation()! as (method: string, params: { path?: string }) => Promise<unknown>
   request.mockImplementation((method: string, params: { path?: string }) => {
     if (method === 'attachments.describe') { const value = reference(params.path!, size(params.path!)); return Promise.resolve(value) }
@@ -21,24 +31,30 @@ function sourceMock(importer: (path: string) => Promise<AttachmentRef>, size: (p
 }
 beforeEach(() => {
   localStorage.clear(); vi.useFakeTimers()
+  selectedPaths.clear(); describeSource = path => reference(path)
   useAttachmentStore.setState({ drafts: {} })
   request.mockReset().mockImplementation((method: string, params: { id?: string }) => {
     if (method === 'attachments.draft') return Promise.resolve({ id: params.id, text: '', attachments: [] })
     if (method === 'attachments.resolve') return Promise.resolve({ ref, path: 'managed-path' })
     if (method === 'attachments.describe') return Promise.resolve({ name: ref.name, size: ref.size, mime: ref.mime })
     if (method === 'attachments.importPath') return Promise.resolve(ref)
+    if (method === 'attachments.directory') return Promise.reject(new Error('路径已不是文件夹'))
     return Promise.resolve({ ok: true })
   })
-  window.cogent = { ...previous, engineRequest: request } as typeof window.cogent
+  window.cogent = { ...previous, engineRequest: request,
+    attachmentFromFile: () => Promise.resolve(null),
+    importAttachmentSelection: (_draftId, selectionId) => request('attachments.importPath', { path: selectedPaths.get(selectionId) }) as Promise<AttachmentRef>,
+    releaseAttachmentSelection: vi.fn().mockResolvedValue(undefined)
+  } as typeof window.cogent
 })
 afterEach(async () => { await vi.runAllTimersAsync(); vi.useRealTimers(); window.cogent = previous })
 describe('附件草稿', () => {
   it('目录只探测不复制，同一路径去重，移除不释放/删除目录', async () => {
-    const directory: DirectoryRef = { kind: 'directory', name: '文件夹.png', path: 'C:/文件夹.png' }
+    const directory = folder('folder', 'C:/文件夹.png')
     const previousRequest = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
     request.mockImplementation((method: string, params: unknown) => method === 'attachments.describe' ? Promise.resolve(directory) : previousRequest(method, params))
     const store = useAttachmentStore.getState(); await store.load('folder')
-    store.add('folder', [directory.path, directory.path]); await vi.runAllTimersAsync()
+    store.add('folder', [select(directory.path, directory), select(directory.path, directory)]); await vi.runAllTimersAsync()
     expect(draft('folder').items).toHaveLength(1)
     expect(draft('folder').items[0]).toMatchObject({ directory, status: 'ready', size: 0 })
     expect(request.mock.calls.some(([method]) => method === 'attachments.importPath' || method === 'attachments.begin')).toBe(false)
@@ -47,11 +63,12 @@ describe('附件草稿', () => {
     expect(request.mock.calls.some(([method]) => method === 'attachments.release')).toBe(false)
   })
   it('目录草稿重启可恢复，路径暂失保留错误卡，修复后可重试', async () => {
-    const directory: DirectoryRef = { kind: 'directory', name: '目录', path: 'C:/目录' }
+    const directory = folder('dir-recover', 'C:/目录')
     localStorage.setItem('cogent.attachment-draft.dir-recover', JSON.stringify({ version: 1, text: '目录正文', items: [{ key: 'directory', name: directory.name, size: 0, directory }] }))
     const previousRequest = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
     let exists = false
-    request.mockImplementation((method: string, params: unknown) => method === 'attachments.describe' ? (exists ? Promise.resolve(directory) : Promise.reject(new Error('ENOENT'))) : previousRequest(method, params))
+    request.mockImplementation((method: string, params: unknown) => method === 'attachments.directory' ? (exists ? Promise.resolve(directory) : Promise.reject(new Error('ENOENT'))) :
+      method === 'attachments.draft' ? Promise.resolve({ id: 'dir-recover', text: '', attachments: [], directories: [directory] }) : previousRequest(method, params))
     const store = useAttachmentStore.getState(); await store.load('dir-recover')
     expect(draft('dir-recover').text).toBe('目录正文')
     expect(draft('dir-recover').items[0]).toMatchObject({ directory, status: 'error' })
@@ -60,16 +77,43 @@ describe('附件草稿', () => {
     expect(request.mock.calls.some(([method]) => method === 'attachments.importPath')).toBe(false)
   })
   it('已引用的目录变成文件后重试仍报错，不自动复制并变更引用语义', async () => {
-    const directory: DirectoryRef = { kind: 'directory', name: '目录', path: 'C:/目录' }
+    const directory = folder('changed-dir', 'C:/目录')
     const store = useAttachmentStore.getState(); await store.load('changed-dir')
     useAttachmentStore.setState({ drafts: { 'changed-dir': { ...draft('changed-dir'), items: [{ key: 'dir', name: directory.name, size: 0, directory, status: 'error' }] } } })
     store.retry('changed-dir','dir'); await vi.runAllTimersAsync()
     expect(draft('changed-dir').items[0]).toMatchObject({ directory, status: 'error', error: '路径已不是文件夹' })
     expect(request.mock.calls.some(([method]) => method === 'attachments.importPath')).toBe(false)
   })
+  it('仅旧 localStorage 自报的目录不授信，也不进入 Host 保存；Host 新登记目录可补回旧日志', async () => {
+    const unauthorized: DirectoryRef = { kind: 'directory', name: '伪造', path: 'C:/private' }
+    localStorage.setItem('cogent.attachment-draft.owner-recover', JSON.stringify({ version: 1, text: '旧文字', items: [{ key: 'fake', name: unauthorized.name, size: 0, directory: unauthorized }] }))
+    const registered = folder('owner-recover', 'C:/selected')
+    const fallback = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
+    request.mockImplementation((method: string, params: unknown) => method === 'attachments.draft' ?
+      Promise.resolve({ id: 'owner-recover', text: '', attachments: [], directories: [registered], pendingDirectories: [registered] }) :
+      method === 'attachments.directory' ? Promise.resolve(registered) : fallback(method, params))
+    await useAttachmentStore.getState().load('owner-recover'); await vi.runAllTimersAsync()
+    expect(draft('owner-recover').items).toHaveLength(2)
+    expect(draft('owner-recover').items[0].status).toBe('error')
+    expect(draft('owner-recover').items[0].error).toContain('未登记')
+    expect(draft('owner-recover').items[1]).toMatchObject({ status: 'ready', directory: registered })
+    expect(request).toHaveBeenCalledWith('attachments.saveDraft', { id: 'owner-recover', text: '旧文字', attachmentIds: [], directories: [registered] })
+    expect(request.mock.calls.some(([method]) => method === 'attachments.describe' || method === 'attachments.importPath')).toBe(false)
+  })
+  it('移除目录后的同步日志优先于尚未保存的旧 manifest，不把已删除目录补回', async () => {
+    const directory = folder('removed-journal', 'C:/removed')
+    localStorage.setItem('cogent.attachment-draft.removed-journal', JSON.stringify({ version: 1, text: '保留正文', items: [] }))
+    const fallback = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
+    request.mockImplementation((method: string, params: unknown) => method === 'attachments.draft' ?
+      Promise.resolve({ id: 'removed-journal', text: '', attachments: [], directories: [directory], pendingDirectories: [] }) : fallback(method, params))
+    await useAttachmentStore.getState().load('removed-journal'); await vi.runAllTimersAsync()
+    expect(draft('removed-journal').items).toEqual([])
+    expect(draft('removed-journal').text).toBe('保留正文')
+    expect(request.mock.calls.some(([method]) => method === 'attachments.directory')).toBe(false)
+  })
   it('仅导入不创建聊天，切换后回包只修改原草稿', async () => {
     await useAttachmentStore.getState().load('new-a'); await useAttachmentStore.getState().load('new-b')
-    useAttachmentStore.getState().add('new-a', ['C:/a.txt']); await vi.runAllTimersAsync()
+    useAttachmentStore.getState().add('new-a', [select('C:/a.txt')]); await vi.runAllTimersAsync()
     expect(draft('new-a').items[0]).toMatchObject({ status: 'ready', ref })
     expect(draft('new-b').items).toEqual([])
     expect(request.mock.calls.some(([method]) => method === 'session.create')).toBe(false)
@@ -77,8 +121,8 @@ describe('附件草稿', () => {
   it('移除后的迟到导入结果不能复活附件', async () => {
     await useAttachmentStore.getState().load('new-remove')
     let finish!: (value: AttachmentRef) => void
-    request.mockImplementationOnce(() => new Promise<AttachmentRef>((resolve) => { finish = resolve }))
-    useAttachmentStore.getState().add('new-remove', ['C:/a.txt'])
+    window.cogent.attachmentFromFile = () => new Promise<NativeAttachmentSelection>((resolve) => { finish = () => resolve(select('C:/a.txt')) })
+    useAttachmentStore.getState().add('new-remove', [new File(['abc'], 'a.txt')])
     const key = draft('new-remove').items[0].key; useAttachmentStore.getState().remove('new-remove', key)
     finish(ref); await vi.runAllTimersAsync(); expect(draft('new-remove').items).toEqual([])
   })
@@ -144,7 +188,7 @@ describe('附件草稿', () => {
     let active = 0; let peak = 0
     sourceMock(async (path) => { active++; peak = Math.max(peak, active); await Promise.resolve(); active--; return reference(path) })
     const store = useAttachmentStore.getState(); await store.load('many')
-    store.add('many', Array.from({ length: 100 }, (_, i) => `C:/file-${i}.txt`))
+    store.add('many', Array.from({ length: 100 }, (_, i) => select(`C:/file-${i}.txt`)))
     await vi.runAllTimersAsync()
     expect(draft('many').items).toHaveLength(100)
     expect(draft('many').items.every((item) => item.status === 'ready')).toBe(true)
@@ -154,7 +198,7 @@ describe('附件草稿', () => {
   it('21图加普通文件只拒绝第21图，未加入明细保留名称与原因', async () => {
     sourceMock((path) => Promise.resolve(reference(path)))
     const store = useAttachmentStore.getState(); await store.load('images')
-    store.add('images', [...Array.from({ length: 21 }, (_, i) => `C:/image-${i}.png`), 'C:/a.txt', 'C:/b.txt'])
+    store.add('images', [...Array.from({ length: 21 }, (_, i) => `C:/image-${i}.png`), 'C:/a.txt', 'C:/b.txt'].map(path => select(path)))
     await vi.runAllTimersAsync()
     expect(draft('images').items).toHaveLength(22)
     expect(draft('images').items.every((item) => item.status === 'ready')).toBe(true)
@@ -165,7 +209,7 @@ describe('附件草稿', () => {
     const sizes: Record<string, number> = { 'C:/a.txt': 80 * 1024**2, 'C:/b.txt': 80 * 1024**2, 'C:/c.txt': 40 * 1024**2, 'C:/extra.txt': 1, 'C:/oversize.txt': 100 * 1024**2 + 1 }
     const copied: string[] = []
     sourceMock((path) => { copied.push(path); return Promise.resolve(reference(path, sizes[path])) }, (path) => sizes[path])
-    const store = useAttachmentStore.getState(); await store.load('capacity'); store.add('capacity', Object.keys(sizes))
+    const store = useAttachmentStore.getState(); await store.load('capacity'); store.add('capacity', Object.keys(sizes).map(path => select(path)))
     await vi.runAllTimersAsync()
     expect(copied).toEqual(['C:/a.txt', 'C:/b.txt', 'C:/c.txt'])
     expect(draft('capacity').items.reduce((sum,item) => sum + item.size,0)).toBe(200 * 1024**2)
@@ -177,7 +221,7 @@ describe('附件草稿', () => {
     const store = useAttachmentStore.getState(); await store.load('growing')
     const existing = ['a', 'b'].map((key) => ({ key, ref: reference(`C:/${key}.txt`,80 * 1024**2), name: key, size: 80 * 1024**2, status: 'ready' as const }))
     useAttachmentStore.setState({ drafts: { growing: { ...draft('growing'), items: existing } } })
-    store.add('growing', ['C:/grew.txt']); await vi.runAllTimersAsync()
+    store.add('growing', [select('C:/grew.txt')]); await vi.runAllTimersAsync()
     expect(draft('growing').items).toEqual(existing)
     expect(draft('growing').rejections?.[0]).toMatchObject({ name: 'grew.txt' })
     expect(request.mock.calls.some(([method]) => method === 'attachments.release')).toBe(true)
@@ -190,7 +234,7 @@ describe('附件草稿', () => {
       pending.set(path, (value) => { active--; pending.delete(path); resolve(value) })
     }))
     const store = useAttachmentStore.getState(); await store.load('queue')
-    store.add('queue', Array.from({ length: 5 }, (_,i) => `C:/${i}.txt`)); await vi.runAllTimersAsync()
+    store.add('queue', Array.from({ length: 5 }, (_,i) => select(`C:/${i}.txt`))); await vi.runAllTimersAsync()
     expect(started).toEqual(['C:/0.txt','C:/1.txt'])
     expect(draft('queue').items.map((item) => item.status)).toEqual(['importing','importing','queued','queued','queued'])
     const items = draft('queue').items

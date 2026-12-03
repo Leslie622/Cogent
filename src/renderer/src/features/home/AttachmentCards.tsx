@@ -37,8 +37,8 @@ function AttachmentCard({ item, onRemove, onRetry }: {
     void (async () => {
       try {
         if (directory !== undefined) {
-          const info = await window.cogent.engineRequest('attachments.describe', { path: directory.path })
-          if (!('kind' in info)) throw new Error('路径已不是文件夹')
+          if (directory.id === undefined || directory.owner === undefined) throw new Error('文件夹引用尚未登记，请重新选择')
+          await window.cogent.engineRequest('attachments.directory', { id: directory.id, owner: directory.owner })
           if (lifetime.active) setError(undefined)
           return
         }
@@ -49,7 +49,8 @@ function AttachmentCard({ item, onRemove, onRetry }: {
     return () => { lifetime.active = false }
   }, [image, ref, directory])
   const openDirectory = (): void => {
-    void window.cogent.openPath(directory!.path).then((issue) => setError(issue === null ? undefined : issue), (cause: unknown) => setError(unwrapIpcError(cause)))
+    if (directory?.id === undefined || directory.owner === undefined) { setError('文件夹引用尚未登记，请重新选择'); return }
+    void window.cogent.openAttachmentDirectory(directory.id, directory.owner).then((issue) => setError(issue === null ? undefined : issue), (cause: unknown) => setError(unwrapIpcError(cause)))
   }
   const action = (name: 'reveal' | 'save'): void => {
     void window.cogent.attachmentAction(ref!.id, name).catch((cause: unknown) => setError(unwrapIpcError(cause)))

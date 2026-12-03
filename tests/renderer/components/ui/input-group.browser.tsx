@@ -128,7 +128,7 @@ function App() {
     <InputGroup>
       <InputGroupAddon align="block-end">
         <InputGroupButton size="icon-xs" aria-label="小图标"><IconPlus /></InputGroupButton>
-        <AttachmentMenu disabled={false} onAdd={() => {}} onError={() => {}} />
+        <AttachmentMenu draftId="browser-fixture" disabled={false} onAdd={() => {}} onError={() => {}} />
         <Button size="icon-sm" aria-label="发送"><IconArrowUp /></Button>
       </InputGroupAddon>
     </InputGroup>

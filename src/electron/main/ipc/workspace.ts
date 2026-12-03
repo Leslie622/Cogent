@@ -3,15 +3,16 @@
  * renderer 不碰文件系统（contextIsolation 纪律）——目录浏览这类必须进
  * OS 的能力由 main 用 dialog/shell 提供，选完只回一个字符串路径。
  */
-import { handleTrusted } from './trusted'
+import { checkCurrentCaller, handleTrusted } from './trusted'
 import { dialog, shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './index'
 import { stat } from 'node:fs/promises'
 import { localRealpath } from '../../../node/local-path'
 import { toUserFileError } from '../../../shared/file-errors'
+import { storageRoot } from '../storage-root'
 
-export function registerWorkspaceIpc({ getWindow }: IpcDeps): void {
+export function registerWorkspaceIpc({ getWindow, host }: IpcDeps): void {
   handleTrusted(IPC.workspacePickDirectory, async () => {
     // parent 可缺省（窗口尚未创建时也能选目录）：无窗即独立弹窗（两个重载口径）
     const window = getWindow()
@@ -26,16 +27,20 @@ export function registerWorkspaceIpc({ getWindow }: IpcDeps): void {
     return result.filePaths[0]
   })
 
-  // 系统默认程序打开（目录 = 资源管理器）。IPC 是信任边界（约定 §1.1）：入口
-  // 校验形状即拒收非字符串；打开失败（如目录已被删）是外部世界常态 —— 不抛，
-  // 错误串原样返回由调用方呈现，与 pickDirectory 的 null 语义同风格
-  handleTrusted(IPC.shellOpenPath, async (_event, path: unknown) => {
-    if (typeof path !== 'string' || path.length === 0) {
-      throw new Error('shell:open-path requires a non-empty string path')
-    }
+  // renderer 只传领域身份，真实根由 main/Host 求值；已选择的项目外目录另走附件 owner 能力。
+  handleTrusted(IPC.shellOpenPath, async (_event, raw: unknown) => {
+    const p = raw as { kind?: unknown; projectId?: unknown; rootIndex?: unknown } | null
+    if (!p || (p.kind !== 'storage' && p.kind !== 'project')) throw new Error('打开目录需要存储根或项目身份')
+    if (p.kind === 'project' && (typeof p.projectId !== 'string' || typeof p.rootIndex !== 'number' || !Number.isSafeInteger(p.rootIndex) || p.rootIndex < 0)) throw new Error('项目目录身份不合法')
+    const generation = host.getGeneration()
     try {
+      const path = p.kind === 'storage' ? storageRoot() :
+        (await host.requestAtGeneration('project.list', {}, generation)).find(project => project.id === p.projectId)?.cwds[p.rootIndex as number]
+      if (path === undefined) return '项目目录不存在或已移除'
       const real = await localRealpath(path)
       if (!(await stat(real)).isDirectory()) return '该入口仅支持打开普通目录'
+      checkCurrentCaller()
+      if (host.getGeneration() !== generation) return 'Host 已重启，请重新打开目录'
       const error = await shell.openPath(real)
       return error === '' ? null : error
     } catch (error) { return toUserFileError(error, 'directory').message }

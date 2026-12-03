@@ -5,17 +5,46 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { copyFile, readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
+import type { IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './index'
+import { AttachmentSelections, attachmentDraftId } from './attachment-selections'
+import { attachmentMime, isDirectoryOwner, type NativeAttachmentSelection } from '../../../shared/attachments'
+import { localRealpath } from '../../../node/local-path'
 
 export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
-  handleTrusted(IPC.attachmentsPick, async () => {
+  const selections = new AttachmentSelections(host)
+  const selected = async (event: IpcMainInvokeEvent, draftId: string, paths: string[], generation: number): Promise<NativeAttachmentSelection[]> => {
+    const result: NativeAttachmentSelection[] = []
+    for (const path of paths) {
+      checkCurrentCaller()
+      if (generation !== host.getGeneration()) throw new Error('Host 已重启，请重新选择附件')
+      try { result.push(await selections.issue(event, draftId, path)) }
+      catch (error) {
+        checkCurrentCaller()
+        if (generation !== host.getGeneration()) throw error
+        const name = basename(path)
+        result.push({ selectionId: crypto.randomUUID(), info: { name, size: 0, mime: attachmentMime(name) }, error: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    return result
+  }
+  handleTrusted(IPC.attachmentsPick, async (event, raw: unknown) => {
+    const draftId = attachmentDraftId(raw), generation = host.getGeneration()
     const parent = getWindow()
     const options = { title: '添加图片或文件', properties: ['openFile' as const, 'multiSelections' as const] }
     const result = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options)
-    return result.filePaths
+    return selected(event, draftId, result.canceled ? [] : result.filePaths, generation)
   })
-  handleTrusted(IPC.attachmentsClipboard, async () => {
+  handleTrusted(IPC.attachmentsPickDirectory, async (event, raw: unknown) => {
+    const draftId = attachmentDraftId(raw), generation = host.getGeneration()
+    const parent = getWindow(), options = { title: '引用文件夹', properties: ['openDirectory' as const] }
+    const result = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options)
+    return selected(event, draftId, result.canceled ? [] : result.filePaths, generation)
+  })
+  handleTrusted(IPC.attachmentsClipboard, async (event, raw: unknown) => {
+    const draftId = attachmentDraftId(raw), generation = host.getGeneration()
     if (process.platform === 'win32') {
       // 固定脚本，不把文件名拼进命令；STA 是 Windows Clipboard 的真实要求。
       const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-STA', '-Command',
@@ -23,13 +52,43 @@ export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
       { windowsHide: true, timeout: 5000, encoding: 'utf8', maxBuffer: 1024 * 1024 })
       const paths: unknown = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
       if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) throw new Error('系统剪贴板未返回文件列表')
-      return paths
+      return selected(event, draftId, paths, generation)
     }
     const formats = clipboard.availableFormats()
     const format = formats.find((f) => f === 'x-special/gnome-copied-files' || f === 'text/uri-list')
     if (format === undefined) return []
-    return clipboard.readBuffer(format).toString('utf8').split(/\r?\n/)
+    const paths = clipboard.readBuffer(format).toString('utf8').split(/\r?\n/)
       .filter((line) => line.startsWith('file://')).map((line) => fileURLToPath(line))
+    return selected(event, draftId, paths, generation)
+  })
+  const selectionParams = (raw: unknown): { draftId: string; selectionId: string; operationId?: string } => {
+    const p = raw as { draftId?: unknown; selectionId?: unknown; operationId?: unknown } | null
+    if (!p || typeof p.selectionId !== 'string' || (p.operationId !== undefined && typeof p.operationId !== 'string')) throw new Error('附件选择参数不合法')
+    return { draftId: attachmentDraftId(p.draftId), selectionId: p.selectionId, operationId: p.operationId }
+  }
+  handleTrusted(IPC.attachmentsFromFile, async (event, raw: unknown) => {
+    const p = raw as { draftId?: unknown; path?: unknown } | null
+    if (!p || typeof p.path !== 'string') throw new Error('原生文件参数不合法')
+    return selections.issue(event, attachmentDraftId(p.draftId), p.path)
+  })
+  handleTrusted(IPC.attachmentsImportSelection, (event, raw: unknown) => {
+    const p = selectionParams(raw)
+    if (p.operationId === undefined) throw new Error('缺少导入身份')
+    return selections.import(event, p.draftId, p.selectionId, p.operationId)
+  })
+  handleTrusted(IPC.attachmentsReleaseSelection, (event, raw: unknown) => {
+    const p = selectionParams(raw); selections.release(event, p.draftId, p.selectionId)
+  })
+  handleTrusted(IPC.attachmentsOpenDirectory, async (_event, raw: unknown) => {
+    const p = raw as { id?: unknown; owner?: unknown } | null
+    if (!p || typeof p.id !== 'string' || !isDirectoryOwner(p.owner)) throw new Error('文件夹引用身份不合法')
+    const generation = host.getGeneration()
+    const { path } = await host.requestAtGeneration('attachments.directoryTarget', { id: p.id, owner: p.owner }, generation)
+    const real = await localRealpath(path)
+    checkCurrentCaller()
+    if (real !== path || host.getGeneration() !== generation) throw new Error('文件夹位置或 Host 已变化，请重试')
+    const error = await shell.openPath(real)
+    return error === '' ? null : error
   })
   const idFrom = (raw: unknown): { id: string; thumbnail?: boolean; action?: 'reveal' | 'save' } => {
     if (typeof raw !== 'object' || raw === null) throw new Error('附件参数必须是对象')

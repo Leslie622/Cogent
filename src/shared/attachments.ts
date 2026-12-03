@@ -7,6 +7,7 @@ import type {
   AttachmentRef,
   AttachmentRejection,
   DirectoryRef,
+  DirectoryOwner,
   MediaBinding,
   MediaBindings,
   MediaCapability
@@ -19,16 +20,30 @@ export type {
   AttachmentRef,
   AttachmentRejection,
   DirectoryRef,
+  DirectoryOwner,
   MediaBinding,
   MediaBindings,
   MediaCapability
+}
+
+/** 选择凭证只在原窗口/文档/Host 代次有效，文件字节仍由 main 代调 Host 导入。 */
+export interface NativeAttachmentSelection { selectionId: string; info: AttachmentPathInfo; error?: string }
+export type AttachmentSource = File | NativeAttachmentSelection
+
+export function isDirectoryOwner(value: unknown): value is DirectoryOwner {
+  if (typeof value !== 'object' || value === null) return false
+  const p = value as Partial<DirectoryOwner> & { draftId?: unknown; sessionId?: unknown; turnId?: unknown }
+  return p.kind === 'draft' ? typeof p.draftId === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(p.draftId) :
+    p.kind === 'session' && typeof p.sessionId === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(p.sessionId) &&
+    typeof p.turnId === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(p.turnId)
 }
 
 export function isDirectoryRef(value: unknown): value is DirectoryRef {
   if (typeof value !== 'object' || value === null) return false
   const ref = value as Partial<DirectoryRef>
   return ref.kind === 'directory' && typeof ref.name === 'string' && ref.name.length > 0 &&
-    typeof ref.path === 'string' && ref.path.length > 0 && !ref.path.includes('\0')
+    typeof ref.path === 'string' && ref.path.length > 0 && !ref.path.includes('\0') &&
+    (ref.id === undefined || /^[a-f0-9-]{36}$/.test(ref.id)) && (ref.owner === undefined || isDirectoryOwner(ref.owner))
 }
 
 const MIME: Record<string, string> = {
@@ -84,7 +99,8 @@ export function hasLocalAttachmentReader(ref: AttachmentRef): boolean {
 }
 
 export const SHELL_ATTACHMENT_METHODS = [
-  'attachments.describe', 'attachments.importPath', 'attachments.begin', 'attachments.chunk', 'attachments.finish',
+  'attachments.describe', 'attachments.importPath', 'attachments.registerDirectory', 'attachments.directory', 'attachments.directoryTarget', 'attachments.releaseDirectory',
+  'attachments.begin', 'attachments.chunk', 'attachments.finish',
   'attachments.cancel', 'attachments.release', 'attachments.resolve', 'attachments.draft', 'attachments.saveDraft',
   'attachments.media', 'attachments.saveMedia'
 ] as const satisfies readonly (keyof AttachmentMethods)[]

@@ -307,11 +307,21 @@ describe('run.completed 终态替换（不吞压缩条/副行）', () => {
 describe('submit 边界失败（R10 IPC 剥壳 + 乐观回滚）', () => {
   it('纯目录提交保留乐观卡片，并传独立引用与真实输入身份', async () => {
     seedMessages([]); engineRequest.mockResolvedValue({ accepted: true })
-    const directories = [{ kind: 'directory' as const, name: '资料', path: 'C:/资料' }]
-    expect(await useChatStore.getState().submit('', 'mock', 'off', 'custom/mock', [], directories)).toBe(SID)
+    const directories = [{ kind: 'directory' as const, name: '资料', path: 'C:/资料', id: crypto.randomUUID(), owner: { kind: 'draft' as const, draftId: 'draft-a' } }]
+    expect(await useChatStore.getState().submit('', 'mock', 'off', 'custom/mock', [], directories, [], undefined, [], [], 'draft-a')).toBe(SID)
     const user = messages().find((message) => message.id.startsWith('u-')) as ChatMessage
-    expect(user.directories).toEqual(directories)
-    expect(engineRequest).toHaveBeenCalledWith('agent.submit', { sessionId: SID, text: '', model: 'mock', thinkingLevel: 'off', provider: 'custom/mock', directories, inputId: user.id })
+    expect(user.directories).toEqual(directories.map(ref => ({ ...ref, owner: { kind: 'session', sessionId: SID, turnId: user.id } })))
+    expect(engineRequest).toHaveBeenCalledWith('agent.submit', { sessionId: SID, text: '', model: 'mock', thinkingLevel: 'off', provider: 'custom/mock', directories, inputId: user.id, draftId: 'draft-a' })
+  })
+  it('目录提交迟到成功不能恢复已删除的会话桶', async () => {
+    seedMessages([])
+    let finish!: (value: { accepted: true }) => void
+    engineRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const directory = { kind: 'directory' as const, name: '资料', path: 'C:/资料', id: crypto.randomUUID(), owner: { kind: 'draft' as const, draftId: 'draft-a' } }
+    const pending = useChatStore.getState().submit('', 'mock', 'off', 'custom/mock', [], [directory], [], undefined, [], [], 'draft-a')
+    useChatStore.setState({ bySession: {} })
+    finish({ accepted: true }); await pending
+    expect(useChatStore.getState().bySession[SID]).toBeUndefined()
   })
   it('engineRequest 拒绝：错误条显示剥壳后的协议文案，乐观用户消息撤回、运行态复位', async () => {
     seedMessages([])

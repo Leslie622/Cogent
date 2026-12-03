@@ -360,7 +360,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
   },
   'flow.authCode.parseFrame': {
     name: 'readRequest · handleFrame',
-    kind: 'isRpcRequest · PROTOCOL_VERSION 3',
+    kind: 'isRpcRequest · PROTOCOL_VERSION 4',
     runtimeOwner: 'Cogent Host',
     icon: PlugIcon,
     status: 'implemented',

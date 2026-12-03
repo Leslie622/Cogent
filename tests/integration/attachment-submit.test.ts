@@ -56,7 +56,7 @@ it('25个普通文件经桌面stdio受理、发送并恢复历史，非法ID仍�
 })
 
 it('纯目录引用经真实pi调用ls/read，历史恢复，且不创建受管原件或工作区授权', async () => {
-  const home = makeTempDir('cogent-directory-submit-'); const engine = startEngine(home)
+  const home = makeTempDir('cogent-directory-submit-'); let engine = startEngine(home)
   const workspace = join(home, '工作区'); const path = join(home, '目录 空格.png')
   mkdirSync(workspace); mkdirSync(path)
   const marker = 'DIRECTORY-CONTENT-7319'; const file = join(path, '说明.txt'); writeFileSync(file, marker)
@@ -83,22 +83,33 @@ it('纯目录引用经真实pi调用ls/read，历史恢复，且不创建受管�
     await initEngine(engine, { client: 'directory-submit-test', providers: [{ id: 'custom/mock', name: '目录测试', baseUrl: `http://127.0.0.1:${port}/v1`, models: [],
       modelDefs: [{ id: 'mock', input: ['text'], contextWindow: 128000, maxTokens: 4096 }] }] })
     const created = await engine.send('session.create', { cwd: workspace }); const sessionId = created.result!.id!
-    const described = await engine.send<DirectoryRef>('attachments.describe', { path }); const directory = described.result!
-    expect(directory).toEqual({ kind: 'directory', name: '目录 空格.png', path })
-    const submitted = await engine.send('agent.submit', { sessionId, text: '', model: 'mock', provider: 'custom/mock', directories: [{ ...directory, name: 'fake-name' }] })
+    const described = await engine.send<DirectoryRef>('attachments.registerDirectory', { draftId: 'directory-draft', path }); const directory = described.result!
+    expect(directory).toMatchObject({ kind: 'directory', name: '目录 空格.png', path, owner: { kind: 'draft', draftId: 'directory-draft' } })
+    const unselected = await engine.send('agent.submit', { sessionId, text: '', draftId: 'directory-draft', directories: [{ kind: 'directory', name: 'fake', path }] })
+    expect(unselected.error?.message).toContain('选择授权')
+    const submitted = await engine.send('agent.submit', { sessionId, text: '', inputId: 'directory-turn', draftId: 'directory-draft', model: 'mock', provider: 'custom/mock', directories: [{ ...directory, name: 'fake-name' }] })
     expect(submitted.error).toBeUndefined()
     await engine.waitEvent('run.completed', (params) => params.sessionId === sessionId, 15000)
     expect(requests).toHaveLength(3)
     expect(requests[0]).toContain('directory_references'); expect(requests[0]).not.toContain(marker)
     expect(requests[0]).not.toContain('fake-name'); expect(requests[1]).toContain('说明.txt'); expect(requests[2]).toContain(marker)
     const history = await engine.send('session.messages', { sessionId }); const user = history.result!.messages!.find((message) => message.role === 'user')!
-    expect(user.content).toBe(''); expect(user.directories).toEqual([directory])
+    const historical = { ...directory, owner: { kind: 'session', sessionId, turnId: 'directory-turn' } }
+    expect(user.content).toBe(''); expect(user.directories).toEqual([historical])
+    expect((await engine.send('attachments.directory', { id: directory.id, owner: historical.owner })).result).toEqual(historical)
+    expect((await engine.send('attachments.directory', { id: directory.id, owner: { ...historical.owner, turnId: 'other-turn' } })).error?.message).toContain('不属于')
+    await engine.stop(); engine = startEngine(home)
+    await initEngine(engine, { client: 'directory-restore-test', providers: [] })
+    const recovered = await engine.send('session.messages', { sessionId })
+    expect(recovered.result!.messages!.find(message => message.role === 'user')!.directories).toEqual([historical])
+    expect((await engine.send('attachments.directory', { id: directory.id, owner: historical.owner })).result).toEqual(historical)
     expect(readdirSync(join(home, 'attachments/v1/objects'))).toEqual([])
     const summaries = await engine.send<Array<{ id: string; cwd: string; cwds?: string[] }>>('session.list')
     expect(summaries.result!.find((session) => session.id === sessionId)!.cwd).toBe(workspace)
-    const invalid = await engine.send('agent.submit', { sessionId, text: '', directories: [{ ...directory, path: file }] })
-    expect(invalid.error?.message).toContain('不是文件夹')
+    const invalid = await engine.send('agent.submit', { sessionId, text: '', draftId: 'other-draft', directories: [{ ...directory, path: file }] })
+    expect(invalid.error?.message).toContain('选择授权')
     expect((await engine.send('session.delete', { sessionId })).error).toBeUndefined()
+    expect((await engine.send('attachments.directory', { id: directory.id, owner: historical.owner })).error).toBeDefined()
     expect(existsSync(file)).toBe(true)
   } finally {
     await engine.stop(); await closeLoopback(server); removeDir(home)

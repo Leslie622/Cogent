@@ -1,7 +1,7 @@
 /** 草稿独立于页面生命周期；异步导入只拥有捕获的草稿/卡片身份。 */
 import { create } from 'zustand'
 import { ATTACHMENT_LIMITS, attachmentAdmissionIssue, attachmentMime, isAttachmentRef, isDirectoryRef,
-  type AttachmentMetadata, type AttachmentRef, type AttachmentRejection, type DirectoryRef } from '@shared/attachments'
+  type AttachmentMetadata, type AttachmentRef, type AttachmentRejection, type DirectoryRef, type AttachmentSource, type NativeAttachmentSelection } from '@shared/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { isComposerEntity, type ComposerEntity } from '@/features/home/composer/types'
 
@@ -28,7 +28,7 @@ export interface Draft {
 export const EMPTY_DRAFT: Draft = { text: '', entities: [], items: [], loaded: false, error: null, edit: 0 }
 export function chatDraftId(sessionId: string): string { return localStorage.getItem(`cogent.chat-draft.${sessionId}`) ?? `chat-${sessionId}` }
 export function bindChatDraft(sessionId: string, draftId: string): void { localStorage.setItem(`cogent.chat-draft.${sessionId}`, draftId) }
-type Source = File | string
+type Source = AttachmentSource | DirectoryRef
 const sources = new Map<string, Source>()
 const imports = new Map<string, AbortController>()
 const queue: Array<{ id: string; key: string }> = []
@@ -73,7 +73,7 @@ interface DraftState {
   setText: (id: string, text: string) => void
   setContent: (id: string, text: string, entities: ComposerEntity[]) => void
   clearContent: (id: string) => void
-  add: (id: string, files: Source[]) => void
+  add: (id: string, files: AttachmentSource[]) => void
   remove: (id: string, key: string) => void
   retry: (id: string, key: string) => void
   clearRejections: (id: string) => void
@@ -99,6 +99,7 @@ function drain(): void {
   }
 }
 function refuse(id: string, key: string, info: AttachmentMetadata, reason: string): void {
+  releaseSelection(id, sources.get(key))
   sources.delete(key)
   patch(id, (draft) => ({ ...draft, items: draft.items.filter((item) => item.key !== key),
     rejections: [...(draft.rejections ?? []), { name: info.name, reason }], edit: draft.edit + 1 }))
@@ -119,7 +120,7 @@ function save(id: string): void {
   timers.set(id, setTimeout(() => {
     timers.delete(id)
     const draft = current
-    const directories = draft.items.flatMap((item) => item.directory === undefined ? [] : [item.directory])
+    const directories = draft.items.flatMap((item) => item.directory?.id === undefined ? [] : [item.directory])
     const snapshot = { id, text: draft.text, attachmentIds: draft.items.flatMap((i) => i.ref === undefined ? [] : [i.ref.id]),
       ...(directories.length > 0 && { directories }) }
     const previous = writes.get(id) ?? Promise.resolve()
@@ -134,18 +135,27 @@ function save(id: string): void {
     writes.set(id, next)
   }, 150))
 }
-async function importSource(source: Source, controller: AbortController, progress: (bytes: number) => void): Promise<AttachmentRef> {
-  const path = typeof source === 'string' ? source : window.cogent.filePath(source)
-  if (path !== '') {
+function releaseSelection(id: string, source: Source | undefined): void {
+  if (source === undefined || !('selectionId' in source)) return
+  if ('kind' in source.info) { releaseDirectory(id, source.info); return }
+  void window.cogent.releaseAttachmentSelection(id, source.selectionId).catch((cause: unknown) => patch(id, d => ({ ...d, error: `附件选择清理失败：${unwrapIpcError(cause)}` })))
+}
+function releaseDirectory(id: string, directory: DirectoryRef | undefined): void {
+  if (directory?.id === undefined) return
+  void window.cogent.engineRequest('attachments.releaseDirectory', { id: directory.id, draftId: id })
+    .catch((cause: unknown) => patch(id, d => ({ ...d, error: `文件夹引用清理失败：${unwrapIpcError(cause)}` })))
+}
+async function importSource(draftId: string, source: File | NativeAttachmentSelection, controller: AbortController, progress: (bytes: number) => void): Promise<AttachmentRef> {
+  if ('selectionId' in source) {
     const operationId = crypto.randomUUID()
     let cancellation: Promise<unknown> | undefined
-    const cancel = (): void => { cancellation = window.cogent.engineRequest('attachments.cancel', { id: operationId }) }
+    const cancel = (): void => { cancellation = window.cogent.releaseAttachmentSelection(draftId, source.selectionId) }
     controller.signal.throwIfAborted()
     controller.signal.addEventListener('abort', cancel, { once: true })
-    try { return await window.cogent.engineRequest('attachments.importPath', { path, operationId }) }
+    try { return await window.cogent.importAttachmentSelection(draftId, source.selectionId, operationId) }
     finally { controller.signal.removeEventListener('abort', cancel); await cancellation }
   }
-  const file = source as File
+  const file = source
   const { id } = await window.cogent.engineRequest('attachments.begin', { name: file.name, size: file.size, mime: file.type })
   try {
     for (let offset = 0; offset < file.size; offset += ATTACHMENT_LIMITS.chunkBytes) {
@@ -171,14 +181,28 @@ async function runImport(id: string, key: string): Promise<void> {
     patch(id, (d) => ({ ...d, items: d.items.map((item) => item.key === key ? f(item) : item) }))
   }
   try {
-    const source = sources.get(key)!
-    const path = typeof source === 'string' ? source : window.cogent.filePath(source)
-    const info = typeof source === 'string' || path !== '' ? await window.cogent.engineRequest('attachments.describe', { path }) :
+    let source = sources.get(key)!
+    if (!('selectionId' in source) && !('kind' in source)) {
+      const selected = await window.cogent.attachmentFromFile(id, source)
+      if (selected !== null) {
+        if (controller.signal.aborted) {
+          releaseSelection(id, selected)
+          if ('kind' in selected.info) releaseDirectory(id, selected.info)
+          return
+        }
+        source = selected; sources.set(key, selected)
+      }
+    }
+    const info = 'selectionId' in source ? source.info : 'kind' in source ?
+      await window.cogent.engineRequest('attachments.directory', { id: source.id!, owner: source.owner! }) :
       { name: source.name, size: source.size, mime: attachmentMime(source.name, source.type) }
+    if ('selectionId' in source && source.error !== undefined) throw new Error(source.error)
     controller.signal.throwIfAborted()
     if ('kind' in info) {
       const duplicate = useAttachmentStore.getState().drafts[id]!.items.some((item) => item.key !== key && item.directory?.path === info.path)
       if (duplicate) {
+        const same = useAttachmentStore.getState().drafts[id]!.items.find(item => item.key !== key && item.directory?.path === info.path)?.directory
+        if (same?.id !== info.id) releaseDirectory(id, info)
         sources.delete(key); patch(id, (draft) => ({ ...draft, items: draft.items.filter((item) => item.key !== key) })); save(id); return
       }
       update((item) => ({ ...item, name: info.name, size: 0, directory: info, status: 'ready', error: undefined }))
@@ -190,7 +214,8 @@ async function runImport(id: string, key: string): Promise<void> {
     if (issue !== undefined) { refuse(id, key, info, issue); return }
     // 描述返回后同步预留真实大小，另一并发任务看到的是同一份容量账本。
     update((item) => ({ ...item, name: info.name, size: info.size, mime: info.mime, status: 'importing' }))
-    const ref = await importSource(source, controller, (bytes) => update((i) => ({ ...i, progress: bytes })))
+    if ('kind' in source) throw new Error('路径已不是文件夹')
+    const ref = await importSource(id, source, controller, (bytes) => update((i) => ({ ...i, progress: bytes })))
     if (controller.signal.aborted) { await window.cogent.engineRequest('attachments.release', { id: ref.id }); return }
     const actualIssue = attachmentAdmissionIssue(ref, others())
     if (actualIssue !== undefined) {
@@ -220,11 +245,22 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
           ...draft.attachments.map((ref): DraftAttachment => ({ key: ref.id, name: ref.name, size: ref.size, ref, status: 'ready' })),
           ...(draft.directories ?? []).map((directory): DraftAttachment => ({ key: crypto.randomUUID(), name: directory.name, size: 0, directory, status: 'ready' }))
         ]
+        // 原生选择在回包前已登记；旧的小日志还没看到该选择时也应恢复 pending 目录。
+        if (journal !== undefined) for (const directory of draft.pendingDirectories ?? []) {
+          if (!items.some(item => item.directory?.id === directory.id || item.directory?.path === directory.path)) {
+            items.push({ key: crypto.randomUUID(), name: directory.name, size: 0, directory, status: 'ready' })
+          }
+        }
         await Promise.all(items.map(async (item) => {
           if (item.directory !== undefined) {
             try {
-              const info = await window.cogent.engineRequest('attachments.describe', { path: item.directory.path })
-              if (!('kind' in info)) throw new Error('路径已不是文件夹')
+              const registered = draft.directories?.find(ref => item.directory!.id === undefined ? ref.path === item.directory!.path : ref.id === item.directory!.id)
+              if (registered?.id === undefined || registered.owner === undefined) {
+                item.directory = { kind: 'directory', name: item.directory.name, path: item.directory.path }
+                throw new Error('该引用未登记在 Host 草稿中，请重新选择文件夹')
+              }
+              item.directory = registered
+              await window.cogent.engineRequest('attachments.directory', { id: registered.id, owner: registered.owner })
             } catch (cause) { item.status = 'error'; item.error = `文件夹不可用：${unwrapIpcError(cause)}` }
             return
           }
@@ -252,14 +288,14 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
     const rejected: AttachmentRejection[] = []
     const reserved = draft.items.map(metadata)
     for (const source of files) {
-      const name = typeof source === 'string' ? source.split(/[\\/]/).at(-1)! : source.name
-      // OS路径尚未分辨文件/目录；带.png后缀的目录也不能提前占用图片名额。
-      const pathSource = typeof source === 'string' || window.cogent.filePath(source) !== ''
-      const size = pathSource ? 0 : source.size
-      const mime = pathSource ? 'application/octet-stream' : attachmentMime(name, source.type)
+      const selected = 'selectionId' in source ? source.info : undefined
+      const name = selected?.name ?? (source as File).name
+      // File 可能代表目录；原生凭证核验前不因后缀提前计入图片配额。
+      const size = selected !== undefined && !('kind' in selected) ? selected.size : 0
+      const mime = selected === undefined ? 'application/octet-stream' : 'kind' in selected ? 'inode/directory' : selected.mime
       const info = { name, size, mime }
       const issue = attachmentAdmissionIssue(info, reserved)
-      if (issue !== undefined) { rejected.push({ name, reason: issue }); continue }
+      if (issue !== undefined) { rejected.push({ name, reason: issue }); releaseSelection(id, source); continue }
       const key = crypto.randomUUID(); sources.set(key, source)
       added.push({ key, ...info, status: 'queued' }); reserved.push(info)
       queue.push({ id, key })
@@ -269,14 +305,18 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
     drain()
   },
   remove: (id, key) => {
-    const ref = get().drafts[id]!.items.find((item) => item.key === key)?.ref
+    const item = get().drafts[id]!.items.find((item) => item.key === key), ref = item?.ref
+    releaseSelection(id, sources.get(key)); releaseDirectory(id, item?.directory)
     dequeue(key); imports.get(key)?.abort(); sources.delete(key)
     patch(id, (d) => ({ ...d, items: d.items.filter((i) => i.key !== key), edit: d.edit + 1 })); save(id)
     if (ref !== undefined) void window.cogent.engineRequest('attachments.release', { id: ref.id }).catch((cause: unknown) => patch(id, (d) => ({ ...d, error: `附件清理失败：${unwrapIpcError(cause)}` })))
   },
   retry: (id, key) => {
     const directory = get().drafts[id]!.items.find((item) => item.key === key)!.directory
-    if (directory !== undefined) sources.set(key, directory.path)
+    if (directory !== undefined) {
+      if (directory.id === undefined || directory.owner === undefined) { patch(id, d => ({ ...d, error: '请重新选择文件夹' })); return }
+      sources.set(key, directory)
+    }
     if (!sources.has(key)) { patch(id, (d) => ({ ...d, error: '请重新选择原文件' })); return }
     patch(id, (d) => ({ ...d, items: d.items.map((i) => i.key === key ? { ...i, status: 'queued', error: undefined } : i) }))
     queue.push({ id, key }); save(id); drain()
@@ -287,6 +327,7 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
     const id = chatDraftId(sessionId)
     loading.delete(id)
     for (const item of get().drafts[id]?.items ?? EMPTY_DRAFT.items) {
+      releaseSelection(id, sources.get(item.key)); releaseDirectory(id, item.directory)
       dequeue(item.key); imports.get(item.key)?.abort(); sources.delete(item.key)
     }
     const timer = timers.get(id); if (timer !== undefined) { clearTimeout(timer); timers.delete(id) }
@@ -299,6 +340,7 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
     if (submissions.get(id) !== token) return false
     submissions.delete(id)
     const keys = new Set(snapshot.items.map((i) => i.key))
+    snapshot.items.forEach(item => releaseDirectory(id, item.directory))
     keys.forEach((key) => sources.delete(key))
     patch(id, (d) => ({
       ...d,
