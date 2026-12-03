@@ -28,7 +28,7 @@ describe('网页预览的文件授权', () => {
     const response = await handlers.get('cogent-preview')!(new Request(url))
     expect(await response.text()).toBe('<p>frozen</p>')
     expect(read).toHaveBeenCalledWith('')
-    expect((await handlers.get('cogent-preview')!(new Request(new URL('.env', url)))).status).toBe(403)
+    for (const name of ['.env', '.gitignore', '.hidden']) expect((await handlers.get('cogent-preview')!(new Request(new URL(name, url)))).status).toBe(403)
     preview.revoke('owner'); await Promise.resolve()
     expect(release).toHaveBeenCalledOnce()
   })

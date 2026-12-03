@@ -192,7 +192,7 @@ if (!app.requestSingleInstanceLock()) {
       entryPath: resolveUnpackedMainEntry('host.js'),
       nodeBin: engineNodeBin,
       // 壳侧进程环境追加工具链定位（HostManager 的 env 展开在 process.env 之上）
-      env: toolchainEnv,
+      env: { ...toolchainEnv, COGENT_DESKTOP_USER_DATA: app.getPath('userData') },
       beforeSend: checkCurrentCaller,
       readCredentials: () => credentialStore.readAll(),
       readMcpCredentials: () => mcpCredentialStore.readAll(),

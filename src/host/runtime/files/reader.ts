@@ -16,6 +16,7 @@ import { toUserFileError } from '../../../shared/file-errors'
 import { resolveFileTarget } from './paths'
 import { parseInWorker } from '../read-attachment'
 import { localRealpath } from '../../../node/local-path'
+import { FileAccessPolicy } from './access'
 
 type Source = { context: Pick<FileContext, 'cwd' | 'roots' | 'platform'>; saved: boolean }
 type Entry = {
@@ -86,10 +87,12 @@ export class FileService {
   private active = 0
   private queue: Array<() => void> = []
   private desktopSources = new Map<string, Source>()
+  private readonly access: FileAccessPolicy
   constructor(
     private source: (sessionId: string, turnId?: string) => Source,
-    private parse = parseInWorker
-  ) {}
+    private parse = parseInWorker,
+    privateRoots: readonly string[] = []
+  ) { this.access = new FileAccessPolicy(privateRoots) }
 
   private origin(owner: string, turnId?: string): Source { return this.desktopSources.get(owner) ?? this.source(owner, turnId) }
   registerDesktopOwner(owner: string, roots: string[]): void {
@@ -135,7 +138,7 @@ export class FileService {
     let real: string
     let info: Awaited<ReturnType<typeof stat>>
     try {
-      real = await localRealpath(alias)
+      real = delivery === undefined ? await this.access.realPath(alias) : await localRealpath(alias)
       info = await stat(real)
     } catch (error) {
       throw toUserFileError(error, 'path')
@@ -184,7 +187,7 @@ export class FileService {
       throw new Error('文件标识已失效，请重新点击文件链接')
     let actual: string
     try {
-      actual = await localRealpath(entry.alias)
+      actual = entry.delivery === undefined ? await this.access.realPath(entry.alias) : await localRealpath(entry.alias)
     } catch (error) {
       throw toUserFileError(error, 'path')
     }

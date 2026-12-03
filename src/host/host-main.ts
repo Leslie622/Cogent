@@ -279,7 +279,8 @@ async function main(): Promise<void> {
   )
   sessions.runtimeSection = describeToolchain(toolchain)
   mcpRuntime.subscribe(() => mcpApps.invalidateUnavailable())
-  const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId))
+  const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
+    [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
   fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value))
   await leaseBridge.ensureEndpoint()
   // 插件 stdio MCP 子进程经 COGENT_LEASE_BRIDGE_URL 读取受控 grant（OfficeRuntimeOwner 不需要：worker 按作业显式拿 url）

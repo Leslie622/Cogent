@@ -32,6 +32,16 @@ async function fixture() {
 }
 
 describe('产物申报与交付版本', () => {
+  it('通用路径拒绝 Host 私有副本，已确认交付的专用租约仍可读取同一副本', async () => {
+    const f = await fixture()
+    await f.report([{ path: 'B.txt' }]); await f.service.finalize('s1', 't1', f.owner, 'completed')
+    const doc = (await f.service.get('s1'))[0], item = doc.published[0]
+    const files = new FileService(() => ({ context: f.context, saved: true }), undefined, [f.root])
+    const copy = await f.service.storage.verify(item)
+    await expect(files.resolve('s1', copy)).rejects.toThrow('私有目录或敏感')
+    const descriptor = await f.service.resolve({ sessionId: 's1', turnId: 't1', revision: doc.revision, outputId: item.outputId, version: 'delivery' }, files)
+    expect((await files.readText({ sessionId: 's1', fileId: descriptor.fileId, version: descriptor.version, operationId: 'private-delivery' })).text).toBe('B')
+  })
   it('暂存不发布，确认后仍等终态；完整替换、失败保留和明确清空', async () => {
     const f = await fixture()
     await f.service.stage('s1', f.context, f.owner, 'call1', [{ path: '甲 #%.txt' }, { path: 'B.txt' }])

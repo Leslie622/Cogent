@@ -49,8 +49,9 @@ function linkDestination(path: string, target: string, suffix: string[]): string
 }
 
 /** 每次只对已核过父段的下一段执行 lstat，避免直接 realpath 跟随网络链接。仍保留纯 Node 的重解析点竞态限制。 */
-export async function localRealpath(path: string): Promise<string> {
+export async function localRealpath(path: string, assertAllowed?: (path: string) => void): Promise<string> {
   assertLocalPath(path)
+  assertAllowed?.(path)
   const api = apiFor(process.platform)
   let pending = api.normalize(path)
   for (let links = 0; links <= 40; links++) {
@@ -62,20 +63,23 @@ export async function localRealpath(path: string): Promise<string> {
       cursor = api.join(cursor, parts[index])
       if (!(await lstat(cursor)).isSymbolicLink()) continue
       pending = linkDestination(cursor, await readlink(cursor), parts.slice(index + 1))
+      assertAllowed?.(pending)
       redirected = true
       break
     }
     if (redirected) continue
     const result = await realpath(pending)
     assertLocalPath(result)
+    assertAllowed?.(result)
     return result
   }
   throw new Error('文件链接层级过深或形成循环')
 }
 
 /** 同步目录引用合同使用同一准入及链接规则，不把 submit 的同步受理改成异步。 */
-export function localRealpathSync(path: string): string {
+export function localRealpathSync(path: string, assertAllowed?: (path: string) => void): string {
   assertLocalPath(path)
+  assertAllowed?.(path)
   const api = apiFor(process.platform)
   let pending = api.normalize(path)
   for (let links = 0; links <= 40; links++) {
@@ -87,12 +91,14 @@ export function localRealpathSync(path: string): string {
       cursor = api.join(cursor, parts[index])
       if (!lstatSync(cursor).isSymbolicLink()) continue
       pending = linkDestination(cursor, readlinkSync(cursor), parts.slice(index + 1))
+      assertAllowed?.(pending)
       redirected = true
       break
     }
     if (redirected) continue
     const result = realpathSync.native(pending)
     assertLocalPath(result)
+    assertAllowed?.(result)
     return result
   }
   throw new Error('文件链接层级过深或形成循环')
