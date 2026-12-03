@@ -1,22 +1,45 @@
-PortableGit in Cogent
+MSYS2 and Git for Windows in Cogent — Third-Party Notice and Corresponding Source
 
-Cogent includes the unmodified official PortableGit distribution from Git for Windows.
-Binary release: v2.56.1.windows.2 (PortableGit 2.56.1.2, Windows x64).
-Binary SHA-256: 61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391
-Upstream: https://gitforwindows.org/
+Application: {{PROJECT_NAME}} version {{APP_VERSION}} (toolchain lockId {{LOCK_ID}})
+Contact for corresponding source requests: {{CONTACT}}
 
-The root LICENSE.txt applies to Git. Other bundled programs and libraries retain
-their own licenses, including GPL, LGPL, BSD, MIT and others. Upstream license
-files remain at their original paths. Bash and GNU command-line programs run as
-independent processes; the Cogent application remains under its own license.
+Cogent includes a declarative selection of official MSYS2 and Git for Windows
+packages. Exact binary versions, repositories and SHA-256 values are pinned in
+the Cogent toolchain lock. Upstream: https://www.msys2.org/ and https://gitforwindows.org/.
+
+Bundled programs and libraries retain their own licenses, including GPL, LGPL,
+BSD, MIT and others. License files supplied by binary packages remain at their
+original paths; additional license texts extracted from the pinned corresponding
+sources are under usr/share/licenses/cogent/. Bash and GNU programs run as
+independent processes started through a shell; the Cogent application keeps its own
+license and does not link against them.
 
 Exact component versions: etc/package-versions.txt.
-Corresponding source archives and their SHA-256 values: sources/index.json.
-The archives include upstream source, applicable patches and package build recipes.
-An index with missing archives is an explicit preparation diagnostic, NOT proof
-of source completeness. Cogent packaging must reject an incomplete source set.
+Corresponding source manifest (every component with its archives, SHA-256 and upstream
+URLs): sources-manifest.json. The source set contains the upstream source archives,
+the applicable build recipes (PKGBUILD) and patches for each bundled component,
+following Git for Windows build-extra/get-sources.sh and the Git for Windows
+pacman-repo version indexes, with MSYS2 source repositories for unmodified MSYS2
+packages. Cogent does not substitute a generic Git source tarball for the source
+code of Bash or of other bundled components.
 
-Source collection follows Git for Windows build-extra/get-sources.sh and the
-Git for Windows pacman-repo version indexes, with MSYS2 source repositories for
-unmodified MSYS2 packages. Cogent does not substitute a generic Git source tarball
-for the source code of Bash or of other bundled components.
+Corresponding Source Availability
+---------------------------------
+Complete source archive: {{ARCHIVE_NAME}}
+Long-term download location (retained for at least {{RETENTION_YEARS}} years from the
+release date of version {{APP_VERSION}}):
+{{RELEASE_URL}}
+
+The archive contains every file listed in sources-manifest.json under archives/,
+together with SHA256SUMS (SHA-256 of each archive) and index.json (the manifest itself).
+
+Written Offer of Source (GPL-2.0 section 3, GPL-3.0 section 6, LGPL-2.1 section 6, LGPL-3.0 section 4)
+------------------------------------------------------------------------------------------------------
+If the download location above is unavailable, Cogent will provide, on written request
+to the contact above, the complete Corresponding Source for every bundled component
+covered by the GNU General Public License or the GNU Lesser General Public License,
+on a medium customarily used for software interchange, for a period of at least
+{{RETENTION_YEARS}} years from the distribution of version {{APP_VERSION}} of Cogent,
+at a cost not exceeding the reasonable cost of physically performing source
+distribution. This offer is valid for any third party in possession of this copy of
+the software and is not revoked for the stated period.

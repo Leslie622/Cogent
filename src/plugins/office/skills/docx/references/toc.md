@@ -196,7 +196,9 @@ properties: {
 
 WPS may ignore `pgNumType fmt` in the section properties. To ensure correct display, the footer PAGE field **MUST** include an explicit format switch via **post-processing**:
 
-After generating the docx, unzip and patch each footer XML:
+After generating the docx, unpack it with the `cogent-python` `zipfile` snippet from `routes/edit.md` (never the
+system `unzip`, which the minimized Linux runtime and the Windows runtime do not ship), patch each footer XML,
+then repack to a NEW sibling file with the matching `zipfile` pack snippet:
 - **Roman numeral footer**: replace `PAGE` with `PAGE \* ROMAN \\** MERGEFORMAT`
 - **Arabic numeral footer**: replace `PAGE \* arabic \* MERGEFORMAT`
 

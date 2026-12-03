@@ -63,7 +63,9 @@ const ProjectSchema = z.object({
       afterInstall: z.string().optional(),
       afterRemove: z.string().optional()
     }),
-  extraResources: z.array(ExtraResourceSchema).default([])
+  extraResources: z.array(ExtraResourceSchema).default([]),
+  /** 随包开源源码合规归档的长期下载基址；正式地址为 <baseUrl>/v<version>/<archive>，CI/tag 下未配置则拒绍出包。 */
+  complianceSourceBaseUrl: z.string().url().optional()
 })
 
 export const PackConfigSchema = z.object({

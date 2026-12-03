@@ -189,7 +189,7 @@
       "destination": "src/plugins/office/skills/docx/references/ooxml.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/references/toc.md",
@@ -198,15 +198,16 @@
       "destination": "src/plugins/office/skills/docx/references/toc.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Explain pending dynamic page references, final-layout verification, and explicit page-number input. Documented export/from-pdf/re-export/verify loop, duplicate destinations, explicit page labels, and verified manual entries for unrepresented section numbering. Documented scripts/page_map.py for restarted/roman section numbering."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Explain pending dynamic page references, final-layout verification, and explicit page-number input. Documented export/from-pdf/re-export/verify loop, duplicate destinations, explicit page labels, and verified manual entries for unrepresented section numbering. Documented scripts/page_map.py for restarted/roman section numbering. Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/comment.md",
       "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
       "sourceSha256": "effc6123b11952af20f2280da36b2ff43eafca08b4317c34ff23b5ba65164e8d",
       "destination": "src/plugins/office/skills/docx/routes/comment.md",
-      "disposition": "verbatim",
-      "license": "Apache-2.0"
+      "disposition": "adapted",
+      "license": "Apache-2.0",
+      "changes": "Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/create.md",
@@ -224,7 +225,7 @@
       "destination": "src/plugins/office/skills/docx/routes/edit.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/format.md",

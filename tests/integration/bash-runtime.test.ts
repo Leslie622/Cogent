@@ -20,7 +20,7 @@ it.skipIf(!ready)('第三方技能不改原文，真实 Bash/标准名兜底可�
   const requests: Array<{ tools?: Array<{ function: { name: string } }>; messages?: unknown[] }> = []
   const actions = [
     { name: 'skill', arguments: JSON.stringify({ name: 'third-party-bash' }) },
-    { name: 'bash', arguments: JSON.stringify({ command: 'set -eu; test -n "$BASH_VERSION"; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d; python3 original.py && node original.cjs' }) }
+    { name: 'bash', arguments: JSON.stringify({ command: 'set -eu; test -n "$BASH_VERSION"; test -n "$TMPDIR"; f=$(mktemp /tmp/cogent-host.XXXXXX); trap \'rm -f "$f"\' EXIT; cat > "$f" <<\'COGENT\'\nb\na\nCOGENT\ntest "$(sort -T /tmp "$f" | head -n 1)" = a; find . -maxdepth 0 -type d; git --version; python3 original.py && node original.cjs' }) }
   ]
   const server = createServer((request, response) => {
     let body = ''

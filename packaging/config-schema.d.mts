@@ -27,6 +27,7 @@ export interface ProjectConfig {
     afterRemove?: string
   }
   extraResources: Array<{ from: string; to: string; filter?: string[] }>
+  complianceSourceBaseUrl?: string
 }
 
 export interface PackConfig {

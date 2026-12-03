@@ -12,6 +12,16 @@ afterEach(() => {
 })
 
 describe('toolchain environment', () => {
+  it('不注入共享 CA 变量，完整保留用户/企业已有证书配置', () => {
+    const layout = { ready: true, binDir: '/managed/bin', nodePackages: [] }
+    const empty: NodeJS.ProcessEnv = { PATH: '/user/bin' }
+    applyToolchainEnvironment(layout, empty)
+    for (const key of ['SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'CURL_CA_BUNDLE']) expect(empty[key]).toBeUndefined()
+    const configured: NodeJS.ProcessEnv = { PATH: '/user/bin', SSL_CERT_FILE: '/enterprise/python.pem', GIT_SSL_CAINFO: '/enterprise/git.pem', CURL_CA_BUNDLE: '/enterprise/curl.pem' }
+    applyToolchainEnvironment(layout, configured)
+    expect(configured).toMatchObject({ SSL_CERT_FILE: '/enterprise/python.pem', GIT_SSL_CAINFO: '/enterprise/git.pem', CURL_CA_BUNDLE: '/enterprise/curl.pem' })
+  })
+
   it('只前置专用 bin，保留用户 PATH、NODE_OPTIONS、NODE_PATH 和 Python 环境', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: '/user/bin',

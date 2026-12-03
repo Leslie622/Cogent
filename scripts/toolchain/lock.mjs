@@ -1,11 +1,15 @@
 /**
- * 托管工具链锁表 v2（scripts/toolchain.lock.json）单源模型、离线校验与依赖闭包解析。
+ * 托管工具链锁表 v3（scripts/toolchain.lock.json）单源模型、离线校验与依赖闭包解析。
+ * Windows Shell 采用声明式 MSYS2/Git for Windows pacman 钉板（shell.targets.win-x64.packages[]）。
  * 被 toolchain.mjs、fetch-runtime.mjs、prepare-toolchain.mjs、identity.mjs 与 office-audit.mjs 共用。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parseDepend, satisfies } from './msys2.mjs'
 
 export const TARGETS = ['win-x64', 'linux-x64', 'linux-arm64']
+export const LOCK_VERSION = 3
+export const SHELL_TARGET = 'win-x64'
 
 export const TARGET_META = {
   'win-x64': { pythonTarget: 'x86_64-pc-windows-msvc', uvPlatform: 'x86_64-pc-windows-msvc' },
@@ -42,9 +46,9 @@ export function defaultImportName(name) {
 }
 
 export function parsePackageSpec(raw) {
-  const match = /^(python|node):([A-Za-z0-9@._/-]+?)(?:@([A-Za-z0-9._+-]+))?$/.exec(String(raw ?? '').trim())
+  const match = /^(python|node|shell):([A-Za-z0-9@._/-]+?)(?:@([A-Za-z0-9._+-]+))?$/.exec(String(raw ?? '').trim())
   if (!match) {
-    throw new Error(`非法依赖标识 "${raw}"；格式应为 python:<name>[@ver] 或 node:<name>[@ver]`)
+    throw new Error(`非法依赖标识 "${raw}"；格式应为 python:<name>[@ver]、node:<name>[@ver] 或 shell:<name>`)
   }
   const [, language, name, version] = match
   return { language, name, canonical: language === 'python' ? canonicalPythonName(name) : name, version }
@@ -52,10 +56,15 @@ export function parsePackageSpec(raw) {
 
 export function readToolchainLock(repo) {
   const raw = JSON.parse(readFileSync(join(repo, 'scripts/toolchain.lock.json'), 'utf8'))
-  if (raw?.version !== 2) {
-    throw new Error(`scripts/toolchain.lock.json 版本不受支持：期望 version=2，实际 ${String(raw?.version)}`)
+  if (raw?.version !== LOCK_VERSION) {
+    throw new Error(`scripts/toolchain.lock.json 版本不受支持：期望 version=${LOCK_VERSION}，实际 ${String(raw?.version)}`)
   }
   return raw
+}
+
+/** Shell 钉板包（含 base/direct/传递依赖）。 */
+export function shellPackages(lock) {
+  return lock?.version === LOCK_VERSION ? (lock.shell?.targets?.[SHELL_TARGET]?.packages ?? []) : []
 }
 
 export function getBundledNodeVersion(repo) {
@@ -205,22 +214,15 @@ export function validateToolchainLock(lock, packageLock) {
   const errors = []
   const warnings = []
 
-  if (lock?.version !== 2) {
-    errors.push(`锁表 version 必须为 2，当前为 ${String(lock?.version)}`)
+  if (lock?.version !== LOCK_VERSION) {
+    errors.push(`锁表 version 必须为 ${LOCK_VERSION}，当前为 ${String(lock?.version)}`)
     return { ok: false, errors, warnings }
   }
 
   if (!/^\d+\.\d+\.\d+$/.test(String(lock.node?.version ?? ''))) {
     errors.push(`node.version 非法：${String(lock.node?.version)}`)
   }
-  const shell = lock.shell?.targets?.['win-x64']
-  if (lock.shell?.name !== 'PortableGit' || !shell ||
-      !SHA256_RE.test(String(shell.sha256 ?? '')) ||
-      !String(shell.url ?? '').startsWith('https://github.com/git-for-windows/git/releases/download/') ||
-      !String(shell.archive ?? '').startsWith('PortableGit-') ||
-      !Number.isInteger(shell.bytes) || shell.bytes <= 0) {
-    errors.push('shell.targets["win-x64"] 缺少固定来源、SHA-256 或字节数的官方 PortableGit')
-  }
+  errors.push(...validateShellLockV3(lock.shell))
   const nodePkgs = Array.isArray(lock.node?.packages) ? lock.node.packages : []
   if (nodePkgs.length === 0) {
     errors.push('node.packages 不能为空')
@@ -335,6 +337,68 @@ export function validateToolchainLock(lock, packageLock) {
   }
 
   return { ok: errors.length === 0, errors, warnings }
+}
+
+const ARCHIVE_NAME_RE = /^[A-Za-z0-9._+~-]+$/
+
+/** v3 shell 段：仓库 DB 钉板、base/direct 声明、禁止包/豁免边、postExtract 与每个包的 URL/SHA-256/字节数/许可文件/源码闭包。 */
+export function validateShellLockV3(shell) {
+  const errors = []
+  if (shell?.provider !== 'msys2-pacman') { errors.push('shell.provider 必须为 msys2-pacman'); return errors }
+  if (!Number.isFinite(Date.parse(shell.caTrustDate))) errors.push('shell.caTrustDate 必须登记证书信任快照日期')
+  const repos = shell.repos ?? {}
+  if (!Array.isArray(shell.repoOrder) || shell.repoOrder.length === 0) errors.push('shell.repoOrder 不能为空')
+  for (const key of shell.repoOrder ?? []) {
+    const repo = repos[key]
+    if (!repo || !/^https:\/\//.test(String(repo.dbUrl ?? '')) || !SHA256_RE.test(String(repo.dbSha256 ?? '')) || !/^https:\/\//.test(String(repo.pkgBaseUrl ?? ''))) {
+      errors.push(`shell.repos["${key}"] 缺少 dbUrl/dbSha256/pkgBaseUrl`)
+    }
+  }
+  const packages = shell.targets?.[SHELL_TARGET]?.packages
+  if (!Array.isArray(packages) || packages.length === 0) { errors.push(`shell.targets["${SHELL_TARGET}"].packages 不能为空`); return errors }
+  const byName = new Map(packages.map(pkg => [pkg.name, pkg]))
+  if (byName.size !== packages.length) errors.push('shell 包重复')
+  const providers = name => packages.filter(pkg => pkg.name === name || (pkg.provides ?? []).some(spec => parseDepend(spec).name === name))
+  for (const pkg of packages) {
+    const repo = repos[pkg.repo]
+    if (!repo) errors.push(`shell 包 ${pkg.name} 的仓库 ${pkg.repo} 未登记`)
+    else if (!String(pkg.url ?? '').startsWith(repo.pkgBaseUrl)) errors.push(`shell 包 ${pkg.name} 的 url 不在 ${pkg.repo} 基址下`)
+    if (!ARCHIVE_NAME_RE.test(String(pkg.filename ?? '')) || !/\.pkg\.tar\.(?:zst|xz)$/.test(String(pkg.filename ?? ''))) errors.push(`shell 包 ${pkg.name} 的 filename 非法`)
+    if (!SHA256_RE.test(String(pkg.sha256 ?? '')) || !Number.isInteger(pkg.bytes) || pkg.bytes <= 0) errors.push(`shell 包 ${pkg.name} 缺少合法 sha256/bytes`)
+    if (!Array.isArray(pkg.licenses) || pkg.licenses.length === 0) errors.push(`shell 包 ${pkg.name} 未声明 license`)
+    if (!Array.isArray(pkg.licenseFiles)) errors.push(`shell 包 ${pkg.name} 未登记许可文件清单`)
+    for (const path of pkg.licenseFiles ?? []) {
+      if (typeof path !== 'string' || path.startsWith('/') || path.includes('\\') || path.includes(':') || path.split('/').some(part => part === '..' || part === '')) errors.push(`shell 包 ${pkg.name} 的许可路径非法：${path}`)
+    }
+    for (const asset of pkg.licenseAssets ?? []) {
+      if (!/^licenses\/msys2\/[a-f0-9]{64}\.txt$/.test(String(asset.file ?? '')) || !SHA256_RE.test(String(asset.sha256 ?? '')) || !pkg.licenseFiles?.includes(asset.path)) errors.push(`shell 包 ${pkg.name} 的补充许可资产非法`)
+    }
+    if (pkg.licenseFiles?.length === 0 && !pkg.licenseNote) errors.push(`shell 包 ${pkg.name} 未发现许可文件且未说明上游许可位置`)
+    if (!Array.isArray(pkg.sources) || pkg.sources.length === 0) errors.push(`shell 包 ${pkg.name} 缺少对应源码登记`)
+    for (const source of pkg.sources ?? []) {
+      if (!ARCHIVE_NAME_RE.test(String(source.archive ?? '')) || !SHA256_RE.test(String(source.sha256 ?? '')) || !/^https:\/\//.test(String(source.url ?? '')) || !Number.isInteger(source.bytes) || source.bytes <= 0) {
+        errors.push(`shell 包 ${pkg.name} 的源码 ${source.archive} 缺少合法归档名/URL/SHA-256/字节数`)
+      }
+      if (!['upstream', 'recipe', 'patch'].includes(source.role)) errors.push(`shell 包 ${pkg.name} 的源码 ${source.archive} 角色非法`)
+    }
+    for (const spec of pkg.depends ?? []) {
+      const dep = typeof spec === 'string' ? parseDepend(spec) : spec
+      if ((shell.ignoreDependencies ?? []).some(rule => rule.dependency === dep.name && rule.package === pkg.name && rule.reason)) continue
+      if (!providers(dep.name).some(provider => satisfies(provider, dep))) errors.push(`shell 包 ${pkg.name} 依赖的 ${dep.name}${dep.op ?? ''}${dep.version ?? ''} 不在钉板闭包中或版本不符`)
+    }
+  }
+  for (const item of [...(shell.base ?? []), ...(shell.direct ?? [])]) {
+    if (!byName.has(item.name)) errors.push(`shell 声明的 ${item.name} 不在钉板闭包中`)
+    else if (item.repo && byName.get(item.name).repo !== item.repo) errors.push(`shell 声明的 ${item.name} 仓库不符`)
+    else if (item.spec && !satisfies(byName.get(item.name), parseDepend(item.name + item.spec))) errors.push(`shell 声明的 ${item.name}${item.spec} 版本不符`)
+  }
+  for (const pkg of packages) {
+    if ((shell.forbiddenPackages ?? []).includes(pkg.name)) errors.push(`shell 钉板闭包含禁止包 ${pkg.name}`)
+  }
+  for (const step of shell.postExtract ?? []) {
+    if (!['msys2-fstab', 'ucrt64-ca-bundle', 'ucrt64-default-gitconfig'].includes(step)) errors.push(`未知的 postExtract 步骤 ${step}`)
+  }
+  return errors
 }
 
 /**

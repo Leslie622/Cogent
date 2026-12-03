@@ -22,7 +22,7 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Arch, Platform, build as electronBuilderBuild } from 'electron-builder'
@@ -30,6 +30,7 @@ import { loadPackConfig, resolveSelectedProjects, validateProjectIcons } from '.
 import { auditOfficeBundle } from './office-audit.mjs'
 import { ensureOfficeNativeClosure } from './office-native.mjs'
 import { toolchainIdentity } from '../scripts/toolchain/identity.mjs'
+import { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, stageToolchainForPack, writeBundleSizeReport } from './release-staging.mjs'
 import {
   collectRuntimeClosure,
   scanMainExternalImports,
@@ -166,17 +167,18 @@ function createBuilderConfig({
   config,
   projectKey,
   projectConfig,
-  stagingAppDir,
   stagingNodeModulesDir,
   outputDir,
   iconDirAbs,
   electronVersion,
   targetPlatformKey,
   runtimeDirKey,
+  toolchainOverlayDir,
   requiredExternalPackages,
   winFormats,
   linuxFormats,
-  wslMode = false
+  wslMode = false,
+  onAfterPack = null
 }) {
   const extraResources = [
     {
@@ -195,7 +197,19 @@ function createBuilderConfig({
       filter: ['**/*']
     })
   }
-  if (runtimeDirKey) extraResources.push({ from: wslMode ? `resources/runtime/toolchain/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
+  if (runtimeDirKey) {
+    const toolchainSrc = wslMode ? `resources/runtime/toolchain/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey)
+    // 发布层（NOTICE / release-sources.json / runtime.json）在隔离暂存目录渲染，仓库缓存按 lockId 复用且零写入。
+    const overlayActive = Boolean(toolchainOverlayDir) && !wslMode
+    extraResources.push({
+      from: toolchainSrc,
+      to: `runtime/toolchain/${runtimeDirKey}`,
+      filter: overlayActive ? ['**/*', '!runtime.json', '!bash/COGENT-NOTICE.txt'] : ['**/*']
+    })
+    if (overlayActive) {
+      extraResources.push({ from: toolchainOverlayDir, to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
+    }
+  }
   extraResources.push({ from: wslMode ? 'resources/plugins' : join(REPO_ROOT, 'resources/plugins'), to: 'plugins', filter: ['**/*'] })
   const iconsSrc = wslMode ? 'icons' : iconDirAbs
   extraResources.push(
@@ -307,6 +321,7 @@ function createBuilderConfig({
         runtimePlatformDir: runtimeDirKey ?? undefined
       })
       auditOfficeBundle(resourcesDir, targetPlatformKey)
+      await onAfterPack?.(context)
     }
   }
   return builderConfig
@@ -389,10 +404,9 @@ function buildDebViaWsl({
   // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
   mkdirSync(join(wslStageDir, 'packaging'), { recursive: true })
   mkdirSync(join(wslStageDir, 'scripts/toolchain'), { recursive: true })
-  cpSync(join(REPO_ROOT, 'packaging/office-audit.mjs'), join(wslStageDir, 'packaging/office-audit.mjs'))
-  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git.mjs'), join(wslStageDir, 'scripts/toolchain/portable-git.mjs'))
-  cpSync(join(REPO_ROOT, 'scripts/toolchain/portable-git-sources.lock.json'), join(wslStageDir, 'scripts/toolchain/portable-git-sources.lock.json'))
-  cpSync(join(REPO_ROOT, 'scripts/toolchain.lock.json'), join(wslStageDir, 'scripts/toolchain.lock.json'))
+  for (const rel of ['packaging/office-audit.mjs', 'packaging/release-staging.mjs', 'scripts/toolchain/msys2.mjs', 'scripts/toolchain/source-manifest.mjs', 'scripts/toolchain/prune.mjs', 'scripts/toolchain.lock.json']) {
+    cpSync(join(REPO_ROOT, rel), join(wslStageDir, rel))
+  }
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
   if (existsSync(bundledSkillsSrc)) {
     cpSync(bundledSkillsSrc, join(wslStageDir, 'resources', 'skills'), { recursive: true })
@@ -409,7 +423,6 @@ function buildDebViaWsl({
     config,
     projectKey,
     projectConfig,
-    stagingAppDir: '.',
     stagingNodeModulesDir: '../runtime-node_modules',
     outputDir: '../out-deb',
     iconDirAbs,
@@ -438,10 +451,12 @@ function buildDebViaWsl({
   const ws = config.wsl.workspace
   const cacheDir = config.wsl.builderCacheDir
   const outWsl = toWslPath(outputDir)
+  const sizeProbe = createWslSizeProbe(runtimeDirKey)
 
   log(`同步精简舞台到 WSL 原生磁盘: ${ws}`)
   runWsl(
     [
+      sizeProbe,
       `mkdir -p ${ws} ${cacheDir} ${shellQuote(outWsl)}`,
       `rsync -a --delete ${shellQuote(wslSrc + '/')} ${ws}/`,
       `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/fallback-bin/* ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
@@ -452,9 +467,11 @@ function buildDebViaWsl({
       `if [ ! -x ${cacheDir}/node_modules/.bin/electron-builder ]; then npm --prefix ${cacheDir} install --no-save electron-builder@${readInstalledBuilderVersion()} electron@${electronVersion}; fi`,
       `cd ${ws}/app && ${cacheDir}/node_modules/.bin/electron-builder --linux ${config.targets.linux.formats.join(' ')} --${archName} --config ../builder.config.json`,
       `for r in ${ws}/out-deb/linux*unpacked/resources; do ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/packaging/office-audit.mjs "$r" ${targetPlatformKey}; done`,
+      `size_report ${ws}/out-deb/linux*unpacked/resources > ${shellQuote(outWsl + '/bundle-size-probe-' + targetPlatformKey + '.tsv')}`,
       `cp -f ${ws}/out-deb/*.deb ${shellQuote(outWsl + '/')}`
     ].join(' && ')
   )
+  return parseWslSizeProbe(join(outputDir, `bundle-size-probe-${targetPlatformKey}.tsv`))
 }
 
 function readInstalledBuilderVersion() {
@@ -508,6 +525,7 @@ async function main() {
     if (!opts.skipBuild) {
       buildAppBundle(projectConfig)
     }
+    const sizeReports = []
 
     const detectedExternal = scanMainExternalImports(join(REPO_ROOT, 'out', 'main'))
     const requiredRoots = [...new Set([...detectedExternal, '@deepseek-ai/libreoffice-kit', ...config.packaging.extraExternalRoots])].sort()
@@ -541,20 +559,26 @@ async function main() {
         })
 
         const formats = opts.dirOnly ? ['dir'] : config.targets.windows.formats
+        const staged = stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
+        if (staged.release) log(`发布层渲染：${staged.release.published ? staged.release.url : '未发布（本地构建）'}`)
+        let sizeSections = null
         const builderConfig = createBuilderConfig({
           config,
           projectKey,
           projectConfig,
-          stagingAppDir,
           stagingNodeModulesDir,
           outputDir,
           iconDirAbs,
           electronVersion,
           targetPlatformKey,
           runtimeDirKey,
+          toolchainOverlayDir: staged.overlayDir,
           requiredExternalPackages: requiredRoots,
           winFormats: formats,
-          linuxFormats: []
+          linuxFormats: [],
+          onAfterPack: async (context) => {
+            sizeSections = collectBundleSizeReport({ appOutDir: context.appOutDir, target: runtimeDirKey, runtimeDirKey, projectKey, version: projectConfig.version, lockId: TOOLCHAIN_LOCK_ID })
+          }
         })
 
         log(`执行 Windows 打包 (${formats.join(',')} / ${archName})`)
@@ -563,6 +587,7 @@ async function main() {
           targets: Platform.WINDOWS.createTarget(formats, toElectronArch(archName)),
           config: builderConfig
         })
+        if (sizeSections) sizeReports.push(sizeSections)
 
         if (opts.smoke) {
           const unpackedExe = join(outputDir, 'win-unpacked', `${projectConfig.name}.exe`)
@@ -590,20 +615,25 @@ async function main() {
             targetPlatformKey
           })
           const formats = opts.dirOnly ? ['dir'] : config.targets.linux.formats
+          stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
+          let sizeSections = null
           const builderConfig = createBuilderConfig({
             config,
             projectKey,
             projectConfig,
-            stagingAppDir,
             stagingNodeModulesDir,
             outputDir,
             iconDirAbs,
             electronVersion,
             targetPlatformKey,
             runtimeDirKey,
+            toolchainOverlayDir: null,
             requiredExternalPackages: requiredRoots,
             winFormats: [],
-            linuxFormats: formats
+            linuxFormats: formats,
+            onAfterPack: async (context) => {
+              sizeSections = collectBundleSizeReport({ appOutDir: context.appOutDir, target: runtimeDirKey, runtimeDirKey, projectKey, version: projectConfig.version, lockId: TOOLCHAIN_LOCK_ID })
+            }
           })
           log(`执行 Linux 打包 (${formats.join(',')} / ${archName})`)
           await electronBuilderBuild({
@@ -611,8 +641,9 @@ async function main() {
             targets: Platform.LINUX.createTarget(formats, toElectronArch(archName)),
             config: builderConfig
           })
+          if (sizeSections) sizeReports.push(sizeSections)
         } else if (config.wsl.enabled) {
-          buildDebViaWsl({
+          const sizeSections = buildDebViaWsl({
             config,
             projectKey,
             projectConfig,
@@ -624,6 +655,15 @@ async function main() {
             requiredExternalPackages: requiredRoots,
             closure
           })
+          sizeReports.push({
+            version: 1,
+            projectKey,
+            appVersion: projectConfig.version,
+            target: `linux-${archName}`,
+            lockId: TOOLCHAIN_LOCK_ID,
+            sections: sizeSections,
+            probe: 'wsl-du'
+          })
         } else {
           fail('当前非 Linux 宿主机且配置关闭了 wsl.enabled，无法打 .deb')
         }
@@ -631,6 +671,11 @@ async function main() {
     }
 
     const artifacts = collectArtifacts(outputDir)
+    for (const report of sizeReports) {
+      const file = writeBundleSizeReport(outputDir, { report, artifacts })
+      const sections = report.sections
+      log(`体积账单 ${report.target}: app.asar ${(sections.appAsar / 1048576).toFixed(1)} MiB, unpacked node_modules ${(sections.unpackedNodeModules / 1048576).toFixed(1)} MiB, 随包 Node ${(sections.bundledNode / 1048576).toFixed(1)} MiB, 工具链 ${(sections.toolchain / 1048576).toFixed(1)} MiB（${sections.toolchainSections.map(item => `${item.name} ${(item.bytes / 1048576).toFixed(1)}`).join(', ')}）→ ${file}`)
+    }
     const manifest = {
       projectKey,
       id: projectConfig.id,
@@ -639,6 +684,7 @@ async function main() {
       gitCommit: gitHeadShort(),
       builtAt: new Date().toISOString(),
       signed: Boolean(projectConfig.nsis.signHookPath),
+      toolchainLockId: TOOLCHAIN_LOCK_ID,
       runtimeExternalRoots: requiredRoots,
       closurePackageCount: closure.length,
       artifacts

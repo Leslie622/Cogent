@@ -1,6 +1,7 @@
 /**
- * 按锁表 v2 装配完整随包工具链（Node 工具箱 + CPython 3.12 + 全部二进制 wheel + 精选开源 .ttf 字体 + 三专用入口）。
- * 运行时不依赖 reference/；移除旧轻底座 bootstrap/ 与独立 ZIP 导出路线。
+ * 按锁表 v3 装配随包工具链（Node 工具箱 + CPython + 二进制 wheel + .ttf 字体 + 声明式 Windows Shell）。
+ * 运行时不依赖 reference/；Python 无头裁剪与 RECORD 校验统一走 scripts/toolchain/prune.mjs；
+ * Shell 源码归档不进入 resources/runtime/，由 fetch-sources 独立产出长期合规制品。
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -12,7 +13,8 @@ import { unzipSync } from 'fflate'
 import { collectRuntimeClosure } from '../packaging/runtime-closure.mjs'
 import { toolchainIdentity } from './toolchain/identity.mjs'
 import { readToolchainLock } from './toolchain/lock.mjs'
-import { assemblePortableGit, FALLBACK_COMMANDS } from './toolchain/portable-git.mjs'
+import { assembleMsys2Shell, FALLBACK_COMMANDS } from './toolchain/msys2.mjs'
+import { applyPythonPruneRules, rebuildBundledDistRecords, verifyPythonRecords, parseRecordCsv, serializeRecordRows } from './toolchain/prune.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../..')
 const flag = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -40,6 +42,8 @@ await mkdir(staging, { recursive: true })
 async function download(url, sha256, fileName) {
   const file = join(cache, fileName)
   if (existsSync(file) && digest(await readFile(file)) === sha256) return file
+  const pacmanFile = join(cache, 'pacman', fileName)
+  if (existsSync(pacmanFile) && digest(await readFile(pacmanFile)) === sha256) return pacmanFile
   if (process.argv.includes('--offline')) throw new Error(`离线缓存缺少 ${fileName}`)
   const mirror = process.env.COGENT_RUNTIME_MIRROR
   const response = await fetch(mirror ? `${mirror.replace(/\/$/, '')}/${fileName}` : url, {
@@ -89,65 +93,14 @@ async function pruneNodeToolsDevFiles(dir) {
   }
 }
 
-/**
- * 参考 deepseek-harness prune-python-tests.ts：
- * 清理指定大型科学计算包内的 tests/ 目录并同步裁剪 .dist-info/RECORD，保证 pip check 与 RECORD 校验通过。
- */
-async function prunePythonTestsAndUpdateRecord(sitePackages, packagesMeta) {
-  const removeTestsIn = async (root, relDir) => {
-    const abs = join(root, relDir)
-    if (!existsSync(abs)) return []
-    const removed = []
-    for (const entry of await readdir(abs, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue
-      const nextRel = `${relDir}/${entry.name}`
-      if (entry.name === 'tests') {
-        await rm(join(root, nextRel), { recursive: true, force: true })
-        removed.push(nextRel)
-      } else {
-        removed.push(...await removeTestsIn(root, nextRel))
-      }
-    }
-    return removed
-  }
-
-  for (const pkg of ['numpy', 'pandas', 'matplotlib']) {
-    const meta = packagesMeta[pkg]
-    if (!meta) continue
-    const removed = await removeTestsIn(sitePackages, pkg)
-    if (removed.length === 0) continue
-    const distInfoDir = join(sitePackages, `${pkg}-${meta.version}.dist-info`)
-    const recordFile = join(distInfoDir, 'RECORD')
-    if (!existsSync(recordFile)) continue
-    const lines = (await readFile(recordFile, 'utf8')).split(/\r?\n/).filter(Boolean)
-    const retained = lines.filter(line => {
-      const fileCol = line.startsWith('"') ? line.slice(1, line.indexOf('",')) : line.split(',')[0]
-      return !removed.some(dir => fileCol.startsWith(`${dir}/`))
-    })
-    await writeFile(recordFile, retained.join('\n') + '\n', 'utf8')
-  }
-
-  // 递归移除任何残留 __pycache__
-  const stripPycache = async dir => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (!entry.isDirectory()) continue
-      if (entry.name === '__pycache__') await rm(full, { recursive: true, force: true })
-      else await stripPycache(full)
-    }
-  }
-  await stripPycache(sitePackages)
-}
-
-/** 按 PEP 427 展开 wheel 全部文件（含 .data/{purelib,platlib,data,scripts}），修复旧版暴力跳过 .data 缺陷。 */
+/** 按 PEP 427 展开 wheel 全部文件（含 .data/{purelib,platlib,data,scripts}），并把 RECORD 中 .data/ 内部路径改写为安装后的相对路径；headers 不安装也不登记。 */
 async function extractWheelPep427(wheelBytes, { siteDir, pythonRoot, isWindows }) {
   const entries = unzipSync(wheelBytes)
   const scriptsDir = join(pythonRoot, isWindows ? 'Scripts' : 'bin')
-  for (const [rawName, bytes] of Object.entries(entries)) {
+  const installTarget = rawName => {
     if (rawName.startsWith('/') || rawName.includes('\\') || rawName.split('/').some(part => part === '..')) {
       throw new Error(`wheel 路径非法：${rawName}`)
     }
-    if (rawName.endsWith('/')) continue
     const parts = rawName.split('/')
     let dest
     let executable = false
@@ -162,16 +115,42 @@ async function extractWheelPep427(wheelBytes, { siteDir, pythonRoot, isWindows }
         dest = join(scriptsDir, rest)
         executable = !isWindows
       } else if (scheme === 'headers') {
-        continue
+        return null
       } else {
         throw new Error(`wheel 包含不支持的 .data 安装类别：${rawName}`)
       }
     } else {
       dest = join(siteDir, rawName)
     }
-    await mkdir(dirname(dest), { recursive: true })
-    await writeFile(dest, bytes)
-    if (executable) await chmod(dest, 0o755)
+    return { dest, executable, recordPath: relative(siteDir, dest).split(sep).join('/') }
+  }
+  const pathMap = new Map()
+  const planned = []
+  for (const [rawName, bytes] of Object.entries(entries)) {
+    if (rawName.endsWith('/')) continue
+    const target = installTarget(rawName)
+    if (!target) continue
+    pathMap.set(rawName, target.recordPath)
+    planned.push({ rawName, bytes, ...target })
+  }
+  for (const item of planned) {
+    await mkdir(dirname(item.dest), { recursive: true })
+    if (item.rawName.endsWith('.dist-info/RECORD')) {
+      const rows = parseRecordCsv(Buffer.from(item.bytes).toString('utf8'))
+        .map(fields => {
+          const mapped = pathMap.get(fields[0])
+          if (!mapped) {
+            if (/^[^/]+\.data\/headers\//.test(fields[0])) return null
+            throw new Error(`RECORD 条目 ${fields[0]} 在 wheel 中无对应文件`)
+          }
+          return [mapped, ...fields.slice(1)]
+        })
+        .filter(Boolean)
+      await writeFile(item.dest, serializeRecordRows(rows), 'utf8')
+      continue
+    }
+    await writeFile(item.dest, item.bytes)
+    if (item.executable) await chmod(item.dest, 0o755)
   }
 }
 
@@ -250,12 +229,17 @@ try {
   const pyMinor = lock.python.version.split('.').slice(0, 2).join('.')
   const site = isWindows ? join(python, 'Lib/site-packages') : join(python, `lib/python${pyMinor}/site-packages`)
   await mkdir(site, { recursive: true })
+  // python 归档自带的 pip 其 RECORD 与落盘不一致（缺 Scripts 启动器、distlib 哈希不同），先按实际落盘重建再叠加 wheel。
+  for (const item of rebuildBundledDistRecords(site, { pythonRoot: python, target })) console.log(`rebuilt ${item.distInfo}/RECORD (${item.entries} entries)`)
 
   for (const wheel of spec.wheels) {
     const wheelPath = await download(wheel.url, wheel.sha256, wheel.filename)
     await extractWheelPep427(await readFile(wheelPath), { siteDir: site, pythonRoot: python, isWindows })
   }
-  await prunePythonTestsAndUpdateRecord(site, lock.python.packages)
+  const prune = applyPythonPruneRules({ pythonRoot: python, sitePackages: site, target, pythonVersion: lock.python.version })
+  const records = verifyPythonRecords(site, { pythonRoot: python, target, pythonVersion: lock.python.version })
+  if (!records.ok) throw new Error(`Python RECORD 完整性校验失败：\n${records.problems.join('\n')}`)
+  console.log(JSON.stringify({ prune: prune.ruleBreakdown, prunedBytes: prune.removedBytes, prunedFiles: prune.removedFiles.length, records: { packages: records.packages, entries: records.entries, unverified: records.unverified } }))
 
   const installedFonts = await assembleBundledFonts(staging)
 
@@ -292,7 +276,7 @@ try {
     await cp(shim, join(bin, 'cogent-python.exe'))
     await cp(shim, join(bin, 'cogent-office.exe'))
     for (const command of FALLBACK_COMMANDS) await cp(shim, join(fallback, `${command}.exe`))
-    shell = await assemblePortableGit({ repo, staging, spec: lock.shell.targets[target], download })
+    shell = await assembleMsys2Shell({ repo, lock, staging, download, tarBin })
   } else {
     await writeFile(
       join(bin, 'cogent-node'),

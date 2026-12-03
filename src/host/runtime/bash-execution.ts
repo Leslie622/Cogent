@@ -3,6 +3,7 @@
  * 复用 pi 原生执行、截断、超时与杀树；非登录 -c 不加载 profile/rc，并移除非交互启动钩子。
  */
 import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { createBashToolDefinition, createLocalBashOperations, defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent'
 
@@ -41,6 +42,13 @@ export function createCogentBashTool(cwd: string): ToolDefinition {
     },
     spawnHook: context => {
       const env: NodeJS.ProcessEnv = { ...context.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }
+      // 非登录 MSYS Bash 不加载 /etc/profile；安装目录可只读，临时文件统一落到用户可写目录。
+      if (process.platform === 'win32') {
+        const temp = env.TMPDIR || env.TEMP || env.TMP || tmpdir()
+        env.TMPDIR ||= temp
+        env.TEMP ||= temp
+        env.TMP ||= temp
+      }
       for (const key of Object.keys(env)) {
         if (['BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'CDPATH', 'GLOBIGNORE'].includes(key.toUpperCase()) || key.toUpperCase().startsWith('BASH_FUNC_')) delete env[key]
       }

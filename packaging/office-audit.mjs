@@ -1,19 +1,25 @@
-/** 办公分发硬门禁；可在 afterPack 和目标 Linux 宿主机运行。 */
-import { existsSync, readFileSync, readdirSync, openSync, readSync, closeSync } from 'node:fs'
+/** 办公分发硬门禁；可在 afterPack 和目标 Linux 宿主机运行。Batch 1 起拒收 bash/sources 源码归档、TypeScript 声明泄漏与 RECORD 不一致的 Python 站点目录。 */
+import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { FALLBACK_COMMANDS, PORTABLE_GIT_REQUIRED_FILES, packageVersions, sourceClosureProblems } from '../scripts/toolchain/portable-git.mjs'
+import { FALLBACK_COMMANDS, MSYS2_REQUIRED_FILES, GIT_REQUIRED_FILES, packageVersions, verifyPeDllClosure } from '../scripts/toolchain/msys2.mjs'
+import { buildBundledSourcesManifest, isPlaceholderUrl, loadShellSourceManifest, sourceClosureProblems, unresolvedNoticeProblems } from '../scripts/toolchain/source-manifest.mjs'
+import { verifyPythonRecords } from '../scripts/toolchain/prune.mjs'
+import { isReleaseBuild, RELEASE_SOURCES_REL, SOURCES_MANIFEST_REL, TOOLCHAIN_NOTICE_REL } from './release-staging.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..')
+/** 按实际文件逐项求和（安装器展开后不依赖硬链接去重）。 */
+export const BASH_SIZE_BUDGET_BYTES = 150 * 1024 * 1024
+const SOURCE_ARCHIVE_RE = /\.(?:tar(?:\.(?:gz|zst|xz|bz2))?|tgz)$/i
 
 function readExpectedLock() {
   const lockFile = join(REPO_ROOT, 'scripts/toolchain.lock.json')
   if (!existsSync(lockFile)) return null
   try {
     const parsed = JSON.parse(readFileSync(lockFile, 'utf8'))
-    return parsed?.version === 2 ? parsed : null
+    return parsed?.version === 3 ? parsed : null
   } catch {
     return null
   }
@@ -54,32 +60,51 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
   requireFile(`${toolchainRel}/python/${isWin ? 'python.exe' : 'bin/python3'}`)
   for (const command of FALLBACK_COMMANDS) requireFile(`${toolchainRel}/fallback-bin/${command}${ext}`)
   if (isWin) {
-    for (const name of PORTABLE_GIT_REQUIRED_FILES) requireFile(`${toolchainRel}/bash/${name}`)
-    requireFile(`${toolchainRel}/bash/COGENT-NOTICE.txt`)
-    requireFile(`${toolchainRel}/bash/sources/index.json`)
-    const sourceIndex = join(resourcesDir, toolchainRel, 'bash/sources/index.json')
-    const packageFile = join(resourcesDir, toolchainRel, 'bash/etc/package-versions.txt')
-    if (existsSync(sourceIndex) && existsSync(packageFile)) {
-      const index = JSON.parse(readFileSync(sourceIndex, 'utf8'))
-      const expectedSourcesPath = join(REPO_ROOT, 'scripts/toolchain/portable-git-sources.lock.json')
-      if (!existsSync(expectedSourcesPath)) {
-        problems.push('发行审计缺少维护者锁定的 PortableGit 对应源码索引')
-      } else {
-        const expectedSources = JSON.parse(readFileSync(expectedSourcesPath, 'utf8'))
-        if (index.release !== expectedSources.release || JSON.stringify(index.packages) !== JSON.stringify(expectedSources.packages)) {
-          problems.push('PortableGit 对应源码索引与维护者钉板不符')
+    for (const name of MSYS2_REQUIRED_FILES) requireFile(`${toolchainRel}/bash/${name}`)
+    if (expectedLock?.shell.targets['win-x64'].packages.some(pkg => pkg.name === 'mingw-w64-ucrt-x86_64-git')) for (const name of GIT_REQUIRED_FILES) requireFile(`${toolchainRel}/bash/${name}`)
+    for (const rel of [TOOLCHAIN_NOTICE_REL, SOURCES_MANIFEST_REL, RELEASE_SOURCES_REL]) requireFile(`${toolchainRel}/${rel}`)
+    const bashDir = join(resourcesDir, toolchainRel, 'bash')
+    if (existsSync(join(bashDir, 'sources'))) problems.push('安装包携带 bash/sources/ 源码归档目录，禁止发布')
+    if (existsSync(bashDir)) {
+      let bashBytes = 0
+      const walk = dir => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) { walk(full); continue }
+          bashBytes += statSync(full).size
+          if (SOURCE_ARCHIVE_RE.test(entry.name)) problems.push(`安装包携带源码归档文件：${relative(resourcesDir, full)}`)
         }
       }
-      const actualPackages = packageVersions(readFileSync(packageFile, 'utf8'))
-      problems.push(...sourceClosureProblems(index, actualPackages, name => safePath(name) && existsSync(join(resourcesDir, toolchainRel, 'bash/sources', name))))
-      for (const item of (index.packages ?? []).flatMap(item => [item, ...(item.extraSources ?? [])])) {
-        if (!item.archive || !safePath(item.archive)) continue
-        const file = join(resourcesDir, toolchainRel, 'bash/sources', item.archive)
-        if (existsSync(file) && digest(readFileSync(file)) !== item.sha256) problems.push(`PortableGit 对应源码摘要不符：${item.archive}`)
-      }
-      if (!index.complete || index.release !== expectedLock?.shell?.targets?.['win-x64']?.release) {
-        problems.push('PortableGit 对应源码闭包尚未收齐或与锁定发行版本不符，禁止发布')
-      }
+      walk(bashDir)
+      problems.push(...verifyPeDllClosure(bashDir).problems)
+      const caFile = join(bashDir, 'ucrt64/etc/ssl/certs/ca-bundle.crt')
+      if (!existsSync(caFile) || (readFileSync(caFile, 'utf8').match(/-----BEGIN CERTIFICATE-----/g) ?? []).length < 100) problems.push('随包 CA 证书束缺失或不足 100 个证书')
+      for (const pkg of expectedLock?.shell.targets['win-x64'].packages ?? []) for (const file of pkg.licenseFiles) requireFile(`${toolchainRel}/bash/${file}`)
+      if (bashBytes > BASH_SIZE_BUDGET_BYTES) problems.push(`Windows bash/ 解包体积 ${(bashBytes / 1048576).toFixed(2)} MiB 超出预算 ${BASH_SIZE_BUDGET_BYTES / 1048576} MiB`)
+    }
+    const sourcesManifestFile = join(resourcesDir, toolchainRel, SOURCES_MANIFEST_REL)
+    const packageFile = join(bashDir, 'etc/package-versions.txt')
+    if (existsSync(sourcesManifestFile) && existsSync(packageFile)) {
+      const bundled = JSON.parse(readFileSync(sourcesManifestFile, 'utf8'))
+      const expected = loadShellSourceManifest(REPO_ROOT, 'win-x64')
+      if (JSON.stringify(bundled) !== JSON.stringify(buildBundledSourcesManifest(expected))) problems.push('sources-manifest.json 与维护者锁表不符')
+      problems.push(...sourceClosureProblems(expected.packages, packageVersions(readFileSync(packageFile, 'utf8'))))
+    }
+    const noticeFile = join(resourcesDir, toolchainRel, TOOLCHAIN_NOTICE_REL)
+    const releaseFile = join(resourcesDir, toolchainRel, RELEASE_SOURCES_REL)
+    if (existsSync(noticeFile) && existsSync(releaseFile)) {
+      const notice = readFileSync(noticeFile, 'utf8')
+      const release = JSON.parse(readFileSync(releaseFile, 'utf8'))
+      const manifest = JSON.parse(readFileSync(join(resourcesDir, toolchainRel, 'runtime.json'), 'utf8'))
+      if (release.lockId !== manifest.lockId) problems.push('release-sources.json 与 runtime.json 的 lockId 不符')
+      problems.push(...unresolvedNoticeProblems(notice, {
+        appVersion: release.appVersion,
+        lockId: release.lockId,
+        archiveName: release.release?.archive,
+        releaseUrl: release.release?.published ? release.release.url : undefined
+      }))
+      if (release.release?.published && isPlaceholderUrl(release.release.url)) problems.push('release-sources.json 的长期源码地址为占位符')
+      if (isReleaseBuild() && !release.release?.published) problems.push('正式发版的 NOTICE 未配置长期源码获取地址（projects.<key>.complianceSourceBaseUrl）')
     }
   }
 
@@ -92,9 +117,15 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
       if (!manifest.nodePackages?.[name]) problems.push(`Node 工具箱缺少 ${name}`)
     }
     if (!manifest.pythonVersion) problems.push('随包工具链缺少完整 Python 运行时声明')
-    if (isWin && (manifest.shell?.sha256 !== expectedLock?.shell?.targets?.['win-x64']?.sha256 || !manifest.shell?.sourceComplete)) {
+    if (isWin && (manifest.shell?.provider !== 'msys2-pacman' || manifest.shell?.packages !== expectedLock?.shell.targets['win-x64'].packages.length || !manifest.shell?.sourceComplete)) {
       problems.push('随包 Bash 来源摘要或源码闭包声明不符')
     }
+    // 独立 RECORD 校验：每条记录存在、SHA-256 与字节数吻合、无悬空记录与孤儿文件
+    const pythonRoot = join(resourcesDir, toolchainRel, 'python')
+    const pyMinor = String(manifest.pythonVersion).split('.').slice(0, 2).join('.')
+    const sitePackages = join(pythonRoot, isWin ? 'Lib/site-packages' : `lib/python${pyMinor}/site-packages`)
+    const records = verifyPythonRecords(sitePackages, { pythonRoot, target, pythonVersion: String(manifest.pythonVersion) })
+    if (!records.ok) problems.push(`随包 Python RECORD 校验失败（${records.problems.length} 处）：${records.problems.slice(0, 10).join('；')}`)
     const expectedPythonPkgs = expectedLock
       ? Object.values(expectedLock.python.packages).map(p => p.name)
       : Object.keys(manifest.pythonPackages ?? {})
@@ -141,7 +172,7 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
         env[pathKey] = [join(toolchainRoot, 'bin'), join(toolchainRoot, 'fallback-bin'), join(toolchainRoot, 'bash/usr/bin'), join(toolchainRoot, 'bash/ucrt64/bin'), join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(';')
         delete env.BASH_ENV
         delete env.ENV
-        const bash = spawnSync(join(toolchainRoot, 'bash/usr/bin/bash.exe'), ['--noprofile', '--norc', '-c', 'set -eu; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d >/dev/null; python3 -c "import docx, pypdf"; node --version'], {
+        const bash = spawnSync(join(toolchainRoot, 'bash/usr/bin/bash.exe'), ['--noprofile', '--norc', '-c', 'set -eu; test "$(printf "b\\na\\n" | sort | head -n 1)" = a; find . -maxdepth 0 -type d >/dev/null; printf ok | sed s/ok/yes/ | awk \'{print $1}\' | grep yes; tar --version >/dev/null; gzip --version >/dev/null; python3 -c "import docx, pypdf"; node --version'], {
           cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 30_000
         })
         if (bash.status !== 0) problems.push(`随包 Bash 干净 PATH 冒烟失败：${bash.error ?? bash.stderr}`)
@@ -186,6 +217,7 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
   }
 
   const nativePackage = `@deepseek-ai/libreoffice-kit-${targetPlatformKey === 'win32-x64' ? targetPlatformKey : `${targetPlatformKey}-glibc`}`
+  problems.push(...findDeclarationLeaks(join(resourcesDir, 'app.asar.unpacked/node_modules')))
   const nativeRoot = `app.asar.unpacked/node_modules/${nativePackage}`
   for (const file of ['prebuilds.json', 'licenses/LibreOffice-MPL-2.0.txt', 'licenses/LibreOffice-third-party.html', 'sources']) requireFile(`${nativeRoot}/${file}`)
   const prebuilds = join(resourcesDir, nativeRoot, 'prebuilds.json')
@@ -224,6 +256,25 @@ export function auditElfAbi(root, ceiling = '2.28') {
 
 function digest(bytes) { return createHash('sha256').update(bytes).digest('hex') }
 function safePath(name) { return !name.split('/').includes('..') && !name.includes(':') && !name.startsWith('/') && !name.includes('\\') }
+/** TypeScript 声明与 @types 不得进入 unpacked 闭包；libreoffice-kit-* 原生包目录带完整摘要与源码许可，整体跳过。 */
+export function findDeclarationLeaks(nodeModulesDir) {
+  const leaks = []
+  if (!existsSync(nodeModulesDir)) return leaks
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith('libreoffice-kit-') && existsSync(join(full, 'prebuilds.json'))) continue
+        if (entry.name === '@types') { leaks.push(relative(nodeModulesDir, full).replaceAll('\\', '/')); continue }
+        walk(full)
+      } else if (/\.(?:d\.[cm]?ts)$/i.test(entry.name)) {
+        leaks.push(relative(nodeModulesDir, full).replaceAll('\\', '/'))
+      }
+    }
+  }
+  walk(nodeModulesDir)
+  return leaks.length === 0 ? [] : [`app.asar.unpacked/node_modules 泄漏 TypeScript 声明（${leaks.length} 处）: ${leaks.slice(0, 5).join(', ')}`]
+}
 function verifyFiles(root, relativeRoot, files, problems) {
   for (const [name, item] of Object.entries(files)) {
     if (!safePath(name)) { problems.push(`资产路径非法：${name}`); continue }

@@ -243,7 +243,7 @@ function pruneStagedTree(rootDir, targetPlatformKey, nodeModulesDir = join(rootD
     }
   }
 
-  const dropDirNames = new Set(['__tests__', 'test', 'tests', 'example', 'examples'])
+  const dropDirNames = new Set(['__tests__', 'test', 'tests', 'example', 'examples', '@types'])
   const walkAndPrune = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
@@ -262,6 +262,8 @@ function pruneStagedTree(rootDir, targetPlatformKey, nodeModulesDir = join(rootD
         entry.name.endsWith('.map') ||
         entry.name.endsWith('.pdb') ||
         entry.name.endsWith('.tsbuildinfo') ||
+        // TypeScript 声明文件仅编译期有用；libreoffice-kit-* 目录已在上方整体跳过。
+        /\.(?:d\.[cm]?ts)$/i.test(entry.name) ||
         /^(?:README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(?:\..+)?$/i.test(entry.name)
       ) {
         rmSync(full, { force: true })
@@ -369,6 +371,25 @@ export function verifyUnpackedBundle({
     if (existsSync(join(unpackedNodeModules, forbidden))) {
       problems.push(`发现不应进入运行时的禁用包: ${forbidden}`)
     }
+  }
+
+  // TypeScript 声明与 @types 不得进入 unpacked 闭包（libreoffice-kit-* 原生包除外，其目录带完整摘要）
+  const declarationLeaks = []
+  const walkDeclarations = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith('libreoffice-kit-') && existsSync(join(full, 'prebuilds.json'))) continue
+        if (entry.name === '@types') { declarationLeaks.push(relative(unpackedNodeModules, full).replaceAll('\\', '/')); continue }
+        walkDeclarations(full)
+      } else if (/\.(?:d\.[cm]?ts)$/i.test(entry.name)) {
+        declarationLeaks.push(relative(unpackedNodeModules, full).replaceAll('\\', '/'))
+      }
+    }
+  }
+  if (existsSync(unpackedNodeModules)) walkDeclarations(unpackedNodeModules)
+  if (declarationLeaks.length > 0) {
+    problems.push(`app.asar.unpacked/node_modules 泄漏 TypeScript 声明（${declarationLeaks.length} 处）: ${declarationLeaks.slice(0, 5).join(', ')}`)
   }
 
   // 检查 pi-tui/native 只存在当前目标平台

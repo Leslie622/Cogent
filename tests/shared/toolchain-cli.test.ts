@@ -1,4 +1,4 @@
-/** 托管工具链维护 CLI、锁表 v2 离线校验、闭包 identity 与删除保护单测。 */
+/** 托管工具链维护 CLI、锁表 v3 离线校验、闭包 identity 与删除保护单测。 */
 import { afterEach, describe, expect, it } from 'vitest'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,7 +44,18 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-describe('toolchain lock v2 & CLI', () => {
+describe('toolchain lock v3 & CLI', () => {
+  it('Shell why 区分直接/传递包，remove 拦截基础层与核心命令', async () => {
+    const { checkRemovalAllowed, explainWhy } = await importScript<ToolchainCliModule>('scripts/toolchain.mjs')
+    const lock: unknown = JSON.parse(readFileSync(join(REPO, 'scripts/toolchain.lock.json'), 'utf8'))
+    const packageLock: unknown = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'))
+    expect(explainWhy(REPO, lock, packageLock, 'shell:mingw-w64-ucrt-x86_64-git').direct).toBe(true)
+    expect(explainWhy(REPO, lock, packageLock, 'shell:libreadline').direct).toBe(false)
+    expect(() => checkRemovalAllowed(REPO, lock, 'shell:msys2-runtime')).toThrow('基础包')
+    expect(() => checkRemovalAllowed(REPO, lock, 'shell:bash', { force: true })).toThrow('核心命令')
+    expect(() => checkRemovalAllowed(REPO, lock, 'shell:libreadline')).toThrow('传递依赖')
+  })
+
   it('仓库当前 scripts/toolchain.lock.json 通过离线 check --config', async () => {
     const { cmdCheckConfig } = await importScript<ToolchainCliModule>('scripts/toolchain.mjs')
     const result = cmdCheckConfig(REPO)
@@ -99,8 +110,9 @@ describe('toolchain lock v2 & CLI', () => {
       'scripts/toolchain.lock.json',
       'scripts/prepare-toolchain.mjs',
       'scripts/toolchain/lock.mjs',
-      'scripts/toolchain/portable-git.mjs',
-      'scripts/toolchain/portable-git-sources.lock.json',
+      'scripts/toolchain/msys2.mjs',
+      'scripts/toolchain/source-manifest.mjs',
+      'scripts/toolchain/prune.mjs',
       'licenses/portable-git/NOTICE.txt',
       'scripts/toolchain/identity.mjs',
       'scripts/toolchain/entry.cs',
@@ -114,7 +126,15 @@ describe('toolchain lock v2 & CLI', () => {
       cpSync(join(REPO, rel), join(tmpRepo, rel))
     }
 
+    cpSync(join(REPO, 'licenses/msys2'), join(tmpRepo, 'licenses/msys2'), { recursive: true })
     const baseId = await toolchainIdentity(tmpRepo)
+    for (const script of ['prune.mjs', 'msys2.mjs']) {
+      const file = join(tmpRepo, 'scripts/toolchain', script)
+      const original = readFileSync(file, 'utf8')
+      writeFileSync(file, original + '\n// identity regression\n')
+      expect(await toolchainIdentity(tmpRepo)).not.toBe(baseId)
+      writeFileSync(file, original)
+    }
     const pkgLock = JSON.parse(readFileSync(join(tmpRepo, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string; integrity?: string }> }
 
     pkgLock.packages['node_modules/react'].version = '99.0.0-test'

@@ -6,9 +6,14 @@
  */
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadPackConfig, resolveSelectedProjects } from '../packaging/config-schema.mjs'
+import { toolchainIdentity } from './toolchain/identity.mjs'
+import { auditComplianceSources, fetchComplianceSources } from './toolchain/source-manifest.mjs'
+import { verifyPythonRecords } from './toolchain/prune.mjs'
+import { assembleMsys2Shell, downloadCached, pruneShellLock, SHELL_BASE, SHELL_DIRECT, updateShellLock, windowsTarBin } from './toolchain/msys2.mjs'
 import {
   TARGETS,
   TARGET_META,
@@ -33,13 +38,16 @@ function readJson(file) {
 }
 
 function writeJsonAtomic(file, data) {
+  writeBytesAtomic(file, JSON.stringify(data, null, 2) + '\n')
+}
+
+function writeBytesAtomic(file, bytes) {
   const tmp = `${file}.tmp-${process.pid}`
-  writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8')
   try {
+    writeFileSync(tmp, bytes)
     renameSync(tmp, file)
-  } catch (error) {
+  } finally {
     rmSync(tmp, { force: true })
-    throw error
   }
 }
 
@@ -239,6 +247,12 @@ export async function resolvePythonLockWithUv(lock, directSpecs, { fetchLicense 
 
 export function explainWhy(repo, lock, packageLock, rawSpec) {
   const parsed = parsePackageSpec(rawSpec)
+  if (parsed.language === 'shell') {
+    const pkg = lock.shell.targets['win-x64'].packages.find(item => item.name === parsed.name)
+    if (!pkg) throw new Error(`Shell 锁表中未找到依赖：${parsed.name}`)
+    const declaration = [...lock.shell.base, ...lock.shell.direct].find(item => item.name === parsed.name)
+    return { language: 'shell', ...pkg, direct: Boolean(declaration), purpose: declaration?.purpose ?? null }
+  }
   if (parsed.language === 'python') {
     const meta = lock.python.packages?.[parsed.canonical]
     if (!meta) throw new Error(`Python 锁表中未找到依赖：${parsed.name}`)
@@ -294,6 +308,15 @@ export function explainWhy(repo, lock, packageLock, rawSpec) {
 
 export function checkRemovalAllowed(repo, lock, rawSpec, { force = false } = {}) {
   const parsed = parsePackageSpec(rawSpec)
+  if (parsed.language === 'shell') {
+    if (lock.shell.base.some(item => item.name === parsed.name)) throw new Error(`拒绝删除 shell:${parsed.name}：Shell 基础包不可删除`)
+    const direct = lock.shell.direct.find(item => item.name === parsed.name)
+    if (!direct) throw new Error(`shell:${parsed.name} 是传递依赖或不存在，不能直接删除`)
+    if (SHELL_DIRECT.some(item => item.name === parsed.name && item.layer === 'shell-core')) throw new Error(`拒绝删除 shell:${parsed.name}：被核心命令审计引用`)
+    const skillRefs = findSkillReferences(repo, 'shell', parsed.name)
+    if (skillRefs.length && !force) throw new Error(`拒绝删除 shell:${parsed.name}：仍被技能引用（${skillRefs.slice(0, 5).join(', ')}）`)
+    return { parsed, skillRefs }
+  }
   if (parsed.language === 'python') {
     const meta = lock.python.packages?.[parsed.canonical]
     if (!meta) throw new Error(`Python 锁表中不存在：${parsed.name}`)
@@ -336,7 +359,13 @@ function cmdList(repo, args) {
   const pkgLock = readJson(PKG_LOCK_PATH(repo))
   const langIdx = args.indexOf('--language')
   const lang = (langIdx >= 0 ? args[langIdx + 1] : undefined) ?? process.env.npm_config_language ?? null
-  if (lang && lang !== 'python' && lang !== 'node') throw new Error('--language 仅支持 python 或 node')
+  if (lang && !['python', 'node', 'shell'].includes(lang)) throw new Error('--language 仅支持 python、node 或 shell')
+
+  if (!lang || lang === 'shell') {
+    const shell = lock.shell
+    console.log(`=== Windows Shell (${shell.provider}) ===`)
+    for (const pkg of shell.targets['win-x64'].packages) console.log(`  [${pkg.layer}/${pkg.repo}] ${pkg.name}@${pkg.version} ${formatBytes(pkg.bytes)}`)
+  }
 
   if (!lang || lang === 'node') {
     const roots = lock.node.packages.map(p => p.name)
@@ -412,6 +441,14 @@ function cmdCheckRuntime(repo, args) {
     }
   }
 
+  // 独立 RECORD 校验：每条记录存在、SHA-256 与字节数吻合、无悬空记录与孤儿文件
+  const pythonRoot = join(root, 'python')
+  const pyMinor = lock.python.version.split('.').slice(0, 2).join('.')
+  const sitePackages = join(pythonRoot, target.startsWith('win') ? 'Lib/site-packages' : `lib/python${pyMinor}/site-packages`)
+  const records = verifyPythonRecords(sitePackages, { pythonRoot, target, pythonVersion: lock.python.version })
+  if (!records.ok) throw new Error(`随包 Python RECORD 校验失败：\n  - ${records.problems.join('\n  - ')}`)
+  console.log(`[toolchain check --runtime] RECORD 校验通过：${records.packages} 个 dist-info、${records.entries} 条记录。`)
+
   const hostTarget = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
   if (target !== hostTarget) {
     console.log(`[toolchain check --runtime] 静态哈希与字体校验通过（目标 ${target} 非当前宿主 ${hostTarget}，跳过本机执行冒烟）。`)
@@ -458,6 +495,22 @@ function cmdCheckRuntime(repo, args) {
 
 async function cmdAddOrUpdate(repo, mode, rawSpec, args) {
   const lock = readJson(LOCK_PATH(repo))
+  if ((mode === 'update' && rawSpec === 'shell') || rawSpec.startsWith('shell:')) {
+    const direct = [...(lock.version === 3 ? lock.shell.direct : SHELL_DIRECT)]
+    if (rawSpec !== 'shell') {
+      const parsed = parsePackageSpec(rawSpec)
+      const idx = direct.findIndex(item => item.name === parsed.name)
+      if (mode === 'add' && idx >= 0) throw new Error(`shell:${parsed.name} 已是直接依赖，请使用 update`)
+      if (mode === 'update' && idx < 0) throw new Error(`shell:${parsed.name} 不是直接依赖，请使用 add`)
+      const declaration = { ...(idx >= 0 ? direct[idx] : { name: parsed.name, layer: 'shell-extra', purpose: '维护者扩展命令' }), ...(parsed.version ? { spec: '=' + parsed.version } : {}), ...(flagValue(args, '--purpose') ? { purpose: flagValue(args, '--purpose') } : {}), ...(flagValue(args, '--layer') ? { layer: flagValue(args, '--layer') } : {}) }
+      if (!parsed.version) delete declaration.spec
+      if (idx >= 0) direct[idx] = declaration
+      else direct.push(declaration)
+    }
+    const { shell, licenseTexts } = await updateShellLock({ lock, cacheDir: join(repo, 'tmp/toolchain-downloads/pacman'), tarBin: windowsTarBin(), direct, base: lock.version === 3 ? lock.shell.base : SHELL_BASE, log: console.log })
+    await commitShellChange(repo, lock, shell, { licenseTexts })
+    return
+  }
   if (mode === 'update' && rawSpec === 'python') {
     const next = await resolvePythonLockWithUv(lock, lock.python.direct)
     const pkgLock = readJson(PKG_LOCK_PATH(repo))
@@ -531,6 +584,11 @@ async function cmdRemove(repo, rawSpec, args) {
   const force = args.includes('--force')
   const lock = readJson(LOCK_PATH(repo))
   const decision = checkRemovalAllowed(repo, lock, rawSpec, { force })
+  if (decision.parsed.language === 'shell') {
+    const shell = pruneShellLock(lock.shell, lock.shell.direct.filter(item => item.name !== decision.parsed.name))
+    await commitShellChange(repo, lock, shell)
+    return
+  }
   if (decision.parsed.language === 'python') {
     const direct = lock.python.direct.filter(d => canonicalPythonName(d.name) !== decision.parsed.canonical)
     const next = await resolvePythonLockWithUv(lock, direct)
@@ -558,15 +616,131 @@ async function cmdRemove(repo, rawSpec, args) {
   }
 }
 
-function cmdMigrate(repo) {
+async function cmdMigrate(repo) {
   const raw = readJson(LOCK_PATH(repo))
-  if (raw.version === 2) {
-    console.log('[toolchain migrate] scripts/toolchain.lock.json 已是 v2，无需迁移。')
+  if (raw.version === 3) {
+    console.log('[toolchain migrate] scripts/toolchain.lock.json 已是 v3，无需迁移。')
     return
   }
-  const next = migrateV1ToV2(raw)
-  writeJsonAtomic(LOCK_PATH(repo), next)
-  console.log('[toolchain migrate] 已将 v1 锁表迁至 v2（请按需补齐 fonts 并执行 npm run toolchain -- update python 完成全平台解析）。')
+  const legacy = raw.version === 1 ? migrateV1ToV2(raw) : raw
+  const { shell, licenseTexts } = await updateShellLock({ lock: legacy, cacheDir: join(repo, 'tmp/toolchain-downloads/pacman'), tarBin: windowsTarBin(), log: console.log })
+  await commitShellChange(repo, legacy, shell, { licenseTexts })
+}
+
+/** 候选许可仅供试装配；成功后先发布新文本再原子切锁，切锁失败回收新文件，成功后回收旧锁独占许可。 */
+export async function commitShellChange(repo, previous, shell, { licenseTexts = new Map(), assemble = assembleMsys2Shell } = {}) {
+  const next = { ...previous, version: 3, shell }
+  const check = validateToolchainLock(next, readJson(PKG_LOCK_PATH(repo)))
+  if (!check.ok) throw new Error(`Shell 锁表校验失败：\n${check.errors.join('\n')}`)
+  const staging = join(repo, 'tmp', `shell-check-${process.pid}`)
+  const cacheDir = join(repo, 'tmp/toolchain-downloads/pacman')
+  const old = previous.version === 3 ? previous.shell.targets['win-x64'].packages : []
+  const packages = shell.targets['win-x64'].packages
+  const assets = new Map(packages.flatMap(pkg => (pkg.licenseAssets ?? []).map(asset => [asset.file, asset.sha256])))
+  const created = []
+  try {
+    await assemble({ repo, lock: next, staging, licenseTexts, tarBin: windowsTarBin(), download: (url, sha256, fileName) => downloadCached({ url, sha256, fileName, cacheDir }) })
+    try {
+      for (const [file, sha256] of assets) {
+        const full = join(repo, file)
+        if (existsSync(full)) {
+          if (sha256File(full) !== sha256) throw new Error(`仓库许可正文摘要不符，拒绝覆盖：${file}`)
+          continue
+        }
+        const bytes = licenseTexts.get(file)
+        if (!bytes || createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`候选许可正文缺失或摘要不符：${file}`)
+        mkdirSync(dirname(full), { recursive: true })
+        writeBytesAtomic(full, bytes)
+        created.push(file)
+      }
+      writeJsonAtomic(LOCK_PATH(repo), next)
+    } catch (error) {
+      for (const file of created) if (existsSync(join(repo, file)) && sha256File(join(repo, file)) === assets.get(file)) rmSync(join(repo, file))
+      throw error
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+  // 只回收旧锁登记且原文未被改动的文件；共享许可、用户文件和人工修改均保留。
+  for (const asset of new Map(old.flatMap(pkg => (pkg.licenseAssets ?? []).map(asset => [asset.file, asset]))).values()) {
+    if (assets.has(asset.file) || !/^licenses\/msys2\/[a-f0-9]{64}\.txt$/.test(asset.file)) continue
+    const full = join(repo, asset.file)
+    try {
+      if (existsSync(full) && sha256File(full) === asset.sha256) rmSync(full)
+    } catch (error) {
+      console.warn(`[toolchain] 锁表已更新，旧许可清理失败：${asset.file}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  for (const pkg of packages) {
+    const before = old.find(item => item.name === pkg.name)
+    if (!before) console.log(`  + ${pkg.name}@${pkg.version} (${formatBytes(pkg.bytes)})`)
+    else if (before.version !== pkg.version) console.log(`  ~ ${pkg.name}: ${before.version} → ${pkg.version}`)
+  }
+  for (const pkg of old) if (!packages.some(item => item.name === pkg.name)) console.log(`  - ${pkg.name}`)
+  const delta = packages.reduce((sum, pkg) => sum + pkg.bytes, 0) - old.reduce((sum, pkg) => sum + pkg.bytes, 0)
+  console.log(`[toolchain] Shell ${packages.length} 包，下载字节变化 ${delta >= 0 ? '+' : ''}${delta}`)
+}
+
+function flagValue(args, name) {
+  const index = args.indexOf(name)
+  return index >= 0 ? args[index + 1] : undefined
+}
+
+/** 合规发布基址：显式参数 > 环境变量 > 默认项目配置 > GitHub 仓库推导。 */
+export function resolveReleaseBaseUrl(explicit, project) {
+  if (explicit) return explicit
+  if (process.env.COGENT_COMPLIANCE_RELEASE_BASE_URL) return process.env.COGENT_COMPLIANCE_RELEASE_BASE_URL
+  if (project?.complianceSourceBaseUrl) return project.complianceSourceBaseUrl
+  if (process.env.GITHUB_REPOSITORY) return `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download`
+  return undefined
+}
+
+function defaultProject(repo) {
+  const config = loadPackConfig(join(repo, 'packaging', 'pack.config.json'))
+  const [[, project]] = resolveSelectedProjects(config)
+  return project
+}
+
+async function cmdFetchSources(repo, args) {
+  const target = flagValue(args, '--target') ?? 'win-x64'
+  if (target !== 'win-x64') throw new Error('锁表 v3 仅为 win-x64 登记 Shell 源码闭包')
+  const out = flagValue(args, '--out')
+  if (!out) throw new Error('用法：npm run toolchain -- fetch-sources --out <dir> [--target win-x64] [--version <ver>] [--release-base-url <url>] [--offline] [--no-tar]')
+  const project = defaultProject(repo)
+  const appVersion = flagValue(args, '--version') ?? project.version
+  const lockId = await toolchainIdentity(repo)
+  const result = await fetchComplianceSources({
+    repo,
+    target,
+    outDir: resolve(out),
+    appVersion,
+    lockId,
+    releaseBaseUrl: resolveReleaseBaseUrl(flagValue(args, '--release-base-url'), project),
+    cacheDir: join(repo, 'tmp/toolchain-downloads'),
+    offline: args.includes('--offline'),
+    archive: !args.includes('--no-tar')
+  })
+  console.log(JSON.stringify(result, null, 2))
+  if (!result.published) console.warn('[toolchain fetch-sources] 未配置合规发布基址：仅产出归档目录，正式发版必须传 --release-base-url 或设置 COGENT_COMPLIANCE_RELEASE_BASE_URL。')
+}
+
+async function cmdAuditSources(repo, args) {
+  const target = flagValue(args, '--target') ?? 'win-x64'
+  const dir = flagValue(args, '--dir')
+  if (!dir) throw new Error('用法：npm run toolchain -- audit-sources --dir <dir> [--target win-x64] [--notice <path>] [--expected-lock-id <id>] [--expected-version <ver>] [--allow-unpublished]')
+  const noticePath = flagValue(args, '--notice')
+  const noticeText = noticePath ? readFileSync(resolve(noticePath), 'utf8') : undefined
+  const result = await auditComplianceSources({
+    repo,
+    target,
+    complianceDir: resolve(dir),
+    expectedAppVersion: flagValue(args, '--expected-version'),
+    expectedLockId: flagValue(args, '--expected-lock-id'),
+    noticeText,
+    requirePublished: !args.includes('--allow-unpublished')
+  })
+  if (!result.ok) throw new Error(`合规源码审计失败：\n  - ${result.problems.join('\n  - ')}`)
+  console.log(`[toolchain audit-sources] 通过：${result.packages} 个组件、${result.sources} 个源码归档、${(result.bytes / 1048576).toFixed(2)} MiB${noticeText ? '，NOTICE 与长期地址匹配' : ''}。`)
 }
 
 async function main() {
@@ -576,19 +750,19 @@ async function main() {
       cmdList(REPO, rest)
       break
     case 'add':
-      if (!rest[0]) throw new Error('用法：npm run toolchain -- add <python|node>:<name>[@ver]')
+      if (!rest[0]) throw new Error('用法：npm run toolchain -- add <python|node|shell>:<name>[@ver]')
       await cmdAddOrUpdate(REPO, 'add', rest[0], rest.slice(1))
       break
     case 'update':
-      if (!rest[0]) throw new Error('用法：npm run toolchain -- update <python|node>:<name>[@ver] | update python')
+      if (!rest[0]) throw new Error('用法：npm run toolchain -- update <python|node|shell>:<name>[@ver] | update python|shell')
       await cmdAddOrUpdate(REPO, 'update', rest[0], rest.slice(1))
       break
     case 'remove':
-      if (!rest[0]) throw new Error('用法：npm run toolchain -- remove <python|node>:<name>')
+      if (!rest[0]) throw new Error('用法：npm run toolchain -- remove <python|node|shell>:<name>')
       await cmdRemove(REPO, rest[0], rest.slice(1))
       break
     case 'why': {
-      if (!rest[0]) throw new Error('用法：npm run toolchain -- why <python|node>:<name>')
+      if (!rest[0]) throw new Error('用法：npm run toolchain -- why <python|node|shell>:<name>')
       const info = explainWhy(REPO, readJson(LOCK_PATH(REPO)), readJson(PKG_LOCK_PATH(REPO)), rest[0])
       console.log(JSON.stringify(info, null, 2))
       break
@@ -602,10 +776,16 @@ async function main() {
       break
     }
     case 'migrate':
-      cmdMigrate(REPO)
+      await cmdMigrate(REPO)
+      break
+    case 'fetch-sources':
+      await cmdFetchSources(REPO, rest)
+      break
+    case 'audit-sources':
+      await cmdAuditSources(REPO, rest)
       break
     default:
-      throw new Error(`未知子命令 "${command ?? ''}"。支持：list | add | update | remove | why | check | migrate`)
+      throw new Error(`未知子命令 "${command ?? ''}"。支持：list | add | update | remove | why | check | migrate | fetch-sources | audit-sources`)
   }
 }
 

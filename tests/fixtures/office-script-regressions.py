@@ -355,6 +355,67 @@ def page_map(root):
         code = module.main([str(pdf_path), "--docx", str(docx_path), "--entries"])
     assert code == 3 and json.loads(errors.getvalue())["unresolved"] == ["Missing Heading"], (code, buffer.getvalue(), errors.getvalue())
 
+def docx_zipfile(root):
+    """DOCX 批注 OOXML 流程只依赖随包标准库 zipfile（不调用系统 zip/unzip）：
+    解包到工作目录、补 comments.xml 与关系/内容类型、回包到新的兄弟 *_updated.docx，跳过隐藏文件，原件字节不变。"""
+    import zipfile
+    from docx import Document
+
+    source = root / "input.docx"
+    document = Document()
+    document.add_paragraph("Text being commented on")
+    document.save(source)
+    original = source.read_bytes()
+
+    work = root / "work"
+    work.mkdir()
+    with zipfile.ZipFile(source, "r") as archive:
+        archive.extractall(work)
+    assert not (work / "word/comments.xml").exists()
+    (work / "word/comments.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:comment w:id="1" w:author="Reviewer" w:date="2026-12-03T00:00:00Z" w:initials="R">'
+        '<w:p><w:r><w:t>This section needs more detail.</w:t></w:r></w:p></w:comment></w:comments>',
+        encoding="utf-8",
+    )
+    rels = work / "word/_rels/document.xml.rels"
+    rels.write_text(rels.read_text(encoding="utf-8").replace(
+        "</Relationships>",
+        '<Relationship Id="rIdComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>',
+    ), encoding="utf-8")
+    types = work / "[Content_Types].xml"
+    types.write_text(types.read_text(encoding="utf-8").replace(
+        "</Types>",
+        '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>',
+    ), encoding="utf-8")
+    body = work / "word/document.xml"
+    text = body.read_text(encoding="utf-8")
+    assert text.count("<w:r>") >= 1
+    text = text.replace("<w:r>", '<w:commentRangeStart w:id="1"/><w:r>', 1)
+    text = text.replace("</w:r>", '</w:r><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r>', 1)
+    body.write_text(text, encoding="utf-8")
+    (work / ".DS_Store").write_bytes(b"")
+
+    deliverable = root / "input_updated.docx"
+    assert deliverable != source
+    with zipfile.ZipFile(deliverable, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(work.rglob("*")):
+            # 隐藏文件（.DS_Store 等）不回包；OOXML 的 _rels/.rels 以点开头却是必需部件，必须保留。
+            if path.is_file() and not (path.name.startswith(".") and path.parent.name != "_rels"):
+                archive.write(path, path.relative_to(work).as_posix())
+
+    assert source.read_bytes() == original, "original docx was modified"
+    with zipfile.ZipFile(deliverable) as archive:
+        assert archive.testzip() is None
+        names = archive.namelist()
+    assert "word/comments.xml" in names and "[Content_Types].xml" in names and not any(".DS_Store" in name for name in names), names
+    reopened = Document(deliverable)
+    comments = getattr(reopened, "comments", None)
+    if comments is not None:
+        assert len(list(comments)) == 1 and "more detail" in list(comments)[0].text, list(comments)
+    assert reopened.paragraphs[0].text == "Text being commented on"
+
 if __name__ == "__main__":
     case = sys.argv[1]
     with tempfile.TemporaryDirectory(prefix="cogent-office-scripts-") as directory:

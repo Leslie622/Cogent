@@ -18,7 +18,8 @@
 
 > **Decide the output path BEFORE you modify anything.** The unpack step in Step 1 copies content out
 > of the input, so the input itself stays intact — but the pack step in Step 7 will silently clobber
-> whatever path you name. Never pass the user's original path to `zip`.
+> whatever path you name. Never pass the user's original path to the pack step (whether you pack with
+> `zipfile` or any other tool).
 
 ## Step 0: Format Conversion
 
@@ -71,7 +72,9 @@ doc.save()
 
 ## Step 4: Pack
 
-Pack to a **NEW** sibling file (`<stem>_updated.docx`) — never overwrite the user's original path:
+Pack to a **NEW** sibling file (`<stem>_updated.docx`) — never overwrite the user's original path.
+Always pack with the standard-library `zipfile` module via `cogent-python`; do not rely on a system
+`zip`/`unzip` (absent on Windows and on the minimized Linux runtime):
 
 ```python
 import zipfile
@@ -81,7 +84,8 @@ work_dir = Path("work_dir")
 out_path = Path("input_updated.docx")  # NEVER equal to input.docx
 with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
     for p in sorted(work_dir.rglob("*")):
-        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(work_dir).parts):
+        # Skip stray hidden files such as .DS_Store, but keep OOXML dot-parts like _rels/.rels.
+        if p.is_file() and not (p.name.startswith(".") and p.parent.name != "_rels"):
             zf.write(p, p.relative_to(work_dir).as_posix())
 ```
 

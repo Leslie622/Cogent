@@ -22,7 +22,7 @@
   },
   "packaging": {
     "asar": true,
-    "compression": "normal",
+    "compression": "maximum",
     "electronLanguages": ["en-US", "zh-CN"],
     "excludeOptionalDeps": ["@deepseek-ai/libreoffice-kit-wasm"],
     "extraExternalRoots": [],
@@ -71,6 +71,7 @@
         "afterInstall": "packaging/linux/after-install.sh",
         "afterRemove": "packaging/linux/after-remove.sh"
       },
+      "complianceSourceBaseUrl": "https://github.com/Leslie622/Cogent/releases/download",
       "extraResources": []
     }
   }

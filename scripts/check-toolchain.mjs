@@ -114,6 +114,59 @@ try {
     })
     if (standard.status !== 0) throw new Error(`标准入口/随包 GNU 命令门禁失败：${standard.error ?? standard.stderr}\n${standard.stdout}`)
     rows.push({ check: 'bundled-bash-clean-path-and-standard-aliases', stdout: standard.stdout.trim() })
+
+    // 5.1 真实只读 Shell 安装目录：NTFS ACL 拒写临时副本，/tmp 与 heredoc 必须写到用户临时目录。
+    const readonlyShell = join(taskRoot, '只读 Shell')
+    const shellTemp = join(taskRoot, 'user-temp')
+    const shellHome = join(taskRoot, 'shell-home')
+    await cp(join(root, 'bash'), readonlyShell, { recursive: true })
+    await mkdir(shellTemp); await mkdir(shellHome)
+    const system32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
+    const user = spawnSync(join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true })
+    const sid = user.stdout.match(/S-1-[\d-]+/)?.[0]
+    if (!sid) throw new Error('无法读取 ACL 只读探针所需的当前用户 SID')
+    const acl = args => spawnSync(join(system32, 'icacls.exe'), [readonlyShell, ...args], { encoding: 'utf8', windowsHide: true })
+    const deny = acl(['/deny', `*${sid}:(OI)(CI)(WD,AD,WEA,WA)`])
+    if (deny.status !== 0) throw new Error(`只读 ACL 设置失败：${deny.stderr || deny.stdout}`)
+    const clean = { ...shellEnv, HOME: shellHome, USERPROFILE: shellHome, TMP: shellTemp, TEMP: shellTemp, TMPDIR: shellTemp }
+    clean[pathKey] = [join(readonlyShell, 'usr/bin'), join(readonlyShell, 'ucrt64/bin'), system32].join(delimiter)
+    for (const key of Object.keys(clean)) if (key.startsWith('GIT_CONFIG_') || ['GIT_SSL_CAINFO', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE'].includes(key)) delete clean[key]
+    const readonlyBash = join(readonlyShell, 'usr/bin/bash.exe')
+    const probe = (command, extraEnv = {}) => {
+      const result = spawnSync(readonlyBash, ['--noprofile', '--norc', '-c', command], { cwd: taskRoot, env: { ...clean, ...extraEnv }, encoding: 'utf8', windowsHide: true, timeout: 90_000 })
+      if (result.status !== 0) throw new Error(`只读 Bash/Git 探针失败：${result.error ?? result.stderr}\n${result.stdout}`)
+      return result.stdout.trim()
+    }
+    try {
+      const stdout = probe([
+        'set -eu',
+        'if touch "$(dirname "$BASH")/cogent-forbidden-write" 2>/dev/null; then echo "readonly ACL ineffective"; exit 90; fi',
+        'f=$(mktemp /tmp/cogent.XXXXXX); trap \'rm -f "$f" "$f.gz"\' EXIT',
+        'cat > "$f" <<\'COGENT_TMP\'\nb\na\nCOGENT_TMP',
+        'test "$(sort -T /tmp "$f" | head -n 1)" = a',
+        'test "$(sed -n 1p "$f" | awk \'{print $1}\' | grep b)" = b',
+        'find /tmp -maxdepth 0 -type d >/dev/null; gzip -c "$f" > "$f.gz"; gzip -t "$f.gz"',
+        'tar -cf /tmp/cogent-probe.tar --files-from /dev/null; tar -tf /tmp/cogent-probe.tar; rm /tmp/cogent-probe.tar',
+        'git --version',
+        'git init -q git-probe; cd git-probe; git -c user.name=Cogent -c user.email=probe@invalid commit -q --allow-empty -m probe',
+        'git config --global http.sslCAInfo corporate-global.pem; test "$(git config --get http.sslCAInfo)" = corporate-global.pem',
+        'git config http.sslCAInfo corporate-local.pem; test "$(git config --get http.sslCAInfo)" = corporate-local.pem',
+        'git config --global --unset http.sslCAInfo',
+        'echo readonly-shell-and-ca-precedence-ok'
+      ].join('\n'))
+      rows.push({ check: 'readonly-shell-temp-git-and-ca-precedence', stdout })
+      if (process.env.COGENT_TOOLCHAIN_TLS_PROBE === '1') {
+        const tls = probe('git ls-remote https://github.com/git-for-windows/git.git HEAD')
+        if (!/^[a-f0-9]{40}\s+HEAD$/m.test(tls)) throw new Error('Git TLS 探针未取得远端 HEAD')
+        rows.push({ check: 'git-real-https-tls', passed: true })
+        const caProbe = spawnSync(nodeBin, ['-e', 'const fs=require("node:fs"),https=require("node:https");const req=https.get("https://repo.msys2.org/",{ca:fs.readFileSync(process.argv[1])},r=>{if(!r.socket.authorized||r.statusCode<200||r.statusCode>=400)process.exit(1);r.resume();r.on("end",()=>console.log("bundled-ca-tls-ok"))});req.on("error",e=>{console.error(e.message);process.exitCode=1});req.setTimeout(60000,()=>req.destroy(new Error("TLS timeout")))', join(readonlyShell, 'ucrt64/etc/ssl/certs/ca-bundle.crt')], { encoding: 'utf8', windowsHide: true, timeout: 70_000 })
+        if (caProbe.status !== 0 || !caProbe.stdout.includes('bundled-ca-tls-ok')) throw new Error(`随包 Node/CA 束 HTTPS 验证失败：${caProbe.error ?? caProbe.stderr}`)
+        rows.push({ check: 'bundled-node-ca-real-https', passed: true })
+      }
+    } finally {
+      const restored = acl(['/remove:d', `*${sid}`])
+      if (restored.status !== 0) throw new Error(`只读 ACL 清理失败：${restored.stderr || restored.stdout}`)
+    }
   }
 
   // 6. pip 隔离验收：存在恶意 pip.ini（含 target/prefix/user）及冲突 PIP_TARGET/PIP_ISOLATED 时仍安装到 overlay 且外部零写入

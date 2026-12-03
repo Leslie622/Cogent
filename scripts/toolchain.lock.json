@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "node": {
     "version": "22.23.5",
     "packages": [
@@ -1273,16 +1273,3309 @@
     }
   ],
   "shell": {
-    "name": "PortableGit",
+    "provider": "msys2-pacman",
+    "repoOrder": [
+      "git-for-windows",
+      "msys",
+      "ucrt64"
+    ],
+    "ignoreDependencies": [
+      {
+        "package": "mingw-w64-ucrt-x86_64-git",
+        "dependency": "vim",
+        "reason": "Cogent 只以非交互方式调用 git（commit/merge 均 -m/-F），不随包编辑器；用户 ~/.gitconfig 的 core.editor 优先级更高"
+      },
+      {
+        "package": "gzip",
+        "dependency": "less",
+        "reason": "zless 仅在交互分页时调用 less；无头 Agent 使用 zcat/gunzip/zdiff"
+      },
+      {
+        "package": "mingw-w64-ucrt-x86_64-ca-certificates",
+        "dependency": "mingw-w64-ucrt-x86_64-p11-kit",
+        "reason": "p11-kit 的 trust.exe 仅用于安装期 update-ca-trust 重新生成证书束；Cogent 用纯 Node 按码元序合并随包锚点 PEM"
+      }
+    ],
+    "providesPreference": [
+      "mingw-w64-ucrt-x86_64-curl-winssl",
+      "sh"
+    ],
+    "forbiddenPackages": [
+      "perl",
+      "vim",
+      "nano",
+      "mintty",
+      "less",
+      "openssh",
+      "gnupg",
+      "subversion",
+      "tig",
+      "winpty",
+      "mingw-w64-ucrt-x86_64-git-perl",
+      "mingw-w64-ucrt-x86_64-git-credential-manager",
+      "mingw-w64-ucrt-x86_64-git-lfs",
+      "mingw-w64-ucrt-x86_64-git-gui",
+      "mingw-w64-ucrt-x86_64-gitk",
+      "mingw-w64-ucrt-x86_64-git-send-email",
+      "mingw-w64-ucrt-x86_64-git-subtree",
+      "mingw-w64-ucrt-x86_64-git-for-windows-addons",
+      "mingw-w64-ucrt-x86_64-git-doc-html",
+      "mingw-w64-ucrt-x86_64-git-doc-man",
+      "mingw-w64-ucrt-x86_64-git-svn",
+      "mingw-w64-ucrt-x86_64-git-cvs",
+      "mingw-w64-ucrt-x86_64-git-p4",
+      "mingw-w64-ucrt-x86_64-tcl",
+      "mingw-w64-ucrt-x86_64-tk",
+      "mingw-w64-ucrt-x86_64-gtk3",
+      "mingw-w64-ucrt-x86_64-qt5",
+      "mingw-w64-ucrt-x86_64-credential-manager",
+      "mingw-w64-x86_64-git"
+    ],
+    "base": [
+      {
+        "name": "msys2-runtime",
+        "purpose": "MSYS2 POSIX 兼容层与 msys-2.0.dll（Git for Windows 构建）"
+      },
+      {
+        "name": "filesystem",
+        "purpose": "标准 /etc、/usr 目录骨架"
+      }
+    ],
+    "direct": [
+      {
+        "name": "bash",
+        "layer": "shell-core",
+        "purpose": "统一非登录 Bash 解释器"
+      },
+      {
+        "name": "coreutils",
+        "layer": "shell-core",
+        "purpose": "ls/cp/mv/rm/sort/head/tail/mkdir 等基础命令"
+      },
+      {
+        "name": "findutils",
+        "layer": "shell-core",
+        "purpose": "find/xargs"
+      },
+      {
+        "name": "grep",
+        "layer": "shell-core",
+        "purpose": "文本检索"
+      },
+      {
+        "name": "sed",
+        "layer": "shell-core",
+        "purpose": "流编辑器"
+      },
+      {
+        "name": "gawk",
+        "layer": "shell-core",
+        "purpose": "字段文本处理"
+      },
+      {
+        "name": "tar",
+        "layer": "shell-core",
+        "purpose": "归档读写"
+      },
+      {
+        "name": "gzip",
+        "layer": "shell-core",
+        "purpose": "gzip 压缩解压"
+      },
+      {
+        "name": "bzip2",
+        "layer": "shell-core",
+        "purpose": "bzip2 压缩解压"
+      },
+      {
+        "name": "diffutils",
+        "layer": "shell-core",
+        "purpose": "diff/cmp"
+      },
+      {
+        "name": "file",
+        "layer": "shell-core",
+        "purpose": "文件类型识别"
+      },
+      {
+        "name": "which",
+        "layer": "shell-core",
+        "purpose": "命令定位"
+      },
+      {
+        "name": "mingw-w64-ucrt-x86_64-ca-certificates",
+        "layer": "shell-core",
+        "purpose": "锁定 Mozilla TLS 根证书信任源"
+      },
+      {
+        "name": "mingw-w64-ucrt-x86_64-git",
+        "layer": "shell-git",
+        "purpose": "方案 A：拆分版最小 Git（仅标准名兜底）"
+      }
+    ],
+    "repos": {
+      "git-for-windows": {
+        "dbUrl": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/git-for-windows-x86_64.db",
+        "pkgBaseUrl": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/",
+        "releasesApi": "https://api.github.com/repos/git-for-windows/pacman-repo/releases?per_page=100",
+        "dbSha256": "40a1336faa5ce593c18d6a75340171daa0ed67d051d1f1536bec8c0108f84797",
+        "dbBytes": 15664
+      },
+      "msys": {
+        "dbUrl": "https://repo.msys2.org/msys/x86_64/msys.db",
+        "pkgBaseUrl": "https://repo.msys2.org/msys/x86_64/",
+        "srcBaseUrl": "https://repo.msys2.org/msys/sources/",
+        "dbSha256": "47c3d363ba33ac02e80f88f20a93d0cf63aee3b2748758227fbe8a0f8aea96bd",
+        "dbBytes": 523785
+      },
+      "ucrt64": {
+        "dbUrl": "https://repo.msys2.org/mingw/ucrt64/ucrt64.db",
+        "pkgBaseUrl": "https://repo.msys2.org/mingw/ucrt64/",
+        "srcBaseUrl": "https://repo.msys2.org/mingw/sources/",
+        "dbSha256": "7d5e01ee83d44dfe5c6246cb0df01337ddb9f2dbacda31a652d83808d8a600b8",
+        "dbBytes": 596980
+      }
+    },
+    "postExtract": [
+      "msys2-fstab",
+      "ucrt64-ca-bundle",
+      "ucrt64-default-gitconfig"
+    ],
     "targets": {
       "win-x64": {
-        "version": "2.56.1.2",
-        "release": "v2.56.1.windows.2",
-        "archive": "PortableGit-2.56.1.2-64-bit.7z.exe",
-        "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe",
-        "sha256": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391",
-        "bytes": 69576064
+        "packages": [
+          {
+            "name": "bash",
+            "base": "bash",
+            "version": "5.3.020-1",
+            "repo": "git-for-windows",
+            "filename": "bash-5.3.020-1-x86_64.pkg.tar.xz",
+            "url": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/bash-5.3.020-1-x86_64.pkg.tar.xz",
+            "sha256": "798646d1f863fde83f49a62c5136648ff02cac5a1117822d7f6d1c9d4c211c2e",
+            "bytes": 1910160,
+            "isize": 10981822,
+            "licenses": [
+              "GPL"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/bash/COPYING-8ceb4b9ee5ad.txt",
+              "usr/share/licenses/cogent/bash/COPYRIGHT-e649815d1b6b.txt",
+              "usr/share/licenses/cogent/bash/LICENSE-5908bd3b6f43.txt"
+            ],
+            "depends": [],
+            "provides": [
+              "sh"
+            ],
+            "requiredBy": [
+              "direct:shell-core",
+              "grep",
+              "tar",
+              "gzip",
+              "diffutils",
+              "which"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "bash-5.3.020-1.src.tar.gz",
+                "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-10-27T20-52-36.106406400Z/bash-5.3.020-1.src.tar.gz",
+                "sha256": "ec6153ecd175f257985af2a621dc17147eb03ecccbe7ea1dfcffc5f9759dad48",
+                "bytes": 11378461
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/bash/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "bash-5.3.020-1.src.tar.gz",
+                "sourcePath": "bash/bash-5.3.tar.gz/bash-5.3/COPYING"
+              },
+              {
+                "file": "licenses/msys2/5908bd3b6f430bffa4f8a20290eebdd933b62e2213908b83da1230355f3e9c1a.txt",
+                "path": "usr/share/licenses/cogent/bash/LICENSE-5908bd3b6f43.txt",
+                "sha256": "5908bd3b6f430bffa4f8a20290eebdd933b62e2213908b83da1230355f3e9c1a",
+                "sourceArchive": "bash-5.3.020-1.src.tar.gz",
+                "sourcePath": "bash/bash-5.3.tar.gz/bash-5.3/examples/shellmath/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/e649815d1b6becdc545dda87c91f1b65497ddf6461240b904b2d8511a63476fb.txt",
+                "path": "usr/share/licenses/cogent/bash/COPYRIGHT-e649815d1b6b.txt",
+                "sha256": "e649815d1b6becdc545dda87c91f1b65497ddf6461240b904b2d8511a63476fb",
+                "sourceArchive": "bash-5.3.020-1.src.tar.gz",
+                "sourcePath": "bash/bash-5.3.tar.gz/bash-5.3/tests/COPYRIGHT"
+              }
+            ]
+          },
+          {
+            "name": "bzip2",
+            "base": "bzip2",
+            "version": "1.0.8-4",
+            "repo": "msys",
+            "filename": "bzip2-1.0.8-4-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/bzip2-1.0.8-4-x86_64.pkg.tar.zst",
+            "sha256": "635c483775de60663bd38859bb4624e6aaa1086354acf8e36513b75c24f64b3c",
+            "bytes": 58549,
+            "isize": 313991,
+            "licenses": [
+              "custom"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/bzip2/LICENSE-c6dbbf828498.txt"
+            ],
+            "depends": [
+              {
+                "name": "libbz2"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "bzip2-1.0.8-4.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/bzip2-1.0.8-4.src.tar.zst",
+                "sha256": "a7e9ea6335ef2902508de0bbbb70e2e9909b6b7b6d05fc207f8fdf0cf44ad053",
+                "bytes": 842603
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3.txt",
+                "path": "usr/share/licenses/cogent/bzip2/LICENSE-c6dbbf828498.txt",
+                "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+                "sourceArchive": "bzip2-1.0.8-4.src.tar.zst",
+                "sourcePath": "bzip2/bzip2-1.0.8.tar.gz/bzip2-1.0.8/LICENSE"
+              }
+            ]
+          },
+          {
+            "name": "coreutils",
+            "base": "coreutils",
+            "version": "9.0-1",
+            "repo": "msys",
+            "filename": "coreutils-9.0-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/coreutils-9.0-1-x86_64.pkg.tar.zst",
+            "sha256": "5f7a90dcd42b9c01f254c87312e731344d84c46be495ac0432d674dab3ba2442",
+            "bytes": 2795737,
+            "isize": 27653321,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/coreutils/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "gmp"
+              },
+              {
+                "name": "libiconv"
+              },
+              {
+                "name": "libintl"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "coreutils-9.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/coreutils-9.0-1.src.tar.zst",
+                "sha256": "bddbcc39a8f08539f0ae34e37136155e79e2f2301c59d21239cf448a19b96fa5",
+                "bytes": 5738440
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/coreutils/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "coreutils-9.0-1.src.tar.zst",
+                "sourcePath": "coreutils/coreutils-9.0.tar.xz/coreutils-9.0/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "diffutils",
+            "base": "diffutils",
+            "version": "3.12-1",
+            "repo": "msys",
+            "filename": "diffutils-3.12-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/diffutils-3.12-1-x86_64.pkg.tar.zst",
+            "sha256": "7902c8ce3d4dd69a0f5e98dc9d5c83c17b23314ba486169db57ef6e2835ce3b6",
+            "bytes": 394515,
+            "isize": 1746735,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/diffutils/COPYING-8ceb4b9ee5ad.txt"
+            ],
+            "depends": [
+              {
+                "name": "sh"
+              },
+              {
+                "name": "libiconv"
+              },
+              {
+                "name": "libintl"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "diffutils-3.12-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/diffutils-3.12-1.src.tar.zst",
+                "sha256": "474c4a3528a2afbb8d9608c65ad1bdbbd81ff42c143a438d7d56272a61b1bfac",
+                "bytes": 1941123
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/diffutils/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "diffutils-3.12-1.src.tar.zst",
+                "sourcePath": "diffutils/diffutils-3.12.tar.xz/diffutils-3.12/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "file",
+            "base": "file",
+            "version": "5.48-2",
+            "repo": "msys",
+            "filename": "file-5.48-2-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/file-5.48-2-x86_64.pkg.tar.zst",
+            "sha256": "2e02f9057d63801e02f877ea62bd45914e2aa65698e70e09f808684c2669f8a5",
+            "bytes": 469447,
+            "isize": 11149095,
+            "licenses": [
+              "spdx:BSD-2-Clause"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/file/COPYING"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              },
+              {
+                "name": "zlib"
+              },
+              {
+                "name": "libbz2"
+              },
+              {
+                "name": "liblzma"
+              },
+              {
+                "name": "libzstd"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "file-5.48-2.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/file-5.48-2.src.tar.zst",
+                "sha256": "7a4a7eb759581d20c24a5764f92cdebb4facf5813d62757a83f9c63b74df7087",
+                "bytes": 2694790
+              }
+            ]
+          },
+          {
+            "name": "filesystem",
+            "base": "filesystem",
+            "version": "2026.10.18-3",
+            "repo": "msys",
+            "filename": "filesystem-2026.10.18-3-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/filesystem-2026.10.18-3-x86_64.pkg.tar.zst",
+            "sha256": "27da790f9be3ccbbdb7695f3322bb332ab1041b549aad5161e58e41276295ef4",
+            "bytes": 94740,
+            "isize": 249647,
+            "licenses": [
+              "spdx:BSD-3-Clause"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/filesystem/PKGBUILD-9d4e9a12a85d.txt",
+              "usr/share/licenses/cogent/filesystem/profile-cd322660650d.txt"
+            ],
+            "depends": [],
+            "provides": [
+              "msys2-base"
+            ],
+            "requiredBy": [
+              "base"
+            ],
+            "layer": "base",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "filesystem-2026.10.18-3.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/filesystem-2026.10.18-3.src.tar.zst",
+                "sha256": "3f3978e59cebba639ff73db2ba288e74754fd0226388b2d22ecf673abec577ae",
+                "bytes": 93173
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/9d4e9a12a85d476a9745f5f22b685e32df1255ab48f1dee0893292b7bfefef2d.txt",
+                "path": "usr/share/licenses/cogent/filesystem/PKGBUILD-9d4e9a12a85d.txt",
+                "sha256": "9d4e9a12a85d476a9745f5f22b685e32df1255ab48f1dee0893292b7bfefef2d",
+                "sourceArchive": "filesystem-2026.10.18-3.src.tar.zst",
+                "sourcePath": "filesystem/PKGBUILD"
+              },
+              {
+                "file": "licenses/msys2/cd322660650d60ac8aff62df5b9541a4b64e048e857c2315256df470411b24c0.txt",
+                "path": "usr/share/licenses/cogent/filesystem/profile-cd322660650d.txt",
+                "sha256": "cd322660650d60ac8aff62df5b9541a4b64e048e857c2315256df470411b24c0",
+                "sourceArchive": "filesystem-2026.10.18-3.src.tar.zst",
+                "sourcePath": "filesystem/profile"
+              }
+            ]
+          },
+          {
+            "name": "findutils",
+            "base": "findutils",
+            "version": "4.11.0-2",
+            "repo": "msys",
+            "filename": "findutils-4.11.0-2-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/findutils-4.11.0-2-x86_64.pkg.tar.zst",
+            "sha256": "f19d3c6b1b073d4c5759ae83f5639d11a5f0227b772f7d86d600db573d9d5d32",
+            "bytes": 582781,
+            "isize": 2395986,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/findutils/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "libiconv"
+              },
+              {
+                "name": "libintl"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "findutils-4.11.0-2.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/findutils-4.11.0-2.src.tar.zst",
+                "sha256": "92edf442f61f8873318811a688ba327a0d2878a63a9ed21992b5cce12b0ae146",
+                "bytes": 2454027
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/findutils/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "findutils-4.11.0-2.src.tar.zst",
+                "sourcePath": "findutils/findutils-4.11.0.tar.xz/findutils-4.11.0/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "gawk",
+            "base": "gawk",
+            "version": "5.4.2-1",
+            "repo": "msys",
+            "filename": "gawk-5.4.2-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/gawk-5.4.2-1-x86_64.pkg.tar.zst",
+            "sha256": "50d9bac1ff74bdbe2449006f38b6e06a211007287104cf18133394510b0341ee",
+            "bytes": 1541349,
+            "isize": 4341826,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/gawk/COPYING-8ceb4b9ee5ad.txt",
+              "usr/share/licenses/cogent/gawk/COPYING.LIB-9d5d268bbcbd.txt"
+            ],
+            "depends": [
+              {
+                "name": "mpfr"
+              },
+              {
+                "name": "libintl"
+              },
+              {
+                "name": "libreadline"
+              }
+            ],
+            "provides": [
+              "awk"
+            ],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "gawk-5.4.2-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/gawk-5.4.2-1.src.tar.zst",
+                "sha256": "761c111374c9eb08c6e94174d69e0998947a5456afbd7c8c8769d6d0364bc0db",
+                "bytes": 6890663
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/gawk/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "gawk-5.4.2-1.src.tar.zst",
+                "sourcePath": "gawk/gawk-5.4.2.tar.gz/gawk-5.4.2/COPYING"
+              },
+              {
+                "file": "licenses/msys2/9d5d268bbcbdcd395a8b74ed9028ef7b326b915bb06196ea01c78685e3f57bba.txt",
+                "path": "usr/share/licenses/cogent/gawk/COPYING.LIB-9d5d268bbcbd.txt",
+                "sha256": "9d5d268bbcbdcd395a8b74ed9028ef7b326b915bb06196ea01c78685e3f57bba",
+                "sourceArchive": "gawk-5.4.2-1.src.tar.zst",
+                "sourcePath": "gawk/gawk-5.4.2.tar.gz/gawk-5.4.2/missing_d/COPYING.LIB"
+              }
+            ]
+          },
+          {
+            "name": "gcc-libs",
+            "base": "gcc",
+            "version": "16.2.0-1",
+            "repo": "msys",
+            "filename": "gcc-libs-16.2.0-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/gcc-libs-16.2.0-1-x86_64.pkg.tar.zst",
+            "sha256": "50e1bbbb1b4186ba1ed8c08cdbb5c0a8c2343e4b5747bace24273e26fb148471",
+            "bytes": 1080310,
+            "isize": 3480729,
+            "licenses": [
+              "spdx:LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/gcc-libs/COPYING.LIB",
+              "usr/share/licenses/gcc-libs/COPYING3",
+              "usr/share/licenses/gcc-libs/RUNTIME.LIBRARY.EXCEPTION"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "libiconv",
+              "libintl",
+              "libpcre2_8",
+              "ncurses",
+              "libbz2",
+              "file",
+              "zlib",
+              "libzstd"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "gcc-16.2.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/gcc-16.2.0-1.src.tar.zst",
+                "sha256": "19c927f27da78aad25a449a4e6e3bfe8650541cc09ac2e701a4ec4d7e61137b9",
+                "bytes": 107239619
+              }
+            ]
+          },
+          {
+            "name": "gmp",
+            "base": "gmp",
+            "version": "6.3.0-2",
+            "repo": "msys",
+            "filename": "gmp-6.3.0-2-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/gmp-6.3.0-2-x86_64.pkg.tar.zst",
+            "sha256": "f84536138e618d47a1df2da83916cfebbd449f159ffad52f994a71060a41cf34",
+            "bytes": 396914,
+            "isize": 766237,
+            "licenses": [
+              "LGPL3"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/gmp/COPYING-8ceb4b9ee5ad.txt",
+              "usr/share/licenses/cogent/gmp/COPYING.LESSERv3-a853c2ffec17.txt",
+              "usr/share/licenses/cogent/gmp/COPYINGv2-8177f9751321.txt",
+              "usr/share/licenses/cogent/gmp/COPYINGv3-e6037104443f.txt"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "coreutils",
+              "mpfr"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "gmp-6.3.0-2.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/gmp-6.3.0-2.src.tar.zst",
+                "sha256": "02356ca25ce362edb883ce7c060050de2cec5f2b1227a1c56ef7c0a0f99ff667",
+                "bytes": 2096699
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/gmp/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "gmp-6.3.0-2.src.tar.zst",
+                "sourcePath": "gmp/gmp-6.3.0.tar.xz/gmp-6.3.0/COPYING"
+              },
+              {
+                "file": "licenses/msys2/a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c.txt",
+                "path": "usr/share/licenses/cogent/gmp/COPYING.LESSERv3-a853c2ffec17.txt",
+                "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+                "sourceArchive": "gmp-6.3.0-2.src.tar.zst",
+                "sourcePath": "gmp/gmp-6.3.0.tar.xz/gmp-6.3.0/COPYING.LESSERv3"
+              },
+              {
+                "file": "licenses/msys2/8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643.txt",
+                "path": "usr/share/licenses/cogent/gmp/COPYINGv2-8177f9751321.txt",
+                "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+                "sourceArchive": "gmp-6.3.0-2.src.tar.zst",
+                "sourcePath": "gmp/gmp-6.3.0.tar.xz/gmp-6.3.0/COPYINGv2"
+              },
+              {
+                "file": "licenses/msys2/e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195.txt",
+                "path": "usr/share/licenses/cogent/gmp/COPYINGv3-e6037104443f.txt",
+                "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
+                "sourceArchive": "gmp-6.3.0-2.src.tar.zst",
+                "sourcePath": "gmp/gmp-6.3.0.tar.xz/gmp-6.3.0/COPYINGv3"
+              }
+            ]
+          },
+          {
+            "name": "grep",
+            "base": "grep",
+            "version": "1~3.12-1",
+            "repo": "msys",
+            "filename": "grep-1~3.12-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/grep-1~3.12-1-x86_64.pkg.tar.zst",
+            "sha256": "f7e7967b01b283a394834b10e8bb52b04b0839bc38ae7b4e908a1617cbe25bc7",
+            "bytes": 278554,
+            "isize": 1044591,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/grep/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "libiconv"
+              },
+              {
+                "name": "libintl"
+              },
+              {
+                "name": "libpcre2_8"
+              },
+              {
+                "name": "sh"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "grep-1~3.12-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/grep-1~3.12-1.src.tar.zst",
+                "sha256": "731926123f2e03d02f25cdc73a19aff6cef96e201b27ea1902fb361de00fec11",
+                "bytes": 1930441
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/grep/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "grep-1~3.12-1.src.tar.zst",
+                "sourcePath": "grep/grep-3.12.tar.xz/grep-3.12/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "gzip",
+            "base": "gzip",
+            "version": "1.15-1",
+            "repo": "msys",
+            "filename": "gzip-1.15-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/gzip-1.15-1-x86_64.pkg.tar.zst",
+            "sha256": "3f967c87cf041391d0d43819c91174742917ccc2d1bb9419050df29ef22f4bfd",
+            "bytes": 95115,
+            "isize": 172699,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/gzip/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "bash"
+              },
+              {
+                "name": "less"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "gzip-1.15-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/gzip-1.15-1.src.tar.zst",
+                "sha256": "edf0bbd51c3f366b9d19cf5d6f1f2830caefae68d0fc626ad2befbd25d5f21eb",
+                "bytes": 811076
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/gzip/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "gzip-1.15-1.src.tar.zst",
+                "sourcePath": "gzip/gzip-1.15.tar.xz/gzip-1.15/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "libbz2",
+            "base": "bzip2",
+            "version": "1.0.8-4",
+            "repo": "msys",
+            "filename": "libbz2-1.0.8-4-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libbz2-1.0.8-4-x86_64.pkg.tar.zst",
+            "sha256": "89fb0e1478b22b80effda55ab4ae7549388d01245d3841a096d8a2d63236c2a1",
+            "bytes": 30786,
+            "isize": 67277,
+            "licenses": [
+              "custom"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libbz2/LICENSE-c6dbbf828498.txt"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "bzip2",
+              "file"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "bzip2-1.0.8-4.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/bzip2-1.0.8-4.src.tar.zst",
+                "sha256": "a7e9ea6335ef2902508de0bbbb70e2e9909b6b7b6d05fc207f8fdf0cf44ad053",
+                "bytes": 842603
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3.txt",
+                "path": "usr/share/licenses/cogent/libbz2/LICENSE-c6dbbf828498.txt",
+                "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+                "sourceArchive": "bzip2-1.0.8-4.src.tar.zst",
+                "sourcePath": "bzip2/bzip2-1.0.8.tar.gz/bzip2-1.0.8/LICENSE"
+              }
+            ]
+          },
+          {
+            "name": "libiconv",
+            "base": "libiconv",
+            "version": "1.19.1-1",
+            "repo": "msys",
+            "filename": "libiconv-1.19.1-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libiconv-1.19.1-1-x86_64.pkg.tar.zst",
+            "sha256": "74efd2897aab2c68e465c6554e615d40c3c83d2e0a51a87309851030ca794cb9",
+            "bytes": 718984,
+            "isize": 1419448,
+            "licenses": [
+              "spdx:GPL-3.0-only AND LGPL-2.1-only"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libiconv/COPYING-8ceb4b9ee5ad.txt",
+              "usr/share/licenses/cogent/libiconv/COPYING.LIB-20e50fe7aae3.txt"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "coreutils",
+              "libintl",
+              "findutils",
+              "grep",
+              "tar",
+              "diffutils"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "libiconv-1.19.1-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/libiconv-1.19.1-1.src.tar.zst",
+                "sha256": "215b4b911198803ca9488e46c286501d3f5f5bb84099a35d4a51f7a2847be0e0",
+                "bytes": 5110064
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/libiconv/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "libiconv-1.19.1-1.src.tar.zst",
+                "sourcePath": "libiconv/libiconv-1.19.1.tar.gz/libiconv-1.19.1/COPYING"
+              },
+              {
+                "file": "licenses/msys2/20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95.txt",
+                "path": "usr/share/licenses/cogent/libiconv/COPYING.LIB-20e50fe7aae3.txt",
+                "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+                "sourceArchive": "libiconv-1.19.1-1.src.tar.zst",
+                "sourcePath": "libiconv/libiconv-1.19.1.tar.gz/libiconv-1.19.1/COPYING.LIB"
+              }
+            ]
+          },
+          {
+            "name": "libintl",
+            "base": "gettext",
+            "version": "0.22.5-1",
+            "repo": "msys",
+            "filename": "libintl-0.22.5-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libintl-0.22.5-1-x86_64.pkg.tar.zst",
+            "sha256": "336d66b9d95cf9c1804958f8e260762a3e83bf158ed5981f783bc772a31073cf",
+            "bytes": 50537,
+            "isize": 111181,
+            "licenses": [
+              "GPL"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libintl/COPYING-03133addae5b.txt",
+              "usr/share/licenses/cogent/libintl/COPYING-5d4cff30d503.txt",
+              "usr/share/licenses/cogent/libintl/COPYING-7ef2cdfe58e0.txt",
+              "usr/share/licenses/cogent/libintl/COPYING-c5c63674f8a8.txt",
+              "usr/share/licenses/cogent/libintl/COPYING-e79e9c8a0c85.txt",
+              "usr/share/licenses/cogent/libintl/COPYING.LIB-3fe5361f24b7.txt"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              },
+              {
+                "name": "libiconv"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "coreutils",
+              "findutils",
+              "grep",
+              "sed",
+              "gawk",
+              "tar",
+              "diffutils"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "gettext-0.22.5-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/gettext-0.22.5-1.src.tar.zst",
+                "sha256": "e07a0b3e6716aae86dc0edd2dcdc8864731d56051345592b53659a3840ccfbd8",
+                "bytes": 21732949
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING-e79e9c8a0c85.txt",
+                "sha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/COPYING"
+              },
+              {
+                "file": "licenses/msys2/7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING-7ef2cdfe58e0.txt",
+                "sha256": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/gettext-runtime/COPYING"
+              },
+              {
+                "file": "licenses/msys2/3fe5361f24b7c49ba12911c08f5a33f9cb18871d95d9fb881f5b8a4793e04288.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING.LIB-3fe5361f24b7.txt",
+                "sha256": "3fe5361f24b7c49ba12911c08f5a33f9cb18871d95d9fb881f5b8a4793e04288",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/gettext-runtime/intl/COPYING.LIB"
+              },
+              {
+                "file": "licenses/msys2/03133addae5b99a6148c538300e6d97074453089be1423b741bd081f18e2b298.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING-03133addae5b.txt",
+                "sha256": "03133addae5b99a6148c538300e6d97074453089be1423b741bd081f18e2b298",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/gettext-runtime/libasprintf/COPYING"
+              },
+              {
+                "file": "licenses/msys2/5d4cff30d5038f82a0edc79798456049b61e1752fdb7e9ab1f4bfb9fae3a7303.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING-5d4cff30d503.txt",
+                "sha256": "5d4cff30d5038f82a0edc79798456049b61e1752fdb7e9ab1f4bfb9fae3a7303",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/gettext-tools/COPYING"
+              },
+              {
+                "file": "licenses/msys2/c5c63674f8a83c4d2e385d96d1c670a03cb871ba2927755467017317878574bd.txt",
+                "path": "usr/share/licenses/cogent/libintl/COPYING-c5c63674f8a8.txt",
+                "sha256": "c5c63674f8a83c4d2e385d96d1c670a03cb871ba2927755467017317878574bd",
+                "sourceArchive": "gettext-0.22.5-1.src.tar.zst",
+                "sourcePath": "gettext/gettext-0.22.5.tar.gz/gettext-0.22.5/gettext-tools/gnulib-lib/libxml/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "liblzma",
+            "base": "xz",
+            "version": "5.8.4-1",
+            "repo": "msys",
+            "filename": "liblzma-5.8.4-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/liblzma-5.8.4-1-x86_64.pkg.tar.zst",
+            "sha256": "4b7d61656e72a5651a797680b66186338dce4f8fbc62a637ab3b59922dd01074",
+            "bytes": 90529,
+            "isize": 182357,
+            "licenses": [
+              "spdx:LGPL-2.1-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/liblzma/COPYING-616a3ad264ce.txt",
+              "usr/share/licenses/cogent/liblzma/COPYING.0BSD-0b01625d8539.txt",
+              "usr/share/licenses/cogent/liblzma/COPYING.GPLv2-edaef632cbb6.txt",
+              "usr/share/licenses/cogent/liblzma/COPYING.GPLv3-3972dc9744f6.txt",
+              "usr/share/licenses/cogent/liblzma/COPYING.LGPLv2.1-20e50fe7aae3.txt",
+              "usr/share/licenses/cogent/liblzma/license-check.sh-2b3fa1d23cb2.txt"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "file"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "xz-5.8.4-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/xz-5.8.4-1.src.tar.zst",
+                "sha256": "dedeb89e94779cdf4a90ce6f6422ac218b7b1ac1e11766dcb915a823e1c4d8ee",
+                "bytes": 1669697
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8.txt",
+                "path": "usr/share/licenses/cogent/liblzma/COPYING-616a3ad264ce.txt",
+                "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/COPYING"
+              },
+              {
+                "file": "licenses/msys2/0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1.txt",
+                "path": "usr/share/licenses/cogent/liblzma/COPYING.0BSD-0b01625d8539.txt",
+                "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/COPYING.0BSD"
+              },
+              {
+                "file": "licenses/msys2/edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6.txt",
+                "path": "usr/share/licenses/cogent/liblzma/COPYING.GPLv2-edaef632cbb6.txt",
+                "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/COPYING.GPLv2"
+              },
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/liblzma/COPYING.GPLv3-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/COPYING.GPLv3"
+              },
+              {
+                "file": "licenses/msys2/20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95.txt",
+                "path": "usr/share/licenses/cogent/liblzma/COPYING.LGPLv2.1-20e50fe7aae3.txt",
+                "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/COPYING.LGPLv2.1"
+              },
+              {
+                "file": "licenses/msys2/2b3fa1d23cb2ab084f3d919908159473cc0e1eed059d106e2a2857c0ec8af98a.txt",
+                "path": "usr/share/licenses/cogent/liblzma/license-check.sh-2b3fa1d23cb2.txt",
+                "sha256": "2b3fa1d23cb2ab084f3d919908159473cc0e1eed059d106e2a2857c0ec8af98a",
+                "sourceArchive": "xz-5.8.4-1.src.tar.zst",
+                "sourcePath": "xz/v5.8.4.tar.gz/xz-5.8.4/build-aux/license-check.sh"
+              }
+            ]
+          },
+          {
+            "name": "libpcre2_8",
+            "base": "pcre2",
+            "version": "10.49-1",
+            "repo": "msys",
+            "filename": "libpcre2_8-10.49-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libpcre2_8-10.49-1-x86_64.pkg.tar.zst",
+            "sha256": "2de42bf4656e3952a72809663e85899be76c7020e016687055ac0acd05145a3b",
+            "bytes": 151223,
+            "isize": 443825,
+            "licenses": [
+              "spdx:BSD-3-Clause WITH PCRE2-exception"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libpcre2_8/COPYING-99272c55f3dc.txt",
+              "usr/share/licenses/cogent/libpcre2_8/COPYING-CMAKE-SCRIPTS-c666ec2313db.txt",
+              "usr/share/licenses/cogent/libpcre2_8/LICENCE.md-197d8a73ffee.txt",
+              "usr/share/licenses/cogent/libpcre2_8/LICENSE-5f216505c0f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "grep"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "pcre2-10.49-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/pcre2-10.49-1.src.tar.zst",
+                "sha256": "2ea315e233443321a6581ddaefc057289f91fdd4b396c1d0dffae5320e064e4b",
+                "bytes": 2183626
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507.txt",
+                "path": "usr/share/licenses/cogent/libpcre2_8/COPYING-99272c55f3dc.txt",
+                "sha256": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507",
+                "sourceArchive": "pcre2-10.49-1.src.tar.zst",
+                "sourcePath": "pcre2/pcre2-10.49.tar.bz2/pcre2-10.49/COPYING"
+              },
+              {
+                "file": "licenses/msys2/197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811.txt",
+                "path": "usr/share/licenses/cogent/libpcre2_8/LICENCE.md-197d8a73ffee.txt",
+                "sha256": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811",
+                "sourceArchive": "pcre2-10.49-1.src.tar.zst",
+                "sourcePath": "pcre2/pcre2-10.49.tar.bz2/pcre2-10.49/LICENCE.md"
+              },
+              {
+                "file": "licenses/msys2/c666ec2313dba24523ccad88f4c04ea4b24fad6545263a35b1d4ab2b08efe50a.txt",
+                "path": "usr/share/licenses/cogent/libpcre2_8/COPYING-CMAKE-SCRIPTS-c666ec2313db.txt",
+                "sha256": "c666ec2313dba24523ccad88f4c04ea4b24fad6545263a35b1d4ab2b08efe50a",
+                "sourceArchive": "pcre2-10.49-1.src.tar.zst",
+                "sourcePath": "pcre2/pcre2-10.49.tar.bz2/pcre2-10.49/cmake/COPYING-CMAKE-SCRIPTS"
+              },
+              {
+                "file": "licenses/msys2/5f216505c0f6ea3273caec89e766eef93cdeb7bbb0c429f9360116d7c938feeb.txt",
+                "path": "usr/share/licenses/cogent/libpcre2_8/LICENSE-5f216505c0f6.txt",
+                "sha256": "5f216505c0f6ea3273caec89e766eef93cdeb7bbb0c429f9360116d7c938feeb",
+                "sourceArchive": "pcre2-10.49-1.src.tar.zst",
+                "sourcePath": "pcre2/pcre2-10.49.tar.bz2/pcre2-10.49/deps/sljit/LICENSE"
+              }
+            ]
+          },
+          {
+            "name": "libreadline",
+            "base": "readline",
+            "version": "8.3.006-2",
+            "repo": "msys",
+            "filename": "libreadline-8.3.006-2-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libreadline-8.3.006-2-x86_64.pkg.tar.zst",
+            "sha256": "e6c44cca4dcfd3821a4bcfca36bfef244af184e6963076bfcb15727001bfe8d2",
+            "bytes": 387951,
+            "isize": 1409307,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libreadline/COPYING-8ceb4b9ee5ad.txt"
+            ],
+            "depends": [
+              {
+                "name": "ncurses"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "gawk"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "readline-8.3.006-2.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/readline-8.3.006-2.src.tar.zst",
+                "sha256": "baca6acfecb24eb630f593d5cd59dd14b37114b745a70ed9ff977980a416d716",
+                "bytes": 3358072
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/libreadline/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "readline-8.3.006-2.src.tar.zst",
+                "sourcePath": "readline/readline-8.3.tar.gz/readline-8.3/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "libzstd",
+            "base": "zstd",
+            "version": "1.6.0-1",
+            "repo": "msys",
+            "filename": "libzstd-1.6.0-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/libzstd-1.6.0-1-x86_64.pkg.tar.zst",
+            "sha256": "a07c65034dccb9a3d6ce86910b540ce90e68c1f4d66a07258ea72b9409b520c6",
+            "bytes": 313443,
+            "isize": 860575,
+            "licenses": [
+              "spdx:BSD-3-Clause OR GPL-2.0-only"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/libzstd/COPYING-f9c375a1be4a.txt",
+              "usr/share/licenses/cogent/libzstd/LICENSE-705526649763.txt"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "file"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "zstd-1.6.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/zstd-1.6.0-1.src.tar.zst",
+                "sha256": "c6bda4507cefa11ddee73548abd8f3519edbf516969a39a6e790c2932a793f57",
+                "bytes": 2529960
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505.txt",
+                "path": "usr/share/licenses/cogent/libzstd/COPYING-f9c375a1be4a.txt",
+                "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
+                "sourceArchive": "zstd-1.6.0-1.src.tar.zst",
+                "sourcePath": "zstd/zstd-1.6.0.tar.gz/zstd-1.6.0/COPYING"
+              },
+              {
+                "file": "licenses/msys2/7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8.txt",
+                "path": "usr/share/licenses/cogent/libzstd/LICENSE-705526649763.txt",
+                "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+                "sourceArchive": "zstd-1.6.0-1.src.tar.zst",
+                "sourcePath": "zstd/zstd-1.6.0.tar.gz/zstd-1.6.0/LICENSE"
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-brotli",
+            "base": "mingw-w64-brotli",
+            "version": "1.2.1-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+            "sha256": "e3257d4303fc0aca4c64f702d4c8cd766a321351c5e61927631c30bfdf2e7536",
+            "bytes": 448753,
+            "isize": 2193220,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/brotli/LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-brotli-1.2.1-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-brotli-1.2.1-1.src.tar.zst",
+                "sha256": "3dfc69b88a111ef4809928e81d4cb650ea9c7ba5da4ebd1bf28d6effdeeb6bd6",
+                "bytes": 645162
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-bzip2",
+            "base": "mingw-w64-bzip2",
+            "version": "1.0.8-4",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+            "sha256": "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa",
+            "bytes": 94396,
+            "isize": 510485,
+            "licenses": [
+              "custom"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/bzip2/LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-pcre2"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-bzip2-1.0.8-4.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-bzip2-1.0.8-4.src.tar.zst",
+                "sha256": "fd9360917314d1cbccb3cb15ed8450d1e56b8a9f733b606504aba52c52159e54",
+                "bytes": 818825
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-c-ares",
+            "base": "mingw-w64-c-ares",
+            "version": "1.34.9-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-c-ares-1.34.9-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-c-ares-1.34.9-1-any.pkg.tar.zst",
+            "sha256": "a95c349e1a838a825d4c6723c0fc497ae62d7ca9fe68b517552fd80afa5cd5f1",
+            "bytes": 325022,
+            "isize": 1307384,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/c-ares/LICENSE.md"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-c-ares-1.34.9-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-c-ares-1.34.9-1.src.tar.zst",
+                "sha256": "c595d023af3c6ded8108d388390b87629afcfebe60491d41a5536fc3aa9a43aa",
+                "bytes": 1084716
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-ca-certificates",
+            "base": "mingw-w64-ca-certificates",
+            "version": "20261123-2",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-ca-certificates-20261123-2-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ca-certificates-20261123-2-any.pkg.tar.zst",
+            "sha256": "115709532a5db44918bba5c9d02fe12773963d7a9ec86051c3b34f1e2cd3ec74",
+            "bytes": 397210,
+            "isize": 1066266,
+            "licenses": [
+              "MPL",
+              "GPL"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-ca-certificates/copyright-1ae033c4679e.txt"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-p11-kit"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core",
+              "mingw-w64-ucrt-x86_64-git"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-ca-certificates-20261123-2.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-ca-certificates-20261123-2.src.tar.zst",
+                "sha256": "51890ffabbc0c53ad42514bb53e37b5c357e493d2f974a116dfe56d68a5ee046",
+                "bytes": 281122
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-ca-certificates/copyright-1ae033c4679e.txt",
+                "sha256": "1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c",
+                "sourceArchive": "mingw-w64-ca-certificates-20261123-2.src.tar.zst",
+                "sourcePath": "mingw-w64-ca-certificates/ca-certificates_20261123.tar.xz/ca-certificates/debian/copyright"
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-cc-libs",
+            "base": "mingw-w64-gcc",
+            "version": "16.2.0-7",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-cc-libs-16.2.0-7-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cc-libs-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "bf7dea230d49527d4634cb959a9e500b0f15f44e8ccfc690b99cba2299f17797",
+            "bytes": 2359,
+            "isize": 0,
+            "licenses": [
+              "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING-231f7edcc735.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.FDL-4887b107e3d1.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.LIB-32434afcc866.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.LIB-a9bdde5616ec.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.RUNTIME-145aeebbfd1e.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.RUNTIME-9d6b43ce4d8d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3-0ae0485a5bd3.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3-8ceb4b9ee5ad.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3.LIB-a853c2ffec17.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYRIGHT-23860c2a7b5d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/EXCEPTIONS.def-c976ae5d26fd.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/EXCEPTIONS.mod-2d192e94165e.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-FILE.cob-126de27a1cf3.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-FILE.out-9d0230562569.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATEMENT.cob-c5c9df69950e.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATEMENT.out-bf838c675262.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATUS.cob-73ddd5900000.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATUS.out-45bbe852a2e3.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/GeneralUserExceptions.def-3353b190eb2f.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/GeneralUserExceptions.mod-74b011f7fbd1.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-2d36597f7117.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-4919cfb14a73.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-685fba36bb54.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-845efc77857d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-84d554e7a5d1.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-APACHE-62c7a1e35f56.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-APACHE-a60eea817514.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-BUILDTOOLS-e67978cd1881.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-23f18e03dc49.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-29662666b44d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-6485b8ed310d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-7b63ecd5f190.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-a8d47ff51ca2.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-a61d06e8f7be.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-c71d239df917.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.IMG-e234bf4bc727.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.TXT-74c2b24539a5.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.txt-0ca8cbe9219a.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.txt-c9bff7573892.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE_1_0.txt-36266a8fd073.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE_1_0.txt-c9bff7573892.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.def-2c63c1cde810.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.def-7c1be7fb1282.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.mod-5941b161068e.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.mod-d3bbe3c6c3de.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/RTExceptions.def-6e6346a1bff2.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/RTExceptions.mod-fa7aa097c656.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Simple_ENVIRONMENT-NAME_with_exception.cob-209a4a25a8b9.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Simple_ENVIRONMENT-NAME_with_exception.out-f410d52c3168.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.cob-2fbc3e8b3254.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.out-75a3504fa5ce.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/SysExceptions.def-7234e6d73def.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception.adb-115ba0880974.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception.ads-c04c4bb0111e.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception_pkg.ads-30d1dd0789f4.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/copying-lib.texi-048be075e2f6.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/copyright.tex-c0a2678e1404.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception-09bf5b3a784f.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-1d29d583f298.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-7d51f725be1f.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-97e44aada0fc.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-cc8890ceb39b.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-fe3823a84586.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.hpp-b0f7c4b90786.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-1.m-055360bd22e3.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-1.mm-bf462eccaf02.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-2.m-c74d5180f25b.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-2.mm-db446c25ba49.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-3.m-1cc550adb05b.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-3.mm-ec41180b6d31.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-4.m-d45323d6a575.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-4.mm-04f36849e5fd.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-5.m-5cb3fa07ebf6.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-5.mm-6a9bd28ebcf3.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-6.m-fdb00c5412bf.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-6.mm-0c7f21ffc0cf.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-7.m-cb3a7250f715.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-7.mm-cb3a7250f715.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-run-pass.exp-b5a091600bdc.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions.exp-b9826f601359.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions.exp-c23c1d7c095a.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptiontest.mod-35b688a60bef.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-1.m-27d38c3955db.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-1.mm-27d38c3955db.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-2.m-ee7130c9f646.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-2.mm-ee7130c9f646.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-3.m-f42b02da7fb9.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-3.mm-f42b02da7fb9.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fp_exception.adb-6440536bad44.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/i-cheri-exceptions.ads-4cbc1066e4d9.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/ieee_exceptions.F90-a8fca075f7f5.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/license.html-6ef2606fad7f.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/license.txt-0bf700c6654f.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/objc-exception-1.m-afd5c137407c.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/pbds_exception_hierarchy.pdf-84174874b893.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/pbds_exception_hierarchy.svg-72e8ac681b27.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/rt_trap_exceptions.d-149fb08a955d.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/rt_trap_exceptions_drt.d-003e0195a9ca.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/std_exception.d-25fed3308aab.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/testsysexceptions.mod-306a5af99baa.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/using_exceptions.html-5970eb654d65.txt"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-libgcc",
+                "op": "=",
+                "version": "16.2.0-7"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libstdc++",
+                "op": "=",
+                "version": "16.2.0-7"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl",
+              "mingw-w64-ucrt-x86_64-gettext-runtime",
+              "mingw-w64-ucrt-x86_64-zstd"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+                "bytes": 107231432
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING-231f7edcc735.txt",
+                "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/COPYING"
+              },
+              {
+                "file": "licenses/msys2/a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.LIB-a9bdde5616ec.txt",
+                "sha256": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/COPYING.LIB"
+              },
+              {
+                "file": "licenses/msys2/9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.RUNTIME-9d6b43ce4d8d.txt",
+                "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/COPYING.RUNTIME"
+              },
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/COPYING3"
+              },
+              {
+                "file": "licenses/msys2/a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3.LIB-a853c2ffec17.txt",
+                "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/COPYING3.LIB"
+              },
+              {
+                "file": "licenses/msys2/32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.LIB-32434afcc866.txt",
+                "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/COPYING.LIB"
+              },
+              {
+                "file": "licenses/msys2/c0a2678e14049ef3d4ba0d9dd7abf8b0dbb8335d6e2311b2d2f568035321f2b7.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/copyright.tex-c0a2678e1404.txt",
+                "sha256": "c0a2678e14049ef3d4ba0d9dd7abf8b0dbb8335d6e2311b2d2f568035321f2b7",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/ada/doc/share/copyright.tex"
+              },
+              {
+                "file": "licenses/msys2/4cbc1066e4d94d7976a4ebecde423e48044ce8bc05618b0af2c5386b1e3fac36.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/i-cheri-exceptions.ads-4cbc1066e4d9.txt",
+                "sha256": "4cbc1066e4d94d7976a4ebecde423e48044ce8bc05618b0af2c5386b1e3fac36",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/ada/libgnat/i-cheri-exceptions.ads"
+              },
+              {
+                "file": "licenses/msys2/2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-2d36597f7117.txt",
+                "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/go/gofrontend/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/4887b107e3d1ace106aa293fe73b4aa9be52edbc5b96e5a9b672c8916fede722.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.FDL-4887b107e3d1.txt",
+                "sha256": "4887b107e3d1ace106aa293fe73b4aa9be52edbc5b96e5a9b672c8916fede722",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/COPYING.FDL"
+              },
+              {
+                "file": "licenses/msys2/145aeebbfd1eda3e31353158311b12478aad06bce8bffc22184f33ce2ffce64f.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING.RUNTIME-145aeebbfd1e.txt",
+                "sha256": "145aeebbfd1eda3e31353158311b12478aad06bce8bffc22184f33ce2ffce64f",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/COPYING.RUNTIME"
+              },
+              {
+                "file": "licenses/msys2/0ae0485a5bd37a63e63603596417e4eb0e653334fa6c7f932ca3a0e85d4af227.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYING3-0ae0485a5bd3.txt",
+                "sha256": "0ae0485a5bd37a63e63603596417e4eb0e653334fa6c7f932ca3a0e85d4af227",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/COPYING3"
+              },
+              {
+                "file": "licenses/msys2/c976ae5d26fd3e55d160466175c37ac042db200a33ec84841d4574f8ab8ddb2a.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/EXCEPTIONS.def-c976ae5d26fd.txt",
+                "sha256": "c976ae5d26fd3e55d160466175c37ac042db200a33ec84841d4574f8ab8ddb2a",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/EXCEPTIONS.def"
+              },
+              {
+                "file": "licenses/msys2/2d192e94165ed98678c346e81575d94a56a683deb324e9fb4772d18720cd7394.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/EXCEPTIONS.mod-2d192e94165e.txt",
+                "sha256": "2d192e94165ed98678c346e81575d94a56a683deb324e9fb4772d18720cd7394",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/EXCEPTIONS.mod"
+              },
+              {
+                "file": "licenses/msys2/3353b190eb2fe3d2eb6b67501f4e8a43cd7587ed1188eafd73d2ebcaf4768d54.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/GeneralUserExceptions.def-3353b190eb2f.txt",
+                "sha256": "3353b190eb2fe3d2eb6b67501f4e8a43cd7587ed1188eafd73d2ebcaf4768d54",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/GeneralUserExceptions.def"
+              },
+              {
+                "file": "licenses/msys2/74b011f7fbd1b93107b1e2f3c4cc3bebb8623fda0ec3929e8653aca023ea9ffe.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/GeneralUserExceptions.mod-74b011f7fbd1.txt",
+                "sha256": "74b011f7fbd1b93107b1e2f3c4cc3bebb8623fda0ec3929e8653aca023ea9ffe",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/GeneralUserExceptions.mod"
+              },
+              {
+                "file": "licenses/msys2/7c1be7fb128220d8c87819ae3d9b685774178b5768e6aeb0bbf36101e80580aa.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.def-7c1be7fb1282.txt",
+                "sha256": "7c1be7fb128220d8c87819ae3d9b685774178b5768e6aeb0bbf36101e80580aa",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/M2EXCEPTION.def"
+              },
+              {
+                "file": "licenses/msys2/d3bbe3c6c3def4cd5cd17431f5782dc25122dbb84395a69bc9456a88689a0ac7.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.mod-d3bbe3c6c3de.txt",
+                "sha256": "d3bbe3c6c3def4cd5cd17431f5782dc25122dbb84395a69bc9456a88689a0ac7",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs-iso/M2EXCEPTION.mod"
+              },
+              {
+                "file": "licenses/msys2/2c63c1cde81068dd926dbcf91e164d988074fc54e7945946504660bf077049da.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.def-2c63c1cde810.txt",
+                "sha256": "2c63c1cde81068dd926dbcf91e164d988074fc54e7945946504660bf077049da",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs/M2EXCEPTION.def"
+              },
+              {
+                "file": "licenses/msys2/5941b161068efeffad17c27666a92a8a0763da2e52affd82b9cca02a023afa46.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/M2EXCEPTION.mod-5941b161068e.txt",
+                "sha256": "5941b161068efeffad17c27666a92a8a0763da2e52affd82b9cca02a023afa46",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs/M2EXCEPTION.mod"
+              },
+              {
+                "file": "licenses/msys2/6e6346a1bff28ab5462ed5cd206846bb4b8f9945eac0b3d1d1b5153802b21e58.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/RTExceptions.def-6e6346a1bff2.txt",
+                "sha256": "6e6346a1bff28ab5462ed5cd206846bb4b8f9945eac0b3d1d1b5153802b21e58",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs/RTExceptions.def"
+              },
+              {
+                "file": "licenses/msys2/fa7aa097c656fcd80ace91c07461872a55a8b69adb120970a66f1bd9e1203131.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/RTExceptions.mod-fa7aa097c656.txt",
+                "sha256": "fa7aa097c656fcd80ace91c07461872a55a8b69adb120970a66f1bd9e1203131",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs/RTExceptions.mod"
+              },
+              {
+                "file": "licenses/msys2/7234e6d73def13af6f12171d7499a70639fd20a0c4eada10f06acaf0bbca2e6d.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/SysExceptions.def-7234e6d73def.txt",
+                "sha256": "7234e6d73def13af6f12171d7499a70639fd20a0c4eada10f06acaf0bbca2e6d",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/gm2-libs/SysExceptions.def"
+              },
+              {
+                "file": "licenses/msys2/e234bf4bc7276b6f48a0ee9efcbc652ef3072573d996dd590287110adc2f1922.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.IMG-e234bf4bc727.txt",
+                "sha256": "e234bf4bc7276b6f48a0ee9efcbc652ef3072573d996dd590287110adc2f1922",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/m2/images/LICENSE.IMG"
+              },
+              {
+                "file": "licenses/msys2/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-APACHE-a60eea817514.txt",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/rust/checks/errors/borrowck/ffi-polonius/vendor/datafrog/LICENSE-APACHE"
+              },
+              {
+                "file": "licenses/msys2/23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-23f18e03dc49.txt",
+                "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/rust/checks/errors/borrowck/ffi-polonius/vendor/datafrog/LICENSE-MIT"
+              },
+              {
+                "file": "licenses/msys2/6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-6485b8ed310d.txt",
+                "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/rust/checks/errors/borrowck/ffi-polonius/vendor/log/LICENSE-MIT"
+              },
+              {
+                "file": "licenses/msys2/126de27a1cf3899e14b1705a02b59c37736d44aefb5cbbb2a739be03ab1f9ac6.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-FILE.cob-126de27a1cf3.txt",
+                "sha256": "126de27a1cf3899e14b1705a02b59c37736d44aefb5cbbb2a739be03ab1f9ac6",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-FILE.cob"
+              },
+              {
+                "file": "licenses/msys2/9d0230562569e909bb7ff23570e501765cffa08a5b5a05fd1da2708267873b8f.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-FILE.out-9d0230562569.txt",
+                "sha256": "9d0230562569e909bb7ff23570e501765cffa08a5b5a05fd1da2708267873b8f",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-FILE.out"
+              },
+              {
+                "file": "licenses/msys2/c5c9df69950e0571ce5bf7dcec2c68f7213a1a237dc18155609c60531b9755dd.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATEMENT.cob-c5c9df69950e.txt",
+                "sha256": "c5c9df69950e0571ce5bf7dcec2c68f7213a1a237dc18155609c60531b9755dd",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-STATEMENT.cob"
+              },
+              {
+                "file": "licenses/msys2/bf838c675262f9b21e4453e7963220d915e5bbd12b6afb13c97eb09ed9a1b6c7.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATEMENT.out-bf838c675262.txt",
+                "sha256": "bf838c675262f9b21e4453e7963220d915e5bbd12b6afb13c97eb09ed9a1b6c7",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-STATEMENT.out"
+              },
+              {
+                "file": "licenses/msys2/73ddd5900000d92e8a8b0a5d997900fe4e16dc5c09dbd1487489bea30b27aa46.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATUS.cob-73ddd5900000.txt",
+                "sha256": "73ddd5900000d92e8a8b0a5d997900fe4e16dc5c09dbd1487489bea30b27aa46",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-STATUS.cob"
+              },
+              {
+                "file": "licenses/msys2/45bbe852a2e3373daafe66e0170ecc09ba574e133f632108fb31cc4cce3bd03a.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/FUNCTION_EXCEPTION-STATUS.out-45bbe852a2e3.txt",
+                "sha256": "45bbe852a2e3373daafe66e0170ecc09ba574e133f632108fb31cc4cce3bd03a",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/FUNCTION_EXCEPTION-STATUS.out"
+              },
+              {
+                "file": "licenses/msys2/209a4a25a8b9a2931bc6477e2bd70eb6cf4fc9188c60dec78d6d66bf1359f736.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Simple_ENVIRONMENT-NAME_with_exception.cob-209a4a25a8b9.txt",
+                "sha256": "209a4a25a8b9a2931bc6477e2bd70eb6cf4fc9188c60dec78d6d66bf1359f736",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/Simple_ENVIRONMENT-NAME_with_exception.cob"
+              },
+              {
+                "file": "licenses/msys2/f410d52c31686b84eb89259ffdde5f2d9ae235bf6549aa2437ef69ad22c73905.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Simple_ENVIRONMENT-NAME_with_exception.out-f410d52c3168.txt",
+                "sha256": "f410d52c31686b84eb89259ffdde5f2d9ae235bf6549aa2437ef69ad22c73905",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/Simple_ENVIRONMENT-NAME_with_exception.out"
+              },
+              {
+                "file": "licenses/msys2/2fbc3e8b3254385e9dfd8535b8385f3c701909087c0bce02b4423db2700dd705.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.cob-2fbc3e8b3254.txt",
+                "sha256": "2fbc3e8b3254385e9dfd8535b8385f3c701909087c0bce02b4423db2700dd705",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.cob"
+              },
+              {
+                "file": "licenses/msys2/75a3504fa5ce4aa100a5606e5b5f5e148cf2a5d6772ea0aa87954c0b8e4d3483.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.out-75a3504fa5ce.txt",
+                "sha256": "75a3504fa5ce4aa100a5606e5b5f5e148cf2a5d6772ea0aa87954c0b8e4d3483",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/cobol.dg/group2/Static_CALL_with_ON_EXCEPTION__with_-fno-static-call_.out"
+              },
+              {
+                "file": "licenses/msys2/4919cfb14a73cd64fcef67b107613970cf1659a09aa675dba31314f373bc7204.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-4919cfb14a73.txt",
+                "sha256": "4919cfb14a73cd64fcef67b107613970cf1659a09aa675dba31314f373bc7204",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gcc.dg/params/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/0bf700c6654f3e72308035d7ebb60abcc486e673ee8a72d19101f80812288f1c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/license.txt-0bf700c6654f.txt",
+                "sha256": "0bf700c6654f3e72308035d7ebb60abcc486e673ee8a72d19101f80812288f1c",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gcc.dg/vect/tsvc/license.txt"
+              },
+              {
+                "file": "licenses/msys2/97e44aada0fc1f14eb2e1f00ef9620695a6b07ec092fbd73bb9582e71c7cf599.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-97e44aada0fc.txt",
+                "sha256": "97e44aada0fc1f14eb2e1f00ef9620695a6b07ec092fbd73bb9582e71c7cf599",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gdc.test/compilable/exception.d"
+              },
+              {
+                "file": "licenses/msys2/b5a091600bdceef402113a62b128def081e980a49cbcdaac1dd060bbda60e6fe.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-run-pass.exp-b5a091600bdc.txt",
+                "sha256": "b5a091600bdceef402113a62b128def081e980a49cbcdaac1dd060bbda60e6fe",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gm2/exceptions/run/pass/exceptions-run-pass.exp"
+              },
+              {
+                "file": "licenses/msys2/35b688a60bef3f0921bce45d78c25996cdcfd323f479748c389d900fe72c4b32.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptiontest.mod-35b688a60bef.txt",
+                "sha256": "35b688a60bef3f0921bce45d78c25996cdcfd323f479748c389d900fe72c4b32",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gm2/isolib/run/pass/exceptiontest.mod"
+              },
+              {
+                "file": "licenses/msys2/306a5af99baa4b21141b64b55c753861b1f6fa0c6462eb979f4c362ed8c0f4a3.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/testsysexceptions.mod-306a5af99baa.txt",
+                "sha256": "306a5af99baa4b21141b64b55c753861b1f6fa0c6462eb979f4c362ed8c0f4a3",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gm2/link/pimc/pass/testsysexceptions.mod"
+              },
+              {
+                "file": "licenses/msys2/115ba08809741c94964e948dbfc3f6ab9cdfd42822845fb5d56aa569ddc7d991.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception.adb-115ba0880974.txt",
+                "sha256": "115ba08809741c94964e948dbfc3f6ab9cdfd42822845fb5d56aa569ddc7d991",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gnat.dg/bip_exception.adb"
+              },
+              {
+                "file": "licenses/msys2/c04c4bb0111e4557470c05b3fcd159c71f60c23946608600331a6641f813f369.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception.ads-c04c4bb0111e.txt",
+                "sha256": "c04c4bb0111e4557470c05b3fcd159c71f60c23946608600331a6641f813f369",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gnat.dg/bip_exception.ads"
+              },
+              {
+                "file": "licenses/msys2/30d1dd0789f4f28d10b7e8dfceb6a88bc64a7fd7bbd0423fe56aa6b2ca12d0fe.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/bip_exception_pkg.ads-30d1dd0789f4.txt",
+                "sha256": "30d1dd0789f4f28d10b7e8dfceb6a88bc64a7fd7bbd0423fe56aa6b2ca12d0fe",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gnat.dg/bip_exception_pkg.ads"
+              },
+              {
+                "file": "licenses/msys2/6440536bad4464ca3178075ce902b211480332c4757331f0ae063d1dc1a121f8.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fp_exception.adb-6440536bad44.txt",
+                "sha256": "6440536bad4464ca3178075ce902b211480332c4757331f0ae063d1dc1a121f8",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/gnat.dg/fp_exception.adb"
+              },
+              {
+                "file": "licenses/msys2/bf462eccaf0208def00db4e64e710b83ed266f4bff42baad058f0d78e4dd373e.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-1.mm-bf462eccaf02.txt",
+                "sha256": "bf462eccaf0208def00db4e64e710b83ed266f4bff42baad058f0d78e4dd373e",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-1.mm"
+              },
+              {
+                "file": "licenses/msys2/db446c25ba49b265d0ec337271375ccd7b21137db65e9ccdc013b6ef3e22438a.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-2.mm-db446c25ba49.txt",
+                "sha256": "db446c25ba49b265d0ec337271375ccd7b21137db65e9ccdc013b6ef3e22438a",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-2.mm"
+              },
+              {
+                "file": "licenses/msys2/ec41180b6d31fcb14363e3a103c22b53f47164141de87be2ad5e1a6e1a279e51.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-3.mm-ec41180b6d31.txt",
+                "sha256": "ec41180b6d31fcb14363e3a103c22b53f47164141de87be2ad5e1a6e1a279e51",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-3.mm"
+              },
+              {
+                "file": "licenses/msys2/04f36849e5fd4da2b63a7dab7f67f071581aba0478c18ac3c0946ae2ff7b4a41.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-4.mm-04f36849e5fd.txt",
+                "sha256": "04f36849e5fd4da2b63a7dab7f67f071581aba0478c18ac3c0946ae2ff7b4a41",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-4.mm"
+              },
+              {
+                "file": "licenses/msys2/6a9bd28ebcf324ca067100e6a3ecc9c460fb5adcc946ec2a9d323ce1aeff08e4.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-5.mm-6a9bd28ebcf3.txt",
+                "sha256": "6a9bd28ebcf324ca067100e6a3ecc9c460fb5adcc946ec2a9d323ce1aeff08e4",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-5.mm"
+              },
+              {
+                "file": "licenses/msys2/0c7f21ffc0cf72112def0992869defeb8dc25ba1eb1537090320306439a20825.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-6.mm-0c7f21ffc0cf.txt",
+                "sha256": "0c7f21ffc0cf72112def0992869defeb8dc25ba1eb1537090320306439a20825",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-6.mm"
+              },
+              {
+                "file": "licenses/msys2/cb3a7250f715f485207d81a092a4722779a071f3b6f0391e4789a3fcc73e2760.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-7.mm-cb3a7250f715.txt",
+                "sha256": "cb3a7250f715f485207d81a092a4722779a071f3b6f0391e4789a3fcc73e2760",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/exceptions-7.mm"
+              },
+              {
+                "file": "licenses/msys2/27d38c3955dbb32b1fac88f7d944bfa75a180048c99efb0d785563521d7b5cb8.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-1.mm-27d38c3955db.txt",
+                "sha256": "27d38c3955dbb32b1fac88f7d944bfa75a180048c99efb0d785563521d7b5cb8",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/fobjc-exceptions-1.mm"
+              },
+              {
+                "file": "licenses/msys2/ee7130c9f6469ea94d512ee1a58d18bfd5acc7f2d3caed42eca7e26b8dee9af2.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-2.mm-ee7130c9f646.txt",
+                "sha256": "ee7130c9f6469ea94d512ee1a58d18bfd5acc7f2d3caed42eca7e26b8dee9af2",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/fobjc-exceptions-2.mm"
+              },
+              {
+                "file": "licenses/msys2/f42b02da7fb9388fcd1d3724d5be85aa8baef307ac8e1ef468ba4f3354a49e7f.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-3.mm-f42b02da7fb9.txt",
+                "sha256": "f42b02da7fb9388fcd1d3724d5be85aa8baef307ac8e1ef468ba4f3354a49e7f",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/obj-c++.dg/fobjc-exceptions-3.mm"
+              },
+              {
+                "file": "licenses/msys2/afd5c137407c2803108e9b84f00d3943a55b566142d15ef89da4b30343f1d8a6.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/objc-exception-1.m-afd5c137407c.txt",
+                "sha256": "afd5c137407c2803108e9b84f00d3943a55b566142d15ef89da4b30343f1d8a6",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/attributes/objc-exception-1.m"
+              },
+              {
+                "file": "licenses/msys2/055360bd22e32f269439170597f25fd74539f5ba2761b31951644f5b1f7642bc.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-1.m-055360bd22e3.txt",
+                "sha256": "055360bd22e32f269439170597f25fd74539f5ba2761b31951644f5b1f7642bc",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-1.m"
+              },
+              {
+                "file": "licenses/msys2/c74d5180f25bde51a476cc20a8dfb08aa5a29d056a04854fffc5dbe3558842a4.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-2.m-c74d5180f25b.txt",
+                "sha256": "c74d5180f25bde51a476cc20a8dfb08aa5a29d056a04854fffc5dbe3558842a4",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-2.m"
+              },
+              {
+                "file": "licenses/msys2/1cc550adb05b57f8fa8cdd9197cbbf1d71acd2e6562662fc60542afd3df24188.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-3.m-1cc550adb05b.txt",
+                "sha256": "1cc550adb05b57f8fa8cdd9197cbbf1d71acd2e6562662fc60542afd3df24188",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-3.m"
+              },
+              {
+                "file": "licenses/msys2/d45323d6a57534fa3b3d5c7dbcf1af14b7ba51f445ec92f187a40dcbcec13545.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-4.m-d45323d6a575.txt",
+                "sha256": "d45323d6a57534fa3b3d5c7dbcf1af14b7ba51f445ec92f187a40dcbcec13545",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-4.m"
+              },
+              {
+                "file": "licenses/msys2/5cb3fa07ebf6f9768adeb063416a82d7068ec096cfdd1201a9c5c94d6e02b555.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-5.m-5cb3fa07ebf6.txt",
+                "sha256": "5cb3fa07ebf6f9768adeb063416a82d7068ec096cfdd1201a9c5c94d6e02b555",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-5.m"
+              },
+              {
+                "file": "licenses/msys2/fdb00c5412bfa3bd1da4c2f2ee1d91def69ce054359556ab8e2c9c5fb068dd73.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-6.m-fdb00c5412bf.txt",
+                "sha256": "fdb00c5412bfa3bd1da4c2f2ee1d91def69ce054359556ab8e2c9c5fb068dd73",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-6.m"
+              },
+              {
+                "file": "licenses/msys2/cb3a7250f715f485207d81a092a4722779a071f3b6f0391e4789a3fcc73e2760.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions-7.m-cb3a7250f715.txt",
+                "sha256": "cb3a7250f715f485207d81a092a4722779a071f3b6f0391e4789a3fcc73e2760",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/exceptions-7.m"
+              },
+              {
+                "file": "licenses/msys2/27d38c3955dbb32b1fac88f7d944bfa75a180048c99efb0d785563521d7b5cb8.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-1.m-27d38c3955db.txt",
+                "sha256": "27d38c3955dbb32b1fac88f7d944bfa75a180048c99efb0d785563521d7b5cb8",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/fobjc-exceptions-1.m"
+              },
+              {
+                "file": "licenses/msys2/ee7130c9f6469ea94d512ee1a58d18bfd5acc7f2d3caed42eca7e26b8dee9af2.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-2.m-ee7130c9f646.txt",
+                "sha256": "ee7130c9f6469ea94d512ee1a58d18bfd5acc7f2d3caed42eca7e26b8dee9af2",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/fobjc-exceptions-2.m"
+              },
+              {
+                "file": "licenses/msys2/f42b02da7fb9388fcd1d3724d5be85aa8baef307ac8e1ef468ba4f3354a49e7f.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/fobjc-exceptions-3.m-f42b02da7fb9.txt",
+                "sha256": "f42b02da7fb9388fcd1d3724d5be85aa8baef307ac8e1ef468ba4f3354a49e7f",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc.dg/fobjc-exceptions-3.m"
+              },
+              {
+                "file": "licenses/msys2/c23c1d7c095aa192179b505e69018bf3d47e918476d568d2f27af55bb8d55773.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions.exp-c23c1d7c095a.txt",
+                "sha256": "c23c1d7c095aa192179b505e69018bf3d47e918476d568d2f27af55bb8d55773",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/gcc/testsuite/objc/execute/exceptions/exceptions.exp"
+              },
+              {
+                "file": "licenses/msys2/c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-c71d239df917.txt",
+                "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libcody/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/a61d06e8f7be57928e71e800eb9273b05cb8868c484108afe41e4305bb320dde.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-a61d06e8f7be.txt",
+                "sha256": "a61d06e8f7be57928e71e800eb9273b05cb8868c484108afe41e4305bb320dde",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libffi/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/e67978cd18816c0cb7d29aaaacde7b7447402c2fb321a051698890a8eaedda94.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-BUILDTOOLS-e67978cd1881.txt",
+                "sha256": "e67978cd18816c0cb7d29aaaacde7b7447402c2fb321a051698890a8eaedda94",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libffi/LICENSE-BUILDTOOLS"
+              },
+              {
+                "file": "licenses/msys2/685fba36bb54ab016d4665e3a7eea9807509b091c27f4e3172ad5b45d9f8ee64.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-685fba36bb54.txt",
+                "sha256": "685fba36bb54ab016d4665e3a7eea9807509b091c27f4e3172ad5b45d9f8ee64",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgcobol/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/a8fca075f7f5a24da8f21fe622ac53cfcde7672d95b617f68b7ba36616f2e3e3.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/ieee_exceptions.F90-a8fca075f7f5.txt",
+                "sha256": "a8fca075f7f5a24da8f21fe622ac53cfcde7672d95b617f68b7ba36616f2e3e3",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgfortran/ieee/ieee_exceptions.F90"
+              },
+              {
+                "file": "licenses/msys2/84d554e7a5d139b7c7b5d6ef0670ae556c4cdcfa354eaad72a1c07c08012c96f.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-84d554e7a5d1.txt",
+                "sha256": "84d554e7a5d139b7c7b5d6ef0670ae556c4cdcfa354eaad72a1c07c08012c96f",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgo/go/golang.org/x/xerrors/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-APACHE-62c7a1e35f56.txt",
+                "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgrust/libformat_parser/vendor/libc/LICENSE-APACHE"
+              },
+              {
+                "file": "licenses/msys2/a8d47ff51ca256f56a8932dba07660672dbfe3004257ca8de708aac1415937a1.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-a8d47ff51ca2.txt",
+                "sha256": "a8d47ff51ca256f56a8932dba07660672dbfe3004257ca8de708aac1415937a1",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgrust/libformat_parser/vendor/libc/LICENSE-MIT"
+              },
+              {
+                "file": "licenses/msys2/23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/COPYRIGHT-23860c2a7b5d.txt",
+                "sha256": "23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgrust/libformat_parser/vendor/unicode-xid/COPYRIGHT"
+              },
+              {
+                "file": "licenses/msys2/7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-7b63ecd5f190.txt",
+                "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgrust/libformat_parser/vendor/unicode-xid/LICENSE-MIT"
+              },
+              {
+                "file": "licenses/msys2/29662666b44dff84977b46e05642cdef910bc3a93a17b5fd86e632bafa59cf21.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-MIT-29662666b44d.txt",
+                "sha256": "29662666b44dff84977b46e05642cdef910bc3a93a17b5fd86e632bafa59cf21",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libgrust/rustc-lib/stdarch/LICENSE-MIT"
+              },
+              {
+                "file": "licenses/msys2/048be075e2f6468c1f32840499d9970240306fd401570d876aafc4f81327b4d3.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/copying-lib.texi-048be075e2f6.txt",
+                "sha256": "048be075e2f6468c1f32840499d9970240306fd401570d876aafc4f81327b4d3",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libiberty/copying-lib.texi"
+              },
+              {
+                "file": "licenses/msys2/c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.txt-c9bff7573892.txt",
+                "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/libdruntime/LICENSE.txt"
+              },
+              {
+                "file": "licenses/msys2/1d29d583f298931e35e4e8124db52a7e85953e1c70604f2126baba53aa04cfdf.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-1d29d583f298.txt",
+                "sha256": "1d29d583f298931e35e4e8124db52a7e85953e1c70604f2126baba53aa04cfdf",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/libdruntime/core/exception.d"
+              },
+              {
+                "file": "licenses/msys2/cc8890ceb39b917f6e65331b4464abf5d6840bddce44956bc564f170fbd47751.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-cc8890ceb39b.txt",
+                "sha256": "cc8890ceb39b917f6e65331b4464abf5d6840bddce44956bc564f170fbd47751",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/libdruntime/core/stdcpp/exception.d"
+              },
+              {
+                "file": "licenses/msys2/fe3823a8458683c49390544a17f65d897f8225441c0480ab8f372d3110bf7ded.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-fe3823a84586.txt",
+                "sha256": "fe3823a8458683c49390544a17f65d897f8225441c0480ab8f372d3110bf7ded",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/libdruntime/core/sync/exception.d"
+              },
+              {
+                "file": "licenses/msys2/c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE_1_0.txt-c9bff7573892.txt",
+                "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/src/LICENSE_1_0.txt"
+              },
+              {
+                "file": "licenses/msys2/7d51f725be1f44b7a3e51c1e254bc19e6b763e85760332867bdaed15008a9215.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.d-7d51f725be1f.txt",
+                "sha256": "7d51f725be1f44b7a3e51c1e254bc19e6b763e85760332867bdaed15008a9215",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/src/std/exception.d"
+              },
+              {
+                "file": "licenses/msys2/b9826f601359ec0791ee005c01d9e939dc15fe025af5357f112ab9e75836f223.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exceptions.exp-b9826f601359.txt",
+                "sha256": "b9826f601359ec0791ee005c01d9e939dc15fe025af5357f112ab9e75836f223",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/testsuite/libphobos.exceptions/exceptions.exp"
+              },
+              {
+                "file": "licenses/msys2/149fb08a955da68cbf997aedfca3a389251424364a91372a0cb13124c9af8304.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/rt_trap_exceptions.d-149fb08a955d.txt",
+                "sha256": "149fb08a955da68cbf997aedfca3a389251424364a91372a0cb13124c9af8304",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/testsuite/libphobos.exceptions/rt_trap_exceptions.d"
+              },
+              {
+                "file": "licenses/msys2/003e0195a9ca9a397cd44955ac181af5375356117bb172977cbaf3d4cc68a419.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/rt_trap_exceptions_drt.d-003e0195a9ca.txt",
+                "sha256": "003e0195a9ca9a397cd44955ac181af5375356117bb172977cbaf3d4cc68a419",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/testsuite/libphobos.exceptions/rt_trap_exceptions_drt.d"
+              },
+              {
+                "file": "licenses/msys2/25fed3308aab2d5731fc68e43e9cc940d411af119c2ff94b016279791ec21d3c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/std_exception.d-25fed3308aab.txt",
+                "sha256": "25fed3308aab2d5731fc68e43e9cc940d411af119c2ff94b016279791ec21d3c",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libphobos/testsuite/libphobos.phobos/std_exception.d"
+              },
+              {
+                "file": "licenses/msys2/74c2b24539a53c34abddb559266d89cb653b0198cd2faf9c04763d3223db7f6d.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.TXT-74c2b24539a5.txt",
+                "sha256": "74c2b24539a53c34abddb559266d89cb653b0198cd2faf9c04763d3223db7f6d",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libsanitizer/LICENSE.TXT"
+              },
+              {
+                "file": "licenses/msys2/6ef2606fad7fce5ba388fef9d8d137178d0135f3d2c538b664229b58eae5ce06.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/license.html-6ef2606fad7f.txt",
+                "sha256": "6ef2606fad7fce5ba388fef9d8d137178d0135f3d2c538b664229b58eae5ce06",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/doc/html/manual/license.html"
+              },
+              {
+                "file": "licenses/msys2/5970eb654d65e54d572c2ecb41f8f66bfad62a365026c9050839649b66e3f1f2.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/using_exceptions.html-5970eb654d65.txt",
+                "sha256": "5970eb654d65e54d572c2ecb41f8f66bfad62a365026c9050839649b66e3f1f2",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/doc/html/manual/using_exceptions.html"
+              },
+              {
+                "file": "licenses/msys2/84174874b89383b400bd5598ebcc9be5491a9d25ec453a03f5c6d9db9086d1ed.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/pbds_exception_hierarchy.pdf-84174874b893.txt",
+                "sha256": "84174874b89383b400bd5598ebcc9be5491a9d25ec453a03f5c6d9db9086d1ed",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/doc/xml/images/pbds_exception_hierarchy.pdf"
+              },
+              {
+                "file": "licenses/msys2/72e8ac681b27eb6910ca8fe6d39e3ea440130167962a57afac7e91aaced4cb90.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/pbds_exception_hierarchy.svg-72e8ac681b27.txt",
+                "sha256": "72e8ac681b27eb6910ca8fe6d39e3ea440130167962a57afac7e91aaced4cb90",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/doc/xml/images/pbds_exception_hierarchy.svg"
+              },
+              {
+                "file": "licenses/msys2/b0f7c4b907867f2f446fa77aefbab69906002d72ad24e271a508e3a23fa05d50.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception.hpp-b0f7c4b90786.txt",
+                "sha256": "b0f7c4b907867f2f446fa77aefbab69906002d72ad24e271a508e3a23fa05d50",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/include/ext/pb_ds/exception.hpp"
+              },
+              {
+                "file": "licenses/msys2/0ca8cbe9219a841f9bc8fbb1f8ecdf5e39b1b0e23ee10fb6b0c090d8987dd1eb.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE.txt-0ca8cbe9219a.txt",
+                "sha256": "0ca8cbe9219a841f9bc8fbb1f8ecdf5e39b1b0e23ee10fb6b0c090d8987dd1eb",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/include/pstl/LICENSE.txt"
+              },
+              {
+                "file": "licenses/msys2/09bf5b3a784fb33e9cbda8117b5efb75cbf1b748f8d6be3ce841455bc944ecbd.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/exception-09bf5b3a784f.txt",
+                "sha256": "09bf5b3a784fb33e9cbda8117b5efb75cbf1b748f8d6be3ce841455bc944ecbd",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/libstdc++-v3/libsupc++/exception"
+              },
+              {
+                "file": "licenses/msys2/845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE-845efc77857d.txt",
+                "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/zlib/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/36266a8fd073568394cb81cdb2b124f7fdae2c64c1a7ed09db34b4d22efa2951.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-cc-libs/LICENSE_1_0.txt-36266a8fd073.txt",
+                "sha256": "36266a8fd073568394cb81cdb2b124f7fdae2c64c1a7ed09db34b4d22efa2951",
+                "sourceArchive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sourcePath": "mingw-w64-gcc/gcc-16.2.0.tar.xz/gcc-16.2.0/zlib/contrib/dotzlib/LICENSE_1_0.txt"
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-curl-winssl",
+            "base": "mingw-w64-curl",
+            "version": "8.23.0-3",
+            "repo": "git-for-windows",
+            "filename": "mingw-w64-ucrt-x86_64-curl-winssl-8.23.0-3-any.pkg.tar.xz",
+            "url": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/mingw-w64-ucrt-x86_64-curl-winssl-8.23.0-3-any.pkg.tar.xz",
+            "sha256": "e818c1909e4b1c544552d4aa47482090cecb95af78f3ad1bcfcda76e5913380e",
+            "bytes": 1386316,
+            "isize": 2485614,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/curl/LICENSE"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-cc-libs"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-c-ares"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-brotli"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libidn2"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libpsl"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-zlib"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-zstd"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libssh2-wincng"
+              }
+            ],
+            "provides": [
+              "mingw-w64-ucrt-x86_64-curl"
+            ],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-git"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-curl-8.23.0-3.src.tar.gz",
+                "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-23T22-06-41.807672500Z/mingw-w64-curl-8.23.0-3.src.tar.gz",
+                "sha256": "1e6bfae85f954d1507f21b51e4880a81c4b272fe166862f9f70ed3469b38ab64",
+                "bytes": 3461324
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-expat",
+            "base": "mingw-w64-expat",
+            "version": "2.11.0-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+            "sha256": "7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7",
+            "bytes": 205658,
+            "isize": 888135,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/expat/COPYING"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-git"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-expat-2.11.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-expat-2.11.0-1.src.tar.zst",
+                "sha256": "afc302f73fc25cde665ba49ab43f266d7943a86f57016bb7ac52e42548aca8ec",
+                "bytes": 562497
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-gettext-runtime",
+            "base": "mingw-w64-gettext",
+            "version": "1.0-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+            "bytes": 417977,
+            "isize": 2822670,
+            "licenses": [
+              "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/gettext-runtime/COPYING",
+              "ucrt64/share/licenses/gettext-runtime/intl/COPYING.LIB",
+              "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING",
+              "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING.LIB"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-cc-libs"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libiconv"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-libidn2",
+              "mingw-w64-ucrt-x86_64-libpsl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-gettext-1.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst",
+                "sha256": "cca0d0c8f60353faccc5ad40405240014e4a7ccc8b1c6ca9f4626aef3097d26e",
+                "bytes": 10267655
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-git",
+            "base": "mingw-w64-git",
+            "version": "2.56.1.2-1",
+            "repo": "git-for-windows",
+            "filename": "mingw-w64-ucrt-x86_64-git-2.56.1.2-1-any.pkg.tar.xz",
+            "url": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/mingw-w64-ucrt-x86_64-git-2.56.1.2-1-any.pkg.tar.xz",
+            "sha256": "5fda56216adfb124c0a4a8ddfe88d334d48d8b3b04ae01f2e7ffa02c6e1cf106",
+            "bytes": 7793328,
+            "isize": 52400213,
+            "licenses": [
+              "GPL2"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-2757cc157110.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-454649ddc02b.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-9f2e250993c6.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/LICENSE-e4e9625ef7c2.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/LICENSE.txt-c833ef049e97.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/csharp-exclude-exceptions-cdf420e41284.txt"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-curl"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-ca-certificates"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-expat",
+                "op": ">=",
+                "version": "2.0"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-pcre2"
+              },
+              {
+                "name": "vim"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-git"
+            ],
+            "layer": "shell-git",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-30T18-15-02.211139000Z/mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sha256": "df3090792975f59fe4ae8c1badb36c981c5716f265ff69ab618c27b07c62a507",
+                "bytes": 13109079
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/454649ddc02b5cc098513cea28db6592b45ac0a906386287c4d48cf8dbde651c.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-454649ddc02b.txt",
+                "sha256": "454649ddc02b5cc098513cea28db6592b45ac0a906386287c4d48cf8dbde651c",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/COPYING"
+              },
+              {
+                "file": "licenses/msys2/9f2e250993c6206fac643824e05e5a0d7d3e0895d9e09a5ce4b12bc2610afc11.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-9f2e250993c6.txt",
+                "sha256": "9f2e250993c6206fac643824e05e5a0d7d3e0895d9e09a5ce4b12bc2610afc11",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/contrib/subtree/COPYING"
+              },
+              {
+                "file": "licenses/msys2/e4e9625ef7c247ced8002b5f608a8f9df8aada59e51db7f909ba255f7200b1d1.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/LICENSE-e4e9625ef7c2.txt",
+                "sha256": "e4e9625ef7c247ced8002b5f608a8f9df8aada59e51db7f909ba255f7200b1d1",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/reftable/LICENSE"
+              },
+              {
+                "file": "licenses/msys2/c833ef049e9765501a82498c444b916f76caf8fb25b4110fe928890f7b34bcba.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/LICENSE.txt-c833ef049e97.txt",
+                "sha256": "c833ef049e9765501a82498c444b916f76caf8fb25b4110fe928890f7b34bcba",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/sha1dc/LICENSE.txt"
+              },
+              {
+                "file": "licenses/msys2/cdf420e412840c6089a982e745f75f58ea57508c453a8050399776e3fb3de8dc.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/csharp-exclude-exceptions-cdf420e41284.txt",
+                "sha256": "cdf420e412840c6089a982e745f75f58ea57508c453a8050399776e3fb3de8dc",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/t/t4018/csharp-exclude-exceptions"
+              },
+              {
+                "file": "licenses/msys2/2757cc157110cc6d417ab6f73f710906bb4f9e670316d0f01614ccc056c50fe1.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-git/COPYING-2757cc157110.txt",
+                "sha256": "2757cc157110cc6d417ab6f73f710906bb4f9e670316d0f01614ccc056c50fe1",
+                "sourceArchive": "mingw-w64-git-2.56.1.2-1.src.tar.gz",
+                "sourcePath": "mingw-w64-git/git-v2.56.1.windows.2.tar.gz/git/t/unit-tests/clar/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libgcc",
+            "base": "mingw-w64-gcc",
+            "version": "16.2.0-7",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62",
+            "bytes": 77135,
+            "isize": 188496,
+            "licenses": [
+              "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libgcc/COPYING.RUNTIME",
+              "ucrt64/share/licenses/libgcc/COPYING3"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-libwinpthread"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-cc-libs",
+              "mingw-w64-ucrt-x86_64-libstdc++"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+                "bytes": 107231432
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libiconv",
+            "base": "mingw-w64-libiconv",
+            "version": "1.19.1-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+            "bytes": 742799,
+            "isize": 2550064,
+            "licenses": [
+              "spdx:LGPL-2.1-or-later",
+              "documentation:spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libiconv/COPYING",
+              "ucrt64/share/licenses/libiconv/COPYING.LIB",
+              "ucrt64/share/licenses/libiconv/README",
+              "ucrt64/share/licenses/libiconv/libcharset/COPYING.LIB"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-gettext-runtime",
+              "mingw-w64-ucrt-x86_64-libidn2",
+              "mingw-w64-ucrt-x86_64-libunistring",
+              "mingw-w64-ucrt-x86_64-libpsl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst",
+                "sha256": "ed46bb1b524ad9bd9d843091bf7b18ab23e5cd21fef6de743c8c943bdc11dabe",
+                "bytes": 5104269
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libidn2",
+            "base": "mingw-w64-libidn2",
+            "version": "2.3.8-5",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+            "sha256": "64d0be239a20c841919f5f3d085c77cb9c631e4ecbfcfb14ba7ca668b5026ebc",
+            "bytes": 173272,
+            "isize": 767735,
+            "licenses": [
+              "spdx:GPL-2.0-or-later",
+              "spdx:LGPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING-3972dc9744f6.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING.LESSERv3-e3a994d82e64.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING.unicode-01d621eef165.txt",
+              "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYINGv2-edaef632cbb6.txt"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-gettext-runtime"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libiconv"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libunistring"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl",
+              "mingw-w64-ucrt-x86_64-libpsl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+                "bytes": 2147264
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "sourcePath": "mingw-w64-libidn2/libidn2-2.3.8.tar.gz/libidn2-2.3.8/COPYING"
+              },
+              {
+                "file": "licenses/msys2/e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING.LESSERv3-e3a994d82e64.txt",
+                "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+                "sourceArchive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "sourcePath": "mingw-w64-libidn2/libidn2-2.3.8.tar.gz/libidn2-2.3.8/COPYING.LESSERv3"
+              },
+              {
+                "file": "licenses/msys2/01d621eef165cf4d3d3dbb737aa0699178d94c6f18cf87e9dde6db3ca7790f46.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYING.unicode-01d621eef165.txt",
+                "sha256": "01d621eef165cf4d3d3dbb737aa0699178d94c6f18cf87e9dde6db3ca7790f46",
+                "sourceArchive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "sourcePath": "mingw-w64-libidn2/libidn2-2.3.8.tar.gz/libidn2-2.3.8/COPYING.unicode"
+              },
+              {
+                "file": "licenses/msys2/edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6.txt",
+                "path": "usr/share/licenses/cogent/mingw-w64-ucrt-x86_64-libidn2/COPYINGv2-edaef632cbb6.txt",
+                "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+                "sourceArchive": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+                "sourcePath": "mingw-w64-libidn2/libidn2-2.3.8.tar.gz/libidn2-2.3.8/COPYINGv2"
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libpsl",
+            "base": "mingw-w64-libpsl",
+            "version": "0.21.5-3",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libpsl-0.21.5-3-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libpsl-0.21.5-3-any.pkg.tar.zst",
+            "sha256": "d96e0bb50ac3f8b6e44a39ea8de8d186f7b08f6938b0676eb69a7ba1f127bcf4",
+            "bytes": 95717,
+            "isize": 278199,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libpsl/COPYING"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-libiconv"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libidn2"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libunistring"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-gettext-runtime"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-libpsl-0.21.5-3.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libpsl-0.21.5-3.src.tar.zst",
+                "sha256": "102b4ab4c60322162e808c5c81f545438c346c659e8fb63e0851066f07a0e76b",
+                "bytes": 6829368
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libssh2-wincng",
+            "base": "mingw-w64-libssh2",
+            "version": "1.11.1-4",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+            "sha256": "6d0a2fd0c4364cd5fd6a5c033c0387995ccffbf0b5a71ea9db23404b90883d0a",
+            "bytes": 421219,
+            "isize": 1348211,
+            "licenses": [
+              "spdx:BSD-3-Clause"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/doc/libssh2/COPYING",
+              "ucrt64/share/licenses/libssh2/COPYING"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-zlib"
+              }
+            ],
+            "provides": [
+              "mingw-w64-ucrt-x86_64-libssh2"
+            ],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-libssh2-1.11.1-4.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libssh2-1.11.1-4.src.tar.zst",
+                "sha256": "454e838ede47a28229f32ec41f0a95ad39c328b4a1ca4ddd9af418a2200652c7",
+                "bytes": 1094642
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libstdc++",
+            "base": "mingw-w64-gcc",
+            "version": "16.2.0-7",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253",
+            "bytes": 795665,
+            "isize": 2697665,
+            "licenses": [
+              "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libstdc++/COPYING.RUNTIME",
+              "ucrt64/share/licenses/libstdc++/COPYING3"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-libgcc",
+                "op": "=",
+                "version": "16.2.0-7"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-libwinpthread"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-tzdata"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-cc-libs"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+                "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+                "bytes": 107231432
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libunistring",
+            "base": "mingw-w64-libunistring",
+            "version": "1.5-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+            "sha256": "4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5",
+            "bytes": 876487,
+            "isize": 6727303,
+            "licenses": [
+              "spdx:LGPL-3.0-or-later OR GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libunistring/LICENSE",
+              "ucrt64/share/licenses/libunistring/LICENSE.LIB"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-libiconv"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-libidn2",
+              "mingw-w64-ucrt-x86_64-libpsl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-libunistring-1.5-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libunistring-1.5-1.src.tar.zst",
+                "sha256": "fb3b29814966cc85ae2e44a4e66f59336d38fa597f3262de960d20e3984756ea",
+                "bytes": 4869845
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-libwinpthread",
+            "base": "mingw-w64-winpthreads",
+            "version": "14.0.0.r770.g7e515116e-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r770.g7e515116e-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r770.g7e515116e-1-any.pkg.tar.zst",
+            "sha256": "63f923c403ce5aedc095a31a28a2fe5ec19ac408e9f9e46468212afec8d7c09a",
+            "bytes": 34105,
+            "isize": 76224,
+            "licenses": [
+              "spdx:MIT AND BSD-3-Clause"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/libwinpthread/COPYING"
+            ],
+            "depends": [],
+            "provides": [
+              "mingw-w64-ucrt-x86_64-libwinpthread-git"
+            ],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-libgcc",
+              "mingw-w64-ucrt-x86_64-libstdc++"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-winpthreads-14.0.0.r770.g7e515116e-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r770.g7e515116e-1.src.tar.zst",
+                "sha256": "09c9238d910fef2b6dc5e349cb7dfeba68eb5d571f46425f41179b7f9bf9c4d2",
+                "bytes": 62945579
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-pcre2",
+            "base": "mingw-w64-pcre2",
+            "version": "10.49-2",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+            "sha256": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9",
+            "bytes": 1444896,
+            "isize": 7455055,
+            "licenses": [
+              "spdx:BSD-3-Clause"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/pcre2/COPYING",
+              "ucrt64/share/licenses/pcre2/LICENCE.md"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-bzip2"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-wineditline"
+              },
+              {
+                "name": "mingw-w64-ucrt-x86_64-zlib"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-git"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-pcre2-10.49-2.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-pcre2-10.49-2.src.tar.zst",
+                "sha256": "a0834cd8808867aaa3d0065eefcb12a2be09735a6c398c3da9301187e8517ead",
+                "bytes": 2184385
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-tzdata",
+            "base": "mingw-w64-tzdata",
+            "version": "2026f-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+            "sha256": "dd8af2f770b3241d8c299343c12cd4d7e3b94c47195608158d28788a01575323",
+            "bytes": 225917,
+            "isize": 1568375,
+            "licenses": [
+              "custom: public domain"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/tzdata/LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-libstdc++"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-tzdata-2026f-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-tzdata-2026f-1.src.tar.zst",
+                "sha256": "755bf5b647580917d6b0ea72e56b1009fee7d4c1609d46667852cc4e8226913f",
+                "bytes": 695541
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-wineditline",
+            "base": "mingw-w64-wineditline",
+            "version": "2.208-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+            "sha256": "b07b34de1669e16cfd6743691914f5a66ad4013500bbf0e4c7a7644046ae7b1c",
+            "bytes": 61123,
+            "isize": 296919,
+            "licenses": [
+              "spdx:BSD-3-Clause"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/wineditline/LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-pcre2"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-wineditline-2.208-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-wineditline-2.208-1.src.tar.zst",
+                "sha256": "6ca247e876f0206538ce6c9baea59c78a7377f4369f6f734f6a78343b5580773",
+                "bytes": 27113
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-zlib",
+            "base": "mingw-w64-zlib",
+            "version": "1.4-2",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+            "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+            "bytes": 889083,
+            "isize": 1875014,
+            "licenses": [
+              "spdx:Zlib"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/doc/zlib/zlib/LICENSE",
+              "ucrt64/share/doc/zlib/zlib1-dll/LICENSE",
+              "ucrt64/share/licenses/zlib/LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl",
+              "mingw-w64-ucrt-x86_64-libssh2-wincng",
+              "mingw-w64-ucrt-x86_64-pcre2"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-zlib-1.4-2.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst",
+                "sha256": "28415621a0f6c16bc20b0ce50cd1ae3632dd9f27bdc5776ab3ec18e8d2f00dcd",
+                "bytes": 1324155
+              }
+            ]
+          },
+          {
+            "name": "mingw-w64-ucrt-x86_64-zstd",
+            "base": "mingw-w64-zstd",
+            "version": "1.6.0-1",
+            "repo": "ucrt64",
+            "filename": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+            "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+            "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
+            "bytes": 564732,
+            "isize": 2968792,
+            "licenses": [
+              "spdx:BSD-3-Clause OR GPL-2.0-or-later"
+            ],
+            "licenseFiles": [
+              "ucrt64/share/licenses/zstd/LICENSE"
+            ],
+            "depends": [
+              {
+                "name": "mingw-w64-ucrt-x86_64-cc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "mingw-w64-ucrt-x86_64-curl-winssl"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mingw-w64-zstd-1.6.0-1.src.tar.zst",
+                "url": "https://repo.msys2.org/mingw/sources/mingw-w64-zstd-1.6.0-1.src.tar.zst",
+                "sha256": "cbb7c46ed61864321b58e272f7330d8c9926d19697d79398d24c91c05e8d459d",
+                "bytes": 2530643
+              }
+            ]
+          },
+          {
+            "name": "mpfr",
+            "base": "mpfr",
+            "version": "4.2.2-1",
+            "repo": "msys",
+            "filename": "mpfr-4.2.2-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/mpfr-4.2.2-1-x86_64.pkg.tar.zst",
+            "sha256": "8f1b6c17c53e00494a488e03dfdf8fc742027ed03a5bd7b1b3a6a33f595a7498",
+            "bytes": 395839,
+            "isize": 872502,
+            "licenses": [
+              "spdx:LGPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/doc/mpfr/COPYING",
+              "usr/share/doc/mpfr/COPYING.LESSER"
+            ],
+            "depends": [
+              {
+                "name": "gmp",
+                "op": ">=",
+                "version": "5.0"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "gawk"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "mpfr-4.2.2-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/mpfr-4.2.2-1.src.tar.zst",
+                "sha256": "e0c56e3af3819471e74dd37e32660e4eb8f58761c4d214dabd2d62f57c548869",
+                "bytes": 1507563
+              }
+            ]
+          },
+          {
+            "name": "msys2-runtime",
+            "base": "msys2-runtime",
+            "version": "3.6.12-1",
+            "repo": "git-for-windows",
+            "filename": "msys2-runtime-3.6.12-1-x86_64.pkg.tar.xz",
+            "url": "https://raw.githubusercontent.com/git-for-windows/pacman-repo/refs/heads/x86_64/msys2-runtime-3.6.12-1-x86_64.pkg.tar.xz",
+            "sha256": "94612d15803a6553e7ce1d31f53a4ade41ca055bbebfddd940fa957de574adaa",
+            "bytes": 2244404,
+            "isize": 8650062,
+            "licenses": [
+              "GPL"
+            ],
+            "licenseFiles": [
+              "usr/share/doc/Cygwin/COPYING",
+              "usr/share/doc/Cygwin/CYGWIN_LICENSE"
+            ],
+            "depends": [],
+            "provides": [],
+            "requiredBy": [
+              "base"
+            ],
+            "layer": "base",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "msys2-runtime-3.6.12-1.src.tar.gz",
+                "url": "https://github.com/git-for-windows/pacman-repo/releases/download/2026-11-13T16-04-19.968870900Z/msys2-runtime-3.6.12-1.src.tar.gz",
+                "sha256": "f17036958ad58045b41c8a001f6a069d32a8f79f940585093128f97e2ea1e195",
+                "bytes": 148274946
+              }
+            ]
+          },
+          {
+            "name": "ncurses",
+            "base": "ncurses",
+            "version": "6.6-2",
+            "repo": "msys",
+            "filename": "ncurses-6.6-2-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/ncurses-6.6-2-x86_64.pkg.tar.zst",
+            "sha256": "828c92f09b17f00d3b49362fcfa4affa58e5e50e238f290ea36eb7a690da3acb",
+            "bytes": 1286284,
+            "isize": 11273114,
+            "licenses": [
+              "spdx:MIT"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/ncurses/LICENSE"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "libreadline"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "ncurses-6.6-2.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/ncurses-6.6-2.src.tar.zst",
+                "sha256": "f5df12bd297e6b6930e2aa68e8014347b2193592645d93acce6774e05cbf15e6",
+                "bytes": 3785750
+              }
+            ]
+          },
+          {
+            "name": "sed",
+            "base": "sed",
+            "version": "4.10-1",
+            "repo": "msys",
+            "filename": "sed-4.10-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/sed-4.10-1-x86_64.pkg.tar.zst",
+            "sha256": "8f3403c0e52dd8deb91ef0700075e190cfcd020d25913f7bffc36b61ad53da33",
+            "bytes": 257252,
+            "isize": 866284,
+            "licenses": [
+              "spdx:GPL-3.0-or-later"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/sed/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "libintl"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "sed-4.10-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/sed-4.10-1.src.tar.zst",
+                "sha256": "e185f0f687e418979dda82cae8643b2998c1341628e7ce85b1a6f54d63186efc",
+                "bytes": 1735732
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/sed/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "sed-4.10-1.src.tar.zst",
+                "sourcePath": "sed/sed-4.10.tar.xz/sed-4.10/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "tar",
+            "base": "tar",
+            "version": "1.35-3",
+            "repo": "msys",
+            "filename": "tar-1.35-3-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/tar-1.35-3-x86_64.pkg.tar.zst",
+            "sha256": "71983bed200c4026cdec157837d989728d3de65e8cf644e03876df41a0f1b7c4",
+            "bytes": 815230,
+            "isize": 3020278,
+            "licenses": [
+              "GPL3"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/tar/COPYING-3972dc9744f6.txt"
+            ],
+            "depends": [
+              {
+                "name": "libiconv"
+              },
+              {
+                "name": "libintl"
+              },
+              {
+                "name": "sh"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "tar-1.35-3.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/tar-1.35-3.src.tar.zst",
+                "sha256": "eeef1210f2f3db98bdf301ab72e0e8886b8348938e58dfc58897639143eebf0b",
+                "bytes": 2322225
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.txt",
+                "path": "usr/share/licenses/cogent/tar/COPYING-3972dc9744f6.txt",
+                "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+                "sourceArchive": "tar-1.35-3.src.tar.zst",
+                "sourcePath": "tar/tar-1.35.tar.xz/tar-1.35/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "which",
+            "base": "which",
+            "version": "2.25-1",
+            "repo": "msys",
+            "filename": "which-2.25-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/which-2.25-1-x86_64.pkg.tar.zst",
+            "sha256": "a299e7b9076e5d9381e59fd67538aa39346eb36bb16a93834fb99cccc3f2055b",
+            "bytes": 19913,
+            "isize": 35009,
+            "licenses": [
+              "GPL3"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/cogent/which/COPYING-8ceb4b9ee5ad.txt"
+            ],
+            "depends": [
+              {
+                "name": "sh"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "direct:shell-core"
+            ],
+            "layer": "shell-core",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "which-2.25-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/which-2.25-1.src.tar.zst",
+                "sha256": "374eb8f909ee69c57bdf9b4f4baf696459eb6e47e96e3e7f396661614d8628b0",
+                "bytes": 204710
+              }
+            ],
+            "licenseAssets": [
+              {
+                "file": "licenses/msys2/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903.txt",
+                "path": "usr/share/licenses/cogent/which/COPYING-8ceb4b9ee5ad.txt",
+                "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+                "sourceArchive": "which-2.25-1.src.tar.zst",
+                "sourcePath": "which/which-2.25.tar.gz/which-2.25/COPYING"
+              }
+            ]
+          },
+          {
+            "name": "zlib",
+            "base": "zlib",
+            "version": "1.4-1",
+            "repo": "msys",
+            "filename": "zlib-1.4-1-x86_64.pkg.tar.zst",
+            "url": "https://repo.msys2.org/msys/x86_64/zlib-1.4-1-x86_64.pkg.tar.zst",
+            "sha256": "bafd3abf8b773ec28b6571d465a53a4e7afed4824cc1eec52f3bfbd6fa556ab9",
+            "bytes": 51558,
+            "isize": 93703,
+            "licenses": [
+              "spdx:Zlib"
+            ],
+            "licenseFiles": [
+              "usr/share/licenses/zlib/LICENSE"
+            ],
+            "depends": [
+              {
+                "name": "gcc-libs"
+              }
+            ],
+            "provides": [],
+            "requiredBy": [
+              "file"
+            ],
+            "layer": "transitive",
+            "sources": [
+              {
+                "role": "upstream",
+                "archive": "zlib-1.4-1.src.tar.zst",
+                "url": "https://repo.msys2.org/msys/sources/zlib-1.4-1.src.tar.zst",
+                "sha256": "5c1d02fab7856be5df5e13c8397f215c19d80b6afa125a627f11993d2a84d730",
+                "bytes": 1322778
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "packages": 48,
+          "downloadBytes": 33985273,
+          "sourceBytes": 567063803
+        }
       }
-    }
+    },
+    "caTrustDate": "2026-12-03T00:00:00.000Z"
   }
 }

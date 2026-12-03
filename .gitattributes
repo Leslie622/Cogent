@@ -1,0 +1,2 @@
+# 补充许可按上游原始字节锁定 SHA-256，检出时不得因 autocrlf 改写正文。
+/licenses/msys2/*.txt -text

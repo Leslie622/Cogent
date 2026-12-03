@@ -11,6 +11,10 @@ on:
     tags:
       - 'v*'
 
+# v* tag 发版需要创建 Release 并上传安装器与源码合规归档；NOTICE 中的长期地址指向该 Release。
+permissions:
+  contents: write
+
 jobs:
   package-windows:
     runs-on: windows-latest
@@ -28,6 +32,24 @@ jobs:
           } else {
             node packaging/build.mjs --win-only --smoke
           }
+      - name: 产出并审计 Windows Shell 对应源码合规制品（与安装包 NOTICE 逐字匹配）
+        shell: pwsh
+        run: |
+          $manifest = Get-ChildItem dist/*/package-manifest.json | Select-Object -First 1
+          if (-not $manifest) { throw "缺少 package-manifest.json" }
+          $info = Get-Content $manifest.FullName -Raw | ConvertFrom-Json
+          $projectDir = Split-Path $manifest.FullName
+          $notice = Join-Path $projectDir "win-unpacked/resources/runtime/toolchain/win-x64/bash/COGENT-NOTICE.txt"
+          if (-not (Test-Path $notice)) { throw "安装包缺少 COGENT-NOTICE.txt：$notice" }
+          $release = Get-Content (Join-Path $projectDir "win-unpacked/resources/runtime/toolchain/win-x64/bash/release-sources.json") -Raw | ConvertFrom-Json
+          $suffix = "/v$($info.version)/$($release.release.archive)"
+          if (-not $release.release.published -or -not $release.release.url.EndsWith($suffix)) { throw "安装包的源码发布地址不匹配" }
+          $baseUrl = $release.release.url.Substring(0, $release.release.url.Length - $suffix.Length)
+          $out = "dist/compliance/win-x64-shell-sources"
+          node scripts/toolchain.mjs fetch-sources --target win-x64 --out $out --version $info.version --release-base-url $baseUrl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/toolchain.mjs audit-sources --target win-x64 --dir $out --notice $notice --expected-lock-id $info.toolchainLockId --expected-version $info.version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: cogent-windows
@@ -35,6 +57,15 @@ jobs:
             dist/*/*.exe
             dist/*/*.sha256
             dist/*/package-manifest.json
+            dist/*/bundle-size-*.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cogent-windows-shell-sources
+          path: |
+            dist/compliance/win-x64-shell-sources/index.json
+            dist/compliance/win-x64-shell-sources/SHA256SUMS
+            dist/compliance/win-x64-shell-sources/*.tar
+            dist/compliance/win-x64-shell-sources/*.tar.sha256
 
   package-linux-deb:
     runs-on: ubuntu-latest
@@ -52,21 +83,15 @@ jobs:
           else
             node packaging/build.mjs --deb-only
           fi
-      - name: 校验 .deb 元数据并运行 x64 产物冒烟
+      - name: 校验 .deb 元数据、Linux x64 工具链与无 zip/unzip 的 DOCX 路由
         run: |
           for deb in dist/*/*.deb; do
             echo "=== $deb ==="
             dpkg-deb -I "$deb"
-            dpkg-deb -c "$deb" | grep -E "hicolor|applications|resources/runtime" | head -n 30
+            dpkg-deb -c "$deb" | grep -E "hicolor|applications|resources/runtime" | awk 'NR <= 30 { print }'
           done
-          sudo apt-get update
-          sudo apt-get install -y xvfb
-          DEB_X64=$(ls dist/*/*amd64*.deb dist/*/*x64*.deb 2>/dev/null | head -n 1 || true)
-          if [ -n "$DEB_X64" ]; then
-            sudo apt-get install -y "$DEB_X64"
-            BIN_PATH=$(dpkg-deb -c "$DEB_X64" | awk '/\/opt\/.*\/[^/]+$/ && !/\.so/ && !/\.pak/ && !/\.bin/ {print $6}' | head -n 1 || true)
-            echo "Installed binary check skipped if headless path differs; deb metadata verified."
-          fi
+          node scripts/toolchain.mjs check --runtime --target linux-x64
+          node tests/run-tests.mjs run tests/host/runtime/office-scripts.test.ts
       - uses: actions/upload-artifact@v4
         with:
           name: cogent-linux-deb
@@ -74,3 +99,37 @@ jobs:
             dist/*/*.deb
             dist/*/*.sha256
             dist/*/package-manifest.json
+            dist/*/bundle-size-*.json
+
+  publish-release:
+    name: Publish GitHub Release (v* tag)
+    needs: [package-windows, package-linux-deb]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+      - name: 核对 tag 与应用版本一致（NOTICE 的源码地址按 v<version> 拼装）
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version=$(python3 -c "import json,glob;print(json.load(open(glob.glob('artifacts/cogent-windows/package-manifest.json')[0]))['version'])")
+          echo "tag=$tag version=$version"
+          [ "$tag" = "v$version" ] || { echo "tag 与 package-manifest.json 的 version 不一致"; exit 1; }
+          mv artifacts/cogent-windows/package-manifest.json artifacts/cogent-windows/package-manifest-windows.json
+          mv artifacts/cogent-linux-deb/package-manifest.json artifacts/cogent-linux-deb/package-manifest-linux.json
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/cogent-windows/*.exe
+            artifacts/cogent-windows/*.sha256
+            artifacts/cogent-windows/package-manifest-windows.json
+            artifacts/cogent-windows/bundle-size-*.json
+            artifacts/cogent-linux-deb/*.deb
+            artifacts/cogent-linux-deb/*.sha256
+            artifacts/cogent-linux-deb/package-manifest-linux.json
+            artifacts/cogent-linux-deb/bundle-size-*.json
+            artifacts/cogent-windows-shell-sources/*.tar
+            artifacts/cogent-windows-shell-sources/*.tar.sha256
+            artifacts/cogent-windows-shell-sources/index.json
+            artifacts/cogent-windows-shell-sources/SHA256SUMS
