@@ -52,6 +52,7 @@ export const METHOD_ACCESS = {
 
   // ———— 项目 ————
   'project.list': { httpScope: 'readonly', rendererAllowed: true },
+  'project.directoryTarget': { rendererAllowed: false },
   'project.create': { httpScope: 'write', rendererAllowed: true },
   'project.rename': { httpScope: 'write', rendererAllowed: true },
   'project.update': { httpScope: 'write', rendererAllowed: true },

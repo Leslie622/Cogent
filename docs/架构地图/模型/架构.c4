@@ -227,8 +227,8 @@ model {
       description 'Host 独占管理的默认权限、自定义模型方言、审批规则与能力配置。'
     }
     sessions = component '会话摘要与项目' {
-      technology 'sessions/ · projects/'
-      description 'JsonStorageDriver 按单文档 JSON + .tmp 原子落盘，损坏文件旁置 .corrupt。'
+      technology 'sessions/ · projects/ · file-roots/'
+      description 'JsonStorageDriver 保存业务摘要、项目与预览根真实位置旁表；单文档 .tmp 原子落盘。'
     }
     outputs = component '交付产物库' {
       technology 'outputs/v1/'

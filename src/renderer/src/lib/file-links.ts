@@ -1,6 +1,7 @@
 /** Markdown 文件语法适配：在默认 URL 清洗前封装目标，保留相对路径与 Windows 原文。 */
 import type { FileReference } from '@shared/files'
 import { parseFileTarget } from '@shared/file-target'
+import { fileTargetDefinitions, rawWindowsDestination, type MarkdownFileNode as MdNode } from '@shared/markdown-file-targets'
 
 const PREFIX = '#cogent-file:'
 export function encodeFileLink(target: string, imageAlt?: string): string {
@@ -44,51 +45,6 @@ export function literalFileTarget(path: string): string {
     .replaceAll('?', '%3F')
     .replace(/:(\d+)(?::\d+)?$/, (part) => part.replaceAll(':', '%3A'))
 }
-interface MdNode {
-  type: string
-  url?: string
-  value?: string
-  title?: string | null
-  children?: MdNode[]
-  alt?: string
-  identifier?: string
-  position?: { start: { offset?: number }; end: { offset?: number } }
-}
-const unescape = (value: string) =>
-  value.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1')
-function rawWindowsDestination(node: MdNode, source: string): string | undefined {
-  if (node.url === undefined || !/^(?:[a-z]:[\\/]|\\|file:\/\/)/i.test(node.url)) return undefined
-  const start = node.position?.start.offset
-  const end = node.position?.end.offset
-  if (start === undefined || end === undefined) return undefined
-  const span = source.slice(start, end)
-  const match =
-    node.type === 'definition'
-      ? /^\s*\[[\s\S]*?\]:\s*/.exec(span)
-      : /^!?\[[\s\S]*\]\(\s*/.exec(span)
-  if (match === null) return undefined
-  const rest = span.slice(match[0].length)
-  let raw = ''
-  if (rest.startsWith('<')) {
-    const close = rest.indexOf('>')
-    if (close < 0) return undefined
-    raw = rest.slice(1, close)
-  } else {
-    let depth = 0
-    for (let i = 0; i < rest.length; i++) {
-      const char = rest[i]
-      if (char === '\\' && /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/.test(rest[i + 1] ?? '')) {
-        raw += char + rest[++i]
-        continue
-      }
-      if ((char === ')' && depth === 0) || /\s/.test(char)) break
-      if (char === '(') depth++
-      if (char === ')') depth--
-      raw += char
-    }
-  }
-  return raw !== '' && unescape(raw) === node.url ? raw : undefined
-}
 export function knownFileLink(value: string, refs: readonly FileReference[]): string | undefined {
   const normalize = (path: string) => path.replaceAll('\\', '/').replace(/^\.\//, '')
   const paths = [...new Set(refs.map((ref) => ref.path))]
@@ -124,13 +80,7 @@ let fileLinksPluginSeq = 0
 export function fileLinksPlugin(refs: readonly FileReference[] = []) {
   const plugin = () => (tree: unknown, file: { toString(): string }) => {
     const source = String(file)
-    const definitions = new Map<string, string>()
-    const index = (node: MdNode) => {
-      if (node.type === 'definition' && node.identifier !== undefined && node.url !== undefined)
-        definitions.set(node.identifier, rawWindowsDestination(node, source) ?? node.url)
-      node.children?.forEach(index)
-    }
-    index(tree as MdNode)
+    const definitions = fileTargetDefinitions(tree as MdNode, source)
     const visit = (node: MdNode, insideLink = false): void => {
       if (node.type === 'imageReference' && node.identifier !== undefined) {
         const target = definitions.get(node.identifier)

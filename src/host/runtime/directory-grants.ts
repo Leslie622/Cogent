@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { assertLocalPath, localRealpathSync } from '../../node/local-path'
 import { isDirectoryOwner, isDirectoryRef, type DirectoryOwner, type DirectoryRef } from '../../shared/attachments'
 import { directoryReference } from './directory-references'
+import type { FileSourceRoot } from './files/sources'
 
 interface Grant {
   version: 1
@@ -141,6 +142,19 @@ export class DirectoryGrants {
   target(id: string, owner: DirectoryOwner): string {
     this.resolve(id, owner)
     return this.owned(id, owner).realPath!
+  }
+  /** 只按登记表提供预览根；损坏/已撤销的单个引用不妨碍同会话其它合法来源。 */
+  fileRoots(refs: DirectoryRef[]): FileSourceRoot[] {
+    return refs.flatMap(ref => {
+      if (ref.id === undefined || ref.owner === undefined) return []
+      try {
+        const grant = this.owned(ref.id, ref.owner), id = ref.id, owner = ref.owner
+        return [{ path: grant.path, kind: 'directory' as const, target: () => this.target(id, owner) }]
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error instanceof Error && /不属于|认领尚未提交|已删除或不存在/.test(error.message))) return []
+        throw error
+      }
+    })
   }
   /** 所有同步业务校验通过后认领；忽略 renderer 的 path/name，只使用登记记录。 */
   claim(draftId: string, refs: DirectoryRef[], sessionId: string, turnId: string): DirectoryRef[] {

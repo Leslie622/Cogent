@@ -20,20 +20,22 @@ it('按存储根/已登记项目身份打开普通目录，裸路径不能交给
   vi.stubEnv('COGENT_HOME', dir)
   expect(await open({}, { kind: 'storage' })).toBeNull()
   expect(mocks.openPath).toHaveBeenCalledWith(realpathSync.native(dir))
-  mocks.request.mockResolvedValue([{ id: 'project-a', cwds: [dir] }])
+  mocks.request.mockResolvedValue(dir)
   expect(await open({}, { kind: 'project', projectId: 'project-a', rootIndex: 0 })).toBeNull()
+  expect(mocks.request).toHaveBeenCalledWith('project.directoryTarget', { projectId: 'project-a', rootIndex: 0 }, 7)
+  mocks.request.mockRejectedValue(new Error('项目目录不存在或已移除'))
   expect(await open({}, { kind: 'project', projectId: 'missing', rootIndex: 0 })).toContain('已移除')
   expect(await open({}, { kind: 'project', projectId: 'project-a', rootIndex: 3 })).toContain('已移除')
   mocks.openPath.mockClear()
   for (const name of ['program.exe', 'shortcut.lnk', 'normal.txt']) {
     const file = join(dir, name); writeFileSync(file, 'fixture')
     await expect(open({}, file)).rejects.toThrow('需要存储根或项目身份')
-    mocks.request.mockResolvedValue([{ id: 'project-a', cwds: [file] }])
+    mocks.request.mockResolvedValue(file)
     expect(await open({}, { kind: 'project', projectId: 'project-a', rootIndex: 0 })).toBe('该入口仅支持打开普通目录')
   }
   for (const path of ['\\\\attacker\\share', '//attacker/share', '\\\\?\\C:\\folder', 'file://attacker/share']) {
     await expect(open({}, path)).rejects.toThrow('需要存储根或项目身份')
-    mocks.request.mockResolvedValue([{ id: 'project-a', cwds: [path] }])
+    mocks.request.mockResolvedValue(path)
     expect(await open({}, { kind: 'project', projectId: 'project-a', rootIndex: 0 })).toEqual(expect.any(String))
   }
   expect(mocks.openPath).not.toHaveBeenCalled()

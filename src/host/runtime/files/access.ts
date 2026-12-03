@@ -15,7 +15,7 @@ export class FileAccessPolicy {
     this.aliases = privateRoots.map(root => resolve(root))
     this.aliases.forEach(root => this.privateRoots.add(canonical(root)))
   }
-  private assertAllowed = (path: string): void => {
+  assertAllowed = (path: string): void => {
     assertLocalPath(path)
     if (isSensitiveFilePath(path) || [...this.privateRoots].some(root => within(root, path))) {
       throw new Error('文件位于应用私有目录或敏感位置，不能通过文件预览读取')

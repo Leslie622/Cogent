@@ -796,13 +796,13 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'storageRoot.sessions': {
     name: '会话摘要与项目',
-    kind: 'sessions/ · projects/',
+    kind: 'sessions/ · projects/ · file-roots/',
     icon: DatabaseIcon,
     status: 'implemented',
-    summary: 'JsonStorageDriver 按单文档一文件存储会话业务摘要（置顶/归档/权限）与项目目录。',
+    summary: 'JsonStorageDriver 存储会话业务摘要、项目目录与文件预览根的持久真实位置。',
     responsibilities: ['最小化回合边界写放大；损坏文件改名 .corrupt 旁置保留现场。'],
-    boundary: '仅存业务元数据，聊天正文由 pi JSONL 转录承担。',
-    sources: [{ path: 'src/host/storage/json-driver.ts', symbol: 'JsonStorageDriver' }],
+    boundary: '预览根旁表不能扩大写信任；聊天正文由 pi JSONL 转录承担。',
+    sources: [{ path: 'src/host/storage/json-driver.ts', symbol: 'JsonStorageDriver' }, { path: 'src/host/runtime/files/roots.ts', symbol: 'FileRootRegistry' }],
   },
   'storageRoot.outputs': {
     name: '交付产物库',
@@ -1831,7 +1831,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   'host.services>storageRoot.sessions': {
     title: 'Host 服务层 → 会话摘要与项目',
     kind: 'JsonStorageDriver 单文档原子写',
-    contract: '按独立会话摘要与项目配置文件分别落盘；写入前走临时文件 rename，损坏文件改名 .corrupt 旁置保留现场。',
+    contract: '会话摘要、项目配置与 file-roots 真实位置旁表单独落盘；同目录临时文件 rename，预览根损坏时报错。',
     rules: ['不包含对话长正文与产物表，最小化写放大。'],
     sources: [{ path: 'src/host/storage/json-driver.ts', symbol: 'JsonStorageDriver' }],
   },

@@ -12,6 +12,7 @@ import { IPC } from '../../../shared/ipc'
 import { rendererAllowedMethods, type ProtocolMethods } from '../../../protocol'
 import type { IpcDeps } from './index'
 import { requireFileWindow } from './files'
+import { workspaceSelections } from './workspace-selections'
 
 /**
  * renderer 可触达的引擎方法白名单：从 protocol/method-access.ts 单源派生
@@ -34,6 +35,10 @@ export function registerEngineIpc(deps: IpcDeps): void {
     }
     const method = payload.method as keyof ProtocolMethods
     if (method.startsWith('files.') || method.startsWith('outputs.') || method.startsWith('changes.')) requireFileWindow(event, deps)
+    if (method === 'project.create' || method === 'project.update' || method === 'session.create') {
+      const generation = await workspaceSelections(host).authorize(event, method, params)
+      return host.requestAtGeneration(payload.method as keyof ProtocolMethods, params, generation)
+    }
     return host.request(method, params)
   })
 

@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { SessionSummary } from '../../src/protocol'
+import { acquireStorageLease, closeStorageLease } from '../../src/node/storage-lease'
 import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
 
 // 文件存在时写入可能尚未完成；空串转成 0 会让清理误杀当前测试进程。
@@ -47,7 +48,10 @@ it.each(['ask', 'auto'] as const)('%s：退出收尾当前运行、MCP 连接与
       shellPid = await readPid(shellPidFile)
       expect(alive(shellPid)).toBe(true)
     }
+    await expect(acquireStorageLease(home, 'host')).rejects.toThrow('占用')
     expect((await engine.send('host.shutdown', {}, 10_000)).result).toEqual({ ok: true })
+    const nextWriter = await acquireStorageLease(home, 'host')
+    await closeStorageLease(nextWriter)
     const terminal = await engine.waitEvent('run.failed', params => params.sessionId === session.id)
     expect(terminal.params).toMatchObject({ runId: accepted.result!.runId, reason: 'aborted' })
     expect((await engine.send('session.create', {})).error?.message).toContain('正在退出')

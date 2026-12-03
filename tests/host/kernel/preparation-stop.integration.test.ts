@@ -204,6 +204,47 @@ function submit(text = '准备期停止的问题') {
 }
 
 describe('真实 pi 准备期取消与终态内容', () => {
+  it('L1 context_edit缩减实际onPayload与HTTP旧工具结果，保留原JSONL、最近五轮和请求配对', async () => {
+    submit('装配压力回归'); await waitTerminals(1)
+    const pi = hooks.sessions[0], contextWindow = pi.model!.contextWindow
+    const old = 'L1-HEAD-MARK ' + 'x'.repeat(12_000) + ' L1-MIDDLE-MARK ' + 'y'.repeat(12_000) + ' L1-TAIL-MARK'
+    const seedAssistant = (id: string) => {
+      const assistant = pi.sessionManager.getBranch().find(entry => entry.type === 'message' && entry.message.role === 'assistant')!
+      if (assistant.type !== 'message' || assistant.message.role !== 'assistant') throw new Error('缺少真实助手夹具')
+      return pi.sessionManager.appendMessage({ ...assistant.message, content: [{ type: 'toolCall', id, name: 'read', arguments: { path: 'fixture.txt' } }] })
+    }
+    let targetId = ''
+    for (let round = 0; round < 6; round++) {
+      seedAssistant(`l1-call-${round}`)
+      const id = pi.sessionManager.appendMessage({ role: 'toolResult', toolCallId: `l1-call-${round}`, toolName: 'read', isError: false,
+        content: [{ type: 'text', text: round === 0 ? old : `L1-RECENT-${round}` }], timestamp: Date.now() })
+      if (round === 0) targetId = id
+    }
+    pi.refreshContext()
+    const payloads: string[] = []
+    hooks.payload = payload => { payloads.push(JSON.stringify(payload)); return Promise.resolve(undefined) }
+    submit('低水位仍保留全部原文'); await waitTerminals(2)
+    expect(payloads.at(-1)).toContain('L1-MIDDLE-MARK')
+    expect(pi.sessionManager.getBranch().filter(entry => entry.type === 'context_edit')).toHaveLength(0)
+    const threshold = pi.settingsManager.getCompactionSettings(pi.model).reserveTokens
+    const pressured = contextWindow - threshold - 1_000
+    pi.sessionManager.appendMessage({ role: 'user', content: 'L1-PRESSURE ' + 'p'.repeat(pressured * 4), timestamp: Date.now() })
+    pi.refreshContext()
+    submit('触发裁剪，发送下一请求'); await waitTerminals(3)
+    const edits = pi.sessionManager.getBranch().filter(entry => entry.type === 'context_edit')
+    expect(edits.some(entry => entry.targetId === targetId)).toBe(true)
+    expect(pi.sessionManager.getBranch().some(entry => entry.type === 'compaction')).toBe(false)
+    for (const payload of [payloads.at(-1)!, requests.at(-1)!]) {
+      expect(payload).toContain('L1-HEAD-MARK'); expect(payload).toContain('L1-TAIL-MARK')
+      expect(payload).toContain('已裁剪'); expect(payload).not.toContain('L1-MIDDLE-MARK')
+      for (let round = 1; round < 6; round++) expect(payload).toContain(`L1-RECENT-${round}`)
+    }
+    const original = pi.sessionManager.getBranch().find(entry => entry.id === targetId)!
+    expect(JSON.stringify(original)).toContain('L1-MIDDLE-MARK')
+    const wire = JSON.parse(requests.at(-1)!) as { messages: Array<{ role: string; tool_calls?: Array<{ id: string }>; tool_call_id?: string }> }
+    const calls = new Set(wire.messages.flatMap(message => message.tool_calls?.map(call => call.id) ?? []))
+    for (const message of wire.messages.filter(message => message.role === 'tool')) expect(calls.has(message.tool_call_id!)).toBe(true)
+  })
   it('纯文本与真实 user entry 保存文件来源，历史回读保留相同回合和 cwd', async () => {
     manager.submit(sessionId, '纯文本来源', MODEL, 'off', PROVIDER, [], 'file-turn')
     await waitTerminals(1)

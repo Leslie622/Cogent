@@ -1,4 +1,7 @@
-import { acquireStorageLease } from '../../node/storage-lease'
+/** 桌面主入口：应用持有 Host 与存储锁，窗口可恢复/重建，真正退出统一等待资源收尾。 */
+import { acquireStorageLease, closeStorageLease } from '../../node/storage-lease'
+import { runShutdownSteps } from '../../node/shutdown'
+import type { Server } from 'node:net'
 import { storageRoot, migrateFromUserData } from './storage-root'
 import { registerTrustedContents, checkCurrentCaller } from './ipc/trusted'
 import { release } from 'node:os'
@@ -17,7 +20,7 @@ import { registerMcpIpc } from './ipc/mcp'
 import { registerIpc } from './ipc'
 import { readSettingsFile } from './ipc/settings'
 import { registerNotifyIpc, registerSoundScheme } from './notifications'
-import { ensureTray, installCloseBehavior, restoreMainWindow } from './window-close'
+import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow } from './window-close'
 import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
@@ -67,7 +70,7 @@ let host: HostManager | null = null
 
 function createWindow(): void {
   const windowIcon = resolveExistingIconPath('window')
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1120,
     height: 730,
     minWidth: 400,
@@ -98,22 +101,23 @@ function createWindow(): void {
       preload: join(import.meta.dirname, '../preload/index.cjs')
     }
   })
+  mainWindow = win
 
-  registerTrustedContents(mainWindow.webContents, 'main')
+  registerTrustedContents(win.webContents, 'main')
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  win.on('ready-to-show', () => { if (!win.isDestroyed()) win.show() })
 
   // 最大化状态变化推给 renderer：自绘 header 的最大化/还原图标需要跟随切换
   const sendWindowState = (): void => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC.windowState, mainWindow.isMaximized())
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC.windowState, win.isMaximized())
     }
   }
-  mainWindow.on('maximize', sendWindowState)
-  mainWindow.on('unmaximize', sendWindowState)
+  win.on('maximize', sendWindowState)
+  win.on('unmaximize', sendWindowState)
 
   // 外部链接交给系统浏览器打开
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http:') || url.startsWith('https:')) {
       void shell.openExternal(url)
     }
@@ -123,10 +127,10 @@ function createWindow(): void {
   // DevTools：F12 切换（Electron 不内建此键；Ctrl+Shift+I 是 Chromium 内建键）。
   // 显式 openDevTools({ mode: 'detach' }) 而非 toggleDevTools()：后者无参数，
   // 会沿用 Chromium 默认的右停靠（吃掉应用窗口宽度）——这里始终开成独立窗口
-  mainWindow.webContents.on('before-input-event', (_event, input) => {
+  win.webContents.on('before-input-event', (_event, input) => {
     if (input.type !== 'keyDown' || input.key !== 'F12') return
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    const wc = mainWindow.webContents
+    if (win.isDestroyed()) return
+    const wc = win.webContents
     if (wc.isDevToolsOpened()) {
       wc.closeDevTools()
     } else {
@@ -134,21 +138,21 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('closed', () => {
-    mainWindow = null
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
   })
 
   // 「关闭窗口时」分流（quit 放行 / minimize 藏到托盘 / ask 推 renderer 弹窗）
-  installCloseBehavior(mainWindow)
+  installCloseBehavior(win)
 
   const rendererFile = join(import.meta.dirname, '../renderer/index.html')
   const devRendererUrl = process.env.ELECTRON_RENDERER_URL
-  installApplicationPermissionHandlers(mainWindow.webContents.session, () => mainWindow?.webContents ?? null)
+  installApplicationPermissionHandlers(win.webContents.session, () => mainWindow?.webContents ?? null)
 
   if (devRendererUrl) {
-    void mainWindow.loadURL(devRendererUrl)
+    void win.loadURL(devRendererUrl)
   } else {
-    void mainWindow.loadFile(rendererFile)
+    void win.loadFile(rendererFile)
   }
 }
 
@@ -158,11 +162,18 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  let shellLease: Server | undefined
+  let quitting = false
+  const isQuitting = (): boolean => quitting
+  let quitReady = false
+  let quitTask: Promise<void> | undefined
   app.on('second-instance', restoreMainWindow)
 
   // 入口 fire-and-forget（void 标记）：whenReady 之后的失败都在各自边界内处理
   void app.whenReady().then(async () => {
-    await acquireStorageLease(storageRoot(), 'shell')
+    if (quitting) return
+    shellLease = await acquireStorageLease(storageRoot(), 'shell')
+    if (isQuitting()) { await closeStorageLease(shellLease); return }
     // 凭据存取（safeStorage）：可用性探测失败不再只落 console —— 记入 store 的
     // startupError，经 credentials:status 暴露给设置页呈现（同损坏降级一条通道）。
     // 降级链路细节见 credentials/store.ts 文件头：损坏/DPAPI 不匹配都不炸启动。
@@ -206,6 +217,7 @@ if (!app.requestSingleInstanceLock()) {
     const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
     mcpAppsSandbox.install()
     registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
+    registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     registerMcpIpc(host, mcpCredentialStore)
   // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）
   registerNotifyIpc({ getWindow: () => mainWindow })
@@ -260,26 +272,28 @@ if (!app.requestSingleInstanceLock()) {
     // 窗口藏起来的唯一找回入口；幂等，重复调用无害
     ensureTray()
 
-    app.on('activate', () => {
-      // mac dock 点击：minimize 档窗口只是 hide（未销毁）—— 先恢复再谈重建
-      const hidden = BrowserWindow.getAllWindows().find((w) => !w.isVisible())
-      if (hidden) {
-        hidden.show()
-        hidden.focus()
-      } else if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    })
+    app.on('activate', restoreMainWindow)
   }).catch((error: unknown) => { console.error('[main] 启动失败:', error); app.exit(1) })
 
-  let quitting = false
   app.on('before-quit', event => {
-    if (quitting || !host) return
+    if (quitReady) return
     event.preventDefault()
+    if (quitTask !== undefined) return
     quitting = true
-    void host.stop().catch((error: unknown) => { console.error('[main] 引擎退出失败:', error) })
-      .finally(() => { clearMcpAccessFile(); app.quit() })
+    quitTask = (async () => {
+      try {
+        await runShutdownSteps([
+          { name: 'Host', close: async () => { await host?.stop() } },
+          { name: '对外 MCP 凭据', close: () => clearMcpAccessFile() }
+        ])
+        if (shellLease !== undefined) await closeStorageLease(shellLease)
+      } catch (error) { console.error('[main] 退出清理失败:', error) }
+      finally { quitReady = true; app.quit() }
+    })()
   })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
-    else void host?.stop().catch((error: unknown) => { console.error('[main] 引擎退出失败:', error) })
+    // macOS 开发态允许暂时没有窗口；Host 与应用同寿命，activate 重建后仍可用。
+    // 真正退出（含 closeBehavior=quit）统一由 before-quit 关闭 Host。
   })
 }

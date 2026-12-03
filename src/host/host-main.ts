@@ -22,7 +22,8 @@
  * 启动序列，拒绝顶层零散 await。
  */
 import { providersSchema, defaultsSchema } from './runtime/business-config'
-import { acquireStorageLease } from '../node/storage-lease'
+import { acquireStorageLease, closeStorageLease } from '../node/storage-lease'
+import { runShutdownSteps } from '../node/shutdown'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { validateSearchQuery } from './runtime/search/validation'
 
@@ -151,7 +152,7 @@ async function main(): Promise<void> {
   const startup = (stage: string): void => {
     process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms ${stage}\n`)
   }
-  await acquireStorageLease(STORAGE_ROOT, 'host')
+  const storageLease = await acquireStorageLease(STORAGE_ROOT, 'host')
   // 托管工具链投影（托管依赖体系）：随包 Node + Node 工具箱 + 完整 Python + 原生办公 CLI + 随包字体 → Host 子进程环境
   //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，overlay 定址在用户可写目录 STORAGE_ROOT
   const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined, STORAGE_ROOT)
@@ -281,7 +282,7 @@ async function main(): Promise<void> {
   mcpRuntime.subscribe(() => mcpApps.invalidateUnavailable())
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
-  fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value))
+  fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path))
   await leaseBridge.ensureEndpoint()
   // 插件 stdio MCP 子进程经 COGENT_LEASE_BRIDGE_URL 读取受控 grant（OfficeRuntimeOwner 不需要：worker 按作业显式拿 url）
   process.env.COGENT_LEASE_BRIDGE_URL = leaseBridge.endpointUrl
@@ -333,23 +334,28 @@ async function main(): Promise<void> {
   let httpServer: Awaited<ReturnType<typeof startHttpRpc>> | undefined
   let stopping = false
   let shutdownPromise: Promise<void> | undefined
+  const requests = new Set<Promise<unknown>>()
   function shutdown(): Promise<void> {
     if (shutdownPromise) return shutdownPromise
     stopping = true
     shutdownPromise = (async () => {
-      await archiveExtractor.dispose()
-      await pluginStore.drain()
-      try { await sessions.shutdown() }
-      catch (error) { process.stderr.write(`[host] 退出清理: ${String(error)}\n`) }
-      mcpApps.dispose('host-shutdown')
-      mcpElicitation.dispose()
-      await mcpOAuth.dispose()
-      await mcpRuntime.disposeAll()
-      mcpSecrets.dispose()
-      fileViews.dispose()
-      await leaseBridge.dispose()
-      await officeRuntime.dispose()
-      await httpServer?.close()
+      await runShutdownSteps([
+        { name: '归档 Worker', close: () => archiveExtractor.dispose() },
+        { name: '插件在途写入', close: () => pluginStore.drain() },
+        { name: '会话与工具', close: () => sessions.shutdown() },
+        { name: 'MCP Apps', close: () => mcpApps.dispose('host-shutdown') },
+        { name: 'MCP 交互', close: () => mcpElicitation.dispose() },
+        { name: 'OAuth', close: () => mcpOAuth.dispose() },
+        { name: 'MCP 连接', close: () => mcpRuntime.disposeAll() },
+        { name: 'MCP 凭据桥', close: () => mcpSecrets.dispose() },
+        { name: '文件视图', close: () => fileViews.dispose() },
+        { name: '文件租约桥', close: () => leaseBridge.dispose() },
+        { name: '办公运行时', close: () => officeRuntime.dispose() },
+        { name: 'HTTP/WS', close: async () => { await httpServer?.close() } },
+        { name: '已受理请求', close: async () => { await Promise.allSettled([...requests]) } }
+      ])
+      // 任何清理失败时继续持锁，交给宿主确认杀进程或信号退出，不能与新写者重叠。
+      await closeStorageLease(storageLease)
     })()
     return shutdownPromise
   }
@@ -537,6 +543,7 @@ async function main(): Promise<void> {
     if (p.planEnabled !== undefined && typeof p.planEnabled !== 'boolean') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 planEnabled 必须是 boolean')
     }
+    if (p.cwd !== undefined) sessions.fileRoots.remember([p.cwd])
     return sessions.create({
       title: p.title,
       cwd: p.cwd,
@@ -804,9 +811,7 @@ async function main(): Promise<void> {
     return sessions.inspectDetail(p.sessionId, p.seq)
   }
 
-  /** project.create 入口校验：name 非空 + cwds ≥1 个非空 string（首个 = 主根；
-      目录存在性在提交前由宿主目录框/信任确认保证，引擎不复核磁盘 ——
-      语义上存的是绑定声明，submit 时才复查） */
+  /** project.create 校验非空 name/cwds；实际存在的根立即固定真实位置，离线声明待首次使用复核。 */
   function handleProjectCreate(params: unknown) {
     const p = params as Partial<{ name: unknown; cwds: unknown }>
     if (typeof p.name !== 'string' || p.name.trim().length === 0) {
@@ -820,6 +825,7 @@ async function main(): Promise<void> {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'project.create 需要至少一个工作区目录（cwds: string[]）')
     }
     const cwds = p.cwds as string[]
+    sessions.fileRoots.remember(cwds)
     return { summary: projects.create(p.name, cwds) }
   }
 
@@ -852,6 +858,7 @@ async function main(): Promise<void> {
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'project.update 需要至少一个工作区目录（cwds: string[]）')
     }
+    sessions.fileRoots.remember(p.cwds as string[])
     const summary = await sessions.updateProject(p.projectId, p.name, p.cwds as string[])
     notify('project.changed', { projectId: p.projectId, summary })
     return { summary }
@@ -1109,6 +1116,13 @@ async function main(): Promise<void> {
     ['session.compact', handleSessionCompact],
     ['session.continue', handleSessionContinue],
     ['project.list', () => projects.list()],
+    ['project.directoryTarget', params => {
+      const p = params as { projectId?: unknown; rootIndex?: unknown }
+      if (typeof p.projectId !== 'string' || typeof p.rootIndex !== 'number' || !Number.isSafeInteger(p.rootIndex) || p.rootIndex < 0) throw new ProtocolError(RpcErrorCode.InvalidParams, '项目目录身份不合法')
+      const root = projects.get(p.projectId)?.cwds[p.rootIndex]
+      if (root === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '项目目录不存在或已移除')
+      return sessions.fileRoots.target(root)
+    }],
     ['project.create', handleProjectCreate],
     ['project.rename', handleProjectRename],
     ['project.update', handleProjectUpdate],
@@ -1232,8 +1246,8 @@ async function main(): Promise<void> {
 
     if (frame.method === 'host.shutdown') {
       if (transport !== 'stdio') return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '仅宿主管道可关闭 Host' } }
-      await shutdown()
-      return { jsonrpc: '2.0', id: frame.id, result: { ok: true } }
+      try { await shutdown(); return { jsonrpc: '2.0', id: frame.id, result: { ok: true } } }
+      catch (error) { return { jsonrpc: '2.0', id: frame.id, error: toRpcError(error) } }
     }
     if (stopping) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
     if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond'].includes(frame.method)) {
@@ -1253,11 +1267,13 @@ async function main(): Promise<void> {
       }
     }
 
+    const request = Promise.resolve().then(() => handler(frame.params ?? {}))
+    requests.add(request)
     try {
-      return { jsonrpc: '2.0', id: frame.id, result: await handler(frame.params ?? {}) }
+      return { jsonrpc: '2.0', id: frame.id, result: await request }
     } catch (error) {
       return { jsonrpc: '2.0', id: frame.id, error: toRpcError(error) }
-    }
+    } finally { requests.delete(request) }
   }
 
   // ———— HTTP 门（2a 骨架 + 2b 鉴权 + 2c WS/远程模式）：同一注册表 ————
@@ -1306,7 +1322,9 @@ async function main(): Promise<void> {
   const exit = (): void => {
     // process.exit 仅在所有清理完成后调用；有界兜底处理失联扩展或管道。
     const deadline = setTimeout(() => process.exit(1), 7_000)
-    void shutdown().then(() => { clearTimeout(deadline); process.exit(0) })
+    void shutdown().then(() => { clearTimeout(deadline); process.exit(0) }, error => {
+      clearTimeout(deadline); process.stderr.write(`[host] 退出失败：${String(error)}\n`); process.exit(1)
+    })
   }
   stdin.on('close', exit)
   process.on('SIGTERM', exit)

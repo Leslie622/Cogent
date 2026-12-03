@@ -32,7 +32,7 @@ import { BusinessConfig } from './business-config'
  */
 import { SessionSearchService } from './search/service'
 import type { SearchQuery, SearchPage } from '../../shared/session-search'
-import { findPiTranscriptFile } from '../kernel/transcript'
+import { findPiTranscriptFile, type AttachmentMessage } from '../kernel/transcript'
 import { toChatMessages, summarizeToolResult, tailToolResult, extractResultDiff, extractMcpResult, projectUsage, sumOptional, accumulateUsage } from './message-projection'
 export { toChatMessages } from './message-projection'
 
@@ -56,7 +56,7 @@ import type { FileLeaseBridge } from './file-views/lease-bridge'
 import { createOfficeTools } from './office-tools'
 import { OFFICE_TOOL_NAMES } from './tool-meta'
 import { assertAttachmentRequest, assertNewImageMessage } from './attachment-request-limits'
-import { existsSync, readFileSync, rmSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { writeFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve, relative, sep } from 'node:path'
@@ -119,6 +119,8 @@ import type { AttachmentRef, DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
 import { AttachmentConfig } from './attachment-config'
 import { DirectoryGrants } from './directory-grants'
+import { messageFileTargets, type FileSource } from './files/sources'
+import { FileRootRegistry } from './files/roots'
 import { createReadAttachmentTool } from './read-attachment'
 import { OutputsService } from './outputs/service'
 import { createReportOutputsTool, outputReceipt } from './outputs/tool'
@@ -255,6 +257,8 @@ export class SessionManager implements CogentKernel {
   private shuttingDown = false
   readonly searchService: SessionSearchService
   private messageSources = new WeakMap<AgentMessage, string>()
+  /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八个会话。 */
+  private fileSourceHistories = new Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>()
   readonly titleSettings: SessionTitleConfig
   private titleTasks = new Map<string, {
     controller: AbortController; trace: TitleTrace; inspector: SessionInspector; owner: StreamingState; response?: AssistantMessage
@@ -338,6 +342,7 @@ export class SessionManager implements CogentKernel {
   readonly businessConfig: BusinessConfig
   readonly attachments: AttachmentService
   readonly directoryGrants: DirectoryGrants
+  readonly fileRoots: FileRootRegistry
   /** 托管工具链摘要段（host-main 装配工具链后赋值；null = 不设段） */
   runtimeSection: string | null = null
 
@@ -366,6 +371,7 @@ export class SessionManager implements CogentKernel {
     this.titleSettings = new SessionTitleConfig(hostRoot)
     this.attachments = new AttachmentService(hostRoot)
     this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
+    this.fileRoots = new FileRootRegistry(storage)
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
     this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary))
     // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
@@ -666,6 +672,7 @@ export class SessionManager implements CogentKernel {
     this.settleApprovals(sessionId, '会话已删除')
     this.settleInteractions(sessionId)
     this.sessions.delete(sessionId)
+    this.fileSourceHistories.delete(sessionId)
     this.approvals.clearMcp(sessionId)
     // MCP Apps：撤销该会话全部活实例（页面工具目录随之失效）与延迟注册的工具记忆
     this.apps?.mcpApps.closeSession(sessionId, 'host-shutdown')
@@ -796,13 +803,64 @@ export class SessionManager implements CogentKernel {
   }
 
   /** 文件服务按明确回合取来源；历史回查不装配 pi，旧数据降级事实由调用方标明。 */
-  fileContext(sessionId: string, turnId?: string): { context: Pick<FileContext, 'cwd' | 'roots' | 'platform'>; saved: boolean } {
+  fileContext(sessionId: string, turnId?: string): FileSource {
     const session = this.requireSession(sessionId)
     const active = this.streaming.get(sessionId)
     const context = active?.turnId === turnId ? active?.fileContext : undefined
-    const saved = context ?? (turnId === undefined ? undefined : readPiTranscript(this.transcriptCwd(session), this.hostRoot, sessionId)?.find((message) => message.fileContext?.turnId === turnId)?.fileContext)
+    const file = findPiTranscriptFile(this.transcriptCwd(session), this.hostRoot, sessionId)
+    const info = file === undefined ? undefined : statSync(file, { bigint: true })
+    const revision = info === undefined ? 'missing' : `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+    let cached = this.fileSourceHistories.get(sessionId)
+    if (cached === undefined || cached.revision !== revision || cached.legacy !== session.legacyTranscript) {
+      const messages = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+      cached = { revision, legacy: session.legacyTranscript, messages, sources: new Map() }
+      if (this.fileSourceHistories.size >= 8) this.fileSourceHistories.delete(this.fileSourceHistories.keys().next().value!)
+      this.fileSourceHistories.set(sessionId, cached)
+    }
+    const history = cached.messages
+    const saved = context ?? (turnId === undefined ? undefined : history.find(message => message.fileContext?.turnId === turnId)?.fileContext)
     if (turnId !== undefined && saved === undefined) throw new Error('文件来源尚未保存或该回合不存在，请稍后重试')
-    return saved === undefined ? { context: { cwd: this.workspaceRoots(session).at(0) ?? homedir(), roots: this.workspaceRoots(session), platform: process.platform }, saved: false } : { context: saved, saved: true }
+    const origin = saved ?? { cwd: this.workspaceRoots(session).at(0) ?? homedir(), roots: this.workspaceRoots(session), platform: process.platform }
+    const cacheKey = JSON.stringify([turnId, origin])
+    let source = cached.sources.get(cacheKey)
+    if (source === undefined) {
+      const references: FileReference[] = [], directories: DirectoryRef[] = [], explicitTargets: string[] = []
+      const referenceMaps = new Set<Record<string, FileReference[]>>()
+      for (const message of history) {
+        if (turnId !== undefined && message.fileContext?.turnId !== turnId) continue
+        const messageContext = message.fileContext ?? origin
+        const input = message.attachmentInput
+        if (input?.directories !== undefined) directories.push(...this.directoryGrants.restore(
+          { kind: 'session', sessionId, turnId: input.inputId }, input.directories))
+        if (message.role === 'user' || message.role === 'assistant') {
+          const text = message.role === 'user' ? input?.text ?? message.skillInput?.text ?? message.mcpInput?.text : undefined
+          const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
+          explicitTargets.push(...messageFileTargets(content, messageContext))
+        }
+        if (message.toolFileRefs !== undefined) referenceMaps.add(message.toolFileRefs)
+      }
+      for (const map of referenceMaps) for (const refs of Object.values(map)) references.push(...refs.filter(ref => turnId === undefined || ref.turnId === turnId))
+      const roots = [...origin.roots.map(path => this.fileRoots.root(path)), ...this.directoryGrants.fileRoots(directories)]
+      const turns = new Set(history.flatMap(message => message.fileContext === undefined ? [] : [message.fileContext.turnId]))
+      const reference = async (path: string): Promise<boolean> => {
+        const allowed = await this.outputs.hasSourceReference(sessionId, path, turns, turnId)
+        this.requireSession(sessionId)
+        return allowed
+      }
+      source = { context: origin, saved: saved !== undefined, references: [...new Map(references.map(ref => [ref.path, ref])).values()], roots, explicitTargets: [...new Set(explicitTargets)], reference }
+      if (cached.sources.size >= 4) cached.sources.delete(cached.sources.keys().next().value!)
+      cached.sources.set(cacheKey, source)
+    }
+    if (active === undefined || (turnId !== undefined && active.turnId !== turnId)) return source
+    const currentContext = active.fileContext ?? origin
+    const explicitTargets = [...new Set([...(source.explicitTargets ?? []), ...[active.input?.text ?? '', ...active.segments.map(segment => segment.content), active.text].flatMap(text => messageFileTargets(text, currentContext))])]
+    const references = [...(source.references ?? []), ...[...active.fileReferences.values()].flat()]
+    const roots = [...(source.roots ?? []), ...this.directoryGrants.fileRoots(active.attachmentInput?.directories ?? [])]
+    return { ...source, saved: saved !== undefined, references, roots, explicitTargets, reference: async path => {
+      const allowed = await source.reference?.(path) === true || (active.turnId !== undefined && await this.outputs.hasSourceReference(sessionId, path, new Set([active.turnId]), turnId))
+      this.requireSession(sessionId)
+      return allowed
+    } }
   }
 
   /**
@@ -1507,6 +1565,7 @@ export class SessionManager implements CogentKernel {
     }
     this.apps?.mcpApps.dispose('host-shutdown')
     this.sessions.clear()
+    this.fileSourceHistories.clear()
     this.streaming.clear()
     this.compacting.clear()
   }

@@ -6,6 +6,7 @@ import type { FileContext, FileDescriptor } from '../../../shared/files'
 import type { OutputDeclaration, OutputItem, OutputOutcome, OutputTarget, TurnOutputs } from '../../../shared/outputs'
 import { OutputStorage, OUTPUT_LIMITS } from './storage'
 import type { FileService } from '../files/reader'
+import { sameFilePath } from '../files/authority'
 import { outputReminderText } from '../prompts/reminders'
 
 type Run = { owner: object; controller: AbortController; wrote: boolean; reminded: boolean; resume: boolean; declared: boolean; phase: 'running' | 'finalizing' | 'ready' }
@@ -212,6 +213,12 @@ export class OutputsService {
     void settled.then(() => { if (this.reads.get(sessionId) === settled) this.reads.delete(sessionId) })
     return reading
   }
+  /** 正文已知文件词表只认仍在真回合中的成功声明，不启动历史修复/GC，也不授予交付副本路径。 */
+  async hasSourceReference(sessionId: string, path: string, turns: Set<string>, turnId?: string): Promise<boolean> {
+    if (this.deleted.has(sessionId)) return false
+    const docs = turnId === undefined ? await this.storage.list(sessionId) : [await this.storage.load(sessionId, turnId)]
+    return !this.deleted.has(sessionId) && docs.some(doc => doc !== undefined && turns.has(doc.turnId) && doc.active.some(item => sameFilePath(item.sourcePath, path)))
+  }
   private async read(sessionId: string, turnId?: string): Promise<TurnOutputs[]> {
     if (this.deleted.has(sessionId)) return []
     let lifetime = this.lifetimes.get(sessionId)
@@ -275,7 +282,12 @@ export class OutputsService {
   private async register(doc: TurnOutputs, item: OutputItem, version: 'delivery' | 'current', files: FileService, independent = false): Promise<FileDescriptor> {
     if (version === 'current' || item.copy.status === 'source-only') {
       await this.storage.inspect(item.sourcePath, item.realPath)
-      return files.registerPath(doc.sessionId, item.sourcePath, doc.turnId, undefined, {}, true, independent)
+      return files.registerPath(doc.sessionId, item.sourcePath, doc.turnId, undefined, {}, true, independent, {
+        check: async () => {
+          const current = await this.storage.load(doc.sessionId, doc.turnId)
+          if (this.deleted.has(doc.sessionId) || current?.published.some(candidate => candidate.outputId === item.outputId && sameFilePath(candidate.sourcePath, item.sourcePath)) !== true) throw new Error('产物原件来源已撤回或不属于本回合')
+        }
+      })
     }
     const path = await this.storage.verify(item)
     const deliveryItem = { ...item, copy: item.copy }

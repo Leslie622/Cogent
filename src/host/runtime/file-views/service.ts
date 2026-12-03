@@ -31,7 +31,7 @@ export class FileViewsService {
   private pendingCloses = 0
   private disposed = false
   private watchers = new Map<string, { context: Context; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> }>()
-  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void) {}
+  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void, private projectRoot?: (path: string) => string) {}
   private window(windowId: number, expected?: number): number {
     if (this.disposed || this.closedWindows.has(windowId)) throw new Error('文件窗口已关闭')
     const epoch = this.windowEpochs.get(windowId) ?? 0
@@ -62,6 +62,7 @@ export class FileViewsService {
       let info: Awaited<ReturnType<typeof stat>>
       try {
         realPath = await localRealpath(path)
+        if (root.grantId === undefined && this.projectRoot !== undefined && this.projectRoot(path) !== realPath) throw new Error('项目文件根的真实位置已变化')
         info = await stat(realPath)
       } catch (error) {
         throw toUserFileError(error, root.kind === 'file' ? 'file' : 'directory')
@@ -73,7 +74,8 @@ export class FileViewsService {
     if (this.deletedSessions.has(scopeId)) throw new Error('文件所属会话已删除')
     const id = randomUUID(); const ownerId = `desktop:${id}`
     const context: Context = { id, ownerId, scopeId, windowId, epoch, roots: checked, closing: false, pending: 0, leases: 0, scans: 0, generation: ++this.generation }
-    this.contexts.set(id, context); this.files.registerDesktopOwner(ownerId, checked.map((root) => root.path))
+    this.contexts.set(id, context)
+    this.files.registerDesktopOwner(ownerId, checked.map(root => root.path), checked.map(root => ({ path: root.path, kind: root.kind, target: () => root.realPath })))
     return { contextId: id, generation: context.generation, roots: checked.map(({ realPath: _real, ...root }) => root), grantIds: checked.flatMap((root) => root.grantId === undefined ? [] : [root.grantId]), selectedPaths: [], canceled: false }
   }
   private cleanup(context: Context): void {
@@ -160,7 +162,7 @@ export class FileViewsService {
           const root = context!.roots.find((root) => within(root.path, target.path))
           if (root === undefined) throw new Error('文件不在已授权范围，请重新选择')
           const expected = await checkedPath(root, target.path)
-          descriptor = await this.files.registerPath(ownerId, target.path, undefined, undefined, target, false, true)
+          descriptor = await this.files.registerSourcePath(ownerId, target.path, undefined, target)
           try {
             if (await checkedPath(root, target.path) !== expected || (await this.files.previewTarget({ sessionId: ownerId, fileId: descriptor.fileId })).path !== expected) throw new Error('文件链接在登记期间发生变化')
           } catch (error) { this.files.release({ sessionId: ownerId, fileId: descriptor.fileId }); throw error }
@@ -253,7 +255,7 @@ export class FileViewsService {
         const target = resolve(policy?.root.realPath ?? base, relativePath)
         const expected = policy === undefined ? await localRealpath(target).catch((error) => { throw toUserFileError(error, 'file') }) : await this.checkPreviewPath(policy, target)
         if (policy === undefined && (!within(base, target) || !within(base, expected))) throw new Error('网页资源超出 HTML 所在目录')
-        child = await this.files.registerPath(ownerId, target, undefined, undefined, {}, false, true)
+        child = await this.files.registerDependency(ownerId, target, descriptor.fileId, policy?.root.realPath)
         try {
           const actual = (await this.files.previewTarget({ sessionId: ownerId, fileId: child.fileId })).path
           if (policy === undefined ? !within(base, actual) : await this.checkPreviewPath(policy, actual) !== expected) throw new Error('网页资源超出授权目录或登记期间发生变化')

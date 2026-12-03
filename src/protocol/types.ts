@@ -1179,6 +1179,7 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
   'session.compact': { params: SessionCompactParams; result: SessionCompactResult }
   'session.continue': { params: SessionContinueParams; result: SessionContinueResult }
   'project.list': { params: Record<string, never>; result: ProjectSummary[] }
+  'project.directoryTarget': { params: { projectId: string; rootIndex: number }; result: string }
   'project.create': { params: ProjectCreateParams; result: ProjectCreateResult }
   'project.rename': { params: ProjectRenameParams; result: ProjectRenameResult }
   'project.update': { params: ProjectUpdateParams; result: ProjectUpdateResult }

@@ -1,9 +1,9 @@
 /**
  * workspace 域 IPC：系统目录选择框（创建项目/工作区绑定的入口）+ 系统打开。
  * renderer 不碰文件系统（contextIsolation 纪律）——目录浏览这类必须进
- * OS 的能力由 main 用 dialog/shell 提供，选完只回一个字符串路径。
+ * OS 的能力由 main 用 dialog/shell 提供，选择登记绑定当前文档与 Host。
  */
-import { checkCurrentCaller, handleTrusted } from './trusted'
+import { captureCaller, checkCurrentCaller, handleTrusted } from './trusted'
 import { dialog, shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './index'
@@ -11,9 +11,11 @@ import { stat } from 'node:fs/promises'
 import { localRealpath } from '../../../node/local-path'
 import { toUserFileError } from '../../../shared/file-errors'
 import { storageRoot } from '../storage-root'
+import { workspaceSelections } from './workspace-selections'
 
 export function registerWorkspaceIpc({ getWindow, host }: IpcDeps): void {
-  handleTrusted(IPC.workspacePickDirectory, async () => {
+  handleTrusted(IPC.workspacePickDirectory, async event => {
+    const check = captureCaller(event, ['main']), generation = host.getGeneration()
     // parent 可缺省（窗口尚未创建时也能选目录）：无窗即独立弹窗（两个重载口径）
     const window = getWindow()
     const options = {
@@ -24,7 +26,9 @@ export function registerWorkspaceIpc({ getWindow, host }: IpcDeps): void {
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    check()
+    if (generation !== host.getGeneration()) throw new Error('Host 已重启，请重新选择项目目录')
+    return workspaceSelections(host).issue(event, result.filePaths[0])
   })
 
   // renderer 只传领域身份，真实根由 main/Host 求值；已选择的项目外目录另走附件 owner 能力。
@@ -35,8 +39,7 @@ export function registerWorkspaceIpc({ getWindow, host }: IpcDeps): void {
     const generation = host.getGeneration()
     try {
       const path = p.kind === 'storage' ? storageRoot() :
-        (await host.requestAtGeneration('project.list', {}, generation)).find(project => project.id === p.projectId)?.cwds[p.rootIndex as number]
-      if (path === undefined) return '项目目录不存在或已移除'
+        await host.requestAtGeneration('project.directoryTarget', { projectId: p.projectId as string, rootIndex: p.rootIndex as number }, generation)
       const real = await localRealpath(path)
       if (!(await stat(real)).isDirectory()) return '该入口仅支持打开普通目录'
       checkCurrentCaller()

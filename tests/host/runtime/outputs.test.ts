@@ -32,6 +32,24 @@ async function fixture() {
 }
 
 describe('产物申报与交付版本', () => {
+  it('撤回发布后旧原件句柄失效，独立锁定的交付副本仍保留原字节', async () => {
+    const f = await fixture()
+    await f.report([{ path: 'B.txt' }]); await f.service.finalize('s1', 't1', f.owner, 'completed')
+    const doc = (await f.service.get('s1'))[0], item = doc.published[0]
+    const target = { sessionId: 's1', turnId: 't1', revision: doc.revision, outputId: item.outputId }
+    const current = await f.service.resolve({ ...target, version: 'current' }, f.files, true)
+    const delivery = await f.service.resolve({ ...target, version: 'delivery' }, f.files, true)
+    const read = (file: typeof current) => f.files.readText({ sessionId: 's1', fileId: file.fileId, version: file.version, operationId: crypto.randomUUID() })
+    const next = {}; f.service.begin('s1', 't1', next, true)
+    await f.service.stage('s1', f.context, next, 'withdraw-source', [])
+    await f.service.settle('s1', 'withdraw-source', true)
+    expect((await read(current)).text).toBe('B')
+    await f.service.finalize('s1', 't1', next, 'completed')
+    await expect(read(current)).rejects.toThrow('原件来源已撤回')
+    await expect(f.files.actionTarget({ sessionId: 's1', fileId: current.fileId })).rejects.toThrow('原件来源已撤回')
+    expect((await read(delivery)).text).toBe('B')
+    f.files.release({ sessionId: 's1', fileId: delivery.fileId })
+  })
   it('通用路径拒绝 Host 私有副本，已确认交付的专用租约仍可读取同一副本', async () => {
     const f = await fixture()
     await f.report([{ path: 'B.txt' }]); await f.service.finalize('s1', 't1', f.owner, 'completed')

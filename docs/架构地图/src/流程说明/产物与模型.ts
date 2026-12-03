@@ -218,7 +218,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     icon: KeyIcon,
     status: 'implemented',
-    summary: '核对会话、回合、版本与产物编号后登记文件租约，默认交付版先全量复核内容哈希。',
+    summary: '原件核真消息/成功工具/持久根来源后登记租约，交付版按会话回合与产物身份全量复核哈希。',
     responsibilities: [
       '按 2 路并发上限有界读取（文本 20MB / 图片 20MB / 二进制 100MB），读写前后双检真实路径与版本。',
       '交付副本锁定引用计数免被回收；显式选择查看当前原件时另验真实路径一致。',
@@ -228,6 +228,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
       { path: 'src/host/runtime/file-views/service.ts', symbol: 'FileViewsService · acquire · validateWindowEpoch' },
       { path: 'src/host/runtime/outputs/storage.ts', symbol: 'OutputStorage · verify' },
       { path: 'src/host/runtime/files/reader.ts', symbol: 'FileService · registerPath' },
+      { path: 'src/host/runtime/files/authority.ts', symbol: 'FileAuthority' },
     ],
   },
   'flow.outputs.viewer.preview': {
@@ -361,8 +362,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     runtimeOwner: 'Cogent Host',
     icon: LayersIcon,
     status: 'implemented',
-    summary: '有界分块读取已登记租约路径，读写前后双检 realpath 与文件 version。',
-    responsibilities: ['支持文本、图片、二进制与文档解析读取，拒绝未登记裸路径。'],
+    summary: '有界读取已授权租约；前后复核来源、私有域、realpath 与文件 version，来源撤销使旧ID失效。',
+    responsibilities: ['正文/工具只认真源，父文件转授有限目录；子lease可独立存活，不能扩大授权。'],
     boundary: '跨租约共享 2 路并发读取槽。',
     sources: [
       { path: 'src/host/runtime/files/reader.ts', symbol: 'FileService · registerPath · readChunk' },

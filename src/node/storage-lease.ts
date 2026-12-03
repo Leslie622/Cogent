@@ -11,7 +11,7 @@
  */
 import { createConnection, createServer, type Server } from 'node:net'
 import { createHash } from 'node:crypto'
-import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs'
+import { lstatSync, mkdirSync, realpathSync, unlinkSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
 
 type Owner = 'host' | 'shell'
@@ -24,8 +24,12 @@ const occupied = (owner: Owner, real: string, detail: string): Error =>
 
 function listen(server: Server, endpoint: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(endpoint, () => resolve())
+    const cleanup = (): void => { server.off('error', fail); server.off('listening', ready) }
+    const fail = (error: Error): void => { cleanup(); reject(error) }
+    const ready = (): void => { cleanup(); resolve() }
+    server.once('error', fail)
+    server.once('listening', ready)
+    try { server.listen(endpoint) } catch (error) { cleanup(); reject(error instanceof Error ? error : new Error(String(error))) }
   })
 }
 
@@ -33,12 +37,24 @@ function listen(server: Server, endpoint: string): Promise<void> {
 function probeDarwin(endpoint: string): Promise<'live' | 'stale' | 'gone'> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(endpoint)
-    socket.once('connect', () => { socket.destroy(); resolve('live') })
-    socket.once('error', error => {
+    let settled = false
+    const finish = (result: 'live' | 'stale' | 'gone' | Error): void => {
+      if (settled) return
+      settled = true; clearTimeout(timer); socket.destroy()
+      if (result instanceof Error) reject(result)
+      else resolve(result)
+    }
+    const connected = (): void => finish('live')
+    const failed = (error: Error): void => {
       const code = (error as NodeJS.ErrnoException).code
-      if (code === 'ECONNREFUSED') resolve('stale')
-      else if (code === 'ENOENT') resolve('gone')
-      else reject(error)
+      finish(code === 'ECONNREFUSED' ? 'stale' : code === 'ENOENT' ? 'gone' : error)
+    }
+    const timer = setTimeout(() => finish(new Error('存储独占端点探测超时')), 1_000)
+    socket.once('connect', connected)
+    socket.once('error', failed)
+    socket.once('close', () => {
+      if (!settled) finish(new Error('存储独占端点探测连接提前关闭'))
+      clearTimeout(timer); socket.off('connect', connected); socket.off('error', failed)
     })
   })
 }
@@ -51,6 +67,10 @@ async function listenDarwin(endpoint: string, owner: Owner, real: string): Promi
     await listen(server, endpoint)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw occupied(owner, real, (error as Error).message)
+    let identity: BigIntStats | undefined
+    try { identity = lstatSync(endpoint, { bigint: true }) }
+    catch (statError) { if ((statError as NodeJS.ErrnoException).code !== 'ENOENT') throw statError }
+    if (identity !== undefined && !identity.isSocket()) throw occupied(owner, real, '端点路径不是 socket，拒绝清理')
     let probe: 'live' | 'stale' | 'gone'
     try {
       probe = await probeDarwin(endpoint)
@@ -58,7 +78,11 @@ async function listenDarwin(endpoint: string, owner: Owner, real: string): Promi
       throw occupied(owner, real, `探测 ${endpoint} 失败: ${(probeError as Error).message}`)
     }
     if (probe === 'live') throw occupied(owner, real, (error as Error).message)
-    if (probe === 'stale') unlinkSync(endpoint)
+    if (probe === 'stale') {
+      const current = lstatSync(endpoint, { bigint: true })
+      if (identity === undefined || current.dev !== identity.dev || current.ino !== identity.ino || !current.isSocket()) throw occupied(owner, real, '探测期间端点身份已变化，拒绝清理')
+      unlinkSync(endpoint)
+    }
     server = createServer(socket => socket.destroy())
     try {
       await listen(server, endpoint)
@@ -68,13 +92,30 @@ async function listenDarwin(endpoint: string, owner: Owner, real: string): Promi
   }
   // 正常退出/关闭时删掉自己的 socket 文件，崩溃残留交给下一次取得的 stale 判定。
   // 只删 inode 仍属于自己的：并发启动中路径被后继者接管时不能误删对方的端点。
-  const { ino } = statSync(endpoint)
+  const { dev, ino } = lstatSync(endpoint, { bigint: true })
   const cleanup = (): void => {
-    try { if (statSync(endpoint).ino === ino) unlinkSync(endpoint) } catch { /* 已被清理 */ }
+    try { const current = lstatSync(endpoint, { bigint: true }); if (current.dev === dev && current.ino === ino && current.isSocket()) unlinkSync(endpoint) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') process.stderr.write(`[storage-lease] 清理端点失败：${String(error)}\n`) }
   }
-  server.on('close', cleanup)
+  server.once('close', () => { process.off('exit', cleanup); cleanup() })
   process.once('exit', cleanup)
   return server
+}
+
+const closing = new WeakMap<Server, Promise<void>>()
+/** 调用方持有 Server 到所有业务清理结束，最后显式释放；重复退出共用同一次 close。 */
+export function closeStorageLease(lease: Server): Promise<void> {
+  let pending = closing.get(lease)
+  if (pending === undefined) {
+    pending = new Promise<void>((resolve, reject) => {
+      lease.close(error => {
+        if (error !== undefined && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error)
+        else resolve()
+      })
+    })
+    closing.set(lease, pending)
+  }
+  return pending
 }
 
 export async function acquireStorageLease(root: string, owner: Owner): Promise<Server> {

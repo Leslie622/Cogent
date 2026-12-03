@@ -5,7 +5,6 @@ import { basename, dirname, extname } from 'node:path'
 import { homedir } from 'node:os'
 import { imageSize } from 'image-size'
 import type {
-  FileContext,
   FileDescriptor,
   FileHandle,
   FileRead,
@@ -17,8 +16,10 @@ import { resolveFileTarget } from './paths'
 import { parseInWorker } from '../read-attachment'
 import { localRealpath } from '../../../node/local-path'
 import { FileAccessPolicy } from './access'
+import type { FileSource, FileSourceRoot } from './sources'
+import { FileAuthority, withinFileRoot, type FileAuthorization } from './authority'
 
-type Source = { context: Pick<FileContext, 'cwd' | 'roots' | 'platform'>; saved: boolean }
+type Source = FileSource
 type Entry = {
   independent: boolean
   sessionId: string
@@ -27,6 +28,8 @@ type Entry = {
   descriptor: FileDescriptor
   turnId?: string
   delivery?: DeliveryRegistration
+  authorization?: FileAuthorization
+  anchor?: Entry
 }
 export interface DeliveryRegistration {
   sourcePath: string
@@ -88,15 +91,19 @@ export class FileService {
   private queue: Array<() => void> = []
   private desktopSources = new Map<string, Source>()
   private readonly access: FileAccessPolicy
+  private readonly authority: FileAuthority
   constructor(
     private source: (sessionId: string, turnId?: string) => Source,
     private parse = parseInWorker,
     privateRoots: readonly string[] = []
-  ) { this.access = new FileAccessPolicy(privateRoots) }
+  ) {
+    this.access = new FileAccessPolicy(privateRoots)
+    this.authority = new FileAuthority((owner, turnId) => this.origin(owner, turnId))
+  }
 
   private origin(owner: string, turnId?: string): Source { return this.desktopSources.get(owner) ?? this.source(owner, turnId) }
-  registerDesktopOwner(owner: string, roots: string[]): void {
-    this.desktopSources.set(owner, { context: { cwd: roots[0], roots, platform: process.platform }, saved: false })
+  registerDesktopOwner(owner: string, roots: string[], checkedRoots?: FileSourceRoot[]): void {
+    this.desktopSources.set(owner, { context: { cwd: roots[0], roots, platform: process.platform }, saved: false, roots: checkedRoots })
   }
   releaseDesktopOwner(owner: string): void { this.releaseSession(owner); this.desktopSources.delete(owner) }
   /** 显式 lease 使用独立登记，释放时不会夺走旧 files.resolve 调用方的 ID。 */
@@ -115,30 +122,63 @@ export class FileService {
     relativeTo?: string,
     independent = false
   ): Promise<FileDescriptor> {
+    const parent = relativeTo === undefined ? undefined : await this.checked({ sessionId, fileId: relativeTo })
+    if (parent?.delivery !== undefined) return parent.delivery.relative(rawTarget)
+    turnId ??= parent?.turnId
     const origin = this.origin(sessionId, turnId)
-    if (relativeTo !== undefined) {
-      const entry = await this.checked({ sessionId, fileId: relativeTo })
-      if (entry.delivery !== undefined) return entry.delivery.relative(rawTarget)
-    }
-    const base =
-      relativeTo === undefined
-        ? origin.context
-        : { ...origin.context, cwd: (await this.checked({ sessionId, fileId: relativeTo })).real }
-    // relativeTo 指的是预览来源文件，其目录是 Markdown 本地依赖的基准。
-    if (relativeTo !== undefined) base.cwd = dirname(base.cwd)
+    const base = parent === undefined ? origin.context : { ...origin.context, cwd: dirname(parent.real) }
     const target = resolveFileTarget(rawTarget, base, homedir())
-    return this.registerPath(sessionId, target.path, turnId, undefined, target, origin.saved, independent)
+    this.access.assertAllowed(target.path)
+    let authorization = await this.authority.select(sessionId, target.path, turnId)
+    let anchor: Entry | undefined
+    if (authorization === undefined && parent !== undefined) {
+      anchor = parent.anchor ?? parent
+      authorization = this.dependencyAuthorization(anchor, dirname(parent.real), target.path)
+    }
+    if (authorization === undefined) throw new Error('文件不在已授权工作区、目录或真实消息引用中')
+    const descriptor = await this.registerPath(sessionId, target.path, turnId, undefined, target, origin.saved, independent, authorization)
+    this.entries.get(descriptor.fileId)!.anchor = anchor
+    return descriptor
+  }
+
+  /** main/Host 已经解析的原生字面路径仍须过来源授权，不经 Markdown 二次解码。 */
+  async registerSourcePath(sessionId: string, path: string, turnId?: string,
+    target: { location?: FileDescriptor['location']; locationWarning?: string } = {}, saved = false): Promise<FileDescriptor> {
+    this.access.assertAllowed(path)
+    const authorization = await this.authority.select(sessionId, path, turnId)
+    if (authorization === undefined) throw new Error('文件不在已授权工作区、目录或真实消息引用中')
+    return this.registerPath(sessionId, path, turnId, undefined, target, saved, true, authorization)
+  }
+
+  private dependencyAuthorization(anchor: Entry, root: string, alias: string): FileAuthorization {
+    if (!withinFileRoot(root, alias)) throw new Error('本地依赖超出父文件所在目录')
+    return { check: async real => {
+      await this.checkSource(anchor)
+      if (!withinFileRoot(root, real)) throw new Error('本地依赖链接超出父文件所在目录')
+    } }
+  }
+
+  /** HTML 资源继承父文件的来源；子lease独立存活，不能借父ID扩大目录范围。 */
+  async registerDependency(sessionId: string, alias: string, parentId: string, root?: string): Promise<FileDescriptor> {
+    const parent = await this.checked({ sessionId, fileId: parentId }), anchor = parent.anchor ?? parent
+    this.access.assertAllowed(alias)
+    const authorization = this.dependencyAuthorization(anchor, root ?? dirname(parent.real), alias)
+    const descriptor = await this.registerPath(sessionId, alias, parent.turnId, undefined, {}, parent.descriptor.source === 'saved', true, authorization)
+    this.entries.get(descriptor.fileId)!.anchor = anchor
+    return descriptor
   }
 
   /** Host 内部字面路径登记口；产物路径不经过 Markdown URI/行列解析。 */
   async registerPath(sessionId: string, path: string, turnId?: string, delivery?: DeliveryRegistration,
-    target: { location?: FileDescriptor['location']; locationWarning?: string } = {}, saved = true, independent = false): Promise<FileDescriptor> {
+    target: { location?: FileDescriptor['location']; locationWarning?: string } = {}, saved = true, independent = false,
+    authorization?: FileAuthorization): Promise<FileDescriptor> {
     this.origin(sessionId, turnId)
     const alias = path
     let real: string
     let info: Awaited<ReturnType<typeof stat>>
     try {
       real = delivery === undefined ? await this.access.realPath(alias) : await localRealpath(alias)
+      await authorization?.check(real)
       info = await stat(real)
     } catch (error) {
       throw toUserFileError(error, 'path')
@@ -176,7 +216,9 @@ export class FileService {
     }
     // realpath/stat期间来源可能已经被删除；不能在撤销后重新登记一份迟到句柄。
     this.origin(sessionId, turnId)
-    this.entries.set(fileId, { sessionId, alias, real, descriptor, turnId, delivery, independent })
+    await authorization?.check(real)
+    this.origin(sessionId, turnId)
+    this.entries.set(fileId, { sessionId, alias, real, descriptor, turnId, delivery, independent, authorization })
     return descriptor
   }
 
@@ -185,6 +227,14 @@ export class FileService {
     const entry = this.entries.get(handle.fileId)
     if (entry === undefined || entry.sessionId !== handle.sessionId)
       throw new Error('文件标识已失效，请重新点击文件链接')
+    await this.checkSource(entry)
+    if (this.entries.get(handle.fileId) !== entry) throw new Error('文件标识已失效，请重新点击文件链接')
+    return entry
+  }
+  private async checkSource(entry: Entry): Promise<void> {
+    this.origin(entry.sessionId, entry.turnId)
+    await entry.authorization?.check(entry.real)
+    this.origin(entry.sessionId, entry.turnId)
     let actual: string
     try {
       actual = entry.delivery === undefined ? await this.access.realPath(entry.alias) : await localRealpath(entry.alias)
@@ -193,7 +243,9 @@ export class FileService {
     }
     if (actual !== entry.real)
       throw new Error('符号链接目标已变化，请重新点击文件链接')
-    return entry
+    this.origin(entry.sessionId, entry.turnId)
+    await entry.authorization?.check(entry.real)
+    this.origin(entry.sessionId, entry.turnId)
   }
   async actionTarget(handle: FileHandle) {
     const entry = await this.checked(handle)
@@ -204,6 +256,7 @@ export class FileService {
       throw toUserFileError(error, 'path')
     }
     if (!info.isFile() && !info.isDirectory()) throw new Error('目标已经不是普通文件或目录')
+    await this.checkSource(entry)
     return {
       path: entry.delivery === undefined ? entry.real : await entry.delivery.actionTarget(),
       name: entry.descriptor.name,
@@ -220,6 +273,7 @@ export class FileService {
       throw toUserFileError(error, 'file')
     }
     if (version(info) !== entry.descriptor.version) throw new Error('文件已变化，请重新加载')
+    await this.checkSource(entry)
     return { path: entry.real, version: entry.descriptor.version }
   }
 
@@ -280,6 +334,7 @@ export class FileService {
     return { ok: true }
   }
   releaseSession(sessionId: string): void {
+    this.authority.release(sessionId)
     for (const key of this.canceled) if (key.startsWith(sessionId + '/')) this.canceled.delete(key)
     // 显式登记由FileViewsService先撤销lease，最后一个在途hold结束后release；旧入口仍立即清理。
     for (const [id, entry] of this.entries)
