@@ -11,7 +11,8 @@
  * 分叉（用户改了旧文件却"不生效"是排障噩梦）。搬失败（磁盘/权限）抛给调用方，
  * 不静默：静默降级意味着 key 凭空消失。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getStorageDirName } from '../../shared/brand'
@@ -27,15 +28,31 @@ export function storageRoot(): string {
  * credentials.json 在下次启动只能按损坏处理（key 全丢）。引擎侧 JsonStorageDriver
  * 有同款实现：main 与引擎按架构不共享代码（依赖方向 main → protocol），两份各自维护。
  */
-export function writeFileAtomic(path: string, content: string): void {
-  const tmp = `${path}.tmp`
-  writeFileSync(tmp, content, 'utf-8')
-  renameSync(tmp, path)
+export interface AtomicWriteOptions {
+  /** POSIX 权限位（Windows 只读位之外无效）。含凭据/token 的文件传 0o600，避免同机其他用户可读。 */
+  readonly mode?: number
 }
 
-/** 确保根目录存在（各 store 落盘前调用） */
+export function writeFileAtomic(path: string, content: string, options: AtomicWriteOptions = {}): void {
+  // 随机临时名：并发写同一目标互不覆盖，崩溃也不留下固定的 `<path>.tmp` 残骸被误当正文。
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    writeFileSync(tmp, content, { encoding: 'utf-8', mode: options.mode })
+    // umask 会掩掉 mode 中的位；落盘后再显式收敛一次。
+    if (options.mode !== undefined && process.platform !== 'win32') chmodSync(tmp, options.mode)
+    renameSync(tmp, path)
+  } catch (error) {
+    try { rmSync(tmp, { force: true }) } catch { /* 清理失败不覆盖原始错误 */ }
+    throw error
+  }
+}
+
+/** 确保根目录存在且仅当前用户可进入（各 store 落盘前调用） */
 export function ensureRoot(): void {
-  if (!existsSync(storageRoot())) mkdirSync(storageRoot(), { recursive: true })
+  const root = storageRoot()
+  if (!existsSync(root)) mkdirSync(root, { recursive: true, mode: 0o700 })
+  if (process.platform === 'win32') return
+  try { chmodSync(root, 0o700) } catch { /* 不支持 chmod 的挂载：目录已存在即可用 */ }
 }
 
 /**

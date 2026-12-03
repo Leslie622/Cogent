@@ -1,0 +1,59 @@
+/** 对外 MCP 凭据文件：exchange 带超时、写入 0600、关闭态与退出态都清掉明文 token。 */
+import { createServer, type RequestListener, type Server } from 'node:http'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const settings = vi.hoisted((): { externalMcp: { enabled: boolean; allowWrites: boolean } | undefined } => ({ externalMcp: { enabled: true, allowWrites: false } }))
+vi.mock('electron', () => ({ app: { getPath: () => '/profile' } }))
+vi.mock('../../../../src/electron/main/ipc/settings', () => ({ readSettingsFile: () => ({ version: 1, externalMcp: settings.externalMcp }) }))
+import { clearMcpAccessFile, EXCHANGE_TIMEOUT_MS, refreshMcpAccessFile } from '../../../../src/electron/main/host/mcp-access'
+
+let root: string
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cogent-mcp-access-')); process.env.COGENT_HOME = join(root, 'home'); mkdirSync(process.env.COGENT_HOME) })
+afterEach(() => { delete process.env.COGENT_HOME; rmSync(root, { recursive: true, force: true }); vi.restoreAllMocks() })
+const accessFile = (): string => join(root, 'home', 'mcp-access.json')
+function host(port: number | undefined) {
+  return {
+    getGeneration: () => 1, getHttpPort: () => port, getStatus: () => ({ state: 'running' }), issueCapability: vi.fn(() => Promise.resolve({ ticket: 'ticket' }))
+  } as unknown as Parameters<typeof refreshMcpAccessFile>[0]
+}
+async function listen(handler: RequestListener): Promise<Server> {
+  const server = createServer(handler)
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  return server
+}
+
+it('exchange 成功后写入 {port, token, scope}，POSIX 下权限 0600', async () => {
+  const server = await listen((_request, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ token: 'secret-token' })) })
+  try {
+    await refreshMcpAccessFile(host((server.address() as { port: number }).port))
+    expect(JSON.parse(readFileSync(accessFile(), 'utf8'))).toEqual({ port: (server.address() as { port: number }).port, token: 'secret-token', scope: 'readonly' })
+    if (process.platform !== 'win32') expect(statSync(accessFile()).mode & 0o777).toBe(0o600)
+  } finally { server.close() }
+})
+
+it('Host 不应答时 exchange 在超时处中止，不写文件且留下诊断', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const server = await listen(() => {})
+  try {
+    const started = Date.now()
+    await refreshMcpAccessFile(host((server.address() as { port: number }).port))
+    expect(Date.now() - started).toBeGreaterThanOrEqual(EXCHANGE_TIMEOUT_MS - 200)
+    expect(existsSync(accessFile())).toBe(false)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('凭据写入失败'), expect.stringContaining('abort'))
+  } finally { server.close() }
+})
+
+it('关闭态与退出态都清掉遗留文件；不存在时静默', async () => {
+  writeFileSync(accessFile(), '{"token":"old"}')
+  settings.externalMcp = { enabled: false, allowWrites: true }
+  await refreshMcpAccessFile(host(undefined))
+  expect(existsSync(accessFile())).toBe(false)
+  writeFileSync(accessFile(), '{"token":"old"}')
+  clearMcpAccessFile()
+  expect(existsSync(accessFile())).toBe(false)
+  clearMcpAccessFile()
+  settings.externalMcp = { enabled: true, allowWrites: false }
+})

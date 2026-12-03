@@ -150,6 +150,6 @@ export class CredentialStore {
       backupDegradedCredentialFile(filePath())
     }
     // 原子写：写入中途崩溃留下的是完整旧文件而非截断新文件（见 storage-root.writeFileAtomic）
-    writeFileAtomic(filePath(), JSON.stringify(file, null, 2))
+    writeFileAtomic(filePath(), JSON.stringify(file, null, 2), { mode: 0o600 })
   }
 }

@@ -76,7 +76,7 @@ export class McpCredentialStore {
     }
     mkdirSync(this.root, { recursive: true })
     if (this.startupError !== null) backupDegradedCredentialFile(this.path)
-    writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`)
+    writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 })
     this.cache = candidate
     this.startupError = null
   }

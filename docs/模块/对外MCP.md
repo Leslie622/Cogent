@@ -35,12 +35,14 @@ cogent-mcp（翻译官：北面标准 MCP，南面 Cogent 方言）
 Host 启动（main/index.ts start 后）
   → settings.externalMcp.enabled？否 → 删遗留文件即止
   → 是：stdio capability.issue(allowWrites?write:readonly) → 票据
-    /auth/exchange 换 token → 原子写 ~/.cogent/mcp-access.json {port,token,scope}
+    /auth/exchange 换 token（5s 超时）→ 原子写 ~/.cogent/mcp-access.json {port,token,scope}（POSIX 0600）
   → Host 重启 main 重写；cogent-mcp 每调用重读（换 token/端口无需通知）
+  → 退出：host.stop 后删除该文件（best-effort；崩溃/强退不保证，token 本就随 Host 生死）
 ```
 
 - `externalMcp` 在 `settings.json` 中手动编辑。重启桌面应用后读取新的开关和写权限，
   关闭时删除遗留凭据文件，已签发 token 随上一代 Host 退出而失效。
+- exchange 不应答时 5s 中止且不写文件；回归见 `tests/electron/main/host/mcp-access.test.ts`（真实回环服务：成功、超时、关闭态与退出态清理）。
 - MCP 工具集在入口进程启动时按凭据档位注册。变更档位后重新连接 MCP 入口以刷新工具清单。
 - 凭据缺失、JSON 损坏或顶层形状非法时，入口仍可初始化和列出只读工具，实际调用返回凭据不可用的提示。
 

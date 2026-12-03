@@ -9,7 +9,7 @@ import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, reso
 import { McpAppsSandbox } from './sandbox-protocol'
 import { RuntimeToolchainManager, resolveHostToolchainEnv } from './runtime-toolchain'
 import { HostManager } from './host/manager'
-import { refreshMcpAccessFile } from './host/mcp-access'
+import { clearMcpAccessFile, refreshMcpAccessFile } from './host/mcp-access'
 import { resolveEngineNode } from './host/runtime'
 import { CredentialStore } from './credentials/store'
 import { McpCredentialStore } from './credentials/mcp-store'
@@ -275,7 +275,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting || !host) return
     event.preventDefault()
     quitting = true
-    void host.stop().finally(() => app.quit())
+    void host.stop().finally(() => { clearMcpAccessFile(); app.quit() })
   })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
