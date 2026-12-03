@@ -484,7 +484,11 @@ export class SessionManager implements CogentKernel {
       }
       const results = await Promise.allSettled(affected.map(async session => {
         try { if (session.pi !== undefined) await shutdownPiSession(session.pi) }
-        finally { session.pi = undefined; session.systemPrompt = undefined; session.workspace = undefined }
+        finally {
+          session.pi = undefined; session.systemPrompt = undefined; session.workspace = undefined
+          // 旧 pi 实例随之消亡：页面工具/办公工具的幂等键必须一并释放，否则新实例挂接时会因"已注册"而跳过。
+          this.releaseExtensionApi(session.summary.id)
+        }
       }))
       const failed = results.find(result => result.status === 'rejected')
       if (failed?.status === 'rejected') throw failed.reason
@@ -1891,15 +1895,25 @@ export class SessionManager implements CogentKernel {
     }
     // 弹审批面板并挂起（无超时 —— 用户不点就一直等，宿主输入框变停止
     // 钮可 abort；signal abort 兜底 resolve）
+    // signal 已中止就不再登记：abort 事件不会重放，登记了就只能永远挂着
+    if (signal?.aborted) return Promise.resolve({ block: true, reason: '已中止' })
     const requestId = `appr-${crypto.randomUUID()}`
     const sessionId = session.summary.id
     const summary = meta !== undefined ? meta.summarize(args) : `${toolName}(?)`
     return new Promise<{ block: boolean; reason?: string }>((resolve) => {
+      const finish = (verdict: { block: boolean; reason?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(verdict) }
+      const onAbort = (): void => {
+        // 已被 respondApproval 消费则不动（用户裁决与中止竞态，先到先得）
+        if (this.pendingApprovals.delete(requestId)) {
+          audit.approvalDecided({ toolName, verdict: 'aborted', requestId })
+          finish({ block: true, reason: '已中止' })
+        }
+      }
       // 先登记再发事件：respondApproval 走这张表找 resolver，时序上不存在
       // 「事件未到、respond 先行」的窗口（宿主是收到事件才可能裁决）
       this.pendingApprovals.set(requestId, { sessionId, kind, toolName, callId, summary, ruleRoots: roots,
         ruleRootIdentities: roots.map(approvalRootIdentity), ...(fileTarget !== undefined && { fileTarget }),
-        withinRoots, resolve, ...(mcpMeta !== undefined && { mcpMeta }) })
+        withinRoots, resolve: finish, ...(mcpMeta !== undefined && { mcpMeta }) })
       audit.approvalAsked({ requestId, toolName, kind, summary, mode, outsideRoots: !withinRoots })
       this.notify('approval.request', {
         sessionId,
@@ -1911,13 +1925,7 @@ export class SessionManager implements CogentKernel {
         ...(!withinRoots && { outsideRoots: true }),
         ...(mcpMeta !== undefined && { mcpMeta })
       })
-      signal?.addEventListener('abort', () => {
-        // 已被 respondApproval 消费则不动（用户裁决与中止竞态，先到先得）
-        if (this.pendingApprovals.delete(requestId)) {
-          audit.approvalDecided({ toolName, verdict: 'aborted', requestId })
-          resolve({ block: true, reason: '已中止' })
-        }
-      })
+      signal?.addEventListener('abort', onAbort)
     }).then((verdict) => verdict.block ? verdict : this.prepareToolChanges(session, toolName, kind, args, signal))
   }
 
@@ -2214,9 +2222,14 @@ export class SessionManager implements CogentKernel {
         }),
         createAskTool({
           ask: (questions: AskQuestion[], signal) =>
-            new Promise<{ answers: AskAnswers; cancelled?: boolean }>((resolve) => {
+            signal?.aborted ? Promise.resolve({ answers: [], cancelled: true }) : new Promise<{ answers: AskAnswers; cancelled?: boolean }>((resolve) => {
               const requestId = `ask-${crypto.randomUUID()}`
-              this.pendingQuestions.set(requestId, { sessionId, questions, resolve })
+              const finish = (value: { answers: AskAnswers; cancelled?: boolean }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
+              const onAbort = (): void => {
+                // 已被 respondQuestion 消费则不动（作答与中止竞态，先到先得）
+                if (this.pendingQuestions.delete(requestId)) finish({ answers: [], cancelled: true })
+              }
+              this.pendingQuestions.set(requestId, { sessionId, questions, resolve: finish })
               this.notify('question.asked', {
                 sessionId,
                 requestId,
@@ -2227,12 +2240,7 @@ export class SessionManager implements CogentKernel {
                   ...(q.multiSelect === true && { multiSelect: true })
                 }))
               })
-              signal?.addEventListener('abort', () => {
-                // 已被 respondQuestion 消费则不动（作答与中止竞态，先到先得）
-                if (this.pendingQuestions.delete(requestId)) {
-                  resolve({ answers: [], cancelled: true })
-                }
-              })
+              signal?.addEventListener('abort', onAbort)
             })
         }),
         createEnterPlanTool({
@@ -2244,16 +2252,16 @@ export class SessionManager implements CogentKernel {
         createSubmitPlanTool(
           {
             submitPlan: (plan, signal) =>
-              new Promise<{ approved: true } | { approved: false; message?: string }>((resolve) => {
+              signal?.aborted ? Promise.resolve({ approved: false as const }) : new Promise<{ approved: true } | { approved: false; message?: string }>((resolve) => {
                 const requestId = `plan-${crypto.randomUUID()}`
-                this.pendingPlans.set(requestId, { sessionId, plan, resolve })
-                this.notify('plan.requested', { sessionId, requestId, plan })
-                signal?.addEventListener('abort', () => {
+                const finish = (value: { approved: true } | { approved: false; message?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
+                const onAbort = (): void => {
                   // 已被 respondPlan 消费则不动（裁决与中止竞态，先到先得）
-                  if (this.pendingPlans.delete(requestId)) {
-                    resolve({ approved: false })
-                  }
-                })
+                  if (this.pendingPlans.delete(requestId)) finish({ approved: false })
+                }
+                this.pendingPlans.set(requestId, { sessionId, plan, resolve: finish })
+                this.notify('plan.requested', { sessionId, requestId, plan })
+                signal?.addEventListener('abort', onAbort)
               })
           },
           // 活开关读引用（未开启时 submit_plan 拒绝的判定源；运行中切换即时生效）

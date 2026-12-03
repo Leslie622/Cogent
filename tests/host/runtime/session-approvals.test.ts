@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWriteTool, ModelRuntime, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { PermissionMode, ProtocolEvents } from '../../../src/protocol'
@@ -22,6 +23,7 @@ vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
 let root: string, workspace: string, outside: string
 let manager: SessionManager, registry: ApprovalRegistry, options: PiSessionOptions
 let requests: ProtocolEvents['approval.request'][]
+let events: Record<string, unknown[]>
 let release: () => void
 const linkDirectory = (target: string, path: string): void => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
 
@@ -29,7 +31,7 @@ beforeEach(async () => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'cogent-approval-path-')))
   workspace = join(root, 'workspace'); outside = join(root, 'outside')
   mkdirSync(workspace); mkdirSync(outside)
-  requests = []
+  requests = []; events = {}
   const waiting = new Promise<void>(resolve => { release = resolve })
   const pi = { agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
     prompt: () => waiting, abort: () => Promise.resolve(), dispose: () => {},
@@ -46,6 +48,7 @@ beforeEach(async () => {
     modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined)
   } })
   manager = new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+    (events[method] ??= []).push(params)
     if (method === 'approval.request') requests.push(params as ProtocolEvents['approval.request'])
   }, new ProjectRegistry(storage), registry, new McpConfigStore(root),
   new SkillStore(root, join(root, 'agents')), new InspectStore(root), runtime, root)
@@ -152,4 +155,38 @@ it('审批等待期间同一根别名换目标，执行类不能把工作区规�
   expect(existsSync(join(root, 'approvals.json'))).toBe(false)
   manager.respondApproval(requests[0].requestId, false)
   expect((await verdict).block).toBe(true)
+})
+
+it('裁决或中止收尾后移除 signal 的 abort 监听，挂起项不再残留', async () => {
+  await start()
+  const controller = new AbortController()
+  const before = getEventListeners(controller.signal, 'abort').length
+  const pending = options.approval.decide('write', 'c1', { path: join(workspace, 'x.txt') }, controller.signal)
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  expect(getEventListeners(controller.signal, 'abort').length).toBe(before + 1)
+  manager.respondApproval(requests[0].requestId, true)
+  await pending
+  expect(getEventListeners(controller.signal, 'abort').length).toBe(before)
+  const second = new AbortController()
+  const pendingAgain = options.approval.decide('write', 'c2', { path: join(workspace, 'y.txt') }, second.signal)
+  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  second.abort()
+  expect(await pendingAgain).toEqual({ block: true, reason: '已中止' })
+  expect(getEventListeners(second.signal, 'abort').length).toBe(0)
+  expect(() => manager.respondApproval(requests[1].requestId, true)).toThrow()
+})
+
+it('已中止的 signal 不再登记审批、提问与计划：直接以中止收尾，不弹任何面板', async () => {
+  await start()
+  const controller = new AbortController(); controller.abort()
+  expect(await options.approval.decide('write', 'late', { path: join(workspace, 'late.txt') }, controller.signal)).toEqual({ block: true, reason: '已中止' })
+  const ask = options.customTools?.find(tool => tool.name === 'ask_user')
+  const plan = options.customTools?.find(tool => tool.name === 'submit_plan')
+  expect(ask).toBeDefined(); expect(plan).toBeDefined()
+  await ask!.execute('ask-late', { questions: [{ question: '继续？', options: [{ label: '是' }] }] }, controller.signal, undefined, {} as never)
+  await plan!.execute('plan-late', { plan: '# 计划' }, controller.signal, undefined, {} as never)
+  expect(requests).toHaveLength(0)
+  expect(events['question.asked']).toBeUndefined()
+  expect(events['plan.requested']).toBeUndefined()
+  expect(getEventListeners(controller.signal, 'abort').length).toBe(0)
 })
