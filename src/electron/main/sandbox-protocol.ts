@@ -173,15 +173,21 @@ export class McpAppsSandbox {
     if (instance === undefined) return new Response(null, { status: 403, headers })
     const csp = sandboxCsp(instance.resourceCsp?.allowWasm === true, instance.resourceCsp)
     if (url.pathname === '/index.html') return new Response(request.method === 'HEAD' ? null : proxyShellHtml(csp), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp.replace("frame-src 'none'", "frame-src 'self' about:").replace("child-src 'none'", "child-src 'self' about:") } })
-    if (url.pathname === '/app.html') return new Response(request.method === 'HEAD' ? null : instance.initialHtml, { headers: { ...headers, 'Content-Type': 'text/html; profile=mcp-app' } })
+    // 初始 HTML 只给代理壳 fetch().text() 后注入 CSP 再以 srcdoc 装载；直接导航到这里只能得到纯文本，不能当 HTML 解析。
+    if (url.pathname === '/app.html') return new Response(request.method === 'HEAD' ? null : instance.initialHtml, { headers: { ...headers, 'Content-Type': 'text/plain; profile=mcp-app', 'Content-Security-Policy': "default-src 'none'" } })
+    // 两种资源入口都必须落回本实例的 ui://<resourceHost>/…：协议相对写法（/ui///other/x）与 file:/http: 目标不得借本实例读取。
+    const resourceHost = new URL(instance.resourceUri).hostname
+    const owned = (candidate: string): boolean => { try { const parsed = new URL(candidate); return parsed.protocol === 'ui:' && parsed.hostname === resourceHost } catch { return false } }
     let uri: string | undefined
     if (url.pathname === '/resource') {
       const raw = url.searchParams.get('uri')
-      if (raw === null || !/^ui:\/\//.test(raw)) return new Response(null, { status: 400, headers })
+      if (raw === null || !owned(raw)) return new Response(null, { status: 400, headers })
       uri = raw
     } else if (url.pathname.startsWith('/ui/')) {
       // 相对资源引用：/ui/<path> → ui://<host>/<path>
-      uri = new URL(url.pathname.slice(4), new URL('.', instance.resourceUri)).href
+      const resolved = new URL(url.pathname.slice(4), new URL('.', instance.resourceUri))
+      if (resolved.protocol !== 'ui:' || resolved.hostname !== resourceHost) return new Response(null, { status: 400, headers })
+      uri = resolved.href
     }
     if (uri === undefined) return new Response(null, { status: 404, headers })
     const loaded = await this.loadResource(instance, uri)

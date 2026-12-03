@@ -16,12 +16,40 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   const shell = await handle(new Request(url))
   expect(shell.headers.has('Access-Control-Allow-Origin')).toBe(false)
   expect(await shell.text()).toContain('<iframe id="app" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer">')
-  expect((await handle(new Request(url.replace('index.html', 'app.html')))).headers.has('Access-Control-Allow-Origin')).toBe(false)
+  const initial = await handle(new Request(url.replace('index.html', 'app.html')))
+  expect(initial.headers.has('Access-Control-Allow-Origin')).toBe(false)
+  // 初始 HTML 以 nosniff 纯文本交付：只有代理壳读文本后注入 CSP，直接导航不能当 HTML 执行
+  expect(initial.headers.get('Content-Type')).toBe('text/plain; profile=mcp-app')
+  expect(initial.headers.get('Content-Security-Policy')).toBe("default-src 'none'")
+  expect(initial.headers.get('X-Content-Type-Options')).toBe('nosniff')
+  expect(await initial.text()).toBe('initial')
   length = 10
   const resource = await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'null' } }))
   expect(resource.headers.get('Access-Control-Allow-Origin')).toBe('null')
   expect((await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'https://untrusted.test' } }))).headers.has('Access-Control-Allow-Origin')).toBe(false)
   expect((await handle(new Request(url))).headers.get('Content-Security-Policy')).toContain("'wasm-unsafe-eval'")
+  sandbox.dispose()
+})
+it('资源入口只接受本实例 ui://<resourceHost>/…：协议相对、file:、http: 与其他 host 一律 400', async () => {
+  const read = vi.fn(({ uri }: { uri: string }) => Promise.resolve({ contents: [{ uri, mimeType: 'text/plain', text: 'ok' }] }))
+  const sandbox = new McpAppsSandbox(read)
+  const url = sandbox.register({ instanceId: 'instance', generation: 1, sandboxId: 'abc123', windowId: 1, docGen: 1, token: 'token', serverName: 'office', resourceUri: 'ui://office/panel.html', html: 'initial', sessionId: 's', protocolVersion: '1', hostCapabilities: { experimental: {} } })
+  sandbox.install()
+  const handle = mock.handle.mock.calls[0][1] as (request: Request) => Promise<Response>
+  const base = url.replace('index.html', '')
+  for (const path of ['ui/file:///C:/Windows/win.ini', 'ui/http://127.0.0.1:1/x', 'ui///other/secret.txt', 'resource?uri=ui://other/secret.txt', 'resource?uri=file:///C:/Windows/win.ini', 'resource?uri=ui://office:pass@evil/x']) {
+    expect((await handle(new Request(base + path))).status, path).toBe(400)
+  }
+  expect(read).not.toHaveBeenCalled()
+  expect((await handle(new Request(base + 'ui/sub/../asset.txt'))).status).toBe(200)
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ uri: 'ui://office/asset.txt' }))
+  // 双斜杠与 %2F%2F 只是同 host 下的路径字符：解析结果仍是本实例资源；三斜杠才是协议相对
+  read.mockClear()
+  expect((await handle(new Request(base + 'ui//office/asset.txt'))).status).toBe(200)
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ uri: 'ui://office/office/asset.txt' }))
+  read.mockClear()
+  expect((await handle(new Request(base + 'ui/%2F%2Foffice/asset.txt'))).status).toBe(200)
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ uri: 'ui://office/%2F%2Foffice/asset.txt' }))
   sandbox.dispose()
 })
 it('WASM 仅明确声明时允许且不放开 unsafe-eval', () => {

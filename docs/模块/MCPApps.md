@@ -33,6 +33,8 @@
 - 初始 UI 必须为 `text/html;profile=mcp-app`；HTML 16 MiB、其他资源与工具结果 8 MiB，实例资源缓存 32 MiB。
   资源由当前服务 `resources/read` 获取，按 MIME 与大小校验，不读取任意本地路径。
   内层 CSP/base 先写入可信 head，不在外部 HTML 中寻找插入点；入口不开放通配 CORS，资源仅向 opaque origin 放行。
+  沙箱协议的 `/app.html` 以 `text/plain`+nosniff 交付，只有代理壳 `fetch().text()` 后注入 CSP 再以 srcdoc 装载，直接导航不能当 HTML 执行；
+  `/resource?uri=` 与 `/ui/<path>` 都必须落回本实例的 `ui://<resourceHost>/…`，协议相对写法、file:/http: 与其他 host 一律 400（`tests/electron/sandbox-protocol.test.ts`）。
   `allowWasm` 须由 Host 校验资源 CSP 元数据中的 boolean 声明，默认关闭，不开放 JS unsafe-eval。
 - 工具缺省对 model/app 均可见；显式 visibility 在模型目录、发现、调用和页面调用处落实。
   服务结果 `_meta` 保留给 UI，移出模型文本与脚本结果。
