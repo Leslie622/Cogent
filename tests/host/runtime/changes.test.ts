@@ -51,6 +51,97 @@ describe('changes/diff-core', () => {
 })
 
 describe('WorkspaceChangesService', () => {
+  it('活跃捕获已发布但未登记基线的 blob 不被 changes.get 当孤儿删除', async () => {
+    const { ws, service } = await setup(), owner = {}
+    await writeFile(join(ws, 'race.txt'), 'before\n')
+    const capture = service.storage.captureSide.bind(service.storage)
+    let entered!: () => void, resume!: () => void
+    const captured = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    vi.spyOn(service.storage, 'captureSide').mockImplementationOnce(async (...args) => {
+      const result = await capture(...args)
+      entered(); await gate
+      return result
+    })
+    service.begin('race', 'turn', owner, [ws])
+    const preparing = service.beforeTool('race', 'turn', owner, 'write', { path: 'race.txt' }, ws)
+    try {
+      await captured
+      expect(await service.get('race')).toEqual([])
+    } finally { resume(); await preparing }
+    await writeFile(join(ws, 'race.txt'), 'after\n')
+    await service.finalize('race', 'turn', owner, 'completed')
+    const [summary] = await service.get('race')
+    const diff = await service.diff('race', 'turn', summary.revision, summary.items[0].changeId)
+    expect(diff).toMatchObject({ status: 'text', beforeText: 'before\n', afterText: 'after\n' })
+  })
+
+  it('回收期间新回合先等 GC 完成再捕获，不交错删除 tmp 和新对象', async () => {
+    const { ws, service } = await setup()
+    await writeFile(join(ws, 'next.txt'), 'before\n')
+    const collect = service.storage.collectBlobs.bind(service.storage)
+    let entered!: () => void, resume!: () => void
+    const enteredCollection = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    vi.spyOn(service.storage, 'collectBlobs').mockImplementationOnce(async (...args) => { entered(); await gate; await collect(...args) })
+    const reading = service.get('gc')
+    await enteredCollection
+    const prepare = vi.spyOn(service.storage, 'sessionBlobBytes')
+    const owner = {}
+    service.begin('gc', 'next', owner, [])
+    const preparing = service.beforeTool('gc', 'next', owner, 'write', { path: 'next.txt' }, ws)
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(prepare).not.toHaveBeenCalled()
+    } finally { resume(); await reading; await preparing }
+    await writeFile(join(ws, 'next.txt'), 'after\n')
+    await service.finalize('gc', 'next', owner, 'completed')
+    const [summary] = await service.get('gc')
+    expect(await service.diff('gc', 'next', summary.revision, summary.items[0].changeId)).toMatchObject({ beforeText: 'before\n', afterText: 'after\n' })
+  })
+
+  it('GC 失败后后续捕获仍可继续', async () => {
+    const { ws, service } = await setup()
+    await writeFile(join(ws, 'target.txt'), 'before\n')
+    const log = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    vi.spyOn(service.storage, 'collectBlobs').mockRejectedValueOnce(new Error('GC EBUSY'))
+    await service.get('retry-gc')
+    const owner = {}
+    service.begin('retry-gc', 'turn', owner, [ws])
+    await service.beforeTool('retry-gc', 'turn', owner, 'write', { path: 'target.txt' }, ws)
+    await writeFile(join(ws, 'target.txt'), 'after\n')
+    await service.finalize('retry-gc', 'turn', owner, 'completed')
+    expect((await service.get('retry-gc'))[0].items).toHaveLength(1)
+    expect(log).toHaveBeenCalled()
+  })
+
+  it('删会话等待本次 GC 结束，迟到查询和新 owner 都不能重建', async () => {
+    const { service } = await setup()
+    let entered!: () => void, resume!: () => void
+    const enteredCollection = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    vi.spyOn(service.storage, 'collectBlobs').mockImplementationOnce(() => { entered(); return gate })
+    const reading = service.get('delete-gc')
+    await enteredCollection
+    let removed = false
+    const deletion = service.releaseSession('delete-gc')
+    void deletion.then(() => { removed = true })
+    expect(service.releaseSession('delete-gc')).toBe(deletion)
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(removed).toBe(false)
+    } finally { resume(); await deletion }
+    expect(await reading).toEqual([])
+    expect(() => service.begin('delete-gc', 'late', {}, [])).toThrow('已删除')
+  })
+
+  it('办公只读工具与公共元数据同源，不触发工作区扫描', async () => {
+    const { ws, service } = await setup(), owner = {}
+    service.begin('read-office', 'turn', owner, [ws])
+    for (const tool of ['office_convert', 'office_render', 'office_recalculate']) await service.beforeTool('read-office', 'turn', owner, tool, {}, ws)
+    expect(service.finishEmpty('read-office', 'turn', owner)).toBe(true)
+    expect(await service.get('read-office')).toEqual([])
+  })
   it('纯只读回合零扫描短路；仅 edit/write 不扫描整个工作区目录', async () => {
     const { ws, service } = await setup()
     await writeFile(join(ws, 'target.ts'), 'const x = 1\nconst y = 2\n')

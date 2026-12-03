@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 import type { ChangeCoverage, ChangeKind, ChangeOutcome, TurnChangeItem, TurnChangesSummary, TurnFileDiff } from '../../../shared/changes'
 import { resolveToolFilePath } from '../files/paths'
+import { toolMeta } from '../tool-meta'
 import { createDefaultDiffCalculator, type DiffCalculator } from './diff-client'
 import { decodeBuffer } from './diff-core'
 import { formatChangePath, normalizeRoots, scanWorkspaceRoots, type NormalizedRoot } from './scanner'
@@ -16,25 +17,6 @@ import {
   type StoredChangeEntry,
   type TurnChangesDocument
 } from './types'
-
-const READ_ONLY_TOOLS = new Set([
-  'read',
-  'grep',
-  'find',
-  'ls',
-  'glob',
-  'skill',
-  'tool_search',
-  'read_attachment',
-  'report_outputs',
-  'todo_write',
-  'ask_user',
-  'enter_plan',
-  'submit_plan',
-  'list_mcp_resources',
-  'list_mcp_resource_templates',
-  'read_mcp_resource'
-])
 
 const FILE_TOOLS = new Set(['write', 'edit'])
 const key = (sessionId: string, turnId: string) => `${sessionId}/${turnId}`
@@ -104,6 +86,7 @@ export class WorkspaceChangesService {
   private deleted = new Set<string>()
   private lifetimes = new Map<string, AbortController>()
   private statCaches = new Map<string, Map<string, StatCacheEntry>>()
+  private collecting = new Map<string, Promise<void>>()
 
   constructor(
     private hostRoot: string,
@@ -115,6 +98,7 @@ export class WorkspaceChangesService {
   }
 
   begin(sessionId: string, turnId: string, owner: object, roots: string[], resume = false): void {
+    if (this.deleted.has(sessionId)) throw new Error('改动追踪会话已删除')
     const id = key(sessionId, turnId)
     const run: RunState = {
       sessionId,
@@ -133,7 +117,8 @@ export class WorkspaceChangesService {
       remainingTurnBudget: CHANGE_LIMITS.turnBlobBudget,
       remainingSessionBudget: CHANGE_LIMITS.sessionBlobBudget,
       phase: 'running',
-      queue: Promise.resolve()
+      // 已开始的回收拥有当前会话的对象目录；新回合先等它结束再捕获，避免 GC 删除新发布但未记入 manifest 的 blob。
+      queue: (this.collecting.get(sessionId) ?? Promise.resolve()).catch(() => {})
     }
     this.runs.set(id, run)
   }
@@ -226,7 +211,7 @@ export class WorkspaceChangesService {
     cwd: string,
     signal?: AbortSignal
   ): Promise<void> {
-    if (READ_ONLY_TOOLS.has(toolName)) return
+    if (toolMeta(toolName)?.kind === 'read') return
     const run = this.getRun(sessionId, turnId, owner)
     await this.enqueue(run, async () => {
       const combined = signal === undefined ? run.controller.signal : AbortSignal.any([run.controller.signal, signal])
@@ -708,9 +693,27 @@ export class WorkspaceChangesService {
     }
   }
 
-  private async collectSessionBlobs(sessionId: string): Promise<void> {
+  private hasActiveRun(sessionId: string): boolean {
+    return [...this.runs.values()].some(run => run.sessionId === sessionId && run.phase !== 'ready')
+  }
+
+  private collectSessionBlobs(sessionId: string): Promise<void> {
+    // 活跃回合的 baseline 还可能在复制中，不能只按瞬时 manifest/Map 引用回收。
+    if (this.deleted.has(sessionId) || this.hasActiveRun(sessionId)) return Promise.resolve()
+    const existing = this.collecting.get(sessionId)
+    if (existing !== undefined) return existing
+    // 先登记所有权再开始异步 I/O；begin 同步把这段等待接到新回合队列头。
+    const job = Promise.resolve().then(() => this.collectInactiveBlobs(sessionId))
+    this.collecting.set(sessionId, job)
+    void job.finally(() => { if (this.collecting.get(sessionId) === job) this.collecting.delete(sessionId) }).catch(() => {})
+    return job
+  }
+
+  private async collectInactiveBlobs(sessionId: string): Promise<void> {
     if (this.deleted.has(sessionId)) return
+    if (this.hasActiveRun(sessionId)) return
     const docs = await this.storage.list(sessionId)
+    if (this.deleted.has(sessionId) || this.hasActiveRun(sessionId)) return
     const retained = new Set<string>()
     for (const doc of docs) {
       for (const entry of doc.entries) {
@@ -723,22 +726,20 @@ export class WorkspaceChangesService {
         }
       }
     }
-    for (const run of this.runs.values()) {
-      // 本回合 finalize 已完成落盘并将 phase 置 ready，不能再保活其仅用于比对的基线 blob。
-      if (run.sessionId !== sessionId || run.phase === 'ready') continue
-      for (const base of run.baseline.values()) {
-        if (base.side.kind === 'file' && base.side.saved && base.side.sha256 !== undefined) retained.add(base.side.sha256)
-      }
-    }
     await this.storage.collectBlobs(sessionId, retained)
+    this.statCaches.delete(sessionId)
   }
 
   releaseSession(sessionId: string): Promise<void> {
+    const deleting = this.deletions.get(sessionId)
+    if (deleting !== undefined) return deleting
     this.deleted.add(sessionId)
     this.statCaches.delete(sessionId)
     this.lifetimes.get(sessionId)?.abort()
     this.lifetimes.delete(sessionId)
     const pendingQueues: Promise<void>[] = []
+    const collection = this.collecting.get(sessionId)
+    if (collection !== undefined) pendingQueues.push(collection)
     for (const [id, run] of this.runs) {
       if (run.sessionId !== sessionId) continue
       run.controller.abort()
@@ -753,7 +754,7 @@ export class WorkspaceChangesService {
 
   async drain(): Promise<void> {
     const active = [...this.runs.values()].map((run) => run.queue)
-    await Promise.allSettled([...active, ...this.deletions.values()])
+    await Promise.allSettled([...active, ...this.collecting.values(), ...this.deletions.values()])
   }
 
   dispose(): void {
