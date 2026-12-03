@@ -11,7 +11,7 @@ import { join } from 'node:path'
 const ENTRIES = ['host', 'mcp', 'attachment-worker', 'search-worker', 'file-view-worker', 'change-diff-worker', 'office-worker', 'archive-worker']
   .map((name) => join('out', 'main', `${name}.js`))
 const SOURCE_ROOTS = ['src/host', 'src/electron', 'src/shared', 'src/protocol', 'src/node', 'src/plugins/office']
-const BUILD_INPUTS = ['electron.vite.config.ts', 'package.json', 'package-lock.json', 'scripts/pdf-assets.ts', 'scripts/preview-licenses.ts', 'scripts/build-office-plugins.mjs']
+const BUILD_INPUTS = ['electron.vite.config.ts', 'package.json', 'package-lock.json', 'scripts/pdf-assets.ts', 'scripts/preview-licenses.ts', 'scripts/renderer-csp.ts', 'scripts/build-office-plugins.mjs']
 
 const missingEntries = (): string[] => ENTRIES.filter((entry) => !existsSync(entry))
 

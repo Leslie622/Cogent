@@ -1,4 +1,5 @@
 /** 文档作者控制href；应用协议和脚本不得跨进文件查看器的可信页面。 */
+export type DocumentLinkRoot = HTMLElement | ShadowRoot
 export function documentUrl(value: string): string | null {
   if (/[\u0000-\u0020\u007f]/.test(value)) return null
   try {
@@ -7,8 +8,11 @@ export function documentUrl(value: string): string | null {
   } catch { return null }
 }
 
-export function installDocumentLinks(root: HTMLElement, open: (url: string) => void): () => void {
-  const click = (event: MouseEvent) => {
+/** 监听必须挂在包含链接的那棵树上：Shadow DOM 内的点击从树外看会被重定向到宿主，拿不到真正的 `<a>`。 */
+export function installDocumentLinks(root: DocumentLinkRoot, open: (url: string) => void): () => void {
+  const click = (event: Event) => {
+    // ShadowRoot 的 addEventListener 不带 HTMLElementEventMap，这里自行收窄到鼠标事件。
+    if (!(event instanceof MouseEvent)) return
     if (event.type === 'auxclick' && event.button !== 1) return
     if (!(event.target instanceof Element)) return
     const anchor = event.target.closest('a')

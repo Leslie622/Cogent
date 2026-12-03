@@ -80,10 +80,12 @@ async function makePptx() {
   const shape = (id, title, text, x, y, width, height, fill = 'FFFFFF', size = 2400) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${title}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${fill}"/></a:solidFill></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="${size}"><a:solidFill><a:srgbClr val="17315C"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`
   const picture = `<p:pic><p:nvPicPr><p:cNvPr id="60" name="Renderer red circle"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdVisualImage"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="457200" y="4114800"/><a:ext cx="1645920" cy="1645920"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
   const chart = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="61" name="Visual Revenue Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="4114800" y="2286000"/><a:ext cx="4114800" cy="3657600"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rIdVisualChart"/></a:graphicData></a:graphic></p:graphicFrame>`
-  const tree = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shape(50, 'Renderer title', 'PPTX Visual Renderer', 457200, 365760, 8000000, 800000, 'FFFFFF', 3600)}${shape(51, 'Renderer subtitle', 'Text, vector shape, embedded picture and chart', 457200, 1280160, 8000000, 600000, 'FFFFFF', 1800)}${shape(52, 'Renderer colored shape', 'Shape and text retained', 457200, 2286000, 3000000, 1200000, 'F59E0B', 2400)}${picture}${chart}</p:spTree>`
+  // 外链媒体：TargetMode=External 的图片不得自动请求（补丁后 YT 为空集），只显示库的占位。
+  const externalPicture = `<p:pic><p:nvPicPr><p:cNvPr id="62" name="External tracker"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdExternalImage"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="6400800" y="4114800"/><a:ext cx="1645920" cy="1645920"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
+  const tree = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shape(50, 'Renderer title', 'PPTX Visual Renderer', 457200, 365760, 8000000, 800000, 'FFFFFF', 3600)}${shape(51, 'Renderer subtitle', 'Text, vector shape, embedded picture and chart', 457200, 1280160, 8000000, 600000, 'FFFFFF', 1800)}${shape(52, 'Renderer colored shape', 'Shape and text retained', 457200, 2286000, 3000000, 1200000, 'F59E0B', 2400)}${picture}${externalPicture}${chart}</p:spTree>`
   zip.file('ppt/slides/slide1.xml', (await zip.file('ppt/slides/slide1.xml').async('string')).replace(/<p:spTree>[\s\S]*?<\/p:spTree>/, tree))
   const relPath = 'ppt/slides/_rels/slide1.xml.rels'
-  zip.file(relPath, (await zip.file(relPath).async('string')).replace('</Relationships>', `<Relationship Id="rIdVisualImage" Type="${rel}/image" Target="../media/renderer.png"/><Relationship Id="rIdVisualChart" Type="${rel}/chart" Target="../charts/chart1.xml"/></Relationships>`))
+  zip.file(relPath, (await zip.file(relPath).async('string')).replace('</Relationships>', `<Relationship Id="rIdVisualImage" Type="${rel}/image" Target="../media/renderer.png"/><Relationship Id="rIdExternalImage" Type="${rel}/image" Target="https://evil.invalid/external.png" TargetMode="External"/><Relationship Id="rIdVisualChart" Type="${rel}/chart" Target="../charts/chart1.xml"/></Relationships>`))
   zip.file('ppt/media/renderer.png', png); zip.file('ppt/charts/chart1.xml', chartXml())
   const types = await zip.file('[Content_Types].xml').async('string')
   zip.file('[Content_Types].xml', types.replace('</Types>', `${types.includes('Extension="png"') ? '' : '<Default Extension="png" ContentType="image/png"/>'}<Override PartName="/ppt/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>`))
@@ -149,7 +151,8 @@ async function driver(config) {
   }
   const settle = () => evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   const click = async selector => {
-    await wait(() => evaluate(selector => { const el = document.querySelector(selector); return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.getBoundingClientRect().width > 0 }, selector), '控件可点击 ' + selector)
+    // 启动遮罩淡出期间整棵应用树仍 inert（StartupOverlay），可点击须同时等到 inert 解除，否则 elementFromPoint 命中 inert 根。
+    await wait(() => evaluate(selector => { const el = document.querySelector(selector); return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.closest('[inert]') === null && el.getBoundingClientRect().width > 0 }, selector), '控件可点击 ' + selector)
     const point = await evaluate(selector => {
       const el = document.querySelector(selector); el.scrollIntoView({ block: 'center', inline: 'nearest' })
       const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2), hit = document.elementFromPoint(x, y)
@@ -223,6 +226,9 @@ async function driver(config) {
     await import(config.main)
     win = await created; win.setSize(1500, 1000); win.show()
     win.webContents.debugger.attach('1.3')
+    // 外链媒体负对照：若渲染器重新自动请求 TargetMode=External，这里会记录到对 evil.invalid 的请求。
+    const externalRequests = []
+    win.webContents.session.webRequest.onBeforeRequest({ urls: ['https://evil.invalid/*', 'http://evil.invalid/*'] }, (details, callback) => { externalRequests.push(details.url); callback({}) })
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
     win.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push(message) })
     await wait(() => evaluate(() => !!document.querySelector('[data-home-split]') && typeof window.cogent === 'object'), '完整产品首页与preload就绪')
@@ -244,10 +250,11 @@ async function driver(config) {
     await openFile('visual.docx')
     await wait(() => evaluate(panel => {
       const root = document.querySelector(panel + ' [data-docx-document]')
-      return !!root && root.querySelectorAll('section').length === 2 && [...root.querySelectorAll('img')].every(image => image.naturalWidth > 0)
+      // 正文与文档样式都在 open Shadow DOM 内；宿主光 DOM 不得出现任何文档 <style>。
+      return !!root?.shadowRoot && root.shadowRoot.querySelectorAll('section').length === 2 && [...root.shadowRoot.querySelectorAll('img')].every(image => image.naturalWidth > 0) && root.querySelectorAll('style').length === 0
     }, panel), 'DOCX真实生成双section页面且包内图片完成解码')
     measurements.docx = await evaluate(panel => {
-      const root = document.querySelector(panel + ' [data-docx-document]'), pages = [...root.querySelectorAll('section')]
+      const root = document.querySelector(panel + ' [data-docx-document]').shadowRoot, pages = [...root.querySelectorAll('section')]
       return { pages: pages.map(page => ({ padding: page.style.paddingLeft, width: page.style.width, height: page.style.minHeight, rect: { width: page.getBoundingClientRect().width, height: page.getBoundingClientRect().height } })), headers: root.querySelectorAll('header').length, footers: root.querySelectorAll('footer').length, tables: root.querySelectorAll('table').length, images: root.querySelectorAll('img').length, text: root.textContent }
     }, panel)
     if (measurements.docx.pages[0].padding !== '36pt' || measurements.docx.pages[1].padding !== '72pt' || measurements.docx.headers !== 2 || measurements.docx.footers !== 2 || measurements.docx.tables !== 2 || measurements.docx.images !== 2 || !measurements.docx.text.includes('North')) throw new Error('DOCX分页/页边距/非文本内容不完整')
@@ -298,6 +305,10 @@ async function driver(config) {
     await wait(async () => (await canvasPixels(panel + ' [data-pptx-surface] canvas')).some(sample => sample.nonwhite > 100), 'PPTX图表Canvas有实际绘制像素')
     measurements.pptx = { pixels: await canvasPixels(panel + ' [data-pptx-surface] canvas'), shapes: await evaluate(panel => document.querySelectorAll(panel + ' [data-pptx-surface] svg path').length, panel) }
     if (!measurements.pptx.pixels.some(sample => sample.nonwhite > 100) || measurements.pptx.shapes === 0) throw new Error('PPTX图表/矢量形状没有真实绘制')
+    const external = await evaluate(panel => ({ remote: document.querySelectorAll(panel + ' [data-pptx-surface] img[src^="http"], ' + panel + ' [data-pptx-surface] image[href^="http"]').length, placeholder: [...document.querySelectorAll(panel + ' [data-pptx-surface] div')].filter(el => el.textContent.trim() === 'Image not found').length }), panel)
+    // 库在离屏测量与正式页各渲染一次，占位数量只要求至少一处；关键是没有任何 http(s) 媒体 src 与对外请求。
+    if (external.remote !== 0 || external.placeholder < 1 || externalRequests.length > 0) throw new Error('PPTX外链媒体未被占位替换或发起请求：' + JSON.stringify({ ...external, externalRequests }))
+    checks.push('PPTX TargetMode=External 图片以占位呈现，不挂外链也不发起请求')
     await snapshot('pptx-slide-one-light')
     await click(panel + ' [aria-label=下一张幻灯片]')
     await wait(() => evaluate(panel => document.querySelector(panel + ' [data-pptx-ready=true]')?.textContent.includes('Timeline') && document.querySelector(panel + ' [data-pptx-slide]')?.dataset.pptxPage === '2', panel), 'PPTX页导航进入原始第二张幻灯片')

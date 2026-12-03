@@ -1,9 +1,10 @@
-/** DOCX 以独立离屏根排版后提交；第三方解析不可取消，旧代次始终只能清理自己的 DOM。 */
+/** DOCX 以独立 Shadow DOM 根排版后提交；第三方解析不可取消，旧代次始终只能清理自己的 DOM。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { renderAsync, type Options } from 'docx-preview'
 import { Button } from '@/components/ui/button'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
+import { sanitizeDocxStyles } from './docx-style-guard'
 import { useVisualScroll } from './use-visual-scroll'
 import LegacyDocPreview from './LegacyDocPreview'
 import type { VisualPreviewProps } from './types'
@@ -52,19 +53,25 @@ function ModernDocxPreview(props: VisualPreviewProps) {
     const styles = document.createElement('div'), body = document.createElement('div')
     const className = 'cogent-docx-' + crypto.randomUUID()
     root.dataset.docxDocument = className
-    root.append(styles, body)
+    // 文档样式只作用于本树：docx-preview 把文档属性原样拼进 CSS，`}` 能逃出选择器；Shadow DOM 让逃逸出的
+    // body/:root 等规则匹配不到任何节点。用 open 模式：CSS 隔离与 closed 等价，closed 只是藏起 element.shadowRoot，
+    // 文档内容没有脚本能力，藏起来只会让产品探针与 DevTools 看不到正文。
+    const shadow = root.attachShadow({ mode: 'open' })
+    shadow.append(styles, body)
     const clear = (): void => { body.replaceChildren(); styles.replaceChildren(); root.replaceChildren(); root.remove() }
     container.replaceChildren()
     setRendered(null); setFailure(null)
     void renderAsync(requested, body, styles, { ...DOCX_OPTIONS, className }).then(() => {
       if (!current || latest.current.buffer !== requested) { clear(); return }
+      // Shadow DOM 拦不住 CSS 自己发起的请求：去掉 @import 与非 data: 的 url()，图片与嵌入字体均为 data:。
+      sanitizeDocxStyles(shadow)
       const wrapper = body.querySelector<HTMLElement>('.' + className + '-wrapper')
       if (wrapper !== null) {
         wrapper.style.padding = '0'
         wrapper.style.background = 'transparent'
         wrapper.style.width = 'max-content'
       }
-      removeLinks = installDocumentLinks(root, url => latest.current.onOpenUrl(url))
+      removeLinks = installDocumentLinks(shadow, url => latest.current.onOpenUrl(url))
       container.replaceChildren(root)
       setRendered({ buffer: requested, pages: [...body.querySelectorAll<HTMLElement>('section.' + className)] })
     }).catch((error: unknown) => {

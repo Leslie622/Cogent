@@ -104,6 +104,35 @@ function verifyPptx(ast, patched) {
   }
 }
 
+/** 外链媒体门禁：补丁把媒体协议集清空，使 TargetMode=External 的图片/音视频不解析成 src；超链接协议集不受影响。 */
+function verifyPptxExternalMedia(ast, patched) {
+  const statement = only(find(ast, node => ts.isVariableStatement(node) && node.declarationList.declarations.some(item => ts.isIdentifier(item.name) && item.name.text === 'YT')), '外链媒体协议集')
+  const declarations = statement.declarationList.declarations
+  const set = name => { const declaration = only(declarations.filter(item => ts.isIdentifier(item.name) && item.name.text === name), name); return evaluate(declaration.initializer, ast) }
+  const links = set('ZT'), media = set('YT')
+  const protocol = evaluate(namedFunction(ast, 'O$'), ast, { URL })
+  const isMedia = evaluate(namedFunction(ast, 'ns'), ast, { O$: protocol, YT: media })
+  const isLink = evaluate(namedFunction(ast, 'Oh'), ast, { O$: protocol, ZT: links })
+  if (!patched) {
+    assert.equal(isMedia('https://evil.invalid/pixel.png'), true, '未补丁的负对照应把外链图片解析成 src')
+    report.checks.push('PPTX未补丁负对照确实解析外链媒体')
+    return
+  }
+  check('PPTX外链媒体协议集为空：http/https/data 外链图片均不解析为 src', () => {
+    assert.equal(media.size, 0)
+    assert.equal(isMedia('https://evil.invalid/pixel.png'), false)
+    assert.equal(isMedia('http://127.0.0.1:1/x.png'), false)
+    assert.equal(isMedia('data:image/png;base64,AAAA'), false)
+    assert.equal(isMedia('not a url'), false)
+  })
+  check('PPTX超链接协议集保持 http/https/mailto，外链仍经 onNavigate 交宿主校验', () => {
+    assert.deepEqual([...links].sort(), ['http:', 'https:', 'mailto:'])
+    assert.equal(isLink('https://example.com/doc'), true)
+    assert.equal(isLink('javascript:alert(1)'), false)
+    assert.equal(protocol('HTTPS://Example.com'), 'https:')
+  })
+}
+
 function verifyXlsx(ast, label) {
   const grid = namedFunction(ast, 'XlsxGrid')
   check(label + ' Grid解构宿主回调且hook依赖包含回调', () => {
@@ -245,21 +274,25 @@ try {
   assert.equal(patchedFiles.length, 5)
   const pptxPath = 'node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js'
   verifyPptx(source(resolve(workspace, pptxPath)), true)
+  verifyPptxExternalMedia(source(resolve(workspace, pptxPath)), true)
   for (const [file, label] of [['index.js', 'XLSX ESM'], ['index.cjs', 'XLSX CJS']]) {
     verifyXlsx(source(resolve(workspace, 'node_modules/@extend-ai/react-xlsx/dist', file)), label)
   }
   verifyTypes()
   patchCommand(true)
-  check('两个补丁实际逆向成功且五文件均还原上游Git blob', () => {
-    for (const file of patchedFiles) assert.ok(gitBlob(readFileSync(resolve(isolated, file.path))).startsWith(file.oldBlob), file.path)
+  // npm 安装包可能是 CRLF 而补丁记录的上游 blob 为 LF（或相反）：逆向后按原文与两种换行归一化各算一次，内容必须一致。
+  const blobMatches = (bytes, blob) => [bytes, Buffer.from(bytes.toString().replaceAll('\r\n', '\n')), Buffer.from(bytes.toString().replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'))].some(candidate => gitBlob(candidate).startsWith(blob))
+  check('两个补丁实际逆向成功且五文件均还原上游Git blob（允许换行差异）', () => {
+    for (const file of patchedFiles) assert.ok(blobMatches(readFileSync(resolve(isolated, file.path)), file.oldBlob), file.path)
   })
   verifyPptx(source(resolve(isolated, pptxPath)), false)
+  verifyPptxExternalMedia(source(resolve(isolated, pptxPath)), false)
   patchCommand(false)
   check('两个补丁真实重放后五文件匹配补丁Git blob且与安装源仅允许换行差异', () => {
     for (const file of patchedFiles) {
       const replayed = readFileSync(resolve(isolated, file.path))
       const original = installed.get(file.path)
-      assert.ok(gitBlob(replayed).startsWith(file.newBlob), file.path + '重放结果必须精确匹配补丁记录')
+      assert.ok(blobMatches(replayed, file.newBlob), file.path + '重放结果必须匹配补丁记录（允许换行差异）')
       if (sha256(replayed) !== file.sha256) {
         assert.equal(original.toString().replaceAll('\r\n', '\n'), replayed.toString().replaceAll('\r\n', '\n'), file.path + '除换行外内容必须相同')
         report.installedNewlineDifferences ??= []

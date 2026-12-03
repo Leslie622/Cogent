@@ -5,6 +5,7 @@ import type { Options } from 'docx-preview'
 import DocxPreview from '@/features/home/files/visual/DocxPreview'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
+import { docxQueries, findDocxTree } from './docx-shadow'
 
 const renderer = vi.hoisted(() => ({ renderAsync: vi.fn() }))
 vi.mock('docx-preview', () => ({ renderAsync: renderer.renderAsync }))
@@ -51,7 +52,7 @@ describe('DOCX 排版代次与阅读状态', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: fonts.promise } })
     renderer.renderAsync.mockImplementation(readyText('等待字体'))
     const view = render(<DocxPreview buffer={buffer()} name="fonts.docx" tabId={prepare()} active onOpenUrl={vi.fn()} />)
-    await screen.findByText('等待字体')
+    await (await findDocxTree(view.container)).doc.findByText('等待字体')
     await waitFor(() => expect(view.container.querySelector('[data-docx-content]')).toHaveStyle({ transform: 'scale(0.5)' }))
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1000)
     await act(async () => { fonts.resolve(); await fonts.promise })
@@ -65,15 +66,15 @@ describe('DOCX 排版代次与阅读状态', () => {
     const view = render(<DocxPreview {...props} active={false} />)
     expect(renderer.renderAsync).not.toHaveBeenCalled()
     view.rerender(<DocxPreview {...props} active />)
-    await screen.findByText('首次排版')
+    await (await findDocxTree(view.container)).doc.findByText('首次排版')
     await waitFor(() => expect(view.container.querySelector('[data-docx-content]')).toHaveStyle({ transform: 'scale(0.5)' }))
-    const original = screen.getByText('首次排版')
+    const original = docxQueries(view.container).getByText('首次排版')
     view.rerender(<DocxPreview {...props} active={false} />)
     expect(observers[0].disconnect).toHaveBeenCalled()
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(824)
     view.rerender(<DocxPreview {...props} active />)
     await waitFor(() => expect(view.container.querySelector('[data-docx-content]')).toHaveStyle({ transform: 'scale(1)' }))
-    expect(screen.getByText('首次排版')).toBe(original)
+    expect(docxQueries(view.container).getByText('首次排版')).toBe(original)
     expect(renderer.renderAsync).toHaveBeenCalledTimes(1)
   })
 
@@ -91,9 +92,9 @@ describe('DOCX 排版代次与阅读状态', () => {
     await waitFor(() => expect(bodies).toHaveLength(2))
     bodies[1].textContent = '新文档'
     await act(async () => { second.resolve(); await second.promise })
-    expect(screen.getByText('新文档')).toBeInTheDocument()
+    expect(docxQueries(view.container).getByText('新文档')).toBeInTheDocument()
     await act(async () => { first.reject(new Error('旧文档解析失败')); await first.promise.catch(() => {}) })
-    expect(screen.getByText('新文档')).toBeInTheDocument()
+    expect(docxQueries(view.container).getByText('新文档')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(bodies[0].isConnected).toBe(false)
   })
@@ -107,7 +108,7 @@ describe('DOCX 排版代次与阅读状态', () => {
     view.unmount()
     body.textContent = '迟到文档'
     await act(async () => { pending.resolve(); await pending.promise })
-    expect(screen.queryByText('迟到文档')).toBeNull()
+    expect(document.querySelector('[data-docx-document]')).toBeNull()
     expect(body.isConnected).toBe(false)
     expect(body.textContent).toBe('')
   })
@@ -116,7 +117,7 @@ describe('DOCX 排版代次与阅读状态', () => {
     renderer.renderAsync.mockImplementation(readyText('阅读位置'))
     const id = prepare(), other = prepare('other.docx'), bytes = buffer(), props = { buffer: bytes, name: 'document.docx', tabId: id, onOpenUrl: vi.fn() }
     const view = render(<DocxPreview {...props} active />)
-    await screen.findByText('阅读位置')
+    await (await findDocxTree(view.container)).doc.findByText('阅读位置')
     const viewport = view.container.querySelector<HTMLElement>('[data-docx-scaled-frame]')!.parentElement!
     fireEvent.click(screen.getByRole('button', { name: '放大' }))
     expect(useFilePreviewStore.getState().views[id].zoom).toBe(0.75)
@@ -133,7 +134,7 @@ describe('DOCX 排版代次与阅读状态', () => {
     expect(useFilePreviewStore.getState().views[other]).toBeUndefined()
     view.unmount()
     const next = render(<DocxPreview {...props} active />)
-    await screen.findByText('阅读位置')
+    await (await findDocxTree(next.container)).doc.findByText('阅读位置')
     await waitFor(() => expect(next.container.querySelector('[data-docx-content]')).toHaveStyle({ transform: 'scale(0.75)' }))
     expect(next.container.querySelector('[data-docx-scaled-frame]')!.parentElement!.scrollTop).toBe(330)
   })

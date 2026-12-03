@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { pdfAssets } from './scripts/pdf-assets'
 import { previewLicenses } from './scripts/preview-licenses'
+import { rendererCsp } from './scripts/renderer-csp'
 
 /** 合并 SDK 后仍以原包定位资源，避免图片 worker、扩展别名和包元数据指向 out/。 */
 function preservePiModuleUrls(): Plugin {
@@ -127,6 +128,6 @@ export default defineConfig({
         '@shared': resolve('src/shared')
       }
     },
-    plugins: [react(), tailwindcss(), pdfAssets(), previewLicenses(), brandHtmlTitle(brandAppName)]
+    plugins: [react(), tailwindcss(), pdfAssets(), previewLicenses(), brandHtmlTitle(brandAppName), rendererCsp()]
   }
 })

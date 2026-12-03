@@ -247,7 +247,7 @@ void (async()=>{try {
  await click('图片样本'); await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'图片 Blob 预览');
  await click('PDF样本');
  await wait(()=>evaluate('(()=>{const c=document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] canvas");if(!c||!c.width)return false;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=32)if(d[i+3]>0&&d[i]<230)return true;return false})()'),'PDF.js 真实页面绘制');
- await click('Word样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-docx-document] section")'),'Word真实纸张预览');
+ await click('Word样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-docx-document]")?.shadowRoot?.querySelector("section")'),'Word真实纸张预览');
  await click('表格样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-xlsx-preview] canvas")'),'XLSX实际网格画布');
  await click('幻灯片样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-pptx-ready=true]")'),'PPTX实际幻灯片');
  await click('音频样本');await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] audio")?.readyState>=1'),'WAV 音频加载');

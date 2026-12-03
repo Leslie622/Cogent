@@ -1,7 +1,16 @@
 diff --git a/node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js b/node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js
-index ab371d1..b64c747 100644
+index ab371d1..437f25a 100644
 --- a/node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js
 +++ b/node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js
+@@ -4741,7 +4741,7 @@ function VT(e, t) {
+   let l = gt(s);
+   return l <= 0 && (l = 1), { stops: i, angle: o, width: l, colorInterpolation: "linearRGB" };
+ }
+-const ZT = /* @__PURE__ */ new Set(["http:", "https:", "mailto:"]), YT = /* @__PURE__ */ new Set(["http:", "https:"]);
++const ZT = /* @__PURE__ */ new Set(["http:", "https:", "mailto:"]), YT = /* @__PURE__ */ new Set([]); // Cogent: 外链媒体（TargetMode=External 的图片/音视频）不自动请求，只保留包内 blob；外链超链接走 onNavigate 由宿主校验
+ function O$(e) {
+   try {
+     return new URL(e).protocol.toLowerCase();
 @@ -39268,7 +39268,9 @@ function wG(e, t, r, n) {
        trigger: "item",
        formatter: (T) => {

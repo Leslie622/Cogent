@@ -25,6 +25,7 @@
   },
   "include": [
     "scripts/pdf-assets.ts",
+    "scripts/renderer-csp.ts",
     "vitest.config.ts",
     "tests/electron/**/*",
     "tests/host/**/*",
