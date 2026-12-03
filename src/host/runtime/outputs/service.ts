@@ -9,7 +9,7 @@ import type { FileService } from '../files/reader'
 import { outputReminderText } from '../prompts/reminders'
 
 type Run = { owner: object; controller: AbortController; wrote: boolean; reminded: boolean; resume: boolean; declared: boolean; phase: 'running' | 'finalizing' | 'ready' }
-type Pending = { run: Run; doc: TurnOutputs; old: TurnOutputs | undefined; release: () => void; signal: AbortSignal }
+type Pending = { run: Run; doc: TurnOutputs; old: TurnOutputs | undefined; release: () => void; signal: AbortSignal; onAbort: () => void }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const key = (sessionId: string, turnId: string) => `${sessionId}/${turnId}`
 const canonical = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path
@@ -36,7 +36,9 @@ export class OutputsService {
   constructor(hostRoot: string, private updated: (doc: TurnOutputs) => void) { this.storage = new OutputStorage(hostRoot) }
 
   begin(sessionId: string, turnId: string, owner: object, resume = false): void {
+    if (this.deleted.has(sessionId)) throw new Error('产物会话已删除')
     const id = key(sessionId, turnId)
+    this.runs.get(id)?.controller.abort()
     const run: Run = { owner, controller: new AbortController(), wrote: false, reminded: false, resume, declared: false, phase: 'running' }
     this.runs.set(id, run)
     // 继续时立即投影旧卡的“更新中”；不为从未申报的聊天制造空 manifest。
@@ -54,6 +56,7 @@ export class OutputsService {
   finishEmpty(sessionId: string, turnId: string, owner: object): boolean {
     const run = this.run(sessionId, turnId, owner)
     if (run.declared || run.resume) return false
+    run.controller.abort()
     this.runs.delete(key(sessionId, turnId))
     return true
   }
@@ -102,8 +105,16 @@ export class OutputsService {
           if (item.copy.status === 'saved') remaining -= item.size
         } catch (error) { throw new Error(`${target.path}: ${message(error)}`) }
       }
+      signal.throwIfAborted()
       const doc: TurnOutputs = { version: 1, sessionId, turnId: context.turnId, revision: (old?.revision ?? 0) + 1, state: 'running', declared: true, active: items, published: old?.published ?? [] }
-      this.pending.set(key(sessionId, callId), { run, doc, old, signal, release })
+      const pendingId = key(sessionId, callId)
+      const pending: Pending = { run, doc, old, signal, release, onAbort: () => {
+        // 只由一个 owner 收回候选；pi 的迟到 settle 不得重新提交或重复释放。
+        if (this.takePending(pendingId) === undefined) return
+        void this.discard(doc.active).finally(release)
+      } }
+      this.pending.set(pendingId, pending)
+      signal.addEventListener('abort', pending.onAbort, { once: true })
       items = []
       return doc
     } catch (error) { try { await this.discard(items) } finally { release() }; throw error }
@@ -111,9 +122,8 @@ export class OutputsService {
   /** public afterToolCall 的原扩展链已经给出最终 verdict，此处才能返回真正的成功回执。 */
   async settle(sessionId: string, callId: string, successful: boolean): Promise<TurnOutputs | undefined> {
     const pendingId = key(sessionId, callId)
-    const pending = this.pending.get(pendingId)
+    const pending = this.takePending(pendingId)
     if (pending === undefined) return undefined
-    this.pending.delete(pendingId)
     let committed = false
     try {
       if (!successful) return undefined
@@ -132,9 +142,17 @@ export class OutputsService {
       finally { pending.release() }
     }
   }
+  /** 同步交接候选所有权：settle 与取消只能有一个负责清理和释放锁。 */
+  private takePending(id: string): Pending | undefined {
+    const pending = this.pending.get(id)
+    if (pending === undefined) return undefined
+    this.pending.delete(id)
+    pending.signal.removeEventListener('abort', pending.onAbort)
+    return pending
+  }
   async finalize(sessionId: string, turnId: string, owner: object, outcome: OutputOutcome): Promise<void> {
     const run = this.run(sessionId, turnId, owner)
-    if (!run.declared && !run.resume) { this.runs.delete(key(sessionId, turnId)); return }
+    if (!run.declared && !run.resume) { run.controller.abort(); this.runs.delete(key(sessionId, turnId)); return }
     run.phase = 'finalizing'
     const release = await this.lock(key(sessionId, turnId))
     const signal = AbortSignal.any([run.controller.signal, AbortSignal.timeout(OUTPUT_LIMITS.timeout)])
@@ -289,6 +307,8 @@ export class OutputsService {
     catch (error) { process.stderr.write(`[outputs] 回收未提交暂存失败，稍后按manifest引用重试: ${message(error)}\n`) }
   }
   releaseSession(sessionId: string): Promise<void> {
+    const deleting = this.deletions.get(sessionId)
+    if (deleting !== undefined) return deleting
     // 读历史也可能修复中断manifest；删除先封住读修复入口，避免它在rm期间重建目录。
     this.deleted.add(sessionId)
     this.lifetimes.get(sessionId)?.abort()
