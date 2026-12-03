@@ -1,7 +1,7 @@
 /** 自动约束与手动意图分开；几何临时隐藏不能卸载内容或写坏会话布局。
  *  工作区宽度由 Frame 按状态内联写给各消费端（shell-panes.ts）：面板与头部区块写 width，对话留位
  *  写 padding-right（首页并排时 = 面板宽，占满或非首页为 0）。 */
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState, type ReactNode, type RefObject } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest'
 import { WorkspaceFrame } from '@/features/workspace/WorkspaceFrame'
@@ -30,7 +30,7 @@ let clientWidth: MockInstance<() => number>
 let observers: ResizeObserverCallback[]
 beforeEach(() => {
   vi.stubGlobal('cogent', { engineRequest: vi.fn(() => Promise.resolve({ plugins: [] })), onEngineEvent: vi.fn(() => () => {}) })
-  surfaceRender.mockClear()
+  surfaceRender.mockReset()
   tabsHeader = { current: null }
   observers = []
   vi.stubGlobal('ResizeObserver', class {
@@ -44,6 +44,34 @@ beforeEach(() => {
   useWorkspaceStore.getState().newTab()
 })
 afterEach(() => { cleanup(); useWorkspaceStore.getState().reset(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+it('工作区渲染失败不卸载对话，恢复出口留在原面板宿主且可重试', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  surfaceRender.mockImplementation(() => { throw new Error('查看器崩溃') })
+  render(<Subject visible><textarea aria-label="对话草稿" defaultValue="保留" /></Subject>)
+  const draft = screen.getByRole('textbox')
+  const failure = screen.getByRole('alert')
+  expect(failure).toHaveTextContent('工作区暂时无法显示')
+  expect(failure.closest('aside')?.parentElement?.tagName).toBe('MAIN')
+  expect(failure.closest('aside')).toHaveStyle({ width: '350px' })
+  surfaceRender.mockImplementation(() => {})
+  fireEvent.click(screen.getByRole('button', { name: '重试显示' }))
+  expect(screen.getByTestId('surface')).toBeInTheDocument()
+  expect(screen.getByRole('textbox')).toBe(draft)
+  expect(draft).toHaveValue('保留')
+})
+
+it('工作区占满时持续失败也能收起，恢复对话交互', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  useWorkspaceStore.getState().setLayout({ expanded: true })
+  surfaceRender.mockImplementation(() => { throw new Error('持续故障') })
+  render(<Subject visible><textarea aria-label="对话草稿" /></Subject>)
+  const chat = screen.getByRole('textbox', { hidden: true }).parentElement!
+  expect(chat).toHaveAttribute('inert')
+  fireEvent.click(screen.getByRole('button', { name: '收起工作区' }))
+  expect(chat).not.toHaveAttribute('inert')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
 
 it('收起期间内容区变宽不逐帧进状态，打开时按现量宽度', async () => {
   act(() => { useWorkspaceStore.getState().setLayout({ collapsed: true }) })

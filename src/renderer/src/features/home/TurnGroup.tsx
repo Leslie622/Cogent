@@ -301,8 +301,8 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
   // 压缩不是 run，且它是用户的显式动作、要直接可见。组内可带 L1 prune
   // 副行（completed 手术一起插入）；其余项走 ProcessItem 兜底（无 user
   // 兜底组以 bar 开头的旧转录边角）
-  const first = items[0]
-  if (turn.user === undefined && first.type === undefined && first.role === 'compaction') {
+  const first = items.at(0)
+  if (turn.user === undefined && first !== undefined && first.type === undefined && first.role === 'compaction') {
     return (
       <div className="flex flex-col gap-2">
         {items.map((item) => (

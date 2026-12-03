@@ -48,6 +48,7 @@ import { FileImage } from '@/features/home/files/FileImage'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { ExternalLink, Globe } from 'lucide-react'
+import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErrorBoundary'
 
 const plugins = { code, cjk }
 /** 原生完整安全管线后追加可信提示块适配；静态路径不经过 BlockComponent。 */
@@ -133,7 +134,16 @@ const components: Components = {
 
 /** streaming只表示业务仍在输出；终态的既有Block树短暂保留到真实过渡结束，再恢复原生static语义。
  * 字号/行高由主题基础样式消费，收尾设计见docs/技术笔记/流式呈现动效.md。 */
-export function Markdown({ content, streaming = false, documentPlugins }: { content: string; streaming?: boolean; documentPlugins?: ComponentProps<typeof Streamdown>['plugins'] }) {
+interface MarkdownProps { content: string; streaming?: boolean; documentPlugins?: ComponentProps<typeof Streamdown>['plugins'] }
+
+export function Markdown(props: MarkdownProps) {
+  return <RenderErrorBoundary label="正文" resetKey={props.content} fallback={(retry) => <>
+    <RenderErrorFallback label="正文" onRetry={retry} />
+    <pre className="whitespace-pre-wrap break-words text-sm">{props.content}</pre>
+  </>}><MarkdownContent {...props} /></RenderErrorBoundary>
+}
+
+function MarkdownContent({ content, streaming = false, documentPlugins }: MarkdownProps) {
   const activePlugins = useMemo(() => documentPlugins === undefined ? plugins : { ...plugins, ...documentPlugins }, [documentPlugins])
   const fileScope = useContext(FileLinkContext)
   const fileLinks = useMemo(() => fileLinksPlugin(fileScope?.refs), [fileScope?.refs])

@@ -14,6 +14,7 @@ import { bindEngineEvents, useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import { AppShell } from '@/features/shell/AppShell'
 import { CloseAskDialog } from '@/features/shell/CloseAskDialog'
+import { RootErrorBoundary } from '@/components/RenderErrorBoundary'
 
 /** 引擎链路失败横幅：engine / chat / project store 任一初载失败即出（同源：引擎不可用） */
 function EngineFailureBanner() {
@@ -68,6 +69,7 @@ function EngineFailureBanner() {
 
 export default function App() {
   const [startupPending, setStartupPending] = useState(true)
+  const [presentationFailed, setPresentationFailed] = useState(false)
   // 滚动条「不滚动即隐藏」的全局行为，挂载一次（样式侧见 globals.css）
   useScrollbarAutoHide()
   // 会话错误 toast（对话区错误条退役，2026-11-20）：监听活动会话 lastError
@@ -92,15 +94,19 @@ export default function App() {
     }
   }, [])
 
-  return (
-    <StartupOverlay loading={startupPending}>
+  const presentation = <>
       <AppShell />
       <EngineFailureBanner />
-      {/* 「关闭窗口时」询问（ask 档）：main close 拦截器点火，全局挂一份 */}
-      <CloseAskDialog />
       {/* 全局 toast 出口（sonner）：错误通知等，任意页面可见；
           顶部居中（2026-11-20 用户定调，跟 shadcn 文档 demo） */}
       <Toaster position="top-center" />
-    </StartupOverlay>
-  )
+    </>
+  return <>
+    {/* 事件/初始化 owner 留在边界外；显示失败期间继续消费真实终态，重试不重发任务或初载。 */}
+    <RootErrorBoundary onCaught={() => setPresentationFailed(true)}>
+      {presentationFailed ? presentation : <StartupOverlay loading={startupPending}>{presentation}</StartupOverlay>}
+    </RootErrorBoundary>
+    {/* 关窗订阅独立于显示树，根错误期间仍可裁决 main 的 asking 状态。 */}
+    <CloseAskDialog />
+  </>
 }

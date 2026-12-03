@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { File, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { projectFileRoots, type FileViewRoot } from '@shared/file-views'
 import { Button } from '@/components/ui/button'
+import { RenderErrorBoundary } from '@/components/RenderErrorBoundary'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty'
 import { Hint } from '@/components/Hint'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
@@ -111,11 +112,15 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
     </BreadcrumbList>
   </Breadcrumb>
   return <div data-file-workspace className="flex h-full min-h-0 min-w-0 flex-col" hidden={!active} inert={!active} style={{ display: active ? 'flex' : 'none' }}>
-    <FileToolbar key={file === undefined ? 'files' : file.id + ':' + preview?.generation} tabId={file?.id ?? null} active={active} leading={toggle} label={breadcrumb} onChooseFile={owner === null ? undefined : () => void chooseFile()} choosingFile={snapshot?.opening} />
+    <RenderErrorBoundary label="文件工具栏" resetKey={file === undefined ? 'files' : file.id + ':' + preview?.generation}>
+      <FileToolbar key={file === undefined ? 'files' : file.id + ':' + preview?.generation} tabId={file?.id ?? null} active={active} leading={toggle} label={breadcrumb} onChooseFile={owner === null ? undefined : () => void chooseFile()} choosingFile={snapshot?.opening} />
+    </RenderErrorBoundary>
     <div ref={bodyRef} data-file-workspace-body className="flex min-h-0 min-w-0 flex-1">
       <div ref={sidebarRef} data-file-sidebar data-file-workspace-sidebar hidden={!treeOpen} inert={!treeOpen} className="shrink-0 overflow-hidden" style={{ display: treeOpen ? 'block' : 'none', width: effectiveSidebarWidth }}>
-        {hasScopeFiles && <FileNavigator key={scopeId} scopeId={scopeId} projectId={projectId} sessionId={sessionId} grantIds={grantIds} active={active} title={projectName} selectedPath={path} onContextChange={onContextChange}
-          onOpen={(contextId, path) => { void useFilePreviewStore.getState().navigate(activeTabId!, { contextId, refs: [], workspaceScopeId: scopeId }, path) }} />}
+        {hasScopeFiles && <RenderErrorBoundary label="文件目录" resetKey={scopeId}>
+          <FileNavigator key={scopeId} scopeId={scopeId} projectId={projectId} sessionId={sessionId} grantIds={grantIds} active={active} title={projectName} selectedPath={path} onContextChange={onContextChange}
+            onOpen={(contextId, path) => { void useFilePreviewStore.getState().navigate(activeTabId!, { contextId, refs: [], workspaceScopeId: scopeId }, path) }} />
+        </RenderErrorBoundary>}
       </div>
       {treeOpen && (
         <SidebarResizeHandle
@@ -141,7 +146,10 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
         {tabs.map(tab => {
           const visible = active && tab.scopeId === scopeId && tab.id === activeTabId
           return <section key={tab.id} id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!visible} inert={!visible} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0 min-w-0" style={{ display: visible ? 'block' : 'none' }}>
-            {tab.kind === 'file' ? <FilePanel tabId={tab.id} active={visible} showHeader={false} /> : <Empty className="h-full p-4"><EmptyHeader><EmptyMedia variant="icon"><File aria-hidden="true" /></EmptyMedia><EmptyDescription>选择文件以预览</EmptyDescription></EmptyHeader></Empty>}
+            {/* 边界归单个文件，不随显隐重建，避免一个解析器错误卸载所有健康预览。 */}
+            <RenderErrorBoundary label="文件预览" resetKey={tab.kind === 'file' ? tab.navigation : tab.id}>
+              {tab.kind === 'file' ? <FilePanel tabId={tab.id} active={visible} showHeader={false} /> : <Empty className="h-full p-4"><EmptyHeader><EmptyMedia variant="icon"><File aria-hidden="true" /></EmptyMedia><EmptyDescription>选择文件以预览</EmptyDescription></EmptyHeader></Empty>}
+            </RenderErrorBoundary>
           </section>
         })}
       </div>

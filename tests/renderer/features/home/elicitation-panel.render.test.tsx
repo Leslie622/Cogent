@@ -69,6 +69,16 @@ it('URL模式经特权浏览器接口打开，并只传用户选择的完成动�
   await waitFor(() => expect(respond).toHaveBeenCalledWith({ requestId: 'url-one', action: 'accept' }))
 })
 
+it.each(['not a url', 'javascript:alert(1)', 'file:///C:/private', 'https://user:password@example.com/'])('URL模式拒绝不安全目标 %s，面板可取消且不使页面崩溃', async (url) => {
+  mount({ requestId: 'url-invalid', sessionId: 'one', server: 'docs', message: '完成网站授权', mode: 'url', url, elicitationId: 'server-id' })
+  expect(screen.getByRole('alert')).toHaveTextContent('地址无效')
+  expect(screen.getByRole('button', { name: '在浏览器打开' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '我已完成' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  await waitFor(() => expect(respond).toHaveBeenCalledWith({ requestId: 'url-invalid', action: 'cancel' }))
+  expect(openUrl).not.toHaveBeenCalled()
+})
+
 it('旧会话resolved只移除旧请求，当前会话的表单与输入保留', () => {
   mount()
   act(() => {

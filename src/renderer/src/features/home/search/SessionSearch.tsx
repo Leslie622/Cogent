@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { SessionSearchDialog } from './SessionSearchDialog'
 import { useSearchStore } from '@/stores/search'
+import { DialogErrorBoundary } from '@/components/DialogErrorBoundary'
 
 export function SessionSearch() {
   const open = useSearchStore((state) => state.open)
@@ -21,5 +22,5 @@ export function SessionSearch() {
   }, [setOpen])
 
   if (!mounted) return null
-  return <SessionSearchDialog />
+  return <DialogErrorBoundary label="搜索" open={open} onClose={() => setOpen(false)}><SessionSearchDialog /></DialogErrorBoundary>
 }

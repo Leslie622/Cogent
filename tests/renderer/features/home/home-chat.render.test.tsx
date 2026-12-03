@@ -118,6 +118,24 @@ function overflowWorkingLine(container: HTMLElement) {
   return { source }
 }
 
+describe('HomeChat 挂起交互终态恢复', () => {
+  it.each(['completed', 'aborted', 'error'] as const)('%s 后解除提问/计划面板对输入框的占用', (outcome) => {
+    useChatStore.setState(state => ({ bySession: { ...state.bySession, [SID]: {
+      ...state.bySession[SID]!,
+      pendingQuestions: [{ requestId: 'question', questions: [{ question: '继续吗', options: [{ label: '继续' }] }] }],
+      pendingPlans: [{ requestId: 'plan', plan: '执行计划' }],
+      runtime: { ...state.bySession[SID]!.runtime, runId: 'pending-run' }
+    } } }))
+    render(<HomeChat />)
+    expect(screen.queryByRole('textbox', { name: '聊天输入框' })).toBeNull()
+    act(() => {
+      if (outcome === 'completed') emit({ method: 'run.completed', params: { sessionId: SID, runId: 'pending-run', messages: [] } })
+      else emit({ method: 'run.failed', params: { sessionId: SID, runId: 'pending-run', reason: outcome, message: '结束', messages: [] } })
+    })
+    expect(screen.getByRole('textbox', { name: '聊天输入框' })).toBeInTheDocument()
+  })
+})
+
 describe('HomeChat 流内 live 工作状态', () => {
   it('短内容的工作状态在正文末尾保留唯一可访问源，不装配 root sibling', () => {
     const { container } = render(<HomeChat />)

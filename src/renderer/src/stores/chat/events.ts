@@ -407,6 +407,8 @@ export function bindEngineEvents(): () => void {
                 // 面板兜底清空（常态路径裁决时已收；防御 run 终态与裁决竞态的残留）
                 pendingApprovals: [],
                 pendingElicitations: [],
+                pendingQuestions: [],
+                pendingPlans: [],
                 runtime: {
                   ...bucket.runtime,
                   running: false,
@@ -459,7 +461,10 @@ export function bindEngineEvents(): () => void {
           }
           const failedBase: SessionBucket = {
             ...reset,
+            pendingApprovals: [],
             pendingElicitations: [],
+            pendingQuestions: [],
+            pendingPlans: [],
             runtime: resetRuntime,
             turnOutcomes: recordTurnOutcome(reset, wasStopped ? 'stopped' : 'failed')
           }

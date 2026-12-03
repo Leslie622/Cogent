@@ -4,6 +4,7 @@ import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { RenderErrorBoundary } from "@/components/RenderErrorBoundary"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -80,7 +81,7 @@ function DialogContent({
         )}
         {...props}
       >
-        {children}
+        <RenderErrorBoundary label="弹窗内容">{children}</RenderErrorBoundary>
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"

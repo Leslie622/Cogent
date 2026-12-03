@@ -9,13 +9,25 @@ import { unwrapIpcError } from '@/lib/ipc'
 import type { McpElicitationRequest } from '@/env.d'
 const fieldText = (value: unknown): string => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
 
+/** 服务端提供的跳转地址先收窄，非法输入仍保留取消/拒绝出口。 */
+function parseTarget(value: string): URL | undefined {
+  try {
+    const target = new URL(value)
+    if ((target.protocol === 'https:' || target.protocol === 'http:') && !target.username && !target.password) return target
+  } catch { /* 非法外部地址显示局部错误，不使整个会话卸载。 */ }
+  return undefined
+}
+
 function ElicitationForm({ request }: { request: McpElicitationRequest }) {
   const fields = request.mode === 'form' ? (request.requestedSchema.properties ?? {}) as Record<string, Record<string, unknown>> : {}
   const required = request.mode === 'form' && Array.isArray(request.requestedSchema.required) ? request.requestedSchema.required as string[] : []
   const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(Object.entries(fields).filter(([, field]) => field.default !== undefined || field.type === 'boolean').map(([name, field]) => [name, field.default ?? false])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const target = request.mode === 'url' ? parseTarget(request.url) : undefined
+  const invalidTarget = request.mode === 'url' && target === undefined
   const respond = async (action: 'accept' | 'decline' | 'cancel') => {
+    if (action === 'accept' && invalidTarget) return
     setBusy(true); setError(undefined)
     try {
       await window.cogent.mcp.elicitationRespond({ requestId: request.requestId, action,
@@ -27,9 +39,10 @@ function ElicitationForm({ request }: { request: McpElicitationRequest }) {
     <div className="text-xs text-muted-foreground">{request.server} 请求补充信息</div>
     <div className="whitespace-pre-wrap text-sm">{request.message}</div>
     {request.mode === 'url' ? <div className="flex flex-col gap-2 text-sm">
-      <div className="break-all">{new URL(request.url).hostname}</div>
+      <div className="break-all">{target?.hostname}</div>
+      {invalidTarget && <p role="alert" className="text-sm text-destructive">网站地址无效，请取消或拒绝此次请求。</p>}
       <p className="text-xs text-muted-foreground">请核对目标网站后继续。只在该网站输入所需信息。</p>
-      <Button type="button" variant="outline" onClick={() => { void window.cogent.mcp.openUrl(request.url).catch((failure) => setError(unwrapIpcError(failure))) }}>在浏览器打开</Button>
+      <Button type="button" variant="outline" disabled={invalidTarget || busy} onClick={() => { if (target !== undefined) void window.cogent.mcp.openUrl(target.href).catch((failure) => setError(unwrapIpcError(failure))) }}>在浏览器打开</Button>
     </div> : Object.entries(fields).map(([name, field], index) => {
       const label = typeof field.title === 'string' ? field.title : name
       const choices = Array.isArray(field.enum) ? field.enum : undefined
@@ -49,7 +62,7 @@ function ElicitationForm({ request }: { request: McpElicitationRequest }) {
     <div className="flex flex-wrap justify-end gap-2">
       <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { void respond('cancel') }}>取消</Button>
       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void respond('decline') }}>拒绝</Button>
-      <Button type="submit" size="sm" disabled={busy}>{request.mode === 'url' ? '我已完成' : '提交'}</Button>
+      <Button type="submit" size="sm" disabled={busy || invalidTarget}>{request.mode === 'url' ? '我已完成' : '提交'}</Button>
     </div>
   </form>
 }

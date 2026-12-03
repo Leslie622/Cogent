@@ -17,6 +17,7 @@ import { SIDEBAR_PANE, writeShellPane } from '@/features/shell/shell-panes'
 import { HomeSidebar } from '@/features/home/HomeSidebar'
 import { HomeMain } from '@/features/home/HomeMain'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
+import { DialogErrorBoundary } from '@/components/DialogErrorBoundary'
 
 import {
   SIDEBAR_WIDTH_MAX,
@@ -70,7 +71,7 @@ export function AppShell() {
   return (
     <div className="shell-panes chrome-surface flex h-dvh flex-col text-sidebar-foreground">
       <SessionSearch />
-      {settingsMounted && <SettingsDialog open={settingsOpen} onClose={() => setView('home')} />}
+      {settingsMounted && <DialogErrorBoundary label="设置" open={settingsOpen} onClose={() => setView('home')}><SettingsDialog open={settingsOpen} onClose={() => setView('home')} /></DialogErrorBoundary>}
       <AppHeader view={contentView} sidebarCollapsed={sidebarCollapsed} sidebarToggleDisabled={sidebarAutoCollapsed} onToggleSidebar={sidebar.toggle} tabsHeaderRef={tabsHeader} />
       <div className="flex min-h-0 flex-1">
         {/* 应用侧栏：上/下两组路由钮（chrome 底色与 header 融合） */}

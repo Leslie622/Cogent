@@ -7,6 +7,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErrorBoundary'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { useWorkspaceStore, EMPTY_WORKSPACE, type WorkspaceTab } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
@@ -70,6 +71,7 @@ function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 's
   const [visited, setVisited] = useState(active)
   useEffect(() => { if (active) setVisited(true) }, [active])
   return <section id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!active} inert={!active} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0" style={{ display: active ? 'block' : 'none' }}>
+    <RenderErrorBoundary label="标签内容" resetKey={tab.id}>
     {(active || visited) && (
       tab.kind === 'start'
         ? (active ? <WorkspaceLauncher /> : null)
@@ -79,6 +81,7 @@ function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 's
           ? <DiffPreview tab={tab} active={active} />
           : <BrowserOwnedPane tab={tab} active={active} />
     )}
+    </RenderErrorBoundary>
   </section>
 }
 export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, visible, tabsHeader, chat, workspaceHost }: {
@@ -209,6 +212,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
   const show = visible && (isOpen || present)
   const activeTab = scope.tabs.find(tab => tab.id === scope.activeId)
+  const fileVisible = show && (activeTab?.kind === 'file' || activeTab?.kind === 'files')
   return <>
     {/* 标签头进应用头部的标签页区块；寿命随 show —— 收起动画播完才卸载，与面板同步消失。
         占满时对话头让位，「占满 / 收起」开关回到标签头右端 */}
@@ -241,8 +245,11 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     {error !== null && <div role="alert" className="flex items-center gap-2 border-b border-border p-2 text-xs"><span className="min-w-0 flex-1 break-words">{error}</span><Button variant="ghost" size="xs" onClick={() => setError(null)}>关闭</Button></div>}
     <div className="min-h-0 flex-1 overflow-hidden">
       <WorkspaceAnimatingContext.Provider value={animating}>
-        <FileWorkspacePane tabs={all.filter(tab => tab.kind === 'file' || tab.kind === 'files')} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={show && (activeTab?.kind === 'file' || activeTab?.kind === 'files')} activeTabId={scope.activeId}
+        {/* 文件工作面自身失败也只替换该区域；其他作用域的网页/MCP实例继续保活。 */}
+        <RenderErrorBoundary label="文件工作区" resetKey={scopeId} fallback={(retry) => fileVisible ? <RenderErrorFallback label="文件工作区" onRetry={retry} /> : null}>
+        <FileWorkspacePane tabs={all.filter(tab => tab.kind === 'file' || tab.kind === 'files')} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={fileVisible} activeTabId={scope.activeId}
           onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
+        </RenderErrorBoundary>
       </WorkspaceAnimatingContext.Provider>
       {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && held[tab.id] === undefined} />)}
     </div>

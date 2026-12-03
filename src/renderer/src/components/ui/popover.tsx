@@ -2,6 +2,7 @@
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
+import { RenderErrorBoundary } from "@/components/RenderErrorBoundary"
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
@@ -18,6 +19,7 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   variant = "default",
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   { variant?: "default" | "color-picker" } & Pick<
@@ -42,7 +44,9 @@ function PopoverContent({
             className
           )}
           {...props}
-        />
+        >
+          <RenderErrorBoundary label="浮层内容">{children}</RenderErrorBoundary>
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   )

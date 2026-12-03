@@ -71,6 +71,33 @@ const assistantMsg = (content: string, at: number): ChatMessage => ({ id: `a-${c
 
 bindEngineEvents()
 
+describe('回合终态释放全部挂起交互', () => {
+  it.each(['completed', 'aborted', 'error'] as const)('%s 清理当前回合四类面板，保留其他会话', (outcome) => {
+    seedMessages([userMsg('问题', 100)])
+    const pending = {
+      pendingQuestions: [{ requestId: 'question', questions: [{ question: '继续吗', options: [{ label: '继续' }] }] }],
+      pendingPlans: [{ requestId: 'plan', plan: '实施步骤' }]
+    }
+    useChatStore.setState((state) => ({ bySession: {
+      ...state.bySession,
+      [SID]: { ...state.bySession[SID]!, ...pending, runtime: { ...state.bySession[SID]!.runtime, running: true, runId: 'current' } },
+      other: { ...emptyBucket(), ...pending }
+    } }))
+    // 旧回合的迟到终态不能关闭当前面板。
+    emit({ method: 'run.completed', params: { sessionId: SID, runId: 'previous', messages: [] } })
+    expect(useChatStore.getState().bySession[SID]!.pendingQuestions).toHaveLength(1)
+    if (outcome === 'completed') emit({ method: 'run.completed', params: { sessionId: SID, runId: 'current', messages: [] } })
+    else emit({ method: 'run.failed', params: { sessionId: SID, runId: 'current', reason: outcome, message: '结束', messages: [] } })
+    const bucket = useChatStore.getState().bySession[SID]!
+    expect(bucket.runtime.running).toBe(false)
+    expect(bucket.pendingApprovals).toEqual([])
+    expect(bucket.pendingElicitations).toEqual([])
+    expect(bucket.pendingQuestions).toEqual([])
+    expect(bucket.pendingPlans).toEqual([])
+    expect(useChatStore.getState().bySession.other).toMatchObject(pending)
+  })
+})
+
 describe('外部运行与历史水合', () => {
   it('外部项目换根/移除事件更新本地项目，文件工作面可按新根重新建立上下文', () => {
     const project = { id: 'external-project', name: '原项目', cwds: ['C:/A'], createdAt: 1 }

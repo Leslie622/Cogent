@@ -5,6 +5,7 @@ import { ConsoleApp } from './features/console/ConsoleApp'
 import { EmbeddedDemo } from './features/embedded/EmbeddedDemo'
 import { bindAppearanceDom } from './lib/appearance-dom'
 import { startScrollFadeEdges } from './lib/scroll-fade'
+import { RootErrorBoundary } from './components/RenderErrorBoundary'
 import './globals.css'
 
 // 窗口分流：控制台/内嵌 demo 是独立 BrowserWindow（ipc/console.ts、ipc/embedded.ts），
@@ -21,7 +22,9 @@ if (import.meta.hot) import.meta.hot.dispose(stopScrollFade)
 const mount = () => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      {hash === '#console' ? <ConsoleApp /> : hash === '#embedded' ? <EmbeddedDemo /> : <App />}
+      {hash === '#console' || hash === '#embedded'
+        ? <RootErrorBoundary>{hash === '#console' ? <ConsoleApp /> : <EmbeddedDemo />}</RootErrorBoundary>
+        : <App />}
     </StrictMode>
   )
 }

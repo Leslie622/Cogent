@@ -84,6 +84,12 @@ describe('TurnGroup 压缩条两形（保留式，两轮修订）', () => {
 })
 
 describe('TurnGroup 零内容组', () => {
+  it('没有用户与工作项的已完成空组不渲染，且不影响相邻回合', () => {
+    const { container } = render(<><TurnGroup turn={{ items: [] }} phase="done" /><TurnGroup turn={{ user: userMsg('next'), items: [] }} phase="done" /></>)
+    expect(screen.getByTestId('msg-next')).toBeInTheDocument()
+    expect(container.children).toHaveLength(1)
+    expect(screen.queryByText(/用时|出错了/)).not.toBeInTheDocument()
+  })
   it('live停止后详情默认收起，半截终答仍常驻且可继续展开过程', () => {
     const partial = { ...assistantMsg('streaming'), content: '保留的半截终答' }
     const turn: ChatTurn = { user: userMsg('u1'), items: [assistantMsg('middle'), partial] }

@@ -12,7 +12,18 @@ import { usePluginStore } from '@/stores/plugins'
 import { useProjectStore } from '@/stores/project'
 import { workspaceWidth } from './layout'
 import { WorkspaceSurface } from './WorkspaceSurface'
-import { WORKSPACE_PANE, writeShellPane } from '@/features/shell/shell-panes'
+import { WORKSPACE_PANE, writeShellPane, useShellPane } from '@/features/shell/shell-panes'
+import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErrorBoundary'
+import { createPortal } from 'react-dom'
+import { Button } from '@/components/ui/button'
+
+function WorkspaceFailure({ host, visible, onRetry }: { host: HTMLElement; visible: boolean; onRetry: () => void }) {
+  useShellPane(WORKSPACE_PANE)
+  return createPortal(<aside data-shell-pane={WORKSPACE_PANE} hidden={!visible} className="shell-pane-width absolute inset-y-0 right-0 z-20 overflow-auto border-l border-border bg-background">
+    <RenderErrorFallback label="工作区" onRetry={onRetry} />
+    <Button type="button" className="mx-4" variant="ghost" size="sm" onClick={() => useWorkspaceStore.getState().setLayout({ expanded: false, collapsed: true })}>收起工作区</Button>
+  </aside>, host)
+}
 
 export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, workspaceHost, children }: {
   visible: boolean
@@ -96,7 +107,9 @@ export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, wor
   return <div ref={ref} data-workspace-frame className="relative h-full min-w-0 overflow-hidden">
     <div ref={chat} data-workspace-chat className="shell-pane-inset h-full min-w-0" inert={expanded}>{children}</div>
     {surfaceMounted && workspaceHost !== null && (
-      <WorkspaceSurface contentWidth={width} visible={visible} tabsHeader={tabsHeader} chat={chat} workspaceHost={workspaceHost} />
+      <RenderErrorBoundary label="工作区" resetKey={scopeId} fallback={(retry) => <WorkspaceFailure host={workspaceHost} visible={visible && !collapsed} onRetry={retry} />}>
+        <WorkspaceSurface contentWidth={width} visible={visible} tabsHeader={tabsHeader} chat={chat} workspaceHost={workspaceHost} />
+      </RenderErrorBoundary>
     )}
   </div>
 }
