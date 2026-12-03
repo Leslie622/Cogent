@@ -84,7 +84,7 @@ describe('产物申报与交付版本', () => {
     const controller = new AbortController()
     await f.service.stage('s1', f.context, f.owner, 'abort', [{ path: 'C.txt' }], controller.signal)
     controller.abort()
-    expect(await f.service.settle('s1', 'abort', true)).toBeUndefined()
+    await expect(f.service.settle('s1', 'abort', true)).rejects.toThrow('已取消')
     expect((await f.service.get('s1'))[0].active[0].name).toBe('B.txt')
   })
   it('两次并行声明按进入顺序提交，不按复制完成时间抢写', async () => {
@@ -212,7 +212,7 @@ describe('产物申报与交付版本', () => {
     const deletion = f.service.releaseSession('s1')
     void deletion.then(removed)
     expect(f.service.releaseSession('s1')).toBe(deletion)
-    expect(await f.service.settle('s1', 'staged', true)).toBeUndefined()
+    await expect(f.service.settle('s1', 'staged', true)).rejects.toThrow('已取消')
     expect(removed).not.toHaveBeenCalled()
     resume()
     await deletion
@@ -230,7 +230,7 @@ describe('产物申报与交付版本', () => {
     const next = f.service.stage('s1', f.context, f.owner, 'later', [{ path: '甲 #%.txt' }])
     controller.abort()
     await next
-    expect(await f.service.settle('s1', 'cancelled', true)).toBeUndefined()
+    await expect(f.service.settle('s1', 'cancelled', true)).rejects.toThrow('已取消')
     const committed = (await f.service.settle('s1', 'later', true))!
     expect(committed.revision).toBe(old.revision + 1)
     expect(committed.active[0].name).toBe('甲 #%.txt')
@@ -241,7 +241,7 @@ describe('产物申报与交付版本', () => {
     const candidate = await f.service.stage('s1', f.context, f.owner, 'staged', [{ path: 'B.txt' }])
     f.service.dispose()
     await f.service.drain()
-    expect(await f.service.settle('s1', 'staged', true)).toBeUndefined()
+    await expect(f.service.settle('s1', 'staged', true)).rejects.toThrow('已取消')
     expect(await f.service.storage.list('s1')).toEqual([])
     await expect(f.service.storage.verify(candidate.active[0])).rejects.toThrow()
   })
@@ -252,7 +252,7 @@ describe('产物申报与交付版本', () => {
     spy.mockRestore()
     timeout.abort(new DOMException('测试期限已到', 'TimeoutError'))
     await f.service.drain()
-    expect(await f.service.settle('s1', 'timeout', true)).toBeUndefined()
+    await expect(f.service.settle('s1', 'timeout', true)).rejects.toThrow('已取消')
     await expect(f.service.storage.verify(candidate.active[0])).rejects.toThrow()
     await f.report([{ path: 'C.txt' }])
     expect((await f.service.get('s1'))[0].active[0].name).toBe('C.txt')

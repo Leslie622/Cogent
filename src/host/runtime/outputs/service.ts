@@ -123,7 +123,10 @@ export class OutputsService {
   async settle(sessionId: string, callId: string, successful: boolean): Promise<TurnOutputs | undefined> {
     const pendingId = key(sessionId, callId)
     const pending = this.takePending(pendingId)
-    if (pending === undefined) return undefined
+    if (pending === undefined) {
+      if (successful) throw new Error('产物候选不存在或已取消，未提交本次声明')
+      return undefined
+    }
     let committed = false
     try {
       if (!successful) return undefined
