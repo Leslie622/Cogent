@@ -5,6 +5,7 @@
  *
  * 安全边界（对标 reference/Pi-meme discovery.ts）：
  * - 仅接受 http/https 且不含凭据、查询串、fragment 的 URL；
+ * - 库存 Key 仅发送到该供应商已配置的同源端点；临时 Key 由调用方显式提供；
  * - 强制 redirect: 'error'，防止 HTTP 重定向把鉴权头带给第三方地址；
  * - 15 秒超时与 20 页游标上限防无限分页挂起。
  */
@@ -12,6 +13,9 @@ import type { DiscoveredModel, ModelsDiscoverParams, ThinkingLevelMap, ThinkingL
 
 const DISCOVERY_TIMEOUT_MS = 15_000
 const MAX_PAGES = 20
+/** 凭据和授权端点由 Host 同时解析，不能从请求 URL 反推库存 Key 的可发送范围。 */
+interface StoredDiscoveryCredential { apiKey: string; baseUrl: string }
+
 const VALID_THINKING_KEYS: ReadonlySet<ThinkingLevelWithOff> = new Set([
   'off',
   'minimal',
@@ -111,19 +115,23 @@ function parseDiscoveredEntry(raw: unknown): DiscoveredModel | undefined {
 
 export async function discoverEndpointModels(
   params: ModelsDiscoverParams,
-  resolveStoredKey: (providerId: string) => string | undefined,
+  resolveStoredCredential: (providerId: string) => StoredDiscoveryCredential | undefined,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = DISCOVERY_TIMEOUT_MS
 ): Promise<{ models: DiscoveredModel[] }> {
   const url = parseEndpointUrl(params.baseUrl)
   const apiFormat = params.apiFormat ?? 'openai-completions'
-  const suppliedKey = params.apiKey?.trim()
-  const key =
-    suppliedKey && suppliedKey.length > 0
-      ? suppliedKey
-      : params.providerId
-        ? resolveStoredKey(params.providerId)?.trim()
-        : undefined
+  let key = params.apiKey?.trim()
+  if (!key && params.providerId) {
+    const stored = resolveStoredCredential(params.providerId)
+    if (stored !== undefined && stored.apiKey.trim().length > 0) {
+      const configuredUrl = parseEndpointUrl(stored.baseUrl)
+      if (url.origin !== configuredUrl.origin) {
+        throw new Error('已保存密钥只能用于供应商已配置的同源端点；测试其他端点请显式提供临时 API Key')
+      }
+      key = stored.apiKey.trim()
+    }
+  }
 
   const headers = new Headers({ accept: 'application/json' })
   if (apiFormat === 'anthropic-messages') {

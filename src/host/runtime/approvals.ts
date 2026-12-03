@@ -21,6 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ToolKind } from '../../protocol'
+import { approvalRootIdentity, normalizeApprovalPath } from './write-boundary'
 
 /** 盘上文档格式版本（字段演进据此迁移，同 sessions/projects 的 version 手法） */
 const RULES_FILE_VERSION = 1
@@ -105,15 +106,23 @@ export class ApprovalRegistry {
    * 语义在引擎侧自洽（协议直达也放不进来）。
    */
   allows(roots: string[], kind: ToolKind): boolean {
-    return this.rules.some((rule) => rule.kind === kind && roots.some((r) => rule.roots.includes(r)))
+    const current = roots.map(approvalRootIdentity).filter((root) => root !== undefined)
+    // 旧规则绑定保存时的位置，不能对其重新 realpath 而把旧许可转授给链接的新目标。
+    return this.rules.some((rule) => rule.kind === kind && rule.roots.some((root) => {
+      const saved = normalizeApprovalPath(root)
+      return saved !== undefined && current.includes(saved)
+    }))
   }
 
   /** 落规则（幂等：同 kind 且 roots 集合相同不重复落 —— 重复点「始终允许」无副作用） */
   add(roots: string[], kind: ToolKind): void {
+    const canonical = roots.map(approvalRootIdentity)
+    if (canonical.length === 0 || canonical.some((root) => root === undefined)) throw new Error('无法保存工作区规则：目录不存在或真实路径无法核验')
+    const locations = [...new Set(canonical.filter((root) => root !== undefined))]
     const sameSet = (a: string[], b: string[]): boolean =>
       a.length === b.length && a.every((r) => b.includes(r))
-    if (this.rules.some((rule) => rule.kind === kind && sameSet(rule.roots, roots))) return
-    const rules = [...this.rules, { roots: [...roots], kind, createdAt: Date.now() }]
+    if (this.rules.some((rule) => rule.kind === kind && sameSet(rule.roots.map(normalizeApprovalPath).filter((root) => root !== undefined), locations))) return
+    const rules = [...this.rules, { roots: locations, kind, createdAt: Date.now() }]
     this.persist(rules)
     this.rules = rules
   }

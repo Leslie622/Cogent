@@ -1,0 +1,155 @@
+/** 真实目录链接驱动公开审批桥；等待用户裁决期间换根/换目标不能把许可转给新位置。 */
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createWriteTool, ModelRuntime, type AgentSession } from '@earendil-works/pi-coding-agent'
+import type { PermissionMode, ProtocolEvents } from '../../../src/protocol'
+import { createPiSession, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
+import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
+import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
+import { CredentialRegistry } from '../../../src/host/runtime/credentials'
+import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { ProjectRegistry } from '../../../src/host/runtime/project'
+import { SessionManager } from '../../../src/host/runtime/session'
+import { SkillStore } from '../../../src/host/runtime/skill-store'
+
+vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
+  createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
+}))
+
+let root: string, workspace: string, outside: string
+let manager: SessionManager, registry: ApprovalRegistry, options: PiSessionOptions
+let requests: ProtocolEvents['approval.request'][]
+let release: () => void
+const linkDirectory = (target: string, path: string): void => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
+
+beforeEach(async () => {
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'cogent-approval-path-')))
+  workspace = join(root, 'workspace'); outside = join(root, 'outside')
+  mkdirSync(workspace); mkdirSync(outside)
+  requests = []
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const pi = { agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
+    prompt: () => waiting, abort: () => Promise.resolve(), dispose: () => {},
+    extensionRunner: { emit: () => Promise.resolve() } }
+  vi.mocked(createPiSession).mockImplementation(value => {
+    options = value
+    return Promise.resolve({ session: pi as unknown as AgentSession, createdNew: false,
+      piSessionManager: undefined as unknown as Awaited<ReturnType<typeof createPiSession>>['piSessionManager'] })
+  })
+  const storage = new JsonStorageDriver(root)
+  registry = new ApprovalRegistry(root)
+  const runtime = await ModelRuntime.create({ credentials: {
+    read: () => Promise.resolve(undefined), list: () => Promise.resolve([]),
+    modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined)
+  } })
+  manager = new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+    if (method === 'approval.request') requests.push(params as ProtocolEvents['approval.request'])
+  }, new ProjectRegistry(storage), registry, new McpConfigStore(root),
+  new SkillStore(root, join(root, 'agents')), new InspectStore(root), runtime, root)
+})
+
+afterEach(async () => {
+  release()
+  await manager.shutdown()
+  rmSync(root, { recursive: true, force: true })
+  vi.clearAllMocks()
+})
+
+async function start(cwd = workspace, permissionMode: PermissionMode = 'ask') {
+  const session = manager.create({ cwd, permissionMode })
+  manager.submit(session.id, '审批路径测试')
+  await vi.waitFor(() => expect(createPiSession).toHaveBeenCalled())
+  return session.id
+}
+
+it.each(['ask', 'auto', 'autonomous'] as const)('%s 在工具入口拒绝 pi 不按 URI 解析的大写 scheme，不发布审批或执行', async mode => {
+  await start(workspace, mode)
+  registry.add([workspace], 'write')
+  const uri = pathToFileURL(join(workspace, 'target.txt')).href.replace(/^file/, 'FILE')
+  const writes: string[] = []
+  // 真实 pi 工具解析配合可控写操作：Windows 也能证明两种解析得到了不同目标。
+  const writer = createWriteTool(workspace, { operations: {
+    mkdir: () => Promise.resolve(),
+    writeFile: path => { writes.push(path); return Promise.resolve() }
+  } })
+  await writer.execute('upstream-parser', { path: uri, content: 'test' })
+  expect(writes[0]).not.toBe(join(workspace, 'target.txt'))
+  writes.length = 0
+  const verdict = await options.approval.decide('write', 'write-call', { path: uri }, undefined)
+  if (!verdict.block) await writer.execute('write-call', { path: uri, content: 'test' })
+  expect(verdict.block).toBe(true)
+  expect(verdict.reason).toContain('file://')
+  expect(writes).toEqual([])
+  expect(await options.approval.decide('edit', 'edit-call', { path: uri.replace(/^FILE/, '@FiLe') }, undefined)).toMatchObject({ block: true })
+  expect(await options.approval.decide('read', 'read-call', { path: uri }, undefined)).toMatchObject({ block: true })
+  expect(requests).toHaveLength(0)
+})
+
+it.skipIf(process.platform === 'win32')('POSIX 的 FILE: 链接不能把大写 URI 的根内许可转给根外，正常小写 URI 仍可执行', async () => {
+  linkDirectory(outside, join(workspace, 'FILE:'))
+  await start()
+  registry.add([workspace], 'write')
+  const target = join(workspace, 'target.txt'), uri = pathToFileURL(target).href
+  const writer = createWriteTool(workspace)
+  const verdict = await options.approval.decide('write', 'uppercase', { path: uri.replace(/^file/, 'FILE') }, undefined)
+  if (!verdict.block) await writer.execute('uppercase', { path: uri.replace(/^file/, 'FILE'), content: 'escaped' })
+  expect(verdict.block).toBe(true)
+  expect(existsSync(join(outside, workspace, 'target.txt'))).toBe(false)
+  expect(await options.approval.decide('write', 'lowercase', { path: uri }, undefined)).toEqual({ block: false })
+  await writer.execute('lowercase', { path: uri, content: 'inside' })
+  expect(existsSync(target)).toBe(true)
+})
+
+it('真实位置未变的新文件可保存工作区规则，后续同根写入无需重复审批', async () => {
+  await start()
+  const verdict = options.approval.decide('write', 'first', { path: 'new/deep/file.txt' }, undefined)
+  expect(requests).toHaveLength(1)
+  manager.respondApproval(requests[0].requestId, true, undefined, 'workspace')
+  expect(await verdict).toEqual({ block: false })
+  expect(registry.allows([workspace], 'write')).toBe(true)
+  expect(await options.approval.decide('write', 'second', { path: 'new/deep/other.txt' }, undefined)).toEqual({ block: false })
+  expect(requests).toHaveLength(1)
+})
+
+it('根外链接即使已有工作区许可仍需本次审批，拒绝保存但允许本次裁决', async () => {
+  const path = join(workspace, 'escape')
+  linkDirectory(outside, path)
+  const sid = await start()
+  registry.add([workspace], 'write')
+  const verdict = options.approval.decide('write', 'call', { path: join(path, 'new', 'file.txt') }, undefined)
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toMatchObject({ sessionId: sid, outsideRoots: true })
+  expect(() => manager.respondApproval(requests[0].requestId, true, undefined, 'workspace')).toThrow('只能裁决本次')
+  manager.respondApproval(requests[0].requestId, true)
+  expect(await verdict).toEqual({ block: false })
+})
+
+it('审批等待期间目标链接由根内切到根外，允许或持久裁决均不能执行新目标', async () => {
+  const inside = join(workspace, 'inside'), link = join(workspace, 'target')
+  mkdirSync(inside); linkDirectory(inside, link)
+  await start()
+  const verdict = options.approval.decide('write', 'call', { path: join(link, 'new.txt') }, undefined)
+  expect(requests[0].outsideRoots).toBeUndefined()
+  rmSync(link); linkDirectory(outside, link)
+  expect(() => manager.respondApproval(requests[0].requestId, true, undefined, 'workspace')).toThrow('目标路径已变化')
+  expect(() => manager.respondApproval(requests[0].requestId, true)).toThrow('目标路径已变化')
+  expect(existsSync(join(root, 'approvals.json'))).toBe(false)
+  manager.respondApproval(requests[0].requestId, false)
+  expect((await verdict).block).toBe(true)
+})
+
+it('审批等待期间同一根别名换目标，执行类不能把工作区规则保存给新根', async () => {
+  const alias = join(root, 'alias')
+  linkDirectory(workspace, alias)
+  await start(alias)
+  const verdict = options.approval.decide('bash', 'call', { command: 'echo test' }, undefined)
+  expect(requests).toHaveLength(1)
+  rmSync(alias); linkDirectory(outside, alias)
+  expect(() => manager.respondApproval(requests[0].requestId, true, undefined, 'workspace')).toThrow('只能裁决本次')
+  expect(existsSync(join(root, 'approvals.json'))).toBe(false)
+  manager.respondApproval(requests[0].requestId, false)
+  expect((await verdict).block).toBe(true)
+})

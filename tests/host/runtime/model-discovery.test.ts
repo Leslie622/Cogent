@@ -16,6 +16,45 @@ function requestHref(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe('discoverEndpointModels', () => {
+  it.each([
+    { change: '主机', baseUrl: 'https://other.example/v1', apiFormat: 'openai-completions' },
+    { change: 'scheme', baseUrl: 'http://gw.example/v1', apiFormat: 'openai-completions' },
+    { change: '端口', baseUrl: 'https://gw.example:8443/v1', apiFormat: 'openai-completions' },
+    { change: 'Anthropic 主机', baseUrl: 'https://other.example/v1', apiFormat: 'anthropic-messages' }
+  ] as const)('库存密钥不得因调用方变更$change而发往跨源端点', async ({ baseUrl, apiFormat }) => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ data: [] }))
+    await expect(discoverEndpointModels(
+      { providerId: 'custom/one', baseUrl, apiFormat },
+      () => ({ apiKey: 'sk-stored', baseUrl: 'https://gw.example/v1' }),
+      fetchMock
+    )).rejects.toThrow('已保存密钥只能用于供应商已配置的同源端点')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('同源比较规范化主机大小写与默认端口，保留已配置供应商的其他路径', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ data: [] }))
+    await discoverEndpointModels(
+      { providerId: 'custom/one', baseUrl: 'https://GW.example:443/other/v1' },
+      () => ({ apiKey: 'sk-stored', baseUrl: 'https://gw.example/v1' }),
+      fetchMock
+    )
+    expect(requestHref(fetchMock.mock.calls[0][0])).toBe('https://gw.example/other/v1/models')
+    expect((fetchMock.mock.calls[0][1]?.headers as Headers).get('Authorization')).toBe('Bearer sk-stored')
+  })
+
+  it('无库存密钥的本机端点仍可匿名发现，不增加鉴权头', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ data: [{ id: 'local' }] }))
+    const result = await discoverEndpointModels(
+      { providerId: 'custom/local', baseUrl: 'http://127.0.0.1:11434/v1' },
+      () => undefined,
+      fetchMock
+    )
+    const headers = fetchMock.mock.calls[0][1]?.headers as Headers
+    expect(headers.has('Authorization')).toBe(false)
+    expect(headers.has('x-api-key')).toBe(false)
+    expect(result.models).toEqual([{ id: 'local' }])
+  })
+
   it('OpenAI 兼容接口提取元数据与 OpenRouter 推理/视觉能力', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
@@ -39,7 +78,7 @@ describe('discoverEndpointModels', () => {
 
     const result = await discoverEndpointModels(
       { providerId: 'custom/one', baseUrl: 'https://gw.example/v1', apiFormat: 'openai-completions' },
-      () => 'sk-stored',
+      () => ({ apiKey: 'sk-stored', baseUrl: 'https://gw.example/v1' }),
       fetchMock
     )
 
@@ -76,6 +115,7 @@ describe('discoverEndpointModels', () => {
       .mockResolvedValueOnce(
         jsonResponse({ data: [{ id: 'claude-4-7' }], has_more: false })
       )
+    const resolveStoredCredential = vi.fn(() => ({ apiKey: 'sk-stored', baseUrl: 'https://saved.example/v1' }))
 
     const result = await discoverEndpointModels(
       {
@@ -84,11 +124,12 @@ describe('discoverEndpointModels', () => {
         apiFormat: 'anthropic-messages',
         apiKey: 'sk-inline'
       },
-      () => 'sk-stored',
+      resolveStoredCredential,
       fetchMock
     )
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(resolveStoredCredential).not.toHaveBeenCalled()
     expect(requestHref(fetchMock.mock.calls[0][0])).toBe('https://proxy.example/v1/models')
     expect((fetchMock.mock.calls[0][1]?.headers as Headers).get('x-api-key')).toBe('sk-inline')
     expect(requestHref(fetchMock.mock.calls[1][0])).toBe('https://proxy.example/v1/models?after_id=p1')

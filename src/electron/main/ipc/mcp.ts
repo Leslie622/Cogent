@@ -2,11 +2,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { shell } from 'electron'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { MCP_IPC, type McpExternalConfig } from '../../../shared/mcp-ipc'
+import { parseMcpProbeRequest } from '../../../shared/mcp-probe'
 import type { McpCredentialStore } from '../credentials/mcp-store'
 import type { HostManager } from '../host/manager'
-import { handleTrusted } from './trusted'
+import { checkCurrentCaller, handleTrusted } from './trusted'
 
 export function validateMcpExternalUrl(raw: string): string {
   const url = new URL(raw)
@@ -30,6 +31,34 @@ function externalConfigs(): McpExternalConfig[] {
 }
 
 export function registerMcpIpc(host: HostManager, store: McpCredentialStore): void {
+  handleTrusted(MCP_IPC.probe, async (event, raw: unknown) => {
+    const candidate = structuredClone(parseMcpProbeRequest(raw))
+    const generation = host.getGeneration()
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (owner === null) throw new Error('MCP 测试需要当前主窗口')
+    const def = candidate.def
+    const detail = [
+      `名称：${JSON.stringify(def.name)}`,
+      `作用域目录：${JSON.stringify(candidate.cwd ?? '全局')}`,
+      ...(def.type === 'stdio' ? [
+        `命令：${JSON.stringify(def.command)}`, `参数：${JSON.stringify(def.args ?? [])}`,
+        `工作目录：${JSON.stringify(def.cwd ?? '默认目录')}`,
+        `环境变量名称：${JSON.stringify(Object.keys(def.env ?? {}))}`
+      ] : [
+        `地址：${JSON.stringify(def.url)}`,
+        `请求头名称：${JSON.stringify(Object.keys(def.headers ?? {}))}`
+      ]),
+      '此操作会启动本机程序或连接远程服务。测试不会保存配置；宿主敏感环境变量始终隔离。'
+    ].join('\n')
+    const { response } = await dialog.showMessageBox(owner, {
+      type: 'warning', title: '确认测试 MCP 服务', message: '是否允许执行这份 MCP 配置？',
+      detail, buttons: ['取消', '允许本次测试'], defaultId: 0, cancelId: 0, noLink: true
+    })
+    checkCurrentCaller()
+    if (response !== 1) return null
+    if (generation !== host.getGeneration()) throw new Error('Host 已重启，请重新确认 MCP 测试')
+    return host.requestAtGeneration('mcp.probeConfirmed', candidate, generation)
+  })
   handleTrusted(MCP_IPC.elicitationRespond, async (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('requestId' in raw) || typeof raw.requestId !== 'string' || raw.requestId === '' ||
         !('action' in raw) || (raw.action !== 'accept' && raw.action !== 'decline' && raw.action !== 'cancel') ||

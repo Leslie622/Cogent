@@ -49,7 +49,11 @@ export function resolveToolFilePath(raw: string, context: Pick<FileContext, 'cwd
   if (input === '~') input = homedir()
   else if (input.startsWith('~/') || (context.platform === 'win32' && input.startsWith('~\\')))
     input = pathApi.join(homedir(), input.slice(2))
-  else if (/^file:\/\//.test(input)) input = fileURLToPath(input)
+  else if (/^file:\/\//i.test(input)) {
+    // pi 1.5.2 只识别小写 scheme；不能由审批解析 URI、执行却把它当相对文件名。
+    if (!input.startsWith('file://')) throw new Error('文件工具仅支持小写 file:// URI')
+    input = fileURLToPath(input)
+  }
   return pathApi.resolve(context.cwd, input)
 }
 

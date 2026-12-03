@@ -77,6 +77,7 @@ import {
 } from '../protocol'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { CredentialRegistry } from './runtime/credentials'
+import { GuestSessionAccess } from './http/guest-access'
 import { SessionManager } from './runtime/session'
 import { ProjectRegistry } from './runtime/project'
 import { ApprovalRegistry } from './runtime/approvals'
@@ -454,9 +455,9 @@ async function main(): Promise<void> {
   }
 
   /** 会话检索与现有 HostApi 同门校验，不给 renderer 文件系统入口。 */
-  function handleSessionSearch(params: unknown) {
+  function handleSessionSearch(params: unknown, allowedSessionIds?: string[]) {
     validateSearchQuery(params)
-    return sessions.search(params)
+    return sessions.search(params, allowedSessionIds)
   }
 
   /** session.messages 入口校验：sessionId 非空 string */
@@ -1172,16 +1173,27 @@ async function main(): Promise<void> {
       'capability.issue',
       (params) => {
         // 信任边界：params 是外部输入，在此做唯一一次显式校验
-        const scope = (params as Partial<CapabilityIssueParams>).scope
+        const value = params as Partial<CapabilityIssueParams> | null
+        const scope = value?.scope
         if (scope !== 'readonly' && scope !== 'write' && scope !== 'admin') {
           throw new ProtocolError(
             RpcErrorCode.InvalidParams,
             'capability.issue 需要 { scope: readonly | write | admin }'
           )
         }
-        return capabilityStore.issue(scope)
+        const constraints = value?.constraints as { kind?: unknown; subjectId?: unknown } | null | undefined
+        if (constraints === undefined) return capabilityStore.issue(scope)
+        if (constraints === null || typeof constraints !== 'object' || constraints.kind !== 'guest' || typeof constraints.subjectId !== 'string' || constraints.subjectId.length === 0 || constraints.subjectId.length > 128 || scope === 'admin') {
+          throw new ProtocolError(RpcErrorCode.InvalidParams, 'Guest 票据需要有效 subjectId，且不能签发 admin')
+        }
+        return capabilityStore.issue(scope, { kind: 'guest', subjectId: constraints.subjectId })
       }
-    ]
+    ],
+    ['capability.revoke', (params) => {
+      const subjectId = (params as { subjectId?: unknown } | null)?.subjectId
+      if (typeof subjectId !== 'string' || subjectId.length === 0 || subjectId.length > 128) throw new ProtocolError(RpcErrorCode.InvalidParams, '撤销主体需要有效 subjectId')
+      return { revoked: capabilityStore.revoke(subjectId) }
+    }]
   ])
 
   /**
@@ -1189,7 +1201,7 @@ async function main(): Promise<void> {
    * stdio 丢弃 + 已记诊断日志，HTTP 门转 400）。两个传输门共用这一入口，
    * 保证守卫与分发路径唯一（决定 22 注册表单一）。
    */
-  async function handleFrame(raw: string, transport: 'stdio' | 'network'): Promise<RpcResponse | null> {
+  async function handleFrame(raw: string, transport: 'stdio' | 'network', allowedSessionIds?: string[]): Promise<RpcResponse | null> {
     let frame: unknown
     try {
       frame = JSON.parse(raw)
@@ -1214,12 +1226,15 @@ async function main(): Promise<void> {
       return { jsonrpc: '2.0', id: frame.id, result: { ok: true } }
     }
     if (stopping) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
-    if (transport !== 'stdio' && ['mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond'].includes(frame.method)) {
+    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond'].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此 MCP 方法只允许宿主专属通道调用' } }
+    }
+    if (transport !== 'stdio' && frame.method === 'capability.issue' && (frame.params as Partial<CapabilityIssueParams> | null)?.constraints !== undefined) {
+      return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Guest 主体只允许受信宿主管道签发' } }
     }
     const handler = frame.method === 'initialize'
       ? (params: unknown) => handleInitialize(params, transport)
-      : handlers.get(frame.method)
+      : frame.method === 'session.search' ? (params: unknown) => handleSessionSearch(params, allowedSessionIds) : handlers.get(frame.method)
     if (!handler) {
       return {
         jsonrpc: '2.0',
@@ -1250,11 +1265,12 @@ async function main(): Promise<void> {
     // fail-closed）。恒鉴权仍在 —— 非 loopback 下每一请求都过 token（zcode
     // 对非 loopback 直接 throw 是因为它有匿名档，本项目无匿名档）
     const hostname = process.env.COGENT_HTTP_HOST ?? '127.0.0.1'
-    const http = await startHttpRpc((raw) => handleFrame(raw, 'network'), {
+    const http = await startHttpRpc((raw, context) => handleFrame(raw, 'network', context?.allowedSessionIds), {
       port,
       hostname,
       rootSecret: createRootSecret(),
-      store: capabilityStore
+      store: capabilityStore,
+      guestAccess: new GuestSessionAccess((sessionId) => sessions.getSummary(sessionId))
     })
     httpServer = http
     httpPort = http.port

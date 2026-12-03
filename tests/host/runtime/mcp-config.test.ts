@@ -40,6 +40,10 @@ const stdioDef = {
   exposure: 'direct' as const
 }
 
+const trustProjectFile = (store: McpConfigStore, cwd: string, filePath = join(cwd, '.cogent', 'mcp.json')): void => {
+  store.trust.decide({ projectId: 'project', cwd, ...store.trust.inspect(filePath), decision: 'trust' })
+}
+
 describe('McpConfigStore', () => {
   it('sync → list 往返：摘要字段与缺省（enabled=true）', () => {
     const store = new McpConfigStore(newRoot())
@@ -87,7 +91,8 @@ describe('McpConfigStore', () => {
     const store = new McpConfigStore(root)
     store.sync([{ ...stdioDef, exposure: 'direct' }])
     const ws = wsWithProjectFile(root, { fs: { enabled: false } })
-    const snap = store.snapshot(ws)
+    trustProjectFile(store, ws)
+    const snap = store.snapshot(ws, 'project')
     expect(snap.errors).toEqual([])
     const entry = snap.servers.find((s) => s.name === 'fs')
     expect(entry?.config.enabled).toBe(false)
@@ -117,7 +122,8 @@ describe('McpConfigStore', () => {
     store.sync([stdioDef])
     const ws = wsWithProjectFile(root, { fs: { enabled: true } })
 
-    const [entry] = store.snapshot(ws).servers
+    trustProjectFile(store, ws)
+    const [entry] = store.snapshot(ws, 'project').servers
     // 关闭（条目带 override → 写 override 文件）
     store.applyPatch(entry, { enabled: false })
     const userDoc = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8')) as { mcpServers: Record<string, unknown> }
@@ -126,10 +132,85 @@ describe('McpConfigStore', () => {
     expect(projectDoc.mcpServers.fs).toEqual({ enabled: false })
 
     // 定义文件的 enable=true 是默认值 → 删键；override 文件的 true 非默认 → 保留显式
-    const [offEntry] = store.snapshot(ws).servers
+    trustProjectFile(store, ws)
+    const [offEntry] = store.snapshot(ws, 'project').servers
     store.applyPatch(offEntry, { enabled: true })
     const projectDoc2 = JSON.parse(readFileSync(join(ws, '.cogent', 'mcp.json'), 'utf8')) as { mcpServers: Record<string, unknown> }
     expect(projectDoc2.mcpServers.fs).toEqual({ enabled: true })
+  })
+
+  it.each(['.mcp.json', join('.cogent', 'mcp.json')])('未受信 %s override 不能继承用户信任启用禁用服务', (relative) => {
+    const root = newRoot()
+    const store = new McpConfigStore(root)
+    store.sync([{ ...stdioDef, enabled: false }])
+    const ws = join(root, 'ws')
+    const filePath = join(ws, relative)
+    mkdirSync(join(ws, '.cogent'), { recursive: true })
+    writeFileSync(filePath, JSON.stringify({ mcpServers: { fs: { enabled: true } } }))
+    const resolved = store.resolve(ws, 'project')
+    expect(resolved.errors).toEqual([])
+    expect(resolved.servers[0]).toMatchObject({ name: 'fs', trusted: false, override: realpathSync.native(filePath) })
+    expect(store.snapshot(ws, 'project').servers).toEqual([])
+    expect(resolved.pendingTrustFiles).toEqual([{
+      projectId: 'project', ...store.trust.inspect(filePath),
+      servers: [{ name: 'fs', type: 'stdio', command: 'npx', envKeys: [], headerKeys: [] }]
+    }])
+    expect(store.list().servers[0]).toMatchObject({ enabled: false, trusted: true })
+    trustProjectFile(store, ws, filePath)
+    expect(store.resolve(ws, 'project').servers[0]).toMatchObject({ trusted: true, config: { enabled: true } })
+    expect(store.snapshot(ws, 'project').servers).toHaveLength(1)
+    expect(store.resolve(ws, 'project').pendingTrustFiles).toEqual([])
+    expect(store.resolve(ws, 'other').servers[0].trusted).toBe(false)
+    expect(store.resolve(ws).servers[0].trusted).toBe(false)
+  })
+
+  it.each([
+    { exposure: 'direct' as const },
+    { toolExposure: { write: 'direct' as const } },
+    { toolExposure: {} }
+  ])('未受信 override 放宽暴露档或清空单工具限制需重新审阅：%j', (patch) => {
+    const root = newRoot()
+    const store = new McpConfigStore(root)
+    store.sync([{ ...stdioDef, exposure: 'hidden', toolExposure: { write: 'hidden' } }])
+    const ws = wsWithProjectFile(root, { fs: patch })
+    expect(store.resolve(ws, 'project').servers[0].trusted).toBe(false)
+    expect(store.resolve(ws, 'project').pendingTrustFiles[0].servers.map(server => server.name)).toEqual(['fs'])
+    expect(store.snapshot(ws, 'project').servers).toEqual([])
+    trustProjectFile(store, ws)
+    expect(store.resolve(ws, 'project').servers[0].trusted).toBe(true)
+  })
+
+  it('未受信禁用/收紧覆盖也待审，不能回落全局配置重新启用；摘要改变再次失效', () => {
+    const root = newRoot()
+    const store = new McpConfigStore(root)
+    store.sync([stdioDef])
+    const ws = wsWithProjectFile(root, { fs: { enabled: false, exposure: 'hidden' } })
+    const unresolved = store.list(ws, 'project')
+    expect(unresolved.servers[0]).toMatchObject({ enabled: false, exposure: 'hidden', trusted: false })
+    expect(unresolved.pendingTrustFiles).toHaveLength(1)
+    expect(store.snapshot(ws, 'project').servers).toEqual([])
+    trustProjectFile(store, ws)
+    expect(store.resolve(ws, 'project').servers[0]).toMatchObject({ trusted: true, config: { enabled: false, exposure: 'hidden' } })
+    writeFileSync(join(ws, '.cogent', 'mcp.json'), JSON.stringify({ mcpServers: { fs: { enabled: true } } }))
+    expect(store.resolve(ws, 'project').servers[0].trusted).toBe(false)
+    expect(store.resolve(ws, 'project').pendingTrustFiles).toHaveLength(1)
+  })
+
+  it('高优先级受信 override 不能洗白前一文件的未受信配置，两个来源均可审阅', () => {
+    const root = newRoot()
+    const store = new McpConfigStore(root)
+    store.sync([{ ...stdioDef, enabled: false }])
+    const ws = wsWithProjectFile(root, { fs: { exposure: 'hidden' } })
+    const standardFile = join(ws, '.mcp.json')
+    writeFileSync(standardFile, JSON.stringify({ mcpServers: { fs: { enabled: true } } }))
+    expect(store.resolve(ws, 'project').pendingTrustFiles).toHaveLength(2)
+    trustProjectFile(store, ws)
+    const unresolved = store.resolve(ws, 'project')
+    expect(unresolved.servers[0]).toMatchObject({ trusted: false, config: { enabled: true, exposure: 'hidden' } })
+    expect(unresolved.pendingTrustFiles.map(file => file.filePath)).toEqual([realpathSync.native(standardFile)])
+    trustProjectFile(store, ws, standardFile)
+    expect(store.resolve(ws, 'project').servers[0].trusted).toBe(true)
+    expect(store.resolve(ws, 'project').pendingTrustFiles).toEqual([])
   })
 
   it('损坏文件诊断不炸：list 带回 errors', () => {

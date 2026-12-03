@@ -1,5 +1,6 @@
 /** MCP 请求边界：形状、项目身份及信任在此核验，运行时只消费已收窄的参数。 */
 import { realpathSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { ProtocolError, RpcErrorCode, type McpScope } from '../../protocol'
 import { validateMcpDefinitions, type McpConfigStore } from './mcp-config'
@@ -11,17 +12,13 @@ import type { McpElicitationService } from './mcp-elicitation'
 import type { ProjectRegistry } from './project'
 import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime } from './mcp-env'
 import { COMMON_FIELD_NAMES, formatZodError, type FieldLabel } from '../../shared/zod-message'
+import { mcpProbeRequestSchema, mcpServerDefinitionSchema, normalizedMcpProbeDefinition } from '../../shared/mcp-probe'
 
 const text = z.string().trim().min(1)
-const exposure = z.enum(['direct', 'deferred', 'codemode', 'hidden'])
 const stringMap = z.record(z.string(), z.string())
+const exposure = z.enum(['direct', 'deferred', 'codemode', 'hidden'])
 const toolExposure = z.record(z.string(), exposure)
-const oauth = z.object({ clientId: z.string().optional(), clientSecret: z.string().optional(), callbackPort: z.number().int().min(1).max(65535).optional(), callbackUrl: z.string().optional(), scope: z.string().optional(), clientName: z.string().optional(), clientRegistration: z.enum(['auto', 'dcr', 'cimd']).optional(), authServerMetadataUrl: z.string().optional() })
-const shared = { name: text, description: z.string().optional(), enabled: z.boolean().optional(), exposure: exposure.optional(), toolExposure: toolExposure.optional(), timeout: z.number().finite().positive().optional(), extraFields: z.record(z.string(), z.unknown()).optional() }
-const def = z.discriminatedUnion('type', [
-  z.object({ ...shared, type: z.literal('stdio'), command: text, args: z.array(z.string()).optional(), cwd: z.string().optional(), env: stringMap.optional(), sanitizeHostEnv: z.boolean().optional() }),
-  z.object({ ...shared, type: z.enum(['http', 'sse']), url: text, headers: stringMap.optional(), oauth: oauth.optional() })
-])
+const def = mcpServerDefinitionSchema
 const scope = z.object({ cwd: text.optional(), projectId: text.optional() })
 const named = scope.extend({ name: text })
 const secretSnapshot = z.object({ oauthStates: z.record(z.string(), z.unknown()) })
@@ -111,11 +108,21 @@ export function mcpHandlers(deps: { config: McpConfigStore; runtime: McpRuntimeM
     })],
     ['mcp.reconnect', async (value) => { const parsed = readNamed(value); await deps.runtime.reconnect(parsed.name, parsed); return { ok: true } }],
     ['mcp.probe', (value) => {
-      const parsed = parse(scope.extend({ def }), value)
-      const currentScope = validateMcpScope(parsed, deps.projects)
-      const entry = deps.config.resolve(currentScope.cwd, currentScope.projectId).servers.find((entry) => entry.name === parsed.def.name)
-      if (entry && !entry.trusted) throw new ProtocolError(RpcErrorCode.InvalidParams, '请先审阅并信任此项目 MCP 定义')
-      return deps.runtime.probe(parsed.def, currentScope)
+      const { def: candidate, ...requestedScope } = parse(mcpProbeRequestSchema, value)
+      const currentScope = validateMcpScope(requestedScope, deps.projects)
+      const entry = deps.config.resolve(currentScope.cwd, currentScope.projectId).servers.find((entry) => entry.name === candidate.name)
+      if (!entry || !entry.trusted || !isDeepStrictEqual(normalizedMcpProbeDefinition(candidate), normalizedMcpProbeDefinition(entry.definition ?? entry.config)))
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'MCP 探测仅允许已登记且受信的完整定义；新配置请在设置页确认测试')
+      return deps.runtime.probe(entry, currentScope)
+    }],
+    ['mcp.probeConfirmed', (value) => {
+      const { def: candidate, ...requestedScope } = parse(mcpProbeRequestSchema, value)
+      validateMcpDefinitions([candidate])
+      const currentScope = validateMcpScope(requestedScope, deps.projects)
+      const entry = deps.config.resolve(currentScope.cwd, currentScope.projectId).servers.find((entry) => entry.name === candidate.name)
+      const same = entry !== undefined && entry.trusted && isDeepStrictEqual(normalizedMcpProbeDefinition(candidate), normalizedMcpProbeDefinition(entry.definition ?? entry.config))
+      // 既有插件保留来源；修改后的候选是用户本次原生确认的独立定义，不冒用插件路径或持久信任。
+      return deps.runtime.probe(same ? entry : { name: candidate.name, config: candidate, source: 'main-confirmed', scope: currentScope.cwd === undefined ? 'global' : 'project', origin: 'user', trusted: true }, currentScope)
     }],
     ['mcp.oauth.login', (value) => { const parsed = readNamed(value); const { entry, def } = authDef(parsed); return deps.oauth.login(def, entry.scope === 'global' && !dependsOnProject(entry.config) ? {} : parsed) }],
     ['mcp.oauth.completeManual', async (value) => { const parsed = parse(z.object({ loginId: text, redirectUrl: text }), value); await deps.oauth.completeManual(parsed.loginId, parsed.redirectUrl); return { ok: true } }],

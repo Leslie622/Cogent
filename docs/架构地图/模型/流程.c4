@@ -16,7 +16,7 @@ model {
       native = component '原生协议解析' { technology '校验标准请求帧 · 提取方法与参数' }
       adapter = component '自定义协议适配' { technology '规划映射外部旧接口' }
       scope = component '方法权限门禁' { technology '只读 ⊂ 写入 ⊂ 管理 · 桌面域网络全拒' }
-      resource = component '资源归属授权' { technology '规划核验项目与会话归属' }
+      resource = component '资源归属授权' { technology 'Guest 文档主体 · 会话归属与 ask 上限' }
       dispatch = component '统一业务分发' { technology '唯一处理表 · 事件过滤桌面专用域' }
 
       entries.stdio -[call]-> native '本机信任直通'

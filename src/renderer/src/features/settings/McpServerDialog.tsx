@@ -235,7 +235,8 @@ export function McpServerDialog({
     try {
       const parsed = mode === 'json' ? parseJsonDef() : { def: buildDef(), error: null }
       if (parsed.def === null) throw new Error(parsed.error ?? '配置无效')
-      const result = await window.cogent.engineRequest('mcp.probe', { ...scope, def: parsed.def })
+      const result = await window.cogent.mcp.probe({ ...scope, def: parsed.def })
+      if (result === null) return
       if (generation.current !== operation) return
       if (result.state === 'connected') setProbeResult(`连接成功 · ${result.tools.length} 个工具${result.latencyMs === undefined ? '' : ` · ${result.latencyMs} ms`}`)
       else if (result.state === 'needs-auth') setProbeResult('服务器需要 OAuth 登录，保存后可登录')

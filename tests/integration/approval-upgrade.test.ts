@@ -17,7 +17,7 @@
  * mock 分流：动作按请求顺序弹队列；重启后 actionIndex 接续。
  */
 import { createServer, type Server } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'vitest'
@@ -146,7 +146,9 @@ describe('审批集成（S1–S6 场景流，17 项断言）', () => {
     const rulesDoc = JSON.parse(readFileSync(join(home, 'approvals.json'), 'utf-8')) as {
       rules?: Array<{ kind?: string; roots?: string[] }>
     }
-    check('7. approvals.json 落规则（roots 含工作区根 + kind write）', rulesDoc.rules?.some((rule) => rule.kind === 'write' && rule.roots?.includes(ws)) === true)
+    const realRoot = realpathSync.native(ws)
+    const savedRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot
+    check('7. approvals.json 落规则（roots 含工作区真实位置 + kind write）', rulesDoc.rules?.some((rule) => rule.kind === 'write' && rule.roots?.includes(savedRoot)) === true)
     await engine.waitEvent('run.completed', (p) => p.sessionId === s2)
     // 同根新会话二次写：规则表放行，零审批
     const s2b = await newSession({ cwd: ws })

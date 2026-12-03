@@ -1,6 +1,7 @@
 /** MCP 特权桥参数与提交顺序；页面身份校验复用 trusted.test.ts 的真实守卫合同。 */
 import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
+import type { BrowserWindow, MessageBoxOptions } from 'electron'
 import type { RpcEvent } from '../../../../src/protocol'
 import type { HostManager } from '../../../../src/electron/main/host/manager'
 import type { McpCredentialStore } from '../../../../src/electron/main/credentials/mcp-store'
@@ -8,27 +9,91 @@ import { MCP_IPC } from '../../../../src/shared/mcp-ipc'
 import { IPC } from '../../../../src/shared/ipc'
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, raw?: unknown) => unknown>(),
-  open: vi.fn(async () => {}), read: vi.fn(() => '{"mcpServers":{}}'), exists: new Set<string>()
+  open: vi.fn(async () => {}), read: vi.fn(() => '{"mcpServers":{}}'), exists: new Set<string>(),
+  confirm: vi.fn<(owner: BrowserWindow, options: MessageBoxOptions) => Promise<{ response: number }>>(), checkCaller: vi.fn(), owner: {}
 }))
-vi.mock('electron', () => ({ shell: { openExternal: mocks.open } }))
+vi.mock('electron', () => ({ shell: { openExternal: mocks.open }, dialog: { showMessageBox: mocks.confirm }, BrowserWindow: { fromWebContents: () => mocks.owner } }))
 vi.mock('node:os', () => ({ homedir: () => '/test-user' }))
 vi.mock('node:fs', () => ({ existsSync: (path: string) => mocks.exists.has(path), readFileSync: mocks.read }))
 vi.mock('../../../../src/electron/main/ipc/trusted', () => ({
-  handleTrusted: (channel: string, listener: (event: unknown, raw?: unknown) => unknown) => mocks.handlers.set(channel, listener)
+  handleTrusted: (channel: string, listener: (event: unknown, raw?: unknown) => unknown) => mocks.handlers.set(channel, listener),
+  checkCurrentCaller: mocks.checkCaller
 }))
 import { registerMcpIpc, validateMcpExternalUrl } from '../../../../src/electron/main/ipc/mcp'
 import { registerApprovalIpc } from '../../../../src/electron/main/ipc/approval'
 
 function setup() {
   let eventSink!: (event: RpcEvent, generation: number) => void
-  const host = { applyMcpCredentials: vi.fn(async () => {}), getGeneration: () => 7,
+  const host = { applyMcpCredentials: vi.fn(async () => {}), getGeneration: vi.fn(() => 7),
     confirmMcpPersistence: vi.fn(async () => {}), request: vi.fn(() => Promise.resolve({ ok: true })),
+    requestAtGeneration: vi.fn(() => Promise.resolve({ state: 'connected' })),
     setMcpEventSink: (listener: typeof eventSink) => { eventSink = listener } }
   const store = { setOAuthState: vi.fn(), readAll: () => ({ oauthStates: {} }) }
   registerMcpIpc(host as unknown as HostManager, store as unknown as McpCredentialStore)
   return { host, store, event: (event: RpcEvent, generation = 7) => eventSink(event, generation) }
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.handlers.clear(); mocks.exists.clear() })
+beforeEach(() => {
+  vi.clearAllMocks(); mocks.handlers.clear(); mocks.exists.clear()
+  mocks.confirm.mockReset().mockResolvedValue({ response: 0 })
+  mocks.checkCaller.mockReset()
+})
+
+it('取消原生测试确认不调用Host，非法负载不会打开确认', async () => {
+  const { host } = setup()
+  const probe = mocks.handlers.get(MCP_IPC.probe)!
+  await expect(probe({}, { def: { name: 'demo', type: 'stdio', command: '' } })).rejects.toThrow()
+  expect(mocks.confirm).not.toHaveBeenCalled()
+  await expect(probe({}, { def: { name: 'demo', type: 'stdio', command: 'node' } })).resolves.toBeNull()
+  expect(host.requestAtGeneration).not.toHaveBeenCalled()
+  expect(host.request).not.toHaveBeenCalled()
+  expect(mocks.confirm.mock.calls[0][1]).toMatchObject({ defaultId: 0, cancelId: 0 })
+})
+
+it('确认绑定不可变候选和Host代次，显示执行内容但不显示环境值', async () => {
+  const { host } = setup()
+  let complete!: (result: { response: number }) => void
+  mocks.confirm.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  const candidate = { cwd: '/workspace', def: { name: 'demo', type: 'stdio', command: 'node', args: ['server.js'], env: { DEMO_TOKEN: 'synthetic-env-value' } } }
+  const result = mocks.handlers.get(MCP_IPC.probe)!({}, candidate)
+  candidate.def.command = 'changed-after-dialog'
+  candidate.def.args[0] = 'changed-argument'
+  candidate.def.env.DEMO_TOKEN = 'changed-env'
+  complete({ response: 1 })
+  await expect(result).resolves.toEqual({ state: 'connected' })
+  expect(host.requestAtGeneration).toHaveBeenCalledExactlyOnceWith('mcp.probeConfirmed', {
+    cwd: '/workspace', def: { name: 'demo', type: 'stdio', command: 'node', args: ['server.js'], env: { DEMO_TOKEN: 'synthetic-env-value' } }
+  }, 7)
+  const detail = mocks.confirm.mock.calls[0][1].detail
+  expect(detail).toContain('node')
+  expect(detail).toContain('server.js')
+  expect(detail).toContain('/workspace')
+  expect(detail).toContain('DEMO_TOKEN')
+  expect(detail).not.toContain('synthetic-env-value')
+  expect(host.request).not.toHaveBeenCalled()
+})
+
+it('原生确认不展示请求头或OAuth密钥值', async () => {
+  setup()
+  await mocks.handlers.get(MCP_IPC.probe)!({}, { def: {
+    name: 'remote', type: 'http', url: 'https://mcp.example', headers: { Authorization: 'synthetic-header-value' }, oauth: { clientSecret: 'synthetic-oauth-value' }
+  } })
+  const detail = mocks.confirm.mock.calls[0][1].detail
+  expect(detail).toContain('https://mcp.example')
+  expect(detail).toContain('Authorization')
+  expect(detail).not.toContain('synthetic-header-value')
+  expect(detail).not.toContain('synthetic-oauth-value')
+})
+
+it.each(['host', 'document'])('确认期间%s身份变化，拒绝派发已确认候选', async (change) => {
+  const { host } = setup()
+  mocks.confirm.mockImplementationOnce(() => {
+    if (change === 'host') host.getGeneration.mockReturnValue(8)
+    else mocks.checkCaller.mockImplementation(() => { throw new Error('文档失效') })
+    return Promise.resolve({ response: 1 })
+  })
+  await expect(mocks.handlers.get(MCP_IPC.probe)!({}, { def: { name: 'demo', type: 'stdio', command: 'node' } })).rejects.toThrow(change === 'host' ? 'Host 已重启' : '文档失效')
+  expect(host.requestAtGeneration).not.toHaveBeenCalled()
+})
 
 it('壳桥不再注册手动secret管理渠道，OAuth凭据静默托管', () => {
   setup()

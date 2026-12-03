@@ -2,7 +2,7 @@
 export type * from '../protocol/mcp'
 import type { McpMethods, McpEvents } from '../protocol/mcp'
 
-export type RendererMcpMethods = Omit<McpMethods, 'mcp.secrets.sync' | 'mcp.oauth.persistResult' | 'mcp.elicitation.respond'>
+export type RendererMcpMethods = Omit<McpMethods, 'mcp.secrets.sync' | 'mcp.oauth.persistResult' | 'mcp.elicitation.respond' | 'mcp.probe' | 'mcp.probeConfirmed'>
 export type RendererMcpEvent = {
   [K in Exclude<keyof McpEvents, 'mcp.oauth.openUrl' | 'mcp.oauth.persistState'>]: { method: K; params: McpEvents[K] }
 }[Exclude<keyof McpEvents, 'mcp.oauth.openUrl' | 'mcp.oauth.persistState'>]

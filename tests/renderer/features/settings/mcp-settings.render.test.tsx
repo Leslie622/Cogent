@@ -118,14 +118,16 @@ describe('MCP settings', () => {
   it('测试连接不会保存配置，请求抛错走错误 toast（标题「连接失败」）并保留正在编辑的表单', async () => {
     const save = vi.fn()
     const request = vi.fn().mockRejectedValue(new Error('连接被拒绝'))
-    vi.stubGlobal('cogent', { engineRequest: request })
+    const engineRequest = vi.fn()
+    vi.stubGlobal('cogent', { engineRequest, mcp: { probe: request } })
     render(<McpServerDialog open initial={{ name: 'local', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={save} />)
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith('连接被拒绝', '连接失败'))
     expect(screen.queryByText('连接被拒绝')).not.toBeInTheDocument()
     expect(screen.getByDisplayValue('node')).toBeInTheDocument()
     expect(save).not.toHaveBeenCalled()
-    expect(request.mock.calls[0][0]).toBe('mcp.probe')
+    expect(request).toHaveBeenCalledExactlyOnceWith({ def: { name: 'local', type: 'stdio', command: 'node', exposure: 'deferred', sanitizeHostEnv: true } })
+    expect(engineRequest).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
   })
 
@@ -133,7 +135,7 @@ describe('MCP settings', () => {
     vi.mocked(showErrorToast).mockClear()
     const failed = { ...runtime('failed'), error: 'spawn npx ENOENT' }
     const request = vi.fn().mockResolvedValueOnce(failed).mockResolvedValueOnce({ ...runtime('needs-auth') })
-    vi.stubGlobal('cogent', { engineRequest: request })
+    vi.stubGlobal('cogent', { mcp: { probe: request } })
     render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     await waitFor(() => expect(showErrorToast).toHaveBeenCalledWith('spawn npx ENOENT', '连接失败'))
@@ -148,7 +150,7 @@ describe('MCP settings', () => {
   it('测试连接进行中有加载态：按钮转圈改名、status 行提示进行中，结果到达后替换', async () => {
     let complete!: (value: McpServerRuntimeStatus) => void
     const probing = new Promise<McpServerRuntimeStatus>((resolve) => { complete = resolve })
-    vi.stubGlobal('cogent', { engineRequest: vi.fn(() => probing) })
+    vi.stubGlobal('cogent', { mcp: { probe: vi.fn(() => probing) } })
     render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     const busy = screen.getByRole('button', { name: '测试中…' })
@@ -163,6 +165,19 @@ describe('MCP settings', () => {
     expect(await screen.findByText('连接成功 · 1 个工具 · 16 ms')).toBeVisible()
     expect(screen.queryByText(/正在连接并测速/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled()
+  })
+
+  it('取消原生确认不显示连接失败，保留候选并恢复测试按钮', async () => {
+    vi.mocked(showErrorToast).mockClear()
+    const probe = vi.fn().mockResolvedValue(null)
+    vi.stubGlobal('cogent', { mcp: { probe } })
+    render(<McpServerDialog open initial={{ name: 'demo', type: 'stdio', command: 'node' }} onClose={() => {}} onSave={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '测试连接' })).toBeEnabled())
+    expect(probe).toHaveBeenCalledOnce()
+    expect(showErrorToast).not.toHaveBeenCalled()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('node')).toBeInTheDocument()
   })
 
   it('保存进行中转圈只落在保存按钮上，测试连接保持原名', async () => {

@@ -21,6 +21,7 @@ import {
   PROTOCOL_VERSION,
   isRpcEvent,
   type CapabilityIssueResult,
+  type CapabilityConstraints,
   type ProtocolMethods,
   type RpcEvent,
   type RpcRequest,
@@ -137,8 +138,14 @@ export class HostManager {
    * 判定），票据交给消费者去 /auth/exchange 兑换 scoped token —— token 不经
    * main 中转，main 也不持有 rootSecret（Host 进程内闭环）。
    */
-  issueCapability(scope: TokenScope): Promise<CapabilityIssueResult> {
-    return this.request('capability.issue', { scope })
+  issueCapability(scope: TokenScope, constraints?: CapabilityConstraints): Promise<CapabilityIssueResult> {
+    return this.request('capability.issue', { scope, ...(constraints !== undefined && { constraints }) })
+  }
+
+  /** 文档失效后的主壳清理不复用旧 IPC 调用身份；绑定原 Host 代次，不能撤销新进程的主体。 */
+  async revokeCapability(subjectId: string, generation: number): Promise<{ revoked: boolean }> {
+    if (generation !== this.generation || this.closed || this.shutdownPromise) return { revoked: false }
+    return await this.send('capability.revoke', { subjectId })
   }
 
   /**
@@ -274,6 +281,12 @@ export class HostManager {
     if (generation !== this.generation || this.closed || this.shutdownPromise) throw new Error('host closed')
     this.opts.beforeSend?.()
     return this.send(method, params)
+  }
+
+  /** 原生确认绑定发起时的 Host，确认期间重启不能把旧授权交给新进程。 */
+  async requestAtGeneration<M extends keyof ProtocolMethods>(method: M, params: ProtocolMethods[M]['params'], generation: number): Promise<ProtocolMethods[M]['result']> {
+    if (generation !== this.generation) throw new Error('host generation changed')
+    return await this.request(method, params)
   }
 
   /** 安全存储已提交后登记；离线只保存，下次启动现读，不让旧代队列越过进程身份。 */

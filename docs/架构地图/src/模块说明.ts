@@ -210,9 +210,9 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     summary: '注入可信内嵌页面的最小桥接脚本，提供一次性票据兑换所需的宿主通信能力。',
     responsibilities: [
       '只对白名单可信页面挂载，普通浏览器 webview 完全无此桥。',
-      '配合 guest SDK 使用一次性票据兑换 scoped token 后直连 Host HTTP/WS。',
+      '配合 guest SDK 兑换带文档主体的 token 后直连 HTTP/WS；仅访问 Host 登记的本主体 ask 会话。',
     ],
-    boundary: '受 sandbox + contextIsolation + webSecurity 三重硬化约束。',
+    boundary: '文档重载/崩溃/销毁撤销旧票据、token 与已有 WS；主体和会话归属不跨 Host 重启。',
     sources: [
       { path: 'src/electron/preload/guest.ts', symbol: 'contextBridge' },
       { path: 'docs/模块/内嵌页面.md', symbol: 'guest SDK' },
@@ -382,6 +382,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     status: 'partial',
     features: [
       { label: 'Host token 校验', status: 'implemented' },
+      { label: 'Guest 文档主体与运行期撤销', status: 'implemented' },
       { label: '用户认证与统一身份', status: 'planned' },
     ],
     summary: '确认调用方身份，将票据或 Bearer token 转换为后续权限检查使用的上下文。',
@@ -389,7 +390,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       '现有实现通过 CapabilityStore 一次性票据兑换 HMAC-SHA256 长期 token，并恒时验签。',
       '目标支持外部用户系统 token 直接验证，统一本机与网络调用身份模型。',
     ],
-    boundary: '已实现 Host token 验证；用户系统接入与统一身份上下文尚未实现。',
+    boundary: '已实现 Host token 与 Guest 主体/活跃代次；外部用户系统与统一身份仍待实施。',
     sources: [
       { path: 'src/host/http/auth.ts', symbol: 'verifyToken · createCapabilityStore' },
       { path: 'src/host/http/server.ts', symbol: 'startHttpRpc' },
@@ -436,17 +437,19 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     status: 'partial',
     features: [
       { label: '方法 scope 校验', status: 'implemented' },
+      { label: 'Guest 会话授权与事件隔离', status: 'implemented' },
       { label: '用户与资源授权', status: 'planned' },
     ],
     summary: '结合调用身份、方法最小权限与目标资源归属，裁决是否允许进入 HostApi。',
     responsibilities: [
       'HTTP 与 WS 基于 protocol/method-access.ts 单源表强制 readonly / write / admin scope。',
-      '目标增加跨协议统一的项目/会话归属校验与本机身份接入。',
+      'Guest 请求、列表/搜索/快照与事件共核 Host 会话归属；强制 ask，不能自行切档、裁决或指定项目。',
     ],
-    boundary: '方法 scope 已单源固化；用户与资源级归属校验尚未实现。',
+    boundary: 'Guest 归属仅在 Host 内存；用户/项目授权、外部委托细分及 stdio 策略整合仍待实施。',
     sources: [
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
       { path: 'src/host/http/server.ts', symbol: 'scopeDenial' },
+      { path: 'src/host/http/guest-access.ts', symbol: 'GuestSessionAccess · EVENT_ACCESS' },
     ],
     relatedFlows: ['flowAuth'],
   },
@@ -1616,7 +1619,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   'host.authentication>host.native': {
     title: '身份认证 ⇄ Cogent 原生协议',
     kind: '已认证 JSON-RPC 上下文交接',
-    contract: '鉴权通过后携带还原出的 scope（readonly / write / admin）交由原生 JSON-RPC 解析帧方法与参数。',
+    contract: '验签并核活跃代次后交接 scope 与可选 Guest 主体，解析帧后继续核方法和会话归属。',
     rules: ['无有效认证身份的请求不会进入 handleFrame。'],
     sources: [{ path: 'src/host/http/server.ts', symbol: 'startHttpRpc · scopeDenial' }],
   },
@@ -1630,10 +1633,10 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   'host.native>host.policy': {
     title: 'Cogent 原生协议 ⇄ 权限检查',
     kind: '方法 Scope 校验 + 目标资源策略',
-    contract: '依据 METHOD_ACCESS 单源表校验当前 scope 是否满足 method 门槛（已实现）；目标补充统一资源归属及 stdio 策略整合。',
+    contract: 'METHOD_ACCESS 校验方法 scope，GuestSessionAccess 继续核 Guest 的 Host 会话归属和 ask 权限上限。',
     rules: [
       '未登记 httpScope 的本机方法（如文件读取、凭据写入）一律拒绝网络调用，返回 403。',
-      '项目与会话级归属授权将在用户系统接入时叠加于此检查链。',
+      'Guest 列表/搜索/快照与事件已经共用会话归属；外部用户/项目授权与委托细分仍待实施。',
     ],
     sources: [
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
@@ -1773,7 +1776,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     title: 'Guest 沙箱桥 ⇄ 网络入口',
     kind: '一次性票据兑换 Scoped Token 直连',
     contract: '可信内嵌页先用短效票据请求 POST /auth/exchange 换取受限 token，随后通过 Authorization 与 WS query token 直连 Host。',
-    rules: ['票据 30s TTL、消费即焚；scoped token 同样受 METHOD_ACCESS 约束。'],
+    rules: ['票据 30s TTL、消费即焚；token 绑定 main 文档主体，方法/会话归属/事件同核，导航与销毁撤销。'],
     sources: [{ path: 'src/host/http/auth.ts', symbol: 'createCapabilityStore' }],
   },
   'desktop.main.ipc>desktop.main.credentials': {

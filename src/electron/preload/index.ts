@@ -36,6 +36,7 @@ type CustomProvidersPayload = { providers: CustomProviderDef[]; overrides: Provi
  */
 const api = {
   mcp: {
+    probe: params => ipcRenderer.invoke(MCP_IPC.probe, params),
     elicitationRespond: params => ipcRenderer.invoke(MCP_IPC.elicitationRespond, params),
     detectExternalConfigs: (selectedPaths?: string[]) => ipcRenderer.invoke(MCP_IPC.detectExternalConfigs, selectedPaths),
     openUrl: (url: string) => ipcRenderer.invoke(MCP_IPC.openUrl, url)

@@ -91,20 +91,23 @@ export class SearchDatabase {
     this.db.prepare('DELETE FROM grams WHERE rowid IN (SELECT rowid FROM documents WHERE session_id=?)').run(id)
     this.db.prepare('DELETE FROM documents WHERE session_id=?').run(id)
   }
-  search(query: SearchQuery): SearchPage {
+  search(query: SearchQuery, allowedSessionIds?: string[]): SearchPage {
     const tokens = searchTokens(query.query)
     const limit = query.limit ?? 30
-    const identity = JSON.stringify({ query: query.query, projectId: query.projectId, includeArchived: query.includeArchived === true, sessionId: query.sessionId, limit })
+    const allowedIds = allowedSessionIds === undefined ? undefined : [...new Set(allowedSessionIds)].sort()
+    const allowed = allowedIds === undefined ? undefined : new Set(allowedIds)
+    const identity = JSON.stringify({ query: query.query, projectId: query.projectId, includeArchived: query.includeArchived === true, sessionId: query.sessionId, limit, allowedSessionIds: allowedIds })
     let offset = 0
     if (query.cursor !== undefined) {
       const cursor = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8')) as { identity?: unknown; generation?: unknown; offset?: unknown }
       if (cursor.identity !== identity || cursor.generation !== `${this.instance}:${this.generation}` || !Number.isInteger(cursor.offset) || (cursor.offset as number) < 0) throw new Error('搜索结果已更新，请重新搜索')
       offset = cursor.offset as number
     }
-    const sessions = this.summaries().filter((session) => (query.includeArchived || session.archivedAt === undefined) &&
+    const sessions = this.summaries().filter((session) => (allowed === undefined || allowed.has(session.id)) && (query.includeArchived || session.archivedAt === undefined) &&
       (query.projectId === undefined || (query.projectId === '' ? session.projectId === undefined : session.projectId === query.projectId)) &&
       (query.sessionId === undefined || session.id === query.sessionId))
     const groups = new Map<string, SearchResult>()
+    if (allowedIds?.length === 0) return { items: [], issues: [] }
     for (const session of sessions) {
       const titleRanges = matchSearchText(session.title, tokens)
       if (tokens.length === 0 || titleRanges.length > 0) groups.set(session.id, { session, titleRanges, hits: [], moreHits: false })
@@ -120,6 +123,10 @@ export class SearchDatabase {
       if (short.length > 0) {
         predicates.push('d.rowid IN (SELECT rowid FROM shortgrams WHERE shortgrams MATCH ?)')
         args.push(short.map((token) => shortTerm(Array.from(token))).join(' AND '))
+      }
+      if (allowedIds !== undefined) {
+        predicates.push(`d.session_id IN (${allowedIds.map(() => '?').join(',')})`)
+        args.push(...allowedIds)
       }
       const candidates = this.db.prepare(`SELECT count(*) AS count FROM documents d WHERE ${predicates.join(' AND ')}`).get(...args) as { count: number }
       for (const token of tokens) { predicates.push('instr(d.folded,?)>0'); args.push(token) }

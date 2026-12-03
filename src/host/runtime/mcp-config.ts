@@ -1,6 +1,6 @@
 /**
  * Host 拥有的 MCP 配置真源（docs/模块/MCP座.md）。
- * 用户定义 → 标准项目文件 → Cogent 项目文件；项目新定义必须逐文件摘要受信。
+ * 用户定义 → 标准项目文件 → Cogent 项目文件；项目定义及 override 都必须逐文件摘要受信。
  * 同一物理文件只按先出现的来源读取一次，项目槽位与用户文件重合时不降级为项目定义。
  * 原始定义无损回填，运行配置统一 deferred；读取不触发网络或子进程。
  */
@@ -182,6 +182,8 @@ export class McpConfigStore {
     const entries = new Map<string, CogentMcpEntry>()
     const errors = [...this.trust.errors]
     const pending = new Map<string, McpPendingTrustFile>()
+    // override 可能叠加两个项目文件：高优先级覆盖不能洗白仍在生效的低优先级来源。
+    const untrustedSources = new Map<string, Set<string>>()
     // 插件投影先入：同名的用户/项目定义按合并序覆盖；命名空间与用户定义碰撞的插件条目最终让位
     const projected = this.plugins?.(cwd, projectId)
     const pluginEntries: CogentMcpEntry[] = projected?.entries ?? []
@@ -199,21 +201,30 @@ export class McpConfigStore {
       try { file = readConfigFile(path) } catch (error) { errors.push(`${path}: ${errorText(error)}`); continue }
       for (const [name, raw] of Object.entries(file.servers)) {
         try {
+          let definition: McpServerDef
+          let trusted: boolean
           if (origin !== 'user' && isRecord(raw) && isMcpServerOverride(raw)) {
             const base = entries.get(name)
             if (base === undefined) throw new Error(`server "${name}" 没有可覆盖的用户级定义`)
             const extra = Object.keys(raw).filter((key) => !(OVERRIDE_KEYS as readonly string[]).includes(key))
             if (extra.length > 0) throw new Error(`server "${name}" 的 override 只能覆盖 ${OVERRIDE_KEYS.join(', ')}`)
-            const override = parseMcpServerDefinition(name, { ...mcpDefToRaw(base.config), ...raw })
-            entries.set(name, { ...base, config: effectiveConfig(override), override: file.source })
-            continue
+            definition = parseMcpServerDefinition(name, { ...mcpDefToRaw(base.config), ...raw })
+            trusted = this.trust.isTrusted(projectId, file.source, file.sha256, name)
+            // 待审候选遮住基础配置，禁止未受信覆盖执行，也不回退全局配置重新启用。
+            entries.set(name, { ...base, config: effectiveConfig(definition), override: file.source, trusted: base.trusted && trusted })
+          } else {
+            definition = parseMcpServerDefinition(name, raw)
+            // 插件条目不参与用户定义的命名空间冲突判定（用户/项目定义优先，插件让位）
+            checkNamespace(name, new Map([...entries].filter(([, entry]) => entry.origin !== 'plugin')))
+            trusted = origin === 'user' || this.trust.isTrusted(projectId, file.source, file.sha256, name)
+            entries.set(name, { name, config: effectiveConfig(definition), definition, source: file.source, scope: origin === 'user' ? 'global' : 'project', origin, trusted })
+            // 完整新定义替代旧定义，只有仍参与最终配置的来源需要审阅。
+            untrustedSources.delete(name)
           }
-          const definition = parseMcpServerDefinition(name, raw)
-          // 插件条目不参与用户定义的命名空间冲突判定（用户/项目定义优先，插件让位）
-          checkNamespace(name, new Map([...entries].filter(([, entry]) => entry.origin !== 'plugin')))
-          const trusted = origin === 'user' || this.trust.isTrusted(projectId, file.source, file.sha256, name)
-          entries.set(name, { name, config: effectiveConfig(definition), definition, source: file.source, scope: origin === 'user' ? 'global' : 'project', origin, trusted })
           if (!trusted) {
+            const sources = untrustedSources.get(name) ?? new Set<string>()
+            sources.add(file.source)
+            untrustedSources.set(name, sources)
             let item = pending.get(file.source)
             if (item === undefined) {
               item = { ...(projectId !== undefined && { projectId }), filePath: file.source, sha256: file.sha256, servers: [] }
@@ -237,7 +248,7 @@ export class McpConfigStore {
       }
     }
     const pendingTrustFiles = [...pending.values()].map((file) => ({ ...file,
-      servers: file.servers.filter((server) => entries.get(server.name)?.source === file.filePath)
+      servers: file.servers.filter((server) => entries.has(server.name) && untrustedSources.get(server.name)?.has(file.filePath))
     })).filter((file) => file.servers.length > 0)
     return { servers: [...entries.values()], errors, pendingTrustFiles }
   }

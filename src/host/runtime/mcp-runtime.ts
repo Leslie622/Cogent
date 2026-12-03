@@ -19,7 +19,7 @@ import type {
 } from '../../protocol'
 import { MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
 import { McpConfigStore, type CogentMcpEntry } from './mcp-config'
-import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime } from './mcp-env'
+import { contextForEntry, dependsOnProject, resolveMcpEntryForRuntime, sanitizeMcpHostEnvironment } from './mcp-env'
 import { closeMcpTransport, createMcpTransport, type McpTransportOptions } from './mcp-transports'
 
 export type McpRuntimeScope = McpScope
@@ -245,14 +245,21 @@ export class McpRuntimeManager {
   private async connect(record: PoolEntry): Promise<void> {
     const started = performance.now()
     try {
-      const { def, secrets } = resolveEntry(record.entry, record.scope)
+      const probe = record.key.startsWith('probe:')
+      const context = contextForEntry(record.entry, record.scope.cwd)
+      // 临时探测无权读取宿主敏感变量；强制隔离不能被候选 sanitizeHostEnv:false 关闭。
+      if (probe) context.env = sanitizeMcpHostEnvironment(process.env)
+      const definition = probe && record.entry.config.type === 'stdio' ? { ...record.entry.config, sanitizeHostEnv: true } : record.entry.config
+      const { def, secrets } = resolveMcpEntryForRuntime(definition, context)
+      // probe 使用独立池键，但 OAuth 与 roots 仍按原条目的连接作用域求值。
+      const connectionKey = this.key(record.entry, record.scope)
       if (def.type === 'stdio') {
         // 全局共享 server 的缺省工作目录固定，不能偷偷绑定首个使用它的项目（插件来源缺省已是包根）。
         def.cwd ??= homedir()
       }
       record.secrets = [...new Set(secrets.filter((value) => value.length > 0))].sort((a, b) => b.length - a.length)
       const transportOptions: McpTransportOptions = {
-        authProvider: def.type === 'stdio' ? undefined : this.options.authProvider?.({ ...record.entry, config: def }, record.key.startsWith('global:') ? {} : record.scope),
+        authProvider: def.type === 'stdio' ? undefined : this.options.authProvider?.({ ...record.entry, config: def }, connectionKey.startsWith('global:') ? {} : record.scope),
         onStderr: (text) => {
           const safe = redact(text, record.secrets)
           record.status.stderrTail = `${record.status.stderrTail ?? ''}${safe}`.slice(-4000)
@@ -261,7 +268,7 @@ export class McpRuntimeManager {
         }
       }
       const transport = (this.options.transportFactory ?? createMcpTransport)(def, transportOptions)
-      const project = record.key.startsWith('project:') && record.scope.cwd !== undefined
+      const project = connectionKey.startsWith('project:') && record.scope.cwd !== undefined
       const client = new McpClient({
         name: 'Cogent', version: '0.1.0', requestTimeoutMs: (def.timeout ?? 60) * 1000,
         // MCP Apps 能力宣告（标准 extensions["io.modelcontextprotocol.ui"]）+ 产品扩展能力位；pi-mcp 原样透传 capabilities
@@ -494,10 +501,12 @@ export class McpRuntimeManager {
     }
   }
 
-  async probe(def: McpServerDef, scope: McpRuntimeScope = {}): Promise<McpServerRuntimeStatus> {
+  async probe(entry: CogentMcpEntry, scope: McpRuntimeScope = {}): Promise<McpServerRuntimeStatus> {
+    if (!entry.trusted) throw new Error('MCP 探测定义未获授权')
+    const def = entry.config
     const key = `probe:${randomUUID()}`
     const record: PoolEntry = {
-      key, entry: { name: def.name, config: def, source: '', scope: 'global', origin: 'user', trusted: true }, scope,
+      key, entry: structuredClone(entry), scope,
       fingerprint: '', tools: [], resources: [], templates: [], prompts: [], closing: false,
       callQueue: Promise.resolve(), capabilityQueue: Promise.resolve(), secrets: [],
       status: { name: def.name, poolKey: key, state: 'connecting', tools: [], resourcesCount: 0, promptsCount: 0, updatedAt: new Date().toISOString() }

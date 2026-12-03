@@ -259,4 +259,43 @@ describe('HostManager 启动诊断', () => {
     expect(child.kill).toHaveBeenCalledOnce()
     expect(host.getStatus().state).toBe('stopped')
   })
+
+  it('绑定 Host 代次的请求在发出前拒绝旧授权，Guest 签发与撤销带上主体', async () => {
+    const frames: Array<{ id: number; method: string; params: unknown }> = []
+    child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
+    const starting = host.start()
+    child.stdout.write(JSON.stringify({ id: frames[0].id, result: { node: 'v22.23.5' } }) + '\n')
+    await starting
+    const generation = host.getGeneration()
+    await expect(host.requestAtGeneration('session.list', {}, generation - 1)).rejects.toThrow('generation changed')
+    expect(frames).toHaveLength(1)
+    const issued = host.issueCapability('write', { kind: 'guest', subjectId: 'doc-a' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frames[1]).toMatchObject({ method: 'capability.issue', params: { scope: 'write', constraints: { kind: 'guest', subjectId: 'doc-a' } } })
+    child.stdout.write(JSON.stringify({ id: frames[1].id, result: { ticket: 'one-use', scope: 'write', expiresAt: 30000 } }) + '\n')
+    await issued
+    expect(await host.revokeCapability('doc-a', generation - 1)).toEqual({ revoked: false })
+    expect(frames).toHaveLength(2)
+    const revoked = host.revokeCapability('doc-a', generation)
+    expect(frames[2]).toMatchObject({ method: 'capability.revoke', params: { subjectId: 'doc-a' } })
+    child.stdout.write(JSON.stringify({ id: frames[2].id, result: { revoked: true } }) + '\n')
+    expect(await revoked).toEqual({ revoked: true })
+  })
+
+  it('请求等凭据交接期间 Host 关闭时拒绝旧授权，不向后来的进程投递', async () => {
+    const frames: Array<{ id: number; method: string }> = []
+    child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
+    const starting = host.start()
+    child.stdout.write(JSON.stringify({ id: frames[0].id, result: { node: 'v22.23.5' } }) + '\n')
+    await starting
+    const changed = host.applyCredential('test', 'new').catch((error: unknown) => error)
+    const requested = host.requestAtGeneration('session.list', {}, host.getGeneration()).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(frames.at(-1)?.method).toBe('credentials.set')
+    child.emit('exit', 1)
+    expect(await changed).toBeInstanceOf(Error)
+    expect(await requested).toBeInstanceOf(Error)
+    expect(frames.some(frame => frame.method === 'session.list')).toBe(false)
+    expect(await host.revokeCapability('old-document', host.getGeneration())).toEqual({ revoked: false })
+  })
 })

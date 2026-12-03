@@ -1,0 +1,110 @@
+/** 网络页面的会话能力：归属只由 Host 创建成功后登记；方法、查询与事件共享同一判定。 */
+import type { ProtocolEvents, RpcEvent, RpcRequest, RpcResponse, SearchPage, SessionSummary } from '../../protocol'
+import type { AuthorizationPrincipal } from './auth'
+
+type EventAccess = 'session' | 'summary' | 'global' | 'desktop'
+/** 未登记事件默认不出网络；桌面资源和宿主凭据事件不能因 scope 较高而外泄。 */
+export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
+  'project.changed': 'global',
+  'session.defaultsChanged': 'global',
+  'providers.custom.changed': 'global',
+  'fileViews.directoryChanged': 'desktop',
+  'files.invalidated': 'desktop',
+  'message.source': 'session',
+  'outputs.updated': 'desktop',
+  'outputs.error': 'desktop',
+  'changes.updated': 'desktop',
+  'changes.error': 'desktop',
+  'run.started': 'session',
+  'run.completed': 'session',
+  'run.failed': 'session',
+  'context.updated': 'session',
+  'message.delta': 'session',
+  'tool.started': 'session',
+  'tool.completed': 'session',
+  'tool.progress': 'session',
+  'approval.request': 'session',
+  'todos.updated': 'session',
+  'question.asked': 'session',
+  'plan.requested': 'session',
+  'session.summaryChanged': 'summary',
+  'inspect.event': 'session',
+  'compaction.started': 'session',
+  'compaction.completed': 'session',
+  'compaction.pruned': 'session',
+  'mcp.statusChanged': 'global',
+  'mcp.elicitation.request': 'session',
+  'mcp.elicitation.resolved': 'session',
+  'mcp.oauth.openUrl': 'desktop',
+  'mcp.oauth.loginChanged': 'desktop',
+  'mcp.oauth.persistState': 'desktop',
+  'plugins.changed': 'global',
+  'mcpApps.pageTool.cancel': 'desktop',
+  'mcpApps.pageTool.call': 'desktop',
+  'mcpApps.toolResult': 'desktop',
+  'mcpApps.closed': 'desktop'
+} satisfies Record<keyof ProtocolEvents, EventAccess>
+
+const SESSION_METHODS = new Set(['session.messages', 'agent.submit', 'agent.abort', 'session.continue'])
+const ROOT_METHODS = new Set(['initialize', 'models.list', 'session.list', 'session.listArchived', 'session.search'])
+
+export class GuestSessionAccess {
+  private readonly owners = new Map<string, string>()
+  constructor(private readonly readSession: (sessionId: string) => SessionSummary | undefined = () => undefined) {}
+
+  owns(principal: AuthorizationPrincipal, sessionId: string): boolean {
+    return principal.guest === undefined || this.owners.get(sessionId) === principal.guest.subjectId
+  }
+
+  sessionIds(principal: AuthorizationPrincipal): string[] | undefined {
+    const guest = principal.guest
+    if (guest === undefined) return undefined
+    return [...this.owners].filter(([, subjectId]) => subjectId === guest.subjectId).map(([sessionId]) => sessionId)
+  }
+
+  /** 返回收窄后的帧；禁止页面把已有会话、默认权限或项目路径当成自己的能力。 */
+  prepare(principal: AuthorizationPrincipal, request: RpcRequest): RpcRequest | string {
+    if (principal.guest === undefined) return request
+    const params = request.params
+    if (params === null || (params !== undefined && (typeof params !== 'object' || Array.isArray(params)))) return 'Guest 请求参数必须为对象'
+    const record = (params ?? {}) as Record<string, unknown>
+    if (request.method === 'session.create') {
+      if ((record.permissionMode !== undefined && record.permissionMode !== 'ask') || record.cwd !== undefined || record.projectId !== undefined) return 'Guest 只能新建 ask 会话，不能指定项目或提升权限'
+      return { ...request, params: { ...record, permissionMode: 'ask' } }
+    }
+    if (ROOT_METHODS.has(request.method)) {
+      if (request.method === 'session.search' && record.sessionId !== undefined && (typeof record.sessionId !== 'string' || !this.owns(principal, record.sessionId))) return '会话不属于此 Guest'
+      return request
+    }
+    if (!SESSION_METHODS.has(request.method)) return '此方法不属于 Guest 许可能力'
+    if (typeof record.sessionId !== 'string' || !this.owns(principal, record.sessionId)) return '会话不属于此 Guest'
+    if (request.method === 'agent.submit' || request.method === 'session.continue') {
+      const session = this.readSession(record.sessionId)
+      if (session === undefined || session.permissionMode !== 'ask') return 'Guest 不能驱动已提升权限的会话'
+    }
+    return request
+  }
+
+  filterResponse(principal: AuthorizationPrincipal, request: RpcRequest, response: RpcResponse): RpcResponse {
+    if (principal.guest === undefined || response.error !== undefined) return response
+    if (request.method === 'session.create') {
+      const created = response.result as SessionSummary
+      this.owners.set(created.id, principal.guest.subjectId)
+    } else if (request.method === 'session.list' || request.method === 'session.listArchived') {
+      return { ...response, result: (response.result as SessionSummary[]).filter((session) => this.owns(principal, session.id)) }
+    } else if (request.method === 'session.search') {
+      const page = response.result as SearchPage
+      return { ...response, result: { ...page, items: page.items.filter((item) => this.owns(principal, item.session.id)), issues: page.issues.filter((issue) => this.owns(principal, issue.sessionId)) } }
+    }
+    return response
+  }
+
+  allowsEvent(principal: AuthorizationPrincipal, frame: RpcEvent): boolean {
+    const rule = EVENT_ACCESS[frame.method]
+    if (rule === undefined || rule === 'desktop') return false
+    if (principal.guest === undefined) return true
+    if (rule === 'global') return false
+    const sessionId = rule === 'summary' ? (frame.params as { summary: SessionSummary }).summary.id : (frame.params as { sessionId: string }).sessionId
+    return this.owns(principal, sessionId)
+  }
+}

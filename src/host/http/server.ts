@@ -31,7 +31,8 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { httpMethodMinScope, isRpcRequest, type RpcEvent, type RpcRequest, type RpcResponse, type TokenScope } from '../../protocol'
-import { SCOPE_RANK, signToken, verifyToken, type CapabilityStore } from './auth'
+import { SCOPE_RANK, signPrincipalToken, verifyPrincipalToken, type AuthorizationPrincipal, type CapabilityStore } from './auth'
+import { GuestSessionAccess } from './guest-access'
 
 /** ws 文本帧的 data 侧（node ws 默认不分片、非 binary，恒为 Buffer） */
 const frameText = (data: RawData): string => (data as Buffer).toString('utf8')
@@ -41,7 +42,7 @@ const frameText = (data: RawData): string => (data as Buffer).toString('utf8')
  * 返回 null 表示"这不是请求帧"（事件帧/畸形帧，stdio 侧丢弃 + stderr 诊断），
  * HTTP 无法静默丢弃，由本层转 400。
  */
-export type FrameHandler = (raw: string) => Promise<RpcResponse | null>
+export type FrameHandler = (raw: string, context?: { allowedSessionIds?: string[] }) => Promise<RpcResponse | null>
 
 /** 单帧体积上限：协议里最大方法（会话消息/转录）远小于此值 */
 const MAX_BODY_BYTES = 1_000_000
@@ -83,6 +84,7 @@ export interface HttpRpcOptions {
   rootSecret: string
   /** 一次性票据 store（auth.ts createCapabilityStore） */
   store: CapabilityStore
+  guestAccess?: GuestSessionAccess
 }
 
 export interface HttpRpcServer {
@@ -96,7 +98,20 @@ export interface HttpRpcServer {
 /** 启动 HTTP 门。 */
 export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions): Promise<HttpRpcServer> {
   // Variables 泛型：鉴权中间件写入、/rpc handler 读取的请求级 scope
-  const app = new Hono<{ Variables: { scope: TokenScope } }>()
+  const app = new Hono<{ Variables: { principal: AuthorizationPrincipal } }>()
+  const access = options.guestAccess ?? new GuestSessionAccess()
+  const prepareFrame = (principal: AuthorizationPrincipal, raw: string): { raw: string; request?: RpcRequest; denial?: string } => {
+    const request = readRequest(raw)
+    if (request === undefined) return { raw }
+    const denial = scopeDenial(principal.scope, request.method)
+    if (denial !== undefined) return { raw, request, denial }
+    const prepared = access.prepare(principal, request)
+    return typeof prepared === 'string' ? { raw, request, denial: prepared } : { raw: JSON.stringify(prepared), request: prepared }
+  }
+  const dispatch = async (principal: AuthorizationPrincipal, prepared: ReturnType<typeof prepareFrame>): Promise<RpcResponse | null> => {
+    const response = await handleFrame(prepared.raw, { allowedSessionIds: access.sessionIds(principal) })
+    return response !== null && prepared.request !== undefined ? access.filterResponse(principal, prepared.request, response) : response
+  }
 
   // CORS 全放行：消费者是 webview/浏览器页（origin 与 127.0.0.1 永远不同源，
   // 无 CORS 头浏览器直接拦 —— Pi-meme 用同源反代绕开，Cogent 页面直连就必须
@@ -118,9 +133,9 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     if (c.req.path === '/auth/exchange') return next()
     const authorization = c.req.header('authorization')
     const bearer = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : undefined
-    const scope = verifyToken(options.rootSecret, bearer)
-    if (!scope) return c.json({ error: 'authentication required' }, 401)
-    c.set('scope', scope)
+    const principal = verifyPrincipalToken(options.rootSecret, bearer)
+    if (principal === null || !options.store.isActive(principal)) return c.json({ error: 'authentication required' }, 401)
+    c.set('principal', principal)
     return next()
   })
 
@@ -132,19 +147,20 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     // 信任边界：body 是外部输入，在此做唯一一次形状校验
     const body = await c.req.json<unknown>().catch(() => null)
     const ticket = (body as { ticket?: unknown } | null)?.ticket
-    const scope = options.store.consume(typeof ticket === 'string' ? ticket : undefined)
-    if (!scope) return c.json({ error: 'invalid or expired ticket' }, 401)
-    return c.json({ token: signToken(options.rootSecret, scope), scope }, 200)
+    const principal = options.store.consumePrincipal(typeof ticket === 'string' ? ticket : undefined)
+    if (principal === null) return c.json({ error: 'invalid or expired ticket' }, 401)
+    return c.json({ token: signPrincipalToken(options.rootSecret, principal), scope: principal.scope }, 200)
   })
 
   app.post('/rpc', limitFrame, async (c) => {
     const raw = await c.req.text()
-    const request = readRequest(raw)
-    const denial = request === undefined ? undefined : scopeDenial(c.get('scope'), request.method)
-    if (denial !== undefined) {
-      return c.json({ error: denial }, 403)
+    const principal = c.get('principal')
+    const prepared = prepareFrame(principal, raw)
+    if (prepared.denial !== undefined) {
+      return c.json({ error: prepared.denial }, 403)
     }
-    const response = await handleFrame(raw)
+    const response = await dispatch(principal, prepared)
+    if (!options.store.isActive(principal)) return c.json({ error: 'authorization revoked' }, 401)
     // null = 非请求帧：stdio 侧是丢弃，HTTP 必须回话，用 400 区分传输层拒绝
     if (response === null) return c.json({ error: 'not a request frame' }, 400)
     // 恒 200：JSON-RPC 错误（parse error / method not found / 业务异常）是
@@ -154,8 +170,16 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
 
   // ———— WS 门：ws 官方 noServer 模式，单端点不走 Hono 路由 ————
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
-  const clients = new Set<WebSocket>()
+  const clients = new Map<WebSocket, AuthorizationPrincipal>()
+  const unsubscribeRevocation = options.store.onRevoked(subjectId => {
+    for (const [client, principal] of clients) if (principal.guest?.subjectId === subjectId) {
+      client.close(1008, 'authorization revoked')
+      client.terminate()
+    }
+  })
   const send = (client: WebSocket, line: string): void => {
+    const principal = clients.get(client)
+    if (principal !== undefined && !options.store.isActive(principal)) { client.close(1008, 'authorization revoked'); return }
     if (client.readyState !== WebSocket.OPEN) return
     if (client.bufferedAmount + Buffer.byteLength(line) > MAX_OUTBOUND_BYTES) {
       client.close(1013, 'outbound budget exceeded')
@@ -174,22 +198,21 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
         resolve({
           port: info.port,
           broadcastEvent: (frame) => {
-            if (frame.method.startsWith('outputs.') || frame.method.startsWith('fileViews.')) return
             const line = JSON.stringify(frame)
-            for (const client of clients) {
-              send(client, line)
+            for (const [client, principal] of clients) {
+              if (options.store.isActive(principal) && access.allowsEvent(principal, frame)) send(client, line)
             }
           },
           close: async () => {
             closing = true
             // HTTP server.close() 不会收敛已 upgrade 的 WS（zcode 同款坑）：
             // 先 close(1001) 给正常客户端排空窗口，再 terminate 兜底
-            for (const client of clients) client.close(1001, 'server shutting down')
+            for (const client of clients.keys()) client.close(1001, 'server shutting down')
             await new Promise<void>((r) => setTimeout(r, WS_DRAIN_MS))
-            for (const client of clients) client.terminate()
+            for (const client of clients.keys()) client.terminate()
             const deadline = setTimeout(() => { if ('closeAllConnections' in server) server.closeAllConnections() }, 1000)
             try { await new Promise<void>((res) => server.close(() => res())) }
-            finally { clearTimeout(deadline); wss.close() }
+            finally { clearTimeout(deadline); unsubscribeRevocation(); wss.close() }
           }
         })
       }
@@ -211,21 +234,23 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
       }
       // 鉴权同口径：与 HTTP 中间件同一 verifyToken；query token 是
       // 浏览器 WS 的标准传递位（MDN：WebSocket 构造器无自定义头能力）
-      const scope = verifyToken(options.rootSecret, url.searchParams.get('token')?.trim())
-      if (!scope) {
+      const principal = verifyPrincipalToken(options.rootSecret, url.searchParams.get('token')?.trim())
+      if (principal === null || !options.store.isActive(principal)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
         socket.destroy()
         return
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
-        clients.add(ws)
+        clients.set(ws, principal)
         let pending = 0
         ws.on('message', (data) => {
           const raw = frameText(data)
           // 档位强制与 /rpc 同一份判定；WS 无 HTTP 状态码，越档回
           // JSON-RPC server-error 帧（-32003）
-          const request = readRequest(raw)
-          const denial = request === undefined ? undefined : scopeDenial(scope, request.method)
+          if (!options.store.isActive(principal)) { ws.close(1008, 'authorization revoked'); return }
+          const prepared = prepareFrame(principal, raw)
+          const request = prepared.request
+          const denial = prepared.denial
           if (request !== undefined && denial !== undefined) {
             send(ws,
               JSON.stringify({
@@ -244,7 +269,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
             return
           }
           pending++; inflight++
-          void Promise.resolve().then(() => handleFrame(raw)).then(response => {
+          void Promise.resolve().then(() => dispatch(principal, prepared)).then(response => {
             if (response) send(ws, JSON.stringify(response))
           }).catch(() => {
             // 同时收敛处理器、响应序列化与同步发送失败；业务错误帧仍按原样发送。

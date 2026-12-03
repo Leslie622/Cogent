@@ -56,6 +56,26 @@ it('Unicode 展开映射回原文，查询语法不变成 FTS 运算符', () => 
   expect(() => validateSearchQuery({ query: 'x', includeArchived: 'yes' })).toThrow()
 })
 
+it('搜索 ACL 在候选召回和空查询前生效，游标不能跨范围复用且全局索引不受影响', () => {
+  const db = new SearchDatabase(':memory:')
+  try {
+    for (const [index, id] of ['a', 'b', 'c'].entries()) db.replace({ id, title: id, createdAt: index, updatedAt: index }, '1', [
+      { id: 'm', role: 'user', text: 'needle 中文 hello', sources: [{ id: `${id}:m`, start: 0, end: 15 }] }
+    ])
+    for (const query of ['', 'needle', '中', '中文', '中 hello']) {
+      expect(db.search({ query }, ['b']).items.map(item => item.session.id), query).toEqual(['b'])
+      expect(db.search({ query }, []).items).toEqual([])
+      expect(db.search({ query, sessionId: 'c' }, ['b']).items).toEqual([])
+      expect(db.search({ query }).items).toHaveLength(3)
+    }
+    const first = db.search({ query: 'needle', limit: 1 }, ['a', 'b'])
+    expect(first.nextCursor).toBeDefined()
+    expect(() => db.search({ query: 'needle', limit: 1, cursor: first.nextCursor }, ['b', 'c'])).toThrow('已更新')
+    expect(() => db.search({ query: 'needle', limit: 1, cursor: first.nextCursor })).toThrow('已更新')
+    expect(db.search({ query: 'needle', limit: 1, cursor: first.nextCursor }, ['b', 'a', 'a']).items[0].session.id).toBe('a')
+  } finally { db.close() }
+})
+
 it('高频词按会话读取仍保留所有匹配会话和会话内后续页', () => {
   const db = new SearchDatabase(':memory:')
   try {

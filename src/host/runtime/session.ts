@@ -112,7 +112,8 @@ import {
 import { migrateLegacyTranscript, transcriptAuthority } from '../kernel/transcript-authority'
 import type { InspectStore, StorageDriver } from '../storage'
 import { toolMeta } from './tool-meta'
-import { matchingWriteRoots } from './write-boundary'
+import { approvalRootIdentity, approvalTargetIdentity, matchingWriteRoots } from './write-boundary'
+import { resolveToolFilePath } from './files/paths'
 import { AttachmentService } from './attachments'
 import type { AttachmentRef, DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
@@ -291,6 +292,8 @@ export class SessionManager implements CogentKernel {
       callId: string
       summary: string
       ruleRoots: string[]
+      ruleRootIdentities: Array<string | undefined>
+      fileTarget?: { input: string; cwd: string; identity: string | undefined }
       withinRoots: boolean
       mcpMeta?: { serverName: string; originalToolName: string; destructive: boolean; openWorld: boolean }
       resolve: (result: { block: boolean; reason?: string }) => void
@@ -595,6 +598,11 @@ export class SessionManager implements CogentKernel {
     return Array.from(this.sessions.values(), (s) => s.summary).filter((s) => s.archivedAt === undefined)
   }
 
+  /** 网络资源授权读取当前会话状态；不装配 pi，不以调用方给出的档位判权限。 */
+  getSummary(sessionId: string): SessionSummary | undefined {
+    return this.sessions.get(sessionId)?.summary
+  }
+
   /** 已归档会话（设置页「归档」数据源），按归档时间倒序（新归档在上） */
   listArchived(): SessionSummary[] {
     return Array.from(this.sessions.values(), (s) => s.summary)
@@ -691,11 +699,11 @@ export class SessionManager implements CogentKernel {
  * v1 旧转录（未导入的历史会话）。运行中的半截流式消息不在 JSONL
  * （message_end 才落盘）—— 流式期宿主以事件流增量呈现为主，不受影响。
    */
-  async search(query: SearchQuery): Promise<SearchPage> {
+  async search(query: SearchQuery, allowedSessionIds?: string[]): Promise<SearchPage> {
     const descriptors = Array.from(this.sessions.values(), (session) => ({
       summary: { ...session.summary }, cwd: this.transcriptCwd(session)
     }))
-    const result = await this.searchService.search(query, descriptors)
+    const result = await this.searchService.search(query, descriptors, allowedSessionIds)
     // 读取期间的删除与归档不可由迟到 worker 响应复活。
     result.items = result.items.filter((item) => {
       const current = this.sessions.get(item.session.id)
@@ -821,9 +829,21 @@ export class SessionManager implements CogentKernel {
     return testModelConnectivity(this.modelRuntime, model)
   }
 
-  /** 查询端点 /models 列表（复用 Host 内存凭据表，参数传入明文 Key 优先） */
+  /** /models 发现仅向已配置的同源端点复用库存 Key；临时端点须显式提供 Key。 */
   discoverModels(params: import('../../protocol').ModelsDiscoverParams): Promise<import('../../protocol').ModelsDiscoverResult> {
-    return discoverEndpointModels(params, (providerId) => this.credentials.get(providerId))
+    return discoverEndpointModels(params, (providerId) => {
+      const apiKey = this.credentials.get(providerId)
+      if (apiKey === undefined) return undefined
+      const saved = this.businessConfig.providers
+      const custom = saved.providers.find((provider) => provider.id === providerId)
+      const override = saved.overrides.find((provider) => provider.providerId === providerId)
+      const builtin = this.models.getProvider(providerId)
+      const baseUrl = custom?.baseUrl ?? (override?.baseUrl || builtin?.baseUrl || builtin?.getModels().at(0)?.baseUrl)
+      if (baseUrl === undefined || baseUrl.trim().length === 0) {
+        throw new Error('供应商未配置可信端点，无法复用已保存密钥；请显式提供临时 API Key')
+      }
+      return { apiKey, baseUrl }
+    })
   }
 
   /** pi catalog → 协议模型摘要（UI 下拉数据源；key 配置状态在 credentials.list 单独查） */
@@ -1468,6 +1488,11 @@ export class SessionManager implements CogentKernel {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `审批请求不存在或已被裁决: ${requestId}`)
     }
     const session = this.requireSession(pending.sessionId)
+    if (approved && pending.fileTarget !== undefined &&
+        approvalTargetIdentity(pending.fileTarget.input, pending.fileTarget.cwd) !== pending.fileTarget.identity) {
+      // 人批准的是请求时的文件位置，不能在等待期间把同一路径换成另一个链接目标后继续执行。
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '审批目标路径已变化，请拒绝本次并重新发起工具调用')
+    }
     if (mcpAlways !== undefined) {
       if (!approved || pending.mcpMeta === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '此审批不支持 MCP 会话授权')
       if (mcpAlways === 'server-readonly' && pending.kind !== 'read') throw new ProtocolError(RpcErrorCode.InvalidParams, '仅只读 MCP 工具支持服务器只读授权')
@@ -1477,12 +1502,14 @@ export class SessionManager implements CogentKernel {
     if (always === 'workspace') {
       if (pending.mcpMeta !== undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, 'MCP 工具请使用会话级工具授权')
       const roots = this.workspaceRoots(session)
+      const currentIdentities = roots.map(approvalRootIdentity)
       if (!pending.withinRoots || pending.ruleRoots.length === 0 ||
-          roots.length !== pending.ruleRoots.length || roots.some((root) => !pending.ruleRoots.includes(root))) {
+          roots.length !== pending.ruleRoots.length || pending.ruleRootIdentities.some((root) => root === undefined) ||
+          currentIdentities.some((root) => root === undefined || !pending.ruleRootIdentities.includes(root))) {
         throw new ProtocolError(RpcErrorCode.InvalidParams, '当前审批只能裁决本次，无法保存工作区规则')
       }
       // 允许本次 + 落工作区级规则（同 roots 集合幂等，见 ApprovalRegistry.add）
-      this.approvals.add(pending.ruleRoots, pending.kind)
+      this.approvals.add(pending.ruleRootIdentities.filter((root) => root !== undefined), pending.kind)
     }
     // 「允许，并切换为 X」（F6 定稿，zcode 同款）：本次放行 + 会话切模式 +
     // 记为项目默认（同一项目的新会话沿用）。无项目归属的会话只切当前会话
@@ -1810,6 +1837,15 @@ export class SessionManager implements CogentKernel {
     // 审计纪律（钩子座 4d）：read 类不经审批域，零条目；其余每条判定路径
     // 都落 approval.decided（放行也留痕），ask 路径另有 approval.asked 成对
     const audit = this.ensureInspector(session)
+    if (['read', 'write', 'edit'].includes(toolName) && typeof args.path === 'string') {
+      try {
+        // 必须先于档位/持久规则放行；不支持的 URI 拼法也不能经单次审批执行。
+        resolveToolFilePath(args.path, { cwd: this.captureWorkspace(session).cwd, platform: process.platform })
+      } catch {
+        if (kind !== 'read') audit.approvalDecided({ toolName, verdict: 'denied' })
+        return Promise.resolve({ block: true, reason: '文件工具路径无法解析，请检查路径或使用小写 file:// URI' })
+      }
+    }
     const mode = session.summary.permissionMode ?? 'ask'
     // 页面工具：ask 档下即使只读也询问（支持会话内记忆）；计划模式放行只读、拦截其余
     if (kind === 'read' && page !== undefined && (mode !== 'ask' || session.summary.planEnabled === true)) {
@@ -1835,6 +1871,9 @@ export class SessionManager implements CogentKernel {
     // 只决定 ask 是否可吃「始终允许」规则 —— 信任记忆的范围 = 根内写
     const roots = this.workspaceRoots(session)
     const isFileWrite = kind === 'write' || kind === 'edit'
+    const fileTarget = isFileWrite && typeof args.path === 'string'
+      ? { input: args.path, cwd: this.captureWorkspace(session).cwd, identity: approvalTargetIdentity(args.path, this.captureWorkspace(session).cwd) }
+      : undefined
     const targetRoots = isFileWrite && typeof args.path === 'string'
       ? matchingWriteRoots(args.path, this.captureWorkspace(session).cwd, roots.length > 0 ? roots : [homedir()])
       : []
@@ -1858,7 +1897,9 @@ export class SessionManager implements CogentKernel {
     return new Promise<{ block: boolean; reason?: string }>((resolve) => {
       // 先登记再发事件：respondApproval 走这张表找 resolver，时序上不存在
       // 「事件未到、respond 先行」的窗口（宿主是收到事件才可能裁决）
-      this.pendingApprovals.set(requestId, { sessionId, kind, toolName, callId, summary, ruleRoots: roots, withinRoots, resolve, ...(mcpMeta !== undefined && { mcpMeta }) })
+      this.pendingApprovals.set(requestId, { sessionId, kind, toolName, callId, summary, ruleRoots: roots,
+        ruleRootIdentities: roots.map(approvalRootIdentity), ...(fileTarget !== undefined && { fileTarget }),
+        withinRoots, resolve, ...(mcpMeta !== undefined && { mcpMeta }) })
       audit.approvalAsked({ requestId, toolName, kind, summary, mode, outsideRoots: !withinRoots })
       this.notify('approval.request', {
         sessionId,

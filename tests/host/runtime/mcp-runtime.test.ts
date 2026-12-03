@@ -9,7 +9,7 @@ import { McpClient, type McpTransport, type JsonRpcMessage } from '@earendil-wor
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createInMemoryTransportPair } from '@earendil-works/pi-mcp/testing'
 import type { McpServerDef } from '../../../src/protocol'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { McpConfigStore, type CogentMcpEntry } from '../../../src/host/runtime/mcp-config'
 import { McpRuntimeManager } from '../../../src/host/runtime/mcp-runtime'
 import { McpTrustStore } from '../../../src/host/runtime/mcp-trust'
 import { SseTransport } from '../../../src/host/runtime/mcp-transports'
@@ -18,12 +18,13 @@ import { createPiSession } from '../../../src/host/kernel/pi-session-factory'
 const roots: string[] = []
 const runtimes: McpRuntimeManager[] = []
 const temp = (): string => { const root = mkdtempSync(join(tmpdir(), 'cogent-mcp-runtime-')); roots.push(root); return root }
-afterEach(async () => { await Promise.all(runtimes.splice(0).map((runtime) => runtime.disposeAll())); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(async () => { await Promise.all(runtimes.splice(0).map((runtime) => runtime.disposeAll())); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs() })
 
 function fixture(config: McpConfigStore, root: string, options: {
   firstStart?: Promise<void>
   firstClose?: Promise<void>
   oauthAuthorized?: (def: McpServerDef, scope: { cwd?: string; projectId?: string }) => boolean
+  authProvider?: ConstructorParameters<typeof McpRuntimeManager>[0]['authProvider']
   holdCall?: { server: string; until: Promise<void> }
 } = {}): {
   runtime: McpRuntimeManager
@@ -38,7 +39,7 @@ function fixture(config: McpConfigStore, root: string, options: {
   const toolNames = ['echo']
   const requests: Array<{ method: string; params: Record<string, unknown> }> = []
   const definitions: McpServerDef[] = []
-  const runtime = new McpRuntimeManager({ config, hostRoot: root, oauthAuthorized: options.oauthAuthorized, transportFactory: (def) => {
+  const runtime = new McpRuntimeManager({ config, hostRoot: root, oauthAuthorized: options.oauthAuthorized, authProvider: options.authProvider, transportFactory: (def) => {
     starts.push(def.name)
     definitions.push(def)
     const pair = createInMemoryTransportPair()
@@ -79,6 +80,76 @@ function fixture(config: McpConfigStore, root: string, options: {
 }
 
 describe('MCP runtime pool', () => {
+  it('临时探测强制过滤宿主敏感环境，即使候选关闭隔离；显式候选值仍可传入', async () => {
+    const root = temp(); const config = new McpConfigStore(root)
+    vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
+    vi.stubEnv('COGENT_PROBE_SAFE', 'inherited-safe-value')
+    const def: McpServerDef = { name: 'probe', type: 'stdio', command: 'node', sanitizeHostEnv: false, env: { EXPLICIT_TOKEN: 'explicit-test-value' } }
+    const { runtime, definitions } = fixture(config, root)
+    const result = await runtime.probe({ name: def.name, config: def, source: 'main-confirmed', scope: 'global', origin: 'user', trusted: true })
+    expect(result.state).toBe('connected')
+    expect(definitions[0]).toMatchObject({ sanitizeHostEnv: true, env: { COGENT_PROBE_SAFE: 'inherited-safe-value', EXPLICIT_TOKEN: 'explicit-test-value' } })
+    expect(definitions[0]).toHaveProperty('env')
+    expect('env' in definitions[0] && definitions[0].env).not.toHaveProperty('COGENT_PROBE_SYNTH_TOKEN')
+    expect(runtime.getStatuses()).toEqual([])
+  })
+
+  it.each(['stdio', 'http'] as const)('临时%s探测不能借占位符读取宿主敏感变量', async (type) => {
+    const root = temp(); const config = new McpConfigStore(root)
+    vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
+    const def: McpServerDef = type === 'stdio'
+      ? { name: 'probe', type, command: 'node', args: ['${env:COGENT_PROBE_SYNTH_TOKEN}'] }
+      : { name: 'probe', type, url: 'https://mcp.example', headers: { Authorization: '${env:COGENT_PROBE_SYNTH_TOKEN}' } }
+    const { runtime, definitions } = fixture(config, root)
+    const result = await runtime.probe({ name: def.name, config: def, source: 'main-confirmed', scope: 'global', origin: 'user', trusted: true })
+    expect(result).toMatchObject({ state: 'failed', error: 'MCP_MISSING_ENV:COGENT_PROBE_SYNTH_TOKEN' })
+    expect(definitions).toEqual([])
+    expect(JSON.stringify(result)).not.toContain('inherited-sensitive-value')
+  })
+
+  it('临时探测仍能展开安全变量和缺省值，不把过滤后的变量重新补回', async () => {
+    const root = temp(); const config = new McpConfigStore(root)
+    vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
+    vi.stubEnv('COGENT_PROBE_SAFE', 'safe-value')
+    const def: McpServerDef = { name: 'probe', type: 'stdio', command: 'node', args: ['${env:COGENT_PROBE_SAFE}', '${env:COGENT_PROBE_SYNTH_TOKEN:-fallback}'] }
+    const { runtime, definitions } = fixture(config, root)
+    await runtime.probe({ name: def.name, config: def, source: 'main-confirmed', scope: 'global', origin: 'user', trusted: true })
+    expect(definitions[0]).toMatchObject({ args: ['safe-value', 'fallback'] })
+  })
+
+  it('插件探测保留包根、数据目录、工作区隔离和单遍字面量语义', async () => {
+    const root = temp(); const workspace = temp(); const config = new McpConfigStore(root)
+    vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
+    const def: McpServerDef = { name: 'plugin-probe', type: 'stdio', command: 'node', args: ['${PLUGIN_ROOT}', '${PLUGIN_DATA}', '${COGENT_PROBE_SYNTH_TOKEN}'], cwd: '${PLUGIN_ROOT}', sanitizeHostEnv: false }
+    const entry: CogentMcpEntry = { name: def.name, config: def, source: 'plugin', scope: 'project', origin: 'plugin', trusted: true, plugin: {
+      pluginId: 'probe-plugin', serverKey: 'probe', isolation: 'workspace', root, dataDir: root,
+      aliases: { root: ['PLUGIN_ROOT'], data: ['PLUGIN_DATA'], project: [] }
+    } }
+    const { runtime, definitions, requests } = fixture(config, root)
+    const result = await runtime.probe(entry, { cwd: workspace, projectId: 'workspace' })
+    expect(result.state).toBe('connected')
+    expect(definitions[0]).toMatchObject({ cwd: root, args: [root, root, '${COGENT_PROBE_SYNTH_TOKEN}'], env: { COGENT_PLUGIN_ROOT: root, COGENT_PLUGIN_DATA: root, COGENT_WORKSPACE_ROOT: workspace } })
+    expect('env' in definitions[0] && definitions[0].env).not.toHaveProperty('COGENT_PROBE_SYNTH_TOKEN')
+    expect(requests.find(request => request.method === 'initialize')?.params).toMatchObject({ capabilities: { roots: { listChanged: false } } })
+  })
+
+  it('全局远程探测保持全局OAuth作用域，不借临时池键带入当前项目', async () => {
+    const root = temp(); const workspace = temp(); const config = new McpConfigStore(root)
+    const def: McpServerDef = { name: 'probe', type: 'http', url: 'https://mcp.example' }
+    const authProvider = vi.fn(() => undefined)
+    const { runtime, requests } = fixture(config, root, { authProvider })
+    await runtime.probe({ name: def.name, config: def, source: 'global', scope: 'global', origin: 'user', trusted: true }, { cwd: workspace, projectId: 'workspace' })
+    expect(authProvider).toHaveBeenCalledWith(expect.objectContaining({ name: 'probe' }), {})
+    expect(JSON.stringify(requests.find(request => request.method === 'initialize'))).not.toContain(workspace)
+  })
+
+  it('未受信条目不能直接进入探测运行时', async () => {
+    const root = temp(); const config = new McpConfigStore(root)
+    const { runtime, starts } = fixture(config, root)
+    await expect(runtime.probe({ name: 'probe', config: { name: 'probe', type: 'stdio', command: 'node' }, source: 'project', scope: 'project', origin: 'project-file', trusted: false })).rejects.toThrow('未获授权')
+    expect(starts).toEqual([])
+  })
+
   it('全局连接跨项目复用，工具默认deferred，资源/提示词完整读取', async () => {
     const root = temp(); const a = temp(); const b = temp()
     const config = new McpConfigStore(root)
@@ -159,6 +230,11 @@ describe('MCP runtime pool', () => {
     await runtime.ensureScope(scopeB)
     config.override(a, 'echo', policy === 'disabled' ? { enabled: false } : { toolExposure: { echo: 'hidden' } })
     await runtime.ensureScope(scopeA)
+    expect(runtime.getTools(scopeA)).toEqual([])
+    await expect(runtime.callTool(scopeA, 'mcp__echo__echo', {})).rejects.toThrow('unavailable')
+    const overrideFile = join(a, '.cogent', 'mcp.json')
+    config.trust.decide({ projectId: 'a', cwd: a, ...config.trust.inspect(overrideFile), decision: 'trust' })
+    await runtime.refresh()
     expect(starts).toEqual(['echo'])
     if (policy === 'disabled') expect(runtime.getStatuses(scopeA)[0].state).toBe('disabled')
     else expect(runtime.getTools(scopeA)[0].effectiveExposure).toBe('hidden')
@@ -167,6 +243,10 @@ describe('MCP runtime pool', () => {
     expect(runtime.getTools(scopeB)[0].effectiveExposure).toBe('deferred')
     expect(starts).toEqual(['echo'])
     config.override(a, 'echo', { exposure: 'direct' })
+    await runtime.refresh()
+    expect(runtime.getTools(scopeA)).toEqual([])
+    expect(runtime.getStatuses(scopeA)[0].state).toBe('untrusted')
+    config.trust.decide({ projectId: 'a', cwd: a, ...config.trust.inspect(overrideFile), decision: 'trust' })
     await runtime.refresh()
     expect(runtime.getTools(scopeA)[0].effectiveExposure).toBe('direct')
     expect(runtime.getTools(scopeB)[0].effectiveExposure).toBe('deferred')

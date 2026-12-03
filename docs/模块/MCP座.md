@@ -13,6 +13,7 @@
 | 会话工具桥 | `kernel/cogent-mcp-extension.ts`、`pi-session-factory.ts`；pi 扩展与 `tool_search` |
 | OAuth 凭据 | `runtime/mcp-oauth.ts` / `mcp-secrets.ts`；main `credentials/mcp-store.ts` 单写加密文件 |
 | RPC 与 UI | `runtime/mcp-handlers.ts`；设置 `McpSection`、`McpServerDialog`、`McpManagementDialogs` |
+| 保存前测试 | main `ipc/mcp.ts` 原生确认、`shared/mcp-probe.ts` 输入合同；preload `mcp.probe` 专属主窗桥 |
 
 ## 配置、存储与生效
 
@@ -26,8 +27,9 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
 - 存储根为 `COGENT_HOME ?? ~/.cogent`；配置使用生态 `mcpServers` 形状，未知字段、
   `oauth`、`toolExposure`、`cwd`、`timeout` 无损往返。整包非法时不半写。
 - 项目文件可定义新服务，也可只覆盖同名服务的 `enabled/exposure/toolExposure`。
-  新定义未经审阅不连接、不探测、不暴露能力；信任持久化到 `mcp-trust.json`。
-  文件变动或项目身份不匹配即失效；授权时再次核路径及精确字节摘要。
+  定义与 override（含禁用/收紧）均按自身文件摘要审阅，未经审阅不建立会话可用连接、不接受普通探测、不暴露能力；信任持久化到 `mcp-trust.json`。保存前临时测试另经下述原生确认，不写入文件信任。
+  待审候选遮住同名基础配置，不回退全局服务；多文件叠加时所有仍贡献配置的来源须受信，不能由上层信任洗白下层。
+  文件变动或项目身份不匹配即失效；授权时再次核路径及精确字节摘要。验收：启用/暴露覆盖、摘要变化、双文件叠加与跨项目共享连接由 mcp-config/mcp-trust/mcp-runtime 回归覆盖。
 - 三个来源按真实路径去重，同一物理文件只按先出现的来源读取一次：默认主目录会话的
   `<cwd>/.cogent/mcp.json` 就是用户文件，用户服务仍是受信的用户定义并复用全局连接。
   这种重合下没有独立的项目覆盖槽位，项目页覆盖明确拒绝，不改用户级定义。
@@ -39,7 +41,7 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
 - 建连、重连、probe、`oauthAuthorized` 与 OAuth 辅助 `authDef` 共用唯一入口 `resolveMcpEntryForRuntime → { def, secrets }`，脱敏值由本次展开直接收集。
   用户/项目 `mcp.json` 的 `${VAR}`、`${env:VAR}`、`${VAR:-default}`、`${workspaceFolder}`、
   `${COGENT_PROJECT_DIR}` 只在连接瞬间单遍展开，缺失必需值报错；插件来源只替换 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}`
-  （及格式别名），未知 `${...}` 保持字面量，`command`/`url`/`headers` 绝不展开，`cwd` 必须落在包根/数据目录内。
+  （及格式别名），未知 `${...}` 保持字面量，`command`/`url`/`headers` 绝不展开，`cwd` 须落在包根、数据目录或显式 workspace 隔离的当前工作区内。
   stdio 默认清洗宿主敏感 env，server 显式声明的键正常注入；不改技能正文模板语义。
 - Streamable HTTP 经注入 `fetch` 包装统一走 `redirect: 'manual'`（≤ 5 跳）：同 origin 跟随并保留 headers，
   跨 origin 凡携带配置 headers 或 `Authorization` 即拒绝；插件 MCP 信任走 `mcp-trust.json` 的 `plugin-source` 记录（见插件座）。
@@ -53,6 +55,11 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
 
 ## 认证与交互边界
 
+- 普通 `mcp.probe` 只接受已登记、受信且整份规范化定义相同的候选，执行 Host 原条目，不能只凭同名替换命令、参数、环境、目录或远程认证。
+  设置页保存前测试走专属 `window.cogent.mcp.probe`：main 校验并克隆候选，经原生对话框展示执行目标与环境/请求头键名（不展示其值和 OAuth 密钥），默认取消；确认后复核当前文档与 Host 代次，以 `requestAtGeneration` 送至私有 stdio `mcp.probeConfirmed`。
+  取消不执行，不向页面发可复用确认票据；两个方法均不开放给通用 renderer 代理及 HTTP/WS。改动候选只获本次测试授权，不保存配置或项目文件信任；整份未改动的插件候选保留插件来源、路径别名及隔离上下文。
+  所有探测均强制隔离宿主敏感 env，模板也只从过滤后的环境展开，`sanitizeHostEnv: false` 不能关闭此限制；显式候选 env 仍按定义注入。临时连接结束即回收，OAuth 与 roots 仍按条目真实连接作用域求值。
+  验收：壳 IPC、Host handler/runtime 与设置页回归覆盖同名替换、不可变候选、取消、文档失效、Host 换代、敏感环境拒绝及插件正例；真实 Electron 原生确认链待按计划节点验收。
 - main 仅把 OAuth 状态加密保存到 `mcp-credentials.json`，静态认证按配置或环境变量提供。
   读取遇损坏、跨机解密失败或安全存储不可用时返回空 OAuth 快照，记录日志及 `status().error`，
   不阻断桌面启动、不覆写旧文件；后续显式加密写成功才覆盖并解除故障。

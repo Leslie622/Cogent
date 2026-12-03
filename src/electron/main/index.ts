@@ -3,8 +3,7 @@ import { storageRoot, migrateFromUserData } from './storage-root'
 import { registerTrustedContents, checkCurrentCaller } from './ipc/trusted'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
 import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
 import { McpAppsSandbox } from './sandbox-protocol'
@@ -22,6 +21,7 @@ import { ensureTray, installCloseBehavior, restoreMainWindow } from './window-cl
 import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
+import { installApplicationPermissionHandlers } from './app-permissions'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
 
@@ -143,21 +143,7 @@ function createWindow(): void {
 
   const rendererFile = join(import.meta.dirname, '../renderer/index.html')
   const devRendererUrl = process.env.ELECTRON_RENDERER_URL
-  const rendererDocument = new URL(devRendererUrl ?? pathToFileURL(rendererFile).href).href.split('#')[0]
-  const { session } = mainWindow.webContents
-  // 默认 Session 也供其他窗口使用；仅主窗口应用文档的顶层可枚举字体，其他权限保留原默认行为。
-  const allowPermission = (permission: string, contents: WebContents | null, details: {
-    isMainFrame: boolean
-    requestingUrl?: string
-  }): boolean =>
-    permission !== 'local-fonts' || (details.isMainFrame &&
-      contents === mainWindow?.webContents && details.requestingUrl?.split('#')[0] === rendererDocument)
-  session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    allowPermission(permission, contents, details),
-  )
-  session.setPermissionRequestHandler((contents, permission, callback, details) =>
-    callback(allowPermission(permission, contents, details)),
-  )
+  installApplicationPermissionHandlers(mainWindow.webContents.session, () => mainWindow?.webContents ?? null)
 
   if (devRendererUrl) {
     void mainWindow.loadURL(devRendererUrl)

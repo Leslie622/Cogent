@@ -91,6 +91,44 @@ function rpc(token: string, method: string, params: Record<string, unknown> = {}
   })
 }
 
+it('配置管理与任意端点探测在 HTTP 和 WS 的所有档位均拒绝，Host 凭据保持不变', async () => {
+  const methods = [
+    'credentials.set', 'credentials.remove', 'providers.custom.sync', 'models.discover',
+    'mcp.sync', 'mcp.override', 'mcp.probe', 'mcp.probeConfirmed', 'mcp.reconnect', 'mcp.trust.decide',
+    'mcp.oauth.login', 'mcp.oauth.completeManual', 'mcp.oauth.cancel', 'mcp.oauth.logout',
+    'skills.save', 'skills.delete', 'skills.setEnabled',
+    'plugins.setEnabled', 'plugins.uninstall', 'plugins.refreshDevDir', 'plugins.trust.decide'
+  ]
+  const before = await engine.send('credentials.list')
+  for (const scope of ['readonly', 'write', 'admin'] as const) {
+    const granted = await grant(scope)
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws?token=${granted.token}`)
+    await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
+    try {
+      for (const [index, method] of methods.entries()) {
+        const params = { providerId: 'forbidden', apiKey: 'test-key', baseUrl: base,
+          def: { name: 'not-registered', transport: 'stdio', command: 'definitely-not-a-command' } }
+        expect((await rpc(granted.token, method, params)).status, `${scope} HTTP ${method}`).toBe(403)
+        const response = new Promise<{ id?: number; error?: { code: number } }>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`WS 拒绝超时: ${method}`)), 5000)
+          ws.once('message', (data) => {
+            clearTimeout(timer)
+            try { resolve(JSON.parse((data as Buffer).toString('utf8')) as { id?: number; error?: { code: number } }) }
+            catch (error) { reject(new Error('WS 响应不是合法 JSON', { cause: error })) }
+          })
+        })
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: index + 1, method, params }))
+        expect(await response, `${scope} WS ${method}`).toMatchObject({ id: index + 1, error: { code: -32003 } })
+      }
+    } finally {
+      const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()))
+      ws.close(); await closed
+    }
+  }
+  expect((await engine.send('credentials.list')).result).toEqual(before.result)
+  expect((await engine.send('session.list')).error).toBeUndefined()
+})
+
 it('真实注册表签票、兑换、执行业务；完整重启后旧 token 失效', async () => {
   // S1/S2 readonly 票据兑换
   const readonlyGrant = await grant('readonly')

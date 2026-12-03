@@ -22,19 +22,54 @@ McpConfigStore.resolve → McpTrustStore → McpRuntimeManager.ensureScope
 不含原工具调用 ID 的 `elicitation/create` 归属到正确会话。取消信号贯通 tools/call、
 resources/read、prompts/get；服务端能力刷新亦排队，避免刷新与交互抢占上下文。
 
-## 本次实读对照与采用
+项目 override 同样参与执行授权。只有 enabled/exposure/toolExposure 不代表无害：它能启用
+用户禁用的服务，也能扩大模型可见工具。合并时每个仍贡献配置的项目文件分别查精确摘要信任，
+待审候选占住同名槽位但 trusted=false，不能回退全局后反而重新启用。两个项目共享同一物理连接前，
+各自仍须通过完整信任链；项目 A 的待审配置不能借项目 B 的受信连接执行。
 
-版本：`pi@74dcca7d4`、`zcode@c5904686`、`deepseek-harness@e8f7b93a`。
-以下结论来自本次打开的同主题源码，不表示已运行这些上游仓库的测试。
+## 探测的独立授权与连接寿命
+
+测试连接也会启动进程或向远端发送认证，不能由页面给一个同名定义就复用已保存授权。
+普通探测比较完整原定义的规范化值，而不是连接名；通过后仍执行 Host 保存的条目，保留插件
+来源、路径别名、隔离方式与生效策略。参数校验与比较缺省共用 `shared/mcp-probe.ts`，不在主壳与 Host 各维护一套输入形状。
+
+```text
+设置页候选 → main 解析并克隆 → 原生确认（默认取消）
+   → 复核当前文档 + 绑定 Host 代次 → 私有 stdio → 独立临时连接 → finally 关闭
+```
+
+页面不能自报「已确认」或取得下次可复用的确认值；主壳只派发刚才展示的不可变快照。
+`requestAtGeneration` 在派发入口及内部等待后都守住同代 Host，`checkCurrentCaller` 还在实际发送前
+复核调用文档。修改候选是本次用户确认的临时定义，不冒用同名插件上下文，也不产生持久信任。
+临时池键仅用于隔离连接寿命，OAuth 和 roots 必须继续按原条目作用域决定，不能因 probe 键把全局连接误归项目。
+
+探测是配置审阅前也可走的执行入口，因此不接受候选关闭宿主环境隔离。过滤必须先于模板展开，
+否则 `${env:…}` 仍可把敏感宿主变量搬进参数、请求头或其他非敏感键；显式候选值仍可使用。
+插件继续走专用单遍解析，不把未知占位符交给普通用户模板解析器。当前单测覆盖授权与环境边界，
+真实 Electron 确认窗口、点击后执行及取消仍待产品链路验收，结果记录在[实施计划](../计划/全项目架构审查与修复方案.md#8-实施节点与当前进度)。
+
+## 源码实读对照与采用
+
+2026-11 历史实读：`pi@74dcca7d414`、`zcode@c5904686e`、`deepseek-harness@e8f7b93a3`。
+下表保留原主题对照；本轮探测授权补充见表后，不表示已运行上游仓库的测试。
 
 | 主题 | 实读源码与结论 | Cogent 采用 |
 | --- | --- | --- |
 | 动态工具移除 | pi `packages/coding-agent/src/extensions/mcp/index.ts:388–452` 为工具分配防碰撞名字；SDK 没有注销接口，将已移除工具重新注册为 `hidden` | 会话桥在回合边界对比目录，移除/禁用工具重新注册为隐藏，执行时再查当前连接；不调用不存在的 unregister API |
 | 工具搜索装配 | pi `packages/coding-agent/src/extensions/tool-search/index.ts:12–16` 注册 inactive 的搜索工具，SDK 消费者需显式装配并激活 | 装配 `createToolSearchExtension()`，存在 deferred 工具时激活 `tool_search`；用户搜索激活的工具在允许范围内保留 |
 | 工具目录可见 | zcode `apps/zcode-cli/packages/core/src/tool/search/description.ts:13`：deferred 工具至少把名字亮给模型，取到定义前只有名字；pi 的 `tool_search` 描述不列可搜索的工具（`dist/extensions/tool-search/tool.js:236–239`）；pi 用 `<段名>…</段名>` 包每个系统提示段（`dist/core/system-prompt.js:117`） | `mcp_servers` 段按服务列出工具名和描述首行，三档降级同技能清单；来自外部服务的文本并成单行并做 XML 转义；目录只让能力可见，不替模型选工具 |
-| 项目信任 | zcode `apps/zcode-cli/packages/bootstrap/src/workspace-mcp-trust/index.ts:24–35,58–80,174` 以 workspaceIdentity、工作目录、来源、执行配置摘要绑定授权 | Cogent 用注册表 projectId + 真实文件路径 + 精确文件字节 sha256；来源变动重新审阅，未受信不探测，不借用其他项目已连池实例 |
+| 项目信任 | zcode `apps/zcode-cli/packages/bootstrap/src/workspace-mcp-trust/index.ts:24–35,58–80,174` 以 workspaceIdentity、工作目录、来源、执行配置摘要绑定授权 | Cogent 用注册表 projectId + 真实文件路径 + 精确文件字节 sha256；来源变动重新审阅，普通探测拒绝未受信定义，不借用其他项目已连池实例 |
 | 环境隔离 | dsh `packages/mcp/mcp-client/src/transport.ts:21–37` 先清洗宿主 env 再叠加显式配置 | stdio 清洗敏感宿主键，保留 server 显式声明；MCP 配置的环境变量展开与非机密技能正文隔离 |
 | 协议与 OAuth | 已安装 pi-mcp 的 `dist/client.d.ts`、`dist/oauth/{sign-in,loopback,auth-provider,client-settings}.d.ts` 提供通知、反向请求、PKCE、回调、注册与刷新锁 | 连接观测、凭据桥与 UI 归 Host/main；协议流直接调用公开 API，不借助上游私有成员 |
+
+2026-12 探测授权补充实读：deepseek-harness `841f76d3c` 的
+`packages/mcp/mcp-client/src/probe.ts:65–140` 以独立客户端测试，工具不注册进实时目录，结束后关闭；
+zcode `a4b444514` 的 `apps/zcode-cli/packages/bootstrap/src/zcode-protocol/mcp.ts:292–321`
+把授权决定绑定工作区和声明摘要，并单独处理声明变化。Cogent 分别采用临时连接寿命与完整定义绑定，
+桌面保存前测试另由 main 原生确认，不把这两份参照源码当作桌面确认或 Electron 安全边界的实现。
+pi 当前 checkout `74dcca7d414`（历史实读，与钉板 `b4afdddf4` 不符）的
+`packages/coding-agent/src/extensions/mcp/runtime.ts:100–125,361–400` 按原条目创建传输并在连接失败时关闭；
+只用于条目上下文与资源寿命对照，不声称已读取钉板版本或运行上游测试。
 
 ## 凭据提交与安全失败
 

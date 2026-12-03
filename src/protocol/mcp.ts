@@ -112,6 +112,8 @@ export interface McpMethods {
   'mcp.override': { params: McpOverrideParams; result: McpOverrideResult }
   'mcp.reconnect': { params: McpScope & { name: string }; result: { ok: true } }
   'mcp.probe': { params: McpScope & { def: McpServerDef }; result: McpServerRuntimeStatus }
+  /** 仅主壳 stdio 在绑定当前文档/Host 代次的原生确认后调用，不接受网络或 renderer 通用代理。 */
+  'mcp.probeConfirmed': { params: McpScope & { def: McpServerDef }; result: McpServerRuntimeStatus }
   'mcp.trust.decide': { params: { projectId: string; cwd: string; filePath: string; sha256: string; decision: 'trust' | 'reject' }; result: { ok: true } }
   'mcp.oauth.login': { params: McpScope & { name: string }; result: { loginId: string; authUrl: string } }
   'mcp.oauth.completeManual': { params: { loginId: string; redirectUrl: string }; result: { ok: true } }

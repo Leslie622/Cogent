@@ -35,17 +35,20 @@ Host 重启 → secret 换代 → 所有旧 token 失效
 ```
 
 票据要消费即焚，无状态 HMAC 无法单独防重放，必须有 store。长期 token 则随 Host
-进程生死，用 HMAC 验证可不维护无限 token 表。rootSecret 不出 Host；main 的信任
+进程生死，用 HMAC 验证无需逐条保存 token；Guest 另维护主体代次与活跃状态，运行期撤销不是单靠验签完成。rootSecret 不出 Host；main 的信任
 来自 stdio 血缘，只发起签发而不持根钥。不要把“main 发起”误写成“main 自己签”。
 
 readonly/write/admin 是方法最低 scope，不是模型会话权限档。两层问题不同：
 前者决定消费者可调哪些 API，后者决定会话工具执行是否需要人裁决。
+Guest 还需要资源归属与权限上限：main 通过 stdio 签文档主体，Host 登记其创建会话；
+网络请求中的 sessionId 只是目标，不是授权依据。列表、搜索候选、快照与通知均复用同一归属。
+搜索不能把 Guest 子集当作全局索引清单，否则下一次对账会删除其他会话；应保留全量对账，另传内部查询 ACL。
 
 ## 4. 共用注册表并不自动共用安全边界
 
 曾有 WS message 直接调用 handleFrame，绕过 HTTP 中间件的最低 scope 检查。
 方法注册表完全共用，readonly 仍可借另一扇门写入。正确形状是 HTTP 与 WS
-调用同一个 verifyToken/scopeAllows；不能抄两份看似相同的条件。
+调用同一个 verifyPrincipalToken、scopeDenial 与 GuestSessionAccess；不能抄两份看似相同的条件。
 WS 不能回 HTTP 403 时，用明确 JSON-RPC 错误帧表达越档。
 
 Upgrade 事件不经过 Hono 的异常边界，解析请求目标也属于入口校验：畸形 URL 要在鉴权前
@@ -72,6 +75,11 @@ HTTP server.close 不会主动收敛已经 upgrade 的连接，关闭先发 1001
 窗口，再 terminate 未退出者。事件不重放，等待任务结果必须先订阅就绪再提交；断线
 消费者拉 session.messages 快照，不能假定重新连上会补齐离线事件。
 Pi-meme cursor 方案是有对应服务合同的增强，不能只在消费者加一个序号就冒认重放能力。
+
+Guest 的文档撤销同时废除未兑票据、已兑 token 和已有 WS，发送前还要核活跃代次，HTTP 在异步响应前再核。
+事件表以 `Record<keyof ProtocolEvents, ...>` 约束已知事件完整性，未知事件默认不出网络；桌面资源私有事件连 admin 都不发。
+会话事件按 Host 归属表过滤，不能只相信 token 的 write 档或页面自报的订阅 ID。
+本轮三仓实读版本、文件及行号见[内嵌页面接入 §6](内嵌页面接入.md#6-本轮-guest-授权实读2026-12)，参照范围限于短票与实例/会话生命周期。
 
 ## 6. 真页面才能暴露的边界
 

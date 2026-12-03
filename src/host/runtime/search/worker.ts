@@ -6,7 +6,7 @@ import { SearchDatabase } from './database'
 import { loadSearchSource, locateSearchSource, type SearchDescriptor } from './corpus'
 import type { SearchPage, SearchQuery } from '../../../shared/session-search'
 
-export interface SearchWorkerRequest { id: number; query?: SearchQuery; descriptors: SearchDescriptor[]; rebuild?: boolean }
+export interface SearchWorkerRequest { id: number; query?: SearchQuery; descriptors: SearchDescriptor[]; rebuild?: boolean; allowedSessionIds?: string[] }
 export type SearchWorkerResponse = { id: number; result: SearchPage | { ok: true } } | { id: number; error: string }
 const root = (workerData as { root: string }).root
 const path = join(root, 'search', 'sessions-v1.sqlite')
@@ -36,8 +36,9 @@ parentPort!.on('message', (request: SearchWorkerRequest) => {
         issues.push({ sessionId: descriptor.summary.id, message: error instanceof Error ? error.message : String(error) })
       }
     }
-    const result = database.search(request.query!)
-    result.issues = issues
+    const result = database.search(request.query!, request.allowedSessionIds)
+    const allowed = request.allowedSessionIds === undefined ? undefined : new Set(request.allowedSessionIds)
+    result.issues = allowed === undefined ? issues : issues.filter((issue) => allowed.has(issue.sessionId))
     parentPort!.postMessage({ id: request.id, result } satisfies SearchWorkerResponse)
   } catch (error) {
     parentPort!.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) } satisfies SearchWorkerResponse)

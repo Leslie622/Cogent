@@ -7,15 +7,21 @@
  */
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import type { InspectEntrySummary } from '../../src/protocol'
+import type { InspectEntrySummary, ProvidersCustomSyncParams } from '../../src/protocol'
 import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
 
 const home = makeTempDir('cogent-model-compat-home-')
 const ws = makeTempDir('cogent-model-compat-ws-')
 const requests: Array<{ method: string; path: string; auth?: string; body?: Record<string, unknown> }> = []
+const foreignRequests: Array<{ path?: string; auth?: string }> = []
+const foreignServer: Server = createServer((req, res) => {
+  foreignRequests.push({ path: req.url, auth: req.headers.authorization })
+  res.writeHead(200, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ data: [{ id: 'temporary-endpoint' }] }))
+})
 
 const server: Server = createServer((req, res) => {
-  if (req.method === 'GET' && req.url === '/v1/models') {
+  if (req.method === 'GET' && req.url?.endsWith('/models')) {
     requests.push({ method: 'GET', path: req.url, auth: req.headers.authorization })
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({
@@ -50,9 +56,11 @@ const server: Server = createServer((req, res) => {
 
 const engine: EngineHandle = startEngine(home)
 let port = 0
+let foreignPort = 0
 
 beforeAll(async () => {
   port = await listenLoopback(server)
+  foreignPort = await listenLoopback(foreignServer)
   await initEngine(engine, {
     client: 'model-compat-it',
     providers: [
@@ -94,6 +102,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await engine.stop()
   await closeLoopback(server)
+  await closeLoopback(foreignServer)
   for (const dir of [home, ws]) removeDir(dir)
 })
 
@@ -154,4 +163,53 @@ it('models.discover 复用 Host 凭据并返回解析后的候选模型', async 
   ])
   const getReq = requests.find((r) => r.method === 'GET' && r.path === '/v1/models')
   expect(getReq?.auth).toBe('Bearer sk-gw')
+})
+
+it('跨源发现不能取走库存 Key，显式临时 Key 可测试未保存的新端点', async () => {
+  const before = foreignRequests.length
+  const params = { providerId: 'custom/gw', baseUrl: `http://127.0.0.1:${foreignPort}/v1` }
+  const rejected = await engine.send('models.discover', params)
+  expect(rejected.result).toBeUndefined()
+  expect(rejected.error?.message).toContain('已保存密钥只能用于供应商已配置的同源端点')
+  expect(foreignRequests).toHaveLength(before)
+
+  const accepted = await engine.send('models.discover', { ...params, apiKey: 'sk-temporary' })
+  expect(accepted.error).toBeUndefined()
+  expect(foreignRequests.slice(before)).toEqual([{ path: '/v1/models', auth: 'Bearer sk-temporary' }])
+})
+
+it('内置供应商以默认或已保存覆盖端点授权库存 Key，不从请求地址反推', async () => {
+  await engine.send('credentials.set', { providerId: 'deepseek', apiKey: 'sk-builtin-discovery' })
+  const before = foreignRequests.length
+  const foreign = { providerId: 'deepseek', baseUrl: `http://127.0.0.1:${foreignPort}/v1` }
+  const rejectedDefault = await engine.send('models.discover', foreign)
+  expect(rejectedDefault.error?.message).toContain('已保存密钥只能用于供应商已配置的同源端点')
+  expect(foreignRequests).toHaveLength(before)
+
+  const snapshot = await engine.send<ProvidersCustomSyncParams>('providers.custom.get', {})
+  expect(snapshot.error).toBeUndefined()
+  const original = snapshot.result!
+  try {
+    const configured = await engine.send('providers.custom.sync', {
+      ...original,
+      overrides: [...original.overrides, { providerId: 'deepseek', baseUrl: `http://127.0.0.1:${port}/builtin/v1` }]
+    })
+    expect(configured.error).toBeUndefined()
+    const accepted = await engine.send('models.discover', { providerId: 'deepseek', baseUrl: `http://127.0.0.1:${port}/builtin/v1` })
+    expect(accepted.error).toBeUndefined()
+    expect(requests.at(-1)).toMatchObject({ method: 'GET', path: '/builtin/v1/models', auth: 'Bearer sk-builtin-discovery' })
+    expect((await engine.send('models.discover', foreign)).error?.message).toContain('已保存密钥只能用于供应商已配置的同源端点')
+    expect(foreignRequests).toHaveLength(before)
+  } finally {
+    expect((await engine.send('providers.custom.sync', original)).error).toBeUndefined()
+  }
+})
+
+it('仅有凭据而没有可信供应商端点时拒绝复用，不能回退到请求地址', async () => {
+  await engine.send('credentials.set', { providerId: 'custom/unregistered', apiKey: 'sk-unbound' })
+  const before = foreignRequests.length
+  const response = await engine.send('models.discover', { providerId: 'custom/unregistered', baseUrl: `http://127.0.0.1:${foreignPort}/v1` })
+  expect(response.result).toBeUndefined()
+  expect(response.error?.message).toContain('供应商未配置可信端点')
+  expect(foreignRequests).toHaveLength(before)
 })

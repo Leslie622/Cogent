@@ -10,8 +10,8 @@ export class SessionSearchService {
   private nextId = 0
   private pending = new Map<number, { resolve: (result: SearchPage | { ok: true }) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
   constructor(private root: string) {}
-  async search(query: SearchQuery, descriptors: SearchDescriptor[]): Promise<SearchPage> {
-    return await this.request({ query, descriptors }) as SearchPage
+  async search(query: SearchQuery, descriptors: SearchDescriptor[], allowedSessionIds?: string[]): Promise<SearchPage> {
+    return await this.request({ query, descriptors, allowedSessionIds }) as SearchPage
   }
   async rebuild(): Promise<{ ok: true }> { return await this.request({ descriptors: [], rebuild: true }) as { ok: true } }
   dispose(): void {

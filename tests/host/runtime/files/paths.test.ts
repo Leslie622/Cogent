@@ -1,10 +1,21 @@
 /** 钉路径平台、百分号单次解码和单文件工具边界，避免 URL 清洗后猜路径。 */
 import { describe, expect, it } from 'vitest'
 import { parseFileTarget } from '../../../../src/shared/file-target'
-import { resolveFileTarget, toolFileReferences } from '../../../../src/host/runtime/files/paths'
+import { resolveFileTarget, resolveToolFilePath, toolFileReferences } from '../../../../src/host/runtime/files/paths'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { FileContext } from '../../../../src/shared/files'
 const windows: FileContext = { version: 1, userEntryId: 'entry', turnId: 'turn', cwd: 'C:\\project\\src', roots: ['C:\\project'], platform: 'win32' }
 describe('文件路径来源', () => {
+  it('工具路径识别小写 file URI，保留单次解码', () => {
+    const path = resolve('space % folder', '测试.txt')
+    const url = pathToFileURL(path).href
+    expect(resolveToolFilePath(url, { cwd: process.cwd(), platform: process.platform })).toBe(path)
+  })
+  it.each(['FILE', 'FiLe', '@FILE'])('拒绝 pi 不支持的 %s URI，避免审批与执行解析不同目标', scheme => {
+    const url = pathToFileURL(resolve('test.txt')).href.replace(/^file/, scheme)
+    expect(() => resolveToolFilePath(url, { cwd: process.cwd(), platform: process.platform })).toThrow('小写 file://')
+  })
   it.each(['./测试.txt#L2C3', './测试.txt#L2:C3', './测试.txt#L2:3', './测试.txt:2:3'])('行列写法 %s 指向同一位置', (target) => {
     expect(parseFileTarget(target)).toEqual({ path: './测试.txt', location: { line: 2, column: 3 } })
   })
