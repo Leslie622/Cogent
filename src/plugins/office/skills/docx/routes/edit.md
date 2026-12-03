@@ -27,17 +27,13 @@ If the input is legacy `.doc`, convert it to `.docx` first using the built-in **
 
 ## Step 1: Unpack
 
-Unpack with cross-platform Python (`cogent-python`):
+Unpack with the bundled standard-library safety helper. The output directory must not exist;
+all members are checked before extraction, with 10,000-entry, 200 MiB archive/compressed,
+128 MiB per-file and 512 MiB total expanded limits. Path aliases, links, devices and encrypted
+entries are rejected; failures remove staging and preserve any existing target.
 
-```python
-import zipfile
-from pathlib import Path
-
-src = Path("input.docx")
-work_dir = Path("work_dir")
-work_dir.mkdir(parents=True, exist_ok=True)
-with zipfile.ZipFile(src, "r") as zf:
-    zf.extractall(work_dir)
+```bash
+cogent-python "${COGENT_SKILL_DIR}/scripts/cogent_archive.py" extract input.docx work_dir
 ```
 
 Key files: `word/document.xml` (content), `word/styles.xml` (styles), `word/numbering.xml` (lists), `word/media/` (images), `[Content_Types].xml`, `word/_rels/document.xml.rels`
@@ -76,18 +72,13 @@ Pack to a **NEW** sibling file (`<stem>_updated.docx`) — never overwrite the u
 Always pack with the standard-library `zipfile` module via `cogent-python`; do not rely on a system
 `zip`/`unzip` (absent on Windows and on the minimized Linux runtime):
 
-```python
-import zipfile
-from pathlib import Path
-
-work_dir = Path("work_dir")
-out_path = Path("input_updated.docx")  # NEVER equal to input.docx
-with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
-    for p in sorted(work_dir.rglob("*")):
-        # Skip stray hidden files such as .DS_Store, but keep OOXML dot-parts like _rels/.rels.
-        if p.is_file() and not (p.name.startswith(".") and p.parent.name != "_rels"):
-            zf.write(p, p.relative_to(work_dir).as_posix())
+```bash
+cogent-python "${COGENT_SKILL_DIR}/scripts/cogent_archive.py" pack work_dir input_updated.docx --skip-hidden
 ```
+
+The helper writes a temporary ZIP next to the destination, validates it, then replaces the
+destination atomically. Errors preserve the old file. It rejects links in the input tree;
+`--skip-hidden` omits stray dot-files while retaining required `_rels/.rels` parts.
 
 ## Step 5: Verify
 

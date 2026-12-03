@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginStore } from '../../../src/host/runtime/plugin-store'
 import { McpTrustStore } from '../../../src/host/runtime/mcp-trust'
 import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -37,32 +38,32 @@ function fixture(): { root: string; home: string; trust: McpTrustStore; store: P
   const home = newRoot('home')
   const trust = new McpTrustStore(home)
   const drains: Array<{ pluginId: string; oldStorageKey?: string }> = []
-  const store = new PluginStore(join(home, 'plugins'), trust, { onDrain: (request) => { drains.push(request); return Promise.resolve() } })
+  const store = new PluginStore(join(home, 'plugins'), trust, { extract: extractZipFixture, onDrain: (request) => { drains.push(request); return Promise.resolve() } })
   return { root: newRoot('src'), home, trust, store, drains }
 }
 
 describe('PluginStore · 安装身份与事务安装', () => {
-  it('解压前拒绝膨胀声明、大小写重复和加密标记，且不留下事务目录', () => {
+  it('解压前拒绝膨胀声明、大小写重复和加密标记，且不留下事务目录', async () => {
     const { root, home, store } = fixture()
     const archive = join(root, 'limit.zip')
     const bytes = Buffer.from(zipSync({ 'plugin.json': new TextEncoder().encode('{}') }))
     const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
     bytes.writeUInt32LE(150 * 1024 * 1024 + 1, central + 24)
     writeFileSync(archive, bytes)
-    expect(() => store.install(archive)).toThrow('单文件超过')
+    await expect(store.install(archive)).rejects.toThrow(/单文件.*超过/)
     writeFileSync(archive, zipSync({ 'A.txt': new Uint8Array(), 'a.txt': new Uint8Array() }))
-    expect(() => store.install(archive)).toThrow('重复路径')
+    await expect(store.install(archive)).rejects.toThrow('重复路径')
     const encrypted = Buffer.from(zipSync({ 'plugin.json': new Uint8Array() }))
     encrypted.writeUInt16LE(1, encrypted.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 8)
     writeFileSync(archive, encrypted)
-    expect(() => store.install(archive)).toThrow('加密条目')
+    await expect(store.install(archive)).rejects.toThrow('加密条目')
     expect(readdirSync(join(home, 'plugins', 'tx'))).toEqual([])
   })
 
-  it('覆盖旧升级残留孤儿后索引失败：立即删掉迁入目录，保留索引引用版本', () => {
+  it('覆盖旧升级残留孤儿后索引失败：立即删掉迁入目录，保留索引引用版本', async () => {
     const { root, home, store } = fixture(), source = join(root, 'orphan')
-    makePlugin(source, 'orphan', '1.0.0'); const first = store.install(source)
-    makePlugin(source, 'orphan', '2.0.0'); const second = store.install(source)
+    makePlugin(source, 'orphan', '1.0.0'); const first = await store.install(source)
+    makePlugin(source, 'orphan', '2.0.0'); const second = await store.install(source)
     const next = readIndex(home)
     // 恢复旧索引，但保留升级目录，模拟 rename 后写索引前崩溃（不跑启动对账）。
     const old = { ...next.plugins[0], version: '1.0.0', storageKey: first.storageKey }
@@ -70,13 +71,13 @@ describe('PluginStore · 安装身份与事务安装', () => {
     const fresh = new PluginStore(join(home, 'plugins'), new McpTrustStore(home))
     const copy = join(root, 'copy'); cpSync(join(home, 'plugins', 'cache', 'local-orphan', second.storageKey), copy, { recursive: true })
     rmSync(join(home, 'plugins', 'installed.json')); mkdirSync(join(home, 'plugins', 'installed.json'))
-    expect(() => fresh.install(copy)).toThrow()
+    await expect(fresh.install(copy)).rejects.toThrow()
     expect(readdirSync(join(home, 'plugins', 'cache', 'local-orphan'))).toEqual([first.storageKey])
   })
-  it('目录安装：pluginId=local:<name>，storageKey=v-<slug>-<sha12>，索引原子落盘，版本目录不可变', () => {
+  it('目录安装：pluginId=local:<name>，storageKey=v-<slug>-<sha12>，索引原子落盘，版本目录不可变', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'pdf'), 'pdf', '1.0.0')
-    const result = store.install(join(root, 'pdf'))
+    const result = await store.install(join(root, 'pdf'))
     expect(result.pluginId).toBe('local:pdf')
     expect(result.storageKey).toMatch(/^v-1-0-0-[a-f0-9]{12}$/)
     expect(result.skills).toEqual(['pdf-skill'])
@@ -95,33 +96,33 @@ describe('PluginStore · 安装身份与事务安装', () => {
     expect(plugins[0].mcpServers[0].registeredName).toMatch(/^plugin__local-pdf_[a-f0-9]{6}__pdf$/)
   })
 
-  it('ZIP 安装（单顶层目录包）、同内容幂等复用、符号链接/穿越拒绝', () => {
+  it('ZIP 安装（单顶层目录包）、同内容幂等复用、符号链接/穿越拒绝', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'pack', 'wrapped'), 'wrapped', '2.0.0')
     const zipPath = join(root, 'wrapped.zip')
     writeFileSync(zipPath, zipSync({ 'wrapped/plugin.json': new TextEncoder().encode('{"$schema":"s","name":"wrapped","version":"2.0.0"}'), 'wrapped/skills/x/SKILL.md': new TextEncoder().encode('---\nname: x\ndescription: d\n---\n') }))
-    const first = store.install(zipPath)
+    const first = await store.install(zipPath)
     expect(first.pluginId).toBe('local:wrapped')
     expect(first.skills).toEqual(['x'])
-    const second = store.install(zipPath)
+    const second = await store.install(zipPath)
     expect(second.storageKey).toBe(first.storageKey)
     expect(readdirSync(join(home, 'plugins', 'cache', 'local-wrapped'))).toEqual([first.storageKey])
     expect(readIndex(home).plugins).toHaveLength(1)
     const evil = join(root, 'evil.zip')
     writeFileSync(evil, zipSync({ '../escape.json': new TextEncoder().encode('{}') }))
-    expect(() => store.install(evil)).toThrow('非法路径')
+    await expect(store.install(evil)).rejects.toThrow('非法路径')
     expect(readdirSync(join(home, 'plugins', 'tx'))).toEqual([])
   })
 
-  it('升级：新 storageKey 目录，索引切换后旧版本目录由排空回调定位（data 保留），旧目录对账清理', () => {
+  it('升级：新 storageKey 目录，索引切换后旧版本目录由排空回调定位（data 保留），旧目录对账清理', async () => {
     const { root, home, store, drains } = fixture()
     const dir = join(root, 'up')
     makePlugin(dir, 'up', '1.0.0')
-    const v1 = store.install(dir)
+    const v1 = await store.install(dir)
     mkdirSync(join(home, 'plugins', 'data', 'local-up'), { recursive: true })
     writeFileSync(join(home, 'plugins', 'data', 'local-up', 'keep.txt'), 'data')
     makePlugin(dir, 'up', '1.1.0')
-    const v2 = store.install(dir)
+    const v2 = await store.install(dir)
     expect(v2.storageKey).not.toBe(v1.storageKey)
     expect(drains).toEqual([{ pluginId: 'local:up', oldStorageKey: v1.storageKey }])
     expect(readdirSync(join(home, 'plugins', 'cache', 'local-up')).sort()).toEqual([v1.storageKey, v2.storageKey].sort())
@@ -132,16 +133,16 @@ describe('PluginStore · 安装身份与事务安装', () => {
     expect(readFileSync(join(home, 'plugins', 'data', 'local-up', 'keep.txt'), 'utf8')).toBe('data')
   })
 
-  it('索引写盘失败回滚：新版本目录与 tx 清理，旧索引与目录无损', () => {
+  it('索引写盘失败回滚：新版本目录与 tx 清理，旧索引与目录无损', async () => {
     const { root, home, store } = fixture()
     const dir = join(root, 'rb')
     makePlugin(dir, 'rb', '1.0.0')
-    const v1 = store.install(dir)
+    const v1 = await store.install(dir)
     makePlugin(dir, 'rb', '2.0.0')
     // 把索引文件变成目录，让 tmp+rename 失败
     rmSync(join(home, 'plugins', 'installed.json'))
     mkdirSync(join(home, 'plugins', 'installed.json'))
-    expect(() => store.install(dir)).toThrow()
+    await expect(store.install(dir)).rejects.toThrow()
     rmSync(join(home, 'plugins', 'installed.json'), { recursive: true })
     writeJson(join(home, 'plugins', 'installed.json'), { version: 1, plugins: [{ pluginId: 'local:rb', name: 'rb', storageKey: v1.storageKey, contentSha256: 'x'.repeat(64), manifestFormat: 'agent-plugins-1.0', sourcePath: dir, installedAt: 'now' }] })
     expect(readdirSync(join(home, 'plugins', 'tx'))).toEqual([])
@@ -149,23 +150,23 @@ describe('PluginStore · 安装身份与事务安装', () => {
     expect(new PluginStore(join(home, 'plugins'), new McpTrustStore(home)).list().plugins[0]).toMatchObject({ pluginId: 'local:rb', version: '1.0.0' })
   })
 
-  it('拒绝：缺 manifest、name 非法、非目录非 zip、相对路径', () => {
+  it('拒绝：缺 manifest、name 非法、非目录非 zip、相对路径', async () => {
     const { root, store } = fixture()
     mkdirSync(join(root, 'empty'))
-    expect(() => store.install(join(root, 'empty'))).toThrow('缺少 plugin.json')
-    expect(() => store.install('relative/path')).toThrow('安装源不存在')
+    await expect(store.install(join(root, 'empty'))).rejects.toThrow('缺少 plugin.json')
+    await expect(store.install('relative/path')).rejects.toThrow('安装源不存在')
     writeFileSync(join(root, 'file.txt'), 'x')
-    expect(() => store.install(join(root, 'file.txt'))).toThrow('目录或 .zip')
+    await expect(store.install(join(root, 'file.txt'))).rejects.toThrow('目录或 .zip')
     writeJson(join(root, 'bad', 'plugin.json'), { $schema: 's', name: 'Bad' })
-    expect(() => store.install(join(root, 'bad'))).toThrow('name 非法')
+    await expect(store.install(join(root, 'bad'))).rejects.toThrow('name 非法')
   })
 })
 
 describe('PluginStore · 崩溃恢复对账', () => {
-  it('rename 后索引写前崩溃：孤儿版本目录、残留 staging 与 tx 日志下次启动清理；已引用目录即使残留 tx 也不误删', () => {
+  it('rename 后索引写前崩溃：孤儿版本目录、残留 staging 与 tx 日志下次启动清理；已引用目录即使残留 tx 也不误删', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'a'), 'a', '1.0.0')
-    const installed = store.install(join(root, 'a'))
+    const installed = await store.install(join(root, 'a'))
     // 模拟：已提交版本的 tx 残留 + 一个未提交孤儿目录 + 一个 staging
     writeJson(join(home, 'plugins', 'tx', 'left.json'), { txId: 'left', pluginId: 'local:a', storageKey: installed.storageKey })
     mkdirSync(join(home, 'plugins', 'cache', 'local-a', 'v-9-0-0-000000000000'))
@@ -193,10 +194,10 @@ describe('PluginStore · 崩溃恢复对账', () => {
 })
 
 describe('PluginStore · 两级启停与卸载', () => {
-  it('user 禁用 / 项目覆盖 / inherit 回落；写盘后才发布；不存在的 pluginId 拒绝', () => {
+  it('user 禁用 / 项目覆盖 / inherit 回落；写盘后才发布；不存在的 pluginId 拒绝', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'p'), 'p', '1.0.0')
-    store.install(join(root, 'p'))
+    await store.install(join(root, 'p'))
     const events: string[] = []
     store.subscribe((reason, id) => events.push(`${reason}:${id ?? ''}`))
     store.setEnabled({ pluginId: 'local:p', scope: 'user', value: 'disabled' })
@@ -220,7 +221,7 @@ describe('PluginStore · 两级启停与卸载', () => {
   it('卸载：拒绝 bundled；排空后回收版本目录；data 默认保留、显式 deleteData 才清理；user 禁用名单同步清理', async () => {
     const { root, home, store, drains } = fixture()
     makePlugin(join(root, 'u'), 'u', '1.0.0')
-    store.install(join(root, 'u'))
+    await store.install(join(root, 'u'))
     store.setEnabled({ pluginId: 'local:u', scope: 'user', value: 'disabled' })
     mkdirSync(join(home, 'plugins', 'data', 'local-u'), { recursive: true })
     expect(() => store.uninstall({ pluginId: 'bundled:x' })).toThrow('不可卸载')
@@ -232,7 +233,7 @@ describe('PluginStore · 两级启停与卸载', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(readdirSync(join(home, 'plugins', 'cache'))).toEqual([])
     expect(readdirSync(join(home, 'plugins', 'data'))).toEqual(['local-u'])
-    store.install(join(root, 'u'))
+    await store.install(join(root, 'u'))
     store.uninstall({ pluginId: 'local:u', deleteData: true })
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(readdirSync(join(home, 'plugins', 'data'))).toEqual([])
@@ -261,13 +262,13 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(write).not.toHaveBeenCalled(); spy.mockRestore()
     expect(new McpTrustStore(home).isTrustedPlugin('p', plugin.pluginId, latest.pendingTrust!.snapshotSha256, 'fresh')).toBe(false)
   })
-  it('bundled + local + dev 合并视图；同名先到先得并记冲突；dev 的 pluginId 含根哈希', () => {
+  it('bundled + local + dev 合并视图；同名先到先得并记冲突；dev 的 pluginId 含根哈希', async () => {
     const { root, home } = fixture()
     const bundled = newRoot('bundled')
     makePlugin(join(bundled, 'pdf'), 'pdf', '0.2.0')
     const bundledStore = new PluginStore(join(home, 'plugins'), new McpTrustStore(home), { bundledDir: bundled })
     makePlugin(join(root, 'local-pdf'), 'pdf', '9.9.9')
-    bundledStore.install(join(root, 'local-pdf'))
+    await bundledStore.install(join(root, 'local-pdf'))
     const project = newRoot('project')
     makePlugin(join(project, 'dev-plugins', 'sheets'), 'sheets', '0.1.0')
     makePlugin(join(project, 'dev-plugins', 'dup-a'), 'dup', '1.0.0')
@@ -316,10 +317,10 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(store.mcpEntries(project, 'proj-1').entries[0].trusted).toBe(false)
   })
 
-  it('McpConfigStore 合并序 {...插件, ...用户, ...项目}：插件条目不回写用户 mcp.json；命名空间碰撞时插件让位', () => {
+  it('McpConfigStore 合并序 {...插件, ...用户, ...项目}：插件条目不回写用户 mcp.json；命名空间碰撞时插件让位', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'm'), 'm', '1.0.0')
-    const result = store.install(join(root, 'm'))
+    const result = await store.install(join(root, 'm'))
     const config = new McpConfigStore(home)
     config.setPluginProvider((cwd, projectId) => store.mcpEntries(cwd, projectId))
     const resolved = config.resolve()
@@ -342,10 +343,10 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     expect(readFileSync(join(home, 'mcp.json'), 'utf8')).not.toContain('PLUGIN_ROOT')
   })
 
-  it('read 返回完整 MCP 定义；revealTarget 返回真实根；refreshDevDir 清缓存', () => {
+  it('read 返回完整 MCP 定义；revealTarget 返回真实根；refreshDevDir 清缓存', async () => {
     const { root, home, store } = fixture()
     makePlugin(join(root, 'r'), 'r', '1.0.0')
-    const installed = store.install(join(root, 'r'))
+    const installed = await store.install(join(root, 'r'))
     const detail = store.read('local:r')
     expect(detail.mcpDefs[0].serverKey).toBe('r')
     expect(detail.mcpDefs[0].registeredName).toMatch(/^plugin__local-r_[a-f0-9]{6}__r$/)

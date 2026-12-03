@@ -31,20 +31,14 @@ def add_comment(paragraph, comment_text, author="GLM", initials="G"):
 
 ### Step 1: Unpack
 
-Unpack with cross-platform `cogent-python` and the standard-library `zipfile` module — never the
-system `unzip`, which is absent on Windows and on the minimized Linux runtime:
+Unpack with cross-platform `cogent-python` and the bundled standard-library safety helper — never
+raw `extractall` or system `unzip`. Use a new output directory; existing targets are preserved.
+The helper checks every path, duplicate/alias, link/device, encryption flag and declared size,
+then enforces actual expanded-byte limits while reading fixed small chunks.
 
 ```bash
 IN="input.docx"; STEM="${IN%.docx}"     # deliverable will be "${STEM}_updated.docx"
-cogent-python - "$IN" <<'EOF'
-import sys, zipfile
-from pathlib import Path
-src = Path(sys.argv[1])
-work = Path("work")
-work.mkdir(parents=True, exist_ok=True)
-with zipfile.ZipFile(src, "r") as zf:
-    zf.extractall(work)
-EOF
+cogent-python "${COGENT_SKILL_DIR}/scripts/cogent_archive.py" extract "$IN" work
 ```
 
 ### Step 2: Create/update word/comments.xml
@@ -95,18 +89,13 @@ Pack to a **NEW** sibling file with the same `zipfile` route — never to the us
 and never the system `zip` (the `zip -x ".*"` recipe also drops OOXML's required `_rels/.rels`):
 
 ```bash
-cogent-python - "${STEM}_updated.docx" <<'EOF'
-import sys, zipfile
-from pathlib import Path
-work = Path("work")
-out_path = Path(sys.argv[1])  # NEVER equal to the input .docx
-with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
-    for p in sorted(work.rglob("*")):
-        # Skip stray hidden files such as .DS_Store, but keep OOXML dot-parts like _rels/.rels.
-        if p.is_file() and not (p.name.startswith(".") and p.parent.name != "_rels"):
-            zf.write(p, p.relative_to(work).as_posix())
-EOF
+cogent-python "${COGENT_SKILL_DIR}/scripts/cogent_archive.py" pack work "${STEM}_updated.docx" --skip-hidden
 ```
+
+Packing validates the tree and completed temporary ZIP, preserves `_rels/.rels`, and only then
+atomically replaces the destination. The temporary ZIP is on the same filesystem; failure does
+not unlink or truncate an existing destination. Default budgets are 10,000 entries, 200 MiB
+archive/compressed, 128 MiB per file and 512 MiB expanded total.
 
 ## When to Use Each Method
 

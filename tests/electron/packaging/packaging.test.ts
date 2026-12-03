@@ -185,6 +185,11 @@ describe('AST 外部导入扫描与白名单闭包审计', () => {
       })
     ).not.toThrow()
 
+    // 归档 Worker 是 Host 的运行时入口；缺少时安装功能必须在出包审计就失败。
+    rmSync(join(unpackedMain, 'archive-worker.js'))
+    expect(() => verifyUnpackedBundle({ resourcesDir, requiredExternalPackages: [], targetPlatformKey: 'win32-x64', runtimePlatformDir: 'win-x64' })).toThrow('archive-worker.js')
+    writeFileSync(join(unpackedMain, 'archive-worker.js'), '')
+
     // 注入禁用包 react → 必须报错拦截
     mkdirSync(join(unpackedMods, 'react'), { recursive: true })
     expect(() =>

@@ -13,7 +13,8 @@ export const REQUIRED_MAIN_ENTRIES = [
   'attachment-worker.js',
   'file-view-worker.js',
   'change-diff-worker.js',
-  'office-worker.js'
+  'office-worker.js',
+  'archive-worker.js'
 ]
 
 export const FORBIDDEN_RENDERER_AND_DEV_PACKAGES = [

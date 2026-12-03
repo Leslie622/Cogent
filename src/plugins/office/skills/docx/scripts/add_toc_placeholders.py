@@ -30,11 +30,19 @@ Example:
 import argparse
 import json
 import re
-import shutil
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
+
+# 独立导出的技能携带同目录helper；源码运行只回到固定office/python，不从用户cwd找实现。
+_archive_dir = Path(__file__).resolve().parent
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    _archive_dir = Path(__file__).resolve().parents[3] / 'python'
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    raise ImportError('Bundled cogent_archive.py is missing')
+sys.path.insert(0, str(_archive_dir))
+from cogent_archive import atomic_pack_zip, safe_extract_zip, validate_zip
 
 
 def _extract_headings_from_docx(docx_path: str, max_level: int = 3) -> list:
@@ -47,6 +55,7 @@ def _extract_headings_from_docx(docx_path: str, max_level: int = 3) -> list:
     Returns:
         List of dicts with 'level', 'text', 'page' keys
     """
+    validate_zip(docx_path)
     from docx import Document
 
     doc = Document(docx_path)
@@ -80,6 +89,7 @@ def _extract_headings_from_docx(docx_path: str, max_level: int = 3) -> list:
 
 def _entries_from_pdf(docx_path: str, pdf_path: str, entries: list) -> list:
     """仅用 PDF 导航目标定位已排版标题；正文检索会把目录自身误认作目标页。"""
+    validate_zip(docx_path)
     from collections import Counter, defaultdict
     from docx import Document
     from docx.oxml.ns import qn
@@ -152,6 +162,7 @@ def _entries_from_pdf(docx_path: str, pdf_path: str, entries: list) -> list:
 
 def _verify_pdf_pages(docx_path: str, pdf_path: str, entries: list) -> None:
     """最终重导出后只核对，不改文档；目录扩页导致页码漂移时明确失败。"""
+    validate_zip(docx_path)
     from lxml import etree
     with zipfile.ZipFile(docx_path) as archive:
         root = etree.fromstring(archive.read("word/document.xml"))
@@ -181,11 +192,9 @@ def add_toc_placeholders(docx_path: str, entries: list = None) -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
         extracted_dir = temp_path / "extracted"
-        temp_output = temp_path / "output.docx"
 
         # Extract DOCX
-        with zipfile.ZipFile(docx_path, 'r') as zip_ref:
-            zip_ref.extractall(extracted_dir)
+        safe_extract_zip(docx_path, extracted_dir)
 
         # Ensure TOC styles exist in styles.xml
         styles_xml_path = extracted_dir / "word" / "styles.xml"
@@ -216,16 +225,8 @@ def add_toc_placeholders(docx_path: str, entries: list = None) -> None:
         # Write back
         document_xml.write_text(modified_content, encoding='utf-8')
 
-        # Repack DOCX to temp file
-        with zipfile.ZipFile(temp_output, 'w', zipfile.ZIP_DEFLATED) as zipf:
-            for file_path in extracted_dir.rglob('*'):
-                if file_path.is_file():
-                    arcname = file_path.relative_to(extracted_dir)
-                    zipf.write(file_path, arcname)
-
-        # Replace original file with modified version (use shutil.move for cross-device support)
-        docx_path.unlink()
-        shutil.move(str(temp_output), str(docx_path))
+        # 同目录临时ZIP校验成功后才原子替换；失败时原DOCX仍完整。
+        atomic_pack_zip(extracted_dir, docx_path)
 
 
 def _fix_update_fields(settings_xml_path: Path) -> None:

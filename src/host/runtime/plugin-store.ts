@@ -19,10 +19,9 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync
+  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync
 } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { unzipSync } from 'fflate'
 import { loadSkillsFromDir } from '@earendil-works/pi-coding-agent'
 import type {
   PluginDescriptor, PluginDiagnostic, PluginDetail, PluginInstallResult, PluginListResult, PluginManifestFormat,
@@ -38,6 +37,7 @@ import {
   safePluginId, sanitizePluginName, type PluginManifestResolution, type PluginSkillRoot
 } from './plugin-manifest'
 import type { McpPluginContext } from './mcp-env'
+import { extractArchive, type ArchiveExtract } from './archive/client'
 
 /** 办公包单独设定压缩/展开限额，不套用技能 ZIP 小限额（§4.3 第 1 条） */
 const MAX_INSTALL_ZIP_BYTES = 200 * 1024 * 1024
@@ -69,6 +69,8 @@ export interface PluginDrainRequest {
 export type { PluginSkillRoot }
 
 export interface PluginStoreOptions {
+  /** Host 共用后台归档服务；源码测试显式注入同合同适配器。 */
+  extract?: ArchiveExtract
   bundledDir?: string
   /** 升级/卸载提交索引后回调：Host 据此关闭旧版本 MCP 连接与活面板实例 */
   onDrain?: (request: PluginDrainRequest) => Promise<void>
@@ -147,15 +149,6 @@ function contentDigest(dir: string): { digest: string; files: Array<{ relPath: s
   files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0))
   const digest = createHash('sha256').update(JSON.stringify(files)).digest('hex')
   return { digest, files }
-}
-
-/** 校验 zip 内部相对路径，拒绝绝对路径、盘符与 .. 穿越 */
-function sanitizeArchivePath(rawPath: string): string | null {
-  const normalized = rawPath.replaceAll('\\', '/')
-  if (normalized.length === 0 || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) return null
-  const parts = normalized.split('/').filter((p) => p.length > 0 && p !== '.')
-  if (parts.length === 0 || parts.some((p) => p === '..')) return null
-  return parts.join('/')
 }
 
 function mcpDetail(def: McpServerDef): string {
@@ -536,7 +529,8 @@ export class PluginStore {
    * 事务安装（§4.3）：校验 → staging + contentSha256 → tx 日志 → rename 不可变版本目录 →
    * 原子提交 installed.json（唯一提交点，失败回滚）→ 删 tx（失败只记诊断）→ 排空旧版本。
    */
-  install(sourcePath: string): PluginInstallResult {
+  async install(sourcePath: string, signal?: AbortSignal): Promise<PluginInstallResult> {
+    signal?.throwIfAborted()
     if (!isAbsolute(sourcePath) || !existsSync(sourcePath)) invalid([`安装源不存在：${sourcePath}`])
     const txId = randomUUID()
     mkdirSync(this.cacheRoot, { recursive: true }); mkdirSync(this.txRoot, { recursive: true })
@@ -548,10 +542,16 @@ export class PluginStore {
       if (sourceStat.size > MAX_INSTALL_ZIP_BYTES) invalid([`压缩包超过 ${MAX_INSTALL_ZIP_BYTES / 1024 / 1024}MB 上限`])
       extractDir = join(this.txRoot, `.extract-${txId}`)
       try {
-        inspectRoot = extractPluginZip(sourcePath, extractDir)
+        await (this.options.extract ?? extractArchive)({ sourcePath, destination: extractDir, limits: {
+          compressedBytes: MAX_INSTALL_ZIP_BYTES, entries: MAX_INSTALL_FILE_COUNT,
+          entryBytes: MAX_INSTALL_SINGLE_FILE_BYTES, totalBytes: MAX_INSTALL_UNZIPPED_BYTES
+        }, signal })
+        signal?.throwIfAborted()
+        const top = readdirSync(extractDir)
+        inspectRoot = top.length === 1 && statSync(join(extractDir, top[0])).isDirectory() ? join(extractDir, top[0]) : extractDir
       } catch (error) {
         rmSync(extractDir, { recursive: true, force: true })
-        throw error
+        invalid([`压缩包解压失败：${errorText(error)}`])
       }
     } else if (!sourceStat.isDirectory()) {
       invalid(['安装源须为插件目录或 .zip 压缩包'])
@@ -677,58 +677,6 @@ export class PluginStore {
       ...(source.isolation === 'workspace' && projectDir !== undefined && { projectDir })
     }
   }
-}
-
-/** 解压 zip 到目标目录并返回包根（单顶层目录包以该目录为根）：拒绝穿越、超量、超限 */
-function extractPluginZip(zipPath: string, extractDir: string): string {
-  mkdirSync(extractDir)
-  let entries: Record<string, Uint8Array>
-  // Buffer 可能来自池化分配（byteOffset ≠ 0），必须按实际视图切片，不能直接用 .buffer
-  const rawZip = readFileSync(zipPath)
-  // fflate 的 filter 不暴露加密标志；预读中央目录，禁止把加密负载误当普通文件。
-  let end = rawZip.length - 22
-  while (end >= 0 && rawZip.length - end <= 65557 && rawZip.readUInt32LE(end) !== 0x06054b50) end--
-  if (end < 0 || rawZip.length - end > 65557) invalid(['压缩包中央目录损坏'])
-  const records = rawZip.readUInt16LE(end + 10)
-  let central = rawZip.readUInt32LE(end + 16)
-  if (records === 0xffff || central === 0xffffffff) invalid(['插件压缩包不支持 ZIP64'])
-  for (let index = 0; index < records; index++) {
-    if (central + 46 > rawZip.length || rawZip.readUInt32LE(central) !== 0x02014b50) invalid(['压缩包中央目录损坏'])
-    if ((rawZip.readUInt16LE(central + 8) & 1) !== 0) invalid(['插件压缩包不支持加密条目'])
-    central += 46 + rawZip.readUInt16LE(central + 28) + rawZip.readUInt16LE(central + 30) + rawZip.readUInt16LE(central + 32)
-  }
-  let count = 0, declaredTotal = 0
-  const seen = new Set<string>()
-  try { entries = unzipSync(new Uint8Array(rawZip.buffer, rawZip.byteOffset, rawZip.byteLength), { filter: entry => {
-    const directory = entry.name.endsWith('/')
-    const rel = sanitizeArchivePath(directory ? entry.name.slice(0, -1) : entry.name)
-    if (rel === null) invalid([`压缩包包含非法路径（已拒绝）：${entry.name}`])
-    const identity = rel.toLowerCase()
-    if (seen.has(identity)) invalid([`压缩包包含重复路径：${rel}`])
-    seen.add(identity)
-    if (++count > MAX_INSTALL_FILE_COUNT) invalid([`压缩包内文件数超过 ${MAX_INSTALL_FILE_COUNT} 上限`])
-    if (entry.originalSize > MAX_INSTALL_SINGLE_FILE_BYTES) invalid([`压缩包内单文件超过 ${MAX_INSTALL_SINGLE_FILE_BYTES / 1024 / 1024}MB 上限：${rel}`])
-    declaredTotal += entry.originalSize
-    if (declaredTotal > MAX_INSTALL_UNZIPPED_BYTES) invalid([`压缩包展开体积超过 ${MAX_INSTALL_UNZIPPED_BYTES / 1024 / 1024}MB 上限`])
-    return !directory
-  } }) }
-  catch (error) { invalid([`压缩包解压失败：${errorText(error)}`]) }
-  const list = Object.entries(entries)
-  if (list.length > MAX_INSTALL_FILE_COUNT) invalid([`压缩包内文件数超过 ${MAX_INSTALL_FILE_COUNT} 上限`])
-  let total = 0
-  for (const [rawName, data] of list) {
-    if (rawName.endsWith('/')) continue
-    const rel = sanitizeArchivePath(rawName)
-    if (rel === null) invalid([`压缩包包含非法路径（已拒绝）：${rawName}`])
-    if (data.byteLength > MAX_INSTALL_SINGLE_FILE_BYTES) invalid([`压缩包内单文件超过 ${MAX_INSTALL_SINGLE_FILE_BYTES / 1024 / 1024}MB 上限：${rel}`])
-    total += data.byteLength
-    if (total > MAX_INSTALL_UNZIPPED_BYTES) invalid([`压缩包展开体积超过 ${MAX_INSTALL_UNZIPPED_BYTES / 1024 / 1024}MB 上限`])
-    const target = join(extractDir, rel)
-    mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, data)
-  }
-  const top = readdirSync(extractDir)
-  return top.length === 1 && statSync(join(extractDir, top[0])).isDirectory() ? join(extractDir, top[0]) : extractDir
 }
 
 /** 递归复制目录（不解引用符号链接；源已先经 assertNoSymlinks 校验） */

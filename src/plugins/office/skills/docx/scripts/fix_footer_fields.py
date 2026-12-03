@@ -26,11 +26,18 @@ Example:
 
 import argparse
 import re
-import shutil
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
+
+# 构建后的技能从脚本同目录导入，源码态只使用固定office/python来源。
+_archive_dir = Path(__file__).resolve().parent
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    _archive_dir = Path(__file__).resolve().parents[3] / 'python'
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    raise ImportError('Bundled cogent_archive.py is missing')
+sys.path.insert(0, str(_archive_dir))
+from cogent_archive import atomic_pack_zip, safe_extract_zip
 
 
 # ── Namespace helpers ──────────────────────────────────────────────
@@ -174,11 +181,9 @@ def fix_footer_fields(docx_path: str, dry_run: bool = False) -> list:
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
         extracted_dir = temp_path / "extracted"
-        temp_output = temp_path / "output.docx"
 
         # Extract DOCX
-        with zipfile.ZipFile(docx_path, 'r') as zip_ref:
-            zip_ref.extractall(extracted_dir)
+        safe_extract_zip(docx_path, extracted_dir)
 
         word_dir = extracted_dir / "word"
         document_xml_path = word_dir / "document.xml"
@@ -238,15 +243,7 @@ def fix_footer_fields(docx_path: str, dry_run: bool = False) -> list:
                 all_changes.append(f"{fname}: already correct (format={page_format})")
 
         if not dry_run:
-            # Repack DOCX
-            with zipfile.ZipFile(temp_output, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for file_path in extracted_dir.rglob('*'):
-                    if file_path.is_file():
-                        arcname = file_path.relative_to(extracted_dir)
-                        zipf.write(file_path, arcname)
-
-            # Replace original
-            shutil.move(str(temp_output), str(docx_path))
+            atomic_pack_zip(extracted_dir, docx_path)
 
     return all_changes
 

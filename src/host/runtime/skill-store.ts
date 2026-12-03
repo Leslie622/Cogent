@@ -32,8 +32,9 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { unzipSync, zipSync } from 'fflate'
+import { randomUUID } from 'node:crypto'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { zipSync } from 'fflate'
 import {
   loadSkillsFromDir,
   parseFrontmatter,
@@ -53,6 +54,7 @@ import type {
 import { ProtocolError, RpcErrorCode } from '../../protocol'
 import { expandTemplateVars } from './template-vars'
 import { parseQualifiedSkillRef, qualifiedSkillRef, type PluginSkillRoot } from './plugin-manifest'
+import { extractArchive, type ArchiveExtract } from './archive/client'
 
 /** Agent Skills 规范上限（镜像 pi skills.ts:11-14） */
 const MAX_NAME_LENGTH = 64
@@ -84,6 +86,8 @@ interface ProjectState {
 }
 
 export interface SkillStoreOptions {
+  /** Host 共用后台归档服务；源码测试注入适配器，不依赖 out 产物。 */
+  extract?: ArchiveExtract
   /** 用户级 ~/.claude 根（传根而非 skills 子目录，与 agentsRoot 对称；缺省则不扫用户级 .claude） */
   claudeRoot?: string
   /** 随应用打包的内置技能目录（如 resources/skills；缺省则无内置层） */
@@ -571,15 +575,6 @@ function truncateByBytes(text: string, maxBytes: number): { text: string; trunca
   return { text: buf.subarray(0, end).toString('utf8'), truncated: true }
 }
 
-/** 校验并归一化 zip 内部相对路径，拒绝绝对路径、驱动器盘符与 `..` 穿越 */
-function sanitizeArchivePath(rawPath: string): string | null {
-  const normalized = rawPath.replaceAll('\\', '/')
-  if (normalized.length === 0 || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) return null
-  const parts = normalized.split('/').filter((p) => p.length > 0 && p !== '.')
-  if (parts.length === 0 || parts.some((p) => p === '..')) return null
-  return posix.join(...parts)
-}
-
 /** 校验待导入目录内所有节点，拒绝任何 symlink 逃逸 */
 function assertNoSymlinks(dir: string): void {
   const entries = readdirSync(dir, { withFileTypes: true })
@@ -594,6 +589,7 @@ function assertNoSymlinks(dir: string): void {
 }
 
 export class SkillStore {
+  private readonly extract: ArchiveExtract
   private readonly userDir: string
   private readonly userStateFile: string
   /** user 级生态兼容目录（<agentsRoot>/skills，如 ~/.agents/skills） */
@@ -608,6 +604,7 @@ export class SkillStore {
   private readonly pluginRoots?: (cwds: readonly string[]) => readonly PluginSkillRoot[]
 
   constructor(root: string, agentsRoot: string, opts: SkillStoreOptions = {}) {
+    this.extract = opts.extract ?? extractArchive
     this.userDir = join(root, 'skills')
     this.userStateFile = join(root, 'skills.json')
     this.userEcoDir = join(agentsRoot, 'skills')
@@ -1311,21 +1308,24 @@ export class SkillStore {
   /**
    * 从本地目录或 `.zip` 压缩包安全导入技能（skills.import 委托）：
    * - 支持单个技能目录（根含 SKILL.md）或包含多个技能子目录的根目录；
-   * - zip 经 fflate 内存安全解压：拒绝路径穿越、超量文件、超大体积；目录拒绝符号链接；
-   * - 全部校验通过后经 staging 原子安装，失败无半装残留。
+   * - ZIP 由 Worker 逐块写私有 staging，实际预算和完整性通过后才扫描；目录拒绝符号链接；
+   * - 每候选先完整复制再 rename 发布，失败恢复旧目录；多技能不宣称整批崩溃原子。
    */
-  importFromPath(
+  async importFromPath(
     scope: 'user' | 'project',
     cwd: string | undefined,
     sourcePath: string,
-    overwrite: boolean = false
-  ): SkillImportResult {
+    overwrite: boolean = false,
+    signal?: AbortSignal
+  ): Promise<SkillImportResult> {
+    signal?.throwIfAborted()
     if (!isAbsolute(sourcePath) || !existsSync(sourcePath)) {
       invalid([`导入路径不存在：${sourcePath}`])
     }
     const targetRoot = this.writableDirFor(scope, cwd)
-    const stagingRoot = join(targetRoot, `.staging-import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
-    mkdirSync(stagingRoot, { recursive: true })
+    mkdirSync(targetRoot, { recursive: true })
+    const stagingRoot = join(targetRoot, `.staging-import-${randomUUID()}`)
+    mkdirSync(stagingRoot, { mode: 0o700 })
 
     try {
       const st = statSync(sourcePath)
@@ -1338,40 +1338,15 @@ export class SkillStore {
         if (st.size > MAX_IMPORT_ZIP_BYTES) {
           invalid([`压缩包超过 ${Math.round(MAX_IMPORT_ZIP_BYTES / 1024 / 1024)}MB 上限`])
         }
-        const rawZip = readFileSync(sourcePath)
-        let entries: Record<string, Uint8Array>
-        try {
-          entries = unzipSync(new Uint8Array(rawZip.buffer, rawZip.byteOffset, rawZip.byteLength))
-        } catch (error) {
-          invalid([`压缩包解压失败：${error instanceof Error ? error.message : String(error)}`])
-        }
-        const entryList = Object.entries(entries)
-        if (entryList.length > MAX_IMPORT_FILE_COUNT) {
-          invalid([`压缩包内文件数超过 ${MAX_IMPORT_FILE_COUNT} 上限`])
-        }
-        let totalBytes = 0
         inspectRoot = join(stagingRoot, 'unzipped')
-        mkdirSync(inspectRoot, { recursive: true })
-        for (const [rawName, data] of entryList) {
-          if (rawName.endsWith('/')) continue
-          const safeRel = sanitizeArchivePath(rawName)
-          if (safeRel === null) {
-            invalid([`压缩包包含非法路径（已拒绝）：${rawName}`])
-          }
-          if (data.byteLength > MAX_IMPORT_SINGLE_FILE_BYTES) {
-            invalid([`压缩包内单文件超过 ${Math.round(MAX_IMPORT_SINGLE_FILE_BYTES / 1024 / 1024)}MB 上限：${safeRel}`])
-          }
-          totalBytes += data.byteLength
-          if (totalBytes > MAX_IMPORT_UNZIPPED_BYTES) {
-            invalid([`压缩包解压总大小超过 ${Math.round(MAX_IMPORT_UNZIPPED_BYTES / 1024 / 1024)}MB 上限`])
-          }
-          const destFile = join(inspectRoot, ...safeRel.split('/'))
-          mkdirSync(dirname(destFile), { recursive: true })
-          writeFileSync(destFile, data)
-        }
+        try {
+          await this.extract({ sourcePath, destination: inspectRoot, limits: { compressedBytes: MAX_IMPORT_ZIP_BYTES,
+            entries: MAX_IMPORT_FILE_COUNT, entryBytes: MAX_IMPORT_SINGLE_FILE_BYTES, totalBytes: MAX_IMPORT_UNZIPPED_BYTES }, signal })
+        } catch (error) { invalid([`压缩包解压失败：${error instanceof Error ? error.message : String(error)}`]) }
       } else {
         invalid(['仅支持导入本地技能目录或 .zip 压缩包'])
       }
+      signal?.throwIfAborted()
 
       // 定位所有候选技能目录（根含 SKILL.md，或扫描一层/多层子目录中的 SKILL.md）
       const skillDirs = this.findImportableSkillDirs(inspectRoot)
@@ -1402,24 +1377,20 @@ export class SkillStore {
 
       for (const candidate of candidates) {
         const destDir = join(targetRoot, candidate.name)
-        if (existsSync(destDir)) {
-          if (!overwrite) {
-            skipped.push(candidate.name)
-            continue
-          }
-          const backupDir = join(targetRoot, `.backup-${candidate.name}-${Date.now()}`)
-          renameSync(destDir, backupDir)
-          try {
-            cpSync(candidate.dir, destDir, { recursive: true })
-            rmSync(backupDir, { recursive: true, force: true })
-          } catch (error) {
-            rmSync(destDir, { recursive: true, force: true })
-            renameSync(backupDir, destDir)
-            throw error
-          }
-        } else {
-          cpSync(candidate.dir, destDir, { recursive: true })
+        if (existsSync(destDir) && !overwrite) { skipped.push(candidate.name); continue }
+        const prepared = join(stagingRoot, `candidate-${candidate.name}`)
+        cpSync(candidate.dir, prepared, { recursive: true, dereference: false })
+        const backupDir = join(targetRoot, `.backup-${candidate.name}-${randomUUID()}`)
+        const replacing = existsSync(destDir)
+        if (replacing) renameSync(destDir, backupDir)
+        try { renameSync(prepared, destDir) }
+        catch (error) {
+          if (replacing) renameSync(backupDir, destDir)
+          throw error
         }
+        // 发布已完成；旧备份回收故障不能把已安装结果谎报为失败。
+        if (replacing) try { rmSync(backupDir, { recursive: true, force: true }) }
+        catch (error) { process.stderr.write(`[skills] 旧导入备份回收失败：${error instanceof Error ? error.message : String(error)}\n`) }
         imported.push(candidate.name)
       }
 

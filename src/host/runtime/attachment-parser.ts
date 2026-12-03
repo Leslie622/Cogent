@@ -2,7 +2,8 @@
 import { access, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, extname, join } from 'node:path'
-import { unzipSync, strFromU8 } from 'fflate'
+import { strFromU8 } from 'fflate'
+import { readZipEntries } from '../../shared/safe-zip'
 import ExcelJS from 'exceljs'
 import { xmlNodes, workbookBytes, relationshipTarget, relationshipsPath, type XmlNode } from './attachment-ooxml'
 
@@ -42,14 +43,9 @@ function bounded(text: string, source: string, warnings: string[], cursor: numbe
     ...(end < text.length && { nextCursor: end }) }
 }
 function unpack(bytes: Uint8Array, binary: boolean): Record<string, Uint8Array> {
-  let total = 0; let count = 0
-  // 先扫描目录而不分配解压结果；库解析前限制总展开量与条目数。
-  unzipSync(bytes, { filter: (entry) => {
-    total += entry.originalSize; count++
-    if (total > MAX_UNZIP || count > 10_000 || entry.originalSize > 32 * 1024 * 1024) throw new Error('文档解压预算超限')
-    return false
-  } })
-  return unzipSync(bytes, { filter: (entry) => binary || /\.xml$|\.rels$/i.test(entry.name) })
+  return Object.fromEntries(readZipEntries(bytes, {
+    compressedBytes: MAX_UNZIP, entries: 10_000, entryBytes: 32 * 1024 ** 2, totalBytes: MAX_UNZIP
+  }, entry => binary || /\.(?:xml|rels)$/i.test(entry.name)))
 }
 
 export async function parseAttachment(request: ParseRequest): Promise<ParsedAttachment> {

@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []
 
@@ -382,9 +383,9 @@ describe('SkillStore', () => {
     expect(raw).toContain('author: "team-a"')
   })
 
-  it('导入导出闭环：目录与 zip 导入、导出 .zip、冲突保护、以及 zip 路径穿越拒绝', () => {
+  it('导入导出闭环：目录与 zip 导入、导出 .zip、冲突保护、以及 zip 路径穿越拒绝', async () => {
     const root = newRoot()
-    const store = new SkillStore(root, join(root, 'agents'))
+    const store = new SkillStore(root, join(root, 'agents'), { extract: extractZipFixture })
 
     // 1. 构造待导入目录（含附属脚本）
     const srcDir = join(root, 'import-src', 'pack-skill')
@@ -392,20 +393,20 @@ describe('SkillStore', () => {
     writeFileSync(join(srcDir, 'SKILL.md'), '---\nname: pack-skill\ndescription: 打包技能\n---\n\n正文内容\n')
     writeFileSync(join(srcDir, 'scripts', 'helper.sh'), 'echo hi\n')
 
-    const dirRes = store.importFromPath('user', undefined, srcDir)
+    const dirRes = await store.importFromPath('user', undefined, srcDir)
     expect(dirRes).toEqual({ imported: ['pack-skill'], skipped: [] })
     expect(store.read('user', undefined, 'pack-skill').resourceFiles).toEqual(['scripts/helper.sh'])
 
     // 2. 同名默认不覆盖报错，overwrite=true 允许覆盖
-    expect(() => store.importFromPath('user', undefined, srcDir, false)).toThrow(/覆盖导入/)
-    expect(store.importFromPath('user', undefined, srcDir, true).imported).toEqual(['pack-skill'])
+    await expect(store.importFromPath('user', undefined, srcDir, false)).rejects.toThrow(/覆盖导入/)
+    expect((await store.importFromPath('user', undefined, srcDir, true)).imported).toEqual(['pack-skill'])
 
     // 3. 导出为 .zip，再导入到另一个项目作用域
     const exportedZip = join(root, 'pack-skill.zip')
     store.exportToZip('user', undefined, 'pack-skill', exportedZip)
     const ws = join(root, 'ws-export')
     mkdirSync(ws, { recursive: true })
-    const zipRes = store.importFromPath('project', ws, exportedZip)
+    const zipRes = await store.importFromPath('project', ws, exportedZip)
     expect(zipRes).toEqual({ imported: ['pack-skill'], skipped: [] })
     expect(store.read('project', ws, 'pack-skill').resourceFiles).toEqual(['scripts/helper.sh'])
 
@@ -417,7 +418,7 @@ describe('SkillStore', () => {
         '../escape/SKILL.md': new TextEncoder().encode('---\nname: evil\ndescription: bad\n---\n\nx')
       })
     )
-    expect(() => store.importFromPath('user', undefined, evilZip)).toThrow(/非法路径/)
+    await expect(store.importFromPath('user', undefined, evilZip)).rejects.toThrow(/非法路径/)
   })
 
   it('第 2 级插件技能根：位于 bundled 之上、用户目录之下；限定引用与 pluginId 透传；同名被用户技能覆盖并留诊断', () => {

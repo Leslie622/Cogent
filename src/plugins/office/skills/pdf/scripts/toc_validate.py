@@ -40,7 +40,17 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 from typing import Any
+
+# 导出技能携带同目录helper，源码只回到固定office/python，不搜索用户工作目录。
+_archive_dir = Path(__file__).resolve().parent
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    _archive_dir = Path(__file__).resolve().parents[3] / 'python'
+if not (_archive_dir / 'cogent_archive.py').is_file():
+    raise ImportError('Bundled cogent_archive.py is missing')
+sys.path.insert(0, str(_archive_dir))
+from cogent_archive import atomic_pack_zip, atomic_zip_output, safe_extract_zip, validate_zip
 
 # ---------------------------------------------------------------------------
 # XML namespace constants
@@ -109,6 +119,7 @@ def parse_docx_xml(docx_path: str) -> ET.Element | None:
     Returns the root Element or None if extraction fails.
     """
     try:
+        validate_zip(docx_path)
         with zipfile.ZipFile(docx_path, 'r') as z, z.open('word/document.xml') as f:
             return ET.parse(f).getroot()
     except (zipfile.BadZipFile, KeyError, ET.ParseError):
@@ -1738,7 +1749,8 @@ def fix_docx(docx_path: str, output_path: str | None = None) -> dict[str, Any]:
 
     # Save
     try:
-        doc.save(output_path)
+        with atomic_zip_output(output_path) as temporary:
+            doc.save(temporary)
     except Exception as e:
         return {
             "pass": False, "source": source, "check_type": "fix-docx",
@@ -1781,6 +1793,7 @@ def fix_docx_accurate_pages(fixed_docx_path: str, pass1_pdf_path: str, output_pa
         pass1_pdf_path: Path to a PDF converted from the ORIGINAL docx (without TOC)
         output_path: Where to save the updated DOCX (defaults to overwrite fixed_docx_path)
     """
+    validate_zip(fixed_docx_path)
     import zipfile as zf_mod
 
     try:
@@ -1907,19 +1920,14 @@ def fix_docx_accurate_pages(fixed_docx_path: str, pass1_pdf_path: str, output_pa
 
     # --- Step 5: Save updated DOCX ---
     with tempfile.TemporaryDirectory() as tmpdir:
-        with zf_mod.ZipFile(fixed_docx_path, 'r') as zf:
-            zf.extractall(tmpdir)
+        extracted = Path(tmpdir) / 'extracted'
+        safe_extract_zip(fixed_docx_path, extracted)
 
-        doc_xml_path = os.path.join(tmpdir, 'word', 'document.xml')
+        doc_xml_path = extracted / 'word' / 'document.xml'
         with open(doc_xml_path, 'wb') as f:
             f.write(etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True))
 
-        with zf_mod.ZipFile(output_path, 'w', zf_mod.ZIP_DEFLATED) as zf:
-            for dirpath, dirnames, filenames in os.walk(tmpdir):
-                for fn in filenames:
-                    full_path = os.path.join(dirpath, fn)
-                    arcname = os.path.relpath(full_path, tmpdir)
-                    zf.write(full_path, arcname)
+        atomic_pack_zip(extracted, output_path)
 
     return {
         "pass": True,

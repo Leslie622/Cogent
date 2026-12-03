@@ -77,6 +77,7 @@ import {
 } from '../protocol'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { CredentialRegistry } from './runtime/credentials'
+import { createArchiveExtractor } from './runtime/archive/client'
 import { GuestSessionAccess } from './http/guest-access'
 import { SessionManager } from './runtime/session'
 import { ProjectRegistry } from './runtime/project'
@@ -208,7 +209,9 @@ async function main(): Promise<void> {
   })
   // 插件座（docs/模块/插件座.md）：发现/安装/启停/信任单写者；技能与 MCP 只产出投影给既有两座。
   // 升级/卸载提交索引后立即排空旧版本连接，再把技能根与 MCP 定义交给 SkillStore / McpConfigStore。
+  const archiveExtractor = createArchiveExtractor()
   const pluginStore = new PluginStore(join(STORAGE_ROOT, 'plugins'), mcpTrust, {
+    extract: archiveExtractor.extract,
     ...(BUNDLED_PLUGINS_DIR !== undefined && { bundledDir: BUNDLED_PLUGINS_DIR }),
     onDrain: (request) => mcpRuntime.drainPlugin(request.pluginId, request.oldStorageKey)
   })
@@ -218,6 +221,7 @@ async function main(): Promise<void> {
   for (const error of pluginStore.reconcile().errors) process.stderr.write(`[plugins] ${error}\n`)
   // 技能目录（7 级发现链：bundled 垫底 + 插件技能根 + 用户/项目 .cogent/.agents/.claude + 祖先至 .git）
   const skillStore = new SkillStore(STORAGE_ROOT, AGENTS_ROOT, {
+    extract: archiveExtractor.extract,
     claudeRoot: CLAUDE_ROOT,
     ...(BUNDLED_SKILLS_DIR !== undefined && { bundledDir: BUNDLED_SKILLS_DIR }),
     pluginRoots: (cwds) => pluginStore.skillRoots(cwds)
@@ -332,6 +336,7 @@ async function main(): Promise<void> {
     if (shutdownPromise) return shutdownPromise
     stopping = true
     shutdownPromise = (async () => {
+      await archiveExtractor.dispose()
       try { await sessions.shutdown() }
       catch (error) { process.stderr.write(`[host] 退出清理: ${String(error)}\n`) }
       mcpApps.dispose('host-shutdown')
@@ -949,7 +954,7 @@ async function main(): Promise<void> {
     return { ok: true as const }
   }
 
-  function handleSkillsImport(params: unknown): SkillImportResult {
+  function handleSkillsImport(params: unknown): Promise<SkillImportResult> {
     const p = params as Partial<SkillImportParams>
     const { scope, cwd } = writableSkillScope(params)
     if (typeof p.sourcePath !== 'string' || p.sourcePath.length === 0) {
@@ -1053,7 +1058,7 @@ async function main(): Promise<void> {
     if (typeof p?.sourcePath !== 'string' || !isAbsolute(p.sourcePath)) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'plugins.install 需要 { sourcePath: 绝对路径 string }')
     }
-    const result = pluginStore.install(p.sourcePath)
+    const result = await pluginStore.install(p.sourcePath)
     await mcpRuntime.refresh()
     return result
   }

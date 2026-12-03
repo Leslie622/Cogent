@@ -23,7 +23,7 @@
       "destination": "src/plugins/office/skills/pptx/SKILL.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule."
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/env_setup/libreoffice-unmanaged.md",
@@ -207,7 +207,7 @@
       "destination": "src/plugins/office/skills/docx/routes/comment.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
+      "changes": "Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/create.md",
@@ -225,7 +225,7 @@
       "destination": "src/plugins/office/skills/docx/routes/edit.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Replaced the system zip/unzip unpack and pack recipe with cogent-python standard-library zipfile snippets (Windows and the minimized Linux runtime ship no zip/unzip); fixed the hidden-file filter so OOXML _rels/.rels is retained. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/routes/format.md",
@@ -317,7 +317,7 @@
       "destination": "src/plugins/office/skills/docx/scripts/add_toc_placeholders.py",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. P3 fix: replace guessed page numbers with explicitly pending dynamic PAGEREF fields; mark TOC fields dirty and preserve existing heading bookmarks on repeated runs. Added --from-pdf destination/outline based page-label resolution and --verify-pdf final-layout drift detection; reject duplicate/missing destinations and unrepresented Word section numbering; parse TOC styles per XML node to avoid cross-style regex errors."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. P3 fix: replace guessed page numbers with explicitly pending dynamic PAGEREF fields; mark TOC fields dirty and preserve existing heading bookmarks on repeated runs. Added --from-pdf destination/outline based page-label resolution and --verify-pdf final-layout drift detection; reject duplicate/missing destinations and unrepresented Word section numbering; parse TOC styles per XML node to avoid cross-style regex errors. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/document.py",
@@ -334,7 +334,7 @@
       "destination": "src/plugins/office/skills/docx/scripts/fix_footer_fields.py",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/postcheck.py",
@@ -915,7 +915,7 @@
       "destination": "src/plugins/office/skills/pdf/scripts/toc_validate.py",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/typesetting/charts.md",

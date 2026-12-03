@@ -8,18 +8,20 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const ENTRIES = ['host', 'mcp', 'attachment-worker', 'search-worker', 'file-view-worker', 'change-diff-worker']
+const ENTRIES = ['host', 'mcp', 'attachment-worker', 'search-worker', 'file-view-worker', 'change-diff-worker', 'office-worker', 'archive-worker']
   .map((name) => join('out', 'main', `${name}.js`))
-const SOURCE_ROOTS = ['src/host', 'src/electron', 'src/shared', 'src/protocol']
-const BUILD_INPUTS = ['electron.vite.config.ts', 'package.json', 'package-lock.json', 'scripts/pdf-assets.ts', 'scripts/preview-licenses.ts']
+const SOURCE_ROOTS = ['src/host', 'src/electron', 'src/shared', 'src/protocol', 'src/node', 'src/plugins/office']
+const BUILD_INPUTS = ['electron.vite.config.ts', 'package.json', 'package-lock.json', 'scripts/pdf-assets.ts', 'scripts/preview-licenses.ts', 'scripts/build-office-plugins.mjs']
 
 const missingEntries = (): string[] => ENTRIES.filter((entry) => !existsSync(entry))
 
 /** 目录树内最新 mtime（递归；不存在返回 0） */
-function newestMtime(dir: string): number {
+export function newestMtime(dir: string): number {
   if (!existsSync(dir)) return 0
   let best = 0
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // Python 语法/技能测试会生成缓存，缓存既不参与打包也不能让集成套件反复触发 build。
+    if (entry.name === '__pycache__' || entry.name === '.pytest_cache' || /\.py[co]$/.test(entry.name)) continue
     const full = join(dir, entry.name)
     best = Math.max(best, entry.isDirectory() ? newestMtime(full) : statSync(full).mtimeMs)
   }

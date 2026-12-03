@@ -2,7 +2,7 @@
 /** 仅在受监管办公 worker 内解析；不把 ExcelJS/PDFJS 引入 Host 启动图。 */
 import { DOMParser } from '@xmldom/xmldom'
 import ExcelJS from 'exceljs'
-import { unzipSync } from 'fflate'
+import { readOfficeXml } from './archive'
 import { posix } from 'node:path'
 import { columnName, sheetAnchor, type DocumentBlock, type DocumentModel } from '../../../shared/office-documents'
 
@@ -33,13 +33,8 @@ export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['f
     } finally { await doc.destroy() }
     return model
   }
-  // 在解压前限制数量与展开体积；结构解析不加载外部实体或执行文档脚本。
-  let total = 0, count = 0
-  const entries = unzipSync(bytes, { filter: entry => {
-    total += entry.originalSize
-    if (++count > 20_000 || total > 256 * 1024 * 1024) throw new Error('OOXML 展开量超过预算')
-    return /\.(?:xml|rels)$/.test(entry.name)
-  } })
+  // 先验证所有成员的真实展开量；只留结构解析需要的 XML，避免无关媒体占据副本。
+  const entries = readOfficeXml(bytes)
   const parse = (path: string) => new DOMParser({ onError: () => { throw new Error(`损坏的 OOXML：${path}`) } }).parseFromString(new TextDecoder().decode(entries[path] ?? new Uint8Array()), 'text/xml')
   type XmlElement = ReturnType<typeof parse>['documentElement'] & {}
   const elements = (node: XmlElement, tag: string): XmlElement[] => Array.from(node.getElementsByTagName(tag))

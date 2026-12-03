@@ -225,6 +225,12 @@ for (const format of formats) {
   await rm(join(root, 'skills'), { recursive: true, force: true })
   await cp(join(repo, 'src/plugins/office/skills', format.skill), join(root, 'skills', format.skill), { recursive: true })
   await cp(join(repo, 'src/plugins/office/skills', `${format.skill}-viewer`), join(root, 'skills', `${format.skill}-viewer`), { recursive: true })
+  // 独立技能导出只带自身目录；安全ZIP助手随实际使用它的技能分发，不依赖仓库父路径。
+  if (['docx', 'pdf', 'pptx'].includes(format.skill)) {
+    const helpers = join(root, 'skills', format.skill, 'scripts')
+    await mkdir(helpers, { recursive: true })
+    await cp(join(repo, 'src/plugins/office/python/cogent_archive.py'), join(helpers, 'cogent_archive.py'))
+  }
   await writeFile(join(root, 'THIRD_PARTY_NOTICES.txt'), await thirdPartyNotices([ui.metafile, server.metafile], format.skill))
 }
 console.log('[office-plugins] 已构建 PDF / DOCX / PPTX / XLSX 四包（离线 UI、标准 MCP Apps）')

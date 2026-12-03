@@ -20,9 +20,9 @@ export const officeModules: Record<string, ModuleDetail> = {
   'host.services.plugins': {
     name: '插件分发', kind: '标准包 · 技能/MCP 投影', icon: BlocksIcon, status: 'implemented',
     summary: '安装、启停与开发目录发现只产出组件投影，installed.json 是安装唯一提交点。',
-    responsibilities: ['技能根接入第 2 级发现，限定引用保留稳定身份。', '插件 MCP 让位用户配置；开发来源按摘要审阅。'],
-    boundary: '不执行通用私有代码插件；reference 只读且不进入分发依赖。',
-    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
+    responsibilities: ['技能根接入第 2 级发现，限定引用保留稳定身份。', '插件 MCP 让位用户配置；开发来源按摘要审阅。', 'ZIP 交共享归档 Worker 有界读写 staging，全部实际展开校验后才提交索引。'],
+    boundary: '不执行通用私有代码插件；取消/失败先等归档线程停止再清临时目录。reference 只读且不进入分发依赖。',
+    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }, { path: 'src/host/runtime/archive/client.ts', symbol: 'ArchiveExtractor' }, { path: 'src/host/runtime/archive/worker.ts', symbol: 'visitZip' }],
   },
   'host.services.mcpApps': {
     name: '协同面板实例', kind: '会话归属 · 页面工具 · 取消', icon: ShieldCheckIcon, status: 'implemented',

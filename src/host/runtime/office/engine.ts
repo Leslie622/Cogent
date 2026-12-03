@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 import type { Converter } from '@deepseek-ai/libreoffice-kit'
 import { OfficeEngineError, OFFICE_LIMITS, readInput, type OfficeInput } from './input'
 export { OfficeEngineError, OFFICE_LIMITS, readInput, type OfficeInput } from './input'
-import { unzipSync } from 'fflate'
+import { readOfficeXml, validateOfficePackage } from './archive'
 import ExcelJS from 'exceljs'
 import { parseDocumentModel } from './document-model'
 
@@ -41,21 +41,11 @@ export function detectFormat(name: string): OfficeFormat | undefined {
   return undefined
 }
 
-function safeUnzip(bytes: Buffer, budget = 256 * 1024 * 1024): Record<string, Uint8Array> {
-  let total = 0
-  try {
-    return unzipSync(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), { filter: (entry) => {
-      total += entry.originalSize
-      if (total > budget) throw new OfficeEngineError('OFFICE_LIMIT', '文档展开量超过预算')
-      return true
-    } })
-  } catch (error) {
-    if (error instanceof OfficeEngineError) throw error
-    throw new OfficeEngineError('OFFICE_CORRUPT', `OOXML 解包失败：${error instanceof Error ? error.message : String(error)}`)
-  }
-}
-
 const decodeXml = (data: Uint8Array): string => new TextDecoder('utf-8', { fatal: false }).decode(data)
+/** 原生库会嗅探内容；改名为 PDF 的 ZIP 也须先过门禁，不能只信扩展名。 */
+function validateNativeInput(bytes: Buffer, source: OfficeFormat): void {
+  if (source !== 'pdf' || (bytes[0] === 0x50 && bytes[1] === 0x4b)) validateOfficePackage(bytes)
+}
 const stripTags = (xml: string): string => xml.replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*\/>/g, '\n').replace(/<[^>]+>/g, '')
 const decodeEntities = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 
@@ -308,11 +298,13 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
         return { outputDir, files: collect(outputDir), backend: 'javascript', warnings: model.warnings }
       }
       if (native !== undefined && !(source === 'xlsx' && ['csv', 'json', 'xlsx'].includes(target)) && !(source === 'docx' && ['txt', 'html'].includes(target)) && !(source === 'pptx' && target === 'txt') && !(source === 'pdf' && target === 'txt')) {
+        validateNativeInput(bytes, source)
         return native.convert(bytes, source, target, outputDir, signal)
       }
       const warnings: string[] = []
       let details: Record<string, unknown> = { source, target }
       if (source === 'xlsx' && ['csv', 'json', 'xlsx'].includes(target)) {
+        validateOfficePackage(bytes)
         const workbook = new ExcelJS.Workbook()
         await workbook.xlsx.load(bytes as unknown as Parameters<typeof workbook.xlsx.load>[0])
         const sheets = workbook.worksheets.map((s) => s.name)
@@ -332,14 +324,14 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
           writeText(outputDir, `${basename(name, extname(name))}.json`, JSON.stringify(json))
         }
       } else if (source === 'docx' && target === 'txt') {
-        const { text, details: d } = docxToText(safeUnzip(bytes))
+        const { text, details: d } = docxToText(readOfficeXml(bytes))
         writeText(outputDir, `${basename(name, extname(name))}.txt`, text)
         details = { ...details, ...d }
       } else if (source === 'docx' && target === 'html') {
-        writeText(outputDir, `${basename(name, extname(name))}.html`, docxToHtml(safeUnzip(bytes)))
+        writeText(outputDir, `${basename(name, extname(name))}.html`, docxToHtml(readOfficeXml(bytes)))
         warnings.push('DOCX→HTML 为结构保真（段落/标题/表格），不保留字体与版式')
       } else if (source === 'pptx' && target === 'txt') {
-        const { text, details: d } = pptxToText(safeUnzip(bytes))
+        const { text, details: d } = pptxToText(readOfficeXml(bytes))
         writeText(outputDir, `${basename(name, extname(name))}.txt`, text)
         details = { ...details, ...d }
       } else if (source === 'pdf' && target === 'txt') {
@@ -357,6 +349,7 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
       signal?.throwIfAborted()
       const { bytes, name } = await readInput(input)
       const source = detectFormat(name) ?? 'pdf'
+      validateNativeInput(bytes, source)
       if (native !== undefined) return native.render(bytes, source, outputDir, options, signal)
       if (source !== 'pdf') {
         throw new OfficeEngineError('OFFICE_BACKEND_REQUIRED', `${source} 页面渲染需要原生引擎（当前仅支持 PDF→PNG）`)
@@ -390,6 +383,7 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
       const { bytes, name } = await readInput(input)
       const source = detectFormat(name) ?? 'xlsx'
       if (source !== 'xlsx') throw new OfficeEngineError('OFFICE_UNSUPPORTED', `只有 XLSX 支持公式重算（输入为 ${source}）`)
+      validateOfficePackage(bytes)
       if (native !== undefined) return native.recalculate(bytes, outputDir, signal)
       // JS 后端只报告：区分存储公式与缓存值、列出错误单元格，不冒充重算
       const workbook = new ExcelJS.Workbook()

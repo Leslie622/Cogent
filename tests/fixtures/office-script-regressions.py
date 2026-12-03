@@ -361,6 +361,8 @@ def docx_zipfile(root):
     import zipfile
     from docx import Document
 
+    helper = load("cogent_archive", REPO / "src/plugins/office/python/cogent_archive.py")
+
     source = root / "input.docx"
     document = Document()
     document.add_paragraph("Text being commented on")
@@ -368,9 +370,7 @@ def docx_zipfile(root):
     original = source.read_bytes()
 
     work = root / "work"
-    work.mkdir()
-    with zipfile.ZipFile(source, "r") as archive:
-        archive.extractall(work)
+    helper.safe_extract_zip(source, work)
     assert not (work / "word/comments.xml").exists()
     (work / "word/comments.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -399,11 +399,7 @@ def docx_zipfile(root):
 
     deliverable = root / "input_updated.docx"
     assert deliverable != source
-    with zipfile.ZipFile(deliverable, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(work.rglob("*")):
-            # 隐藏文件（.DS_Store 等）不回包；OOXML 的 _rels/.rels 以点开头却是必需部件，必须保留。
-            if path.is_file() and not (path.name.startswith(".") and path.parent.name != "_rels"):
-                archive.write(path, path.relative_to(work).as_posix())
+    helper.atomic_pack_zip(work, deliverable, skip_hidden=True)
 
     assert source.read_bytes() == original, "original docx was modified"
     with zipfile.ZipFile(deliverable) as archive:
