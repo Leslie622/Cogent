@@ -1019,12 +1019,22 @@ export class SessionManager implements CogentKernel {
     void this.driveRun(session, text, target, thinkingLevel, streaming).catch(async (error: unknown) => {
       // 终态已由 pi 事件收口或会话已删时，旧异步链不能再发第二份终态、更不能清新 run。
       if (this.streaming.get(sessionId) !== streaming) return
-      if (streaming.attachmentInput !== undefined && session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
-      await this.finishRun(session, streaming, 'error', () => this.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId,
-        sessionId,
-        reason: 'error',
-        message: error instanceof Error ? error.message : String(error)
-      }))
+      try {
+        if (streaming.attachmentInput !== undefined && session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
+        await this.finishRun(session, streaming, 'error', () => this.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId,
+          sessionId,
+          reason: 'error',
+          message: error instanceof Error ? error.message : String(error)
+        }))
+      } catch (cleanupError) {
+        // 失败收尾本身也可能写盘失败；后台 catch 不能再产生无人处理的 rejection 或永久占住预约。
+        const detail = cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+        process.stderr.write(`[host] 运行失败后的收尾失败（${sessionId}）: ${detail}\n`)
+        if (!this.ownsRun(session, streaming)) return
+        this.streaming.delete(sessionId)
+        try { this.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason: 'error', message: detail }) }
+        catch (notifyError) { process.stderr.write(`[host] 失败终态投递失败: ${String(notifyError)}\n`) }
+      }
     })
     return { runId, turnId: inputId }
   }
@@ -1038,7 +1048,7 @@ export class SessionManager implements CogentKernel {
     streaming: StreamingState
   ): Promise<void> {
     const pi = await this.ensurePiSession(session)
-    if (this.finishPreparingRun(session, pi, streaming)) return
+    if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
     if (model !== undefined) {
       // setModel 判等：pi 为每次调用落 model_change 条目（空消息），重复 set
       // 同一模型会在树里堆空条目 —— 压缩切点的「空条目回退」（findProjected-
@@ -1050,7 +1060,7 @@ export class SessionManager implements CogentKernel {
       const current = pi.model
       if (current === undefined || current.id !== model.id || current.provider !== model.provider) {
         await pi.setModel(model)
-        if (this.finishPreparingRun(session, pi, streaming)) return
+        if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       } else {
         // 同名模型的本地能力/端点定义也可更新；只刷新公开 Agent 状态，不追加虚假的模型切换条目。
         pi.agent.state.model = model
@@ -1071,7 +1081,7 @@ export class SessionManager implements CogentKernel {
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
     // 触发与模型自主触发共享同一条工具调用链、UI 技能卡与注意力聚焦。
-    if (this.finishPreparingRun(session, pi, streaming)) return
+    if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
     let prompt: string
     if (streaming.skillInput !== undefined) {
       const taskParts = [
@@ -1099,8 +1109,11 @@ export class SessionManager implements CogentKernel {
       streaming.attachmentPreparation = controller
       let prepared: Array<{ id: string; locator: string }>
       try { prepared = await this.attachments.prepareForSend('local', refs, controller.signal) }
-      catch (error) { if (this.finishPreparingRun(session, pi, streaming)) return; throw error }
-      if (this.finishPreparingRun(session, pi, streaming)) return
+      catch (error) {
+        if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
+        throw error
+      }
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       const images: import('@earendil-works/pi-ai').ImageContent[] = []
       const lines: string[] = []
       const nativeCount = pi.model?.input.includes('image') === true ? refs.filter((ref) => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(ref.mime)).length : 0
@@ -1110,7 +1123,7 @@ export class SessionManager implements CogentKernel {
         if (nativeImage) {
           // pi 的 prompt 归一化会把解码失败降成 omitted 文本；先显式预检，不能让 UI 显示已发送而静默丢图。
           const processed = await resizeImage(readFileSync(prepared[index].locator), ref.mime, pi.model.inputLimits?.images?.resize)
-          if (this.finishPreparingRun(session, pi, streaming)) return
+          if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
           if (processed === null) throw new Error(`图片无法解码或缩放：${ref.name}。可重新附加或检查图片文件。`)
           images.push({ type: 'image', data: processed.data, mimeType: processed.mimeType })
           const note = formatDimensionNote(processed)
@@ -1131,12 +1144,20 @@ export class SessionManager implements CogentKernel {
     if (streaming.mcpInput !== undefined) {
       const controller = streaming.attachmentPreparation ?? new AbortController()
       streaming.attachmentPreparation = controller
-      const prepared = await prepareMcpInput({ runtime: this.mcpRuntime,
-        scope: { cwd: streaming.workspace.cwd, projectId: this.projectIdOf(session) },
-        resources: streaming.mcpInput.resources, prompts: streaming.mcpInput.prompts,
-        hostRoot: this.hostRoot, sessionId: session.summary.id,
-        supportsImages: pi.model?.input.includes('image') === true, signal: controller.signal })
-      if (this.finishPreparingRun(session, pi, streaming)) return
+      let prepared: Awaited<ReturnType<typeof prepareMcpInput>>
+      try {
+        prepared = await prepareMcpInput({ runtime: this.mcpRuntime,
+          scope: { cwd: streaming.workspace.cwd, projectId: this.projectIdOf(session) },
+          resources: streaming.mcpInput.resources, prompts: streaming.mcpInput.prompts,
+          hostRoot: this.hostRoot, sessionId: session.summary.id,
+          supportsImages: pi.model?.input.includes('image') === true, signal: controller.signal })
+      } catch (error) {
+        // 只把本次取消造成的拒绝判作停止；同一窗口发生的磁盘/服务故障仍保留真实 error。
+        const cancelled = controller.signal.aborted && (error === controller.signal.reason || (error instanceof Error && error.name === 'AbortError'))
+        if (cancelled && this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
+        throw error
+      }
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       streaming.images = [...(streaming.images ?? []), ...prepared.images]
       assertNewImageMessage(streaming.images.length, pi.model)
       prompt += prepared.text
@@ -1213,7 +1234,7 @@ export class SessionManager implements CogentKernel {
     if (!streaming.stopRequested) return false
     this.saveUnstartedInput(pi, streaming)
     session.inspector?.runFailed('已停止')
-    void this.finishRun(session, streaming, 'aborted', () => this.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId: session.summary.id, reason: 'aborted', message: '已停止',
+    streaming.finalization = this.finishRun(session, streaming, 'aborted', () => this.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId: session.summary.id, reason: 'aborted', message: '已停止',
       messages: SessionManager.displaySegments(streaming) }))
     return true
   }
@@ -1242,7 +1263,7 @@ export class SessionManager implements CogentKernel {
     if (disposition === 'handled') {
       // handled没有agent_settled；调用已收敛后才允许补输入/释放本次预约。
       this.saveUnstartedInput(pi, streaming)
-      if (this.finishPreparingRun(session, pi, streaming)) return
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       session.inspector?.runCompleted({ text: '', thinking: '' })
       await this.finishRun(session, streaming, 'completed', () => this.notify('run.completed', { runId: streaming.runId, turnId: streaming.turnId, sessionId: session.summary.id, messages: SessionManager.displaySegments(streaming) }))
     }
@@ -1278,11 +1299,12 @@ export class SessionManager implements CogentKernel {
   private async settleRun(session: Session, pi: AgentSession, streaming: StreamingState): Promise<void> {
     const sessionId = session.summary.id
     for (;;) {
-      if (streaming.finalization !== undefined) { await streaming.finalization; return }
+      const finalization = streaming.finalization
+      if (finalization !== undefined) { await finalization; return }
       // run 级中止不一定改写末条 length 或 errorMessage；终态释放的是本次账本。
       // 捕获实例而非只查 has，避免旧 prompt 收尾时误认随后开始的新 run。
       if (this.streaming.get(sessionId) !== streaming) return
-      if (this.finishPreparingRun(session, pi, streaming)) return
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       if (streaming.disposition === 'queued') return
       if (!this.lengthContinuable(pi.agent, sessionId)) return
       this.continuationBudget.set(sessionId, (this.continuationBudget.get(sessionId) ?? 0) - 1)
@@ -1345,7 +1367,7 @@ export class SessionManager implements CogentKernel {
         this.changes.begin(sessionId, streaming.turnId, streaming, workspace.roots, true)
       }
       streaming.baseSegments = projected.slice(userAt + 1).filter((message) => message.role === 'assistant')
-      if (this.finishPreparingRun(session, pi, streaming)) return { ok: true, runId: streaming.runId, turnId: streaming.turnId }
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return { ok: true, runId: streaming.runId, turnId: streaming.turnId } }
       const last = pi.agent.state.messages.at(-1)
       if (last === undefined || last.role !== 'assistant' || last.stopReason !== 'length') {
         throw new ProtocolError(RpcErrorCode.InvalidRequest, '末条回复不是输出截断，无需续写')

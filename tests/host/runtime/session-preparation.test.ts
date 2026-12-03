@@ -8,17 +8,19 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { ModelRuntime, SessionManager as PiSessionManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { ProtocolEvents } from '../../../src/protocol'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
-import { createPiSession, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
+import { createPiSession, readPiTranscript, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
 import { CredentialRegistry } from '../../../src/host/runtime/credentials'
 import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { SessionManager } from '../../../src/host/runtime/session'
 import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { prepareMcpInput } from '../../../src/host/runtime/mcp-input'
 
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
   createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
 }))
+vi.mock('../../../src/host/runtime/mcp-input', () => ({ prepareMcpInput: vi.fn() }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -63,6 +65,8 @@ it('续写读取冲突历史失败时不留下运行预约或伪造开始事件'
 })
 
 beforeEach(async () => {
+  vi.mocked(prepareMcpInput).mockReset().mockResolvedValue({ text: '', images: [] })
+  vi.mocked(readPiTranscript).mockReset()
   root = mkdtempSync(join(tmpdir(), 'cogent-prepare-'))
   state = { messages: [] }
   terminal = []; started = 0
@@ -182,6 +186,55 @@ const seedPrefix = () => {
 }
 
 describe('Host 准备阶段停止与运行预约', () => {
+  it('continue 准备期中止等待产物收尾完成才返回，保留忙预约及唯一终态', async () => {
+    seedPrefix()
+    const fileContext = { version: 1 as const, turnId: 'saved-turn', userEntryId: 'saved-user', cwd: root, roots: [root], platform: process.platform }
+    vi.mocked(readPiTranscript).mockReturnValue(state.messages.map(message => ({ ...message, fileContext })))
+    const saved = deferred<void>()
+    const finalize = vi.spyOn(manager.outputs, 'finalize').mockReturnValueOnce(saved.promise)
+    let returned = false
+    const continuation = manager.continueSession(sid).then(result => { returned = true; return result })
+    manager.abort(sid); build.resolve()
+    await vi.waitFor(() => expect(finalize).toHaveBeenCalledOnce())
+    expect(returned).toBe(false)
+    expect(terminal).toEqual([])
+    expect(() => manager.submit(sid, '收尾中不能抢入')).toThrow('正在回复')
+    saved.resolve()
+    await continuation
+    expect(terminal).toHaveLength(1)
+    expect(terminal[0]).toMatchObject({ method: 'run.failed', params: { reason: 'aborted' } })
+    expect(manager.abort(sid)).toBe(false)
+  })
+
+  it.each(['cancel', 'failure'] as const)('MCP 准备期停止后 %s 拒绝分别保留取消/真实错误', async kind => {
+    const prepared = deferred<{ text: string; images: [] }>()
+    vi.mocked(prepareMcpInput).mockReturnValueOnce(prepared.promise)
+    manager.submit(sid, '准备 MCP 内容', undefined, undefined, undefined, [], undefined, [], [], undefined, [{ server: 'test', uri: 'test://resource' }])
+    build.resolve()
+    await vi.waitFor(() => expect(prepareMcpInput).toHaveBeenCalledOnce())
+    const input = vi.mocked(prepareMcpInput).mock.calls[0][0]
+    manager.abort(sid)
+    expect(input.signal!.aborted).toBe(true)
+    prepared.reject(kind === 'cancel' ? input.signal!.reason as Error : new Error('MCP 服务失败'))
+    await vi.waitFor(() => expect(terminal).toHaveLength(1))
+    expect(terminal[0]).toMatchObject({ method: 'run.failed', params: { reason: kind === 'cancel' ? 'aborted' : 'error' } })
+    if (kind === 'failure') expect(terminal[0].params.message).toBe('MCP 服务失败')
+    expect(prompt).not.toHaveBeenCalled()
+    expect(manager.abort(sid)).toBe(false)
+  })
+
+  it('后台失败收尾再次失败也释放本次预约，无未处理 rejection 或假成功', async () => {
+    vi.spyOn(manager.outputs, 'finishEmpty').mockImplementationOnce(() => { throw new Error('收尾存储失败') })
+    const log = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    try {
+      manager.submit(sid, '准备失败')
+      build.reject(new Error('装配失败'))
+      await vi.waitFor(() => expect(terminal).toHaveLength(1))
+      expect(terminal[0]).toMatchObject({ method: 'run.failed', params: { reason: 'error', message: '收尾存储失败' } })
+      expect(manager.abort(sid)).toBe(false)
+      expect(log).toHaveBeenCalled()
+    } finally { log.mockRestore() }
+  })
   it('重命名落盘失败时不改内存标题，允许重试', () => {
     const original = { ...manager.list()[0] }
     const put = vi.spyOn(JsonStorageDriver.prototype, 'put').mockImplementationOnce(() => { throw new Error('磁盘只读') })
