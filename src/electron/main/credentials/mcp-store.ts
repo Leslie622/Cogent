@@ -3,6 +3,7 @@ import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { safeStorage } from 'electron'
 import { storageRoot, writeFileAtomic } from '../storage-root'
+import { assertSafeStorageAvailable, backupDegradedCredentialFile } from './safe-storage'
 
 export interface McpCredentialSnapshot {
   oauthStates: Record<string, unknown>
@@ -26,11 +27,7 @@ export class McpCredentialStore {
   constructor(private readonly root = storageRoot()) { this.path = join(root, 'mcp-credentials.json') }
 
   private assertAvailable(): void {
-    // backend 探测 API 仅 Linux 提供；Windows/macOS 只检查系统加密可用性。
-    if (!safeStorage.isEncryptionAvailable() ||
-        (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
-      throw new Error('系统安全存储不可用，无法加密保存 MCP OAuth 凭据')
-    }
+    assertSafeStorageAvailable()
   }
 
   private load(): McpCredentialSnapshot {
@@ -64,6 +61,7 @@ export class McpCredentialStore {
 
   setOAuthState(key: string, state: unknown): void {
     const candidate = this.readAll()
+    if (state === undefined && this.startupError !== null) throw new Error('MCP 凭据存储处于降级状态，请先重新登录后再删除')
     if (state === undefined) delete candidate.oauthStates[key]
     else candidate.oauthStates[key] = structuredClone(state)
     this.commit(candidate)
@@ -77,6 +75,7 @@ export class McpCredentialStore {
       oauthStates: Object.fromEntries(Object.entries(candidate.oauthStates).map(([key, value]) => [key, encrypt(JSON.stringify(value))]))
     }
     mkdirSync(this.root, { recursive: true })
+    if (this.startupError !== null) backupDegradedCredentialFile(this.path)
     writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`)
     this.cache = candidate
     this.startupError = null

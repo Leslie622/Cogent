@@ -12,8 +12,8 @@
  * 损坏降级（2026-11-10，架构审查 P0 修复）：文件损坏/跨机器恢复（Windows DPAPI
  * 密文与机器绑定，~/.cogent 整目录搬到新机器必然解密失败）不再炸应用启动 ——
  * 那样窗口和 IPC 都起不来，用户连"重输 key"的入口都没有。改为：降级为空表 +
- * 把错误暴露给 credentials:status（UI 呈现引导重置），下一次成功 write 即用
- * 全新合法文件覆盖旧损坏文件。错误可见（status + 日志），恢复是用户显式动作，
+ * 把错误暴露给 credentials:status（UI 呈现引导重置），下一次显式 write 先备份
+ * 原文件再原子提交新文件；降级态 remove 拒绝，避免把不可读旧密文当空表清除。恢复是用户显式动作，
  * 不属于约定.md §1.1 禁止的"静默重建"。
  *
  * 文件格式：<storageRoot>/credentials.json（~/.cogent，2026-11-09 迁入，见 storage-root.ts）
@@ -23,6 +23,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { storageRoot, ensureRoot, migrateFromUserData, writeFileAtomic } from '../storage-root'
+import { assertSafeStorageAvailable, backupDegradedCredentialFile } from './safe-storage'
 
 const FILE_VERSION = 1
 
@@ -42,6 +43,7 @@ function decryptAll(): Map<string, { apiKey: string }> {
   migrateFromUserData('credentials.json', app.getPath('userData'))
   const path = filePath()
   if (!existsSync(path)) return new Map()
+  assertSafeStorageAvailable()
 
   // 信任边界：磁盘旧数据可能损坏/被手改 —— 校验形状，损坏报错而非静默重建（约定.md §1.1）
   let raw: unknown
@@ -95,9 +97,7 @@ export class CredentialStore {
 
   /** safeStorage 可用性守卫：引擎握手前调用，失败要挡在"写文件"之前 */
   assertAvailable(): void {
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('系统不支持凭据加密（safeStorage 不可用），无法安全存储 API key')
-    }
+    assertSafeStorageAvailable()
   }
 
   /** 全量明文表（仅引擎握手注入用；日志不得使用本方法的返回值） */
@@ -130,7 +130,9 @@ export class CredentialStore {
   }
 
   remove(providerId: string): void {
+    this.assertAvailable()
     const providers = new Map(this.ensureLoaded())
+    if (this.startupError !== null) throw new Error('凭据存储处于降级状态，请先重新保存 API key 后再删除')
     providers.delete(providerId)
     this.encryptAll(providers)
     this.cache = providers
@@ -143,6 +145,10 @@ export class CredentialStore {
       encrypted[providerId] = { apiKey: safeStorage.encryptString(apiKey).toString('base64') }
     }
     const file: CredentialFile = { version: FILE_VERSION, providers: encrypted }
+    if (this.startupError !== null) {
+      // 只有用户显式重输才允许替换不可读文件；备份失败即停止，不能牺牲原密文完成恢复。
+      backupDegradedCredentialFile(filePath())
+    }
     // 原子写：写入中途崩溃留下的是完整旧文件而非截断新文件（见 storage-root.writeFileAtomic）
     writeFileAtomic(filePath(), JSON.stringify(file, null, 2))
   }

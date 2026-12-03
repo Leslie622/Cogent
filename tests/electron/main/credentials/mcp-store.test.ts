@@ -1,5 +1,5 @@
 /** MCP 凭据只加密落盘；加密或提交失败不得污染已发布状态。 */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -81,6 +81,9 @@ it.each(['JSON非法', '形状损坏', '解密失败', '安全存储不可用', 
   expect(commit).not.toHaveBeenCalled()
   cipher.isEncryptionAvailable.mockReturnValue(true)
   cipher.getSelectedStorageBackend.mockReturnValue('keychain')
+  expect(() => store.setOAuthState('old', undefined)).toThrow('降级')
+  expect(readFileSync(path, 'utf8')).toBe(content)
+  expect(commit).not.toHaveBeenCalled()
   commit.mockImplementationOnce(() => { throw new Error('磁盘故障') })
   expect(() => store.setOAuthState('new', { serverUrl: 'https://new.example' })).toThrow('磁盘故障')
   expect(store.readAll()).toEqual({ oauthStates: {} })
@@ -90,6 +93,9 @@ it.each(['JSON非法', '形状损坏', '解密失败', '安全存储不可用', 
   expect(store.status()).toEqual({ error: null })
   expect(new McpCredentialStore(root).readAll()).toEqual({ oauthStates: { new: { serverUrl: 'https://new.example' } } })
   expect(JSON.parse(readFileSync(path, 'utf8'))).not.toHaveProperty('secrets')
+  const backups = readdirSync(root).filter(name => name.startsWith('mcp-credentials.json.corrupt.') && name.endsWith('.bak'))
+  expect(backups).toHaveLength(2)
+  for (const backup of backups) expect(readFileSync(join(root, backup), 'utf8')).toBe(content)
 })
 
 it('兼容旧版含secrets文件，只解密OAuth状态，读取不改原文件', () => {
@@ -105,10 +111,10 @@ it('兼容旧版含secrets文件，只解密OAuth状态，读取不改原文件'
   expect(commit).not.toHaveBeenCalled()
 })
 
-it('Windows不提供Linux backend API时仍能安全保存并读取OAuth状态', () => {
-  vi.stubGlobal('process', { ...process, platform: 'win32' })
+it.each(['win32', 'darwin'])('%s不提供Linux backend API时仍能安全保存并读取OAuth状态', platform => {
+  vi.stubGlobal('process', { ...process, platform })
   const backend = cipher.getSelectedStorageBackend
-  // 真实 Windows Electron 没有此方法，保留缺失形态验证平台分支。
+  // backend 探测仅 Linux 提供，保留缺失形态验证两个非 Linux 平台。
   Object.defineProperty(cipher, 'getSelectedStorageBackend', { value: undefined, configurable: true, writable: true })
   try {
     const store = new McpCredentialStore(root)
