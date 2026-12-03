@@ -13,7 +13,9 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   const entry = await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/panel.html')))
   expect(entry.status).toBe(200)
   expect((await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/other.txt')))).status).toBe(413)
-  expect((await handle(new Request(url))).headers.has('Access-Control-Allow-Origin')).toBe(false)
+  const shell = await handle(new Request(url))
+  expect(shell.headers.has('Access-Control-Allow-Origin')).toBe(false)
+  expect(await shell.text()).toContain('<iframe id="app" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer">')
   expect((await handle(new Request(url.replace('index.html', 'app.html')))).headers.has('Access-Control-Allow-Origin')).toBe(false)
   length = 10
   const resource = await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'null' } }))

@@ -8,8 +8,9 @@
  *   页面 JSON-RPC（ui/initialize、tools/call、resources/read、ui/update-model-context…）经代理壳原样中继到 renderer，
  *   renderer 经专属 IPC（handleTrusted）转 Main → Host McpAppsOwner；Main 持有 token / generation，renderer 与沙箱拿不到。
  *
- * 宿主策略（显式与规范解耦）：严格 CSP、单资源 8 MiB / HTML 16 MiB、MIME 白名单、独立 session 分区、无 preload、
- * 无 Node、权限请求一律拒绝；`ui://` 资源只经 Main 向 Host `mcpApps.readResource` 读取（Renderer 不直拿源配置）。
+ * 宿主策略（显式与规范解耦）：严格 CSP、单资源 8 MiB / HTML 16 MiB、MIME 白名单、无 preload/Node。
+ * 协议挂在 defaultSession；app-permissions.ts 仅放行可信主窗口主文档的最小权限，iframe 无额外 allow 委托且原生权限默认拒绝。
+ * `ui://` 资源只经 Main 向 Host `mcpApps.readResource` 读取（Renderer 不直拿源配置）。
  * 相对资源引用：代理壳注入 `<base href=".../ui/">`，`/ui/<path>` 按实例资源 host 映射回 `ui://<host>/<path>`。
  */
 import { protocol, session } from 'electron'
@@ -61,7 +62,7 @@ export function proxyShellHtml(csp: string): string {
   const metaCsp = csp.replaceAll('"', '&quot;')
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${shellCsp}"><title>MCP App</title>
 <style>html,body{margin:0;height:100%;background:transparent}iframe{border:0;width:100%;height:100%;display:block}</style></head>
-<body><iframe id="app" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<body><iframe id="app" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer"></iframe>
 <script>
 (function(){
   var csp = ${JSON.stringify(metaCsp)};

@@ -28,6 +28,7 @@
 ## 边界
 
 - 内层仅 `allow-scripts`，无 Node/preload，同源权限只给代理层。自定义协议使用默认 Session 的 handler，
+  外/内两层 iframe 显式 `allow=""`，不追加权限委托；原生权限由主文档白名单策略默认拒绝，不能误称独立 Session 分区。
   每实例随机 128 位标识；CSP 缺省无网络，仅接受资源明确声明的 HTTPS origin。
 - 初始 UI 必须为 `text/html;profile=mcp-app`；HTML 16 MiB、其他资源与工具结果 8 MiB，实例资源缓存 32 MiB。
   资源由当前服务 `resources/read` 获取，按 MIME 与大小校验，不读取任意本地路径。
@@ -46,5 +47,6 @@
   内置办公 `capture_view` 经 Main 专属 IPC 截取当前活动面板，实例/窗口/文档代次、区域和结果大小均受限。
 
 验收：`tests/host/runtime/mcp-apps-owner.test.ts`、`tests/integration/office-plugins.test.ts`；
+`tests/electron/sandbox-protocol.test.ts` 与 `mcp-app-tab.render.test.tsx` 核两层 iframe/桥接接线；原生权限证据与边界见[内嵌页面](内嵌页面.md#边界)。
 `node scripts/check-mcp-apps-electron.mjs` 验证 Electron 40 真沙箱、官方 SDK 握手与 CSP。
 外部代表 App、多窗口/切项目与真实模型完整验收见[手测册](../测试用例/插件座.md)。

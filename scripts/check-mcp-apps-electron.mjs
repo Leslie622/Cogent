@@ -41,7 +41,7 @@ app.setPath('userData',${JSON.stringify(join(root, 'user-data'))});app.disableHa
 void app.whenReady().then(async()=>{
 const sandbox=new McpAppsSandbox(async p=>({contents:[{uri:p.uri,mimeType:'text/plain',text:'external resource through ui://'}]}));sandbox.install();
 const sandboxUrl=sandbox.register({instanceId:'fixture-instance',windowId:1,docGen:1,generation:1,sandboxId:'abc12345',token:'private-main-token',serverName:'standard',resourceUri:'ui://standard/subdir/panel.html',sessionId:'fixture-session',protocolVersion:'2026-01-26',hostCapabilities:{experimental:{}},html:${JSON.stringify(appHtml)}});
-const host=${JSON.stringify(root)};writeFileSync(join(host,'host.html'),'<html><body style="margin:0;font:14px system-ui"><iframe sandbox="allow-scripts allow-same-origin" style="border:0;width:100%;height:700px" src="'+sandboxUrl+'"></iframe><script src="host.js"></script></body></html>');
+const host=${JSON.stringify(root)};writeFileSync(join(host,'host.html'),'<html><body style="margin:0;font:14px system-ui"><iframe sandbox="allow-scripts allow-same-origin" allow="" style="border:0;width:100%;height:700px" src="'+sandboxUrl+'"></iframe><script src="host.js"></script></body></html>');
 const window=new BrowserWindow({show:false,width:1000,height:800,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
 window.webContents.on('console-message',(_e,_l,m)=>console.error('[browser]',m));
 try{

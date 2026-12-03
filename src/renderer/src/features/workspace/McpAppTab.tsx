@@ -166,6 +166,6 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
   return <div className="flex h-full min-h-0 flex-col" data-mcp-app={tab.id}>
     {status.state === 'error' && <div role="alert" className="flex items-center gap-2 p-3 text-sm"><span className="min-w-0 flex-1">{status.message}</span><Button variant="outline" size="sm" onClick={() => setAttempt(n => n + 1)}>重试</Button></div>}
     {status.state === 'preparing' && <p className="p-3 text-sm text-muted-foreground">正在准备协同面板…</p>}
-    {status.state === 'ready' && <iframe ref={iframe} src={status.panel.sandboxUrl} title={tab.title} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" onLoad={() => iframe.current?.contentWindow?.postMessage({ type: 'cogent-mcp-start' }, '*')} />}
+    {status.state === 'ready' && <iframe ref={iframe} src={status.panel.sandboxUrl} title={tab.title} sandbox="allow-scripts allow-same-origin" allow="" referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" onLoad={() => iframe.current?.contentWindow?.postMessage({ type: 'cogent-mcp-start' }, '*')} />}
   </div>
 }
