@@ -7,6 +7,9 @@ import { handleTrusted } from './trusted'
 import { dialog, shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './index'
+import { stat } from 'node:fs/promises'
+import { localRealpath } from '../../../node/local-path'
+import { toUserFileError } from '../../../shared/file-errors'
 
 export function registerWorkspaceIpc({ getWindow }: IpcDeps): void {
   handleTrusted(IPC.workspacePickDirectory, async () => {
@@ -30,7 +33,11 @@ export function registerWorkspaceIpc({ getWindow }: IpcDeps): void {
     if (typeof path !== 'string' || path.length === 0) {
       throw new Error('shell:open-path requires a non-empty string path')
     }
-    const error = await shell.openPath(path)
-    return error === '' ? null : error
+    try {
+      const real = await localRealpath(path)
+      if (!(await stat(real)).isDirectory()) return '该入口仅支持打开普通目录'
+      const error = await shell.openPath(real)
+      return error === '' ? null : error
+    } catch (error) { return toUserFileError(error, 'directory').message }
   })
 }

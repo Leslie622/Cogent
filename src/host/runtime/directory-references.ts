@@ -2,11 +2,12 @@
 import { statSync } from 'node:fs'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { isDirectoryRef, type DirectoryRef } from '../../shared/attachments'
+import { localRealpathSync } from '../../node/local-path'
 
 export function directoryReference(path: string): DirectoryRef {
   if (!isAbsolute(path) || path.includes('\0')) throw new Error('文件夹需要有效的绝对路径')
   const absolute = resolve(path)
-  if (!statSync(absolute).isDirectory()) throw new Error(`路径不是文件夹：${absolute}`)
+  if (!statSync(localRealpathSync(path)).isDirectory()) throw new Error(`路径不是文件夹：${absolute}`)
   return { kind: 'directory', name: basename(absolute) || absolute, path: absolute }
 }
 

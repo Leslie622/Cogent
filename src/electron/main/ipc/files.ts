@@ -8,6 +8,7 @@ import { IPC } from '../../../shared/ipc'
 import type { FileActionRequest } from '../../../shared/files'
 import { readSettingsFile, writeSettingsFile } from './settings'
 import type { IpcDeps } from './index'
+import { assertSystemOpenAllowed } from '../../../node/local-path'
 
 export function requireFileWindow(
   event: IpcMainInvokeEvent,
@@ -77,6 +78,7 @@ export function registerFileIpc(deps: IpcDeps): void {
       return { canceled: false }
     }
     if (request.action === 'open') {
+      assertSystemOpenAllowed(target.path, target.kind)
       const error = await shell.openPath(target.path)
       if (error !== '') throw new Error(error)
       return { canceled: false }

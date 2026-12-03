@@ -1,6 +1,6 @@
 /** 桌面文件上下文与显式 lease；没有会话的浏览使用独立 owner，不暗建 Agent 会话。 */
 import { randomUUID } from 'node:crypto'
-import { realpath, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -12,6 +12,7 @@ import type { OutputsService } from '../outputs/service'
 import { resolveFileTarget } from '../files/paths'
 import { checkedPath, pathFor, within, type ScanRoot, type ScanRequest } from './scan-engine'
 import { WorkerDirectoryScanner, type DirectoryScanner } from './scanner'
+import { assertLocalPath, localRealpath } from '../../../node/local-path'
 
 interface Context { id: string; ownerId: string; scopeId: string; windowId: number; epoch: number; roots: ScanRoot[]; closing: boolean; pending: number; leases: number; scans: number; generation: number }
 interface Registration { descriptor: FileDescriptor; ownerId: string; references: number }
@@ -55,11 +56,12 @@ export class FileViewsService {
     const checked: ScanRoot[] = []
     for (const root of roots) {
       if (!isAbsolute(root.path)) throw new Error('文件根必须是绝对路径')
+      assertLocalPath(root.path)
       const path = resolve(root.path)
       let realPath: string
       let info: Awaited<ReturnType<typeof stat>>
       try {
-        realPath = await realpath(path)
+        realPath = await localRealpath(path)
         info = await stat(realPath)
       } catch (error) {
         throw toUserFileError(error, root.kind === 'file' ? 'file' : 'directory')
@@ -249,7 +251,7 @@ export class FileViewsService {
       else {
         const base = dirname((await this.files.previewTarget({ sessionId: ownerId, fileId: descriptor.fileId })).path)
         const target = resolve(policy?.root.realPath ?? base, relativePath)
-        const expected = policy === undefined ? await realpath(target).catch((error) => { throw toUserFileError(error, 'file') }) : await this.checkPreviewPath(policy, target)
+        const expected = policy === undefined ? await localRealpath(target).catch((error) => { throw toUserFileError(error, 'file') }) : await this.checkPreviewPath(policy, target)
         if (policy === undefined && (!within(base, target) || !within(base, expected))) throw new Error('网页资源超出 HTML 所在目录')
         child = await this.files.registerPath(ownerId, target, undefined, undefined, {}, false, true)
         try {
@@ -264,10 +266,10 @@ export class FileViewsService {
   }
   private async checkPreviewPath(policy: FileViewPreviewPolicy, target: string): Promise<string> {
     let rootReal: string
-    try { rootReal = await realpath(policy.root.path) } catch (error) { throw toUserFileError(error, 'directory') }
+    try { rootReal = await localRealpath(policy.root.path) } catch (error) { throw toUserFileError(error, 'directory') }
     if (rootReal !== policy.root.realPath || !within(policy.root.realPath, target)) throw new Error('网页资源根已变化或路径越界')
     let actual: string
-    try { actual = await realpath(target) } catch (error) { throw toUserFileError(error, 'file') }
+    try { actual = await localRealpath(target) } catch (error) { throw toUserFileError(error, 'file') }
     if (!within(policy.root.realPath, actual) || policy.blockedRoots.some(root => within(root, actual)) || fileViewPreviewSensitivePath(actual) || fileViewPreviewSensitivePath(target)) throw new Error('网页资源位于受保护目录或敏感文件')
     return actual
   }

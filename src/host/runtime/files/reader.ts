@@ -1,6 +1,6 @@
 /** 当前文件服务；注册表只存身份，不保存内容。读边界校验版本与软链接，所有字节受预算约束。 */
 import { randomUUID } from 'node:crypto'
-import { open, realpath, stat } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import { homedir } from 'node:os'
 import { imageSize } from 'image-size'
@@ -15,6 +15,7 @@ import { FILE_LIMITS } from '../../../shared/files'
 import { toUserFileError } from '../../../shared/file-errors'
 import { resolveFileTarget } from './paths'
 import { parseInWorker } from '../read-attachment'
+import { localRealpath } from '../../../node/local-path'
 
 type Source = { context: Pick<FileContext, 'cwd' | 'roots' | 'platform'>; saved: boolean }
 type Entry = {
@@ -134,7 +135,7 @@ export class FileService {
     let real: string
     let info: Awaited<ReturnType<typeof stat>>
     try {
-      real = await realpath(alias)
+      real = await localRealpath(alias)
       info = await stat(real)
     } catch (error) {
       throw toUserFileError(error, 'path')
@@ -183,7 +184,7 @@ export class FileService {
       throw new Error('文件标识已失效，请重新点击文件链接')
     let actual: string
     try {
-      actual = await realpath(entry.alias)
+      actual = await localRealpath(entry.alias)
     } catch (error) {
       throw toUserFileError(error, 'path')
     }

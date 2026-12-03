@@ -1,10 +1,11 @@
 /** main 是文件选择授权的单写者；renderer 布局只能存 grant ID，不能用路径自签权限。 */
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '../storage-root'
 import type { FileViewRoot } from '../../../shared/file-views'
+import { assertLocalPath, localRealpath } from '../../../node/local-path'
 interface Grant { id: string; path: string; realPath: string; kind: 'file' | 'directory' }
 export class FileViewGrants {
   private loaded = false
@@ -27,8 +28,9 @@ export class FileViewGrants {
     this.grants = next; this.loaded = true
   }
   async add(path: string, assertActive: () => void = () => {}): Promise<string> {
+    assertLocalPath(path)
     this.load()
-    const full = resolve(path); const realPath = await realpath(full); const info = await stat(realPath)
+    const full = resolve(path); const realPath = await localRealpath(full); const info = await stat(realPath)
     assertActive()
     if (!info.isDirectory() && !info.isFile()) throw new Error('只能选择普通文件或目录')
     const existing = [...this.grants.values()].find((grant) => grant.path === full && grant.realPath === realPath)
@@ -45,7 +47,7 @@ export class FileViewGrants {
     return Promise.all([...new Set(ids)].map(async (id) => {
       const grant = this.grants.get(id)
       if (grant === undefined) throw new Error('文件授权不存在，请重新选择')
-      if (await realpath(grant.path) !== grant.realPath) throw new Error('文件授权目标已变化，请重新选择')
+      if (await localRealpath(grant.path) !== grant.realPath) throw new Error('文件授权目标已变化，请重新选择')
       const info = await stat(grant.realPath)
       if (info.isDirectory() !== (grant.kind === 'directory')) throw new Error('文件授权类型已变化，请重新选择')
       return { id: grant.id, grantId: grant.id, path: grant.path, name: basename(grant.path) || grant.path, kind: grant.kind }

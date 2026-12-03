@@ -1,11 +1,12 @@
 /** 目录/搜索的有界状态机；生产在单 worker 内排序，不占用 Host 主线程。 */
 import { randomUUID } from 'node:crypto'
-import { opendir, readFile, realpath, stat } from 'node:fs/promises'
+import { opendir, readFile, stat } from 'node:fs/promises'
 import type { Dir } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ignore from 'ignore'
 import type { FileViewDirectory, FileViewEntry, FileViewRoot, FileViewSearch } from '../../../shared/file-views'
 import { formatFileSystemError, toUserFileError } from '../../../shared/file-errors'
+import { assertLocalPath, localRealpath } from '../../../node/local-path'
 
 export interface ScanRoot extends FileViewRoot { realPath: string }
 export type ScanRequest =
@@ -27,11 +28,13 @@ export function pathFor(roots: ScanRoot[], id: string): { root: ScanRoot; path: 
   return { root, path }
 }
 export async function checkedPath(root: ScanRoot, path: string): Promise<string> {
+  assertLocalPath(root.path)
+  assertLocalPath(path)
   let rootReal: string
-  try { rootReal = await realpath(root.path) } catch (error) { throw toUserFileError(error, root.kind === 'file' ? 'file' : 'directory') }
+  try { rootReal = await localRealpath(root.path) } catch (error) { throw toUserFileError(error, root.kind === 'file' ? 'file' : 'directory') }
   if (!within(root.path, path) || rootReal !== root.realPath) throw new Error('授权根已变化，请重新选择')
   let actual: string
-  try { actual = await realpath(path) } catch (error) { throw toUserFileError(error, 'path') }
+  try { actual = await localRealpath(path) } catch (error) { throw toUserFileError(error, 'path') }
   if (!within(root.realPath, actual)) throw new Error('符号链接超出授权根')
   return actual
 }

@@ -12,6 +12,7 @@ import { storageRoot } from '../storage-root'
 import { requireFileWindow } from './files'
 import { readSettingsFile, writeSettingsFile } from './settings'
 import type { IpcDeps } from './index'
+import { assertSystemOpenAllowed } from '../../../node/local-path'
 
 export function registerFileViewsIpc(deps: IpcDeps): void {
   const grants = new FileViewGrants(storageRoot())
@@ -87,7 +88,7 @@ export function registerFileViewsIpc(deps: IpcDeps): void {
       if (!['open', 'reveal', 'save', 'editor'].includes(action)) throw new Error('文件动作不合法')
       const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId, current: action === 'reveal' || action === 'editor' }))
       if (action === 'reveal') { if (target.kind === 'directory') { const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error) } else shell.showItemInFolder(target.path); return { canceled: false } }
-      if (action === 'open') { const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error); return { canceled: false } }
+      if (action === 'open') { assertSystemOpenAllowed(target.path, target.kind); const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error); return { canceled: false } }
       if (action === 'save') {
         if (target.kind === 'directory') throw new Error('目录不支持另存')
         const selected = await active(dialog.showSaveDialog(win, { title: '另存文件', defaultPath: target.name }))

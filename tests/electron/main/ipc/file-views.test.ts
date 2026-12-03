@@ -14,6 +14,12 @@ const event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 const request = vi.fn()
 beforeEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); sender.removeAllListeners(); mocks.handlers.clear(); request.mockResolvedValue({ ok: true }); registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps) })
 describe('文件视图IPC边界', () => {
+  it('Host 已复核的 lease 仍不能用系统打开执行脚本或快捷方式', async () => {
+    const invoke = mocks.handlers.get('fileViews:request')!
+    request.mockResolvedValueOnce({ path: 'C:/actual/start.cmd', name: 'start.cmd', kind: 'text' })
+    await expect(invoke(event, { method: 'fileViews.action', params: { leaseId: 'script', action: 'open' } })).rejects.toThrow('不能通过文件预览执行')
+    expect(mocks.shell).not.toHaveBeenCalled()
+  })
   it('guest/iframe在Host请求前就被拒绝', async () => {
     const invoke = mocks.handlers.get('fileViews:request')!
     for (const untrusted of [{ sender: {}, senderFrame: frame }, { sender, senderFrame: {} }]) await expect(invoke(untrusted as IpcMainInvokeEvent, { method: 'fileViews.acquire', params: { source: { kind: 'session', sessionId: 's', rawTarget: '/x' }, operationId: 'op' } })).rejects.toThrow('主窗口顶层')

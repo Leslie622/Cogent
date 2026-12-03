@@ -36,6 +36,11 @@ describe('文件桌面边界', () => {
     await expect(mocks.handlers.get('files:action')!(trusted, { sessionId: 's', fileId: 'f', action: 'save' })).resolves.toEqual({ canceled: true })
     expect(request).toHaveBeenCalledTimes(1)
   })
+  it('Host 复核出的 exe 也不能借旧文件动作启动', async () => {
+    request.mockResolvedValueOnce({ path: 'C:/actual/program.exe', name: 'program.exe', kind: 'other' })
+    await expect(mocks.handlers.get('files:action')!(trusted, { sessionId: 's', fileId: 'f', action: 'open' })).rejects.toThrow('不能通过文件预览执行')
+    expect(mocks.openPath).not.toHaveBeenCalled()
+  })
 })
 
 // 入口身份合同由 trusted.test.ts 直接验证；本件保留各域参数与资源 owner 回归。

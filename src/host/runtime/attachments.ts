@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises'
 import { imageSize } from 'image-size'
 import { ATTACHMENT_LIMITS, attachmentMime, formatAttachmentBytes, type AttachmentPathInfo, type AttachmentRef } from '../../shared/attachments'
 import { directoryReference } from './directory-references'
+import { localRealpath } from '../../node/local-path'
 
 export interface AttachmentUploader {
   upload(metadata: AttachmentRef, openStream: () => Readable, signal: AbortSignal,
@@ -116,13 +117,14 @@ export class AttachmentService {
     if (size !== r.ref.size || hash.digest('hex') !== r.ref.sha256) throw new Error(`附件原件损坏：${r.ref.name}`)
   }
   async importPath(path: string, signal?: AbortSignal): Promise<AttachmentRef> {
-    const info = await stat(path)
+    const real = await localRealpath(path)
+    const info = await stat(real)
     if (!info.isFile()) throw new Error('不能添加文件夹，请选择文件')
     validateSize(info.size)
-    return this.publish(createReadStream(path, { signal }), basename(path), '', signal)
+    return this.publish(createReadStream(real, { signal }), basename(path), '', signal)
   }
   async describePath(path: string): Promise<AttachmentPathInfo> {
-    const info = await stat(path)
+    const info = await stat(await localRealpath(path))
     if (info.isDirectory()) return directoryReference(path)
     if (!info.isFile()) throw new Error('不能添加文件夹，请选择文件')
     const name = basename(path)
