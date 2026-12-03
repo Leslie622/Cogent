@@ -1,13 +1,28 @@
 /** 随包托管工具链校验与旧 overlay 回收测试。 */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeIntegrity } from '../../src/node/runtime-toolchain'
 
+const removalFailures = vi.hoisted(() => new Map<string, string>())
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>()
+  return {
+    ...actual,
+    rmSync: (path: PathLike, options?: RmOptions): void => {
+      const code = typeof path === 'string' ? removalFailures.get(path) : undefined
+      if (code !== undefined) throw Object.assign(new Error(`模拟文件占用：${code}`), { code })
+      actual.rmSync(path, options)
+    }
+  }
+})
+
 const roots: string[] = []
 afterEach(() => {
+  removalFailures.clear()
+  vi.restoreAllMocks()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -102,5 +117,57 @@ describe('RuntimeToolchainManager (bundled-only)', () => {
     expect(manager.activeRoot).toBeUndefined()
     expect(typeof manager.diagnostic).toBe('string')
     expect(() => manager.pruneInactive()).not.toThrow()
+  })
+
+  it.each(['未提供运行时', '缺少清单', '清单损坏'] as const)('%s时保留全部 overlay、锁文件与旧工具链', (condition) => {
+    const lockId = 'b'.repeat(64)
+    const { storageRoot, runtimeDir, toolchainDir } = createBundledRuntime()
+    const overlay = join(storageRoot, 'runtime-overlay', lockId)
+    const lockFile = join(storageRoot, 'runtime-overlay', `${lockId}.lock`)
+    const legacy = join(storageRoot, 'toolchains', 'user-installed')
+    mkdirSync(overlay, { recursive: true })
+    mkdirSync(legacy, { recursive: true })
+    writeFileSync(join(overlay, 'user-package.py'), 'user overlay')
+    writeFileSync(lockFile, 'locked')
+    writeFileSync(join(legacy, 'user-tool'), 'legacy tool')
+    if (condition === '缺少清单') rmSync(join(toolchainDir, 'runtime.json'))
+    if (condition === '清单损坏') writeFileSync(join(toolchainDir, 'runtime.json'), '{broken-json')
+
+    const manager = new RuntimeToolchainManager(storageRoot, condition === '未提供运行时' ? null : runtimeDir)
+    expect(manager.activeLockId).toBeUndefined()
+    manager.pruneInactive()
+
+    expect(readFileSync(join(overlay, 'user-package.py'), 'utf8')).toBe('user overlay')
+    expect(readFileSync(lockFile, 'utf8')).toBe('locked')
+    expect(readFileSync(join(legacy, 'user-tool'), 'utf8')).toBe('legacy tool')
+  })
+
+  it.each(['EBUSY', 'EPERM'])('回收单项遇到 %s 时保留失败项、继续其他清理并记录诊断', (code) => {
+    const activeLock = 'a'.repeat(64)
+    const oldLock = 'b'.repeat(64)
+    const { storageRoot, runtimeDir } = createBundledRuntime(activeLock)
+    const overlayRoot = join(storageRoot, 'runtime-overlay')
+    const active = join(overlayRoot, activeLock)
+    const blocked = join(overlayRoot, oldLock)
+    const blockedLock = join(overlayRoot, `${oldLock}.lock`)
+    const removable = join(overlayRoot, 'c'.repeat(64))
+    const legacy = join(storageRoot, 'toolchains')
+    for (const path of [active, blocked, removable, legacy]) mkdirSync(path, { recursive: true })
+    writeFileSync(blockedLock, 'locked')
+    for (const path of [blocked, blockedLock, legacy]) removalFailures.set(path, code)
+    const diagnostic = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+
+    const manager = new RuntimeToolchainManager(storageRoot, runtimeDir)
+    expect(() => manager.pruneInactive()).not.toThrow()
+
+    expect(existsSync(active)).toBe(true)
+    expect(existsSync(blocked)).toBe(true)
+    expect(readFileSync(blockedLock, 'utf8')).toBe('locked')
+    expect(existsSync(removable)).toBe(false)
+    expect(existsSync(legacy)).toBe(true)
+    for (const path of [blocked, blockedLock, legacy]) {
+      expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining(path))
+    }
+    expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining(code))
   })
 })

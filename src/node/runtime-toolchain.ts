@@ -80,8 +80,9 @@ export class RuntimeToolchainManager {
     }
   }
 
-  /** 启动时回收不再属于当前随包 lockId 的旧 Python overlay 目录及历史遗留 toolchains 缓存。 */
+  /** 只在当前随包身份已确认时回收旧区；身份缺失不能被解释成“所有用户附加区均已过期”。 */
   pruneInactive(): void {
+    if (this.activeLockId === undefined) return
     const overlayRoot = resolve(this.storageRoot, 'runtime-overlay')
     if (existsSync(overlayRoot)) {
       for (const name of readdirSync(overlayRoot)) {
@@ -89,13 +90,22 @@ export class RuntimeToolchainManager {
         if (!/^[a-f0-9]{64}$/.test(cleanLock) || cleanLock === this.activeLockId) continue
         const target = resolve(overlayRoot, name)
         if (!target.startsWith(overlayRoot + sep)) throw new Error('附加区清理越界')
-        rmSync(target, { recursive: true, force: true })
+        this.removeInactive(target)
       }
     }
     // 清理旧版独立导入遗留的 <storageRoot>/toolchains 缓存目录
     const legacyRoot = resolve(this.storageRoot, 'toolchains')
     if (existsSync(legacyRoot) && legacyRoot.startsWith(resolve(this.storageRoot) + sep)) {
-      rmSync(legacyRoot, { recursive: true, force: true })
+      this.removeInactive(legacyRoot)
+    }
+  }
+
+  private removeInactive(path: string): void {
+    try {
+      rmSync(path, { recursive: true, force: true })
+    } catch (error) {
+      // 回收是尽力操作；Windows 文件占用或权限错误留下旧区待下次重试，不阻断应用启动。
+      process.stderr.write(`[runtime-toolchain] 回收旧运行时目录失败（${path}）：${error instanceof Error ? error.message : String(error)}\n`)
     }
   }
 }
