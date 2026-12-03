@@ -4,7 +4,7 @@
  * 索引损坏不误删）、两级启停、开发目录发现与同名先到先得、插件 MCP 投影与来源信任快照、
  * 技能根注入、卸载排空与 data 保留。
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -16,7 +16,8 @@ import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-const newRoot = (prefix: string): string => { const dir = mkdtempSync(join(tmpdir(), `cogent-plugin-store-${prefix}-`)); roots.push(dir); return dir }
+/** 临时根直接返回原生真实路径：store 用 realpathSync.native 规范化，避免 Windows runner 8.3 短路径（RUNNER~1）与长路径失配。 */
+const newRoot = (prefix: string): string => { const dir = realpathSync.native(mkdtempSync(join(tmpdir(), `cogent-plugin-store-${prefix}-`))); roots.push(dir); return dir }
 const writeJson = (path: string, value: unknown): void => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, JSON.stringify(value, null, 2)) }
 const placeSkill = (root: string, name: string, description = '示例'): void => {
   mkdirSync(join(root, 'skills', name), { recursive: true })
