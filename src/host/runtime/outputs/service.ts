@@ -32,6 +32,7 @@ export class OutputsService {
   private deleted = new Set<string>()
   private lifetimes = new Map<string, AbortController>()
   private deletions = new Map<string, Promise<void>>()
+  private reads = new Map<string, Promise<void>>()
   private pinned = new Map<string, { item: OutputItem; sessionId: string; count: number }>()
   constructor(hostRoot: string, private updated: (doc: TurnOutputs) => void) { this.storage = new OutputStorage(hostRoot) }
 
@@ -203,7 +204,15 @@ export class OutputsService {
       }
     }
   }
-  async get(sessionId: string, turnId?: string): Promise<TurnOutputs[]> {
+  get(sessionId: string, turnId?: string): Promise<TurnOutputs[]> {
+    // 历史查询会修复中断 manifest；另一查询不能同时打开正在原子替换的文件（Windows 可报 EPERM）。
+    const reading = (this.reads.get(sessionId) ?? Promise.resolve()).then(() => this.read(sessionId, turnId))
+    const settled = reading.then(() => {}, () => {})
+    this.reads.set(sessionId, settled)
+    void settled.then(() => { if (this.reads.get(sessionId) === settled) this.reads.delete(sessionId) })
+    return reading
+  }
+  private async read(sessionId: string, turnId?: string): Promise<TurnOutputs[]> {
     if (this.deleted.has(sessionId)) return []
     let lifetime = this.lifetimes.get(sessionId)
     if (lifetime === undefined) { lifetime = new AbortController(); this.lifetimes.set(sessionId, lifetime) }
@@ -304,7 +313,7 @@ export class OutputsService {
     this.cleaning.set(current.sessionId, job)
     void job.then(() => { if (this.cleaning.get(current.sessionId) === job) this.cleaning.delete(current.sessionId) })
   }
-  async drain(): Promise<void> { await Promise.all([...this.queues.values(), ...this.cleaning.values(), ...this.deletions.values()]) }
+  async drain(): Promise<void> { await Promise.all([...this.queues.values(), ...this.reads.values(), ...this.cleaning.values(), ...this.deletions.values()]) }
   private async discard(items: OutputItem[]): Promise<void> {
     try { await this.storage.removeCopies(items) }
     catch (error) { process.stderr.write(`[outputs] 回收未提交暂存失败，稍后按manifest引用重试: ${message(error)}\n`) }
@@ -320,6 +329,8 @@ export class OutputsService {
     for (const [id, run] of this.runs) if (id.startsWith(sessionId + '/')) { run.controller.abort(); this.runs.delete(id) }
     // 先让正在复制/提交的持有者结束，再删除；禁止迟到工作重建已删会话目录。
     const jobs = [...this.queues].filter(([id]) => id.startsWith(sessionId + '/')).map(([, job]) => job)
+    const reading = this.reads.get(sessionId)
+    if (reading !== undefined) jobs.push(reading)
     const cleaning = this.cleaning.get(sessionId)
     if (cleaning !== undefined) jobs.push(cleaning)
     const removal = Promise.all(jobs).then(() => this.storage.removeSession(sessionId))

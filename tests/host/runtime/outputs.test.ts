@@ -142,6 +142,30 @@ describe('产物申报与交付版本', () => {
     await restarted.finalize('s1', 't1', owner, 'completed')
     expect((await restarted.get('s1'))[0].published).toEqual([])
   })
+  it('并发恢复查询不在修复写盘期间打开同一 manifest，失败后可重试', async () => {
+    const f = await fixture(); await f.report([{ path: 'B.txt' }])
+    const restarted = new OutputsService(f.root, () => {})
+    services.push(restarted)
+    const commit = restarted.storage.commit.bind(restarted.storage)
+    let entered!: () => void, resume!: () => void
+    const enteredCommit = new Promise<void>(resolve => { entered = resolve })
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    vi.spyOn(restarted.storage, 'commit').mockImplementationOnce(async (...args) => { entered(); await gate; await commit(...args) })
+    const reading = restarted.get('s1')
+    await enteredCommit
+    const load = vi.spyOn(restarted.storage, 'load')
+    const second = restarted.get('s1')
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(load).not.toHaveBeenCalled()
+    } finally { resume() }
+    const [first, next] = await Promise.all([reading, second])
+    expect(next[0].revision).toBe(first[0].revision)
+    expect(next[0].state).toBe('interrupted')
+    vi.spyOn(restarted.storage, 'list').mockRejectedValueOnce(new Error('read unavailable'))
+    await expect(restarted.get('s1')).rejects.toThrow('read unavailable')
+    expect((await restarted.get('s1'))[0].revision).toBe(first[0].revision)
+  })
   it('副本损坏、错误会话/回合/版本/ID明确报错', async () => {
     const f = await fixture(); await f.report([{ path: 'B.txt' }]); await f.service.finalize('s1', 't1', f.owner, 'completed')
     const doc = (await f.service.get('s1'))[0]
