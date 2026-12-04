@@ -80,7 +80,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       '实际请求仍经过网络传输、身份认证、适配转换与统一权限检查。',
     ],
     boundary: '表示目标兼容场景；Cogent 内的自定义协议适配层仍待实现。',
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自有协议调用方与适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自有协议调用方与适配' }],
   },
   externalAgent: {
     name: '外部 Agent',
@@ -126,7 +126,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     showStatus: false,
     summary: '桌面主窗口前端，负责对话流、设置页与多标签工作区呈现。',
     responsibilities: [
-      '按路由在 HomeMain 与 SettingsMain 间切换，WorkspaceFrame 常驻承载工作区宿主。',
+      '首页与工作区由路由承载；设置是盖在首页上的模态弹窗（SettingsDialog），不占路由内容。',
       '仅通过 window.cogent 白名单 API 通信，禁止直接引入 Node/Electron。',
     ],
     boundary: 'eslint 强制禁止 renderer 直接导入 host 或 electron/main。',
@@ -372,7 +372,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '同一独立 Node 进程内职责分工；KernelRunner 是 CogentKernel 合同的架构称呼。',
     sources: [
       { path: 'src/host/host-main.ts', symbol: 'handlers · handleFrame' },
-      { path: 'docs/计划/架构地图目标架构.md', symbol: '接线与职责' },
+      { path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '接线与职责' },
     ],
   },
   'host.authentication': {
@@ -427,7 +427,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '目标占位模块，尚未实施；MCP Server 已在 Host 入口外完成专用转换。',
     sources: [
       { path: 'docs/决定.md', symbol: 'HTTP chat 门面' },
-      { path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' },
+      { path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' },
     ],
   },
   'host.policy': {
@@ -445,7 +445,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       'HTTP 与 WS 基于 protocol/method-access.ts 单源表强制 readonly / write / admin scope。',
       'Guest 请求、列表/搜索/快照与事件共核 Host 会话归属；强制 ask，不能自行切档、裁决或指定项目。',
     ],
-    boundary: 'Guest 归属仅在 Host 内存；用户/项目授权、外部委托细分及 stdio 策略整合仍待实施。',
+    boundary: 'Guest 归属仅在 Host 内存；外部 MCP 写委托与 readonly 事件过滤已实现，用户/项目授权与 stdio 策略整合仍待实施。',
     sources: [
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
       { path: 'src/host/http/server.ts', symbol: 'scopeDenial' },
@@ -477,7 +477,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     showStatus: false,
     navigateTo: 'services',
     navigateOnClick: true,
-    summary: '承载 Host 业务编排与配置治理，并独占管理业务磁盘存储；点击卡片可下钻查看五项服务职责。',
+    summary: '承载 Host 业务编排与配置治理，并独占管理业务磁盘存储；点击卡片可下钻查看八项服务职责。',
     responsibilities: [
       '管理会话生命周期、项目工作区归属、凭据内存桥、执行观测与能力配置。',
       '当前直接由 SessionManager 实现 CogentKernel 合同并持有一个 pi 会话实例。',
@@ -1556,7 +1556,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     kind: 'HTTP / WS 外部接口兼容入站',
     contract: '带自有协议格式的外部 UI 或服务连入网络入口，经身份认证后由协议适配层转换再进入统一权限检查。',
     rules: ['与 Cogent 原生协议共用底层网络限流与身份边界，禁止绕过认证。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自有协议调用方与适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自有协议调用方与适配' }],
   },
   'customClients>host.adapter': {
     title: '自有协议调用方 → 自定义协议适配',
@@ -1566,7 +1566,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       '适配层负责请求路由、流式 SSE/JSON 与错误码双向映射。',
       '目标占位能力，实施前需明确具体旧接口契约。',
     ],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自有协议调用方与适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自有协议调用方与适配' }],
   },
   'externalAgent>mcp': {
     title: '外部 Agent ⇄ MCP 协议适配',
@@ -1629,7 +1629,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     kind: '带调用身份的协议转换入口',
     contract: '鉴权通过的外部自有协议请求进入适配层映射为统一 Cogent 调用，回程反向转为 SSE/JSON 响应。',
     rules: ['禁止在认证前直接解析私有载荷。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'host.native>host.policy': {
     title: 'Cogent 原生协议 ⇄ 权限检查',
@@ -1637,7 +1637,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: 'METHOD_ACCESS 校验方法 scope，GuestSessionAccess 继续核 Guest 的 Host 会话归属和 ask 权限上限。',
     rules: [
       '未登记 httpScope 的本机方法（如文件读取、凭据写入）一律拒绝网络调用，返回 403。',
-      'Guest 列表/搜索/快照与事件已经共用会话归属；外部用户/项目授权与委托细分仍待实施。',
+      'Guest 列表/搜索/快照与事件已经共用会话归属；外部 MCP 写委托已实现，外部用户/项目授权仍待实施。',
     ],
     sources: [
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
@@ -1649,7 +1649,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     kind: '适配后汇入统一授权闸口',
     contract: '将自定义协议转换成内部方法后，强制汇总至权限检查层验证 scope 与资源权限。',
     rules: ['所有外部方言适配器都必须穿过这一唯一授权关口。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '接线与职责' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '接线与职责' }],
   },
   'host.policy>host.api': {
     title: '权限检查 ⇄ HostApi 分发',
@@ -2200,7 +2200,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       },
     ],
     sources: [
-      { path: 'docs/计划/上下文工程实现.md', symbol: '总体方案设计' },
+      { path: 'docs/技术笔记/上下文压缩.md', symbol: '总体方案设计' },
       { path: 'docs/模块/上下文压缩.md', symbol: 'pi 内置内核' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'planStaleToolResultPrunes · adaptCompactionToWindow' },
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },

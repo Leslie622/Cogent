@@ -1,7 +1,7 @@
 /**
  * 运行时控制台记录器（SessionInspector）—— 会话级观测数据的采集与留存。
  *
- * 定位（协议形状见 protocol/types.ts inspect 域；UI 消费端在 renderer 控制台窗口）：
+ * 定位（协议形状见 protocol/inspect 的 inspect 域；UI 消费端在 renderer 控制台窗口）：
  * 引擎每个底层动作（厂商请求 / SSE 分片 / 引擎轮次 / 工具执行）沉淀为一条
  * "摘要 + 按需详情"的观测条目；摘要经 notify('inspect.event') 实时外推，
  * 详情留内存等 inspect.entry 按需取。分离是刻意的：控制台没打开记录也照常进行

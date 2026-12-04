@@ -72,7 +72,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     summary: '文件与图片按 256KB 分片限 2 路并发写入哈希去重仓，模型按需经受限独立进程解析读取。',
     responsibilities: [
       '原生图片额外校验 20MB / 4,000 万像素与实际文件头，文档解析限 2 个 Worker、30 秒超时与 256MB 堆。',
-      '无内置解析器的扫描页或音视频可委托本地外部 MCP 工具（走嵌套审批）。',
+      '无内置解析器的扫描页或音视频由模型按工具目录自选本地外部 MCP 工具；read_attachment 不再嵌套 MCP 委托。',
     ],
     boundary: '单次解析超 24,000 字符自动落盘分析文件，临时路径仅模型可见。',
     sources: [
@@ -566,7 +566,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     summary: '预留对接非三大标准方言的私有旧模型接口扩展位，保持上层会话与用量口径不变。',
     responsibilities: ['将非标准流式响应归一为统一消息流与用量结构。'],
     boundary: '尚未立项，待有真实私有接口对接需求时实现。',
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'flow.models.remote': {
     name: '4. 远端模型服务',
@@ -889,7 +889,7 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '预留旧协议路由',
     contract: '规划允许在目录中声明非标准旧接口路由至自定义出站适配器。',
     rules: ['尚未立项，保留架构扩展位。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'flow.models.catalog>flow.models.probe': {
     title: '目录合并与可用门禁 → 设置页独立连通性探测',
@@ -917,7 +917,7 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '发自定义请求',
     contract: '规划将非标准旧接口报文发往远端并归一为统一流式事件。',
     rules: ['规划位，暂未实现。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'flow.models.remote>flow.models.usage': {
     title: '远端模型服务 → 用量归账与水位指示',

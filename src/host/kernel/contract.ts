@@ -2,7 +2,7 @@
  * CogentKernel —— 南缝窄合同：Host 服务层与内核实现之间的唯一界面
  *（决定 24）。
  *
- * 为什么要有这份合同（决定 24 复杂度账）：它早已隐式存在于 runtime/session.ts
+ * 为什么要有这份合同（决定 24 复杂度账）：它早已隐式存在于 runtime/session/manager.ts
  *（把 pi Agent 包成协议方法的那段），本文件只是把它写下来。形状 =
  * pi AgentSession 方法面的可序列化子集（agent-session.ts：prompt/steer/
  * followUp/abort/setModel/compact…）+ 事件出口。真正的 N 倍复杂度只在写
@@ -29,7 +29,7 @@ export type KernelNotifier = <E extends keyof ProtocolEvents>(
 
 /**
  * 内核合同 —— 会话内核的驱动面（服务层可见的全部）。
- * 方法语义与 runtime/session.ts 的同名实现一一对应。
+ * 方法语义与 runtime/session/manager.ts 的同名实现一一对应。
  */
 export interface CogentKernel {
   /** 提交用户输入：同步受理校验（拒绝 throw 协议错误）；LLM 循环异步执行、进度经事件流 */

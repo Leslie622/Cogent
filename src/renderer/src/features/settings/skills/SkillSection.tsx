@@ -2,7 +2,7 @@ import { useScopedListCache } from '@/hooks/use-scoped-list-cache'
 import { useDeleteConfirmation } from '@/components/DeleteConfirmation'
 import { onEngineEvent } from '@/lib/engine-events'
 /**
- * 设置 · 技能分区（docs/模块/技能座.md & docs/计划/技能座升级实现.md）：
+ * 设置 · 技能分区（docs/模块/技能座.md & docs/模块/技能座.md）：
  * 数据真源 = 引擎的多源技能目录（bundled 内置 + 用户/项目 .cogent/.agents/.claude
  * + 向上祖先至 .git）与两级启停状态文件（skills.* 经 engine:request 通用代理，
  * 导入/导出/打开目录经主进程受信任特权 IPC 直达 Host，不让 renderer 传任意本机路径）。

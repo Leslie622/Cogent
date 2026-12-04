@@ -115,7 +115,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     summary: '预留接入外部账号体系与用户令牌的扩展位，不预设具体身份供应商。',
     responsibilities: ['向认证层提供可验证的用户身份与租户/项目归属上下文。'],
     boundary: '尚未立项实施，当前仅保留目标接口位。',
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '接线与职责' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '接线与职责' }],
   },
   'flow.auth.ticket': {
     name: '短效票据兑换',
@@ -197,7 +197,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     summary: '规划将既有外部接口的请求、流式事件与错误双向映射为 Cogent 标准方法。',
     responsibilities: ['完成格式翻译后必须汇入统一方法门禁与授权层，禁止直通业务。'],
     boundary: '尚未立项，待有真实外部协议接入需求时实施。',
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'flow.auth.scope': {
     name: '方法权限门禁',
@@ -241,7 +241,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
       '创建显式 ask 不继承全局 auto，submit/continue 核当前仍为 ask；未知 Guest 方法/事件默认拒绝。',
       '文档重载/崩溃/销毁撤销待兑票据、token 与已有 WS；清理绑定原 Host 代次。',
     ],
-    boundary: '主体/归属仅在 Host 内存，重载后不能认领旧会话；外部用户/项目授权与委托细分仍待实施。',
+    boundary: '主体/归属仅在 Host 内存，重载后不能认领旧会话；外部 MCP 写委托已实现，外部用户/项目授权仍待实施。',
     sources: [
       { path: 'src/host/http/guest-access.ts', symbol: 'GuestSessionAccess · EVENT_ACCESS' },
       { path: 'src/electron/main/ipc/guest.ts', symbol: 'registerGuestIpc' },
@@ -845,7 +845,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '用户身份凭据扩展',
     contract: '规划允许外部用户系统签发的凭据接入统一验签层并映射用户上下文。',
     rules: ['保持默认拒绝语义，未通过验签一律 401。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '接线与职责' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '接线与职责' }],
   },
   'flow.auth.ticket>flow.auth.verify': {
     title: '短效票据兑换 → 令牌恒时验签',
@@ -869,7 +869,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '自有协议请求',
     contract: '已认证的外部自有协议流量转入适配器翻译为内部统一方法。',
     rules: ['禁止未验签提前解析业务报文。'],
-    sources: [{ path: 'docs/计划/架构地图目标架构.md', symbol: '自定义协议适配' }],
+    sources: [{ path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' }],
   },
   'flow.auth.native>flow.auth.scope': {
     title: '原生协议解析 → 方法权限门禁',
@@ -1160,7 +1160,7 @@ export const authApprovalViews: Record<'flowAuth' | 'flowAuthCode' | 'flowApprov
       '三路实装入口共用唯一处理表，网络入口内置 1MB 帧限、128 总并发、32 单连并发与 4MB 慢连接回收。',
       '桌面专用文件、附件与产物域在方法门禁对网络整域封禁；点击顶部「源码版」查看完整函数调用链。',
     ],
-    boundary: 'Guest 会话授权已实现；外部用户系统、自定义适配、项目授权与外部委托细分仍为规划目标。',
+    boundary: 'Guest 会话授权与外部 MCP 写委托已实现；外部用户系统、自定义适配与项目授权仍为规划目标。',
     comparisons: [
       {
         repo: 'zcode',

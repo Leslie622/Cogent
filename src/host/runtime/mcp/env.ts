@@ -1,5 +1,5 @@
 /**
- * MCP 连接瞬间的配置展开与子进程环境隔离（docs/计划/MCP座升级实现.md §4.1.2、
+ * MCP 连接瞬间的配置展开与子进程环境隔离（docs/模块/MCP座.md、
  * docs/计划/插件座实现.md §3.1）。
  *
  * 唯一解析入口 `resolveMcpEntryForRuntime` → { def, secrets }：建连、重连、probe、

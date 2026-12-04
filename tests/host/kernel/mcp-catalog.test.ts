@@ -1,4 +1,4 @@
-/** MCP 工具目录：三档降级与外部文本清洗（docs/计划/附件读取与MCP解耦实现.md §5.2）。 */
+/** MCP 工具目录：三档降级与外部文本清洗（docs/模块/图片与文件附件.md）。 */
 import { describe, expect, it } from 'vitest'
 import type { McpRuntimeTool } from '../../../src/host/runtime/mcp/runtime'
 import { MCP_CATALOG_BUDGET, buildMcpCatalog } from '../../../src/host/kernel/cogent-mcp-extension'

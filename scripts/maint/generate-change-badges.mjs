@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const assetDir = fileURLToPath(new URL('../resources/design-assets/change-badges/', import.meta.url))
+const assetDir = fileURLToPath(new URL('../../resources/design-assets/change-badges/', import.meta.url))
 fs.mkdirSync(assetDir, { recursive: true })
 
 const badges = [

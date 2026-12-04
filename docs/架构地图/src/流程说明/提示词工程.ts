@@ -573,7 +573,7 @@ export const promptsViews: Record<'flowPrompts' | 'flowPromptsCode', ModuleDetai
     ],
     sources: [
       { path: 'src/host/runtime/prompts/index.ts', symbol: 'PROMPT_INVENTORY' },
-      { path: 'docs/计划/提示词工程实现.md', symbol: '总体方案设计' },
+      { path: 'docs/技术笔记/提示词工程.md', symbol: '总体方案设计' },
       { path: 'docs/技术笔记/提示词工程.md', symbol: 'Cogent 三层落点' },
     ],
   },

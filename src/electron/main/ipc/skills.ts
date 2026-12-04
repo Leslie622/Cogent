@@ -1,5 +1,5 @@
 /**
- * 技能座桌面特权 IPC（docs/计划/技能座升级实现.md §3.7）：
+ * 技能座桌面特权 IPC（docs/模块/技能座.md）：
  * - skills:import：主进程弹出目录/.zip 选择框后直调 Host `skills.import`（不让 renderer 传任意本机路径）；
  * - skills:export：主进程弹出保存框后直调 Host `skills.export`；
  * - skills:reveal：先经 Host `skills.revealTarget` 核验技能真实目录，再 `shell.openPath` 打开系统文件管理器。

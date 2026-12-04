@@ -2,7 +2,7 @@
 /**
  * Cogent 托管依赖体系维护者 CLI（npm run toolchain -- <command>）。
  * 仅供仓库维护者更新锁表与校验，绝不进入桌面产物或用户界面。
- * 方案见 docs/计划/托管依赖体系.md §4。
+ * 方案见 docs/模块/办公运行时.md §4。
  */
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'

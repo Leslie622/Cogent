@@ -2,7 +2,7 @@
  * engine 域 IPC：renderer → 引擎的通用代理 + 引擎事件 → renderer 的转发。
  *
  * 设计：一条 `engine:request` 通道代理全部引擎方法，而不是每 method 一条 IPC ——
- * method 集合与载荷形状已在 protocol/types.ts 的 ProtocolMethods 里类型化，
+ * method 集合与载荷形状已在 protocol/session 的 ProtocolMethods 里类型化，
  * 白名单是唯一要守的边界：renderer 能触达哪些引擎方法在此显式收窄，
  * 未经点名的 method（如未来的 approval.respond）不经过 renderer 手。
  */

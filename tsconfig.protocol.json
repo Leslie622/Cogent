@@ -9,7 +9,8 @@
     "noUnusedParameters": true,
     "skipLibCheck": true,
     "types": [],
-    "noEmit": true
+    "noEmit": true,
+    "composite": true
   },
   "include": ["src/protocol/**/*.ts"]
 }

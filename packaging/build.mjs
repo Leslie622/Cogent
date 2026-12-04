@@ -5,7 +5,7 @@
  * 设计要点（吸收 reference/zcode 与 im-2.0/pack 并避坑）：
  * 1. 单文件配置（packaging/pack.config.json）驱动全部目标与分项目组（id/name/icon）；
  * 2. 不修改仓库根目录 package.json 或图标目录（零工作区污染）；
- * 3. 在 tmp/pack-staging/<project>/app 组装精简构建舞台，仅携带 out/ 与白名单计算出的
+ * 3. 在系统临时目录的 pack-staging/<project>/app 组装精简构建舞台，仅携带 out/ 与白名单计算出的
  *    最小运行时闭包（彻底隔离前端已内联库与 devDependencies）；
  * 4. Windows 本机直打；Linux .deb 在 Linux 宿主机直打，或在 Windows 下经 WSL 原生盘打；
  * 5. afterPack 强制核验 unpacked 入口、WASM/PDF 资产、原生平台边界与自带 Node 22。

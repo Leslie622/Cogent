@@ -18,7 +18,7 @@ export interface CogentMcpExtensionOptions extends McpRuntimeScope {
 }
 
 /**
- * MCP 工具目录：系统提示 mcp_servers 段的内容源（docs/计划/附件读取与MCP解耦实现.md §5.2）。
+ * MCP 工具目录：系统提示 mcp_servers 段的内容源（docs/模块/图片与文件附件.md）。
  * 只让 deferred 工具对模型可见，不替它选工具。服务描述和工具描述来自外部服务，而 pi 用
  * <段名>…</段名> 包每个提示段，所以拼进目录前并成单行并转义 & < >，防止闭合标签或换行改写提示结构。
  * 预算内列名字和描述首行，超出降为只列名字，再超出退回服务名加数量（同技能清单的三档）。

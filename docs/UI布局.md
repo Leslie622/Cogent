@@ -43,7 +43,7 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
   侧栏块窄到放不下两枚（146px）时整段换成“应用菜单”钮，收起后该块停在“折叠钮 + 应用菜单钮”的宽度。
   切换看块的实际宽度（容器查询）而不看折叠状态：拖拽把侧栏拖过折叠阈值时宽度当帧落 0、松手才提交状态，
   按状态切换会在按住的那段露出一个只剩“文件”的菜单（2026-11-29 用户实测）。
-- header 是窗口拖拽区：可交互控件与依赖 hover 的标题簇标 no-drag（`features/shell/chrome.ts`），簇间留白仍可拖动窗口。
+- header 是窗口拖拽区：可交互控件与依赖 hover 的标题簇标 no-drag（`src/renderer/src/lib/chrome.ts`），簇间留白仍可拖动窗口。
   no-drag 要逐件标、不包成整块再在里面补 drag：Windows 探针（WM_NCHITTEST）实测 no-drag 容器里嵌的 drag
   只有排在最后一个子节点时生效，标签头与窗口三钮都按此拆开标（2026-11-30）；
   搬入的对话头、标签头按钮同用外壳柔光悬停（`CHROME_HOVER`），标签项的悬停/激活也复用
@@ -57,7 +57,7 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
   外层裁剪窗的宽度承载收拢过渡，内部保宽、全高内容以 `transform-gpu` 常驻合成层，保持静止图标的栅格稳定。
   工作区面板同用保宽合成层，并portal到静止的主内容卡（`data-workspace-host`）；不挂在随侧栏移动的
   Frame绘制坐标系内。仅加`transform-gpu`仍会在分数DPR下跳1个物理像素，须同时固定宿主。
-- 分栏宽度经 `features/shell/shell-panes.ts` 内联写给各消费端：会话侧栏的裁剪窗与 header 左块写 `width`
+- 分栏宽度经 `src/renderer/src/lib/shell-panes.ts` 内联写给各消费端：会话侧栏的裁剪窗与 header 左块写 `width`
   （左块 = 分栏宽 + 52，下限由 `min-width` 钳住），工作区面板与 header 右块写 `width`、对话留位写 `padding-right`，
   开合时同一条过渡（150 / 200ms ease-out）、同帧起止，几处线性相关所以逐帧对齐。
   容器尺寸变化另由Frame观察器安排rAF同步实际宽度，标记`data-shell-pane-resizing`关闭追赶过渡；

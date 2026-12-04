@@ -1,5 +1,5 @@
 /**
- * tool-spill.ts 单元测试（docs/计划/上下文工程实现.md）：
+ * tool-spill.ts 单元测试（docs/技术笔记/上下文压缩.md）：
  * - 非 MCP 工具与阈值内 MCP 工具直通；
  * - 超 24K 文本落盘 `<hostRoot>/tool-outputs/v1/`，保留头 16K + 尾 4K 与黑盒提示；
  * - 代理对安全切片不劈裂 emoji；非文本块（图片）原样保留；写盘失败降级截断不抛错。

@@ -1,5 +1,5 @@
 /**
- * MCP 工具大输出执行期截断与落盘（docs/计划/上下文工程实现.md）：
+ * MCP 工具大输出执行期截断与落盘（docs/技术笔记/上下文压缩.md）：
  * - 作用域：拦截 `mcp__*` 与资源三件工具结果，超过 24,000 字符时将完整文本落盘至
  *   `<hostRoot>/tool-outputs/v1/<uuid>.txt`，上下文仅保留头 16K + 尾 4K 与内部文件路径；
  * - 代理对安全切片（sliceHeadSafe / sliceTailSafe）同时供 L1 工具结果裁剪器复用；

@@ -29,7 +29,7 @@ export default tseslint.config(
       'docs/架构地图/dist/**',
       'node_modules/**',
       'eslint.config.mjs',
-      'scripts/**',
+      'scripts/**/*.mjs',
       'packaging/**',
       'tmp/**',
       // resources/ 是随包资源与 fetch 产物（runtime、插件 dist 等，.gitignore 同口径），无入库源码

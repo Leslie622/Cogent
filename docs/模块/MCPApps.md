@@ -7,7 +7,7 @@
 
 | 职责 | 唯一 owner / 入口 |
 | --- | --- |
-| 实例、代次、目录、请求取消 | Host `runtime/mcp-apps-owner.ts`，身份含 window/doc/session/instance/server/generation |
+| 实例、代次、目录、请求取消 | Host `runtime/mcp/apps-owner.ts`，身份含 window/doc/session/instance/server/generation |
 | 服务工具与资源 | `McpRuntimeManager`，按会话 scope 求连接；页面只能调用绑定服务 |
 | 页面工具审批 | `SessionManager.decideApproval`，与普通 MCP 共用审批记录和会话记忆 |
 | 沙箱协议与资源注册 | Main `sandbox-protocol.ts`；`ipc/mcp-apps.ts` 核验当前主窗口顶层 frame |

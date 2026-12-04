@@ -1,5 +1,5 @@
 /**
- * template-vars.ts 单元测试（docs/计划/技能座升级实现.md §3.3）：
+ * template-vars.ts 单元测试（docs/模块/技能座.md）：
  * 通用变量映射表、生态别名、单遍防递归、未知变量保留、$ARGUMENTS/$N 替换与尾附、
  * 以及 allowSensitive: false 对机密凭据的硬隔离。
  */

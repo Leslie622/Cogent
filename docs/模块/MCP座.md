@@ -7,12 +7,12 @@
 
 | 职责 | 入口与真源 |
 | --- | --- |
-| 配置、作用域、信任 | `runtime/mcp-config.ts`、`mcp-trust.ts`；Host 单写 `mcp.json` / `mcp-trust.json`；[插件座](插件座.md) 经 `setPluginProvider` 投影插件 MCP（合并序 `{ ...插件, ...用户, ...项目 }`，命名空间碰撞时插件让位） |
-| 连接、状态、能力目录 | `runtime/mcp-runtime.ts` 的 `McpRuntimeManager`；Host 单实例，复用 pi-mcp `McpClient` |
-| 传输 | `runtime/mcp-transports.ts`；stdio、Streamable HTTP、Legacy SSE，关闭时回收子进程树 |
+| 配置、作用域、信任 | `runtime/mcp/config.ts`、`runtime/mcp/trust.ts`；Host 单写 `mcp.json` / `mcp-trust.json`；[插件座](插件座.md) 经 `setPluginProvider` 投影插件 MCP（合并序 `{ ...插件, ...用户, ...项目 }`，命名空间碰撞时插件让位） |
+| 连接、状态、能力目录 | `runtime/mcp/runtime.ts` 的 `McpRuntimeManager`；Host 单实例，复用 pi-mcp `McpClient` |
+| 传输 | `runtime/mcp/transports.ts`；stdio、Streamable HTTP、Legacy SSE，关闭时回收子进程树 |
 | 会话工具桥 | `kernel/cogent-mcp-extension.ts`、`pi-session-factory.ts`；pi 扩展与 `tool_search` |
-| OAuth 凭据 | `runtime/mcp-oauth.ts` / `mcp-secrets.ts`；main `credentials/mcp-store.ts` 单写加密文件 |
-| RPC 与 UI | `runtime/mcp-handlers.ts`；设置 `McpSection`、`McpServerDialog`、`McpManagementDialogs` |
+| OAuth 凭据 | `runtime/mcp/oauth.ts` / `runtime/mcp/secrets.ts`；main `credentials/mcp-store.ts` 单写加密文件 |
+| RPC 与 UI | `runtime/mcp/handlers.ts`；设置 `McpSection`、`McpServerDialog`、`McpManagementDialogs` |
 | 保存前测试 | main `ipc/mcp.ts` 原生确认、`shared/mcp-probe.ts` 输入合同；preload `mcp.probe` 专属主窗桥 |
 
 ## 配置、存储与生效
