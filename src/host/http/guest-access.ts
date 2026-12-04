@@ -48,6 +48,10 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
 
 const SESSION_METHODS = new Set(['session.messages', 'agent.submit', 'agent.abort', 'session.continue'])
 const ROOT_METHODS = new Set(['initialize', 'models.list', 'session.list', 'session.listArchived', 'session.search'])
+/** Guest 只提交对话本身；资源/技能/命令/目录/附件都是宿主管理能力，不能借 agent.submit 间接读取。 */
+const GUEST_SUBMIT_FIELDS = ['sessionId', 'text', 'model', 'provider', 'thinkingLevel'] as const
+/** 只读 token 不应收到人工裁决类事件：它们要求调用方作出授权决定。 */
+const DECISION_EVENTS = new Set(['approval.request', 'question.asked', 'plan.requested', 'mcp.elicitation.request'])
 
 export class GuestSessionAccess {
   private readonly owners = new Map<string, string>()
@@ -65,7 +69,12 @@ export class GuestSessionAccess {
 
   /** 返回收窄后的帧；禁止页面把已有会话、默认权限或项目路径当成自己的能力。 */
   prepare(principal: AuthorizationPrincipal, request: RpcRequest): RpcRequest | string {
-    if (principal.delegation !== undefined) return externalMcpAllows(request.method, principal.delegation.allowWrites) ? request : '此方法不属于对外MCP工具委托'
+    if (principal.delegation !== undefined) {
+      if (!externalMcpAllows(request.method, principal.delegation.allowWrites)) return '此方法不属于对外MCP工具委托'
+      // 审批回复里的 switchMode 是宿主人工裁决才有的提权动作，委托工具没有这项授权。
+      if (request.method === 'approval.respond' && (request.params as { switchMode?: unknown } | undefined)?.switchMode !== undefined) return '对外 MCP 不能通过审批回复切换权限模式'
+      return request
+    }
     if (principal.guest === undefined) return request
     const params = request.params
     if (params === null || (params !== undefined && (typeof params !== 'object' || Array.isArray(params)))) return 'Guest 请求参数必须为对象'
@@ -83,6 +92,11 @@ export class GuestSessionAccess {
     if (request.method === 'agent.submit' || request.method === 'session.continue') {
       const session = this.readSession(record.sessionId)
       if (session === undefined || session.permissionMode !== 'ask') return 'Guest 不能驱动已提升权限的会话'
+    }
+    if (request.method === 'agent.submit') {
+      const allowed: Record<string, unknown> = {}
+      for (const field of GUEST_SUBMIT_FIELDS) if (record[field] !== undefined) allowed[field] = record[field]
+      return { ...request, params: allowed }
     }
     return request
   }
@@ -105,7 +119,7 @@ export class GuestSessionAccess {
     const rule = EVENT_ACCESS[frame.method]
     if (rule === undefined || rule === 'desktop') return false
     if (principal.delegation !== undefined) return frame.method === 'run.started' || frame.method === 'run.completed' || frame.method === 'run.failed'
-    if (principal.guest === undefined) return true
+    if (principal.guest === undefined) return principal.scope !== 'readonly' || !DECISION_EVENTS.has(frame.method)
     if (rule === 'global') return false
     const sessionId = rule === 'summary' ? (frame.params as { summary: SessionSummary }).summary.id : (frame.params as { sessionId: string }).sessionId
     return this.owns(principal, sessionId)

@@ -78,3 +78,35 @@ it('无 Guest 约束的既有网络凭证保持原会话范围', () => {
   expect(access.allowsEvent(principal, { jsonrpc: '2.0', method: 'session.defaultsChanged', params: { permissionMode: 'ask' } })).toBe(true)
   expect(access.filterResponse(principal, request('session.list'), { jsonrpc: '2.0', id: 1, result: [summary('native')] }).result).toEqual([summary('native')])
 })
+
+it('Guest 的 agent.submit 只能提交对话文本与模型选择，资源/技能/命令/目录/附件字段被剥离', () => {
+  const access = new GuestSessionAccess(id => summary(id)), a = guest('a')
+  register(access, a, 'a1')
+  const prepared = access.prepare(a, request('agent.submit', {
+    sessionId: 'a1', text: '你好', model: 'm', provider: 'p', thinkingLevel: 'medium',
+    mcpResources: [{ server: 's', uri: 'ui://x' }], mcpPrompts: [{ server: 's', name: 'p' }],
+    skills: [{ name: 'docx' }], command: { name: 'c' }, attachmentIds: ['att-1'], directories: [{ id: 'd', owner: 'o' }], draftId: 'draft'
+  })) as RpcRequest
+  expect(prepared.params).toEqual({ sessionId: 'a1', text: '你好', model: 'm', provider: 'p', thinkingLevel: 'medium' })
+})
+
+it('对外 MCP 委托：审批回复不得携带 switchMode，普通审批仍放行', () => {
+  const access = new GuestSessionAccess()
+  const delegation = (allowWrites: boolean): AuthorizationPrincipal => ({ scope: 'write', delegation: { kind: 'external-mcp', subjectId: 'mcp', generation: 1, allowWrites } })
+  const principal = delegation(true)
+  expect(access.prepare(principal, request('approval.respond', { requestId: 'r', approved: true, switchMode: 'auto' }))).toBeTypeOf('string')
+  expect(access.prepare(principal, request('approval.respond', { requestId: 'r', approved: true }))).toEqual(request('approval.respond', { requestId: 'r', approved: true }))
+  expect(access.prepare(delegation(false), request('agent.submit', { sessionId: 's', text: 'x' }))).toBeTypeOf('string')
+})
+
+it('普通只读 token 不接收人工裁决事件，写入档才接收；只读仍可看消息增量', () => {
+  const access = new GuestSessionAccess()
+  const readonly: AuthorizationPrincipal = { scope: 'readonly' }, write: AuthorizationPrincipal = { scope: 'write' }
+  const event = (method: string, params: unknown): RpcEvent => ({ jsonrpc: '2.0', method, params })
+  for (const method of ['approval.request', 'question.asked', 'plan.requested', 'mcp.elicitation.request']) {
+    expect(access.allowsEvent(readonly, event(method, { sessionId: 's' })), method).toBe(false)
+    expect(access.allowsEvent(write, event(method, { sessionId: 's' })), method).toBe(true)
+  }
+  expect(access.allowsEvent(readonly, event('message.delta', { sessionId: 's', delta: 'x' }))).toBe(true)
+  expect(access.allowsEvent(readonly, event('mcp.oauth.openUrl', { url: 'https://x' }))).toBe(false)
+})

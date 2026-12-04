@@ -40,6 +40,9 @@ HTTP:  消费者 ──POST /auth/exchange {ticket}──▶ 长期 token（v1.<
   只能访问本主体创建的会话，submit/continue 复核仍为 ask，不能操作原生或其他 Guest 会话。
   列表、归档、搜索结果/诊断和消息快照共用策略。搜索 ACL 由传输上下文内部传递，客户端参数不能覆盖；
   worker 始终用全量描述符维护索引，只在数据库候选查询与返回问题时收窄范围，游标绑定同一 ACL。
+  `agent.submit` 只保留 `sessionId/text/model/provider/thinkingLevel`，`mcpResources`、`mcpPrompts`、`skills`、`command`、`attachmentIds`、`directories` 等宿主管理字段在准入处剥离，不能借提交间接读取。
+  对外 MCP 的 `approval.respond` 不得携带 `switchMode`；该提权动作只属于宿主人工裁决。
+  `readonly` 普通 token 不接收 `approval.request`/`question.asked`/`plan.requested`/`mcp.elicitation.request`，避免只读连接被要求作出授权决定；写入档仍接收。
 - HTTP 请求体和 WS 单条消息均限制为 1,000,000 字节，HTTP 分块上传按实际字节计算。
 - 共享在途上限 128、每 WS 在途 32、WS 连接数 128、每客户端待发 4,000,000 字节。
   超限返回 429 / -32004 或释放慢连接；连接断开不取消已受理的运行。预算是当前准入保护，真实容量仍须另测。
