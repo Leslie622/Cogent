@@ -9,7 +9,7 @@
  * Host 生死，但 Host 还活着时关闭开关若不删，旧 write 档 token 在下次
  * 重启前仍然有效（设置改了 ≠ 凭据自动失效）。
  */
-import { existsSync, unlinkSync, watchFile, unwatchFile } from 'node:fs'
+import { existsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HostManager } from './manager'
 import { readSettingsFile } from '../ipc/settings'
@@ -21,7 +21,6 @@ const refreshes = new WeakMap<HostManager, Promise<void>>()
 
 /** 手编配置同样支持运行期降权/关闭；只比较此配置，普通偏好写入不轮换token。 */
 export function watchMcpAccessSettings(host: HostManager): () => void {
-  const file = join(storageRoot(), 'settings.json')
   let previous = JSON.stringify(readSettingsFile().externalMcp)
   const changed = (): void => {
     const current = JSON.stringify(readSettingsFile().externalMcp)
@@ -29,8 +28,11 @@ export function watchMcpAccessSettings(host: HostManager): () => void {
     previous = current
     void refreshMcpAccessFile(host)
   }
-  watchFile(file, { interval: 1000, persistent: false }, changed)
-  return () => unwatchFile(file, changed)
+  // 手编 settings.json 是低频操作；轮询同时覆盖“文件尚不存在→首次创建”和 Linux 上
+  // watchFile 对不存在路径不触发的问题，1 秒成本可忽略，且 unref 不阻止退出。
+  const timer = setInterval(changed, 1000)
+  timer.unref()
+  return () => clearInterval(timer)
 }
 
 function accessFilePath(): string {

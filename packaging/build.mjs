@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { Arch, Platform, build as electronBuilderBuild } from 'electron-builder'
 import { loadPackConfig, resolveSelectedProjects, validateProjectIcons } from './lib/config-schema.mjs'
 import { auditOfficeBundle } from './lib/office-audit.mjs'
+import { seedMutableRawPackages } from './lib/toolchain-cache.mjs'
 import { ensureOfficeNativeClosure } from './lib/office-native.mjs'
 import { toolchainIdentity } from '../scripts/toolchain/identity.mjs'
 import { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, stageToolchainForPack, writeBundleSizeReport } from './lib/release-staging.mjs'
@@ -122,7 +123,7 @@ function runtimePlatformKey(osName, archName) {
   return null
 }
 
-function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
+async function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
   const key = runtimePlatformKey(osName, archName)
   if (!key) {
     log(`提示：平台 ${osName}/${archName} 无自带 Node 22 预设（runtime.ts 将由 Electron 内置 Node 兜底）`)
@@ -134,6 +135,11 @@ function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
   runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts', 'maint', 'fetch-runtime.mjs'), '--platform', osName, '--arch', archName], {
     env
   })
+  // MSYS2 锁表里有指向可变分支的包；上游更新后旧文件会 404。打包前只回填缓存，不改锁表/lockId。
+  if (osName === 'win32') {
+    const seeded = await seedMutableRawPackages(REPO_ROOT)
+    if (seeded > 0) log(`工具链下载缓存回填 ${seeded} 个已被上游移除的 MSYS2 包`)
+  }
   const toolchainManifest = join(REPO_ROOT, 'resources/runtime/toolchain', key, 'runtime.json')
   const prepared = existsSync(toolchainManifest) && JSON.parse(readFileSync(toolchainManifest, 'utf8')).lockId === TOOLCHAIN_LOCK_ID
   if (!prepared) {
@@ -377,7 +383,7 @@ function buildDebViaWsl({
 
   const targetPlatformKey = `linux-${archName}`
   const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
-  const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
+  const runtimeDirKey = await ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
   const wslStageDir = join(stagingRoot, `wsl-${targetPlatformKey}`)
   const wslAppDir = join(wslStageDir, 'app')
   const wslNodeModulesDir = join(wslStageDir, 'runtime-node_modules')
@@ -545,7 +551,7 @@ async function main() {
       for (const archName of config.targets.windows.arch) {
         const targetPlatformKey = `win32-${archName}`
         const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
-        const runtimeDirKey = ensureRuntimeForTarget('win32', archName, config.mirrors.nodeDist)
+        const runtimeDirKey = await ensureRuntimeForTarget('win32', archName, config.mirrors.nodeDist)
         const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
         const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
         stagePackagedAppDir({
@@ -606,7 +612,7 @@ async function main() {
         if (process.platform === 'linux') {
           const targetPlatformKey = `linux-${archName}`
           const targetClosure = ensureOfficeNativeClosure({ projectRoot: REPO_ROOT, closure, targetPlatformKey, cacheRoot: join(stagingRoot, 'native-cache') })
-          const runtimeDirKey = ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
+          const runtimeDirKey = await ensureRuntimeForTarget('linux', archName, config.mirrors.nodeDist)
           const stagingAppDir = join(stagingRoot, targetPlatformKey, 'app')
           const stagingNodeModulesDir = join(stagingRoot, targetPlatformKey, 'runtime-node_modules')
           stagePackagedAppDir({
