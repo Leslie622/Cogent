@@ -1,7 +1,7 @@
 /** 原始Office字节只在本tab中解码；格式组件随启动加载，取消/回收不允许迟到解析覆盖另一文件。 */
 import { useEffect, useState } from 'react'
 import Docx from './DocxPreview'
-import Xlsx from './XlsxPreview'
+import { XlsxFrame as Xlsx } from './OfficeFrame'
 import Pptx from './PptxPreview'
 import type { VisualPreviewProps } from './types'
 import { readOfficeResponse, validateOfficeArchiveInWorker } from './office-archive-client'

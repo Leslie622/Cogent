@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import DocxSurface from './features/files/visual/DocxSurface'
 import PptxSurface from './features/files/visual/PptxSurface'
+import XlsxSurface from './features/files/visual/XlsxPreview'
 import { useFilePreviewStore, type FileViewState } from './stores/file-preview'
 import type { VisualPreviewProps } from './features/files/visual/types'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
@@ -17,11 +18,17 @@ window.addEventListener('message', event => {
   const root = createRoot(document.getElementById('root')!)
   let received = false
   let updateActive: ((value: boolean) => void) | undefined
-  function Document({ input }: { input: VisualPreviewProps & { kind: 'docx' | 'pptx' } }) {
+  let updateAppearance: ((value: boolean) => void) | undefined
+  function Document({ input }: { input: VisualPreviewProps & { kind: 'docx' | 'pptx' | 'xlsx' } }) {
     const [active, setActive] = useState(input.active)
+    const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
     updateActive = setActive
-    const Component = input.kind === 'docx' ? DocxSurface : PptxSurface
-    return <RenderErrorBoundary label="文档预览"><Component {...input} active={active} /></RenderErrorBoundary>
+    updateAppearance = setDark
+    return <RenderErrorBoundary label="文档预览">
+      {input.kind === 'xlsx'
+        ? <XlsxSurface {...input} active={active} dark={dark} />
+        : input.kind === 'docx' ? <DocxSurface {...input} active={active} /> : <PptxSurface {...input} active={active} />}
+    </RenderErrorBoundary>
   }
   useFilePreviewStore.setState({ setView: (id, patch) => {
     useFilePreviewStore.setState(state => ({ views: { [id]: { ...state.views[id], ...patch } } }))
@@ -30,7 +37,7 @@ window.addEventListener('message', event => {
   port.onmessage = message => {
     if (message.data === null || typeof message.data !== 'object') return
     const data = message.data as Record<string, unknown>
-    if (data.type === 'document' && !received && data.buffer instanceof ArrayBuffer && (data.kind === 'docx' || data.kind === 'pptx') && typeof data.name === 'string' && typeof data.active === 'boolean') {
+    if (data.type === 'document' && !received && data.buffer instanceof ArrayBuffer && (data.kind === 'docx' || data.kind === 'pptx' || data.kind === 'xlsx') && typeof data.name === 'string' && typeof data.active === 'boolean') {
       received = true
       useFilePreviewStore.setState({ views: { document: (data.view as FileViewState | undefined) ?? {} } })
       root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', onOpenUrl: url => port.postMessage({ type: 'open', url }) }} />)
@@ -38,6 +45,7 @@ window.addEventListener('message', event => {
     else if (data.type === 'appearance' && typeof data.className === 'string' && typeof data.style === 'string') {
       document.documentElement.className = data.className
       document.documentElement.style.cssText = data.style
+      updateAppearance?.(data.className.split(/\s+/).includes('dark'))
     }
     else if (data.type === 'flush') window.dispatchEvent(new Event('workspace:save-view-state'))
   }

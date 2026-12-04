@@ -146,7 +146,7 @@ async function driver(config) {
     return frame.executeJavaScript('(' + fn.toString() + ')(' + args.map(value => JSON.stringify(value === panel ? ':root' : value)).join(',') + ')', true)
   }
   const officeEvaluate = async (fn, ...args) => {
-    const name = await evaluate(panel => document.querySelector(panel + ' iframe[sandbox="allow-scripts"]')?.title, panel)
+    const name = await evaluate(panel => document.querySelector(panel + ' [data-office-sandbox] iframe')?.title, panel)
     return officeEvaluateFor(name, fn, ...args)
   }
   const wait = async (condition, label) => {
@@ -165,11 +165,19 @@ async function driver(config) {
     // 启动遮罩淡出期间整棵应用树仍 inert（StartupOverlay），可点击须同时等到 inert 解除，否则 elementFromPoint 命中 inert 根。
     const query = target === officeEvaluate ? selector.replaceAll(panel, ':root') : selector
     await wait(() => target(selector => { const el = document.querySelector(selector); return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.closest('[inert]') === null && el.getBoundingClientRect().width > 0 }, query), '控件可点击 ' + selector)
-    const point = await target(selector => {
-      const el = document.querySelector(selector); el.scrollIntoView({ block: 'center', inline: 'nearest' })
-      const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2), hit = document.elementFromPoint(x, y)
-      if (hit !== el && !el.contains(hit)) throw new Error('点击被遮挡：' + selector)
-      return { x, y }
+    // 面板展开/收起有过渡，wait 只保证元素可点；命中测试要等两帧稳定，避免把动画中的覆盖层当成永久遮挡。
+    const point = await target(async selector => {
+      const el = document.querySelector(selector)
+      let hit
+      for (let attempt = 0; attempt < 20; attempt++) {
+        el.scrollIntoView({ block: 'center', inline: 'nearest' })
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2)
+        hit = document.elementFromPoint(x, y)
+        if (hit === el || el.contains(hit)) return { x, y }
+        await new Promise(done => setTimeout(done, 50))
+      }
+      throw new Error('点击被遮挡：' + selector + ' ← ' + (hit?.outerHTML ?? String(hit)).slice(0, 200))
     }, query)
     if (target === officeEvaluate) {
       const offset = await evaluate(panel => { const r = document.querySelector(panel + ' iframe').getBoundingClientRect(); return { x: r.left, y: r.top } }, panel)
@@ -234,7 +242,7 @@ async function driver(config) {
     await click('[data-slot=dialog-content] [data-slot=dialog-close]')
     await wait(() => evaluate(() => !document.querySelector('[data-slot=dialog-content]') && document.querySelector('[data-workspace]')?.inert === false), '设置返回真实工作区')
   }
-  const canvasPixels = selector => (selector.includes('data-pptx') ? officeEvaluate : evaluate)(selector => [...document.querySelectorAll(selector)].filter(canvas => canvas.width > 0 && canvas.height > 0).map(canvas => {
+  const canvasPixels = selector => (selector.includes('data-pptx') || selector.includes('data-xlsx') ? officeEvaluate : evaluate)(selector => [...document.querySelectorAll(selector)].filter(canvas => canvas.width > 0 && canvas.height > 0).map(canvas => {
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
     let nonwhite = 0, blue = 0, amber = 0, red = 0
     for (let i = 0; i < data.length; i += 16) {
@@ -245,7 +253,7 @@ async function driver(config) {
       if (a > 100 && r > g + 50 && r > b + 50) red++
     }
     return { width: canvas.width, height: canvas.height, nonwhite, blue, amber, red }
-  }), selector.includes('data-pptx') ? selector.replaceAll(panel, ':root') : selector)
+  }), selector.includes('data-pptx') || selector.includes('data-xlsx') ? selector.replaceAll(panel, ':root') : selector)
   try {
     await import(config.main)
     win = await created; win.setSize(1500, 1000); win.show()
@@ -293,29 +301,29 @@ async function driver(config) {
 
     stage = 'XLSX网格、样式与图形'
     await openFile('visual.xlsx')
-    await wait(() => evaluate(panel => {
+    await wait(() => officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-xlsx-preview]')
       return !!root && root.querySelector('canvas')?.width > 0 && root.querySelectorAll('[role=tablist] [role=tab]').length === 2
     }, panel), 'XLSX真实WASM工作簿与两张工作表就绪')
-    await wait(() => evaluate(panel => {
+    await wait(() => officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-xlsx-preview]')
       return root.querySelector('svg[role=img]')?.querySelectorAll('rect,path,circle').length > 2
     }, panel), 'XLSX真实SVG图表可见')
     // 只读Canvas路径会把普通包内图片烘焙到网格；不能用不存在的DOM img误判图片丢失。
     await wait(async () => (await canvasPixels(panel + ' [data-xlsx-preview] canvas')).some(sample => sample.nonwhite > 100 && sample.blue > 10 && sample.amber > 10 && sample.red > 10), 'XLSX Canvas实际绘制蓝色表头、合并填充和已知红色包内图片')
     measurements.xlsx = { pixels: await canvasPixels(panel + ' [data-xlsx-preview] canvas') }
-    measurements.xlsx.chart = await evaluate(panel => document.querySelector(panel + ' [data-xlsx-preview] svg[role=img]')?.getAttribute('aria-label'), panel)
+    measurements.xlsx.chart = await officeEvaluate(panel => document.querySelector(panel + ' [data-xlsx-preview] svg[role=img]')?.getAttribute('aria-label'), panel)
     checks.push('XLSX Canvas保留已知样式填充，图表有真实SVG几何')
     await snapshot('xlsx-summary-light')
-    await clickText('Notes', panel + ' [role=tablist][aria-label=工作表] [role=tab]')
-    await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel), '真实点击切换Notes工作表')
+    await clickText('Notes', panel + ' [role=tablist][aria-label=工作表] [role=tab]', officeEvaluate)
+    await wait(() => officeEvaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel), '真实点击切换Notes工作表')
     await snapshot('xlsx-notes-light')
     await clickText('visual.docx', '[aria-label=工作区标签页] [role=tab]')
     if (await officeEvaluate(panel => document.querySelector(panel + ' [data-docx-document]')?.dataset.docxDocument, panel) !== docxId) throw new Error('切换文件重新排版了DOCX')
     await clickText('visual.xlsx', '[aria-label=工作区标签页] [role=tab]')
-    if (!await evaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel)) throw new Error('工作簿切换丢失当前工作表')
+    if (!await officeEvaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel)) throw new Error('工作簿切换丢失当前工作表')
     checks.push('文件切换保留DOCX生成根和XLSX当前工作表')
-    await clickText('Summary', panel + ' [role=tablist][aria-label=工作表] [role=tab]')
+    await clickText('Summary', panel + ' [role=tablist][aria-label=工作表] [role=tab]', officeEvaluate)
     await colorMode('深色')
     await wait(() => evaluate(() => document.documentElement.classList.contains('dark')), '真实主题控件切入暗色')
     await wait(async () => (await canvasPixels(panel + ' [data-xlsx-preview] canvas')).some(sample => sample.blue > 10 && sample.amber > 10 && sample.red > 10), '路由隐藏与暗色切换后XLSX Canvas实际重绘')

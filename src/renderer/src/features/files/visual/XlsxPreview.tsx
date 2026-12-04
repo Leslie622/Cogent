@@ -4,7 +4,6 @@ import { XlsxViewer, setWasmSource, useXlsxViewerController, type XlsxViewerCont
 import wasmUrl from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
-import { useIsDarkMode } from '@/stores/appearance'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { documentUrl, installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
@@ -52,9 +51,8 @@ function SheetTabs({ controller, select }: { controller: XlsxViewerController; s
   </div>
 }
 
-function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl }: VisualPreviewProps) {
+function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark }: VisualPreviewProps & { dark: boolean }) {
   const root = useRef<HTMLDivElement>(null)
-  const dark = useIsDarkMode()
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 动态tabId尚可没有偏好，Record索引未启用noUncheckedIndexedAccess。
@@ -101,7 +99,8 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl }: VisualPrevi
   </div>
 }
 
-export default function XlsxPreview(props: VisualPreviewProps) {
+/** dark 由宿主（主窗或 OfficeFrame）显式传入：沙箱 iframe 没有可用的外观 store/localStorage。 */
+export default function XlsxPreview(props: VisualPreviewProps & { dark?: boolean }) {
   if (props.buffer.byteLength > MAX_BYTES) return <div role="alert" className="p-3 text-sm text-destructive">电子表格超过25 MiB，无法预览，请使用系统打开。</div>
-  return <WorkbookPreview {...props} />
+  return <WorkbookPreview {...props} dark={props.dark ?? false} />
 }

@@ -20,10 +20,9 @@ const harness = vi.hoisted(() => ({
   props: new Map<ArrayBuffer, ViewerProps>(),
   options: new Map<ArrayBuffer, UseXlsxViewerControllerOptions>(),
   selections: [] as Array<{ buffer: ArrayBuffer; index: number }>,
-  wasm: [] as unknown[], mounts: 0, unmounts: 0, dark: false,
+  wasm: [] as unknown[], mounts: 0, unmounts: 0,
   libraryScroll: vi.fn(),
 }))
-vi.mock('@/stores/appearance', () => ({ useIsDarkMode: () => harness.dark }))
 vi.mock('@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url', () => ({ default: '/assets/xlsx.wasm' }))
 vi.mock('@extend-ai/react-xlsx', async () => {
   const React = await import('react')
@@ -79,7 +78,7 @@ function tab(name: string) {
 }
 beforeEach(() => {
   harness.models.clear(); harness.listeners.clear(); harness.props.clear(); harness.options.clear(); harness.selections.length = 0
-  harness.mounts = 0; harness.unmounts = 0; harness.dark = false; harness.libraryScroll.mockClear()
+  harness.mounts = 0; harness.unmounts = 0; harness.libraryScroll.mockClear()
   window.cogent = { fileViewsRequest: vi.fn().mockResolvedValue({ ok: true }) } as unknown as typeof window.cogent
   useFilePreviewStore.getState().resetAll(); useWorkspaceStore.getState().reset(); useWorkspaceStore.getState().setScope('xlsx-session')
 })
@@ -88,16 +87,15 @@ afterEach(() => { cleanup(); useFilePreviewStore.getState().resetAll(); useWorks
 describe('XLSX宿主适配', () => {
   it('将原始buffer交给同版只读查看器，明暗与隐藏切换不重建网格', () => {
     const buffer = workbook(), tabId = tab('book.xlsx'), open = vi.fn()
-    const view = render(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active onOpenUrl={open} />)
+    const view = render(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active onOpenUrl={open} dark={false} />)
     const canvas = view.container.querySelector('canvas')
     expect(harness.options.get(buffer)).toEqual({ file: buffer, fileName: 'book.xlsx', readOnly: true, maxFileSizeBytes: 25 * 1024 * 1024 })
     expect(harness.props.get(buffer)).toMatchObject({ readOnly: true, rounded: false, showDefaultToolbar: false, height: '100%', isDark: false })
     expect(harness.props.get(buffer)?.experimentalCanvas).toBeUndefined()
     expect(harness.props.get(buffer)?.showImages).toBeUndefined()
     expect(harness.wasm[0]).toBe(new URL('/assets/xlsx.wasm', document.baseURI).href)
-    harness.dark = true
-    view.rerender(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active={false} onOpenUrl={open} />)
-    view.rerender(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active onOpenUrl={open} />)
+    view.rerender(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active={false} onOpenUrl={open} dark />)
+    view.rerender(<XlsxPreview buffer={buffer} name="book.xlsx" tabId={tabId} active onOpenUrl={open} dark />)
     expect(view.container.querySelector('canvas')).toBe(canvas)
     expect(harness.props.get(buffer)?.isDark).toBe(true)
     expect(harness.mounts).toBe(1); expect(harness.unmounts).toBe(0)

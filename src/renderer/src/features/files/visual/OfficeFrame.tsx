@@ -4,11 +4,14 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { documentUrl } from './links'
 import type { VisualPreviewProps } from './types'
 
-export function OfficeFrame(props: VisualPreviewProps & { kind: 'docx' | 'pptx' }) {
+export type OfficeKind = 'docx' | 'pptx' | 'xlsx'
+export function OfficeFrame(props: VisualPreviewProps & { kind: OfficeKind }) {
   const generation = useMemo(() => crypto.randomUUID(), [props.buffer])
   return <FrameDocument key={generation} {...props} />
 }
-function FrameDocument(props: VisualPreviewProps & { kind: 'docx' | 'pptx' }) {
+/** XLSX 与 DOCX/PPTX 同一 opaque 沙箱：不可信工作簿不再在持有 window.cogent 的主窗解析。 */
+export function XlsxFrame(props: VisualPreviewProps) { return <OfficeFrame {...props} kind="xlsx" /> }
+function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
   const frame = useRef<HTMLIFrameElement>(null), port = useRef<MessagePort | null>(null)
   const latest = useRef(props); latest.current = props
   const [failure, setFailure] = useState(false)
@@ -40,6 +43,7 @@ function FrameDocument(props: VisualPreviewProps & { kind: 'docx' | 'pptx' }) {
         } else if (data.type === 'view' && data.view !== null && typeof data.view === 'object') {
           const patch: FileViewState = {}
           for (const [key, value] of Object.entries(data.view)) {
+            if (key === 'sheet' || key === 'range') { if (typeof value === 'string' && value.length <= 256) Object.assign(patch, { [key]: value }); continue }
             if (!['page', 'zoom', 'scrollTop', 'scrollLeft', 'renderScrollTop', 'renderScrollLeft'].includes(key)) continue
             if (value === null && key === 'zoom') patch.zoom = null
             else if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9) Object.assign(patch, { [key]: value })
@@ -60,6 +64,9 @@ function FrameDocument(props: VisualPreviewProps & { kind: 'docx' | 'pptx' }) {
   useEffect(() => { port.current?.postMessage({ type: 'active', active: props.active }) }, [props.active])
   return <div className="relative h-full min-h-0 min-w-0" data-office-sandbox>
     {failure && <p role="alert" className="p-3 text-sm">文档沙箱加载失败，请重新打开文件</p>}
-    {!failure && <iframe ref={frame} name={'office-' + props.tabId} src={import.meta.env.DEV ? new URL('/office-preview.html', window.location.href).href : 'cogent-document://preview/office-preview.html'} sandbox="allow-scripts" allow="" referrerPolicy="no-referrer" title={props.name} className="h-full w-full border-0" onError={() => setFailure(true)} />}
+    {!failure && <iframe ref={frame} name={'office-' + props.tabId} src={import.meta.env.DEV ? new URL('/office-preview.html', window.location.href).href : 'cogent-document://preview/office-preview.html'}
+      // DOCX/PPTX 保持 opaque；XLSX 的模块 Worker 需要真实 origin 才能加载 cogent-document 资产。
+      // 该 origin 只提供本查看器的 HTML/资产、无 preload/Node，CSP 仍禁外联，且与主窗不同源。
+      sandbox={props.kind === 'xlsx' ? 'allow-scripts allow-same-origin' : 'allow-scripts'} allow="" referrerPolicy="no-referrer" title={props.name} className="h-full w-full border-0" onError={() => setFailure(true)} />}
   </div>
 }
