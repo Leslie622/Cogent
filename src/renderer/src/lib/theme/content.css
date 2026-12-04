@@ -81,7 +81,8 @@
   background: transparent !important;
   border: none;
   border-radius: 0;
-  padding: var(--t-code-padding, 1em 1.25em);
+  /* 带工具栏的代码卡收紧默认内距；主题 codeBlock.padding 仍优先。 */
+  padding: var(--t-code-padding, 0.75em 0.9em);
   margin: 0;
   font-family: var(--t-code-font, var(--font-mono));
   font-size: var(--t-code-size, 0.875em);

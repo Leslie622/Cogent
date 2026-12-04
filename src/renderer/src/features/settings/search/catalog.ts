@@ -128,7 +128,7 @@ export const SETTING_COPY = {
   },
   'appearance.accent': {
     title: '强调色',
-    desc: '链接、模式标识与分屏光带的点缀色',
+    desc: '链接、模式标识、分屏光带与聚焦轮廓的点缀色',
   },
   'appearance.content-font': {
     title: '内容字体',

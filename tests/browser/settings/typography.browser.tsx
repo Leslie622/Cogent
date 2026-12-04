@@ -10,7 +10,7 @@ import { Markdown } from '@/components/agent/markdown'
 import InspectCodeViewer from '@/components/InspectCodeViewer'
 import { AppearanceSection } from '@/features/settings/appearance/AppearanceSection'
 import { SettingsSidebar } from '@/features/settings/SettingsSidebar'
-import { useChatTheme } from '@/features/home/chat-theme'
+import { useContentTheme } from '@/lib/theme/content-theme'
 import { bindAppearanceDom } from '@/lib/appearance-dom'
 import { useAppearanceStore } from '@/stores/appearance'
 import '@/globals.css'
@@ -25,7 +25,7 @@ function assert(condition: boolean, message: string): void {
 }
 
 function App() {
-  const themeProps = useChatTheme()
+  const themeProps = useContentTheme()
   const [raw, setRaw] = useState(false)
   const [report, setReport] = useState('运行中')
   useEffect(() => {

@@ -3,7 +3,7 @@
  * 与 theme store 同层定调：纯渲染端视觉偏好，不进引擎/协议/settings.json
  * （跨设备同步是真墙：引擎侧无设置同步通道）。
  * 消费点：共享 appearance-dom（明暗/皮肤/换行/强调色/字号，覆盖所有窗口）、
- * ToolCard / 轨迹与统计行（输出详细程度/过程请求详情/耗时精度）、markdown.tsx（lineNumbers / shikiTheme）、TextPreview.tsx（showLineNumbers / codeWrap）、ChatTheme（isDark 选套 +
+ * ToolCard / 轨迹与统计行（输出详细程度/过程请求详情/耗时精度）、markdown.tsx（lineNumbers / shikiTheme）、TextPreview.tsx（showLineNumbers / codeWrap）、content-theme.ts（isDark 选套 +
  * buildUserTokens 用户覆盖合并进编译）。
  * 持久化读取是信任边界（约定.md §1.1）：merge 校验字段形状，坏档回落默认。
  */
@@ -182,7 +182,7 @@ export function useIsDarkMode(): boolean {
   return isDarkMode(mode, systemDark)
 }
 
-/** 用户覆盖 → 主题令牌（ChatTheme 编译前合并；优先级 用户 > 主题包 > 消费表回落） */
+/** 用户覆盖 → 主题令牌（content-theme.ts 编译前合并；优先级 用户 > 主题包 > 消费表回落） */
 export function buildUserTokens(a: Pick<AppearanceState, 'codeFontSize' | 'contentFont' | 'codeFont'>): ThemeTokens {
   const tokens: ThemeTokens = {}
   if (a.codeFontSize !== null) tokens['codeBlock.size'] = `${a.codeFontSize}px`

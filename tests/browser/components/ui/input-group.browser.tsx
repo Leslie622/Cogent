@@ -20,20 +20,47 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message)
 }
 
-async function focusAndSettle(element: HTMLElement): Promise<void> {
-  element.focus()
+async function settleColors(): Promise<void> {
   await frame()
   // 隐藏窗口只核对终态，避免尚未结束的颜色过渡掩盖描边。
   for (const animation of document.getAnimations()) {
     if (animation.constructor.name === 'CSSTransition') animation.finish()
   }
   await frame()
+}
+
+async function focusAndSettle(element: HTMLElement): Promise<void> {
+  element.focus()
+  await settleColors()
   assert(document.activeElement === element && element.matches(':focus-visible'), '控件没有取得可见焦点')
 }
 
 function hasOutline(element: Element): boolean {
   const style = getComputedStyle(element)
   return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
+}
+
+/** 探针走与控件同一套 outline 换算（Blink 会按设备像素取整线宽），计算值才能逐字比较。 */
+function resolvedOutline(shorthand: string): { width: string; color: string } {
+  const probe = document.createElement('span')
+  probe.style.outline = shorthand
+  document.body.append(probe)
+  const style = getComputedStyle(probe)
+  const outline = { width: style.outlineWidth, color: style.outlineColor }
+  probe.remove()
+  return outline
+}
+
+/** 根 token 解析后的聚焦配方。 */
+function resolvedFocusOutline(): { width: string; color: string } {
+  return resolvedOutline('var(--focus-width) solid var(--focus-color)')
+}
+
+/** 画轮廓的控件线宽跟随 --focus-width，颜色跟随 --focus-color（即压成不透明的强调色）。 */
+function assertFollowsTokens(label: string, style: CSSStyleDeclaration): void {
+  const outline = resolvedFocusOutline()
+  assert(style.outlineWidth === outline.width, `${label} 聚焦线宽未跟随 --focus-width：${style.outlineWidth} / ${outline.width}`)
+  assert(style.outlineColor === outline.color, `${label} 聚焦颜色未跟随 --focus-color：${style.outlineColor} / ${outline.color}`)
 }
 
 function App() {
@@ -62,6 +89,16 @@ function App() {
           const target = input.closest('[data-slot="input-group"]') ?? input
           const style = getComputedStyle(target)
           assert(hasOutline(target) === outlined, `${label} 在${dark ? '深色' : '浅色'}下聚焦轮廓错误：${style.outline}`)
+          if (outlined) assertFollowsTokens(label, style)
+          if (label === '普通输入') {
+            // bindAppearanceDom 把自选强调色内联写到根；聚焦颜色跟随它，且不带上自选色的透明度。
+            document.documentElement.style.setProperty('--chrome-accent', '#d6a28680')
+            await settleColors()
+            const opaque = resolvedOutline('1px solid oklch(from #d6a286 l c h / 1)').color
+            assert(getComputedStyle(target).outlineColor === opaque, `${label} 未跟随根上的强调色或不透明：${getComputedStyle(target).outlineColor} / ${opaque}`)
+            document.documentElement.style.removeProperty('--chrome-accent')
+            await settleColors()
+          }
           if (label === '项目名称') {
             const shell = getComputedStyle(input.parentElement!)
             assert(parseFloat(style.borderWidth) === 0 && style.boxShadow === restingShadow, `项目名称聚焦时新增边框或阴影：${style.borderWidth} / ${style.boxShadow}`)
@@ -89,7 +126,7 @@ function App() {
       await frame()
       await frame()
       assert(document.querySelectorAll('[role="menuitem"]').length === 2, '附件菜单未打开')
-      setReport('通过：三档字号下按钮为正方形、图标居中，明暗两套输入聚焦边界正确；审批、询问、方案卡与内嵌输入无聚焦描边，键盘交接及按钮焦点提示正常；附件菜单可打开。')
+      setReport('通过：三档字号下按钮为正方形、图标居中，明暗两套输入聚焦边界正确且线宽、颜色跟随根 token 与强调色（不带透明度）；审批、询问、方案卡与内嵌输入无聚焦描边，键盘交接及按钮焦点提示正常；附件菜单可打开。')
     }
     const verify = async () => {
       try { await run() }

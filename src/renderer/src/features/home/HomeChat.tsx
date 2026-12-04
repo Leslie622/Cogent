@@ -75,7 +75,7 @@ import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationIndex } from './ConversationIndex'
 import { ModelMenu } from './ModelMenu'
 import { ContextIndicator } from './ContextIndicator'
-import { useChatTheme } from './chat-theme'
+import { useContentTheme } from '@/lib/theme/content-theme'
 import type { MessageLike } from './MessageRow'
 import { groupTurns, TurnGroup, type TurnPhase } from './TurnGroup'
 import { RenameChatDialog } from './RenameChatDialog'
@@ -101,9 +101,8 @@ const ChatMessages = memo(function ChatMessages() {
   const turnOutcomes = useChatStore(
     (s) => s.bySession[s.activeSessionId ?? '']?.turnOutcomes ?? EMPTY_TURN_OUTCOMES
   )
-  // 对话内容主题：亮色令牌变量挂消息流容器（单点），暗色/extraCss 由 hook 内部
-  // <style> 管理 —— 见 ChatTheme.ts
-  const themeProps = useChatTheme()
+  // 按明暗编译的主题变量挂消息流容器，extraCss 与文件预览共享。
+  const themeProps = useContentTheme()
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)

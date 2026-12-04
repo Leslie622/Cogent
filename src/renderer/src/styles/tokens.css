@@ -73,9 +73,11 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  /* 聚焦单独用实色，避免与装饰描边、滑杆底色等 ring 消费点互相牵动。 */
-  --focus-color: oklch(0.556 0 0);
-  --focus-width: 1px;
+  /* 聚焦单独成槽，避免与装饰描边、滑杆底色等 ring 消费点互相牵动；
+     颜色跟随强调色并压成不透明（自选色的 Alpha 只给光带与色块），
+     线宽 2px 内贴（负 offset 把线收进组件边界）。 */
+  --focus-color: oklch(from var(--chrome-accent) l c h / 1);
+  --focus-width: 2px;
   /* 首帧前的薄荷缺省；共享外观投影按皮肤与明暗写入同名变量。 */
   --chrome-surface:
     radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(165 243 224 / 0.22) 0%, transparent 72%),
@@ -129,7 +131,7 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --focus-color: oklch(0.708 0 0);
+  --focus-color: oklch(from var(--chrome-accent) l c h / 1);
   --chrome-surface:
     radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(45 140 120 / 0.16) 0%, transparent 72%),
     linear-gradient(135deg in oklab, #163b36 0%, #172c30 48%, #161f24 100%);

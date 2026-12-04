@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Markdown } from '@/components/agent/markdown'
-import { useChatTheme } from '@/features/home/chat-theme'
+import { useContentTheme } from '@/lib/theme/content-theme'
 import { useThemeStore, DEFAULT_THEME_ID } from '@/stores/theme'
 import { useAppearanceStore } from '@/stores/appearance'
 import { bindAppearanceDom } from '@/lib/appearance-dom'
@@ -20,8 +20,16 @@ const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => req
 const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
 const assert = (value: boolean, message: string) => { if (!value) throw new Error(message) }
 
+function Preview() {
+  const props = useContentTheme()
+  return <div data-preview data-content-theme {...props}>
+    <Markdown content={'预览中文\n\n```js\nconst value = 1\n```'} />
+    <div data-code-preview><div className="code-typography" data-source-font-probe /></div>
+  </div>
+}
+
 function App() {
-  const themeProps = useChatTheme()
+  const themeProps = useContentTheme()
   const [streaming, setStreaming] = useState(false)
   useEffect(() => {
     const results: string[] = []
@@ -33,11 +41,21 @@ function App() {
       await frame()
       assert(style('.md-body').fontSize === '14px' && style('.md-body pre').fontSize === '14px', '内置聊天密度变化')
       results.push('内置默认保留 14px 正文与代码')
+      const fonts = await document.fonts.load('14px "HarmonyOS Sans SC"', '预览中文')
+      assert(fonts.length > 0 && fonts.every(font => font.status === 'loaded'), '随包鸿蒙字体未加载')
+      assert(style('[data-preview] .md-body').fontFamily === style('[data-subject] .md-body').fontFamily, '文件预览字体与聊天不同')
+      assert(style('[data-preview] .md-body').fontFamily.includes('HarmonyOS Sans SC'), '预览未消费主题中文字体')
+      assert(style('[data-source-font-probe]').getPropertyValue('--diffs-font-family').includes('HarmonyOS Sans SC'), '源码字体未消费主题')
+      const padding = style('.md-body pre')
+      results.push(`聊天与预览使用同一字体，鸿蒙可加载；代码块默认内距 ${padding.paddingTop} ${padding.paddingRight}`)
       const load = async (tokens: object, extraCss = '', dark?: object) => {
         const id = useThemeStore.getState().importTheme(JSON.stringify({ name: '浏览器验证', tokens, extraCss, dark }))
         assert(id !== null, '主题导入失败')
         await frame()
       }
+      await load({ 'codeBlock.padding': '0' })
+      assert(style('.md-body pre').padding === '0px' && style('[data-preview] .md-body pre').padding === '0px', '主题代码块零内距未生效')
+      results.push('codeBlock.padding=0 同时覆盖聊天与预览的默认内距')
       await load({})
       assert(style('.md-body pre').fontSize === '14px', `源代码字号未按正文派生：${style('.md-body pre').fontSize}`)
       const comparisons: Record<string, string[]> = {
@@ -120,6 +138,7 @@ function App() {
     <style>{sourceCss.replaceAll('.themd-prose', '.themd-source')}</style>
     <article className="themd-source" dangerouslySetInnerHTML={{ __html: source }} />
     <div data-subject data-content-theme {...themeProps} style={{ ...themeProps.style, width: 900 }}><Markdown content={text} streaming={streaming} /></div>
+    <Preview />
     <div data-color-probe style={{ backgroundColor: 'var(--muted)' }} />
   </>
 }

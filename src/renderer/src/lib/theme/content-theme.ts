@@ -1,23 +1,43 @@
 /**
- * 对话内容主题注入 hook（无 UI）—— docs/技术笔记/对话内容主题.md 的单点挂载。
- * 编译产物（按当前明暗选 tokens / dark 套）与覆盖标记一起挂消息流容器
- * （HomeChat 的 MessageScrollerContent）—— CSS 变量沿 DOM 继承，
- * 消费只存在于 lib/theme/ 的 .md-body 规则里，容器外的
- * chrome/侧栏不受影响。
- * 明暗令牌同走 inline style。用户选择另编独立变量，由最先声明的重要层消费，
- * 否则只合并 --t-* 仍会被主题子元素声明和 extraCss 的 important 绕过。
- * extraCss 仍走 <style> 元素（@scope 钉在 .md-body 内，compile.ts）；
- * 卸载即拆 <style>；单点挂载（消息流唯一容器），不会重复注入。
+ * 聊天消息流与文件预览共用的内容主题挂载，见 docs/技术笔记/对话内容主题.md。
+ * 明暗令牌、用户覆盖变量和标记挂各自容器；Markdown 与源码字体按用途消费，
+ * 工具栏、文件树和侧栏不受影响。用户覆盖经独立重要层压过主题附加 CSS。
+ * extraCss 限于 .md-body；样式元素按主题 id 共享，最后一个使用者卸载时移除。
  */
 import { useEffect, useMemo } from 'react'
 import type { CSSProperties } from 'react'
-import { compileTokens, extraCssToStyle } from '@/lib/theme/compile'
-import { compileUserOverrides } from '@/lib/theme/user-overrides'
+import { compileTokens, extraCssToStyle } from './compile'
+import { compileUserOverrides } from './user-overrides'
 import { useActiveTheme } from '@/stores/theme'
 import { buildUserTokens, useIsDarkMode, useAppearanceStore } from '@/stores/appearance'
 
+/** 主题 id → extraCss <style> 元素的引用计数登记 */
+const extraStyles = new Map<string, { el: HTMLStyleElement; refs: number; css: string }>()
+
+/** 取一份 extraCss 样式元素：同 id 复用（就地更新文本），返回释放函数。 */
+function acquireExtraCss(id: string, css: string): () => void {
+  let entry = extraStyles.get(id)
+  if (entry === undefined) {
+    const el = document.createElement('style')
+    el.setAttribute('data-content-theme', id)
+    el.textContent = css
+    document.head.append(el)
+    entry = { el, refs: 0, css }
+    extraStyles.set(id, entry)
+  } else if (entry.css !== css) {
+    entry.el.textContent = css
+    entry.css = css
+  }
+  entry.refs++
+  return () => {
+    if (--entry.refs > 0) return
+    entry.el.remove()
+    extraStyles.delete(id)
+  }
+}
+
 /** 变量与显式覆盖标记一起挂主题容器；extraCss 的 <style> 由内部 effect 管理。 */
-export function useChatTheme(): {
+export function useContentTheme(): {
   style: CSSProperties
   'data-content-font': true | undefined
   'data-code-font': true | undefined
@@ -50,11 +70,7 @@ export function useChatTheme(): {
   useEffect(() => {
     const extra = extraCssToStyle(id, extraCss ?? '')
     if (!extra) return
-    const el = document.createElement('style')
-    el.setAttribute('data-chat-theme', id)
-    el.textContent = extra
-    document.head.append(el)
-    return () => el.remove()
+    return acquireExtraCss(id, extra)
   }, [id, extraCss])
 
   return useMemo(() => ({

@@ -16,7 +16,7 @@ vi.mock('@/lib/notify', async (load) => ({
   notifyEvent: vi.fn()
 }))
 
-vi.mock('@/features/home/chat-theme', () => ({ useChatTheme: () => ({}) }))
+vi.mock('@/lib/theme/content-theme', () => ({ useContentTheme: () => ({}) }))
 vi.mock('@/features/home/ConversationIndex', () => ({ ConversationIndex: () => null }))
 vi.mock('@/features/home/ContextIndicator', () => ({ ContextIndicator: () => null }))
 vi.mock('@/features/home/ModelMenu', () => ({ ModelMenu: () => null }))

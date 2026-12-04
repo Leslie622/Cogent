@@ -2,7 +2,7 @@ import { TOKEN_VAR, type ThemeTokens, type TokenKey } from './tokens'
 
 /**
  * 令牌 → CSS 变量（自 Themd 平移，字体拼合/继承链展开逻辑原样）。
- * theme store → 按明暗选套 → 合并用户覆盖 → 消息流容器 inline style。
+ * theme store → 按明暗选套 → 合并用户覆盖 → 聊天/文件预览容器 inline style。
  * 未设置的键不产出变量；默认值由 Themd 本地基准与宿主暗色适配消费。
  * dark 套整面替换，extraCss 独立注入；用户最终优先层见 user-overrides.ts。
  */
