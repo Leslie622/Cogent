@@ -45,4 +45,21 @@ class AudioContextStub {
 }
 globalThis.AudioContext = AudioContextStub as unknown as typeof AudioContext
 
+// Shiki 4 的内嵌 WASM 经 Blob.stream() 交给 compileStreaming；jsdom 的 Blob 缺这项浏览器 API。
+// 只补流读取，保留 jsdom Blob/File 身份供 FileReader 与附件用例使用。
+Object.defineProperty(Blob.prototype, 'stream', {
+  configurable: true,
+  writable: true,
+  value: function (this: Blob) {
+    return new ReadableStream({
+      start: controller => {
+        const reader = new FileReader()
+        reader.onload = () => { controller.enqueue(new Uint8Array(reader.result as ArrayBuffer)); controller.close() }
+        reader.onerror = () => controller.error(reader.error)
+        reader.readAsArrayBuffer(this)
+      }
+    })
+  }
+})
+
 afterEach(cleanup)

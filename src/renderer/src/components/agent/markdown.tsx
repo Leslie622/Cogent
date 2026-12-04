@@ -5,10 +5,10 @@
  * 为什么是 Streamdown 而不是裸 react-markdown：流式而生 —— remend 修复未闭合
  * 块（代码围栏流到一半就按代码块渲染，不闪纯文本）、块级 memo 扛住 chat store
  * 每批发布的重渲染（历史消息另由 MessageRow 的 memo 挡在重解析之外）。
- * 插件：@streamdown/code = Shiki 高亮（语言按需懒加载，与 @lobehub/ui 共享同一
- * 份 shiki 传递依赖，主题 github-light/dark）；@streamdown/cjk = CJK 友好解析
- * （加粗/删除线紧贴中文标点不失效）。文件预览另外按需加载 math/mermaid。
- * 偏离包默认的四处，各有明确理由：
+ * 插件：@streamdown/code = Shiki 高亮（补丁使用单例 Oniguruma WASM，语言按需加载，
+ * 主题 github-light/dark）；@streamdown/cjk = CJK 友好解析
+ * （加粗/删除线紧贴中文标点不失效）。文件预览额外启用 math/Mermaid。
+ * 偏离包默认的五处，各有明确理由：
  * ① 链接重写：点击 preventDefault 后改道 window.open —— 主进程只挂了
  *    setWindowOpenHandler 守卫，裸 <a> 的窗口内导航（will-navigate）
  *    没人拦，会把应用窗口带到外链，window.open 恰好走该守卫转系统浏览器。
@@ -23,6 +23,10 @@
  * ④ 流式逐词淡入：每个真实 Block 实例分别保存进度与插件，追加到 Streamdown
  *    传入的 rehype 管线末尾；消息只共享排期时钟。同文段落也有独立身份，
  *    具体接法见 docs/技术笔记/流式呈现动效.md。
+ * ⑤ codeBlockMaxHeight=0：代码块不限高（Streamdown 默认 400px 内滚）。同步 zcode
+ *    聊天代码块（reference/zcode message.tsx → CodeBlock 不传 contentClassName，
+ *    正文全展开，仅对话框/通知行自行限高）；长块随消息流滚动，横向 overflow-x-auto
+ *    保留。工具卡输出（tool.tsx max-h-64，折叠卡内）与表格不在此列。
  * md-body 作用域隔离主题；Themd 基准和用户最高优先层见 docs/技术笔记/对话内容主题.md。
  */
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
@@ -248,6 +252,7 @@ function MarkdownContent({ content, streaming = false, documentPlugins }: Markdo
           animated={false}
           lineNumbers={showLineNumbers}
           shikiTheme={shikiTheme}
+          codeBlockMaxHeight={0}
           linkSafety={linkSafety}
           className="md-body space-y-0 text-foreground"
         >

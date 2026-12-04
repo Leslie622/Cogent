@@ -243,11 +243,12 @@ function patchCommand(reverse) {
 
 try {
   mkdirSync(join(isolated, 'patches'))
-  writeFileSync(join(isolated, 'package.json'), JSON.stringify({ name: 'preview-patch-verification', version: '1.0.0', dependencies: { '@aiden0z/pptx-renderer': '1.2.4', '@extend-ai/react-xlsx': '0.16.0' } }))
+  writeFileSync(join(isolated, 'package.json'), JSON.stringify({ name: 'preview-patch-verification', version: '1.0.0', dependencies: { '@aiden0z/pptx-renderer': '1.2.4', '@extend-ai/react-xlsx': '0.16.0', '@streamdown/code': '2.0.0' } }))
   const patchedFiles = []
   for (const [name, version, patch] of [
     ['@aiden0z/pptx-renderer', '1.2.4', '@aiden0z+pptx-renderer+1.2.4.patch'],
-    ['@extend-ai/react-xlsx', '0.16.0', '@extend-ai+react-xlsx+0.16.0.patch']
+    ['@extend-ai/react-xlsx', '0.16.0', '@extend-ai+react-xlsx+0.16.0.patch'],
+    ['@streamdown/code', '2.0.0', '@streamdown+code+2.0.0.patch']
   ]) {
     const metadata = resolve(workspace, 'node_modules', name, 'package.json')
     assert.equal(JSON.parse(readFileSync(metadata, 'utf8')).version, version)
@@ -271,7 +272,7 @@ try {
       patchedFiles.push({ path: after, oldBlob, newBlob, sha256: sha256(bytes) })
     }
   }
-  assert.equal(patchedFiles.length, 5)
+  assert.equal(patchedFiles.length, 6)
   const pptxPath = 'node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js'
   verifyPptx(source(resolve(workspace, pptxPath)), true)
   verifyPptxExternalMedia(source(resolve(workspace, pptxPath)), true)
@@ -282,13 +283,13 @@ try {
   patchCommand(true)
   // npm 安装包可能是 CRLF 而补丁记录的上游 blob 为 LF（或相反）：逆向后按原文与两种换行归一化各算一次，内容必须一致。
   const blobMatches = (bytes, blob) => [bytes, Buffer.from(bytes.toString().replaceAll('\r\n', '\n')), Buffer.from(bytes.toString().replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'))].some(candidate => gitBlob(candidate).startsWith(blob))
-  check('两个补丁实际逆向成功且五文件均还原上游Git blob（允许换行差异）', () => {
+  check('三个补丁实际逆向成功且六文件均还原上游Git blob（允许换行差异）', () => {
     for (const file of patchedFiles) assert.ok(blobMatches(readFileSync(resolve(isolated, file.path)), file.oldBlob), file.path)
   })
   verifyPptx(source(resolve(isolated, pptxPath)), false)
   verifyPptxExternalMedia(source(resolve(isolated, pptxPath)), false)
   patchCommand(false)
-  check('两个补丁真实重放后五文件匹配补丁Git blob且与安装源仅允许换行差异', () => {
+  check('三个补丁真实重放后六文件匹配补丁Git blob且与安装源仅允许换行差异', () => {
     for (const file of patchedFiles) {
       const replayed = readFileSync(resolve(isolated, file.path))
       const original = installed.get(file.path)
@@ -300,7 +301,7 @@ try {
       }
     }
   })
-  check('活动node_modules五文件保持原字节', () => {
+  check('活动node_modules六文件保持原字节', () => {
     for (const [path, bytes] of installed) assert.equal(sha256(readFileSync(resolve(workspace, path))), sha256(bytes), path)
   })
   report.files = patchedFiles
