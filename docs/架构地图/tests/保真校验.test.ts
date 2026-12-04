@@ -39,7 +39,14 @@ function collectSources(): { owner: string; ref: SourceRef }[] {
 describe('图码保真校验', () => {
   it('所有模块、连线与视图引用的仓库路径真实存在，代码符号未悬空', () => {
     const cache = new Map<string, string>()
+    // reference/ 是本地 sparse clone（.gitignore），CI 不拉取；缺失时只跳过这些证据路径，
+    // 仓库内路径仍逐条强制存在。本地已 sync 的仓库照常核对，避免把“没同步”当成“路径正确”。
+    const referenceRoot = resolve(repoRoot, 'reference')
     for (const { owner, ref } of collectSources()) {
+      if (ref.path.startsWith('reference/')) {
+        const repo = ref.path.split('/')[1]
+        if (!existsSync(referenceRoot) || !existsSync(resolve(referenceRoot, repo))) continue
+      }
       const abs = resolve(repoRoot, ref.path)
       expect(existsSync(abs), `${owner} 引用了不存在的文件: ${ref.path}`).toBe(true)
 
