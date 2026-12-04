@@ -36,6 +36,8 @@
   无 MIME 的文本仅按 text/plain 交付。WASM 必须声明 application/wasm，执行仍由 allowWasm/CSP 控制。验收：`mcp-app-mime.test.ts` 与壳协议回归。
   内层 CSP/base 先写入可信 head，不在外部 HTML 中寻找插入点；入口不开放通配 CORS，资源仅向 opaque origin 放行。
   沙箱协议的 `/app.html` 以 `text/plain`+nosniff 交付，只有代理壳 `fetch().text()` 后注入 CSP 再以 srcdoc 装载，直接导航不能当 HTML 执行；
+  `/resource` 与 `/ui/*` 的 HTML 同样降级为 `text/plain`+`default-src 'none'`，不能借资源 URL 在本实例 origin 下执行内联脚本；
+  代理壳 `/index.html` 使用固定极简 CSP（只允许壳内联脚本/样式、同源 `app.html` 与 srcdoc iframe），不继承 App 声明的外部资源域。
   `/resource?uri=` 与 `/ui/<path>` 都必须落回本实例的 `ui://<resourceHost>/…`，协议相对写法、file:/http: 与其他 host 一律 400（`tests/electron/sandbox-protocol.test.ts`）。
   `allowWasm` 须由 Host 校验资源 CSP 元数据中的 boolean 声明，默认关闭，不开放 JS unsafe-eval。
 - 工具缺省对 model/app 均可见；显式 visibility 在模型目录、发现、调用和页面调用处落实。

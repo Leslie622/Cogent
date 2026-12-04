@@ -56,11 +56,26 @@ export function sandboxCsp(allowWasm: boolean, policy?: McpAppResourceCsp): stri
   ].join('; ')
 }
 
+/** 代理壳自己的固定 CSP：只允许壳的内联脚本/样式、同源取 app.html 与同源 srcdoc iframe，不继承 App 声明的外部资源域。 */
+export function shellCsp(): string {
+  return [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "connect-src 'self'",
+    "frame-src 'self' about:",
+    "child-src 'self' about:",
+    "form-action 'none'",
+    // 壳需要注入同源 <base> 指向本实例 /ui/；禁止 base 会让 srcdoc 里的相对资源全部退回 about:srcdoc。
+    "base-uri 'self'",
+    "object-src 'none'"
+  ].join('; ')
+}
+
 /** 代理壳：自取初始 HTML、注入 CSP/base 后以 srcdoc 装载内层沙箱；中继 parent ↔ app 的 JSON-RPC */
 export function proxyShellHtml(csp: string): string {
-  const shellCsp = csp.replace("frame-src 'none'", "frame-src 'self' about:").replace("child-src 'none'", "child-src 'self' about:")
   const metaCsp = csp.replaceAll('"', '&quot;')
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${shellCsp}"><title>MCP App</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${shellCsp()}"><title>MCP App</title>
 <style>html,body{margin:0;height:100%;background:transparent}iframe{border:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe id="app" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer"></iframe>
 <script>
@@ -173,7 +188,7 @@ export class McpAppsSandbox {
     const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
     if (instance === undefined) return new Response(null, { status: 403, headers })
     const csp = sandboxCsp(instance.resourceCsp?.allowWasm === true, instance.resourceCsp)
-    if (url.pathname === '/index.html') return new Response(request.method === 'HEAD' ? null : proxyShellHtml(csp), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp.replace("frame-src 'none'", "frame-src 'self' about:").replace("child-src 'none'", "child-src 'self' about:") } })
+    if (url.pathname === '/index.html') return new Response(request.method === 'HEAD' ? null : proxyShellHtml(csp), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': shellCsp() } })
     // 初始 HTML 只给代理壳 fetch().text() 后注入 CSP 再以 srcdoc 装载；直接导航到这里只能得到纯文本，不能当 HTML 解析。
     if (url.pathname === '/app.html') return new Response(request.method === 'HEAD' ? null : instance.initialHtml, { headers: { ...headers, 'Content-Type': 'text/plain; profile=mcp-app', 'Content-Security-Policy': "default-src 'none'" } })
     // 两种资源入口都必须落回本实例的 ui://<resourceHost>/…：协议相对写法（/ui///other/x）与 file:/http: 目标不得借本实例读取。
@@ -194,7 +209,9 @@ export class McpAppsSandbox {
     const loaded = await this.loadResource(instance, uri)
     if (loaded instanceof Response) return loaded
     const isHtml = loaded.mime.includes('html')
-    const extra: Record<string, string> = { 'Content-Type': loaded.mime, 'Content-Security-Policy': isHtml ? csp : "default-src 'none'" }
+    // HTML 资源与初始 HTML 同等对待：只作数据交付，直接导航不能在本实例 origin 下解析执行。
+    if (isHtml) return new Response(request.method === 'HEAD' ? null : new Uint8Array(loaded.body), { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': "default-src 'none'" } })
+    const extra: Record<string, string> = { 'Content-Type': loaded.mime, 'Content-Security-Policy': "default-src 'none'" }
     // 仅内层 opaque srcdoc 的资源请求需要 CORS；代理入口和 HTML 保持同源读取。
     if (request.headers.get('origin') === 'null') { extra['Access-Control-Allow-Origin'] = 'null'; extra.Vary = 'Origin' }
     return new Response(request.method === 'HEAD' ? null : new Uint8Array(loaded.body), { headers: { ...headers, ...extra } })

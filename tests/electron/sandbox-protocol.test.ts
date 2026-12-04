@@ -12,6 +12,9 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   const handle = mock.handle.mock.calls[0][1] as (request: Request) => Promise<Response>
   const entry = await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/panel.html')))
   expect(entry.status).toBe(200)
+  // HTML 资源只作数据：直接导航到 /resource 不能在本实例 origin 下当文档执行
+  expect(entry.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+  expect(entry.headers.get('Content-Security-Policy')).toBe("default-src 'none'")
   expect((await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/other.txt')))).status).toBe(413)
   const shell = await handle(new Request(url))
   expect(shell.headers.has('Access-Control-Allow-Origin')).toBe(false)
@@ -27,7 +30,12 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   const resource = await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'null' } }))
   expect(resource.headers.get('Access-Control-Allow-Origin')).toBe('null')
   expect((await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'https://untrusted.test' } }))).headers.has('Access-Control-Allow-Origin')).toBe(false)
-  expect((await handle(new Request(url))).headers.get('Content-Security-Policy')).toContain("'wasm-unsafe-eval'")
+  // 代理壳 CSP 固定，不继承 App 声明的外部资源域，也不因 allowWasm 放开脚本评估
+  const shellResponse = await handle(new Request(url))
+  const shellPolicy = shellResponse.headers.get('Content-Security-Policy') ?? ''
+  expect(shellPolicy).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; child-src 'self' about:; form-action 'none'; base-uri 'self'; object-src 'none'")
+  expect(shellPolicy).not.toContain('wasm-unsafe-eval')
+  expect(shellPolicy).not.toContain('https:')
   sandbox.dispose()
 })
 it('资源入口只接受本实例 ui://<resourceHost>/…：协议相对、file:、http: 与其他 host 一律 400', async () => {
