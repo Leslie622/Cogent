@@ -35,6 +35,24 @@ function quitApp(): void {
   app.quit()
 }
 
+/**
+ * 显示并提到前台（启动就绪 / 托盘恢复 / 第二实例呼起共用）。
+ *
+ * `show()` 只是向系统请求激活：Windows 前台锁生效时（本进程不是当前前台
+ * 进程 —— 从终端、安装器或另一个应用启动）`SetForegroundWindow` 会被降级成
+ * 任务栏闪烁，窗口显示在原有窗口下面，用户不动一下任务栏就看不到界面上来了。
+ * 因此在 show 之后补 `moveTop()`：它只改 z 序、不抢键盘焦点，激活被拒时仍把
+ * 窗口浮到非置顶窗口之上；随后焦点仍不在本窗才 `focus()`（正常情况下 show
+ * 已激活，不会走到这里，也就不额外抢焦点）。
+ */
+export function showWindowInFront(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  win.show()
+  if (win.isDestroyed()) return
+  win.moveTop()
+  if (!win.isFocused()) win.focus()
+}
+
 /** 恢复主窗口（托盘点击 / 菜单「打开」/ 单例第二实例呼起共用） */
 export function restoreMainWindow(): void {
   if (quitting || windows === undefined) return
@@ -52,8 +70,7 @@ export function restoreMainWindow(): void {
   }
   if (win === null || win.isDestroyed()) return
   if (win.isMinimized()) win.restore()
-  win.show()
-  win.focus()
+  showWindowInFront(win)
 }
 
 /**

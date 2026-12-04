@@ -20,7 +20,7 @@ import { registerMcpIpc } from './ipc/mcp'
 import { registerIpc } from './ipc'
 import { readSettingsFile } from './ipc/settings'
 import { registerNotifyIpc, registerSoundScheme } from './notifications'
-import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow } from './window-close'
+import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
@@ -108,7 +108,9 @@ function createWindow(): void {
 
   registerTrustedContents(win.webContents, 'main')
 
-  win.on('ready-to-show', () => { if (!win.isDestroyed()) win.show() })
+  // 首帧就绪才显示（避免白屏），同时把窗口提到前台 —— show 被 Windows 前台锁
+  // 降级时窗口会藏在其他窗口下面，细节见 window-close.ts 的 showWindowInFront
+  win.on('ready-to-show', () => showWindowInFront(win))
 
   // 最大化状态变化推给 renderer：自绘 header 的最大化/还原图标需要跟随切换
   const sendWindowState = (): void => {

@@ -30,7 +30,9 @@ function makeWindow() {
   const win = Object.assign(new EventEmitter(), {
     webContents: Object.assign(new EventEmitter(), { send: vi.fn(), isCrashed: vi.fn(() => false) }),
     isDestroyed: vi.fn(() => false), isMinimized: vi.fn(() => false),
-    restore: vi.fn(), show: vi.fn(), hide: vi.fn(), focus: vi.fn(), destroy: vi.fn()
+    restore: vi.fn(), show: vi.fn(), hide: vi.fn(), focus: vi.fn(),
+    // show() 只请求激活：前台锁生效时窗口不置顶，故恢复路径还要 moveTop + 判焦点
+    moveTop: vi.fn(), isFocused: vi.fn(() => false), destroy: vi.fn()
   })
   return { win, native: win as unknown as BrowserWindow }
 }
@@ -99,17 +101,26 @@ it('主文档重载和崩溃撤销询问；子frame导航与同文档跳转不�
   close(); expect(contents.send).toHaveBeenCalledTimes(3)
 })
 
-it('恢复只寻址主窗，先还原最小化再显示/聚焦；副窗不会被选中', () => {
+it('恢复只寻址主窗，先还原最小化再显示、置顶/聚焦；副窗不会被选中', () => {
   const auxiliary = makeWindow()
   mocks.getAllWindows.mockReturnValue([auxiliary.native, current!.native])
   current!.win.isMinimized.mockReturnValue(true)
   lifecycle.restoreMainWindow()
   expect(current!.win.restore).toHaveBeenCalledOnce()
   expect(current!.win.show).toHaveBeenCalledOnce()
+  expect(current!.win.moveTop).toHaveBeenCalledOnce()
   expect(current!.win.focus).toHaveBeenCalledOnce()
   expect(current!.win.restore.mock.invocationCallOrder[0]).toBeLessThan(current!.win.show.mock.invocationCallOrder[0])
+  expect(current!.win.show.mock.invocationCallOrder[0]).toBeLessThan(current!.win.moveTop.mock.invocationCallOrder[0])
   expect(auxiliary.win.show).not.toHaveBeenCalled()
   expect(createWindow).not.toHaveBeenCalled()
+})
+
+it('已激活的窗口不重复抢焦点，只补 z 序', () => {
+  current!.win.isFocused.mockReturnValue(true)
+  lifecycle.restoreMainWindow()
+  expect(current!.win.moveTop).toHaveBeenCalledOnce()
+  expect(current!.win.focus).not.toHaveBeenCalled()
 })
 
 it('minimize保留主窗和副窗；主窗实际销毁时回收所有存活副窗', () => {
