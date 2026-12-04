@@ -359,7 +359,7 @@ function runWsl(bashCmd) {
   if (res.status !== 0) fail(`WSL 命令失败 (${res.status}): ${bashCmd}`)
 }
 
-function buildDebViaWsl({
+async function buildDebViaWsl({
   config,
   projectKey,
   projectConfig,
@@ -653,7 +653,7 @@ async function main() {
           })
           if (sizeSections) sizeReports.push(sizeSections)
         } else if (config.wsl.enabled) {
-          const sizeSections = buildDebViaWsl({
+          const sizeSections = await buildDebViaWsl({
             config,
             projectKey,
             projectConfig,
