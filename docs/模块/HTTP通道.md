@@ -27,6 +27,8 @@ HTTP:  消费者 ──POST /auth/exchange {ticket}──▶ 长期 token（v1.<
 ```
 
 - rootSecret 不出 Host 进程；重启 = 全部 token 失效；
+- 票据兑换按 Host 共享常量内存预算：初始60次，此后每秒补1次；超额在解析 body/消费票据前返回429与 `Retry-After`，
+  Origin/转发IP不参与计量，已有 token 的 RPC/WS 不受该预算影响。验收：`exchange-limit.test.ts` 验证真回环限流、合法票据保留和补额重试。
 - scope 三档 `readonly ⊂ write ⊂ admin`；自动标题配置读取为 readonly、修改为 admin，
   防止普通会话写票据改变全局辅助模型策略；会话搜索为 readonly，重建派生索引为 admin；`capability.issue` 归 admin
   （防任意传输门低档 token 自签提权）。
@@ -62,8 +64,8 @@ HTTP:  消费者 ──POST /auth/exchange {ticket}──▶ 长期 token（v1.<
 ## 边界
 
 - `EVENT_ACCESS` 显式分类全体协议事件；未知事件默认拒绝，桌面资源/MCP Apps/OAuth 私有事件对所有网络客户拒绝。
-  Guest 只收本主体会话事件，不收全局事件；无 Guest 约束的既有外部委托仍接收允许的全局/会话事件。
-  外部委托的工具级最小能力、兑换限流、OAuth 生命周期与 SecretBridge 并发治理仍见[修复计划](../计划/全项目架构审查与修复方案.md)。
+  Guest只收本主体会话事件；外部MCP受限委托只收运行开始/终态，方法严格等于注册工具清单。
+  外部主体同样参与签名代次、HTTP/WS撤销和配置降权；详见[对外MCP](对外MCP.md)。OAuth/凭据写序列见[MCP 座](MCP座.md#认证与交互边界)。
   暂无游标重放和 WS 心跳，消费者断线后仅对有权会话补拉快照。
 - Guest 主体与会话归属在进程内存，不跨 Host 重启；页面重载产生新主体，旧会话仍可由桌面 UI 管理。
 - main 经 `HostManager.getHttpPort()` / `issueCapability()` 为消费者接线；

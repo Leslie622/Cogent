@@ -25,6 +25,8 @@ const sdk = createGuestSdk({
   fetchImpl: fetch.bind(globalThis),
   WebSocketImpl: WebSocket
 })
+// sandbox preload 的 process exit 随文档上下文销毁触发，包含同进程的页面重载。
+process.once('exit', () => sdk.close())
 
 contextBridge.exposeInMainWorld('cogentHost', {
   /** 等凭证就绪；失败（HTTP 门未开等）reject 给页面呈现 */

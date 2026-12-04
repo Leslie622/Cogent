@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeIntegrity } from '../../src/node/runtime-toolchain'
+import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeIntegrity, verifyRuntimeIntegrityAsync } from '../../src/node/runtime-toolchain'
 
 const removalFailures = vi.hoisted(() => new Map<string, string>())
 vi.mock('node:fs', async (original) => {
@@ -23,6 +23,7 @@ const roots: string[] = []
 afterEach(() => {
   removalFailures.clear()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -69,6 +70,28 @@ function createBundledRuntime(lockId = 'a'.repeat(64), tamper?: (dir: string) =>
 }
 
 describe('RuntimeToolchainManager (bundled-only)', () => {
+  it('异步流式完整性与同步结果一致，同长篡改也拒绝', async () => {
+    const { toolchainDir } = createBundledRuntime()
+    expect((await verifyRuntimeIntegrityAsync(toolchainDir)).ok).toBe(true)
+    writeFileSync(join(toolchainDir, 'constraints.txt'), 'pypdf==7.2.1\n')
+    const result = await verifyRuntimeIntegrityAsync(toolchainDir)
+    expect(result.ok).toBe(false)
+    expect(result.errors).toContain('随包文件校验失败：constraints.txt')
+  })
+  it('平台/架构不冒用其他产品目标，macOS没有随包工具链时保持系统兜底', () => {
+    expect(currentToolchainTarget('win32', 'x64')).toBe('win-x64')
+    expect(currentToolchainTarget('win32', 'arm64')).toBe('win-arm64')
+    expect(currentToolchainTarget('linux', 'arm64')).toBe('linux-arm64')
+    expect(currentToolchainTarget('darwin', 'x64')).toBe('darwin-x64')
+    expect(currentToolchainTarget('darwin', 'arm64')).toBe('darwin-arm64')
+    const { storageRoot, runtimeDir } = createBundledRuntime()
+    const foreign = join(runtimeDir, 'toolchain', 'linux-x64')
+    mkdirSync(foreign, { recursive: true })
+    writeFileSync(join(foreign, 'runtime.json'), JSON.stringify({ version: 2, target: 'linux-x64', lockId: 'c'.repeat(64), nodeVersion: '22.23.5', nodePackages: {}, pythonPackages: {}, files: {} }))
+    const native = process
+    vi.stubGlobal('process', new Proxy(native, { get: (target, field): unknown => field === 'platform' ? 'darwin' : field === 'arch' ? 'x64' : Reflect.get(target, field, target) }))
+    expect(new RuntimeToolchainManager(storageRoot, runtimeDir).activeRoot).toBeUndefined()
+  })
   it('定位随包工具链并通过完整性校验', () => {
     const { storageRoot, runtimeDir, toolchainDir } = createBundledRuntime('a'.repeat(64))
     const manager = new RuntimeToolchainManager(storageRoot, runtimeDir)

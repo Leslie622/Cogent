@@ -13,6 +13,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { MAX_WAIT_MS } from './config'
 import { callHost, HostError, subscribeRun } from './host-client'
+import { EXTERNAL_MCP_TOOLS, PROTOCOL_VERSION } from '../../protocol'
 
 // ———— 纯函数位（单测锚点，不触 McpServer） ————
 
@@ -43,25 +44,7 @@ export interface ToolSpec {
 
 /** 注册清单（scope 过滤规则的纯函数位）：readonly 凭据 = 写组零注册 */
 export function toolSpecs(scope: 'readonly' | 'write' | null): ToolSpec[] {
-  const read = [
-    'cogent_status',
-    'cogent_projects_list',
-    'cogent_sessions_list',
-    'cogent_session_messages',
-    'cogent_models_list',
-    'cogent_inspect_entries'
-  ]
-  const write = [
-    'cogent_session_create',
-    'cogent_session_submit',
-    'cogent_session_abort',
-    'cogent_approval_respond',
-    'cogent_question_respond',
-    'cogent_plan_respond',
-    'cogent_session_set_permission',
-    'cogent_session_set_plan_mode'
-  ]
-  return [...read, ...(scope === 'write' ? write : [])].map((name) => ({ name, write: !read.includes(name) }))
+  return Object.entries(EXTERNAL_MCP_TOOLS).filter(([, spec]) => !spec.write || scope === 'write').map(([name, spec]) => ({ name, write: spec.write }))
 }
 
 // ———— schema 公共件 ————
@@ -116,7 +99,7 @@ export function createCogentMcpServer(scope: 'readonly' | 'write' | null): McpSe
       inputSchema: {},
       annotations: READ_ANNOTATIONS
     },
-    toolResult(() => callHost<{ service: string; protocolVersion: number }>('initialize', { client: 'cogent-mcp', protocolVersion: 3 }))
+    toolResult(() => callHost<{ service: string; protocolVersion: number }>('initialize', { client: 'cogent-mcp', protocolVersion: PROTOCOL_VERSION }))
   )
 
   server.registerTool(

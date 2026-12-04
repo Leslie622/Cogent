@@ -27,7 +27,7 @@ let stopping = false
 let persistenceFailure: unknown
 let persistenceLoop: Promise<void> | undefined
 let releaseTokenWrite: () => void = () => {}
-const tokenWriteGate = new Promise<void>(resolve => { releaseTokenWrite = resolve })
+let tokenWriteGate = new Promise<void>(resolve => { releaseTokenWrite = resolve })
 
 function json(response: ServerResponse, value: unknown, status = 200): void {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
@@ -227,4 +227,26 @@ describe('MCP OAuth 2.1 端到端', () => {
     expect(fixtureErrors).toEqual([])
     expect(persistenceFailure).toBeUndefined()
   }, 45_000)
+
+  it('退出期间仍接受同代stdio凭据保存确认，等登录收尾后再释放Host', async () => {
+    tokenWriteWaiting = false
+    tokenWriteGate = new Promise<void>(resolve => { releaseTokenWrite = resolve })
+    const started = await engine.send<{ loginId: string; authUrl: string }>('mcp.oauth.login', { name: 'protected' })
+    expect(started.error).toBeUndefined()
+    const login = started.result!
+    const authorization = await fetch(login.authUrl, { redirect: 'manual' })
+    const response = await fetch(authorization.headers.get('location')!)
+    expect(response.ok).toBe(true)
+    await vi.waitFor(() => expect(tokenWriteWaiting).toBe(true), { timeout: 10_000 })
+    const shutdown = engine.send('host.shutdown', {}, 10_000)
+    await vi.waitFor(async () => expect((await engine.send('session.list', {})).error?.message).toContain('正在退出'))
+    stopping = true
+    releaseTokenWrite()
+    expect((await shutdown).error).toBeUndefined()
+    await persistenceLoop
+    expect(persistenceFailure).toBeUndefined()
+    expect(engine.events.some(event => event.method === 'mcp.oauth.loginChanged' && event.params.loginId === login.loginId && event.params.state === 'authorized')).toBe(false)
+    expect(JSON.stringify([...vault.values()])).toContain(accessToken)
+    expect(fixtureErrors).toEqual([])
+  }, 20_000)
 })

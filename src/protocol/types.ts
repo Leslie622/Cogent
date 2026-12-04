@@ -16,13 +16,16 @@ import type { McpAppsEvents, McpAppsMethods, McpAppsBindDraftParams, McpAppsBind
  */
 import type {
   AttachmentMethods,
+  AttachmentRef,
   ChangeMethods,
   DefaultsMethods,
+  DirectoryRef,
   FileContext,
   FileInternalMethods,
   FileMethods,
   FileReference,
   FileViewHostMethods,
+  MessageSource,
   OutputMethods,
   SessionDefaults,
   SessionSearchMethods,
@@ -254,11 +257,11 @@ export interface SubmittedCommandRef {
 
 export interface ChatMessage {
   /** 来源与 UI key 分离；续写合并时区间一同平移。 */
-  sources?: import('../shared/session-search').MessageSource[]
+  sources?: MessageSource[]
   turnId?: string
   fileContext?: FileContext
-  attachments?: import('../shared/attachments').AttachmentRef[]
-  directories?: import('../shared/attachments').DirectoryRef[]
+  attachments?: AttachmentRef[]
+  directories?: DirectoryRef[]
   /** 本条用户消息显式携带的技能实体（仅呈现元数据，正文不含展开后的 SKILL.md） */
   skills?: SubmittedSkillRef[]
   /** 本条用户消息显式携带的内置 Prompt 命令实体 */
@@ -397,7 +400,7 @@ export interface AgentSubmitParams {
   attachmentIds?: string[]
   mcpResources?: McpResourceRef[]
   mcpPrompts?: McpPromptRef[]
-  directories?: import('../shared/attachments').DirectoryRef[]
+  directories?: DirectoryRef[]
   /** 随消息显式选中的技能实体名列表（按输入序，由 Host 活快照展开） */
   skills?: string[]
   /** 随消息显式选中的内置 Prompt 型命令实体 */
@@ -1140,10 +1143,10 @@ export interface InspectEntryDetail {
 export type TokenScope = 'readonly' | 'write' | 'admin'
 
 /** 仅受信宿主签发的页面主体；会话归属由 Host 记录，不接受页面自报会话清单。 */
-export interface CapabilityConstraints {
+export type CapabilityConstraints = {
   kind: 'guest'
   subjectId: string
-}
+} | { kind: 'external-mcp'; subjectId: string; allowWrites: boolean }
 
 /** capability.issue（决定 23 票据签发入口；stdio 血缘 = main 专用语义，HTTP 门需 admin） */
 export interface CapabilityIssueParams {

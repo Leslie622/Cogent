@@ -57,3 +57,21 @@ it('WASM 仅明确声明时允许且不放开 unsafe-eval', () => {
   expect(sandboxCsp(true)).toContain('wasm-unsafe-eval')
   expect(sandboxCsp(true)).not.toContain("'unsafe-eval'")
 })
+
+it('壳出口也拒绝octet-stream、缺MIME二进制和非法参数，入口资源不豁免', async () => {
+  let mimeType: string | undefined = 'application/octet-stream'
+  const sandbox = new McpAppsSandbox(({ uri }) => Promise.resolve({ contents: [{ uri, ...(mimeType !== undefined && { mimeType }), blob: 'AA==' }] }))
+  const url = sandbox.register({ instanceId: 'instance', generation: 1, sandboxId: 'abc123', windowId: 1, docGen: 1, token: 'token', serverName: 'office', resourceUri: 'ui://office/panel.html', html: 'initial', sessionId: 's', protocolVersion: '1', hostCapabilities: { experimental: {} } })
+  sandbox.install()
+  const handle = mock.handle.mock.calls[0][1] as (request: Request) => Promise<Response>
+  for (const value of ['application/octet-stream', undefined, 'text/css; charset=utf-8\r\nX-Test: injected']) {
+    mimeType = value
+    expect((await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/panel.html')))).status).toBe(415)
+  }
+  mimeType = 'application/wasm'
+  const wasm = await handle(new Request(url.replace('index.html', 'ui/app.wasm')))
+  expect(wasm.status).toBe(200)
+  expect(wasm.headers.get('Content-Type')).toBe('application/wasm')
+  expect(new Uint8Array(await wasm.arrayBuffer())).toEqual(new Uint8Array([0]))
+  sandbox.dispose()
+})

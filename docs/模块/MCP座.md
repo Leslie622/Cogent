@@ -66,7 +66,11 @@ McpRuntimeManager → 共享连接与实时目录 → 回合边界同步 pi 工�
   写入时 `safeStorage` 不可用或 Linux `basic_text` 后端均拒绝，不回退明文。
   OAuth 写回须等待 main 提交确认，同代 Host 的启动与状态交接有序执行；旧文件的 secret 表不再消费。
 - OAuth 复用 pi 的发现、PKCE、DCR、预注册客户端、刷新锁与 loopback 回调；
-  支持手动回调、取消和登出。CIMD 需要发行方公开客户端元数据文档并显式配置
+  支持手动回调、取消和登出。整次登录缺省5分钟，超时按失败反馈并关闭真实回调；同 key 新登录取消并等待旧准备/交互收尾。
+  保存/刷新/删除按 key 共用顺序，刷新内保存复用活事务；旧登录排队写入前重查身份，dispose 后确认不可复活缓存。
+  外部错误不回显 code/state/token/secret；取消与超时区分。Host 退出仍接收仅 stdio 的同代持久化确认，避免与 provider.settled 互等。
+  验收：真实 OAuth/凭据回归覆盖超时、并发登录、写删交错、失败重试与退出确认，见[架构可靠性](../测试用例/架构可靠性.md#网络授权与共享边界2026-12-04)。
+  CIMD 需要发行方公开客户端元数据文档并显式配置
   `COGENT_MCP_OAUTH_METADATA_BASE_URL`，缺失时报错，不能冒充其他产品身份。
 - MCP 工具仍经过 pi 工具管线和[审批](审批与权限.md)。已受信服务的 annotations
   参与只读/执行分类；`ask` 中只读 MCP 也询问，破坏性/未声明工具归执行档。

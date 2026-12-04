@@ -4,6 +4,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
+import { currentToolchainTarget } from '../../node/runtime-toolchain'
 
 export interface ToolchainLayout {
   ready: boolean
@@ -53,12 +54,13 @@ function ensureLinuxFontconfigFile(fontsDir: string, storageRoot: string): strin
 
 export function resolveToolchainLayout(runtimeDir: string | undefined, storageRoot?: string): ToolchainLayout {
   if (runtimeDir === undefined) return { ready: false, nodePackages: [] }
-  const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
+  const target = currentToolchainTarget()
   const root = process.env.COGENT_TOOLCHAIN_DIR ?? join(runtimeDir, 'toolchain', target)
   const file = join(root, 'runtime.json')
   if (!existsSync(file)) return { ready: false, runtimeDir, nodePackages: [] }
   const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
     version?: number
+    target?: string
     lockId: string
     nodeVersion?: string
     nodePackages: Record<string, string>
@@ -68,6 +70,7 @@ export function resolveToolchainLayout(runtimeDir: string | undefined, storageRo
   if ((manifest.version !== 2 && manifest.version !== 1) || !/^[a-f0-9]{64}$/.test(manifest.lockId)) {
     throw new Error('托管工具链清单损坏')
   }
+  if (manifest.target !== target) throw new Error('托管工具链平台与当前系统不符')
   const ext = process.platform === 'win32' ? '.exe' : ''
   const nodeBin = join(runtimeDir, target, 'bin', `node${ext}`)
   const binDir = join(root, 'bin')

@@ -61,6 +61,10 @@ export default tseslint.config(
   {
     files: ['src/protocol/**/*.ts'],
     rules: {
+      'no-restricted-syntax': ['error', {
+        selector: 'TSImportType[source.value=/^(?:electron(?:\\/|$)|@earendil-works\\/|.*(?:^|\\/)(?:shared|host|electron|renderer)(?:\\/|$))/]',
+        message: '协议内联 import() 类型同样受依赖边界约束，请从 protocol 领域契约导入。'
+      }],
       'no-restricted-imports': ['error', {
         patterns: [
           { group: ['electron', 'electron/*', '@earendil-works/*', '../shared', '../shared/*', '../host', '../host/*', '../electron', '../electron/*', '../renderer', '../renderer/*'], message: 'src/protocol 必须零运行时依赖且不得反向依赖 shared/host/electron/renderer。' }

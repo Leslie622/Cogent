@@ -10,6 +10,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { reserveInternalEndpoint } from '../../../node/endpoint-policy'
 import { readFile } from 'node:fs/promises'
 import type { OfficeRuntimeOwner } from '../office-runtime-owner'
 import type { OfficeJobResult } from '../office/engine'
@@ -37,6 +38,7 @@ export class FileLeaseBridge {
   private readonly grants = new Map<string, LeaseGrant>()
   private server?: Server
   private url?: string
+  private releaseEndpoint?: () => void
   private readonly references = new Map<string, number>()
   private readonly renders = new Map<string, { controller: AbortController; result: Promise<{ images: OfficeJobResult; text: OfficeJobResult }> }>()
   private readonly structures = new Map<string, { controller: AbortController; result: Promise<OfficeJobResult> }>()
@@ -61,6 +63,7 @@ export class FileLeaseBridge {
     const address = this.server.address()
     if (address === null || typeof address === 'string') throw new Error('FileLeaseBridge 端点未就绪')
     this.url = `http://127.0.0.1:${address.port}`
+    this.releaseEndpoint = reserveInternalEndpoint(address.port)
     return this.url
   }
 
@@ -202,5 +205,6 @@ export class FileLeaseBridge {
     const server = this.server
     this.server = undefined; this.url = undefined
     if (server !== undefined) await new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()) })
+    this.releaseEndpoint?.(); this.releaseEndpoint = undefined
   }
 }

@@ -87,6 +87,15 @@ renderer 广播或通用事件日志。启动交接按 Host 代次核验，排�
 同 key 刷新串行锁防止重复消耗旋转 token。授权身份按服务器名、规范 URL 和作用域隔离，
 仅存在 access/refresh token 才投影 `oauthAuthorized`；注册元数据与静态 header 不算已授权。
 
+2026-12 并发补修：此前只有 withRefreshLock 排序，直接save与remove可反序确认；现在保存/刷新/删除共用key事务，
+AsyncLocalStorage仅让刷新内部的save复用本次活事务，避免SDK等待自己；候选先复制，实际写入前核登录身份，确认后才发布。
+登录done覆盖准备和浏览器两段，先登记再await；5分钟总期限中止等待并关闭回调，外部错误只投影固定诊断。
+退出仍允许stdio持久化确认通过，防止清理等待旋转token、确认却被停止状态拒绝。
+本轮实读已安装 pi-mcp 1.5.2 `dist/oauth/sign-in.js:26–78`（刷新锁与取消）、`auth-provider.js:30–45`（刷新内save），
+deepseek-harness `841f76d3c` `packages/mcp/mcp-client/src/oauth.ts:161–181`（安全错误/总期限）、
+`oauth-credentials.ts:129–143`（锁内重查取消），ZCode `a4b444514` `packages/services/src/oauth/oauthService.ts:833–853`（代次与总期限）。
+pi当前checkout仍是`74dcca7d414`且不含稀疏的MCP包，不能把安装包出处冒充钉板`b4afdddf4`源码实读；继续使用官方公开API。
+
 静态 env、认证 header、`oauth.clientSecret` 和 URL 按原定义校验保存，不自动生成 UUID 键
 或改写配置，也不依赖 main 保存静态凭据。环境变量及项目路径在连接时单遍展开，宿主敏感
 env 仍默认清洗；不再提供手动密钥管理或 `${secret:KEY}` 语法。旧引用明确报错并提示改为

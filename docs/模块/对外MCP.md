@@ -40,8 +40,12 @@ Host 启动（main/index.ts start 后）
   → 退出：host.stop 后删除该文件（best-effort；崩溃/强退不保证，token 本就随 Host 生死）
 ```
 
-- `externalMcp` 在 `settings.json` 中手动编辑。重启桌面应用后读取新的开关和写权限，
-  关闭时删除遗留凭据文件，已签发 token 随上一代 Host 退出而失效。
+- `externalMcp` 在 `settings.json` 中手动编辑。main 每秒观察此配置的变化，按同一Host顺序刷新；
+  先撤销 `external-mcp` 主体，再按新档签票，关闭只撤销和删文件。旧票据、复制出的token和已有WS同时失效。
+  异步兑换完成前重核Host代次及当前配置，不能在关闭后重新发布旧权限。
+- main 只签发 `{kind:'external-mcp',subjectId,allowWrites}` 受限主体。Host按 `protocol/external-mcp.ts`
+  的14项工具清单校验HTTP/WS，工具注册复用同表；令牌不能访问项目修改、删除、配置/凭据管理或再签票。
+  WS仅开放运行开始/终态以等待本次run；显式写委托保留工具面本身已有的提权和人工裁决能力。
 - exchange 不应答时 5s 中止且不写文件；回归见 `tests/electron/main/host/mcp-access.test.ts`（真实回环服务：成功、超时、关闭态与退出态清理）。
 - MCP 工具集在入口进程启动时按凭据档位注册。变更档位后重新连接 MCP 入口以刷新工具清单。
 - 凭据缺失、JSON 损坏或顶层形状非法时，入口仍可初始化和列出只读工具，实际调用返回凭据不可用的提示。

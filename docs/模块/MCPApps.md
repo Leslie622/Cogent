@@ -32,6 +32,8 @@
   每实例随机 128 位标识；CSP 缺省无网络，仅接受资源明确声明的 HTTPS origin。
 - 初始 UI 必须为 `text/html;profile=mcp-app`；HTML 16 MiB、其他资源与工具结果 8 MiB，实例资源缓存 32 MiB。
   资源由当前服务 `resources/read` 获取，按 MIME 与大小校验，不读取任意本地路径。
+  Host 与壳均拒绝 `application/octet-stream`、未标 MIME 的二进制和非法参数/控制字符，壳不豁免入口；
+  无 MIME 的文本仅按 text/plain 交付。WASM 必须声明 application/wasm，执行仍由 allowWasm/CSP 控制。验收：`mcp-app-mime.test.ts` 与壳协议回归。
   内层 CSP/base 先写入可信 head，不在外部 HTML 中寻找插入点；入口不开放通配 CORS，资源仅向 opaque origin 放行。
   沙箱协议的 `/app.html` 以 `text/plain`+nosniff 交付，只有代理壳 `fetch().text()` 后注入 CSP 再以 srcdoc 装载，直接导航不能当 HTML 执行；
   `/resource?uri=` 与 `/ui/<path>` 都必须落回本实例的 `ui://<resourceHost>/…`，协议相对写法、file:/http: 与其他 host 一律 400（`tests/electron/sandbox-protocol.test.ts`）。

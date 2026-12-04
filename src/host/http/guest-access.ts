@@ -1,6 +1,7 @@
 /** 网络页面的会话能力：归属只由 Host 创建成功后登记；方法、查询与事件共享同一判定。 */
 import type { ProtocolEvents, RpcEvent, RpcRequest, RpcResponse, SearchPage, SessionSummary } from '../../protocol'
 import type { AuthorizationPrincipal } from './auth'
+import { externalMcpAllows } from '../../protocol'
 
 type EventAccess = 'session' | 'summary' | 'global' | 'desktop'
 /** 未登记事件默认不出网络；桌面资源和宿主凭据事件不能因 scope 较高而外泄。 */
@@ -64,6 +65,7 @@ export class GuestSessionAccess {
 
   /** 返回收窄后的帧；禁止页面把已有会话、默认权限或项目路径当成自己的能力。 */
   prepare(principal: AuthorizationPrincipal, request: RpcRequest): RpcRequest | string {
+    if (principal.delegation !== undefined) return externalMcpAllows(request.method, principal.delegation.allowWrites) ? request : '此方法不属于对外MCP工具委托'
     if (principal.guest === undefined) return request
     const params = request.params
     if (params === null || (params !== undefined && (typeof params !== 'object' || Array.isArray(params)))) return 'Guest 请求参数必须为对象'
@@ -102,6 +104,7 @@ export class GuestSessionAccess {
   allowsEvent(principal: AuthorizationPrincipal, frame: RpcEvent): boolean {
     const rule = EVENT_ACCESS[frame.method]
     if (rule === undefined || rule === 'desktop') return false
+    if (principal.delegation !== undefined) return frame.method === 'run.started' || frame.method === 'run.completed' || frame.method === 'run.failed'
     if (principal.guest === undefined) return true
     if (rule === 'global') return false
     const sessionId = rule === 'summary' ? (frame.params as { summary: SessionSummary }).summary.id : (frame.params as { sessionId: string }).sessionId

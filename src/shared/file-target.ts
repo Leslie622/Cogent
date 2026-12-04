@@ -48,16 +48,16 @@ export function parseFileTarget(raw: string): FileTarget | undefined {
   } catch {
     return undefined
   }
-  if (path === '' || /[\u0000-\u001f\u007f]/.test(path)) return undefined
+  if (path === '' || /[\u0000-\u001f\u007f]/.test(path) || /^\s/.test(path) || /^(?:\/\/|\\\\)/.test(path)) return undefined
   // 协议必须在解码前后都分类，编码的 javascript: 不能成为普通文件名。
   if (
     /^[a-z][\w+.-]*:/i.test(path) &&
     !/^[a-z]:[\\/]/i.test(path) &&
-    !/^file:\/\//i.test(path) &&
-    !/%3a\d+(?:%3a\d+)?$/i.test(destination)
+    !/^file:\/\//i.test(path)
   )
     return undefined
   if (/^(?:javascript|data|vbscript|blob|streamdown|https?|mailto):/i.test(path)) return undefined
+  if (/^file:\/\//i.test(path) && (!/^file:\/\/(?:\/|localhost\/)/i.test(path) || /^file:\/\/\/{2,}/i.test(path))) return undefined
   return {
     path,
     ...(location !== undefined && { location }),

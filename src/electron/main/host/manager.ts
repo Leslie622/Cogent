@@ -79,6 +79,8 @@ export interface HostOptions {
   libreofficeKitRoot?: string
   /** stdout 单帧字节上限（缺省 64 MiB）；测试用小值触发超限处置。 */
   maxFrameBytes?: number
+  /** 完整工具链首启需要哈希大量离线资产；main显式给更长预算，裸Host保持60秒。 */
+  handshakeTimeoutMs?: number
 }
 
 export class HostManager {
@@ -242,8 +244,8 @@ export class HostManager {
         ...(snapshot ? { credentials: snapshot } : {}),
         ...(mcpSnapshot !== undefined && { mcpOAuthStates: mcpSnapshot.oauthStates })
       }),
-      HANDSHAKE_TIMEOUT_MS,
-      () => `引擎握手超时（${HANDSHAKE_TIMEOUT_MS}ms）；最后阶段：${startupStage}`
+      this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS,
+      () => `引擎握手超时（${this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS}ms）；最后阶段：${startupStage}`
     )
     this.initialized = handshake
     // 握手失败（超时/进程秒退/发回错误帧）必须收尾：杀子进程 + 拒绝在途请求 +

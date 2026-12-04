@@ -10,6 +10,7 @@
  * - 15 秒超时与 20 页游标上限防无限分页挂起。
  */
 import type { DiscoveredModel, ModelsDiscoverParams, ThinkingLevelMap, ThinkingLevelWithOff } from '../../protocol'
+import { assertEndpointUrl, fetchModelEndpoint } from '../../node/endpoint-policy'
 
 const DISCOVERY_TIMEOUT_MS = 15_000
 const MAX_PAGES = 20
@@ -36,6 +37,7 @@ function parseEndpointUrl(raw: string): URL {
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
     throw new Error('Base URL 必须是 HTTP(S) 地址，不能包含凭据、查询参数或片段')
   }
+  assertEndpointUrl(url)
   return url
 }
 
@@ -116,7 +118,7 @@ function parseDiscoveredEntry(raw: unknown): DiscoveredModel | undefined {
 export async function discoverEndpointModels(
   params: ModelsDiscoverParams,
   resolveStoredCredential: (providerId: string) => StoredDiscoveryCredential | undefined,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = fetchModelEndpoint,
   timeoutMs = DISCOVERY_TIMEOUT_MS
 ): Promise<{ models: DiscoveredModel[] }> {
   const url = parseEndpointUrl(params.baseUrl)

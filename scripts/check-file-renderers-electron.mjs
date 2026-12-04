@@ -138,6 +138,17 @@ async function driver(config) {
   }
   let win, stage = '启动', passed = false, failure
   const evaluate = (fn, ...args) => win.webContents.executeJavaScript('(' + fn.toString() + ')(' + args.map(value => JSON.stringify(value)).join(',') + ')', true)
+  // 主renderer不能穿透opaque Office iframe；仅测试驱动通过Electron Main定位实际frame。
+  const officeEvaluateFor = async (name, fn, ...args) => {
+    const frameName = await evaluate(name => document.querySelector(`iframe[title="${name}"]`)?.name, name)
+    const frame = win.webContents.mainFrame.frames.find(frame => frame.name === frameName)
+    if (!frame) return null
+    return frame.executeJavaScript('(' + fn.toString() + ')(' + args.map(value => JSON.stringify(value === panel ? ':root' : value)).join(',') + ')', true)
+  }
+  const officeEvaluate = async (fn, ...args) => {
+    const name = await evaluate(panel => document.querySelector(panel + ' iframe[sandbox="allow-scripts"]')?.title, panel)
+    return officeEvaluateFor(name, fn, ...args)
+  }
   const wait = async (condition, label) => {
     const deadline = Date.now() + 30000
     while (Date.now() < deadline) {
@@ -150,25 +161,38 @@ async function driver(config) {
     throw new Error('超时：' + label)
   }
   const settle = () => evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  const click = async selector => {
+  const click = async (selector, target = evaluate) => {
     // 启动遮罩淡出期间整棵应用树仍 inert（StartupOverlay），可点击须同时等到 inert 解除，否则 elementFromPoint 命中 inert 根。
-    await wait(() => evaluate(selector => { const el = document.querySelector(selector); return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.closest('[inert]') === null && el.getBoundingClientRect().width > 0 }, selector), '控件可点击 ' + selector)
-    const point = await evaluate(selector => {
+    const query = target === officeEvaluate ? selector.replaceAll(panel, ':root') : selector
+    await wait(() => target(selector => { const el = document.querySelector(selector); return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.closest('[inert]') === null && el.getBoundingClientRect().width > 0 }, query), '控件可点击 ' + selector)
+    const point = await target(selector => {
       const el = document.querySelector(selector); el.scrollIntoView({ block: 'center', inline: 'nearest' })
       const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2), hit = document.elementFromPoint(x, y)
       if (hit !== el && !el.contains(hit)) throw new Error('点击被遮挡：' + selector)
       return { x, y }
-    }, selector)
-    win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
-    win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
-    win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+    }, query)
+    if (target === officeEvaluate) {
+      const offset = await evaluate(panel => { const r = document.querySelector(panel + ' iframe').getBoundingClientRect(); return { x: r.left, y: r.top } }, panel)
+      point.x += Math.round(offset.x); point.y += Math.round(offset.y)
+    }
+    if (target === officeEvaluate) {
+      // CDP把指针路由至Chromium的跨站frame；sendInputEvent在隐藏探针中可能仅送达主frame。
+      await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+      await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
+      await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
+    } else {
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+      win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
+      win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+    }
     await settle()
   }
-  const clickText = async (text, selector = '[data-workspace] button') => {
-    await wait(() => evaluate((text, selector) => [...document.querySelectorAll(selector)].some(el => el.textContent.trim() === text), text, selector), '显示入口 ' + text)
-    await evaluate((text, selector) => { document.querySelector('[data-renderer-target]')?.removeAttribute('data-renderer-target'); [...document.querySelectorAll(selector)].find(el => el.textContent.trim() === text).setAttribute('data-renderer-target', '') }, text, selector)
-    await click('[data-renderer-target]')
-    await evaluate(() => document.querySelector('[data-renderer-target]')?.removeAttribute('data-renderer-target'))
+  const clickText = async (text, selector = '[data-workspace] button', target = evaluate) => {
+    if (target === officeEvaluate) selector = selector.replaceAll(panel, ':root')
+    await wait(() => target((text, selector) => [...document.querySelectorAll(selector)].some(el => el.textContent.trim() === text), text, selector), '显示入口 ' + text)
+    await target((text, selector) => { document.querySelector('[data-renderer-target]')?.removeAttribute('data-renderer-target'); [...document.querySelectorAll(selector)].find(el => el.textContent.trim() === text).setAttribute('data-renderer-target', '') }, text, selector)
+    await click('[data-renderer-target]', target)
+    await target(() => document.querySelector('[data-renderer-target]')?.removeAttribute('data-renderer-target'))
   }
   const type = async (selector, value) => {
     await click(selector)
@@ -210,7 +234,7 @@ async function driver(config) {
     await click('[data-slot=dialog-content] [data-slot=dialog-close]')
     await wait(() => evaluate(() => !document.querySelector('[data-slot=dialog-content]') && document.querySelector('[data-workspace]')?.inert === false), '设置返回真实工作区')
   }
-  const canvasPixels = selector => evaluate(selector => [...document.querySelectorAll(selector)].filter(canvas => canvas.width > 0 && canvas.height > 0).map(canvas => {
+  const canvasPixels = selector => (selector.includes('data-pptx') ? officeEvaluate : evaluate)(selector => [...document.querySelectorAll(selector)].filter(canvas => canvas.width > 0 && canvas.height > 0).map(canvas => {
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
     let nonwhite = 0, blue = 0, amber = 0, red = 0
     for (let i = 0; i < data.length; i += 16) {
@@ -221,7 +245,7 @@ async function driver(config) {
       if (a > 100 && r > g + 50 && r > b + 50) red++
     }
     return { width: canvas.width, height: canvas.height, nonwhite, blue, amber, red }
-  }), selector)
+  }), selector.includes('data-pptx') ? selector.replaceAll(panel, ':root') : selector)
   try {
     await import(config.main)
     win = await created; win.setSize(1500, 1000); win.show()
@@ -248,22 +272,24 @@ async function driver(config) {
 
     stage = 'DOCX分页与版式'
     await openFile('visual.docx')
-    await wait(() => evaluate(panel => {
+    await wait(() => officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-docx-document]')
       // 正文与文档样式都在 open Shadow DOM 内；宿主光 DOM 不得出现任何文档 <style>。
       return !!root?.shadowRoot && root.shadowRoot.querySelectorAll('section').length === 2 && [...root.shadowRoot.querySelectorAll('img')].every(image => image.naturalWidth > 0) && root.querySelectorAll('style').length === 0
     }, panel), 'DOCX真实生成双section页面且包内图片完成解码')
-    measurements.docx = await evaluate(panel => {
+    measurements.docx = await officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-docx-document]').shadowRoot, pages = [...root.querySelectorAll('section')]
       return { pages: pages.map(page => ({ padding: page.style.paddingLeft, width: page.style.width, height: page.style.minHeight, rect: { width: page.getBoundingClientRect().width, height: page.getBoundingClientRect().height } })), headers: root.querySelectorAll('header').length, footers: root.querySelectorAll('footer').length, tables: root.querySelectorAll('table').length, images: root.querySelectorAll('img').length, text: root.textContent }
     }, panel)
     if (measurements.docx.pages[0].padding !== '36pt' || measurements.docx.pages[1].padding !== '72pt' || measurements.docx.headers !== 2 || measurements.docx.footers !== 2 || measurements.docx.tables !== 2 || measurements.docx.images !== 2 || !measurements.docx.text.includes('North')) throw new Error('DOCX分页/页边距/非文本内容不完整')
     checks.push('DOCX保留两节不同pgMar、页眉页脚、表格和图片，非文字提取页')
     await snapshot('docx-section-a-light')
-    await clickText('下一页', panel + ' [data-visual-docx] button')
-    await wait(() => evaluate(panel => document.querySelector(panel + ' [aria-label=文档页码]')?.textContent.includes('2 / 2'), panel), 'DOCX页导航进入第二节')
+    await clickText('下一页', panel + ' [data-visual-docx] button', officeEvaluate)
+    await wait(() => officeEvaluate(panel => document.querySelector(panel + ' [aria-label=文档页码]')?.textContent.includes('2 / 2'), panel), 'DOCX页导航进入第二节')
     await snapshot('docx-section-b-light')
-    const docxId = await evaluate(panel => document.querySelector(panel + ' [data-docx-document]').dataset.docxDocument, panel)
+    const docxId = await officeEvaluate(panel => document.querySelector(panel + ' [data-docx-document]').dataset.docxDocument, panel)
+    if (!await officeEvaluate(() => { try { return !parent.document } catch { return typeof require === 'undefined' && typeof window.cogent === 'undefined' } })) throw new Error('Office未隔离主窗DOM或preload')
+    checks.push('Office实际opaque文档无Node/preload且无法读取父DOM')
 
     stage = 'XLSX网格、样式与图形'
     await openFile('visual.xlsx')
@@ -285,7 +311,7 @@ async function driver(config) {
     await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel), '真实点击切换Notes工作表')
     await snapshot('xlsx-notes-light')
     await clickText('visual.docx', '[aria-label=工作区标签页] [role=tab]')
-    if (await evaluate(panel => document.querySelector(panel + ' [data-docx-document]')?.dataset.docxDocument, panel) !== docxId) throw new Error('切换文件重新排版了DOCX')
+    if (await officeEvaluate(panel => document.querySelector(panel + ' [data-docx-document]')?.dataset.docxDocument, panel) !== docxId) throw new Error('切换文件重新排版了DOCX')
     await clickText('visual.xlsx', '[aria-label=工作区标签页] [role=tab]')
     if (!await evaluate(panel => [...document.querySelectorAll(panel + ' [aria-label=工作表] [role=tab]')].some(tab => tab.textContent === 'Notes' && tab.getAttribute('aria-selected') === 'true'), panel)) throw new Error('工作簿切换丢失当前工作表')
     checks.push('文件切换保留DOCX生成根和XLSX当前工作表')
@@ -298,20 +324,20 @@ async function driver(config) {
 
     stage = 'PPTX真实幻灯片'
     await openFile('visual.pptx')
-    await wait(() => evaluate(panel => {
+    await wait(() => officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-pptx-ready=true]')
       return !!root && root.textContent.includes('PPTX Visual Renderer') && root.querySelector('[data-pptx-surface] img')?.naturalWidth > 0 && root.querySelector('[data-pptx-surface] [_echarts_instance_] canvas')?.width > 0
     }, panel), 'PPTX文字、图片与原生ECharts图表实际完成绘制')
     await wait(async () => (await canvasPixels(panel + ' [data-pptx-surface] canvas')).some(sample => sample.nonwhite > 100), 'PPTX图表Canvas有实际绘制像素')
-    measurements.pptx = { pixels: await canvasPixels(panel + ' [data-pptx-surface] canvas'), shapes: await evaluate(panel => document.querySelectorAll(panel + ' [data-pptx-surface] svg path').length, panel) }
+    measurements.pptx = { pixels: await canvasPixels(panel + ' [data-pptx-surface] canvas'), shapes: await officeEvaluate(panel => document.querySelectorAll(panel + ' [data-pptx-surface] svg path').length, panel) }
     if (!measurements.pptx.pixels.some(sample => sample.nonwhite > 100) || measurements.pptx.shapes === 0) throw new Error('PPTX图表/矢量形状没有真实绘制')
-    const external = await evaluate(panel => ({ remote: document.querySelectorAll(panel + ' [data-pptx-surface] img[src^="http"], ' + panel + ' [data-pptx-surface] image[href^="http"]').length, placeholder: [...document.querySelectorAll(panel + ' [data-pptx-surface] div')].filter(el => el.textContent.trim() === 'Image not found').length }), panel)
+    const external = await officeEvaluate(panel => ({ remote: document.querySelectorAll(panel + ' [data-pptx-surface] img[src^="http"], ' + panel + ' [data-pptx-surface] image[href^="http"]').length, placeholder: [...document.querySelectorAll(panel + ' [data-pptx-surface] div')].filter(el => el.textContent.trim() === 'Image not found').length }), panel)
     // 库在离屏测量与正式页各渲染一次，占位数量只要求至少一处；关键是没有任何 http(s) 媒体 src 与对外请求。
     if (external.remote !== 0 || external.placeholder < 1 || externalRequests.length > 0) throw new Error('PPTX外链媒体未被占位替换或发起请求：' + JSON.stringify({ ...external, externalRequests }))
     checks.push('PPTX TargetMode=External 图片以占位呈现，不挂外链也不发起请求')
     await snapshot('pptx-slide-one-light')
-    await click(panel + ' [aria-label=下一张幻灯片]')
-    await wait(() => evaluate(panel => document.querySelector(panel + ' [data-pptx-ready=true]')?.textContent.includes('Timeline') && document.querySelector(panel + ' [data-pptx-slide]')?.dataset.pptxPage === '2', panel), 'PPTX页导航进入原始第二张幻灯片')
+    await click(panel + ' [aria-label=下一张幻灯片]', officeEvaluate)
+    await wait(() => officeEvaluate(panel => document.querySelector(panel + ' [data-pptx-ready=true]')?.textContent.includes('Timeline') && document.querySelector(panel + ' [data-pptx-slide]')?.dataset.pptxPage === '2', panel), 'PPTX页导航进入原始第二张幻灯片')
     await snapshot('pptx-slide-two-light')
 
     stage = 'PDF Canvas与可选择文字层'
@@ -346,7 +372,7 @@ async function driver(config) {
     await click(panel + ' [data-pdf-toolbar] [aria-label=下一页]')
     await wait(() => evaluate(panel => document.querySelector(panel + ' .react-pdf__Page__textContent')?.textContent.includes('Method') && document.querySelector(panel + ' [aria-label=PDF页码]')?.value === '2', panel), 'PDF切换实际第二页Canvas与文字层')
     await snapshot('pdf-page-two')
-    if (!await evaluate(() => [...document.querySelectorAll('[data-pptx-surface]')].every(surface => surface.childElementCount === 0))) throw new Error('隐藏PPTX仍保留活动页面绘制')
+    if (!await officeEvaluateFor('visual.pptx', () => [...document.querySelectorAll('[data-pptx-surface]')].every(surface => surface.childElementCount === 0))) throw new Error('隐藏PPTX仍保留活动页面绘制')
     checks.push('隐藏PPTX释放绘制handle与活动页面')
 
     stage = 'Markdown数学与Mermaid'
@@ -394,6 +420,7 @@ async function driver(config) {
     if (win && !win.isDestroyed()) {
       await snapshot('failure').catch(() => {})
       measurements.failureDom = await evaluate(() => ({ text: document.body.innerText.slice(-14000), alerts: [...document.querySelectorAll('[role=alert]')].map(el => el.textContent) })).catch(() => null)
+      measurements.failureOffice = await officeEvaluate(() => ({ text: document.body.innerText.slice(0, 1000), rootHeight: document.getElementById('root').clientHeight, scroll: [...document.querySelectorAll('.overflow-auto')].map(el => ({ top: el.scrollTop, height: el.clientHeight, total: el.scrollHeight })) })).catch(() => null)
     }
   } finally {
     for (const metric of app.getAppMetrics()) owned.add(metric.pid)

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PptxFiles, PresentationData, SlideData, SlideHandle, SlideRendererOptions, ZipParseLimits } from '@aiden0z/pptx-renderer'
-import PptxPreview from '@/features/home/files/visual/PptxPreview'
+import PptxPreview from '@/features/home/files/visual/PptxSurface'
 import { openPptxPresentation } from '@/features/home/files/visual/pptx-engine'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'

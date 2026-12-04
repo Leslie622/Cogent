@@ -127,11 +127,14 @@ export const MCP_APP_IMAGE_MAX_PIXELS = 40_000_000
 export const MCP_APP_RESOURCE_MAX_BYTES = 8 * 1024 * 1024
 export const MCP_APP_HTML_MAX_BYTES = 16 * 1024 * 1024
 
-/** 宿主策略：资源 MIME 白名单 —— 拒绝可执行类型与无 MIME blob；文本类只允许声明过的类型（Host 与壳共用） */
-const RESOURCE_MIME_ALLOWLIST = /^(?:text\/(?:plain|html|markdown|css|csv|javascript|xml)|application\/(?:json|javascript|pdf|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet)|octet-stream)|image\/(?:png|jpeg|gif|webp|svg\+xml)|font\/[a-z0-9.-]+|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/i
+/** 资源类型与参数白名单（Host/壳共用）；拒未知二进制，脚本/WASM执行另受沙箱CSP约束。 */
+const RESOURCE_MIME_ALLOWLIST = /^(?:text\/(?:plain|html|markdown|css|csv|javascript|xml)|application\/(?:json|javascript|pdf|wasm|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))|image\/(?:png|jpeg|gif|webp|svg\+xml)|font\/[a-z0-9.-]+|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/i
+const MIME_PARAMETERS = /^(?:\s*;\s*[a-z0-9!#$%&'*+.^_`|~-]+\s*=\s*(?:[a-z0-9!#$%&'*+.^_`|~-]+|"(?:[^"\\]|\\[\x20-\x7e])*"))*\s*$/i
 export function isAllowedMcpAppMimeType(mimeType: string): boolean {
-  const [essence] = mimeType.split(';').map((part) => part.trim())
-  return RESOURCE_MIME_ALLOWLIST.test(essence) || mimeType === 'text/html;profile=mcp-app'
+  if (mimeType.length > 512 || /[^\x20-\x7e]/.test(mimeType)) return false
+  const semicolon = mimeType.indexOf(';')
+  const essence = (semicolon < 0 ? mimeType : mimeType.slice(0, semicolon)).trim()
+  return RESOURCE_MIME_ALLOWLIST.test(essence) && (semicolon < 0 || MIME_PARAMETERS.test(mimeType.slice(semicolon)))
 }
 
 export interface McpAppsEvents {

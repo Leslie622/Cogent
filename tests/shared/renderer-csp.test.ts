@@ -8,6 +8,15 @@ import { collectInlineScripts, contentSecurityPolicy, cspMetaTag, rendererCsp } 
 const indexHtml = readFileSync(resolve('src/renderer/index.html'), 'utf8')
 
 describe('主窗口内容安全策略', () => {
+  it('Office独立入口拒绝所有远程和本机文件，不能继承主窗loopback或frame权限', () => {
+    const build = rendererCsp().transformIndexHtml as unknown as { handler(html: string, context: Record<string, unknown>): string }
+    const html = build.handler(readFileSync(resolve('src/renderer/office-preview.html'), 'utf8'), { filename: '/renderer/office-preview.html', bundle: {} })
+    expect(html).toContain("default-src 'none'")
+    expect(html).toContain("script-src cogent-document: 'wasm-unsafe-eval'")
+    expect(html).toContain("frame-src 'none'")
+    expect(html).toContain("form-action 'none'")
+    expect(html).not.toMatch(/https?:|file:|unsafe-inline.*script-src/)
+  })
   it('只收集无 src 的内联脚本，原文与文件一致且按解析器口径归一换行', () => {
     const scripts = collectInlineScripts(indexHtml)
     expect(scripts).toHaveLength(2)
@@ -26,7 +35,7 @@ describe('主窗口内容安全策略', () => {
     expect(policy).toContain('frame-src cogent-sandbox:')
     expect(policy).toContain("worker-src 'self' blob:")
     expect(policy).toContain("connect-src 'self' data: blob: http://127.0.0.1:* cogent-sound:")
-    expect(policy).not.toMatch(/https?:\/\/(?!127\.0\.0\.1:\*)/)
+    expect(policy).not.toMatch(/https?:\/\/(?!(?:127\.0\.0\.1|localhost):\*)/)
     expect(policy).not.toMatch(/\b(?:https|ws|wss|file):(?:\/\/|\*)/)
   })
 
@@ -36,7 +45,7 @@ describe('主窗口内容安全策略', () => {
     expect(policy).toContain('connect-src')
     expect(policy).toContain('ws:')
     expect(policy).not.toContain('sha256-')
-    expect(policy).not.toMatch(/https?:\/\/(?!127\.0\.0\.1:\*)/)
+    expect(policy).not.toMatch(/https?:\/\/(?!(?:127\.0\.0\.1|localhost):\*)/)
   })
 
   it('meta 写在 <head> 最前并转义引号；缺少 <head> 时构建失败而不是静默跳过', () => {

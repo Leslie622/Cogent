@@ -4,6 +4,8 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 
@@ -24,7 +26,8 @@ const manifestSchema = z.object({
 
 export type ToolchainManifest = z.infer<typeof manifestSchema>
 
-export const currentToolchainTarget = (): string => (process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`)
+/** 未分发的平台保留自己的名字以自然缺省，不能把 macOS/其他架构指向 Linux 或 win-x64。 */
+export const currentToolchainTarget = (platform: NodeJS.Platform = process.platform, arch: string = process.arch): string => `${platform === 'win32' ? 'win' : platform}-${arch}`
 
 function safeName(name: string): boolean {
   return name.length > 0 && !/[\\:\x00-\x1f<>"|?*]/.test(name) && !name.startsWith('/') &&
@@ -56,6 +59,28 @@ export function verifyRuntimeIntegrity(root: string): { ok: boolean; manifest: T
       errors.push(`随包文件校验失败：${name}`)
     }
   }
+  return { ok: errors.length === 0, manifest, errors }
+}
+
+/** 启动在Host异步核验：固定并发、流式哈希，不在Electron UI线程读450MB或按mtime缓存信任。 */
+export async function verifyRuntimeIntegrityAsync(root: string): Promise<{ ok: boolean; manifest: ToolchainManifest; errors: string[] }> {
+  const manifest = readRuntimeManifest(root), errors: string[] = []
+  if (manifest.target !== currentToolchainTarget()) errors.push('随包工具链平台与当前系统不符')
+  const entries = Object.entries(manifest.files)
+  if (entries.length === 0) errors.push('随包工具链清单没有文件')
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(16, entries.length) }, async () => {
+    while (next < entries.length) {
+      const [name, expected] = entries[next++]
+      try {
+        const file = join(root, name), info = await stat(file)
+        if (!info.isFile() || info.size !== expected.bytes) { errors.push(`随包文件大小/类型不符：${name}`); continue }
+        const digest = createHash('sha256')
+        for await (const chunk of createReadStream(file)) digest.update(chunk as Buffer)
+        if (digest.digest('hex') !== expected.sha256) errors.push(`随包文件校验失败：${name}`)
+      } catch { errors.push(`缺少或无法读取随包文件：${name}`) }
+    }
+  }))
   return { ok: errors.length === 0, manifest, errors }
 }
 

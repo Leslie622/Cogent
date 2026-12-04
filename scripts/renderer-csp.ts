@@ -39,7 +39,7 @@ export function contentSecurityPolicy({ inlineScripts, dev = false }: ContentSec
     "font-src 'self' data: blob:",
     "media-src 'self' data: blob: http://127.0.0.1:* cogent-sound:",
     "worker-src 'self' blob:",
-    "frame-src cogent-sandbox:",
+    `frame-src cogent-sandbox: cogent-document:${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
     "object-src 'none'",
     "base-uri 'self'"
   )
@@ -57,6 +57,13 @@ export function rendererCsp(): Plugin {
       order: 'post',
       handler(html, context) {
         const dev = context.bundle === undefined
+        if (context.filename?.endsWith('office-preview.html')) {
+          const code = dev ? 'http://localhost:* http://127.0.0.1:*' : 'cogent-document:'
+          const policy = `default-src 'none'; script-src ${code} 'wasm-unsafe-eval'${dev ? " 'unsafe-inline'" : ''}; style-src ${code} 'unsafe-inline'; img-src data: blob:; font-src ${code} data: blob:; media-src data: blob:; connect-src ${code} data: blob:${dev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}; worker-src ${code} blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`
+          if (!/<head[^>]*>/i.test(html)) throw new Error('Office入口缺少<head>，无法写入CSP')
+          const meta = cspMetaTag(policy)
+          return /<meta[^>]*charset\s*=/i.test(html) ? html.replace(/<meta[^>]*charset\s*=[^>]*>/i, tag => tag + meta) : html.replace(/<head[^>]*>/i, tag => tag + meta)
+        }
         const policy = contentSecurityPolicy({ inlineScripts: dev ? [] : collectInlineScripts(html), dev })
         // 紧随编码声明（若有）：先让解析器确定编码，再在任何脚本、样式与外链之前生效。
         if (!/<head[^>]*>/i.test(html)) throw new Error('renderer index.html 缺少 <head>，无法写入 CSP')

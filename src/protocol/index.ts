@@ -5,3 +5,4 @@
 export * from './domains'
 export * from './method-access'
 export * from './types'
+export * from './external-mcp'

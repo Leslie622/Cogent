@@ -84,13 +84,17 @@ export type BrowserEvent =
 export function browserAddress(value: string, search = 'https://www.bing.com/search?q='): string {
   const input = value.trim()
   if (!input) return 'about:blank'
-  if (/^(?:(?:[a-z\d-]+\.)*localhost|127(?:\.\d+){0,3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(input)) return new URL(`http://${input}`).href
-  if (/^(?:[^\s/:]+\.)+[^\s/:]+(?::\d+)?(?:[/?#]|$)/.test(input)) return new URL(`https://${input}`).href
+  const webAddress = (address: string): string => {
+    const url = new URL(address)
+    if (url.username || url.password) throw new Error('请使用网站登录表单，不要在地址中携带账号密码')
+    return url.href
+  }
+  if (/^(?:(?:[a-z\d-]+\.)*localhost|127(?:\.\d+){0,3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(input)) return webAddress(`http://${input}`)
+  if (/^(?:[^\s/:]+\.)+[^\s/:]+(?::\d+)?(?:[/?#]|$)/.test(input)) return webAddress(`https://${input}`)
   if (/^[a-z][a-z\d+.-]*:/i.test(input)) {
     const url = new URL(input)
     if (!['http:', 'https:'].includes(url.protocol) && input !== 'about:blank') throw new Error('此地址协议不能在浏览器中打开')
-    if (url.username || url.password) throw new Error('请使用网站登录表单，不要在地址中携带账号密码')
-    return url.href
+    return webAddress(url.href)
   }
   return search + encodeURIComponent(input)
 }

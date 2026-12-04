@@ -7,7 +7,7 @@ import { McpOAuthController, mcpMetadataDocumentsFromUrl, mcpOAuthStateKey, type
 import { McpSecretBridge } from '../../../src/host/runtime/mcp-secrets'
 
 const cleanups: Array<() => Promise<void> | void> = []
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.restoreAllMocks() })
 
 function bridge(): McpSecretBridge {
   const result = new McpSecretBridge({ persist: request => queueMicrotask(() => result.completePersistence({ requestId: request.requestId })) })
@@ -15,7 +15,7 @@ function bridge(): McpSecretBridge {
   return result
 }
 
-async function oauthServer() {
+async function oauthServer(options: { tokenFailure?: string } = {}) {
   let origin = ''
   let pkce = ''
   const grants: string[] = []
@@ -32,6 +32,10 @@ async function oauthServer() {
     for await (const chunk of request) body += String(chunk)
     if (path === '/register') return json(response, { ...JSON.parse(body), client_id: 'cogent-test-client' })
     if (path === '/token') {
+      if (options.tokenFailure !== undefined) {
+        response.statusCode = 400
+        return json(response, { error: 'invalid_grant', error_description: options.tokenFailure })
+      }
       const form = new URLSearchParams(body)
       const grant = form.get('grant_type')!
       grants.push(grant)
@@ -104,4 +108,76 @@ it('CIMD发布配置校验协议与身份，文档只声明发行方支持的loo
   expect(metadata.listsRedirectUrl('http://127.0.0.1:12432/other')).toBe(false)
   expect(() => mcpMetadataDocumentsFromUrl('http://metadata.example')).toThrow('HTTPS')
   expect(() => mcpMetadataDocumentsFromUrl('https://user:password@metadata.example/#fragment')).toThrow('HTTPS')
+})
+
+it('整次登录期限触发失败事件、撤销手动入口并关闭真实回调端口，不把超时归为用户取消', async () => {
+  const fixture = await oauthServer(), secrets = bridge()
+  const events: McpOAuthNotification[] = []
+  let expire!: () => void
+  const nativeTimeout = globalThis.setTimeout
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms === 123_456) expire = () => callback(...args)
+    return nativeTimeout(callback, ms, ...args)
+  }) as typeof setTimeout)
+  const onAuthenticated = vi.fn(async () => {})
+  const oauth = new McpOAuthController({ secrets, notify: event => events.push(event), onAuthenticated, loginTimeoutMs: 123_456 })
+  cleanups.push(() => oauth.dispose())
+  const def: McpServerDef = { name: 'timeout', type: 'http', url: `${fixture.origin}/mcp` }
+  const login = await oauth.login(def)
+  const callback = new URL(login.authUrl).searchParams.get('redirect_uri')!
+  expire()
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ method: 'mcp.oauth.loginChanged', params: { loginId: login.loginId, state: 'failed', error: 'MCP OAuth 登录超时，请重新登录' } }))
+  await oauth.cancel(login.loginId)
+  await expect(fetch(callback)).rejects.toThrow()
+  expect(onAuthenticated).not.toHaveBeenCalled()
+  await expect(oauth.completeManual(login.loginId, callback)).rejects.toThrow('已结束')
+})
+
+it('手动与后台OAuth错误不回显服务端code/state/token/secret；失败后可重新登录', async () => {
+  const unsafe = 'Bearer raw-access-token code=raw-code state=raw-state client_secret=raw-client-secret'
+  const fixture = await oauthServer({ tokenFailure: unsafe }), secrets = bridge()
+  const events: McpOAuthNotification[] = []
+  const oauth = new McpOAuthController({ secrets, notify: event => events.push(event), onAuthenticated: async () => {} })
+  cleanups.push(() => oauth.dispose())
+  const def: McpServerDef = { name: 'failed', type: 'http', url: `${fixture.origin}/mcp` }
+  const login = await oauth.login(def)
+  const auth = new URL(login.authUrl), redirect = new URL(auth.searchParams.get('redirect_uri')!)
+  fixture.setChallenge(auth.searchParams.get('code_challenge')!)
+  redirect.searchParams.set('state', auth.searchParams.get('state')!)
+  redirect.searchParams.set('error', 'access_denied'); redirect.searchParams.set('error_description', unsafe)
+  await expect(oauth.completeManual(login.loginId, redirect.href)).rejects.toThrow('请检查服务器配置')
+  redirect.searchParams.delete('error'); redirect.searchParams.delete('error_description'); redirect.searchParams.set('code', 'synthetic-code')
+  await expect(oauth.completeManual(login.loginId, redirect.href)).rejects.toThrow('请检查服务器配置')
+  expect(events.at(-1)).toMatchObject({ params: { state: 'failed' } })
+  expect(JSON.stringify(events.filter(event => event.method !== 'mcp.oauth.openUrl'))).not.toMatch(/raw-(?:access|code|state|client)/)
+  const retry = await oauth.login(def)
+  expect(retry.loginId).not.toBe(login.loginId)
+  await oauth.cancel(retry.loginId)
+})
+
+it('准备期并发登录以最新尝试为准，取消/dispose等待旧写入和回调实际结束', async () => {
+  const fixture = await oauthServer()
+  let acknowledge!: () => void
+  let hold = true
+  const secrets = new McpSecretBridge({ persist: request => {
+    if (hold) acknowledge = () => secrets.completePersistence({ requestId: request.requestId })
+    else queueMicrotask(() => secrets.completePersistence({ requestId: request.requestId }))
+  } })
+  cleanups.push(() => secrets.dispose())
+  const events: McpOAuthNotification[] = []
+  const oauth = new McpOAuthController({ secrets, notify: event => events.push(event), onAuthenticated: async () => {} })
+  cleanups.push(() => oauth.dispose())
+  const def: McpServerDef = { name: 'concurrent', type: 'http', url: `${fixture.origin}/mcp` }
+  const first = oauth.login(def), cancelled = expect(first).rejects.toThrow('cancelled')
+  await vi.waitFor(() => expect(acknowledge).toBeDefined())
+  const second = oauth.login(def)
+  await Promise.resolve(); await Promise.resolve()
+  hold = false; acknowledge()
+  await cancelled
+  const login = await second
+  expect(events.filter(event => event.method === 'mcp.oauth.openUrl')).toHaveLength(1)
+  const callback = new URL(login.authUrl).searchParams.get('redirect_uri')!
+  await oauth.dispose()
+  await expect(fetch(callback)).rejects.toThrow()
+  expect(events.at(-1)).toMatchObject({ params: { loginId: login.loginId, state: 'cancelled' } })
 })

@@ -12,7 +12,7 @@ import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, reso
 import { McpAppsSandbox } from './sandbox-protocol'
 import { RuntimeToolchainManager, resolveHostToolchainEnv } from './runtime-toolchain'
 import { HostManager } from './host/manager'
-import { clearMcpAccessFile, refreshMcpAccessFile } from './host/mcp-access'
+import { clearMcpAccessFile, refreshMcpAccessFile, watchMcpAccessSettings } from './host/mcp-access'
 import { resolveEngineNode } from './host/runtime'
 import { CredentialStore } from './credentials/store'
 import { McpCredentialStore } from './credentials/mcp-store'
@@ -25,6 +25,7 @@ import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
 import { installApplicationPermissionHandlers } from './app-permissions'
+import { installDocumentProtocol, registerDocumentScheme } from './document-protocol'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
 
@@ -64,9 +65,11 @@ registerSoundScheme()
 registerBrowserScheme()
 // MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
 McpAppsSandbox.registerScheme()
+registerDocumentScheme()
 
 let mainWindow: BrowserWindow | null = null
 let host: HostManager | null = null
+let stopMcpSettingsWatch: (() => void) | undefined
 
 function createWindow(): void {
   const windowIcon = resolveExistingIconPath('window')
@@ -196,11 +199,12 @@ if (!app.requestSingleInstanceLock()) {
     // 托管工具链（插件座 §6.3）：随包资源根交给 Host 投影；清单损坏只记诊断不阻塞启动
     const runtimeResourcesDir = resolveExistingRuntimeResourcesDir()
     const runtimeToolchain = new RuntimeToolchainManager(storageRoot(), runtimeResourcesDir)
-    runtimeToolchain.pruneInactive()
+    // Host完成真实字节校验后才回收旧区；仅manifest可读不能证明新工具链可用。
     const officeWorkerPath = resolveUnpackedMainEntry('office-worker.js')
     const toolchainEnv = resolveHostToolchainEnv(runtimeResourcesDir, officeWorkerPath, runtimeToolchain.activeRoot)
     host = new HostManager({
       entryPath: resolveUnpackedMainEntry('host.js'),
+      handshakeTimeoutMs: runtimeToolchain.activeRoot === undefined ? 60_000 : 120_000,
       nodeBin: engineNodeBin,
       // 壳侧进程环境追加工具链定位（HostManager 的 env 展开在 process.env 之上）
       env: { ...toolchainEnv, COGENT_DESKTOP_USER_DATA: app.getPath('userData') },
@@ -216,6 +220,7 @@ if (!app.requestSingleInstanceLock()) {
     const engineHost: HostManager = host
     const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
     mcpAppsSandbox.install()
+    installDocumentProtocol()
     registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
     registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     registerMcpIpc(host, mcpCredentialStore)
@@ -237,6 +242,8 @@ if (!app.requestSingleInstanceLock()) {
         )
         // 对外 MCP 凭据刷新（阶段 5a）：Host 起来才知道端口；内部再判
         // settings.externalMcp.enabled，未启用时只做遗留文件清除
+        stopMcpSettingsWatch?.()
+        stopMcpSettingsWatch = watchMcpAccessSettings(startedHost)
         void refreshMcpAccessFile(startedHost)
       },
       (error: unknown) => console.error('[main] host start failed:', error)
@@ -284,7 +291,7 @@ if (!app.requestSingleInstanceLock()) {
       try {
         await runShutdownSteps([
           { name: 'Host', close: async () => { await host?.stop() } },
-          { name: '对外 MCP 凭据', close: () => clearMcpAccessFile() }
+          { name: '对外 MCP 凭据', close: () => { stopMcpSettingsWatch?.(); clearMcpAccessFile() } }
         ])
         if (shellLease !== undefined) await closeStorageLease(shellLease)
       } catch (error) { console.error('[main] 退出清理失败:', error) }

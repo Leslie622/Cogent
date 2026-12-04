@@ -24,6 +24,7 @@
  * throw 的前提是它有匿名档，Cogent 无匿名档，显式配置即显式决策。
  */
 import { serve } from '@hono/node-server'
+import { reserveInternalEndpoint } from '../../node/endpoint-policy'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -31,7 +32,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { httpMethodMinScope, isRpcRequest, type RpcEvent, type RpcRequest, type RpcResponse, type TokenScope } from '../../protocol'
-import { SCOPE_RANK, signPrincipalToken, verifyPrincipalToken, type AuthorizationPrincipal, type CapabilityStore } from './auth'
+import { ExchangeBudget, SCOPE_RANK, signPrincipalToken, verifyPrincipalToken, type AuthorizationPrincipal, type CapabilityStore } from './auth'
 import { GuestSessionAccess } from './guest-access'
 
 /** ws 文本帧的 data 侧（node ws 默认不分片、非 binary，恒为 Buffer） */
@@ -143,7 +144,15 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     maxSize: MAX_BODY_BYTES,
     onError: (c) => c.json({ error: `frame exceeds ${MAX_BODY_BYTES} bytes` }, 413)
   })
-  app.post('/auth/exchange', limitFrame, async (c) => {
+  const exchangeBudget = new ExchangeBudget()
+  app.post('/auth/exchange', async (c, next) => {
+    const retryAfter = exchangeBudget.take()
+    if (retryAfter > 0) {
+      c.header('Retry-After', String(retryAfter))
+      return c.json({ error: 'too many ticket exchange attempts' }, 429)
+    }
+    return next()
+  }, limitFrame, async (c) => {
     // 信任边界：body 是外部输入，在此做唯一一次形状校验
     const body = await c.req.json<unknown>().catch(() => null)
     const ticket = (body as { ticket?: unknown } | null)?.ticket
@@ -172,7 +181,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BODY_BYTES })
   const clients = new Map<WebSocket, AuthorizationPrincipal>()
   const unsubscribeRevocation = options.store.onRevoked(subjectId => {
-    for (const [client, principal] of clients) if (principal.guest?.subjectId === subjectId) {
+    for (const [client, principal] of clients) if ((principal.guest ?? principal.delegation)?.subjectId === subjectId) {
       client.close(1008, 'authorization revoked')
       client.terminate()
     }
@@ -195,6 +204,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     const server = serve(
       { fetch: app.fetch, port: options.port ?? 0, hostname: options.hostname ?? '127.0.0.1' },
       (info) => {
+        const releaseEndpoint = reserveInternalEndpoint(info.port)
         resolve({
           port: info.port,
           broadcastEvent: (frame) => {
@@ -212,7 +222,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
             for (const client of clients.keys()) client.terminate()
             const deadline = setTimeout(() => { if ('closeAllConnections' in server) server.closeAllConnections() }, 1000)
             try { await new Promise<void>((res) => server.close(() => res())) }
-            finally { clearTimeout(deadline); unsubscribeRevocation(); wss.close() }
+            finally { clearTimeout(deadline); unsubscribeRevocation(); wss.close(); releaseEndpoint() }
           }
         })
       }

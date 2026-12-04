@@ -26,11 +26,14 @@ describe('正文文件链接真实渲染', () => {
     [String.raw`[盘符](C:\Users\u\.config\app.ts)`, String.raw`C:\Users\u\.config\app.ts`],
     [String.raw`[标题](C:\Users\u\.config\app.ts "说明")`, String.raw`C:\Users\u\.config\app.ts`],
     [String.raw`[中文](<C:\Users\u\我的 文件\.config\app.ts> "说明")`, String.raw`C:\Users\u\我的 文件\.config\app.ts`],
-    [String.raw`[共享](\\server\share\file.txt)`, String.raw`\\server\share\file.txt`],
     ['[百分号](./a%2520%23b.md#L2-L3)', './a%2520%23b.md#L2-L3'],
   ])('%s 保留原目标', (content, target) => {
     markdown(content)
     expect(screen.getByRole('link')).toHaveAttribute('data-file-link', target)
+  })
+  it.each([String.raw`[共享](\\server\share\file.txt)`, '[编码共享](%5C%5Cserver%5Cshare%5Ca.txt)', '[未知协议](custom%3A12)'])('不为远程/编码协议建立本地文件入口：%s', content => {
+    markdown(content)
+    expect(document.querySelector('[data-file-link]')).not.toBeInTheDocument()
   })
   it('流式未闭合链接不能点，闭合后使用同一委托', () => {
     const open = vi.spyOn(useFilePreviewStore.getState(), 'open').mockResolvedValue(undefined)

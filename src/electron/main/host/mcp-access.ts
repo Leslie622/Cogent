@@ -9,13 +9,29 @@
  * Host 生死，但 Host 还活着时关闭开关若不删，旧 write 档 token 在下次
  * 重启前仍然有效（设置改了 ≠ 凭据自动失效）。
  */
-import { existsSync, unlinkSync } from 'node:fs'
+import { existsSync, unlinkSync, watchFile, unwatchFile } from 'node:fs'
 import { join } from 'node:path'
 import type { HostManager } from './manager'
 import { readSettingsFile } from '../ipc/settings'
 import { ensureRoot, storageRoot, writeFileAtomic } from '../storage-root'
 
 export const EXCHANGE_TIMEOUT_MS = 5000
+export const EXTERNAL_MCP_SUBJECT = 'external-mcp'
+const refreshes = new WeakMap<HostManager, Promise<void>>()
+
+/** 手编配置同样支持运行期降权/关闭；只比较此配置，普通偏好写入不轮换token。 */
+export function watchMcpAccessSettings(host: HostManager): () => void {
+  const file = join(storageRoot(), 'settings.json')
+  let previous = JSON.stringify(readSettingsFile().externalMcp)
+  const changed = (): void => {
+    const current = JSON.stringify(readSettingsFile().externalMcp)
+    if (current === previous) return
+    previous = current
+    void refreshMcpAccessFile(host)
+  }
+  watchFile(file, { interval: 1000, persistent: false }, changed)
+  return () => unwatchFile(file, changed)
+}
 
 function accessFilePath(): string {
   return join(storageRoot(), 'mcp-access.json')
@@ -36,9 +52,18 @@ export function clearMcpAccessFile(): void {
  * —— 凭据写不进去不该影响引擎链路，失败留 console 痕迹（外部世界边界，
  * 约定.md §1.1）。
  */
-export async function refreshMcpAccessFile(host: HostManager): Promise<void> {
+export function refreshMcpAccessFile(host: HostManager): Promise<void> {
+  const operation = (refreshes.get(host) ?? Promise.resolve()).then(() => refreshNow(host))
+  refreshes.set(host, operation.catch(() => {}))
+  return operation
+}
+
+async function refreshNow(host: HostManager): Promise<void> {
   const generation = host.getGeneration()
   const settings = readSettingsFile()
+  // 先撤销旧主体：删access文件不足以使已复制token、未兑换票据和已有WS失效。
+  try { await host.revokeCapability(EXTERNAL_MCP_SUBJECT, generation) }
+  catch (error) { clearMcpAccessFile(); console.error('[main] 对外 MCP 委托撤销失败:', (error as Error).message); return }
   if (settings.externalMcp?.enabled !== true) {
     if (existsSync(accessFilePath())) {
       try {
@@ -58,7 +83,7 @@ export async function refreshMcpAccessFile(host: HostManager): Promise<void> {
   try {
     // 签票（stdio 血缘）→ 票据换 token：与 guest 页面同一条 2b/2c 量产链，
     // 不新增任何鉴权原语；token 随 Host 进程生死（auth.ts 无 exp 是有意的）
-    const issued = await host.issueCapability(scope)
+    const issued = await host.issueCapability(scope, { kind: 'external-mcp', subjectId: EXTERNAL_MCP_SUBJECT, allowWrites: scope === 'write' })
     // 本机回环也不信任对方一定及时应答：Host 刚起或正在关停时 exchange 可能挂住，不能拖住启动链。
     const response = await fetch(`http://127.0.0.1:${port}/auth/exchange`, {
       method: 'POST',
@@ -69,6 +94,11 @@ export async function refreshMcpAccessFile(host: HostManager): Promise<void> {
     if (!response.ok) throw new Error(`exchange HTTP ${response.status}`)
     const exchanged = (await response.json()) as { token: string }
     if (host.getGeneration() !== generation || host.getStatus().state !== 'running') return
+    if (JSON.stringify(readSettingsFile().externalMcp) !== JSON.stringify(settings.externalMcp)) {
+      await host.revokeCapability(EXTERNAL_MCP_SUBJECT, generation)
+      clearMcpAccessFile()
+      return
+    }
     ensureRoot()
     writeFileAtomic(accessFilePath(), JSON.stringify({ port, token: exchanged.token, scope }, null, 2), { mode: 0o600 })
     console.log(`[main] 对外 MCP 凭据已写入（scope=${scope}, port=${port}）: ${accessFilePath()}`)

@@ -155,9 +155,10 @@ export class McpAppsSandbox {
       if (item === undefined) return new Response(null, { status: 404 })
       const body = item.text !== undefined ? Buffer.from(item.text, 'utf8') : Buffer.from(item.blob ?? '', 'base64')
       const isEntry = uri === instance.resourceUri
-      if (item.mimeType !== undefined && !isAllowedMcpAppMimeType(item.mimeType) && !isEntry) return new Response(null, { status: 415 })
+      const mime = item.mimeType ?? (item.text !== undefined ? 'text/plain' : undefined)
+      if (mime === undefined || !isAllowedMcpAppMimeType(mime)) return new Response(null, { status: 415 })
       if (body.byteLength > (isEntry ? MCP_APP_HTML_MAX_BYTES : MCP_APP_RESOURCE_MAX_BYTES)) return new Response(null, { status: 413 })
-      const entry = { body, mime: item.mimeType ?? (isEntry ? 'text/html; profile=mcp-app' : 'application/octet-stream') }
+      const entry = { body, mime }
       while ([...instance.resources.values()].reduce((total, resource) => total + resource.body.byteLength, 0) + body.byteLength > 32 * 1024 * 1024 && instance.resources.size > 0) instance.resources.delete(instance.resources.keys().next().value!)
       instance.resources.set(uri, entry)
       return entry

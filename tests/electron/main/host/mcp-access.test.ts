@@ -8,16 +8,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const settings = vi.hoisted((): { externalMcp: { enabled: boolean; allowWrites: boolean } | undefined } => ({ externalMcp: { enabled: true, allowWrites: false } }))
 vi.mock('electron', () => ({ app: { getPath: () => '/profile' } }))
 vi.mock('../../../../src/electron/main/ipc/settings', () => ({ readSettingsFile: () => ({ version: 1, externalMcp: settings.externalMcp }) }))
-import { clearMcpAccessFile, EXCHANGE_TIMEOUT_MS, refreshMcpAccessFile } from '../../../../src/electron/main/host/mcp-access'
+import { clearMcpAccessFile, EXCHANGE_TIMEOUT_MS, EXTERNAL_MCP_SUBJECT, refreshMcpAccessFile, watchMcpAccessSettings } from '../../../../src/electron/main/host/mcp-access'
 
 let root: string
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cogent-mcp-access-')); process.env.COGENT_HOME = join(root, 'home'); mkdirSync(process.env.COGENT_HOME) })
 afterEach(() => { delete process.env.COGENT_HOME; rmSync(root, { recursive: true, force: true }); vi.restoreAllMocks() })
 const accessFile = (): string => join(root, 'home', 'mcp-access.json')
 function host(port: number | undefined) {
-  return {
-    getGeneration: () => 1, getHttpPort: () => port, getStatus: () => ({ state: 'running' }), issueCapability: vi.fn(() => Promise.resolve({ ticket: 'ticket' }))
-  } as unknown as Parameters<typeof refreshMcpAccessFile>[0]
+  const mock = {
+    getGeneration: () => 1, getHttpPort: () => port, getStatus: () => ({ state: 'running' }), issueCapability: vi.fn(() => Promise.resolve({ ticket: 'ticket' })), revokeCapability: vi.fn(() => Promise.resolve({ revoked: true }))
+  }
+  return Object.assign(mock as unknown as Parameters<typeof refreshMcpAccessFile>[0], { spies: { issue: mock.issueCapability, revoke: mock.revokeCapability } })
 }
 async function listen(handler: RequestListener): Promise<Server> {
   const server = createServer(handler)
@@ -28,10 +29,25 @@ async function listen(handler: RequestListener): Promise<Server> {
 it('exchange 成功后写入 {port, token, scope}，POSIX 下权限 0600', async () => {
   const server = await listen((_request, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ token: 'secret-token' })) })
   try {
-    await refreshMcpAccessFile(host((server.address() as { port: number }).port))
+    const manager = host((server.address() as { port: number }).port)
+    await refreshMcpAccessFile(manager)
+    expect(manager.spies.revoke).toHaveBeenCalledWith(EXTERNAL_MCP_SUBJECT, 1)
+    expect(manager.spies.issue).toHaveBeenCalledWith('readonly', { kind: 'external-mcp', subjectId: EXTERNAL_MCP_SUBJECT, allowWrites: false })
     expect(JSON.parse(readFileSync(accessFile(), 'utf8'))).toEqual({ port: (server.address() as { port: number }).port, token: 'secret-token', scope: 'readonly' })
     if (process.platform !== 'win32') expect(statSync(accessFile()).mode & 0o777).toBe(0o600)
   } finally { server.close() }
+})
+
+it('手编配置关闭运行期撤销主体，停止监听后不再创建新凭据', async () => {
+  settings.externalMcp = { enabled: true, allowWrites: false }
+  const manager = host(undefined), stop = watchMcpAccessSettings(manager)
+  try {
+    writeFileSync(accessFile(), '{"token":"old"}')
+    settings.externalMcp = { enabled: false, allowWrites: false }
+    writeFileSync(join(root, 'home', 'settings.json'), '{}')
+    await expect.poll(() => existsSync(accessFile()), { timeout: 4000 }).toBe(false)
+    expect(manager.spies.revoke).toHaveBeenCalledWith(EXTERNAL_MCP_SUBJECT, 1)
+  } finally { stop(); settings.externalMcp = { enabled: true, allowWrites: false } }
 })
 
 it('Host 不应答时 exchange 在超时处中止，不写文件且留下诊断', async () => {

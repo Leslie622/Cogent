@@ -66,7 +66,7 @@ const engine = startEngine(home, { COGENT_HTTP_RPC: '1' })
 
 /** 测试代替 main 铸凭据：stdio 签票 → exchange → 写 access 文件 */
 async function mintAccess(scope: 'readonly' | 'write', file: string): Promise<void> {
-  const issued = await engine.send<{ ticket: string }>('capability.issue', { scope })
+  const issued = await engine.send<{ ticket: string }>('capability.issue', { scope, constraints: { kind: 'external-mcp', subjectId: 'test-external-' + scope, allowWrites: scope === 'write' } })
   if (issued.result?.ticket === undefined) throw new Error('capability.issue 失败')
   const res = await fetch(`http://127.0.0.1:${httpPort}/auth/exchange`, {
     method: 'POST',

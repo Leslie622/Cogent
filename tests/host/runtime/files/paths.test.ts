@@ -22,15 +22,18 @@ describe('文件路径来源', () => {
   it('保留父级、Home、空格中文和字面百分号', () => {
     expect(resolveFileTarget('../报告%2520.md:12:3', windows, 'C:\\Users\\u')).toMatchObject({ path: 'C:\\project\\报告%20.md', location: { line: 12, column: 3 } })
     expect(resolveFileTarget('~/报告%20一.md#L2-L5', windows, 'C:\\Users\\u')).toMatchObject({ path: 'C:\\Users\\u\\报告 一.md', location: { line: 2, endLine: 5 } })
-    expect(resolveFileTarget('file://server/share/a%23b.txt', windows, 'C:\\Users\\u').path).toBe('\\\\server\\share\\a#b.txt')
-    expect(resolveFileTarget('\\\\server\\share\\a.txt', windows, '').path).toBe('\\\\server\\share\\a.txt')
+    expect(() => resolveFileTarget('file://server/share/a%23b.txt', windows, 'C:\\Users\\u')).toThrow('不是有效')
+    expect(() => resolveFileTarget('\\\\server\\share\\a.txt', windows, '')).toThrow('不是有效')
   })
   it('网页、未完成标记和脚本不能混入本地目标', () => {
     for (const value of ['https://example.com/a', '//example.com/a', '#part', 'streamdown:incomplete-link', 'javascript:alert(1)', 'javascript:12', '%6aavascript%3Aalert(1)', 'a%00.txt', 'a%zz']) expect(parseFileTarget(value)).toBeUndefined()
     expect(parseFileTarget('a%23b%3F.txt')).toMatchObject({ path: 'a#b?.txt' })
-    expect(parseFileTarget('a.txt%3A12')).toEqual({ path: 'a.txt:12' })
+    expect(parseFileTarget('./a.txt%3A12')).toEqual({ path: './a.txt:12' })
     expect(parseFileTarget('a.txt:0')?.path).toBe('a.txt')
     expect(parseFileTarget('a.txt:0')?.locationWarning).toBeTypeOf('string')
+  })
+  it.each([' ftp%3A12', ' ftp:12', 'ftp%3A12', 'custom+link%3A12', '%20file:///C:/a', '%2f%2fserver/share', '%5c%5cserver%5cshare', 'file:////server/share', 'file://server/share', 'a.txt%3A12'])('拒绝编码/前导空格的scheme与网络根：%s', value => {
+    expect(parseFileTarget(value)).toBeUndefined()
   })
   it('异平台路径明确失败，POSIX 路径按原 cwd 解析', () => {
     expect(() => resolveFileTarget('/etc/hosts', windows, '')).toThrow('另一种操作系统')

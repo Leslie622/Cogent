@@ -15,7 +15,12 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { CapabilityConstraints, TokenScope } from '../../protocol'
 
 export interface GuestPrincipal { kind: 'guest'; subjectId: string; generation: number }
-export interface AuthorizationPrincipal { scope: TokenScope; guest?: GuestPrincipal }
+export interface DelegatedPrincipal { kind: 'external-mcp'; subjectId: string; generation: number; allowWrites: boolean }
+export interface AuthorizationPrincipal { scope: TokenScope; guest?: GuestPrincipal; delegation?: DelegatedPrincipal }
+
+export function principalSubject(principal: AuthorizationPrincipal): GuestPrincipal | DelegatedPrincipal | undefined {
+  return principal.guest ?? principal.delegation
+}
 
 /** scope 层级：readonly ⊂ write ⊂ admin（数值比较即权限判定） */
 export const SCOPE_RANK: Record<TokenScope, number> = { readonly: 0, write: 1, admin: 2 }
@@ -41,6 +46,22 @@ export interface CapabilityStoreOptions {
   createTicket?: () => string
 }
 
+/** 兑换入口按 Host 计量，不采信可伪造的 Origin/转发IP；常量内存，已有 token 的 RPC 不受影响。 */
+export class ExchangeBudget {
+  private tokens = 60
+  private updated: number
+  constructor(private readonly now: () => number = Date.now) { this.updated = now() }
+  /** 可受理返回0；否则返回 Retry-After 秒数。初始60次，此后每秒补1次。 */
+  take(): number {
+    const at = this.now()
+    this.tokens = Math.min(60, this.tokens + Math.max(0, at - this.updated) / 1000)
+    this.updated = Math.max(this.updated, at)
+    if (this.tokens < 1) return Math.ceil(1 - this.tokens)
+    this.tokens--
+    return 0
+  }
+}
+
 export interface CapabilityStore {
   issue(scope: TokenScope, constraints?: CapabilityConstraints): IssuedTicket
   /** 命中且未过期 → 返回 scope 并即焚；过期/已用/伪造 → null（同样即焚） */
@@ -59,9 +80,10 @@ export function createCapabilityStore(options: CapabilityStoreOptions = {}): Cap
   const subjects = new Map<string, { generation: number; active: boolean }>()
   const revoked = new Set<(subjectId: string) => void>()
   const isActive = (principal: AuthorizationPrincipal): boolean => {
-    if (principal.guest === undefined) return true
-    const current = subjects.get(principal.guest.subjectId)
-    return current?.active === true && current.generation === principal.guest.generation
+    const subject = principalSubject(principal)
+    if (subject === undefined) return true
+    const current = subjects.get(subject.subjectId)
+    return current?.active === true && current.generation === subject.generation
   }
 
   const purgeExpired = (at: number): void => {
@@ -86,11 +108,12 @@ export function createCapabilityStore(options: CapabilityStoreOptions = {}): Cap
       const expiresAt = issuedAt + ttlMs
       const principal: AuthorizationPrincipal = { scope }
       if (constraints !== undefined) {
-        if (scope === 'admin') throw new Error('Guest 不能签发 admin 档位')
+        if (scope === 'admin') throw new Error('受限委托不能签发 admin 档位')
         const old = subjects.get(constraints.subjectId)
         const generation = (old?.generation ?? 0) + 1
         subjects.set(constraints.subjectId, { generation, active: true })
-        principal.guest = { ...constraints, generation }
+        if (constraints.kind === 'guest') principal.guest = { ...constraints, generation }
+        else principal.delegation = { ...constraints, generation }
         if (old !== undefined) for (const listener of revoked) listener(constraints.subjectId)
       }
       entryByTicket.set(ticket, { principal, expiresAt })
@@ -103,7 +126,7 @@ export function createCapabilityStore(options: CapabilityStoreOptions = {}): Cap
       const current = subjects.get(subjectId)
       if (current === undefined || !current.active) return false
       current.active = false
-      for (const [ticket, entry] of entryByTicket) if (entry.principal.guest?.subjectId === subjectId) entryByTicket.delete(ticket)
+      for (const [ticket, entry] of entryByTicket) if (principalSubject(entry.principal)?.subjectId === subjectId) entryByTicket.delete(ticket)
       for (const listener of revoked) listener(subjectId)
       return true
     },
@@ -123,7 +146,7 @@ export function signToken(rootSecret: string, scope: TokenScope, now: number = D
 }
 
 export function signPrincipalToken(rootSecret: string, principal: AuthorizationPrincipal, now: number = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ s: principal.scope, i: now, ...(principal.guest !== undefined && { g: principal.guest }) }), 'utf8').toString('base64url')
+  const payload = Buffer.from(JSON.stringify({ s: principal.scope, i: now, ...(principal.guest !== undefined && { g: principal.guest }), ...(principal.delegation !== undefined && { d: principal.delegation }) }), 'utf8').toString('base64url')
   return `v1.${payload}.${sign(rootSecret, payload)}`
 }
 
@@ -144,8 +167,14 @@ export function verifyPrincipalToken(rootSecret: string, token: string | undefin
     return null
   }
   try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { s?: unknown; g?: unknown }
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { s?: unknown; g?: unknown; d?: unknown }
     if (parsed.s !== 'readonly' && parsed.s !== 'write' && parsed.s !== 'admin') return null
+    if (parsed.d !== undefined) {
+      if (parsed.g !== undefined || parsed.d === null || typeof parsed.d !== 'object' || parsed.s === 'admin') return null
+      const value = parsed.d as Partial<DelegatedPrincipal>
+      if (value.kind !== 'external-mcp' || typeof value.subjectId !== 'string' || !value.subjectId || value.subjectId.length > 128 || typeof value.generation !== 'number' || !Number.isSafeInteger(value.generation) || value.generation < 1 || typeof value.allowWrites !== 'boolean' || (value.allowWrites && parsed.s !== 'write')) return null
+      return { scope: parsed.s, delegation: { kind: value.kind, subjectId: value.subjectId, generation: value.generation, allowWrites: value.allowWrites } }
+    }
     if (parsed.g === undefined) return { scope: parsed.s }
     if (parsed.g === null || typeof parsed.g !== 'object') return null
     const guest = parsed.g as { kind?: unknown; subjectId?: unknown; generation?: unknown }

@@ -10,7 +10,7 @@ describe('普通浏览器的地址与数据边界', () => {
     expect(browserAddress('example.org:8080/docs')).toBe('https://example.org:8080/docs')
     expect(browserAddress('app.localhost:5173')).toBe('http://app.localhost:5173/')
     expect(browserAddress('中文 文档')).toBe('https://www.bing.com/search?q=%E4%B8%AD%E6%96%87%20%E6%96%87%E6%A1%A3')
-    for (const value of ['javascript:alert(1)', 'file:///C:/secret.txt', 'https://user:password@example.org']) expect(() => browserAddress(value)).toThrow()
+    for (const value of ['javascript:alert(1)', 'file:///C:/secret.txt', 'https://user:password@example.org', 'foo.bar@evil.com', 'name%40mail.example@evil.com', 'foo.bar:pass@evil.com']) expect(() => browserAddress(value)).toThrow()
   })
   it('保护当前服务端口的所有 hostname 与 websocket，保留其他开发端口', () => {
     for (const value of ['http://localhost:19200', 'ws://evil.example:19200', 'http://127.1:19200', 'http://[::ffff:127.0.0.1]:19200']) expect(allowedBrowserUrl(value, [19200])).toBe(false)

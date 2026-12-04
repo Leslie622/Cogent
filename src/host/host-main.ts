@@ -24,6 +24,7 @@
 import { providersSchema, defaultsSchema } from './runtime/business-config'
 import { acquireStorageLease, closeStorageLease } from '../node/storage-lease'
 import { runShutdownSteps } from '../node/shutdown'
+import { RuntimeToolchainManager, verifyRuntimeIntegrityAsync } from '../node/runtime-toolchain'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { validateSearchQuery } from './runtime/search/validation'
 
@@ -156,6 +157,13 @@ async function main(): Promise<void> {
   // 托管工具链投影（托管依赖体系）：随包 Node + Node 工具箱 + 完整 Python + 原生办公 CLI + 随包字体 → Host 子进程环境
   //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，overlay 定址在用户可写目录 STORAGE_ROOT
   const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined, STORAGE_ROOT)
+  if (toolchain.toolchainDir !== undefined) {
+    startup('校验随包工具链完整性')
+    const checked = await verifyRuntimeIntegrityAsync(toolchain.toolchainDir)
+    if (!checked.ok) throw new Error(`随包工具链校验失败，请修复安装：${checked.errors.slice(0, 5).join('；')}`)
+    new RuntimeToolchainManager(STORAGE_ROOT, process.env.COGENT_RUNTIME_RESOURCES_DIR ?? null).pruneInactive()
+    startup('随包工具链完整性通过')
+  }
   const toolchainEnv = applyToolchainEnvironment(toolchain, process.env, STORAGE_ROOT)
   if (toolchainEnv.ready) for (const change of toolchainEnv.changes) process.stderr.write(`[toolchain] ${change}\n`)
   else process.stderr.write('[toolchain] 未装配托管运行时（COGENT_RUNTIME_RESOURCES_DIR 缺省或布局缺失），脚本依赖系统环境\n')
@@ -1205,10 +1213,14 @@ async function main(): Promise<void> {
             'capability.issue 需要 { scope: readonly | write | admin }'
           )
         }
-        const constraints = value?.constraints as { kind?: unknown; subjectId?: unknown } | null | undefined
+        const constraints = value?.constraints as { kind?: unknown; subjectId?: unknown; allowWrites?: unknown } | null | undefined
         if (constraints === undefined) return capabilityStore.issue(scope)
-        if (constraints === null || typeof constraints !== 'object' || constraints.kind !== 'guest' || typeof constraints.subjectId !== 'string' || constraints.subjectId.length === 0 || constraints.subjectId.length > 128 || scope === 'admin') {
-          throw new ProtocolError(RpcErrorCode.InvalidParams, 'Guest 票据需要有效 subjectId，且不能签发 admin')
+        if (constraints === null || typeof constraints !== 'object' || !['guest', 'external-mcp'].includes(String(constraints.kind)) || typeof constraints.subjectId !== 'string' || constraints.subjectId.length === 0 || constraints.subjectId.length > 128 || scope === 'admin') {
+          throw new ProtocolError(RpcErrorCode.InvalidParams, '受限票据需要有效主体，且不能签发 admin')
+        }
+        if (constraints.kind === 'external-mcp') {
+          if (typeof constraints.allowWrites !== 'boolean' || (constraints.allowWrites && scope !== 'write')) throw new ProtocolError(RpcErrorCode.InvalidParams, '外部MCP委托需要匹配的写权限')
+          return capabilityStore.issue(scope, { kind: 'external-mcp', subjectId: constraints.subjectId, allowWrites: constraints.allowWrites })
         }
         return capabilityStore.issue(scope, { kind: 'guest', subjectId: constraints.subjectId })
       }
@@ -1249,7 +1261,8 @@ async function main(): Promise<void> {
       try { await shutdown(); return { jsonrpc: '2.0', id: frame.id, result: { ok: true } } }
       catch (error) { return { jsonrpc: '2.0', id: frame.id, error: toRpcError(error) } }
     }
-    if (stopping) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
+    // 退出时旋转 token 仍须完成同代 main 的落盘确认，否则 provider.settled 会与关停互等。
+    if (stopping && !(transport === 'stdio' && frame.method === 'mcp.oauth.persistResult')) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
     if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond'].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此 MCP 方法只允许宿主专属通道调用' } }
     }

@@ -1,13 +1,15 @@
 /** 专用入口环境与用户系统解释器正交；overlay 定址在用户可写 STORAGE_ROOT，字体接入原生引擎。 */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { delimiter, join } from 'node:path'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { applyToolchainEnvironment, describeToolchain, resolveToolchainLayout } from '../../../src/host/runtime/toolchain-env'
 import { resolveOfficeFontDirectories } from '../../../src/host/runtime/office/engine'
+import { currentToolchainTarget } from '../../../src/node/runtime-toolchain'
 
 const roots: string[] = []
 afterEach(() => {
+  vi.unstubAllGlobals(); vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -62,7 +64,7 @@ describe('toolchain environment', () => {
     roots.push(base)
     const runtimeDir = join(base, 'readonly-app', 'resources', 'runtime')
     const storageRoot = join(base, 'user-storage')
-    const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
+    const target = currentToolchainTarget()
     const ext = process.platform === 'win32' ? '.exe' : ''
     const lockId = 'f'.repeat(64)
     const tcDir = join(runtimeDir, 'toolchain', target)
@@ -111,6 +113,19 @@ describe('toolchain environment', () => {
     } finally {
       if (prevTcDir !== undefined) process.env.COGENT_TOOLCHAIN_DIR = prevTcDir
     }
+  })
+
+  it('Host与main共用平台映射，macOS不读取Linux目录，显式指定其他平台也拒绝', () => {
+    const runtime = mkdtempSync(join(tmpdir(), 'cogent-tc-platform-')); roots.push(runtime)
+    const foreign = join(runtime, 'toolchain', 'linux-x64')
+    mkdirSync(foreign, { recursive: true })
+    writeFileSync(join(foreign, 'runtime.json'), JSON.stringify({ version: 2, target: 'linux-x64', lockId: 'f'.repeat(64), nodePackages: {}, pythonPackages: {} }))
+    const native = process
+    vi.stubGlobal('process', new Proxy(native, { get: (target, field): unknown => field === 'platform' ? 'darwin' : field === 'arch' ? 'x64' : Reflect.get(target, field, target) }))
+    vi.stubEnv('COGENT_TOOLCHAIN_DIR', undefined)
+    expect(resolveToolchainLayout(runtime).toolchainDir).toBeUndefined()
+    vi.stubEnv('COGENT_TOOLCHAIN_DIR', foreign)
+    expect(() => resolveToolchainLayout(runtime)).toThrow('平台与当前系统不符')
   })
 
   it('专用入口前置、标准解释器后置兜底，重复应用不改变用户 PATH 优先级', () => {

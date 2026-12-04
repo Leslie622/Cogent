@@ -1,5 +1,6 @@
 /** 壳侧加密凭据的 Host 内存桥；OAuth 写入等待同代 main 落盘确认，不创建明文文件。 */
 import { randomUUID } from 'node:crypto'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { McpOAuthState, McpOAuthServerStore } from '@earendil-works/pi-mcp/oauth'
 
 export interface McpSecretSnapshot {
@@ -20,6 +21,7 @@ function isOAuthState(value: unknown, serverUrl: string): value is McpOAuthState
 export class McpSecretBridge {
   private states = new Map<string, unknown>()
   private locks = new Map<string, Promise<unknown>>()
+  private readonly transaction = new AsyncLocalStorage<{ key: string; active: boolean }>()
   private writes = new Map<string, PendingWrite>()
   private disposed = false
 
@@ -39,7 +41,7 @@ export class McpSecretBridge {
     return isOAuthState(state, serverUrl) && Boolean(state.tokens?.access_token || state.tokens?.refresh_token)
   }
 
-  stateStore(key: string, serverUrl: string): McpOAuthServerStore {
+  stateStore(key: string, serverUrl: string, checkWrite?: () => void): McpOAuthServerStore {
     return {
       load: () => {
         const state = this.states.get(key)
@@ -49,26 +51,38 @@ export class McpSecretBridge {
       },
       save: async state => {
         if (state.serverUrl !== serverUrl) throw new Error('拒绝保存其他服务器的 OAuth 状态')
-        await this.persist(key, state)
-        this.states.set(key, structuredClone(state))
+        const candidate = structuredClone(state)
+        await this.serialize(key, async () => {
+          checkWrite?.()
+          await this.persist(key, candidate)
+          if (this.disposed) throw new Error('MCP 凭据桥已关闭')
+          this.states.set(key, candidate)
+        })
       },
-      withRefreshLock: <T>(fn: () => Promise<T>): Promise<T> => {
-        const operation = (this.locks.get(key) ?? Promise.resolve()).catch(() => {}).then(fn)
-        this.locks.set(key, operation)
-        void operation.finally(() => { if (this.locks.get(key) === operation) this.locks.delete(key) }).catch(() => {})
-        return operation
-      }
+      withRefreshLock: <T>(fn: () => Promise<T>): Promise<T> => this.serialize(key, fn)
     }
   }
 
   async removeState(key: string): Promise<void> {
-    const operation = (this.locks.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    await this.serialize(key, async () => {
       await this.persist(key)
       this.states.delete(key)
     })
+  }
+
+  /** 保存、刷新、删除共用同 key 排序；pi 在刷新锁内 save，须复用其活事务避免自等死锁。 */
+  private serialize<T>(key: string, action: () => Promise<T>): Promise<T> {
+    const current = this.transaction.getStore()
+    const run = (): Promise<T> => this.disposed ? Promise.reject(new Error('MCP 凭据桥已关闭')) : action()
+    if (current?.active && current.key === key) return run()
+    const owner = { key, active: true }
+    const operation = (this.locks.get(key) ?? Promise.resolve()).catch(() => {}).then(() => this.transaction.run(owner, async () => {
+      try { return await run() }
+      finally { owner.active = false }
+    }))
     this.locks.set(key, operation)
-    try { await operation }
-    finally { if (this.locks.get(key) === operation) this.locks.delete(key) }
+    void operation.finally(() => { if (this.locks.get(key) === operation) this.locks.delete(key) }).catch(() => {})
+    return operation
   }
 
   completePersistence({ requestId, error }: { requestId: string; error?: string }): void {

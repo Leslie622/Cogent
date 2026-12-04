@@ -635,7 +635,7 @@ export class McpRuntimeManager {
         if (total > boundary.maxBytes) throw new Error(`MCP resource exceeds ${boundary.maxBytes} bytes (rejected whole)`)
         const mime = 'mimeType' in item && typeof item.mimeType === 'string' ? item.mimeType : undefined
         if (mime === undefined && blob > 0) throw new Error('MCP resource blob without mimeType rejected')
-        if (mime !== undefined && !isAllowedMcpAppMimeType(mime) && !(boundary.allowedMimeTypes ?? []).some((allowed) => allowed === mime || mime.startsWith(`${allowed};`))) {
+        if (mime !== undefined && !isAllowedMcpAppMimeType(mime) && !(boundary.allowedMimeTypes ?? []).includes(mime)) {
           throw new Error(`MCP resource mimeType not allowed: ${mime}`)
         }
       }
