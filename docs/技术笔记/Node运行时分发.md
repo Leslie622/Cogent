@@ -129,7 +129,7 @@ SDK 入口定位的原文件 URL；`__filename/__dirname` 局部变量另名，�
 `utils/image-resize.ts:92` 的 worker URL，合并代码不能顺带把这些资源锚点搬到 out/。
 原 SDK 包与资源仍须随应用分发，并非生成完全独立的单文件引擎。
 
-可选厂商预热使用 setImmediate 排在握手响应的 Promise 续段之后；不提前宣布就绪，
+工具链全量核验先登记等待 Promise、`setImmediate` 才真正启动，避免 `initialize` 同步读清单；可选厂商预热同样使用 setImmediate 排在握手响应的 Promise 续段之后；不提前宣布就绪，
 也不把所有首消息优化删除。60 秒是外部冷文件等待的有限预算，进程 error/exit
 仍立即失败，不等预算耗尽。测试分别验证超出旧窗口仍成功、真实错误立即失败、
 新目录复制的真实依赖首次启动，以及图片实际经过原包 worker，不能只测热缓存。
