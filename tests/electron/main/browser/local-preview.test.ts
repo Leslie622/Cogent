@@ -32,6 +32,22 @@ describe('网页预览的文件授权', () => {
     preview.revoke('owner'); await Promise.resolve()
     expect(release).toHaveBeenCalledOnce()
   })
+  it('预览授权绑定签发 Profile：另一个 Profile 的协议处理器读不到，HTML 响应禁一切外联', async () => {
+    const path = join(root, 'site.html'); writeFileSync(path, '<p>ok</p>')
+    const handlers = new Map<string, (request: Request) => Promise<Response>>()
+    const install = (partition: string): void => { const session = { protocol: { handle: (scheme: string, handler: (request: Request) => Promise<Response>) => handlers.set(partition + scheme, handler) } } as unknown as Session; preview.install(session, partition) }
+    const preview = new BrowserLocalPreview()
+    install('persist:cogent-workspace-browser-v1'); install('cogent-browser-private')
+    const url = await preview.authorizeSource('owner', { kind: 'current', path, entryPath: 'site.html', readResource: vi.fn().mockResolvedValue({ bytes: new TextEncoder().encode('<p>ok</p>'), mime: 'text/plain' }), release: vi.fn().mockResolvedValue(undefined) }, 'persist:cogent-workspace-browser-v1')
+    expect((await handlers.get('cogent-browser-private' + 'cogent-preview')!(new Request(url))).status).toBe(403)
+    const response = await handlers.get('persist:cogent-workspace-browser-v1' + 'cogent-preview')!(new Request(url))
+    expect(response.status).toBe(200)
+    const policy = response.headers.get('Content-Security-Policy') ?? ''
+    expect(policy).toContain("default-src 'self'")
+    expect(policy).toContain("connect-src 'self'")
+    expect(policy).not.toMatch(/https?:|ws:/)
+    preview.revoke('owner'); await Promise.resolve()
+  })
   it('current HTML不能把应用设置/凭据目录授权成网页静态目录', async () => {
     const path = join(process.env.COGENT_HOME!, 'report.html'); writeFileSync(path, '<p>html</p>')
     const preview = new BrowserLocalPreview()

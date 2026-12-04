@@ -30,7 +30,7 @@ export class ProfileManager {
     const partition = id === 'normal' ? 'persist:cogent-workspace-browser-v1' : `cogent-browser-${randomUUID()}`
     const profile: Profile = { id, partition, session: session.fromPartition(partition), private: id !== 'normal', grants: new Map(), decisions: new Map(), certificates: new Set(), inflight: new Map(), lifetime: new AbortController() }
     this.profiles.set(id, profile)
-    this.context.preview.install(profile.session)
+    this.context.preview.install(profile.session, profile.partition)
     profile.session.webRequest.onBeforeRequest((details, callback) => {
       try {
         const url = new URL(details.url)

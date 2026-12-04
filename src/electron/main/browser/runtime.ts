@@ -228,7 +228,7 @@ export class BrowserTabRuntime {
       tab = this.tab(owner, lease)
       previousPath = tab.previewPath
       tab.previewRequest = request
-      url = await this.preview.authorizeSource(tab.state.lease, source)
+      url = await this.preview.authorizeSource(tab.state.lease, source, tab.profile.partition)
       if (this.tab(owner, lease) !== tab || tab.previewRequest !== request) throw new Error('网页预览请求已被替换')
       tab.previewPath = source.path
       await this.navigate(owner, lease, url)
