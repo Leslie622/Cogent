@@ -1,0 +1,1169 @@
+import { shutdownPiSession } from '../../kernel/pi-lifecycle'
+import { BusinessConfig } from '../business-config'
+import { SessionEventProjector } from './event-projector'
+import { SessionExtensionBridge } from './extension-bridge'
+import { InteractionBroker } from './interaction-broker'
+import { SessionKernelBridge } from './kernel-bridge'
+import { ModelCatalogService } from './model-catalog'
+import { RunCoordinator } from './run-coordinator'
+import { displaySegments } from './segments'
+import { Notify, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { SessionStore } from './store'
+import { SessionTitleCoordinator } from './title-coordinator'
+export { toChatMessages } from '../message-projection'
+export type { Notify } from './state'
+/**
+ * 会话运行时 —— pi AgentSession 的托管层。
+ *
+ * 职责：
+ * - 每会话一个 pi AgentSession（经 kernel/pi-session-factory 装配，南缝唯一
+ *   实现）；转录真源 = pi JSONL（message_end 逐条追加落盘），本层只管会话域
+ *   summary（置顶/归档/项目绑定是 Cogent 的私域）。准备期中止且输入尚未交付时，
+ *   本层经公开appendMessage/refreshContext补存原始user，不启动模型；
+ * - 用户文本（agent.submit）→ pi.prompt()，pi 事件流转译为协议事件（notify
+ *   回调注入，本文件不直接碰 stdout）；
+ * - pi AgentSession 全托管运行期恢复：provider 自动重试、溢出压缩重试、阈值
+ *   压缩都发生在 prompt() Promise 生命周期内；Cogent 侧的运行期逻辑只剩
+ *   AUTO_CONTINUE 续写（贴线 maxTokens 截断时注入显式 user 续写指令，上限
+ *   3 次）与审批挂起（链式 beforeToolCall，见 factory）。
+ *
+ * 终态纪律：进入pi生命周期后的 run.completed/run.failed 发射点在 **agent_settled**（pi
+ * 在 _startRun 的 finally 里每轮 prompt 恰发一次）—— 它晚于全部内聚恢复/
+ * 重试，天然的单一权威终态（单一发射点消解溢出/续写窗口的终态竞态）。
+ * run 级中止读取该事件的 aborted；末条 assistant 已成功也不代表整个 run 正常结束。
+ * 未启动pi、handled与准备拒绝由Host收口，只有拥有本次账本的链能发终态。
+ *
+ * 惰性纪律：恢复的会话启动只读 summary（v2 盘上文档），pi 内核与观测记录器
+ * 都在首次使用（submit/compact/inspect 读取）时才建。
+ *
+ * 边界纪律：
+ * - 本类实现 kernel/contract.ts 的 CogentKernel（南缝合同，决定 24），
+ *   经 kernel/pi-session-factory 装配 pi AgentSession；
+ * - 只依赖 pi-* 与 protocol 与 ../storage，零 Electron import（目录即边界）；
+ * - handler 内信任协议类型，不做二次防御（约定.md §1.3，边界校验在 dispatch 入口）。
+ */
+import type { SearchPage, SearchQuery } from '../../../shared/session-search'
+import { findPiTranscriptFile, type AttachmentMessage } from '../../kernel/transcript'
+import { SessionArtifactRetention } from '../artifact-retention'
+import { toChatMessages } from '../message-projection'
+import { SessionSearchService } from '../search/service'
+
+import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
+import type { MutableModels } from '@earendil-works/pi-ai'
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import type {
+  AgentSession,
+  AgentSessionEvent,
+  ExtensionAPI,
+  ModelRuntime
+} from '@earendil-works/pi-coding-agent'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { rename, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type {
+  ChatMessage,
+  CustomProviderDef,
+  InspectEntryDetail,
+  InspectEntrySummary, McpPromptRef, McpResourceRef, ModelSummary,
+  PermissionMode,
+  ProviderOverrideDef,
+  SessionSummary, SubmittedSkillRef, TodoItem, ToolKind
+} from '../../../protocol'
+import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import type { DirectoryRef } from '../../../shared/attachments'
+import type { FileReference } from '../../../shared/files'
+import type { OutputOutcome } from '../../../shared/outputs'
+import type { CogentKernel } from '../../kernel/contract'
+import { transcriptAuthority } from '../../kernel/transcript-authority'
+import type { InspectStore, StorageDriver } from '../../storage'
+import type { ApprovalRegistry } from '../approvals'
+import { DirectoryGrants } from '../attachments/directory-grants'
+import { AttachmentService } from '../attachments/service'
+import { WorkspaceChangesService } from '../changes/service'
+import type { CredentialRegistry } from '../credentials'
+import type { FileLeaseBridge } from '../file-views/lease-bridge'
+import { FileRootRegistry } from '../files/roots'
+import { messageFileTargets, type FileSource } from '../files/sources'
+import { SessionInspector } from '../inspector'
+import {
+  planSectionText,
+  todosSectionText,
+  type AskAnswers
+} from '../interact-tools'
+import type { McpAppsOwner } from '../mcp/apps-owner'
+import { McpConfigStore } from '../mcp/config'
+import type { McpElicitationService } from '../mcp/elicitation'
+import { McpRuntimeManager } from '../mcp/runtime'
+import { CustomProviderRegistry } from '../models/custom-providers'
+import type { OfficeRuntimeOwner } from '../office/runtime-owner'
+import { OutputsService } from '../outputs/service'
+import type { ProjectRegistry } from '../project'
+import {
+  buildDynamicSections,
+  renderPromptWithSections
+} from '../prompts'
+import { formatSkillsSection } from '../skills/prompt'
+import { SkillStore } from '../skills/store'
+import { buildSystemPrompt, estimateContext } from './prompt'
+import { asStoredSession, SESSION_COLLECTION } from './storage'
+import { SessionTitleConfig } from './title-config'
+
+export class SessionManager implements CogentKernel {
+  private readonly repository: SessionStore
+
+  private readonly events: SessionEventProjector
+
+  private readonly kernel: SessionKernelBridge
+
+  private readonly catalog: ModelCatalogService
+
+  private readonly runs: RunCoordinator
+
+  private readonly interactions: InteractionBroker
+
+  private readonly extensions: SessionExtensionBridge
+
+  private readonly titles: SessionTitleCoordinator
+
+  private changingProjects = new Set<string>()
+  private shuttingDown = false
+  readonly searchService: SessionSearchService
+  private get messageSources() { return this.events.messageSources }
+
+  /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八个会话。 */
+  private fileSourceHistories = new Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>()
+  readonly titleSettings: SessionTitleConfig
+  private get titleTasks() { return this.titles.titleTasks }
+
+  readonly outputs: OutputsService
+  readonly changes: WorkspaceChangesService
+  private get sessions() { return this.repository.sessions }
+
+  private get deletionTasks() { return this.repository.deletionTasks }
+
+  private readonly artifacts: SessionArtifactRetention
+  private get streaming() { return this.runs.streaming }
+
+  private get compacting() { return this.runs.compacting }
+
+  private get pendingQuestions() { return this.interactions.pendingQuestions }
+
+  private get pendingPlans() { return this.interactions.pendingPlans }
+
+  private models: MutableModels
+  private customProviders: CustomProviderRegistry
+  /** 项目注册表（构造注入；submit/buildPiSession 时解析 projectId → 项目多根目录） */
+  private projects: ProjectRegistry
+  /** 审批规则表（构造注入；审批 ask 判定前查「始终允许此工作区」） */
+  private approvals: ApprovalRegistry
+  /** MCP 客户端配置 store（构造注入；pi 会话装配时取快照，阶段 4a） */
+  private mcpConfig: McpConfigStore
+  /** pi 运行时（目录 + 鉴权 + 请求路由；构造注入，index.ts 建于启动期） */
+  private modelRuntime: ModelRuntime
+  /** Cogent Host 根（pi 域 <root>/pi 的父目录，装配 pi 会话树用） */
+  private hostRoot: string
+  readonly businessConfig: BusinessConfig
+  readonly attachments: AttachmentService
+  readonly directoryGrants: DirectoryGrants
+  readonly fileRoots: FileRootRegistry
+  /** 托管工具链摘要段（host-main 装配工具链后赋值；null = 不设段） */
+  runtimeSection: string | null = null
+
+  constructor(
+    private credentials: CredentialRegistry,
+    private storage: StorageDriver,
+    private notify: Notify,
+    projects: ProjectRegistry,
+    approvals: ApprovalRegistry,
+    mcpConfig: McpConfigStore,
+    private readonly skillStore: SkillStore,
+    private inspectStore: InspectStore,
+    modelRuntime: ModelRuntime,
+    hostRoot: string,
+    readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
+    private readonly mcpElicitation?: McpElicitationService,
+    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
+    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge }
+  ) {
+    this.projects = projects
+    this.approvals = approvals
+    this.mcpConfig = mcpConfig
+    this.modelRuntime = modelRuntime
+    this.hostRoot = hostRoot
+    this.artifacts = new SessionArtifactRetention(hostRoot, () => this.streaming.size > 0 || this.shuttingDown)
+    this.searchService = new SessionSearchService(hostRoot)
+    this.titleSettings = new SessionTitleConfig(hostRoot)
+    this.attachments = new AttachmentService(hostRoot)
+    this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
+    this.fileRoots = new FileRootRegistry(storage)
+    this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
+    this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary))
+    // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
+    // pi 内核的请求路由走 modelRuntime —— custom provider 经 registerNativeProvider
+    // 双注册（见 custom-providers.ts），内置 provider 的 key 经凭据 sink 进 runtime
+    this.models = builtinModels()
+    this.customProviders = new CustomProviderRegistry(this.models, modelRuntime)
+    this.customProviders.snapshotBuiltin()
+    this.businessConfig = new BusinessConfig(hostRoot)
+    this.customProviders.sync(this.businessConfig.providers.providers, this.businessConfig.providers.overrides)
+    {
+      const owner = () => this; this.titles = new SessionTitleCoordinator({
+        ensureInspector: owner().ensureInspector.bind(owner()),
+        get modelRuntime() { return owner().modelRuntime },
+        get sessions() { return owner().sessions },
+        writeSession: owner().writeSession.bind(owner()),
+        get notify() { return owner().notify }
+      })
+    }
+    {
+      const owner = () => this; this.extensions = new SessionExtensionBridge({
+        get apps() { return owner().apps },
+        modelSupportsImage: owner().modelSupportsImage.bind(owner()),
+        get sessions() { return owner().sessions },
+        workspaceRoots: owner().workspaceRoots.bind(owner()),
+        get skillStore() { return owner().skillStore },
+        ensureInspector: owner().ensureInspector.bind(owner())
+      })
+    }
+    {
+      const owner = () => this; this.interactions = new InteractionBroker({
+        get mcpElicitation() { return owner().mcpElicitation },
+        requireSession: owner().requireSession.bind(owner()),
+        get approvals() { return owner().approvals },
+        workspaceRoots: owner().workspaceRoots.bind(owner()),
+        setPermission: owner().setPermission.bind(owner()),
+        get notify() { return owner().notify },
+        projectIdOf: owner().projectIdOf.bind(owner()),
+        get projects() { return owner().projects },
+        ensureInspector: owner().ensureInspector.bind(owner()),
+        get mcpRuntime() { return owner().mcpRuntime },
+        captureWorkspace: owner().captureWorkspace.bind(owner()),
+        get apps() { return owner().apps },
+        mcpScopeOf: owner().mcpScopeOf.bind(owner()),
+        prepareToolChanges: owner().prepareToolChanges.bind(owner()),
+        get sessions() { return owner().sessions },
+        writeSession: owner().writeSession.bind(owner())
+      })
+    }
+    {
+      const owner = () => this; this.runs = new RunCoordinator({
+        requireSession: owner().requireSession.bind(owner()),
+        assertWorkspaceAvailable: owner().assertWorkspaceAvailable.bind(owner()),
+        captureWorkspace: owner().captureWorkspace.bind(owner()),
+        workspaceRoots: owner().workspaceRoots.bind(owner()),
+        get skillStore() { return owner().skillStore },
+        get models() { return owner().models },
+        get directoryGrants() { return owner().directoryGrants },
+        get attachments() { return owner().attachments },
+        transcriptCwd: owner().transcriptCwd.bind(owner()),
+        get hostRoot() { return owner().hostRoot },
+        writeSession: owner().writeSession.bind(owner()),
+        persist: owner().persist.bind(owner()),
+        get notify() { return owner().notify },
+        ensureInspector: owner().ensureInspector.bind(owner()),
+        ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner()),
+        get titleSettings() { return owner().titleSettings },
+        get artifacts() { return owner().artifacts },
+        get outputs() { return owner().outputs },
+        get changes() { return owner().changes },
+        ensurePiSession: owner().ensurePiSession.bind(owner()),
+        activateExplicitOfficeSkills: owner().activateExplicitOfficeSkills.bind(owner()),
+        get mcpRuntime() { return owner().mcpRuntime },
+        projectIdOf: owner().projectIdOf.bind(owner()),
+        get sessions() { return owner().sessions },
+        get titleTasks() { return owner().titleTasks },
+        cancelTitle: owner().cancelTitle.bind(owner()),
+        messages: sessionId => owner().messages(sessionId)
+      })
+    }
+    {
+      const owner = () => this; this.catalog = new ModelCatalogService({
+        get businessConfig() { return owner().businessConfig },
+        get customProviders() { return owner().customProviders },
+        get models() { return owner().models },
+        get modelRuntime() { return owner().modelRuntime },
+        get credentials() { return owner().credentials }
+      })
+    }
+    {
+      const owner = () => this; this.kernel = new SessionKernelBridge({
+        get sessions() { return owner().sessions },
+        captureWorkspace: owner().captureWorkspace.bind(owner()),
+        get mcpConfig() { return owner().mcpConfig },
+        projectIdOf: owner().projectIdOf.bind(owner()),
+        get skillStore() { return owner().skillStore },
+        transcriptCwd: owner().transcriptCwd.bind(owner()),
+        get hostRoot() { return owner().hostRoot },
+        writeSession: owner().writeSession.bind(owner()),
+        get mcpRuntime() { return owner().mcpRuntime },
+        get apps() { return owner().apps },
+        attachExtensionApi: owner().attachExtensionApi.bind(owner()),
+        get streaming() { return owner().streaming },
+        persist: owner().persist.bind(owner()),
+        startTitle: owner().startTitle.bind(owner()),
+        get modelRuntime() { return owner().modelRuntime },
+        ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner()),
+        get runtimeSection() { return owner().runtimeSection },
+        get attachments() { return owner().attachments },
+        workspaceRoots: owner().workspaceRoots.bind(owner()),
+        noteSkillLoaded: owner().noteSkillLoaded.bind(owner()),
+        get outputs() { return owner().outputs },
+        get notify() { return owner().notify },
+        get pendingQuestions() { return owner().pendingQuestions },
+        setPlanMode: owner().setPlanMode.bind(owner()),
+        get pendingPlans() { return owner().pendingPlans },
+        decideApproval: owner().decideApproval.bind(owner()),
+        get messageSources() { return owner().messageSources },
+        translateEvent: owner().translateEvent.bind(owner()),
+        attachInspector: owner().attachInspector.bind(owner())
+      })
+    }
+    {
+      const owner = () => this; this.events = new SessionEventProjector({
+        ensureInspector: owner().ensureInspector.bind(owner()),
+        get sessions() { return owner().sessions },
+        get streaming() { return owner().streaming },
+        get notify() { return owner().notify },
+        get mcpRuntime() { return owner().mcpRuntime },
+        projectIdOf: owner().projectIdOf.bind(owner()),
+        get outputs() { return owner().outputs },
+        get compacting() { return owner().compacting },
+        finishRun: owner().finishRun.bind(owner()),
+        lengthContinuable: owner().lengthContinuable.bind(owner()),
+        ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner())
+      })
+    }
+    {
+      const owner = () => this; this.repository = new SessionStore({
+        assertProjectAvailable: owner().assertProjectAvailable.bind(owner()),
+        projectByIdOrCwd: owner().projectByIdOrCwd.bind(owner()),
+        get businessConfig() { return owner().businessConfig },
+        transcriptCwd: owner().transcriptCwd.bind(owner()),
+        cancelTitle: owner().cancelTitle.bind(owner()),
+        get notify() { return owner().notify },
+        get artifacts() { return owner().artifacts },
+        get streaming() { return owner().streaming },
+        settleApprovals: owner().settleApprovals.bind(owner()),
+        settleInteractions: owner().settleInteractions.bind(owner()),
+        get fileSourceHistories() { return owner().fileSourceHistories },
+        get approvals() { return owner().approvals },
+        get apps() { return owner().apps },
+        releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
+        get officeSkillsLoaded() { return owner().officeSkillsLoaded },
+        get compacting() { return owner().compacting },
+        get hostRoot() { return owner().hostRoot },
+        get inspectStore() { return owner().inspectStore },
+        get directoryGrants() { return owner().directoryGrants },
+        get attachments() { return owner().attachments },
+        get outputs() { return owner().outputs },
+        get changes() { return owner().changes },
+        get storage() { return owner().storage }
+      })
+    }
+    // 启动恢复：只拉摘要（惰性装配，见 Session.pi / Session.inspector 注释）。
+    // 损坏（截断/手改/旧版本形状）逐文件隔离：报错 + 改名 .corrupt 旁置 + 继续
+    // 恢复其余会话 —— 单文件损坏若任其炸构造器，引擎进程拒启 = 全部会话陪葬，
+    // 这超出了约定.md §1.1「报错而非静默重建」的立法本意（可见性保留：stderr
+    // 诊断 + 旁置文件可查，且该会话确实不加载 = 不静默重建）
+    for (const id of this.storage.ids(SESSION_COLLECTION)) {
+      try {
+        const stored = this.storage.get(SESSION_COLLECTION, id)
+        const doc = asStoredSession(stored, id)
+        if (stored?.deleted === true) {
+          this.trackDeletion(id, this.cleanupDeleted(id, doc.piCwd ?? this.projectByIdOrCwd(doc.summary.cwd, doc.summary.projectId)?.cwds[0] ?? doc.summary.cwd ?? homedir()))
+          continue
+        }
+        this.sessions.set(doc.summary.id, {
+          summary: doc.summary,
+          autoTitle: doc.autoTitle,
+          piCwd: doc.piCwd,
+          todos: doc.todos ?? [],
+          ...(doc.plan !== undefined && { plan: doc.plan }),
+          ...(doc.legacyTranscript !== undefined && { legacyTranscript: doc.legacyTranscript })
+        })
+      } catch (error) {
+        this.storage.quarantine(SESSION_COLLECTION, id)
+        process.stderr.write(
+          `[host] 会话文档损坏已隔离（sessions/${id}.json → .corrupt）: ${(error as Error).message}\n`
+        )
+      }
+    }
+    void this.artifacts.collect()
+  }
+
+  /**
+   * 记录器惰性建（首用 = submit 或 inspect 读取）：落盘尾部做 seed（重启回看 +
+   * seq/run 接续），append 钩子接 InspectStore —— 记录常开，与控制台开不开无关
+   */
+  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge }): void {
+    if (this.apps !== undefined) throw new Error('会话应用服务已装配')
+    this.apps = services
+  }
+
+  private ensureInspector(session: Session): SessionInspector {
+    if (session.inspector === undefined) {
+      const sessionId = session.summary.id
+      session.inspector = new SessionInspector(
+        (entry) => this.notify('inspect.event', { sessionId, entry }),
+        this.inspectStore.load(sessionId),
+        (record) => this.inspectStore.append(sessionId, record)
+      )
+    }
+    return session.inspector
+  }
+
+  /**
+   * 会话的工作区根列表：自有 cwd + 归属项目的全部 cwds（主根在前）。
+   * 多根化（2026-11-09）：跨仓库项目 = 一个项目多目录，模型要在声明里看见全部。
+   * 顺序去重（同目录只声明一次）。
+   */
+  private workspaceRoots(session: Session): string[] {
+    if (session.workspace !== undefined) return session.workspace.roots
+    const roots: string[] = []
+    if (session.summary.cwd !== undefined) roots.push(session.summary.cwd)
+    if (session.summary.projectId !== undefined) {
+      for (const cwd of this.projects.get(session.summary.projectId)?.cwds ?? []) {
+        if (!roots.includes(cwd)) roots.push(cwd)
+      }
+    }
+    return roots
+  }
+
+  private captureWorkspace(session: Session): WorkspaceSnapshot {
+    if (session.workspace === undefined) {
+      const roots = this.workspaceRoots(session)
+      session.workspace = { cwd: roots[0] ?? homedir(), roots: [...roots] }
+    }
+    return session.workspace
+  }
+
+  assertProjectAvailable(projectId: string): void {
+    if (this.changingProjects.has(projectId)) throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目目录正在切换，请稍后重试')
+  }
+
+  private assertWorkspaceAvailable(session: Session): void {
+    if (session.summary.projectId !== undefined) this.assertProjectAvailable(session.summary.projectId)
+  }
+
+  async updateProject(projectId: string, name: string, cwds: string[]): Promise<import('../../../protocol').ProjectSummary> {
+    this.assertProjectAvailable(projectId)
+    const current = this.projects.get(projectId)
+    if (current !== undefined && current.cwds.length === cwds.length && current.cwds.every((root, index) => root === cwds[index]))
+      return this.projects.update(projectId, name, cwds)
+    return this.replaceProjectRoots(projectId, () => this.projects.update(projectId, name, cwds))
+  }
+
+  async deleteProject(projectId: string): Promise<boolean> {
+    this.assertProjectAvailable(projectId)
+    if (this.projects.get(projectId) === undefined) return false
+    return this.replaceProjectRoots(projectId, () => this.projects.delete(projectId))
+  }
+
+  /** 先预约所有归属会话，再等旧资源退出；失败不发布新根，释放后的实例可按旧根重建。 */
+  private async replaceProjectRoots<T>(projectId: string, commit: () => T): Promise<T> {
+    this.assertProjectAvailable(projectId)
+    const affected = [...this.sessions.values()].filter(session => session.summary.projectId === projectId)
+    if (affected.some(session => this.streaming.has(session.summary.id) || this.compacting.has(session.summary.id) || session.piBuilding !== undefined))
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话正在工作，请先停止或等待完成后再修改目录')
+    this.changingProjects.add(projectId)
+    try {
+      for (const session of affected) {
+        if (session.piCwd === undefined) {
+          const candidate = { ...session, piCwd: this.transcriptCwd(session) }
+          this.writeSession(candidate)
+          session.piCwd = candidate.piCwd
+        }
+        this.cancelTitle(session.summary.id, '项目目录变更')
+      }
+      const results = await Promise.allSettled(affected.map(async session => {
+        try { if (session.pi !== undefined) await shutdownPiSession(session.pi) }
+        finally {
+          session.pi = undefined; session.systemPrompt = undefined; session.workspace = undefined
+          // 旧 pi 实例随之消亡：页面工具/办公工具的幂等键必须一并释放，否则新实例挂接时会因"已注册"而跳过。
+          this.releaseExtensionApi(session.summary.id)
+        }
+      }))
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed?.status === 'rejected') throw failed.reason
+      if (this.shuttingDown) throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，项目目录未切换')
+      return commit()
+    } finally { this.changingProjects.delete(projectId) }
+  }
+
+  private transcriptCwd(session: Session): string {
+    return session.piCwd ?? this.workspaceRoots(session).at(0) ?? homedir()
+  }
+
+  /**
+   * 会话的项目归属（「允许，并切换为」的项目默认落位用）。无归属返回
+   * undefined（只切当前会话，不落项目默认）。
+   */
+  private projectIdOf(session: Session): string | undefined {
+    return this.projectByIdOrCwd(session.summary.cwd, session.summary.projectId)?.id
+  }
+
+  /**
+   * 项目解析（projectId 优先，否则 cwd 前缀落进某项目 cwds = 同项目；与
+   * renderer 新会话的项目默认链同口径）：resolve 归一 + 小写 + 补分隔符，
+   * 只防 `work` 误配 `work-x`，跨盘符/大小写差异按命中处理（Windows 不敏感）。
+   */
+  private projectByIdOrCwd(cwd: string | undefined, projectId: string | undefined) {
+    if (projectId !== undefined) {
+      const project = this.projects.get(projectId)
+      if (project !== undefined) return project
+    }
+    if (cwd === undefined) return undefined
+    const normalized = resolve(cwd).toLowerCase()
+    for (const project of this.projects.list()) {
+      for (const root of project.cwds) {
+        const r = resolve(root).toLowerCase()
+        if (normalized === r || normalized.startsWith(r + sep)) return project
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * 工具的基根：绑定根，无绑定时兜底用户主目录 —— 桌面应用语境下
+   * "launch cwd" 的等价物。保证**任何会话都有只读工具**（主流共识：读几乎
+   * 不设限，Claude Code 的 Read/Glob/Grep 默认全盘允许；无绑定会话零工具
+   * 比所有主流产品都严，2026-11-10 用户驳回）。写类工具的**限界根**沿用
+   * 同一列表（无根写主目录也要过审批）。
+   */
+  private toolRoots(session: Session): string[] {
+    const roots = this.workspaceRoots(session)
+    return roots.length > 0 ? roots : [homedir()]
+  }
+
+  /** 系统提示词惰性算 + 缓存（submit 的观测快照与 pi 装配共用同一份） */
+  private ensureSystemPrompt(session: Session): string {
+    this.captureWorkspace(session)
+    session.systemPrompt ??= buildSystemPrompt(this.workspaceRoots(session), this.toolRoots(session))
+    return session.systemPrompt
+  }
+
+  /** 自定义 provider / 内置 baseUrl 覆盖的全量同步（providers.custom.sync 委托） */
+  syncCustomProviders(defs: CustomProviderDef[], overrides: ProviderOverrideDef[]): number { return this.catalog.syncCustomProviders(defs, overrides) }
+
+  // ———— 会话 CRUD ————
+
+  create(
+    params: {
+      title?: string
+      cwd?: string
+      projectId?: string
+      permissionMode?: PermissionMode
+      planEnabled?: boolean
+    } = {}
+  ): SessionSummary { return this.repository.create(params) }
+
+  /**
+   * 会话列表（session.list 响应）。默认滤掉已归档（archivedAt 有值）—— 归档是
+   * 回收站语义，主列表 = 活跃会话；归档视图走 listArchived（设置页）。
+   */
+  list(): SessionSummary[] { return this.repository.list() }
+
+  /** 网络资源授权读取当前会话状态；不装配 pi，不以调用方给出的档位判权限。 */
+  getSummary(sessionId: string): SessionSummary | undefined { return this.repository.getSummary(sessionId) }
+
+  /** 已归档会话（设置页「归档」数据源），按归档时间倒序（新归档在上） */
+  listArchived(): SessionSummary[] { return this.repository.listArchived() }
+
+  /** 重命名不改变最近活动顺序，也不装配 pi；先落盘再发布，保存失败不能假报成功。 */
+  rename(sessionId: string, title: string): SessionSummary { return this.repository.rename(sessionId, title) }
+
+  setPinned(sessionId: string, pinned: boolean): SessionSummary { return this.repository.setPinned(sessionId, pinned) }
+
+  /** 归档/恢复（回收站语义：archived=false = 恢复回活跃列表）。归档不中止进行中
+      回复 —— 转录由 pi 照常落盘，只是会话从主列表消失（agent_settled 不受影响） */
+  archive(sessionId: string, archived: boolean): SessionSummary { return this.repository.archive(sessionId, archived) }
+
+  delete(sessionId: string): boolean { return this.repository.delete(sessionId) }
+
+  private trackDeletion(id: string, work: Promise<void>): void { return this.repository.trackDeletion(id, work) }
+  async deletionSettled(id: string): Promise<string | undefined> { return this.repository.deletionSettled(id) }
+
+  private async cleanupDeleted(sessionId: string, cwd: string): Promise<void> { return this.repository.cleanupDeleted(sessionId, cwd) }
+
+  /**
+   * 会话消息转录（session.messages 响应）：pi 消息[] → ChatMessage[]。
+   * 呈现口径恒走 pi JSONL 全量回查（factory readPiTranscript：影子区/多代
+   * 压缩条全保留，采用保留式；pi 的 agent.state.messages 是**上下文口径**的
+   * 裁剪投影，压缩后影子区消失，不能作历史呈现源）。pi JSONL 不存在时回落
+ * v1 旧转录（未导入的历史会话）。运行中的半截流式消息不在 JSONL
+ * （message_end 才落盘）—— 流式期宿主以事件流增量呈现为主，不受影响。
+   */
+  async search(query: SearchQuery, allowedSessionIds?: string[], source?: string): Promise<SearchPage> {
+    const descriptors = Array.from(this.sessions.values(), (session) => ({
+      summary: { ...session.summary }, cwd: this.transcriptCwd(session)
+    }))
+    const result = await this.searchService.search(query, descriptors, allowedSessionIds, source)
+    // 读取期间的删除与归档不可由迟到 worker 响应复活。
+    result.items = result.items.filter((item) => {
+      const current = this.sessions.get(item.session.id)
+      if (current === undefined || (!query.includeArchived && current.summary.archivedAt !== undefined)) return false
+      item.session = { ...current.summary }
+      return true
+    })
+    return result
+  }
+
+  interactionSnapshot(sessionId: string) { return this.interactions.interactionSnapshot(sessionId) }
+
+  snapshotMessages(sessionId: string): ChatMessage[] {
+    const history = this.messages(sessionId), run = this.streaming.get(sessionId)
+    if (!run) return history
+    const userAt = history.findLastIndex(message => message.role === 'user' && message.turnId === run.turnId)
+    const prefix = userAt >= 0 ? history.slice(0, userAt + 1) : [...history]
+    if (userAt < 0 && run.input !== null) prefix.push({
+      id: run.turnId!, turnId: run.turnId, role: 'user', content: run.input.text, timestamp: run.input.timestamp,
+      attachments: run.attachmentInput?.attachments, directories: run.attachmentInput?.directories
+    })
+    const segments = displaySegments(run)
+    if (run.text !== '' || run.thinking !== '' || run.tools.length > 0) segments.push({
+      id: run.messageId, role: 'assistant', turnId: run.turnId, content: run.text, thinking: run.thinking || undefined,
+      toolCalls: run.tools.map(tool => ({ ...tool })), timestamp: Date.now()
+    })
+    return [...prefix, ...segments]
+  }
+
+  runtimeSnapshot(sessionId: string): { running: boolean; runId?: string; turnId?: string; activeMessageId?: string } {
+    this.requireSession(sessionId)
+    const run = this.streaming.get(sessionId)
+    return { running: run !== undefined, ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }) }
+  }
+
+  messages(sessionId: string): ChatMessage[] {
+    const session = this.requireSession(sessionId)
+    const source: AgentMessage[] = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+    for (const message of source as import('../../kernel/transcript').AttachmentMessage[]) {
+      const input = message.attachmentInput
+      if (input?.directories !== undefined) input.directories = this.directoryGrants.restore(
+        { kind: 'session', sessionId, turnId: input.inputId }, input.directories)
+    }
+    const projected = toChatMessages(source)
+    // 上下文明细按需现算挂"末条带 usage 的消息"（历史回查路径，重启/切换会话
+    // 走这）：agent_settled 只把估算挂到事件侧 streaming 对象随 run.completed
+    // 飞走，不进 pi 转录（pi 形状，塞协议字段会浑浊真源）—— 不现算的话明细
+    // 只在运行当次可见，重启即丢（2026-11-11 用户报障）。
+    // estimateContext 是纯转录函数，读时重算幂等、免盘上迁移，旧会话也由此
+    // 直接有明细（免"无字段降级"）。挂点 = 从后往前首条带 usage 的 assistant，
+    // 与指示器分子的读取序一致；纯工具段末条无正文本体的边角与事件路径同缺
+    // （flattenSegments 不落本体），不另补。system 段：活会话取 pi
+    // 当前渲染（含 pi 追加节），惰性回落自拼提示词（≈ 粗估）
+    const roots = this.workspaceRoots(session)
+    const systemPrompt =
+      session.pi?.systemPrompt ??
+      renderPromptWithSections(
+        this.ensureSystemPrompt(session),
+        roots[0] ?? homedir(),
+        buildDynamicSections({
+          permissionMode: session.summary.permissionMode ?? 'ask',
+          planEnabled: session.summary.planEnabled === true,
+          skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
+          todosSection: todosSectionText(session.todos),
+          planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+          runtimeSection: this.runtimeSection
+        })
+      )
+    for (let i = projected.length - 1;i >= 0;i--) {
+      const m = projected[i]
+      if (m.role === 'assistant' && m.usage) {
+        m.usage = { ...m.usage, contextEstimate: estimateContext(source, systemPrompt, session.pi?.agent.state.tools) }
+        break
+      }
+    }
+    return projected
+  }
+
+  /** 文件服务按明确回合取来源；历史回查不装配 pi，旧数据降级事实由调用方标明。 */
+  fileContext(sessionId: string, turnId?: string): FileSource {
+    const session = this.requireSession(sessionId)
+    const active = this.streaming.get(sessionId)
+    const context = active?.turnId === turnId ? active?.fileContext : undefined
+    const file = findPiTranscriptFile(this.transcriptCwd(session), this.hostRoot, sessionId)
+    const info = file === undefined ? undefined : statSync(file, { bigint: true })
+    const revision = info === undefined ? 'missing' : `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+    let cached = this.fileSourceHistories.get(sessionId)
+    if (cached === undefined || cached.revision !== revision || cached.legacy !== session.legacyTranscript) {
+      const messages = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+      cached = { revision, legacy: session.legacyTranscript, messages, sources: new Map() }
+      if (this.fileSourceHistories.size >= 8) this.fileSourceHistories.delete(this.fileSourceHistories.keys().next().value!)
+      this.fileSourceHistories.set(sessionId, cached)
+    }
+    const history = cached.messages
+    const saved = context ?? (turnId === undefined ? undefined : history.find(message => message.fileContext?.turnId === turnId)?.fileContext)
+    if (turnId !== undefined && saved === undefined) throw new Error('文件来源尚未保存或该回合不存在，请稍后重试')
+    const origin = saved ?? { cwd: this.workspaceRoots(session).at(0) ?? homedir(), roots: this.workspaceRoots(session), platform: process.platform }
+    const cacheKey = JSON.stringify([turnId, origin])
+    let source = cached.sources.get(cacheKey)
+    if (source === undefined) {
+      const references: FileReference[] = [], directories: DirectoryRef[] = [], explicitTargets: string[] = []
+      const referenceMaps = new Set<Record<string, FileReference[]>>()
+      for (const message of history) {
+        if (turnId !== undefined && message.fileContext?.turnId !== turnId) continue
+        const messageContext = message.fileContext ?? origin
+        const input = message.attachmentInput
+        if (input?.directories !== undefined) directories.push(...this.directoryGrants.restore(
+          { kind: 'session', sessionId, turnId: input.inputId }, input.directories))
+        if (message.role === 'user' || message.role === 'assistant') {
+          const text = message.role === 'user' ? input?.text ?? message.skillInput?.text ?? message.mcpInput?.text : undefined
+          const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
+          explicitTargets.push(...messageFileTargets(content, messageContext))
+        }
+        if (message.toolFileRefs !== undefined) referenceMaps.add(message.toolFileRefs)
+      }
+      for (const map of referenceMaps) for (const refs of Object.values(map)) references.push(...refs.filter(ref => turnId === undefined || ref.turnId === turnId))
+      const roots = [...origin.roots.map(path => this.fileRoots.root(path)), ...this.directoryGrants.fileRoots(directories)]
+      const turns = new Set(history.flatMap(message => message.fileContext === undefined ? [] : [message.fileContext.turnId]))
+      const reference = async (path: string): Promise<boolean> => {
+        const allowed = await this.outputs.hasSourceReference(sessionId, path, turns, turnId)
+        this.requireSession(sessionId)
+        return allowed
+      }
+      source = { context: origin, saved: saved !== undefined, references: [...new Map(references.map(ref => [ref.path, ref])).values()], roots, explicitTargets: [...new Set(explicitTargets)], reference }
+      if (cached.sources.size >= 4) cached.sources.delete(cached.sources.keys().next().value!)
+      cached.sources.set(cacheKey, source)
+    }
+    if (active === undefined || (turnId !== undefined && active.turnId !== turnId)) return source
+    const currentContext = active.fileContext ?? origin
+    const explicitTargets = [...new Set([...(source.explicitTargets ?? []), ...[active.input?.text ?? '', ...active.segments.map(segment => segment.content), active.text].flatMap(text => messageFileTargets(text, currentContext))])]
+    const references = [...(source.references ?? []), ...[...active.fileReferences.values()].flat()]
+    const roots = [...(source.roots ?? []), ...this.directoryGrants.fileRoots(active.attachmentInput?.directories ?? [])]
+    return {
+      ...source, saved: saved !== undefined, references, roots, explicitTargets, reference: async path => {
+        const allowed = await source.reference?.(path) === true || (active.turnId !== undefined && await this.outputs.hasSourceReference(sessionId, path, new Set([active.turnId]), turnId))
+        this.requireSession(sessionId)
+        return allowed
+      }
+    }
+  }
+
+  /**
+   * 当前任务清单（session.messages 的 todos 字段 / TodoStrip 打开会话的种子）。
+   * 惰性会话零成本：清单在会话文档里（todo_write 落笔即 persist），不依赖 pi 装配。
+   */
+  todos(sessionId: string): TodoItem[] {
+    return [...this.requireSession(sessionId).todos]
+  }
+
+  // ———— 运行时控制台（inspect 域后端）————
+
+  /** 观测条目摘要全量（inspect.entries 响应；时间线数据源） */
+  inspectEntries(sessionId: string): InspectEntrySummary[] {
+    const session = this.requireSession(sessionId)
+    return this.ensureInspector(session).entries()
+  }
+
+  /** 单条观测详情（inspect.entry 响应）；不存在/被环形丢弃 = 客户端参数错 */
+  inspectDetail(sessionId: string, seq: number): InspectEntryDetail {
+    const session = this.requireSession(sessionId)
+    const detail = this.ensureInspector(session).detail(seq)
+    if (detail === undefined) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `观测记录不存在或已被滚动丢弃: seq ${seq}`)
+    }
+    return detail
+  }
+
+  // ———— 模型目录 ————
+
+  /** 探测按双键取当前有效模型；被禁用的定义不旁路注册表，避免测到聊天用不到的配置。 */
+  testModel(providerId: string, modelId: string): Promise<{ elapsedMs: number }> { return this.catalog.testModel(providerId, modelId) }
+
+  /** /models 发现仅向已配置的同源端点复用库存 Key；临时端点须显式提供 Key。 */
+  discoverModels(params: import('../../../protocol').ModelsDiscoverParams): Promise<import('../../../protocol').ModelsDiscoverResult> { return this.catalog.discoverModels(params) }
+
+  /** pi catalog → 协议模型摘要（UI 下拉数据源；key 配置状态在 credentials.list 单独查） */
+  listModels(): { models: ModelSummary[]; defaultModel: { provider: string; id: string } } { return this.catalog.listModels() }
+
+  /** 某模型的 provider 是否已配 key（renderer 据此置灰下拉项） */
+  isProviderConfigured(modelId: string): boolean { return this.catalog.isProviderConfigured(modelId) }
+
+  // ———— Agent 主链路 ————
+  //
+  // 受理与执行的时序（owner 小图，涉及会话状态/异步链路，约定.md 硬规则 5）：
+  //
+  //   submit(同步段)          异步段（driveRun）                    终态（事件）
+  //   ───────────────         ───────────────────────              ────────────
+  //   requireSession          ensurePiSession（惰性+导入）          agent_settled
+  //   根目录复查              setModel/setThinkingLevel             ├ aborted/errorMessage→run.failed
+  //   busy 查 streaming/      pi.prompt(text)                      │   （pi 内聚恢复
+  //     compacting            └→ pi 内聚：重试/溢出压缩             │    已全部消化完）
+  //   模型目录解析(同步throw)     /阈值压缩（不外显）               ├ lengthContinuable
+  //   标题/updatedAt/persist  settleRun：AUTO_CONTINUE              │   → 抑制（续写链接管）
+  //   run.started             链（每段又是一个 prompt               └ 否则 → run.completed
+  //   streaming.set           生命周期，逐段 agent_settled）
+  //
+  //   submit/continue在首await前预约StreamingState，manualcompact持有自己的操作对象。
+  //   abort先记stopRequested；每个await后查owner，started回调补交pi取消。
+  //   未prompt中止先保存user；handled无pi终态则Host收口；删除使旧owner失效。
+
+  /**
+   * 提交用户输入。同步校验（会话存在、会话空闲、模型已知）后立即受理返回，
+   * LLM 循环异步执行、进度经事件流推送 —— 协议刻意把"长任务"设计为事件驱动：
+   * LLM 循环以分钟计，请求-响应会挂死宿主。
+   *
+   * 为什么校验必须同步 throw（→ dispatch 转错误响应帧）：dispatch 的 try/catch
+   * 只包住 handler 的同步段，异步拒绝会变成 unhandledRejection 直接崩掉引擎
+   * 进程（全部会话随之丢失）——此前 `void sessions.submit(...)` 正是踩了这一坑。
+   *
+   * busy 判定（单一账本 = streaming map + 手动压缩集）：streaming 窗口覆盖
+   * "受理→agent_settled 终态"全程，比 pi 的 isStreaming 更宽（后者在 pi 内聚
+   * 恢复/续写链的 run 间隙会瞬时为 false，查它会放双 prompt 进同一个链）。
+   */
+  submit(
+    sessionId: string,
+    text: string,
+    model?: string,
+    thinkingLevel?: string,
+    provider?: string,
+    attachmentIds: string[] = [],
+    inputId: string = crypto.randomUUID(),
+    directories: DirectoryRef[] = [],
+    skills: SubmittedSkillRef[] = [],
+    command?: { name: 'init' },
+    mcpResources: McpResourceRef[] = [],
+    mcpPrompts: McpPromptRef[] = [],
+    draftId?: string
+  ): { runId: string; turnId: string } { return this.runs.submit(sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId) }
+
+  /** 产物保存与模型结果分开记错；预约直到文件终态落定才释放。所有收口共用此门。 */
+  private finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> { return this.runs.finishRun(session, streaming, outcome, complete) }
+
+  /**
+   * 末条是否为可续写的 length 截断(R6③):纯文本/思考被截且续写预算未尽。
+   * **正文非空才续**:正文为空 = 输出预算被
+   * 夹到趋零(room 耗尽),续写只会立即再截 —— 实测 20K 窗空回复连烧 11 次
+   * 请求毫无产出。此时截断是「真没地方写」,正确出路是压缩腾地(动作条
+   * 「立即压缩」),不是续写。agent_settled(抑制终态)与 settleRun(注入
+   * 续写)两处同读,消费方扣减。
+   */
+  private lengthContinuable(agent: Agent, sessionId: string): boolean { return this.runs.lengthContinuable(agent, sessionId) }
+
+  /**
+   * 手动续写入口(session.continue,截断动作条「继续生成」):对末条 length
+   * 截断注入显式 continue 消息再跑。与自动路同消息同链,预算重新给满
+   * (用户点按钮 = 明确要继续);自动路的单 run 已收尾,这里是 UI 眼里的
+   * 新一段(run.started + 新 streaming),完成后 run.completed 的 stopReason
+   * 非 length 会自然熄掉宿主的截断提示。
+   */
+  async continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId) }
+
+  /**
+   * 手动压缩入口（session.compact）→ pi AgentSession.compact()。
+   * 无可压缩/刚压过以协议错误显式反馈（手动动作要明确结果；pi 的抛错文案
+   * "Already compacted" / "Nothing to compact" 映射于此），失败原样上抛。
+ * 压缩进度经 compaction_start/end 事件（转译层 → compaction.started/
+ * completed）。
+   */
+  async compactSession(sessionId: string, instructions?: string): Promise<{ tokensBefore: number; tokensAfter: number }> { return this.runs.compactSession(sessionId, instructions) }
+
+  abort(sessionId: string): boolean { return this.runs.abort(sessionId) }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true
+    for (const id of this.sessions.keys()) {
+      this.abort(id)
+      this.settleApprovals(id, '引擎退出')
+      this.settleInteractions(id)
+    }
+    const work = [...this.sessions.values()].map(async session => {
+      const pi = session.pi ?? await session.piBuilding
+      if (pi) await shutdownPiSession(pi)
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const drain = async () => {
+      const results = await Promise.allSettled(work)
+      for (const result of results) if (result.status === 'rejected') process.stderr.write(`[host] 会话退出失败: ${String(result.reason)}\n`)
+      await Promise.all([...this.streaming.values()].flatMap(run => run.finalization ? [run.finalization] : []))
+      await Promise.allSettled(this.deletionTasks.values())
+      await this.outputs.drain()
+      await this.changes.drain()
+      await this.artifacts.drain()
+    }
+    try {
+      await Promise.race([drain(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('会话退出超过 5 秒，强制收尾')), 5_000) })])
+    } finally { clearTimeout(timer); this.disposeAll(); await this.mcpRuntime.disposeAll() }
+  }
+
+  /** 进程退出前统一收尾（引擎随宿主关闭；pi dispose 内聚 abort 全部运行） */
+  disposeAll(): void {
+    this.shuttingDown = true
+    this.searchService.dispose()
+    for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
+    this.outputs.dispose()
+    this.changes.dispose()
+    for (const run of this.streaming.values()) run.attachmentPreparation?.abort()
+    for (const session of this.sessions.values()) session.pi?.dispose()
+    for (const sessionId of this.sessions.keys()) {
+      this.approvals.clearMcp(sessionId)
+      this.settleApprovals(sessionId, '引擎退出')
+      this.settleInteractions(sessionId)
+    }
+    this.apps?.mcpApps.dispose('host-shutdown')
+    this.sessions.clear()
+    this.fileSourceHistories.clear()
+    this.streaming.clear()
+    this.compacting.clear()
+  }
+
+  // ———— 审批（docs/模块/审批与权限.mdD5）————
+
+  /**
+   * 宿主裁决回流：resolve 挂起中的审批 Promise（扩
+   * message/always）。唔配对 requestId（已裁决过 / abort 已收尾 / 不存在）→
+   * InvalidParams —— 双击允许钮、裁决与中止竞态都属于此类，显式报错而非静默成功。
+   */
+  respondApproval(
+    requestId: string,
+    approved: boolean,
+    message?: string,
+    always?: 'workspace',
+    switchMode?: 'auto' | 'autonomous',
+    mcpAlways?: 'tool' | 'server-readonly'
+  ): { ok: true; summary?: SessionSummary } { return this.interactions.respondApproval(requestId, approved, message, always, switchMode, mcpAlways) }
+
+  /**
+   * 会话级权限切换（权限模式菜单）：summary 记账 + 落盘；审批判定读活值
+   * （decideApproval 每次现读 summary.permissionMode），运行中切换即生效。
+   * 提示词层通告由 factory 的 before_agent_start 扩展每轮现读活 mode 设
+   * cogent_permission 节 —— 本方法只管记账，不碰提示词。
+   */
+  setPermission(sessionId: string, mode: PermissionMode): SessionSummary {
+    const session = this.requireSession(sessionId)
+    const summary = { ...session.summary, permissionMode: mode }
+    this.writeSession({ ...session, summary })
+    session.summary = summary
+    this.notify('session.summaryChanged', { summary })
+    return summary
+  }
+
+  /**
+   * 计划模式开关（正交于权限档）：UI 计划钮/菜单开关项与 enter_plan 工具
+   * 共用此路 —— 记账 + 落盘 + 北向广播一次完成。enabled 只翻 planEnabled，
+   **不碰 permissionMode**（开关关闭后原档自动恢复，无需回退档）。
+   */
+  setPlanMode(sessionId: string, enabled: boolean): SessionSummary {
+    const session = this.requireSession(sessionId)
+    const summary = { ...session.summary }
+    if (enabled) summary.planEnabled = true
+    else delete summary.planEnabled
+    this.writeSession({ ...session, summary })
+    session.summary = summary
+    this.notify('session.summaryChanged', { summary })
+    return summary
+  }
+
+  /**
+   * 工具调用裁决（链式 beforeToolCall 的桥端，判定矩阵：ToolKind ×
+   * permissionMode；zcode 对齐）。边界语义：
+   * - **auto / autonomous 完全放行**（含工作区外写 —— 主流的"完全访问/
+   *   自主"名副其实：Claude Code bypassPermissions / Codex danger-full-access
+   *   同款）；
+   * - **plan 拦**写/exec；
+   * - **ask**：exec 与**根内**写先查「始终允许」规则（规则 = 根内信任记忆，
+   *   永不覆盖越界）；未命中与**越界写**都弹面板 —— 人是最终裁决者；
+   * - 越界写弹面板时带 outsideRoots 标记（宿主据此隐藏「始终允许此工作区」）。
+   * mode 读 session.summary 活引用（运行中切换即生效）。ask 挂起：async
+   * 未返回前工具不执行（pi 官方阻塞语义）；signal abort 兜底 resolve
+   * （否则中止后 Promise 永悬、run 永不结束）。
+   */
+  private async prepareToolChanges(
+    session: Session,
+    toolName: string,
+    kind: ToolKind,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined
+  ): Promise<{ block: boolean; reason?: string }> {
+    if (signal?.aborted) return { block: true, reason: '已中止' }
+    if (kind === 'read') return { block: false }
+    const streaming = this.streaming.get(session.summary.id)
+    if (streaming?.turnId === undefined) return { block: false }
+    const cwd = streaming.fileContext?.cwd ?? streaming.workspace.cwd
+    try {
+      await this.changes.beforeTool(session.summary.id, streaming.turnId, streaming, toolName, args, cwd, signal)
+      return { block: false }
+    } catch (error) {
+      if (signal?.aborted) return { block: true, reason: '已中止' }
+      process.stderr.write(`[changes] 写前捕获失败（${toolName}）: ${error instanceof Error ? error.message : String(error)}\n`)
+      return { block: false }
+    }
+  }
+
+  private get officeSkillsLoaded() { return this.extensions.officeSkillsLoaded }
+
+
+  attachExtensionApi(sessionId: string, pi: ExtensionAPI): void { return this.extensions.attachExtensionApi(sessionId, pi) }
+
+  releaseExtensionApi(sessionId: string): void { return this.extensions.releaseExtensionApi(sessionId) }
+
+  /** 会话 → MCP 作用域（McpAppsOwner 页面调用与结果路由据此求值） */
+  mcpScopeOf(sessionId: string): { cwd?: string; projectId?: string } | undefined {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) return undefined
+    return { cwd: this.captureWorkspace(session).cwd, projectId: this.projectIdOf(session) }
+  }
+
+  modelSupportsImage(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.pi?.model?.input.includes('image') === true
+  }
+
+  recordMcpAppEvent(sessionId: string, kind: Parameters<SessionInspector['mcpAppEvent']>[0], metadata: Record<string, string | number>): void {
+    const session = this.sessions.get(sessionId)
+    if (session !== undefined) this.ensureInspector(session).mcpAppEvent(kind, metadata)
+  }
+
+  /** 面板显式导入：授权已由 callServerTool 完成；只复制到当前工作区受控目录并记录真实改动。 */
+  async importMcpAppCopy(sessionId: string, input: { name: string; bytes: Buffer }, signal: AbortSignal): Promise<{ path: string; turnId: string }> {
+    const session = this.requireSession(sessionId)
+    const workspace = this.captureWorkspace(session)
+    if (workspace.roots.length === 0) throw new Error('导入副本前请先绑定工作区')
+    const root = realpathSync.native(workspace.cwd)
+    let directory = root
+    for (const segment of ['.cogent', 'document-imports', crypto.randomUUID()]) {
+      const next = join(directory, segment)
+      if (existsSync(next)) {
+        const delta = relative(root, realpathSync.native(next))
+        if (isAbsolute(delta) || delta === '..' || delta.startsWith(`..${sep}`)) throw new Error('导入目录逃逸工作区')
+      } else mkdirSync(next)
+      directory = realpathSync.native(next)
+    }
+    const verify = (): void => {
+      const delta = relative(root, realpathSync.native(directory))
+      if (isAbsolute(delta) || delta === '..' || delta.startsWith(`..${sep}`) || resolve(root, delta) !== realpathSync.native(directory)) throw new Error('导入目录逃逸工作区')
+    }
+    verify(); signal.throwIfAborted()
+    const path = join(directory, basename(input.name))
+    const staging = join(directory, '.copy.tmp')
+    const streaming = this.streaming.get(sessionId)
+    const owner = streaming ?? {}
+    const turnId = streaming?.turnId ?? `app-import-${crypto.randomUUID()}`
+    const standalone = streaming?.turnId === undefined
+    if (standalone) this.changes.begin(sessionId, turnId, owner, workspace.roots)
+    let committed = false
+    try {
+      await this.changes.beforeTool(sessionId, turnId, owner, 'write', { path }, root, signal)
+      verify(); await writeFile(staging, input.bytes, { signal, flag: 'wx' })
+      verify(); signal.throwIfAborted(); await rename(staging, path); committed = true
+      await this.changes.afterTool(sessionId, turnId, owner, 'write', { path }, root)
+      this.ensureInspector(session).mcpAppEvent('document.imported', { path, turnId, bytes: input.bytes.length })
+      return { path, turnId }
+    } finally {
+      await rm(staging, { force: true })
+      if (standalone) await this.changes.finalize(sessionId, turnId, owner, committed ? 'completed' : signal.aborted ? 'aborted' : 'error')
+    }
+  }
+
+  /**
+   * 页面→服务工具的审批（与 mcp__ 同一矩阵）：qualifiedName 走 decideApproval；
+   * 挂起期间用户在面板裁决，拒绝/中止即 block。
+   */
+  authorizeMcpAppServerTool(sessionId: string, serverName: string, originalToolName: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ block: boolean; reason?: string }> {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined || this.apps === undefined) return Promise.resolve({ block: true, reason: '会话不存在' })
+    const qualifiedName = this.mcpRuntime.appVisibleTool(this.mcpScopeOf(sessionId) ?? {}, serverName, originalToolName)?.qualifiedName
+    if (qualifiedName === undefined) return Promise.resolve({ block: true, reason: 'MCP 页面工具不可用' })
+    const meta = this.mcpRuntime.getToolMeta(this.mcpScopeOf(sessionId) ?? {}, qualifiedName)
+    if (meta === undefined) return Promise.resolve({ block: true, reason: `MCP 工具 "${qualifiedName}" 不可用` })
+    const audit = this.ensureInspector(session)
+    // 复用 decideApproval 的 mcp__ 分支：它按 getToolMeta 分级、走会话内记忆与 ask 面板
+    return this.decideApproval(session, qualifiedName, `app-${crypto.randomUUID()}`, args, signal).then((verdict) => {
+      if (verdict.block) audit.approvalDecided({ toolName: qualifiedName, verdict: 'denied' })
+      return verdict
+    })
+  }
+
+  /** 页面工具目录变化（握手 / list_changed / 关闭撤销）→ 同步 pi 的 app__* 注册 */
+  syncPageTools(sessionId: string): void { return this.extensions.syncPageTools(sessionId) }
+
+  /** 办公生产技能加载后幂等注册三工具（pi refreshTools 因 allowlist 已放行立即激活） */
+  registerOfficeTools(sessionId: string): void { return this.extensions.registerOfficeTools(sessionId) }
+
+  private noteSkillLoaded(sessionId: string, skill: { name: string; pluginId?: string }): void { return this.extensions.noteSkillLoaded(sessionId, skill) }
+
+  /** 用户显式选择的生产技能在首个模型请求前实读并激活；随后 skill 卡沿用现有展示链。 */
+  private activateExplicitOfficeSkills(session: Session, refs: readonly string[]): void { return this.extensions.activateExplicitOfficeSkills(session, refs) }
+
+  private decideApproval(
+    session: Session,
+    toolName: string,
+    callId: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined
+  ): Promise<{ block: boolean; reason?: string }> { return this.interactions.decideApproval(session, toolName, callId, args, signal) }
+
+  /** 某会话的全部挂起审批以 block 收尾（删除/退出兜底；abort 走 signal listener） */
+  private settleApprovals(sessionId: string, reason: string): void { return this.interactions.settleApprovals(sessionId, reason) }
+
+  // ———— 交互座提问（4c-2，respondApproval 同款骨架） ——
+
+  /**
+   * 宿主作答回流：resolve 挂起中的 ask_user Promise。唔配对 requestId
+   *（已答过 / abort 已收尾 / 不存在）→ InvalidParams（双击提交、作答与
+   * 中止竞态，显式报错防静默成功）。answers 长度不做强校验：缺项按跳过
+   * 处理（formatAskResult 的空串分支），宿主少传不炸。
+   */
+  respondQuestion(requestId: string, answers: AskAnswers): { ok: true } { return this.interactions.respondQuestion(requestId, answers) }
+
+  /** 某会话的全部挂起提问以取消收尾（删除/退出兜底；abort 走桥内 signal listener） */
+  private settleInteractions(sessionId: string): void { return this.interactions.settleInteractions(sessionId) }
+
+  /**
+   * 方案裁决回流（交互座 4c-3）：批准 → 关计划开关（permissionMode 不动，
+   * 原档自动恢复）+ StoredSession.plan 落账（cogent_plan 段源，新批准覆盖
+   * 旧值）+ 放行工具；拒绝 → 开关保持开（修订重提的语义前提），反馈（可空）
+   * 进工具结果。返回批准后的摘要（拒绝时缺省）。
+   */
+  respondPlan(requestId: string, approved: boolean, message?: string): { ok: true; summary?: SessionSummary } { return this.interactions.respondPlan(requestId, approved, message) }
+
+  /** 标题不占 streaming；任务对象独立存活到主回合之后，所有写回都核对同一 owner。 */
+  private startTitle(session: Session, streaming: StreamingState): void { return this.titles.startTitle(session, streaming) }
+
+  private cancelTitle(sessionId: string, reason: string): void { return this.titles.cancelTitle(sessionId, reason) }
+
+  // ———— pi 内核装配（惰性） ————
+
+  /**
+   * 惰性装配 pi AgentSession：首次使用（submit/compact/continue）才建并
+   * 导入旧转录。恢复的会话若启动即全量装配，会话多了启动就慢、且不使用的
+   * 会话白占内存（DefaultResourceLoader 读盘 + 扩展装载 + 会话树投影）。
+   * piBuilding 去重：并发首用（双 submit）共享同一次装配 —— 各建一个会话树
+   * 会让 pi 的 appendMessage 双写分叉。
+   */
+  private ensurePiSession(session: Session): Promise<AgentSession> { return this.kernel.ensurePiSession(session) }
+
+  /**
+   * 观测三钩挂载（factory 的 observe 回调）：**链式包裹**而非直赋 —— sdk.ts
+   * 构造 Agent 时已占用三钩做扩展事件桥（before_provider_request 等），
+   * 直赋会拆掉 pi 的接线。请求原钩子变换后检查额度，再记录实际载荷；透传返回值（onPayload
+   * 契约 = 返回 undefined 保留原载荷 / 变换后载荷）。
+   */
+  private attachInspector(agent: Agent, session: Session): void { return this.events.attachInspector(agent, session) }
+
+  // ———— 内部 ————
+
+  private requireSession(sessionId: string): Session { return this.repository.requireSession(sessionId) }
+
+  /**
+   * 会话域落盘（summary 变更点调用）：v2 文档只含 summary —— 转录真源在 pi
+   * JSONL（pi 自己逐条追加），本层不碰。尽力语义：失败只记诊断不抛 ——
+   * 调用点多在受理/收尾路径上，抛出去等于让存储故障炸掉一次成功回合；
+   * summary 仍在内存，下次变更点重写补上。准备期中止输入另经pi公开转录API保存，
+   * 不混入此会话域文档。
+   */
+  private persist(sessionId: string): void { return this.repository.persist(sessionId) }
+
+  /** 共用文档形状；显式保存操作直接调用，回合内的尽力落盘由 persist 翻译失败。 */
+  private writeSession(session: Session, deleted = false): void { return this.repository.writeSession(session, deleted) }
+
+  /**
+   * pi 事件 → 协议事件的单向转译（onEvent 闭包按会话直连，无实例查表）。
+   * 事件面 = AgentSessionEvent：核心 AgentEvent（message_update、turn_*、
+   * tool_execution_* 等）同源直转；会话层事件里 agent_settled（终态）与
+   * compaction_start/end（压缩）有协议对应，其余（queue_update、auto_retry_*、
+   * session_info_changed 等）暂无协议消费面，落 default（需要时再扩展协议）。
+   */
+  private translateEvent(session: Session, event: AgentSessionEvent): void { return this.events.translateEvent(session, event) }
+
+}

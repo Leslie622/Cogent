@@ -8,7 +8,7 @@ import { IconDatabase, IconInfoCircle, IconPlug, IconTerminal2, IconWand } from 
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { cn } from '@/lib/utils'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import type { ComposerSuggestionItem, TriggerKind } from './types'
+import type { ComposerSuggestionItem, TriggerKind } from '../../../lib/composer/types'
 
 interface CommandSuggestionPanelProps {
   triggerKind: TriggerKind

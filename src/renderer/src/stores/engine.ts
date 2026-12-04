@@ -370,15 +370,16 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   },
 
   saveProviders: (providers, overrides) => {
-    providersSaved = (async () => {
-      await window.cogent.setCustomProviders(providers, overrides)
-      set({ customProviders: providers, overrides: toOverrideMap({ providers, overrides }) })
+    const candidate = structuredClone({ providers, overrides })
+    providersSaved = providersSaved.catch(() => {}).then(async () => {
+      await window.cogent.setCustomProviders(candidate.providers, candidate.overrides)
+      set({ customProviders: candidate.providers, overrides: toOverrideMap(candidate) })
       await get().refreshModels()
-    })()
+    })
     return providersSaved
   },
   saveApiKey: (providerId, apiKey) => {
-    const saved = (apiKey === null
+    const saved = (keysSaved.get(providerId) ?? Promise.resolve()).catch(() => {}).then(() => apiKey === null
       ? window.cogent.removeApiKey(providerId)
       : window.cogent.setApiKey(providerId, apiKey)).then(() => get().refreshKeys())
     keysSaved.set(providerId, saved)

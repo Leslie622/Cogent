@@ -3,9 +3,9 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GeneralSection } from '@/features/settings/GeneralSection'
-import { RunTrace, WorkingLine } from '@/components/ui/run-trace'
-import { MessageScrollerProvider } from '@/components/ui/message-scroller'
-import { Reasoning } from '@/components/ui/reasoning'
+import { RunTrace, WorkingLine } from '@/components/agent/run-trace'
+import { MessageScrollerProvider } from '@/components/agent/message-scroller'
+import { Reasoning } from '@/components/agent/reasoning'
 import { UsageLine } from '@/features/home/MessageRow'
 import { useAppearanceStore } from '@/stores/appearance'
 

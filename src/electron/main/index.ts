@@ -10,7 +10,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
 import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
 import { McpAppsSandbox } from './sandbox-protocol'
-import { RuntimeToolchainManager, resolveHostToolchainEnv } from './runtime-toolchain'
+import { RuntimeToolchainManager, resolveHostToolchainEnv } from './toolchain-manager'
 import { HostManager } from './host/manager'
 import { clearMcpAccessFile, refreshMcpAccessFile, watchMcpAccessSettings } from './host/mcp-access'
 import { resolveEngineNode } from './host/runtime'
@@ -121,7 +121,9 @@ function createWindow(): void {
 
   // 外部链接交给系统浏览器打开
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http:') || url.startsWith('https:')) {
+    let target: URL
+    try { target = new URL(url) } catch { return { action: 'deny' } }
+    if (target.protocol === 'http:' || target.protocol === 'https:') {
       void shell.openExternal(url)
     }
     return { action: 'deny' }

@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import type { RpcResponse, SessionSummary } from '../../src/protocol'
-import { closeLoopback, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './harness'
+import { closeLoopback, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './_support/harness'
 
 let home: string, base: string, engine: EngineHandle, mock: Server
 const sockets: WebSocket[] = []

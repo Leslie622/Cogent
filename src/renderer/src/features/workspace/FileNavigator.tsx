@@ -1,3 +1,4 @@
+import { onEngineEvent } from '@/lib/engine-events'
 /** 文件工作面的导航；数据所有者跨标签保留，视图只承担树与搜索结果的虚拟化。 */
 import { useEffect, useMemo, useRef, useSyncExternalStore, type HTMLAttributes, type RefAttributes } from 'react'
 import { useTree } from '@headless-tree/react'
@@ -18,9 +19,9 @@ import { cn } from '@/lib/utils'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useProjectStore } from '@/stores/project'
 import {
-  getFileNavigatorOwner, NAVIGATOR_ROOT, sameNavigatorPath,
+  activateFileNavigatorOwner, getFileNavigatorOwner, NAVIGATOR_ROOT, sameNavigatorPath,
   type FileNavigatorOwner, type NavigatorItem, type NavigatorSnapshot
-} from './file-navigator-owner'
+} from '../../lib/files/navigator-owner'
 
 export interface FileNavigatorProps {
   scopeId: string
@@ -219,7 +220,7 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
   const snapshot = useSyncExternalStore(owner.subscribe, owner.getSnapshot)
   const contextCallback = useRef(onContextChange)
   contextCallback.current = onContextChange
-  useEffect(() => { void owner.initialize() }, [owner])
+  useEffect(() => { void activateFileNavigatorOwner(owner).then(() => owner.initialize()).catch(error => console.error('文件导航交接失败', error)) }, [owner])
   const revealedTarget = useRef<string>('')
   useEffect(() => {
     if (!active || selectedPath === undefined || snapshot.context === null || snapshot.roots.length === 0 || snapshot.query.trim() !== '') return
@@ -232,7 +233,7 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
     if (snapshot.context !== null) contextCallback.current?.({ contextId: snapshot.context.contextId, grantIds: snapshot.context.grantIds })
   }, [snapshot.context])
   useEffect(() => { if (!active) owner.cancelSearch() }, [owner, active])
-  useEffect(() => window.cogent.onEngineEvent((event) => {
+  useEffect(() => onEngineEvent((event) => {
     if (event.method === 'fileViews.directoryChanged') owner.directoryChanged(event.params, active)
   }), [owner, active])
   const navigationRoots = snapshot.roots.map(id => snapshot.nodes.get(id)!).filter((item): item is Extract<NavigatorItem, { type: 'root' }> => item.type === 'root')
@@ -281,4 +282,4 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
   )
 }
 
-export { releaseFileNavigatorScope, invalidateFileNavigators, bindFileNavigatorScope } from './file-navigator-owner'
+export { releaseFileNavigatorScope, invalidateFileNavigators, bindFileNavigatorScope } from '../../lib/files/navigator-owner'

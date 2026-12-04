@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { collectInlineScripts, contentSecurityPolicy, cspMetaTag, rendererCsp } from '../../scripts/renderer-csp'
+import { collectInlineScripts, contentSecurityPolicy, cspMetaTag, rendererCsp } from '../../scripts/build/renderer-csp'
 
 const indexHtml = readFileSync(resolve('src/renderer/index.html'), 'utf8')
 

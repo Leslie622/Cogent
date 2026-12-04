@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 import { PROTOCOL_VERSION } from '../../src/protocol'
 import type { FileDescriptor } from '../../src/shared/files'
 import type { FileViewContext } from '../../src/shared/file-views'
-import { makeTempDir, removeDir, startEngine } from './harness'
+import { makeTempDir, removeDir, startEngine } from './_support/harness'
 
 it('真实 files/fileViews 拒绝应用私有目录、profile、敏感路径及链接，宽根普通文件仍读到真实内容', async () => {
   const root = makeTempDir('cogent-private-host-'), home = join(root, 'app-data'), profile = join(root, 'profile')

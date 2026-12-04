@@ -66,6 +66,7 @@ function createEmbeddedWindow(): void {
 
 export function registerEmbeddedIpc(): void {
   handleTrusted(IPC.embeddedOpen, () => {
+    if (!process.env.ELECTRON_RENDERER_URL) throw new Error('内嵌调试页仅在开发环境可用')
     if (embeddedWindow && !embeddedWindow.isDestroyed()) embeddedWindow.focus()
     else createEmbeddedWindow()
   })

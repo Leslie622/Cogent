@@ -1,3 +1,4 @@
+import { onEngineEvent } from '@/lib/engine-events'
 /**
  * 控制台数据状态：观测条目（inspect 域）的会话选择、实时追加、详情拉取。
  * 与 chat store 同构（事件 → store 缓冲 → UI），但消费的是 inspect.event
@@ -155,7 +156,7 @@ export const useConsoleStore = create<ConsoleState>((set, get) => ({
  * 两窗口、各取所需）。ConsoleApp 挂载时接一次。
  */
 export function bindConsoleEvents(): () => void {
-  return window.cogent.onEngineEvent((event) => {
+  return onEngineEvent((event) => {
     if (event.method !== 'inspect.event') return
     useConsoleStore.getState().applyEntry(event.params.sessionId, event.params.entry)
   })

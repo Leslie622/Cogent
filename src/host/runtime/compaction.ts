@@ -13,6 +13,7 @@
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, ImageContent, Message, TextContent } from '@earendil-works/pi-ai'
+import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { CompactionParamsOverride } from '../../protocol'
 import type { AttachmentInput } from '../kernel/transcript'
@@ -228,7 +229,7 @@ export function planStaleToolResultPrunes(
 
   const protectedRounds = new Set(roundsWithTools.slice(Math.max(0, roundsWithTools.length - keepRecent)))
   const edits: L1PruneEdit[] = []
-  let totalSavedChars = 0
+  let estimatedSavedTokens = 0
 
   for (const item of toolEntries) {
     if (protectedRounds.has(item.round)) continue
@@ -248,7 +249,7 @@ export function planStaleToolResultPrunes(
     const savedChars = fullText.length - prunedText.length
     if (savedChars <= 0) continue
 
-    totalSavedChars += savedChars
+    estimatedSavedTokens += Math.max(0, estimateTextTokens(fullText) - estimateTextTokens(prunedText))
     edits.push({
       targetId: item.entryId,
       content: [{ type: 'text', text: prunedText }, ...nonTextBlocks],
@@ -256,7 +257,6 @@ export function planStaleToolResultPrunes(
     })
   }
 
-  const estimatedSavedTokens = Math.floor(totalSavedChars / 4)
   if (estimatedSavedTokens < minTokenSavings) {
     return { edits: [], estimatedSavedTokens: 0 }
   }

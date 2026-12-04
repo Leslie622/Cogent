@@ -1,10 +1,10 @@
 /** opaque Office文档入口：只消费单个MessagePort上的字节/显隐，无preload、路径、token或主窗存储访问。 */
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
-import DocxSurface from './features/home/files/visual/DocxSurface'
-import PptxSurface from './features/home/files/visual/PptxSurface'
+import DocxSurface from './features/files/visual/DocxSurface'
+import PptxSurface from './features/files/visual/PptxSurface'
 import { useFilePreviewStore, type FileViewState } from './stores/file-preview'
-import type { VisualPreviewProps } from './features/home/files/visual/types'
+import type { VisualPreviewProps } from './features/files/visual/types'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
 import './globals.css'
 

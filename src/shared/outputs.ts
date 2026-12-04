@@ -6,6 +6,4 @@ export type {
   OutputOutcome,
   OutputTarget,
   TurnOutputs
-} from '../protocol/domains'
-
-export const SHELL_OUTPUT_METHODS = ['outputs.get', 'outputs.resolve'] as const
+} from '../protocol'

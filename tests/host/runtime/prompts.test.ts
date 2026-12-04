@@ -29,8 +29,8 @@ import {
   wrapSystemReminder
 } from '../../../src/host/runtime/prompts'
 import { SessionInspector } from '../../../src/host/runtime/inspector'
-import { estimateContext } from '../../../src/host/runtime/session-prompt'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { estimateContext } from '../../../src/host/runtime/session/prompt'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
 
 const tempDirs: string[] = []
 function makeTempDir(prefix: string): string {

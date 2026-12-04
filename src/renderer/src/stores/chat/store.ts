@@ -20,7 +20,7 @@ import { beginHistory, cancelHistory, finishHistory } from './hydration'
 import { create } from 'zustand'
 import type { ChatMessage, PermissionMode, SubmittedSkillRef } from '@/env.d'
 import { useHomeStore } from '@/stores/home'
-import { disposeWorkspaceScope } from '@/features/workspace/runtime'
+import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
 import { useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -126,6 +126,25 @@ export const messageDeltas = createDeltaBatcher((sessionId, deltas) => {
 
 // 历史读取有独立身份；删除/同会话重读后，迟到快照不能重建旧桶。
 const historyLoads = new Map<string, symbol>()
+const historyTasks = new Map<string, Promise<void>>()
+const submissionLocks = new Set<string>()
+const archivedBuckets = new Set<string>()
+function releaseArchivedBuckets(): void {
+  const ids = [...archivedBuckets].filter(id => {
+    const bucket = useChatStore.getState().bySession[id]
+    return bucket === undefined || (!bucket.runtime.running && !bucket.runtime.compacting)
+  })
+  if (ids.length === 0) return
+  for (const id of ids) { archivedBuckets.delete(id); cancelHistory(id); historyLoads.delete(id); messageDeltas.discard(id) }
+  useChatStore.setState(state => {
+    const bySession = { ...state.bySession }; for (const id of ids) delete bySession[id]
+    return { bySession }
+  })
+}
+export function isChatSubmissionPending(): boolean {
+  const home = useHomeStore.getState().session
+  return home.kind === 'new' ? submissionLocks.has(`new:${home.draftId ?? 'default'}`) : useChatStore.getState().bySession[home.chatId]?.runtime.running === true
+}
 export function invalidateHistories(): void {
   for (const id of historyLoads.keys()) cancelHistory(id)
   historyLoads.clear()
@@ -151,10 +170,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({ sessions, loadError: null })
       if (get().activeSessionId === null && sessions.length > 0) {
         await get().selectSession(sessions[0].id)
-        // 视图态对齐（修"重启后已有内容的会话还挂着信息区"）：load 自动选中了
-        // 最近会话，home store 若还停在默认 kind:'new'，就会出现"对话内容 +
-        // 选择项目信息条"同屏的错排 —— 选中即 chat 态
-        useHomeStore.getState().openChat(sessions[0].id)
       }
     } catch (error) {
       set({ loadError: error instanceof Error ? error.message : String(error) })
@@ -163,7 +178,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectSession: async (sessionId) => {
     messageDeltas.flushAll()
+    useHomeStore.getState().openChat(sessionId)
     set({ activeSessionId: sessionId })
+    const current = historyTasks.get(sessionId)
+    if (current !== undefined) return current
+    const task = get().hydrateSession(sessionId)
+    historyTasks.set(sessionId, task)
+    try { await task } finally { if (historyTasks.get(sessionId) === task) historyTasks.delete(sessionId) }
+  },
+  hydrateSession: async (sessionId, attempt = 0) => {
     // 按需拉历史建桶（盘上转录已持久化，切换时重拉一次拿最新；本地缓存优化属后续件）。
     // 展平：段化消息里的 toolCalls → 独立工具卡行（与流式期事件路径同一形状）；
     // todos 字段 = TodoStrip 种子（运行中增量走 todos.updated 事件）
@@ -190,7 +213,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }))
       if (!finishHistory(sessionId, owner, eventWatermark)) {
         set(state => patchBucket(state, sessionId, bucket => ({ ...bucket, historyLoaded: false })))
-        return get().selectSession(sessionId)
+        if (attempt >= 2) throw new Error('会话持续更新，历史暂未加载完整，请重试')
+        return get().hydrateSession(sessionId, attempt + 1)
       }
       messageDeltas.flush(sessionId)
       const bucket = get().bySession[sessionId]!
@@ -279,8 +303,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       （须比对 chatId：侧栏可归档任意后台会话，无条件踢视图会把
       正打开的对话误拉到新聊天着陆页） */
   archive: async (sessionId, archived) => {
+    if (archived && !(await disposeWorkspaceScope(sessionId))) throw new Error('聊天仍有未关闭的工作区，请先完成关闭')
     await window.cogent.engineRequest('session.archive', { sessionId, archived })
     if (!archived) {
+      archivedBuckets.delete(sessionId)
       const sessions = await window.cogent.engineRequest('session.list', {})
       set({ sessions })
       return
@@ -293,6 +319,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (home.kind === 'chat' && home.chatId === sessionId) {
       useHomeStore.getState().startNewChat()
     }
+    archivedBuckets.add(sessionId)
+    releaseArchivedBuckets()
   },
 
   deleteSession: async (sessionId) => {
@@ -332,7 +360,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // projectId 与 permissionMode）；chat 态下 activeSessionId 为 null（空列表
     // 着陆页直发，此前是静默 return 丢消息）才兜底建。
     const home = useHomeStore.getState().session
-    let sessionId = home.kind === 'new' ? null : get().activeSessionId
+    const key = home.kind === 'chat' ? `chat:${home.chatId}` : `new:${home.draftId ?? 'default'}`
+    if ((home.kind === 'new' && submissionLocks.has(key)) || (home.kind === 'chat' && get().bySession[home.chatId]?.runtime.running === true)) return false
+    if (home.kind === 'new') submissionLocks.add(key)
+    try {
+    let sessionId = home.kind === 'new' ? null : home.chatId
     if (sessionId === null) {
       try {
         sessionId = await get().createSession(home.kind === 'new' && home.projectId !== undefined ? { projectId: home.projectId } : undefined)
@@ -424,6 +456,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       )
       throw error
     }
+    } finally { submissionLocks.delete(key) }
   },
 
   abort: async () => {
@@ -648,4 +681,11 @@ useChatStore.subscribe((state, previous) => {
   messageDeltas.discardChanged((sessionId) =>
     state.bySession[sessionId]?.messages !== previous.bySession[sessionId]?.messages
   )
+  releaseArchivedBuckets()
+})
+
+// HomeSession拥有用户选择；chat中的活动ID是给高频选择器使用的投影，不再由异步水合重新导航。
+useHomeStore.subscribe(state => {
+  const id = state.session.kind === 'chat' ? state.session.chatId : null
+  if (useChatStore.getState().activeSessionId !== id) { messageDeltas.flushAll(); useChatStore.setState({ activeSessionId: id }) }
 })

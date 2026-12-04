@@ -1,7 +1,7 @@
 /** 真实Host模型发现边界：内部HTTP/云元数据不探测，本机模型服务按显式端点正常读取。 */
 import { createServer } from 'node:http'
 import { expect, it } from 'vitest'
-import { closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, startEngine } from './harness'
+import { closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, startEngine } from './_support/harness'
 it('拒绝Host内部端口和元数据，保留本机模型目录与显式临时Key', async () => {
   const home = makeTempDir('cogent-discovery-boundary-'), engine = startEngine(home, { COGENT_HTTP_RPC: '1' })
   const seen: string[] = []

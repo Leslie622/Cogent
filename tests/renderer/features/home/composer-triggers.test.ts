@@ -8,7 +8,7 @@ import {
   filterSuggestions,
   triggerSignature
 } from '../../../../src/renderer/src/features/home/composer/triggers'
-import { ENTITY_SENTINEL, type ComposerSuggestionItem } from '../../../../src/renderer/src/features/home/composer/types'
+import { ENTITY_SENTINEL, type ComposerSuggestionItem } from '../../../../src/renderer/src/lib/composer/types'
 
 describe('extractActiveTrigger', () => {
   it('行首与空白后的 / 与 $ 正常触发', () => {

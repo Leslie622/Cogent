@@ -23,7 +23,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['tests/host/**/*.test.ts', 'tests/shared/**/*.test.ts', 'tests/electron/**/*.test.ts'],
+          include: ['tests/host/**/*.test.ts', 'tests/shared/**/*.test.ts', 'tests/electron/**/*.test.ts', 'tests/packaging/**/*.test.ts'],
           // 默认 5s 在慢 runner 上会把 spawn 子进程、PDF 解析这类本机 2–3s 的用例随机推过线；放宽不逐用例打补丁
           testTimeout: 20_000,
           hookTimeout: 20_000
@@ -45,7 +45,7 @@ export default defineConfig({
           fileParallelism: false,
           testTimeout: 300_000,
           hookTimeout: 120_000,
-          globalSetup: ['tests/integration/global-setup.ts']
+          globalSetup: ['tests/integration/_support/global-setup.ts']
         }
       }
     ]

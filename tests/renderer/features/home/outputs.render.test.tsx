@@ -8,7 +8,7 @@ import { TurnGroup } from '@/features/home/TurnGroup'
 import { emptyBucket, useChatStore } from '@/stores/chat/store'
 import { useFilePreviewStore } from '@/stores/file-preview'
 
-vi.mock('@/components/ui/message-scroller', () => ({ MessageScrollerItem: ({ children }: { children: ReactNode }) => <div>{children}</div>, MessageScrollerPinnedRow: ({ children }: { children: ReactNode }) => <>{children}</> }))
+vi.mock('@/components/agent/message-scroller', () => ({ MessageScrollerItem: ({ children }: { children: ReactNode }) => <div>{children}</div>, MessageScrollerPinnedRow: ({ children }: { children: ReactNode }) => <>{children}</> }))
 const user = { id: 'u1', role: 'user' as const, content: '生成报告', timestamp: 100, turnId: 't1' }
 const answer = { id: 'a1', role: 'assistant' as const, content: '正文已完成', timestamp: 200, turnId: 't1' }
 const item = (name: string) => ({ outputId: name, sourcePath: '/work/' + name, realPath: '/work/' + name, name, size: 10, confirmedAt: 1000, copy: { status: 'saved' as const, relativePath: name, sha256: 'a'.repeat(64) } })

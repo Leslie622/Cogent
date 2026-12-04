@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 const runtime = resolve('resources/runtime/toolchain/win-x64')
 const ready = process.platform === 'win32' && existsSync(join(runtime, 'bash/usr/bin/bash.exe'))

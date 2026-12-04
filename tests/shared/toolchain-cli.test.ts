@@ -224,7 +224,7 @@ pypdfium2==5.15.2
   })
 
   it('office-audit 缺少随包 Python、字体或原生引擎时必须报错拒包', async () => {
-    const { auditOfficeBundle } = await importScript<AuditModule>('packaging/office-audit.mjs')
+    const { auditOfficeBundle } = await importScript<AuditModule>('packaging/lib/office-audit.mjs')
     const fakeRes = mkdtempSync(join(tmpdir(), 'cogent-audit-'))
     roots.push(fakeRes)
     expect(() => auditOfficeBundle(fakeRes, 'win32-x64')).toThrow(/cogent-python\.exe|fonts|libreoffice-kit/)

@@ -1,0 +1,108 @@
+/** 主窗/控制台preload能力的唯一类型合同；实际IPC仍由main逐项准入。 */
+import type { EngineMethod, EngineMethodParams, EngineMethodResult, EngineEvent, SkillScope, PluginDiagnostic, SessionSummary, CustomProvidersPayload, AppSettingsFile } from './renderer-contracts'
+import type { AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from './attachments'
+import type { FileActionRequest } from './files'
+import type { FileViewMethods } from './file-views'
+import type { BrowserMethods, BrowserEvent } from './browser'
+import type { McpShellApi } from './mcp-ipc'
+import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload } from './ipc'
+export interface CogentApi {
+  mcp: McpShellApi
+  fileViewsRequest: <M extends keyof FileViewMethods>(method: M, params: FileViewMethods[M]['params']) => Promise<FileViewMethods[M]['result']>
+  browserRequest: <M extends keyof BrowserMethods>(method: M, params: BrowserMethods[M]['params']) => Promise<BrowserMethods[M]['result']>
+  onBrowserEvent: (callback: (event: BrowserEvent) => void) => () => void
+  fileAction: (request: FileActionRequest) => Promise<{ canceled: boolean }>
+  configureFileEditor: () => Promise<{ canceled: boolean }>
+  pickAttachments: (draftId: string) => Promise<NativeAttachmentSelection[]>
+  pickAttachmentDirectory: (draftId: string) => Promise<NativeAttachmentSelection[]>
+  clipboardFiles: (draftId: string) => Promise<NativeAttachmentSelection[]>
+  attachmentFromFile: (draftId: string, file: File) => Promise<NativeAttachmentSelection | null>
+  importAttachmentSelection: (draftId: string, selectionId: string, operationId: string) => Promise<AttachmentRef>
+  releaseAttachmentSelection: (draftId: string, selectionId: string) => Promise<void>
+  openAttachmentDirectory: (id: string, owner: DirectoryOwner) => Promise<string | null>
+  attachmentPreview: (id: string, thumbnail: boolean) => Promise<string>
+  attachmentAction: (id: string, action: 'reveal' | 'save') => Promise<void>
+  importSkills: (params: {
+    scope: 'user' | 'project'
+    cwd?: string
+    kind: 'directory' | 'zip'
+    overwrite?: boolean
+  }) => Promise<{ canceled: boolean; imported: string[]; skipped: string[] }>
+  exportSkill: (params: {
+    scope: SkillScope
+    cwd?: string
+    name: string
+  }) => Promise<{ canceled: boolean }>
+  revealSkillDir: (params: {
+    scope: SkillScope
+    cwd?: string
+    name: string
+  }) => Promise<{ ok: true }>
+  installPlugin: (params: { kind: 'directory' | 'zip' }) => Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; mcpServers: string[]; diagnostics: PluginDiagnostic[] }>
+  revealPluginDir: (params: { pluginId: string; cwd?: string }) => Promise<{ ok: true }>
+  mcpApps: {
+    capture: (params: { instanceId: string; rect: { x: number; y: number; width: number; height: number } }) => Promise<{ data: string; mimeType: 'image/png' }>
+    cancel: (params: { instanceId: string; requestId: string }) => Promise<{ ok: true }>
+    prepare: (params: { projectId?: string; sessionId: string; serverName: string; resourceUri: string; launchMode: 'tool-result' | 'surface' | 'file-route'; pluginId?: string; surfaceId?: string; fileLeaseId?: string; toolInput?: Record<string, unknown> }) => Promise<McpAppsOpenPanel>
+    close: (params: { instanceId: string; reason?: 'tab-close' | 'reload' | 'disable' | 'rebind' | 'host-shutdown' }) => Promise<{ ok: true }>
+
+    bindDraft: (params: { instanceId: string; sessionId: string }) => Promise<{ ok: true; generation: number }>
+    callTool: (params: { instanceId: string; toolName: string; args: Record<string, unknown>; requestId?: string }) => Promise<{ content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }>
+    readResource: (params: { instanceId: string; uri: string }) => Promise<{ contents: Array<{ uri: string; mimeType?: string; text?: string; blob?: string }> }>
+    pageToolsSync: (params: { instanceId: string; tools: McpAppsPageTool[] }) => Promise<{ ok: true }>
+    pageToolRespond: (params: { instanceId: string; requestId: string; result?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }; error?: string }) => Promise<{ ok: true }>
+    onEvent: (callback: (event: { method: string; params: Record<string, unknown>; sequence?: number }) => void) => () => void
+  }
+  restartHost: () => Promise<AppStatus>
+  getStatus: () => Promise<{
+    state: 'starting' | 'running' | 'stopped' | 'failed'
+    nodeVersion: string | null
+    error: string | null
+  }>
+  engineRequest: <M extends EngineMethod>(
+    method: M,
+    params: EngineMethodParams[M]
+  ) => Promise<EngineMethodResult[M]>
+  onEngineEvent: (callback: (event: EngineEvent) => void) => () => void
+  respondApproval: (
+    requestId: string,
+    approved: boolean,
+    options?: { message?: string; always?: 'workspace'; switchMode?: 'auto' | 'autonomous'; mcpAlways?: 'tool' | 'server-readonly' }
+  ) => Promise<{ ok: true; summary?: SessionSummary }>
+  respondQuestion: (requestId: string, answers: Array<string | string[]>) => Promise<{ ok: true }>
+  respondPlan: (
+    requestId: string,
+    approved: boolean,
+    options?: { message?: string }
+  ) => Promise<{ ok: true; summary?: SessionSummary }>
+  setApiKey: (providerId: string, apiKey: string) => Promise<{ ok: true }>
+  removeApiKey: (providerId: string) => Promise<{ ok: true }>
+  getApiKey: (providerId: string) => Promise<string>
+  listApiKeys: () => Promise<Array<{ providerId: string; keyConfigured: boolean }>>
+  getCredentialsStatus: () => Promise<{ error: string | null }>
+  getCustomProviders: () => Promise<CustomProvidersPayload>
+  setCustomProviders: (
+    providers: CustomProvidersPayload['providers'],
+    overrides: CustomProvidersPayload['overrides']
+  ) => Promise<{ ok: true }>
+  pickDirectory: () => Promise<string | null>
+  openPath: (target: DirectoryOpenTarget) => Promise<string | null>
+  openConsole: () => Promise<void>
+  openEmbedded: () => Promise<void>
+  getSettings: () => Promise<AppSettingsFile>
+  saveSettings: (partial: RendererSettingsPatch) => Promise<{ ok: true }>
+  getStorageUsage: () => Promise<StorageUsageResult>
+  minimizeWindow: () => Promise<void>
+  toggleMaximizeWindow: () => Promise<void>
+  closeWindow: () => Promise<void>
+  onAskClose: (callback: () => void) => () => void
+  confirmClose: (answer: { action: 'minimize' | 'quit' | 'cancel'; remember: boolean }) => Promise<{ ok: true }>
+  notifyToast: (payload: NotifyToastPayload) => Promise<{ ok: true } | { ok: false; reason: 'unsupported' }>
+  pickSoundFile: (kind: 'turn-done' | 'approval' | 'question') => Promise<string | null>
+  clearSoundFile: (kind: 'turn-done' | 'approval' | 'question') => Promise<{ ok: true }>
+  openNotificationSettings: () => Promise<void>
+  getSystemNotifyStatus: () => Promise<{ enabled: boolean | null }>
+  platform: string
+  backdropSupported: boolean
+  onWindowState: (callback: (isMaximized: boolean) => void) => () => void
+}

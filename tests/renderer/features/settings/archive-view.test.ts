@@ -10,7 +10,7 @@ import {
   buildArchiveGroups,
   buildArchiveProjectOptions,
   type ArchiveSort,
-} from '@/features/settings/archive-view'
+} from '@/features/settings/archive/archive-view'
 import type { ProjectSummary, SessionSummary } from '@/env.d'
 
 const chat = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { OfficeRuntimeOwner } from '../../../src/host/runtime/office-runtime-owner'
-import { createOfficeTools, renderReceipt } from '../../../src/host/runtime/office-tools'
+import { OfficeRuntimeOwner } from '../../../src/host/runtime/office/runtime-owner'
+import { createOfficeTools, renderReceipt } from '../../../src/host/runtime/office/tools'
 import type { FileLeaseBridge } from '../../../src/host/runtime/file-views/lease-bridge'
 
 const cleanups: Array<() => Promise<void>> = []

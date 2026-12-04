@@ -1,6 +1,6 @@
 /** 使用真实 Base UI 菜单，回归展开时的分组上下文与模型输入声明。 */
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { ProviderModelRow } from '@/features/settings/ProviderModelRow'
+import { ProviderModelRow } from '@/features/settings/models/ProviderModelRow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelSummary } from '@/env.d'
 import { ModelMenu } from '@/features/home/ModelMenu'

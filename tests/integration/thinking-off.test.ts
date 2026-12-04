@@ -14,7 +14,7 @@
  */
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, describe, it } from 'vitest'
-import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 const home = makeTempDir('cogent-think-off-home-')
 const ws = makeTempDir('cogent-think-off-ws-')

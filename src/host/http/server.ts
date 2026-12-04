@@ -24,6 +24,7 @@
  * throw 的前提是它有匿名档，Cogent 无匿名档，显式配置即显式决策。
  */
 import { serve } from '@hono/node-server'
+import { createHash } from 'node:crypto'
 import { reserveInternalEndpoint } from '../../node/endpoint-policy'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -43,7 +44,7 @@ const frameText = (data: RawData): string => (data as Buffer).toString('utf8')
  * 返回 null 表示"这不是请求帧"（事件帧/畸形帧，stdio 侧丢弃 + stderr 诊断），
  * HTTP 无法静默丢弃，由本层转 400。
  */
-export type FrameHandler = (raw: string, context?: { allowedSessionIds?: string[] }) => Promise<RpcResponse | null>
+export type FrameHandler = (raw: string, context?: { allowedSessionIds?: string[]; searchSource?: string }) => Promise<RpcResponse | null>
 
 /** 单帧体积上限：协议里最大方法（会话消息/转录）远小于此值 */
 const MAX_BODY_BYTES = 1_000_000
@@ -101,6 +102,8 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
   // Variables 泛型：鉴权中间件写入、/rpc handler 读取的请求级 scope
   const app = new Hono<{ Variables: { principal: AuthorizationPrincipal } }>()
   const access = options.guestAccess ?? new GuestSessionAccess()
+  const sources = new WeakMap<AuthorizationPrincipal, string>()
+  const bindSource = (principal: AuthorizationPrincipal, token: string): void => { sources.set(principal, createHash('sha256').update(token).digest('base64url')) }
   const prepareFrame = (principal: AuthorizationPrincipal, raw: string): { raw: string; request?: RpcRequest; denial?: string } => {
     const request = readRequest(raw)
     if (request === undefined) return { raw }
@@ -110,7 +113,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     return typeof prepared === 'string' ? { raw, request, denial: prepared } : { raw: JSON.stringify(prepared), request: prepared }
   }
   const dispatch = async (principal: AuthorizationPrincipal, prepared: ReturnType<typeof prepareFrame>): Promise<RpcResponse | null> => {
-    const response = await handleFrame(prepared.raw, { allowedSessionIds: access.sessionIds(principal) })
+    const response = await handleFrame(prepared.raw, { allowedSessionIds: access.sessionIds(principal), searchSource: sources.get(principal) })
     return response !== null && prepared.request !== undefined ? access.filterResponse(principal, prepared.request, response) : response
   }
 
@@ -136,6 +139,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
     const bearer = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : undefined
     const principal = verifyPrincipalToken(options.rootSecret, bearer)
     if (principal === null || !options.store.isActive(principal)) return c.json({ error: 'authentication required' }, 401)
+    bindSource(principal, bearer!)
     c.set('principal', principal)
     return next()
   })
@@ -250,6 +254,7 @@ export function startHttpRpc(handleFrame: FrameHandler, options: HttpRpcOptions)
         socket.destroy()
         return
       }
+      bindSource(principal, url.searchParams.get('token')!.trim())
       wss.handleUpgrade(request, socket, head, (ws) => {
         clients.set(ws, principal)
         let pending = 0

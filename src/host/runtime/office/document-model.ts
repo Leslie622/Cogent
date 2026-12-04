@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition -- OOXML 与动态数组索引来自不可信文档。 */
+import { indexed } from '../../../shared/indexed'
 /** 仅在受监管办公 worker 内解析；不把 ExcelJS/PDFJS 引入 Host 启动图。 */
 import { DOMParser } from '@xmldom/xmldom'
 import ExcelJS from 'exceljs'
@@ -35,13 +35,30 @@ export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['f
   }
   // 先验证所有成员的真实展开量；只留结构解析需要的 XML，避免无关媒体占据副本。
   const entries = readOfficeXml(bytes)
-  const parse = (path: string) => new DOMParser({ onError: () => { throw new Error(`损坏的 OOXML：${path}`) } }).parseFromString(new TextDecoder().decode(entries[path] ?? new Uint8Array()), 'text/xml')
+  const parse = (path: string) => {
+    const xml = new TextDecoder().decode(entries[path] ?? new Uint8Array())
+    if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw new Error('OOXML 不允许 DTD 或实体声明')
+    return new DOMParser({ onError: () => { throw new Error(`损坏的 OOXML：${path}`) } }).parseFromString(xml, 'text/xml')
+  }
+  for (const path of Object.keys(entries)) {
+    if (/\.xml$/i.test(path) && /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(new TextDecoder().decode(entries[path]))) throw new Error('OOXML 不允许 DTD 或实体声明')
+    if (!path.endsWith('.rels')) continue
+    for (const relation of Array.from(parse(path).getElementsByTagName('Relationship'))) {
+      const target = relation.getAttribute('Target') ?? ''
+      if (relation.getAttribute('TargetMode') === 'External') {
+        if (!relation.getAttribute('Type')?.endsWith('/hyperlink')) throw new Error('OOXML 含外部资源关系，拒绝自动读取')
+        let url: URL
+        try { url = new URL(target) } catch { throw new Error('OOXML 外部链接地址非法') }
+        if (!['http:', 'https:', 'mailto:'].includes(url.protocol) || url.username || url.password) throw new Error('OOXML 外部链接协议非法')
+      } else if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) throw new Error('OOXML 内部关系不能指向外部地址')
+    }
+  }
   type XmlElement = ReturnType<typeof parse>['documentElement'] & {}
   const elements = (node: XmlElement, tag: string): XmlElement[] => Array.from(node.getElementsByTagName(tag))
   const children = (node: XmlElement, tag: string): XmlElement[] => Array.from(node.childNodes).filter((child): child is XmlElement => child.nodeType === 1 && child.nodeName === tag)
   const text = (node: XmlElement, tag: string): string => elements(node, tag).map(item => item.textContent ?? '').join('')
   if (format === 'docx') {
-    const body = parse('word/document.xml').getElementsByTagName('w:body')[0]
+    const body = indexed(parse('word/document.xml').getElementsByTagName('w:body'), 0)
     if (body === undefined) throw new Error('DOCX 缺少正文')
     let p = 0, t = 0
     for (const child of Array.from(body.childNodes)) {
@@ -60,28 +77,28 @@ export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['f
     }
     model.warnings.push('结构视图保留正文标题、段落与表格锚点；版式、图片、批注和修订请同时检查保真页面。')
   } else if (format === 'pptx') {
-    const presentation = parse('ppt/presentation.xml'), size = presentation.getElementsByTagName('p:sldSz')[0]
+    const presentation = parse('ppt/presentation.xml'), size = indexed(presentation.getElementsByTagName('p:sldSz'), 0)
     const width = Number(size?.getAttribute('cx')) || 9144000, height = Number(size?.getAttribute('cy')) || 6858000
     const relations = new Map(Array.from(parse('ppt/_rels/presentation.xml.rels').getElementsByTagName('Relationship')).map(relation => [relation.getAttribute('Id'), relation.getAttribute('Target') ?? '']))
     const slidePaths = Array.from(presentation.getElementsByTagName('p:sldId')).map(slide => {
       const target = relations.get(slide.getAttribute('r:id'))
       if (target === undefined) throw new Error('幻灯片关系缺失')
       const path = target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join('ppt', target))
-      if (!path.startsWith('ppt/slides/') || entries[path] === undefined) throw new Error('幻灯片关系目标非法')
+      if (!path.startsWith('ppt/slides/') || indexed(entries, path) === undefined) throw new Error('幻灯片关系目标非法')
       return path
     })
     for (const [index, path] of slidePaths.entries()) {
       const slide = index + 1, doc = parse(path)
       const relPath = posix.join(posix.dirname(path), '_rels', posix.basename(path) + '.rels')
-      const notesTarget = entries[relPath] === undefined ? undefined : Array.from(parse(relPath).getElementsByTagName('Relationship')).find(relation => relation.getAttribute('Type')?.endsWith('/notesSlide'))?.getAttribute('Target')
+      const notesTarget = indexed(entries, relPath) === undefined ? undefined : Array.from(parse(relPath).getElementsByTagName('Relationship')).find(relation => relation.getAttribute('Type')?.endsWith('/notesSlide'))?.getAttribute('Target')
       const notePath = notesTarget === undefined || notesTarget === null ? undefined : notesTarget.startsWith('/') ? notesTarget.slice(1) : posix.normalize(posix.join(posix.dirname(path), notesTarget))
-      const notes = notePath === undefined || entries[notePath] === undefined ? '' : Array.from(parse(notePath).getElementsByTagName('p:sp')).filter(shape => !['sldNum', 'hdr', 'ftr', 'dt'].includes(elements(shape, 'p:ph')[0]?.getAttribute('type') ?? '')).map(shape => text(shape, 'a:t')).join('\n')
+      const notes = notePath === undefined || indexed(entries, notePath) === undefined ? '' : Array.from(parse(notePath).getElementsByTagName('p:sp')).filter(shape => !['sldNum', 'hdr', 'ftr', 'dt'].includes(elements(shape, 'p:ph')[0]?.getAttribute('type') ?? '')).map(shape => text(shape, 'a:t')).join('\n')
       model.pages.push({ number: slide, width, height, notes })
       for (const shape of Array.from(doc.getElementsByTagName('p:sp'))) {
         const id = elements(shape, 'p:cNvPr')[0]?.getAttribute('id') ?? String(model.blocks.length + 1)
-        const off = elements(shape, 'a:off')[0], ext = elements(shape, 'a:ext')[0]
+        const off = indexed(elements(shape, 'a:off'), 0), ext = indexed(elements(shape, 'a:ext'), 0)
         const box = { x: Number(off?.getAttribute('x')) || 0, y: Number(off?.getAttribute('y')) || 0, width: Number(ext?.getAttribute('cx')) || width, height: Number(ext?.getAttribute('cy')) || height / 10 }
-        const body = elements(shape, 'a:bodyPr')[0], runs = elements(shape, 'a:rPr'), fontSize = Number(runs[0]?.getAttribute('sz') || elements(shape, 'a:defRPr')[0]?.getAttribute('sz') || 1800) / 100
+        const body = indexed(elements(shape, 'a:bodyPr'), 0), runs = elements(shape, 'a:rPr'), fontSize = Number(runs[0]?.getAttribute('sz') || elements(shape, 'a:defRPr')[0]?.getAttribute('sz') || 1800) / 100
         const content = elements(shape, 'a:p').map(paragraph => text(paragraph, 'a:t')).join('\n')
         const inset = (name: string, fallback: number): number => { const value = body?.getAttribute(name); return value === null || value === undefined || value === '' ? fallback : Number(value) }
         const left = inset('lIns', 91440), right = inset('rIns', 91440), top = inset('tIns', 45720), bottom = inset('bIns', 45720), textHeight = fontSize * 12700 * 1.2 * Math.max(1, content.split('\n').length)
@@ -100,7 +117,8 @@ export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['f
         const value = cell.value
         const cached = typeof value === 'object' && value !== null && 'formula' in value ? value.result : value
         const valueText = cached === undefined || cached === null ? '' : cached instanceof Date ? cached.toISOString() : typeof cached === 'object' ? ('richText' in cached ? cached.richText.map(run => run.text).join('') : 'text' in cached ? String(cached.text) : 'error' in cached ? cached.error : JSON.stringify(cached)) : String(cached)
-        add({ anchor: `${sheetAnchor(sheet.name)}!${columnName(Number(cell.col))}${cell.row}`, kind: 'cell', sheet: sheet.name, row: Number(cell.row), column: Number(cell.col), text: valueText, ...(cell.formula !== undefined && { formula: cell.formula, cached: valueText }) })
+        const formula: unknown = cell.formula
+        add({ anchor: `${sheetAnchor(sheet.name)}!${columnName(Number(cell.col))}${cell.row}`, kind: 'cell', sheet: sheet.name, row: Number(cell.row), column: Number(cell.col), text: valueText, ...(typeof formula === 'string' && formula !== '' && { formula, cached: valueText }) })
       }))
     }
   }

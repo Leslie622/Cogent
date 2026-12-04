@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.web.tsbuildinfo",
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -31,6 +32,7 @@
   "include": [
     "tests/setup-web.ts",
     "tests/renderer/**/*",
+    "tests/browser/**/*",
     "src/renderer/src/**/*",
     "src/shared/**/*",
     "src/plugins/office/ui.ts",

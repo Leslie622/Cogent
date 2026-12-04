@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ModelRuntime, type ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { JsonStorageDriver, InspectStore } from '../../../src/host/storage'
-import { SessionManager } from '../../../src/host/runtime/session'
+import { SessionManager } from '../../../src/host/runtime/session/manager'
 import { CredentialRegistry } from '../../../src/host/runtime/credentials'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
 
 const control = vi.hoisted(() => ({ reject: false, block: false }))
 vi.mock('../../../src/host/runtime/hook-seat', async (originalImport) => {

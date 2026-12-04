@@ -119,7 +119,7 @@ async function pdfToText(bytes: Buffer): Promise<{ text: string; details: Record
   return { text: pages.join('\n\n'), details: { pages: info.pages, producer: (info.info as { info?: { Producer?: string } } | null)?.info?.Producer } }
 }
 
-const MIME: Record<string, string> = { '.csv': 'text/csv', '.json': 'application/json', '.txt': 'text/plain', '.html': 'text/html', '.png': 'image/png', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+const MIME: Record<string, string> = { '.csv': 'text/csv', '.json': 'application/json', '.txt': 'text/plain', '.html': 'text/html', '.png': 'image/png', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
 
 function collect(outputDir: string): OfficeJobResult['files'] {
   const files: OfficeJobResult['files'] = []
@@ -289,7 +289,7 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
     async convert(input, targetFormat, outputDir, signal) {
       signal?.throwIfAborted()
       const target = targetFormat.toLowerCase().replace(/^\./, '')
-      const { bytes, name } = await readInput(input)
+      const { bytes, name } = await readInput(input, signal)
       const source = detectFormat(name) ?? (bytes.subarray(0, 5).toString() === '%PDF-' ? 'pdf' : undefined)
       if (source === undefined) throw new OfficeEngineError('OFFICE_INVALID_INPUT', '无法识别输入格式（需要 .pdf/.docx/.pptx/.xlsx）')
       if (target === 'model') {
@@ -347,7 +347,7 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
     },
     async render(input, outputDir, options, signal) {
       signal?.throwIfAborted()
-      const { bytes, name } = await readInput(input)
+      const { bytes, name } = await readInput(input, signal)
       const source = detectFormat(name) ?? 'pdf'
       validateNativeInput(bytes, source)
       if (native !== undefined) return native.render(bytes, source, outputDir, options, signal)
@@ -363,7 +363,7 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
       const targets = pages.length > 0 ? pages : Array.from({ length: Math.min(document.numPages, OFFICE_LIMITS.renderPages) }, (_v, i) => i + 1)
       const rendered: number[] = []
       const warnings: string[] = []
-      for (const n of targets) {
+      try { for (const n of targets) {
         signal?.throwIfAborted()
         if (n > document.numPages) { warnings.push(`第 ${n} 页超出范围（共 ${document.numPages} 页）`); continue }
         const page = await document.getPage(n)
@@ -373,14 +373,13 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
         await page.render({ canvasContext: surface.getContext('2d'), viewport } as unknown as Parameters<typeof page.render>[0]).promise
         writeFileSync(join(outputDir, `page-${String(n).padStart(3, '0')}.png`), surface.toBuffer('image/png'))
         rendered.push(n)
-      }
-      await document.destroy()
+      } } finally { await document.destroy() }
       if (rendered.length === 0) throw new OfficeEngineError('OFFICE_INVALID_INPUT', '没有可渲染的页面')
-      return { outputDir, files: collect(outputDir), backend, warnings, details: { pages: rendered, scale, totalPages: targets.length } }
+      return { outputDir, files: collect(outputDir), backend, warnings, details: { pages: rendered, scale, totalPages: document.numPages } }
     },
     async recalculate(input, outputDir, signal) {
       signal?.throwIfAborted()
-      const { bytes, name } = await readInput(input)
+      const { bytes, name } = await readInput(input, signal)
       const source = detectFormat(name) ?? 'xlsx'
       if (source !== 'xlsx') throw new OfficeEngineError('OFFICE_UNSUPPORTED', `只有 XLSX 支持公式重算（输入为 ${source}）`)
       validateOfficePackage(bytes)

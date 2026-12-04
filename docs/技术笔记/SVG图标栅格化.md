@@ -44,7 +44,7 @@ CPU 栅格化会增加 CPU 绘制工作，不能宣称没有性能代价。非 W
 
 ## 生产构建验证
 
-`node scripts/check-svg-rendering-electron.mjs` 使用独立存储与 profile，加载真实生产
+`node scripts/probes/check-svg-rendering-electron.mjs` 使用独立存储与 profile，加载真实生产
 main / preload / Host，并分别以硬件加速开启、关闭启动。检查实际 GPU feature status，
 保存真实侧栏和十种 SVG 在多种尺寸下的截图，不以启动参数字符串代替实际结果。
 图片、状态与 renderer 错误记录写入 `tmp/svg-rendering-electron/`；运行前先构建。

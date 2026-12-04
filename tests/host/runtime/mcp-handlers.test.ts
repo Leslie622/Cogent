@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { mcpHandlers } from '../../../src/host/runtime/mcp-handlers'
-import { McpSecretBridge } from '../../../src/host/runtime/mcp-secrets'
-import type { CogentMcpEntry } from '../../../src/host/runtime/mcp-config'
+import { mcpHandlers } from '../../../src/host/runtime/mcp/handlers'
+import { McpSecretBridge } from '../../../src/host/runtime/mcp/secrets'
+import type { CogentMcpEntry } from '../../../src/host/runtime/mcp/config'
 import type { McpScope, McpServerDef } from '../../../src/protocol'
 
 let root: string, otherRoot: string

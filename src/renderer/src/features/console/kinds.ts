@@ -126,6 +126,12 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     label: '工具 · 完成',
     explain: '工具执行收尾，结果将作为下一轮请求的上下文发回模型（工具循环的闭环）。',
   },
+  'tool.progress': {
+    icon: IconWaveSine,
+    layer: 'tool',
+    label: '工具 · 进度',
+    explain: '工具仍在执行，记录本次调用报告的阶段与进展。',
+  },
   'approval.asked': {
     icon: IconShield,
     layer: 'tool',

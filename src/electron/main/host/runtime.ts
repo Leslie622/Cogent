@@ -3,7 +3,7 @@
  *
  * 三级链（优先级从高到低，决定 21/31）：
  * 1. COGENT_NODE_BIN：显式覆盖口（开发调试 / 旧宿主复用引擎时指向任意 Node ≥ 22.19）；
- * 2. resources/runtime/<平台>/bin/node(.exe)：构建期 scripts/fetch-runtime.mjs 放入的
+ * 2. resources/runtime/<平台>/bin/node(.exe)：构建期 scripts/maint/fetch-runtime.mjs 放入的
  *    官方 Node 22，让引擎运行时独立于 Electron 的版本周期；
  * 3. process.execPath：Electron 自带 Node 兜底（manager 判定补设 ELECTRON_RUN_AS_NODE）。
  *    Electron 40.9.3 内置 Node 24.14.1；实际启动版本仍由 manager 握手后的守卫校验。

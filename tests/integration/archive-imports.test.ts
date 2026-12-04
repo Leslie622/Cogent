@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { PluginInstallResult, PluginListResult, SkillImportResult, SkillReadResult } from '../../src/protocol'
-import { makeTempDir, removeDir, startEngine, type EngineHandle } from './harness'
+import { makeTempDir, removeDir, startEngine, type EngineHandle } from './_support/harness'
 
 let home: string, engine: EngineHandle
 beforeAll(async () => {

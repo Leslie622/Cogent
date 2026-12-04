@@ -13,7 +13,7 @@ import type {
 import { FILE_LIMITS } from '../../../shared/files'
 import { toUserFileError } from '../../../shared/file-errors'
 import { resolveFileTarget } from './paths'
-import { parseInWorker } from '../read-attachment'
+import { parseInWorker } from '../attachments/read-tool'
 import { localRealpath } from '../../../node/local-path'
 import { FileAccessPolicy } from './access'
 import type { FileSource, FileSourceRoot } from './sources'

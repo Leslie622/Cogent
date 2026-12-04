@@ -1,9 +1,10 @@
 /** 配置从 Host 恢复，不依赖 renderer；坏配置与写盘故障不修改活值。 */
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BusinessConfig, providersSchema } from '../../../src/host/runtime/business-config'
+import * as atomic from '../../../src/node/atomic-file'
 let root: string
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cogent-business-config-')) })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -26,17 +27,17 @@ it('旧默认只迁一次，新文件优先；坏 JSON 和非法业务值保留�
 
 it('候选构造或写盘失败不会发布；保存成功但提交异常明确报告', () => {
   const config = new BusinessConfig(root)
-  mkdirSync(join(root, 'session-defaults.json.tmp'))
+  const failure = vi.spyOn(atomic, 'writeAtomicFileSync').mockImplementationOnce(() => { throw new Error('写盘失败') })
   expect(() => config.setDefaults({ defaultPermissionMode: 'auto' })).toThrow()
   expect(config.defaults.defaultPermissionMode).toBe('ask')
   const value = { providers: [{ id: 'custom/test', name: 'Test', baseUrl: 'http://localhost/v1', models: ['one'] }], overrides: [] }
   const commit = vi.fn(() => 1)
   expect(() => config.setProviders(value, () => { throw new Error('构造失败') })).toThrow('构造失败')
-  mkdirSync(join(root, 'custom-providers.json.tmp'))
+  failure.mockImplementationOnce(() => { throw new Error('写盘失败') })
   expect(() => config.setProviders(value, () => commit)).toThrow()
   expect(commit).not.toHaveBeenCalled()
   expect(config.providers.providers).toEqual([])
-  rmSync(join(root, 'custom-providers.json.tmp'), { recursive: true })
+  failure.mockRestore()
   expect(() => config.setProviders(value, () => () => { throw new Error('运行时拒绝') })).toThrow('已保存，应用到引擎失败')
   expect(new BusinessConfig(root).providers).toEqual(value)
 })

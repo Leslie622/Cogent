@@ -26,17 +26,17 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Arch, Platform, build as electronBuilderBuild } from 'electron-builder'
-import { loadPackConfig, resolveSelectedProjects, validateProjectIcons } from './config-schema.mjs'
-import { auditOfficeBundle } from './office-audit.mjs'
-import { ensureOfficeNativeClosure } from './office-native.mjs'
+import { loadPackConfig, resolveSelectedProjects, validateProjectIcons } from './lib/config-schema.mjs'
+import { auditOfficeBundle } from './lib/office-audit.mjs'
+import { ensureOfficeNativeClosure } from './lib/office-native.mjs'
 import { toolchainIdentity } from '../scripts/toolchain/identity.mjs'
-import { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, stageToolchainForPack, writeBundleSizeReport } from './release-staging.mjs'
+import { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, stageToolchainForPack, writeBundleSizeReport } from './lib/release-staging.mjs'
 import {
   collectRuntimeClosure,
   scanMainExternalImports,
   stagePackagedAppDir,
   verifyUnpackedBundle
-} from './runtime-closure.mjs'
+} from './lib/runtime-closure.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../..')
 const TOOLCHAIN_LOCK_ID = await toolchainIdentity(REPO_ROOT)
@@ -131,7 +131,7 @@ function ensureRuntimeForTarget(osName, archName, nodeDistMirror) {
   log(`准备自带 Node 运行时: ${key}`)
   const env = { ...process.env }
   if (nodeDistMirror) env.NODE_DIST_MIRROR = nodeDistMirror
-  runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts', 'fetch-runtime.mjs'), '--platform', osName, '--arch', archName], {
+  runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'scripts', 'maint', 'fetch-runtime.mjs'), '--platform', osName, '--arch', archName], {
     env
   })
   const toolchainManifest = join(REPO_ROOT, 'resources/runtime/toolchain', key, 'runtime.json')
@@ -260,7 +260,7 @@ function createBuilderConfig({
       : {}),
     win: {
       icon: join(iconsSrc, 'icon.ico'),
-      target: winFormats.map((format) => ({ target: format, arch: [config.targets.windows.arch[0] ?? 'x64'] })),
+      target: winFormats.map((format) => ({ target: format, arch: [targetPlatformKey.split('-').at(-1)] })),
       artifactName: `${projectConfig.executableName}-\${version}-win-\${arch}.\${ext}`,
       verifyUpdateCodeSignature: false,
       ...(projectConfig.nsis.signHookPath
@@ -402,9 +402,9 @@ function buildDebViaWsl({
   if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), join(wslStageDir, 'resources/runtime/toolchain', runtimeDirKey), { recursive: true })
   cpSync(join(REPO_ROOT, 'resources/plugins'), join(wslStageDir, 'resources/plugins'), { recursive: true })
   // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
-  mkdirSync(join(wslStageDir, 'packaging'), { recursive: true })
+  mkdirSync(join(wslStageDir, 'packaging/lib'), { recursive: true })
   mkdirSync(join(wslStageDir, 'scripts/toolchain'), { recursive: true })
-  for (const rel of ['packaging/office-audit.mjs', 'packaging/release-staging.mjs', 'scripts/toolchain/msys2.mjs', 'scripts/toolchain/source-manifest.mjs', 'scripts/toolchain/prune.mjs', 'scripts/toolchain.lock.json']) {
+  for (const rel of ['packaging/lib/office-audit.mjs', 'packaging/lib/release-staging.mjs', 'packaging/lib/audit-unpacked.mjs', 'packaging/lib/bundle-audit.mjs', 'scripts/toolchain/msys2.mjs', 'scripts/toolchain/source-manifest.mjs', 'scripts/toolchain/prune.mjs', 'scripts/toolchain.lock.json']) {
     cpSync(join(REPO_ROOT, rel), join(wslStageDir, rel))
   }
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
@@ -464,9 +464,9 @@ function buildDebViaWsl({
       // ELF 魔数与可执行校验（借鉴 im-2.0/pack 9p 完整性门禁）
       `m=$(head -c 4 ${ws}/resources/runtime/${runtimeDirKey}/bin/node | od -An -tx1 | tr -d ' \\n')`,
       `test "$m" = "7f454c46" || { echo "WSL 同步后的 node ELF 魔数校验失败"; exit 1; }`,
-      `if [ ! -x ${cacheDir}/node_modules/.bin/electron-builder ]; then npm --prefix ${cacheDir} install --no-save electron-builder@${readInstalledBuilderVersion()} electron@${electronVersion}; fi`,
+      `if [ ! -x ${cacheDir}/node_modules/.bin/electron-builder ] || [ "$(cat ${cacheDir}/.cogent-builder-versions 2>/dev/null || true)" != ${shellQuote(readInstalledBuilderVersion() + ':' + electronVersion)} ]; then npm --prefix ${cacheDir} install --no-save electron-builder@${readInstalledBuilderVersion()} electron@${electronVersion} && printf '%s\\n' ${shellQuote(readInstalledBuilderVersion() + ':' + electronVersion)} > ${cacheDir}/.cogent-builder-versions; fi`,
       `cd ${ws}/app && ${cacheDir}/node_modules/.bin/electron-builder --linux ${config.targets.linux.formats.join(' ')} --${archName} --config ../builder.config.json`,
-      `for r in ${ws}/out-deb/linux*unpacked/resources; do ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/packaging/office-audit.mjs "$r" ${targetPlatformKey}; done`,
+      `for r in ${ws}/out-deb/linux*unpacked/resources; do node ${ws}/packaging/lib/audit-unpacked.mjs "$r" ${targetPlatformKey} ${runtimeDirKey} ${shellQuote(JSON.stringify(requiredExternalPackages))} && node ${ws}/packaging/lib/office-audit.mjs "$r" ${targetPlatformKey} || exit 1; done`,
       `size_report ${ws}/out-deb/linux*unpacked/resources > ${shellQuote(outWsl + '/bundle-size-probe-' + targetPlatformKey + '.tsv')}`,
       `cp -f ${ws}/out-deb/*.deb ${shellQuote(outWsl + '/')}`
     ].join(' && ')
@@ -592,7 +592,7 @@ async function main() {
         if (opts.smoke) {
           const unpackedExe = join(outputDir, 'win-unpacked', `${projectConfig.name}.exe`)
           log(`启动 Windows 产物隔离冒烟: ${unpackedExe}`)
-          runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'packaging', 'smoke-packaged.mjs'), unpackedExe])
+          runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'packaging', 'lib', 'smoke-packaged.mjs'), unpackedExe])
         }
       }
     }

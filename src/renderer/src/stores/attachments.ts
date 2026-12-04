@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { ATTACHMENT_LIMITS, attachmentAdmissionIssue, attachmentMime, isAttachmentRef, isDirectoryRef,
   type AttachmentMetadata, type AttachmentRef, type AttachmentRejection, type DirectoryRef, type AttachmentSource, type NativeAttachmentSelection } from '@shared/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
-import { isComposerEntity, type ComposerEntity } from '@/features/home/composer/types'
+import { isComposerEntity, type ComposerEntity } from '@/lib/composer/types'
 
 export interface DraftAttachment {
   key: string
@@ -228,7 +228,7 @@ async function runImport(id: string, key: string): Promise<void> {
     if (!controller.signal.aborted) { update((item) => ({ ...item, status: 'error', error: unwrapIpcError(error) })); save(id) }
   } finally { imports.delete(key); drain() }
 }
-export const useAttachmentStore = create<DraftState>((_set, get) => ({
+export const useAttachmentStore = create<DraftState>((set, get) => ({
   drafts: {},
   load: async (id) => {
     if (get().drafts[id]?.loaded) return
@@ -325,15 +325,18 @@ export const useAttachmentStore = create<DraftState>((_set, get) => ({
   startSubmission: (id) => { const token = Symbol('draft-submit'); submissions.set(id, token); return token },
   discardChat: async (sessionId) => {
     const id = chatDraftId(sessionId)
+    const snapshot = get().drafts[id]
+    submissions.delete(id)
     loading.delete(id)
     for (const item of get().drafts[id]?.items ?? EMPTY_DRAFT.items) {
       releaseSelection(id, sources.get(item.key)); releaseDirectory(id, item.directory)
       dequeue(item.key); imports.get(item.key)?.abort(); sources.delete(item.key)
     }
     const timer = timers.get(id); if (timer !== undefined) { clearTimeout(timer); timers.delete(id) }
-    patch(id, () => ({ ...EMPTY_DRAFT, loaded: true }))
     await writes.get(id)
     await window.cogent.engineRequest('attachments.saveDraft', { id, text: '', attachmentIds: [] })
+    if (snapshot !== undefined) for (const item of snapshot.items) if (item.ref !== undefined) await window.cogent.engineRequest('attachments.release', { id: item.ref.id })
+    if (get().drafts[id] === snapshot) set(state => { const drafts = { ...state.drafts }; delete drafts[id]; return { drafts } })
     localStorage.removeItem(journalKey(id)); localStorage.removeItem(`cogent.chat-draft.${sessionId}`)
   },
   consume: (id, snapshot, token) => {

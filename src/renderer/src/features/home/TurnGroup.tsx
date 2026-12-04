@@ -14,13 +14,13 @@
  */
 import { useSearchStore } from '@/stores/search'
 
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import type { FileReference } from '@shared/files'
-import { FileLinkContext } from './files/FileLink'
-import { MessageScrollerItem } from '@/components/ui/message-scroller'
-import { Reasoning } from '@/components/ui/reasoning'
-import { RunTrace, WorkingLine } from '@/components/ui/run-trace'
-import { ToolCard } from '@/components/ui/tool'
+import { FileLinkContext } from '../files/FileLink'
+import { MessageScrollerItem } from '@/components/agent/message-scroller'
+import { Reasoning } from '@/components/agent/reasoning'
+import { RunTrace, WorkingLine } from '@/components/agent/run-trace'
+import { ToolCard } from '@/components/agent/tool'
 import type { ChatMessage, MessageUsage } from '@/env.d'
 import type { ApprovalItem, MessageItem } from '@/stores/chat'
 import { MessageRow, UsageLine } from './MessageRow'
@@ -461,8 +461,11 @@ function TurnGroupImpl(props: { turn: ChatTurn; phase: TurnPhase; stopping?: boo
   const source = props.turn.items.find((item): item is ChatMessage => item.type === undefined && item.turnId !== undefined)
   const turnId = props.turn.user?.turnId ?? source?.turnId
   const outputs = useChatStore((state) => props.sessionId === undefined || turnId === undefined ? undefined : state.bySession[props.sessionId]?.outputs[turnId])
-  const serialized = JSON.stringify([...props.turn.items.flatMap((item) => item.type === 'tool' ? item.fileRefs ?? [] : []), ...(outputs?.active ?? []).map((item) => ({ path: item.sourcePath, turnId }))])
-  const refs = useMemo(() => JSON.parse(serialized) as FileReference[], [serialized])
+  const outputRefs = useMemo(() => (outputs?.active ?? []).map(item => ({ path: item.sourcePath, turnId })), [outputs?.active, turnId])
+  const candidates = [...props.turn.items.flatMap(item => item.type === 'tool' ? item.fileRefs ?? [] : []), ...outputRefs]
+  const stable = useRef<FileReference[]>([])
+  if (stable.current.length !== candidates.length || candidates.some((item, index) => item !== stable.current[index])) stable.current = candidates
+  const refs = stable.current
   const scope = useMemo(() => props.sessionId === undefined ? null : { sessionId: props.sessionId, turnId, refs }, [props.sessionId, turnId, refs])
   return <FileLinkContext.Provider value={scope}><TurnGroupBody {...props} /></FileLinkContext.Provider>
 }

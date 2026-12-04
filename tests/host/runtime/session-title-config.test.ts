@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { SessionTitleConfig, validateTitleSettings } from '../../../src/host/runtime/session-title-config'
+import { SessionTitleConfig, validateTitleSettings } from '../../../src/host/runtime/session/title-config'
 
 let root: string
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cogent-title-config-')) })

@@ -25,7 +25,7 @@ import {
   removeDir,
   sse,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 const home = makeTempDir('cogent-skills-home-')
 const ws = makeTempDir('cogent-skills-ws-')

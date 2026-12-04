@@ -7,7 +7,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
-import { closeLoopback, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sleep, sse, startEngine, type EngineHandle } from './harness'
+import { closeLoopback, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sleep, sse, startEngine, type EngineHandle } from './_support/harness'
 
 let home: string
 let engine: EngineHandle

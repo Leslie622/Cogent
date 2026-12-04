@@ -66,7 +66,7 @@ Tailwind v4 自动扫描不进入 node_modules，必须 `@source` Streamdown dis
 
 ## 5. Cogent 落点
 
-`src/renderer/src/components/ui/markdown.tsx` 管渲染与 Block adapter；
+`src/renderer/src/components/agent/markdown.tsx` 管渲染与 Block adapter；
 `features/home/MessageRow.tsx` 管消息级复用；`stores/chat/delta-batcher.ts` 管合批；
 `lib/theme/{themd-base,content,user-overrides}.css` 管主题消费，`globals.css` 管公共阶与动效。
 默认清洗、分块重整、节点保留与最终语义由

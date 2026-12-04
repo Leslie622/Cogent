@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createMcpTransport, createRedirectGuardedFetch } from '../../../src/host/runtime/mcp-transports'
+import { createMcpTransport, createRedirectGuardedFetch } from '../../../src/host/runtime/mcp/transports'
 
 function response(status: number, headers: Record<string, string> = {}): Response {
   return new Response(null, { status, headers })

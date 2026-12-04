@@ -7,6 +7,4 @@ export type {
   TurnChangeItem,
   TurnChangesSummary,
   TurnFileDiff
-} from '../protocol/domains'
-
-export const SHELL_CHANGE_METHODS = ['changes.get', 'changes.diff'] as const
+} from '../protocol'

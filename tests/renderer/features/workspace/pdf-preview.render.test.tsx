@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PdfPreview from '@/features/home/files/PdfPreview'
+import PdfPreview from '@/features/files/PdfPreview'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -96,7 +96,11 @@ describe('PDF查看器合同', () => {
     expect(screen.getByRole('button', { name: '下一页' })).toBeDisabled()
     expect(useFilePreviewStore.getState().views[id].page).toBe(3)
     for (const value of ['0', '4', '1.5']) fireEvent.change(input, { target: { value } })
+    fireEvent.blur(input)
     expect(input).toHaveValue(3)
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input).toHaveValue(null)
+    fireEvent.change(input, { target: { value: '3' } })
     expect(useFilePreviewStore.getState().views[id].page).toBe(3)
     fireEvent.click(screen.getByRole('button', { name: '上一页' }))
     const second = await screen.findByLabelText('PDF 第 2 页')

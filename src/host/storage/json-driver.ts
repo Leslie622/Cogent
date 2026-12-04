@@ -11,9 +11,11 @@
  * get 校验 JSON 可解析、损坏报错而非静默重建（与 credentials/store.ts 同口径）；
  * 集合名/id 由引擎代码产生（非外部输入），不在驱动层重复校验（边界内裸奔）。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { StorageDriver, StoredDocument } from './driver'
+import { writeAtomicFileSync } from '../../node/atomic-file'
+import { preserveCorruptFile } from '../../node/corrupt-file'
 
 export class JsonStorageDriver implements StorageDriver {
   constructor(private readonly root: string) {}
@@ -43,21 +45,7 @@ export class JsonStorageDriver implements StorageDriver {
     const dir = this.collectionDir(collection)
     // 惰性建目录：空库不预创建任何结构，首写才落盘
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    // 原子替换：先写同目录临时文件再 rename 覆盖（Node 在 Windows 上带
-    // MOVEFILE_REPLACE_EXISTING，同卷原子）。直接 writeFileSync 覆盖目标，
-    // 进程在写入中途崩溃/断电会留下截断文件 —— 而截断的会话文件在启动恢复
-    // 处只能被隔离，等于丢掉整个会话，这是必须堵住的写放大代价之外的真风险
-    // 临时文件名固定为 `${file}.tmp`：单写者由进程级 acquireStorageLease 保证，
-    // 集成测试通过预建同名 `.tmp` 目录做写盘故障注入（create-persistence / session-preparation），勿改为随机后缀。
-    const file = this.documentPath(collection, id)
-    const tmp = `${file}.tmp`
-    try {
-      writeFileSync(tmp, JSON.stringify(document))
-      renameSync(tmp, file)
-    } catch (error) {
-      try { rmSync(tmp, { force: true }) } catch { /* 故障注入目录或无权限时不掩盖原错误 */ }
-      throw error
-    }
+    writeAtomicFileSync(this.documentPath(collection, id), JSON.stringify(document))
   }
 
   delete(collection: string, id: string): boolean {
@@ -72,7 +60,7 @@ export class JsonStorageDriver implements StorageDriver {
     if (!existsSync(file)) return false
     // 改名而非删除：现场保留给用户手工检查/抢救（报错信息里有路径），
     // .corrupt 后缀同时保证下次 ids() 不再把它当文档加载
-    renameSync(file, `${file}.corrupt`)
+    preserveCorruptFile(file, 'move')
     return true
   }
 

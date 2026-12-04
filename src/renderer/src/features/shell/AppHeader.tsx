@@ -38,8 +38,8 @@ import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { ChatHeader } from '@/features/home/ChatHeader'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import type { AppView } from '@/stores/ui'
-import { CHROME_HOVER, NO_DRAG } from './chrome'
-import { SIDEBAR_PANE, WORKSPACE_PANE, useShellPane } from './shell-panes'
+import { CHROME_HOVER, NO_DRAG } from '../../lib/chrome'
+import { SIDEBAR_PANE, WORKSPACE_PANE, useShellPane } from '../../lib/shell-panes'
 
 /** 菜单名：点击行为空位（后续件接菜单），先只出形 */
 const MENUS = ['文件', '编辑', '视图', '帮助'] as const

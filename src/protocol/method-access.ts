@@ -169,7 +169,7 @@ export const METHOD_ACCESS = {
 /** 派生给 HTTP/WS 入口的最低 scope 表；未登记 httpScope 的方法拒绝网络访问。 */
 export function httpMethodMinScope(method: string): TokenScope | undefined {
   if (!Object.hasOwn(METHOD_ACCESS, method)) return undefined
-  return (METHOD_ACCESS as Record<string, MethodAccessSpec>)[method].httpScope
+  return (METHOD_ACCESS as Partial<Record<string, MethodAccessSpec>>)[method]?.httpScope
 }
 
 /** 派生给 Electron main engine:request 的 renderer 白名单集合。 */

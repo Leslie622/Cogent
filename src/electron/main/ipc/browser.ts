@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { BROWSER_CHANNEL, type BrowserMethod } from '../../../shared/browser'
 import { installBrowserRuntime } from '../browser/runtime'
 import type { BrowserPreviewSource } from '../browser/local-preview'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 
 const id = z.string().min(1).max(4096)
 const lease = z.object({ lease: id })

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ lookup: vi.fn() }))
 vi.mock('node:dns/promises', async original => ({ ...await original<typeof import('node:dns/promises')>(), lookup: mocks.lookup }))
 import { assertEndpointUrl, fetchModelEndpoint, reserveInternalEndpoint } from '../../src/node/endpoint-policy'
-import { discoverEndpointModels } from '../../src/host/runtime/model-discovery'
+import { discoverEndpointModels } from '../../src/host/runtime/models/discovery'
 afterEach(() => vi.resetAllMocks())
 it.each(['http://169.254.169.254', 'http://2852039166', 'http://0xa9fea9fe', 'http://[::ffff:169.254.169.254]', 'http://100.100.100.200', 'http://[fd00:ec2::254]', 'http://[fe80::1]', 'http://0.0.0.0', 'http://224.0.0.1', 'http://metadata.google.internal.'])('特殊/元数据地址%s不能借URL编码访问', url => {
   expect(() => assertEndpointUrl(new URL(url))).toThrow('模型端点')

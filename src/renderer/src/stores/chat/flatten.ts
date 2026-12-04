@@ -15,7 +15,10 @@ import type { ApprovalItem, MessageItem, PrunedItem } from './types'
  */
 export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
   const items: MessageItem[] = []
+  const seen = new Set<string>()
   for (const segment of segments) {
+    if (seen.has(segment.id)) continue
+    seen.add(segment.id)
     for (const call of segment.toolCalls ?? []) {
       items.push({
         id: call.callId,

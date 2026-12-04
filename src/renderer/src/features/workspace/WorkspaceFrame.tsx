@@ -1,3 +1,4 @@
+import { onEngineEvent } from '@/lib/engine-events'
 /** 常驻owner把左导航断点投影到临时开合状态；显式打开可接管，不覆盖会话布局记忆。
  *  这里量可用宽度、保留对话留位；面板DOM常驻静止主卡，由Surface portal过去。
  *  工作区宽度在这里按状态写入（shell-panes.ts）：面板与应用头部中块/右块经 writeShellPane 一次
@@ -7,12 +8,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useHomeStore } from '@/stores/home'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore, EMPTY_WORKSPACE } from '@/stores/workspace'
-import { useWorkspaceRuntime } from './runtime'
+import { useWorkspaceRuntime } from '../../lib/workspace-runtime'
 import { usePluginStore } from '@/stores/plugins'
 import { useProjectStore } from '@/stores/project'
-import { workspaceWidth } from './layout'
+import { workspaceWidth } from '../../lib/workspace-layout'
 import { WorkspaceSurface } from './WorkspaceSurface'
-import { WORKSPACE_PANE, writeShellPane, useShellPane } from '@/features/shell/shell-panes'
+import { WORKSPACE_PANE, writeShellPane, useShellPane } from '@/lib/shell-panes'
 import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErrorBoundary'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
@@ -46,7 +47,7 @@ export function WorkspaceFrame({ visible, autoCollapsed = false, tabsHeader, wor
   useEffect(() => {
     const load = (): void => { void usePluginStore.getState().load(scopeId, { projectId, cwd: projectCwd }) }
     load()
-    return window.cogent.onEngineEvent(event => { if (event.method === 'plugins.changed' || event.method === 'files.invalidated') load() })
+    return onEngineEvent(event => { if (event.method === 'plugins.changed' || event.method === 'files.invalidated') load() })
   }, [scopeId, projectId, projectCwd])
   const scope = useWorkspaceStore(s => s.scopes[s.activeScopeId] ?? EMPTY_WORKSPACE)
   const temporarilyCollapsed = useWorkspaceStore(s => s.autoCollapsed)

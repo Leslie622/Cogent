@@ -1,6 +1,6 @@
 /** 明确MIME与语法有效的参数才可交Chromium；未知二进制不借octet-stream进入资源协议。 */
 import { expect, it } from 'vitest'
-import { isAllowedMcpAppMimeType } from '../../src/protocol/mcp-apps'
+import { isAllowedMcpAppMimeType } from '../../src/protocol'
 
 it.each(['text/html;profile=mcp-app', 'text/css; charset=utf-8', 'Text/Plain; charset="utf-8"', 'application/wasm', 'image/png', 'application/json'])('允许已声明类型和合法参数：%s', value => {
   expect(isAllowedMcpAppMimeType(value)).toBe(true)

@@ -4,7 +4,7 @@
  *  缩进差 5px，弹层右移下移，触发器圆角框从弹层左上角露出，看起来像重影/错位（2026-11-29 截图实录）。 */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { McpServerDetails } from '@/features/settings/McpServerDetails'
+import { McpServerDetails } from '@/features/settings/mcp/McpServerDetails'
 import type { McpServerSummary } from '@shared/mcp'
 
 const server: McpServerSummary = {

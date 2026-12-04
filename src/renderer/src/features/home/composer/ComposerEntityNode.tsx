@@ -14,7 +14,7 @@ import {
 } from 'lexical'
 import { IconDatabase, IconPlug, IconQuote, IconTerminal2, IconWand } from '@tabler/icons-react'
 import { cn } from '@/lib/utils'
-import { composerEntityText, ENTITY_SENTINEL, type ComposerEntity } from './types'
+import { composerEntityText, ENTITY_SENTINEL, type ComposerEntity } from '../../../lib/composer/types'
 
 export function EntityChip({
   kind,

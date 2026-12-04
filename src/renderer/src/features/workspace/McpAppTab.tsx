@@ -1,6 +1,6 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition -- 卸载回调会在 await 期间改变寿命标记；动态工作区索引也可能缺失。 */
 /** MCP Apps 面板：官方 AppBridge 负责标准握手、取消和请求路由；Main 保管实例凭证。 */
 import { useEffect, useRef, useState } from 'react'
+import { indexed } from '@shared/indexed'
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
 import { CallToolResultSchema, ReadResourceResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Button } from '@/components/ui/button'
@@ -8,8 +8,8 @@ import { useChatStore } from '@/stores/chat'
 import { useEngineStore } from '@/stores/engine'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { unwrapIpcError } from '@/lib/ipc'
-import { acquireFile, releaseFile } from './file-client'
-import { insertComposerEntity } from '@/features/home/composer/insert-bus'
+import { acquireFile, releaseFile } from '../../lib/files/client'
+import { insertComposerEntity } from '@/lib/composer/insert-bus'
 import { parsePageTools, toolCallResultBody } from './mcp-apps/protocol'
 import { revealToolResult } from './mcp-apps/reveal'
 import type { McpAppsOpenPanel } from '@shared/ipc'
@@ -24,11 +24,18 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
   const bridgeRef = useRef<AppBridge | null>(null)
   const live = useRef({ tab, active }); live.current = { tab, active }
   const boundSession = useRef(tab.sessionId)
+  const releaseResources = useRef<(() => void) | undefined>(undefined)
 
   useEffect(() => {
-    let cancelled = false
+    const preparation = { cancelled: false }
     let leaseId: string | undefined
     let instanceId: string | undefined
+    const release = (): void => {
+      const instance = instanceId, lease = leaseId; instanceId = undefined; leaseId = undefined
+      if (instance !== undefined) void window.cogent.mcpApps.close({ instanceId: instance, reason: 'tab-close' }).catch(() => {})
+      if (lease !== undefined) void releaseFile(lease).catch(() => {})
+    }
+    releaseResources.current = release
     setStatus({ state: 'preparing' })
     useWorkspaceStore.getState().updateMcpApp(tab.id, { instanceId: undefined })
     void (async () => {
@@ -37,10 +44,10 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
         if (current.fileSource !== undefined) {
           const lease = await acquireFile(current.fileSource.scope, current.fileSource.target, crypto.randomUUID(), current.fileSource.outputTarget)
           leaseId = lease.leaseId
-          if (cancelled) { await releaseFile(leaseId); leaseId = undefined; return }
+          if (preparation.cancelled) { await releaseFile(leaseId); leaseId = undefined; return }
         }
         const panel = await window.cogent.mcpApps.prepare({
-          projectId: useWorkspaceStore.getState().scopes[current.scopeId]?.projectId,
+          projectId: indexed(useWorkspaceStore.getState().scopes, current.scopeId)?.projectId,
           sessionId: current.sessionId, serverName: current.serverName, resourceUri: current.resourceUri, launchMode: current.launchMode,
           ...(current.pluginId !== undefined && { pluginId: current.pluginId }),
           ...(current.surfaceId !== undefined && { surfaceId: current.surfaceId }),
@@ -48,20 +55,21 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
         })
         instanceId = panel.instanceId
         boundSession.current = current.sessionId
-        if (cancelled) { await window.cogent.mcpApps.close({ instanceId, reason: 'tab-close' }); return }
+        if (preparation.cancelled) { await window.cogent.mcpApps.close({ instanceId, reason: 'tab-close' }); return }
         useWorkspaceStore.getState().updateMcpApp(tab.id, { instanceId })
         setStatus({ state: 'ready', panel })
-      } catch (error) { if (!cancelled) setStatus({ state: 'error', message: unwrapIpcError(error) }) }
+      } catch (error) { release(); if (!preparation.cancelled) setStatus({ state: 'error', message: unwrapIpcError(error) }) }
     })()
     return () => {
-      cancelled = true
+      preparation.cancelled = true
       useWorkspaceStore.getState().updateMcpApp(tab.id, { instanceId: undefined })
-      void bridgeRef.current?.close()
+      void bridgeRef.current?.close().catch(() => {})
       bridgeRef.current = null
-      if (instanceId !== undefined) void window.cogent.mcpApps.close({ instanceId, reason: 'tab-close' }).catch(() => {})
-      if (leaseId !== undefined) void releaseFile(leaseId).catch(() => {})
+      release()
+      if (releaseResources.current === release) releaseResources.current = undefined
     }
   }, [tab.id, attempt])
+  useEffect(() => { if (status.state === 'error') releaseResources.current?.() }, [status.state])
 
   useEffect(() => {
     if (status.state !== 'ready' || boundSession.current === tab.sessionId) return
@@ -132,7 +140,8 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
             requireActive()
             // 定位结果可能刚改变滚动/高亮，等合成帧后截取实际可见内容。
             await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-            const bounds = iframe.current!.getBoundingClientRect()
+            if (disposed || controller.signal.aborted || iframe.current === null) throw new Error('面板已关闭')
+            const bounds = iframe.current.getBoundingClientRect()
             const captured = await window.cogent.mcpApps.capture({ instanceId: panel.instanceId, rect: { x: Math.max(0, Math.round(bounds.x)), y: Math.max(0, Math.round(bounds.y)), width: Math.min(Math.round(bounds.width), window.innerWidth - Math.max(0, Math.round(bounds.x))), height: Math.min(Math.round(bounds.height), window.innerHeight - Math.max(0, Math.round(bounds.y))) } })
             requireActive()
             return { content: [{ type: 'image' as const, ...captured }] }
@@ -147,13 +156,17 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
         pageCalls.get(String(event.params.requestId))?.abort()
       } else if (event.method === 'mcpApps.toolResult') {
         const input = event.params.toolInput as Record<string, unknown> | undefined
-        const result = CallToolResultSchema.parse(event.params.result)
-        revealToolResult(live.current.tab.sessionId, result)
-        void (async () => { if (input !== undefined) await bridge.sendToolInput({ arguments: input }); await bridge.sendToolResult(CallToolResultSchema.parse(event.params.result)) })().catch(fail)
+        void (async () => {
+          const result = CallToolResultSchema.parse(event.params.result)
+          if (disposed) return
+          revealToolResult(live.current.tab.sessionId, result)
+          if (input !== undefined) await bridge.sendToolInput({ arguments: input })
+          await bridge.sendToolResult(result)
+        })().catch(fail)
       } else if (event.method === 'mcpApps.closed') { useWorkspaceStore.getState().updateMcpApp(live.current.tab.id, { instanceId: undefined }); fail(new Error('协同面板已关闭，请重试')) }
     })
     // 先监听，再通知代理壳装载 App；避免初始化请求落在监听空窗。
-    void bridge.connect(new PostMessageTransport(frame, frame)).then(() => frame.postMessage({ type: 'cogent-mcp-start' }, '*')).catch(fail)
+    void bridge.connect(new PostMessageTransport(frame, frame)).then(() => { if (!disposed) frame.postMessage({ type: 'cogent-mcp-start' }, panel.sandboxUrl) }).catch(fail)
     return () => { disposed = true; off(); for (const controller of pageCalls.values()) controller.abort(); if (bridgeRef.current === bridge) bridgeRef.current = null; void bridge.close() }
   }, [status])
 
@@ -166,6 +179,6 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
   return <div className="flex h-full min-h-0 flex-col" data-mcp-app={tab.id}>
     {status.state === 'error' && <div role="alert" className="flex items-center gap-2 p-3 text-sm"><span className="min-w-0 flex-1">{status.message}</span><Button variant="outline" size="sm" onClick={() => setAttempt(n => n + 1)}>重试</Button></div>}
     {status.state === 'preparing' && <p className="p-3 text-sm text-muted-foreground">正在准备协同面板…</p>}
-    {status.state === 'ready' && <iframe ref={iframe} src={status.panel.sandboxUrl} title={tab.title} sandbox="allow-scripts allow-same-origin" allow="" referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" onLoad={() => iframe.current?.contentWindow?.postMessage({ type: 'cogent-mcp-start' }, '*')} />}
+    {status.state === 'ready' && <iframe ref={iframe} src={status.panel.sandboxUrl} title={tab.title} sandbox="allow-scripts allow-same-origin" allow="" referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0 bg-background" onLoad={() => iframe.current?.contentWindow?.postMessage({ type: 'cogent-mcp-start' }, status.panel.sandboxUrl)} />}
   </div>
 }

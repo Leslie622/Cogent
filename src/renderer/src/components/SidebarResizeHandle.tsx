@@ -64,7 +64,7 @@ export function SidebarResizeHandle({ min, max, withHandle = true, collapsedWidt
   const frame = useRef<number | null>(null)
   const elementRef = useDividerGlow()
   const cleanupRef = useRef<(() => void) | null>(null)
-  useEffect(() => () => cleanupRef.current?.(), [])
+  useEffect(() => () => { cleanupRef.current?.(); setGlobalCursor(null) }, [])
 
   const setState = (state: SeparatorState) => {
     if (elementRef.current) elementRef.current.dataset.separator = state

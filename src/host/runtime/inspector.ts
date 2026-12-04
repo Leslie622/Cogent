@@ -105,7 +105,7 @@ export class SessionInspector {
    * run 结束）关档成条。分片高频到达（一秒多拍），逐拍记条目只会淹没时间线，
    * 聚合成一条"共 N 片 + 逐片详情"才可读。
    */
-  private streamAgg: { requestTs: number; firstChunkAt?: number; chunks: unknown[] } | null = null
+  private streamAgg: { requestTs: number; firstChunkAt?: number; chunks: unknown[]; count: number } | null = null
 
   constructor(
     private emit: InspectEmit,
@@ -317,7 +317,7 @@ export class SessionInspector {
   apiRequest(payload: unknown, model: { provider: string; id: string; api: string }): void {
     this.flushStream()
     const body = safeStringify(payload)
-    this.streamAgg = { requestTs: Date.now(), chunks: [] }
+    this.streamAgg = { requestTs: Date.now(), chunks: [], count: 0 }
     this.record(
       'api.request',
       `POST ${model.provider} · ${model.id}`,
@@ -343,9 +343,10 @@ export class SessionInspector {
 
   /** SSE 分片（归一化前）：高频回调只攒引用，冲刷点才序列化（见 streamAgg 注释） */
   apiStreamChunk(data: unknown): void {
-    if (this.streamAgg === null) this.streamAgg = { requestTs: Date.now(), chunks: [] }
+    if (this.streamAgg === null) this.streamAgg = { requestTs: Date.now(), chunks: [], count: 0 }
     if (this.streamAgg.firstChunkAt === undefined) this.streamAgg.firstChunkAt = Date.now()
-    this.streamAgg.chunks.push(data)
+    this.streamAgg.count++
+    if (this.streamAgg.chunks.length < 512) this.streamAgg.chunks.push(data)
   }
 
   /** 聚合态 → 一条 api.stream 条目；NDJSON 是解析后事件的存档格式，并非 wire 字节。 */
@@ -354,21 +355,33 @@ export class SessionInspector {
     this.streamAgg = null
     if (agg === null || agg.chunks.length === 0) return
     const firstDelay = agg.firstChunkAt !== undefined ? agg.firstChunkAt - agg.requestTs : undefined
+    let content = ''
+    for (const chunk of agg.chunks) {
+      let text: string
+      try { text = String(JSON.stringify(chunk)) }
+      catch { text = '(不可序列化分片)' }
+      const remaining = MAX_BLOCK_CHARS - content.length
+      if (remaining <= 0) break
+      content += text.slice(0, remaining) + '\n'
+    }
+    if (agg.count > agg.chunks.length || content.length >= MAX_BLOCK_CHARS) content += '\n…[SSE观测已截断，模型输出和转录不受影响]'
+    try {
     this.record(
       'api.stream',
-      `SSE 分片 ×${agg.chunks.length}`,
+      `SSE 分片 ×${agg.count}`,
       [
-        { label: '分片数', value: String(agg.chunks.length) },
+        { label: '分片数', value: String(agg.count) },
         ...(firstDelay !== undefined ? [{ label: '首块延迟', value: `${firstDelay} ms` }] : [])
       ],
       [
         {
           name: '原始分片（归一化前，一行一条）',
           format: 'text',
-          content: agg.chunks.map((chunk) => JSON.stringify(chunk)).join('\n')
+          content: content.trimEnd()
         }
       ]
     )
+    } catch (error) { process.stderr.write(`[host] SSE观测收尾失败：${error instanceof Error ? error.message : String(error)}\n`) }
   }
 
   // ———— 工具层 ————

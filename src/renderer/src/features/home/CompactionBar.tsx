@@ -10,7 +10,7 @@
  * 正文类内容逐处放开）。
  */
 import { IconArrowRight, IconFileScissorsFilled, IconFolderFilled } from '@tabler/icons-react'
-import { TraceIcon, TraceLine, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/components/ui/trace'
+import { TraceIcon, TraceLine, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/components/agent/trace'
 import { formatTokens } from './ContextIndicator'
 import { formatCost } from '@/lib/format-cost'
 import type { PrunedItem } from '@/stores/chat'

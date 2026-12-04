@@ -1,4 +1,4 @@
-/* 由 scripts/themd-theme.mjs 生成；修改上游快照后重新生成，宿主差异放 content.css。 */
+/* 由 scripts/maint/themd-theme.mjs 生成；修改上游快照后重新生成，宿主差异放 content.css。 */
 /*
  * 基础样式表 = 「极简」主题。
  * 每条样式通过 var(--t-*, 回落值) 消费令牌；变量未注入时回落值生效，
@@ -103,14 +103,14 @@
 .md-body s {
   text-decoration-line: var(--t-del-line, line-through);
 }
-[style*="--t-del-offset"] .md-body,
-[style*="--t-del-thickness"] .md-body {
+[data-content-theme][style*="--t-del-offset"] .md-body,
+[data-content-theme][style*="--t-del-thickness"] .md-body {
   --t-del-line: none;
 }
-[style*="--t-del-offset"] .md-body del,
-[style*="--t-del-offset"] .md-body s,
-[style*="--t-del-thickness"] .md-body del,
-[style*="--t-del-thickness"] .md-body s {
+[data-content-theme][style*="--t-del-offset"] .md-body del,
+[data-content-theme][style*="--t-del-offset"] .md-body s,
+[data-content-theme][style*="--t-del-thickness"] .md-body del,
+[data-content-theme][style*="--t-del-thickness"] .md-body s {
   text-decoration-line: none;
   background-image:
     linear-gradient(var(--t-del-text-color, currentColor), var(--t-del-text-color, currentColor)),

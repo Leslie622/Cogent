@@ -1,19 +1,15 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition -- 动态索引可能不存在；未开启 noUncheckedIndexedAccess，仍需运行期边界检查。 */
+import { indexed } from '../../../shared/indexed'
 /** 工作区只保存标签描述和布局；文件读取与网页实例由各自 owner 管理。 */
 import { create } from 'zustand'
 import type { FileDescriptor } from '@shared/files'
-import type { OutputTarget } from '@shared/outputs'
-import type { FileLinkScope } from '@/features/home/files/FileLink'
+import type { FileLinkScope, FileTabSource } from '@/lib/files/types'
+export type { FileTabSource } from '@/lib/files/types'
+import { bindFileWorkspace } from '@/lib/files/scope'
 import type { BrowserMethods } from '@shared/browser'
-import { bindFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
-import { WORKSPACE_DEFAULT_WIDTH } from '@/features/workspace/layout'
+import { bindFileNavigatorScope } from '@/lib/files/navigator-owner'
+import { WORKSPACE_DEFAULT_WIDTH } from '@/lib/workspace-layout'
 type BrowserHistory = BrowserMethods['history']['result']
 
-export interface FileTabSource {
-  scope: FileLinkScope
-  target: string
-  outputTarget?: OutputTarget
-}
 interface TabBase { id: string; scopeId: string; title: string; createdAt: number }
 export type WorkspaceTab =
   | (TabBase & { kind: 'start' })
@@ -137,7 +133,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     scopes: {}, activeScopeId: '', autoCollapsed: false, recent: [],
     setScope: (scopeId, projectId) => set(state => ({ activeScopeId: scopeId, scopes: { ...state.scopes, [scopeId]: { ...(state.scopes[scopeId] ?? initialScope()), projectId } } })),
     bindDraft: (draftScope, sessionId) => set(state => {
-      const draft = state.scopes[draftScope]
+      const draft = indexed(state.scopes, draftScope)
       if (draft === undefined) return state
       bindFileNavigatorScope(draftScope, sessionId)
       const scopes = { ...state.scopes, [sessionId]: { ...draft, tabs: draft.tabs.map(t => t.kind === 'file' ? ({ ...t, scopeId: sessionId, source: { ...t.source, scope: { ...t.source.scope, workspaceScopeId: sessionId } } }) : t.kind === 'mcp-app' ? ({ ...t, scopeId: sessionId, sessionId }) : ({ ...t, scopeId: sessionId })) } }
@@ -214,7 +210,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
     revealMcpApp: (sessionId, viewId, anchor) => {
       const tabs = Object.values(get().scopes).flatMap(s => s.tabs).filter((t): t is Extract<WorkspaceTab, { kind: 'mcp-app' }> => t.kind === 'mcp-app' && t.sessionId === sessionId)
-      const scope = get().scopes[get().activeScopeId]
+      const scope = indexed(get().scopes, get().activeScopeId)
       const target = viewId !== undefined ? tabs.find(t => t.instanceId === viewId || t.id === viewId) : tabs.find(t => t.id === scope?.activeId) ?? (tabs.length === 1 ? tabs[0] : undefined)
       if (target === undefined) return false
       set(state => ({ scopes: { ...state.scopes, [target.scopeId]: { ...state.scopes[target.scopeId], tabs: state.scopes[target.scopeId].tabs.map(t => t.id === target.id && t.kind === 'mcp-app' ? { ...t, revealSeq: (t.revealSeq ?? 0) + 1, lastAnchor: anchor } : t) } } }))
@@ -275,7 +271,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const scope = state.scopes[tab.scopeId]
       const index = scope.tabs.findIndex(t => t.id === id)
       const tabs = scope.tabs.filter(t => t.id !== id)
-      const activeId = scope.activeId === id ? (tabs[Math.min(index, tabs.length - 1)]?.id ?? null) : scope.activeId
+      const activeId = scope.activeId === id ? (indexed(tabs, Math.min(index, tabs.length - 1))?.id ?? null) : scope.activeId
       const retain = remember && tab.kind !== 'start' && !(tab.kind === 'browser' && tab.privateGroupId !== undefined)
       return { scopes: { ...state.scopes, [tab.scopeId]: { ...scope, tabs, activeId, collapsed: tabs.length === 0 } }, recent: retain ? [tab, ...state.recent].slice(0, 20) : state.recent }
     }),
@@ -305,7 +301,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     setAutoCollapsed: autoCollapsed => set({ autoCollapsed }),
     setLayout: (patch, scopeId = get().activeScopeId) => set(state => ({ ...(patch.collapsed === undefined || scopeId !== state.activeScopeId ? {} : { autoCollapsed: false }), scopes: { ...state.scopes, [scopeId]: { ...(state.scopes[scopeId] ?? initialScope()), ...patch } } })),
     setGrants: (scopeId, grantIds) => set(state => {
-      const scope = state.scopes[scopeId] ?? initialScope()
+      const scope = indexed(state.scopes, scopeId) ?? initialScope()
       if (scope.grantIds.length === grantIds.length && scope.grantIds.every((id, i) => id === grantIds[i])) return state
       return { scopes: { ...state.scopes, [scopeId]: { ...scope, grantIds } } }
     }),
@@ -313,3 +309,4 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     reset: () => set({ scopes: {}, recent: [], activeScopeId: '', autoCollapsed: false }),
   }
 })
+bindFileWorkspace(() => useWorkspaceStore.getState())

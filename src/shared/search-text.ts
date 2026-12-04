@@ -21,6 +21,7 @@ export function normalizeSearchText(text: string): { text: string; starts: numbe
 }
 
 export function matchSearchText(text: string, tokens: string[]): SearchRange[] {
+  tokens = tokens.filter(token => token.length > 0)
   if (tokens.length === 0) return []
   const folded = normalizeSearchText(text)
   if (!tokens.every((token) => folded.text.includes(token))) return []
@@ -42,7 +43,7 @@ export function matchSearchText(text: string, tokens: string[]): SearchRange[] {
   return merged
 }
 
-export function searchSnippet(text: string, ranges: SearchRange[], center = ranges[0].start): { snippet: string; ranges: SearchRange[] } {
+export function searchSnippet(text: string, ranges: SearchRange[], center = ranges[0]?.start ?? 0): { snippet: string; ranges: SearchRange[] } {
   const start = Math.max(0, center - 48), end = Math.min(text.length, center + 130)
   const prefix = start > 0 ? '…' : ''
   return {

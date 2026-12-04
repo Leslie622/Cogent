@@ -4,14 +4,14 @@ import { ChevronRight, ExternalLink, FileDiff, FolderOpen } from 'lucide-react'
 import type { TurnChangeItem } from '@shared/changes'
 import { FileIcon } from '@/components/FileIcon'
 import { Badge } from '@/components/ui/badge'
-import { ChangeKindBadge } from '@/components/ui/change-kind-badge'
+import { ChangeKindBadge } from '@/components/agent/change-kind-badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Hint } from '@/components/Hint'
 import { useChatStore } from '@/stores/chat'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { FileLinkContext } from './FileLink'
+import { FileLinkContext } from '../../files/FileLink'
 
 export function TurnChangesBar() {
   const scope = useContext(FileLinkContext)

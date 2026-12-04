@@ -1,6 +1,6 @@
 # 自带 Node 运行时分发
 
-> 决定 31。落点：`scripts/fetch-runtime.mjs`（构建期下载）、
+> 决定 31。落点：`scripts/maint/fetch-runtime.mjs`（构建期下载）、
 > `src/electron/main/host/runtime.ts`（三级链定位）、`manager.ts`（经 options 消费）。
 
 ## 1. 问题：引擎进程要一个"确定的 Node"，谁来给
@@ -63,7 +63,7 @@ Windows 字体渲染边界见[对话内容主题](对话内容主题.md)。
 
 ## 5. 在 Cogent 的落点
 
-- `scripts/fetch-runtime.mjs` 固定下载 `22.23.5`，平台目录与 `runtime.ts` 一致。
+- `scripts/maint/fetch-runtime.mjs` 固定下载 `22.23.5`，平台目录与 `runtime.ts` 一致。
   下载和解包在临时目录完成。归档通过 SHA256 验证后，在目标同卷准备可执行文件和许可证，
   依次替换两个文件，最后发布 `runtime.json`。清单包含版本、平台、架构、归档摘要及安装文件摘要。
   完整性检查同时核对这些记录和实际文件。缺件、旧清单或摘要不匹配时重新下载，`--force` 始终重装。

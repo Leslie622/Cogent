@@ -1,0 +1,186 @@
+/* ── 滚动渐隐（scroll-fade-*）：内容滚出视口边界处透明度渐隐，不硬截断 ──
+   ChatGPT 同款手法：mask 渐变（不是叠色块，任意底色通用，滚动条也随带渐隐）。
+   四侧各一个变量（--scroll-fade-top/bottom/left/right）控制该侧渐隐带宽度，0 = 不遮。
+
+   一、方向（mask 怎么画）：-x 横向、-y 纵向（-b 是 -y 的旧别名）、-xy 双向（两层 mask 取交集）。
+   二、按需（哪一侧画）：叠 .scroll-fade-edges 后只有还能滚向的那一侧渐隐，滚到头与短内容
+       完全不遮。实现是脚本（lib/scroll-fade.ts 的全局管理器）按滚动位置写
+       data-scroll-left/right/top/bottom；全项目滚动容器统一走这一档，业务侧只挂两个类。
+       曾试过纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测内容在滚到末尾时收缩
+       scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留，故弃用。
+   CodeMirror 视口（.cm-scroller）由管理器直接纳入，样式同 -y + edges。
+   --scroll-fade-size 可按需覆盖，默认 24px（= 消息流 py-6 的呼吸垫）。 */
+:where(.scroll-fade-x, .scroll-fade-y, .scroll-fade-xy, .scroll-fade-b, .cm-scroller) {
+  --scroll-fade-size: 24px;
+  --scroll-fade-left: var(--scroll-fade-size);
+  --scroll-fade-right: var(--scroll-fade-size);
+  --scroll-fade-top: var(--scroll-fade-size);
+  --scroll-fade-bottom: var(--scroll-fade-size);
+}
+
+/* 方向 */
+:where(.scroll-fade-x) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--scroll-fade-left),
+    black calc(100% - var(--scroll-fade-right)),
+    transparent
+  );
+}
+:where(.scroll-fade-b, .scroll-fade-y, .cm-scroller) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--scroll-fade-top),
+    black calc(100% - var(--scroll-fade-bottom)),
+    transparent
+  );
+}
+:where(.scroll-fade-xy) {
+  mask-image:
+    linear-gradient(to right, transparent, black var(--scroll-fade-left), black calc(100% - var(--scroll-fade-right)), transparent),
+    linear-gradient(to bottom, transparent, black var(--scroll-fade-top), black calc(100% - var(--scroll-fade-bottom)), transparent);
+  mask-composite: intersect;
+}
+
+/* 按需：默认四侧全 0，脚本写了哪侧的 data 属性哪侧才画；一个都没有时干脆不挂 mask。 */
+:where(.scroll-fade-edges, .cm-scroller) {
+  --scroll-fade-left: 0px;
+  --scroll-fade-right: 0px;
+  --scroll-fade-top: 0px;
+  --scroll-fade-bottom: 0px;
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-left] {
+  --scroll-fade-left: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-right] {
+  --scroll-fade-right: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-top] {
+  --scroll-fade-top: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller)[data-scroll-bottom] {
+  --scroll-fade-bottom: var(--scroll-fade-size);
+}
+:where(.scroll-fade-edges, .cm-scroller):not([data-scroll-left]):not([data-scroll-right]):not([data-scroll-top]):not([data-scroll-bottom]) {
+  mask-image: none;
+}
+
+/* ── 文字 shimmer（"思考中/工作中"标题淡带扫光，trace 运行态引用）──
+   必须用 @utility 注册而非普通类：trace 组件用 Tailwind 变体引用它
+   （data-[status=running]:*:data-[slot=trace-title]:shimmer 与
+   motion-reduce:shimmer-none），v4 只为认识 的 utility 生成变体规则 ——
+   普通类名作为变体目标零输出，首版即栽在这（.shimmer 定义完好但从未挂上，
+   运行中 title 的 animationName 恒 none）。
+   形态 = zcode animated-gradient-text 同款（styles.css:957-1004，其
+   ChatLoading 用 -foreground 变体）：文字恒为 foreground 实色（运行态比
+   静态行深一档，"正在工作"的强调），渐变中间嵌一条 22% 透明度的"淡带"
+   周期性扫过 —— 基色必须用 foreground：muted-foreground 本身浅，再 22%
+   透明化的淡带几乎融进背景，扫不动（实测不可见）。节奏扫 2s 停 2s
+   （keyframes 0%→50% 平移、50%→100% 钉住）：匀速循环观感是"进度条在跑"，
+   扫停才是"活着"。shimmer-none = 动效降级出口（motion-reduce），恢复
+   继承色、去掉动画。 */
+@keyframes shimmer-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  50% {
+    background-position: 0% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+@utility shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-foreground) 0%,
+    var(--color-foreground) 34%,
+    color-mix(in srgb, var(--color-foreground) 22%, transparent) 50%,
+    var(--color-foreground) 66%,
+    var(--color-foreground) 100%
+  );
+  /* 底 3 倍宽：淡带完全移出文字区后仍留在渐变内，钉住时段文字整条实色 */
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: shimmer-sweep 4s linear infinite;
+  /* 合成提示不保证 background-position 免于主线程重绘；是否获益须实测。 */
+  will-change: background-position;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+@utility shimmer-none {
+  animation: none;
+  background-image: none;
+  color: inherit;
+}
+
+/* ── 工作行三叶 spinner（WorkingSpinner，消费 = run-trace WorkingLine 图标槽）──
+   旋转 = css-loaders l5 原版逐字保留（整盒三角 + ::before/::after 继承、
+   ::after 提速 2s、转轴 50% 66%）；呼吸 = 用户自带配方（2026-11-18）：
+   旋转零改动，三层叠 opacity 错相呼吸（本体 3s、::before 同步旋转但呼吸
+   错相 1/3、::after 旋转 2s 呼吸 3s 错相 2/3）。注意本体 opacity 会级联
+   合成到伪元素（伪元素实际 = 本体呼吸 × 自身呼吸的乘法调制）—— 配方
+   即如此，整体明暗脉动 + 层间错相涟漪。产品化两处：尺寸 1em 化（线宽
+   0.05em ≈ 原版比例）、颜色 currentColor → 前景色（shadcn 黑白系）。
+   被否勿再试（同日回退）：三叶旋转分相位 / 转轴挪盒心 / 三 <i> 拆分 ——
+   该三角是等边形（宽 1.154em = 2/√3 × 高），66% 恰是质心，绕质心转
+   120° 精确映射回自身，分相三叶永久重合。
+   动效座：换新动效 = 替换本块 + WorkingSpinner.tsx，接线不动；历史候选
+   （ClockIcon/双弧/blur 光环/zcode 粒子球·变C/blob + 呼吸系实验）留档
+   tmp/spinner-preview/gen.mjs。 */
+.working-spinner {
+  display: grid;
+  width: 1.154em;
+  height: 1em;
+  color: var(--color-foreground);
+  translate: 0 -0.075em;
+  background:
+    linear-gradient(to bottom left, transparent calc(50% - 0.025em), currentColor 0 calc(50% + 0.025em), transparent 0) right / 50% 100%,
+    linear-gradient(to bottom right, transparent calc(50% - 0.025em), currentColor 0 calc(50% + 0.025em), transparent 0) left / 50% 100%,
+    linear-gradient(currentColor 0 0) bottom / 100% 0.05em;
+  background-repeat: no-repeat;
+  transform-origin: 50% 66%;
+  animation:
+    working-blade-rotate 4s infinite linear,
+    working-breathe 3s ease-in-out infinite;
+}
+.working-spinner::before,
+.working-spinner::after {
+  content: '';
+  grid-area: 1/1;
+  background: inherit;
+  transform-origin: inherit;
+  animation: inherit;
+}
+.working-spinner::before {
+  animation-delay: 0s, -1s; /* 旋转同步，呼吸错相 1/3 */
+}
+.working-spinner::after {
+  animation-duration: 2s, 3s; /* 旋转保持 2s，呼吸用 3s */
+  animation-delay: 0s, -2s;
+}
+@keyframes working-blade-rotate {
+  100% {
+    transform: rotate(1turn);
+  }
+}
+@keyframes working-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-spinner,
+  .working-spinner::before,
+  .working-spinner::after {
+    animation: none;
+  }
+}

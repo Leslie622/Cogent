@@ -219,6 +219,22 @@ describe('归档与恢复', () => {
 })
 
 describe('compaction 事件序列（保留式 store 手术）', () => {
+  it('同一毫秒到达的裁剪记录与压缩条仍有独立身份', () => {
+    vi.useFakeTimers({ now: 10_000 })
+    try {
+      seedMessages([userMsg('q1', 100)])
+      for (const toolCallId of ['first', 'second']) {
+        emit({ method: 'compaction.pruned', params: { sessionId: SID, entries: [{ toolCallId, originalChars: 100, prunedChars: 10 }] } })
+      }
+      for (const summary of ['summary-a', 'summary-b']) {
+        emit({ method: 'compaction.completed', params: { sessionId: SID, reason: 'manual', summary, summarizedUntil: 100 } })
+      }
+      const markers = messages().filter(item => item.type === 'pruned' || ('role' in item && item.role === 'compaction'))
+      expect(markers.filter(item => 'role' in item && item.role === 'compaction')).toHaveLength(2)
+      expect(new Set(markers.map(item => item.id)).size).toBe(markers.length)
+    } finally { vi.useRealTimers() }
+  })
+
   it('started → completed：折叠条落在压缩时刻已存在的内容之后（=「正在压缩」状态条的位置），旧消息一条不删', () => {
     // fake 钟把 bar.timestamp 钉在 10000：q2(300) 是压缩前刚发的 —— bar 应落它
     // 之后（压缩打断在 q2 与其回复之间），压缩后新消息（timestamp > 10000）才会排到 bar 后面

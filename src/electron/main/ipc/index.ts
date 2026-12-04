@@ -3,8 +3,6 @@
  * 入口统一挂载，保持 main 入口干净。
  * 新增域：shared/ipc.ts 加契约 → ipc/ 下加文件 → 在此挂载一行。
  */
-import type { BrowserWindow } from 'electron'
-import type { HostManager } from '../host/manager'
 import type { CredentialStore } from '../credentials/store'
 import { registerAppIpc } from './app'
 import { registerWindowIpc } from './window'
@@ -22,19 +20,13 @@ import { registerAttachmentIpc } from './attachments'
 import { registerSkillsIpc } from './skills'
 import { registerPluginsIpc } from './plugins'
 import { registerMcpAppsIpc } from './mcp-apps'
-import type { McpAppsSandbox } from '../sandbox-protocol'
 import { registerFileIpc } from './files'
 import { registerFileViewsIpc } from './file-views'
 import { registerBrowserIpc } from './browser'
 import { createFileViewPreviewSource } from '../file-views/preview'
 
-export interface IpcDeps {
-  host: HostManager
-  /** 主窗口引用（窗口域外的零星转发用；事件转发已广播化，见 ipc/engine.ts） */
-  getWindow: () => BrowserWindow | null
-  /** MCP Apps 沙箱（协议源 + 实例登记；缺省 = 未装配，相关 IPC 不注册） */
-  mcpApps?: McpAppsSandbox
-}
+import type { IpcDeps } from './context'
+export type { IpcDeps } from './context'
 
 export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
   registerAppIpc(deps.host)

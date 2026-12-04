@@ -1,0 +1,397 @@
+/** SessionEventProjector拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
+import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
+import type {
+  AgentSessionEvent
+} from '@earendil-works/pi-coding-agent'
+import type {
+  MessageUsage,
+  ToolCallRecord
+} from '../../../protocol'
+import type { OutputOutcome } from '../../../shared/outputs'
+import type { KernelNotifier } from '../../kernel/contract'
+import { assertAttachmentRequest } from '../attachments/request-limits'
+import { SessionInspector } from '../inspector'
+import { McpRuntimeManager } from '../mcp/runtime'
+import { accumulateUsage, extractMcpResult, extractResultDiff, projectUsage, summarizeToolResult, sumOptional, tailToolResult } from '../message-projection'
+import { OutputsService } from '../outputs/service'
+import { toolMeta } from '../tool-meta'
+import { estimateContext } from './prompt'
+import { displaySegments } from './segments'
+import { Session, StreamingState } from './state'
+interface SessionEventProjectorContext {
+  readonly ensureInspector: (session: Session) => SessionInspector
+  readonly sessions: Map<string, Session>
+  readonly streaming: Map<string, StreamingState>
+  readonly notify: KernelNotifier
+  readonly mcpRuntime: McpRuntimeManager
+  readonly projectIdOf: (session: Session) => string | undefined
+  readonly outputs: OutputsService
+  readonly compacting: Map<string, { stopRequested: boolean }>
+  readonly finishRun: (session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void) => Promise<void>
+  readonly lengthContinuable: (agent: Agent, sessionId: string) => boolean
+  readonly ensureSystemPrompt: (session: Session) => string
+}
+export class SessionEventProjector {
+  constructor(private readonly context: SessionEventProjectorContext) { }
+
+  messageSources = new WeakMap<AgentMessage, string>()
+
+
+  /**
+   * 观测三钩挂载（factory 的 observe 回调）：**链式包裹**而非直赋 —— sdk.ts
+   * 构造 Agent 时已占用三钩做扩展事件桥（before_provider_request 等），
+   * 直赋会拆掉 pi 的接线。请求原钩子变换后检查额度，再记录实际载荷；透传返回值（onPayload
+   * 契约 = 返回 undefined 保留原载荷 / 变换后载荷）。
+   */
+  attachInspector(agent: Agent, session: Session): void {
+    const inspector = (): SessionInspector => this.context.ensureInspector(session)
+    const prevPayload = agent.onPayload
+    agent.onPayload = async (payload, model) => {
+      const transformed = await prevPayload?.(payload, model)
+      const effective = transformed === undefined ? payload : transformed
+      assertAttachmentRequest(effective, model)
+      inspector().apiRequest(effective, model)
+      return transformed
+    }
+    const prevResponse = agent.onResponse
+    agent.onResponse = (response, model) => {
+      inspector().apiResponse(response)
+      return prevResponse?.(response, model)
+    }
+    const prevStream = agent.onProviderStreamEvent
+    agent.onProviderStreamEvent = (data, model) => {
+      inspector().apiStreamChunk(data)
+      return prevStream?.(data, model)
+    }
+  }
+
+
+  /**
+   * pi 事件 → 协议事件的单向转译（onEvent 闭包按会话直连，无实例查表）。
+   * 事件面 = AgentSessionEvent：核心 AgentEvent（message_update、turn_*、
+   * tool_execution_* 等）同源直转；会话层事件里 agent_settled（终态）与
+   * compaction_start/end（压缩）有协议对应，其余（queue_update、auto_retry_*、
+   * session_info_changed 等）暂无协议消费面，落 default（需要时再扩展协议）。
+   */
+  translateEvent(session: Session, event: AgentSessionEvent): void {
+    const sessionId = session.summary.id
+    if (this.context.sessions.get(sessionId) !== session) return
+
+    switch (event.type) {
+      case 'message_end': {
+        const streaming = this.context.streaming.get(sessionId)
+        if (streaming !== undefined && event.message.role === 'user') streaming.inputDelivered = true
+        return
+      }
+      case 'message_update': {
+        // 正文/思考两路增量各自转发（kind 分流）；toolcall 的 UI 呈现是后续路线项
+        const delta = event.assistantMessageEvent
+        if (delta.type !== 'text_delta' && delta.type !== 'thinking_delta') return
+        const kind = delta.type === 'thinking_delta' ? ('thinking' as const) : ('text' as const)
+        const streaming = this.context.streaming.get(sessionId)
+        if (!streaming) return
+        if (kind === 'thinking') streaming.thinking += delta.delta
+        else streaming.text += delta.delta
+        this.context.notify('message.delta', {
+          sessionId,
+          messageId: streaming.messageId,
+          kind,
+          delta: delta.delta
+        })
+        return
+      }
+      case 'turn_start': {
+        session.inspector?.turnStarted()
+        return
+      }
+      case 'turn_end': {
+        // 记录停止原因与用量：length = 输出被 token 上限截断；usage/durationMs/
+        // model 同样只在 turn_end 的 message 上到达 —— 终态（agent_settled）只剩
+        // 聚合态转录，此处不摘即永久丢失（协议事件不回头）
+        if (event.message.role === 'assistant') {
+          const streaming = this.context.streaming.get(sessionId)
+          if (streaming) {
+            streaming.stopReason = event.message.stopReason
+            streaming.usage = accumulateUsage(streaming.usage, projectUsage(event.message.usage))
+            streaming.durationMs = sumOptional(streaming.durationMs, event.message.durationMs)
+            streaming.model = event.message.model
+            // 段封存：本轮 text/thinking + 本轮工具调用 → 一段
+            // ChatMessage（段内 usage 是本轮自己的，非全 run 累计 —— 分段后
+            // 每段的统计行各自成立）。三缓冲全空的轮不落段（pi 每轮至少有
+            // text 或 toolCall 之一，此分支实际只挡极端 provider 怪癖）。
+            // 段时间戳取 event.message.timestamp：pi 的
+            // assistant timestamp = 请求打开时刻，与历史回查路径（树里的同一
+            // 消息）完全一致 —— 气泡 HH:MM / 时长起点重启前后不漂移（不取
+            // 轮结束墙钟：那样流式期与重载后能差出整个回合时长）
+            if (streaming.text !== '' || streaming.thinking !== '' || streaming.tools.length > 0) {
+              streaming.segments.push({
+                // id 带 run 级前缀：段序号只在 run 内唯一，同会话多 run 会撞
+                // （宿主把段直接铺进消息列表作 React key）
+                id: `${streaming.messageId}-${streaming.segments.length}`,
+                role: 'assistant',
+                turnId: streaming.turnId,
+                fileContext: streaming.fileContext,
+                content: streaming.text,
+                sources: this.messageSources.has(event.message) ? [{ id: this.messageSources.get(event.message)!, start: 0, end: streaming.text.length }] : undefined,
+                thinking: streaming.thinking || undefined,
+                toolCalls: streaming.tools.length > 0 ? streaming.tools.map((t) => ({ ...t })) : undefined,
+                usage: projectUsage(event.message.usage),
+                durationMs: event.message.durationMs,
+                model: event.message.model,
+                timestamp: event.message.timestamp
+              })
+            }
+            streaming.text = ''
+            streaming.thinking = ''
+            streaming.tools = []
+            // 轮终实报落地：工具循环每轮 turn_end 发一份本轮
+            // usage —— 上下文指示器 run 内实时跟随（此前只随 run.completed
+            // 落账，多轮工具的 run 全程冻结在 run 前的值，中途触发的压缩
+            // 看起来"远未到线"）。终态后 segments 内 usage 为准
+            this.context.notify('context.updated', { sessionId, usage: projectUsage(event.message.usage) })
+          }
+          // 观测快照取 turn_end 终态消息（usage/stopReason/diagnostics 齐全）
+          session.inspector?.turnCompleted(event.message)
+        }
+        return
+      }
+      case 'tool_execution_start': {
+        session.inspector?.toolStarted(event.toolName, event.args)
+        const streaming = this.context.streaming.get(sessionId)
+        if (!streaming) return
+        // kind/摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
+        // 事件路径上两者必然一致，表查询天然覆盖历史工具名）
+        const meta = toolMeta(event.toolName)
+        const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta({ cwd: streaming.workspace.cwd, projectId: this.context.projectIdOf(session) }, event.toolName) : undefined
+        if (meta === undefined) {
+          // pi 只执行注册过的工具，未知名字 = 引擎注册表与循环不一致的 bug：
+          // 事件流不炸、stderr 留诊断、呈现按只读兜底（fail-visible，不静默）
+          process.stderr.write(`[host] 未注册的工具名出现在执行事件: ${event.toolName}\n`)
+        }
+        const record: ToolCallRecord = {
+          callId: event.toolCallId,
+          name: event.toolName,
+          kind: mcp === undefined ? meta?.kind ?? 'read' : mcp.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true ? 'read' : 'exec',
+          summary: meta !== undefined ? meta.summarize(event.args) : `${event.toolName}(?)`,
+          status: 'ok',
+          // 工具时长区间起点（UI 聚合「模型 Xs · 工具 Ys」分解用）
+          startedAt: Date.now()
+        }
+        streaming.tools.push(record)
+        this.context.notify('tool.started', {
+          sessionId,
+          callId: event.toolCallId,
+          name: event.toolName,
+          kind: record.kind,
+          summary: record.summary
+        })
+        return
+      }
+      case 'tool_execution_update': {
+        // 工具流式进度（当前消费者 = bash 的 OutputAccumulator 快照，100ms 节流
+        // 已在工具内做了，这里只透传）。快照语义（整段替换非增量），UI 直接渲染；
+        // 文本取尾部 2000 字符 —— 比 resultSummary 的 200 字符宽（bash 直播窗
+        // 要看得见量），又比accumulator 全量快照窄（100ms 一帧不搬 50KB）
+        const streaming = this.context.streaming.get(sessionId)
+        if (!streaming) return
+        const text = tailToolResult(event.partialResult)
+        if (text === '') return
+        this.context.notify('tool.progress', {
+          sessionId,
+          callId: event.toolCallId,
+          text
+        })
+        return
+      }
+      case 'tool_execution_end': {
+        session.inspector?.toolCompleted(
+          event.toolName,
+          event.result,
+          event.isError,
+          event.durationMs
+        )
+        const streaming = this.context.streaming.get(sessionId)
+        if (!streaming) return
+        if (!event.isError && (event.toolName === 'write' || event.toolName === 'edit') && streaming.turnId !== undefined) this.context.outputs.wrote(sessionId, streaming.turnId)
+        const summary = summarizeToolResult(event.result, event.toolName)
+        const diff = extractResultDiff(event.result)
+        const mcpResult = extractMcpResult(event.result, event.toolName)
+        const record = streaming.tools.find((t) => t.callId === event.toolCallId)
+        const fileRefs = [...streaming.fileReferences].filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/')).flatMap(([, refs]) => refs)
+        if (record !== undefined) {
+          if (fileRefs.length > 0) record.fileRefs = fileRefs
+          record.status = event.isError ? 'error' : 'ok'
+          record.resultSummary = summary
+          if (mcpResult !== undefined) record.mcpResult = mcpResult
+          if (diff !== undefined) record.diff = diff
+          // 区间终点（与 startedAt 同为引擎打点；历史回查路径另从 toolResult
+          // 消息重建，两条来源同一形状）
+          record.endedAt = Date.now()
+        }
+        this.context.notify('tool.completed', {
+          sessionId,
+          callId: event.toolCallId,
+          isError: event.isError,
+          summary,
+          ...(mcpResult !== undefined && { mcpResult }),
+          ...(fileRefs.length > 0 && { fileRefs }),
+          diff
+        })
+        return
+      }
+      case 'compaction_start': {
+        // pi 压缩启动（manual = session.compact；threshold/overflow = pi 自动路，
+        // 后者发生在 run 生命周期内，宿主据此可呈"压缩中"状态）
+        const operation = this.context.compacting.get(sessionId)
+        if (event.reason === 'manual' && operation?.stopRequested === true) session.pi?.abortCompaction()
+        this.context.notify('compaction.started', { sessionId, reason: event.reason })
+        return
+      }
+      case 'compaction_end': {
+        if (event.errorMessage !== undefined) {
+          this.context.notify('compaction.completed', {
+            sessionId,
+            reason: event.reason,
+            error: event.errorMessage
+          })
+          return
+        }
+        if (event.result === undefined) {
+          // 类型面允许（pi 溢出恢复二次失败时 result 缺省 + errorMessage 已带，
+          // 走不到这）；aborted 单独到此 —— 诚实报因
+          this.context.notify('compaction.completed', {
+            sessionId,
+            reason: event.reason,
+            error: event.aborted ? '压缩已中止' : '压缩未产生结果'
+          })
+          return
+        }
+        const result = event.result
+        // summarizedUntil = 保留区首条的时间戳（宿主据此把该时刻及之前的
+        // 消息原位换折叠条）：从 pi 会话树按 firstKeptEntryId 反查
+        const firstKept = session.pi?.sessionManager.getEntry(result.firstKeptEntryId)
+        const summarizedUntil =
+          firstKept !== undefined ? new Date(firstKept.timestamp).getTime() : undefined
+        this.context.notify('compaction.completed', {
+          sessionId,
+          reason: event.reason,
+          tokensBefore: result.tokensBefore,
+          ...(result.estimatedTokensAfter !== undefined && { tokensAfter: result.estimatedTokensAfter }),
+          summary: result.summary,
+          ...(summarizedUntil !== undefined && { summarizedUntil }),
+          // 摘要请求自身的账：不走 run 分段、不进回合统计 —— 宿主折叠
+          // 条小字呈现；端点未报 usage 时缺省
+          ...(result.usage !== undefined && { summaryUsage: projectUsage(result.usage) })
+        })
+        return
+      }
+      case 'agent_settled': {
+        // 终态（每轮 prompt 生命周期恰一次，晚于全部内聚恢复/重试 —— 见类头
+        // "终态纪律"）。正/负路径都在此收口
+        const streaming = this.context.streaming.get(sessionId)
+        if (streaming === undefined) return
+        session.summary.updatedAt = Date.now()
+
+        // aborted 属于整个 run；收口钩子期间中止时，最后回答仍可成功且没有 errorMessage。
+        // 停止事实取公开终态字段，不能从一条消息或界面的停止按钮反推。
+        const pi = session.pi
+        const errorMessage = pi?.agent.state.errorMessage
+        if (event.aborted || errorMessage) {
+          const reason = event.aborted ? 'aborted' : 'error'
+          const message = errorMessage ?? '已停止'
+          session.inspector?.runFailed(message)
+          // aborted/error 也会经过 turn_end，已封存段包含被打断那轮的正文与 usage。
+          // Host 给完整快照，宿主不可再补一份流式占位；相邻纯文本段按完成路径合并。
+          if (streaming.usage && pi !== undefined) {
+            const estimate = estimateContext(pi.agent.state.messages, pi.systemPrompt, pi.agent.state.tools)
+            streaming.usage.contextEstimate = estimate
+            const lastSegment = streaming.segments.at(-1)
+            if (lastSegment?.usage) lastSegment.usage.contextEstimate = { ...estimate }
+          }
+          void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason, message, messages: displaySegments(streaming) }))
+          return
+        }
+        // length 截断可续写：抑制终态、streaming 保活 ——
+        // settleRun 注入显式 continue 消息接着跑;预算尽或续写完成时由下一轮
+        // agent_settled 正常收尾。抑制意味着本轮转录不重写盘:续写中途崩溃
+        // 丢当前段（pi JSONL 已逐条落盘的除外），与"尽力落盘"语义一致可接受
+        if (!streaming.stopRequested && session.pi !== undefined && this.context.lengthContinuable(session.pi.agent, sessionId)) return
+
+        // 上下文明细估算挂到本回合 usage 上（turn_end 逐轮累加的 usage 已聚合；
+        // 明细只描述"此刻转录长什么样"，与轮次无关，算一次即可）。挂 usage 而非
+        // 单独字段：renderer 旧数据无此字段自然降级（additive，见
+        // MessageUsage.contextEstimate）。聚合与末段各挂一份 —— 指示器分子读的是
+        // "末条带 usage 的消息"（分段终态下 = 末段），聚合份供兼容形态与观测
+        // 快照，两处是独立对象不共享。盘上转录（pi 树）不带明细 —— 历史回查
+        // 路径在 messages() 按需现算，两条路各自出同源数据（estimateContext
+        // 纯转录函数，见其注释）
+        if (streaming.usage) {
+          // system 段：piSession.systemPrompt = 当前完整渲染（自拼 + pi
+          // 追加节），与请求组装同源；与历史回查路径（messages()）同表达式
+          const estimate = estimateContext(
+            session.pi?.agent.state.messages ?? [],
+            session.pi?.systemPrompt ?? this.context.ensureSystemPrompt(session),
+            session.pi?.agent.state.tools
+          )
+          streaming.usage.contextEstimate = estimate
+          const lastSegment = streaming.segments.at(-1)
+          if (lastSegment?.usage) lastSegment.usage.contextEstimate = { ...estimate }
+        }
+
+        // 观测快照吃结构类型（顶层 text/thinking）—— 段化后顶层缓冲已清空，
+        // 传各段聚合值（口径 = 拼接后总字符）
+        session.inspector?.runCompleted({
+          text: streaming.segments.map((s) => s.content).join(''),
+          thinking: streaming.segments.map((s) => s.thinking ?? '').join(''),
+          usage: streaming.usage,
+          durationMs: streaming.durationMs,
+          model: streaming.model,
+          stopReason: streaming.stopReason
+        })
+        // 相邻纯文本段合并（续写的呈现形态）：length 段 + 续写段
+        // → 单段。run 内相邻纯文本段只可能来自续写注入（无工具的轮会终结
+        // run，带工具的 length 轮段里必带工具卡），合并无歧义；正文无缝拼接
+        // （续写指令就是"从截断处接着写"），用量/耗时相加 = 计费真相
+        const segments = displaySegments(streaming)
+        const displayUsage = segments.reduce<MessageUsage | undefined>((usage, segment) =>
+          segment.usage !== undefined ? accumulateUsage(usage, segment.usage) : usage, undefined)
+        const displayDuration = segments.reduce<number | undefined>((duration, segment) => sumOptional(duration, segment.durationMs), undefined)
+        void this.context.finishRun(session, streaming, 'completed', () => this.context.notify('run.completed', {
+          runId: streaming.runId, turnId: streaming.turnId,
+          sessionId,
+          // 分段终态（优先消费）：text 段与工具段按发生序 —— 交错保真的代价是
+          // 一 run 多条消息，宿主用它整体替换流式占位（含流式期插入的工具卡）
+          messages: segments.length > 0 ? segments : undefined,
+          // 聚合兼容形态（老宿主只读 message）：全段拼接。思考/正文任一非空
+          // 都落消息（只有思考没有正文的极端截断也可见）；usage 三件套是
+          // turn_end 的逐轮累计（计费口径，见 accumulateUsage）
+          message:
+            segments.some((s) => s.content || s.thinking)
+              ? {
+                id: streaming.messageId,
+                role: 'assistant',
+                content: segments.map((s) => s.content).filter((c) => c !== '').join('\n\n'),
+                thinking: segments.some((s) => s.thinking)
+                  ? segments.map((s) => s.thinking ?? '').join('\n\n')
+                  : undefined,
+                toolCalls: segments.some((s) => (s.toolCalls ?? []).length > 0)
+                  ? segments.flatMap((s) => s.toolCalls ?? [])
+                  : undefined,
+                usage: displayUsage,
+                durationMs: displayDuration,
+                model: streaming.model,
+                timestamp: Date.now()
+              }
+              : undefined,
+          stopReason: streaming.stopReason
+        }))
+        return
+      }
+      // agent_start、message_start/end、agent_end（pi 版带 willRetry，终态已归
+      // agent_settled）、queue_update、auto_retry_*、session_info_changed 等：
+      // 协议暂无对应事件，转译为空（需要时再扩展协议）
+      default:
+        return
+    }
+  }
+}

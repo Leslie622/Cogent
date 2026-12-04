@@ -11,7 +11,7 @@
  */
 import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown } from '@/components/agent/markdown'
 
 const codeElement = (): HTMLElement => {
   const body = document.querySelector("[data-streamdown='code-block-body']")

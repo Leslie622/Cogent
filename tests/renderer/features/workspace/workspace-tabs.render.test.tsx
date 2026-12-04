@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWorkspaceStore, EMPTY_WORKSPACE } from '@/stores/workspace'
 import { WorkspaceTabs } from '@/features/workspace/WorkspaceTabs'
-import { closeWorkspaceTab, closeWorkspaceTabs, registerTabClose, releaseHeldTab, useWorkspaceRuntime } from '@/features/workspace/runtime'
+import { closeWorkspaceTab, closeWorkspaceTabs, registerTabClose, releaseHeldTab, useWorkspaceRuntime } from '@/lib/workspace-runtime'
 import { useChatStore } from '@/stores/chat'
 function Subject({ expanded = false, tools = false }: { expanded?: boolean; tools?: boolean }) {
   const scope = useWorkspaceStore(s => Object.entries(s.scopes).find(([id]) => id === 's')?.[1] ?? EMPTY_WORKSPACE)

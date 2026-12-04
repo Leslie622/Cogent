@@ -1,7 +1,7 @@
 /** 终态详情默认收起；手动开合归本实例，不随状态词或父层重渲染被覆盖。 */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { RunTrace, type RunPhase } from '@/components/ui/run-trace'
+import { RunTrace, type RunPhase } from '@/components/agent/run-trace'
 
 const phases: Array<[RunPhase, string]> = [
   ['done', '用时 1.00 秒'],

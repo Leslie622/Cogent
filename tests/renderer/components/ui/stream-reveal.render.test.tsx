@@ -13,13 +13,13 @@
  * jsdom 不实现 CSS 过渡与 @starting-style，断言的是属性与排期样式；动效本身
  * 由 globals.css「逐词浮现」段承担。
  */
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { Streamdown } from 'streamdown'
 import { code } from '@streamdown/code'
 import { cjk } from '@streamdown/cjk'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown } from '@/components/agent/markdown'
 
 const revealSpans = (): Element[] => Array.from(document.querySelectorAll('[data-reveal]'))
 const expectSameNodes = (current: Element[], previous: Element[]): void => {
@@ -102,6 +102,33 @@ describe('Markdown 流式逐词淡入（stream-reveal 插件）', () => {
     expect(Math.min(...delays)).toBeGreaterThanOrEqual(0)
     expect(Math.max(...delays)).toBeLessThanOrEqual(250)
     view.unmount()
+  })
+
+  it('连续快流小批减少过渡对象，追加时保留旧组DOM且全文首帧完整', () => {
+    const first = '连续快速文本'.repeat(4)
+    const view = render(<Markdown content={first} streaming />)
+    const previous = revealSpans()
+    expect(previous).toHaveLength(1)
+    view.rerender(<Markdown content={first + '继续追加正文'.repeat(4)} streaming />)
+    expect(view.container.querySelector('.md-body')!.textContent).toBe(first + '继续追加正文'.repeat(4))
+    expectSameNodes(revealSpans().slice(0, previous.length), previous)
+    expect(view.container.querySelectorAll('[data-reveal="new"]').length).toBeLessThanOrEqual(1)
+  })
+
+  it('过渡结束只释放该单元的视觉资源，追加保留原DOM且新单元仍可淡入', () => {
+    const view = render(<Markdown content="拍板" streaming />)
+    const previous = revealSpans()
+    const event = new Event('transitionend', { bubbles: true })
+    Object.defineProperty(event, 'propertyName', { value: 'opacity' })
+    fireEvent(previous[0], event)
+    expect(previous[0]).toHaveAttribute('data-reveal-complete')
+    expect(previous[1]).not.toHaveAttribute('data-reveal-complete')
+    view.rerender(<Markdown content="拍板决策" streaming />)
+    expectSameNodes(revealSpans().slice(0, previous.length), previous)
+    expect(previous[0]).toHaveAttribute('data-reveal-complete')
+    expect(revealSpans().at(-1)).toHaveAttribute('data-reveal', 'new')
+    expect(revealSpans().at(-1)).not.toHaveAttribute('data-reveal-complete')
+    expect(view.container.querySelector('.md-body')!.textContent).toBe('拍板决策')
   })
 
   it('流式表格保持结构静态：不把单元格文字拆成大量 reveal span', () => {

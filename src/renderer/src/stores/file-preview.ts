@@ -1,13 +1,13 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition -- 动态索引可能不存在；未开启 noUncheckedIndexedAccess，仍需运行期边界检查。 */
+import { indexed } from '../../../shared/indexed'
 /** 每个标签独立持有文件租约；切换不释放，关闭/失效才释放。大字节缓存可回收。 */
 import { create } from 'zustand'
 import type { FileDescriptor, ParsedFile } from '@shared/files'
 import { FILE_LIMITS } from '@shared/files'
 import type { OutputTarget } from '@shared/outputs'
-import type { FileLinkScope } from '@/features/home/files/FileLink'
-import { acquireFile, releaseFile, cancelFileOperation } from '@/features/workspace/file-client'
+import type { FileLinkScope } from '@/lib/files/types'
+import { acquireFile, releaseFile, cancelFileOperation } from '@/lib/files/client'
 import { useWorkspaceStore } from './workspace'
-import { getFileNavigatorOwner } from '@/features/workspace/file-navigator-owner'
+import { getFileNavigatorOwner } from '@/lib/files/navigator-owner'
 import type { FileViewMethods } from '@shared/file-views'
 import { formatFileSystemError } from '@shared/file-errors'
 
@@ -55,16 +55,16 @@ function dispose(preview: Preview): void {
 }
 function selected(byTab: Record<string, Preview>): Preview | null {
   const workspace = useWorkspaceStore.getState()
-  return byTab[workspace.scopes[workspace.activeScopeId]?.activeId ?? ''] ?? null
+  return byTab[indexed(workspace.scopes, workspace.activeScopeId)?.activeId ?? ''] ?? null
 }
 export const useFilePreviewStore = create<PreviewState>((set, get) => ({
   current: null, byTab: {}, views: {},
   setView: (id, patch, expectedGeneration) => {
-    if (expectedGeneration !== undefined && get().byTab[id]?.generation !== expectedGeneration) return
+    if (expectedGeneration !== undefined && indexed(get().byTab, id)?.generation !== expectedGeneration) return
     if (!Object.values(useWorkspaceStore.getState().scopes).some(scope => scope.tabs.some(tab => tab.id === id))) return
     set(s => {
-      const previous = s.views[id]
-      if (Object.entries(patch).every(([key, value]) => JSON.stringify(previous?.[key as keyof FileViewState]) === JSON.stringify(value))) return s
+      const previous = indexed(s.views, id) ?? {}
+      if (Object.entries(patch).every(([key, value]) => JSON.stringify(indexed(previous, key as keyof FileViewState)) === JSON.stringify(value))) return s
       return { views: { ...s.views, [id]: { ...previous, ...patch } } }
     })
   },
@@ -90,16 +90,16 @@ export const useFilePreviewStore = create<PreviewState>((set, get) => ({
   loadTab: async (tabId, refresh = false) => {
     const tab = Object.values(useWorkspaceStore.getState().scopes).flatMap(s => s.tabs).find(t => t.id === tabId)
     if (tab?.kind !== 'file') return
-    const previous = get().byTab[tabId]
+    const previous = indexed(get().byTab, tabId)
     if (!refresh && previous !== undefined && !previous.evicted) return
     if (previous !== undefined) { window.dispatchEvent(new Event('workspace:save-view-state')); dispose(previous) }
     const current = blank(tabId, tab.source.scope, tab.source.target, tab.source.outputTarget)
     const update = (patch: Partial<Preview>) => {
-      if (get().byTab[tabId]?.generation !== current.generation) return
+      if (indexed(get().byTab, tabId)?.generation !== current.generation) return
       set(s => { const byTab = { ...s.byTab, [tabId]: { ...s.byTab[tabId], ...patch } }; return { byTab, current: selected(byTab) } })
     }
     set(s => { const byTab = { ...s.byTab, [tabId]: current }; return { byTab, current: selected(byTab) } })
-    const owns = () => get().byTab[tabId]?.generation === current.generation
+    const owns = () => indexed(get().byTab, tabId)?.generation === current.generation
     try {
       if (current.scope.contextId === 'restore') {
         const workspaceScope = useWorkspaceStore.getState().scopes[tab.scopeId]
@@ -118,7 +118,7 @@ export const useFilePreviewStore = create<PreviewState>((set, get) => ({
       }
       const effectiveId = useWorkspaceStore.getState().identifyFile(tabId, lease.canonicalKey, lease.descriptor)
       if (effectiveId !== tabId) {
-        const existing = get().byTab[effectiveId]
+        const existing = indexed(get().byTab, effectiveId)
         if (existing?.descriptor != null && lease.descriptor.location !== undefined) {
           const descriptor = { ...existing.descriptor, location: lease.descriptor.location, locationWarning: lease.descriptor.locationWarning }
           set(s => { const byTab = { ...s.byTab, [effectiveId]: { ...existing, descriptor } }; return { byTab, current: selected(byTab) } })
@@ -166,12 +166,12 @@ export const useFilePreviewStore = create<PreviewState>((set, get) => ({
   },
   documentPage: async (cursor, sheet, range, tabId = get().current?.tabId) => {
     if (tabId === undefined) return
-    const current = get().byTab[tabId]
+    const current = indexed(get().byTab, tabId)
     if (current?.descriptor == null || current.leaseId === null) return
     void cancelFileOperation(current.operationId).catch(() => {})
     const operationId = crypto.randomUUID(), ownGeneration = ++generation
     const update = (patch: Partial<Preview>) => set(s => {
-      if (s.byTab[tabId]?.generation !== ownGeneration) return s
+      if (indexed(s.byTab, tabId)?.generation !== ownGeneration) return s
       const byTab = { ...s.byTab, [tabId]: { ...s.byTab[tabId], ...patch } }
       return { byTab, current: selected(byTab) }
     })

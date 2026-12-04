@@ -18,9 +18,9 @@ import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia } from '@/componen
 import { Separator } from '@/components/ui/separator'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
-import { closeWorkspaceTab, closeWorkspaceTabs } from './runtime'
+import { closeWorkspaceTab, closeWorkspaceTabs } from '../../lib/workspace-runtime'
 import { useFilePreviewStore } from '@/stores/file-preview'
-import { CHROME_HOVER, NO_DRAG } from '@/features/shell/chrome'
+import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 
 function TabIcon({ tab }: { tab: WorkspaceTab }) {
   const Icon = tab.kind === 'browser' ? Globe : tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File

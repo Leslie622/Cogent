@@ -19,7 +19,7 @@
  * - 唯一实现 = kernel/pi-session-factory.ts 装配的 pi AgentSession；
  *   runtime/session.ts 的 SessionManager 是消费本合同的会话域服务。
  */
-import type { ChatMessage, PermissionMode, ProtocolEvents, SessionSummary } from '../../protocol'
+import type { ChatMessage, DirectoryRef, McpPromptRef, McpResourceRef, PermissionMode, ProtocolEvents, SessionSummary, SubmittedSkillRef } from '../../protocol'
 
 /** 内核事件出口：内核经它上报协议事件（北缝 Notify 的南半段），不关心传输层 */
 export type KernelNotifier = <E extends keyof ProtocolEvents>(
@@ -41,14 +41,19 @@ export interface CogentKernel {
     provider?: string,
     attachmentIds?: string[],
     inputId?: string,
-    directories?: import('../../shared/attachments').DirectoryRef[]
-  ): void
+    directories?: DirectoryRef[],
+    skills?: SubmittedSkillRef[],
+    command?: { name: 'init' },
+    mcpResources?: McpResourceRef[],
+    mcpPrompts?: McpPromptRef[],
+    draftId?: string
+  ): { runId: string; turnId: string }
   /** 手动续写（末条 length 截断时） */
-  continueSession(sessionId: string): Promise<{ ok: true }>
+  continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }>
   /** 中止进行中的 run */
   abort(sessionId: string): boolean
   /** 手动压缩（无可压缩 / 失败 throw 协议错误） */
-  compactSession(sessionId: string): Promise<{ tokensBefore: number; tokensAfter: number }>
+  compactSession(sessionId: string, instructions?: string): Promise<{ tokensBefore: number; tokensAfter: number }>
   /** 会话转录投影（历史回查；含按需现算的上下文明细） */
   messages(sessionId: string): ChatMessage[]
   /**
@@ -61,8 +66,12 @@ export interface CogentKernel {
     requestId: string,
     approved: boolean,
     message?: string,
-    always?: 'workspace'
-  ): { ok: true }
+    always?: 'workspace',
+    switchMode?: 'auto' | 'autonomous',
+    mcpAlways?: 'tool' | 'server-readonly'
+  ): { ok: true; summary?: SessionSummary }
+  /** 等待已受理回合、持久化与资源排空后退出。 */
+  shutdown(): Promise<void>
   /** 进程退出前统一收尾（abort 全部会话 + 挂起审批 block 收尾） */
   disposeAll(): void
 }

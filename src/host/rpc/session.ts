@@ -1,0 +1,411 @@
+/** session 域 RPC：集中参数校验与服务调用，传输鉴权留在 Host 入口。 */
+import {
+  ProtocolError,
+  RpcErrorCode,
+  SessionContinueParams,
+  type ApprovalRespondParams,
+  type PermissionMode,
+  type PlanRespondParams,
+  type QuestionRespondParams,
+  type SessionArchiveParams,
+  type SessionCompactParams,
+  type SessionMessagesParams,
+  type SessionRenameParams,
+  type SessionSetPermissionParams,
+  type SessionSetPinnedParams,
+  type SessionSetPlanModeParams,
+  type SubmittedSkillRef,
+  type ThinkingLevelWithOff
+} from '../../protocol'
+import { isDirectoryRef } from '../../shared/attachments'
+import { defaultsSchema } from '../runtime/business-config'
+import { parseMcpReferences } from '../runtime/mcp/handlers'
+import { validateSearchQuery } from '../runtime/search/validation'
+import { validateTitleSettings } from '../runtime/session/title-config'
+import type { RuntimeRpcContext } from './context'
+export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">) {
+  const { sessions, fileViews, files, notify, getEventWatermark } = context
+
+
+  /** 会话检索与现有 HostApi 同门校验，不给 renderer 文件系统入口。 */
+  function handleSessionSearch(params: unknown, allowedSessionIds?: string[], source?: string) {
+    validateSearchQuery(params)
+    return sessions.search(params, allowedSessionIds, source)
+  }
+
+
+  /** session.messages 入口校验：sessionId 非空 string */
+  function handleSessionMessages(params: unknown) {
+    const p = params as Partial<SessionMessagesParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.messages 需要 { sessionId: string }')
+    }
+    const todos = sessions.todos(p.sessionId)
+    return {
+      messages: sessions.snapshotMessages(p.sessionId),
+      interactions: sessions.interactionSnapshot(p.sessionId),
+      runtime: sessions.runtimeSnapshot(p.sessionId),
+      eventWatermark: getEventWatermark(),
+      // 交互座 4c：TodoStrip 打开会话的种子数据（运行中增量走 todos.updated 事件）
+      ...(todos.length > 0 && { todos })
+    }
+  }
+
+
+  /** session.setPinned 入口校验：sessionId 非空 string + pinned 布尔 */
+  function handleSessionSetPinned(params: unknown) {
+    const p = params as Partial<SessionSetPinnedParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.pinned !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.setPinned 需要 { sessionId: string, pinned: boolean }')
+    }
+    return { summary: sessions.setPinned(p.sessionId, p.pinned) }
+  }
+
+
+  /** 标题来自外部请求，在统一入口校验并归一，运行时只消费合法单行标题。 */
+  function handleSessionRename(params: unknown) {
+    const p = params as Partial<SessionRenameParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 ||
+      typeof p.title !== 'string' || p.title.trim().length === 0 || /[\r\n]/.test(p.title)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.rename 需要 { sessionId: string, title: 非空单行 string }')
+    }
+    return { summary: sessions.rename(p.sessionId, p.title.trim()) }
+  }
+
+
+  /** session.archive 入口校验 */
+  function handleSessionArchive(params: unknown) {
+    const p = params as Partial<SessionArchiveParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.archived !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.archive 需要 { sessionId: string, archived: boolean }')
+    }
+    return { summary: sessions.archive(p.sessionId, p.archived) }
+  }
+
+
+  /** PermissionMode 值域守卫（入口校验共用）：stdio 载荷是任意 JSON，类型声明
+      不构成运行时保证，typeof 检查是真实防御（约定.md 1.1 stdio 帧边界） */
+  function isPermissionMode(value: unknown): value is PermissionMode {
+    return value === 'auto' || value === 'ask' || value === 'autonomous'
+  }
+
+
+  /** session.create 入口校验：optional 字段带了就必须合法（permissionMode 限值域）。
+      逐字段独立守卫（不用 || 复合）—— TS 的控制流分析只在独立 if 里窄化类型 */
+  function handleSessionCreate(params: unknown) {
+    const p = params as Partial<{ title: unknown; cwd: unknown; projectId: unknown; permissionMode: unknown; planEnabled: unknown }>
+    if (p.title !== undefined && typeof p.title !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 title 必须是 string')
+    }
+    if (p.cwd !== undefined && (typeof p.cwd !== 'string' || p.cwd.length === 0)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 cwd 必须是非空 string')
+    }
+    if (p.projectId !== undefined && (typeof p.projectId !== 'string' || p.projectId.length === 0)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 projectId 必须是非空 string')
+    }
+    if (p.permissionMode !== undefined && !isPermissionMode(p.permissionMode)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 permissionMode 必须是 auto|ask|autonomous 之一')
+    }
+    if (p.planEnabled !== undefined && typeof p.planEnabled !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 planEnabled 必须是 boolean')
+    }
+    if (p.cwd !== undefined) sessions.fileRoots.remember([p.cwd])
+    return sessions.create({
+      title: p.title,
+      cwd: p.cwd,
+      projectId: p.projectId,
+      permissionMode: p.permissionMode,
+      planEnabled: p.planEnabled
+    })
+  }
+
+
+  /** session.delete 入口校验：sessionId 非空 string */
+  async function handleSessionDelete(params: unknown) {
+    const p = params as Partial<{ sessionId: unknown }>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.delete 需要 { sessionId: string }')
+    }
+    const deleted = sessions.delete(p.sessionId)
+    fileViews.releaseSession(p.sessionId)
+    files.releaseSession(p.sessionId)
+    const cleanupError = await sessions.deletionSettled(p.sessionId)
+    return { deleted, ...(cleanupError && { cleanupPending: true, cleanupError }) }
+  }
+
+
+  /** agent.submit 入口校验：sessionId 必填，正文/附件至少一项；其余字段带了就约束值域。
+      optional 字段逐个独立守卫（TS 控制流只在独立 if 中窄化，复合 || 不窄化）。
+      thinkingLevel 值域与协议 ThinkingLevelWithOff 对齐（satisfies 钉住，防白名单与
+      枚举漂移）——'off' 是 pi 原生档（关闭思考），漏收它会把滑杆默认档拒之门外 */
+  function handleAgentSubmit(params: unknown) {
+    const p = params as Partial<{
+      sessionId: unknown
+      text: unknown
+      model: unknown
+      provider: unknown
+      thinkingLevel: unknown
+      attachmentIds: unknown
+      inputId: unknown
+      directories: unknown
+      draftId: unknown
+      skills: unknown
+      command: unknown
+    }>
+    const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ThinkingLevelWithOff[]
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.text !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 需要 { sessionId: string, text: string }')
+    }
+    if (p.model !== undefined && typeof p.model !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 model 必须是 string')
+    }
+    if (p.provider !== undefined && typeof p.provider !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 provider 必须是 string')
+    }
+    if (p.thinkingLevel !== undefined && typeof p.thinkingLevel !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 thinkingLevel 必须是 string')
+    }
+    if (p.thinkingLevel !== undefined && !(THINKING_LEVELS as readonly string[]).includes(p.thinkingLevel)) {
+      throw new ProtocolError(
+        RpcErrorCode.InvalidParams,
+        `agent.submit 的 thinkingLevel 必须是 ${THINKING_LEVELS.join('|')} 之一`
+      )
+    }
+    // 受理后 LLM 循环在 submit 内部异步执行，进度走事件流。这里不能拿掉同步调用
+    // 改成 fire-and-forget 的 promise：异步拒绝会绕过 dispatch 的 try/catch 崩掉引擎
+    if (p.attachmentIds !== undefined && (!Array.isArray(p.attachmentIds) ||
+      !p.attachmentIds.every((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)))) throw new Error('attachmentIds 不合法')
+    if (p.inputId !== undefined && (typeof p.inputId !== 'string' || p.inputId.length > 100)) throw new Error('inputId 不合法')
+    let skills: SubmittedSkillRef[] = []
+    if (p.skills !== undefined) {
+      // 短名（旧客户端）与限定引用（插件座 §4.2：pluginId / ref 逐段验证，总长有界）均接受；
+      // 按稳定键去重（限定引用优先于 pluginId+name，最后短名）
+      if (!Array.isArray(p.skills)) throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 skills 必须是数组')
+      const collected = new Map<string, SubmittedSkillRef>()
+      for (const item of p.skills as unknown[]) {
+        if (typeof item === 'string') {
+          if (item.length === 0 || item.length > 200) throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的技能名必须是非空字符串且不超过 200 字符')
+          collected.set(item, { name: item })
+          continue
+        }
+        const ref = item as Partial<SubmittedSkillRef> | null
+        if (ref === null || typeof ref !== 'object' || typeof ref.name !== 'string' || ref.name.length === 0 || ref.name.length > 64
+          || (ref.pluginId !== undefined && (typeof ref.pluginId !== 'string' || ref.pluginId.length === 0 || ref.pluginId.length > 128))
+          || (ref.ref !== undefined && (typeof ref.ref !== 'string' || ref.ref.length === 0 || ref.ref.length > 200))) {
+          throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 skills 元素必须是 string 或 { name, pluginId?, ref? }')
+        }
+        const typed: SubmittedSkillRef = { name: ref.name, ...(ref.pluginId !== undefined && { pluginId: ref.pluginId }), ...(ref.ref !== undefined && { ref: ref.ref }) }
+        collected.set(typed.ref ?? `${typed.pluginId ?? ''}:${typed.name}`, typed)
+      }
+      skills = [...collected.values()]
+    }
+    let command: { name: 'init' } | undefined
+    if (p.command !== undefined) {
+      if (typeof p.command !== 'object' || p.command === null || (p.command as { name?: unknown }).name !== 'init') {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 的 command 仅支持 { name: "init" }')
+      }
+      command = { name: 'init' }
+    }
+    if (p.draftId !== undefined && (typeof p.draftId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(p.draftId))) throw new Error('draftId 不合法')
+    if (p.directories !== undefined && (!Array.isArray(p.directories) || !p.directories.every(isDirectoryRef))) throw new Error('文件夹引用不合法')
+    const directories = p.directories ?? []
+    const mcpRefs = parseMcpReferences(p)
+    if (
+      p.text.trim().length === 0 &&
+      (p.attachmentIds === undefined || p.attachmentIds.length === 0) &&
+      directories.length === 0 &&
+      skills.length === 0 &&
+      command === undefined && (mcpRefs.mcpResources?.length ?? 0) === 0 && (mcpRefs.mcpPrompts?.length ?? 0) === 0
+    ) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
+    }
+    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts, p.draftId)
+    return { accepted: true as const, ...run }
+  }
+
+
+  /** approval.respond 入口校验：requestId 非空 string + approved 布尔；optional
+      的 message/always/switchMode 带了就约束形状，且 always/switchMode（允许+
+      升级语义）与 approved=false 同发是矛盾载荷直接拒绝。唔配对 requestId 在
+      SessionManager 抛 InvalidParams —— 双击允许钮、裁决与中止竞态都属此类，
+      显式报错而非静默成功 */
+  function handleApprovalRespond(params: unknown) {
+    const p = params as Partial<ApprovalRespondParams>
+    if (typeof p.requestId !== 'string' || p.requestId.length === 0 || typeof p.approved !== 'boolean') {
+      throw new ProtocolError(
+        RpcErrorCode.InvalidParams,
+        'approval.respond 需要 { requestId: string, approved: boolean }'
+      )
+    }
+    if (p.message !== undefined && typeof p.message !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'approval.respond 的 message 必须是 string')
+    }
+    if (p.always !== undefined && !(['workspace'] as readonly string[]).includes(p.always)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, "approval.respond 的 always 只支持 'workspace'")
+    }
+    if (p.always !== undefined && !p.approved) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'always（始终允许）只能伴随 approved=true')
+    }
+    if (p.switchMode !== undefined && !(['auto', 'autonomous'] as readonly string[]).includes(p.switchMode)) {
+      throw new ProtocolError(
+        RpcErrorCode.InvalidParams,
+        "approval.respond 的 switchMode 只支持 'auto' | 'autonomous'"
+      )
+    }
+    if (p.switchMode !== undefined && !p.approved) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'switchMode（允许并切换为）只能伴随 approved=true')
+    }
+    const mcpAlways = (params as { mcpAlways?: unknown }).mcpAlways
+    if (mcpAlways !== undefined && (mcpAlways !== 'tool' && mcpAlways !== 'server-readonly' || !p.approved || p.always !== undefined)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'MCP 会话授权必须允许本次，且不能同时授予工作区规则')
+    }
+    return sessions.respondApproval(p.requestId, p.approved, p.message, p.always, p.switchMode, mcpAlways)
+  }
+
+
+  /** question.respond 入口校验（交互座 4c-2）：requestId 非空 + answers 数组
+      （元素 string 或 string[]；逐项收窄——外部输入是信任边界，风格同上） */
+  function handleQuestionRespond(params: unknown) {
+    const p = params as Partial<QuestionRespondParams>
+    if (typeof p.requestId !== 'string' || p.requestId.length === 0 || !Array.isArray(p.answers)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'question.respond 需要 { requestId: string, answers: (string|string[])[] }')
+    }
+    for (const answer of p.answers) {
+      const ok = typeof answer === 'string' || (Array.isArray(answer) && answer.every((a) => typeof a === 'string'))
+      if (!ok) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'question.respond 的 answers 元素必须是 string 或 string[]')
+      }
+    }
+    return sessions.respondQuestion(p.requestId, p.answers)
+  }
+
+
+  /** plan.respond 入口校验（交互座 4c-3）：requestId 非空 + approved 布尔 +
+      optional message string */
+  function handlePlanRespond(params: unknown) {
+    const p = params as Partial<PlanRespondParams>
+    if (typeof p.requestId !== 'string' || p.requestId.length === 0 || typeof p.approved !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'plan.respond 需要 { requestId: string, approved: boolean }')
+    }
+    if (p.message !== undefined && typeof p.message !== 'string') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'plan.respond 的 message 必须是 string')
+    }
+    return sessions.respondPlan(p.requestId, p.approved, p.message)
+  }
+
+
+  /** session.setPermission 入口校验：sessionId 非空 string + mode 限值域。
+      mode 不校验会被静默存脏值（约定.md 1.2-6：兜底掩盖非法状态） */
+  function handleSessionSetPermission(params: unknown) {
+    const p = params as Partial<SessionSetPermissionParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || !isPermissionMode(p.mode)) {
+      throw new ProtocolError(
+        RpcErrorCode.InvalidParams,
+        'session.setPermission 需要 { sessionId: string, mode: auto|ask|autonomous }'
+      )
+    }
+    return { summary: sessions.setPermission(p.sessionId, p.mode) }
+  }
+
+
+  /** session.setPlanMode 入口校验（计划开关，正交于权限档）：sessionId 非空
+      string + enabled 布尔 */
+  function handleSessionSetPlanMode(params: unknown) {
+    const p = params as Partial<SessionSetPlanModeParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.enabled !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.setPlanMode 需要 { sessionId: string, enabled: boolean }')
+    }
+    return { summary: sessions.setPlanMode(p.sessionId, p.enabled) }
+  }
+
+
+  /** session.compact 入口校验：sessionId 非空 string，可选 instructions ≤ 2000 字符（手动压缩）。
+      异步 handler —— dispatch 对 handler 结果 await，Promise 拒绝转错误帧 */
+  function handleSessionCompact(params: unknown) {
+    const p = params as Partial<SessionCompactParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.compact 需要 { sessionId: string }')
+    }
+    if (p.instructions !== undefined) {
+      if (typeof p.instructions !== 'string' || p.instructions.trim().length > 2000) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.compact 的 instructions 须为不超过 2000 字符的字符串')
+      }
+    }
+    const instructions = p.instructions?.trim()
+    return sessions.compactSession(p.sessionId, instructions !== undefined && instructions.length > 0 ? instructions : undefined)
+  }
+
+
+  /** session.continue 入口校验：sessionId 非空 string（手动续写）。
+      异步 handler —— 与 compact 同形，dispatch 对结果 await，拒绝转错误帧 */
+  function handleSessionContinue(params: unknown) {
+    const p = params as Partial<SessionContinueParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.continue 需要 { sessionId: string }')
+    }
+    return sessions.continueSession(p.sessionId)
+  }
+
+
+  /** inspect.entries 入口校验：sessionId 非空 string */
+  function handleInspectEntries(params: unknown) {
+    const p = params as Partial<{ sessionId: unknown }>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'inspect.entries 需要 { sessionId: string }')
+    }
+    return { entries: sessions.inspectEntries(p.sessionId) }
+  }
+
+
+  /** inspect.entry 入口校验：sessionId 非空 string + seq 整数 */
+  function handleInspectEntry(params: unknown) {
+    const p = params as Partial<{ sessionId: unknown; seq: unknown }>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.seq !== 'number' || !Number.isInteger(p.seq)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'inspect.entry 需要 { sessionId: string, seq: number }')
+    }
+    return sessions.inspectDetail(p.sessionId, p.seq)
+  }
+  return {
+    handlers: new Map<string, (params: unknown) => unknown>([['session.list', () => sessions.list()],
+    ['session.search', handleSessionSearch],
+    ['session.search.rebuild', () => sessions.searchService.rebuild()],
+    ['session.create', handleSessionCreate],
+    ['session.delete', handleSessionDelete],
+    ['session.messages', handleSessionMessages],
+    ['session.setPinned', handleSessionSetPinned],
+    ['session.rename', handleSessionRename],
+    ['session.titleSettings.get', () => sessions.titleSettings.get()],
+    ['session.titleSettings.set', (params) => {
+      try { validateTitleSettings(params) }
+      catch (error) { throw new ProtocolError(RpcErrorCode.InvalidParams, error instanceof Error ? error.message : String(error)) }
+      return sessions.titleSettings.set(params)
+    }],
+    ['session.archive', handleSessionArchive],
+    ['session.listArchived', () => sessions.listArchived()],
+    ['session.setPermission', handleSessionSetPermission],
+    ['session.setPlanMode', handleSessionSetPlanMode],
+    ['session.compact', handleSessionCompact],
+    ['session.continue', handleSessionContinue],
+    ['agent.submit', handleAgentSubmit],
+    ['agent.abort', (params) => {
+      const p = params as Partial<{ sessionId: unknown }>
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.abort 需要 { sessionId: string }')
+      }
+      return { aborted: sessions.abort(p.sessionId) }
+    }],
+    ['approval.respond', handleApprovalRespond],
+    ['question.respond', handleQuestionRespond],
+    ['plan.respond', handlePlanRespond],
+    ['session.defaults.get', () => ({ ...sessions.businessConfig.defaults })],
+    ['session.defaults.set', params => {
+      const parsed = defaultsSchema.safeParse(params)
+      if (!parsed.success) throw new ProtocolError(RpcErrorCode.InvalidParams, parsed.error.message)
+      const result = sessions.businessConfig.setDefaults(parsed.data)
+      notify('session.defaultsChanged', result)
+      return result
+    }],
+    ['inspect.entries', handleInspectEntries],
+    ['inspect.entry', handleInspectEntry]]), search: handleSessionSearch
+  }
+}

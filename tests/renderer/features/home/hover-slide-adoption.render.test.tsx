@@ -1,7 +1,7 @@
 /** 首页与对话的悬停滑动装配：审批 / 计划 / 提问面板的选项行、命令建议面板、项目类型卡、改动列表
  *  文件行、用户消息操作钮。每组一个胶囊在首子位、容器 relative isolate、行带 data-hover-slide、原有
  *  hover 类不动（关掉胶囊即原样）。输入区工具行与截断动作条在 HomeChat 内，见 home-chat.render.test。 */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBucket, useChatStore, type PendingApproval, type PendingPlan, type PendingQuestion } from '@/stores/chat'
 import { ApprovalPanel } from '@/features/home/ApprovalPanel'
@@ -9,13 +9,13 @@ import { PlanPanel } from '@/features/home/PlanPanel'
 import { QuestionPanel } from '@/features/home/QuestionPanel'
 import { CommandSuggestionPanel } from '@/features/home/composer/CommandSuggestionPanel'
 import { ProjectDialog } from '@/features/home/ProjectDialog'
-import { FileLinkContext } from '@/features/home/files/FileLink'
+import { FileLinkContext } from '@/features/files/FileLink'
 import { TurnChangesBar } from '@/features/home/files/TurnChangesBar'
 import { MessageRow } from '@/features/home/MessageRow'
 import { useProjectStore } from '@/stores/project'
 import { useAppearanceStore } from '@/stores/appearance'
 import type { TurnChangesSummary } from '@shared/changes'
-import type { ComposerSuggestionItem } from '@/features/home/composer/types'
+import type { ComposerSuggestionItem } from '@/lib/composer/types'
 
 vi.mock('matchMedia', () => vi.fn().mockReturnValue({ matches: false }))
 Element.prototype.scrollTo = () => {}
@@ -165,6 +165,8 @@ describe('悬停滑动装配（命令建议 / 项目类型 / 改动列表 / 消�
       <MessageRow message={{ id: 'm1', role: 'user', content: '你好', timestamp: 0 }} />
     )
     const footer = container.querySelector('[data-slot="message-footer"]') as HTMLElement
+    expect(footer.querySelector('.hover-slide-pill')).toBeNull()
+    fireEvent.pointerEnter(footer)
     expect(footer).toHaveClass('relative', 'isolate')
     expect(footer.firstElementChild).toHaveClass('hover-slide-pill')
     const rows = [...footer.querySelectorAll<HTMLElement>('[data-hover-slide]')]

@@ -4,9 +4,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ExtensionToolContext } from '@earendil-works/pi-coding-agent'
-import { AttachmentService } from '../../../src/host/runtime/attachments'
-import { AttachmentConfig } from '../../../src/host/runtime/attachment-config'
-import { attachmentToolDeclaration, createReadAttachmentTool } from '../../../src/host/runtime/read-attachment'
+import { AttachmentService } from '../../../src/host/runtime/attachments/service'
+import { AttachmentConfig } from '../../../src/host/runtime/attachments/config'
+import { attachmentToolDeclaration, createReadAttachmentTool } from '../../../src/host/runtime/attachments/read-tool'
 
 const roots: string[] = []
 afterEach(() => { roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })) })

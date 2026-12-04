@@ -8,4 +8,4 @@ export type {
   SearchResult,
   SearchSession,
   SessionSearchMethods
-} from '../protocol/domains'
+} from '../protocol'

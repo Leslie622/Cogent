@@ -20,7 +20,8 @@
  */
 import { handleTrusted, checkCurrentCaller } from './ipc/trusted'
 import { randomUUID } from 'node:crypto'
-import { constants, copyFileSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
+import { constants, lstatSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { dialog, net, protocol, shell, Notification, type BrowserWindow } from 'electron'
@@ -121,6 +122,9 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
     if (picked.canceled || picked.filePaths.length === 0) return null // 用户取消是常态不是错误
     checkCurrentCaller()
     const source = picked.filePaths[0]
+    const info = await stat(source)
+    checkCurrentCaller()
+    if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error('提示音必须是 10 MiB 以内的音频文件')
     const field = NOTIFY_SOUND_FILE_FIELDS[kind]
     const previous = managedSoundPath(readSettingsFile()[field], kind)
     // 同名原件也使用不同 ID；保存失败保留旧配置和字节，播放缓存也不会返回旧音频。
@@ -128,8 +132,7 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
     const target = managedSoundPath(name, kind)
     if (target === undefined) throw new Error('仅支持 MP3、WAV、OGG、FLAC 和 M4A 提示音文件')
     mkdirSync(soundsDir(), { recursive: true })
-    copyFileSync(source, target, constants.COPYFILE_EXCL)
-    try { writeSettingsFile({ [field]: name }) }
+    try { await copyFile(source, target, constants.COPYFILE_EXCL); checkCurrentCaller(); if ((await stat(target)).size > 10 * 1024 * 1024) throw new Error('提示音文件超过 10 MiB'); checkCurrentCaller(); writeSettingsFile({ [field]: name }) }
     catch (error) { removeUnusedSound(target); throw error }
     removeUnusedSound(previous)
     return name
@@ -182,7 +185,6 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
 
   // cogent-sound:// 代理读（协议声明在 ready 前，handle 在 ready 后都合法）
   protocol.handle('cogent-sound', (request) => {
-    checkCurrentCaller()
     const file = resolveSoundPath(request.url)
     if (file === null) return new Response('forbidden', { status: 403 })
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return new Response('not found', { status: 404 })

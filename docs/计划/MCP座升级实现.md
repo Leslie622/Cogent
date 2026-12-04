@@ -23,7 +23,7 @@
 Cogent 阶段 4a 基于 pi `createMcpExtension` 跑通了最小闭环，但在对标 Claude Code、Cursor、Claude Desktop 以及参考仓（`pi`、`zcode`、`deepseek-harness`）时存在明显架构瓶颈：
 
 1. **连接与会话强耦合**：每个 pi 会话独立建连，开 5 个会话会起 5 套重复的 `npx` 子进程；设置页无连接状态/工具数/stderr 诊断；配置改动或 OAuth 登录后必须新建会话才生效；且 pi `AgentSession.dispose()` 不触发 `session_shutdown`，导致 `stdio` 子进程泄漏至 Host 退出。
-2. **远程 OAuth 2.1 缺失**：Sentry、Linear、Notion、Figma、GitHub 等主流远程 MCP 均依赖 OAuth 2.1（PKCE + DCR/CIMD），目前 `McpServerDef`（[types.ts:879](../../src/protocol/types.ts#L879)）与 `McpConfigStore`（[mcp-config.ts:95-112](../../src/host/runtime/mcp-config.ts#L95-L112)）未保留 `oauth` 字段，无登录流与安全托管。
+2. **远程 OAuth 2.1 缺失**：Sentry、Linear、Notion、Figma、GitHub 等主流远程 MCP 均依赖 OAuth 2.1（PKCE + DCR/CIMD），目前 `McpServerDef`（[types.ts:879](../../src/protocol/types.ts#L879)）与 `McpConfigStore`（[mcp-config.ts:95-112](../../src/host/runtime/mcp/config.ts#L95-L112)）未保留 `oauth` 字段，无登录流与安全托管。
 3. **上下文爆炸与默认暴露陷阱**：目前仅实际启用 `direct`，未装配 pi 内置 `createToolSearchExtension()`；导入外部 `mcpServers` JSON 未写 `exposure` 时默认落 `codemode`，导致未装 `codemode` 的 Cogent 中工具静默不可达。
 4. **配置丢字段与环境隔离**：编辑保存丢弃 `oauth` / `toolExposure` / 未知扩展字段；不支持 `${ENV_VAR}` / `${workspaceFolder}`；`stdio` 子进程未隔离宿主模型 API Key。
 5. **审批一刀切 & 项目协作受限**：[tool-meta.ts:113-116](../../src/host/runtime/tool-meta.ts#L113-L116) 将全部 `mcp__*` 投影为 `exec` 档，只读查询工具也反复弹审批；项目级无法定义 `.mcp.json` 新 server。
@@ -88,7 +88,7 @@ Host 引擎进程 (src/host/)
 
 ### 4.1 配置模型、无损往返、变量替换与多生态导入
 
-#### 4.1.1 协议与存储模型（`src/protocol/types.ts` + `src/host/runtime/mcp-config.ts`）
+#### 4.1.1 协议与存储模型（`src/protocol/types.ts` + `src/host/runtime/mcp/config.ts`）
 扩展 `McpServerDef` 与 `McpServerSummary`（向后兼容，新增字段全部可选）：
 
 ```ts
@@ -140,7 +140,7 @@ export type McpServerDef = { name: string } & (
 - **无损写盘**：`McpConfigStore.sync` / `defToRaw` 保留 `oauth`、`toolExposure`、`cwd`、`timeout`、`sanitizeHostEnv` 以及 `extraFields`；`type: 'sse'` 显式写出 `"type": "sse"`（不走 pi-mcp 拒绝 sse 的旧校验分支，对 `sse` 在 `mcp-config.ts` 补同构 URL/headers/oauth 校验）。
 
 #### 4.1.2 受控变量替换与密钥安全
-新建 `src/host/runtime/mcp-env.ts`，沿用 [template-vars.ts](../../src/host/runtime/template-vars.ts) 的单遍替换与敏感 sink 边界，实现 MCP 配置专用语法。共享正文解析器保持既有语义，不向技能正文开放宿主环境：
+新建 `src/host/runtime/mcp/env.ts`，沿用 [template-vars.ts](../../src/host/runtime/template-vars.ts) 的单遍替换与敏感 sink 边界，实现 MCP 配置专用语法。共享正文解析器保持既有语义，不向技能正文开放宿主环境：
 - **支持占位符**（仅在建立传输连接瞬间解析，绝不回写磁盘、绝不进日志/Prompt/UI 状态回包）：
   - `${ENV_VAR}` 或 `${env:ENV_VAR}`：读取宿主 `process.env[ENV_VAR]`（支持 `${VAR:-default}` 默认值语法）；
   - `${COGENT_PROJECT_DIR}` / `${workspaceFolder}`：当前作用域项目主根；
@@ -149,7 +149,7 @@ export type McpServerDef = { name: string } & (
 - **解析目标字段**：stdio 的 `command` / `args[]` / `cwd` / `env[k]`；http/sse 的 `url` / `headers[k]` / `oauth.clientSecret`。
 - **stdio 宿主环境隔离**：当 `sanitizeHostEnv !== false` 时，构造子进程 `env` 前剔除宿主 `process.env` 中匹配 `/(API_KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|PRIVATE_KEY)$/i` 的键（用户在本 server `config.env` 中显式声明的键不受影响，正常注入）。
 
-#### 4.1.3 多生态配置导入（`src/renderer/src/features/settings/mcp-import.ts`）
+#### 4.1.3 多生态配置导入（`src/renderer/src/features/settings/mcp/mcp-import.ts`）
 扩展 `parseImport` 支持以下格式自动识别与归一化：
 1. 标准 `{ "mcpServers": { ... } }`（Claude Desktop / Claude Code / Cursor / Cogent）；
 2. VS Code 格式 `{ "servers": { ... } }`（支持 `type: "stdio" | "http" | "sse"`；合法变量名的 `${input:NAME}` 转成 `${env:NAME}` 并提示配置环境；不合法名称保留并提示手动替换）；
@@ -158,7 +158,7 @@ export type McpServerDef = { name: string } & (
 
 ---
 
-### 4.2 项目级 `.mcp.json` 定义与工作区信任门（`src/host/runtime/mcp-trust.ts`）
+### 4.2 项目级 `.mcp.json` 定义与工作区信任门（`src/host/runtime/mcp/trust.ts`）
 
 #### 4.2.1 发现与合并优先级
 给定项目主根 `cwd`，按递增优先级合并：
@@ -191,7 +191,7 @@ interface McpTrustRecord {
 
 ---
 
-### 4.3 Host 级 `McpRuntimeManager`（`src/host/runtime/mcp-runtime.ts`）
+### 4.3 Host 级 `McpRuntimeManager`（`src/host/runtime/mcp/runtime.ts`）
 
 #### 4.3.1 连接池模型与作用域键
 - **复用策略**：
@@ -211,7 +211,7 @@ interface McpTrustRecord {
 - **运行时快照**（`McpServerRuntimeStatus`）：
   `name`、`poolKey`、`state`、`latencyMs?`、`serverInfo?`（name/version）、`instructions?`、`protocolVersion?`、`tools: McpToolInfo[]`（含 `name`、`qualifiedName`、`description`、`inputSchema`、`annotations`、`effectiveExposure`）、`resourcesCount`、`promptsCount`、`error?`、`stderrTail?`（最近 4000 字符）、`updatedAt`。
 
-#### 4.3.2 传输层与 Legacy SSE 适配（`src/host/runtime/mcp-transports.ts`）
+#### 4.3.2 传输层与 Legacy SSE 适配（`src/host/runtime/mcp/transports.ts`）
 - `stdio`：直接复用 `@earendil-works/pi-mcp` 的 `StdioTransport`（`stderr: 'pipe'` 收集尾部日志至 `stderrTail` 并写入 `<COGENT_HOME>/pi/mcp.log`）。
 - `http`（Streamable HTTP）：直接复用 `@earendil-works/pi-mcp` 的 `StreamableHttpTransport`，注入 `McpAuthProvider`（OAuth）与已解析的 `headers`。
 - `sse`（Legacy SSE）：新建 `SseTransport implements McpTransport`（约 120 行，零新外部依赖，用 Node 22 内置 `fetch` + SSE 行解析）：
@@ -270,7 +270,7 @@ interface McpCredentialFile {
   - Host 侧 `McpOAuthCredentialStore` 在 token 刷新或登录完成后，通过 Host → Main 专用回调事件/请求 `mcp.oauth.persistState` 写回主进程 `safeStorage` 加密落盘（并发刷新锁仍复用 `McpRuntimeManager` 进程内串行队列）。
   - 私有 `mcp.secrets.sync` 保留内部名称，负载仅 `{ oauthStates }`；删除手动密钥 IPC 与写入事件。JSON、密文或系统安全存储读取失败时记 `startupError` 并提供空快照，不阻断握手、不覆盖旧文件；显式 OAuth 加密写入成功后才自愈。
 
-#### 4.5.2 OAuth 登录流（`src/host/runtime/mcp-oauth.ts`）
+#### 4.5.2 OAuth 登录流（`src/host/runtime/mcp/oauth.ts`）
 复用 `@earendil-works/pi-mcp/oauth`（`startMcpSignIn` / `listenForLoopbackSignIn` / `waitForLoopbackSignIn` / `completeMcpSignIn` / `createMcpAuthProvider`）：
 1. 用户在设置页点击某 `needs-auth` HTTP/SSE server 的「登录」→ 调 `mcp.oauth.login({ name, cwd? })`；
 2. Host 启动 loopback 回调服务器并生成 PKCE `authUrl`，经 `mcp.oauth.openUrl` 事件通知 Electron 主进程调用 `shell.openExternal(authUrl)`（同时返回 `authUrl` 给前端弹窗作为「若浏览器未打开可复制链接 / 手动粘贴回调 URL」兜底）；
@@ -282,7 +282,7 @@ interface McpCredentialFile {
 
 ### 4.6 Tool Annotations 审批分级与工具级治理
 
-在 [session.ts](../../src/host/runtime/session.ts) 的 `ApprovalBridge.decide` 中改造 `mcp__*` 审批逻辑：
+在 [session.ts](../../src/host/runtime/session/manager.ts) 的 `ApprovalBridge.decide` 中改造 `mcp__*` 审批逻辑：
 1. 查询 `const meta = this.mcpRuntime.getToolMeta(toolName)`，拿到 `{ serverName, originalToolName, annotations }`；
 2. **风险分级**：
    - **只读（`readOnlyHint === true && destructiveHint !== true`）**：映射为 `kind: 'read'`（在 `auto` / `autonomous` 档与 `plan` 模式自动放行；`ask` 档仍询问）；
@@ -305,7 +305,7 @@ interface McpCredentialFile {
 - 在输入区 `/` 命令列表（[commands.ts](../../src/renderer/src/features/home/composer/commands.ts)）动态并入 `/mcp:<server>:<prompt>`（展示 server 徽标与描述，若带必填 `arguments` 弹轻量参数表单或行内补全）；触发后调用 `prompts/get` 将返回的 `messages` 文本/图片内容展开送入对话。
 
 #### 4.7.3 MCP Elicitation（Form Mode & URL Mode）
-新建 `src/host/runtime/mcp-elicitation.ts`，沿用 [交互座](../模块/交互座.md) 的挂起-响应模式：
+新建 `src/host/runtime/mcp/elicitation.ts`，沿用 [交互座](../模块/交互座.md) 的挂起-响应模式：
 - 连接建连时在 `McpClient` 声明 `capabilities: { elicitation: { form: {}, url: {} } }`，并注册 `client.setRequestHandler('elicitation/create', handler)`；
 - 收到 server 发来的 `elicitation/create` 请求时：
   - Host 生成 `requestId`，关联当前活跃 `sessionId`（通过 `callTool` 执行上下文追踪）与 `AbortSignal`；
@@ -320,7 +320,7 @@ interface McpCredentialFile {
 
 ### 4.8 设置页 UI 重构与对话流美化
 
-1. **设置页「MCP 服务器」（[McpSection.tsx](../../src/renderer/src/features/settings/McpSection.tsx)）**：
+1. **设置页「MCP 服务器」（[McpSection.tsx](../../src/renderer/src/features/settings/mcp/McpSection.tsx)）**：
    - **实时状态流**：订阅 `mcp.statusChanged` 事件，卡片行展示实时状态点（绿=已连接 / 琥珀=需登录或待信任 / 蓝脉冲=连接中 / 红=失败 / 灰=已禁用）、工具数徽标（如 `12 工具`）、延迟与来源徽标（`用户` / `项目 .mcp.json` / `项目覆盖`）；
    - **行内操作**：按状态动态展示「登录（OAuth）」「信任」「重连」「启用开关」「编辑」「删除」；
    - **可展开详情抽屉 / 折叠面板**：点击卡片展开 3 个 Tab：
@@ -329,9 +329,9 @@ interface McpCredentialFile {
      - 「诊断与日志」：展示 `serverInfo`、协议版本、完整报错信息、`stdio stderr` 尾部日志、以及「复制诊断 / 重连」按钮；
    - **工作区待信任横幅**：项目作用域存在 `untrusted` 的 `.mcp.json` / `.cogent/mcp.json` 时，顶部醒目展示审阅卡片（列出来源文件、命令/URL、env 键名），支持一键「信任」或「拒绝」；
    - **状态作用域**：用户页只接收无 `cwd/projectId` 的广播；项目页只接收匹配当前 `projectId/cwd` 的广播；不按缺失 runtime 的同名服务器跨作用域匹配。
-   - **新增/编辑弹窗（[McpServerDialog.tsx](../../src/renderer/src/features/settings/McpServerDialog.tsx)）**：类型下拉补齐 `sse`；新增「高级选项」折叠区（`cwd`、`timeout`、`sanitizeHostEnv`、HTTP `oauth` 可选静态配置）；暴露档默认选中 `deferred` 并移去「未装载」文案；
+   - **新增/编辑弹窗（[McpServerDialog.tsx](../../src/renderer/src/features/settings/mcp/McpServerDialog.tsx)）**：类型下拉补齐 `sse`；新增「高级选项」折叠区（`cwd`、`timeout`、`sanitizeHostEnv`、HTTP `oauth` 可选静态配置）；暴露档默认选中 `deferred` 并移去「未装载」文案；
    - **体验精简**：不提供密钥管理弹窗或附件分析手动绑定入口；对应设置搜索项与组件删除。附件内置读取和既有后端绑定能力保持，尚未增加 PDF 页面渲染或原生音视频处理。
-2. **对话流工具卡美化（[tool-display.ts](../../src/renderer/src/components/ui/tool-display.ts) & `tool.tsx`）**：
+2. **对话流工具卡美化（[tool-display.ts](../../src/renderer/src/components/agent/tool-display.ts) & `tool.tsx`）**：
    - 新增 `tool_search` 类别词（`搜索工具`）与专属图标；
    - MCP 工具卡标题优化为：`MCP` 类别徽标 + `server` 标签 + 可读工具名 + 核心参数摘要（如 `github · create_issue`）；
    - 展开区美观渲染 `structuredContent` JSON 与 MCP 返回的内嵌图片缩略图/资源链接。
@@ -373,9 +373,9 @@ interface McpCredentialFile {
 ### Batch 1：配置无损升级、变量替换、工作区信任门与 OAuth 加密底座
 - **新建/修改文件**：
   - `src/protocol/types.ts`、`src/protocol/method-access.ts`、`src/renderer/src/env.d.ts`
-  - `src/host/runtime/mcp-config.ts`（支持 `sse`、`oauth`、`toolExposure`、`sanitizeHostEnv`、`extraFields`、默认 `deferred`、识别 `.mcp.json` + `.cogent/mcp.json`）
-  - `src/host/runtime/mcp-env.ts`（沿用 `template-vars.ts` 的上下文与安全边界，补齐 §4.1.2 MCP 专用语法与缺失变量校验 + stdio 敏感 env 清洗）
-  - `src/host/runtime/mcp-trust.ts`（`projectId + sha256` 持久化信任门）
+  - `src/host/runtime/mcp/config.ts`（支持 `sse`、`oauth`、`toolExposure`、`sanitizeHostEnv`、`extraFields`、默认 `deferred`、识别 `.mcp.json` + `.cogent/mcp.json`）
+  - `src/host/runtime/mcp/env.ts`（沿用 `template-vars.ts` 的上下文与安全边界，补齐 §4.1.2 MCP 专用语法与缺失变量校验 + stdio 敏感 env 清洗）
+  - `src/host/runtime/mcp/trust.ts`（`projectId + sha256` 持久化信任门）
   - `src/electron/main/credentials/mcp-store.ts`、`src/electron/main/ipc/mcp.ts`、`src/electron/preload/index.ts`
   - `src/host/host-main.ts`（新方法注册、入口校验与启动期 OAuth 状态注入）
 - **验收**：
@@ -383,18 +383,18 @@ interface McpCredentialFile {
 
 ### Batch 2：Host 级 `McpRuntimeManager`（连接池 + SSE + 确定性回收）与 pi 桥接 + `tool_search`
 - **新建/修改文件**：
-  - `src/host/runtime/mcp-transports.ts`（封装 `StdioTransport` + 进程组回收、`StreamableHttpTransport`、新增 `SseTransport`）
-  - `src/host/runtime/mcp-runtime.ts`（连接池、状态机、`stderrTail`、能力缓存、`tools/list_changed`、`mcp.probe`、`mcp.reconnect`、`mcp.statusChanged`）
+  - `src/host/runtime/mcp/transports.ts`（封装 `StdioTransport` + 进程组回收、`StreamableHttpTransport`、新增 `SseTransport`）
+  - `src/host/runtime/mcp/runtime.ts`（连接池、状态机、`stderrTail`、能力缓存、`tools/list_changed`、`mcp.probe`、`mcp.reconnect`、`mcp.statusChanged`）
   - `src/host/kernel/cogent-mcp-extension.ts`（替代 `createMcpExtension`，桥接工具/资源三件套、回合边界热同步、`mcp_servers` 提示段）
   - `src/host/kernel/pi-session-factory.ts`（装配 `createCogentMcpExtension` + `createToolSearchExtension()`）
   - `src/host/runtime/tool-meta.ts`（加入 `tool_search`）
-  - `src/host/runtime/session.ts`（接入 `McpRuntimeManager`、`Annotations` 审批分级与会话级细粒度放行、`read_attachment` 媒体委托改查 `runtime`）
+  - `src/host/runtime/session/manager.ts`（接入 `McpRuntimeManager`、`Annotations` 审批分级与会话级细粒度放行、`read_attachment` 媒体委托改查 `runtime`）
 - **验收**：
   - 单测 + 集成：`tests/host/runtime/mcp-runtime.test.ts`（连接池跨会话复用、子进程退出零残留、`tools/list_changed` 热刷新、SSE mock server 闭环）、`tests/integration/mcp.test.ts`（升级覆盖 `deferred` → `tool_search` 激活 → 调用闭环、`readOnlyHint` 审批分级、`destructiveHint` 高亮、热开关无需重开会话）。
 
 ### Batch 3：远程 MCP OAuth 2.1 完整认证流
 - **新建/修改文件**：
-  - `src/host/runtime/mcp-oauth.ts`（复用 `@earendil-works/pi-mcp/oauth`，对接内存状态 + `mcp.oauth.persistState` 写回 `safeStorage`）
+  - `src/host/runtime/mcp/oauth.ts`（复用 `@earendil-works/pi-mcp/oauth`，对接内存状态 + `mcp.oauth.persistState` 写回 `safeStorage`）
   - `src/electron/main/index.ts` & `src/electron/main/ipc/mcp.ts`（处理 `mcp.oauth.openUrl` 安全 URL 校验与 `shell.openExternal`、处理 `mcp.oauth.persistState` 加密落盘）
   - `src/host/host-main.ts`（注册 `mcp.oauth.login/completeManual/cancel/logout`）
 - **验收**：
@@ -402,7 +402,7 @@ interface McpCredentialFile {
 
 ### Batch 4：MCP 协议原语补齐（Resources `@`、Prompts `/`、Elicitation Form/URL）
 - **新建/修改文件**：
-  - `src/host/runtime/mcp-elicitation.ts`（`elicitation/create` 挂起队列、取消/超时保护、`mcp.elicitation.respond`）
+  - `src/host/runtime/mcp/elicitation.ts`（`elicitation/create` 挂起队列、取消/超时保护、`mcp.elicitation.respond`）
   - `src/host/host-main.ts`（注册 `mcp.resources.*`、`mcp.prompts.*`、`mcp.elicitation.respond`）
   - `src/renderer/src/features/home/composer/commands.ts`、`triggers.ts`、`CommandSuggestionPanel.tsx`（接入 MCP Prompts `/` 与 Resources `@`）
   - `src/renderer/src/features/home/ElicitationPanel.tsx` & `stores/chat/`（渲染 Form Mode 动态表单与 URL Mode 安全跳转确认面板）
@@ -411,9 +411,9 @@ interface McpCredentialFile {
 
 ### Batch 5：设置页 UI 全面升级、对话流美化、文档与验收收口
 - **新建/修改文件**：
-  - `src/renderer/src/features/settings/McpSection.tsx`（实时状态灯、工具/资源/诊断折叠面板、单工具开关、OAuth 登录/登出按钮、项目信任横幅、严格作用域匹配）
-  - `src/renderer/src/features/settings/McpServerDialog.tsx` & `mcp-import.ts`（`sse`、高级选项、表单内「测试连接」、多生态自动导入）
-  - `src/renderer/src/components/ui/tool-display.ts` & `tool.tsx`（`tool_search` 呈现、`[server] tool` 卡片与富内容展示）
+  - `src/renderer/src/features/settings/mcp/McpSection.tsx`（实时状态灯、工具/资源/诊断折叠面板、单工具开关、OAuth 登录/登出按钮、项目信任横幅、严格作用域匹配）
+  - `src/renderer/src/features/settings/mcp/McpServerDialog.tsx` & `mcp-import.ts`（`sse`、高级选项、表单内「测试连接」、多生态自动导入）
+  - `src/renderer/src/components/agent/tool-display.ts` & `tool.tsx`（`tool_search` 呈现、`[server] tool` 卡片与富内容展示）
   - 文档回写：`docs/模块/MCP座.md`、`docs/技术笔记/MCP座.md`、`docs/决定.md`（更新决定 27 演进注记）、新增 `docs/测试用例/MCP座.md`（真实 stdio/HTTP/OAuth MCP 手测册）、同步 `docs/架构地图/`（通过 `保真校验.test.ts`）。
 - **验收**：
   - 跑完整四关：`npm run lint && npm run typecheck && npm run build && npm test`；

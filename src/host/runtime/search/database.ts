@@ -23,6 +23,7 @@ export class SearchDatabase {
   private db: DatabaseSync
   private generation = 0
   private instance = randomUUID()
+  private batching = false
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
     this.db = new DatabaseSync(path)
@@ -32,7 +33,7 @@ export class SearchDatabase {
       if (app.application_id !== APPLICATION_ID && (app.application_id !== 0 || tables.length > 0)) throw new Error('搜索索引文件不属于 Cogent')
       const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number }
       if (version.user_version !== 0 && version.user_version !== 1 && version.user_version !== 2) throw new Error('搜索索引版本不兼容，请重建索引')
-      this.db.exec(`PRAGMA application_id=${APPLICATION_ID}; PRAGMA journal_mode=WAL;
+      this.db.exec(`PRAGMA application_id=${APPLICATION_ID}; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
         CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, summary TEXT NOT NULL, revision TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS documents(rowid INTEGER PRIMARY KEY, session_id TEXT NOT NULL, id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, folded TEXT NOT NULL, sources TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS documents_session ON documents(session_id);
@@ -50,6 +51,15 @@ export class SearchDatabase {
     } catch (error) { this.db.close(); throw error }
   }
   close(): void { this.db.close() }
+  /** 一次同步语料只有一个提交点；replace/remove在batch内复用事务。 */
+  batch(operation: () => void): void {
+    if (this.batching) { operation(); return }
+    const generation = this.generation
+    this.db.exec('BEGIN IMMEDIATE'); this.batching = true
+    try { operation(); this.db.exec('COMMIT') }
+    catch (error) { this.db.exec('ROLLBACK'); this.generation = generation; throw error }
+    finally { this.batching = false }
+  }
   revision(id: string): string | undefined {
     return (this.db.prepare('SELECT revision FROM sessions WHERE id=?').get(id) as { revision: string } | undefined)?.revision
   }
@@ -60,8 +70,7 @@ export class SearchDatabase {
     const before = this.db.prepare('SELECT summary,revision FROM sessions WHERE id=?').get(summary.id) as { summary: string; revision: string } | undefined
     const serialized = JSON.stringify(summary)
     if (before?.summary === serialized && before.revision === revision) return
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    this.batch(() => {
       if (documents !== undefined) {
         this.removeDocuments(summary.id)
         const insert = this.db.prepare('INSERT INTO documents(session_id,id,role,text,folded,sources) VALUES(?,?,?,?,?,?)')
@@ -75,16 +84,15 @@ export class SearchDatabase {
         }
       }
       this.db.prepare('INSERT INTO sessions VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET summary=excluded.summary,revision=excluded.revision').run(summary.id, serialized, revision)
-      this.db.exec('COMMIT'); this.generation++
-    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+      this.generation++
+    })
   }
   remove(id: string): void {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    this.batch(() => {
       this.removeDocuments(id)
       this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
-      this.db.exec('COMMIT'); this.generation++
-    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+      this.generation++
+    })
   }
   private removeDocuments(id: string): void {
     this.db.prepare('DELETE FROM shortgrams WHERE rowid IN (SELECT rowid FROM documents WHERE session_id=?)').run(id)
@@ -99,8 +107,14 @@ export class SearchDatabase {
     const identity = JSON.stringify({ query: query.query, projectId: query.projectId, includeArchived: query.includeArchived === true, sessionId: query.sessionId, limit, allowedSessionIds: allowedIds })
     let offset = 0
     if (query.cursor !== undefined) {
-      const cursor = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8')) as { identity?: unknown; generation?: unknown; offset?: unknown }
-      if (cursor.identity !== identity || cursor.generation !== `${this.instance}:${this.generation}` || !Number.isInteger(cursor.offset) || (cursor.offset as number) < 0) throw new Error('搜索结果已更新，请重新搜索')
+      let cursor: { identity?: unknown; generation?: unknown; offset?: unknown }
+      try {
+        if (query.cursor.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(query.cursor)) throw new Error('encoding')
+        const parsed: unknown = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8'))
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('shape')
+        cursor = parsed
+      } catch { throw new Error('搜索游标无效，请重新搜索') }
+      if (cursor.identity !== identity || cursor.generation !== `${this.instance}:${this.generation}` || !Number.isSafeInteger(cursor.offset) || (cursor.offset as number) < 0) throw new Error('搜索结果已更新，请重新搜索')
       offset = cursor.offset as number
     }
     const sessions = this.summaries().filter((session) => (allowed === undefined || allowed.has(session.id)) && (query.includeArchived || session.archivedAt === undefined) &&

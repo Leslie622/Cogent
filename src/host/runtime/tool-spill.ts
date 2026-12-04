@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
+import { artifactDirectory } from './artifact-retention'
 
 export const MCP_TOOL_SPILL_MAX_CHARS = 24_000
 export const MCP_TOOL_SPILL_HEAD_CHARS = 16_000
@@ -42,11 +43,11 @@ export interface SpillMcpResult {
 }
 
 /** JSON 结果的完整副本独立落盘，调用方以文件引用保留访问能力，避免树内重复大对象。 */
-export function spillMcpStructuredResult(toolName: string, value: unknown, hostRoot: string): { fullOutputPath: string } | undefined {
+export function spillMcpStructuredResult(toolName: string, value: unknown, hostRoot: string, sessionId?: string): { fullOutputPath: string } | undefined {
   if (value === undefined || !isMcpResultTool(toolName)) return undefined
   const text = JSON.stringify(value)
   if (text.length <= MCP_TOOL_SPILL_MAX_CHARS) return undefined
-  const spilled = spillMcpToolResult(toolName, [{ type: 'text', text }], hostRoot)
+  const spilled = spillMcpToolResult(toolName, [{ type: 'text', text }], hostRoot, { sessionId })
   return spilled?.artifactPath === undefined ? undefined : { fullOutputPath: spilled.artifactPath }
 }
 
@@ -58,7 +59,7 @@ export function spillMcpToolResult(
   toolName: string,
   content: (TextContent | ImageContent)[],
   hostRoot: string,
-  limits: { maxChars?: number; headChars?: number; tailChars?: number } = {}
+  limits: { maxChars?: number; headChars?: number; tailChars?: number; sessionId?: string } = {}
 ): SpillMcpResult | undefined {
   if (!isMcpResultTool(toolName)) return undefined
   const maxChars = limits.maxChars ?? MCP_TOOL_SPILL_MAX_CHARS
@@ -76,7 +77,7 @@ export function spillMcpToolResult(
 
   let artifactPath: string | undefined
   try {
-    const dir = join(hostRoot, 'tool-outputs', 'v1')
+    const dir = artifactDirectory(hostRoot, 'tool-output', limits.sessionId)
     mkdirSync(dir, { recursive: true })
     const file = join(dir, `${crypto.randomUUID()}.txt`)
     writeFileSync(file, fullText, 'utf-8')

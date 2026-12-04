@@ -60,15 +60,15 @@ export class WorkerDiffCalculator implements DiffCalculator {
 
   stat(before: Buffer | null, after: Buffer | null, timeoutMs: number, signal?: AbortSignal): Promise<DiffStatResult> {
     signal?.throwIfAborted()
+    if (this.pending.size >= 8) return Promise.reject(new Error('差异计算请求过多，请稍后重试'))
     const worker = this.getWorker()
     const id = randomUUID()
     return new Promise((resolve, reject) => {
       const abort = () => {
         const entry = this.pending.get(id)
         if (entry === undefined) return
-        this.pending.delete(id)
-        entry.cleanup()
-        reject(new Error('差异计算已取消', { cause: signal?.reason }))
+        this.failed(worker, new Error('差异计算已取消', { cause: signal?.reason }))
+        void worker.terminate()
       }
       const timer = setTimeout(() => {
         const entry = this.pending.get(id)
@@ -89,7 +89,8 @@ export class WorkerDiffCalculator implements DiffCalculator {
         }
       })
       signal?.addEventListener('abort', abort, { once: true })
-      worker.postMessage({ id, before, after, timeoutMs })
+      try { worker.postMessage({ id, before, after, timeoutMs }); if (signal?.aborted) abort() }
+      catch (error) { this.failed(worker, error instanceof Error ? error : new Error(String(error))); void worker.terminate() }
     })
   }
 

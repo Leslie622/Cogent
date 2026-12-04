@@ -36,10 +36,9 @@
       "debPackageName": "cogent",
       "version": "0.1.0",
       "description": "Cogent — 本地优先桌面 Agent 客户端",
-      "homepage": "https://cogent.example.com",
+      "homepage": "https://github.com/Leslie622/Cogent",
       "author": {
-        "name": "Cogent",
-        "email": "dev@cogent.example.com"
+        "name": "Cogent"
       },
       "iconDir": "packaging/icons/cogent",
       "storageDirName": ".cogent",
@@ -53,7 +52,7 @@
       "deb": {
         "section": "devel",
         "category": "Development",
-        "maintainer": "Cogent <dev@cogent.example.com>",
+        "maintainer": "Cogent",
         "depends": [
           "libgtk-3-0",
           "libnotify4",

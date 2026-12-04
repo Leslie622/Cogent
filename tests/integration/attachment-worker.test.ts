@@ -4,7 +4,7 @@ import { resolve, join } from 'node:path'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { Worker } from 'node:worker_threads'
-import { parseInWorker } from '../../src/host/runtime/read-attachment'
+import { parseInWorker } from '../../src/host/runtime/attachments/read-tool'
 
 const sample = (name: string) => resolve('tests/fixtures/附件兼容', name)
 const roots: string[] = []

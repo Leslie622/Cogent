@@ -164,7 +164,7 @@ describe('附件草稿', () => {
     await recovery
     await vi.runAllTimersAsync()
 
-    expect(draft(id)).toEqual({ ...EMPTY_DRAFT, loaded: true })
+    expect(draft(id)).toBeUndefined()
     expect(localStorage.getItem(journal)).toBeNull()
     expect(localStorage.getItem(`cogent.chat-draft.${sessionId}`)).toBeNull()
     expect(request.mock.calls.filter(([method]) => method === 'attachments.saveDraft')).toEqual([

@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StreamdownProps } from 'streamdown'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown } from '@/components/agent/markdown'
 
 vi.mock('streamdown', async (importOriginal) => {
   const original = await importOriginal<typeof import('streamdown')>()

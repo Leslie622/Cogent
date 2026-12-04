@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Options } from 'docx-preview'
-import DocxPreview from '@/features/home/files/visual/DocxSurface'
+import DocxPreview from '@/features/files/visual/DocxSurface'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { docxQueries, findDocxTree } from './docx-shadow'

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import JSZip from 'jszip'
-import DocxPreview from '@/features/home/files/visual/DocxSurface'
+import DocxPreview from '@/features/files/visual/DocxSurface'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { findDocxTree } from './docx-shadow'

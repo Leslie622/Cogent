@@ -77,7 +77,13 @@ export function knownFileLink(value: string, refs: readonly FileReference[]): st
   )
 }
 let fileLinksPluginSeq = 0
-export function fileLinksPlugin(refs: readonly FileReference[] = []) {
+type FileLinksRemark = () => (tree: unknown, file: { toString(): string }) => void
+let emptyPlugin: FileLinksRemark | undefined
+const plugins = new WeakMap<readonly FileReference[], FileLinksRemark>()
+export function fileLinksPlugin(refs: readonly FileReference[] = []): FileLinksRemark {
+  if (refs.length === 0 && emptyPlugin !== undefined) return emptyPlugin
+  const cached = plugins.get(refs)
+  if (cached !== undefined) return cached
   const plugin = () => (tree: unknown, file: { toString(): string }) => {
     const source = String(file)
     const definitions = fileTargetDefinitions(tree as MdNode, source)
@@ -122,5 +128,7 @@ export function fileLinksPlugin(refs: readonly FileReference[] = []) {
   }
   // Streamdown 以插件函数名缓存 processor；闭包词表不同就必须分开，与渐显插件同一身份规则。
   Object.defineProperty(plugin, 'name', { value: `cogentFileLinksRemark$${++fileLinksPluginSeq}` })
+  if (refs.length === 0) emptyPlugin = plugin
+  else plugins.set(refs, plugin)
   return plugin
 }

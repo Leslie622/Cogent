@@ -16,7 +16,7 @@ declare module 'react' {
 }
 
 export function EmbeddedDemo() {
-  // dev = vite public 的 /demo.html；打包 = out/renderer/demo.html（相对宿主 index.html）
+  // 仅开发服务器提供 demo.html；生产 IPC 和菜单不再打开未随包分发的调试页。
   const src = new URL('demo.html', window.location.href).toString()
   return (
     <div className="h-screen w-screen bg-background">

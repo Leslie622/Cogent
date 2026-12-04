@@ -1,6 +1,6 @@
 /** OAuth 状态只有在壳确认加密提交后才可见，取消和并发刷新不能挂死。 */
 import { describe, expect, it, vi } from 'vitest'
-import { McpSecretBridge, type McpOAuthPersistRequest } from '../../../src/host/runtime/mcp-secrets'
+import { McpSecretBridge, type McpOAuthPersistRequest } from '../../../src/host/runtime/mcp/secrets'
 
 describe('McpSecretBridge', () => {
   it('仅已保存Token算授权，注册元数据、别的服务器与已清空快照不算', () => {

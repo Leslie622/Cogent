@@ -6,11 +6,11 @@ import { resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { DocumentModel } from '../../src/shared/office-documents'
-import { listenLoopback, closeLoopback, testEngineNode } from './harness'
+import { listenLoopback, closeLoopback, testEngineNode } from './_support/harness'
 const handles = new Map<string, string>(), ids = [randomUUID(), randomUUID(), randomUUID()]
 const model: DocumentModel = { format: 'pdf', blocks: [{ anchor: 'page:1', kind: 'page', page: 1, text: 'Exact quoted words ⽇本' }, { anchor: 'page:2', kind: 'page', page: 2, text: 'Second PAGE' }], pages: [{ number: 1, width: 100, height: 100 }, { number: 2, width: 100, height: 100 }], sheets: [], warnings: [] }
 const bridge = createServer((req, res) => {
-  const url = new URL(req.url!, 'http://127.0.0.1'), id = req.headers['x-cogent-instance'], handle = url.searchParams.get('grant')
+  const url = new URL(req.url!, 'http://127.0.0.1'), id = req.headers['x-cogent-instance'], handle = req.headers['x-cogent-grant']
   if (typeof id !== 'string' || handles.get(id) !== handle) { res.writeHead(403); res.end(); return }
   res.setHeader('Content-Type', 'application/json')
   res.end(JSON.stringify(url.pathname === '/structure' ? model : { name: `${id}.pdf`, version: 'v1', count: 2, pages: [{ page: 1 }, { page: 2 }], warnings: [] }))

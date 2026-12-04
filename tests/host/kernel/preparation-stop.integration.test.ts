@@ -14,10 +14,10 @@ import type { ProtocolEvents } from '../../../src/protocol'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
 import { CredentialRegistry } from '../../../src/host/runtime/credentials'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
-import { SessionManager } from '../../../src/host/runtime/session'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { SessionManager } from '../../../src/host/runtime/session/manager'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { readPiTranscript } from '../../../src/host/kernel/pi-session-factory'
 
 const imageFixture = resolve('tests/fixtures/附件兼容/一像素.png')

@@ -1,6 +1,6 @@
 /** 端点模型列表发现（model-discovery）：OpenAI/Anthropic 解析、分页、鉴权与异常边界。 */
 import { describe, expect, it, vi } from 'vitest'
-import { discoverEndpointModels } from '../../../src/host/runtime/model-discovery'
+import { discoverEndpointModels } from '../../../src/host/runtime/models/discovery'
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {

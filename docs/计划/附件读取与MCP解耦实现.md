@@ -22,11 +22,11 @@
 
 | 现象 | 证据 |
 | --- | --- |
-| 纯文本模型收到图片时，三处提示都把它引向 `read_attachment` | `src/host/runtime/session.ts:1069`、`src/host/runtime/prompts/reminders.ts:61`、`src/host/runtime/prompts/tools.ts:45` |
+| 纯文本模型收到图片时，三处提示都把它引向 `read_attachment` | `src/host/runtime/session/manager.ts:1069`、`src/host/runtime/prompts/reminders.ts:61`、`src/host/runtime/prompts/tools.ts:45` |
 | 绑定入口已删，新用户的 `media.json` 为空，`read_attachment` 必然报“未配置可用的 image 分析服务” | 真实 Host 探针 `tmp/mcp-real/evidence/attachment-direct-call-*` |
 | 模型自己 `tool_search` 后带路径直接调识图工具是通的 | 同上 |
 | 工具目录不可见：pi 的 `tool_search` 不列出可搜索的工具，`mcp_servers` 段只有服务名和数量，模型靠猜关键词 | `node_modules/@earendil-works/pi-coding-agent/dist/extensions/tool-search/tool.js:236-239`、`src/host/kernel/cogent-mcp-extension.ts:126-130` |
-| 同一能力两条到达路径；绑定写死 server、tool、参数名，服务端 schema 一变就失效 | `src/host/runtime/read-attachment.ts:85-114` |
+| 同一能力两条到达路径；绑定写死 server、tool、参数名，服务端 schema 一变就失效 | `src/host/runtime/attachments/read-tool.ts:85-114` |
 | 压缩后的资产索引不带 `path`，早期附件没法交给需要路径的工具 | `src/host/runtime/compaction.ts:305,346-351` |
 
 ## 3. 同类做法
@@ -53,18 +53,18 @@ Claude Code、Copilot CLI、Cursor 闭源，只有文档依据；Trae 未查到�
 
 | 事实 | 出处 | 影响 |
 | --- | --- | --- |
-| 媒体委托与嵌套执行；`ctx.executeTool` 在 Host 仅此一处 | `src/host/runtime/read-attachment.ts:85-114`（`delegate`）、`:122-129`（选本地解析或委托） | 删除委托 |
+| 媒体委托与嵌套执行；`ctx.executeTool` 在 Host 仅此一处 | `src/host/runtime/attachments/read-tool.ts:85-114`（`delegate`）、`:122-129`（选本地解析或委托） | 删除委托 |
 | 参数 `question`、`visual`、`pages` 只为委托服务 | 同文件 `:17-24` | 收敛为 `id`、`cursor`、`sheet`、`range` |
 | 工具描述含路由句“图片、视频、扫描件……委托已配置的媒体 MCP” | `src/host/runtime/prompts/tools.ts:43-46` | 只声明能力与边界 |
-| 附件块头部和每项 `content` 指向 `read_attachment` | `src/host/runtime/prompts/reminders.ts:55-65`、`src/host/runtime/session.ts:1069` | 改为陈述发送状态 |
+| 附件块头部和每项 `content` 指向 `read_attachment` | `src/host/runtime/prompts/reminders.ts:55-65`、`src/host/runtime/session/manager.ts:1069` | 改为陈述发送状态 |
 | 压缩后的资产索引同样指向 `read_attachment`，且只摘了 `id`、`name`、`mime`、`size` | `src/host/runtime/compaction.ts:305,346-351,370` | 见 5.1 |
-| `AttachmentService.path` 在记录缺失时抛错 | `src/host/runtime/attachments.ts:66-69` | 补 `path` 时要容错 |
+| `AttachmentService.path` 在记录缺失时抛错 | `src/host/runtime/attachments/service.ts:66-69` | 补 `path` 时要容错 |
 | `mcp_servers` 段只列服务名、数量和描述首行；服务描述只取首行和长度，没有转义 | `src/host/kernel/cogent-mcp-extension.ts:119-132` | 见 5.2 |
 | pi 用 `<段名>…</段名>` 包每个系统提示段 | `node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js:117` | 外部文本进段前要转义 |
-| 技能清单已有三档降级和 XML 转义 | `src/host/runtime/skill-prompt.ts:24-31,72-109` | 5.2 复用同一形状 |
-| 图片解码失败的报错写着“切换到分析工具” | `src/host/runtime/session.ts:1063` | 改为中性表述 |
-| 扫描页警告写着“需要 document 分析工具” | `src/host/runtime/attachment-parser.ts:74-76` | 去掉指向 |
-| 绑定的校验、读写和两个 RPC | `src/host/runtime/attachment-config.ts:8-23,62-68,112-113`、`src/protocol/domains.ts:97-108,120-121`、`src/protocol/method-access.ts:107-108` | 见 5.4 与第 9 节 |
+| 技能清单已有三档降级和 XML 转义 | `src/host/runtime/skills/prompt.ts:24-31,72-109` | 5.2 复用同一形状 |
+| 图片解码失败的报错写着“切换到分析工具” | `src/host/runtime/session/manager.ts:1063` | 改为中性表述 |
+| 扫描页警告写着“需要 document 分析工具” | `src/host/runtime/attachments/parser.ts:74-76` | 去掉指向 |
+| 绑定的校验、读写和两个 RPC | `src/host/runtime/attachments/config.ts:8-23,62-68,112-113`、`src/protocol/domains.ts:97-108,120-121`、`src/protocol/method-access.ts:107-108` | 见 5.4 与第 9 节 |
 | 渲染层读绑定决定发送按钮文案 | `src/renderer/src/features/home/AttachmentCards.tsx:12-18`、`src/renderer/src/stores/attachments.ts:72,219`、`src/renderer/src/features/home/HomeChat.tsx:385-390` | 改按事实判断 |
 | 嵌套审批按 `parentToolCallId` 复用审批桥 | `src/host/runtime/hook-seat.ts:60-66`；集成用例 `tests/integration/mcp.test.ts:173-215` | 见 5.5 |
 
@@ -91,7 +91,7 @@ Claude Code、Copilot CLI、Cursor 闭源，只有文档依据；Trae 未查到�
 
 ### 5.2 工具目录可见
 
-`mcp_servers` 段按服务列出 deferred 工具，分三档降级，形状照搬技能清单（`src/host/runtime/skill-prompt.ts:72-109`）：
+`mcp_servers` 段按服务列出 deferred 工具，分三档降级，形状照搬技能清单（`src/host/runtime/skills/prompt.ts:72-109`）：
 
 | 档 | 条件 | 形式 |
 | --- | --- | --- |

@@ -21,7 +21,7 @@ import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import { useChatStore } from '@/stores/chat'
 import { useHomeStore } from '@/stores/home'
 import { useProjectStore } from '@/stores/project'
-import { CHROME_HOVER, NO_DRAG } from '@/features/shell/chrome'
+import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 
 /** 相对时间文案（信息卡「最近活动」行用）：刚刚 / N 分钟前 / N 小时前 /
     N 天前，更久落本地日期 —— 会话 updatedAt 随消息推进（chat store），

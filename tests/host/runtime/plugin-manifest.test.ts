@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   detectManifestFormat, parsePluginManifest, parseQualifiedSkillRef, pluginStorageKey,
   qualifiedSkillRef, safePluginId, stripMarketplaceSuffix, validatePluginName, isInsideDirectory
-} from '../../../src/host/runtime/plugin-manifest'
+} from '../../../src/host/runtime/plugins/manifest'
 
 const roots: string[] = []
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }) })

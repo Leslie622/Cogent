@@ -4,9 +4,9 @@ import type { Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
-import { pdfAssets } from './scripts/pdf-assets'
-import { previewLicenses } from './scripts/preview-licenses'
-import { rendererCsp } from './scripts/renderer-csp'
+import { pdfAssets } from './scripts/build/pdf-assets'
+import { previewLicenses } from './scripts/build/preview-licenses'
+import { rendererCsp } from './scripts/build/renderer-csp'
 
 /** 合并 SDK 后仍以原包定位资源，避免图片 worker、扩展别名和包元数据指向 out/。 */
 function preservePiModuleUrls(): Plugin {
@@ -93,7 +93,7 @@ export default defineConfig({
           mcp: resolve('src/host/mcp-server/main.ts'),
           'search-worker': resolve('src/host/runtime/search/worker.ts'),
           'archive-worker': resolve('src/host/runtime/archive/worker.ts'),
-          'attachment-worker': resolve('src/host/runtime/attachment-worker.ts'),
+          'attachment-worker': resolve('src/host/runtime/attachments/worker.ts'),
           'file-view-worker': resolve('src/host/runtime/file-views/scan-worker.ts'),
           'change-diff-worker': resolve('src/host/runtime/changes/diff-worker.ts'),
           'office-worker': resolve('src/host/runtime/office/worker-main.ts')

@@ -48,7 +48,7 @@ import {
   sse,
   sleep,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 let port: number
 const home = makeTempDir('cogent-compaction-home-')

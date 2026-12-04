@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_SKILL_BYTES, SkillStore } from '../../../src/host/runtime/skill-store'
-import { createSkillTool, skillToolDeclaration, summarizeSkillArgs } from '../../../src/host/runtime/skill-tool'
+import { MAX_SKILL_BYTES, SkillStore } from '../../../src/host/runtime/skills/store'
+import { createSkillTool, skillToolDeclaration, summarizeSkillArgs } from '../../../src/host/runtime/skills/tool'
 
 const dirs: string[] = []
 

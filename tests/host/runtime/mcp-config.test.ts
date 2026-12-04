@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
 
 const roots: string[] = []
 

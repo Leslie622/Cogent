@@ -209,7 +209,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     status: 'implemented',
     summary: '注入可信内嵌页面的最小桥接脚本，提供一次性票据兑换所需的宿主通信能力。',
     responsibilities: [
-      '只对白名单可信页面挂载，普通浏览器 webview 完全无此桥。',
+      '仅开发白名单页面挂载；按main分配的原生Session认领附加，普通浏览器 webview 完全无此桥。',
       '配合 guest SDK 兑换带文档主体的 token 后直连 HTTP/WS；仅访问 Host 登记的本主体 ask 会话。',
     ],
     boundary: '文档重载/崩溃/销毁撤销旧票据、token 与已有 WS；主体和会话归属不跨 Host 重启。',
@@ -409,7 +409,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     boundary: '逻辑当前内联在 protocol 与 host-main 的 handleFrame 中，并非独立进程。',
     sources: [
-      { path: 'src/protocol/types.ts', symbol: 'RpcRequest · RpcResponse · RpcEvent' },
+      { path: 'src/protocol/core.ts', symbol: 'RpcRequest · RpcResponse' },
       { path: 'src/host/host-main.ts', symbol: 'handleFrame · notify' },
     ],
     relatedFlows: ['flowAuth'],
@@ -484,7 +484,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     boundary: '同一 Host 进程内的业务域划分；点击可下钻服务详情或前往「数据与存储」查看落盘归属。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
       { path: 'src/host/runtime/project.ts', symbol: 'ProjectRegistry' },
       { path: 'src/host/runtime/credentials.ts', symbol: 'CredentialRegistry' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'SessionInspector' },
@@ -499,7 +499,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     summary: '管理会话创建、任务提交、运行取消、审批挂起与恢复摘要。',
     responsibilities: ['SessionManager 受理提交并实现 CogentKernel 合同，协调 pi 会话驱动与终止。'],
     boundary: 'Host 进程内核心服务职责。',
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'SessionManager · decideApproval' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · decideApproval' }],
     relatedFlows: ['flowApproval'],
   },
   'host.services.projects': {
@@ -551,8 +551,8 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '职责止于“管配置与产快照”；把快照装进 pi 工具与钩子管线属于 KernelRunner 的「执行能力」。',
     sources: [
       { path: 'src/host/runtime/business-config.ts', symbol: 'BusinessConfig' },
-      { path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore' },
+      { path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore' },
     ],
     relatedFlows: ['flowMcp', 'flowSkills'],
   },
@@ -647,8 +647,8 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '此节点表示会话装配面；连接池独立由Host持有，凭据由main加密保存，项目授权不随连接共享。',
     sources: [
       { path: 'src/host/kernel/cogent-mcp-extension.ts', symbol: 'createCogentMcpExtension' },
-      { path: 'src/host/runtime/mcp-runtime.ts', symbol: 'McpRuntimeManager' },
-      { path: 'src/host/runtime/mcp-trust.ts', symbol: 'McpTrustStore' },
+      { path: 'src/host/runtime/mcp/runtime.ts', symbol: 'McpRuntimeManager' },
+      { path: 'src/host/runtime/mcp/trust.ts', symbol: 'McpTrustStore' },
     ],
     relatedFlows: ['flowMcp'],
   },
@@ -664,10 +664,10 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     boundary: '正文变量替换强制非机密隔离（Token 不进 Prompt）；allowed-tools 仅静态无损保留与展示，审批统一走既有权限层。',
     sources: [
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · loadForExecution' },
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · loadForExecution' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
     relatedFlows: ['flowSkills'],
   },
@@ -721,7 +721,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     boundary: '自定义 Provider 端点与三种现有方言已实现；任意旧接口契约适配器待实现。',
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createAgentSession' },
     ],
     relatedFlows: ['flowModels'],
@@ -734,7 +734,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     summary: '外部大模型 HTTP 流式服务端点。',
     responsibilities: ['接收出站适配发出的请求并返回文本/思考/工具调用流式事件。'],
     boundary: '外部依赖服务，不计为 Cogent 已实现模块。',
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry' }],
   },
 
   // ———— 数据与存储视图 ————
@@ -790,8 +790,8 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/business-config.ts', symbol: 'BusinessConfig' },
       { path: 'src/host/runtime/approvals.ts', symbol: 'ApprovalRegistry' },
-      { path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore' },
+      { path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore' },
     ],
   },
   'storageRoot.sessions': {
@@ -836,7 +836,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       '目录只按 id + owner 复查，回合认领有单个原子提交点，不扩大工作区或写信任。',
     ],
     boundary: '用户文件名只作元数据保留，磁盘路径由随机 ID 与内容摘要决定，与交付产物分域。',
-    sources: [{ path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService' }, { path: 'src/host/runtime/directory-grants.ts', symbol: 'DirectoryGrants' }],
+    sources: [{ path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService' }, { path: 'src/host/runtime/attachments/directory-grants.ts', symbol: 'DirectoryGrants' }],
     relatedFlows: ['flowOutputs'],
   },
   'storageRoot.searchIndex': {
@@ -901,7 +901,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' },
       { path: 'src/host/runtime/prompts/system.ts', symbol: 'buildSystemPrompt' },
     ],
   },
@@ -936,7 +936,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       },
     ],
     sources: [
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' },
       { path: 'src/host/runtime/prompts/reminders.ts', symbol: 'formatAttachmentsBlock' },
     ],
   },
@@ -973,7 +973,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/prompts/system.ts', symbol: 'WORKSPACE_INSTRUCTION_FILES' },
       { path: 'src/host/runtime/prompts/sections.ts', symbol: 'buildDynamicSections' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
   },
   'flow.compaction.entering.toolOut': {
@@ -1042,7 +1042,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       },
     ],
     sources: [
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'piTriggerRatio' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
@@ -1140,7 +1140,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       },
     ],
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'compactSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'compactSession' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'adaptCompactionToWindow' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'buildCompactionInstructions' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'buildShadowSessionAssetsSection' },
@@ -1187,7 +1187,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '模型凭据缺失时安全回落 pi 默认摘要路径，绝不导致压缩失败。',
     sources: [
       { path: 'src/host/runtime/compaction.ts', symbol: 'buildCompactionInstructions' },
-      { path: 'src/host/runtime/session.ts', symbol: 'compactSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'compactSession' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession' },
     ],
   },
@@ -1343,7 +1343,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/prompts/system.ts', symbol: 'buildSystemPrompt' },
       { path: 'src/host/runtime/prompts/sections.ts', symbol: 'buildDynamicSections' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
   },
   'flow.compactionCode.spill': {
@@ -1360,7 +1360,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '内置工具继续走 pi 原生 2000 行 / 50KB 截断，此处不重复拦截。',
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession' },
     ],
   },
@@ -1377,7 +1377,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
     boundary: 'convertToLlmMessages 仅用于估算口径，真实出站走 pi SDK 投影。',
     sources: [
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'piTriggerRatio' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
@@ -1430,7 +1430,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '不自建压缩引擎，完全保留 pi 的 <conversation> 序列化、split-turn 与文件追踪。',
     sources: [
       { path: 'src/host/runtime/compaction.ts', symbol: 'buildCompactionInstructions' },
-      { path: 'src/host/runtime/session.ts', symbol: 'compactSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'compactSession' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession' },
     ],
   },
@@ -1668,8 +1668,8 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     ],
     sources: [
       { path: 'src/host/host-main.ts', symbol: 'handlers · notify' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
-      { path: 'src/protocol/types.ts', symbol: 'RpcRequest · RpcEvent' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
+      { path: 'src/protocol/core.ts', symbol: 'RpcRequest' },
     ],
   },
   'host.services>host.runtime': {
@@ -1682,7 +1682,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     ],
     sources: [
       { path: 'src/host/kernel/contract.ts', symbol: 'CogentKernel · KernelNotifier' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
     ],
   },
   'host.services.sessions>host.runtime': {
@@ -1691,7 +1691,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: 'SessionManager 将入站 agent.submit 转为内核提示调用，透传 AbortSignal 与审批裁决回调，并把内核产出的消息与工具状态转换为会话投影。',
     rules: ['会话停止时通过 AbortSignal 同步挂起中的审批与正在执行的请求。'],
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
       { path: 'src/host/kernel/contract.ts', symbol: 'CogentKernel' },
     ],
   },
@@ -1704,9 +1704,9 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       'MCP配置、连接和工具目录变化无需新建会话；已失效工具在执行前再次拒绝。',
     ],
     sources: [
-      { path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore' },
-      { path: 'src/host/runtime/mcp-runtime.ts', symbol: 'McpRuntimeManager' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore' },
+      { path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore' },
+      { path: 'src/host/runtime/mcp/runtime.ts', symbol: 'McpRuntimeManager' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createAgentSession' },
     ],
   },
@@ -1726,7 +1726,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: 'PiSdkKernel 将上下文消息与工具声明交给 pi ModelRuntime；适配器结合 CustomProviderRegistry 覆写地址与 CredentialRegistry 密钥向远端发起请求并接收流事件。',
     rules: ['同名跨厂商模型严格走 (provider, modelId) 双键路由。'],
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry' },
       { path: 'src/host/runtime/credentials.ts', symbol: 'CredentialRegistry' },
     ],
   },
@@ -1735,7 +1735,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     kind: 'HTTP/SSE 出站请求与流式响应',
     contract: '按 OpenAI Completions / OpenAI Responses / Anthropic Messages 三种方言发起 HTTPS 流式请求，逐块还原文本、思考内容与工具调用参数。',
     rules: ['网络超时、鉴权 401 与提前中断流一律转为显式错误，绝不静默伪造成功。'],
-    sources: [{ path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' }],
+    sources: [{ path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' }],
   },
 
   // ———— 桌面壳内部与存储归属边界 ————
@@ -1854,7 +1854,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     kind: 'AttachmentService 内容去重落盘',
     contract: '对象按 SHA256 + 扩展名存放在 objects/，引用登记在 records/*.json；只有所有会话/草稿释放后才删底层字节。',
     rules: ['禁止将不可信用户文件名拼接为真实落盘路径。'],
-    sources: [{ path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService' }],
+    sources: [{ path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService' }],
   },
   'host.services>storageRoot.searchIndex': {
     title: 'Host 服务层 → 派生搜索索引',
@@ -1888,7 +1888,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     rules: ['落盘临时路径仅限模型内部 read 分页取回，绝不暴露给用户。'],
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
     ],
   },
   'flow.compaction.check>flow.compaction.pass': {
@@ -1917,7 +1917,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: '跳过轻度瘦身直接进入深度摘要压缩，先按当前模型窗口大小收敛预留量并划定保留切点。',
     rules: ['溢出恢复同一回合最多自动压缩重试一次，避免死循环扣费。'],
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'compactSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'compactSession' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'adaptCompactionToWindow' },
     ],
   },
@@ -1975,7 +1975,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     rules: ['保留式存储确保用户随时可上滑核查压缩前完整记录。'],
     sources: [
       { path: 'src/host/kernel/transcript.ts', symbol: 'readSessionBranch' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
     ],
   },
   'flow.compaction.store>flow.compaction.outputs.toModel': {
@@ -2007,7 +2007,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     rules: ['惰性会话未装配 pi 时通过 renderPromptWithSections 同口径回落估算。'],
     sources: [
       { path: 'src/host/runtime/prompts/sections.ts', symbol: 'renderPromptWithSections' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
     ],
   },
   'flow.compactionCode.spill>flow.compactionCode.meter': {
@@ -2017,7 +2017,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     rules: ['MCP 工具 schema 随 pi.agent.state.tools 一起计入 mcpTools 细分项。'],
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
     ],
   },
   'flow.compactionCode.meter>flow.compactionCode.l1': {
@@ -2076,7 +2076,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: 'pi 将 summary、firstKeptEntryId、tokensBefore 与 usage 持久化为 compaction 条目，原历史行完整保留。',
     rules: ['同步通过 compaction_end 转译广播给前端。'],
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
       { path: 'src/host/kernel/transcript.ts', symbol: 'readSessionBranch' },
     ],
   },
@@ -2135,7 +2135,7 @@ const baseOverview: ModuleDetail = {
   sources: [
     { path: 'docs/架构.md', symbol: '进程与依赖边界' },
     { path: 'docs/模块/索引.md', symbol: '按任务追链' },
-    { path: 'docs/计划/架构地图重构方案.md', symbol: '架构与视图体系设计' },
+    { path: 'docs/技术笔记/架构地图.md', symbol: '为什么保留 LikeC4 管模型、改用自研网格布局' },
   ],
 }
 
@@ -2238,7 +2238,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'createCogentHooks' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'planStaleToolResultPrunes' },
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
     ],
   },
 }

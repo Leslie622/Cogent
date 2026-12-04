@@ -236,7 +236,7 @@ export const promptsModules: Record<string, ModuleDetail> = {
     boundary: '真机不同模型家族的零泄露遵循率需按实测清单另行核验。',
     sources: [
       { path: 'src/host/runtime/compaction.ts', symbol: 'convertToLlmMessages' },
-      { path: 'src/host/runtime/session.ts', symbol: 'attachInspector' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'attachInspector' },
     ],
   },
   'flow.prompts.auxiliary': {
@@ -257,7 +257,7 @@ export const promptsModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/prompts/index.ts', symbol: 'PROMPT_INVENTORY' },
       { path: 'src/host/kernel/session-title.ts', symbol: 'TITLE_SYSTEM_PROMPT · generateSessionTitle' },
-      { path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' },
+      { path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' },
     ],
   },
 
@@ -284,7 +284,7 @@ export const promptsModules: Record<string, ModuleDetail> = {
     boundary: '与 renderPromptWithSections 同口径供 5 维上下文估算。',
     sources: [
       { path: 'src/host/runtime/prompts/sections.ts', symbol: 'buildDynamicSections · DYNAMIC_SECTION_ORDER · renderPromptWithSections' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
   },
   'flow.promptsCode.diff': {
@@ -384,8 +384,8 @@ export const promptsModules: Record<string, ModuleDetail> = {
     responsibilities: ['主对话与辅助调用共享同一底层模型运行时。'],
     boundary: '附件超限在入网前拦截。',
     sources: [
-      { path: 'src/host/runtime/attachment-request-limits.ts', symbol: 'assertAttachmentRequest' },
-      { path: 'src/host/runtime/session.ts', symbol: 'attachInspector' },
+      { path: 'src/host/runtime/attachments/request-limits.ts', symbol: 'assertAttachmentRequest' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'attachInspector' },
     ],
   },
   'flow.promptsCode.auxiliary': {
@@ -400,7 +400,7 @@ export const promptsModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/prompts/index.ts', symbol: 'PROMPT_INVENTORY' },
       { path: 'src/host/kernel/session-title.ts', symbol: 'TITLE_SYSTEM_PROMPT · generateSessionTitle' },
-      { path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' },
+      { path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' },
     ],
   },
 }
@@ -533,7 +533,7 @@ export const promptsEdges: Record<string, EdgeDetail> = {
     kind: '折叠出站',
     contract: '出站前核查附件限额、落原始载荷观测并发往远端。',
     rules: ['保全前缀缓存命中序。'],
-    sources: [{ path: 'src/host/runtime/attachment-request-limits.ts', symbol: 'assertAttachmentRequest' }],
+    sources: [{ path: 'src/host/runtime/attachments/request-limits.ts', symbol: 'assertAttachmentRequest' }],
   },
   'flow.promptsCode.auxiliary>flow.promptsCode.outbound': {
     title: 'PROMPT_INVENTORY → streamSimple',

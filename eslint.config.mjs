@@ -36,7 +36,7 @@ export default tseslint.config(
       'resources/**',
       'reference/**',
       'tests/run-tests.mjs',
-      'tests/integration/*.mjs'
+      'tests/integration/**/*.mjs'
     ]
   },
   ...tseslint.configs.recommendedTypeChecked,
@@ -62,15 +62,31 @@ export default tseslint.config(
     files: ['src/protocol/**/*.ts'],
     rules: {
       'no-restricted-syntax': ['error', {
-        selector: 'TSImportType[source.value=/^(?:electron(?:\\/|$)|@earendil-works\\/|.*(?:^|\\/)(?:shared|host|electron|renderer)(?:\\/|$))/]',
+        selector: 'TSImportType[source.value!=/^\\.\\/[^/]+$/]',
         message: '协议内联 import() 类型同样受依赖边界约束，请从 protocol 领域契约导入。'
       }],
       'no-restricted-imports': ['error', {
         patterns: [
-          { group: ['electron', 'electron/*', '@earendil-works/*', '../shared', '../shared/*', '../host', '../host/*', '../electron', '../electron/*', '../renderer', '../renderer/*'], message: 'src/protocol 必须零运行时依赖且不得反向依赖 shared/host/electron/renderer。' }
+          { regex: '^(?!\\./[^/]+$)', message: 'src/protocol 只允许同目录协议模块相对导入。' }
         ]
       }]
     }
+  },
+  {
+    files: ['src/electron/main/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '^(?:(?:\\.\\./){2,}(?:host|renderer)(?:/|$)|(?:.*\\/)?src\\/(?:host|renderer)(?:/|$)|@\\/)', message: 'main 只消费 protocol/shared/node，禁止依赖独立 Host 或 renderer 实现；main/host 代理属于壳内。' }] }] }
+  },
+  {
+    files: ['src/node/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'electron/*', '**/electron/**', '**/host/**', '**/renderer/**'], message: 'node 公共实现不依赖 Electron、Host 或 renderer。' }] }] }
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/protocol/**'],
+    rules: { 'no-restricted-syntax': ['error', {
+      selector: ':matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, TSImportType)[source.value=/(^|\\/)protocol\\//]',
+      message: '协议消费者经 protocol 目录公开出口导入，禁止按域深导。'
+    }] }
   },
   {
     files: ['src/host/**/*.ts'],

@@ -42,6 +42,8 @@ export function ConsoleTimeline() {
 
   // 过滤 + 按 run 分组（组内条目必然连续 —— seq 单调、run 号只增）
   const groups = useMemo<RunGroup[]>(() => {
+    const allByRun = new Map<number, InspectEntrySummary[]>()
+    for (const entry of entries) { const group = allByRun.get(entry.run); if (group === undefined) allByRun.set(entry.run, [entry]); else group.push(entry) }
     const visible = entries.filter((e) => layers[KINDS[e.kind].layer])
     const result: RunGroup[] = []
     for (const entry of visible) {
@@ -49,7 +51,7 @@ export function ConsoleTimeline() {
       if (last !== undefined && last.run === entry.run) last.entries.push(entry)
       else result.push({
         run: entry.run, entries: [entry],
-        allEntries: entries.filter((e) => e.run === entry.run),
+        allEntries: allByRun.get(entry.run)!,
         running: entry.run === entries.at(-1)!.run && observedRunning === true,
       })
     }

@@ -1,3 +1,4 @@
+import { onEngineEvent } from '@/lib/engine-events'
 /**
  * 引擎事件订阅：App 挂载时接一次（bindEngineEvents），把事件流转译为
  * chat store 的会话桶更新 —— "事件 → 状态"的转译集中一处，组件只读状态
@@ -14,7 +15,7 @@ import { emptyBucket, invalidateHistories, messageDeltas, patchBucket, recordTur
 import { notifyEvent } from '@/lib/notify'
 import { useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
-import { invalidateProjectNavigators } from '@/features/workspace/file-navigator-owner'
+import { invalidateProjectNavigators } from '@/lib/files/navigator-owner'
 import type { ChatMessage } from '@/env.d'
 import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime, ToolItem } from './types'
 
@@ -265,13 +266,14 @@ export function bindEngineEvents(): () => void {
         const { sessionId, entries } = event.params
         if (entries.length === 0) return
         const timestamp = Date.now()
+        const markerId = crypto.randomUUID()
         useChatStore.setState((state) =>
           patchBucket(state, sessionId, (bucket) => ({
             ...bucket,
             runtime: { ...bucket.runtime, pruned: entries },
             messages: [
               ...bucket.messages,
-              { id: `compaction-pruned-${timestamp}`, type: 'pruned', entries, timestamp }
+              { id: `compaction-pruned-${markerId}`, type: 'pruned', entries, timestamp }
             ]
           }))
         )
@@ -301,6 +303,7 @@ export function bindEngineEvents(): () => void {
           }
         })
         if (error !== undefined || summarizedUntil === undefined) return // 失败路：自动已降级继续、手动走方法错误帧
+        const markerId = crypto.randomUUID()
         useChatStore.setState((state) => {
           const bucket = state.bySession[sessionId]
           if (bucket === undefined) return state
@@ -344,7 +347,7 @@ export function bindEngineEvents(): () => void {
           const bar: ChatMessage = {
             // 唯一 id：保留式下多次压缩多条折叠条并存（历史回查投影用 c-N
             // 位置 id，两路径不撞）
-            id: `compaction-bar-${timestamp}`,
+            id: `compaction-bar-${markerId}`,
             role: 'compaction',
             compactionInRun: bucket.runtime.running,
             content: summary ?? '',
@@ -356,7 +359,7 @@ export function bindEngineEvents(): () => void {
           const head: MessageItem[] = [bar]
           if (pruned !== null && pruned.length > 0) {
             head.push({
-              id: `compaction-pruned-${timestamp}`,
+              id: `compaction-pruned-${markerId}`,
               type: 'pruned',
               entries: pruned,
               timestamp
@@ -531,7 +534,7 @@ export function bindEngineEvents(): () => void {
     }
   }
   setHistoryReplay(event => consume(event, true))
-  const unsubscribe = window.cogent.onEngineEvent(event => { rememberDuringHistory(event); consume(event) })
+  const unsubscribe = onEngineEvent(event => { rememberDuringHistory(event); consume(event) })
   return () => {
     unsubscribe()
     messageDeltas.flushAll()

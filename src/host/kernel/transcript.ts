@@ -2,7 +2,7 @@
 import { join, resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { SessionManager as PiSessionManager, parseSessionEntries, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { SessionManager as PiSessionManager, type SessionEntry, type FileEntry } from '@earendil-works/pi-coding-agent'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
@@ -25,12 +25,7 @@ function validateSearchMessage(value: unknown): void {
 /** 完整行损坏直接报错；末尾并发追加中的半行交给下次稳定读取，不冒充完整转录。 */
 export function readSessionBranch(file: string, cwd: string, expectedId?: string): SessionEntry[] {
   const text = readFileSync(file, 'utf8')
-  const lines = text.split('\n')
-  for (const line of lines) {
-    if (line.trim() === '') continue
-    JSON.parse(line)
-  }
-  const entries = parseSessionEntries(text)
+  const entries = text.split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as FileEntry)
   const header = entries[0]
   if (entries.length === 0 || header.type !== 'session' || (header.version !== undefined && ![1, 2, 3].includes(header.version))) throw new Error('会话转录头或版本损坏')
   if (typeof header.id !== 'string' || (expectedId !== undefined && header.id !== expectedId)) throw new Error('转录会话身份损坏')

@@ -1,7 +1,7 @@
 /** SkillSection 行内警告/错误提示与不可用技能默认禁用的渲染行为。 */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SkillSection } from '@/features/settings/SkillSection'
+import { SkillSection } from '@/features/settings/skills/SkillSection'
 import { useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import type { SkillSummary } from '@/env.d'
@@ -135,5 +135,7 @@ it('不展示配置诊断区块；警告与错误行内展示，不可用技能�
   await waitFor(() => expect(revealSkillDir).toHaveBeenCalledWith({ scope: 'user', name: 'test-broken' }))
 
   fireEvent.click(screen.getByRole('button', { name: '删除 badyaml' }))
+  expect(request).not.toHaveBeenCalledWith('skills.delete', expect.anything())
+  fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith('skills.delete', { scope: 'user', name: 'badyaml' }))
 })

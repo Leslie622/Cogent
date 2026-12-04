@@ -6,7 +6,7 @@ import { strToU8, zipSync } from 'fflate'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createEngine, type OfficeNativeBackend } from '../../../src/host/runtime/office/engine'
 import { parseDocumentModel } from '../../../src/host/runtime/office/document-model'
-import { parseAttachment } from '../../../src/host/runtime/attachment-parser'
+import { parseAttachment } from '../../../src/host/runtime/attachments/parser'
 
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })

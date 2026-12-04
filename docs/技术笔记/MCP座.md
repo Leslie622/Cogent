@@ -22,6 +22,10 @@ McpConfigStore.resolve → McpTrustStore → McpRuntimeManager.ensureScope
 不含原工具调用 ID 的 `elicitation/create` 归属到正确会话。取消信号贯通 tools/call、
 resources/read、prompts/get；服务端能力刷新亦排队，避免刷新与交互抢占上下文。
 
+作用域在进入连接池时只投影 `cwd`、`projectId`。会话扩展的 options 虽然结构上满足
+McpScope，却还带 runtime、面板 owner 等对象，不能全量复制或随状态事件展开；定时器与
+循环引用既可能泄露实现，也会令 stdio JSON 序列化中断。回归同时覆盖首次发现与异步能力刷新。
+
 项目 override 同样参与执行授权。只有 enabled/exposure/toolExposure 不代表无害：它能启用
 用户禁用的服务，也能扩大模型可见工具。合并时每个仍贡献配置的项目文件分别查精确摘要信任，
 待审候选占住同名槽位但 trusted=false，不能回退全局后反而重新启用。两个项目共享同一物理连接前，

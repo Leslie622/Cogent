@@ -12,7 +12,7 @@ import type { ApprovalItem, MessageItem, PrunedItem, ToolItem } from '@/stores/c
 
 // ———— fixture 工厂 ————
 
-const call = (callId: string, name = 'read'): ToolCallRecord => ({
+const call = (callId: string, name: ToolCallRecord['kind'] = 'read'): ToolCallRecord => ({
   callId,
   name,
   kind: name,

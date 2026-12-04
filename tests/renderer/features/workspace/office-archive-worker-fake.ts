@@ -1,5 +1,5 @@
 /** 真实消息/transfer 形状，测试显式触发校验完成或迟到消息。 */
-import { validateOfficeArchive, type OfficeArchiveReply, type OfficeArchiveRequest } from '@/features/home/files/visual/office-archive-profile'
+import { validateOfficeArchive, type OfficeArchiveReply, type OfficeArchiveRequest } from '@/features/files/visual/office-archive-profile'
 
 export class ArchiveWorkerFake extends EventTarget {
   static instances: ArchiveWorkerFake[] = []

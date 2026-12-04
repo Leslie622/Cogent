@@ -1,8 +1,8 @@
 /** 真 Streamdown 默认插件管线：安全处理前后的目标不能丢失相对语义或 Windows 字符。 */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { Markdown } from '@/components/ui/markdown'
-import { FileLink, FileLinkContext, type FileLinkScope } from '@/features/home/files/FileLink'
+import { Markdown } from '@/components/agent/markdown'
+import { FileLink, FileLinkContext, type FileLinkScope } from '@/features/files/FileLink'
 import { decodeFileLink, encodeFileLink, knownFileLink } from '@/lib/file-links'
 import { useFilePreviewStore } from '@/stores/file-preview'
 const scope: FileLinkScope = { sessionId: 'session', turnId: 'turn', refs: [{ path: 'C:/work/src/app.ts' }] }
@@ -88,9 +88,13 @@ describe('正文文件链接真实渲染', () => {
   it('流式与终态均使用当前词表，渐显片段只放在一个标签容器内', () => {
     const current: FileLinkScope = { sessionId: 'stream-files', refs: [{ path: 'C:/work/流式测试.txt' }] }
     const content = '[测试.txt](./流式测试.txt:2:3) 和 `流式测试.txt:2:3`'
-    const view = render(<FileLinkContext.Provider value={current}><Markdown content={content} streaming /></FileLinkContext.Provider>)
+    const view = render(<FileLinkContext.Provider value={current}><Markdown content="[测](./流式测试.txt:2:3)" streaming /></FileLinkContext.Provider>)
+    const original = screen.getByRole('link', { name: '测' })
+    view.rerender(<FileLinkContext.Provider value={current}><Markdown content={content} streaming /></FileLinkContext.Provider>)
     const link = screen.getByRole('link', { name: '测试.txt' })
+    expect(link).toBe(original)
     expect(link.querySelectorAll('[data-reveal]').length).toBeGreaterThan(1)
+    expect(Array.from(link.querySelectorAll('[data-reveal]'), (part) => part.textContent).join('')).toBe('测试.txt')
     expect(link.querySelectorAll(':scope > [data-reveal]')).toHaveLength(0)
     expect(screen.getByRole('link', { name: '流式测试.txt:2:3' })).toBeInTheDocument()
     view.rerender(<FileLinkContext.Provider value={current}><Markdown content={content} /></FileLinkContext.Provider>)

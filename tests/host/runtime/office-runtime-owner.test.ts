@@ -1,11 +1,11 @@
 /** 使用真实子进程验证并发、超时与排空；避免只测队列内部实现。 */
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { OfficeRuntimeOwner } from '../../../src/host/runtime/office-runtime-owner'
+import { OfficeRuntimeOwner } from '../../../src/host/runtime/office/runtime-owner'
 const cleanup: Array<() => Promise<void>> = []
-afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose() })
+afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); vi.unstubAllEnvs() })
 function fixture(timeoutMs = 5000) {
   const root = mkdtempSync(join(tmpdir(), 'cogent-office-owner-'))
   const worker = join(root, 'worker.mjs')
@@ -15,6 +15,20 @@ function fixture(timeoutMs = 5000) {
   return Object.assign(owner, { input: (delay: number) => { const path = join(root, `${delay}.txt`); writeFileSync(path, 'fixture'); return { path } } })
 }
 describe('OfficeRuntimeOwner', () => {
+  it('真实worker只继承白名单环境且有堆上限，首个作业清理上代纯临时快照', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-office-env-')), worker = join(root, 'worker.mjs')
+    const stale = join(root, 'tmp/office-inputs/11111111-1111-1111-1111-111111111111')
+    mkdirSync(stale, { recursive: true }); writeFileSync(join(stale, 'old.txt'), '旧临时文件')
+    writeFileSync(worker, `import {createInterface} from 'node:readline';createInterface({input:process.stdin}).on('line',line=>{const frame=JSON.parse(line);process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{args:process.execArgv,secret:process.env.COGENT_TEST_SECRET,path:process.env.PATH??process.env.Path}})+'\\n')})`)
+    vi.stubEnv('COGENT_TEST_SECRET', 'private-sentinel')
+    const owner = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker })
+    cleanup.push(async () => { await owner.dispose(); rmSync(root, { recursive: true, force: true }) })
+    const result = await owner.capabilities()
+    expect(result).toMatchObject({ args: ['--max-old-space-size=512'] })
+    expect(result).not.toHaveProperty('secret')
+    expect(existsSync(stale)).toBe(false)
+    expect(readdirSync(join(root, 'tmp/office-inputs'))).toEqual([])
+  })
   it('预先取消和队列中取消都会结束 Promise，槽位在进程退出后释放', async () => {
     const owner = fixture()
     const controller = new AbortController(); controller.abort()

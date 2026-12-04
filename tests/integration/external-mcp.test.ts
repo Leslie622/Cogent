@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { closeLoopback, check, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine, testEngineNode } from './harness'
+import { closeLoopback, check, chunk, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine, testEngineNode } from './_support/harness'
 
 let httpPort: number
 const home = makeTempDir('cogent-ext-mcp-home-')

@@ -1,9 +1,9 @@
 /** 来源分组、同名身份、插件组件只读与用户 MCP 保存边界的行为回归。 */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { PluginsSection } from '@/features/settings/PluginsSection'
-import { McpSection } from '@/features/settings/McpSection'
-import { SkillSection } from '@/features/settings/SkillSection'
+import { PluginsSection } from '@/features/settings/plugins/PluginsSection'
+import { McpSection } from '@/features/settings/mcp/McpSection'
+import { SkillSection } from '@/features/settings/skills/SkillSection'
 import { useChatStore } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import { useSettingsStore } from '@/stores/settings'
@@ -180,6 +180,8 @@ it.each(['编辑', '删除', '导入'] as const)('用户 MCP %s只保存直接�
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('mcp.sync', { servers: [expect.objectContaining({ name: direct.name, command: 'node-updated', extraFields: { vendor: true } })] }))
   } else if (action === '删除') {
+    expect(request).not.toHaveBeenCalledWith('mcp.sync', expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('mcp.sync', { servers: [] }))
   } else {
     const dialog = await screen.findByRole('dialog', { name: '导入 MCP 服务器' })

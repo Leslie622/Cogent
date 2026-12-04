@@ -27,6 +27,6 @@
 
 本轮改动列表通过 `ChangeKindBadge` 消费文字版 SVG，按应用主题切换深浅素材，并保留完整中文 Tooltip 和无障碍名称。组件使用 44 × 20 的占位及 48 × 28 的居中背景，裁掉画布透明留白，底板保持原尺寸 43 × 20，不撑高文件行。图形版保留在素材库供紧凑场景复用。
 
-在仓库根运行 `node scripts/generate-change-badges.mjs`，会重新生成 28 个 SVG、配色元数据和预览。唯一生成源为 [generate-change-badges.mjs](../../../scripts/generate-change-badges.mjs)，修改造型、文字或配色时先修改它，再重新生成；不要手改生成文件。README 独立维护。
+在仓库根运行 `node scripts/maint/generate-change-badges.mjs`，会重新生成 28 个 SVG、配色元数据和预览。唯一生成源为 [generate-change-badges.mjs](../../../scripts/maint/generate-change-badges.mjs)，修改造型、文字或配色时先修改它，再重新生成；不要手改生成文件。README 独立维护。
 
 这套徽章由本项目设计会话制作，未引入第三方徽章素材。仓库保留可直接使用的 SVG 与生成源，不另存重复 ZIP 或聊天临时路径。

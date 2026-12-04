@@ -1,0 +1,180 @@
+/* ── 流式正文逐词浮现（stream-reveal.ts 的消费层，docs/技术笔记/流式呈现动效.md）──
+   用 transition + @starting-style，不用 @keyframes：单元在下一帧就从 new 变
+   settled，keyframes 选择器失配动画即被移除、只播一帧；transition 只要
+   transition-property 仍含 opacity 就会跑完，@starting-style 只作用于首次
+   挂载、已挂载元素上的 new 不会重播（zcode 关键教训）。时长固定 300ms
+   ease-out：能不能看出淡入只取决于单字有几帧处在渐变，急起曲线首帧即 69%
+   不透明 = 直接出现；时长随吐字速度缩放会把每字压到 2-3 帧渐变 = 无动画
+   —— 速度只影响 stream-reveal 排的起跳延迟。
+   刻意不加 will-change：每个单元一个 span，提层反而拖垮长消息。只动
+   opacity：文字首帧即占满最终位置，高度恒定，不触发 ResizeObserver（不撞
+   虚拟滚动测高与底部跟随）。 */
+:root {
+  --reveal-duration: 300ms;
+  --reveal-ease: ease-out;
+}
+/* 延迟只属于本单元，不让每次新字/settled 样式变化沿文本子树继承重算。 */
+@property --reveal-delay {
+  syntax: '<time>';
+  inherits: false;
+  initial-value: 0ms;
+}
+@property --reveal-marker-delay {
+  syntax: '<time>';
+  inherits: false;
+  initial-value: 0ms;
+}
+[data-reveal]:not([data-reveal-complete]) {
+  transition: opacity var(--reveal-duration) var(--reveal-ease) var(--reveal-delay, 0ms);
+}
+@starting-style {
+  [data-reveal='new']:not([data-reveal-complete]) {
+    opacity: 0;
+  }
+}
+/* 列表圆点 / 序号是 li::marker 伪元素，包不到 span；::marker 不支持 opacity
+   （只少数属性可用），所以过渡 color。延迟用单独的变量名：li 上的值不能被
+   里面 settled 的字继承。 */
+[data-reveal-marker]:not([data-reveal-complete])::marker {
+  transition: color var(--reveal-duration) var(--reveal-ease) var(--reveal-marker-delay, 0ms);
+}
+@starting-style {
+  [data-reveal-marker='new']:not([data-reveal-complete])::marker {
+    color: transparent;
+  }
+}
+/* 流式中的代码块/表格追加行：mount-only 淡入（docs/模块/消息呈现.md）。
+   行身份 = 行 span/tr（行索引 key + 增量高亮前缀稳定，合同钉在
+   md-line-transition.render.test.tsx）：旧行元素保留 → @starting-style
+   只认首次挂载、永不重播；新行是新挂载 → 淡入，相邻行自然叠成瀑布；
+   首挂整块（围栏刚打开/表格首行）= 所有行同帧起淡的整块入场。
+   与正文共用时长/曲线（同族渐变）。单元格与未闭合行内部的文字增长仍直出
+   （行身份 ≠ 字身份，zcode 同边界）。作用域标记 data-md-streaming 由
+   markdown.tsx 按流式渲染（含收尾暂留窗口）挂/摘，终态/历史零动画；
+   markdown.tsx 收尾等待的行选择器须与本处同步。只动 opacity：高度恒定，
+   不触发 ResizeObserver（不撞底部跟随）。 */
+[data-md-streaming='true'] [data-streamdown='code-block-body'] code > span,
+[data-md-streaming='true'] table tr {
+  transition: opacity var(--reveal-duration) var(--reveal-ease);
+}
+@starting-style {
+  [data-md-streaming='true'] [data-streamdown='code-block-body'] code > span,
+  [data-md-streaming='true'] table tr {
+    opacity: 0;
+  }
+}
+/* 动效降级：transition 归零的同时必须把起步态也放开 —— 只关 transition 的话
+   starting-style 的 opacity:0 会把新字永久钉在透明。 */
+@media (prefers-reduced-motion: reduce) {
+  /* 非 layer 规则覆盖 running 标题的高特异性 utility，不能只靠 motion 变体。 */
+  [data-status='running'] > [data-slot='trace-title'] {
+    animation: none;
+    background-image: none;
+    color: inherit;
+    will-change: auto;
+    transform: none;
+  }
+  [data-reveal],
+  [data-reveal-marker]::marker,
+  [data-md-streaming='true'] [data-streamdown='code-block-body'] code > span,
+  [data-md-streaming='true'] table tr {
+    transition: none;
+  }
+  @starting-style {
+    [data-reveal='new'] {
+      opacity: 1;
+    }
+    [data-reveal-marker='new']::marker {
+      color: inherit;
+    }
+    [data-md-streaming='true'] [data-streamdown='code-block-body'] code > span,
+    [data-md-streaming='true'] table tr {
+      opacity: 1;
+    }
+  }
+}
+
+/* ── bash 进度尾行的 indeterminate 扫光细条（tool.tsx ProgressTail）──
+   高光滑块在轨道内往复（zcode tool-call-progress-indeterminate 同款，
+   styles.css:1008-1020）：spinner 退场后运行中工具的"活着"信号 */
+@keyframes progress-sweep {
+  from {
+    left: -33%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.progress-sweep {
+  animation: progress-sweep 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-sweep {
+    animation: none;
+    left: 0;
+  }
+}
+
+/* ── 思考力度滑杆的渐变端点色（HomeChat 的 ThinkingSlider 使用）──
+   未注册的自定义属性不参与 transition：linear-gradient(90deg, var(--think-from),
+   var(--think-to)) 在档位切换时会整体跳色。注册为 <color> 后，在滑杆根元素上
+   transition 这两个变量，渐变便能逐帧插值地"变色"。inherits: true 让端点供
+   轨道底色（color-mix）等后代样式共用同一插值。 */
+@property --think-from {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #94a3b8;
+}
+@property --think-to {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #94a3b8;
+}
+
+/* ── 思考力度滑杆的动效（颜色"动态变幻"）──
+   光晕透明度注册为 <number> 才能被 @keyframes 逐帧插值（关键帧里引用
+   var(--think-glow-min/max)，由滑杆按档位注入，脉冲幅度随力度增减）。
+   think-pulse = 拇指光晕呼吸；血流粒子在 ThinkingSlider 里由 JS 挂载时
+   随机生成（WAAPI 驱动，不经过这里的 CSS）。 */
+@property --think-glow-alpha {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.3;
+}
+@keyframes think-pulse {
+  0%,
+  100% {
+    --think-glow-alpha: var(--think-glow-min);
+  }
+  50% {
+    --think-glow-alpha: var(--think-glow-max);
+  }
+}
+
+/* ── 思考力度滑杆的"血管"底色（ThinkingSlider 经 fillClassName 挂到填充条）──
+   血流粒子由 ThinkingSlider 挂载时 JS 随机生成（颗数/层序/相位/纵深/
+   粒径/亮度/tile 宽=速度全部独立随机 —— 亮细胞未必在上、暗细胞未必在
+   下），以内联 background-* 叠在本类之上并用 WAAPI 平移；off 档或卸载
+   时清空内联样式，回落到这条纯血管渐变。 */
+@layer components {
+  .think-cells {
+    background-image: linear-gradient(90deg, var(--think-from), var(--think-to));
+  }
+}
+
+/* ── 轻量浮层毛玻璃：由 html[data-popover-glass] 门控，不支持 backdrop-filter 时自动回落实色 bg-popover ── */
+@supports (backdrop-filter: blur(1px)) {
+  html[data-popover-glass] .popover-glass {
+    background-color: var(--popover-glass);
+    backdrop-filter: blur(var(--popover-glass-blur, 16px)) saturate(var(--popover-glass-saturate, 1.4));
+    /* 作用域内覆写项高亮与分隔线，使 hover 与分割线继续透光混色而不压出实色补丁 */
+    --accent: var(--popover-glass-hover);
+    --border: var(--popover-glass-border);
+  }
+  html[data-popover-glass] .popover-glass-sub {
+    background-color: var(--popover-glass-sub);
+    backdrop-filter: blur(var(--popover-glass-blur, 16px)) saturate(var(--popover-glass-saturate, 1.4));
+    --accent: var(--popover-glass-hover);
+    --border: var(--popover-glass-border);
+  }
+}

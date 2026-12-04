@@ -1,8 +1,23 @@
-/**
- * 协议包出口。外部实现方（包括将来的旧项目集成）只应 import 这个入口，
- * 不深入到具体文件 —— 保证内部文件可自由重组。
- */
-export * from './domains'
+/** 跨进程协议唯一公开入口；领域可自由重组，外部不得深层导入。 */
+export * from './core'
+export * from './session'
+export * from './models'
+export * from './interactions'
+export * from './credentials'
+export * from './projects'
+export * from './skills'
+export * from './inspect'
+export * from './auth'
+export * from './registry'
+export * from './config'
+export * from './search'
+export * from './attachments'
+export * from './files'
+export * from './outputs'
+export * from './changes'
+export * from './file-views'
+export * from './mcp'
+export * from './plugins'
+export * from './mcp-apps'
 export * from './method-access'
-export * from './types'
 export * from './external-mcp'

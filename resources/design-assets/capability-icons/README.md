@@ -13,4 +13,4 @@ Cogent 原创 SVG，48×48px 画布，13px 圆角浅底与渐变主体；设置�
 
 同一内置插件的 MCP、技能复用对应 SVG。按完整 `bundled:*` 安装身份匹配，用户安装的同名包使用通用图标。
 独立 `skill-creator` 仅在随包技能作用域使用专用图标。其余插件、MCP、技能使用现有 Tabler 图标配紫、蓝、青绿色底。
-规格与源码就是生成来源，修改时直接编辑 SVG；明暗与 960 / 400px 验收见 `scripts/check-capabilities-browser.mjs`。
+规格与源码就是生成来源，修改时直接编辑 SVG；明暗与 960 / 400px 验收见 `scripts/probes/check-capabilities-browser.mjs`。

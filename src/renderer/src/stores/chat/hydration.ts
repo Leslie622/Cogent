@@ -16,7 +16,14 @@ export function finishHistory(sessionId: string, owner: symbol, watermark?: numb
   if (!load || load.owner !== owner) return false
   loads.delete(sessionId)
   if (load.overflow) return false
-  for (const event of load.events) if (watermark === undefined || event.sequence === undefined || event.sequence > watermark) replay?.(event)
+  const replayed = new Set<number>()
+  for (const event of load.events) {
+    if (event.sequence !== undefined) {
+      if ((watermark !== undefined && event.sequence <= watermark) || replayed.has(event.sequence)) continue
+      replayed.add(event.sequence)
+    }
+    replay?.(event)
+  }
   return true
 }
 export function cancelHistory(sessionId: string, owner?: symbol): void {

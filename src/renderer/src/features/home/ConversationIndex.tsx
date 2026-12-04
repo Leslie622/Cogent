@@ -5,11 +5,11 @@
  * scrollToMessage 定位 —— 消息由 HomeChat 单向传入，本件不读 store、不持
  * 会话数据；激活态是纯视口派生量（不落 store）。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from 'cn'
-import { useMessageScroller } from '@/components/ui/message-scroller'
+import { useMessageScroller, useMessageScrollerFollowing } from '@/components/agent/message-scroller'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
-import type { MessageLike } from './HomeChat'
+import type { MessageLike } from './MessageRow'
 
 const EMPTY_ANSWERS: ReadonlyMap<string, string> = new Map()
 
@@ -34,8 +34,9 @@ export function conversationPreviewText(content: string): string {
  * 的"还能滚"判断在真到底时仍为真 —— 自算只有两条稳定规则：视口顶边压着的
  * 最后一条提问消息所在轮为当前；按真实 scrollHeight 口径已吸底时点亮末轮。
  */
-export function ConversationIndex({ messages, answers = EMPTY_ANSWERS }: { messages: MessageLike[]; answers?: ReadonlyMap<string, string> }) {
+export const ConversationIndex = memo(function ConversationIndex({ messages, answers = EMPTY_ANSWERS }: { messages: MessageLike[]; answers?: ReadonlyMap<string, string> }) {
   const { scrollToMessage } = useMessageScroller()
+  const following = useMessageScrollerFollowing()
   // 刻度 = 每轮的提问（user 消息）；turnIds 供激活判定时从全部消息条目里筛提问。
   // turns 随 messages 每 delta 换引用（流式），但轮集合只在新增提问时真变 ——
   // turnIds 以 id 串（值相等）为 memo 键稳住 Set 引用，下方 effect 依赖
@@ -53,6 +54,11 @@ export function ConversationIndex({ messages, answers = EMPTY_ANSWERS }: { messa
   turnsRef.current = turns
 
   useEffect(() => {
+    // 跟随状态由滚动 owner 维护；逐帧读取 scrollHeight 会强制布局整段流式正文。
+    if (following || turnsRef.current.length <= 1) {
+      setActiveId(turnsRef.current.at(-1)?.id ?? null)
+      return
+    }
     const vp = document.querySelector<HTMLElement>('[data-slot=message-scroller-viewport]')
     if (!vp) return
     const measure = () => {
@@ -77,10 +83,12 @@ export function ConversationIndex({ messages, answers = EMPTY_ANSWERS }: { messa
       }
       setActiveId(current)
     }
-    measure() // 挂载即量一次（默认吸底态也有激活刻度）
-    vp.addEventListener('scroll', measure, { passive: true })
-    return () => vp.removeEventListener('scroll', measure)
-  }, [turnIds])
+    let frame: number | undefined
+    const schedule = () => { frame ??= requestAnimationFrame(() => { frame = undefined; measure() }) }
+    measure()
+    vp.addEventListener('scroll', schedule, { passive: true })
+    return () => { vp.removeEventListener('scroll', schedule); if (frame !== undefined) cancelAnimationFrame(frame) }
+  }, [turnIds, following])
 
   return (
     <div
@@ -128,4 +136,4 @@ export function ConversationIndex({ messages, answers = EMPTY_ANSWERS }: { messa
       </div>
     </div>
   )
-}
+})

@@ -4,10 +4,10 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, TodoItem } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
-import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '../../../../protocol/mcp'
+import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
 
 /** 引擎 SessionSummary 的 renderer 侧直接镜像（env.d.ts），不再本地重复声明 */
 export type { SessionSummary }
@@ -18,7 +18,7 @@ export type { SessionSummary }
  * 展平生成（flattenSegments）—— 两条来源同一形状，渲染单一（components/ui/tool）。
  */
 export interface ToolItem {
-  mcpResult?: import('../../../../protocol/mcp').McpToolPresentation
+  mcpResult?: import('../../../../protocol').McpToolPresentation
   fileRefs?: FileReference[]
   /** = 引擎 callId（事件流与终态配对键，跨 run 唯一） */
   id: string
@@ -206,6 +206,8 @@ export interface ChatState {
       落"新聊天"着陆页、发送时由 submit 按需物化 —— 会话只随用户动作产生 */
   load: () => Promise<void>
   selectSession: (sessionId: string) => Promise<void>
+  /** 仅加载/重试历史，不改变当前选择；导航入口对同会话水合去重。 */
+  hydrateSession: (sessionId: string, attempt?: number) => Promise<void>
   /** 建会话并设为活动，返回新会话 id（submit 按需物化后直取，不回读状态判空） */
   createSession: (params?: {
     cwd?: string
@@ -229,7 +231,7 @@ export interface ChatState {
   submit: (
     text: string,
     model?: string,
-    thinkingLevel?: string,
+    thinkingLevel?: ThinkingLevelWithOff,
     provider?: string,
     attachments?: AttachmentRef[],
     directories?: DirectoryRef[],

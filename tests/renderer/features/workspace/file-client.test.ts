@@ -1,8 +1,8 @@
 /** 恢复仅持久化来源；相对链接临时重建父租约，完成、失败和取消均须释放。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileViewContext, FileViewLease, FileViewSource } from '@shared/file-views'
-import { acquireFile, cancelFileOperation, releaseFile, restoreFileSource } from '@/features/workspace/file-client'
-import { releaseFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
+import { acquireFile, cancelFileOperation, releaseFile, restoreFileSource } from '@/lib/files/client'
+import { releaseFileNavigatorScope } from '@/lib/files/navigator-owner'
 import { useWorkspaceStore, type FileTabSource } from '@/stores/workspace'
 
 const scopeId = 'draft:file-client-recovery'

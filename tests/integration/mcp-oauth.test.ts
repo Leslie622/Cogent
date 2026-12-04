@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { McpListResult, McpServerDef } from '../../src/protocol'
 import {
   chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine
-} from './harness'
+} from './_support/harness'
 
 const home = makeTempDir('cogent-mcp-oauth-home-')
 const workspace = makeTempDir('cogent-mcp-oauth-workspace-')

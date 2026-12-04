@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { copyFileSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 import type { AttachmentRef } from '../../src/shared/attachments'
 
 it('Host 启动阶段可定位，握手与后续 RPC 仍正常', async () => {
@@ -46,7 +46,7 @@ it('合并 SDK 后真实图片 worker 仍从原包加载并将图片送入请求
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('测试 HTTP 服务未返回端口')
-  const observer = pathToFileURL(resolve('tests/integration/image-worker-observer.mjs')).href
+  const observer = pathToFileURL(resolve('tests/integration/_support/image-worker-observer.mjs')).href
   const engine = startEngine(home, { COGENT_IMAGE_WORKER_OUT: observation,
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${observer}` })
   try {

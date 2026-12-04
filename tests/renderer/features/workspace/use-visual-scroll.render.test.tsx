@@ -1,7 +1,7 @@
 /** 直接验证真实React ref清理顺序、退出信号和异步排版门控，不模拟hook内部实现。 */
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useVisualScroll } from '@/features/home/files/visual/use-visual-scroll'
+import { useVisualScroll } from '@/features/files/visual/use-visual-scroll'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 

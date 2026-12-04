@@ -1,4 +1,10 @@
 /* Themd 与 Streamdown 的结构适配；默认几何在生成基准，暗色只补缺省色。 */
+/* 长流只让屏内/邻近的普通段落与标题参与绘制；已测块沿用实际高度。
+   不延迟DOM文本，不改代码/表格/媒体布局；终态撤销，由原生静态正文接管。 */
+[data-md-streaming='true'] .md-body > :is(p, h1, h2, h3, h4, h5, h6) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3lh;
+}
 .md-body {
   --md-default-border: oklch(0.9 0 0);
   --md-default-inline-bg: oklch(0.96 0 0);

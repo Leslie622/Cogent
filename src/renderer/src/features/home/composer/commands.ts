@@ -12,7 +12,7 @@ import {
   type ComposerEntity,
   type ComposerSuggestionItem,
   type SlashCommandDef
-} from './types'
+} from '../../../lib/composer/types'
 
 export interface CommandAvailabilityContext {
   isExistingSession: boolean

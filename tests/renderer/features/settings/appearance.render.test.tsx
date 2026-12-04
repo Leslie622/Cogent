@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
-import { AppearanceSection } from '@/features/settings/AppearanceSection'
+import { AppearanceSection } from '@/features/settings/appearance/AppearanceSection'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const storageKey = 'cogent-appearance'

@@ -11,7 +11,7 @@ import {
   categorizeEntry,
   formatBytes,
   STORAGE_CATEGORIES,
-} from '@/features/settings/storage-view'
+} from '@/features/settings/storage/storage-view'
 import type { StorageUsageEntry } from '@/env.d'
 
 const KB = 1024

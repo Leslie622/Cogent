@@ -13,13 +13,21 @@ function Host({ enabled = true, text = '长路径', onItemClick }: { enabled?: b
   return <div ref={ref} data-testid="viewport"><button type="button" onClick={onItemClick}>{text}</button></div>
 }
 
+const frames = new Map<number, FrameRequestCallback>()
+let nextFrame = 0
+const flushFrame = () => act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0) } })
+
 beforeEach(() => {
+  frames.clear()
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { const id = ++nextFrame; frames.set(id, callback); return id })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
   width = 200; total = 600; observers.length = 0
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
   vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => total)
   vi.stubGlobal('ResizeObserver', class {
     disconnect = vi.fn()
     constructor(resize: () => void) { observers.push({ resize, disconnect: this.disconnect }) }
+    unobserve() {}
     observe() {}
   })
 })
@@ -31,13 +39,13 @@ describe('水平滚动边缘渐隐', () => {
     const node = screen.getByTestId('viewport')
     expect(node).not.toHaveAttribute('data-scroll-left')
     expect(node).toHaveAttribute('data-scroll-right')
-    node.scrollLeft = 200; fireEvent.scroll(node)
+    node.scrollLeft = 200; fireEvent.scroll(node); flushFrame()
     expect(node).toHaveAttribute('data-scroll-left')
     expect(node).toHaveAttribute('data-scroll-right')
-    node.scrollLeft = 399.5; fireEvent.scroll(node)
+    node.scrollLeft = 399.5; fireEvent.scroll(node); flushFrame()
     expect(node).toHaveAttribute('data-scroll-left')
     expect(node).not.toHaveAttribute('data-scroll-right')
-    node.scrollLeft = 0.5; fireEvent.scroll(node)
+    node.scrollLeft = 0.5; fireEvent.scroll(node); flushFrame()
     expect(node).not.toHaveAttribute('data-scroll-left')
   })
 
@@ -49,7 +57,7 @@ describe('水平滚动边缘渐隐', () => {
     expect(node).not.toHaveAttribute('data-scroll-right')
     total = 600; view.rerender(<Host text="变长的路径" />)
     expect(node).toHaveAttribute('data-scroll-right')
-    width = 700; act(() => observers.at(-1)!.resize())
+    width = 700; act(() => observers.at(-1)!.resize()); flushFrame()
     expect(node).not.toHaveAttribute('data-scroll-right')
   })
 
@@ -59,7 +67,7 @@ describe('水平滚动边缘渐隐', () => {
     view.rerender(<Host enabled={false} />)
     expect(observer.disconnect).toHaveBeenCalledOnce()
     expect(node).not.toHaveAttribute('data-scroll-right')
-    node.scrollLeft = 100; fireEvent.scroll(node)
+    node.scrollLeft = 100; fireEvent.scroll(node); flushFrame()
     expect(node).not.toHaveAttribute('data-scroll-left')
     expect(observers).toHaveLength(1)
   })

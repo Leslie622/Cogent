@@ -1,8 +1,8 @@
 /** 将底层文件系统错误码或裸 IPC/Node 报错翻译为面向用户的中文提示，避免裸系统路径与调用栈直出界面。 */
 export type FileErrorTargetKind = 'file' | 'directory' | 'path'
+import { unwrapIpcError } from './error-message'
 
-const SYSCALL_CODE_RE =
-  /^(ENOENT|ENOTDIR|EISDIR|EACCES|EPERM|EBUSY|ENAMETOOLONG|ELOOP):\s*(?:no such file or directory|not a directory|illegal operation on a directory|permission denied|operation not permitted|resource busy or locked|file name too long|too many symbolic links encountered)\b/i
+const SYSCALL_CODE_RE = /^(E[A-Z\d]+):/i
 
 function labelOf(kind: FileErrorTargetKind): string {
   return kind === 'directory' ? '目录' : kind === 'file' ? '文件' : '文件或目录'
@@ -26,6 +26,12 @@ export function translateFileErrorCode(code: string, kind: FileErrorTargetKind =
       return '文件路径过长'
     case 'ELOOP':
       return '符号链接层级过多'
+    case 'ENOSPC': case 'EDQUOT': return '磁盘空间或配额不足'
+    case 'EROFS': return '目标位于只读文件系统'
+    case 'EMFILE': case 'ENFILE': return '打开的文件过多，请稍后重试'
+    case 'EEXIST': return '目标已存在'
+    case 'EXDEV': return '目标跨文件系统，无法原子移动'
+    case 'EIO': return '文件系统读写失败'
     default:
       return null
   }
@@ -39,15 +45,14 @@ export function formatFileSystemError(error: unknown, kind: FileErrorTargetKind 
   if (code !== undefined) {
     const translated = translateFileErrorCode(code, kind)
     if (translated !== null) return translated
+    if (/^E[A-Z\d]+$/i.test(code)) return `文件系统操作失败（${code.toUpperCase()}）`
   }
-  const raw = (error instanceof Error ? error.message : String(error)).replace(
-    /^Error invoking remote method '[^']+': (?:Error: )?/,
-    ''
-  )
+  const raw = unwrapIpcError(error)
   const match = SYSCALL_CODE_RE.exec(raw)
   if (match !== null) {
     const translated = translateFileErrorCode(match[1], kind)
     if (translated !== null) return translated
+    return `文件系统操作失败（${match[1].toUpperCase()}）`
   }
   return raw
 }

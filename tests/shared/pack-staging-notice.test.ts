@@ -19,7 +19,8 @@ interface SourceManifestApi {
 interface ProjectConfigLike {
   name: string
   version: string
-  author: { name: string; email: string }
+  homepage?: string
+  author: { name: string; email?: string }
   complianceSourceBaseUrl?: string
   extraResources: unknown[]
 }
@@ -67,8 +68,8 @@ interface OfficeAuditApi {
   auditOfficeBundle: (resourcesDir: string, targetPlatformKey: string) => void
 }
 const { NOTICE_TEMPLATE, unresolvedNoticeProblems, loadShellSourceManifest, buildBundledSourcesManifest } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../scripts/toolchain/source-manifest.mjs')).href)) as SourceManifestApi
-const { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, isReleaseBuild, resolveComplianceBaseUrl, stageToolchainForPack, writeBundleSizeReport } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/release-staging.mjs')).href)) as ReleaseStagingApi
-const { findDeclarationLeaks, parseGlibcRequirements, auditOfficeBundle } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/office-audit.mjs')).href)) as OfficeAuditApi
+const { collectBundleSizeReport, createWslSizeProbe, parseWslSizeProbe, isReleaseBuild, resolveComplianceBaseUrl, stageToolchainForPack, writeBundleSizeReport } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/lib/release-staging.mjs')).href)) as ReleaseStagingApi
+const { findDeclarationLeaks, parseGlibcRequirements, auditOfficeBundle } = (await import(pathToFileURL(resolve(import.meta.dirname, '../../packaging/lib/office-audit.mjs')).href)) as OfficeAuditApi
 
 const repo = resolve(import.meta.dirname, '../..')
 const lockId = 'a'.repeat(64)
@@ -173,6 +174,15 @@ describe('auditOfficeBundle 的合规内容门禁', () => {
 })
 
 describe('stageToolchainForPack', () => {
+  it('未提供维护邮箱时以项目真实主页提供联系入口，不生成undefined或虚构邮箱', () => {
+    const { root } = fakeRepo()
+    const project = { ...projectA, homepage: 'https://github.com/Leslie622/Cogent', author: { name: 'Cogent' } }
+    const result = stageToolchainForPack({ repo: root, projectConfig: project, targetPlatformKey: 'win32-x64', runtimeDirKey: 'win-x64', stagingRoot: join(root, 'contact-staging'), lockId, env: {} })
+    const notice = readFileSync(join(result.overlayDir!, 'bash/COGENT-NOTICE.txt'), 'utf8')
+    expect(notice).toContain('Cogent (https://github.com/Leslie622/Cogent)')
+    expect(notice).not.toContain('undefined')
+  })
+
   it('同 lockId 两个版本/项目组/发布地址各自渲染独立发布层，仓库工具链零写入', () => {
     const { root, toolchain } = fakeRepo()
     const before = snapshot(toolchain)

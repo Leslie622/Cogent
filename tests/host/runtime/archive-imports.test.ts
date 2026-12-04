@@ -26,9 +26,9 @@ vi.mock('node:fs', async (importOriginal) => {
     }) as typeof actual.renameSync
   }
 })
-import { SkillStore } from '../../../src/host/runtime/skill-store'
-import { PluginStore } from '../../../src/host/runtime/plugin-store'
-import { McpTrustStore } from '../../../src/host/runtime/mcp-trust'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
+import { PluginStore } from '../../../src/host/runtime/plugins/store'
+import { McpTrustStore } from '../../../src/host/runtime/mcp/trust'
 
 const roots: string[] = []
 const root = () => { const dir = mkdtempSync(join(tmpdir(), 'cogent-archive-import-')); roots.push(dir); return dir }

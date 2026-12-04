@@ -52,5 +52,5 @@
 
 验收：`tests/host/runtime/mcp-apps-owner.test.ts`、`tests/integration/office-plugins.test.ts`；
 `tests/electron/sandbox-protocol.test.ts` 与 `mcp-app-tab.render.test.tsx` 核两层 iframe/桥接接线；原生权限证据与边界见[内嵌页面](内嵌页面.md#边界)。
-`node scripts/check-mcp-apps-electron.mjs` 验证 Electron 40 真沙箱、官方 SDK 握手与 CSP。
+`node scripts/probes/check-mcp-apps-electron.mjs` 验证 Electron 40 真沙箱、官方 SDK 握手与 CSP。
 外部代表 App、多窗口/切项目与真实模型完整验收见[手测册](../测试用例/插件座.md)。

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { $createParagraphNode, $createTextNode, $getRoot, type LexicalEditor } from 'lexical'
 import { ComposerLexicalEditor, type ComposerLexicalEditorProps } from '@/features/home/composer/ComposerLexicalEditor'
 import { prepareComposerSubmission } from '@/features/home/composer/commands'
-import { ENTITY_SENTINEL, isComposerEntity, type ComposerEntity } from '@/features/home/composer/types'
+import { ENTITY_SENTINEL, isComposerEntity, type ComposerEntity } from '@/lib/composer/types'
 
 const engineRequest = vi.fn<(method: string, params: unknown) => Promise<unknown>>()
 const rect = { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }

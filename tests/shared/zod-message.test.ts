@@ -27,7 +27,9 @@ describe('formatZodError', () => {
   })
   it('缺必填项与枚举取值无效', () => {
     const parsed = schema.safeParse({ name: 'a', url: 'https://x.dev', timeout: 1, type: 'ftp', headers: {}, oauth: {} })
-    expect(formatZodError(parsed.error!, label)).toBe('类型取值无效（可选：stdio、http）；clientId缺少必填项')
+    expect(formatZodError(parsed.error!, label)).toBe('类型取值无效（可选：stdio、http）；clientId需要字符串')
+    const withInput = schema.safeParse({ name: 'a', url: 'https://x.dev', timeout: 1, type: 'stdio', headers: {}, oauth: {} }, { reportInput: true })
+    expect(formatZodError(withInput.error!, label)).toBe('clientId缺少必填项')
   })
   it('默认字段名取路径末段；同文案去重', () => {
     const parsed = z.object({ a: z.string(), b: z.string() }).safeParse({ a: 1, b: 1 })

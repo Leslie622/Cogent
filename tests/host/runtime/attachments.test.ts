@@ -1,11 +1,11 @@
 /** 附件在原件删除、取消和服务器出口上的行为回归。 */
 import { afterEach, describe, expect, it } from 'vitest'
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import type { AttachmentRef } from '../../../src/shared/attachments'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AttachmentService } from '../../../src/host/runtime/attachments'
-import { AttachmentConfig, attachmentHandlers } from '../../../src/host/runtime/attachment-config'
+import { AttachmentService } from '../../../src/host/runtime/attachments/service'
+import { AttachmentConfig, attachmentHandlers } from '../../../src/host/runtime/attachments/config'
 
 const roots: string[] = []
 function setup() {
@@ -13,6 +13,17 @@ function setup() {
   return { root, service: new AttachmentService(root) }
 }
 afterEach(() => { roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })) })
+
+it('坏元数据不阻断其他会话引用释放，未知引用存在时保留去重原件', async () => {
+  const { root, service } = setup(), path = join(root, 'input.txt'); writeFileSync(path, '原件')
+  const first = await service.importPath(path), second = await service.importPath(path)
+  service.claim([first.id, second.id], 'deleted-session')
+  const original = service.path(first.id)
+  writeFileSync(join(root, 'attachments/v1/records', second.id + '.json'), '{broken')
+  expect(() => service.releaseSession('deleted-session', () => false)).not.toThrow()
+  expect(existsSync(join(root, 'attachments/v1/records', first.id + '.json'))).toBe(false)
+  expect(existsSync(original)).toBe(true)
+})
 describe('附件存储', () => {
   it('释放遵守草稿/会话引用，去重原件最后才删除', async () => {
     const { root, service } = setup(); const original = join(root, 'same.txt'); writeFileSync(original, '共享')

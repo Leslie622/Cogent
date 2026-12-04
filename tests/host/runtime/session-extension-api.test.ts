@@ -8,11 +8,11 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
 import { CredentialRegistry } from '../../../src/host/runtime/credentials'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
-import type { McpAppsOwner } from '../../../src/host/runtime/mcp-apps-owner'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
+import type { McpAppsOwner } from '../../../src/host/runtime/mcp/apps-owner'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
-import { SessionManager } from '../../../src/host/runtime/session'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { SessionManager } from '../../../src/host/runtime/session/manager'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
 
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({ createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn() }))
 
@@ -61,7 +61,7 @@ it('换根后旧 ExtensionAPI 与幂等键随旧实例释放，新实例挂接�
   manager.attachExtensionApi(id, second.pi)
   expect(second.registerTool).toHaveBeenCalledTimes(1)
   expect(second.registerTool.mock.calls[0]?.[0].name).toBe('app__inst__capture_view')
-  const internal = manager as unknown as { extensionApis: Map<string, unknown>; pageToolsRegistered: Map<string, Set<string>>; officeToolsRegistered: Set<string> }
+  const { extensions: internal } = manager as unknown as { extensions: { extensionApis: Map<string, unknown>; pageToolsRegistered: Map<string, Set<string>>; officeToolsRegistered: Set<string> } }
   expect(internal.extensionApis.get(id)).toBe(second.pi)
   expect([...internal.pageToolsRegistered.get(id) ?? []]).toEqual(['app__inst__capture_view'])
   internal.officeToolsRegistered.add(id)

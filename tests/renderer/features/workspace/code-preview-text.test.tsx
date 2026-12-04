@@ -1,7 +1,7 @@
 /** 原文搜索/坐标行为独立于渲染引擎，覆盖 CRLF、末尾空行和零宽正则。 */
 import { describe, expect, it, vi } from 'vitest'
-import { codeDocument, codeLineAt, codeLocation, EMPTY_CODE_QUERY, findCodeMatches } from '@/features/home/files/visual/code-text'
-import { readCodeSelection } from '@/features/home/files/visual/code-dom'
+import { codeDocument, codeLineAt, codeLocation, EMPTY_CODE_QUERY, findCodeMatches } from '@/features/files/visual/code-text'
+import { readCodeSelection } from '@/features/files/visual/code-dom'
 
 describe('源码坐标与搜索', () => {
   it('CRLF/CR显示按LF规范化，原文offset和末尾空行仍准确', () => {

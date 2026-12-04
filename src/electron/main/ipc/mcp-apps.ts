@@ -7,7 +7,7 @@ import { IPC, type McpAppsOpenPanel, type McpAppsPageTool } from '../../../share
 import { checkCurrentCaller, documentGeneration, handleTrusted } from './trusted'
 import { requireFileWindow } from './files'
 import type { McpAppsSandbox } from '../sandbox-protocol'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 
 function text(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new Error(`${label} 必须是非空 string`)

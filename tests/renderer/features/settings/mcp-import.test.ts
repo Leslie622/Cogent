@@ -5,7 +5,7 @@
  * 模式」共用路径的契约，改解析逻辑先过这里。
  */
 import { describe, expect, it } from 'vitest'
-import { defToJsonText, entriesOf, parseEntries, parseImport, parseLines } from '@/features/settings/mcp-import'
+import { defToJsonText, entriesOf, parseEntries, parseImport, parseLines } from '@/features/settings/mcp/mcp-import'
 
 describe('parseImport', () => {
   it('接受 mcpServers 信封形状（生态互拷）', () => {

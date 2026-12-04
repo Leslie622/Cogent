@@ -6,9 +6,10 @@
  * 白名单页面。renderer 写了 preload/src 也会被覆盖，配置失误不可能把
  * 未硬化页面放出去。
  */
-import { app, type WebContents } from 'electron'
+import { app, session, type Session, type WebContents } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { appDocument, isAppDocument, isTrustedContents, registerTrustedContents } from './ipc/trusted'
+import { appDocument, documentGeneration, isAppDocument, isTrustedContents, registerTrustedContents } from './ipc/trusted'
 import { configureBrowserAttachment } from './browser/runtime'
 
 /** guest preload 唯一允许的路径（构建产物 out/preload/guest.cjs） */
@@ -22,12 +23,14 @@ export function isTrustedAppGuest(guest: WebContents): boolean { return trustedG
 
 export function hardenWebviewAttachment(): void {
   app.on('web-contents-created', (_event, contents) => {
-    const pending: boolean[] = []
+    const pending = new Map<Session, { generation: number; timer: NodeJS.Timeout }>()
+    contents.once('destroyed', () => { for (const binding of pending.values()) clearTimeout(binding.timer); pending.clear() })
     contents.on('will-attach-webview', (event, webPreferences, params) => {
       if (!isTrustedContents(contents, ['main', 'embedded'])) { event.preventDefault(); return }
       const browser = configureBrowserAttachment(contents, webPreferences, params)
-      if (browser !== undefined) { if (!browser) event.preventDefault(); else pending.push(false); return }
+      if (browser !== undefined) { if (!browser) event.preventDefault(); return }
       if (!isAppDocument(params.src, 'demo.html')) { event.preventDefault(); return }
+      if (pending.size >= 16) { event.preventDefault(); return }
       // webPreferences 推倒重建：只留硬化的最小集 + 我们的 guest preload
       delete webPreferences.nodeIntegration
       delete webPreferences.nodeIntegrationInWorker
@@ -39,11 +42,27 @@ export function hardenWebviewAttachment(): void {
       webPreferences.contextIsolation = true
       webPreferences.webSecurity = true
       webPreferences.preload = guestPreloadPath()
-      pending.push(true)
+      // 复用浏览器域的原生 Session 身份方式；随机内存分区由 main 生成，renderer 不能自报认领。
+      // 取消的 will-attach 没有 did-attach，限时回收登记；每个 guest 独立拒绝原生权限。
+      const partition = `cogent-demo-${randomUUID()}`
+      const guestSession = session.fromPartition(partition, { cache: false })
+      guestSession.setPermissionCheckHandler(() => false)
+      guestSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+      guestSession.setDevicePermissionHandler(() => false)
+      delete webPreferences.session
+      webPreferences.partition = partition
+      const timer = setTimeout(() => pending.delete(guestSession), 15000)
+      timer.unref()
+      pending.set(guestSession, { generation: documentGeneration(contents), timer })
     })
     contents.on('did-attach-webview', (_event, guest) => {
-      // browser-dialog preload 与可信应用 SDK 是两个独立身份，不能只凭 webview 类型发票据。
-      if (pending.shift() === true && guest.hostWebContents === contents) {
+      // 实际 Session 对应本次 will-attach；取消或交错附加不会消费别人的槽位。
+      const binding = pending.get(guest.session)
+      if (binding === undefined) return
+      clearTimeout(binding.timer)
+      pending.delete(guest.session)
+      if (isTrustedContents(contents, ['main', 'embedded']) && guest.hostWebContents === contents &&
+          binding.generation === documentGeneration(contents)) {
         trustedGuests.add(guest)
         registerTrustedContents(guest, 'guest', appDocument('demo.html'), contents)
       }

@@ -16,14 +16,14 @@ const digest = (bytes: string): string => createHash('sha256').update(bytes).dig
 
 it.skipIf(platformDir === undefined)('只在本机锁定版本的运行时、许可证与摘要完整一致时跳过', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cogent-runtime-install-'))
-  const script = join(root, 'scripts', 'fetch-runtime.mjs')
+  const script = join(root, 'scripts', 'maint', 'fetch-runtime.mjs')
   const destination = join(root, 'resources', 'runtime', platformDir!)
   const bin = join(destination, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
   const license = join(destination, 'LICENSE')
   const manifest = join(destination, 'runtime.json')
-  mkdirSync(join(root, 'scripts'))
+  mkdirSync(join(root, 'scripts', 'maint'), { recursive: true })
   mkdirSync(join(destination, 'bin'), { recursive: true })
-  copyFileSync(resolve('scripts/fetch-runtime.mjs'), script)
+  copyFileSync(resolve('scripts/maint/fetch-runtime.mjs'), script)
   copyFileSync(resolve('scripts/toolchain.lock.json'), join(root, 'scripts', 'toolchain.lock.json'))
   writeFileSync(bin, 'binary', { mode: 0o755 })
 

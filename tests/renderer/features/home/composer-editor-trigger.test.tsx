@@ -10,7 +10,7 @@ import {
   $isTextNode
 } from 'lexical'
 import { ComposerLexicalEditor } from '@/features/home/composer/ComposerLexicalEditor'
-import type { ComposerEntity } from '@/features/home/composer/types'
+import type { ComposerEntity } from '@/lib/composer/types'
 
 const engineRequest = vi.fn<(method: string, params: unknown) => Promise<unknown>>()
 

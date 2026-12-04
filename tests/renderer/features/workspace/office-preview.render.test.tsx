@@ -2,10 +2,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
-import OfficePreview, { validateOfficeArchive } from '@/features/home/files/visual/OfficePreview'
+import OfficePreview, { validateOfficeArchive } from '@/features/files/visual/OfficePreview'
 import { ArchiveWorkerFake } from './office-archive-worker-fake'
 
-vi.mock('@/features/home/files/visual/DocxPreview', () => ({ default: ({ buffer }: { buffer: ArrayBuffer }) => <p>文档字节 {new Uint8Array(buffer)[0]}</p> }))
+vi.mock('@/features/files/visual/DocxPreview', () => ({ default: ({ buffer }: { buffer: ArrayBuffer }) => <p>文档字节 {new Uint8Array(buffer)[0]}</p> }))
 beforeEach(() => { ArchiveWorkerFake.instances = []; vi.stubGlobal('Worker', ArchiveWorkerFake) })
 afterEach(() => vi.unstubAllGlobals())
 const props = { name: 'a.docx', tabId: 'office', active: true, onOpenUrl: vi.fn() }

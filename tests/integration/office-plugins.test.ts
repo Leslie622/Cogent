@@ -11,8 +11,8 @@ import ExcelJS from 'exceljs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import type { PluginListResult, McpAppsPrepareResult } from '../../src/protocol'
 import type { FileViewContext, FileViewLease } from '../../src/shared/file-views'
-import { OfficeRuntimeOwner } from '../../src/host/runtime/office-runtime-owner'
-import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, testEngineNode, type EngineHandle } from './harness'
+import { OfficeRuntimeOwner } from '../../src/host/runtime/office/runtime-owner'
+import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, testEngineNode, type EngineHandle } from './_support/harness'
 
 const home = makeTempDir('cogent-office-home-'), ws = makeTempDir('cogent-office-ws-')
 const requests: Array<{ tools?: Array<{ function: { name: string } }>; messages?: Array<{ role: string; content: unknown }> }> = []
@@ -37,14 +37,15 @@ beforeAll(async () => {
   if (!nativeReady) return
   engine = startEngine(home, { COGENT_BUNDLED_PLUGINS_DIR: resolve('resources/plugins'), COGENT_RUNTIME_RESOURCES_DIR: resolve('resources/runtime'), COGENT_OFFICE_WORKER: resolve('out/main/office-worker.js') })
   const port = await listenLoopback(llm)
-  await initEngine(engine, { client: 'office-integration', providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['mock'] }] })
+  // 此套启用随包工具链，握手前必须完成逐文件摘要校验，沿用产品的 60 秒启动预算。
+  await initEngine(engine, { client: 'office-integration', initializeTimeoutMs: 60_000, providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['mock'] }] })
   const list = await engine.send<PluginListResult>('plugins.list', {})
   expect(list.error).toBeUndefined(); plugins = list.result!.plugins
   const pdf = await PDFDocument.create(); pdf.addPage().drawText('Office integration PDF'); writeFileSync(join(ws, 'sample.pdf'), await pdf.save())
   writeFileSync(join(ws, 'sample.docx'), await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('文档集成验证 Integration')] }] })))
   const deck = new PptxGenJS(); deck.addSlide().addText('幻灯片 Integration', { x: 1, y: 1, w: 8, h: 1 }); await deck.writeFile({ fileName: join(ws, 'sample.pptx') })
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('数据'); sheet.getCell('A1').value = 40; sheet.getCell('A2').value = 2; sheet.getCell('A3').value = { formula: 'A1+A2', result: 0 }; await workbook.xlsx.writeFile(join(ws, 'sample.xlsx'))
-}, 60_000)
+}, 75_000)
 afterAll(async () => { if (nativeReady) { await engine.stop(); await closeLoopback(llm) }; removeDir(home); removeDir(ws) })
 
 describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目标平台原生包）', () => {
@@ -211,7 +212,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
     }
     const reply = async (name: string) => {
       const call = await engine.waitEvent('mcpApps.pageTool.call', params => params.instanceId === panel.instanceId && params.toolName === name, 15_000)
-      expect((await engine.send('mcpApps.pageTool.respond', { instanceId: panel.instanceId, generation: panel.generation, requestId: call.params.requestId, result: { content: [{ type: 'text', text: 'page-result' }] } })).error).toBeUndefined()
+      expect((await engine.send('mcpApps.pageTool.respond', { instanceId: panel.instanceId, token: panel.token, generation: panel.generation, requestId: call.params.requestId, result: { content: [{ type: 'text', text: 'page-result' }] } })).error).toBeUndefined()
       await engine.waitEvent('run.completed', params => params.sessionId === sessionId, 20_000)
     }
     await submit('mutate')

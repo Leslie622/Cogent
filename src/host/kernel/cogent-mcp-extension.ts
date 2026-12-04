@@ -8,8 +8,8 @@ import { Type } from 'typebox'
 import { mcpNamespace, normalizeMcpInputSchema, toLlmContent } from '@earendil-works/pi-mcp'
 import type { ExtensionFactory, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { JsonValue } from '@earendil-works/pi-ai'
-import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../runtime/mcp-runtime'
-import type { McpAppsOwner } from '../runtime/mcp-apps-owner'
+import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../runtime/mcp/runtime'
+import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 
 export interface CogentMcpExtensionOptions extends McpRuntimeScope {
   runtime: McpRuntimeManager

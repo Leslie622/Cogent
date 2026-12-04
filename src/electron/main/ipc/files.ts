@@ -7,7 +7,7 @@ import { isAbsolute } from 'node:path'
 import { IPC } from '../../../shared/ipc'
 import type { FileActionRequest } from '../../../shared/files'
 import { readSettingsFile, writeSettingsFile } from './settings'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
 
 export function requireFileWindow(

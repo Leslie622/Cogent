@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileDescriptor } from '@shared/files'
-import { FileLink, FileLinkContext } from '@/features/home/files/FileLink'
+import { FileLink, FileLinkContext } from '@/features/files/FileLink'
 import { useFilePreviewStore } from '@/stores/file-preview'
 
 const scope = { sessionId: 's1', turnId: 't1', refs: [] }
@@ -94,7 +94,7 @@ describe('文件链接交互', () => {
     engineRequest.mockRejectedValue(new Error('ENOENT: 原件缺失'))
     mount()
     await user.hover(link())
-    expect(await screen.findByText('ENOENT: 原件缺失')).toBeInTheDocument()
+    expect(await screen.findByText('文件不存在或已被移除')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制完整路径' })).toBeDisabled()
   })
   it('复制被系统拒绝时弹窗反馈', async () => {

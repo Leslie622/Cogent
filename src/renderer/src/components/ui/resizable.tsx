@@ -37,7 +37,7 @@ function ResizablePanelGroup({
            同 use-divider-glow 的观察源），:has() 命中即过渡失效 */
         ready &&
           "[&>[data-panel]]:transition-[flex-grow] [&>[data-panel]]:duration-200 [&>[data-panel]]:ease-out",
-        "[&:has([data-separator=active])>[data-panel]]:transition-none",
+        "[&:has(>[data-separator=active])>[data-panel]]:transition-none",
         className
       )}
       {...props}

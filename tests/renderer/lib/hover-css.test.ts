@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 
 // vitest 的 web 工程里 import.meta.url 不是 file 协议，按进程工作目录（项目根）定位
-const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/globals.css'), 'utf8')
+const css = ['tokens', 'shell', 'scroll', 'motion', 'base'].map(name => readFileSync(resolve(process.cwd(), `src/renderer/src/styles/${name}.css`), 'utf8')).join('\n')
 
 it('base 层默认过渡：按 hover: 类与浮层行 data-slot 命中，时长读外观变量，不含 transform', () => {
   const start = css.indexOf(":where([class*='hover:']")

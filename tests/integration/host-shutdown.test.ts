@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { SessionSummary } from '../../src/protocol'
 import { acquireStorageLease, closeStorageLease } from '../../src/node/storage-lease'
-import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 // 文件存在时写入可能尚未完成；空串转成 0 会让清理误杀当前测试进程。
 const readPid = (path: string): Promise<number> => vi.waitFor(() => {
@@ -38,7 +38,7 @@ it.each(['ask', 'auto'] as const)('%s：退出收尾当前运行、MCP 连接与
     const port = await listenLoopback(server)
     await initEngine(engine, { client: 'shutdown-test', providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['mock'] }] })
     expect((await engine.send('mcp.sync', { servers: [{ name: 'lifecycle', type: 'stdio', command: process.execPath,
-      args: [resolve('tests/integration/mock-mcp-server.mjs')], env: { COGENT_TEST_PID_FILE: mcpPidFile }, exposure: 'direct' }] })).error).toBeUndefined()
+      args: [resolve('tests/integration/_support/mock-mcp-server.mjs')], env: { COGENT_TEST_PID_FILE: mcpPidFile }, exposure: 'direct' }] })).error).toBeUndefined()
     const session = (await engine.send<SessionSummary>('session.create', { cwd: home, permissionMode: mode })).result!
     const accepted = await engine.send<{ runId: string }>('agent.submit', { sessionId: session.id, text: '隔离退出回归', model: 'mock' })
     await engine.waitEvent(mode === 'ask' ? 'approval.request' : 'tool.started', params => params.sessionId === session.id)

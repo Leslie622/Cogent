@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []
@@ -502,7 +502,7 @@ describe('SkillStore', () => {
     const expectedScripts: Record<string, string[]> = {
       docx: ['scripts/postcheck.py', 'scripts/add_toc_placeholders.py', 'scripts/fix_footer_fields.py'],
       pptx: ['LICENSE.txt'],
-      xlsx: ['xlsx.py', 'templates/base.py', 'quality/pipeline.md'],
+      xlsx: ['scripts/xlsx.py', 'templates/base.py', 'quality/pipeline.md'],
       pdf: ['scripts/pdf.py', 'scripts/pdf_qa.py', 'scripts/cover_render.py', 'scripts/toc_validate.py', 'scripts/design_engine.py']
     }
 

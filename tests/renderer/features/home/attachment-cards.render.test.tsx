@@ -47,7 +47,7 @@ describe('附件图片布局', () => {
     await waitFor(() => expect(request).toHaveBeenCalled())
     expect(screen.getByText(file.name)).toBeInTheDocument()
     const description = container.querySelector('[data-slot=attachment-description]')!
-    expect(description).toHaveTextContent(/^4\.1 KB$/)
+    expect(description).toHaveTextContent(/^4\.0 KiB$/)
     expect(description).not.toHaveAttribute('title')
     expect(screen.queryByText(/已保存|文档工具|按需|读取过程|未解析/)).not.toBeInTheDocument()
   })

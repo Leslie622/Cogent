@@ -1,7 +1,7 @@
 /** 目录分页、读取竞态与搜索游标的行为回归，不替代真实虚拟布局验收。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileViewContext, FileViewDirectory, FileViewEntry, FileViewSearch } from '@shared/file-views'
-import { FileNavigatorOwner, bindFileNavigatorScope, getFileNavigatorOwner, invalidateProjectNavigators, releaseFileNavigatorScope, type FileNavigatorRequest } from '@/features/workspace/file-navigator-owner'
+import { FileNavigatorOwner, activateFileNavigatorOwner, bindFileNavigatorScope, getFileNavigatorOwner, invalidateProjectNavigators, releaseFileNavigatorScope, type FileNavigatorRequest } from '@/lib/files/navigator-owner'
 import { useProjectStore } from '@/stores/project'
 
 const root = { id: 'root', path: 'C:/项目', name: '项目', kind: 'directory' as const }
@@ -63,6 +63,8 @@ describe('文件导航数据所有者', () => {
       useProjectStore.setState({ projects: [{ ...project, cwds: ['C:/B'] }] })
       const current = getFileNavigatorOwner(source)
       expect(current).not.toBe(previous)
+      // registry读取不能在render期销毁旧owner；真正提交后显式交接。
+      await activateFileNavigatorOwner(current)
       await current.initialize()
       pending.resolve(context('late-root-A-context')); await loading
       expect(previous.getSnapshot().context).toBeNull()

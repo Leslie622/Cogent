@@ -1,51 +1,14 @@
 /** Host 独占的业务配置：启动恢复、旧默认迁移、候选构造成功后写盘再发布。 */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { SessionDefaults } from '../../shared/host-config'
 import type { ProvidersCustomSyncParams } from '../../protocol'
+import { writeAtomicFileSync } from '../../node/atomic-file'
+import { preserveCorruptFile } from '../../node/corrupt-file'
 
-const positive = z.number().finite().positive()
-const thinkingWire = z.union([z.string().trim().min(1), z.null()])
-const thinkingLevelMap = z.object({
-  off: thinkingWire,
-  minimal: thinkingWire,
-  low: thinkingWire,
-  medium: thinkingWire,
-  high: thinkingWire,
-  xhigh: thinkingWire,
-  max: thinkingWire
-}).partial().strict().optional()
-const compat = z.object({
-  thinkingFormat: z.enum([
-    'openai', 'openrouter', 'deepseek', 'together', 'baseten', 'zai',
-    'qwen', 'qwen-chat-template', 'chat-template', 'string-thinking', 'ant-ling'
-  ]).optional(),
-  supportsReasoningEffort: z.boolean().optional(),
-  supportsDeveloperRole: z.boolean().optional(),
-  thinkingTokenBudgetField: z.enum(['thinking_budget', 'thinking_budget_tokens', 'thinking_token_budget']).optional(),
-  supportsThinkingTokenBudget: z.boolean().optional(),
-  maxTokensField: z.enum(['max_tokens', 'max_completion_tokens']).optional(),
-  forceAdaptiveThinking: z.boolean().optional(),
-  supportsTemperature: z.boolean().optional()
-})
-const model = z.object({ id: z.string().min(1), name: z.string().optional(), contextWindow: positive.optional(), maxTokens: positive.optional(),
-  reasoning: z.boolean().optional(), input: z.array(z.enum(['text', 'image'])).min(1).optional(),
-  thinkingLevels: z.array(z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])).optional(),
-  thinkingLevelMap,
-  compaction: z.object({ thresholdRatio: positive.max(1).optional(), roomFloorTokens: positive.optional() }).optional(),
-  thinkingBudgets: z.object({ minimal: positive.optional(), low: positive.optional(), medium: positive.optional(), high: positive.optional() }).optional(),
-  compat: compat.optional() })
-export const providersSchema: z.ZodType<ProvidersCustomSyncParams> = z.object({
-  providers: z.array(z.object({ id: z.string().regex(/^custom\/.+/), name: z.string(), baseUrl: z.string(), models: z.array(z.string().min(1)),
-    modelDefs: z.array(model).optional(), apiFormat: z.enum(['openai-completions', 'openai-responses', 'anthropic-messages']).optional(),
-    disabledModels: z.array(z.string().min(1)).optional(), disabled: z.boolean().optional(), compat: compat.optional() })),
-  overrides: z.array(z.object({ providerId: z.string().min(1), baseUrl: z.string(), models: z.array(model).optional(), disabledModels: z.array(z.string().min(1)).optional() }))
-}).superRefine((value, ctx) => {
-  for (const ids of [value.providers.map(p => p.id), value.overrides.map(p => p.providerId)])
-    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: '供应商配置身份重复' })
-})
-export const defaultsSchema = z.object({ defaultPermissionMode: z.enum(['ask', 'auto']) })
+import { providersSchema, defaultsSchema } from '../../shared/provider-schema'
+export { providersSchema, defaultsSchema } from '../../shared/provider-schema'
 
 export class BusinessConfig {
   defaults: SessionDefaults
@@ -61,7 +24,10 @@ export class BusinessConfig {
       const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
       const file = z.object({ version: z.literal(1) }).passthrough().parse(raw)
       return schema.parse(file)
-    } catch (cause) { throw new Error(`业务配置读取失败（${path}）: ${String(cause)}`, { cause }) }
+    } catch (cause) {
+      if (cause instanceof SyntaxError || cause instanceof z.ZodError) preserveCorruptFile(path)
+      throw new Error(`业务配置读取失败（${path}），原件与损坏旁置已保留: ${String(cause)}`, { cause })
+    }
   }
   private migrateDefaults(): SessionDefaults {
     const legacy = this.read('settings.json', z.object({ defaultPermissionMode: z.enum(['ask', 'auto']).optional() }))
@@ -71,9 +37,7 @@ export class BusinessConfig {
   }
   private write(name: string, value: object): void {
     mkdirSync(this.root, { recursive: true })
-    const path = join(this.root, name), tmp = `${path}.tmp`
-    writeFileSync(tmp, JSON.stringify({ version: 1, ...value }, null, 2))
-    renameSync(tmp, path)
+    writeAtomicFileSync(join(this.root, name), JSON.stringify({ version: 1, ...value }, null, 2))
   }
   setDefaults(value: SessionDefaults): SessionDefaults {
     this.write('session-defaults.json', value)

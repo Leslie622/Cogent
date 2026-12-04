@@ -28,7 +28,7 @@ import type {
   SessionBeforeCompactEvent,
   SessionBeforeCompactResult
 } from '@earendil-works/pi-coding-agent'
-import type { ApprovalBridge } from '../kernel/pi-session-factory'
+import type { ApprovalBridge } from '../kernel/approval-bridge'
 
 /** 钩子座的注入面（pi-session-factory 装配时传入；undefined 项 = 该钩子不挂） */
 export interface CogentHooksOptions {

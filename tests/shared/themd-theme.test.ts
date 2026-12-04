@@ -6,11 +6,11 @@ import { spawnSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 
 it('本地基准检查通过，外部变化只报告，不覆写快照', () => {
-  const cli = ['scripts/themd-theme.mjs', '--check']
+  const cli = ['scripts/maint/themd-theme.mjs', '--check']
   const baseline = spawnSync(process.execPath, cli, { encoding: 'utf8' })
   expect(baseline.status, baseline.stderr).toBe(0)
   const directory = mkdtempSync(join(tmpdir(), 'cogent-themd-'))
-  const local = resolve('src/renderer/src/lib/theme/upstream')
+  const local = resolve('resources/theme-upstream')
   const savedManifest = readFileSync(join(local, 'manifest.json'), 'utf8')
   const manifest = JSON.parse(savedManifest) as { files: Record<string, string> }
   try {

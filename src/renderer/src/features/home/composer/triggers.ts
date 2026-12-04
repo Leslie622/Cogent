@@ -4,7 +4,7 @@
  * - `$`、`¥`(U+00A5)、`￥`(U+FFE5) 均归一为 `$` 唤起技能面板（兼容中文输入法 Shift+4）；
  * - `@` 唤起当前作用域下 MCP 资源，不把普通邮箱或正文标签当结构化引用。
  */
-import type { ActiveTrigger, ComposerSuggestionItem, TriggerKind } from './types'
+import type { ActiveTrigger, ComposerSuggestionItem, TriggerKind } from '../../../lib/composer/types'
 
 const ACTIVE_TRIGGER_RE = /(?:^|[\s\uFFFC])([/@$¥￥])([^\s/@$¥￥]*)$/
 

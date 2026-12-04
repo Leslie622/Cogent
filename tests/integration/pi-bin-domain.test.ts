@@ -29,7 +29,7 @@ import {
   removeDir,
   sse,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 const ws = makeTempDir('cogent-pibin-ws-')
 const home = makeTempDir('cogent-pibin-home-')

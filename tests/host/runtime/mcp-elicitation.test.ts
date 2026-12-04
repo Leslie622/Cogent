@@ -1,6 +1,6 @@
 /** MCP 交互验证用户输入、会话隔离及取消收尾，不依赖浏览器或远程服务。 */
 import { describe, expect, it, vi } from 'vitest'
-import { McpElicitationService, isMcpBrowserUrl } from '../../../src/host/runtime/mcp-elicitation'
+import { McpElicitationService, isMcpBrowserUrl } from '../../../src/host/runtime/mcp/elicitation'
 import type { McpElicitationRequest } from '../../../src/protocol'
 
 describe('MCP elicitation', () => {

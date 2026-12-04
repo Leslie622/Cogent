@@ -227,13 +227,24 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       // 工具调用块 → ToolCallRecord（kind/摘要取静态元数据表；状态/结果摘要
       // 由 toolResult 配对 —— 历史工具卡与流式期事件路径同一形状）
       const toolCalls: ToolCallRecord[] = []
+      const refsByCall = new Map<string, NonNullable<ToolCallRecord['fileRefs']>>()
+      for (const [id, refs] of Object.entries(message.toolFileRefs ?? {})) {
+        // 子工具引用仍归父调用；每条只展开自身层级，避免每个调用都扫描全部引用。
+        for (let end = id.length; end >= 0; end = id.lastIndexOf('/', end - 1)) {
+          const key = id.slice(0, end)
+          const group = refsByCall.get(key) ?? []
+          group.push(...refs)
+          refsByCall.set(key, group)
+          if (end === 0) break
+        }
+      }
       for (const block of message.content) {
         if (block.type !== 'toolCall') continue
         const meta = toolMeta(block.name)
         const paired = results.get(block.id)
         toolCalls.push({
           callId: block.id,
-          fileRefs: Object.entries(message.toolFileRefs ?? {}).filter(([id]) => id === block.id || id.startsWith(block.id + '/')).flatMap(([, refs]) => refs),
+          fileRefs: refsByCall.get(block.id) ?? [],
           name: block.name,
           kind: paired?.kind ?? meta?.kind ?? 'read',
           summary: meta !== undefined ? meta.summarize(block.arguments) : `${block.name}(?)`,

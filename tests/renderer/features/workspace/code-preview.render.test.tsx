@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { File as PierreFile, FileContents, FileOptions, VirtualFileMetrics } from '@pierre/diffs'
 import type { CSSProperties, ReactNode } from 'react'
-import TextPreview from '@/features/home/files/TextPreview'
+import { findCodeMatches } from '@/features/files/visual/code-text'
+import TextPreview from '@/features/files/TextPreview'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -77,6 +78,7 @@ beforeEach(() => {
     Object.assign(native, { anchorNode: anchor, anchorOffset, focusNode: focus, focusOffset })
   }) }
   vi.spyOn(window, 'getSelection').mockImplementation(() => native as unknown as Selection)
+  vi.stubGlobal('Worker', class { onmessage?: (event: MessageEvent) => void; terminate() {} postMessage(value: Parameters<typeof findCodeMatches> extends [infer T, infer Q] ? { text: T; query: Q } : never) { queueMicrotask(() => this.onmessage?.({ data: findCodeMatches(value.text, value.query) } as MessageEvent)) } })
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('CSS', { highlights: new Map() })
   vi.stubGlobal('Highlight', class { constructor(...ranges: Range[]) { Object.assign(this, { ranges }) } })
@@ -132,7 +134,7 @@ describe('Pierre 源码预览宿主', () => {
     await waitFor(() => expect(useFilePreviewStore.getState().views[id].selection).toEqual({ anchor: 3, head: 8 }))
   })
 
-  it('搜索选中实际 token 跨节点范围，保留正则/大小写/全字并报告非法表达式', () => {
+  it('搜索选中实际 token 跨节点范围，保留正则/大小写/全字并报告非法表达式', async () => {
     const id = tab(), view = render(<TextPreview text="beta BETAS beta" name="example.py" tabId={id} />)
     fireEvent.keyDown(view.container.querySelector('[data-code-preview]')!, { key: 'f', ctrlKey: true })
     fireEvent.change(screen.getByRole('textbox', { name: '搜索源码' }), { target: { value: 'beta' } })
@@ -148,7 +150,7 @@ describe('Pierre 源码预览宿主', () => {
     expect((globalThis.CSS as typeof CSS & { highlights: Map<string, unknown> }).highlights.size).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '正则表达式' }))
     fireEvent.change(screen.getByRole('textbox', { name: '搜索源码' }), { target: { value: '[' } })
-    expect(screen.getByText(/搜索表达式无效/)).toBeInTheDocument()
+    expect(await screen.findByText(/搜索表达式无效/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下一个匹配' })).toBeDisabled()
     expect(useFilePreviewStore.getState().views[id].searchQuery).toEqual({ search: '[', caseSensitive: true, regexp: true, wholeWord: true })
   })

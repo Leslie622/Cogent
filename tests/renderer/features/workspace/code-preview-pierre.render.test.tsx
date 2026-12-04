@@ -2,7 +2,7 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preloadHighlighter, VirtualizedFile, Virtualizer } from '@pierre/diffs'
-import TextPreview from '@/features/home/files/TextPreview'
+import TextPreview from '@/features/files/TextPreview'
 
 vi.mock('@/stores/appearance', () => ({
   useIsDarkMode: () => false,

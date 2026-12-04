@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { IconFile, IconPhoto, IconVideo, IconX, IconRefresh, IconDownload, IconFolder } from '@tabler/icons-react'
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription,
-  AttachmentGroup, AttachmentMedia, AttachmentRemove, AttachmentStatus, AttachmentTitle, AttachmentTrigger } from '@/components/ui/attachment'
+  AttachmentGroup, AttachmentMedia, AttachmentRemove, AttachmentStatus, AttachmentTitle, AttachmentTrigger } from '@/components/agent/attachment'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import type { DraftAttachment } from '@/stores/attachments'

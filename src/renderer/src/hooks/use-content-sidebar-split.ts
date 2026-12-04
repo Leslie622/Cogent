@@ -15,7 +15,7 @@
  * —— 布局记忆丢了只是回到 300px/展开，不值得按「报错而非静默重建」炸整个应用。
  */
 import { useRef, useState } from 'react'
-import { SIDEBAR_PANE, writeShellPane } from '@/features/shell/shell-panes'
+import { SIDEBAR_PANE, writeShellPane } from '@/lib/shell-panes'
 
 /** 侧栏宽度夹值区间；SidebarResizeHandle 的 min/max 同源取这两个常量 */
 export const SIDEBAR_WIDTH_MIN = 240

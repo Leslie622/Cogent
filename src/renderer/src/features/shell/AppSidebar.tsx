@@ -125,10 +125,10 @@ export function AppSidebar() {
               <IconTerminal2 className="size-[17px]" />
               运行时控制台
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void window.cogent.openEmbedded()}>
+            {import.meta.env.DEV && <DropdownMenuItem onClick={() => void window.cogent.openEmbedded()}>
               <IconWorld className="size-[17px]" />
               内嵌页面
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
             <DropdownMenuSeparator />
             <DropdownMenuItem>
               <IconInfoCircle className="size-[17px]" />

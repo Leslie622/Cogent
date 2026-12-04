@@ -13,9 +13,10 @@
  * 尽力语义（同 inspector 记录、session persist）：落盘/读取/裁剪失败只记
  * stderr，绝不影响对话主路径 —— 观测数据的可靠性等级低于对话本身。
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { InspectEntryDetail, InspectEntrySummary } from '../../protocol'
+import { writeAtomicFileSync } from '../../node/atomic-file'
 
 /** 落盘行（摘要必有，详情仅有存档的条目才带） */
 export interface InspectRecord {
@@ -27,9 +28,11 @@ export interface InspectRecord {
 const MAX_LINES = 500
 /** 行数超过此值触发裁剪重写（余量 2.4×，避免每次 load 都重写） */
 const TRIM_AT = 1200
+const MAX_BYTES = 16 * 1024 * 1024
 
 export class InspectStore {
   private dir: string
+  private readonly counts = new Map<string, { lines: number; bytes: number }>()
 
   constructor(root: string) {
     this.dir = join(root, 'inspect')
@@ -41,8 +44,13 @@ export class InspectStore {
 
   append(sessionId: string, record: InspectRecord): void {
     try {
+      if (!this.counts.has(sessionId)) this.load(sessionId)
       mkdirSync(this.dir, { recursive: true })
-      appendFileSync(this.file(sessionId), `${JSON.stringify(record)}\n`)
+      const line = `${JSON.stringify(record)}\n`
+      appendFileSync(this.file(sessionId), line, { mode: 0o600 })
+      const count = this.counts.get(sessionId)!
+      count.lines++; count.bytes += Buffer.byteLength(line)
+      if (count.lines > TRIM_AT || count.bytes > MAX_BYTES) this.load(sessionId)
     } catch (error) {
       process.stderr.write(`[host] inspect 落盘失败（${sessionId}）: ${(error as Error).message}\n`)
     }
@@ -55,9 +63,18 @@ export class InspectStore {
    */
   load(sessionId: string): InspectRecord[] {
     const file = this.file(sessionId)
-    if (!existsSync(file)) return []
+    if (!existsSync(file)) { this.counts.set(sessionId, { lines: 0, bytes: 0 }); return [] }
     try {
-      const lines = readFileSync(file, 'utf-8').split('\n').filter((line) => line.trim() !== '')
+      const fd = openSync(file, 'r')
+      let text: string, size: number
+      try {
+        size = fstatSync(fd).size
+        const start = Math.max(0, size - MAX_BYTES), bytes = Buffer.alloc(size - start)
+        const read = readSync(fd, bytes, 0, bytes.length, start)
+        text = bytes.subarray(0, read).toString('utf8')
+        if (start > 0) text = text.slice(text.indexOf('\n') + 1)
+      } finally { closeSync(fd) }
+      const lines = text.split('\n').filter((line) => line.trim() !== '')
       const records: InspectRecord[] = []
       let bad = 0
       for (const line of lines) {
@@ -76,7 +93,8 @@ export class InspectStore {
         process.stderr.write(`[host] inspect 损坏行已跳过（${sessionId} ×${bad}）\n`)
       }
       const tail = records.length > MAX_LINES ? records.slice(-MAX_LINES) : records
-      if (records.length > TRIM_AT) this.rewrite(sessionId, tail)
+      this.counts.set(sessionId, { lines: records.length, bytes: size })
+      if (records.length > TRIM_AT || size > MAX_BYTES) this.rewrite(sessionId, tail)
       return tail
     } catch (error) {
       process.stderr.write(`[host] inspect 读取失败（${sessionId}，按无记录处理）: ${(error as Error).message}\n`)
@@ -88,6 +106,7 @@ export class InspectStore {
   delete(sessionId: string): void {
     try {
       rmSync(this.file(sessionId), { force: true })
+      this.counts.delete(sessionId)
     } catch (error) {
       process.stderr.write(`[host] inspect 清理失败（${sessionId}）: ${(error as Error).message}\n`)
     }
@@ -96,7 +115,14 @@ export class InspectStore {
   /** 裁剪重写：保留尾部 MAX_LINES 行（引擎是唯一写者，整写同会话转录的既有取舍） */
   private rewrite(sessionId: string, records: InspectRecord[]): void {
     try {
-      writeFileSync(this.file(sessionId), records.map((r) => `${JSON.stringify(r)}\n`).join(''))
+      const lines: string[] = []; let bytes = 0
+      for (const record of records.toReversed()) {
+        const line = JSON.stringify(record) + '\n', length = Buffer.byteLength(line)
+        if (bytes + length > MAX_BYTES) break
+        lines.push(line); bytes += length
+      }
+      writeAtomicFileSync(this.file(sessionId), lines.reverse().join(''))
+      this.counts.set(sessionId, { lines: lines.length, bytes })
     } catch (error) {
       process.stderr.write(`[host] inspect 裁剪重写失败（${sessionId}，下次超限再试）: ${(error as Error).message}\n`)
     }

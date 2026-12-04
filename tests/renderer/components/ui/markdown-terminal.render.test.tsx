@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { code } from '@streamdown/code'
 import { cjk } from '@streamdown/cjk'
 import { Streamdown, type StreamdownProps } from 'streamdown'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown } from '@/components/agent/markdown'
 
 const received = vi.hoisted(() => [] as Array<Pick<StreamdownProps, 'isAnimating' | 'mode'>>)
 vi.mock('streamdown', async (importOriginal) => {

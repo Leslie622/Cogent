@@ -1,9 +1,9 @@
 /** 显式创建的成功响应以写盘为前提，验证真实 Host 不发布未保存的摘要。 */
-import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { RpcErrorCode, type ProjectCreateResult, type SessionSummary } from '../../src/protocol'
-import { makeTempDir, removeDir, startEngine } from './harness'
+import { makeTempDir, removeDir, startEngine } from './_support/harness'
 
 it('项目与会话创建写盘失败时返回错误，解除故障后可重试', async () => {
   const home = makeTempDir('cogent-create-persistence-')
@@ -55,12 +55,14 @@ it('显式编辑写盘失败保留内存和原文件，解除故障后可重试�
     ]
     for (const [method, params, collection, id] of cases) {
       const file = join(home, collection, `${id}.json`), before = readFileSync(file, 'utf8')
-      mkdirSync(`${file}.tmp`)
+      renameSync(file, `${file}.backup`)
+      mkdirSync(file)
       expect((await engine.send(method, params)).error?.code, method).toBe(RpcErrorCode.InternalError)
-      expect(readFileSync(file, 'utf8'), method).toBe(before)
+      expect(readFileSync(`${file}.backup`, 'utf8'), method).toBe(before)
       expect((await engine.send('session.list', {})).result, method).toEqual([session])
       expect((await engine.send('project.list', {})).result, method).toEqual([project])
-      rmSync(`${file}.tmp`, { recursive: true })
+      rmSync(file, { recursive: true })
+      renameSync(`${file}.backup`, file)
     }
     expect((await engine.send('session.archive', { sessionId: session.id, archived: true })).error).toBeUndefined()
     expect((await engine.send('project.rename', { projectId: project.id, name: '已提交' })).error).toBeUndefined()

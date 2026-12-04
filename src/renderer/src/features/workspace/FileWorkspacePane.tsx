@@ -8,12 +8,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/u
 import { Hint } from '@/components/Hint'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
-import { FilePanel, FileToolbar } from '@/features/home/files/FilePanel'
+import { FilePanel, FileToolbar } from '@/features/files/FilePanel'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useProjectStore } from '@/stores/project'
 import type { WorkspaceTab } from '@/stores/workspace'
 import { FileNavigator, type FileNavigatorProps } from './FileNavigator'
-import { getFileNavigatorOwner, type NavigatorSnapshot } from './file-navigator-owner'
+import { activateFileNavigatorOwner, getFileNavigatorOwner, type NavigatorSnapshot } from '../../lib/files/navigator-owner'
 
 export type FileWorkspaceTab = Extract<WorkspaceTab, { kind: 'file' | 'files' }>
 export interface FileWorkspacePaneProps {
@@ -76,6 +76,7 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   const project = useProjectStore(state => state.projects.find(project => project.id === projectId))
   // 最后逻辑tab关闭会销毁registry中的owner；常驻面板重开时必须读取新owner。
   const owner = hasScopeFiles ? getFileNavigatorOwner({ scopeId, projectId, sessionId, grantIds }) : null
+  useEffect(() => { if (owner !== null) void activateFileNavigatorOwner(owner).catch(error => console.error('文件导航交接失败', error)) }, [owner])
   const snapshot = useSyncExternalStore<NavigatorSnapshot | null>(owner?.subscribe ?? subscribeEmpty, owner?.getSnapshot ?? emptySnapshot)
   const projectName = project?.name
   const selected = tabs.find(tab => tab.id === activeTabId && tab.scopeId === scopeId)

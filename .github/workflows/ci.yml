@@ -6,6 +6,18 @@ on:
   pull_request:
 
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node tests/run-tests.mjs run --project node --project integration
+
   check:
     runs-on: windows-latest
     steps:
@@ -30,7 +42,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Electron 产品冒烟
-        run: node scripts/check-workspace-close-electron.mjs --smoke
+        run: node scripts/probes/check-workspace-close-electron.mjs --smoke
       - name: 上传 Electron 冒烟报告
         if: failure()
         uses: actions/upload-artifact@v4

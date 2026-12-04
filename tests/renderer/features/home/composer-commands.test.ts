@@ -8,7 +8,7 @@ import {
   buildSkillSuggestions,
   prepareComposerSubmission
 } from '../../../../src/renderer/src/features/home/composer/commands'
-import { ENTITY_SENTINEL, type ComposerEntity } from '../../../../src/renderer/src/features/home/composer/types'
+import { ENTITY_SENTINEL, type ComposerEntity } from '../../../../src/renderer/src/lib/composer/types'
 
 describe('面板选区引用', () => {
   it('引用可独立提交，正文保留可读来源且不会默默丢掉选区', () => {

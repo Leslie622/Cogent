@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 
-const cli = resolve('scripts/sync-reference.mjs')
+const cli = resolve('scripts/maint/sync-reference.mjs')
 const created: string[] = []
 
 function git(cwd: string, ...args: string[]) {

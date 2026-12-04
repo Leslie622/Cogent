@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import { documentGeneration, handleTrusted } from './trusted'
 import { IPC, type GuestCredentialsResult } from '../../../shared/ipc'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 import { isTrustedAppGuest } from '../webview-policy'
 
 export function registerGuestIpc(deps: IpcDeps): void {

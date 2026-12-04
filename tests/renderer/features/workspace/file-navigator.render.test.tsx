@@ -132,9 +132,11 @@ describe('文件导航悬停滑动装配', () => {
     const request = vi.fn((method: string) => Promise.resolve(method === 'fileViews.openContext' ? context : method === 'fileViews.listDirectory' ? page : { ok: true }))
     window.cogent = { fileViewsRequest: request, onEngineEvent: () => () => undefined } as unknown as typeof window.cogent
     render(<FileNavigator scopeId={scopeId} projectId="project" onOpen={vi.fn()} />)
-    const tree = await screen.findByRole('tree', { name: '项目文件' })
+    let tree = await screen.findByRole('tree', { name: '项目文件' })
     expect(tree).toHaveClass('relative', 'isolate')
     expect(tree.firstElementChild).toHaveClass('hover-slide-pill')
+    await screen.findByRole('treeitem', { name: '说明.md' })
+    tree = screen.getByRole('tree', { name: '项目文件' })
     const items = [...tree.querySelectorAll<HTMLElement>('[role="treeitem"]')]
     expect(items.length).toBeGreaterThan(0)
     expect(items.every((el) => el.hasAttribute('data-hover-slide'))).toBe(true)

@@ -84,7 +84,7 @@ usage 已在 pi JSONL，历史回查直接投影；contextEstimate 是 Host 的�
 
 ## 7. Cogent 落点
 
-`src/host/runtime/session.ts` 的 projectUsage/累加/estimateContext 负责归一和投影；
+`src/host/runtime/session/manager.ts` 的 projectUsage/累加/estimateContext 负责归一和投影；
 `src/host/runtime/compaction.ts` 提供估算整形与真实压缩预警比率；
 `src/renderer/src/features/home/MessageRow.tsx` 与 `ContextIndicator.tsx` 分别展示
 回答统计和窗口预算，协议类型在 `src/protocol/types.ts`。压缩原理见

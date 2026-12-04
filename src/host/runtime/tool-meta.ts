@@ -21,9 +21,9 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs } from './interact-tools'
 import type { ToolKind } from '../../protocol'
-import { attachmentToolDeclaration } from './read-attachment'
+import { attachmentToolDeclaration } from './attachments/read-tool'
 import { outputToolDeclaration } from './outputs/tool'
-import { skillToolDeclaration, summarizeSkillArgs } from './skill-tool'
+import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
 export const SHELL_TOOL_NAME = 'bash'

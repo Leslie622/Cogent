@@ -627,7 +627,7 @@
       "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/xlsx.py",
       "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
       "sourceSha256": "9466198577229ec8d6dfd17e07075c147d5913422464e9d6aeb34569f3fe388b",
-      "destination": "src/plugins/office/skills/xlsx/xlsx.py",
+      "destination": "src/plugins/office/skills/xlsx/scripts/xlsx.py",
       "disposition": "adapted",
       "license": "Apache-2.0",
       "changes": "Replaced zcode_libreoffice with bundled cogent-office recalculate; enforced non-overwriting recalc output (<stem>_recalculated<ext>) and temp-dir isolation for read-only audit/chart-verify."

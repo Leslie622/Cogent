@@ -1,7 +1,7 @@
 /** 外部模型流只有明确完成才能报成功；挂起的流必须超时并收到取消信号。 */
 import { createAssistantMessageEventStream, type AssistantMessage, type Model } from '@earendil-works/pi-ai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { testModelConnectivity } from '../../../src/host/runtime/model-connectivity'
+import { testModelConnectivity } from '../../../src/host/runtime/models/connectivity'
 
 const model: Model<'openai-completions'> = {
   id: 'mock', name: 'Mock', provider: 'custom/mock', api: 'openai-completions',

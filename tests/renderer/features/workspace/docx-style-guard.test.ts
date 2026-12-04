@@ -1,6 +1,6 @@
 /** DOCX 样式清洗：Shadow DOM 之外再拦住 CSS 能自己发起的请求（@import、非 data: 的 url()），含转义写法。 */
 import { describe, expect, it } from 'vitest'
-import { decodeCssIdentifiers, sanitizeDocxStyleText } from '@/features/home/files/visual/docx-style-guard'
+import { decodeCssIdentifiers, sanitizeDocxStyleText } from '@/features/files/visual/docx-style-guard'
 
 describe('DOCX 样式清洗', () => {
   it('标识符转义按 CSS 规范解码，字符串与注释内部保持原样', () => {

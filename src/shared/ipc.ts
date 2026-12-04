@@ -134,13 +134,7 @@ export interface McpAppsOpenPanel {
   hostCapabilities: { experimental: Record<string, object> }
 }
 
-export interface McpAppsPageTool {
-  name: string
-  title?: string
-  description?: string
-  inputSchema: Record<string, unknown>
-  annotations?: Record<string, unknown>
-}
+export type { McpAppsPageTool } from '../protocol'
 
 /** 存储根顶层条目（storage:usage 响荷）：目录条目的 bytes = 递归累计 */
 export interface StorageUsageEntry {

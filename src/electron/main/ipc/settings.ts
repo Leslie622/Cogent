@@ -25,7 +25,7 @@ function readAll(): SettingsFile {
   // 路径 —— 非 Windows 上 APPDATA 为空时会得到碰运气的相对路径 'Electron'
   if (!existsSync(filePath())) return { version: 1 }
   try {
-    const raw = JSON.parse(readFileSync(filePath(), 'utf-8')) as Partial<SettingsFile>
+    const raw = JSON.parse(readFileSync(filePath(), 'utf-8')) as Omit<Partial<SettingsFile>, 'externalMcp'> & { externalMcp?: SettingsFile['externalMcp'] | null }
     if (raw.version !== 1) {
       // 版本不认识 = 未来版本写的文件或手改，按可再生数据记痕回默认（不静默）
       console.warn(`[main] settings.json 版本不认识（${raw.version}），按默认处理: ${filePath()}`)
@@ -72,6 +72,7 @@ function readAll(): SettingsFile {
       // externalMcp 是文件级配置（手编），形状不对按缺省关（持久化读取边界）
       externalMcp:
         raw.externalMcp !== undefined &&
+        raw.externalMcp !== null &&
         typeof raw.externalMcp === 'object' &&
         typeof raw.externalMcp.enabled === 'boolean' &&
         typeof raw.externalMcp.allowWrites === 'boolean'

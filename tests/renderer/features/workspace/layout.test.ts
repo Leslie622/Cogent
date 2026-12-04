@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resizeWorkspace, workspaceWidth } from '@/features/workspace/layout'
+import { resizeWorkspace, workspaceWidth } from '@/lib/workspace-layout'
 
 describe('工作区手动分栏', () => {
   it('跨原有900px断点仍并排，缩窗不主动占满或折叠', () => {

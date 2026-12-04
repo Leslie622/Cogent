@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PluginStore } from '../../../src/host/runtime/plugin-store'
-import { McpTrustStore } from '../../../src/host/runtime/mcp-trust'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { PluginStore } from '../../../src/host/runtime/plugins/store'
+import { McpTrustStore } from '../../../src/host/runtime/mcp/trust'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
 import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []

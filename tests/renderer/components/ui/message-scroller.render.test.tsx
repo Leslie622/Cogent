@@ -2,8 +2,8 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerItem, MessageScrollerPinnedRow, useMessageScroller, useMessageScrollerFollowing } from '@/components/ui/message-scroller'
-import { WorkingLine } from '@/components/ui/run-trace'
+import { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerItem, MessageScrollerPinnedRow, useMessageScroller, useMessageScrollerFollowing } from '@/components/agent/message-scroller'
+import { WorkingLine } from '@/components/agent/run-trace'
 
 const observers: Array<{ callback: ResizeObserverCallback; disconnected: boolean; targets: Element[] }> = []
 const mutations: Array<{ disconnected: boolean }> = []

@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
-import { ProviderModelRow } from '@/features/settings/ProviderModelRow'
+import { ProviderModelRow } from '@/features/settings/models/ProviderModelRow'
 import { useEngineStore } from '@/stores/engine'
 
 vi.mock('sonner', () => ({ toast: { loading: vi.fn(() => 'probe'), success: vi.fn(), error: vi.fn() } }))

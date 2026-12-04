@@ -11,8 +11,8 @@ vi.mock('node:fs', async importOriginal => {
     fs.renameSync(source, target)
   } }
 })
-import { DirectoryGrants } from '../../../src/host/runtime/directory-grants'
-import { AttachmentConfig } from '../../../src/host/runtime/attachment-config'
+import { DirectoryGrants } from '../../../src/host/runtime/attachments/directory-grants'
+import { AttachmentConfig } from '../../../src/host/runtime/attachments/config'
 
 const roots: string[] = []
 function setup() {

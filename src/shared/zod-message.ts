@@ -20,17 +20,17 @@ export const commonFieldLabel: FieldLabel = path => {
 }
 
 /** ZodIssue 各变体里与文案有关的字段的并集 */
-type IssueFacts = Pick<ZodIssue, 'code' | 'message'> & { minimum?: unknown; maximum?: unknown; inclusive?: boolean; options?: unknown[]; values?: unknown[]; expected?: string; received?: string }
+type IssueFacts = Pick<ZodIssue, 'code' | 'message'> & { minimum?: unknown; maximum?: unknown; inclusive?: boolean; options?: unknown[]; values?: unknown[]; expected?: string; received?: string; origin?: string; input?: unknown }
 
 /** 中文类别：常见 code 的说法；不在表内的 code 退回 zod 原文 */
 function issueText(issue: IssueFacts): string {
   switch (issue.code) {
     case 'invalid_type':
-      // v4 的缺字段是 invalid_type，received 只在 message 里（zod v4.6 实测）
-      if (issue.received === 'undefined' || issue.received === 'null' || issue.message.includes('received undefined')) return '缺少必填项'
+      // 默认v4不报告input，按expected说明类型；调用方显式提供input时才区分缺项。
+      if (('input' in issue && (issue.input === undefined || issue.input === null)) || issue.received === 'undefined' || issue.received === 'null') return '缺少必填项'
       return `需要${expectedText(issue.expected)}`
     case 'too_small':
-      if (issue.minimum === 1 && issue.message.includes('characters')) return '不能为空'
+      if (issue.minimum === 1 && issue.origin === 'string') return '不能为空'
       if (typeof issue.minimum === 'number') return issue.inclusive === false ? `需要大于 ${issue.minimum}` : `不能小于 ${issue.minimum}`
       return '太短'
     case 'too_big':

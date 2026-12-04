@@ -16,7 +16,7 @@ import {
   TraceCollapsibleTrigger,
   TraceLine,
   TraceTitle,
-} from '@/components/ui/trace'
+} from '@/components/agent/trace'
 
 describe('TraceCollapsible 挂载语义（keepMounted）', () => {
   it('收起态内容常驻 DOM 但不可见（hidden）：展开零重挂载 —— 折叠卡顿修复的行为契约', () => {

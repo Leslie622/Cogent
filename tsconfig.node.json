@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -24,10 +25,11 @@
     }
   },
   "include": [
-    "scripts/pdf-assets.ts",
-    "scripts/renderer-csp.ts",
+    "scripts/build/pdf-assets.ts",
+    "scripts/build/renderer-csp.ts",
     "vitest.config.ts",
     "tests/electron/**/*",
+    "tests/packaging/**/*",
     "tests/host/**/*",
     "tests/integration/**/*",
     "tests/shared/**/*",
@@ -35,6 +37,7 @@
     "electron.vite.config.ts",
     "src/electron/**/*",
     "src/host/**/*",
+    "src/types/**/*.d.ts",
     "src/node/**/*",
     "src/protocol/**/*",
     "src/shared/**/*",

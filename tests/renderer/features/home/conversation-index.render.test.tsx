@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ConversationIndex, conversationPreviewText } from '@/features/home/ConversationIndex'
 
 const { scrollToMessage } = vi.hoisted(() => ({ scrollToMessage: vi.fn() }))
-vi.mock('@/components/ui/message-scroller', () => ({ useMessageScroller: () => ({ scrollToMessage }) }))
+vi.mock('@/components/agent/message-scroller', () => ({ useMessageScroller: () => ({ scrollToMessage }), useMessageScrollerFollowing: () => true }))
 const messages = [{ id: 'u1', role: 'user' as const, content: '你是谁', timestamp: 0 }]
 
 describe('对话索引预览', () => {

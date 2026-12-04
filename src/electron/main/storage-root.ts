@@ -11,11 +11,11 @@
  * 分叉（用户改了旧文件却"不生效"是排障噩梦）。搬失败（磁盘/权限）抛给调用方，
  * 不静默：静默降级意味着 key 凭空消失。
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getStorageDirName } from '../../shared/brand'
+import { writeAtomicFileSync } from '../../node/atomic-file'
 
 export function storageRoot(): string {
   return process.env.COGENT_HOME || join(homedir(), getStorageDirName())
@@ -25,8 +25,7 @@ export function storageRoot(): string {
  * 原子覆盖写：先写同目录临时文件再 rename（Node 在 Windows 上带
  * MOVEFILE_REPLACE_EXISTING，同卷原子）。凭据/偏好/自定义 provider 全走此写法 ——
  * 直接 writeFileSync 覆盖目标，进程在写入中途崩溃/断电会留下截断文件，而截断的
- * credentials.json 在下次启动只能按损坏处理（key 全丢）。引擎侧 JsonStorageDriver
- * 有同款实现：main 与引擎按架构不共享代码（依赖方向 main → protocol），两份各自维护。
+ * credentials.json 在下次启动只能按损坏处理（key 全丢）。main和Host共用node层实现。
  */
 export interface AtomicWriteOptions {
   /** POSIX 权限位（Windows 只读位之外无效）。含凭据/token 的文件传 0o600，避免同机其他用户可读。 */
@@ -34,17 +33,7 @@ export interface AtomicWriteOptions {
 }
 
 export function writeFileAtomic(path: string, content: string, options: AtomicWriteOptions = {}): void {
-  // 随机临时名：并发写同一目标互不覆盖，崩溃也不留下固定的 `<path>.tmp` 残骸被误当正文。
-  const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
-  try {
-    writeFileSync(tmp, content, { encoding: 'utf-8', mode: options.mode })
-    // umask 会掩掉 mode 中的位；落盘后再显式收敛一次。
-    if (options.mode !== undefined && process.platform !== 'win32') chmodSync(tmp, options.mode)
-    renameSync(tmp, path)
-  } catch (error) {
-    try { rmSync(tmp, { force: true }) } catch { /* 清理失败不覆盖原始错误 */ }
-    throw error
-  }
+  writeAtomicFileSync(path, content, options)
 }
 
 /** 确保根目录存在且仅当前用户可进入（各 store 落盘前调用） */
@@ -64,6 +53,6 @@ export function migrateFromUserData(fileName: string, userDataDir: string): void
   if (!existsSync(legacy)) return
   ensureRoot()
   const target = join(storageRoot(), fileName)
-  if (!existsSync(target)) writeFileSync(target, readFileSync(legacy))
+  if (!existsSync(target)) writeAtomicFileSync(target, readFileSync(legacy))
   rmSync(legacy)
 }

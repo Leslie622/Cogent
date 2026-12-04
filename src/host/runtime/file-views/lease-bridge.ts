@@ -3,7 +3,7 @@
  * 独立办公 MCP 服务（office-runtime 子进程）可用的**短命、不可猜测、只读**分块读取端点。
  *
  * 合同：
- * - 只接受绑定了 `instanceId + grantHandle` 的请求（query 携带 handle，Header 携带 instanceId）；
+ * - 只接受绑定了 `instanceId + grantHandle` 的请求（均用Header，不把token放URL）；
  * - 零字节落盘、零路径字符串：办公服务拿不到任何磁盘路径，只能按 offset/length 读块与取 stat；
  * - 标签关闭、换文件、lease 释放、窗口重载时 Host 调 `revoke` 旧句柄立即失效（403）；
  * - 仅监听 127.0.0.1 随机端口，Host 进程生命周期内有效；请求体/凭据不记日志。
@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, randomUUID } from 'node:crypto'
 import { reserveInternalEndpoint } from '../../../node/endpoint-policy'
 import { readFile } from 'node:fs/promises'
-import type { OfficeRuntimeOwner } from '../office-runtime-owner'
+import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import type { OfficeJobResult } from '../office/engine'
 import type { FileViewLease } from '../../../shared/file-views'
 import { FILE_LIMITS } from '../../../shared/files'
@@ -51,8 +51,8 @@ export class FileLeaseBridge {
     if (this.url !== undefined) return this.url
     this.server = createServer((req, res) => { void this.respond(req, res).catch((error: unknown) => {
       if (!res.headersSent) res.writeHead(500, { 'Cache-Control': 'no-store' })
-      const message = error instanceof Error ? error.message : String(error)
-      res.end(`file bridge failed: ${message.replace(/([?&]grant=)[^&\s]+/g, '$1[redacted]').slice(0, 1000)}`)
+      process.stderr.write(`[host] file bridge request failed: ${error instanceof Error ? error.name : 'unknown'}\n`)
+      res.end('file bridge failed')
     }) })
     this.server.requestTimeout = 30_000
     this.server.headersTimeout = 10_000
@@ -126,7 +126,7 @@ export class FileLeaseBridge {
   private async respond(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const instanceId = req.headers['x-cogent-instance']
-    const grantHandle = url.searchParams.get('grant')
+    const grantHandle = req.headers['x-cogent-grant']
     const send = (status: number, body: string | Buffer, headers: Record<string, string> = {}): void => {
       res.writeHead(status, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers })
       res.end(body)
@@ -137,7 +137,7 @@ export class FileLeaseBridge {
     if (grant === undefined) { send(403, 'grant invalid'); return }
     const windowId = grant.windowId
     // stat/缓存图片同样复核真实文件版本，不能让已变更文件继续沿旧授权读取。
-    try { await this.service().readChunk(windowId, { leaseId: grant.leaseId, version: grant.version, operationId: randomUUID(), offset: 0, length: 1 }) }
+    try { if (url.pathname !== '/read') await this.service().readChunk(windowId, { leaseId: grant.leaseId, version: grant.version, operationId: randomUUID(), offset: 0, length: 1 }) }
     catch { this.revoke(instanceId, grantHandle); send(409, 'file version changed'); return }
     if (this.office !== undefined && url.pathname === '/structure') {
       let cached = this.structures.get(grantHandle)

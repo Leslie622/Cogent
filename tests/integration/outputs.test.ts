@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { TurnOutputs } from '../../src/shared/outputs'
 import type { FileDescriptor } from '../../src/shared/files'
-import { closeLoopback, startEngine, initEngine, makeTempDir, removeDir, chunk, sse, type EngineHandle } from './harness'
+import { closeLoopback, startEngine, initEngine, makeTempDir, removeDir, chunk, sse, type EngineHandle } from './_support/harness'
 
 type Action = { tool: string; args: object; id?: string } | { text: string; finish?: 'stop' | 'length' } | { hold: true } | { error: true }
 const home = makeTempDir('cogent-output-home-')

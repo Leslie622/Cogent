@@ -1,7 +1,7 @@
+import { ChangeEvaluator, sameSide } from './evaluator'
 /** 本轮改动列表 Host 服务：预约回合、审批放行后按需捕获、收尾净差结算、按需读取与会话隔离清理。 */
-import { createHash } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
-import type { ChangeCoverage, ChangeKind, ChangeOutcome, TurnChangeItem, TurnChangesSummary, TurnFileDiff } from '../../../shared/changes'
+import type { ChangeCoverage, ChangeOutcome, TurnChangeItem, TurnChangesSummary, TurnFileDiff } from '../../../shared/changes'
 import { resolveToolFilePath } from '../files/paths'
 import { toolMeta } from '../tool-meta'
 import { createDefaultDiffCalculator, type DiffCalculator } from './diff-client'
@@ -52,33 +52,14 @@ interface RunState {
 function isUnderDirSet(targetCanon: string, dirSet: Set<string>): boolean {
   if (dirSet.size === 0) return false
   let cur = targetCanon
-  for (let parent = dirname(cur); ; cur = parent, parent = dirname(cur)) {
+  for (let parent = dirname(cur);;cur = parent, parent = dirname(cur)) {
     if (dirSet.has(cur)) return true
     if (parent === cur) return false
   }
 }
 
-function sameSide(a: SnapshotSide, b: SnapshotSide): boolean {
-  if (a.kind !== b.kind) return false
-  if (a.kind === 'absent') return true
-  if (a.kind === 'symlink' && b.kind === 'symlink') return a.target === b.target && a.mode === b.mode
-  if (a.kind === 'unknown' && b.kind === 'unknown') return a.reason === b.reason
-  if (a.kind === 'file' && b.kind === 'file') {
-    if (a.unreadable !== undefined || b.unreadable !== undefined) return false
-    if (a.sha256 !== undefined && b.sha256 !== undefined) {
-      return a.sha256 === b.sha256 && a.size === b.size && a.mode === b.mode
-    }
-    return false
-  }
-  return false
-}
-
-function makeChangeId(canonical: string, oldCanonical?: string): string {
-  const input = oldCanonical === undefined ? canonical : `${canonical}<-${oldCanonical}`
-  return createHash('sha256').update(input).digest('hex').slice(0, 24)
-}
-
 export class WorkspaceChangesService {
+  private readonly evaluator: ChangeEvaluator
   readonly storage: ChangeStorage
   private readonly diffCalc: DiffCalculator
   private runs = new Map<string, RunState>()
@@ -95,6 +76,8 @@ export class WorkspaceChangesService {
   ) {
     this.storage = new ChangeStorage(hostRoot)
     this.diffCalc = diffCalc ?? createDefaultDiffCalculator()
+
+    this.evaluator = new ChangeEvaluator(this.storage, this.diffCalc)
   }
 
   begin(sessionId: string, turnId: string, owner: object, roots: string[], resume = false): void {
@@ -118,7 +101,7 @@ export class WorkspaceChangesService {
       remainingSessionBudget: CHANGE_LIMITS.sessionBlobBudget,
       phase: 'running',
       // 已开始的回收拥有当前会话的对象目录；新回合先等它结束再捕获，避免 GC 删除新发布但未记入 manifest 的 blob。
-      queue: (this.collecting.get(sessionId) ?? Promise.resolve()).catch(() => {})
+      queue: (this.collecting.get(sessionId) ?? Promise.resolve()).catch(() => { })
     }
     this.runs.set(id, run)
   }
@@ -364,7 +347,7 @@ export class WorkspaceChangesService {
         }
 
         const rawEntries = await this.buildEntries(run, afterMap, signal)
-        const entries = this.collapseRenames(rawEntries, run.roots!)
+        const entries = this.evaluator.collapseRenames(rawEntries, run.roots!)
         entries.sort((a, b) => a.item.path.localeCompare(b.item.path))
 
         let totalAdded = 0
@@ -438,145 +421,10 @@ export class WorkspaceChangesService {
             ? 'merged'
             : (base?.source ?? afterEntry?.source ?? 'tool')
 
-      const computed = await this.evaluateChange(run.sessionId, display, absolutePath, canon, before, after, outsideWorkspace, source, signal)
+      const computed = await this.evaluator.evaluateChange(run.sessionId, display, absolutePath, canon, before, after, outsideWorkspace, source, signal)
       if (computed !== undefined) result.push(computed)
     }
     return result
-  }
-
-  private async evaluateChange(
-    sessionId: string,
-    display: string,
-    absolutePath: string,
-    canon: string,
-    before: SnapshotSide,
-    after: SnapshotSide,
-    outsideWorkspace: boolean,
-    source: TurnChangeItem['source'],
-    signal: AbortSignal
-  ): Promise<StoredChangeEntry | undefined> {
-    const changeId = makeChangeId(canon)
-    const baseItem = {
-      changeId,
-      path: display,
-      absolutePath,
-      ...(outsideWorkspace && { outsideWorkspace: true }),
-      source
-    }
-
-    if (before.kind === 'unknown' || after.kind === 'unknown') {
-      const reason = before.kind === 'unknown' ? before.reason : (after as Extract<SnapshotSide, { kind: 'unknown' }>).reason
-      const kind: ChangeKind = before.kind === 'absent' ? 'added' : after.kind === 'absent' ? 'deleted' : 'modified'
-      return { item: { ...baseItem, kind, added: null, deleted: null, reason }, before, after }
-    }
-
-    if (before.kind === 'symlink' || after.kind === 'symlink') {
-      const kind: ChangeKind =
-        before.kind === 'absent' ? 'added' : after.kind === 'absent' ? 'deleted' : 'type-changed'
-      const reason =
-        before.kind === 'symlink' && after.kind === 'symlink'
-          ? `符号链接目标变更：${before.target} → ${after.target}`
-          : '文件与符号链接类型变更'
-      return { item: { ...baseItem, kind, added: null, deleted: null, reason }, before, after }
-    }
-
-    // 两侧现均已收窄为 absent | file
-    const beforeFile = before.kind === 'file' ? before : undefined
-    const afterFile = after.kind === 'file' ? after : undefined
-
-    if (beforeFile?.unreadable !== undefined || afterFile?.unreadable !== undefined) {
-      const reason = beforeFile?.unreadable ?? afterFile?.unreadable ?? '文件不可读'
-      const kind: ChangeKind = beforeFile === undefined ? 'added' : afterFile === undefined ? 'deleted' : 'modified'
-      return { item: { ...baseItem, kind, added: null, deleted: null, reason }, before, after }
-    }
-
-    if (beforeFile?.oversized === true || afterFile?.oversized === true || beforeFile?.saved === false || afterFile?.saved === false) {
-      const kind: ChangeKind = beforeFile === undefined ? 'added' : afterFile === undefined ? 'deleted' : 'modified'
-      return {
-        item: { ...baseItem, kind, added: null, deleted: null, oversized: true, reason: '超出单文件或容量预算' },
-        before,
-        after
-      }
-    }
-
-    if (beforeFile !== undefined && afterFile !== undefined && beforeFile.sha256 === afterFile.sha256 && beforeFile.mode !== afterFile.mode) {
-      return {
-        item: { ...baseItem, kind: 'mode-changed', added: 0, deleted: 0, reason: '文件权限模式变化' },
-        before,
-        after
-      }
-    }
-
-    const beforeBuf = beforeFile?.sha256 === undefined ? null : await this.storage.readBlob(sessionId, beforeFile.sha256, beforeFile.size, signal)
-    const afterBuf = afterFile?.sha256 === undefined ? null : await this.storage.readBlob(sessionId, afterFile.sha256, afterFile.size, signal)
-    const stat = await this.diffCalc.stat(beforeBuf, afterBuf, CHANGE_LIMITS.diffTimeoutMs, signal)
-
-    if (stat.status === 'binary') {
-      const kind: ChangeKind = beforeFile === undefined ? 'added' : afterFile === undefined ? 'deleted' : 'modified'
-      return { item: { ...baseItem, kind, added: null, deleted: null, binary: true }, before, after }
-    }
-    if (stat.status === 'timeout') {
-      const kind: ChangeKind = beforeFile === undefined ? 'added' : afterFile === undefined ? 'deleted' : 'modified'
-      return { item: { ...baseItem, kind, added: null, deleted: null, reason: '差异计算超时' }, before, after }
-    }
-    if (stat.status === 'eol-or-encoding') {
-      return {
-        item: { ...baseItem, kind: 'eol-or-encoding', added: 0, deleted: 0, reason: '换行符或文本编码变化' },
-        before,
-        after
-      }
-    }
-
-    const kind: ChangeKind = beforeFile === undefined ? 'added' : afterFile === undefined ? 'deleted' : 'modified'
-    return { item: { ...baseItem, kind, added: stat.added, deleted: stat.deleted }, before, after }
-  }
-
-  /** 对非空且内容 hash 唯一配对的一删一增折叠为重命名，歧义时保持独立条目。 */
-  private collapseRenames(entries: StoredChangeEntry[], roots: readonly NormalizedRoot[]): StoredChangeEntry[] {
-    const deletedByHash = new Map<string, StoredChangeEntry[]>()
-    const addedByHash = new Map<string, StoredChangeEntry[]>()
-    for (const entry of entries) {
-      if (entry.item.kind === 'deleted' && entry.before.kind === 'file' && entry.before.saved && entry.before.size > 0 && entry.before.sha256 !== undefined) {
-        const list = deletedByHash.get(entry.before.sha256) ?? []
-        list.push(entry)
-        deletedByHash.set(entry.before.sha256, list)
-      }
-      if (entry.item.kind === 'added' && entry.after.kind === 'file' && entry.after.saved && entry.after.size > 0 && entry.after.sha256 !== undefined) {
-        const list = addedByHash.get(entry.after.sha256) ?? []
-        list.push(entry)
-        addedByHash.set(entry.after.sha256, list)
-      }
-    }
-
-    const consumed = new Set<StoredChangeEntry>()
-    const merged: StoredChangeEntry[] = []
-    for (const [hash, deletes] of deletedByHash) {
-      const adds = addedByHash.get(hash)
-      if (deletes.length !== 1 || adds === undefined || adds.length !== 1) continue
-      const del = deletes[0]
-      const add = adds[0]
-      consumed.add(del)
-      consumed.add(add)
-      const oldDisplay = formatChangePath(del.item.absolutePath, roots).display
-      const newCanon = canonicalPath(add.item.absolutePath)
-      const oldCanon = canonicalPath(del.item.absolutePath)
-      merged.push({
-        item: {
-          ...add.item,
-          changeId: makeChangeId(newCanon, oldCanon),
-          oldPath: oldDisplay,
-          oldAbsolutePath: del.item.absolutePath,
-          kind: 'renamed',
-          added: 0,
-          deleted: 0,
-          source: del.item.source === add.item.source ? add.item.source : 'merged'
-        },
-        before: del.before,
-        after: add.after
-      })
-    }
-
-    return [...entries.filter((entry) => !consumed.has(entry)), ...merged]
   }
 
   async get(sessionId: string, turnId?: string): Promise<TurnChangesSummary[]> {
@@ -705,7 +553,7 @@ export class WorkspaceChangesService {
     // 先登记所有权再开始异步 I/O；begin 同步把这段等待接到新回合队列头。
     const job = Promise.resolve().then(() => this.collectInactiveBlobs(sessionId))
     this.collecting.set(sessionId, job)
-    void job.finally(() => { if (this.collecting.get(sessionId) === job) this.collecting.delete(sessionId) }).catch(() => {})
+    void job.finally(() => { if (this.collecting.get(sessionId) === job) this.collecting.delete(sessionId) }).catch(() => { })
     return job
   }
 
@@ -748,7 +596,7 @@ export class WorkspaceChangesService {
     }
     const removal = Promise.allSettled(pendingQueues).then(() => this.storage.removeSession(sessionId))
     this.deletions.set(sessionId, removal)
-    void removal.finally(() => this.deletions.delete(sessionId)).catch(() => {})
+    void removal.finally(() => this.deletions.delete(sessionId)).catch(() => { })
     return removal
   }
 

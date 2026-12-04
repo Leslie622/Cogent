@@ -11,7 +11,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 const surfaceRender = vi.hoisted(() => vi.fn<(width: RefObject<number>) => void>())
 vi.mock('@/features/workspace/WorkspaceSurface', async () => {
   const { memo } = await import('react')
-  const { useShellPane } = await import('@/features/shell/shell-panes')
+  const { useShellPane } = await import('@/lib/shell-panes')
   return { WorkspaceSurface: memo(({ contentWidth }: { contentWidth: RefObject<number> }) => {
     useShellPane('workspace')
     surfaceRender(contentWidth)

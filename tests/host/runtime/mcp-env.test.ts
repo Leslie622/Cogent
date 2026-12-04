@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { McpServerDef } from '../../../src/protocol'
-import { contextForEntry, dependsOnProject, expandMcpValue, expandPluginValue, resolveMcpEntryForRuntime, resolveMcpEnvironment, sanitizeMcpHostEnvironment } from '../../../src/host/runtime/mcp-env'
+import { contextForEntry, dependsOnProject, expandMcpValue, expandPluginValue, resolveMcpEntryForRuntime, resolveMcpEnvironment, sanitizeMcpHostEnvironment } from '../../../src/host/runtime/mcp/env'
 
 describe('MCP configuration environment', () => {
   it('展开环境别名与项目根，默认值为空/缺失语义与 shell 一致', () => {
@@ -34,7 +34,7 @@ describe('MCP configuration environment', () => {
     const actual = resolveMcpEnvironment(definition, { projectDir: '/workspace', env: {
       COMMAND: 'node', SERVER_KEY: 'explicit-server-key', PATH: '/bin', MODEL_API_KEY: 'hidden', OTHER_SECRET: 'hidden', ACCESS_TOKEN: 'hidden', password: 'hidden', PRIVATE_KEY: 'hidden'
     } })
-    expect(actual).toMatchObject({ command: 'node', args: ['/workspace'], env: { COMMAND: 'node', SERVER_KEY: 'explicit-server-key', PATH: '/bin', SERVER_TOKEN: 'explicit-server-key' } })
+    expect(actual).toMatchObject({ command: 'node', args: ['/workspace'], env: { PATH: '/bin', SERVER_TOKEN: 'explicit-server-key' } })
     if (actual.type !== 'stdio') throw new Error('stdio expected')
     expect(actual.env).not.toHaveProperty('MODEL_API_KEY')
     expect(actual.env).not.toHaveProperty('OTHER_SECRET')
@@ -117,7 +117,7 @@ describe('MCP configuration · 插件来源分流（插件座 §3.1）', () => {
     const definition: McpServerDef = { name: 'local', type: 'stdio', command: '${COMMAND}', args: ['${workspaceFolder}'], env: { SERVER_TOKEN: '${env:SERVER_KEY}', PLAIN: '${env:PLAIN}' }, cwd: '.' }
     const { def, secrets } = resolveMcpEntryForRuntime(definition, { projectDir: '/workspace', env: { COMMAND: 'node', SERVER_KEY: 'k', PLAIN: 'p', PATH: '/bin' } })
     expect(def).toMatchObject({ command: 'node', args: ['/workspace'], cwd: resolve('/workspace', '.') })
-    expect(new Set(secrets)).toEqual(new Set(['node', '/workspace', 'k', 'p']))
+    expect(new Set(secrets)).toEqual(new Set(['node', 'k', 'p']))
     expect(resolveMcpEnvironment(definition, { projectDir: '/workspace', env: { COMMAND: 'node', SERVER_KEY: 'k', PLAIN: 'p', PATH: '/bin' } })).toEqual(def)
   })
 })

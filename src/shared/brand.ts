@@ -15,7 +15,7 @@ const DEFAULT_STORAGE_DIR_NAME = '.cogent'
 /** 校验用户数据目录名：必须为单个安全目录名，禁止路径分隔符或 .. 穿越。 */
 export function normalizeStorageDirName(raw: string | undefined): string {
   const trimmed = raw?.trim() ?? ''
-  if (trimmed === '' || trimmed === '.' || trimmed === '..' || /[/\\]/.test(trimmed)) {
+  if (trimmed === '' || trimmed === '.' || trimmed === '..' || /[<>:"/\\|?*\u0000-\u001f]/.test(trimmed) || /[. ]$/.test(raw ?? '') || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)(?:\.|$)/i.test(trimmed)) {
     return DEFAULT_STORAGE_DIR_NAME
   }
   return trimmed

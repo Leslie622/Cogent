@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand'
 import type { ProjectSummary } from '@/env.d'
+import { bindFileProjectRoots } from '@/lib/files/scope'
 
 interface ProjectState {
   projects: ProjectSummary[]
@@ -69,3 +70,4 @@ export const useProjectStore = create<ProjectState>((set) => ({
     }))
   }
 }))
+bindFileProjectRoots(id => useProjectStore.getState().projects.find(project => project.id === id)?.cwds)

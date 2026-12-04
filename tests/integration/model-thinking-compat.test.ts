@@ -8,7 +8,7 @@
 import { createServer, type Server } from 'node:http'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { InspectEntrySummary, ProvidersCustomSyncParams } from '../../src/protocol'
-import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 const home = makeTempDir('cogent-model-compat-home-')
 const ws = makeTempDir('cogent-model-compat-ws-')

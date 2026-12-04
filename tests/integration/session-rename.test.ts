@@ -1,6 +1,6 @@
 /** 重命名走真 Host：入口校验、摘要广播、重启恢复及手动默认标题保护。 */
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { makeTempDir, removeDir, startEngine, type EngineHandle } from './harness'
+import { makeTempDir, removeDir, startEngine, type EngineHandle } from './_support/harness'
 import type { SessionSummary } from '../../src/protocol'
 
 let home: string

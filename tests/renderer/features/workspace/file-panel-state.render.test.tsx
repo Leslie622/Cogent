@@ -2,15 +2,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileKind } from '@shared/files'
-import { FilePanel } from '@/features/home/files/FilePanel'
+import { FilePanel } from '@/features/files/FilePanel'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { acquireFile } from '@/features/workspace/file-client'
+import { acquireFile } from '@/lib/files/client'
 import type { FileViewLease, FileViewSource } from '@shared/file-views'
 
 // PdfPreview 改为静态引入后会在 jsdom 求值 react-pdf（顶层取 DOMMatrix，jsdom 没有）；
 // 本文件不测 PDF 行为，mock 掉。真实版式与取消绘制由 Electron 验收覆盖。
-vi.mock('@/features/home/files/PdfPreview', () => ({ default: () => null }))
+vi.mock('@/features/files/PdfPreview', () => ({ default: () => null }))
 
 const pause = vi.fn()
 

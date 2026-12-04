@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { closeLoopback, chunk, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './harness'
+import { closeLoopback, chunk, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './_support/harness'
 
 let engine: EngineHandle
 let server: Server

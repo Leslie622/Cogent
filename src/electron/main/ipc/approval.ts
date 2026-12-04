@@ -11,7 +11,7 @@
  */
 import { handleTrusted } from './trusted'
 import { IPC } from '../../../shared/ipc'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 
 export function registerApprovalIpc({ host }: IpcDeps): void {
   // 信任边界：renderer 不可信 —— 载荷形状在此收窄（业务校验在引擎 dispatch）。

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { isSendKey } from '@/features/home/HomeChat'
 
 // 快捷键断言只依赖纯函数；页面主题在模块加载时读取matchMedia，交给主题自己的环境验证。
-vi.mock('@/features/home/ChatTheme', () => ({ useChatTheme: () => ({}) }))
+vi.mock('@/features/home/chat-theme', () => ({ useChatTheme: () => ({}) }))
 
 /** 最小事件形状（isSendKey 只读这四个字段） */
 const key = (k: string, mods: { shift?: boolean; ctrl?: boolean; composing?: boolean } = {}) => ({

@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { expect, it } from 'vitest'
-import { connectEngine, sleep } from './harness'
+import { connectEngine, sleep } from './_support/harness'
 
 const script = `
   const { createInterface } = require('node:readline')

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
-import { readOfficeResponse, validateOfficeArchiveInWorker } from '@/features/home/files/visual/office-archive-client'
-import { OFFICE_ARCHIVE_LIMITS, validateOfficeArchive } from '@/features/home/files/visual/office-archive-profile'
+import { readOfficeResponse, validateOfficeArchiveInWorker } from '@/features/files/visual/office-archive-client'
+import { OFFICE_ARCHIVE_LIMITS, validateOfficeArchive } from '@/features/files/visual/office-archive-profile'
 import { SafeZipError } from '@shared/safe-zip'
 import { ArchiveWorkerFake } from './office-archive-worker-fake'
 

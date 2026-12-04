@@ -16,8 +16,8 @@ import { TurnGroup } from '@/features/home/TurnGroup'
 import type { MessageItem, PrunedItem } from '@/stores/chat'
 
 // mock 忠实带 data-slot / data-message-id（折叠体条目摘除包装的回归钉要查它）
-vi.mock('@/components/ui/message-scroller', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/components/ui/message-scroller')>(),
+vi.mock('@/components/agent/message-scroller', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/components/agent/message-scroller')>(),
   MessageScrollerPinnedRow: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   MessageScrollerItem: ({ children, messageId }: { children: React.ReactNode; messageId?: string }) => (
     <div data-slot="message-scroller-item" data-message-id={messageId}>

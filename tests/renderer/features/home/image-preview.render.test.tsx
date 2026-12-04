@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ImagePreview from '@/features/home/files/visual/ImagePreview'
-import { copyImagePreview } from '@/features/home/files/visual/image-preview-clipboard'
+import ImagePreview from '@/features/files/visual/ImagePreview'
+import { copyImagePreview } from '@/features/files/visual/image-preview-clipboard'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 

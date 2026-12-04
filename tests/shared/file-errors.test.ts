@@ -23,6 +23,7 @@ describe('file-errors', () => {
 
   it('保留业务自定义错误文案，仅剥离 IPC 外壳', () => {
     expect(formatFileSystemError(new Error("Error invoking remote method 'fileViews:request': Error: 编辑器未配置"), 'file')).toBe('编辑器未配置')
-    expect(formatFileSystemError(new Error('ENOENT: 原件缺失'), 'file')).toBe('ENOENT: 原件缺失')
+    expect(formatFileSystemError(new Error('ENOENT: 原件缺失'), 'file')).toBe('文件不存在或已被移除')
+    expect(formatFileSystemError(Object.assign(new Error('read C:\\private\\secret'), { code: 'EUNKNOWN' }))).toBe('文件系统操作失败（EUNKNOWN）')
   })
 })

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ChatMessage, ProjectSummary, SessionSummary } from '../../src/protocol'
 import { findPiTranscriptFile } from '../../src/host/kernel/transcript'
-import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 type Action = { text: string } | { tool: 'read' | 'write' | 'powershell' | 'bash'; args: Record<string, string> }
 interface RequestBody { messages: Array<{ role: string; content?: unknown }>; tools?: Array<{ function: { name: string } }> }
@@ -60,7 +60,7 @@ it('A→B 的指令/技能/MCP/相对工具和新来源一致，显式 cwd、多
   try {
     const { A, B, C, D } = f.roots
     await f.engine.send('mcp.sync', { servers: [{ name: 'roots', type: 'stdio', command: process.execPath,
-      args: [resolve('tests/integration/mock-mcp-server.mjs')], exposure: 'direct' }] })
+      args: [resolve('tests/integration/_support/mock-mcp-server.mjs')], exposure: 'direct' }] })
     writeFileSync(join(B, '.cogent', 'mcp.json'), JSON.stringify({ mcpServers: { roots: { enabled: false } } }))
     const inherited = await f.create(), explicit = await f.create(C), lazy = await f.create()
     const first = await f.run(inherited.id, '根 A')

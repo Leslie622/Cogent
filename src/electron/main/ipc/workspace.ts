@@ -6,7 +6,7 @@
 import { captureCaller, checkCurrentCaller, handleTrusted } from './trusted'
 import { dialog, shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 import { stat } from 'node:fs/promises'
 import { localRealpath } from '../../../node/local-path'
 import { toUserFileError } from '../../../shared/file-errors'

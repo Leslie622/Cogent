@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
-import { newestMtime } from '../integration/global-setup'
+import { newestMtime } from '../integration/_support/global-setup'
 
 it('忽略嵌套 Python 缓存，但新的 Python/TS 源文件仍触发新鲜度变化', () => {
   const root = mkdtempSync(join(tmpdir(), 'cogent-freshness-'))

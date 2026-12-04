@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CommandSuggestionPanel } from '@/features/home/composer/CommandSuggestionPanel'
-import type { ComposerSuggestionItem } from '@/features/home/composer/types'
+import type { ComposerSuggestionItem } from '@/lib/composer/types'
 
 // jsdom 没有 matchMedia / Element.scrollTo；面板键盘导航滚动用到，空转即可
 vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))

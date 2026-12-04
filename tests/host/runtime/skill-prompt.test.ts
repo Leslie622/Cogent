@@ -4,7 +4,7 @@
  * 总预算降级纯 names-only、条目截断兜底、manualOnly 过滤、XML 转义。
  */
 import { describe, expect, it } from 'vitest'
-import { buildManualSkillPrompt, formatSkillsSection, type PromptSkillEntry } from '../../../src/host/runtime/skill-prompt'
+import { buildManualSkillPrompt, formatSkillsSection, type PromptSkillEntry } from '../../../src/host/runtime/skills/prompt'
 
 const skill = (name: string, description: string, extra: Partial<PromptSkillEntry> = {}): PromptSkillEntry => ({
   name,

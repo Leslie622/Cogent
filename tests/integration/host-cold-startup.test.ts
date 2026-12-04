@@ -5,13 +5,13 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
-import { makeTempDir, removeDir } from './harness'
+import { makeTempDir, removeDir } from './_support/harness'
 
 async function captureStartup(entry: string, root: string): Promise<string[]> {
   const home = join(root, 'home')
   const manifest = join(root, 'loaded.json')
   mkdirSync(home, { recursive: true })
-  const child = spawn(process.execPath, ['--import', pathToFileURL(resolve('tests/integration/startup-module-trace.mjs')).href, entry], {
+  const child = spawn(process.execPath, ['--import', pathToFileURL(resolve('tests/integration/_support/startup-module-trace.mjs')).href, entry], {
     env: { ...process.env, COGENT_HOME: home, PI_CODING_AGENT_DIR: join(home, 'pi'),
       HOME: home, USERPROFILE: home, COGENT_HTTP_RPC: '1', COGENT_STARTUP_MODULES_OUT: manifest },
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']

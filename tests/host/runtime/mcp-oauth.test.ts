@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { McpServerDef } from '../../../src/protocol'
-import { McpOAuthController, mcpMetadataDocumentsFromUrl, mcpOAuthStateKey, type McpOAuthNotification } from '../../../src/host/runtime/mcp-oauth'
-import { McpSecretBridge } from '../../../src/host/runtime/mcp-secrets'
+import { McpOAuthController, mcpMetadataDocumentsFromUrl, mcpOAuthStateKey, type McpOAuthNotification } from '../../../src/host/runtime/mcp/oauth'
+import { McpSecretBridge } from '../../../src/host/runtime/mcp/secrets'
 
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.restoreAllMocks() })

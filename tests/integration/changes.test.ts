@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { TurnChangesSummary, TurnFileDiff } from '../../src/shared/changes'
-import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './harness'
+import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './_support/harness'
 
 type Action = { tool: string; args: object; id?: string } | { text: string }
 const home = makeTempDir('cogent-changes-home-')

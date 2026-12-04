@@ -1,0 +1,368 @@
+
+/* ── 全局滚动条：细 + 浅 + 离边有缝（ChatGPT 同款手法），不滚动即隐藏 ──
+   轨道 13px、滑块两侧各 4px 透明 border（background-clip: padding-box 让
+   背景不吃 border）→ 可视滑块 5px 且浮在轨道中间，不贴边框；命中区是整条
+   13px 好抓。黑低透明软叠同全局配方。
+   显隐行为：滑块默认全透明；正在滚动的容器（hooks/use-scrollbar-auto-hide
+   挂 data-scrolling）显形 18%；悬停滑块命中区显形并加深到 30%，默认隐藏时
+   仍可直接抓取滑块。显形规则特异性同为
+   0,1,1，:hover 在后声明，悬停取深色。经典条占位不随显隐变化（透明 ≠
+   overlay），scrollbar-gutter-stable 的防抖语义不受影响。
+   Electron = Chromium，webkit 伪元素全应用生效 */
+::-webkit-scrollbar {
+  width: 13px;
+  height: 13px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 9999px;
+  background-color: transparent;
+  background-clip: padding-box;
+}
+[data-scrolling]::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ── 浮层滚动条（ui/overlay-scroll-area）：原生条隐藏不占布局宽，滑块叠在内容右缘 ──
+   视觉与经典条同款：轨道 13px、滑块可见 5px、黑 18% / hover 30%。显隐沿用 data-scrolling，
+   但标记挂在视口上，轨道是视口的兄弟，故从外壳 :has(> [data-scrolling]) 取。
+   与经典条有意不同（2026-12-02 用户要求）：静止时透明且 pointer-events: none，移入不显形、
+   不可抓；显形后（滚动中 / 悬停 / 抓住）才可操作。三个显形条件：data-scrolling（滚动中，
+   600ms 窗口）、data-hover（显形时移入，组件挂；移出后延时同 600ms 再摘，不能被
+   data-scrolling 到期带着消失）、data-dragging（pointerdown 挂、捕获丢失摘，停手不打断拖拽）。
+   加深 30%：悬停或抓住时；滚轮滚出的显形不加深。不设过渡，与经典条的属性切换一致。
+   滑块长度 / 位置由组件按 scrollHeight 比例写入（不用 CSS scroll() 时间线，原因见
+   lib/scroll-fade.ts 头注）。 */
+.overlay-scroll-area .overlay-scroll-thumb {
+  opacity: 0;
+  pointer-events: none;
+  background-color: color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+.overlay-scroll-area:has(> [data-scrolling]) .overlay-scroll-thumb,
+.overlay-scroll-area .overlay-scroll-thumb:is([data-hover], [data-dragging]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.overlay-scroll-area .overlay-scroll-thumb:is(:hover, [data-dragging]) {
+  background-color: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+
+/* 标准属性让 Chromium 使用原生滚动条，保留系统箭头；不参与滑块自动隐藏。 */
+.scrollbar-native {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--foreground) 12%, transparent) transparent;
+}
+
+/* base-luma 空引用补齐第二批：message-scroller 视口引用，滚动条不占布局跳动 */
+.scrollbar-gutter-stable {
+  scrollbar-gutter: stable;
+}
+
+/* 主体宽度由聊天面板裁决，侧栏/标签页改变宽度时无需 JS 测量。
+   cqw 统一正文和输入框的列宽，双侧 gutter 抵消滚动条对中心线的偏移。 */
+.home-chat {
+  container: home-chat / inline-size;
+}
+
+.chat-column {
+  /* 留白与输入框外扩都随聊天面板连续变化，分屏时不保留宽屏的固定占位。 */
+  --chat-column-width: min(48rem, calc(100cqw - 2 * clamp(28px, 8cqw, 64px)));
+  --chat-composer-outset: clamp(6px, calc((100cqw - 320px) / 16), 20px);
+  width: var(--chat-column-width);
+  margin-inline: auto;
+}
+
+.chat-composer-column {
+  width: calc(var(--chat-column-width) + 2 * var(--chat-composer-outset));
+}
+
+.composer-toolbar,
+.composer-actions {
+  flex-wrap: wrap;
+}
+
+.composer-actions {
+  gap: clamp(4px, 1.5cqw, 12px);
+}
+
+.composer-model-trigger {
+  max-width: min(16rem, 28cqw);
+}
+
+.composer-model-trigger .composer-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-wide {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.context-ring {
+  display: none;
+}
+
+@container home-chat (width <= 640px) {
+  .composer-label,
+  .composer-chevron,
+  .context-wide {
+    display: none;
+  }
+
+  .context-ring {
+    display: block;
+  }
+
+  .composer-model-trigger {
+    max-width: none;
+  }
+}
+
+.chat-viewport {
+  scrollbar-gutter: stable both-edges;
+}
+
+/* 刻度保留固定内宽，由外壳裁切到零；先播完收拢，再从焦点导航中隐藏。 */
+.conversation-index {
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: width 200ms ease-out, opacity 200ms ease-out, visibility 0s linear 200ms;
+}
+
+/* 按聊天面板实际宽度判断；760px 本身仍收起。 */
+@container home-chat (width > 760px) {
+  .conversation-index {
+    width: 24px;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-index {
+    transition: none;
+  }
+}
+
+/* message-scroller 视口自带 Tailwind v4.1 的 scrollbar 工具类，两处都会绕过
+   上面的 webkit 伪元素定制（Chromium：标准 scrollbar-width/color 非-auto 即
+   走原生条）：① scrollbar-thin → 原生细条 Win11 自动隐藏；② 吸底跟随态挂
+   data-autoscrolling，data-autoscrolling:scrollbar-thumb/track-transparent
+   编译成 scrollbar-color: transparent → 滑块轨道全透明。两项都拉回 auto，
+   全局定制接管（本文件未分 layer，稳定压过 utilities 层的变体规则） */
+[data-slot='message-scroller-viewport'] {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  /* 原生 input 保留调用处样式，组件沿用统一的线色过渡。 */
+  :where(button, input[data-slot='input'], textarea, select, a[href], summary,
+    [tabindex]:not(input), [contenteditable]:not(input),
+    [data-slot='input-group'], [data-slot='attachment'],
+    [data-slot='code-block'], [data-slot='slider-thumb'], .cm-editor) {
+    transition: outline-color 150ms ease-out;
+  }
+
+  /* 悬停过渡时长的兜底默认值：appearance-dom 投影在 <html> 内联值之上覆盖；没有这行时
+     var() 无回退的工具类（duration-(--hover-transition-duration)）在投影尚未运行的前几帧会是 0s */
+  html {
+    --hover-transition-duration: 150ms;
+  }
+
+  /* 悬停与浮层行的默认过渡（外观「开启过渡效果」+ 时长滑杆，lib/appearance-dom.ts 投影
+     --hover-transition-duration）：按 class 属性在运行时匹配是否含 hover: 变体（group-hover: 等
+     同样命中，cn() 拼接结果也算），浮层行的高亮走 Base UI 焦点、类名里没有 hover:，按 data-slot
+     单列。只过渡绘制类属性，transform / translate / scale 不入默认清单。
+     放在 base 层：任何显式 transition-* / duration-* / transition-none 工具类都会整体覆盖它
+     （后层胜出），拖拽杀过渡、侧栏开合等刻意安排不受影响；未分层的自定义规则同样高于这里。
+     新增浮层行类型时在下面的选择器列表加一项。 */
+  :where([class*='hover:'],
+    [data-slot$='-menu-item'],
+    [data-slot$='-menu-sub-trigger'],
+    [data-slot$='-menu-checkbox-item'],
+    [data-slot$='-menu-radio-item'],
+    [data-slot='select-item'],
+    [data-slot='combobox-item'],
+    [data-slot='command-item']) {
+    transition:
+      background-color var(--hover-transition-duration, 150ms) ease-out,
+      border-color var(--hover-transition-duration, 150ms) ease-out,
+      color var(--hover-transition-duration, 150ms) ease-out,
+      outline-color var(--hover-transition-duration, 150ms) ease-out,
+      box-shadow var(--hover-transition-duration, 150ms) ease-out,
+      opacity var(--hover-transition-duration, 150ms) ease-out,
+      fill var(--hover-transition-duration, 150ms) ease-out,
+      stroke var(--hover-transition-duration, 150ms) ease-out;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-sm text-foreground;
+    /* UI 文字默认不可选中（ChatGPT 同款）：chrome/侧栏/菜单文字在拖拽（拖窗、
+       拖分栏、划过列表）时会蓝底成片选中，纯噪音。正文类内容（聊天消息等）
+       到件时在容器上 select-text 逐处放开；input/textarea 不受影响，照常可选可编辑 */
+    user-select: none;
+    /* 双字体栈（设计方针）：拉丁走 Inter，中文走 HarmonyOS Sans SC，其后系统回退 */
+    font-family:
+      Inter,
+      'HarmonyOS Sans SC',
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+    'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  }
+}
+
+/* 主窗口垫系统 acrylic 材质（electron/main/index.ts），data-backdrop 由 lib/appearance-dom.ts 标记。
+   外壳与两级侧栏透出系统模糊材质（不透明度在 lib/interface-skins.ts，侧栏叠 --content-sidebar-overlay 轻雾面）；
+   阅读面 --app-canvas 始终保持纯净实色，与通透外壳形成明确的前后景反差，保证长文与代码可读性。
+   body 不能垫不透明底，否则外壳材质不可见。 */
+:root {
+  --app-canvas: var(--background);
+}
+html[data-backdrop] > body {
+  background: transparent;
+}
+/* Windows Acrylic 的透明页面底板会让整窗 backdrop-filter 混入未模糊的文字；
+   直接模糊源内容，让 body 始终透明。弹窗 Portal 在 body 下，不进入 .shell-panes 的滤镜。
+   仅在遮罩存在期间临时挂 will-change: filter 预提离屏层（常态不提层，保次像素文字清晰），
+   且等 Base UI 摘除 data-starting-style（首帧挂载布局提交完毕）后再起模糊，与弹窗/遮罩同帧起止；
+   嵌套时仍有父层 open 就保持模糊；不再切换底板导致外壳跳色。详见 docs/技术笔记/界面主题色.md。 */
+html[data-backdrop] .shell-panes {
+  filter: none;
+  transition: filter 140ms ease-in;
+}
+html[data-backdrop]:has(> body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])) .shell-panes {
+  will-change: filter;
+}
+html[data-backdrop]:has(> body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
+  filter: blur(12px);
+  transition: filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* 最外层已在源内容上模糊，不再二次采样透明画布，避免重复混色让外壳先变亮再恢复。
+   Base UI 的嵌套 Portal 在父 Portal 内；内层遮罩仍需 backdrop-filter 虚化父弹窗。 */
+html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  backdrop-filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-backdrop] .shell-panes,
+  html[data-backdrop]:has(> body > [data-base-ui-portal] > :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open]:not([data-starting-style])) .shell-panes {
+    transition: none;
+  }
+}
+
+/* 原生 input 不参与统一轮廓，组合件只画外层。 */
+:where(button, input[data-slot='input'], textarea, select, a[href], summary,
+  [tabindex]:not(input), [contenteditable]:not(input),
+  [data-slot='input-group'], [data-slot='attachment'],
+  [data-slot='code-block'], [data-slot='slider-thumb'], .cm-editor) {
+  /* 常态保留透明实线，聚焦和失焦才都能插值，避免 outline:none 直接跳变。 */
+  outline: var(--focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* 输入卡、交互卡与聊天滚动视口保持常态轮廓，内部控件各自表达键盘位置。 */
+[data-slot='input-group'][data-variant='composer'],
+[data-slot='interaction-panel'],
+[data-slot='message-scroller-viewport'] {
+  outline: none;
+}
+
+/* 自定义输入无焦点框；:where 不抬高特异性，组合件内部的轮廓抑制规则才能继续生效。 */
+:focus-visible:not(:where(
+  input,
+  [data-slot='input-group'][data-variant='composer'],
+  [data-slot='interaction-panel'],
+  [data-slot='message-scroller-viewport']
+)),
+input[data-slot='input']:not([data-variant='embedded']):focus-visible,
+[data-slot='input-group']:not([data-variant='composer']):has([data-slot='input-group-control']:focus-visible),
+[data-slot='attachment']:has([data-slot='attachment-trigger']:focus-visible),
+[data-slot='code-block']:has(> [data-slot='code-block-content']:focus-visible),
+[data-slot='slider-thumb']:has(:focus-visible),
+.cm-editor:has(.cm-content:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+:where(
+  [data-slot='input-group-control'],
+  [data-slot='attachment-trigger'],
+  [data-slot='code-block-content'],
+  [data-slot='slider-thumb'] input,
+  .cm-content
+):focus-visible {
+  outline-color: transparent;
+}
+
+/* 分隔条只有 1px 宽，直接用线本身承载聚焦色，避免向两侧扩圈。 */
+[role='separator']:focus-visible {
+  background-color: var(--focus-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, input[data-slot='input'], textarea, select, a[href], summary,
+    [tabindex]:not(input), [contenteditable]:not(input),
+    [data-slot='input-group'], [data-slot='attachment'],
+    [data-slot='code-block'], [data-slot='slider-thumb'], .cm-editor) {
+    transition-duration: 0s;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-color: Highlight;
+  }
+}
+
+/* 内容阶与界面阶隔离；Markdown 的基础样式及宿主适配在 theme/ 下集中消费。 */
+.content-typography,
+.md-body {
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+}
+.content-typography { font-size: 0.875rem; }
+.code-typography { font-size: var(--app-code-size); line-height: 1.6; }
+[data-code-preview] .code-typography {
+  --diffs-font-family: var(--t-code-font, var(--font-mono));
+  --diffs-font-size: var(--app-code-size);
+  --diffs-line-height: 1.6;
+}
+
+/* 搜索高亮由 CSS 范围绘制，不插入会破坏 Markdown/复制/选区的节点。 */
+::highlight(cogent-search), .search-mark { background-color: transparent; }
+::highlight(cogent-search) { color: var(--foreground); text-decoration: underline; }
+.search-mark { color: inherit; font-weight: 600; }

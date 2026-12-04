@@ -31,7 +31,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "Host统一持有外部连接和目录，项目定义及覆盖逐来源审阅；保存前临时测试经桌面原生确认，OAuth由桌面壳加密托管。",
     responsibilities: ["配置整包校验和安全提交后才发布；工具按需发现并回合热同步。", "资源、提示词与服务端交互归属原会话，调用仍过审批链。"],
     boundary: "连接独立于会话；私有凭据与测试确认不进入网络或通用renderer代理。",
-    sources: [{"path": "src/host/runtime/mcp-runtime.ts", "symbol": "McpRuntimeManager"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}],
+    sources: [{"path": "src/host/runtime/mcp/runtime.ts", "symbol": "McpRuntimeManager"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}],
   },
   'flow.mcpFlow.client.config': {
     name: "两级配置与安全提交",
@@ -44,7 +44,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "Host管理无损配置与两级策略，main单写OAuth安全凭据；未保存候选只按本次原生确认快照临时测试。",
     responsibilities: ["整包非法不半写，变量仅建连时单遍展开。", "确认展示执行目标和环境/请求头键名，隐藏其值；取消不测试、不保存。"],
     boundary: "测试确认绑定不可变候选、当前文档与Host代次；页面不能自报或复用确认。真实Electron确认链待验。",
-    sources: [{"path": "src/host/runtime/mcp-config.ts", "symbol": "McpConfigStore · sync"}, {"path": "src/electron/main/ipc/mcp.ts", "symbol": "registerMcpIpc"}, {"path": "src/shared/mcp-probe.ts", "symbol": "parseMcpProbeRequest"}, {"path": "tests/electron/main/ipc/mcp.test.ts", "symbol": "不可变候选和Host代次"}],
+    sources: [{"path": "src/host/runtime/mcp/config.ts", "symbol": "McpConfigStore · sync"}, {"path": "src/electron/main/ipc/mcp.ts", "symbol": "registerMcpIpc"}, {"path": "src/shared/mcp-probe.ts", "symbol": "parseMcpProbeRequest"}, {"path": "tests/electron/main/ipc/mcp.test.ts", "symbol": "不可变候选和Host代次"}],
   },
   'flow.mcpFlow.client.trust': {
     name: "项目定义与摘要信任",
@@ -57,7 +57,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "按项目身份、真实来源文件和精确字节摘要核授权；所有仍贡献配置的来源均需受信，待审候选遮蔽基础服务。",
     responsibilities: ["提交授权前再次核路径和摘要，同目录另一项目不能借用授权。", "普通探测须整份规范化定义相同；修改命令、参数、环境或地址即拒绝。"],
     boundary: "持久信任先于池复用和模型能力暴露；桌面确认仅授予本次临时测试，不写入项目文件信任。",
-    sources: [{"path": "src/host/runtime/mcp-trust.ts", "symbol": "McpTrustStore · isTrusted"}, {"path": "src/host/runtime/mcp-handlers.ts", "symbol": "validateMcpScope"}, {"path": "src/shared/mcp-probe.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "tests/host/runtime/mcp-handlers.test.ts", "symbol": "普通探测拒绝同名stdio定义的改写"}],
+    sources: [{"path": "src/host/runtime/mcp/trust.ts", "symbol": "McpTrustStore · isTrusted"}, {"path": "src/host/runtime/mcp/handlers.ts", "symbol": "validateMcpScope"}, {"path": "src/shared/mcp-probe.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "tests/host/runtime/mcp-handlers.test.ts", "symbol": "普通探测拒绝同名stdio定义的改写"}],
   },
   'flow.mcpFlow.client.connect': {
     name: "共享连接与按需工具",
@@ -70,7 +70,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "Host复用协议客户端，维护连接、能力修订与诊断；会话桥将当前工具和资源注册到pi。",
     responsibilities: ["配置、登录、服务通知刷新目录；执行前再次核当前策略。", "临时测试强制过滤宿主敏感环境后再展开变量；未改动插件保留原来源上下文，结束即回收。"],
     boundary: "共享连接不共享项目授权；测试池键不改变OAuth与根目录作用域；元数据客户端登录需要发行方真实公开文档。",
-    sources: [{"path": "src/host/runtime/mcp-runtime.ts", "symbol": "McpRuntimeManager · ensureScope"}, {"path": "src/host/runtime/mcp-env.ts", "symbol": "contextForEntry · sanitizeMcpHostEnvironment"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}, {"path": "tests/host/runtime/mcp-runtime.test.ts", "symbol": "临时探测强制过滤宿主敏感环境"}],
+    sources: [{"path": "src/host/runtime/mcp/runtime.ts", "symbol": "McpRuntimeManager · ensureScope"}, {"path": "src/host/runtime/mcp/env.ts", "symbol": "contextForEntry · sanitizeMcpHostEnvironment"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}, {"path": "tests/host/runtime/mcp-runtime.test.ts", "symbol": "临时探测强制过滤宿主敏感环境"}],
   },
   'flow.mcpFlow.client.guard': {
     name: "工具分级与交互回填",
@@ -83,7 +83,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "服务注释参与分类，工具仍走原审批链；表单与网页交互经专属通道回填，大输出有界落盘。",
     responsibilities: ["破坏性与未声明工具归执行档，计划开关拦写入。", "资源与提示词由Host展开，历史只回显用户原始输入。"],
     boundary: "注释不建立信任；错误答案不消费请求，跨会话交互不能串回填。",
-    sources: [{"path": "src/host/runtime/session.ts", "symbol": "decideApproval"}, {"path": "src/host/runtime/mcp-elicitation.ts", "symbol": "McpElicitationService"}, {"path": "src/host/runtime/tool-spill.ts", "symbol": "spillMcpToolResult"}],
+    sources: [{"path": "src/host/runtime/session/manager.ts", "symbol": "decideApproval"}, {"path": "src/host/runtime/mcp/elicitation.ts", "symbol": "McpElicitationService"}, {"path": "src/host/runtime/tool-spill.ts", "symbol": "spillMcpToolResult"}],
   },
   'flow.mcpFlow.server': {
     name: '下轨 · 对外暴露工具（对外 MCP）',
@@ -240,7 +240,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "无损合并定义并核逐来源摘要；普通probe绑定完整受信定义，保存前测试经registerMcpIpc原生确认。",
     responsibilities: ["parseMcpProbeRequest解析并克隆候选；checkCurrentCaller复核当前文档，requestAtGeneration绑定Host代次。"],
     boundary: "mcp.probe与mcp.probeConfirmed均拒绝通用renderer代理及HTTP/WS，确认只授予本次快照。",
-    sources: [{"path": "src/host/runtime/mcp-config.ts", "symbol": "McpConfigStore · resolve"}, {"path": "src/host/runtime/mcp-handlers.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "src/electron/main/ipc/mcp.ts", "symbol": "registerMcpIpc · checkCurrentCaller"}, {"path": "src/electron/main/host/manager.ts", "symbol": "requestAtGeneration"}, {"path": "src/protocol/method-access.ts", "symbol": "METHOD_ACCESS"}],
+    sources: [{"path": "src/host/runtime/mcp/config.ts", "symbol": "McpConfigStore · resolve"}, {"path": "src/host/runtime/mcp/handlers.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "src/electron/main/ipc/mcp.ts", "symbol": "registerMcpIpc · checkCurrentCaller"}, {"path": "src/electron/main/host/manager.ts", "symbol": "requestAtGeneration"}, {"path": "src/protocol/method-access.ts", "symbol": "METHOD_ACCESS"}],
   },
   'flow.mcpCode.mcpExt': {
     name: "McpRuntimeManager · McpSecretBridge",
@@ -251,7 +251,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "连接池复用stdio/HTTP/SSE；OAuth写回等待main加密提交确认，授权状态按真实连接作用域投影。",
     responsibilities: ["维护能力修订、诊断与生命周期；交互调用按连接串行归属。", "probe独立临时池键，强制sanitizeMcpHostEnvironment后再resolveMcpEntryForRuntime；保留插件上下文与OAuth/roots作用域。"],
     boundary: "信任先于池复用，私有凭据事件仅同代stdio；探测不能以sanitizeHostEnv:false关闭隔离。",
-    sources: [{"path": "src/host/runtime/mcp-runtime.ts", "symbol": "McpRuntimeManager · probe"}, {"path": "src/host/runtime/mcp-env.ts", "symbol": "resolveMcpEntryForRuntime · contextForEntry"}, {"path": "src/host/runtime/mcp-secrets.ts", "symbol": "McpSecretBridge"}, {"path": "src/electron/main/credentials/mcp-store.ts", "symbol": "McpCredentialStore"}],
+    sources: [{"path": "src/host/runtime/mcp/runtime.ts", "symbol": "McpRuntimeManager · probe"}, {"path": "src/host/runtime/mcp/env.ts", "symbol": "resolveMcpEntryForRuntime · contextForEntry"}, {"path": "src/host/runtime/mcp/secrets.ts", "symbol": "McpSecretBridge"}, {"path": "src/electron/main/credentials/mcp-store.ts", "symbol": "McpCredentialStore"}],
   },
   'flow.mcpCode.mcpAllow': {
     name: "createCogentMcpExtension · tool_search",
@@ -273,7 +273,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "运行时元数据参与审批；Form/URL按会话挂起响应，afterToolCall对大文本落盘。",
     responsibilities: ["ask中的只读MCP仍询问，会话授权不成为跨项目通配。"],
     boundary: "错误答案保留输入，abort/超时/退出精确收口。",
-    sources: [{"path": "src/host/runtime/session.ts", "symbol": "decideApproval"}, {"path": "src/host/runtime/mcp-elicitation.ts", "symbol": "McpElicitationService"}, {"path": "src/host/runtime/tool-spill.ts", "symbol": "spillMcpToolResult"}],
+    sources: [{"path": "src/host/runtime/session/manager.ts", "symbol": "decideApproval"}, {"path": "src/host/runtime/mcp/elicitation.ts", "symbol": "McpElicitationService"}, {"path": "src/host/runtime/tool-spill.ts", "symbol": "spillMcpToolResult"}],
   },
   'flow.mcpCode.accessFile': {
     name: 'refreshMcpAccessFile · auth.ts',
@@ -359,9 +359,9 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '目录/ZIP 导入导出与打开目录经主进程特权 IPC 弹窗后直调 Host，renderer 无法传递任意本机路径。',
     sources: [
-      { path: 'src/renderer/src/features/settings/SkillSection.tsx', symbol: 'SkillSection' },
+      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection' },
       { path: 'src/electron/main/ipc/skills.ts', symbol: 'registerSkillsIpc' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · save · importFromPath' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · save · importFromPath' },
     ],
   },
   'flow.skills.writePath.ui': {
@@ -382,9 +382,9 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '前端校验仅作即时反馈，最终以 Host 校验为准。',
     sources: [
-      { path: 'src/renderer/src/features/settings/SkillSection.tsx', symbol: 'SkillSection · draftError' },
+      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · draftError' },
       { path: 'src/electron/main/ipc/skills.ts', symbol: 'registerSkillsIpc' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'validateSkillName · validateDescription' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'validateSkillName · validateDescription' },
     ],
   },
   'flow.skills.writePath.store': {
@@ -404,7 +404,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
       '项目级既可关闭用户或内置技能，也可重新开启用户级已禁用项，传 inherit 即清除覆盖。',
     ],
     boundary: '写路径严格限定自有 .cogent 目录，绝不写入只读生态或内置目录。',
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · atomicWrite · save · importFromPath' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · atomicWrite · save · importFromPath' }],
   },
   'flow.skills.discover': {
     name: '2. 七级多源活扫与祖先合并',
@@ -424,7 +424,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
       '活快照剔除禁用项但保留仅手动技能，供用户实体与斜杠命令现场展开。',
     ],
     boundary: '不启常驻文件监视器，消除跨平台句柄与缓存一致性负担。',
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · snapshot · snapshotMany' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · snapshot · snapshotMany' }],
   },
   'flow.skills.budget': {
     name: '3. 清单预算三级降级',
@@ -443,7 +443,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
       '去掉 <location> 后，纯 names-only 降级在 20K 预算内可容纳数百枚技能。',
     ],
     boundary: '清单内仅放名称与短描述，绝不预塞所有技能正文。',
-    sources: [{ path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection · DEFAULT_SECTION_BUDGET · MAX_DESCRIPTION_CHARS' }],
+    sources: [{ path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection · DEFAULT_SECTION_BUDGET · MAX_DESCRIPTION_CHARS' }],
   },
   'flow.skills.refresh': {
     name: '4. 分段增量热刷新',
@@ -479,9 +479,9 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '正文替换强制 allowSensitive: false；插件根在第 2 级，限定引用可以精确选择被短名遮蔽的技能。',
     sources: [
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'loadForExecution' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'loadForExecution' },
     ],
   },
   'flow.skills.consume.auto': {
@@ -500,7 +500,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: ['工具自身为只读免审（plan 模式可用），记录 skill.loaded 审计；后续写与执行仍照常过审批链。'],
     boundary: '不授予额外写或执行豁免，严禁将机密 Token 替换进正文。',
     sources: [
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool · summarizeSkillArgs' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool · summarizeSkillArgs' },
       { path: 'src/host/runtime/tool-meta.ts', symbol: 'toolMeta' },
     ],
   },
@@ -520,8 +520,8 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: ['绕开内核静态技能缓存，确保刚编辑或导入的技能立刻可被显式调用。'],
     boundary: '结构化实体缺失/禁用显式拒发；/skill: 未命中原样透传不中断发消息。',
     sources: [
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'expandSkillsDetailed · expandSkillCommandDetailed' },
-      { path: 'src/host/runtime/session.ts', symbol: 'driveRun' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'expandSkillsDetailed · expandSkillCommandDetailed' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'driveRun' },
     ],
   },
 
@@ -536,7 +536,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: ['只读项（内置/生态/自定义）提供只读查看与打开目录；高级折叠区维护双开关与附带文件列表。'],
     boundary: 'skills.import / export / revealTarget 的 rendererAllowed=false，杜绝 renderer 传任意本机路径。',
     sources: [
-      { path: 'src/renderer/src/features/settings/SkillSection.tsx', symbol: 'SkillSection · draftError · skillsCache' },
+      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · draftError · skillsCache' },
       { path: 'src/electron/main/ipc/skills.ts', symbol: 'registerSkillsIpc' },
     ],
   },
@@ -549,7 +549,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: '权威校验 name/description，编辑时无损合并原 frontmatter 原子落盘；fflate 负责安全 zip 导入与整目录导出。',
     responsibilities: ['delete 拒绝 bundled 且仅清同级状态；setEnabled 支持 user disabled 与 project overrides。'],
     boundary: '写路径仅落 .cogent，zip 导入拒绝路径穿越、符号链接与超大载荷。',
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · validateSkillName · atomicWrite · save · importFromPath' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · validateSkillName · atomicWrite · save · importFromPath' }],
   },
   'flow.skillsCode.scan': {
     name: 'loadSkillsFromDir · snapshotMany',
@@ -560,7 +560,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: '复用 pi loadSkillsFromDir 按 7 级优先级扫描（含 bundled 与向上至 .git 祖先），用 realpathSync.native 去重并做启停求值。',
     responsibilities: ['提取 when_to_use / user-invocable / argument-hint / allowed-tools / context 元数据。'],
     boundary: '无缓存、无 Chokidar 文件监视器。',
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · snapshot · snapshotMany' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · snapshot · snapshotMany' }],
   },
   'flow.skillsCode.hook': {
     name: 'before_agent_start · createCogentHooks',
@@ -585,7 +585,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: '过滤 manualOnly、合并 whenToUse 后按 20K/250 字预算生成 <available_skills>，超限降级纯 namesOnly 并保底截断。',
     responsibilities: ['导语指向专用 skill 工具，不再输出磁盘 <location> 路径。'],
     boundary: '空集返回 null 触发撤段。',
-    sources: [{ path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection · escapeXml' }],
+    sources: [{ path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection · escapeXml' }],
   },
   'flow.skillsCode.diff': {
     name: 'buildDynamicSections · sections diff',
@@ -611,9 +611,9 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: ['正文变量替换强制 allowSensitive: false，统一封装 <skill_content> 外壳。'],
     boundary: '模型调用路径严禁加载 disable-model-invocation 技能。',
     sources: [
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'loadForExecution' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'loadForExecution' },
     ],
   },
 
@@ -637,7 +637,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '坚持不修改第三方内核源码，所有定制均经此装配口收拢。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'ensurePiSession · buildPiSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'ensurePiSession · buildPiSession' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession' },
     ],
   },
@@ -711,7 +711,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '不拦截顶层直接工具，避免同一次调用弹出两次审批。',
     sources: [
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'createCogentHooks' },
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' },
     ],
   },
   'flow.hooks.wrappers': {
@@ -784,7 +784,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '观测异常内部吞掉记录，绝不因写诊断日志中断正常对话。',
     sources: [
       { path: 'src/host/runtime/inspector.ts', symbol: 'SessionInspector · apiRequest · apiResponse' },
-      { path: 'src/host/runtime/attachment-request-limits.ts', symbol: 'assertAttachmentRequest' },
+      { path: 'src/host/runtime/attachments/request-limits.ts', symbol: 'assertAttachmentRequest' },
     ],
   },
   'flow.hooks.extensions': {
@@ -834,7 +834,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: '本地目录/ZIP 经原子安装后，技能根与 MCP 定义分别交给对应能力座，surfaces 补充面板入口。',
     responsibilities: ['用户与项目两级启停；技能限定引用与 MCP 注册名前缀隔离身份。'],
     boundary: '不执行通用插件自定义代码或进程钩子。',
-    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
+    sources: [{ path: 'src/host/runtime/plugins/store.ts', symbol: 'PluginStore' }],
   },
 
   // ———— 5b. 钩子与扩展机制（源码调用图） ————
@@ -849,7 +849,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '不改 node_modules 中 pi 源码。',
     sources: [
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession · DefaultResourceLoader' },
-      { path: 'src/host/runtime/session.ts', symbol: 'ensurePiSession · buildPiSession' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'ensurePiSession · buildPiSession' },
     ],
   },
   'flow.hooksCode.turnHook': {
@@ -938,7 +938,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '因扩展事件缺 model 上下文，物理留驻 SessionInspector。',
     sources: [
       { path: 'src/host/runtime/inspector.ts', symbol: 'SessionInspector · apiRequest · apiStreamChunk' },
-      { path: 'src/host/runtime/attachment-request-limits.ts', symbol: 'assertAttachmentRequest' },
+      { path: 'src/host/runtime/attachments/request-limits.ts', symbol: 'assertAttachmentRequest' },
     ],
   },
   'flow.hooksCode.mcpExt': {
@@ -972,7 +972,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: '根 plugin.json 优先，兼容 .claude/.codex/.zcode 三类入口；已选格式损坏不降级。',
     responsibilities: ['原子缓存安装与防穿越校验，不自研动态插件运行时。'],
     boundary: '独立于 pi 原生脚本扩展目录，只有组件投影进入内核。',
-    sources: [{ path: 'src/host/runtime/plugin-store.ts', symbol: 'PluginStore' }],
+    sources: [{ path: 'src/host/runtime/plugins/store.ts', symbol: 'PluginStore' }],
   },
 }
 
@@ -983,14 +983,14 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: '合并两级配置',
     contract: '合并定义与策略，按项目身份、真实来源与摘要准入连接。',
     rules: ['项目定义及策略覆盖逐来源核摘要；普通探测还须整份定义一致，保存前候选另走桌面原生确认。'],
-    sources: [{ path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore · OVERRIDE_KEYS' }],
+    sources: [{ path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore · OVERRIDE_KEYS' }],
   },
   'flow.mcpFlow.client.trust>flow.mcpFlow.client.connect': {
     title: '项目定义与摘要信任 → 共享连接与按需工具',
     kind: '受信定义接入共享连接',
     contract: '受信且启用服务进入Host连接池，目录修订在回合边界供会话消费。',
     rules: ['未经持久信任不建立会话可用连接；原生确认仅允许独立临时测试，不写入信任；登录、重连和通知刷新目录。'],
-    sources: [{ path: 'src/host/runtime/mcp-handlers.ts', symbol: 'mcpHandlers' }, { path: 'src/host/runtime/mcp-runtime.ts', symbol: 'probe · ensureScope' }],
+    sources: [{ path: 'src/host/runtime/mcp/handlers.ts', symbol: 'mcpHandlers' }, { path: 'src/host/runtime/mcp/runtime.ts', symbol: 'probe · ensureScope' }],
   },
   'flow.mcpFlow.client.connect>flow.mcpFlow.client.guard': {
     title: '共享连接与按需工具 → 工具分级与交互回填',
@@ -1048,7 +1048,7 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: '项目信任门过滤',
     contract: 'resolve经信任过滤供给McpRuntimeManager.ensureScope，统一复用或重建连接。',
     rules: ['坏配置进诊断数组不炸装配。'],
-    sources: [{ path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore · resolve' }],
+    sources: [{ path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore · resolve' }],
   },
   'flow.mcpCode.mcpExt>flow.mcpCode.mcpAllow': {
     title: 'McpRuntimeManager → createCogentMcpExtension',
@@ -1106,21 +1106,21 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: '校验通过写盘',
     contract: '前后端校验名称与描述通过后，经白名单通道或主进程受信任 IPC 原子写入自有目录或状态文件。',
     rules: ['非法参数整单拒收，保存既有技能无损保留扩展 frontmatter。'],
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · save · importFromPath' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · save · importFromPath' }],
   },
   'flow.skills.writePath.store>flow.skills.discover': {
     title: '无损原子写盘与两级启停文件 → 七级多源活扫与祖先合并',
     kind: '落盘多源真源',
     contract: '落盘文件与启停表成为唯一磁盘真源，下一回合边界自动被无缓存活扫读取。',
     rules: ['无需文件监视器，不重启会话。'],
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · snapshotMany' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · snapshotMany' }],
   },
   'flow.skills.discover>flow.skills.budget': {
     title: '七级多源活扫与祖先合并 → 清单预算三级降级',
     kind: '两级启停求值',
     contract: '合并多根并剔除禁用项后，按 20K 总预算与 250 字单条上限格式化技能清单（不再输出 location）。',
     rules: ['超限自动降级纯 names-only，仍超限截断条目。'],
-    sources: [{ path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' }],
+    sources: [{ path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' }],
   },
   'flow.skills.budget>flow.skills.refresh': {
     title: '清单预算三级降级 → 分段增量热刷新',
@@ -1134,14 +1134,14 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: '模型看清单调 skill',
     contract: '模型根据清单描述匹配任务，按名称调用专用 skill 工具现读最新正文并执行非机密变量替换。',
     rules: ['只读免审批，超 100KB 按 UTF-8 安全截断，拦截仅手动技能。'],
-    sources: [{ path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' }],
+    sources: [{ path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' }],
   },
   'flow.skills.discover>flow.skills.consume.manual': {
     title: '七级多源活扫与祖先合并 → 用户实体与斜杠命令活展开',
     kind: '活快照展开实体/命令',
     contract: '用户经 $/ / 原子实体或 /skill: 触发技能时查活快照（含仅手动技能）走 loadForExecution 展开进消息。',
     rules: ['结构化实体缺失报错；/skill: 未命中原样透传。'],
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'expandSkillsDetailed · expandSkillCommandDetailed' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'expandSkillsDetailed · expandSkillCommandDetailed' }],
   },
 
   // 4b. flowSkillsCode
@@ -1150,14 +1150,14 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: 'save / import',
     contract: '经 engine:request 白名单或主进程受信任 IPC 送达 Host 执行权威校验、安全解压与原子落盘。',
     rules: ['保存成功才关闭弹窗；导入路径不经 renderer 裸传。'],
-    sources: [{ path: 'src/host/host-main.ts', symbol: 'handleSkillsSave · handleSkillsImport' }],
+    sources: [{ path: 'src/host/rpc/skills.ts', symbol: 'handleSkillsSave · handleSkillsImport' }],
   },
   'flow.skillsCode.save>flow.skillsCode.scan': {
     title: 'SkillStore.save → loadSkillsFromDir · snapshotMany',
     kind: '原子写自有目录',
     contract: '写入 .cogent 目录与 skills.json，供下回合无缓存重扫读取。',
     rules: ['生态与 bundled 目录只读。'],
-    sources: [{ path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · snapshotMany' }],
+    sources: [{ path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · snapshotMany' }],
   },
   'flow.skillsCode.hook>flow.skillsCode.scan': {
     title: 'before_agent_start → snapshotMany',
@@ -1171,7 +1171,7 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     kind: '生成 XML 清单',
     contract: '过滤 manualOnly、合并 whenToUse 并执行 20K / 250 字三级降级格式化。',
     rules: ['无 <location>，超限纯 names-only。'],
-    sources: [{ path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' }],
+    sources: [{ path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' }],
   },
   'flow.skillsCode.format>flow.skillsCode.diff': {
     title: 'formatSkillsSection → buildDynamicSections',
@@ -1186,7 +1186,7 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
     contract: '模型按名调专用 skill 工具，用户显式实体与 /skill: 经同一 loadForExecution 展开正文并替换变量。',
     rules: ['正文永不缓存，强制 allowSensitive: false，记 skill.loaded 审计。'],
     sources: [
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
     ],
   },
@@ -1373,7 +1373,7 @@ export const capabilitiesHooksViews: Record<
     responsibilities: ['mcp.probeConfirmed仅主壳同代stdio派发，临时连接保留来源与真实作用域；会话能力不消费测试连接。'],
     boundary: 'cogent-mcp独立打包且不导入Host内部模块；设置页测试回归已覆盖取消和身份变化，实际Electron原生链待验。',
     sources: [
-      { path: 'src/host/runtime/mcp-config.ts', symbol: 'McpConfigStore' },
+      { path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore' },
       { path: 'src/electron/main/ipc/mcp.ts', symbol: 'registerMcpIpc · requestAtGeneration' },
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
       { path: 'tests/host/runtime/mcp-runtime.test.ts', symbol: '探测环境隔离及插件来源回归' },
@@ -1409,10 +1409,10 @@ export const capabilitiesHooksViews: Record<
     ],
     sources: [
       { path: 'docs/模块/技能座.md', symbol: '数据与生命周期' },
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · loadForExecution' },
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · loadForExecution' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
   },
   flowSkillsCode: {
@@ -1427,10 +1427,10 @@ export const capabilitiesHooksViews: Record<
     responsibilities: ['noSkills: true 屏蔽 pi 静态技能，由 Host 统一掌握七级发现、预算、专用工具与变量展开。'],
     boundary: '全部状态文件读取兼容 UTF-8 BOM，坏文件进诊断不炸循环。',
     sources: [
-      { path: 'src/host/runtime/skill-store.ts', symbol: 'SkillStore · snapshotMany · loadForExecution' },
-      { path: 'src/host/runtime/skill-tool.ts', symbol: 'createSkillTool' },
+      { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · snapshotMany · loadForExecution' },
+      { path: 'src/host/runtime/skills/tool.ts', symbol: 'createSkillTool' },
       { path: 'src/host/runtime/template-vars.ts', symbol: 'expandTemplateVars' },
-      { path: 'src/host/runtime/skill-prompt.ts', symbol: 'formatSkillsSection' },
+      { path: 'src/host/runtime/skills/prompt.ts', symbol: 'formatSkillsSection' },
     ],
   },
   flowHooks: {

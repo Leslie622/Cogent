@@ -2,10 +2,11 @@
 import { handleTrusted } from './trusted'
 import { IPC } from '../../../shared/ipc'
 import type { HostManager } from '../host/manager'
+import { providersSchema } from '../../../shared/provider-schema'
 export function registerCustomProvidersIpc(host: HostManager): void {
   handleTrusted(IPC.customProvidersGet, () => host.request('providers.custom.get', {}))
   handleTrusted(IPC.customProvidersSet, async (_event, raw: unknown) => {
-    await host.request('providers.custom.sync', raw as import('../../../protocol').ProvidersCustomSyncParams)
+    await host.request('providers.custom.sync', providersSchema.parse(raw))
     return { ok: true as const }
   })
 }

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkspaceFrame } from '@/features/workspace/WorkspaceFrame'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { useHomeStore } from '@/stores/home'
-import { useWorkspaceRuntime } from '@/features/workspace/runtime'
-import { releaseFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
+import { useWorkspaceRuntime } from '@/lib/workspace-runtime'
+import { releaseFileNavigatorScope } from '@/lib/files/navigator-owner'
 import type { BrowserPaneProps } from '@/features/workspace/BrowserPane'
 
 const mocks = vi.hoisted(() => ({ failures: new Set<string>(), mounts: new Map<string, number>(), cleanups: new Map<string, number>() }))
@@ -23,8 +23,8 @@ function OwnedInstance({ id }: { id: string }) {
 vi.mock('@/features/workspace/legacy-cache', () => ({ clearLegacyWorkspaceCache: () => Promise.resolve() }))
 vi.mock('@/features/workspace/BrowserPane', () => ({ BrowserPane: ({ tabId }: BrowserPaneProps) => <OwnedInstance id={tabId} /> }))
 vi.mock('@/features/workspace/McpAppTab', () => ({ McpAppTab: ({ tab }: { tab: WorkspaceTab }) => <OwnedInstance id={tab.id} /> }))
-vi.mock('@/features/home/files/DiffPreview', () => ({ default: ({ tab }: { tab: WorkspaceTab }) => <OwnedInstance id={tab.id} /> }))
-vi.mock('@/features/home/files/FilePanel', () => ({
+vi.mock('@/features/files/DiffPreview', () => ({ default: ({ tab }: { tab: WorkspaceTab }) => <OwnedInstance id={tab.id} /> }))
+vi.mock('@/features/files/FilePanel', () => ({
   FilePanel: ({ tabId }: { tabId: string }) => <OwnedInstance id={tabId} />,
   FileToolbar: ({ leading, label }: { leading: ReactNode; label: ReactNode }) => <div>{leading}{label}</div>
 }))

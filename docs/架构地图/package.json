@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "pretest:browser": "npm run build",
-    "test:browser": "node ../../scripts/check-architecture-browser.mjs",
+    "test:browser": "node ../../scripts/probes/check-architecture-browser.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host 127.0.0.1"
   },

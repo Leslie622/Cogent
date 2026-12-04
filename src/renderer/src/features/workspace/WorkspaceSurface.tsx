@@ -1,4 +1,5 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-condition -- 动态索引可能不存在；未开启 noUncheckedIndexedAccess，仍需运行期边界检查。 */
+import { indexed } from '../../../../shared/indexed'
+import { onEngineEvent } from '@/lib/engine-events'
 /** AppShell 常驻的唯一内容父节点；面板 portal 到静止主卡，避开侧栏动画中移动的 Frame 绘制原点。
  *  切会话、路由与布局只改变可见性，不搬动查看器父树。
  *  面板宽度不在本组件：WorkspaceFrame 按状态写入，拖拽时这里直写（面板与应用头部中块/右块经
@@ -11,19 +12,19 @@ import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErr
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { useWorkspaceStore, EMPTY_WORKSPACE, type WorkspaceTab } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
-import { WORKSPACE_PANE, useShellPane, writeShellPane } from '@/features/shell/shell-panes'
+import { WORKSPACE_PANE, useShellPane, writeShellPane } from '@/lib/shell-panes'
 import { FileWorkspacePane } from './FileWorkspacePane'
 import { BrowserPane } from './BrowserPane'
 import { WorkspaceTabs } from './WorkspaceTabs'
 import { WorkspaceLauncher } from './WorkspaceLauncher'
-import { WORKSPACE_COLLAPSE_WIDTH, WORKSPACE_DEFAULT_WIDTH, resizeWorkspace, workspaceWidth } from './layout'
-import { acquireFile, releaseFile, restoreFileSource } from './file-client'
-import { invalidateFileNavigators } from './file-navigator-owner'
-import { useWorkspaceRuntime, registerTabClose, releaseHeldTab, closeWorkspaceTab, cycleWorkspaceTab } from './runtime'
-import { WorkspaceAnimatingContext } from './motion'
+import { WORKSPACE_COLLAPSE_WIDTH, WORKSPACE_DEFAULT_WIDTH, resizeWorkspace, workspaceWidth } from '../../lib/workspace-layout'
+import { acquireFile, releaseFile, restoreFileSource } from '../../lib/files/client'
+import { invalidateFileNavigators } from '../../lib/files/navigator-owner'
+import { useWorkspaceRuntime, registerTabClose, releaseHeldTab, closeWorkspaceTab, cycleWorkspaceTab } from '../../lib/workspace-runtime'
+import { WorkspaceAnimatingContext } from '../../lib/workspace-motion'
 import { clearLegacyWorkspaceCache } from './legacy-cache'
 import type { BrowserState } from '@shared/browser'
-import DiffPreview from '@/features/home/files/DiffPreview'
+import DiffPreview from '@/features/files/DiffPreview'
 import { McpAppTab } from './McpAppTab'
 
 function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'browser' }>; active: boolean }) {
@@ -33,13 +34,15 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
   const initial = useRef(tab)
   const live = useRef(tab); live.current = tab
   const sourceRef = useRef(tab.previewSource)
-  useEffect(() => window.cogent.onEngineEvent(event => {
+  const hasPreviewSource = tab.previewSource !== undefined
+  useEffect(() => onEngineEvent(event => {
     if (event.method !== 'files.invalidated' || live.current.previewSource === undefined) return
     const source = live.current.previewSource
     sourceRef.current = { ...source, scope: source.scope.contextId === undefined ? source.scope : { ...source.scope, contextId: 'restore' } }
     setPreviewError('文件服务已重启。网页仍保留；重新载入会清空当前表单。')
   }), [])
   useEffect(() => {
+    if (!hasPreviewSource) { sourceRef.current = undefined; setPreviewLeaseId(undefined); return }
     const source = sourceRef.current
     if (source === undefined) return
     setPreviewError(null)
@@ -55,7 +58,7 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
       else void releaseFile(leaseId).catch(() => {})
     }, error => { if (alive) setPreviewError(String(error)) })
     return () => { alive = false; if (leaseId !== undefined) void releaseFile(leaseId).catch(() => {}) }
-  }, [attempt])
+  }, [attempt, hasPreviewSource])
   if (tab.previewSource !== undefined && previewLeaseId === undefined) return <div className="p-4 text-sm">{previewError === null ? <p>正在准备本地网页…</p> : <><p role="alert">{previewError}</p><Button variant="outline" size="sm" onClick={() => setAttempt(value => value + 1)}>重试本地网页</Button></>}</div>
   return <div className="flex h-full min-h-0 flex-col">
     {previewError !== null && <div role="alert" className="flex items-center gap-2 border-b border-border p-2 text-xs"><span className="min-w-0 flex-1">{previewError}</span><Button variant="outline" size="sm" onClick={() => setAttempt(value => value + 1)}>重新载入网页</Button></div>}
@@ -158,7 +161,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
   useEffect(() => {
     let stopped = false
     void clearLegacyWorkspaceCache().catch((error: unknown) => { if (!stopped) showError(String(error)) })
-    const offEngine = window.cogent.onEngineEvent(event => {
+    const offEngine = onEngineEvent(event => {
       if (event.method !== 'files.invalidated') return
       useFilePreviewStore.getState().invalidate()
       useWorkspaceStore.setState(s => ({ scopes: Object.fromEntries(Object.entries(s.scopes).map(([id, scope]) => [id, {
@@ -175,7 +178,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
       // 焦点在面板内或头部的标签头内都算（标签头 portal 在应用头部）
       const focused = target instanceof Node && (root.current?.contains(target) || tabsHeader.current?.contains(target))
       if (!focused) return
-      const workspace = useWorkspaceStore.getState(), current = workspace.scopes[workspace.activeScopeId]
+      const workspace = useWorkspaceStore.getState(), current = indexed(workspace.scopes, workspace.activeScopeId)
       if (event.key === 'Escape' && current?.expanded && !document.querySelector('[role=dialog][data-open], [role=alertdialog], [role=menu][data-open], [data-slot=popover-content][data-open], [role=listbox]')) {
         event.preventDefault(); workspace.setLayout({ collapsed: true }); return
       }
@@ -251,7 +254,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
           onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
         </RenderErrorBoundary>
       </WorkspaceAnimatingContext.Provider>
-      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && held[tab.id] === undefined} />)}
+      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && indexed(held, tab.id) === undefined} />)}
     </div>
     </div></div>
   </aside>, workspaceHost)}

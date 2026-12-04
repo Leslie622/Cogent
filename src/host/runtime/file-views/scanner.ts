@@ -35,10 +35,13 @@ export class WorkerDirectoryScanner implements DirectoryScanner {
     if (this.pending.size >= 64) return Promise.reject(new Error('目录请求过多，请等待当前操作完成'))
     const worker = this.getWorker(); const id = randomUUID()
     return new Promise((resolve, reject) => {
-      const abort = () => worker.postMessage({ id, cancel: true })
+      // Worker 扫描可能正占着同步 I/O；仅排一个 cancel 消息不能终止在途计算。
+      const abort = () => { this.failed(worker, new Error('目录请求已取消，请重新展开或搜索')); void worker.terminate() }
       const timer = setTimeout(() => { this.failed(worker, new Error('目录读取超过 30 秒；网络盘可稍后重试')); void worker.terminate() }, 30_000)
       this.pending.set(id, { resolve, reject, cleanup: () => { clearTimeout(timer); signal?.removeEventListener('abort', abort) } })
-      signal?.addEventListener('abort', abort, { once: true }); worker.postMessage({ id, request })
+      signal?.addEventListener('abort', abort, { once: true })
+      try { worker.postMessage({ id, request }); if (signal?.aborted) abort() }
+      catch (error) { this.failed(worker, error instanceof Error ? error : new Error(String(error))); void worker.terminate() }
     })
   }
   dispose(): void { const worker = this.worker; if (worker !== undefined) { this.failed(worker, new Error('目录服务已关闭')); void worker.terminate() } }

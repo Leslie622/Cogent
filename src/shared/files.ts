@@ -1,7 +1,5 @@
 /** 文件域的纯合同；路径来源属于用户回合，fileId 只在本次 Host 服务内有效。 */
 export type {
-  FileAction,
-  FileActionRequest,
   FileContext,
   FileDescriptor,
   FileHandle,
@@ -12,15 +10,7 @@ export type {
   FileRead,
   FileReference,
   ParsedFile
-} from '../protocol/domains'
-
-export const SHELL_FILE_METHODS = [
-  'files.resolve',
-  'files.readText',
-  'files.readChunk',
-  'files.parseDocument',
-  'files.cancel'
-] as const
+} from '../protocol'
 
 export const FILE_LIMITS = {
   chunk: 256 * 1024,
@@ -35,3 +25,5 @@ export const SENSITIVE_FILE_PART = /^(?:\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.doc
 export function isSensitiveFilePath(path: string): boolean {
   return path.split(/[\\/]/).some(part => SENSITIVE_FILE_PART.test(part))
 }
+
+export type { FileAction, FileActionRequest } from './file-actions'

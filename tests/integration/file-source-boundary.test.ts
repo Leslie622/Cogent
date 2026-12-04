@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import type { ChatMessage, SessionSummary } from '../../src/protocol'
 import type { FileDescriptor } from '../../src/shared/files'
 import { findPiTranscriptFile } from '../../src/host/kernel/transcript'
-import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 it('来源来自实际消息/成功工具，renderer自报引用不授信；转录截断撤销旧ID，恢复重启保留合法引用', async () => {
   const home = makeTempDir('cogent-source-home-'), cwd = makeTempDir('cogent-source-ws-'), external = makeTempDir('cogent-source-external-')

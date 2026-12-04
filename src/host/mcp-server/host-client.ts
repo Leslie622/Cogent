@@ -150,14 +150,19 @@ export function subscribeRun(sessionId: string): RunSubscription {
     ready: () =>
       new Promise<void>((resolveReady, rejectReady) => {
         if (ws.readyState === WebSocket.OPEN) return resolveReady()
-        ws.once('open', () => resolveReady())
-        ws.once('error', (err: Error) => rejectReady(new HostError('host-unreachable', `WS 订阅失败：${err.message}`)))
+        if (ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) return rejectReady(new HostError('host-unreachable', 'WS 订阅已关闭'))
+        const clear = (): void => { clearTimeout(timer); ws.off('open', opened); ws.off('error', failed); ws.off('close', failed) }
+        const opened = (): void => { clear(); resolveReady() }
+        const failed = (): void => { clear(); rejectReady(new HostError('host-unreachable', 'WS 订阅失败或提前关闭')) }
+        const timer = setTimeout(() => { failed(); ws.terminate() }, REQUEST_TIMEOUT_MS)
+        ws.once('open', opened); ws.once('error', failed); ws.once('close', failed)
       }),
     awaitOutcome: (waitMs, signal) => {
       if (settled !== undefined) return Promise.resolve(settled)
       const timer = setTimeout(() => settle({ state: 'timeout' }), waitMs)
       const onAbort = (): void => settle({ state: 'timeout' })
       signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) onAbort()
       return outcomePromise.then((outcome) => {
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)

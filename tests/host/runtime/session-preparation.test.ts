@@ -11,16 +11,17 @@ import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
 import { createPiSession, readPiTranscript, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
 import { CredentialRegistry } from '../../../src/host/runtime/credentials'
-import { McpConfigStore } from '../../../src/host/runtime/mcp-config'
+import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
-import { SessionManager } from '../../../src/host/runtime/session'
-import { SkillStore } from '../../../src/host/runtime/skill-store'
-import { prepareMcpInput } from '../../../src/host/runtime/mcp-input'
+import { SessionManager } from '../../../src/host/runtime/session/manager'
+import { SkillStore } from '../../../src/host/runtime/skills/store'
+import { prepareMcpInput } from '../../../src/host/runtime/mcp/input'
+import * as atomic from '../../../src/node/atomic-file'
 
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
   createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
 }))
-vi.mock('../../../src/host/runtime/mcp-input', () => ({ prepareMcpInput: vi.fn() }))
+vi.mock('../../../src/host/runtime/mcp/input', () => ({ prepareMcpInput: vi.fn() }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -171,10 +172,10 @@ describe('项目目录交接', () => {
     expect(options.cwd).toBe(next)
     expect(options.transcriptCwd).toBe(root)
 
-    mkdirSync(join(root, 'projects', `${project.id}.json.tmp`))
+    const failure = vi.spyOn(atomic, 'writeAtomicFileSync').mockImplementationOnce(() => { throw new Error('写盘失败') })
     await expect(manager.updateProject(project.id, '写盘失败', [root])).rejects.toThrow()
     expect(projects.get(project.id)?.cwds).toEqual([next])
-    rmSync(join(root, 'projects', `${project.id}.json.tmp`), { recursive: true })
+    failure.mockRestore()
     manager.submit(id, '恢复旧根'); await tick(); await tick()
     expect(options.cwd).toBe(next)
   })

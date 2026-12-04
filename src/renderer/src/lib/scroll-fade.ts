@@ -24,41 +24,60 @@ const EDGES = {
   y: ['data-scroll-top', 'data-scroll-bottom'],
 } as const
 
-export type ScrollFadeSubscription = { measure: () => void; stop: () => void }
+export type ScrollFadeSubscription = { measure: () => void; schedule: () => void; stop: () => void }
+
+// 各容器共用一拍：先读完全部几何，再写边缘属性，避免容器之间反复强制布局。
+const pendingMeasures = new Set<() => () => void>()
+let measureFrame: number | undefined
+function scheduleMeasure(read: () => () => void): void {
+  pendingMeasures.add(read)
+  measureFrame ??= requestAnimationFrame(() => {
+    measureFrame = undefined
+    const jobs = [...pendingMeasures]; pendingMeasures.clear()
+    const writes = jobs.map(job => job())
+    for (const write of writes) write()
+  })
+}
 
 /** 订阅一个滚动容器的边缘状态。measure 可由外部在子树变动后主动触发。 */
 export function subscribeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): ScrollFadeSubscription {
   const axes: ('x' | 'y')[] = axis === 'both' ? ['x', 'y'] : [axis]
-  const observedChildren = new WeakSet<Element>()
-  const observer = new ResizeObserver(measure)
+  const observedChildren = new Set<Element>()
+  const schedule = (): void => scheduleMeasure(read)
+  const observer = new ResizeObserver(schedule)
   function observeNewChildren() {
+    for (const child of observedChildren) if (child.parentElement !== node) { observer.unobserve(child); observedChildren.delete(child) }
     for (const child of node.children) {
       if (observedChildren.has(child)) continue
       observedChildren.add(child)
       observer.observe(child)
     }
   }
-  function measure() {
+  function read(): () => void {
     observeNewChildren()
+    const flags: Array<[string, boolean]> = []
     for (const a of axes) {
       const [start, end] = EDGES[a]
       if (a === 'x') {
-        node.toggleAttribute(start, node.scrollLeft > EDGE_TOLERANCE_PX)
-        node.toggleAttribute(end, node.scrollWidth - node.clientWidth - node.scrollLeft > EDGE_TOLERANCE_PX)
+        flags.push([start, node.scrollLeft > EDGE_TOLERANCE_PX], [end, node.scrollWidth - node.clientWidth - node.scrollLeft > EDGE_TOLERANCE_PX])
       } else {
-        node.toggleAttribute(start, node.scrollTop > EDGE_TOLERANCE_PX)
-        node.toggleAttribute(end, node.scrollHeight - node.clientHeight - node.scrollTop > EDGE_TOLERANCE_PX)
+        flags.push([start, node.scrollTop > EDGE_TOLERANCE_PX], [end, node.scrollHeight - node.clientHeight - node.scrollTop > EDGE_TOLERANCE_PX])
       }
     }
+    return () => { for (const [attribute, value] of flags) node.toggleAttribute(attribute, value) }
   }
+  const measure = (): void => read()()
   observer.observe(node)
-  node.addEventListener('scroll', measure, { passive: true })
+  node.addEventListener('scroll', schedule, { passive: true })
   measure()
   return {
     measure,
+    schedule,
     stop: () => {
       observer.disconnect()
-      node.removeEventListener('scroll', measure)
+      pendingMeasures.delete(read)
+      if (pendingMeasures.size === 0 && measureFrame !== undefined) { cancelAnimationFrame(measureFrame); measureFrame = undefined }
+      node.removeEventListener('scroll', schedule)
       for (const a of axes) {
         node.removeAttribute(EDGES[a][0])
         node.removeAttribute(EDGES[a][1])
@@ -88,9 +107,11 @@ const SELECTOR = '.scroll-fade-edges, .cm-scroller'
 export function startScrollFadeEdges(root: ParentNode = document.body): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {}
   const managed = new Map<HTMLElement, ScrollFadeSubscription>()
+  const axes = new WeakMap<Element, ScrollFadeAxis>()
   const attach = (node: Element) => {
+    if (!node.matches(SELECTOR)) return
     const axis = scrollFadeAxisOf(node)
-    if (axis !== null && !managed.has(node as HTMLElement)) managed.set(node as HTMLElement, subscribeScrollFade(node as HTMLElement, axis))
+    if (axis !== null && !managed.has(node as HTMLElement)) { axes.set(node, axis); managed.set(node as HTMLElement, subscribeScrollFade(node as HTMLElement, axis)) }
   }
   const detach = (node: Element) => {
     managed.get(node as HTMLElement)?.stop()
@@ -107,9 +128,10 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
       const target = record.target
       if (!(target instanceof Element)) continue
       if (record.type === 'attributes') {
-        // class 增减或换轴：先清再挂
-        detach(target)
-        attach(target)
+        // 流式正文有大量无关class变化；只有真正的受管身份/轴变化才拆装。
+        const axis = target.matches(SELECTOR) ? scrollFadeAxisOf(target) : null
+        if (managed.has(target as HTMLElement) && axis === axes.get(target)) { dirty.add(target as HTMLElement); continue }
+        detach(target); attach(target)
         continue
       }
       record.removedNodes.forEach((node) => visit(node, detach))
@@ -118,7 +140,7 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
       const owner = target.closest(SELECTOR)
       if (owner !== null && managed.has(owner as HTMLElement)) dirty.add(owner as HTMLElement)
     }
-    for (const owner of dirty) managed.get(owner)?.measure()
+    for (const owner of dirty) managed.get(owner)?.schedule()
   })
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   visit(root, attach)

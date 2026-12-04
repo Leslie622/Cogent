@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { directoryReference, prepareDirectoryReferences } from '../../../src/host/runtime/directory-references'
-import { AttachmentConfig } from '../../../src/host/runtime/attachment-config'
-import { AttachmentService } from '../../../src/host/runtime/attachments'
+import { directoryReference, prepareDirectoryReferences } from '../../../src/host/runtime/attachments/directory-references'
+import { AttachmentConfig } from '../../../src/host/runtime/attachments/config'
+import { AttachmentService } from '../../../src/host/runtime/attachments/service'
 
 const roots: string[] = []
 afterEach(() => { roots.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true })) })

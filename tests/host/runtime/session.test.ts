@@ -10,7 +10,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, SystemMessage, ToolResultMessage, Usage, UserMessage } from '@earendil-works/pi-ai'
 import { describe, expect, it } from 'vitest'
 import type { CompactionBarSource } from '../../../src/host/kernel/pi-session-factory'
-import { toChatMessages } from '../../../src/host/runtime/session'
+import { toChatMessages } from '../../../src/host/runtime/session/manager'
 
 // ———— fixture 工厂 ————
 

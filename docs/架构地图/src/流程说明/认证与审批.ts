@@ -179,7 +179,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/http/server.ts', symbol: 'readRequest' },
       { path: 'src/host/host-main.ts', symbol: 'handleFrame' },
-      { path: 'src/protocol/types.ts', symbol: 'isRpcRequest · PROTOCOL_VERSION' },
+      { path: 'src/protocol/core.ts', symbol: 'isRpcRequest · PROTOCOL_VERSION' },
     ],
   },
   'flow.auth.adapter': {
@@ -370,7 +370,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/http/server.ts', symbol: 'readRequest' },
       { path: 'src/host/host-main.ts', symbol: 'handleFrame' },
-      { path: 'src/protocol/types.ts', symbol: 'isRpcRequest · PROTOCOL_VERSION' },
+      { path: 'src/protocol/core.ts', symbol: 'isRpcRequest · PROTOCOL_VERSION' },
     ],
   },
   'flow.authCode.scopeGate': {
@@ -398,7 +398,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     boundary: '未知方法返回 -32601，所有未捕获异常经 toRpcError 归并。',
     sources: [
       { path: 'src/host/host-main.ts', symbol: 'handlers · notify · reply' },
-      { path: 'src/protocol/types.ts', symbol: 'toRpcError' },
+      { path: 'src/protocol/core.ts', symbol: 'toRpcError' },
     ],
   },
 
@@ -419,7 +419,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/renderer/src/features/home/HomeChat.tsx', symbol: 'HomeChat' },
       { path: 'src/electron/main/ipc/engine.ts', symbol: 'registerEngineIpc' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
     ],
   },
   'flow.approval.submit.ui': {
@@ -465,7 +465,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     boundary: '单一忙账本确保同会话不会并发运行或边压缩边对话。',
     sources: [
       { path: 'src/electron/main/ipc/engine.ts', symbol: 'registerEngineIpc · ALLOWED_METHODS' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager · submit' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · submit' },
     ],
   },
   'flow.approval.loop': {
@@ -487,7 +487,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '内置工具、宿主工具与外部 MCP 工具统一受此拦截链约束。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager · driveRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · driveRun' },
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'wrapApprovalChain · createCogentHooks' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession · ApprovalBridge' },
     ],
@@ -511,7 +511,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '当前无 OS 级进程沙箱，此矩阵是写与执行工具的唯一授权边界。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'decideApproval' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' },
       { path: 'src/host/runtime/write-boundary.ts', symbol: 'matchingWriteRoots' },
       { path: 'src/host/runtime/approvals.ts', symbol: 'ApprovalRegistry' },
     ],
@@ -536,7 +536,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     boundary: '持久规则只存工作区根位置与工具类别，绝不存具体命令文本防密钥泄露。',
     sources: [
       { path: 'src/host/runtime/approvals.ts', symbol: 'ApprovalRegistry · allows' },
-      { path: 'src/host/runtime/session.ts', symbol: 'prepareToolChanges' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'prepareToolChanges' },
     ],
   },
   'flow.approval.blockPlan': {
@@ -555,7 +555,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['向模型返回明确只读限制原因，推动其先调研并通过提交计划走确认流程。'],
     boundary: '只读工具与计划提交工具仍正常放行，不阻断调研。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'decideApproval · setPlanMode' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval · setPlanMode' },
       { path: 'docs/模块/审批与权限.md', symbol: '判定矩阵' },
     ],
   },
@@ -578,7 +578,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '先写挂起表与询问审计再推事件，确保前端回传时句柄已就绪。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'pendingApprovals · settleApprovals · abort' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'pendingApprovals · settleApprovals · abort' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'approvalAsked · approvalDecided' },
     ],
   },
@@ -625,7 +625,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '记住工作区规则前二次复核根集合未变更，不符则拒绝并保留挂起。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'respondApproval · finishRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'respondApproval · finishRun' },
       { path: 'src/host/runtime/project.ts', symbol: 'ProjectRegistry · setDefaultPermissionMode' },
     ],
   },
@@ -648,7 +648,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '事件流不做断线补发，断线重连由前端主动拉取会话消息快照对齐。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'translateEvent' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'translateEvent' },
       { path: 'src/host/host-main.ts', symbol: 'notify' },
       { path: 'src/renderer/src/stores/chat/events.ts', symbol: 'bindEngineEvents' },
     ],
@@ -692,7 +692,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     summary: '同步校验会话目录与忙状态、预约 runId/turnId，随后惰性建会话并驱动 pi.prompt。',
     responsibilities: ['建 StreamingState、设 3 次自动续写预算并启动产物/改动追踪。'],
     boundary: 'piBuilding 防并发双建，单一忙账本禁并发运行。',
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'SessionManager · submit · driveRun' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · submit · driveRun' }],
   },
   'flow.approvalCode.hookBridge': {
     name: 'wrapApprovalChain · tool_call',
@@ -718,7 +718,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['read 直放不审计，其余全路径落 approvalDecided；越界不吃持久规则。'],
     boundary: 'mcp__* 因无工具定义保守判 exec 档。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'decideApproval' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' },
       { path: 'src/host/runtime/write-boundary.ts', symbol: 'matchingWriteRoots' },
       { path: 'src/host/runtime/approvals.ts', symbol: 'ApprovalRegistry' },
     ],
@@ -733,7 +733,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['AbortSignal、删除会话与退出三路通过 settleApprovals 安全收口。'],
     boundary: '先入表再广播，避免竞态丢句柄。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'pendingApprovals · settleApprovals' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'pendingApprovals · settleApprovals' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'approvalAsked' },
     ],
   },
@@ -763,8 +763,8 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     boundary: '拒绝附言截断 2,000 字符；重复/过期 requestId 返 InvalidParams。',
     sources: [
       { path: 'src/electron/main/ipc/approval.ts', symbol: 'registerApprovalIpc' },
-      { path: 'src/host/host-main.ts', symbol: 'handleApprovalRespond' },
-      { path: 'src/host/runtime/session.ts', symbol: 'respondApproval' },
+      { path: 'src/host/rpc/session.ts', symbol: 'handleApprovalRespond' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'respondApproval' },
     ],
   },
   'flow.approvalCode.finish': {
@@ -777,7 +777,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['发送唯一 run.completed / run.failed 终态并持久化完整消息。'],
     boundary: '自动续写链未结束前抑制终态广播。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'prepareToolChanges · finishRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'prepareToolChanges · finishRun' },
       { path: 'src/host/runtime/changes/service.ts', symbol: 'WorkspaceChangesService' },
     ],
   },
@@ -791,7 +791,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['维护流式文本、工具进度、审批请求与最终历史对齐。'],
     boundary: '断线不重放，重连拉取 session.messages 快照补齐。',
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'translateEvent' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'translateEvent' },
       { path: 'src/host/host-main.ts', symbol: 'notify' },
       { path: 'src/renderer/src/stores/chat/events.ts', symbol: 'bindEngineEvents' },
     ],
@@ -984,14 +984,14 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '启动回合',
     contract: '同步预约运行号并广播运行开始后，异步惰性建会话并驱动模型循环。',
     rules: ['单会话忙账本防止并发运行或压缩冲突。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'submit · driveRun' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'submit · driveRun' }],
   },
   'flow.approval.loop>flow.approval.stream': {
     title: '模型循环与双路拦截 → 实时流式与历史呈现',
     kind: '实时推流',
     contract: '执行期持续将文本、思考、工具开始与进度片段推送给桌面窗口与在线长连接。',
     rules: ['工具开始事件先于审批拦截发出，使界面及时出现卡片。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'translateEvent' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'translateEvent' }],
   },
   'flow.approval.loop>flow.approval.matrix': {
     title: '模型循环与双路拦截 → 五级权限实时判定',
@@ -1000,7 +1000,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     rules: ['全程透传取消信号，防止中止时挂死。'],
     sources: [
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'wrapApprovalChain' },
-      { path: 'src/host/runtime/session.ts', symbol: 'decideApproval' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' },
     ],
   },
   'flow.approval.matrix>flow.approval.allowFast': {
@@ -1008,21 +1008,21 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '只读 / 放行档 / 规则命中',
     contract: '只读工具、完全访问档、自主档文件写或工作区根内命中持久规则直接放行。',
     rules: ['只读免审计，其余放行路径全部记审计。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'decideApproval' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' }],
   },
   'flow.approval.matrix>flow.approval.blockPlan': {
     title: '五级权限实时判定 → 计划模式短路拦截',
     kind: '计划模式开启',
     contract: '计划开关开启时优先级最高，拦截全部写与执行操作并记审计。',
     rules: ['即便处于完全访问档位也强制拦截。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'decideApproval' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' }],
   },
   'flow.approval.matrix>flow.approval.pending': {
     title: '五级权限实时判定 → 挂起等待人工裁决',
     kind: '需人工确认 / 越界',
     contract: '询问档、自主档执行或越界写入均登记挂起表并记询问审计。',
     rules: ['越界请求标注越界标记，永不命中持久规则。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'pendingApprovals' }],
+    sources: [{ path: 'src/host/runtime/session/interaction-broker.ts', symbol: 'pendingApprovals' }],
   },
   'flow.approval.pending>flow.approval.panel': {
     title: '挂起等待人工裁决 → 审批面板与专属回传',
@@ -1036,14 +1036,14 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '写前基线后执行',
     contract: '写改工具先捕获改动基线后执行，完成后汇总产物与改动结算。',
     rules: ['仅在全部结算完成后广播唯一终态。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'prepareToolChanges · finishRun' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'prepareToolChanges · finishRun' }],
   },
   'flow.approval.blockPlan>flow.approval.settle': {
     title: '计划模式短路拦截 → 工具落定与权威终态',
     kind: '拦截回灌模型',
     contract: '返回只读拦截报错给模型，引导其先完成调研与计划提交。',
     rules: ['不中断对话，允许模型在同回合调整策略。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'decideApproval' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' }],
   },
   'flow.approval.panel>flow.approval.settle': {
     title: '审批面板与专属回传 → 工具落定与权威终态',
@@ -1052,7 +1052,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     rules: ['切档同步更新项目默认模式；拒绝附言截断 2,000 字符回灌模型。'],
     sources: [
       { path: 'src/electron/main/ipc/approval.ts', symbol: 'registerApprovalIpc' },
-      { path: 'src/host/runtime/session.ts', symbol: 'respondApproval' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'respondApproval' },
     ],
   },
   'flow.approval.settle>flow.approval.stream': {
@@ -1061,7 +1061,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     contract: '内核收口并结算产物/改动后广播完成或失败终态，前端整段对齐历史并保留审批痕迹。',
     rules: ['释放忙账本后才允许下一轮提交。'],
     sources: [
-      { path: 'src/host/runtime/session.ts', symbol: 'finishRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'finishRun' },
       { path: 'src/renderer/src/stores/chat/events.ts', symbol: 'bindEngineEvents' },
     ],
   },
@@ -1093,28 +1093,28 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '实时事件转译',
     contract: '订阅 pi 事件实时转译为协议帧双写 stdout 与 WS。',
     rules: ['tool_execution_start 先于审批钩子到达前端。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'translateEvent' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'translateEvent' }],
   },
   'flow.approvalCode.hookBridge>flow.approvalCode.decide': {
     title: 'wrapApprovalChain · tool_call → decideApproval',
     kind: '五级矩阵判定',
     contract: '调用 decideApproval 实时评估工具类别、planEnabled、permissionMode 与工作区根界。',
     rules: ['非 read 全路径落 approvalDecided 审计。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'decideApproval' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval' }],
   },
   'flow.approvalCode.decide>flow.approvalCode.finish': {
     title: 'decideApproval → prepareToolChanges · finishRun',
     kind: '放行 / 计划拦截',
     contract: '自动放行进入写前基线与执行；计划模式直接 block 回灌模型。',
     rules: ['工作区外写永不命中持久规则。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'prepareToolChanges' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'prepareToolChanges' }],
   },
   'flow.approvalCode.decide>flow.approvalCode.pendingMap': {
     title: 'decideApproval → pendingApprovals',
     kind: 'ask 或越界挂起',
     contract: '未命中自动规则时写入 pendingApprovals 并记 approvalAsked 审计。',
     rules: ['无超时等待，受 AbortSignal 与 settleApprovals 保护。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'pendingApprovals' }],
+    sources: [{ path: 'src/host/runtime/session/interaction-broker.ts', symbol: 'pendingApprovals' }],
   },
   'flow.approvalCode.pendingMap>flow.approvalCode.panelUi': {
     title: 'pendingApprovals → ApprovalPanel',
@@ -1135,7 +1135,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: 'resolve 工具调用',
     contract: '唤醒挂起 Promise 放行执行或附言回灌，待 agent_settled 后完成收尾。',
     rules: ['同步更新 approvals.json 或项目默认模式。'],
-    sources: [{ path: 'src/host/runtime/session.ts', symbol: 'respondApproval · finishRun' }],
+    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'respondApproval · finishRun' }],
   },
   'flow.approvalCode.finish>flow.approvalCode.events': {
     title: 'finishRun → translateEvent · bindEngineEvents',
@@ -1227,7 +1227,7 @@ export const authApprovalViews: Record<'flowAuth' | 'flowAuthCode' | 'flowApprov
     ],
     sources: [
       { path: 'docs/模块/审批与权限.md', symbol: '判定矩阵' },
-      { path: 'src/host/runtime/session.ts', symbol: 'decideApproval · respondApproval' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'decideApproval · respondApproval' },
       { path: 'src/electron/main/ipc/approval.ts', symbol: 'registerApprovalIpc' },
     ],
   },
@@ -1246,7 +1246,7 @@ export const authApprovalViews: Record<'flowAuth' | 'flowAuthCode' | 'flowApprov
     boundary: 'agent_settled 为唯一终态权威点，结算产物与改动后释放 streaming 预约。',
     sources: [
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'wrapApprovalChain' },
-      { path: 'src/host/runtime/session.ts', symbol: 'SessionManager · decideApproval · finishRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · decideApproval · finishRun' },
       { path: 'src/electron/main/ipc/approval.ts', symbol: 'registerApprovalIpc' },
     ],
   },

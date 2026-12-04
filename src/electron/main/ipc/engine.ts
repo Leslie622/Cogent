@@ -10,7 +10,7 @@ import { handleTrusted, isTrustedContents } from './trusted'
 import { BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import { rendererAllowedMethods, type ProtocolMethods } from '../../../protocol'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 import { requireFileWindow } from './files'
 import { workspaceSelections } from './workspace-selections'
 
@@ -60,7 +60,7 @@ export function registerEngineIpc(deps: IpcDeps): void {
         if (window.webContents.id === mcpAppsTarget) window.webContents.send(IPC.mcpAppsEvent, rpcEvent)
         continue
       }
-      window.webContents.send(IPC.engineEvent, rpcEvent)
+      if (isTrustedContents(window.webContents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(window.webContents, ['console']))) window.webContents.send(IPC.engineEvent, rpcEvent)
       if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(window.webContents.id)
     }
     if (rpcEvent.method === 'mcpApps.closed') deps.mcpApps?.revoke((rpcEvent.params as { instanceId: string }).instanceId)

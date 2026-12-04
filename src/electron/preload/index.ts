@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { CogentApi } from '../../shared/cogent-api'
+import type { EngineEvent, EngineMethod, EngineMethodParams, EngineMethodResult } from '../../shared/renderer-contracts'
 import { MCP_IPC, type McpShellApi } from '../../shared/mcp-ipc'
 import type { FileActionRequest } from '../../shared/files'
 import type { AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from '../../shared/attachments'
@@ -20,13 +22,11 @@ import {
 import type {
   CustomProviderDef,
   ProviderOverrideDef,
-  ProtocolMethods,
-  RpcEvent,
   SessionSummary
 } from '../../protocol'
 
 /** 引擎事件帧：RpcEvent（method + params），renderer 侧按 method 分发 */
-type EngineEventFrame = RpcEvent
+type EngineEventFrame = EngineEvent
 
 /** custom-providers IPC 的载荷（定义不含 key —— key 走 credentials 单独管理） */
 type CustomProvidersPayload = { providers: CustomProviderDef[]; overrides: ProviderOverrideDef[] }
@@ -114,10 +114,10 @@ const api = {
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.appStatus),
 
   /** 引擎方法代理：method 名受 ipc/engine.ts 白名单收窄，载荷类型由 ProtocolMethods 约束 */
-  engineRequest: <M extends keyof ProtocolMethods>(
+  engineRequest: <M extends EngineMethod>(
     method: M,
-    params: ProtocolMethods[M]['params']
-  ): Promise<ProtocolMethods[M]['result']> => ipcRenderer.invoke(IPC.engineRequest, { method, params }),
+    params: EngineMethodParams[M]
+  ): Promise<EngineMethodResult[M]> => ipcRenderer.invoke(IPC.engineRequest, { method, params }),
 
   /** 订阅引擎事件流（run/message/tool/approval 各域事件），返回取消订阅函数 */
   onEngineEvent: (callback: (event: EngineEventFrame) => void): (() => void) => {
@@ -235,8 +235,8 @@ const api = {
     ipcRenderer.on(IPC.windowState, listener)
     return () => ipcRenderer.removeListener(IPC.windowState, listener)
   }
-} as const
+} as const satisfies CogentApi
 
-export type CogentApi = typeof api
+export type { CogentApi }
 
 contextBridge.exposeInMainWorld('cogent', api)

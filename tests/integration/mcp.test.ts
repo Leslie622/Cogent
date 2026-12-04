@@ -27,11 +27,11 @@ import {
   removeDir,
   sse,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 const home = makeTempDir('cogent-mcp-home-')
 const ws = makeTempDir('cogent-mcp-ws-')
-const MOCK_MCP = join(process.cwd(), 'tests', 'integration', 'mock-mcp-server.mjs')
+const MOCK_MCP = join(process.cwd(), 'tests', 'integration', '_support', 'mock-mcp-server.mjs')
 
 /** user 级 server 定义（mcp.sync 载荷）：node 直启 mock stdio server */
 const mockDef = {

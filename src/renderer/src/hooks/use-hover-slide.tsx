@@ -126,14 +126,23 @@ function layoutBox(row: HTMLElement, container: HTMLElement) {
 export function useHoverSlide({
   enabled,
   mode = 'pointer',
-}: { enabled?: boolean; mode?: HoverSlideMode } = {}) {
+  lazy = false,
+}: { enabled?: boolean; mode?: HoverSlideMode; lazy?: boolean } = {}) {
   const globalEnabled = useAppearanceStore((state) => state.hoverSlide)
-  const on = enabled ?? globalEnabled
+  const [engaged, setEngaged] = useState(false)
+  const on = (enabled ?? globalEnabled) && (!lazy || engaged)
   // 容器用回调 ref 记进 state：浮层（Popover / Select 面板）是打开时才挂载的，挂在常驻父组件上的 hook
   // 若只在首次 effect 读 ref，会错过后来才出现的容器。参数按 HTMLElement：div / nav 的 ref 都能接。
   const [container, setContainer] = useState<HTMLElement | null>(null)
   const containerRef = useCallback((node: HTMLElement | null) => setContainer(node), [])
   const pillRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (container === null || !lazy || engaged) return
+    const engage = () => setEngaged(true)
+    container.addEventListener('pointerenter', engage, { once: true })
+    container.addEventListener('focusin', engage, { once: true })
+    return () => { container.removeEventListener('pointerenter', engage); container.removeEventListener('focusin', engage) }
+  }, [container, lazy, engaged])
 
   useEffect(() => {
     if (!container || !on) return

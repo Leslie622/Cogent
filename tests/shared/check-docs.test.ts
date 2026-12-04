@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { afterEach, expect, it } from 'vitest'
 
-const cli = resolve('scripts/check-docs.mjs')
+const cli = resolve('scripts/check/check-docs.mjs')
 const created: string[] = []
 
 function fixture(files: Record<string, string>): string {

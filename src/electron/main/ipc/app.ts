@@ -9,6 +9,10 @@ import { IPC, type AppStatus } from '../../../shared/ipc'
 import type { HostManager } from '../host/manager'
 
 export function registerAppIpc(host: HostManager): void {
-  handleTrusted(IPC.appRestart, async () => { await host.stop(); await host.start(); await refreshMcpAccessFile(host); return host.getStatus() })
+  let restarting: Promise<AppStatus> | undefined
+  handleTrusted(IPC.appRestart, () => {
+    restarting ??= (async () => { await host.stop(); await host.start(); await refreshMcpAccessFile(host); return host.getStatus() })().finally(() => { restarting = undefined })
+    return restarting
+  })
   handleTrusted(IPC.appStatus, (): AppStatus => host.getStatus())
 }

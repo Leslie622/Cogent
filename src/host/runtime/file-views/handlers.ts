@@ -2,8 +2,7 @@
 import type { FileViewPreviewPolicy, FileViewRoot, FileViewSource } from '../../../shared/file-views'
 import { FILE_LIMITS } from '../../../shared/files'
 import type { FileViewsService } from './service'
-export function fileViewObject(raw: unknown): Record<string, unknown> { if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('文件视图参数必须是对象'); return raw as Record<string, unknown> }
-export function fileViewString(p: Record<string, unknown>, key: string, allowEmpty = false): string { const value = p[key]; if (typeof value !== 'string' || (!allowEmpty && value.length === 0) || value.length > 32768 || value.includes('\0')) throw new Error(`文件视图参数 ${key} 不合法`); return value }
+import { fileViewObject, fileViewString } from '../../../shared/file-views'
 const optional = (p: Record<string, unknown>, key: string) => p[key] === undefined ? undefined : fileViewString(p, key)
 const integer = (p: Record<string, unknown>, key: string, max = Number.MAX_SAFE_INTEGER, min = 0) => { const value = p[key]; if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`文件视图参数 ${key} 超出范围`); return value }
 const boolean = (p: Record<string, unknown>, key: string) => { if (p[key] !== undefined && typeof p[key] !== 'boolean') throw new Error(`文件视图参数 ${key} 必须为布尔值`); return p[key] }

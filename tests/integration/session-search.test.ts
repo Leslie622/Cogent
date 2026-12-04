@@ -1,10 +1,10 @@
 /** 真 Host/worker/磁盘闭环：不挂 renderer 搜索历史、更新、归档/删除、重启，确认只读。 */
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { beforeAll, afterAll, expect, it } from 'vitest'
-import { chunk, sse, initEngine, listenLoopback, makeTempDir, removeDir, startEngine, type EngineHandle } from './harness'
+import { chunk, sse, initEngine, listenLoopback, makeTempDir, removeDir, startEngine, type EngineHandle } from './_support/harness'
 import type { SearchPage } from '../../src/shared/session-search'
 import type { ChatMessage } from '../../src/protocol'
 import { piSessionDir } from '../../src/host/kernel/transcript'
@@ -33,6 +33,27 @@ beforeAll(async () => {
   await engine.send('initialize', { client: 'search-test', protocolVersion: 3 })
 })
 afterAll(async () => { await engine.stop(); removeDir(root) })
+
+it('真实坏索引隔离后从原文恢复，显式重建的旧副本在成功搜索后回收', async () => {
+  const home = makeTempDir('cogent-search-corrupt-'), sessionId = randomUUID()
+  let restored: EngineHandle | undefined
+  try {
+    mkdirSync(join(home, 'sessions')); mkdirSync(join(home, 'search'))
+    const source = JSON.stringify({ version: 1, summary: { id: sessionId, title: '坏索引恢复', createdAt: 1, updatedAt: 1, cwd: home }, transcript: [{ role: 'user', content: 'recover-needle', timestamp: 1 }] })
+    const sourcePath = join(home, 'sessions', sessionId + '.json')
+    writeFileSync(sourcePath, source)
+    writeFileSync(join(home, 'search/sessions-v1.sqlite'), 'broken sqlite bytes')
+    restored = startEngine(home); await restored.send('initialize', { client: 'corrupt-search', protocolVersion: 4 })
+    const result = await restored.send<SearchPage>('session.search', { query: 'recover-needle' })
+    expect(result.result?.items.map(item => item.session.id)).toEqual([sessionId])
+    expect(readdirSync(join(home, 'search')).some(name => name.includes('.corrupt-'))).toBe(true)
+    expect((await restored.send('session.search.rebuild', {})).result).toEqual({ ok: true })
+    expect(readdirSync(join(home, 'search')).some(name => name.includes('.previous-'))).toBe(true)
+    expect((await restored.send<SearchPage>('session.search', { query: 'recover-needle' })).result?.items).toHaveLength(1)
+    expect(readdirSync(join(home, 'search')).some(name => name.includes('.previous-'))).toBe(false)
+    expect(readFileSync(sourcePath, 'utf8')).toBe(source)
+  } finally { await restored?.stop(); removeDir(home) }
+})
 
 it('未打开的 v1 历史可搜，来源与历史接口一致，源文件不变', async () => {
   for (const query of ['你好', '登录报错', '100%_literal']) {

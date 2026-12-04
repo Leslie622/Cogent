@@ -1,8 +1,8 @@
 /** 网页链接保持系统浏览器默认行为，内置入口显式归属打开它的工作区。 */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Markdown } from '@/components/ui/markdown'
-import { FileLinkContext, type FileLinkScope } from '@/features/home/files/FileLink'
+import { Markdown } from '@/components/agent/markdown'
+import { FileLinkContext, type FileLinkScope } from '@/features/files/FileLink'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 beforeEach(() => { useWorkspaceStore.getState().reset(); useWorkspaceStore.getState().setScope('current-chat') })

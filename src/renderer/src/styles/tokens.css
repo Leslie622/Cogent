@@ -1,0 +1,230 @@
+/* 打包字体（assets/fonts，随应用分发，不依赖系统安装；设计方针见 AGENTS.md）：
+   英文 Inter（可变字重单文件）+ 中文 HarmonyOS Sans SC（静态 400/500/700）
+   + 代码等宽 JetBrains Mono（可变字重，markdown 代码块/行内代码用，见 --font-mono）。
+   字体栈 Inter 在前 —— 拉丁字符命中 Inter，CJK 回落 HarmonyOS Sans SC */
+@font-face {
+  font-family: Inter;
+  src: url('../assets/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('../assets/fonts/HarmonyOS_Sans_SC_Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('../assets/fonts/HarmonyOS_Sans_SC_Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('../assets/fonts/HarmonyOS_Sans_SC_Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../assets/fonts/JetBrainsMonoVariable.ttf') format('truetype');
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  --radius: 0.625rem;
+  /* 内容卡圆角（卡片自描边 border-l 天然贴弧线走，分屏线不单独画） */
+  --shell-radius: var(--radius-xl);
+  /* 应用侧栏（图标栏）宽：AppSidebar 与头部左块的同一条来源，左块 = 图标栏 + 会话侧栏 */
+  --shell-rail-w: 50px;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --popover-glass: oklch(1 0 0 / 0.62);
+  --popover-glass-sub: oklch(1 0 0 / 0.9);
+  --popover-glass-hover: oklch(0.145 0 0 / 0.06);
+  --popover-glass-border: oklch(0.145 0 0 / 0.08);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  /* 次级文字/图标灰：0.556 偏浅（对比 ChatGPT 观感"发灰发飘"），压深一档 */
+  --muted-foreground: oklch(0.5 0 0);
+  /* 占位符灰：比次级灰再浅一档（输入框 placeholder 观感要"虚"，实色 token
+     不用透明度 —— 方针 3；muted-foreground 做 placeholder 偏黑，视觉 diff
+     对标 ChatGPT ~#B8B8B8） */
+  --placeholder: oklch(0.71 0 0);
+  /* 空态提示灰：比 placeholder 再淡一档（会话列表"还没有项目"等纯提示，
+     不可交互、要一眼弱于正文；用户两轮反馈 0.71 仍不够淡 2026-11-13）。
+     只挂空态文案 —— 输入框 placeholder 维持 0.71 不动（可读性要求更高） */
+  --empty-hint: oklch(0.78 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.985 0 0);
+  /* 警示色（琥珀）：权限/风险类提示用（如"完全访问"），区别于 error 红 */
+  --warning: oklch(0.666 0.155 70);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  /* 聚焦单独用实色，避免与装饰描边、滑杆底色等 ring 消费点互相牵动。 */
+  --focus-color: oklch(0.556 0 0);
+  --focus-width: 1px;
+  /* 首帧前的薄荷缺省；共享外观投影按皮肤与明暗写入同名变量。 */
+  --chrome-surface:
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(165 243 224 / 0.22) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #c9f0e4 0%, #dff4f2 48%, #eef6fb 100%);
+  --sidebar: #dff4f2;
+  /* 内容侧栏叠轻柔雾面拉开面层，保留外壳渐变与系统材质通透感。 */
+  --content-sidebar-overlay: rgb(255 255 255 / 0.34);
+  /* 玻璃壳上的交互柔光与内容区描边/紧投影（浅色用极淡冷灰描边，避免白边发亮）。 */
+  --chrome-hover: rgb(255 255 255 / 0.36);
+  --chrome-active: rgb(255 255 255 / 0.58);
+  --chrome-active-shadow: 0 1px 2px rgb(15 23 42 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.8);
+  --shell-main-border: rgb(15 23 42 / 0.08);
+  --shell-main-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 2px 6px rgb(0 0 0 / 0.04);
+  --sidebar-foreground: oklch(0.205 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  /* 薄荷渐变面上的块底（rail active / chrome hover）用白系：暖灰贴薄荷会发闷 */
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  /* 分屏线光带强调色（拖拽反馈）：亮色饱和蓝，暗色提亮一档降刺激 */
+  --chrome-accent: #0231fa;
+  /* 输入卡浮层投影：shadcn 无官方阴影 token（Tailwind 内置刻度明暗同值），
+     按颜色 token 同款模式自建 —— @theme inline 映射成 shadow-composer 工具类；
+     浅深色分别取值，深色提黑 alpha 才可见（浅色 0.05 投到深底上直接消失） */
+  --composer-shadow: 0 4px 12px rgb(0 0 0 / 0.05);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --popover-glass: oklch(0.205 0 0 / 0.78);
+  --popover-glass-sub: oklch(0.205 0 0 / 0.88);
+  --popover-glass-hover: oklch(0.985 0 0 / 0.09);
+  --popover-glass-border: oklch(1 0 0 / 10%);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --focus-color: oklch(0.708 0 0);
+  --chrome-surface:
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(45 140 120 / 0.16) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #163b36 0%, #172c30 48%, #161f24 100%);
+  --sidebar: #172c30;
+  /* 深色侧栏用极微弱白雾提亮区分面层，不压黑发闷。 */
+  --content-sidebar-overlay: rgb(255 255 255 / 0.05);
+  --chrome-hover: rgb(255 255 255 / 0.07);
+  --chrome-active: rgb(255 255 255 / 0.12);
+  --chrome-active-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --shell-main-border: rgb(255 255 255 / 0.09);
+  --shell-main-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  /* 亮面自定义灰系（placeholder/空态）——深色补齐暗面值，
+      否则深底下仍是亮灰/亮绿一块（2026-11-18 深色上线时补） */
+  --placeholder: oklch(0.55 0 0);
+  --empty-hint: oklch(0.45 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --chrome-accent: oklch(0.72 0.21 264);
+  /* 深色投影：同几何提黑 alpha（0.05 在深底上不可见），仍为黑色不反白光 */
+  --composer-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+}
+
+/* Streamdown（markdown 渲染）的 Tailwind 类在包的 dist 里 —— v4 自动扫描不进
+   node_modules，显式 @source 才能让这些类（代码块 chrome、表格、链接等）生成 CSS */
+@source '../../../../node_modules/streamdown/dist';
+
+:root {
+  --ui-font-size: 14px;
+  --ui-text-xs: max(10px, calc(var(--ui-font-size) - 2px));
+  --ui-text-sm: var(--ui-font-size);
+  --ui-text-base: calc(var(--ui-font-size) + 2px);
+  --ui-text-title: calc(var(--ui-font-size) + 10px);
+  --app-code-size: 14px;
+}
+
+@theme {
+  --text-xs: var(--ui-text-xs);
+  --text-sm: var(--ui-text-sm);
+  --text-base: var(--ui-text-base);
+  --text-2xl: var(--ui-text-title);
+}
+
+@theme inline {
+  /* font-sans 工具类与页面默认字体同源（见 @layer base body） */
+  --font-sans:
+    Inter, 'HarmonyOS Sans SC', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    'Microsoft YaHei', sans-serif;
+  /* 代码等宽栈（markdown 代码块/行内代码）：JetBrains Mono 无 CJK 字形，
+     代码里的中文注释按字符回落到鸿蒙（等宽拉丁 + 鸿蒙 CJK 混排） */
+  --font-mono:
+    'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, 'HarmonyOS Sans SC',
+    monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
+  --color-empty-hint: var(--empty-hint);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* 模式按钮的文字沿用色相，但不随光带透明度变淡或消失。 */
+  --color-chrome-accent: oklch(from var(--chrome-accent) l c h / 1);
+  /* sidebar* 此前未映射：sidebar.tsx 里的 bg-sidebar 等类生成不了 CSS（侧栏透明），
+     必须与上面 :root 的变量成对存在 */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* 阴影 token：原始值在 :root/.dark 分档，这里只映射（shadow-composer 类） */
+  --shadow-composer: var(--composer-shadow);
+}

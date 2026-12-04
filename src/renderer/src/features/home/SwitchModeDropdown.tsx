@@ -59,6 +59,7 @@ export function SwitchModeDropdown({
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
+        nativeButton={false}
         render={
           /* 触发器三色随档（权限菜单触发钮同规范）：完全访问 warning 琥珀、
              自主 chrome-accent、收紧档灰；图标即当前档模式图标（曾用灰圆勾

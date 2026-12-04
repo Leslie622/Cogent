@@ -3,7 +3,7 @@ import { clampThinkingLevel, getSupportedThinkingLevels } from '@earendil-works/
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { describe, expect, it, vi } from 'vitest'
-import { CustomProviderRegistry } from '../../../src/host/runtime/custom-providers'
+import { CustomProviderRegistry } from '../../../src/host/runtime/models/custom-providers'
 
 function setupRegistry() {
   const models = builtinModels()

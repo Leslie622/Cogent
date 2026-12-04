@@ -41,7 +41,7 @@ import {
   sse,
   sleep,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 let port: number
 const ws = makeTempDir('cogent-tools-ws-')

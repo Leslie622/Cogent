@@ -9,7 +9,7 @@ import { IPC } from '../../../shared/ipc'
 import type { SkillScope } from '../../../protocol'
 import { checkCurrentCaller, handleTrusted } from './trusted'
 import { requireFileWindow } from './files'
-import type { IpcDeps } from './index'
+import type { IpcDeps } from './context'
 
 interface ImportRequest {
   scope: 'user' | 'project'

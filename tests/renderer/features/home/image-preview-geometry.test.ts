@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { imagePreviewGeometry, imagePreviewPixelRatio } from '@/features/home/files/visual/image-preview-geometry'
+import { imagePreviewGeometry, imagePreviewPixelRatio } from '@/features/files/visual/image-preview-geometry'
 
 describe('图片逻辑尺寸与适配', () => {
   it.each([['C:\\assets\\hero@2x.png', 2], ['logo@3x.PNG', 3], ['hero@1.5x.webp', 1.5], ['folder@2x/logo.png', 1], ['logo@0x.svg', 1], ['logo.png', 1]])('%s的文件密度为%s', (name, density) => {

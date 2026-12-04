@@ -17,7 +17,7 @@ import {
   REVEAL_FADE_MS,
   revealPredecessorLength,
   segmentRevealUnits,
-} from '@/components/ui/stream-reveal'
+} from '@/lib/stream-reveal'
 
 describe('segmentRevealUnits 切分（拉丁按词 / CJK 按字 / 空白保留）', () => {
   it('拉丁文按单词切，空白自占一个单元', () => {

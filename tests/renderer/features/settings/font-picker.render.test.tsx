@@ -1,7 +1,7 @@
 /** 字体设置回归：浏览器列出的字体族要能搜索、选择、持久化并进入现有正文样式。 */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AppearanceSection } from '@/features/settings/AppearanceSection'
+import { AppearanceSection } from '@/features/settings/appearance/AppearanceSection'
 import { compileTokens } from '@/lib/theme/compile'
 import { buildUserTokens, useAppearanceStore } from '@/stores/appearance'
 import { useThemeStore } from '@/stores/theme'

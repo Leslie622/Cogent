@@ -1,0 +1,338 @@
+/** SessionKernelBridge拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
+import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
+import type {
+  AgentSession,
+  AgentSessionEvent,
+  ExtensionAPI,
+  ModelRuntime
+} from '@earendil-works/pi-coding-agent'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type {
+  SessionSummary
+} from '../../../protocol'
+import type { FileContext } from '../../../shared/files'
+import type { KernelNotifier } from '../../kernel/contract'
+import { shutdownPiSession } from '../../kernel/pi-lifecycle'
+import {
+  createPiSession,
+  PI_AGENT_DIR_NAME
+} from '../../kernel/pi-session-factory'
+import { migrateLegacyTranscript } from '../../kernel/transcript-authority'
+import { createReadAttachmentTool } from '../attachments/read-tool'
+import { AttachmentService } from '../attachments/service'
+import type { FileLeaseBridge } from '../file-views/lease-bridge'
+import {
+  createAskTool,
+  createEnterPlanTool,
+  createSubmitPlanTool,
+  createTodoTool,
+  planSectionText,
+  todosSectionText,
+  type AskAnswers,
+  type AskQuestion
+} from '../interact-tools'
+import type { McpAppsOwner } from '../mcp/apps-owner'
+import { McpConfigStore } from '../mcp/config'
+import { McpRuntimeManager } from '../mcp/runtime'
+import type { OfficeRuntimeOwner } from '../office/runtime-owner'
+import { OutputsService } from '../outputs/service'
+import { createReportOutputsTool, outputReceipt } from '../outputs/tool'
+import {
+  AUTO_CONTINUE_PREFIX,
+  buildDynamicSections
+} from '../prompts'
+import { formatSkillsSection } from '../skills/prompt'
+import { SkillStore } from '../skills/store'
+import { createSkillTool } from '../skills/tool'
+import { Session, StreamingState, WorkspaceSnapshot } from './state'
+interface SessionKernelBridgeContext {
+  readonly sessions: Map<string, Session>
+  readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
+  readonly mcpConfig: McpConfigStore
+  readonly projectIdOf: (session: Session) => string | undefined
+  readonly skillStore: SkillStore
+  readonly transcriptCwd: (session: Session) => string
+  readonly hostRoot: string
+  readonly writeSession: (session: Session, deleted?: boolean) => void
+  readonly mcpRuntime: McpRuntimeManager
+  readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
+  readonly attachExtensionApi: (sessionId: string, pi: ExtensionAPI) => void
+  readonly streaming: Map<string, StreamingState>
+  readonly persist: (sessionId: string) => void
+  readonly startTitle: (session: Session, streaming: StreamingState) => void
+  readonly modelRuntime: ModelRuntime
+  readonly ensureSystemPrompt: (session: Session) => string
+  readonly runtimeSection: string | null
+  readonly attachments: AttachmentService
+  readonly workspaceRoots: (session: Session) => string[]
+  readonly noteSkillLoaded: (sessionId: string, skill: { name: string; pluginId?: string }) => void
+  readonly outputs: OutputsService
+  readonly notify: KernelNotifier
+  readonly pendingQuestions: Map<string, { sessionId: string; questions: AskQuestion[]; resolve: (result: { answers: AskAnswers; cancelled?: boolean }) => void }>
+  readonly setPlanMode: (sessionId: string, enabled: boolean) => SessionSummary
+  readonly pendingPlans: Map<string, { sessionId: string; plan: string; resolve: (verdict: { approved: true; switchMode?: string } | { approved: false; message?: string }) => void }>
+  readonly decideApproval: (session: Session, toolName: string, callId: string, args: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<{ block: boolean; reason?: string }>
+  readonly messageSources: WeakMap<AgentMessage, string>
+  readonly translateEvent: (session: Session, event: AgentSessionEvent) => void
+  readonly attachInspector: (agent: Agent, session: Session) => void
+}
+export class SessionKernelBridge {
+  constructor(private readonly context: SessionKernelBridgeContext) { }
+
+  // ———— pi 内核装配（惰性） ————
+
+  /**
+   * 惰性装配 pi AgentSession：首次使用（submit/compact/continue）才建并
+   * 导入旧转录。恢复的会话若启动即全量装配，会话多了启动就慢、且不使用的
+   * 会话白占内存（DefaultResourceLoader 读盘 + 扩展装载 + 会话树投影）。
+   * piBuilding 去重：并发首用（双 submit）共享同一次装配 —— 各建一个会话树
+   * 会让 pi 的 appendMessage 双写分叉。
+   */
+  ensurePiSession(session: Session): Promise<AgentSession> {
+    if (session.pi !== undefined) return Promise.resolve(session.pi)
+    if (session.piBuilding !== undefined) return session.piBuilding
+    const building = this.buildPiSession(session).then(async (pi) => {
+      // 装配本身不一定支持取消；删除/退出后归还的实例只能回收，不得挂回旧会话。
+      if (this.context.sessions.get(session.summary.id) !== session) {
+        await shutdownPiSession(pi)
+        return pi
+      }
+      session.pi = pi
+      session.piBuilding = undefined
+      return pi
+    })
+    session.piBuilding = building
+    // 失败后清 in-flight 标记（否则装配失败永久卡死该会话的后续首用）
+    building.catch(() => {
+      if (session.piBuilding === building) session.piBuilding = undefined
+    })
+    return building
+  }
+
+
+  async buildPiSession(session: Session): Promise<AgentSession> {
+    const sessionId = session.summary.id
+    const workspace = this.context.captureWorkspace(session)
+    const boundRoots = workspace.roots
+    // MCP 快照（Pi-meme 快照语义）：pi 内核装配时定格 user+project 合并结果，
+    // 之后改配置不影响本会话（新会话生效）。诊断（项目级越权条目等）不拦装配
+    // —— 坏条目已在快照里剔除，MCP 是增益面，stderr 留痕即可
+    const mcpSnapshot = this.context.mcpConfig.snapshot(boundRoots[0] ?? homedir(), this.context.projectIdOf(session))
+    if (mcpSnapshot.errors.length > 0) {
+      process.stderr.write(`[host] MCP 配置诊断（会话 ${sessionId}）: ${mcpSnapshot.errors.join('；')}\n`)
+    }
+    // 技能座（4b）：发现诊断装配期留痕一次（此后随 skills.list 回 UI；
+    // 清单本身每回合活算 = 热刷新，诊断不拦装配 —— 技能是增益面）
+    const skillDiagnostics = this.context.skillStore.snapshotMany(boundRoots).errors
+    if (skillDiagnostics.length > 0) {
+      process.stderr.write(`[host] 技能目录诊断（会话 ${sessionId}）: ${skillDiagnostics.join('；')}\n`)
+    }
+    if (session.legacyTranscript !== undefined) {
+      migrateLegacyTranscript(this.context.transcriptCwd(session), this.context.hostRoot, sessionId, session.legacyTranscript)
+      this.context.writeSession({ ...session, legacyTranscript: undefined })
+      session.legacyTranscript = undefined
+    }
+    const { session: pi } = await createPiSession({
+      // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
+      // 项目发现（.gitignore/AGENTS.md）与会话目录编码都锚在它上；
+      // 工具集 = pi 内置（tool-meta 的 COGENT_TOOL_NAMES，shell 按平台）
+      cwd: workspace.cwd,
+      transcriptCwd: this.context.transcriptCwd(session),
+      hostRoot: this.context.hostRoot,
+      sessionId,
+      mcpRuntime: this.context.mcpRuntime,
+      ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),
+      projectId: this.context.projectIdOf(session),
+      onUserEntry: (entryId, cwd) => {
+        // 装配期间导入的是历史条目，当前回合的输入由接管后的 pi 保存。
+        if (session.pi === undefined) return undefined
+        const run = this.context.streaming.get(sessionId)
+        if (run === undefined || run.input === null || run.fileContext !== undefined) return undefined
+        const fileContext: FileContext = { version: 1, turnId: run.turnId!, userEntryId: entryId, cwd, roots: [...run.workspace.roots], platform: process.platform }
+        run.fileContext = fileContext
+        session.piCwd ??= this.context.transcriptCwd(session)
+        this.context.persist(sessionId)
+        this.context.startTitle(session, run)
+        const input = run.attachmentInput
+        const skillIn = run.skillInput
+        const mcpIn = run.mcpInput
+        const attachment =
+          input !== undefined && !input.bound
+            ? ((input.bound = true),
+            {
+              version: 1 as const,
+              inputId: input.inputId,
+              text: input.text,
+              attachments: input.attachments,
+              ...(input.directories !== undefined && { directories: input.directories })
+            })
+            : undefined
+        const skillInput =
+          skillIn !== undefined && !skillIn.bound
+            ? ((skillIn.bound = true),
+            {
+              version: 1 as const,
+              text: skillIn.text,
+              ...(skillIn.skills !== undefined && { skills: skillIn.skills }),
+              ...(skillIn.command !== undefined && { command: skillIn.command })
+            })
+            : undefined
+        return {
+          fileContext,
+          ...(attachment !== undefined && { attachment }),
+          ...(mcpIn !== undefined && !mcpIn.bound && ((mcpIn.bound = true), { mcpInput: { version: 1 as const, text: mcpIn.text, resources: mcpIn.resources, prompts: mcpIn.prompts } })),
+          ...(skillInput !== undefined && { skillInput })
+        }
+      },
+      onFileReferences: (callId, refs) => { this.context.streaming.get(sessionId)?.fileReferences.set(callId, refs) },
+      modelRuntime: this.context.modelRuntime,
+      systemPrompt: this.context.ensureSystemPrompt(session),
+      // 自定义段每回合活算（factory 的 before_agent_start 钩子消费）：权限
+      // 通告读活 mode（运行中切档下一轮生效）；skills/todos/plan 快照无缓存
+      //（UI 改动与手动改文件都下一回合生效 = 回合边界热刷新）
+      sections: (sessionAssetsSection) =>
+        buildDynamicSections({
+          permissionMode: session.summary.permissionMode ?? 'ask',
+          planEnabled: session.summary.planEnabled === true,
+          skillsSection: formatSkillsSection(this.context.skillStore.snapshotMany(boundRoots).skills),
+          todosSection: todosSectionText(session.todos),
+          planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+          sessionAssetsSection,
+          runtimeSection: this.context.runtimeSection
+        }),
+      // 压缩后的资产索引带原件路径：记录和原件都在才给，模型据此用工具读取早期附件。
+      attachmentPath: (id) => this.context.attachments.existingPath(id),
+      onSystemPromptRendered: (rendered) => {
+        session.inspector?.systemPromptRendered(rendered)
+      },
+      // 交互座（4c）：todo_write 落笔 → 会话状态 + 持久化 + 北向事件；
+      // ask_user 挂起 → question.asked → respond/abort/settle 三路收尾；
+      // plan 闭环 → enter_plan 开关 + submit_plan 挂起审批（plan.respond）
+      customTools: [
+        createSkillTool({
+          load: (name, args) => {
+            const roots = this.context.workspaceRoots(session)
+            // 模型调用名可以是短名或限定引用；按解析后的稳定身份判定是否命中用户显式携带（免 manualOnly）
+            const found = this.context.skillStore.findSkillByRef(this.context.skillStore.snapshotMany(roots), name)
+            const explicit = found !== undefined && this.context.streaming.get(sessionId)?.explicitSkills?.has(SkillStore.skillIdentity(found)) === true
+            const loaded = this.context.skillStore.loadForExecution(name, {
+              cwdOrRoots: roots,
+              projectDir: roots[0],
+              sessionId,
+              args,
+              requireModelInvocable: !explicit
+            })
+            session.inspector?.skillLoaded({
+              name: loaded.name,
+              trigger: explicit ? 'explicit' : 'tool',
+              origin: loaded.origin,
+              truncated: loaded.truncated,
+              resourceCount: loaded.resourceFiles.length,
+              ...(loaded.pluginId !== undefined && { pluginId: loaded.pluginId })
+            })
+            this.context.noteSkillLoaded(sessionId, loaded)
+            return loaded
+          }
+        }),
+        createReportOutputsTool((callId, declarations, cwd, signal) => {
+          const run = this.context.streaming.get(sessionId)!
+          const context = run.fileContext!
+          return this.context.outputs.stage(sessionId, { ...context, cwd }, run, callId, declarations, signal)
+        }),
+        createReadAttachmentTool({ service: this.context.attachments, sessionId, hostRoot: this.context.hostRoot }),
+        createTodoTool({
+          updateTodos: (todos) => {
+            session.todos = todos
+            this.context.persist(sessionId)
+            this.context.notify('todos.updated', { sessionId, todos })
+          }
+        }),
+        createAskTool({
+          ask: (questions: AskQuestion[], signal) =>
+            signal?.aborted ? Promise.resolve({ answers: [], cancelled: true }) : new Promise<{ answers: AskAnswers; cancelled?: boolean }>((resolve) => {
+              const requestId = `ask-${crypto.randomUUID()}`
+              const finish = (value: { answers: AskAnswers; cancelled?: boolean }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
+              const onAbort = (): void => {
+                // 已被 respondQuestion 消费则不动（作答与中止竞态，先到先得）
+                if (this.context.pendingQuestions.delete(requestId)) finish({ answers: [], cancelled: true })
+              }
+              this.context.pendingQuestions.set(requestId, { sessionId, questions, resolve: finish })
+              this.context.notify('question.asked', {
+                sessionId,
+                requestId,
+                questions: questions.map((q) => ({
+                  question: q.question,
+                  ...(q.header !== undefined && q.header !== '' && { header: q.header }),
+                  options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined && o.description !== '' && { description: o.description }) })),
+                  ...(q.multiSelect === true && { multiSelect: true })
+                }))
+              })
+              signal?.addEventListener('abort', onAbort)
+            })
+        }),
+        createEnterPlanTool({
+          enterPlan: () => {
+            // 幂等：已开着照走 setPlanMode（记账 + 持久化 + 广播同一路，无副作用差异）
+            this.context.setPlanMode(sessionId, true)
+          }
+        }),
+        createSubmitPlanTool(
+          {
+            submitPlan: (plan, signal) =>
+              signal?.aborted ? Promise.resolve({ approved: false as const }) : new Promise<{ approved: true } | { approved: false; message?: string }>((resolve) => {
+                const requestId = `plan-${crypto.randomUUID()}`
+                const finish = (value: { approved: true } | { approved: false; message?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
+                const onAbort = (): void => {
+                  // 已被 respondPlan 消费则不动（裁决与中止竞态，先到先得）
+                  if (this.context.pendingPlans.delete(requestId)) finish({ approved: false })
+                }
+                this.context.pendingPlans.set(requestId, { sessionId, plan, resolve: finish })
+                this.context.notify('plan.requested', { sessionId, requestId, plan })
+                signal?.addEventListener('abort', onAbort)
+              })
+          },
+          // 活开关读引用（未开启时 submit_plan 拒绝的判定源；运行中切换即时生效）
+          () => session.summary.planEnabled === true
+        )
+      ],
+      settleOutput: async (callId, successful) => {
+        const doc = await this.context.outputs.settle(sessionId, callId, successful)
+        return doc === undefined ? undefined : outputReceipt(doc)
+      },
+      outputReminder: () => {
+        const run = this.context.streaming.get(sessionId)
+        return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
+      },
+      approval: {
+        decide: (toolName, toolCallId, args, signal) =>
+          this.context.decideApproval(session, toolName, toolCallId, args, signal)
+      },
+      onMessageCommitted: (message, sourceId) => {
+        if (session.pi === undefined) return
+        this.context.messageSources.set(message, sourceId)
+        // 续写指令和纯工具/思考消息没有正文节点，不能覆盖上一条可见消息的来源。
+        if (message.role === 'user' && typeof message.content === 'string' && message.content.startsWith(AUTO_CONTINUE_PREFIX)) return
+        if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
+        const run = this.context.streaming.get(sessionId)
+        if (run?.turnId !== undefined && (message.role === 'user' || message.role === 'assistant')) {
+          this.context.notify('message.source', { sessionId, turnId: run.turnId, role: message.role, sourceId })
+        }
+      },
+      onEvent: (event) => this.context.translateEvent(session, event),
+      observe: (agent) => this.context.attachInspector(agent, session),
+      // MCP 座（4a）：server 日志落 pi 域（与 fd/rg 同目录族），写回通道见 store
+      mcp: {
+        snapshot: mcpSnapshot,
+        logPath: join(this.context.hostRoot, PI_AGENT_DIR_NAME, 'mcp.log'),
+        updateConfig: (entry, patch) => this.context.mcpConfig.applyPatch(entry, patch)
+      }
+    })
+
+    // 删除/退出会使等待装配的owner失效，旧转录也不能在这里被重新导入；
+    // ensurePiSession的唯一接收点会dispose此实例。
+    if (this.context.sessions.get(sessionId) !== session) return pi
+
+    return pi
+  }
+}

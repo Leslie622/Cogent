@@ -10,10 +10,10 @@ import { memo } from 'react'
 import { IconCopy, IconPencil } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { Message, MessageContent, MessageFooter } from '@/components/ui/message'
-import { Bubble, BubbleContent } from '@/components/ui/bubble'
-import { Markdown } from '@/components/ui/markdown'
-import { Reasoning } from '@/components/ui/reasoning'
+import { Message, MessageContent, MessageFooter } from '@/components/agent/message'
+import { Bubble, BubbleContent } from '@/components/agent/bubble'
+import { Markdown } from '@/components/agent/markdown'
+import { Reasoning } from '@/components/agent/reasoning'
 import { formatDuration } from '@/lib/format-duration'
 import { formatCost } from '@/lib/format-cost'
 import { useAppearanceStore } from '@/stores/appearance'
@@ -106,7 +106,7 @@ export function UsageLine({
 /** 用户消息行尾：时间戳 + 复制 / 编辑两个并列图标钮，钮之间接悬停滑动（2026-11-28）；
  *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制 */
 function UserMessageFooter({ message }: { message: { content: string; timestamp: number } }) {
-  const slide = useHoverSlide()
+  const slide = useHoverSlide({ lazy: true })
   return (
     <MessageFooter ref={slide.containerRef} className={cn(slide.containerClassName, 'gap-1 px-0')}>
       {slide.pill}

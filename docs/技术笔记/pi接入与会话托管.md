@@ -111,7 +111,7 @@ Pi-meme 的 SDK 形态是 worker 内嵌 SdkSession，Host 只见 HostApi；
 ## 6. Cogent 落点
 
 - `src/host/kernel/pi-session-factory.ts`：托管装配、只读转录投影、ModelRuntime 桥；
-- `src/host/runtime/session.ts`：受理、owner、事件转译、终态和显式续写；
+- `src/host/runtime/session/manager.ts`：受理、owner、事件转译、终态和显式续写；
 - `src/host/kernel/legacy-import.ts`：旧转录一次性导入 pi 会话树；
 - `src/host/runtime/hook-seat.ts`：扩展与核心 signal 的链式包装；
 - [会话隔离与受理语义](会话隔离与受理语义.md)、[凭据与模型目录](凭据与模型目录.md)

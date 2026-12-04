@@ -100,6 +100,9 @@ export function BrowserPane(props: BrowserPaneProps) {
     const fail = (value: unknown) => {
       if (disposed || failed) return
       failed = true; initializing = false; clearTimer(); setReady(false); report(value)
+      element?.remove(); registeredClose?.(); registeredClose = undefined
+      const item = owned; owned = null
+      if (item !== null) { if (reservationRef.current === item) reservationRef.current = null; setReservation(null); void release(item) }
     }
     // IPC与原生guest事件都可能永不完成；过期代次即使迟到成功，也必须等待用户重建。
     const armTimer = (message: string) => { clearTimer(); timer = setTimeout(() => fail(new Error(message)), 15_000) }
@@ -112,6 +115,7 @@ export function BrowserPane(props: BrowserPaneProps) {
     const unsubscribe = window.cogent.onBrowserEvent(event => {
       if (disposed || failed) return
       if (event.tabId !== initial.tabId) return
+      if ('lease' in event && event.lease !== reservationRef.current?.lease) return
       if (event.type === 'state') {
         if (event.state.lease !== reservationRef.current?.lease) return
         setState(event.state)

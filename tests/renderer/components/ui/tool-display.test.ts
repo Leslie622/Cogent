@@ -1,6 +1,6 @@
 /** tool-display 纯函数单测：类别词 / summary 剥壳 / MCP 名 / diff 计数（钉行为，见 docs/约定.md §1.3-4） */
 import { describe, expect, it } from 'vitest'
-import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel } from '@/components/ui/tool-display'
+import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel } from '@/components/agent/tool-display'
 
 describe('toolKindLabel', () => {
   it.each([

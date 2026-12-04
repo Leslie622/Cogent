@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { AttachmentRef, DirectoryRef } from '../../src/shared/attachments'
-import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 it('25个普通文件经桌面stdio受理、发送并恢复历史，非法ID仍拒绝', async () => {
   const home = makeTempDir('cogent-attachment-submit-')

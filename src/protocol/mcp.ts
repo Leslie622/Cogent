@@ -102,9 +102,9 @@ export interface McpToolPresentation {
 export type McpElicitationRequest = {
   requestId: string; sessionId: string; server: string; message: string
 } & (
-  | { mode: 'form'; requestedSchema: Record<string, unknown> }
-  | { mode: 'url'; url: string; elicitationId: string }
-)
+    | { mode: 'form'; requestedSchema: Record<string, unknown> }
+    | { mode: 'url'; url: string; elicitationId: string }
+  )
 export interface McpElicitationResponse { requestId: string; action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> }
 export interface McpMethods {
   'mcp.list': { params: McpScope; result: McpListResult }

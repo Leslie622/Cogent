@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ views: { tab: { page: 2 } }, setView: vi.fn() }))
 vi.mock('@/stores/file-preview', () => ({ useFilePreviewStore: { getState: () => state } }))
-import { OfficeFrame } from '@/features/home/files/visual/OfficeFrame'
+import { OfficeFrame } from '@/features/files/visual/OfficeFrame'
 
 class Port {
   onmessage: ((event: { data: unknown }) => void) | null = null

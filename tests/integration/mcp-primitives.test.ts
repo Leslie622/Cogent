@@ -4,12 +4,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { McpElicitationRequest, McpListResult, McpPromptInfo, McpResourceInfo, McpServerDef } from '../../src/protocol'
-import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './harness'
+import { chunk, closeLoopback, initEngine, listenLoopback, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 const home = makeTempDir('cogent-mcp-upgrade-home-')
 const workspace = makeTempDir('cogent-mcp-upgrade-ws-')
 const projectRoot = makeTempDir('cogent-mcp-upgrade-project-')
-const mock = join(process.cwd(), 'tests', 'integration', 'mock-mcp-server.mjs')
+const mock = join(process.cwd(), 'tests', 'integration', '_support', 'mock-mcp-server.mjs')
 const def: McpServerDef = { name: 'mock', type: 'stdio', command: process.execPath, args: [mock] }
 type Action = { tool: string; args: Record<string, unknown>; callId: string } | { text: string }
 const actions: Action[] = []

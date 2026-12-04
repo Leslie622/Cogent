@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UseXlsxViewerControllerOptions, XlsxViewerController, XlsxViewerProps } from '@extend-ai/react-xlsx'
-import XlsxPreview from '@/features/home/files/visual/XlsxPreview'
+import XlsxPreview from '@/features/files/visual/XlsxPreview'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 

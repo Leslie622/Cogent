@@ -19,7 +19,7 @@ import {
   removeDir,
   sse,
   startEngine
-} from './harness'
+} from './_support/harness'
 
 const home = makeTempDir('cogent-interact-home-')
 const ws = makeTempDir('cogent-interact-ws-')

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
 import ExcelJS from 'exceljs'
-import { parseAttachment } from '../../../src/host/runtime/attachment-parser'
+import { parseAttachment } from '../../../src/host/runtime/attachments/parser'
 
 const roots: string[] = []
 function fixture(name: string, bytes: Uint8Array | string): string {

@@ -4,10 +4,8 @@
  * 行为，非协议内容），协议帧的 message 才是给人读的文案 —— 直出渲染前剥掉，
  * 否则用户看到的是裸 IPC 报文（验收实测）。
  */
-export function unwrapIpcError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error)
-  return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
-}
+import { unwrapIpcError } from '@shared/error-message'
+export { unwrapIpcError } from '@shared/error-message'
 
 import type { ZodError, ZodIssue } from 'zod'
 import { commonFieldLabel, formatZodError, type FieldLabel } from '@shared/zod-message'

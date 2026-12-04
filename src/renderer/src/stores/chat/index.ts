@@ -4,7 +4,7 @@
  * 内部分层：types（类型）/ flatten（纯函数）/ selectors（订阅视图）/
  * store（状态与动作）/ events（引擎事件转译），职责见各文件头。
  */
-export { useChatStore, projectDefaultMode, emptyBucket, patchBucket } from './store'
+export { useChatStore, isChatSubmissionPending, projectDefaultMode, emptyBucket, patchBucket } from './store'
 export { bindEngineEvents } from './events'
 export { selectRunning, selectStopping, selectLastRunOutcome, selectLastError, selectTruncated, selectCompacting, EMPTY_MESSAGES } from './selectors'
 export { flattenSegments, flatWithApprovals, flatWithCompaction, replaceRunTerminal } from './flatten'

@@ -73,12 +73,12 @@ export type BrowserMethod = keyof BrowserMethods
 export type BrowserEvent =
   | { type: 'state'; scopeId: string; tabId: string; state: BrowserState }
   | { type: 'open'; scopeId: string; tabId: string; url: string; background: boolean; privateGroupId?: string }
-  | { type: 'shortcut'; scopeId: string; tabId: string; command: 'new' | 'close' | 'next' | 'previous' | 'address' | 'find' | 'reopen' }
+  | { type: 'shortcut'; lease: string; scopeId: string; tabId: string; command: 'new' | 'close' | 'next' | 'previous' | 'address' | 'find' | 'reopen' }
   | { type: 'download'; scopeId: string; tabId: string; download: BrowserDownload }
   | { type: 'released'; scopeId: string; tabId: string; lease: string }
-  | { type: 'find'; scopeId: string; tabId: string; matches: number; active: number }
-  | { type: 'prompt'; scopeId: string; tabId: string; requestId: string; kind?: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string }
-  | { type: 'prompt-cancel'; scopeId: string; tabId: string; requestId: string }
+  | { type: 'find'; lease: string; scopeId: string; tabId: string; matches: number; active: number }
+  | { type: 'prompt'; lease: string; scopeId: string; tabId: string; requestId: string; kind?: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string }
+  | { type: 'prompt-cancel'; lease: string; scopeId: string; tabId: string; requestId: string }
 
 /** 地址栏与恢复共用；显式未知协议不能悄悄变成搜索或交给操作系统。 */
 export function browserAddress(value: string, search = 'https://www.bing.com/search?q='): string {

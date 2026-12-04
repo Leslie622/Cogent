@@ -9,10 +9,10 @@ import { McpClient, type McpTransport, type JsonRpcMessage } from '@earendil-wor
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createInMemoryTransportPair } from '@earendil-works/pi-mcp/testing'
 import type { McpServerDef } from '../../../src/protocol'
-import { McpConfigStore, type CogentMcpEntry } from '../../../src/host/runtime/mcp-config'
-import { McpRuntimeManager } from '../../../src/host/runtime/mcp-runtime'
-import { McpTrustStore } from '../../../src/host/runtime/mcp-trust'
-import { SseTransport } from '../../../src/host/runtime/mcp-transports'
+import { McpConfigStore, type CogentMcpEntry } from '../../../src/host/runtime/mcp/config'
+import { McpRuntimeManager } from '../../../src/host/runtime/mcp/runtime'
+import { McpTrustStore } from '../../../src/host/runtime/mcp/trust'
+import { SseTransport } from '../../../src/host/runtime/mcp/transports'
 import { createPiSession } from '../../../src/host/kernel/pi-session-factory'
 
 const roots: string[] = []
@@ -25,6 +25,7 @@ function fixture(config: McpConfigStore, root: string, options: {
   firstClose?: Promise<void>
   oauthAuthorized?: (def: McpServerDef, scope: { cwd?: string; projectId?: string }) => boolean
   authProvider?: ConstructorParameters<typeof McpRuntimeManager>[0]['authProvider']
+  onStatus?: ConstructorParameters<typeof McpRuntimeManager>[0]['onStatus']
   holdCall?: { server: string; until: Promise<void> }
 } = {}): {
   runtime: McpRuntimeManager
@@ -39,7 +40,7 @@ function fixture(config: McpConfigStore, root: string, options: {
   const toolNames = ['echo']
   const requests: Array<{ method: string; params: Record<string, unknown> }> = []
   const definitions: McpServerDef[] = []
-  const runtime = new McpRuntimeManager({ config, hostRoot: root, oauthAuthorized: options.oauthAuthorized, authProvider: options.authProvider, transportFactory: (def) => {
+  const runtime = new McpRuntimeManager({ config, hostRoot: root, oauthAuthorized: options.oauthAuthorized, authProvider: options.authProvider, onStatus: options.onStatus, transportFactory: (def) => {
     starts.push(def.name)
     definitions.push(def)
     const pair = createInMemoryTransportPair()
@@ -80,6 +81,25 @@ function fixture(config: McpConfigStore, root: string, options: {
 }
 
 describe('MCP runtime pool', () => {
+  it('扩展options附带的循环运行时对象不会进入状态事件的作用域', async () => {
+    const root = temp(), config = new McpConfigStore(root)
+    config.sync([{ name: 'echo', type: 'stdio', command: 'node' }])
+    const events: string[] = []
+    const onStatus = vi.fn<NonNullable<ConstructorParameters<typeof McpRuntimeManager>[0]['onStatus']>>((servers, scope) => {
+      events.push(JSON.stringify({ servers, ...scope }))
+    })
+    const { runtime, servers } = fixture(config, root, { onStatus })
+    // 与 CogentMcpExtensionOptions 同样带 runtime，其连接池/定时器不属于 wire 合同。
+    const scope = { projectId: 'project', cwd: root, runtime }
+    await runtime.ensureScope(scope)
+    const initialEvents = events.length
+    await servers[0].send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(initialEvents))
+    expect(onStatus).toHaveBeenCalled()
+    for (const [, projectedScope] of onStatus.mock.calls) expect(projectedScope).toEqual({ projectId: 'project', cwd: root })
+    expect(events.every(event => !event.includes('"runtime":'))).toBe(true)
+  })
+
   it('临时探测强制过滤宿主敏感环境，即使候选关闭隔离；显式候选值仍可传入', async () => {
     const root = temp(); const config = new McpConfigStore(root)
     vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
@@ -88,7 +108,8 @@ describe('MCP runtime pool', () => {
     const { runtime, definitions } = fixture(config, root)
     const result = await runtime.probe({ name: def.name, config: def, source: 'main-confirmed', scope: 'global', origin: 'user', trusted: true })
     expect(result.state).toBe('connected')
-    expect(definitions[0]).toMatchObject({ sanitizeHostEnv: true, env: { COGENT_PROBE_SAFE: 'inherited-safe-value', EXPLICIT_TOKEN: 'explicit-test-value' } })
+    expect(definitions[0]).toMatchObject({ sanitizeHostEnv: true, env: { EXPLICIT_TOKEN: 'explicit-test-value' } })
+    expect('env' in definitions[0] && definitions[0].env).not.toHaveProperty('COGENT_PROBE_SAFE')
     expect(definitions[0]).toHaveProperty('env')
     expect('env' in definitions[0] && definitions[0].env).not.toHaveProperty('COGENT_PROBE_SYNTH_TOKEN')
     expect(runtime.getStatuses()).toEqual([])
@@ -110,8 +131,8 @@ describe('MCP runtime pool', () => {
   it('临时探测仍能展开安全变量和缺省值，不把过滤后的变量重新补回', async () => {
     const root = temp(); const config = new McpConfigStore(root)
     vi.stubEnv('COGENT_PROBE_SYNTH_TOKEN', 'inherited-sensitive-value')
-    vi.stubEnv('COGENT_PROBE_SAFE', 'safe-value')
-    const def: McpServerDef = { name: 'probe', type: 'stdio', command: 'node', args: ['${env:COGENT_PROBE_SAFE}', '${env:COGENT_PROBE_SYNTH_TOKEN:-fallback}'] }
+    vi.stubEnv('LANG', 'safe-value')
+    const def: McpServerDef = { name: 'probe', type: 'stdio', command: 'node', args: ['${env:LANG}', '${env:COGENT_PROBE_SYNTH_TOKEN:-fallback}'] }
     const { runtime, definitions } = fixture(config, root)
     await runtime.probe({ name: def.name, config: def, source: 'main-confirmed', scope: 'global', origin: 'user', trusted: true })
     expect(definitions[0]).toMatchObject({ args: ['safe-value', 'fallback'] })
@@ -489,7 +510,7 @@ describe('MCP runtime pool', () => {
 
   it.each(['success', 'error', 'timeout'] as const)('调用%s结束即取消仍挂起的反向elicitation', async (outcome) => {
     const root = temp(); const config = new McpConfigStore(root)
-    config.sync([{ name: 'lifetime', type: 'stdio', command: process.execPath, timeout: 0.05 }])
+    config.sync([{ name: 'lifetime', type: 'stdio', command: process.execPath, timeout: 1 }])
     const pair = createInMemoryTransportPair()
     await pair.server.start()
     pair.server.onMessage((message) => {

@@ -1,8 +1,8 @@
 /** 附件的可序列化壳契约；文件原件由Host管理，目录暴露用户明确引用的实时路径。 */
 import type {
+  AttachmentMethods,
   AttachmentDraft,
   AttachmentMetadata,
-  AttachmentMethods,
   AttachmentPathInfo,
   AttachmentRef,
   AttachmentRejection,
@@ -11,7 +11,7 @@ import type {
   MediaBinding,
   MediaBindings,
   MediaCapability
-} from '../protocol/domains'
+} from '../protocol'
 export type {
   AttachmentDraft,
   AttachmentMetadata,
@@ -58,7 +58,8 @@ export function attachmentMime(name: string, hint = ''): string {
   return MIME[extension] ?? (hint || 'application/octet-stream')
 }
 export function formatAttachmentBytes(bytes: number): string {
-  return bytes < 1000 ? `${bytes} B` : bytes < 1000_000 ? `${(bytes / 1000).toFixed(1)} KB` : `${(bytes / 1000_000).toFixed(1)} MB`
+  if (!Number.isFinite(bytes) || bytes < 0) return '未知大小'
+  return bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`
 }
 
 /** 草稿和Host共同消费同一数量/容量策略；普通文件没有按项数封顶。 */
@@ -97,10 +98,3 @@ export const NATIVE_IMAGE_MIMES: readonly string[] = ['image/png', 'image/jpeg',
 export function hasLocalAttachmentReader(ref: AttachmentRef): boolean {
   return ref.mime.startsWith('text/') || /\.(?:pdf|docx|xlsx|pptx|txt|md|csv|tsv|json|jsonl|js|ts|tsx|jsx|py|rs|go|java|c|cpp|h|css|html|xml|yaml|yml|toml|log|sql|sh|ps1|ini|conf)$/i.test(ref.name)
 }
-
-export const SHELL_ATTACHMENT_METHODS = [
-  'attachments.describe', 'attachments.importPath', 'attachments.registerDirectory', 'attachments.directory', 'attachments.directoryTarget', 'attachments.releaseDirectory',
-  'attachments.begin', 'attachments.chunk', 'attachments.finish',
-  'attachments.cancel', 'attachments.release', 'attachments.resolve', 'attachments.draft', 'attachments.saveDraft',
-  'attachments.media', 'attachments.saveMedia'
-] as const satisfies readonly (keyof AttachmentMethods)[]

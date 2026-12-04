@@ -11,7 +11,14 @@ function Box({ className = 'scroll-fade-y scroll-fade-edges', id = 'viewport', c
   return <div data-testid={id} className={className} style={{ height, overflow: 'auto' }}>{children ?? <div style={{ height: total }} />}</div>
 }
 
+const frames = new Map<number, FrameRequestCallback>()
+let nextFrame = 0
+const flushFrame = () => act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0) } })
+
 beforeEach(() => {
+  frames.clear()
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { const id = ++nextFrame; frames.set(id, callback); return id })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
   height = 100; total = 500; width = 100; totalWidth = 100; observers.length = 0
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height)
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => total)
@@ -21,13 +28,14 @@ beforeEach(() => {
     disconnect = vi.fn()
     observed: Element[] = []
     constructor(resize: () => void) { observers.push({ resize, disconnect: this.disconnect, observed: this.observed }) }
+    unobserve() {}
     observe(node: Element) { this.observed.push(node) }
   })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 /** MutationObserver 回调是微任务：渲染/改动后 flush 一次。 */
-const flush = () => act(async () => {})
+const flush = async () => { await act(async () => {}); flushFrame() }
 
 const at = (node: HTMLElement, top: boolean | undefined, bottom: boolean | undefined) => {
   expect(node.hasAttribute('data-scroll-top')).toBe(top ?? false)
@@ -41,15 +49,15 @@ describe('滚动边缘渐隐管理器', () => {
     await flush()
     const node = screen.getByTestId('viewport')
     at(node, false, true)
-    node.scrollTop = 200; fireEvent.scroll(node)
+    node.scrollTop = 200; fireEvent.scroll(node); flushFrame()
     at(node, true, true)
-    node.scrollTop = 399.5; fireEvent.scroll(node)
+    node.scrollTop = 399.5; fireEvent.scroll(node); flushFrame()
     at(node, true, false)
-    node.scrollTop = 0.5; fireEvent.scroll(node)
+    node.scrollTop = 0.5; fireEvent.scroll(node); flushFrame()
     at(node, false, true)
-    total = 80; act(() => observers.at(-1)!.resize())
+    total = 80; act(() => observers.at(-1)!.resize()); flushFrame()
     at(node, false, false)
-    total = 500; node.scrollTop = 200; fireEvent.scroll(node)
+    total = 500; node.scrollTop = 200; fireEvent.scroll(node); flushFrame()
     at(node, true, true)
     stop()
     at(node, false, false)
@@ -60,12 +68,12 @@ describe('滚动边缘渐隐管理器', () => {
     render(<Box />)
     await flush()
     const node = screen.getByTestId('viewport')
-    node.scrollTop = 400; fireEvent.scroll(node)
+    node.scrollTop = 400; fireEvent.scroll(node); flushFrame()
     at(node, true, false)
     total = 80
     // 浏览器把 scrollTop 钳回 0 但不发 scroll 事件 —— 这里只改值不派发
     node.scrollTop = 0
-    act(() => observers.at(-1)!.resize())
+    act(() => observers.at(-1)!.resize()); flushFrame()
     at(node, false, false)
   })
 
@@ -118,7 +126,7 @@ describe('滚动边缘渐隐管理器', () => {
     const both = screen.getByTestId('both')
     expect(both.hasAttribute('data-scroll-right')).toBe(true)
     expect(both.hasAttribute('data-scroll-bottom')).toBe(true)
-    both.scrollLeft = 250; fireEvent.scroll(both)
+    both.scrollLeft = 250; fireEvent.scroll(both); flushFrame()
     expect(both.hasAttribute('data-scroll-left')).toBe(true)
     expect(both.hasAttribute('data-scroll-right')).toBe(false)
     expect(screen.getByTestId('plain').hasAttribute('data-scroll-bottom')).toBe(false)

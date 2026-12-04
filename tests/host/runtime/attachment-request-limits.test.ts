@@ -1,7 +1,7 @@
 /** 供应商请求的图片额度覆盖整个历史，工具schema和普通文本不进入图片计数。 */
 import { describe, expect, it } from 'vitest'
 import type { Api, Model } from '@earendil-works/pi-ai'
-import { assertAttachmentRequest, assertNewImageMessage } from '../../../src/host/runtime/attachment-request-limits'
+import { assertAttachmentRequest, assertNewImageMessage } from '../../../src/host/runtime/attachments/request-limits'
 const model = (inputLimits: Model<Api>['inputLimits']) => ({ inputLimits } as Model<Api>)
 const openai = () => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } })
 describe('模型请求附件额度', () => {

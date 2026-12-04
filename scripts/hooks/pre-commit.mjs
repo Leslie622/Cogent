@@ -183,31 +183,34 @@ if (!skip.has('eslint') && eslintFiles.length > 0) {
 
 // 字号治理只覆盖渲染层源码，直接传暂存文件即可，不必整仓扫。
 if (!skip.has('typography') && rendererFiles.length > 0) {
-  tasks.push(() => check(`字号检查（${rendererFiles.length} 个文件）`, ['scripts/check-typography.mjs', ...rendererFiles]))
+  tasks.push(() => check(`字号检查（${rendererFiles.length} 个文件）`, ['scripts/check/check-typography.mjs', ...rendererFiles]))
 }
 
 // 文档检查要读全仓链接，文件级无法断章取义，整仓扫描约 0.5 秒。
 if (!skip.has('docs') && docFiles.length > 0) {
-  tasks.push(() => checkQuiet('文档检查（整仓链接与锚点）', ['scripts/check-docs.mjs']))
+  tasks.push(() => checkQuiet('文档检查（整仓链接与锚点）', ['scripts/check/check-docs.mjs']))
 }
 
 if (!skip.has('typecheck')) {
   // 只认 TypeScript 文件：改字体、图片、css 不需要重跑 tsc。
   const typeScriptFiles = files.filter(file => /\.(?:ts|tsx|mts|cts)$/.test(file))
   const needsWeb = typeScriptFiles.some(file =>
-    file.startsWith('src/renderer/') || file.startsWith('src/shared/') || file.startsWith('tests/renderer/') || file === 'tests/setup-web.ts'
+    file.startsWith('src/renderer/') || file.startsWith('src/shared/') || file.startsWith('tests/renderer/') || file.startsWith('tests/browser/') || /^src\/plugins\/office\/ui(?:-view)?\.ts$/.test(file) || file === 'tests/setup-web.ts'
   )
   const needsNode = typeScriptFiles.some(file =>
     !file.startsWith('docs/架构地图/') && (
       file.startsWith('src/shared/') ||
+      file === 'src/plugins/office/server.ts' || file.startsWith('src/types/') ||
       /^src\/(?:electron|host|node|protocol)\//.test(file) ||
-      /^tests\/(?:electron|host|integration|shared)\//.test(file) ||
-      ['vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/pdf-assets.ts'].includes(file)
+      /^tests\/(?:electron|host|integration|shared|packaging)\//.test(file) ||
+      ['vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts'].includes(file)
     )
   )
-  if ((needsWeb || needsNode) && !missingDependency('node_modules/typescript/bin/tsc')) {
+  const needsProtocol = files.some(file => file.startsWith('src/protocol/') || file === 'tsconfig.protocol.json')
+  if ((needsWeb || needsNode || needsProtocol) && !missingDependency('node_modules/typescript/bin/tsc')) {
     if (needsNode) tasks.push(() => check('类型（tsconfig.node.json）', ['node_modules/typescript/bin/tsc', '--noEmit', '--composite', 'false', '-p', 'tsconfig.node.json']))
     if (needsWeb) tasks.push(() => check('类型（tsconfig.web.json）', ['node_modules/typescript/bin/tsc', '--noEmit', '--composite', 'false', '-p', 'tsconfig.web.json']))
+    if (needsProtocol) tasks.push(() => check('类型（tsconfig.protocol.json）', ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.protocol.json']))
   }
 }
 

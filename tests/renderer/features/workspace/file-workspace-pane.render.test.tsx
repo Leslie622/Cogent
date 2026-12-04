@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileWorkspacePane, fileBreadcrumbs, type FileWorkspaceTab } from '@/features/workspace/FileWorkspacePane'
-import { releaseFileNavigatorScope } from '@/features/workspace/file-navigator-owner'
+import { releaseFileNavigatorScope } from '@/lib/files/navigator-owner'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useProjectStore } from '@/stores/project'
@@ -11,7 +11,7 @@ import type { FileViewContext, FileViewDirectory, FileViewSource } from '@shared
 
 // PdfPreview 改为静态引入后会在 jsdom 求值 react-pdf（顶层取 DOMMatrix，jsdom 没有）；
 // 本文件不测 PDF 行为，mock 掉。真实版式由 Electron 验收覆盖。
-vi.mock('@/features/home/files/PdfPreview', () => ({ default: () => null }))
+vi.mock('@/features/files/PdfPreview', () => ({ default: () => null }))
 
 const scopes = new Set<string>()
 let rootName = '项目', rootPath = 'C:/项目', contextVersion = 1

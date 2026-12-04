@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { currentToolchainTarget } from '../../src/node/runtime-toolchain'
-import { initEngine, makeTempDir, removeDir, startEngine } from './harness'
+import { initEngine, makeTempDir, removeDir, startEngine } from './_support/harness'
 
 it('随包内容篡改拒启且保留旧overlay，正常摘要核验通过后才回收', async () => {
   const base = makeTempDir('cogent-integrity-'), runtime = join(base, 'resources')

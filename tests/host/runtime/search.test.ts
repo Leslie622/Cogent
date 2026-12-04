@@ -5,8 +5,26 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { SearchDatabase } from '../../../src/host/runtime/search/database'
-import { matchSearchText, searchTokens } from '../../../src/shared/search-text'
+import { matchSearchText, searchTokens, searchSnippet } from '../../../src/shared/search-text'
 import { validateSearchQuery } from '../../../src/host/runtime/search/validation'
+
+it('外层事务失败不会部分发布会话，畸形游标与空工具参数显式收口', () => {
+  const db = new SearchDatabase(':memory:')
+  try {
+    db.replace({ id: 'original', title: '保留', createdAt: 1, updatedAt: 1 }, '1', [])
+    expect(() => db.batch(() => {
+      db.remove('original')
+      db.replace({ id: 'partial', title: '不发布', createdAt: 1, updatedAt: 1 }, '1', [])
+      throw new Error('受控失败')
+    })).toThrow('受控失败')
+    expect(db.summaries().map(item => item.id)).toEqual(['original'])
+    for (const cursor of ['%', 'x'.repeat(4097), Buffer.from('null').toString('base64url'), Buffer.from('{bad').toString('base64url')]) {
+      expect(() => db.search({ query: '', cursor })).toThrow('游标无效')
+    }
+    expect(matchSearchText('内容', ['', ''])).toEqual([])
+    expect(searchSnippet('合法空范围', [])).toBeDefined()
+  } finally { db.close() }
+})
 
 it('短中文、符号和大小写遵循同一字面语义，多个词不能跨消息拼接', () => {
   const db = new SearchDatabase(':memory:')

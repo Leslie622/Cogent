@@ -11,13 +11,19 @@ interface Identity { role: Role; document: string; generation: number; owner?: W
 const callers = new AsyncLocalStorage<() => void>()
 export function checkCurrentCaller(): void { callers.getStore()?.() }
 const identities = new WeakMap<WebContents, Identity>()
+const fixedDocuments = new Map<string, string>()
 
 function documentKey(raw: string): string {
   const url = new URL(raw)
   url.hash = ''
   if (url.protocol === 'file:') {
+    const fixed = !process.env.ELECTRON_RENDERER_URL && url.href === appDocument()
+    const cached = fixed ? fixedDocuments.get(url.href) : undefined
+    if (cached !== undefined) return cached
     const path = realpathSync.native(fileURLToPath(url))
-    return pathToFileURL(process.platform === 'win32' ? path.toLowerCase() : path).href + url.search
+    const key = pathToFileURL(process.platform === 'win32' ? path.toLowerCase() : path).href + url.search
+    if (fixed) fixedDocuments.set(url.href, key)
+    return key
   }
   return url.href
 }

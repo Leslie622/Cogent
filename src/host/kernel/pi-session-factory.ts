@@ -48,12 +48,12 @@ import {
   planStaleToolResultPrunes
 } from '../runtime/compaction'
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
-import type { McpSettingsPatch } from '../runtime/mcp-config'
+import type { McpSettingsPatch } from '../runtime/mcp/config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
 import { createCogentBashTool } from '../runtime/bash-execution'
-import type { McpAppsOwner } from '../runtime/mcp-apps-owner'
+import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
-import type { McpRuntimeManager } from '../runtime/mcp-runtime'
+import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
 import { toolFileReferences } from '../runtime/files/paths'
 
@@ -68,14 +68,8 @@ export type { AttachmentMessage, CompactionBarSource, SkillInput } from './trans
  * 工具不执行（agent-loop 的 await 钩子）；signal abort 时桥方负责 resolve
  * （block '已中止'），否则中止后 Promise 永悬、run 永不结束。
  */
-export interface ApprovalBridge {
-  decide(
-    toolName: string,
-    toolCallId: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal | undefined
-  ): Promise<{ block: boolean; reason?: string }>
-}
+export type { ApprovalBridge } from './approval-bridge'
+import type { ApprovalBridge } from './approval-bridge'
 
 export interface PiSessionOptions {
   /** appendMessage 返回后才有真实条目 id；公开 message_end 尚早于持久化。 */
@@ -371,13 +365,13 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     const isError = result?.isError ?? context.isError
     if (isMcpResultTool(context.toolCall.name)) {
       const content = result?.content ?? context.result.content
-      const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot)
+      const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: opts.sessionId })
       const structured = result?.structuredContent !== undefined ? result.structuredContent : context.result.structuredContent
-      const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot)
+      const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot, opts.sessionId)
       const originalDetails: unknown = result?.details !== undefined ? result.details : context.result.details
       const details = typeof originalDetails === 'object' && originalDetails !== null && !Array.isArray(originalDetails)
         ? originalDetails as Record<string, unknown> : undefined
-      const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot)
+      const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot, opts.sessionId)
       if (spilled !== undefined || structuredSpill !== undefined || detailsSpill !== undefined) {
         const bounded = spilled?.content ?? content
         const fullOutputPath = structuredSpill?.fullOutputPath ?? spilled?.artifactPath ?? detailsSpill?.fullOutputPath

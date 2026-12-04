@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ModelDialog } from '@/features/settings/ModelDialog'
+import { ModelDialog } from '@/features/settings/models/ModelDialog'
 import type { ModelDef, ModelSummary } from '@/env.d'
 
 afterEach(cleanup)

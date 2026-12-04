@@ -31,7 +31,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '附件独立存域，不混入工作区目录也不扩展写权限。',
     sources: [
-      { path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService · describePath' },
+      { path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService · describePath' },
       { path: 'src/shared/attachments.ts', symbol: 'ATTACHMENT_LIMITS' },
     ],
   },
@@ -53,7 +53,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '删除会话仅移除引用记录，绝不触碰磁盘原目录。',
     sources: [
-      { path: 'src/host/runtime/attachments.ts', symbol: 'describePath' },
+      { path: 'src/host/runtime/attachments/service.ts', symbol: 'describePath' },
       { path: 'src/host/runtime/prompts/reminders.ts', symbol: 'formatDirectoryReferencesBlock' },
     ],
   },
@@ -76,8 +76,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '单次解析超 24,000 字符自动落盘分析文件，临时路径仅模型可见。',
     sources: [
-      { path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService · prepareForSend' },
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool · parseInWorker' },
+      { path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService · prepareForSend' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool · parseInWorker' },
     ],
   },
   'flow.outputs.guard': {
@@ -185,7 +185,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     boundary: '进程异常重启遇到未完成清单标记中断，绝不拿当前源文件冒充历史交付版本。',
     sources: [
       { path: 'src/host/runtime/outputs/service.ts', symbol: 'OutputsService · finalize · finishEmpty' },
-      { path: 'src/host/runtime/session.ts', symbol: 'finishRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'finishRun' },
     ],
   },
   'flow.outputs.viewer': {
@@ -267,7 +267,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['维护 objects/<sha256> 与 records/<uuid>.json 引用计数，发送前 prepareForSend 复核哈希。'],
     boundary: '路径与分片共享 2 路并发槽。',
     sources: [
-      { path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService · describePath · claim · prepareForSend' },
+      { path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService · describePath · claim · prepareForSend' },
       { path: 'src/shared/attachments.ts', symbol: 'ATTACHMENT_LIMITS' },
     ],
   },
@@ -281,8 +281,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['强制复核会话归属与 SHA-256；OOXML 预检展开 128MiB / 10,000 项防压缩炸弹。'],
     boundary: '最多 2 个解析 Worker、30s 超时、256MiB V8 堆限制。',
     sources: [
-      { path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool · parseInWorker' },
-      { path: 'src/host/runtime/attachment-parser.ts', symbol: 'parseAttachment' },
+      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool · parseInWorker' },
+      { path: 'src/host/runtime/attachments/parser.ts', symbol: 'parseAttachment' },
     ],
   },
   'flow.outputsCode.boundary': {
@@ -487,8 +487,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '自定义目录与密钥物理隔离，启动时由 Host 自主恢复不依赖前端。',
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry · sync' },
-      { path: 'src/host/runtime/session-models.ts', symbol: 'projectModelSummaries' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry · sync' },
+      { path: 'src/host/runtime/models/session-models.ts', symbol: 'projectModelSummaries' },
       { path: 'src/renderer/src/stores/engine.ts', symbol: 'useEngineStore · usableModels' },
     ],
   },
@@ -510,7 +510,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '不建会话、不写转录、不挂工具，零副作用。',
     sources: [
-      { path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' },
+      { path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' },
       { path: 'src/renderer/src/stores/engine.ts', symbol: 'useEngineStore · testModel' },
     ],
   },
@@ -525,8 +525,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['按厂商统一注入内存密钥、覆写地址与兼容字段，屏蔽不同模型接口差异。'],
     boundary: '三大主流方言已全量实装；任意非标准旧接口适配为规划预留位。',
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'API_BY_FORMAT' },
-      { path: 'src/host/runtime/session.ts', symbol: 'driveRun' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'driveRun' },
     ],
   },
   'flow.models.outbound.dialects': {
@@ -547,7 +547,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     ],
     boundary: '复用上游运行时协议实现，不手写第二套 HTTP SSE 解析器。',
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'API_BY_FORMAT · buildCustomProvider' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT · buildCustomProvider' },
       { path: 'src/host/kernel/session-title.ts', symbol: 'generateSessionTitle' },
     ],
   },
@@ -606,7 +606,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     boundary: '自动标题费用单记控制台不混入主回合；零单价自定义模型隐藏费用显示。',
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage · accumulateUsage' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
       { path: 'src/renderer/src/lib/format-cost.ts', symbol: 'formatCost' },
     ],
@@ -662,7 +662,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['snapshotBuiltin 保留原始内置实例；内置覆写走 merge 继承 cost 与思考档位。'],
     boundary: '与 credentials.json 物理隔离，由 Host 独占落盘。',
     sources: [
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry · prepare · sync' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry · prepare · sync' },
       { path: 'src/host/runtime/business-config.ts', symbol: 'BusinessConfig' },
     ],
   },
@@ -676,7 +676,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['findActiveModel 按 (provider, id) 双键定位；nearestThinkingLevel 切模型收敛思考档。'],
     boundary: 'UI 恒显示真实模型 id，不展示营销别名。',
     sources: [
-      { path: 'src/host/runtime/session-models.ts', symbol: 'projectModelSummaries' },
+      { path: 'src/host/runtime/models/session-models.ts', symbol: 'projectModelSummaries' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'piTriggerRatio' },
       { path: 'src/renderer/src/stores/engine.ts', symbol: 'useEngineStore · findActiveModel' },
     ],
@@ -691,7 +691,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     responsibilities: ['models.test 前前端等待保存队列落位；两者均 maxRetries=0、不污染主对话转录。'],
     boundary: '自动标题费用单记控制台，不计入主回合账本。',
     sources: [
-      { path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' },
+      { path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' },
       { path: 'src/host/kernel/session-title.ts', symbol: 'generateSessionTitle · TITLE_TIMEOUT_MS' },
     ],
   },
@@ -704,7 +704,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     summary: '三大标准协议方言映射与统一流式出站路由，支持自定义 baseUrl 与 compat 字段。',
     responsibilities: ['驱动主对话 prompt、连通性探测、自动标题与深度摘要全部模型调用。'],
     boundary: 'anthropic-messages 显式忽略 OpenAI compat 字段。',
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
   },
   'flow.modelsCode.remote': {
     name: '远端模型 HTTPS SSE API',
@@ -729,7 +729,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     boundary: '单价为 0 的自定义模型隐藏费用展示。',
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage · accumulateUsage' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
   },
@@ -742,14 +742,14 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '目录只读句柄',
     contract: '目录引用以只读句柄进入上下文，不扩展写权限，任何写操作仍须过工作区根界检查。',
     rules: ['不复制目录内容，删会话不动原目录。'],
-    sources: [{ path: 'src/host/runtime/attachments.ts', symbol: 'describePath' }],
+    sources: [{ path: 'src/host/runtime/attachments/service.ts', symbol: 'describePath' }],
   },
   'flow.outputs.intake.file>flow.outputs.guard': {
     title: '文件与图片受管副本 → 写界判定与写后轻提醒',
     kind: '文件只读句柄',
     contract: '文件与图片以元数据句柄供模型按需读取，与工作区写边界彻底隔离。',
     rules: ['单次解析超 24K 自动落盘，临时路径对用户隐藏。'],
-    sources: [{ path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' }],
+    sources: [{ path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' }],
   },
   'flow.outputs.guard>flow.outputs.deliver.declare': {
     title: '写界判定与写后轻提醒 → 模型显式申报产物',
@@ -796,7 +796,7 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: 'prepareForSend 句柄',
     contract: '发送前复核哈希并输出句柄，模型调用 read_attachment 时在受限 Worker 解析。',
     rules: ['超 24K 落盘 analysis/。'],
-    sources: [{ path: 'src/host/runtime/read-attachment.ts', symbol: 'createReadAttachmentTool' }],
+    sources: [{ path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' }],
   },
   'flow.outputsCode.parse>flow.outputsCode.boundary': {
     title: 'createReadAttachmentTool → matchingWriteRoots · outputReminderText',
@@ -882,7 +882,7 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '合并目录与覆写地址',
     contract: '按选定厂商与模型双键提供有效地址、方言类型、兼容字段与思考预算映射。',
     rules: ['自定义与内置覆写自动生效。'],
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry' }],
   },
   'flow.models.catalog>flow.models.outbound.custom': {
     title: '目录合并与可用门禁 → 自定义旧协议出站（规划）',
@@ -903,14 +903,14 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '复用真实流式探测',
     contract: '以最低思考档、512 令牌上限与 60 秒硬超时发真实短流，零对话副作用。',
     rules: ['流提前结束或报错一律显式失败。'],
-    sources: [{ path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' }],
+    sources: [{ path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' }],
   },
   'flow.models.outbound.dialects>flow.models.remote': {
     title: '三方言正式出站 → 远端模型服务',
     kind: '发流式模型请求',
     contract: '按对应标准协议发 HTTPS 流式请求并实时解析文本、思考与工具调用。',
     rules: ['复用同一模型运行时处理鉴权与重试。'],
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
   },
   'flow.models.outbound.custom>flow.models.remote': {
     title: '自定义旧协议出站 → 远端模型服务（规划）',
@@ -926,7 +926,7 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     rules: ['前端区分 ≈ 估价与实报，并锚定真实压缩预警线。'],
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage' },
-      { path: 'src/host/runtime/session-prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
     ],
   },
 
@@ -964,14 +964,14 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '合并内置与自定义目录',
     contract: '结合原始快照产出 ModelSummary（含 userDefined、input 与 compactionThresholdRatio）。',
     rules: ['跨厂商同名模型以 (provider, id) 消歧。'],
-    sources: [{ path: 'src/host/runtime/session-models.ts', symbol: 'projectModelSummaries' }],
+    sources: [{ path: 'src/host/runtime/models/session-models.ts', symbol: 'projectModelSummaries' }],
   },
   'flow.modelsCode.catalog>flow.modelsCode.dialect': {
     title: 'CustomProviderRegistry → ModelRuntime.streamSimple',
     kind: 'registerNativeProvider',
     contract: '将自定义供应商与内置覆写注册到 ModelRuntime 请求路由。',
     rules: ['删除或禁用时双向卸载。'],
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry · sync' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry · sync' }],
   },
   'flow.modelsCode.modelSummary>flow.modelsCode.aux': {
     title: 'useEngineStore → testModelConnectivity',
@@ -985,14 +985,14 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     kind: '复用 streamSimple / completeSimple',
     contract: '连通性探测与自动标题直接复用同一 ModelRuntime 路由，maxRetries=0。',
     rules: ['不污染主对话历史。'],
-    sources: [{ path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' }],
+    sources: [{ path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' }],
   },
   'flow.modelsCode.dialect>flow.modelsCode.remote': {
     title: 'API_BY_FORMAT → 远端 HTTPS SSE API',
     kind: '发流式出站请求',
     contract: '按三方言发起流式 HTTPS 请求。',
     rules: ['异常与提前结束均显式抛错。'],
-    sources: [{ path: 'src/host/runtime/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
+    sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
   },
   'flow.modelsCode.remote>flow.modelsCode.usage': {
     title: '远端 HTTPS SSE API → projectUsage · ContextIndicator',
@@ -1048,7 +1048,7 @@ export const outputsModelsViews: Record<'flowOutputs' | 'flowOutputsCode' | 'flo
     responsibilities: ['覆盖附件入仓解析、写后提醒、两段确认落盘与主窗口租约安全读取全链路。'],
     boundary: 'outputs.* / files.* / fileViews.* / attachments.* 均不向网络暴露。',
     sources: [
-      { path: 'src/host/runtime/attachments.ts', symbol: 'AttachmentService' },
+      { path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService' },
       { path: 'src/host/runtime/outputs/service.ts', symbol: 'OutputsService' },
       { path: 'src/host/runtime/outputs/storage.ts', symbol: 'OutputStorage' },
       { path: 'src/host/runtime/file-views/service.ts', symbol: 'FileViewsService' },
@@ -1083,7 +1083,7 @@ export const outputsModelsViews: Record<'flowOutputs' | 'flowOutputsCode' | 'flo
     sources: [
       { path: 'docs/模块/凭据与模型目录.md', symbol: '凭据链路' },
       { path: 'src/electron/main/credentials/store.ts', symbol: 'CredentialStore' },
-      { path: 'src/host/runtime/model-connectivity.ts', symbol: 'testModelConnectivity' },
+      { path: 'src/host/runtime/models/connectivity.ts', symbol: 'testModelConnectivity' },
     ],
   },
   flowModelsCode: {
@@ -1099,7 +1099,7 @@ export const outputsModelsViews: Record<'flowOutputs' | 'flowOutputsCode' | 'flo
     boundary: 'Host 绝不读写 ~/.pi/auth.json；所有辅助调用复用同一 ModelRuntime。',
     sources: [
       { path: 'src/electron/main/credentials/store.ts', symbol: 'CredentialStore' },
-      { path: 'src/host/runtime/custom-providers.ts', symbol: 'CustomProviderRegistry · API_BY_FORMAT' },
+      { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'CustomProviderRegistry · API_BY_FORMAT' },
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage' },
     ],
   },

@@ -17,7 +17,7 @@
  * 内嵌思考力度滑杆 ThinkingSlider）、上下文指示器（ContextIndicator）。
  * 项目回显走 project store（真数据）。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconArrowUp,
   IconDeviceDesktop,
@@ -40,9 +40,9 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
   useMessageScroller,
-} from '@/components/ui/message-scroller'
-import { RevealPacingContext } from '@/components/ui/markdown'
-import { createStreamingRevealPacing } from '@/components/ui/stream-reveal'
+} from '@/components/agent/message-scroller'
+import { RevealPacingContext } from '@/components/agent/markdown'
+import { createStreamingRevealPacing } from '@/lib/stream-reveal'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 import { bindChatDraft, chatDraftId, EMPTY_DRAFT, useAttachmentStore, type Draft } from '@/stores/attachments'
 import { AttachmentRejections } from './AttachmentRejections'
@@ -52,6 +52,7 @@ import { AttachmentCards, isReferenceOnlyAttachment } from './AttachmentCards'
 import { unwrapIpcError } from '@/lib/ipc'
 import {
   EMPTY_MESSAGES,
+  isChatSubmissionPending,
   selectRunning,
   selectStopping,
   selectLastRunOutcome,
@@ -74,14 +75,14 @@ import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationIndex } from './ConversationIndex'
 import { ModelMenu } from './ModelMenu'
 import { ContextIndicator } from './ContextIndicator'
-import { useChatTheme } from './ChatTheme'
+import { useChatTheme } from './chat-theme'
 import type { MessageLike } from './MessageRow'
 import { groupTurns, TurnGroup, type TurnPhase } from './TurnGroup'
 import { RenameChatDialog } from './RenameChatDialog'
 import { useUiStore } from '@/stores/ui'
 import { ComposerLexicalEditor, type LocalSlashAction } from './composer/ComposerLexicalEditor'
 import { prepareComposerSubmission } from './composer/commands'
-import { ENTITY_SENTINEL, type ComposerEntity } from './composer/types'
+import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
 
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
 export type { MessageLike } from './MessageRow'
@@ -92,7 +93,7 @@ const EMPTY_TURN_OUTCOMES: SessionBucket['turnOutcomes'] = {}
     渲染期按回合分组（TurnGroup 管两态呈现）。截断动作条挂在消息末尾
     （stopReason=length 是正常结束的附属信息，不是错误）；运行/操作失败
     （lastError）不进对话流，App 层 useErrorToast 弹 toast 呈现 */
-function ChatMessages() {
+const ChatMessages = memo(function ChatMessages() {
   const activeSessionId = useChatStore((s) => s.activeSessionId)
   const messages = useChatStore(
     (s) => s.bySession[activeSessionId ?? '']?.messages ?? EMPTY_MESSAGES
@@ -102,7 +103,7 @@ function ChatMessages() {
   )
   // 对话内容主题：亮色令牌变量挂消息流容器（单点），暗色/extraCss 由 hook 内部
   // <style> 管理 —— 见 ChatTheme.ts
-  const themeVars = useChatTheme()
+  const themeProps = useChatTheme()
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
@@ -123,6 +124,10 @@ function ChatMessages() {
     const answer = turn.items.findLast((item) => item.type === undefined && item.role === 'assistant' && !item.placeholder && item.content.trim() !== '')
     if (answer !== undefined && answer.type === undefined) indexAnswers.set(turn.user.id, answer.content)
   }
+  const index = useRef<{ messages: MessageLike[]; answers: Map<string, string> }>({ messages: [], answers: new Map() })
+  const users = messages.filter((item): item is MessageLike => item.type === undefined && item.role === 'user')
+  if (index.current.messages.length !== users.length || users.some((item, position) => item !== index.current.messages[position])) index.current.messages = users
+  if (indexAnswers.size !== index.current.answers.size || [...indexAnswers].some(([id, answer]) => index.current.answers.get(id) !== answer)) index.current.answers = indexAnswers
   // 段间排期接力种子：随活动会话更换（切会话时消息全部重挂，旧段排期自然作废）
   const revealPacing = useMemo(() => createStreamingRevealPacing(), [activeSessionId])
   // 截断动作条两个按钮之间的悬停滑动（2026-11-28）；由外观「开启滑动动画」全局控制
@@ -142,7 +147,8 @@ function ChatMessages() {
             messageId 查表；终态折叠体内的过程条目不挂 —— content-visibility
             会扰动开合动画的轨道分母（见 TurnGroup 终态分支） */}
         <MessageScrollerContent
-          style={themeVars}
+          data-content-theme
+          {...themeProps}
           className="chat-column gap-6 py-6 select-text"
         >
           {turns.map((turn) => (
@@ -204,13 +210,13 @@ function ChatMessages() {
         </MessageScrollerContent>
       </MessageScrollerViewport>
       {/* 索引轨道只标注内容消息（工具卡不是刻度目标，过滤掉） */}
-      <ConversationIndex messages={messages.filter((m): m is MessageLike => m.type !== 'tool')} answers={indexAnswers} />
+      <ConversationIndex messages={index.current.messages} answers={index.current.answers} />
       {/* 非底部时浮现的"滚到底部"圆钮，message-scroller 现成 */}
       <MessageScrollerButton />
     </MessageScroller>
     </RevealPacingContext.Provider>
   )
-}
+})
 
 /**
  * 发送组合键判定（导出供单测）：shortcut 选中组合 → true（发送并吃掉默认
@@ -357,6 +363,8 @@ function ChatComposer({
 
   const send = () => {
     if (running || blocked) return
+    // 同一事件批次的连按可能尚未重绘；先核对store的同步预约，避免替换首个提交身份。
+    if (isChatSubmissionPending()) return
     const prepared = prepareComposerSubmission(value, entities, items.length)
     if (prepared.kind === 'empty') return
     if (prepared.kind === 'error') {
@@ -541,6 +549,12 @@ function ChatComposer({
   )
 }
 
+function ConnectedComposer({ session, draftId, onRequestRename }: { session: HomeSession; draftId: string; onRequestRename: () => void }) {
+  const draft = useAttachmentStore(state => state.drafts[draftId] ?? EMPTY_DRAFT)
+  return <ChatComposer session={session} draftId={draftId} draft={draft} value={draft.text} entities={draft.entities}
+    onContentChange={(text, entities) => useAttachmentStore.getState().setContent(draftId, text, entities)} onRequestRename={onRequestRename} />
+}
+
 export function HomeChat() {
   const session = useHomeStore((s) => s.session)
   // 待审批 = ApprovalPanel **替换**输入区（2026-11-11 用户定调：审批卡覆盖
@@ -562,14 +576,14 @@ export function HomeChat() {
   )
   const [renaming, setRenaming] = useState(false)
   const draftId = session.kind === 'chat' ? chatDraftId(session.chatId) : `new-${session.draftId ?? 'default'}`
-  const draft = useAttachmentStore((s) => s.drafts[draftId] ?? EMPTY_DRAFT)
+  const draftLoaded = useAttachmentStore((s) => s.drafts[draftId]?.loaded ?? false)
   useEffect(() => { void useAttachmentStore.getState().load(draftId) }, [draftId])
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   return (
     <div className="home-chat relative flex h-full min-w-0 flex-col" data-chat-session={session.kind === 'chat' ? session.chatId : undefined}
       onDragEnter={(event) => {
-        if (!draft.loaded || !event.dataTransfer.types.includes('Files')) return
+        if (!draftLoaded || !event.dataTransfer.types.includes('Files')) return
         event.preventDefault(); dragDepth.current++; setDragging(true)
       }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }}
@@ -577,7 +591,7 @@ export function HomeChat() {
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault(); dragDepth.current = 0; setDragging(false)
-        if (draft.loaded) useAttachmentStore.getState().add(draftId, Array.from(event.dataTransfer.files))
+        if (draftLoaded) useAttachmentStore.getState().add(draftId, Array.from(event.dataTransfer.files))
       }}>
       {dragging && <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed bg-background/90" role="status">添加到当前聊天</div>}
       {/* 吸底跟随不走库 autoScroll（已关）：其 RO→rAF→scrollTo 链路慢一帧，
@@ -603,13 +617,9 @@ export function HomeChat() {
         ) : hasPendingQuestion ? (
           <QuestionPanel />
         ) : (
-          <ChatComposer
+          <ConnectedComposer
             session={session}
             draftId={draftId}
-            draft={draft}
-            value={draft.text}
-            entities={draft.entities}
-            onContentChange={(text, entities) => useAttachmentStore.getState().setContent(draftId, text, entities)}
             onRequestRename={() => {
               if (activeSessionSummary !== undefined) setRenaming(true)
             }}
