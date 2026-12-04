@@ -15,7 +15,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Hint } from '@/components/Hint'
 import { FileIcon } from '@/components/FileIcon'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useProjectStore } from '@/stores/project'
 import {

@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { useAppearanceStore, useIsDarkMode } from '@/stores/appearance'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 
 type DiffTab = Extract<WorkspaceTab, { kind: 'diff' }>

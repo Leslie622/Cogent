@@ -1,6 +1,6 @@
 /** 正文链接与产物共用的装饰图标；背景图不受 Markdown 内容图片的尺寸与阴影令牌影响。 */
 import type { CSSProperties } from 'react'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { getFileIcon } from '@/lib/file-icons'
 
 export function FileIcon({ path, className }: { path: string; className?: string }) {

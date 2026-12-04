@@ -203,7 +203,7 @@ if (!skip.has('typecheck')) {
       file === 'src/plugins/office/server.ts' || file.startsWith('src/types/') ||
       /^src\/(?:electron|host|node|protocol)\//.test(file) ||
       /^tests\/(?:electron|host|integration|shared|packaging)\//.test(file) ||
-      ['vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts'].includes(file)
+      ['vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts'].includes(file)
     )
   )
   const needsProtocol = files.some(file => file.startsWith('src/protocol/') || file === 'tsconfig.protocol.json')

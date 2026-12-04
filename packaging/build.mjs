@@ -562,6 +562,7 @@ async function main() {
         const staged = stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
         if (staged.release) log(`发布层渲染：${staged.release.published ? staged.release.url : '未发布（本地构建）'}`)
         let sizeSections = null
+        let appOutDir
         const builderConfig = createBuilderConfig({
           config,
           projectKey,
@@ -577,6 +578,7 @@ async function main() {
           winFormats: formats,
           linuxFormats: [],
           onAfterPack: async (context) => {
+            appOutDir = context.appOutDir
             sizeSections = collectBundleSizeReport({ appOutDir: context.appOutDir, target: runtimeDirKey, runtimeDirKey, projectKey, version: projectConfig.version, lockId: TOOLCHAIN_LOCK_ID })
           }
         })
@@ -590,7 +592,9 @@ async function main() {
         if (sizeSections) sizeReports.push(sizeSections)
 
         if (opts.smoke) {
-          const unpackedExe = join(outputDir, 'win-unpacked', `${projectConfig.name}.exe`)
+          // x64 是 win-unpacked，arm64 是 win-arm64-unpacked：用打包回调给的实际目录，不再按架构猜目录名。
+          if (appOutDir === undefined) fail('冒烟失败：打包未返回产物目录')
+          const unpackedExe = join(appOutDir, `${projectConfig.name}.exe`)
           log(`启动 Windows 产物隔离冒烟: ${unpackedExe}`)
           runSyncOrThrow(process.execPath, [join(REPO_ROOT, 'packaging', 'lib', 'smoke-packaged.mjs'), unpackedExe])
         }

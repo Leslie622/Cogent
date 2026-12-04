@@ -6,7 +6,7 @@ import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, CornerDownLeftIcon } from 'lucide-react'
 import { IconDatabase, IconInfoCircle, IconPlug, IconTerminal2, IconWand } from '@tabler/icons-react'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import type { ComposerSuggestionItem, TriggerKind } from '../../../lib/composer/types'
 

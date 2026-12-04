@@ -7,7 +7,7 @@ export type { ComposerLexicalEditorProps, LocalSlashAction } from './editor-cont
  * - 监听 `/` 与 `$`/`￥`/`¥` 触发词并驱动毛玻璃候选浮层；
  * - 完整接管中文 IME、发送快捷键、粘贴图片/文件、草稿双向同步与独占命令插入。
  */
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'

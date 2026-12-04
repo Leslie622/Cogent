@@ -1,6 +1,6 @@
 /** 插件、MCP 与技能共用的彩色图标；原创 SVG 随包离线加载，深色主题保留原色。 */
 import { IconBook2, IconPlugConnected, IconPuzzle } from '@tabler/icons-react'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import type { CapabilityIconKind } from '@/lib/capability-presentation'
 
 const assets = import.meta.glob<string>('../../../../resources/design-assets/capability-icons/*.svg', {

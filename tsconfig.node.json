@@ -26,6 +26,7 @@
   },
   "include": [
     "scripts/build/pdf-assets.ts",
+    "scripts/build/preview-licenses.ts",
     "scripts/build/renderer-csp.ts",
     "vitest.config.ts",
     "tests/electron/**/*",

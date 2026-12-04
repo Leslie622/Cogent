@@ -13,7 +13,7 @@ import {
   type Spread
 } from 'lexical'
 import { IconDatabase, IconPlug, IconQuote, IconTerminal2, IconWand } from '@tabler/icons-react'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { composerEntityText, ENTITY_SENTINEL, type ComposerEntity } from '../../../lib/composer/types'
 
 export function EntityChip({

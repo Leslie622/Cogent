@@ -1,6 +1,6 @@
 /** 设置页行内动作：统一高度、字阶、图标占位与悬停；新建、保存等主操作由 Button 自身表达。 */
 import type { ComponentProps } from 'react'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { Button } from './button'
 
 export function SettingsAction({ icon = false, ...props }: Omit<ComponentProps<typeof Button>, 'variant' | 'size'> & { icon?: boolean }) {
