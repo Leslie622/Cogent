@@ -25,7 +25,11 @@ export class OfficeRuntimeOwner {
   private prepared?: Promise<void>
   private readonly cache = new Map<string, OfficeJobResult>()
   private readonly outputs = new Map<string, { sha256: string; sessions: Set<string> }>()
+  private integrityError?: string
   constructor(private readonly options: OfficeRuntimeOwnerOptions) { this.outputRoot = join(options.hostRoot, 'tmp', 'office') }
+
+  /** 随包工具链全量校验失败后由 Host 调用：办公作业明确拒绝，普通会话继续可用。 */
+  markIntegrityDegraded(reason: string): void { this.integrityError = reason }
 
   private async prepareInputs(): Promise<void> {
     const directory = join(this.options.hostRoot, 'tmp', 'office-inputs')
@@ -121,6 +125,7 @@ export class OfficeRuntimeOwner {
     const deadline = setTimeout(() => timeout.abort(new OfficeRuntimeError('OFFICE_TIMEOUT', '办公作业超时，进程树已终止')), this.options.defaultTimeoutMs ?? 180_000)
     const combined = AbortSignal.any([this.lifetime.signal, timeout.signal, ...(signal === undefined ? [] : [signal])])
     const job = (async (): Promise<T> => {
+      if (this.integrityError !== undefined) throw new OfficeRuntimeError('OFFICE_UNAVAILABLE', `托管办公工具链已降级：${this.integrityError}`)
       await (this.prepared ??= this.prepareInputs())
       const release = await this.acquire(priority, combined)
       let snapshotRoot: string | undefined

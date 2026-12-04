@@ -1,10 +1,10 @@
 /** 随包托管工具链校验与旧 overlay 回收测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeIntegrity, verifyRuntimeIntegrityAsync } from '../../src/node/runtime-toolchain'
+import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeCore, verifyRuntimeIntegrity, verifyRuntimeIntegrityAsync } from '../../src/node/runtime-toolchain'
 
 const removalFailures = vi.hoisted(() => new Map<string, string>())
 vi.mock('node:fs', async (original) => {
@@ -68,6 +68,47 @@ function createBundledRuntime(lockId = 'a'.repeat(64), tamper?: (dir: string) =>
   tamper?.(toolchainDir)
   return { storageRoot, runtimeDir, toolchainDir }
 }
+
+describe('启动关键路径的核心校验', () => {
+  it('只 stat 核心入口：非核心内容已被篡改也能通过，全量校验仍然拒绝', async () => {
+    const { toolchainDir } = createBundledRuntime('a'.repeat(64), dir => { writeFileSync(join(dir, 'constraints.txt'), 'pypdf==9.9.9\n') })
+    const core = verifyRuntimeCore(toolchainDir)
+    expect(core.ok).toBe(true)
+    expect(core.manifest?.target).toBe(currentToolchainTarget())
+    expect((await verifyRuntimeIntegrityAsync(toolchainDir)).ok).toBe(false)
+  })
+  it('核心入口缺失、大小不符或被替换成软链都拒绝启动', () => {
+    const missing = createBundledRuntime('a'.repeat(64), dir => { rmSync(join(dir, 'bin', `cogent-node${process.platform === 'win32' ? '.exe' : ''}`)) })
+    expect(verifyRuntimeCore(missing.toolchainDir).errors).toContainEqual(expect.stringContaining('缺少或无法读取随包核心入口'))
+    const resized = createBundledRuntime('a'.repeat(64), dir => { writeFileSync(join(dir, 'bin', `cogent-python${process.platform === 'win32' ? '.exe' : ''}`), 'longer-than-declared') })
+    expect(verifyRuntimeCore(resized.toolchainDir).errors).toContainEqual(expect.stringContaining('大小不符'))
+    // Windows 普通用户默认无 symlink 权限（需开发者模式），用目录联接触发同一 lstat 分支。
+    if (process.platform === 'win32') {
+      const linked = createBundledRuntime('a'.repeat(64), dir => {
+        const file = join(dir, 'bin', 'cogent-office.exe')
+        rmSync(file); mkdirSync(join(dir, 'outside')); symlinkSync(join(dir, 'outside'), file, 'junction')
+      })
+      expect(verifyRuntimeCore(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('不是常规文件'))
+    } else {
+      const linked = createBundledRuntime('a'.repeat(64), dir => {
+        const file = join(dir, 'bin', 'cogent-office'), outside = join(dir, 'outside')
+        writeFileSync(outside, readFileSync(file)); rmSync(file); symlinkSync(outside, file)
+      })
+      expect(verifyRuntimeCore(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('不是常规文件'))
+    }
+  })
+  it('清单不可读或没有核心入口时给出明确诊断', () => {
+    const { toolchainDir } = createBundledRuntime('a'.repeat(64))
+    writeFileSync(join(toolchainDir, 'runtime.json'), '{')
+    expect(verifyRuntimeCore(toolchainDir).errors[0]).toContain('清单不可用')
+    const { toolchainDir: empty } = createBundledRuntime('a'.repeat(64), dir => {
+      const manifest = JSON.parse(readFileSync(join(dir, 'runtime.json'), 'utf8')) as { files: Record<string, unknown> }
+      manifest.files = { 'constraints.txt': { sha256: 'a'.repeat(64), bytes: 1 } }
+      writeFileSync(join(dir, 'runtime.json'), JSON.stringify(manifest))
+    })
+    expect(verifyRuntimeCore(empty).errors).toContain('随包工具链清单没有 Node/Python/Bash 核心入口')
+  })
+})
 
 describe('RuntimeToolchainManager (bundled-only)', () => {
   it('异步流式完整性与同步结果一致，同长篡改也拒绝', async () => {

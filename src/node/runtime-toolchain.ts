@@ -3,9 +3,9 @@
  * 工具链全部随安装包只读交付，移除用户导入/导出/下载与 current.json 指针管理。
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 
@@ -62,6 +62,37 @@ export function verifyRuntimeIntegrity(root: string): { ok: boolean; manifest: T
   return { ok: errors.length === 0, manifest, errors }
 }
 
+/** 启动关键路径的核心入口：Node/Python/Bash/办公 shim。它们缺失才是“根本起不来”，其余文件由后台全量校验兜底。 */
+const CORE_ENTRY = /^(?:cogent-(?:node|python|office)|node|python3?|bash)(?:\.exe)?$/i
+const NOT_CORE = /(?:^|\/)(?:Lib|lib|site-packages|dist-info|venv|__pycache__)(?:\/|$)/
+
+export function coreRuntimeEntries(manifest: ToolchainManifest): string[] {
+  return Object.keys(manifest.files).filter(name => CORE_ENTRY.test(name.split('/').at(-1) ?? '') && !NOT_CORE.test(name))
+}
+
+/**
+ * 冷启动只做 stat 级核心校验（<50ms）：清单、平台与核心入口存在且大小一致。
+ * 450 MB 全量 SHA-256 不再阻塞握手，见 `verifyRuntimeIntegrityAsync` 的延迟调用。
+ */
+export function verifyRuntimeCore(root: string): { ok: boolean; manifest?: ToolchainManifest; errors: string[] } {
+  let manifest: ToolchainManifest
+  try { manifest = readRuntimeManifest(root) } catch (error) { return { ok: false, errors: [`随包工具链清单不可用：${error instanceof Error ? error.message : String(error)}`] } }
+  const errors: string[] = []
+  if (manifest.target !== currentToolchainTarget()) errors.push(`工具链平台不符：期望 ${currentToolchainTarget()}，实际 ${manifest.target}`)
+  const core = coreRuntimeEntries(manifest)
+  if (core.length === 0) errors.push('随包工具链清单没有 Node/Python/Bash 核心入口')
+  for (const name of core) {
+    const file = join(root, name)
+    try {
+      const info = lstatSync(file)
+      // 核心入口必须是常规文件：软链会把“随包”变成任意本机路径。
+      if (!info.isFile()) errors.push(`随包核心入口不是常规文件：${name}`)
+      else if (info.size !== manifest.files[name].bytes) errors.push(`随包核心入口大小不符：${name}`)
+    } catch { errors.push(`缺少或无法读取随包核心入口：${name}`) }
+  }
+  return errors.length === 0 ? { ok: true, manifest, errors } : { ok: false, manifest, errors }
+}
+
 /** 启动在Host异步核验：固定并发、流式哈希，不在Electron UI线程读450MB或按mtime缓存信任。 */
 export async function verifyRuntimeIntegrityAsync(root: string): Promise<{ ok: boolean; manifest: ToolchainManifest; errors: string[] }> {
   const manifest = readRuntimeManifest(root), errors: string[] = []
@@ -73,7 +104,7 @@ export async function verifyRuntimeIntegrityAsync(root: string): Promise<{ ok: b
     while (next < entries.length) {
       const [name, expected] = entries[next++]
       try {
-        const file = join(root, name), info = await stat(file)
+        const file = join(root, name), info = await lstat(file)
         if (!info.isFile() || info.size !== expected.bytes) { errors.push(`随包文件大小/类型不符：${name}`); continue }
         const digest = createHash('sha256')
         for await (const chunk of createReadStream(file)) digest.update(chunk as Buffer)
