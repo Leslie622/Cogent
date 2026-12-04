@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ lookup: vi.fn() }))
 vi.mock('node:dns/promises', async original => ({ ...await original<typeof import('node:dns/promises')>(), lookup: mocks.lookup }))
-import { assertEndpointUrl, fetchModelEndpoint, reserveInternalEndpoint } from '../../src/node/endpoint-policy'
+import { assertEndpointAddress, assertEndpointUrl, fetchModelEndpoint, reserveInternalEndpoint } from '../../src/node/endpoint-policy'
 import { discoverEndpointModels } from '../../src/host/runtime/models/discovery'
 afterEach(() => vi.resetAllMocks())
 it.each(['http://169.254.169.254', 'http://2852039166', 'http://0xa9fea9fe', 'http://[::ffff:169.254.169.254]', 'http://100.100.100.200', 'http://[fd00:ec2::254]', 'http://[fe80::1]', 'http://0.0.0.0', 'http://224.0.0.1', 'http://metadata.google.internal.'])('特殊/元数据地址%s不能借URL编码访问', url => {
@@ -36,4 +36,10 @@ it('真实模型GET只用一次核验DNS，拒绝混合安全/元数据答案与
     mocks.lookup.mockResolvedValue([{ address: '127.0.0.1', family: 4 }])
     await expect(fetchModelEndpoint(origin + '/redirect/models')).rejects.toThrow('重定向')
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) }
+})
+
+it('NAT64 与 IPv4-mapped 归一：元数据映射写法被拒，映射的公网地址按 IPv4 正常放行', () => {
+  for (const address of ['64:ff9b::a9fe:a9fe', '64:ff9b::169.254.169.254']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
+  expect(() => assertEndpointAddress('::ffff:169.254.169.254', 443)).toThrow('特殊网络地址')
+  expect(() => assertEndpointAddress('::ffff:8.8.8.8', 443)).not.toThrow()
 })

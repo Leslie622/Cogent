@@ -7,8 +7,9 @@
  * - plugin-source：projectId + pluginId + 真实插件根 + manifestFormat + 确定性快照摘要
  *   （主 manifest、外链 mcp.json/.mcp.json 及解析后的最终 MCP 定义全部纳入哈希）。
  */
-import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { dirname, join, resolve } from 'node:path'
 import { ProtocolError, RpcErrorCode, type PluginManifestFormat } from '../../../protocol'
 
@@ -60,15 +61,8 @@ export function mcpFileDigest(content: string | Buffer): string {
 }
 
 export function writeMcpFileAtomically(filePath: string, content: string): void {
-  mkdirSync(dirname(filePath), { recursive: true })
-  const temporary = `${filePath}.${randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, content, { mode: 0o600 })
-    renameSync(temporary, filePath)
-  } catch (error) {
-    rmSync(temporary, { force: true })
-    throw error
-  }
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
+  writeAtomicFileSync(filePath, content)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

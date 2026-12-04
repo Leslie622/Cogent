@@ -707,10 +707,12 @@ export class SessionManager implements CogentKernel {
         const input = message.attachmentInput
         if (input?.directories !== undefined) directories.push(...this.directoryGrants.restore(
           { kind: 'session', sessionId, turnId: input.inputId }, input.directories))
-        if (message.role === 'user' || message.role === 'assistant') {
-          const text = message.role === 'user' ? input?.text ?? message.skillInput?.text ?? message.mcpInput?.text : undefined
+        // 只有用户真实输入能授予“精确文件”来源：助手正文由模型生成，提示注入可让它写出任意本机路径；
+        // 助手真正读过/产出的文件由成功工具引用与产物登记授权，不靠正文自证。
+        if (message.role === 'user') {
+          const text = input?.text ?? message.skillInput?.text ?? message.mcpInput?.text
           const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
-          explicitTargets.push(...messageFileTargets(content, messageContext))
+          if (content !== '') explicitTargets.push(...messageFileTargets(content, messageContext))
         }
         if (message.toolFileRefs !== undefined) referenceMaps.add(message.toolFileRefs)
       }

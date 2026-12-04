@@ -74,7 +74,7 @@ export class McpCredentialStore {
       version: 1,
       oauthStates: Object.fromEntries(Object.entries(candidate.oauthStates).map(([key, value]) => [key, encrypt(JSON.stringify(value))]))
     }
-    mkdirSync(this.root, { recursive: true })
+    mkdirSync(this.root, { recursive: true, mode: 0o700 })
     if (this.startupError !== null) backupDegradedCredentialFile(this.path)
     writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 })
     this.cache = candidate

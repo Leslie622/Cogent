@@ -97,7 +97,10 @@ export class FileLeaseBridge {
       try { this.service().release(grant.windowId, grant.leaseId) }
       catch { /* 克隆 lease 已随窗口 epoch 重置释放 */ }
     }
-    this.references.delete(instanceId)
+    // 只吊销一个句柄时，同实例的其他授权仍然存活，引用计数不能整体删除。
+    const remaining = [...this.grants.values()].filter(item => item.instanceId === instanceId).length
+    if (remaining === 0) this.references.delete(instanceId)
+    else this.references.set(instanceId, remaining)
   }
 
   live(grantHandle: string, instanceId: string): LeaseGrant | undefined {

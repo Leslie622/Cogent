@@ -13,15 +13,24 @@ export function reserveInternalEndpoint(port: number): () => void {
 }
 const forbidden = new BlockList()
 for (const [address, bits] of [['0.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) forbidden.addSubnet(address, bits, 'ipv4')
-for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8]] as const) forbidden.addSubnet(address, bits, 'ipv6')
+for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96]] as const) forbidden.addSubnet(address, bits, 'ipv6')
 forbidden.addAddress('100.100.100.200', 'ipv4')
 forbidden.addAddress('fd00:ec2::254', 'ipv6')
 const loopback = new BlockList(); loopback.addSubnet('127.0.0.0', 8, 'ipv4'); loopback.addAddress('::1', 'ipv6')
+/** IPv4-mapped（::ffff:a.b.c.d）按内嵌 IPv4 判定：既不能拿映射写法绕过元数据/回环拦截，也不误伤映射的公网地址。 */
+export function canonicalEndpointAddress(address: string): { ip: string; family: 'ipv4' | 'ipv6' } {
+  const value = address.replace(/^\[|\]$/g, '')
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)
+  if (mapped !== null && isIP(mapped[1]) === 4) return { ip: mapped[1], family: 'ipv4' }
+  return { ip: value, family: isIP(value) === 6 ? 'ipv6' : 'ipv4' }
+}
 export function assertEndpointAddress(address: string, port: number): void {
-  const ip = address.replace(/^\[|\]$/g, '')
-  const family = isIP(ip) === 6 ? 'ipv6' : 'ipv4'
+  const { ip, family } = canonicalEndpointAddress(address)
   if (forbidden.check(ip, family)) throw new Error('模型端点不允许云元数据、链路本地或特殊网络地址')
-  if (internalPorts.has(port) && (loopback.check(ip, family) || Object.values(networkInterfaces()).flat().some(item => item?.address === ip))) {
+  // 网卡地址可能是 IPv4-mapped 写法；统一用 net 的地址归一后再比较，不能按字符串字面相等。
+  const local = new BlockList()
+  for (const item of Object.values(networkInterfaces()).flat()) if (item !== undefined) { const mapped = canonicalEndpointAddress(item.address); local.addAddress(mapped.ip, mapped.family) }
+  if (internalPorts.has(port) && (loopback.check(ip, family) || local.check(ip, family))) {
     throw new Error('模型端点不能连接 Cogent 内部服务端口')
   }
 }

@@ -6,13 +6,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open, stat, unlink } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { imageSize } from 'image-size'
 import { ATTACHMENT_LIMITS, attachmentMime, formatAttachmentBytes, type AttachmentPathInfo, type AttachmentRef } from '../../../shared/attachments'
 import { directoryReference } from './directory-references'
 import { localRealpath } from '../../../node/local-path'
+import { isSensitiveFilePath } from '../../../shared/files'
 
 export interface AttachmentUploader {
   upload(metadata: AttachmentRef, openStream: () => Readable, signal: AbortSignal,
@@ -29,12 +30,17 @@ function validateSize(size: number): void {
   }
 }
 
+/** 与文件预览同一条私有域底线：附件导入是另一条入口，不能绕开它读 Host 自己的凭据、会话与运行时。 */
+const withinRoot = (root: string, path: string): boolean => { const delta = relative(resolve(root), resolve(path)); return delta === '' || (!isAbsolute(delta) && delta !== '..' && !delta.startsWith(`..${sep}`)) }
+const canonical = (path: string): string => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path)
 export class AttachmentService {
   private root: string
+  private readonly privateRoots: string[]
   private pending = new Map<string, PendingImport>()
   private pathImports = new Map<string, AbortController>()
   constructor(hostRoot: string, private uploader?: AttachmentUploader) {
     this.root = join(hostRoot, 'attachments', 'v1')
+    this.privateRoots = ['attachments', 'sessions', 'pi', 'inspect', 'search', 'runtime-overlay', 'tmp', 'plugins', 'skills', 'mcp-oauth'].map(name => canonical(join(hostRoot, name)))
     mkdirSync(join(this.root, 'objects'), { recursive: true })
     mkdirSync(join(this.root, 'records'), { recursive: true })
     mkdirSync(join(this.root, 'staging'), { recursive: true })
@@ -136,15 +142,22 @@ export class AttachmentService {
     for await (const chunk of createReadStream(this.path(id), { signal }) as AsyncIterable<Buffer>) { hash.update(chunk); size += chunk.length }
     if (size !== r.ref.size || hash.digest('hex') !== r.ref.sha256) throw new Error(`附件原件损坏：${r.ref.name}`)
   }
-  async importPath(path: string, signal?: AbortSignal): Promise<AttachmentRef> {
+  /** 敏感名称先于 I/O 拒绝；真实路径再核私有根，软链指向 Host 目录同样拒。 */
+  private async safeRealPath(path: string): Promise<string> {
+    if (isSensitiveFilePath(path)) throw new Error('该文件位于敏感位置，不能作为附件')
     const real = await localRealpath(path)
+    if (isSensitiveFilePath(real) || this.privateRoots.some(root => withinRoot(root, canonical(real)))) throw new Error('该文件属于应用私有目录，不能作为附件')
+    return real
+  }
+  async importPath(path: string, signal?: AbortSignal): Promise<AttachmentRef> {
+    const real = await this.safeRealPath(path)
     const info = await stat(real)
     if (!info.isFile()) throw new Error('不能添加文件夹，请选择文件')
     validateSize(info.size)
     return this.publish(createReadStream(real, { signal }), basename(path), '', signal)
   }
   async describePath(path: string): Promise<AttachmentPathInfo> {
-    const info = await stat(await localRealpath(path))
+    const info = await stat(await this.safeRealPath(path))
     if (info.isDirectory()) return directoryReference(path)
     if (!info.isFile()) throw new Error('不能添加文件夹，请选择文件')
     const name = basename(path)

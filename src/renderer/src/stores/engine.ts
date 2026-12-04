@@ -152,7 +152,11 @@ interface EngineState {
   refreshKeys: () => Promise<void>
   refreshModels: () => Promise<void>
   /** 全量保存自定义 provider 定义：落盘 → 引擎 sync → 重拉目录 */
-  saveProviders: (providers: CustomProviderDef[], overrides: ProviderOverrideDef[]) => Promise<void>
+  /** 传函数时在串行队列内基于最新状态计算，避免连点编辑用旧闭包覆盖前一次修改。 */
+  saveProviders: (
+    providers: CustomProviderDef[] | ((current: CustomProviderDef[]) => CustomProviderDef[]),
+    overrides: ProviderOverrideDef[] | ((current: Record<string, ProviderOverrideDef>) => ProviderOverrideDef[])
+  ) => Promise<void>
   saveApiKey: (providerId: string, apiKey: string | null) => Promise<void>
   testModel: (providerId: string, modelId: string) => Promise<EngineMethodResult['models.test']>
   discoverModels: (params: EngineMethodParams['models.discover']) => Promise<EngineMethodResult['models.discover']>
@@ -370,8 +374,12 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   },
 
   saveProviders: (providers, overrides) => {
-    const candidate = structuredClone({ providers, overrides })
     providersSaved = providersSaved.catch(() => {}).then(async () => {
+      const current = get()
+      const candidate = structuredClone({
+        providers: typeof providers === 'function' ? providers(current.customProviders) : providers,
+        overrides: typeof overrides === 'function' ? overrides(current.overrides) : overrides
+      })
       await window.cogent.setCustomProviders(candidate.providers, candidate.overrides)
       set({ customProviders: candidate.providers, overrides: toOverrideMap(candidate) })
       await get().refreshModels()

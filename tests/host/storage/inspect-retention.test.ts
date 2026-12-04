@@ -1,6 +1,6 @@
 /** 长运行无需重启即可裁剪；轮转审计与不可序列化SSE均有明确预算。 */
 import { afterEach, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { InspectStore } from '../../../src/host/storage/inspect-store'
@@ -35,4 +35,13 @@ it('循环对象与大量SSE分片只截观测，不阻止回合终态', () => {
   const content = inspector.detail(stream.seq)!.blocks[0].content
   expect(content).toContain('不可序列化'); expect(content).toContain('截断')
   expect(content.length).toBeLessThan(301_000)
+})
+
+it('读取失败后计数仍被初始化，后续 append 不会因缺失计数反复 TypeError', () => {
+  const directory = root(), store = new InspectStore(directory)
+  mkdirSync(join(directory, 'inspect', 'session.jsonl'), { recursive: true })
+  expect(store.load('session')).toEqual([])
+  rmSync(join(directory, 'inspect', 'session.jsonl'), { recursive: true })
+  store.append('session', { e: { seq: 1, run: 1, ts: 1, kind: 'run.started', title: '回合', hasDetail: false } })
+  expect(readFileSync(join(directory, 'inspect/session.jsonl'), 'utf8')).toContain('"seq":1')
 })

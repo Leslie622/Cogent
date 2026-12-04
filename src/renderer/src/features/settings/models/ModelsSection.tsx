@@ -202,27 +202,23 @@ export function ModelsSection() {
   // 选中项被删时回落首个内置：派生值，无需同步逻辑
   const activeBuiltin = selectedBuiltin ?? BUILTIN_PROVIDERS[0]
 
-  /** overrides 表 → 协议数组（空 baseUrl 合法 = 不覆盖端点、只做模型调整） */
-  const overrideEntries = (): ProviderOverrideDef[] => Object.values(overrides)
-
   const [saveError, setSaveError] = useState<string | null>(null)
-  const save = async (providers: CustomProviderDef[], overrides: ProviderOverrideDef[]): Promise<boolean> => {
-    try { await saveProviders(providers, overrides); setSaveError(null); return true }
+  const save = async (
+    providersUpdate: (current: CustomProviderDef[]) => CustomProviderDef[],
+    overridesUpdate: (current: Record<string, ProviderOverrideDef>) => ProviderOverrideDef[] = (current) => Object.values(current)
+  ): Promise<boolean> => {
+    try { await saveProviders(providersUpdate, overridesUpdate); setSaveError(null); return true }
     catch (error) { setSaveError(error instanceof Error ? error.message : String(error)); return false }
   }
   const updateProvider = (def: CustomProviderDef): void => {
-    void save(
-      providers.map((p) => (p.id === def.id ? def : p)),
-      overrideEntries()
-    )
+    void save((current) => current.map((p) => (p.id === def.id ? def : p)))
   }
 
   const deleteProvider = (id: string): void => {
     deletion.ask({
       title: `删除「${providers.find(p => p.id === id)?.name ?? id}」？`, description: "删除后需重新导入或配置才能恢复。", run: () => {
 void save(
-          providers.filter((p) => p.id !== id),
-          overrideEntries()
+          (current) => current.filter((p) => p.id !== id)
         ).then(saved => { if (saved && selectedId === id) setSelectedId(BUILTIN_PROVIDERS[0].id) })
       }
     })
@@ -250,20 +246,18 @@ void save(
     // id 即刻生成后不再随改名变化（key/覆盖绑定在 id 上，漂移等于换 provider）
     const id = `custom/p-${crypto.randomUUID().slice(0, 8)}`
     void save(
-      [
-        ...providers,
-        { id, name: '新 Provider', baseUrl: '', models: [], apiFormat: 'openai-completions' },
-      ],
-      overrideEntries()
+      (current) => [...current, { id, name: '新 Provider', baseUrl: '', models: [], apiFormat: 'openai-completions' }]
     ).then(saved => { if (saved) setSelectedId(id) })
   }
 
   /** 内置 provider 的调整写回：next = null 表示撤掉整条 override（还原原实例） */
   const patchOverride = (providerId: string, next: ProviderOverrideDef | null): void => {
-    const map = { ...overrides }
-    if (next) map[providerId] = next
-    else delete map[providerId]
-    void save(providers, Object.values(map))
+    void save((current) => current, (current) => {
+      const map = { ...current }
+      if (next) map[providerId] = next
+      else delete map[providerId]
+      return Object.values(map)
+    })
   }
 
   return (<>{deletion.dialog}<div className="flex h-full min-h-0 flex-col">

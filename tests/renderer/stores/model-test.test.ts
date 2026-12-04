@@ -53,3 +53,18 @@ it('保存失败阻止旧配置探测，重新保存后恢复', async () => {
   await state.saveProviders([], [])
   await expect(state.testModel(providerId, 'probe')).resolves.toEqual({ elapsedMs: 1 })
 })
+
+it('连续 updater 保存按队列顺序基于最新状态合并，连点不会用旧闭包覆盖前一次', async () => {
+  const first = deferred()
+  setProviders.mockReturnValueOnce(first.promise)
+  const state = useEngineStore.getState()
+  const make = (id: string) => ({ id, name: id, baseUrl: '', models: [], apiFormat: 'openai-completions' as const })
+  const savedA = state.saveProviders((current) => [...current, make('custom/a')], (current) => Object.values(current))
+  const savedB = state.saveProviders((current) => [...current, make('custom/b')], (current) => Object.values(current))
+  await Promise.resolve()
+  first.resolve({ ok: true })
+  await savedA
+  await savedB
+  expect(setProviders).toHaveBeenLastCalledWith([make('custom/a'), make('custom/b')], [])
+  expect(useEngineStore.getState().customProviders.map((provider) => provider.id)).toEqual(['custom/a', 'custom/b'])
+})

@@ -5,7 +5,7 @@ import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/
 import { CallToolResultSchema, ReadResourceResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Button } from '@/components/ui/button'
 import { useChatStore } from '@/stores/chat'
-import { useEngineStore } from '@/stores/engine'
+import { findActiveModel, useEngineStore } from '@/stores/engine'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { unwrapIpcError } from '@/lib/ipc'
 import { acquireFile, releaseFile } from '../../lib/files/client'
@@ -108,7 +108,8 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
       const text = content.map(block => block.type === 'text' ? block.text : '').join('\n')
       if (text.trim().length === 0 || text.length > 100_000) throw new Error('面板消息为空或过长')
       const engine = useEngineStore.getState()
-      const provider = engine.models.find(model => model.id === engine.activeModelId)?.provider
+      // 与输入框同一双键解析：同名模型跨 provider 收录时不能取到另一家的 provider。
+      const provider = findActiveModel(engine.models, engine.keyConfigured, engine.activeModelId, engine.activeProviderId)?.provider
       await useChatStore.getState().submit(text, engine.activeModelId, engine.thinkingLevel, provider)
       return {}
     }

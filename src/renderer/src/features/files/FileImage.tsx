@@ -42,6 +42,8 @@ export function FileImage({ target, alt }: { target: string; alt: string }) {
         offset = part.nextOffset
         if (part.done) break
       }
+      // 最后一片读完后也可能已卸载/换文件：先判活性再建 ObjectURL，避免泄漏与迟到 setState。
+      if (!isActive()) return
       objectUrl = URL.createObjectURL(new Blob(chunks, { type: file.mime }))
       setUrl(objectUrl)
       setError(null)

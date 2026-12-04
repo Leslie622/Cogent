@@ -13,7 +13,7 @@ const { files, cipher, write, backup } = vi.hoisted(() => ({
 vi.mock('electron', () => ({ app: { getPath: () => '/profile' }, safeStorage: cipher }))
 vi.mock('node:fs', () => ({
   existsSync: (path: string) => files.has(path), readFileSync: (path: string) => files.get(path),
-  copyFileSync: backup, constants: { COPYFILE_EXCL: 1 }
+  copyFileSync: backup, chmodSync: vi.fn(), constants: { COPYFILE_EXCL: 1 }
 }))
 vi.mock('../../../../src/electron/main/storage-root', () => ({ storageRoot: () => '/isolated', ensureRoot: () => {}, migrateFromUserData: () => {}, writeFileAtomic: write }))
 import { CredentialStore } from '../../../../src/electron/main/credentials/store'

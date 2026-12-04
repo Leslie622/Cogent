@@ -98,6 +98,8 @@ export class InspectStore {
       return tail
     } catch (error) {
       process.stderr.write(`[host] inspect 读取失败（${sessionId}，按无记录处理）: ${(error as Error).message}\n`)
+      // 计数必须存在：append 依赖它累加，缺失会让后续每条记录都抛 TypeError。
+      this.counts.set(sessionId, { lines: 0, bytes: 0 })
       return []
     }
   }

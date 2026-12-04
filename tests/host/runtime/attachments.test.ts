@@ -1,6 +1,6 @@
 /** 附件在原件删除、取消和服务器出口上的行为回归。 */
 import { afterEach, describe, expect, it } from 'vitest'
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import type { AttachmentRef } from '../../../src/shared/attachments'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -127,4 +127,25 @@ describe('附件存储', () => {
     service.cancel(a); await service.finish(b)
     await expect(service.importPathOperation(crypto.randomUUID(), file)).resolves.toMatchObject({ name: 'a.txt' })
   })
+})
+
+it('附件导入拒绝 Host 私有目录与敏感文件，软链指向私有根同样拒绝', async () => {
+  const { root, service } = setup()
+  mkdirSync(join(root, 'sessions'), { recursive: true })
+  const transcript = join(root, 'sessions', 'session.jsonl'); writeFileSync(transcript, '{"secret":true}')
+  const outside = join(root, 'outside.txt'); writeFileSync(outside, 'ok')
+  await expect(service.importPath(transcript)).rejects.toThrow('应用私有目录')
+  await expect(service.describePath(transcript)).rejects.toThrow('应用私有目录')
+  const env = join(root, '.env'); writeFileSync(env, 'TOKEN=1')
+  await expect(service.importPath(env)).rejects.toThrow('敏感位置')
+  expect((await service.importPath(outside)).size).toBe(2)
+})
+
+it.skipIf(process.platform === 'win32')('软链指向 Host 私有目录的文件同样不能作为附件', async () => {
+  const { root, service } = setup()
+  mkdirSync(join(root, 'sessions'), { recursive: true })
+  const transcript = join(root, 'sessions', 'session.jsonl'); writeFileSync(transcript, '{"secret":true}')
+  const link = join(root, 'looks-innocent.txt')
+  symlinkSync(transcript, link, 'file')
+  await expect(service.importPath(link)).rejects.toThrow('应用私有目录')
 })

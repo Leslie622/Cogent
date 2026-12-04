@@ -1,4 +1,4 @@
-/** 真实 Host/pi 转录授权：用户/助手链接、成功工具和产物声明，重启与来源截断均过实际协议。 */
+/** 真实 Host/pi 转录授权：用户链接、成功工具和产物声明；助手正文不能自证文件授权。 */
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -45,7 +45,7 @@ it('来源来自实际消息/成功工具，renderer自报引用不授信；转�
     const turnId = messages.find(message => message.role === 'user')!.turnId!
     const other = (await engine.send<SessionSummary>('session.create', { cwd })).result!.id
     const descriptors: FileDescriptor[] = []
-    for (const name of ['user.md', 'assistant.txt', 'tool.txt', 'output.txt']) {
+    for (const name of ['user.md', 'tool.txt', 'output.txt']) {
       const result = await engine.send<FileDescriptor>('files.resolve', { sessionId, turnId, rawTarget: paths[name] })
       expect(result.error, `${name}: ${JSON.stringify(result.error)}`).toBeUndefined()
       const descriptor = result.result!; descriptors.push(descriptor)
@@ -54,7 +54,8 @@ it('来源来自实际消息/成功工具，renderer自报引用不授信；转�
       expect((await engine.send('files.resolve', { sessionId: other, rawTarget: paths[name] })).error?.message).toContain('不在已授权')
     }
     writeFileSync(paths['failed.txt'], 'late file does not retroactively make a failed read successful')
-    for (const name of ['code.txt', 'unused.txt', 'failed.txt']) expect((await engine.send('files.resolve', { sessionId, turnId, rawTarget: paths[name] })).error?.message).toContain('不在已授权')
+    // 助手正文里的链接、行内代码与引用定义都不能把外部路径变成可读来源。
+    for (const name of ['assistant.txt', 'code.txt', 'unused.txt', 'failed.txt']) expect((await engine.send('files.resolve', { sessionId, turnId, rawTarget: paths[name] })).error?.message).toContain('不在已授权')
     const transcript = findPiTranscriptFile(cwd, home, sessionId)!, original = readFileSync(transcript, 'utf8')
     writeFileSync(transcript, original.split('\n')[0] + '\n')
     for (const descriptor of descriptors) {
@@ -63,7 +64,8 @@ it('来源来自实际消息/成功工具，renderer自报引用不授信；转�
     }
     writeFileSync(transcript, original)
     await engine.stop(); engine = startEngine(home); await setup()
-    for (const name of ['user.md', 'assistant.txt', 'tool.txt', 'output.txt']) expect((await engine.send('files.resolve', { sessionId, turnId, rawTarget: paths[name] })).error).toBeUndefined()
+    for (const name of ['user.md', 'tool.txt', 'output.txt']) expect((await engine.send('files.resolve', { sessionId, turnId, rawTarget: paths[name] })).error).toBeUndefined()
+    expect((await engine.send('files.resolve', { sessionId, turnId, rawTarget: paths['assistant.txt'] })).error?.message).toContain('不在已授权')
   } finally {
     await engine.stop(); await closeLoopback(server)
     for (const path of [home, cwd, external]) removeDir(path)

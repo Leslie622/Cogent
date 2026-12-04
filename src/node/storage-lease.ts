@@ -11,7 +11,7 @@
  */
 import { createConnection, createServer, type Server } from 'node:net'
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdirSync, realpathSync, unlinkSync, type BigIntStats } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
 
 type Owner = 'host' | 'shell'
@@ -119,7 +119,9 @@ export function closeStorageLease(lease: Server): Promise<void> {
 }
 
 export async function acquireStorageLease(root: string, owner: Owner): Promise<Server> {
-  mkdirSync(root, { recursive: true })
+  // 存储根含凭据与会话原文：首启创建即只给当前用户。
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  if (process.platform !== 'win32') { try { chmodSync(root, 0o700) } catch { /* 不支持 chmod 的挂载 */ } }
   const real = realpathSync.native(root)
   const canonical = process.platform === 'win32' ? real.toLowerCase() : real
   const digest = createHash('sha256').update(`${owner}:${canonical}`).digest('hex')

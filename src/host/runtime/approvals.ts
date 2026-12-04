@@ -18,7 +18,8 @@
  * 原子写，手法同 JsonStorageDriver.put（main 侧的 writeFileAtomic 不可
  * import，host 零 Electron 依赖的边界纪律）。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
+import { writeAtomicFileSync } from '../../node/atomic-file'
 import { join } from 'node:path'
 import type { ToolKind } from '../../protocol'
 import { approvalRootIdentity, normalizeApprovalPath } from './write-boundary'
@@ -129,16 +130,10 @@ export class ApprovalRegistry {
 
   /** 用户显式保存的信任规则必须真实落盘，失败不改变本次审批或内存规则。 */
   private persist(rules: ApprovalRule[]): void {
-    mkdirSync(this.root, { recursive: true })
+    mkdirSync(this.root, { recursive: true, mode: 0o700 })
     const doc: StoredRules = { version: RULES_FILE_VERSION, rules }
-    const file = this.filePath, tmp = `${file}.tmp`
-    try {
-      writeFileSync(tmp, JSON.stringify(doc, null, 2))
-      renameSync(tmp, file)
-    } catch (error) {
-      try { rmSync(tmp, { force: true }) } catch { /* 清理失败不掩盖原错误 */ }
-      throw error
-    }
+    // 审批规则含用户目录真实路径：随机候选 + fsync + 0600，与其他业务配置同一原子写合同。
+    writeAtomicFileSync(this.filePath, JSON.stringify(doc, null, 2))
   }
 
   private get filePath(): string {

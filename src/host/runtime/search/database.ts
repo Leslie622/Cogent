@@ -46,7 +46,11 @@ export class SearchDatabase {
           const insert = this.db.prepare('INSERT INTO shortgrams(rowid,terms) VALUES(?,?)')
           for (const row of this.db.prepare('SELECT rowid,folded FROM documents').iterate() as Iterable<{ rowid: number; folded: string }>) insert.run(row.rowid, shortTerms(row.folded))
           this.db.exec('PRAGMA user_version=2; COMMIT')
-        } catch (error) { this.db.exec('ROLLBACK'); throw error }
+        } catch (error) {
+          // 坏库可能在 BEGIN 后自行回滚；裸 ROLLBACK 会抛新错覆盖 SQLITE_CORRUPT，自愈因此失效。
+          try { this.db.exec('ROLLBACK') } catch { /* 事务已被 SQLite 结束 */ }
+          throw error
+        }
       }
     } catch (error) { this.db.close(); throw error }
   }
@@ -57,7 +61,11 @@ export class SearchDatabase {
     const generation = this.generation
     this.db.exec('BEGIN IMMEDIATE'); this.batching = true
     try { operation(); this.db.exec('COMMIT') }
-    catch (error) { this.db.exec('ROLLBACK'); this.generation = generation; throw error }
+    catch (error) {
+      try { this.db.exec('ROLLBACK') } catch { /* 事务已被 SQLite 结束 */ }
+      this.generation = generation
+      throw error
+    }
     finally { this.batching = false }
   }
   revision(id: string): string | undefined {
