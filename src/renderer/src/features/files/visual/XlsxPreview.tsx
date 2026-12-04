@@ -55,7 +55,7 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark }: Visua
   const root = useRef<HTMLDivElement>(null)
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 动态tabId尚可没有偏好，Record索引未启用noUncheckedIndexedAccess。
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 动态tabId尚无偏好，Record索引未启用noUncheckedIndexedAccess。
   const request = useMemo(() => ({ sheet: useFilePreviewStore.getState().views[tabId]?.sheet }), [buffer, tabId])
   const [restored, setRestored] = useState<typeof request | null>(null)
   const ready = restored === request && !controller.isLoading && controller.error === null

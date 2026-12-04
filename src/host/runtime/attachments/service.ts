@@ -40,12 +40,17 @@ export class AttachmentService {
   private pathImports = new Map<string, AbortController>()
   constructor(hostRoot: string, private uploader?: AttachmentUploader) {
     this.root = join(hostRoot, 'attachments', 'v1')
-    // 用真实根做前缀：Windows runner 的 TEMP 可能是 8.3 短名（RUNNER~1），与 localRealpath 的长路径不能按字面比较。
-    const realHost = existsSync(hostRoot) ? realpathSync.native(hostRoot) : resolve(hostRoot)
-    this.privateRoots = ['attachments', 'sessions', 'pi', 'inspect', 'search', 'runtime-overlay', 'tmp', 'plugins', 'skills', 'mcp-oauth'].map(name => canonical(join(realHost, name)))
     mkdirSync(join(this.root, 'objects'), { recursive: true })
     mkdirSync(join(this.root, 'records'), { recursive: true })
     mkdirSync(join(this.root, 'staging'), { recursive: true })
+    // 用真实根做前缀：Windows runner 的 TEMP 可能是 8.3 短名（RUNNER~1），与 localRealpath 的长路径不能按字面比较。
+    // 整个存储根（含 mcp.json/approvals.json/credentials.json.*.bak 等顶层文件）与 Electron userData 都必须封锁；
+    // 只列子目录会让“根下敏感文件”成为附件导入旁路。
+    const real = (path: string): string => existsSync(path) ? realpathSync.native(path) : resolve(path)
+    const realHost = real(hostRoot)
+    const userData = process.env.COGENT_DESKTOP_USER_DATA?.trim()
+    this.privateRoots = [realHost, ...(userData === undefined || userData === '' ? [] : [real(userData)]),
+      ...['attachments', 'sessions', 'pi', 'inspect', 'search', 'runtime-overlay', 'tmp', 'plugins', 'skills', 'mcp-oauth'].map(name => join(realHost, name))].map(canonical)
     // 新owner尚未受理任何导入；上代UUID纯临时文件不携带持久引用，不按年龄猜在途状态。
     for (const item of readdirSync(join(this.root, 'staging'), { withFileTypes: true })) {
       if (item.isFile() && /^[a-f0-9-]{36}$/.test(item.name)) rmSync(join(this.root, 'staging', item.name), { force: true })

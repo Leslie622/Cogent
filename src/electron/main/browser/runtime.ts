@@ -380,6 +380,8 @@ export class BrowserTabRuntime {
   }
   private async favicon(tab: Tab, value: string | undefined): Promise<void> {
     if (!value || !this.allowed(value)) return
+    // 本地网页预览的 CSP 禁外联；页面里的 <link rel="icon"> 会由 Chromium 触发主进程 fetch，必须在这里截断。
+    if (tab.state.localFile !== undefined || tab.guest?.getURL().startsWith('cogent-preview:')) return
     const generation = tab.document
     try {
       const response = await tab.profile.session.fetch(value, { signal: AbortSignal.any([AbortSignal.timeout(5000), tab.profile.lifetime.signal]) })

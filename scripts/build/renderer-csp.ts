@@ -22,7 +22,7 @@ const INLINE_SCRIPT = /<script(?=[^>]*>)(?![^>]*\ssrc\s*=)[^>]*>([\s\S]*?)<\/scr
 
 /** 与 HTML 解析器一致：输入流先把 CRLF/CR 归一为 LF，再取 `<script>` 与 `</script>` 之间的原文（script 为原始文本，不解码实体）。 */
 export function collectInlineScripts(html: string): string[] {
-  return [...html.replaceAll('\r\n', '\n').replaceAll('\r', '\n').matchAll(INLINE_SCRIPT)].map(match => match[1] ?? '')
+  return [...html.replaceAll('\r\n', '\n').replaceAll('\r', '\n').matchAll(INLINE_SCRIPT)].map(match => match[1])
 }
 
 export function contentSecurityPolicy({ inlineScripts, dev = false }: ContentSecurityPolicyOptions): string {
@@ -57,7 +57,8 @@ export function rendererCsp(): Plugin {
       order: 'post',
       handler(html, context) {
         const dev = context.bundle === undefined
-        if (context.filename?.endsWith('office-preview.html')) {
+        const filename = (context as { filename?: string }).filename
+        if (filename !== undefined && filename.endsWith('office-preview.html')) {
           const code = dev ? 'http://localhost:* http://127.0.0.1:*' : 'cogent-document:'
           const policy = `default-src 'none'; script-src ${code} 'wasm-unsafe-eval'${dev ? " 'unsafe-inline'" : ''}; style-src ${code} 'unsafe-inline'; img-src data: blob:; font-src ${code} data: blob:; media-src data: blob:; connect-src ${code} data: blob:${dev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}; worker-src ${code} blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`
           if (!/<head[^>]*>/i.test(html)) throw new Error('Office入口缺少<head>，无法写入CSP')

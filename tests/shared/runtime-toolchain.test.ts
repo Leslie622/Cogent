@@ -1,7 +1,7 @@
 /** 随包托管工具链校验与旧 overlay 回收测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, type PathLike, type RmOptions } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeCore, verifyRuntimeIntegrity, verifyRuntimeIntegrityAsync } from '../../src/node/runtime-toolchain'
@@ -96,6 +96,15 @@ describe('启动关键路径的核心校验', () => {
       })
       expect(verifyRuntimeCore(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('不是常规文件'))
     }
+  })
+  it('核心入口的中间目录是软链时拒绝，避免把校验导向任意本机路径', async () => {
+    const linked = createBundledRuntime('a'.repeat(64), dir => {
+      const bin = join(dir, 'bin'), outside = join(dir, 'outside-bin')
+      renameSync(bin, outside)
+      symlinkSync(outside, bin, process.platform === 'win32' ? 'junction' : 'dir')
+    })
+    expect(verifyRuntimeCore(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('路径包含符号链接'))
+    expect((await verifyRuntimeIntegrityAsync(linked.toolchainDir)).errors).toContainEqual(expect.stringContaining('路径包含符号链接'))
   })
   it('清单不可读或没有核心入口时给出明确诊断', () => {
     const { toolchainDir } = createBundledRuntime('a'.repeat(64))

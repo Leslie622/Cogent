@@ -122,7 +122,7 @@ export default defineConfig({
   },
   renderer: {
     // opaque Office iframe的模块请求Origin为null；仅开发服务器放行，生产由只读scheme提供CORS。
-    server: { cors: { origin: ['null', /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/] } },
+    server: { host: '127.0.0.1', cors: { origin: ['null', /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/] } },
     build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'office-preview': resolve('src/renderer/office-preview.html') } } },
     define: brandDefine,
     resolve: {

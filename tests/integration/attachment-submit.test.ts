@@ -8,7 +8,7 @@ import type { AttachmentRef, DirectoryRef } from '../../src/shared/attachments'
 import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine } from './_support/harness'
 
 it('25个普通文件经桌面stdio受理、发送并恢复历史，非法ID仍拒绝', async () => {
-  const home = makeTempDir('cogent-attachment-submit-')
+  const home = makeTempDir('cogent-attachment-submit-'), source = makeTempDir('cogent-attachment-source-')
   const engine = startEngine(home)
   const requests: string[] = []
   const server = createServer((request, response) => {
@@ -33,7 +33,7 @@ it('25个普通文件经桌面stdio受理、发送并恢复历史，非法ID仍�
     const sessionId = created.result!.id!
     const refs: AttachmentRef[] = []
     for (let i = 0; i < 25; i++) {
-      const path = join(home, `普通文件-${i}.txt`); writeFileSync(path, `正文${i}`)
+      const path = join(source, `普通文件-${i}.txt`); writeFileSync(path, `正文${i}`)
       const imported = await engine.send<AttachmentRef>('attachments.importPath', { path })
       expect(imported.error).toBeUndefined(); refs.push(imported.result!)
     }
@@ -51,13 +51,13 @@ it('25个普通文件经桌面stdio受理、发送并恢复历史，非法ID仍�
     const user = history.result!.messages!.find((message) => message.role === 'user')!
     expect(user.attachments).toEqual(refs)
   } finally {
-    await engine.stop(); await closeLoopback(server); removeDir(home)
+    await engine.stop(); await closeLoopback(server); removeDir(home); removeDir(source)
   }
 })
 
 it('纯目录引用经真实pi调用ls/read，历史恢复，且不创建受管原件或工作区授权', async () => {
-  const home = makeTempDir('cogent-directory-submit-'); let engine = startEngine(home)
-  const workspace = join(home, '工作区'); const path = join(home, '目录 空格.png')
+  const home = makeTempDir('cogent-directory-submit-'), source = makeTempDir('cogent-directory-source-'); let engine = startEngine(home)
+  const workspace = join(source, '工作区'); const path = join(source, '目录 空格.png')
   mkdirSync(workspace); mkdirSync(path)
   const marker = 'DIRECTORY-CONTENT-7319'; const file = join(path, '说明.txt'); writeFileSync(file, marker)
   const requests: string[] = []
@@ -112,6 +112,6 @@ it('纯目录引用经真实pi调用ls/read，历史恢复，且不创建受管�
     expect((await engine.send('attachments.directory', { id: directory.id, owner: historical.owner })).error).toBeDefined()
     expect(existsSync(file)).toBe(true)
   } finally {
-    await engine.stop(); await closeLoopback(server); removeDir(home)
+    await engine.stop(); await closeLoopback(server); removeDir(home); removeDir(source)
   }
 })

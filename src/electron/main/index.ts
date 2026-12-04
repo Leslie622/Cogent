@@ -206,7 +206,7 @@ if (!app.requestSingleInstanceLock()) {
     const toolchainEnv = resolveHostToolchainEnv(runtimeResourcesDir, officeWorkerPath, runtimeToolchain.activeRoot)
     host = new HostManager({
       entryPath: resolveUnpackedMainEntry('host.js'),
-      handshakeTimeoutMs: runtimeToolchain.activeRoot === undefined ? 60_000 : 120_000,
+      handshakeTimeoutMs: 60_000,
       nodeBin: engineNodeBin,
       // 壳侧进程环境追加工具链定位（HostManager 的 env 展开在 process.env 之上）
       env: { ...toolchainEnv, COGENT_DESKTOP_USER_DATA: app.getPath('userData') },

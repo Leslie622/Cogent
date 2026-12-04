@@ -42,13 +42,17 @@ export function readRuntimeManifest(root: string): ToolchainManifest {
   return result
 }
 
+/** Python 运行期会改写/新增字节码；它是缓存而非信任锚，完整性只核源文件与随包资产。 */
+const integrityEntries = (manifest: ToolchainManifest): Array<[string, { sha256: string; bytes: number }]> =>
+  Object.entries(manifest.files).filter(([name]) => !name.split('/').includes('__pycache__'))
+
 export function verifyRuntimeIntegrity(root: string): { ok: boolean; manifest: ToolchainManifest; errors: string[] } {
   const manifest = readRuntimeManifest(root)
   const errors: string[] = []
   if (manifest.target !== currentToolchainTarget()) {
     errors.push(`工具链平台不符：期望 ${currentToolchainTarget()}，实际 ${manifest.target}`)
   }
-  for (const [name, expected] of Object.entries(manifest.files)) {
+  for (const [name, expected] of integrityEntries(manifest)) {
     const file = join(root, name)
     if (!existsSync(file)) {
       errors.push(`缺少随包文件：${name}`)
@@ -74,6 +78,20 @@ export function coreRuntimeEntries(manifest: ToolchainManifest): string[] {
  * 冷启动只做 stat 级核心校验（<50ms）：清单、平台与核心入口存在且大小一致。
  * 450 MB 全量 SHA-256 不再阻塞握手，见 `verifyRuntimeIntegrityAsync` 的延迟调用。
  */
+/** 只检查清单路径的中间目录：根目录本身允许由调用方定位，根内的软链会把“随包”变成任意本机路径。 */
+function symlinkedParents(root: string, names: Iterable<string>): string[] {
+  const dirs = new Set<string>()
+  for (const name of names) {
+    let dir = name.split('/').slice(0, -1).join('/')
+    while (dir !== '') { dirs.add(dir); dir = dir.split('/').slice(0, -1).join('/') }
+  }
+  const linked: string[] = []
+  for (const dir of dirs) {
+    try { if (lstatSync(join(root, dir)).isSymbolicLink()) linked.push(dir) } catch { /* 缺失目录由文件读取报错 */ }
+  }
+  return linked
+}
+
 export function verifyRuntimeCore(root: string): { ok: boolean; manifest?: ToolchainManifest; errors: string[] } {
   let manifest: ToolchainManifest
   try { manifest = readRuntimeManifest(root) } catch (error) { return { ok: false, errors: [`随包工具链清单不可用：${error instanceof Error ? error.message : String(error)}`] } }
@@ -81,6 +99,8 @@ export function verifyRuntimeCore(root: string): { ok: boolean; manifest?: Toolc
   if (manifest.target !== currentToolchainTarget()) errors.push(`工具链平台不符：期望 ${currentToolchainTarget()}，实际 ${manifest.target}`)
   const core = coreRuntimeEntries(manifest)
   if (core.length === 0) errors.push('随包工具链清单没有 Node/Python/Bash 核心入口')
+  const linked = symlinkedParents(root, core)
+  if (linked.length > 0) return { ok: false, manifest, errors: [...errors, `随包核心入口路径包含符号链接：${linked.slice(0, 3).join('、')}`] }
   for (const name of core) {
     const file = join(root, name)
     try {
@@ -97,8 +117,10 @@ export function verifyRuntimeCore(root: string): { ok: boolean; manifest?: Toolc
 export async function verifyRuntimeIntegrityAsync(root: string): Promise<{ ok: boolean; manifest: ToolchainManifest; errors: string[] }> {
   const manifest = readRuntimeManifest(root), errors: string[] = []
   if (manifest.target !== currentToolchainTarget()) errors.push('随包工具链平台与当前系统不符')
-  const entries = Object.entries(manifest.files)
+  const entries = integrityEntries(manifest)
   if (entries.length === 0) errors.push('随包工具链清单没有文件')
+  const linked = symlinkedParents(root, entries.map(([name]) => name))
+  if (linked.length > 0) return { ok: false, manifest, errors: [...errors, `随包文件路径包含符号链接：${linked.slice(0, 3).join('、')}`] }
   let next = 0
   await Promise.all(Array.from({ length: Math.min(16, entries.length) }, async () => {
     while (next < entries.length) {

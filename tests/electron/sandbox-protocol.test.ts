@@ -14,7 +14,7 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   expect(entry.status).toBe(200)
   // HTML 资源只作数据：直接导航到 /resource 不能在本实例 origin 下当文档执行
   expect(entry.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
-  expect(entry.headers.get('Content-Security-Policy')).toBe("default-src 'none'")
+  expect(entry.headers.get('Content-Security-Policy')).toBe("default-src 'none'; form-action 'none'; base-uri 'none'")
   expect((await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/other.txt')))).status).toBe(413)
   const shell = await handle(new Request(url))
   expect(shell.headers.has('Access-Control-Allow-Origin')).toBe(false)
@@ -36,6 +36,16 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   expect(shellPolicy).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; child-src 'self' about:; form-action 'none'; base-uri 'self'; object-src 'none'")
   expect(shellPolicy).not.toContain('wasm-unsafe-eval')
   expect(shellPolicy).not.toContain('https:')
+  sandbox.dispose()
+})
+it('HTML MIME 大小写混写仍按数据交付，不能借 Content-Type 绕过降级', async () => {
+  const sandbox = new McpAppsSandbox(({ uri }) => Promise.resolve({ contents: [{ uri, mimeType: 'Text/Html', text: '<script>alert(1)</script>' }] }))
+  const url = sandbox.register({ instanceId: 'instance', generation: 1, sandboxId: 'abc123', windowId: 1, docGen: 1, token: 'token', serverName: 'office', resourceUri: 'ui://office/panel.html', html: 'initial', sessionId: 's', protocolVersion: '1', hostCapabilities: { experimental: {} } })
+  sandbox.install()
+  const handle = mock.handle.mock.calls[0][1] as (request: Request) => Promise<Response>
+  const response = await handle(new Request(url.replace('index.html', 'resource?uri=ui://office/panel.html')))
+  expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+  expect(response.headers.get('Content-Security-Policy')).toContain("form-action 'none'")
   sandbox.dispose()
 })
 it('资源入口只接受本实例 ui://<resourceHost>/…：协议相对、file:、http: 与其他 host 一律 400', async () => {

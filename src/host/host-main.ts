@@ -1,5 +1,5 @@
 import { createCredentialsRpc } from './rpc/credentials'
-import { createMcpAppsRpc } from './rpc/mcpApps'
+import { createMcpAppsRpc } from './rpc/mcp-apps'
 import { createModelsRpc } from './rpc/models'
 import { createPluginsRpc } from './rpc/plugins'
 import { createProjectRpc } from './rpc/project'
@@ -133,11 +133,12 @@ async function main(): Promise<void> {
   //（Agent Shell / 插件 stdio MCP / 办公 worker 共用）；不劫持系统 python3/node，overlay 定址在用户可写目录 STORAGE_ROOT
   const toolchain = resolveToolchainLayout(process.env.COGENT_RUNTIME_RESOURCES_DIR?.trim() || undefined, STORAGE_ROOT)
   // 冷启动只 stat 核心入口；450 MB 全量哈希挪到握手后后台（见 handleInitialize），否则每次启动都要先读完整个工具链。
+  let runtimeManager: RuntimeToolchainManager | undefined
   if (toolchain.toolchainDir !== undefined) {
     startup('校验随包工具链核心入口')
     const core = verifyRuntimeCore(toolchain.toolchainDir)
     if (!core.ok) throw new Error(`随包工具链核心入口不可用，请修复安装：${core.errors.slice(0, 5).join('；')}`)
-    new RuntimeToolchainManager(STORAGE_ROOT, process.env.COGENT_RUNTIME_RESOURCES_DIR ?? null).pruneInactive()
+    runtimeManager = new RuntimeToolchainManager(STORAGE_ROOT, process.env.COGENT_RUNTIME_RESOURCES_DIR ?? null)
     startup('随包工具链核心入口通过')
   }
   const toolchainEnv = applyToolchainEnvironment(toolchain, process.env, STORAGE_ROOT)
@@ -218,22 +219,23 @@ async function main(): Promise<void> {
   })
   // 后台全量校验失败时只降级托管办公工具链，不把整个 Host 拖死。
   let scheduleIntegrityCheck: () => void = () => {}
-  if (toolchain.toolchainDir !== undefined) {
-    const checkedDir = toolchain.toolchainDir
+  if (toolchain.toolchainDir !== undefined && runtimeManager !== undefined) {
+    const checkedDir = toolchain.toolchainDir, manager = runtimeManager
     let started = false
     scheduleIntegrityCheck = () => {
       if (started) return
       started = true
-      setImmediate(() => {
-        void verifyRuntimeIntegrityAsync(checkedDir).then(result => {
-          if (result.ok) { process.stderr.write('[toolchain] 全量完整性校验通过\n'); return }
-          officeRuntime.markIntegrityDegraded(`随包工具链完整性校验失败：${result.errors.slice(0, 5).join('；')}`)
-          process.stderr.write(`[toolchain] 全量完整性校验失败，托管办公工具链已降级（普通对话与文件操作不受影响）：${result.errors.slice(0, 5).join('；')}\n`)
-        }, error => {
-          officeRuntime.markIntegrityDegraded('随包工具链完整性校验异常')
-          process.stderr.write(`[toolchain] 全量完整性校验异常，托管办公工具链已降级：${error instanceof Error ? error.message : String(error)}\n`)
-        })
+      // 全量哈希未完成前办公作业必须等待；旧 overlay 也只在核验通过后回收，避免把唯一可用副本删掉。
+      const check = verifyRuntimeIntegrityAsync(checkedDir).then(result => {
+        if (result.ok) { process.stderr.write('[toolchain] 全量完整性校验通过\n'); manager.pruneInactive(); return }
+        officeRuntime.markIntegrityDegraded(`随包工具链完整性校验失败：${result.errors.slice(0, 5).join('；')}`)
+        process.stderr.write(`[toolchain] 全量完整性校验失败，托管办公工具链已降级（普通对话与文件操作不受影响）：${result.errors.slice(0, 5).join('；')}\n`)
+      }, error => {
+        officeRuntime.markIntegrityDegraded('随包工具链完整性校验异常')
+        process.stderr.write(`[toolchain] 全量完整性校验异常，托管办公工具链已降级：${error instanceof Error ? error.message : String(error)}\n`)
       })
+      officeRuntime.trackIntegrityCheck(check)
+      setImmediate(() => { void check })
     }
   }
   for (const removed of officeRuntime.cleanup()) process.stderr.write(`[office] 清理过期输出目录：${removed}\n`)
@@ -390,10 +392,10 @@ async function main(): Promise<void> {
     }
     if (transport === 'stdio') {
       startup('initialize 完成')
-      // 等握手帧发出再预热 SDK与后台全量校验，后续网络握手只读服务信息。
+      // 等握手帧发出再预热 SDK；全量校验对 stdio 与 HTTP 都要跑，且办公作业会等待它。
       setImmediate(prewarmProviderApis)
-      scheduleIntegrityCheck()
     }
+    scheduleIntegrityCheck()
     return {
       service: 'cogent-agent',
       protocolVersion: PROTOCOL_VERSION,

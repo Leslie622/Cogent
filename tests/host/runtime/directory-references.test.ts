@@ -14,7 +14,8 @@ const root = () => { const path = mkdtempSync(join(tmpdir(), 'cogent-directory-r
 describe('目录引用边界', () => {
   it('真实目录包含中文、空格和图片后缀，描述只返回路径而非伪造文件元数据', async () => {
     const home = root(); const path = join(home, '目录 测试.png'); mkdirSync(path)
-    const service = new AttachmentService(home)
+    const storage = join(home, '.cogent'); mkdirSync(storage)
+    const service = new AttachmentService(storage)
     expect(await service.describePath(path)).toEqual({ kind: 'directory', name: '目录 测试.png', path })
     expect(() => service.claim([], 'chat')).not.toThrow()
     await expect(service.importPath(path)).rejects.toThrow('文件夹')

@@ -6,7 +6,8 @@
  * - rendererAllowed 表示是否允许主窗口/控制台经 engine:request 通用代理调用（审批/凭据写/provider 同步走专属 IPC）；
  * - http/server.ts 与 electron/main/ipc/engine.ts 均由此表派生，消除多处手抄白名单漂移。
  */
-import type { ProtocolMethods, TokenScope } from './types'
+import type { ProtocolMethods } from './registry'
+import type { TokenScope } from './auth'
 
 export interface MethodAccessSpec {
   readonly httpScope?: TokenScope

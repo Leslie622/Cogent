@@ -39,7 +39,8 @@ it('真实模型GET只用一次核验DNS，拒绝混合安全/元数据答案与
 })
 
 it('NAT64 与 IPv4-mapped 归一：元数据映射写法被拒，映射的公网地址按 IPv4 正常放行', () => {
-  for (const address of ['64:ff9b::a9fe:a9fe', '64:ff9b::169.254.169.254']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
-  expect(() => assertEndpointAddress('::ffff:169.254.169.254', 443)).toThrow('特殊网络地址')
+  for (const address of ['64:ff9b::a9fe:a9fe', '64:ff9b::169.254.169.254', '64:ff9b:1::a9fe:a9fe', '64:ff9b:1::1']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
+  for (const address of ['::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '::ffff:0:a9fe:a9fe', '::ffff:0:169.254.169.254']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
   expect(() => assertEndpointAddress('::ffff:8.8.8.8', 443)).not.toThrow()
+  expect(() => assertEndpointAddress('::ffff:0:8.8.8.8', 443)).not.toThrow()
 })

@@ -13,15 +13,28 @@ export function reserveInternalEndpoint(port: number): () => void {
 }
 const forbidden = new BlockList()
 for (const [address, bits] of [['0.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) forbidden.addSubnet(address, bits, 'ipv4')
-for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96]] as const) forbidden.addSubnet(address, bits, 'ipv6')
+for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96], ['64:ff9b:1::', 48]] as const) forbidden.addSubnet(address, bits, 'ipv6')
 forbidden.addAddress('100.100.100.200', 'ipv4')
 forbidden.addAddress('fd00:ec2::254', 'ipv6')
 const loopback = new BlockList(); loopback.addSubnet('127.0.0.0', 8, 'ipv4'); loopback.addAddress('::1', 'ipv6')
 /** IPv4-mapped（::ffff:a.b.c.d）按内嵌 IPv4 判定：既不能拿映射写法绕过元数据/回环拦截，也不误伤映射的公网地址。 */
+const mappedIPv4 = (value: string): string | undefined => {
+  // 点分、十六进制以及 IPv4-translated（::ffff:0:...）都归一到内嵌 IPv4，避免换写法绕过元数据拦截。
+  const dotted = /^::ffff:(?:0:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)
+  if (dotted !== null && isIP(dotted[1]) === 4) return dotted[1]
+  const hex = /^::ffff:(?:0:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(value)
+  const translated = /^::ffff:0:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(value)
+  const groups = hex ?? translated
+  if (groups !== null) {
+    const high = Number.parseInt(groups[1], 16), low = Number.parseInt(groups[2], 16)
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`
+  }
+  return undefined
+}
 export function canonicalEndpointAddress(address: string): { ip: string; family: 'ipv4' | 'ipv6' } {
   const value = address.replace(/^\[|\]$/g, '')
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)
-  if (mapped !== null && isIP(mapped[1]) === 4) return { ip: mapped[1], family: 'ipv4' }
+  const mapped = mappedIPv4(value)
+  if (mapped !== undefined) return { ip: mapped, family: 'ipv4' }
   return { ip: value, family: isIP(value) === 6 ? 'ipv6' : 'ipv4' }
 }
 export function assertEndpointAddress(address: string, port: number): void {

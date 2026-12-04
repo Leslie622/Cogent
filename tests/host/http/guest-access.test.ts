@@ -95,6 +95,7 @@ it('对外 MCP 委托：审批回复不得携带 switchMode，普通审批仍放
   const delegation = (allowWrites: boolean): AuthorizationPrincipal => ({ scope: 'write', delegation: { kind: 'external-mcp', subjectId: 'mcp', generation: 1, allowWrites } })
   const principal = delegation(true)
   expect(access.prepare(principal, request('approval.respond', { requestId: 'r', approved: true, switchMode: 'auto' }))).toBeTypeOf('string')
+  expect(access.prepare(principal, request('approval.respond', { requestId: 'r', approved: true, mcpAlways: true }))).toBeTypeOf('string')
   expect(access.prepare(principal, request('approval.respond', { requestId: 'r', approved: true }))).toEqual(request('approval.respond', { requestId: 'r', approved: true }))
   expect(access.prepare(delegation(false), request('agent.submit', { sessionId: 's', text: 'x' }))).toBeTypeOf('string')
 })
@@ -109,4 +110,13 @@ it('普通只读 token 不接收人工裁决事件，写入档才接收；只读
   }
   expect(access.allowsEvent(readonly, event('message.delta', { sessionId: 's', delta: 'x' }))).toBe(true)
   expect(access.allowsEvent(readonly, event('mcp.oauth.openUrl', { url: 'https://x' }))).toBe(false)
+  // Guest 的 readonly 档同样不能收到裁决事件；write 档且拥有会话才放行。
+  const readonlyGuest: AuthorizationPrincipal = { ...guest('g'), scope: 'readonly' }, writeGuest = guest('g')
+  register(access, writeGuest, 's')
+  for (const method of ['approval.request', 'question.asked', 'plan.requested', 'mcp.elicitation.request']) {
+    expect(access.allowsEvent(readonlyGuest, event(method, { sessionId: 's' })), method).toBe(false)
+    expect(access.allowsEvent(writeGuest, event(method, { sessionId: 's' })), method).toBe(true)
+  }
+  // 原型链键不能被当作事件规则。
+  expect(access.allowsEvent(writeGuest, event('toString', { sessionId: 's' }))).toBe(false)
 })

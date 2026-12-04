@@ -71,8 +71,10 @@ export class GuestSessionAccess {
   prepare(principal: AuthorizationPrincipal, request: RpcRequest): RpcRequest | string {
     if (principal.delegation !== undefined) {
       if (!externalMcpAllows(request.method, principal.delegation.allowWrites)) return '此方法不属于对外MCP工具委托'
-      // 审批回复里的 switchMode 是宿主人工裁决才有的提权动作，委托工具没有这项授权。
-      if (request.method === 'approval.respond' && (request.params as { switchMode?: unknown } | undefined)?.switchMode !== undefined) return '对外 MCP 不能通过审批回复切换权限模式'
+      // 审批回复里的 switchMode/mcpAlways 都是宿主人工裁决才有的提权动作，委托工具没有这项授权。
+      const approval = request.method === 'approval.respond' ? request.params as { switchMode?: unknown; mcpAlways?: unknown } | undefined : undefined
+      if (approval?.switchMode !== undefined) return '对外 MCP 不能通过审批回复切换权限模式'
+      if (approval?.mcpAlways !== undefined) return '对外 MCP 不能通过审批回复授予长期 MCP 权限'
       return request
     }
     if (principal.guest === undefined) return request
@@ -116,10 +118,14 @@ export class GuestSessionAccess {
   }
 
   allowsEvent(principal: AuthorizationPrincipal, frame: RpcEvent): boolean {
+    // 只认自有键，避免 toString/constructor 等原型链方法被当成事件规则。
+    if (!Object.hasOwn(EVENT_ACCESS, frame.method)) return false
     const rule = EVENT_ACCESS[frame.method]
-    if (rule === undefined || rule === 'desktop') return false
+    if (rule === 'desktop') return false
     if (principal.delegation !== undefined) return frame.method === 'run.started' || frame.method === 'run.completed' || frame.method === 'run.failed'
-    if (principal.guest === undefined) return principal.scope !== 'readonly' || !DECISION_EVENTS.has(frame.method)
+    // 只读 token（含 Guest 签发的 readonly）不接收审批/提问/计划/MCP elicitation 裁决事件。
+    if (principal.scope === 'readonly' && DECISION_EVENTS.has(frame.method)) return false
+    if (principal.guest === undefined) return true
     if (rule === 'global') return false
     const sessionId = rule === 'summary' ? (frame.params as { summary: SessionSummary }).summary.id : (frame.params as { sessionId: string }).sessionId
     return this.owns(principal, sessionId)

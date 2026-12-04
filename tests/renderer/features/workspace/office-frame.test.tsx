@@ -61,6 +61,22 @@ it('替换字节与卸载均关闭旧端口，旧结果不能覆盖新文件', (
   expect(input.onOpenUrl).not.toHaveBeenCalled()
   expect(next.close).toHaveBeenCalled()
 })
+it('开发态用另一个 loopback 源，文档不能与主窗同源', () => {
+  const view = render(<OfficeFrame {...props()} />)
+  const frame = view.container.querySelector('iframe')!
+  const source = new URL(frame.getAttribute('src')!)
+  expect(source.origin).not.toBe(window.location.origin)
+  expect(['127.0.0.1', 'localhost']).toContain(source.hostname)
+})
+it('文档自行 reload 不会重发 MessagePort', () => {
+  const view = render(<OfficeFrame {...props()} />), frame = view.container.querySelector('iframe')!
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage')
+  fireEvent.load(frame)
+  expect(post).toHaveBeenCalledTimes(1)
+  act(() => { fireEvent.load(frame) })
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('alert')).toHaveTextContent('沙箱加载失败')
+})
 it('无load或无ready都有总期限，失败后移除frame', () => {
   const view = render(<OfficeFrame {...props()} />)
   act(() => { vi.advanceTimersByTime(15_000) })

@@ -23,6 +23,10 @@ export function installDocumentProtocol(): void {
       headers.set('Access-Control-Allow-Origin', '*')
       headers.set('X-Content-Type-Options', 'nosniff')
       headers.set('Cache-Control', 'no-store')
+      if (path === '/office-preview.html') {
+        // 查看器 HTML 的 CSP 不能只靠 meta：协议响应头在文档解析前生效，且对直接导航同样有效。
+        headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'")
+      }
       if (request.method === 'HEAD') await source.body?.cancel()
       return new Response(request.method === 'HEAD' ? null : source.body, { status: source.status, headers })
     } catch { return new Response(null, { status: 404 }) }

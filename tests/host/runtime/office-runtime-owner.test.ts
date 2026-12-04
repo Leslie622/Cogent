@@ -9,7 +9,7 @@ afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose()
 function fixture(timeoutMs = 5000) {
   const root = mkdtempSync(join(tmpdir(), 'cogent-office-owner-'))
   const worker = join(root, 'worker.mjs')
-  writeFileSync(worker, `import {createInterface} from 'node:readline';import {basename} from 'node:path';createInterface({input:process.stdin}).on('line',line=>{const frame=JSON.parse(line);setTimeout(()=>{process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{outputDir:frame.params.outputDir,files:[],backend:'javascript',warnings:[]}})+'\\n')},Number(basename(frame.params.input.path).split('.')[0]))})`)
+  writeFileSync(worker, `import {createInterface} from 'node:readline';import {basename} from 'node:path';createInterface({input:process.stdin}).on('line',line=>{const frame=JSON.parse(line);if(frame.op==='capabilities'){process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{backend:'javascript',warnings:[],files:[]}})+'\\n');return}setTimeout(()=>{process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{outputDir:frame.params.outputDir,files:[],backend:'javascript',warnings:[]}})+'\\n')},Number(basename(frame.params.input.path).split('.')[0]))})`)
   const owner = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker, concurrency: 1, defaultTimeoutMs: timeoutMs })
   cleanup.push(async () => { await owner.dispose(); rmSync(root, { recursive: true, force: true }) })
   return Object.assign(owner, { input: (delay: number) => { const path = join(root, `${delay}.txt`); writeFileSync(path, 'fixture'); return { path } } })
@@ -68,6 +68,22 @@ describe('OfficeRuntimeOwner', () => {
   })
 })
 
+it('后台完整性校验未完成时办公作业等待，不会抢跑未核验工具链', async () => {
+  const owner = fixture()
+  let release!: () => void
+  owner.trackIntegrityCheck(new Promise<void>(resolve => { release = resolve }))
+  const job = owner.capabilities()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  expect(owner.status()).toMatchObject({ busy: 0, queued: 0 })
+  release()
+  await expect(job).resolves.toMatchObject({ backend: 'javascript' })
+})
+it('降级后清空已缓存的能力与产物，后续调用立即拒绝', async () => {
+  const owner = fixture()
+  await expect(owner.capabilities()).resolves.toMatchObject({ backend: 'javascript' })
+  owner.markIntegrityDegraded('随包工具链完整性校验失败：python/Lib/encodings/ascii.py')
+  await expect(owner.capabilities()).rejects.toMatchObject({ code: 'OFFICE_UNAVAILABLE' })
+})
 it('完整性降级后拒绝所有办公作业并返回明确错误码，不占用队列', async () => {
   const owner = fixture()
   owner.markIntegrityDegraded('随包工具链完整性校验失败：python/Lib/encodings/ascii.py')

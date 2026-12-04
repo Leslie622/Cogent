@@ -208,9 +208,9 @@ export class McpAppsSandbox {
     if (uri === undefined) return new Response(null, { status: 404, headers })
     const loaded = await this.loadResource(instance, uri)
     if (loaded instanceof Response) return loaded
-    const isHtml = loaded.mime.includes('html')
+    const isHtml = loaded.mime.toLowerCase().includes('html')
     // HTML 资源与初始 HTML 同等对待：只作数据交付，直接导航不能在本实例 origin 下解析执行。
-    if (isHtml) return new Response(request.method === 'HEAD' ? null : new Uint8Array(loaded.body), { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': "default-src 'none'" } })
+    if (isHtml) return new Response(request.method === 'HEAD' ? null : new Uint8Array(loaded.body), { headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; form-action 'none'; base-uri 'none'" } })
     const extra: Record<string, string> = { 'Content-Type': loaded.mime, 'Content-Security-Policy': "default-src 'none'" }
     // 仅内层 opaque srcdoc 的资源请求需要 CORS；代理入口和 HTML 保持同源读取。
     if (request.headers.get('origin') === 'null') { extra['Access-Control-Allow-Origin'] = 'null'; extra.Vary = 'Origin' }

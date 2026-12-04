@@ -96,6 +96,7 @@ type Terminal =
   | { method: 'run.failed'; params: ProtocolEvents['run.failed'] }
 
 let root: string
+let sourceRoot: string
 let server: Server
 let manager: SessionManager
 let sessionId: string
@@ -106,6 +107,7 @@ let releases: Array<() => void>
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'cogent-preparation-http-'))
+  sourceRoot = mkdtempSync(join(tmpdir(), 'cogent-preparation-source-'))
   requests = []
   terminals = []
   releases = []
@@ -179,7 +181,8 @@ afterEach(async () => {
   // 删除目标必须是本测试在系统临时根下创建的单个目录。
   expect(dirname(root)).toBe(resolve(tmpdir()))
   expect(root.split(/[\\/]/).at(-1)).toMatch(/^cogent-preparation-http-/)
-  rmSync(root, { recursive: true, force: true })
+  expect(sourceRoot.split(/[\\/]/).at(-1)).toMatch(/^cogent-preparation-source-/)
+  rmSync(root, { recursive: true, force: true }); rmSync(sourceRoot, { recursive: true, force: true })
 })
 
 function blockNext(phase: 'input' | 'beforeStart' | 'build' | 'compactAbort') {
@@ -269,7 +272,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
       return Promise.resolve()
     }
     hooks.payload = async (payload) => { await Promise.resolve(); return { ...payload as Record<string,unknown>, user: 'async-original-payload' } }
-    const original = join(root, 'budget.png')
+    const original = join(sourceRoot, 'budget.png')
     copyFileSync(imageFixture, original)
     const ref = await manager.attachments.importPath(original)
     manager.submit(sessionId,'第一次',MODEL,'off',PROVIDER,[ref.id]); await waitTerminals(1)
@@ -287,7 +290,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
     expect(terminals[2]).toMatchObject({ method: 'run.completed' }); expect(requests).toHaveLength(2)
   })
   it('附件按实际用户条目 id 绑定，历史恢复原始正文且保留原件', async () => {
-    const original = join(root, '原件.txt'); writeFileSync(original, '附件正文')
+    const original = join(sourceRoot, '原件.txt'); writeFileSync(original, '附件正文')
     const ref = await manager.attachments.importPath(original)
     rmSync(original)
     manager.submit(sessionId, '请看附件', MODEL, 'off', PROVIDER, [ref.id], 'input-test')
@@ -315,7 +318,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
   it('图片能力来自模型声明，原生图片真实进入 pi 请求', async () => {
     manager.syncCustomProviders([{ id: PROVIDER, name: '图片测试', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
       models: [], modelDefs: [{ id: MODEL, reasoning: false, input: ['text', 'image'], contextWindow: 128_000, maxTokens: 4096 }] }], [])
-    const original = join(root, '一像素.png')
+    const original = join(sourceRoot, '一像素.png')
     copyFileSync(imageFixture, original)
     const ref = await manager.attachments.importPath(original)
     manager.submit(sessionId, '', MODEL, 'off', PROVIDER, [ref.id])
@@ -330,7 +333,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
     const configure = (input: Array<'text' | 'image'>) => manager.syncCustomProviders([{ id: PROVIDER, name: '能力热更新', baseUrl: endpoint,
       models: [], modelDefs: [{ id: MODEL, reasoning: false, input, contextWindow: 128_000, maxTokens: 4096 }] }], [])
     configure(['text', 'image'])
-    const original = join(root, '图片.png')
+    const original = join(sourceRoot, '图片.png')
     copyFileSync(imageFixture, original)
     const ref = await manager.attachments.importPath(original)
     manager.submit(sessionId, '开启图片', MODEL, 'off', PROVIDER, [ref.id]); await waitTerminals(1)

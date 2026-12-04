@@ -34,6 +34,7 @@ const model: Model<Api> = { id: 'same', name: 'same', provider: 'custom/a', api:
   baseUrl: 'http://localhost/v1', reasoning: false, input: ['text'], contextWindow: 8192, maxTokens: 4096,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
 let root: string
+let source: string
 let manager: SessionManager
 let storage: JsonStorageDriver
 let runtime: ModelRuntime
@@ -52,6 +53,7 @@ function makeManager() {
 }
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'cogent-auto-title-'))
+  source = mkdtempSync(join(tmpdir(), 'cogent-auto-title-source-'))
   storage = new JsonStorageDriver(root)
   summaries = []; terminals = []; requests = []; main = new Map()
   vi.mocked(readPiTranscript).mockReset()
@@ -95,7 +97,7 @@ afterEach(async () => {
   for (const request of requests) request.result.resolve(answer('迟到结果'))
   await tick()
   vi.restoreAllMocks()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true }); rmSync(source, { recursive: true, force: true })
 })
 
 it('首条立即广播临时标题，主回合结束前标题可保存；摘要并发变更保留且不跳活动顺序', async () => {
@@ -209,10 +211,10 @@ it('模型返回式失败保留临时标题，主回合终态不受影响且失�
 })
 
 it.each(['file', 'directory'] as const)('只有 %s 无正文时用显示名称，不把路径或文件内容送给标题模型', async (kind) => {
-  const path = join(root, '需求说明.txt')
+  const path = join(source, '需求说明.txt')
   writeFileSync(path, '不应进入标题调用的文件内容')
   const ids = kind === 'file' ? [(await manager.attachments.importPath(path)).id] : []
-  const directory = kind === 'directory' ? manager.directoryGrants.register('title-draft', root) : undefined
+  const directory = kind === 'directory' ? manager.directoryGrants.register('title-draft', source) : undefined
   manager.submit(sid, '', undefined, undefined, undefined, ids, 'input-attachments',
     directory === undefined ? [] : [directory], [], undefined, [], [], 'title-draft')
   await vi.waitFor(() => expect(requests).toHaveLength(1))

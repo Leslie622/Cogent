@@ -18,7 +18,8 @@ async function pinnedRawUrls(url) {
   if (match === null) return []
   const [, repo, branch, file] = match
   const api = `https://api.github.com/repos/${repo}/commits?path=${encodeURIComponent(file)}&sha=${encodeURIComponent(branch)}&per_page=20`
-  const response = await fetch(api, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'cogent-packaging' }, signal: AbortSignal.timeout(30_000) })
+  const token = process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim()
+  const response = await fetch(api, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'cogent-packaging', ...(token === undefined || token === '' ? {} : { authorization: `Bearer ${token}` }) }, signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`查询 ${file} 的历史提交失败：HTTP ${response.status}`)
   const commits = await response.json()
   if (!Array.isArray(commits) || commits.length === 0) throw new Error(`找不到包含 ${file} 的历史提交`)

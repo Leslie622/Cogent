@@ -33,7 +33,7 @@ it('Host 启动阶段可定位，握手与后续 RPC 仍正常', async () => {
 })
 
 it('合并 SDK 后真实图片 worker 仍从原包加载并将图片送入请求', async () => {
-  const home = makeTempDir('cogent-startup-image-')
+  const home = makeTempDir('cogent-startup-image-'), source = makeTempDir('cogent-startup-image-source-')
   const observation = join(home, 'worker.json')
   let requestBody = ''
   const server = createServer((request, response) => {
@@ -53,7 +53,7 @@ it('合并 SDK 后真实图片 worker 仍从原包加载并将图片送入请求
     await initEngine(engine, { client: 'image-resource-test',
       providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${address.port}/v1`, models: [],
         modelDefs: [{ id: 'mock', input: ['text', 'image'], reasoning: false }] }] })
-    const original = join(home, '图片.png')
+    const original = join(source, '图片.png')
     copyFileSync('tests/fixtures/附件兼容/一像素.png', original)
     const imported = await engine.send<AttachmentRef>('attachments.importPath', { path: original })
     expect(imported.error).toBeUndefined()
@@ -69,6 +69,6 @@ it('合并 SDK 后真实图片 worker 仍从原包加载并将图片送入请求
   } finally {
     await engine.stop()
     await closeLoopback(server)
-    removeDir(home)
+    removeDir(home); removeDir(source)
   }
 })
