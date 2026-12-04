@@ -12,14 +12,14 @@ import '@/globals.css'
 const root = createRoot(document.getElementById('root')!)
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
-async function show(size: 'default' | 'lg', fontSize: number, dark: boolean, offset: number) {
+async function show(fontSize: number, dark: boolean, offset: number) {
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.style.setProperty('--ui-font-size', `${fontSize}px`)
   flushSync(() => root.render(
     <div style={{ position: 'absolute', left: 40, top: 350 + offset }}>
       <DropdownMenu open>
         <DropdownMenuTrigger>设置</DropdownMenuTrigger>
-        <DropdownMenuContent size={size} side="right" align="end" className="w-auto min-w-36">
+        <DropdownMenuContent side="right" align="end" className="w-auto min-w-36">
           <DropdownMenuItem><IconSettings className="size-[17px]" />设置</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem><IconTerminal2 className="size-[17px]" />运行时控制台</DropdownMenuItem>

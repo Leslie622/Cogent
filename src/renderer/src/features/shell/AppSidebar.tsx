@@ -112,10 +112,10 @@ export function AppSidebar() {
             </DropdownMenuTrigger>
           </Hint>
           {/* 50px 窄栏贴左缘，菜单向右弹出、底端对齐；菜单项带左侧图标。
-              size=lg：与模型菜单同放大档（2026-11-16 定调，菜单统一大气形态）；
+              原语已是统一放大档（2026-12-04，所有菜单同一行距）；
               w-auto 覆写原语 w-(--anchor-width)（锚点是图标钮，不覆写则菜单
               钉在 min-w-32 地板压窄） */}
-          <DropdownMenuContent side="right" align="end" sideOffset={4} size="lg" className="w-auto min-w-36">
+          <DropdownMenuContent side="right" align="end" sideOffset={4} className="w-auto min-w-36">
             <DropdownMenuItem onClick={() => setView('settings')}>
               <IconSettings className="size-[17px]" />
               设置

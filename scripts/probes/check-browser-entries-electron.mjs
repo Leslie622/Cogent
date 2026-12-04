@@ -60,7 +60,7 @@ async function driver(config) {
       } else {
         const ready = page.includes('menu-separators') ? 'window.menuSeparatorHarness' : page.includes('capabilities') ? 'window.capabilityHarness' : page.includes('interface-skins') ? 'window.interfaceSkinHarness' : page.includes('sidebar-animation') ? 'window.sidebarPixelHarness' : page.includes('dialog-backdrop') ? 'window.dialogBackdropHarness' : page.includes('console') ? 'window.verifyConsoleReading' : 'document.querySelector("#root")?.childElementCount'
         await wait(win, 'Boolean(' + ready + ')')
-        if (page.includes('menu-separators')) await win.webContents.executeJavaScript('window.menuSeparatorHarness.show("default",14,false,0)')
+        if (page.includes('menu-separators')) await win.webContents.executeJavaScript('window.menuSeparatorHarness.show(14,false,0)')
         if (page.includes('capabilities')) await win.webContents.executeJavaScript('window.capabilityHarness.show("plugins",false,false)')
         row.check = { passed: true, scope: '模块及验收接口可加载' }
       }

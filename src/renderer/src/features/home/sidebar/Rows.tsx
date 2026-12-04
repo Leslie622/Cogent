@@ -182,8 +182,8 @@ export const ChatRow = memo(function ChatRow({
           </div>
         )}
       </ContextMenuTrigger>
-      {/* 置顶/归档与 hover 钮同权，重命名由菜单打开弹窗；size=lg 与其他菜单统一。 */}
-      <ContextMenuContent size="lg">
+      {/* 置顶/归档与 hover 钮同权，重命名由菜单打开弹窗；行距随原语统一放大档。 */}
+      <ContextMenuContent>
         <ContextMenuItem onClick={() => onRename(chat.id)}>
           <IconPencil className="size-[17px]" />
           重命名
@@ -318,11 +318,11 @@ export const ProjectRow = memo(function ProjectRow({
                   <IconDots className="size-4" />
                 </DropdownMenuTrigger>
               </Hint>
-              {/* size=lg：内容型菜单放大档（2026-11-16，与模型菜单/设置菜单统一）。
+              {/* 原语已是统一放大档（2026-12-04，与模型菜单/设置菜单同一行距）。
                   w-auto 覆写原语 w-(--anchor-width)（锚点是 16px 小圆钮，不覆写
                   则菜单钉在 min-w-32 地板、长项折行）；min-w-36 与右键菜单地板
                   对齐 —— 双入口同项同宽 */}
-              <DropdownMenuContent align="start" sideOffset={2} size="lg" className="w-auto min-w-36">
+              <DropdownMenuContent align="start" sideOffset={2} className="w-auto min-w-36">
                 {actions.map(({ key, icon, label, onClick }) => (
                   <DropdownMenuItem key={key} onClick={onClick}>
                     {icon}
@@ -344,8 +344,8 @@ export const ProjectRow = memo(function ProjectRow({
           </div>
         </ContextMenuTrigger>
         {/* 右键菜单：与「更多」dropdown 同一组动作（actions 数据源），双入口同权；
-            size=lg 与 dropdown 入口同形态（放大档） */}
-        <ContextMenuContent size="lg">
+            行距随原语统一放大档 */}
+        <ContextMenuContent>
           {actions.map(({ key, icon, label, onClick }) => (
             <ContextMenuItem key={key} onClick={onClick}>
               {icon}

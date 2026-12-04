@@ -49,14 +49,14 @@ app.whenReady().then(async()=>{
      return {origin,extent,ink};
    });
  }
- for(const size of ['default','lg']) for(const font of [11,14,16]) for(const dark of [false,true]) for(const offset of [0,0.4,0.8]) {
-   const lines=await win.webContents.executeJavaScript('window.menuSeparatorHarness.show('+JSON.stringify(size)+','+font+','+dark+','+offset+')');
+ for(const font of [11,14,16]) for(const dark of [false,true]) for(const offset of [0,0.4,0.8]) {
+   const lines=await win.webContents.executeJavaScript('window.menuSeparatorHarness.show('+font+','+dark+','+offset+')');
    if(lines.length!==2) throw new Error('菜单分隔线数量错误：'+lines.length);
    const screenshot=await win.webContents.capturePage();
    const samples=sampleLines(screenshot,lines);
    const passed=JSON.stringify(samples[0].ink.map(row=>row.rgb))===JSON.stringify(samples[1].ink.map(row=>row.rgb)) && samples[0].ink.length===Math.floor(dpr);
-   rows.push({size,font,dark,offset,passed,samples});
-   if(output && size==='lg' && font===14 && !dark && offset===0) writeFileSync(join(output,'menu-'+dpr+'.png'),screenshot.toPNG());
+   rows.push({font,dark,offset,passed,samples});
+   if(output && font===14 && !dark && offset===0) writeFileSync(join(output,'menu-'+dpr+'.png'),screenshot.toPNG());
  }
  for(const kind of ['horizontal','vertical','button-group-horizontal','button-group-vertical']) for(const font of [11,14,16]) for(const dark of [false,true]) for(const offset of [0,0.4,0.8]) {
    const lines=await win.webContents.executeJavaScript('window.menuSeparatorHarness.showSeparators('+JSON.stringify(kind)+','+font+','+dark+','+offset+')');
@@ -69,7 +69,7 @@ app.whenReady().then(async()=>{
  }
  const failures=rows.filter(row=>!row.passed);
  console.log(JSON.stringify({electron:process.versions.electron,chromium:process.versions.chrome,dpr,cases:rows.length,passed:failures.length===0,
-   failures:failures.map(({size,kind,font,dark,offset,samples})=>({size,kind,font,dark,offset,lines:samples.map(line=>line.ink.map(row=>row.rgb))}))},null,2));
+   failures:failures.map(({kind,font,dark,offset,samples})=>({kind,font,dark,offset,lines:samples.map(line=>line.ink.map(row=>row.rgb))}))},null,2));
  clearTimeout(timeout);
  app.exit(failures.length===0?0:1);
 }).catch(error=>{console.error(error);app.exit(1)});

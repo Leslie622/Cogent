@@ -86,9 +86,8 @@ export function ModelMenu() {
         <IconChevronDown className="composer-chevron size-3.5" />
       </DropdownMenuTrigger>
       {/* w-auto 覆写原语的 w-(--anchor-width)（锚点是小圆钮，菜单会被压窄裁行）；
-          size=lg：内容型菜单放大档（原语本体，2026-11-16 —— 曾在调用点逐项
-          补 py-1.5/my-0.5 打补丁，lg 档落地后撤除） */}
-      <DropdownMenuContent align="end" size="lg" className="w-auto min-w-64 max-w-96">
+          行距与子菜单由原语统一放大档提供（2026-12-04 起为所有菜单的默认形态） */}
+      <DropdownMenuContent align="end" className="w-auto min-w-64 max-w-96">
         <DropdownMenuGroup>
           <ModelMenuPanel />
         </DropdownMenuGroup>

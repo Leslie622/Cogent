@@ -1,21 +1,18 @@
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
-import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 import { MENU_SLIDE_ROOT_PROPS, MenuSlideRows, useMenuSlideEnabled } from '@/components/ui/menu-slide'
 
 /**
- * 菜单尺寸档（2026-11-16 加 lg，与 dropdown-menu 同款手法）：Content 下发
- * ContextMenuSizeContext，行/标签/分割线按 context 拼字面类 —— 不用 data-*
- * 祖先变体（[[data-size=lg]_&]: 形态经 vite 管线提取实际不生成，见
- * UI布局.md 坑 3）。size 不传 = 继承外层（context 沿 React 树传播、portal
- * 不断 —— 子菜单自动跟随主面板）。
+ * 菜单统一为标准放大档（2026-11-16 曾作为可选 lg，2026-12-04 用户定调所有
+ * 下拉/右键菜单都改用该档，紧凑档不再提供）：面板 rounded-xl + p-1.5，行
+ * px-2 / py-1.5 / gap-2，标签与分割线同步放宽。尺寸直接写字面类，不走
+ * data-* 祖先变体（经 vite 管线提取不生成）。
  *
  * 滑动胶囊（2026-11-28）：与 dropdown-menu 同款，由外观偏好「开启滑动动画」全局决定
  * （menu-slide.tsx）；ContextMenuRoot 内部就是 Menu.Root，resetOnPointerLeave 原样透传。
  */
-const ContextMenuSizeContext = React.createContext<"default" | "lg">("default")
 /** 「开启滑动动画」是否生效；Content 与各行按它决定包不包胶囊、打不打行标记 */
 const ContextMenuSlideContext = React.createContext(false)
 
@@ -53,57 +50,36 @@ function ContextMenuContent({
   alignOffset = 4,
   side = "right",
   sideOffset = 0,
-  size,
   children,
   ...props
 }: ContextMenuPrimitive.Popup.Props &
   Pick<
     ContextMenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
-  > &
-  VariantProps<typeof contextMenuContentVariants>) {
-  const inherited = React.useContext(ContextMenuSizeContext)
-  const resolved = size ?? inherited
+  >) {
   const slide = React.useContext(ContextMenuSlideContext)
   return (
-    <ContextMenuSizeContext.Provider value={resolved}>
-      <ContextMenuPrimitive.Portal>
-        <ContextMenuPrimitive.Positioner
-          className="isolate z-50 outline-none"
-          align={align}
-          alignOffset={alignOffset}
-          side={side}
-          sideOffset={sideOffset}
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Positioner
+        className="isolate z-50 outline-none"
+        align={align}
+        alignOffset={alignOffset}
+        side={side}
+        sideOffset={sideOffset}
+      >
+        <ContextMenuPrimitive.Popup
+          data-slot="context-menu-content"
+          className={cn("scroll-fade-y scroll-fade-edges", contextMenuContentClass, className)}
+          {...props}
         >
-          <ContextMenuPrimitive.Popup
-                        data-slot="context-menu-content"
-            className={cn("scroll-fade-y scroll-fade-edges", contextMenuContentVariants({ size: resolved }), className)}
-            {...props}
-          >
-            {slide ? <MenuSlideRows>{children}</MenuSlideRows> : children}
-          </ContextMenuPrimitive.Popup>
-        </ContextMenuPrimitive.Positioner>
-      </ContextMenuPrimitive.Portal>
-    </ContextMenuSizeContext.Provider>
+          {slide ? <MenuSlideRows>{children}</MenuSlideRows> : children}
+        </ContextMenuPrimitive.Popup>
+      </ContextMenuPrimitive.Positioner>
+    </ContextMenuPrimitive.Portal>
   )
 }
 
-const contextMenuContentVariants = cva(
-  "popover-glass z-50 max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-  {
-    variants: {
-      size: {
-        // lg = 放大档（同 dropdown-menu lg）：面板 rounded-xl + p-1.5，行/标签/
-        // 分割线的 lg 形态在各自原语按 context 拼字面类
-        default: "",
-        lg: "rounded-xl p-1.5",
-      },
-    },
-    defaultVariants: {
-      size: "default",
-    },
-  }
-)
+const contextMenuContentClass = "popover-glass z-50 max-h-(--available-height) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
 
 function ContextMenuGroup({ ...props }: ContextMenuPrimitive.Group.Props) {
   return (
@@ -118,14 +94,12 @@ function ContextMenuLabel({
 }: ContextMenuPrimitive.GroupLabel.Props & {
   inset?: boolean
 }) {
-  const size = React.useContext(ContextMenuSizeContext)
   return (
     <ContextMenuPrimitive.GroupLabel
       data-slot="context-menu-label"
       data-inset={inset}
       className={cn(
-        "px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7",
-        size === "lg" && "px-2 py-1.5",
+        "px-2 py-1.5 text-xs font-medium text-muted-foreground data-inset:pl-7",
         className
       )}
       {...props}
@@ -142,7 +116,6 @@ function ContextMenuItem({
   inset?: boolean
   variant?: "default" | "destructive"
 }) {
-  const size = React.useContext(ContextMenuSizeContext)
   const slide = React.useContext(ContextMenuSlideContext)
   return (
     <ContextMenuPrimitive.Item
@@ -151,8 +124,7 @@ function ContextMenuItem({
       data-variant={variant}
       data-hover-slide={slide ? "" : undefined}
       className={cn(
-        "group/context-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 focus:*:[svg]:text-accent-foreground data-[variant=destructive]:*:[svg]:text-destructive",
-        size === "lg" && "gap-2 rounded-lg px-2 py-1.5",
+        "group/context-menu-item relative flex cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 focus:*:[svg]:text-accent-foreground data-[variant=destructive]:*:[svg]:text-destructive",
         className
       )}
       {...props}
@@ -174,7 +146,6 @@ function ContextMenuSubTrigger({
 }: ContextMenuPrimitive.SubmenuTrigger.Props & {
   inset?: boolean
 }) {
-  const size = React.useContext(ContextMenuSizeContext)
   const slide = React.useContext(ContextMenuSlideContext)
   return (
     <ContextMenuPrimitive.SubmenuTrigger
@@ -182,8 +153,7 @@ function ContextMenuSubTrigger({
       data-inset={inset}
       data-hover-slide={slide ? "" : undefined}
       className={cn(
-        "flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        size === "lg" && "gap-2 rounded-lg px-2 py-1.5",
+        "flex cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -223,7 +193,7 @@ function ContextMenuCheckboxItem({
       data-inset={inset}
       data-hover-slide={slide ? "" : undefined}
       className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center gap-2 rounded-lg py-1.5 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       checked={checked}
@@ -265,7 +235,7 @@ function ContextMenuRadioItem({
       data-inset={inset}
       data-hover-slide={slide ? "" : undefined}
       className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center gap-2 rounded-lg py-1.5 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -284,11 +254,10 @@ function ContextMenuSeparator({
   className,
   ...props
 }: ContextMenuPrimitive.Separator.Props) {
-  const size = React.useContext(ContextMenuSizeContext)
   return (
     <ContextMenuPrimitive.Separator
       data-slot="context-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-border", size === "lg" && "my-1.5", className)}
+      className={cn("-mx-1 my-1.5 h-px bg-border", className)}
       {...props}
     />
   )
