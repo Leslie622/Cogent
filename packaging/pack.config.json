@@ -52,7 +52,7 @@
       "deb": {
         "section": "devel",
         "category": "Development",
-        "maintainer": "Cogent <noreply@cogent.invalid>",
+        "maintainer": "Cogent <Leslie622@users.noreply.github.com>",
         "depends": [
           "libgtk-3-0",
           "libnotify4",
