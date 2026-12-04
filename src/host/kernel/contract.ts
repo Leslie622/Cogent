@@ -17,7 +17,7 @@
  * - 参照 dsh 教训：不做 waterfall 全量合同、不做 replay 确定性承诺 ——
  *   窄到够用，防复杂度黑洞（150+ 包爆炸是反面教材）；
  * - 唯一实现 = kernel/pi-session-factory.ts 装配的 pi AgentSession；
- *   runtime/session.ts 的 SessionManager 是消费本合同的会话域服务。
+ *   runtime/session/manager.ts 的 SessionManager 是消费本合同的会话域服务。
  */
 import type { ChatMessage, DirectoryRef, McpPromptRef, McpResourceRef, PermissionMode, ProtocolEvents, SessionSummary, SubmittedSkillRef } from '../../protocol'
 

@@ -67,3 +67,14 @@ describe('OfficeRuntimeOwner', () => {
     expect(() => process.kill(pid, 0)).toThrow()
   })
 })
+
+it('完整性降级后拒绝所有办公作业并返回明确错误码，不占用队列', async () => {
+  const owner = fixture()
+  owner.markIntegrityDegraded('随包工具链完整性校验失败：python/Lib/encodings/ascii.py')
+  let failure: { code: string; message: string } | undefined
+  try { await owner.capabilities() } catch (error) { failure = error as { code: string; message: string } }
+  expect(failure).toMatchObject({ code: 'OFFICE_UNAVAILABLE' })
+  expect(failure?.message).toContain('已降级')
+  await expect(owner.convert(owner.input(1), 'txt')).rejects.toMatchObject({ code: 'OFFICE_UNAVAILABLE' })
+  expect(owner.status()).toMatchObject({ busy: 0, queued: 0 })
+})
