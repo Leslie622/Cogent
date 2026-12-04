@@ -16,5 +16,9 @@ export function imagePreviewGeometry(natural: ImagePreviewSize, viewport: ImageP
   // Fit可以小于10%或将小SVG放大；显式缩放仍能在适配倍率附近继续操作。
   const minScale = Math.min(0.1, fit / 2), maxScale = Math.max(4, fit * 3)
   const scale = zoom === null ? fit : Math.min(maxScale, Math.max(minScale, zoom))
-  return { scale, fit, minScale, maxScale, width: logicalWidth * scale, height: logicalHeight * scale }
+  return {
+    svg, density, scale, fit, minScale, maxScale,
+    logicalWidth, logicalHeight,
+    width: logicalWidth * scale, height: logicalHeight * scale
+  }
 }

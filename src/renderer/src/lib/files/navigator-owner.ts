@@ -230,11 +230,16 @@ export class FileNavigatorOwner {
       }
     }
     const control = controlId(id)
+    const more = (): Extract<NavigatorItem, { type: 'control' }> => ({ id: control, type: 'control', directoryId: id, action: 'more', label: `加载更多（已加载 ${page.entries.length} 项）` })
     let item: Extract<NavigatorItem, { type: 'control' }> | null = null
-    if (page.status === 'loading') item = { id: control, type: 'control', directoryId: id, action: 'none', label: '正在加载…' }
+    if (page.status === 'loading') {
+      // 读取中不在目录下方合成「正在加载」行，spinner 挂在目录行右侧（FileTree）；
+      // 仅翻页途中保留「加载更多」行，稳住键盘焦点与新条目的追加落点。
+      if (page.nextCursor !== undefined && page.entries.length > 0) item = more()
+    }
     else if (page.dirty) item = { id: control, type: 'control', directoryId: id, action: 'retry', label: '目录已变化，重新加载' }
     else if (page.error !== null) item = { id: control, type: 'control', directoryId: id, action: 'retry', label: `读取失败，重试：${page.error}` }
-    else if (page.nextCursor !== undefined) item = { id: control, type: 'control', directoryId: id, action: 'more', label: `加载更多（已加载 ${page.entries.length} 项）` }
+    else if (page.nextCursor !== undefined) item = more()
     else if (page.truncated) item = { id: control, type: 'control', directoryId: id, action: 'none', label: page.warning ?? '目录超出读取预算，显示的条目不完整' }
     else if (page.complete && page.entries.length === 0) item = { id: control, type: 'control', directoryId: id, action: 'none', label: '空目录' }
     if (item !== null) nodes.set(control, item)

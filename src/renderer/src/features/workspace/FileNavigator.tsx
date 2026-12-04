@@ -1,23 +1,29 @@
 import { onEngineEvent } from '@/lib/engine-events'
 /** 文件工作面的导航；数据所有者跨标签保留，视图只承担树与搜索结果的虚拟化。 */
-import { useEffect, useMemo, useRef, useSyncExternalStore, type HTMLAttributes, type RefAttributes } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type HTMLAttributes, type RefAttributes } from 'react'
 import { useTree } from '@headless-tree/react'
 import {
   buildProxiedInstance, hotkeysCoreFeature, propMemoizationFeature, syncDataLoaderFeature,
   type ItemInstance, type TreeInstance
 } from '@headless-tree/core'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderX, LoaderCircle, RefreshCw, Search, Square, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, Ellipsis, Folder, FolderOpen, FolderX, LoaderCircle, RefreshCw, Search, Square, X } from 'lucide-react'
 import type { FileViewContext, FileViewEntry } from '@shared/file-views'
+import { formatFileSystemError } from '@shared/file-errors'
+import { toast } from 'sonner'
+import { showErrorToast } from '@/components/ui/sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
+import { Spinner } from '@/components/ui/spinner'
 import { Hint } from '@/components/Hint'
 import { FileIcon } from '@/components/FileIcon'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useProjectStore } from '@/stores/project'
+import { acquireFile, releaseFile } from '../../lib/files/client'
 import {
   activateFileNavigatorOwner, getFileNavigatorOwner, NAVIGATOR_ROOT, sameNavigatorPath,
   type FileNavigatorOwner, type NavigatorItem, type NavigatorSnapshot
@@ -65,7 +71,7 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
       return
     }
     if (item.type === 'entry' && item.entry.blockedReason !== undefined) {
-      owner.showNotice(item.entry.blockedReason)
+      toast.warning(item.entry.blockedReason)
       return
     }
     if (!itemFolder(item)) onOpen(snapshot.context!.contextId, itemPath(item)!)
@@ -91,6 +97,23 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
     tree.scheduleRebuildTree()
     return tree.getItems()
   }, [tree, snapshot.nodes, snapshot.directories, snapshot.roots, snapshot.expandedItems])
+  // 同一条已渲染链上祖先与后代同时读取时，spinner 只落在最深一层：后代可见即表示当前等待的是它的子树，祖先不重复提示。
+  const loadingAncestors = useMemo(() => {
+    const hidden = new Set<string>()
+    let loading = 0
+    for (const directory of snapshot.directories.values()) if (directory.status === 'loading' && ++loading > 1) break
+    if (loading < 2) return hidden
+    const chain: { id: string; level: number }[] = []
+    for (const item of items) {
+      const data = item.getItemData()
+      if (!itemFolder(data) || snapshot.directories.get(data.id)?.status !== 'loading') continue
+      const level = item.getItemMeta().level
+      while (chain.length > 0 && chain[chain.length - 1].level >= level) chain.pop()
+      if (chain.length > 0) hidden.add(chain[chain.length - 1].id)
+      chain.push({ id: data.id, level })
+    }
+    return hidden
+  }, [items, snapshot.directories])
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => viewport.current,
@@ -147,14 +170,14 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
                 'absolute inset-x-0 flex h-8 min-w-0 cursor-default items-center gap-1.5 rounded-md pr-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[focused=true]:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground',
                 data.type === 'control' && 'text-muted-foreground'
               )}
-              style={{ transform: `translateY(${row.start}px)`, paddingLeft: `${8 + item.getItemMeta().level * 14}px` }}
+              style={{ transform: `translateY(${row.start}px)`, paddingLeft: `${8 + item.getItemMeta().level * 8}px` }}
             >
               {folder ? item.isExpanded() ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
-              {data.type === 'control'
-                ? snapshot.directories.get(data.directoryId)!.status === 'loading' && <LoaderCircle className="size-4 shrink-0 animate-spin" />
-                : folder ? <Folder className="size-4 shrink-0" /> : <FileIcon path={itemPath(data)!} />}
+              {data.type === 'control' ? null : folder ? <Folder className="size-4 shrink-0" /> : <FileIcon path={itemPath(data)!} />}
               <span className="min-w-0 truncate">{itemLabel(data)}</span>
               {data.type === 'entry' && data.entry.symlink && <span aria-label="符号链接" className="shrink-0 text-xs text-muted-foreground">↗</span>}
+              {/* 子目录读取中：spinner 靠父行最右侧，不在下方合成「正在加载」行；祖先与后代同时读取时只提示最深一层 */}
+              {folder && snapshot.directories.get(data.id)?.status === 'loading' && !loadingAncestors.has(data.id) && <Spinner aria-label="正在加载" className="ml-auto shrink-0 text-muted-foreground" />}
             </div></Hint>
           )
         })}
@@ -177,7 +200,7 @@ function SearchResults({ owner, snapshot, onOpen }: {
     estimateSize: () => 52, overscan: 6, initialRect: { width: 280, height: 400 }
   })
   const openEntry = (entry: FileViewEntry): void => {
-    if (entry.blockedReason !== undefined) owner.showNotice(entry.blockedReason)
+    if (entry.blockedReason !== undefined) toast.warning(entry.blockedReason)
     else if (entry.kind === 'file') onOpen(snapshot.context!.contextId, entry.path)
   }
   return (
@@ -214,6 +237,46 @@ function SearchResults({ owner, snapshot, onOpen }: {
   )
 }
 
+/** 树头根目录菜单：打开走显式 lease + fileViews.action（目录由 main 走 shell.openPath），
+    复制路径只在 renderer 写剪贴板。图标用中性前景色，不消费皮肤主色。 */
+function RootMenu({ contextId, root }: {
+  contextId: string
+  root: Extract<NavigatorItem, { type: 'root' }>
+}) {
+  const [opening, setOpening] = useState(false)
+  const reveal = async (): Promise<void> => {
+    setOpening(true)
+    try {
+      const lease = await acquireFile({ contextId, refs: [] }, root.root.path, crypto.randomUUID())
+      try { await window.cogent.fileViewsRequest('fileViews.action', { leaseId: lease.leaseId, action: 'reveal' }) }
+      finally { await releaseFile(lease.leaseId) }
+    } catch (error) {
+      showErrorToast(formatFileSystemError(error, 'directory'), '打开目录失败')
+    } finally {
+      setOpening(false)
+    }
+  }
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(root.root.path)
+      toast.success('已复制路径')
+    } catch (error) {
+      showErrorToast(formatFileSystemError(error, 'path'), '复制路径失败')
+    }
+  }
+  return (
+    <DropdownMenu>
+      <Hint tip="更多文件操作">
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="更多文件操作" disabled={opening}><Ellipsis /></Button>} />
+      </Hint>
+      <DropdownMenuContent align="end" className="w-48 max-w-[calc(100vw-1rem)] whitespace-nowrap">
+        <DropdownMenuItem disabled={opening} onClick={() => void reveal()}><FolderOpen />在资源管理器中打开</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void copy()}><Copy />复制路径</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active = true, title, selectedPath, onOpen, onContextChange }: FileNavigatorProps) {
   const rootsKey = useProjectStore(state => JSON.stringify(state.projects.find(project => project.id === projectId)?.cwds))
   const owner = useMemo(() => getFileNavigatorOwner({ scopeId, projectId, sessionId, grantIds }), [scopeId, projectId, sessionId, grantIds, rootsKey])
@@ -237,7 +300,8 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
     if (event.method === 'fileViews.directoryChanged') owner.directoryChanged(event.params, active)
   }), [owner, active])
   const navigationRoots = snapshot.roots.map(id => snapshot.nodes.get(id)!).filter((item): item is Extract<NavigatorItem, { type: 'root' }> => item.type === 'root')
-  const rootLabel = title?.trim() || (navigationRoots.length === 0 ? '文件' : navigationRoots[0].root.name)
+  const primaryRoot = navigationRoots.at(0)
+  const rootLabel = title?.trim() || (primaryRoot === undefined ? '文件' : primaryRoot.root.name)
   const rootHint = navigationRoots.map(item => item.root.path).join('\n') || rootLabel
   return (
     <section data-file-navigator="" className="flex h-full min-h-0 min-w-0 flex-col" aria-label="文件导航">
@@ -250,6 +314,7 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
       </div>
       <div className="flex items-center gap-1 px-2 pb-2">
         <div className="min-w-0 flex-1"><Hint tip={<span className="whitespace-pre-wrap break-all">{rootHint}</span>}><span className="inline-block max-w-full truncate align-middle text-xs text-muted-foreground" data-file-root-label>{rootLabel}</span></Hint></div>
+        {primaryRoot !== undefined && snapshot.context !== null && <RootMenu contextId={snapshot.context.contextId} root={primaryRoot} />}
         {snapshot.roots.length > 0 && <Hint tip="刷新文件"><Button variant="ghost" size="icon-xs" aria-label="刷新文件" disabled={snapshot.opening} onClick={() => void owner.refresh()}><RefreshCw /></Button></Hint>}
       </div>
       {snapshot.query.trim() !== '' && <label className="flex items-center gap-1.5 px-2 pb-2 text-xs"><Checkbox checked={snapshot.includeIgnored} onCheckedChange={owner.setIncludeIgnored} />包含忽略项</label>}

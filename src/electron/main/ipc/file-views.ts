@@ -13,9 +13,12 @@ import { requireFileWindow } from './files'
 import { readSettingsFile, writeSettingsFile } from './settings'
 import type { IpcDeps } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
+import { createFileOpenWithService } from '../file-open-with'
 
 export function registerFileViewsIpc(deps: IpcDeps): void {
   const grants = new FileViewGrants(storageRoot())
+  // 一次注册共享一份服务：非 Windows 的图标缓存随之复用，不跨窗口持久化。
+  const openWith = createFileOpenWithService()
   const registeredWindows = new Map<number, { epoch: number; closed: boolean; ready: Promise<void> }>()
   handleTrusted(FILE_VIEWS_CHANNEL, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
@@ -83,10 +86,24 @@ export function registerFileViewsIpc(deps: IpcDeps): void {
       const context = await active(deps.host.request('fileViews.registerContext', { windowId, windowEpoch, scopeId, roots: unique }))
       return { ...context, selectedPaths }
     }
+    if (method === 'fileViews.openWithApps') {
+      const leaseId = fileViewString(params, 'leaseId')
+      const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId }))
+      // 目录与被禁止的可执行类后缀不列应用；拒绝属于策略结果，不当成系统查询失败报错。
+      if (target.kind === 'directory') return { apps: [] }
+      try { assertSystemOpenAllowed(target.path, target.kind) } catch { return { apps: [] } }
+      return { apps: await active(openWith.query(target.path)) }
+    }
     if (method === 'fileViews.action') {
       const leaseId = fileViewString(params, 'leaseId'); const action = fileViewString(params, 'action')
-      if (!['open', 'reveal', 'save', 'editor'].includes(action)) throw new Error('文件动作不合法')
+      if (!['open', 'reveal', 'save', 'editor', 'openWith'].includes(action)) throw new Error('文件动作不合法')
       const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId, current: action === 'reveal' || action === 'editor' }))
+      if (action === 'openWith') {
+        const appId = fileViewString(params, 'appId')
+        assertSystemOpenAllowed(target.path, target.kind)
+        await active(openWith.open(appId, target.path))
+        return { canceled: false }
+      }
       if (action === 'reveal') { if (target.kind === 'directory') { const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error) } else shell.showItemInFolder(target.path); return { canceled: false } }
       if (action === 'open') { assertSystemOpenAllowed(target.path, target.kind); const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error); return { canceled: false } }
       if (action === 'save') {

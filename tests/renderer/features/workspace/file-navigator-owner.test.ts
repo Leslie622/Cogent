@@ -124,6 +124,36 @@ describe('文件导航数据所有者', () => {
     await vi.waitFor(() => expect(owner.getChildren('文档')).toEqual(['文档/子文件.md']))
   })
 
+  it('目录读取中不在下方合成「正在加载」行，仅翻页途中保留「加载更多」行稳住焦点', async () => {
+    const nested = deferred<FileViewDirectory>(), next = deferred<FileViewDirectory>()
+    let rootListings = 0
+    const { owner } = setup((method, params) => {
+      if (method === 'fileViews.openContext') return Promise.resolve(context())
+      if (method === 'fileViews.listDirectory') {
+        if (params.directoryId !== 'root') return nested.promise
+        return ++rootListings === 1 ? Promise.resolve(directory([entry('文档', 'directory')], 'page-2')) : next.promise
+      }
+      return Promise.resolve({ ok: true })
+    })
+    await owner.initialize()
+    owner.setExpandedItems(['root', '文档'])
+    expect(owner.getSnapshot().directories.get('文档')).toMatchObject({ status: 'loading' })
+    expect(owner.getChildren('文档')).toEqual([])
+    expect(owner.getItem('navigation-control:文档')).toBeUndefined()
+    owner.setFocusedItem('navigation-control:root')
+    const loading = owner.loadDirectory('root')
+    expect(owner.getSnapshot().directories.get('root')).toMatchObject({ status: 'loading' })
+    expect(owner.getChildren('root')).toEqual(['文档', 'navigation-control:root'])
+    expect(owner.getItem('navigation-control:root')).toMatchObject({ type: 'control', action: 'more' })
+    expect(owner.getSnapshot().focusedItem).toBe('navigation-control:root')
+    next.resolve(directory([entry('说明.md')]))
+    await loading
+    expect(owner.getChildren('root')).toEqual(['文档', '说明.md'])
+    expect(owner.getSnapshot().focusedItem).toBe('说明.md')
+    nested.resolve(directory([entry('文档/子文件.md')]))
+    await vi.waitFor(() => expect(owner.getChildren('文档')).toEqual(['文档/子文件.md']))
+  })
+
   it('刷新先取消旧请求，迟到旧列表不覆盖新列表', async () => {
     const old = deferred<FileViewDirectory>()
     let calls = 0

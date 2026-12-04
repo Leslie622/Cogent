@@ -56,6 +56,7 @@ beforeEach(() => {
   mocks.failures.clear(); mocks.mounts.clear(); mocks.cleanups.clear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
   vi.stubGlobal('cogent', {
     engineRequest: vi.fn(() => Promise.resolve({ plugins: [] })),

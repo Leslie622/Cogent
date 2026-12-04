@@ -1,5 +1,5 @@
 /** 真 Headless Tree/基础控件接线；虚拟几何只固定视口，真实滚动与焦点由 Electron 验。 */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileNavigator, releaseFileNavigatorScope } from '@/features/workspace/FileNavigator'
 import type { FileViewContext, FileViewDirectory, FileViewEntry } from '@shared/file-views'
@@ -122,6 +122,95 @@ describe('文件导航视图', () => {
     const target = await screen.findByRole('treeitem', { name: 'big.bin' })
     expect(target).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('treeitem', { name: 'assets' })).toHaveAttribute('aria-expanded', 'true')
+  })
+  it('子目录读取中在父行名称右侧显示 spinner，不在下方插入「正在加载」行', async () => {
+    const scopeId = 'render-directory-loading'
+    scopes.push(scopeId)
+    const assetsDir: FileViewEntry = { id: 'dir-assets', rootId: 'root', path: 'C:/项目/assets', relativePath: 'assets', name: 'assets', kind: 'directory', symlink: false }
+    const binFile: FileViewEntry = { id: 'file-big', rootId: 'root', path: 'C:/项目/assets/big.bin', relativePath: 'assets/big.bin', name: 'big.bin', kind: 'file', symlink: false }
+    let resolveAssets!: (value: FileViewDirectory) => void
+    const pending = new Promise<FileViewDirectory>((resolve) => { resolveAssets = resolve })
+    const request = vi.fn((method: string, params: { directoryId?: string }) => Promise.resolve(
+      method === 'fileViews.openContext'
+        ? context
+        : method === 'fileViews.listDirectory'
+          ? params.directoryId === 'dir-assets' ? pending : { entries: [assetsDir], generation: 1, complete: true, truncated: false }
+          : { ok: true }
+    ))
+    window.cogent = { fileViewsRequest: request, onEngineEvent: () => () => undefined } as unknown as typeof window.cogent
+    const view = render(<FileNavigator scopeId={scopeId} projectId="project" onOpen={vi.fn()} />)
+    await screen.findByRole('treeitem', { name: 'assets' })
+    expect(view.container.querySelector('[data-file-navigator] [role="status"]')).toBeNull()
+    fireEvent.click(screen.getByRole('treeitem', { name: 'assets' }))
+    const spinner = await within(screen.getByRole('treeitem', { name: 'assets' })).findByRole('status')
+    expect(spinner).toHaveAttribute('aria-label', '正在加载')
+    expect(spinner).toHaveClass('ml-auto')
+    expect(within(screen.getByRole('treeitem', { name: '项目' })).queryByRole('status')).toBeNull()
+    expect(screen.queryByText('正在加载…')).toBeNull()
+    expect(screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))).toEqual(['项目', 'assets'])
+    resolveAssets({ entries: [binFile], generation: 1, complete: true, truncated: false })
+    await screen.findByRole('treeitem', { name: 'big.bin' })
+    expect(within(screen.getByRole('treeitem', { name: 'assets' })).queryByRole('status')).toBeNull()
+  })
+  it('祖先与子目录同时读取时 spinner 只落在最深一层，深一层完成后才回到祖先', async () => {
+    const scopeId = 'render-chained-loading'
+    scopes.push(scopeId)
+    const assetsDir: FileViewEntry = { id: 'dir-assets', rootId: 'root', path: 'C:/项目/assets', relativePath: 'assets', name: 'assets', kind: 'directory', symlink: false }
+    const binFile: FileViewEntry = { id: 'file-big', rootId: 'root', path: 'C:/项目/assets/big.bin', relativePath: 'assets/big.bin', name: 'big.bin', kind: 'file', symlink: false }
+    const notesFile: FileViewEntry = { id: 'file-notes', rootId: 'root', path: 'C:/项目/说明.md', relativePath: '说明.md', name: '说明.md', kind: 'file', symlink: false }
+    let resolveAssets!: (value: FileViewDirectory) => void, resolveMore!: (value: FileViewDirectory) => void
+    const assets = new Promise<FileViewDirectory>((resolve) => { resolveAssets = resolve })
+    const more = new Promise<FileViewDirectory>((resolve) => { resolveMore = resolve })
+    const request = vi.fn((method: string, params: { directoryId?: string; cursor?: string }) => Promise.resolve(
+      method === 'fileViews.openContext'
+        ? context
+        : method === 'fileViews.listDirectory'
+          ? params.directoryId === 'dir-assets' ? assets
+            : params.cursor === undefined ? { entries: [assetsDir], generation: 1, complete: false, nextCursor: 'page-2', truncated: false }
+              : more
+          : { ok: true }
+    ))
+    window.cogent = { fileViewsRequest: request, onEngineEvent: () => () => undefined } as unknown as typeof window.cogent
+    render(<FileNavigator scopeId={scopeId} projectId="project" onOpen={vi.fn()} />)
+    await screen.findByRole('treeitem', { name: /加载更多/ })
+    fireEvent.click(screen.getByRole('treeitem', { name: 'assets' }))
+    await within(screen.getByRole('treeitem', { name: 'assets' })).findByRole('status')
+    fireEvent.click(screen.getByRole('treeitem', { name: /加载更多/ }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith('fileViews.listDirectory', expect.objectContaining({ directoryId: 'root', cursor: 'page-2' })))
+    expect(screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))).toEqual(['项目', 'assets', '加载更多（已加载 1 项）'])
+    expect(within(screen.getByRole('treeitem', { name: '项目' })).queryByRole('status')).toBeNull()
+    expect(within(screen.getByRole('treeitem', { name: 'assets' })).getByRole('status')).toBeInTheDocument()
+    resolveAssets({ entries: [binFile], generation: 1, complete: true, truncated: false })
+    await screen.findByRole('treeitem', { name: 'big.bin' })
+    expect(within(screen.getByRole('treeitem', { name: 'assets' })).queryByRole('status')).toBeNull()
+    expect(within(screen.getByRole('treeitem', { name: '项目' })).getByRole('status')).toBeInTheDocument()
+    resolveMore({ entries: [notesFile], generation: 1, complete: true, truncated: false })
+    await screen.findByRole('treeitem', { name: '说明.md' })
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  })
+  it('树头更多菜单复制根路径，并在打开目录时走显式 lease', async () => {
+    const scopeId = 'root-menu'
+    scopes.push(scopeId)
+    const request = vi.fn((method: string) => Promise.resolve(
+      method === 'fileViews.openContext' ? context
+        : method === 'fileViews.listDirectory' ? page
+          : method === 'fileViews.acquire' ? { leaseId: 'root-lease', canonicalKey: root.path, ownerId: 'project' }
+            : { ok: true }
+    ))
+    window.cogent = { fileViewsRequest: request, onEngineEvent: () => () => undefined } as unknown as typeof window.cogent
+    const write = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { configurable: true, value: { writeText: write } } }))
+    render(<FileNavigator scopeId={scopeId} projectId="project" onOpen={vi.fn()} />)
+    await screen.findByRole('tree', { name: '项目文件' })
+    expect(screen.getByRole('button', { name: '刷新文件' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '复制路径' }))
+    await waitFor(() => expect(write).toHaveBeenCalledWith('C:/项目'))
+    fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在资源管理器中打开' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith('fileViews.action', { leaseId: 'root-lease', action: 'reveal' }))
+    expect(request).toHaveBeenCalledWith('fileViews.acquire', { source: { kind: 'context', contextId: 'context', path: 'C:/项目', relativeTo: undefined }, operationId: expect.any(String) as string })
+    expect(request).toHaveBeenCalledWith('fileViews.release', { leaseId: 'root-lease' })
   })
 })
 

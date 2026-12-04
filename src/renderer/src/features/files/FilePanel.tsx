@@ -2,18 +2,22 @@ import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
-import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X } from 'lucide-react'
+import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Download, Copy, Eye, Code } from 'lucide-react'
+import { useFileApplications } from './open-with/use-file-applications'
+import { FileApplicationChoices } from './open-with/file-application-choices'
+import { relativePathWithin } from '@/lib/files/relative-path'
 import type { FileAction, FileKind } from '@shared/files'
 import { formatFileSystemError } from '@shared/file-errors'
+import { toast } from 'sonner'
+import { showErrorToast } from '@/components/ui/sonner'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
+import { Spinner } from '@/components/ui/spinner'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FileLinkContext } from './FileLink'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -23,6 +27,7 @@ import TextPreview from './TextPreview'
 import PdfPreview from './PdfPreview'
 import OfficePreview from './visual/OfficePreview'
 import DocumentMarkdown from './visual/DocumentMarkdown'
+import { hasViewMode, readViewMode, writeViewMode, type FileViewMode } from './view-mode'
 const ICONS = { text: FileText, markdown: FileText, image: Image, office: FileSpreadsheet, audio: Music, video: Video, directory: Folder, pdf: FileText, other: File } satisfies Record<FileKind, typeof File>
 
 function useFileScroll(tabId: string, active: boolean, renderedMarkdown = false) {
@@ -85,7 +90,12 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
   const workspaceScopeId = useWorkspaceStore((state) => Object.entries(state.scopes).find(([, scope]) => scope.tabs.some((tab) => tab.id === preview.tabId))?.[0])
   const openDocumentUrl = useCallback((url: string) => { useWorkspaceStore.getState().openBrowser(url, undefined, workspaceScopeId) }, [workspaceScopeId])
   const saveImage = useCallback(() => window.cogent.fileViewsRequest('fileViews.action', { leaseId: preview.leaseId!, action: 'save' }), [preview.leaseId])
-  const mode = saved?.markdownMode ?? (file.location === undefined ? 'render' : 'source')
+  const mode = readViewMode(saved?.markdownMode, file.location !== undefined)
+  // 未查看的另一页不抢首次解析/高亮；实际打开后保活，保留选区与滚动。
+  const [sourceVisited, setSourceVisited] = useState(mode === 'source')
+  const [renderVisited, setRenderVisited] = useState(mode === 'render')
+  if (mode === 'source' && !sourceVisited) setSourceVisited(true)
+  if (mode === 'render' && !renderVisited) setRenderVisited(true)
   const markdownScope = useMemo(() => {
     const { relativeTo: _relativeTo, parentSource: _parent, refs: _refs, ...origin } = preview.scope
     const parentSource = { scope: { ...origin, refs: [], workspaceScopeId }, target: file.path, outputTarget: preview.outputTarget }
@@ -96,11 +106,11 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
     if (/\.svg$/i.test(file.name)) return <SvgPreview text={preview.text} name={file.name} location={file.location} tabId={preview.tabId} active={active} onSave={saveImage} />
     const source = <TextPreview text={preview.text} name={file.name} location={file.location} tabId={preview.tabId} active={active && (file.kind !== 'markdown' || mode === 'source')} />
     if (file.kind !== 'markdown') return source
-    return <Tabs value={mode} onValueChange={(value: unknown) => { if (value === 'render' || value === 'source') useFilePreviewStore.getState().setView(preview.tabId, { markdownMode: value }) }} className="h-full min-h-0">
-      <TabsList className="mx-3 mt-2"><TabsTrigger value="render">预览</TabsTrigger><TabsTrigger value="source">源码</TabsTrigger></TabsList>
-      <TabsContent value="render" keepMounted {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3"><FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} /></FileLinkContext.Provider></TabsContent>
-      <TabsContent value="source" keepMounted className="min-h-0 flex-1">{source}</TabsContent>
-    </Tabs>
+    // 首次使用才挂载，看过的页隐藏不卸载；切换钮在工具行。
+    return <div className="flex h-full min-h-0 flex-col" data-markdown-mode={mode}>
+      <div hidden={mode !== 'render'} {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3 text-sm">{renderVisited && <FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} /></FileLinkContext.Provider>}</div>
+      <div hidden={mode !== 'source'} className="min-h-0 flex-1">{sourceVisited && source}</div>
+    </div>
   }
   if (preview.url !== null) {
     if (file.kind === 'image') return <ImagePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} onSave={saveImage} />
@@ -109,6 +119,20 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
     if (file.kind === 'office') return <OfficePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} onOpenUrl={openDocumentUrl} />
   }
   return <p className="p-4 text-sm text-muted-foreground">{file.kind === 'directory' ? '目录可在文件管理器中打开。' : '此类型没有内嵌预览，请使用系统打开。'}</p>
+}
+
+/** 渲染/源码切换：只给同时有渲染页与源码页的文件（Markdown/SVG）。
+ *  工具行单档图标形态（28px 轨道，同 TabsList 小一档），激活页用抬起的白底而不是文字加粗。 */
+function ViewModeToggle({ tabId, mode }: { tabId: string; mode: FileViewMode }) {
+  const button = (value: FileViewMode, label: string, icon: ReactNode): ReactNode => <Hint tip={label}>
+    <Button variant="ghost" size="icon-xs" aria-label={label} aria-pressed={mode === value}
+      className="text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-background [&_svg:not([class*='size-'])]:size-3.5"
+      onClick={() => writeViewMode(tabId, value)}>{icon}</Button>
+  </Hint>
+  return <div role="group" aria-label="查看模式" className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5">
+    {button('render', '预览', <Eye />)}
+    {button('source', '源码', <Code />)}
+  </div>
 }
 
 /** 组合文件工作面与独立查看器共用动作；导航不持有或改写文件租约。 */
@@ -122,24 +146,38 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   choosingFile?: boolean
 }) {
   const preview = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.byTab, tabId))
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [status, setStatus] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [infoOpen, setInfoOpen] = useState(false)
   // 「打开 + 文件操作」按钮组两钮之间的悬停滑动（同差异视图切换）
   const openSlide = useHoverSlide()
   const file = preview?.descriptor ?? null
   const canAct = file !== null && preview?.leaseId != null
+  // 标签激活时预取系统关联；菜单打开时直接复用，切换文件即作废旧结果。
+  const openWith = useFileApplications(active && preview?.leaseId != null ? preview.leaseId : null)
+  // 阅读模式存本标签的阅读槽，工具行与正文读同一份；没有源码页的文件不出现切换钮。
+  const savedMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.markdownMode)
+  const mode = readViewMode(savedMode, file?.location !== undefined)
+  const showMode = tabId !== null && file !== null && hasViewMode(file, preview?.text ?? null)
   const Icon = ICONS[file?.kind ?? 'other']
+  // 工具行动作的结果统一走全局 toast；阅读面只留文件自身的加载/解码状态。
   const action = async (action: FileAction): Promise<void> => {
-    setActionError(null); setStatus(null)
     try {
       await window.cogent.fileViewsRequest('fileViews.action', { leaseId: preview!.leaseId!, action, location: file!.location })
-    } catch (error) { setActionError(formatFileSystemError(error, 'file')) }
+    } catch (error) { showErrorToast(formatFileSystemError(error, 'file'), '文件操作失败') }
   }
+  const sourcePath = file?.delivery?.sourcePath ?? file?.path ?? ''
+  const relativeTarget = file !== null && preview?.scope.relativeTo !== undefined ? relativePathWithin(preview.scope.relativeTo, sourcePath) : null
   const copy = async (): Promise<void> => {
-    try { await navigator.clipboard.writeText(file!.delivery?.sourcePath ?? file!.path); setStatus('已复制路径') }
-    catch (error) { setActionError(formatFileSystemError(error, 'file')) }
+    try { await navigator.clipboard.writeText(sourcePath); toast.success('已复制路径') }
+    catch (error) { showErrorToast(formatFileSystemError(error, 'path'), '复制路径失败') }
+  }
+  const copyRelative = async (): Promise<void> => {
+    if (relativeTarget === null) return
+    try { await navigator.clipboard.writeText(relativeTarget); toast.success('已复制相对路径') }
+    catch (error) { showErrorToast(formatFileSystemError(error, 'path'), '复制相对路径失败') }
+  }
+  const openWithApp = async (appId: string): Promise<void> => {
+    try { await window.cogent.fileViewsRequest('fileViews.action', { leaseId: preview!.leaseId!, action: 'openWith', appId }) }
+    catch (error) { showErrorToast(formatFileSystemError(error, 'file'), '打开方式失败') }
   }
   const html = file !== null && /\.html?$/i.test(file.name)
   const openHtml = (): void => {
@@ -154,45 +192,32 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
       {leading}
       <div className="min-w-0 flex-1">{label ?? <span className="flex min-w-0 items-center gap-2 text-sm"><Icon className="size-4 shrink-0" /><Hint tip={<span className="break-all">{file?.path ?? preview?.rawTarget ?? '文件'}</span>}><span className="truncate">{file?.name ?? preview?.rawTarget ?? '文件'}</span></Hint></span>}</div>
       {html && <Hint tip="网页预览"><Button variant="ghost" size="icon-sm" aria-label="网页预览" onClick={openHtml}><Globe /></Button></Hint>}
+      {showMode && <ViewModeToggle tabId={tabId} mode={mode} />}
       {(tabId !== null || onChooseFile !== undefined) && <ButtonGroup ref={openSlide.containerRef} aria-label="文件打开操作" className={cn(openSlide.containerClassName, 'shrink-0')}>
         {openSlide.pill}
         {tabId === null
           ? <Hint tip="打开本地文件"><Button variant="outline" size="sm" data-hover-slide aria-label="打开文件" disabled={choosingFile} onClick={onChooseFile}>打开</Button></Hint>
           : <Hint tip="用系统应用打开"><Button variant="outline" size="sm" data-hover-slide aria-label="系统打开" disabled={file === null || preview?.leaseId == null} onClick={() => void action('open')}><ExternalLink />打开</Button></Hint>}
-        <DropdownMenu open={active && menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenu open={active && menuOpen} onOpenChange={(open) => { setMenuOpen(open); if (open) openWith.refresh() }}>
           <Hint tip="文件操作"><DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" data-hover-slide aria-label="文件操作" disabled={tabId !== null && onChooseFile === undefined && (file === null || preview?.leaseId == null)} />}><ChevronDown /></DropdownMenuTrigger></Hint>
-          <DropdownMenuContent align="end">
-            {onChooseFile !== undefined && <DropdownMenuItem disabled={choosingFile} onClick={onChooseFile}>打开本地文件…</DropdownMenuItem>}
-            {onChooseFile !== undefined && tabId !== null && <DropdownMenuSeparator />}
+          {/* 骨架、应用列表与失败空态共用面板宽度，异步结果不能撑开或缩窄菜单。
+              长应用名在行内省略，窄窗按浮层可用宽度收缩。 */}
+          <DropdownMenuContent align="end" className="w-64 min-w-0 max-w-(--available-width)">
+            {tabId === null && onChooseFile !== undefined && <DropdownMenuItem disabled={choosingFile} onClick={onChooseFile}><FolderOpen />打开本地文件…</DropdownMenuItem>}
             {tabId !== null && <>
-              <DropdownMenuItem disabled={preview?.loading} onClick={() => void useFilePreviewStore.getState().loadTab(tabId, true)}>重新加载</DropdownMenuItem>
-              <DropdownMenuItem disabled={file === null} onClick={() => setInfoOpen(true)}>文件信息</DropdownMenuItem>
-              <DropdownMenuItem disabled={file === null} onClick={() => void copy()}>复制原文件路径</DropdownMenuItem>
-              {file?.delivery !== undefined && <DropdownMenuItem onClick={() => void useFilePreviewStore.getState().open(preview!.scope, preview!.rawTarget, { ...file.delivery!.target, version: 'current' })}>预览当前原文件</DropdownMenuItem>}
-              <DropdownMenuItem disabled={!canAct} onClick={() => void action('reveal')}>{file?.delivery === undefined ? '在文件管理器中定位' : '在原目录定位'}</DropdownMenuItem>
-              <DropdownMenuItem disabled={!canAct} onClick={() => void action('open')}>系统打开</DropdownMenuItem>
-              <DropdownMenuItem disabled={!canAct || file.kind === 'directory'} onClick={() => void action('save')}>另存为</DropdownMenuItem>
-              <DropdownMenuItem disabled={!canAct} onClick={() => void action('editor')}>{file?.delivery === undefined ? '编辑器打开' : '编辑当前原文件'}</DropdownMenuItem>
+              {/* 与 zcode OpenSplitButton 的文件菜单一致：应用列表 → 定位/另存/复制。 */}
+              <FileApplicationChoices apps={openWith.apps} loading={openWith.loading} onSelect={(application) => void openWithApp(application.id)} />
+              {(openWith.apps.length > 0 || openWith.loading) && <DropdownMenuSeparator />}
+              <DropdownMenuItem disabled={!canAct} onClick={() => void action('reveal')}><FolderOpen />在资源管理器中打开</DropdownMenuItem>
+              <DropdownMenuItem disabled={!canAct || file.kind === 'directory'} onClick={() => void action('save')}><Download />另存为…</DropdownMenuItem>
+              <DropdownMenuItem disabled={file === null} onClick={() => void copy()}><Copy />复制绝对路径</DropdownMenuItem>
+              <DropdownMenuItem disabled={file === null || relativeTarget === null} onClick={() => void copyRelative()}><Copy />复制相对路径</DropdownMenuItem>
             </>}
-            <DropdownMenuItem onClick={() => { void window.cogent.configureFileEditor().catch((error: unknown) => setActionError(formatFileSystemError(error, 'file'))) }}>配置编辑器…</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </ButtonGroup>}
       {tabId !== null && showClose && <Hint tip="关闭文件预览"><Button variant="ghost" size="icon-sm" aria-label="关闭文件预览" onClick={() => useFilePreviewStore.getState().close(tabId)}><X /></Button></Hint>}
     </header>
-    {status !== null && <p role="status" className="px-3 text-xs">{status}</p>}
-    {actionError !== null && <p role="alert" className="break-words p-3 text-sm">{actionError}</p>}
-    <Dialog open={active && infoOpen && file !== null} onOpenChange={setInfoOpen}>
-      <DialogContent><DialogHeader><DialogTitle>文件信息</DialogTitle><DialogDescription>{file?.name}</DialogDescription></DialogHeader>
-      {file !== null && <div className="grid gap-2 text-sm">
-      <p className="break-all">{file.path}</p>
-      <p>{file.kind} · {file.size.toLocaleString()} 字节 · {file.delivery === undefined ? '当前文件' : '交付副本'}{preview!.encoding === null ? '' : ' · ' + preview!.encoding}</p>
-      {file.delivery !== undefined && <p>确认时间：{new Date(file.delivery.confirmedAt).toLocaleString()}；预览与另存使用已保存字节。</p>}
-      {file.source === 'current-workspace' && <p>{preview!.scope.contextId === undefined ? '使用当前工作区（此消息未保存历史来源）' : '本地文件 · 来自已授权目录'}</p>}
-      {file.locationWarning !== undefined && <p>{file.locationWarning}</p>}
-      </div>}
-      </DialogContent>
-    </Dialog>
   </>
 }
 
@@ -223,10 +248,18 @@ export function FilePanel({ tabId, active, showHeader = true }: { tabId: string;
         </EmptyContent>
       </Empty>
     )}
-    {preview.loading && <p role="status" className="p-3 text-sm">正在读取当前文件…</p>}
+    {/* 首读占满正文区：转圈与文案在剩余空间里正中对齐，不再贴顶留一条孤零零的文字。
+        已有正文时（重新加载/翻页）才退回行内状态条，避免挤掉正在阅读的内容。 */}
+    {preview.loading && !showContent && (
+      <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+        <Spinner aria-label="正在读取当前文件" className="size-5" />
+        正在读取当前文件…
+      </div>
+    )}
+    {preview.loading && showContent && <p role="status" className="p-3 text-sm">正在读取当前文件…</p>}
     {preview.evicted && !preview.loading && <div className="p-3 text-sm"><p>预览内容已回收，阅读位置仍保留。</p><Button variant="ghost" size="sm" onClick={() => void useFilePreviewStore.getState().loadTab(tabId)}>恢复预览</Button></div>}
-    {preview.error === null && <div className="min-h-0 flex-1 overflow-hidden">
-      {showContent && <FileContent key={preview.generation} preview={preview} active={active} />}
+    {preview.error === null && showContent && <div className="min-h-0 flex-1 overflow-hidden">
+      <FileContent key={preview.generation} preview={preview} active={active} />
     </div>}
   </aside>
 }

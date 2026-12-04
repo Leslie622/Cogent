@@ -1,6 +1,7 @@
 /** 数据块的标题、动作统一在一行；查看器仅承载正文，原文与复制共用留存字符串。 */
 import { useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
+import { toast } from 'sonner'
 import type { InspectEntryDetail } from '@/env.d'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -10,13 +11,12 @@ import InspectCodeViewer from '@/components/InspectCodeViewer'
 export function DetailBlock({ block, defaultOpen = true }: { block: InspectEntryDetail['blocks'][number]; defaultOpen?: boolean }) {
   const [raw, setRaw] = useState(false)
   const [wrap, setWrap] = useState(true)
-  const [copyState, setCopyState] = useState<string | null>(null)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(block.content)
-      setCopyState('已复制留存原文')
+      toast.success('已复制留存原文')
     } catch (error) {
-      setCopyState(`复制失败：${error instanceof Error ? error.message : String(error)}`)
+      toast.error('复制失败', { description: error instanceof Error ? error.message : String(error) })
     }
   }
   const title = block.name.split('（')[0]
@@ -35,7 +35,6 @@ export function DetailBlock({ block, defaultOpen = true }: { block: InspectEntry
           </DropdownMenuContent>
         </DropdownMenu>
       </div>}>
-        {copyState !== null && <p role="status" className="py-2 break-words">{copyState}</p>}
         {block.content.includes('…[已截断，原始 ') && <p className="py-2 text-warning">此块已在采集时截断；当前展示与复制仅包含留存部分。</p>}
         <div title={block.name} className="mt-2 overflow-hidden rounded-lg bg-muted/40">{body}</div>
       </DetailSection>

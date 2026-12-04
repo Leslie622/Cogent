@@ -6,6 +6,13 @@ import { copyImagePreview } from '@/features/files/visual/image-preview-clipboar
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 
+// 动作结果走 sonner toast（hoisted：vi.mock 工厂提升到 import 前）
+const { toastSuccess, toastError } = vi.hoisted(() => ({
+  toastSuccess: vi.fn<(message: string, options?: unknown) => string | number>(),
+  toastError: vi.fn<(message: string, options?: unknown) => string | number>()
+}))
+vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
+
 class PointerEventStub extends MouseEvent {
   readonly pointerId: number
   readonly pointerType: string
@@ -48,6 +55,7 @@ beforeEach(() => {
   vi.stubGlobal('PointerEvent', PointerEventStub)
   vi.stubGlobal('ClipboardItem', ClipboardItemStub)
   writeClipboard.mockReset().mockResolvedValue(undefined)
+  toastSuccess.mockClear(); toastError.mockClear()
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: writeClipboard } })
   Object.defineProperties(HTMLElement.prototype, {
     setPointerCapture: { configurable: true, value: function(this: HTMLElement, id: number) { let value = captured.get(this); if (value === undefined) { value = new Set(); captured.set(this, value) } value.add(id) } },
@@ -109,7 +117,9 @@ describe('图片与SVG的显示和交互', () => {
     const view = render(<CachedImage />)
     expect(screen.queryByText('正在解码图片…')).not.toBeInTheDocument()
     if (event === 'load') {
-      expect(view.container.querySelector('img')).toHaveStyle({ width: '568px', height: '284px' })
+      // 适配由 CSS 承接：位图只写自己的逻辑尺寸，容器缩放不经过 React。
+      expect(view.container.querySelector('img')).toHaveClass('h-auto', 'max-h-full', 'max-w-full', 'object-contain')
+      expect(screen.getByLabelText(/图片缩放倍率/)).toHaveTextContent('71%')
       expect(screen.getByLabelText('复制图片')).not.toBeDisabled()
     } else {
       expect(screen.getByRole('alert')).toHaveTextContent('图片解码失败')
@@ -121,19 +131,22 @@ describe('图片与SVG的显示和交互', () => {
     const element = loaded(view.container, 800, 400)
     expect(element).toHaveStyle({ width: '400px', height: '200px' })
     fireEvent.click(screen.getByLabelText('复制图片'))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('图片已复制'))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('图片已复制'))
     expect(drawSizes).toEqual([{ width: 800, height: 400 }])
     const item = writeClipboard.mock.calls[0][0][0]
     expect(item.types).toEqual(['image/png'])
     expect((await item.getType('image/png')).type).toBe('image/png')
   })
-  it('大图片适配、放大、拖动写入本tab滚动，隐藏不覆盖位置且重新激活恢复', () => {
+  it('大图片适配、放大、拖动写入本tab滚动，隐藏不覆盖位置且重新激活恢复', async () => {
     const onSave = vi.fn<() => Promise<{ canceled: boolean }>>(), view = render(<ImagePreview url="blob:large" name="large.png" tabId={tabId} active onSave={onSave} />)
     const element = loaded(view.container)
-    expect(element).toHaveStyle({ width: '568px', height: '284px' })
-    fireEvent.click(screen.getByLabelText('图片原始尺寸'))
+    expect(element.style.width).toBe('')
+    expect(screen.getByLabelText(/图片缩放倍率/)).toHaveTextContent('57%')
+    fireEvent.click(screen.getByRole('button', { name: /图片缩放倍率/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '100%' }))
     expect(element).toHaveStyle({ width: '1000px', height: '500px' })
     const viewport = view.container.querySelector<HTMLElement>('[data-image-preview-viewport]')!
+    viewport.scrollLeft = 0; viewport.scrollTop = 0; fireEvent.scroll(viewport)
     fireEvent.pointerDown(viewport, { button: 0, pointerId: 7, clientX: 200, clientY: 100 })
     fireEvent.pointerMove(viewport, { pointerId: 7, clientX: 110, clientY: 65 })
     fireEvent.pointerUp(viewport, { pointerId: 7, clientX: 110, clientY: 65 })
@@ -145,16 +158,19 @@ describe('图片与SVG的显示和交互', () => {
     view.rerender(<ImagePreview url="blob:large" name="large.png" tabId={tabId} active onSave={onSave} />)
     expect(viewport.scrollLeft).toBe(90); expect(viewport.scrollTop).toBe(35)
   })
-  it('滚轮以指针位置缩放并阻止页面跟滚，隐藏移除监听与捕获', () => {
+  it('滚轮以指针位置缩放并阻止页面跟滚，隐藏移除监听与捕获', async () => {
     const view = render(<ImagePreview url="blob:zoom" name="large.png" tabId={tabId} active onSave={vi.fn()} />)
     const element = loaded(view.container)
     const viewport = view.container.querySelector<HTMLElement>('[data-image-preview-viewport]')!
-    const original = element.getBoundingClientRect(), imageX = (100 - original.left) / 0.568
+    // 先进 100% 再滚轮：显式倍率下图像有确定像素尺寸，锚点断言才不受 CSS 适配影响。
+    fireEvent.click(screen.getByRole('button', { name: /图片缩放倍率/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '100%' }))
+    const original = element.getBoundingClientRect(), imageX = 100 - original.left
     const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 100, clientY: 150, deltaY: -100 })
     act(() => { viewport.dispatchEvent(wheel) })
     expect(wheel.defaultPrevented).toBe(true)
     const scale = useFilePreviewStore.getState().views[tabId].zoom!
-    expect(scale).toBeGreaterThan(0.568)
+    expect(scale).toBeGreaterThan(1)
     expect(element.getBoundingClientRect().left + imageX * scale).toBeCloseTo(100)
     fireEvent.pointerDown(viewport, { button: 0, pointerId: 8, clientX: 100, clientY: 100 })
     expect(viewport.hasPointerCapture(8)).toBe(true)
@@ -165,6 +181,20 @@ describe('图片与SVG的显示和交互', () => {
     expect(inactive.defaultPrevented).toBe(false)
     expect(useFilePreviewStore.getState().views[tabId].zoom).toBe(scale)
   })
+  it('倍率菜单提供适配与预设档；适配按扣掉底部浮动控件条后的视口高度计算', async () => {
+    const view = render(<ImagePreview url="blob:presets" name="tall.png" tabId={tabId} active onSave={vi.fn()} />)
+    // 600x400 视口减浮条默认高 36 与底距/间隙 24 → 可用高 340，1600 高适配到 308。
+    const element = loaded(view.container, 500, 1600)
+    // 600x400 视口减浮条 60 与页边 32 → 可用高 308，1600 高适配到 19%（像素尺寸交给 CSS）。
+    expect(element.style.height).toBe('')
+    expect(screen.getByLabelText(/图片缩放倍率/)).toHaveTextContent('19%')
+    fireEvent.click(screen.getByRole('button', { name: /图片缩放倍率/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '50%' }))
+    expect(useFilePreviewStore.getState().views[tabId]).toMatchObject({ zoom: 0.5 })
+    fireEvent.click(screen.getByRole('button', { name: /图片缩放倍率/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '适配窗口' }))
+    expect(useFilePreviewStore.getState().views[tabId]).toMatchObject({ zoom: null })
+  })
   it('SVG始终是隔离img，渲染滚动与源码阅读位置分别保存', () => {
     useFilePreviewStore.getState().setView(tabId, { zoom: 2, scrollTop: 111, scrollLeft: 222 })
     const view = render(<ImagePreview url="blob:svg" name="drawing.svg" tabId={tabId} active scrollMode="render" onSave={vi.fn()} />)
@@ -174,7 +204,7 @@ describe('图片与SVG的显示和交互', () => {
     expect(viewport.querySelector('img')).toHaveAttribute('src', 'blob:svg')
     viewport.scrollTop = 30; viewport.scrollLeft = 40; fireEvent.scroll(viewport)
     expect(useFilePreviewStore.getState().views[tabId]).toMatchObject({ scrollTop: 111, scrollLeft: 222, renderScrollTop: 30, renderScrollLeft: 40 })
-    fireEvent.click(screen.getByLabelText('适配图片'))
+    fireEvent.keyDown(viewport, { key: '0' })
     expect(useFilePreviewStore.getState().views[tabId]).toMatchObject({ zoom: null, scrollTop: 111, scrollLeft: 222, renderScrollTop: 0, renderScrollLeft: 0 })
   })
   it('重新测量视口适配尺寸，不重建图像；解码失败明确反馈', () => {
@@ -184,7 +214,9 @@ describe('图片与SVG的显示和交互', () => {
     viewportWidth = 320
     act(() => { for (const observer of ResizeObserverStub.instances) if (observer.targets.has(viewport)) observer.trigger() })
     expect(view.container.querySelector('img')).toBe(element)
-    expect(element).toHaveStyle({ width: '288px', height: '144px' })
+    // 视口变化只更新读数；图像尺寸仍由 CSS 承接，不写像素、也不重建元素。
+    expect(screen.getByLabelText(/图片缩放倍率/)).toHaveTextContent('29%')
+    expect(element.style.width).toBe('')
     fireEvent.error(element)
     expect(screen.getByRole('alert')).toHaveTextContent('图片解码失败')
     expect(screen.getByLabelText('复制图片')).toBeDisabled()
@@ -198,11 +230,11 @@ describe('图片原字节动作与异步边界', () => {
     loaded(view.container)
     fireEvent.click(screen.getByLabelText('下载原图'))
     await waitFor(() => expect(screen.getByLabelText('下载原图')).not.toBeDisabled())
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(toastSuccess).not.toHaveBeenCalled()
     fireEvent.click(screen.getByLabelText('下载原图'))
-    expect(await screen.findByRole('status')).toHaveTextContent('原图已另存')
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('原图已另存'))
     fireEvent.click(screen.getByLabelText('下载原图'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('保存目录只读')
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('下载原图失败', { description: '保存目录只读' }))
     expect(onSave).toHaveBeenCalledTimes(3)
   })
   it('同一动作不能重复提交，旧来源下载完成不覆盖新图像的状态', async () => {
@@ -214,7 +246,7 @@ describe('图片原字节动作与异步边界', () => {
     view.rerender(<ImagePreview url="blob:new" name="new.png" tabId={tabId} active onSave={vi.fn()} />)
     loaded(view.container)
     await act(async () => { pending.resolve({ canceled: false }); await pending.promise })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(toastSuccess).not.toHaveBeenCalled()
     expect(view.container.querySelector('img')).toHaveAttribute('src', 'blob:new')
   })
   it('图片复制权限失败可见；超过Zcode剪贴板像素预算时不建立Canvas', async () => {
@@ -222,7 +254,7 @@ describe('图片原字节动作与异步边界', () => {
     const view = render(<ImagePreview url="blob:copy" name="large.png" tabId={tabId} active onSave={vi.fn()} />)
     const element = loaded(view.container)
     fireEvent.click(screen.getByLabelText('复制图片'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('剪贴板权限被拒绝')
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('复制图片失败', { description: '剪贴板权限被拒绝' }))
     writeClipboard.mockClear(); drawSizes.length = 0
     Object.defineProperties(element, { naturalWidth: { configurable: true, value: 8001 }, naturalHeight: { configurable: true, value: 4000 } })
     await expect(copyImagePreview(element)).rejects.toThrow('3200万像素')
@@ -241,17 +273,38 @@ describe('图片原字节动作与异步边界', () => {
 })
 
 describe('图片控件行的悬停滑动装配', () => {
-  it('缩放四钮一组、「复制 / 下载」一组，倍率文字不是行', () => {
+  it('缩放三钮一组、「复制 / 下载」一组，倍率钮兼作适配与预设档菜单', () => {
     const { container } = render(<ImagePreview url="blob:slide" name="slide.png" tabId={tabId} active onSave={vi.fn()} />)
     const controls = screen.getByLabelText('图片控件')
-    expect(controls).toHaveClass('relative', 'isolate')
-    expect(controls.firstElementChild).toHaveClass('hover-slide-pill')
-    const own = [...controls.children].filter((el) => el.hasAttribute('data-hover-slide')).map((el) => el.getAttribute('aria-label'))
-    expect(own).toEqual(['缩小图片', '适配图片', '图片原始尺寸', '放大图片'])
+    const zoom = controls.firstElementChild as HTMLElement
+    expect(zoom).toHaveClass('relative', 'isolate')
+    expect(zoom.firstElementChild).toHaveClass('hover-slide-pill')
+    const own = [...zoom.children].filter((el) => el.hasAttribute('data-hover-slide')).map((el) => el.getAttribute('aria-label'))
+    expect(own).toEqual(['缩小图片', '图片缩放倍率', '放大图片'])
     const pair = screen.getByRole('button', { name: '复制图片' }).parentElement!
     expect(pair).toHaveClass('relative', 'isolate')
     expect(pair.firstElementChild).toHaveClass('hover-slide-pill')
     expect(pair.querySelectorAll('[data-hover-slide]')).toHaveLength(2)
     expect(container.querySelectorAll('.hover-slide-pill')).toHaveLength(2)
+  })
+  it('控件条浮在画布底部，不占阅读槽；单行不换行，窄宽度依次收掉 ± 与复制/下载', () => {
+    const { container } = render(<ImagePreview url="blob:float" name="float.png" tabId={tabId} active onSave={vi.fn()} />)
+    const controls = screen.getByLabelText('图片控件')
+    expect(controls).toHaveClass('absolute', 'inset-x-3', 'bottom-3', 'rounded-xl', 'shadow-lg', 'flex-nowrap')
+    expect(controls.parentElement).toHaveClass('relative', '@container')
+    // 降级靠容器查询换档，不换行：不测量条高，所以图像尺寸与条高互不回授。
+    expect(screen.getByLabelText('缩小图片')).toHaveClass('hidden', '@min-[15rem]:inline-flex')
+    expect(screen.getByLabelText('放大图片')).toHaveClass('hidden', '@min-[15rem]:inline-flex')
+    expect(screen.getByRole('button', { name: '复制图片' }).parentElement).toHaveClass('@min-[10rem]:flex')
+    // 画布隐藏滚动条：滚动条出现/消失不再改变可用宽度，适配尺寸不再跳。
+    expect(container.querySelector('[data-image-preview-viewport]')).toHaveClass('[scrollbar-width:none]')
+    // 画布是同一容器的 flex-1 子项：控件条不参与排版，只浮在上面。
+    expect(controls.parentElement!.querySelector('[data-image-preview-viewport]')).toBeInTheDocument()
+    expect(container.querySelector('[data-image-preview]')).toBe(controls.parentElement)
+  })
+  it('倍率读数定宽，缩放不推动右侧按钮', () => {
+    render(<ImagePreview url="blob:fixed" name="fixed.png" tabId={tabId} active onSave={vi.fn()} />)
+    const label = screen.getByRole('button', { name: /图片缩放倍率/ }).querySelector('span')!
+    expect(label).toHaveClass('min-w-12', 'text-center', 'tabular-nums')
   })
 })

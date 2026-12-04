@@ -14,6 +14,14 @@ import type { FileViewContext, FileViewDirectory, FileViewSource } from '@shared
 vi.mock('@/features/files/PdfPreview', () => ({ default: () => null }))
 
 const scopes = new Set<string>()
+class ResizeObserverStub {
+  static instances: ResizeObserverStub[] = []
+  readonly targets = new Set<Element>()
+  constructor(readonly callback: ResizeObserverCallback) { ResizeObserverStub.instances.push(this) }
+  observe = (target: Element) => { this.targets.add(target) }
+  unobserve = (target: Element) => { this.targets.delete(target) }
+  disconnect = () => { this.targets.clear() }
+}
 let rootName = '项目', rootPath = 'C:/项目', contextVersion = 1
 const entry = { id: 'tree-image', rootId: 'root', path: 'C:/项目/预览.png', relativePath: '预览.png', name: '预览.png', kind: 'file' as const, symlink: false }
 const request = vi.fn((method: string, params: { scopeId?: string; source?: FileViewSource; pick?: string }) => {
@@ -52,7 +60,10 @@ beforeEach(() => {
   useFilePreviewStore.getState().resetAll(); useWorkspaceStore.getState().reset()
   useProjectStore.setState({ projects: [] })
   request.mockClear(); rootName = '项目'; rootPath = 'C:/项目'; contextVersion = 1
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+  ResizeObserverStub.instances = []
+  // jsdom 无 matchMedia：useContentTheme 里 useIsDarkMode 订阅 prefers-color-scheme
+  vi.stubGlobal('matchMedia', vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(280)
 })
@@ -62,6 +73,19 @@ afterEach(async () => {
   await Promise.all([...scopes].map(releaseFileNavigatorScope)); scopes.clear()
   vi.restoreAllMocks(); vi.unstubAllGlobals()
 })
+
+/** 把组合层测到的宽度推给它的 ResizeObserver（只看观察了工作区主体那一个）。 */
+function resizePane(width: number): void {
+  const body = document.querySelector('[data-file-workspace-body]')
+  if (body === null) throw new Error('缺少工作区主体')
+  const contentRect = { x: 0, y: 0, width, height: 400, top: 0, left: 0, right: width, bottom: 400, toJSON: () => ({}) }
+  for (const instance of ResizeObserverStub.instances) {
+    if (!instance.targets.has(body)) continue
+    act(() => {
+      instance.callback([{ target: body, contentRect, borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], instance)
+    })
+  }
+}
 
 describe('文件工作面组合', () => {
   it('长路径首次打开、切换文件与重新激活时定位末尾文件名', () => {
@@ -200,6 +224,43 @@ describe('文件工作面组合', () => {
     expect(request.mock.calls.some(([method]) => method === 'fileViews.release')).toBe(false)
   })
 
+  it('窄宽度改单列：预览撑满、目录折叠，展开目录选文件后再回到预览，回宽屏并排还原', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+    const scope = 'draft:narrow'
+    useWorkspaceStore.getState().setScope(scope)
+    const id = seed(scope, '预览.png')
+    const view = render(<FileWorkspacePane {...props(scope, id)} />)
+    await screen.findByRole('tree', { name: '项目文件' })
+    const sidebar = view.container.querySelector<HTMLElement>('[data-file-workspace-sidebar]')!
+    const preview = view.container.querySelector<HTMLElement>('[data-file-workspace-preview]')!
+    expect(sidebar.style.width).toBe('224px')
+    expect(preview).not.toHaveAttribute('hidden')
+    expect(screen.getByRole('separator', { name: '调整文件树宽度' })).toBeInTheDocument()
+
+    // 383px 进单列：预览撑满、目录折叠，分隔条不再出现。
+    resizePane(383)
+    expect(preview).not.toHaveAttribute('hidden')
+    expect(sidebar).toHaveAttribute('hidden')
+    expect(sidebar.style.width).toBe('100%')
+    expect(screen.queryByRole('separator', { name: '调整文件树宽度' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开文件树' })).toBeInTheDocument()
+
+    // 单列里展开目录：目录占满、预览收起；点文件后又回到预览。
+    fireEvent.click(screen.getByRole('button', { name: '展开文件树' }))
+    expect(sidebar).not.toHaveAttribute('hidden')
+    expect(preview).toHaveAttribute('hidden')
+    fireEvent.click(await screen.findByRole('treeitem', { name: '预览.png' }))
+    await waitFor(() => expect(sidebar).toHaveAttribute('hidden'))
+    expect(preview).not.toHaveAttribute('hidden')
+
+    // 回宽屏：临时覆盖作废，目录与预览重新并排，宽度回到用户偏好。
+    resizePane(900)
+    expect(sidebar).not.toHaveAttribute('hidden')
+    expect(preview).not.toHaveAttribute('hidden')
+    expect(sidebar.style.width).toBe('224px')
+    expect(screen.getByRole('separator', { name: '调整文件树宽度' })).toBeInTheDocument()
+  })
+
   it('全部关闭释放owner后，同scope重开读取新目录与面包屑', async () => {
     const scope = 'draft:reopen'
     useWorkspaceStore.getState().setScope(scope)
@@ -228,6 +289,24 @@ describe('文件工作面组合', () => {
     expect(fileBreadcrumbs('工程', roots, 'C:/项目之外/甲.png', '甲.png')).toEqual(['C:', '项目之外', '甲.png'])
     expect(fileBreadcrumbs(undefined, [], '/tmp/外部/甲.png', '甲.png')).toEqual(['/', 'tmp', '外部', '甲.png'])
     expect(fileBreadcrumbs(undefined, [], '\\\\server\\共享\\甲.png', '甲.png')).toEqual(['//server', '共享', '甲.png'])
+  })
+
+  it('预览容器挂载内容主题变量，文件预览与聊天同源观感', () => {
+    const scope = 'content-theme-mount'
+    useWorkspaceStore.getState().setScope(scope)
+    seed(scope, '说明.png')
+    const view = render(<FileWorkspacePane {...props(scope, null)} projectId={undefined} />)
+    const pane = view.container.querySelector<HTMLElement>('[data-file-workspace-preview]')!
+    // 挂载点合同：容器带 data-content-theme 与主题令牌（字体/字号），
+    // 用户未显式选择时不带覆盖标记；真实字体回退与几何在 theme-browser 探针。
+    expect(pane.hasAttribute('data-content-theme')).toBe(true)
+    const style = pane.getAttribute('style') ?? ''
+    expect(style).toContain('--t-root-font')
+    expect(style).toContain('--t-code-font')
+    expect(style).toContain('--t-root-size')
+    expect(pane.hasAttribute('data-content-font')).toBe(false)
+    expect(pane.hasAttribute('data-code-font')).toBe(false)
+    expect(pane.hasAttribute('data-code-size')).toBe(false)
   })
 
   it('文件树与预览区之间支持拖拽调节宽度、双击重置与收起', () => {

@@ -95,7 +95,7 @@ async function makePptx() {
 const files = {
   'visual.docx': await makeDocx(), 'visual.xlsx': await makeXlsx(), 'visual.pptx': await makePptx(),
   'visual.pdf': readFileSync(resolve(sourcePaths.pdf)),
-  'visual.md': Buffer.from('# Markdown Visual Renderer\n\n$$E=mc^2$$\n\n```mermaid\nflowchart TD\nA[Start] --> B[Done]\n```\n'),
+  'visual.md': Buffer.from('# Markdown Visual Renderer\n\n$$E=mc^2$$\n\n```mermaid\nflowchart TD\nA[Start] --> B[Done]\n```\n\n```typescript\nconst 中文 = "WASM 高亮"\n```\n'),
   'visual.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="24" fill="#FDE68A"/><circle cx="130" cy="180" r="75" fill="#EF4444"/><text x="245" y="185" font-family="Arial,sans-serif" font-size="25" fill="#17315C">SVG Preview Fixture</text></svg>')
 }
 const fixtures = Object.entries(files).map(([name, bytes]) => {
@@ -389,30 +389,37 @@ async function driver(config) {
       const root = document.querySelector(panel + ' [data-file-preview]')
       return root?.querySelector('.katex')?.getBoundingClientRect().width > 0 && [...root.querySelectorAll('svg')].some(svg => svg.textContent.includes('Start') && svg.textContent.includes('Done') && !!svg.querySelector('path'))
     }, panel), 'Markdown公式生成KaTeX，Mermaid生成实际流程图SVG')
+    await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' [data-streamdown="code-block-body"] code span span')].some(token => /^#[\da-f]+$/i.test(token.style.getPropertyValue('--sdm-c')) && token.style.getPropertyValue('--shiki-dark')), panel), 'Markdown真实WASM高亮生成明暗双主题token')
+    if (await evaluate(panel => !!document.querySelector(panel + ' [data-code-preview]'), panel)) throw new Error('尚未打开源码模式就创建了隐藏源码页')
+    await click('[data-file-toolbar] [aria-label="源码"]')
+    await wait(() => evaluate(panel => document.querySelector(panel + ' [data-code-preview]')?.getBoundingClientRect().height > 0, panel), 'Markdown首次打开源码模式才挂载源码查看器')
+    await click('[data-file-toolbar] [aria-label="预览"]')
+    await wait(() => evaluate(panel => document.querySelector(panel + ' [data-code-preview]')?.getBoundingClientRect().height === 0 && document.querySelector(panel + ' [data-streamdown="mermaid"] svg')?.getBoundingClientRect().width > 0, panel), 'Markdown模式往返保留源码页且恢复实际图表')
     await snapshot('markdown-math-mermaid')
 
     stage = 'SVG预览与源码'
     await openFile('visual.svg')
     await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' [data-file-preview] img')].some(image => image.naturalWidth === 640), panel), 'SVG经原生img解码，未内联执行SVG脚本')
     await snapshot('svg-visual')
-    const sourceLabel = await evaluate(panel => [...document.querySelectorAll(panel + ' [role=tab], ' + panel + ' button')].find(el => /^(SVG源码|源码|查看源码)$/.test(el.textContent.trim()))?.textContent.trim(), panel)
-    if (!sourceLabel) throw new Error('SVG没有源码切换入口')
-    await clickText(sourceLabel, panel + ' [role=tab], ' + panel + ' button')
+    // 预览/源码是工具行上的图标钮（没有文字）：按 aria-label 点，用 aria-pressed 与 data-svg-mode 读当前页
+    // evaluate 会把函数送到另一进程，参数不能依赖驱动侧闭包。
+    const modePressed = (label) => evaluate(label => document.querySelector('[data-file-toolbar] [aria-label="' + label + '"]')?.getAttribute('aria-pressed'), label)
+    if (await modePressed('源码') !== 'false') throw new Error('SVG没有源码切换入口')
+    await click('[data-file-toolbar] [aria-label="源码"]')
     await wait(() => evaluate(panel => {
       const root = document.querySelector(panel + ' [data-code-preview]')
       if (!root) return false
       const text = node => (node.textContent ?? '') + [...node.querySelectorAll('*')].filter(el => el.shadowRoot).map(el => text(el.shadowRoot)).join('')
-      return root.getBoundingClientRect().height > 0 && text(root).includes('<svg') && text(root).includes('SVG Preview Fixture') && [...document.querySelectorAll(panel + ' [data-svg-preview] [role=tab]')].some(tab => tab.textContent.trim() === '源码' && tab.getAttribute('aria-selected') === 'true')
+      return root.getBoundingClientRect().height > 0 && text(root).includes('<svg') && text(root).includes('SVG Preview Fixture') && document.querySelector(panel + ' [data-svg-preview]')?.dataset.svgMode === 'source' && document.querySelector('[data-file-toolbar] [aria-label=源码]')?.getAttribute('aria-pressed') === 'true'
     }, panel), 'SVG源码实际进入Pierre内容渲染与shadow DOM')
     await wait(() => evaluate(panel => {
       const shadow = document.querySelector(panel + ' [data-code-preview] diffs-container')?.shadowRoot
       return !!shadow && new Set([...shadow.querySelectorAll('[data-line] span')].map(token => getComputedStyle(token).color)).size > 1
     }, panel), 'SVG源码通过Shiki WASM实际产生多色XML语法token')
     await snapshot('svg-source')
-    const previewLabel = await evaluate(panel => [...document.querySelectorAll(panel + ' [role=tab], ' + panel + ' button')].find(el => /^(SVG预览|预览|查看预览)$/.test(el.textContent.trim()))?.textContent.trim(), panel)
-    if (!previewLabel) throw new Error('SVG没有返回预览入口')
-    await clickText(previewLabel, panel + ' [role=tab], ' + panel + ' button')
-    await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' img')].some(image => image.naturalWidth === 640), panel), 'SVG可从源码返回同一文件预览')
+    if (await modePressed('预览') !== 'false') throw new Error('SVG没有返回预览入口')
+    await click('[data-file-toolbar] [aria-label="预览"]')
+    await wait(() => evaluate(panel => [...document.querySelectorAll(panel + ' img')].some(image => image.naturalWidth === 640) && document.querySelector(panel + ' [data-svg-preview]')?.dataset.svgMode === 'render', panel), 'SVG可从源码返回同一文件预览')
 
     stage = '资源清理'
     const after = await evaluate(() => window.cogent.engineRequest('session.list', {}))

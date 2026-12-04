@@ -14,6 +14,11 @@ import type { InspectEntrySummary } from '@/env.d'
 // CodeMirror 的浏览器几何与折叠另由 console.browser 页面验收；这里只钉容器行为。
 vi.mock('@/components/InspectCodeViewer', () => ({ default: ({ content, render: renderBlock }: { content: string; render: (controls: ReactNode, body: ReactNode) => ReactNode }) => renderBlock(null, <pre>{content}</pre>) }))
 const initial = useConsoleStore.getState()
+const { toastSuccess, toastError } = vi.hoisted(() => ({
+  toastSuccess: vi.fn<(message: string, options?: unknown) => string | number>(),
+  toastError: vi.fn<(message: string, options?: unknown) => string | number>()
+}))
+vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 const entry = (seq: number, kind: InspectEntrySummary['kind'] = 'turn.completed'): InspectEntrySummary => ({
   seq, kind, ts: 1234, run: 1, title: kind, hasDetail: false,
 })
@@ -105,9 +110,10 @@ describe('控制台阅读与真实状态', () => {
     expect(screen.getByText(/此块已在采集时截断/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '复制' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(content))
+    expect(toastSuccess).toHaveBeenCalledWith('已复制留存原文')
     writeText.mockRejectedValueOnce(new Error('denied'))
     fireEvent.click(screen.getByRole('button', { name: '复制' }))
-    expect(await screen.findByText('复制失败：denied')).toBeVisible()
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('复制失败', { description: 'denied' }))
   })
 
   it('初载快照晚于实时条目时合并历史并去重，顺序仍按 seq', async () => {
