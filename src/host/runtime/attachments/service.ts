@@ -4,7 +4,7 @@
  * owner: 壳草稿 -> import -> 原子发布 -> prepareForSend -> 会话引用。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open, stat, unlink } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
@@ -40,7 +40,9 @@ export class AttachmentService {
   private pathImports = new Map<string, AbortController>()
   constructor(hostRoot: string, private uploader?: AttachmentUploader) {
     this.root = join(hostRoot, 'attachments', 'v1')
-    this.privateRoots = ['attachments', 'sessions', 'pi', 'inspect', 'search', 'runtime-overlay', 'tmp', 'plugins', 'skills', 'mcp-oauth'].map(name => canonical(join(hostRoot, name)))
+    // 用真实根做前缀：Windows runner 的 TEMP 可能是 8.3 短名（RUNNER~1），与 localRealpath 的长路径不能按字面比较。
+    const realHost = existsSync(hostRoot) ? realpathSync.native(hostRoot) : resolve(hostRoot)
+    this.privateRoots = ['attachments', 'sessions', 'pi', 'inspect', 'search', 'runtime-overlay', 'tmp', 'plugins', 'skills', 'mcp-oauth'].map(name => canonical(join(realHost, name)))
     mkdirSync(join(this.root, 'objects'), { recursive: true })
     mkdirSync(join(this.root, 'records'), { recursive: true })
     mkdirSync(join(this.root, 'staging'), { recursive: true })

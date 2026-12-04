@@ -1,6 +1,6 @@
 /** 使用真实文档守卫和文件元数据，覆盖凭证绑定、重复导入与导航撤销。 */
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -36,7 +36,7 @@ it('选择凭证不接受任意字符串、其他草稿/窗口；同代合法选
   await expect(selections.import(page().event, 'draft-a', selected.selectionId, operationId)).rejects.toThrow('不属于')
   expect(host.requestAtGeneration).not.toHaveBeenCalled()
   await expect(selections.import(event, 'draft-a', selected.selectionId, operationId)).resolves.toEqual(ref)
-  expect(host.requestAtGeneration).toHaveBeenCalledExactlyOnceWith('attachments.importPath', { path, operationId }, 7)
+  expect(host.requestAtGeneration).toHaveBeenCalledExactlyOnceWith('attachments.importPath', { path: realpathSync.native(path), operationId }, 7)
   await expect(selections.import(event, 'draft-a', selected.selectionId, crypto.randomUUID())).rejects.toThrow('选择已失效')
 })
 

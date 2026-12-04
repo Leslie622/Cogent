@@ -1,4 +1,5 @@
 /** 私有域优先于工作区/引用，使用真实文件与 Junction，监测拒绝前没有访问受保护目标。 */
+import { realpathSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -33,7 +34,7 @@ it('字面私有/敏感路径在所有文件系统调用前拒绝，保留普通
   }
   expect(lstat).not.toHaveBeenCalled(); expect(readlink).not.toHaveBeenCalled(); expect(realpath).not.toHaveBeenCalled(); expect(open).not.toHaveBeenCalled()
   await writeFile(join(workspace, '.gitignore'), 'node_modules')
-  await expect(policy.realPath(join(workspace, '.gitignore'))).resolves.toBe(join(workspace, '.gitignore'))
+  await expect(policy.realPath(join(workspace, '.gitignore'))).resolves.toBe(realpathSync.native(join(workspace, '.gitignore')))
   expect(isSensitiveFilePath(join(workspace, 'id_ed25519.pub'))).toBe(false)
 })
 
@@ -64,5 +65,5 @@ it('私有根本身使用别名时，真实位置仍受保护；缺省根未创�
   await symlink(privateRoot, alias, process.platform === 'win32' ? 'junction' : 'dir')
   const policy = new FileAccessPolicy([alias, join(root, 'not-created')]); vi.clearAllMocks()
   await expect(policy.realPath(join(privateRoot, 'ordinary-name.txt'))).rejects.toThrow('私有目录或敏感')
-  await expect(policy.realPath(join(workspace, 'readme.md'))).resolves.toBe(join(workspace, 'readme.md'))
+  await expect(policy.realPath(join(workspace, 'readme.md'))).resolves.toBe(realpathSync.native(join(workspace, 'readme.md')))
 })
