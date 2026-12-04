@@ -28,7 +28,8 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
   const initial = useRef(view)
   const source = import.meta.env.DEV ? devFrameSource() : 'cogent-document://preview/office-preview.html'
   useEffect(() => {
-    const element = frame.current!
+    const element = frame.current
+    if (source === null || element === null) return
     let disposed = false
     const fail = (): void => { port.current?.close(); port.current = null; if (!disposed) setFailure(true) }
     const deadline = window.setTimeout(fail, 15_000)
@@ -74,7 +75,7 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
     const flush = (): void => port.current?.postMessage({ type: 'flush' })
     window.addEventListener('workspace:save-view-state', flush)
     return () => { disposed = true; window.clearTimeout(deadline); observer.disconnect(); element.removeEventListener('load', start); window.removeEventListener('workspace:save-view-state', flush); port.current?.close(); port.current = null }
-  }, [])
+  }, [source])
   useEffect(() => { port.current?.postMessage({ type: 'active', active: props.active }) }, [props.active])
   if (source === null) return <p role="alert" className="p-3 text-sm">开发模式下请使用 localhost 或 127.0.0.1 打开页面，文档预览需要独立源</p>
   return <div className="relative h-full min-h-0 min-w-0" data-office-sandbox>

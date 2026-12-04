@@ -61,6 +61,12 @@ it('替换字节与卸载均关闭旧端口，旧结果不能覆盖新文件', (
   expect(input.onOpenUrl).not.toHaveBeenCalled()
   expect(next.close).toHaveBeenCalled()
 })
+it('开发态非 loopback 源不渲染 iframe，也不会解引用空 ref', () => {
+  vi.stubGlobal('location', { href: 'https://example.com/app' })
+  const view = render(<OfficeFrame {...props()} />)
+  expect(view.container.querySelector('iframe')).toBeNull()
+  expect(screen.getByRole('alert')).toHaveTextContent('localhost')
+})
 it('开发态用另一个 loopback 源，文档不能与主窗同源', () => {
   const view = render(<OfficeFrame {...props()} />)
   const frame = view.container.querySelector('iframe')!

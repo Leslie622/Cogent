@@ -303,8 +303,6 @@ try {
 
   const files = {}
   await walk(staging, async file => {
-    // 字节码缓存由 Python 运行期生成，不进入完整性清单；源文件与随包资产才是信任锚。
-    if (file.split(sep).includes('__pycache__')) return
     const bytes = await readFile(file)
     files[relative(staging, file).replaceAll('\\', '/')] = { sha256: digest(bytes), bytes: bytes.length }
   })

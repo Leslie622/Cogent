@@ -43,4 +43,7 @@ it('NAT64 与 IPv4-mapped 归一：元数据映射写法被拒，映射的公网
   for (const address of ['::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '::ffff:0:a9fe:a9fe', '::ffff:0:169.254.169.254']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
   expect(() => assertEndpointAddress('::ffff:8.8.8.8', 443)).not.toThrow()
   expect(() => assertEndpointAddress('::ffff:0:8.8.8.8', 443)).not.toThrow()
+  // 未压缩的 mapped/translated 写法不能绕过内嵌 IPv4 判定；公网映射仍按 IPv4 放行。
+  for (const address of ['0:0:0:0:0:ffff:a9fe:a9fe', '0:0:0:0:ffff:0:a9fe:a9fe', '0:0:0:ffff:0:0:a9fe:a9fe']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
+  for (const address of ['0:0:0:0:0:ffff:0808:0808', '0:0:0:0:ffff:0:0808:0808', '0:0:0:ffff:0:0:0808:0808']) expect(() => assertEndpointAddress(address, 443)).not.toThrow()
 })

@@ -52,16 +52,20 @@ export function verifyRuntimeIntegrity(root: string): { ok: boolean; manifest: T
   if (manifest.target !== currentToolchainTarget()) {
     errors.push(`工具链平台不符：期望 ${currentToolchainTarget()}，实际 ${manifest.target}`)
   }
-  for (const [name, expected] of integrityEntries(manifest)) {
+  const entries = integrityEntries(manifest)
+  const linked = symlinkedParents(root, entries.map(([name]) => name))
+  if (linked.length > 0) return { ok: false, manifest, errors: [...errors, `随包文件路径包含符号链接：${linked.slice(0, 3).join('、')}`] }
+  for (const [name, expected] of entries) {
     const file = join(root, name)
-    if (!existsSync(file)) {
-      errors.push(`缺少随包文件：${name}`)
-      continue
-    }
-    const bytes = readFileSync(file)
-    if (bytes.byteLength !== expected.bytes || hash(bytes) !== expected.sha256) {
-      errors.push(`随包文件校验失败：${name}`)
-    }
+    try {
+      // 同步版与异步版同口径：文件本身也必须是常规文件，不能跟随软链读取外部内容。
+      const info = lstatSync(file)
+      if (!info.isFile()) { errors.push(`随包文件不是常规文件：${name}`); continue }
+      const bytes = readFileSync(file)
+      if (bytes.byteLength !== expected.bytes || hash(bytes) !== expected.sha256) {
+        errors.push(`随包文件校验失败：${name}`)
+      }
+    } catch { errors.push(`缺少或无法读取随包文件：${name}`) }
   }
   return { ok: errors.length === 0, manifest, errors }
 }

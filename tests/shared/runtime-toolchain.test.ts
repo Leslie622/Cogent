@@ -104,6 +104,7 @@ describe('启动关键路径的核心校验', () => {
       symlinkSync(outside, bin, process.platform === 'win32' ? 'junction' : 'dir')
     })
     expect(verifyRuntimeCore(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('路径包含符号链接'))
+    expect(verifyRuntimeIntegrity(linked.toolchainDir).errors).toContainEqual(expect.stringContaining('路径包含符号链接'))
     expect((await verifyRuntimeIntegrityAsync(linked.toolchainDir)).errors).toContainEqual(expect.stringContaining('路径包含符号链接'))
   })
   it('清单不可读或没有核心入口时给出明确诊断', () => {
@@ -160,6 +161,12 @@ describe('RuntimeToolchainManager (bundled-only)', () => {
     expect(result.errors.some(err => err.includes('constraints.txt'))).toBe(true)
   })
 
+  it('同步校验也拒绝非核心文件被目录/软链替换', () => {
+    const { toolchainDir } = createBundledRuntime('a'.repeat(64), dir => {
+      rmSync(join(dir, 'constraints.txt')); mkdirSync(join(dir, 'constraints.txt'))
+    })
+    expect(verifyRuntimeIntegrity(toolchainDir).errors).toContainEqual(expect.stringContaining('不是常规文件'))
+  })
   it('pruneInactive 保留当前 lockId 的 overlay，回收旧 lockId overlay 与历史 toolchains 缓存', () => {
     const activeLock = 'a'.repeat(64)
     const oldLock = 'b'.repeat(64)

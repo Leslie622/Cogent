@@ -9,7 +9,7 @@ export { listSkillResources, MAX_RESOURCE_FILES, scanSkillResources } from './di
 export { validateSkillName } from './frontmatter'
 export type * from './types'
 /**
- * 技能 store（docs/模块/技能座.md & docs/模块/技能座.md）—— Host 侧技能目录的
+ * 技能 store（docs/模块/技能座.md）—— Host 侧技能目录的
  * 多源发现 / 合并 / 两级启停 / 无损编辑 / 统一执行加载 / 安全导入导出真源。
  *
  * 完整 7 级发现优先级（后者覆盖前者，近者胜 + 冲突诊断；同文件经 realpathSync.native 去重）：

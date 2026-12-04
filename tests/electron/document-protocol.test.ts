@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const mock = vi.hoisted(() => ({ handle: vi.fn<(scheme: string, handler: (request: { url: string; method: string }) => Promise<Response>) => void>(), fetch: vi.fn<(url: string) => Promise<Response>>(), register: vi.fn() }))
 vi.mock('electron', () => ({ net: { fetch: mock.fetch }, protocol: { handle: mock.handle, registerSchemesAsPrivileged: mock.register } }))
 import { installDocumentProtocol, registerDocumentScheme } from '../../src/electron/main/document-protocol'
+import { officePreviewCsp } from '../../src/shared/office-preview-csp'
 beforeEach(() => { vi.clearAllMocks(); mock.fetch.mockImplementation(() => Promise.resolve(new Response('asset', { headers: { 'content-type': 'text/javascript' } }))); installDocumentProtocol() })
 const request = (url: string, method = 'GET'): Promise<Response> => mock.handle.mock.calls[0][1]({ url, method })
 it('仅注册安全标准scheme；合法入口与代码资产提供opaque CORS', async () => {
@@ -13,7 +14,10 @@ it('仅注册安全标准scheme；合法入口与代码资产提供opaque CORS',
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
   expect(response.headers.get('x-content-type-options')).toBe('nosniff')
   expect(mock.fetch.mock.calls[0][0]).toMatch(/^file:.*\/renderer\/assets\/office.js$/)
-  expect((await request('cogent-document://preview/office-preview.html', 'HEAD')).body).toBeNull()
+  const office = await request('cogent-document://preview/office-preview.html', 'HEAD')
+  expect(office.body).toBeNull()
+  // 响应头必须与构建期 meta 同一串；少 wasm/connect/font/media 任一条都会在生产态被交集收窄。
+  expect(office.headers.get('content-security-policy')).toBe(officePreviewCsp({ code: 'cogent-document:' }))
 })
 it.each([
   'cogent-document://other/assets/a.js', 'cogent-document://preview:80/assets/a.js',

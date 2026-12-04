@@ -17,19 +17,35 @@ for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:
 forbidden.addAddress('100.100.100.200', 'ipv4')
 forbidden.addAddress('fd00:ec2::254', 'ipv6')
 const loopback = new BlockList(); loopback.addSubnet('127.0.0.0', 8, 'ipv4'); loopback.addAddress('::1', 'ipv6')
-/** IPv4-mapped（::ffff:a.b.c.d）按内嵌 IPv4 判定：既不能拿映射写法绕过元数据/回环拦截，也不误伤映射的公网地址。 */
-const mappedIPv4 = (value: string): string | undefined => {
-  // 点分、十六进制以及 IPv4-translated（::ffff:0:...）都归一到内嵌 IPv4，避免换写法绕过元数据拦截。
-  const dotted = /^::ffff:(?:0:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value)
-  if (dotted !== null && isIP(dotted[1]) === 4) return dotted[1]
-  const hex = /^::ffff:(?:0:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(value)
-  const translated = /^::ffff:0:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(value)
-  const groups = hex ?? translated
-  if (groups !== null) {
-    const high = Number.parseInt(groups[1], 16), low = Number.parseInt(groups[2], 16)
-    return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`
+/** IPv6 文本展开为 8 个 16-bit 组；同时接受末尾点分 IPv4，避免压缩/未压缩写法各写一套正则。 */
+const ipv6Groups = (value: string): number[] | undefined => {
+  let text = value.replace(/^\[|\]$/g, '').toLowerCase()
+  const dotted = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text)
+  if (dotted !== null) {
+    if (isIP(dotted[1]) !== 4) return undefined
+    const [a, b, c, d] = dotted[1].split('.').map(Number)
+    text = text.slice(0, dotted.index) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
   }
-  return undefined
+  if (!text.includes(':')) return undefined
+  const halves = text.split('::')
+  if (halves.length > 2) return undefined
+  const parse = (part: string): number[] => part === '' ? [] : part.split(':').map(group => /^[0-9a-f]{1,4}$/.test(group) ? Number.parseInt(group, 16) : Number.NaN)
+  const left = parse(halves[0]), right = halves.length === 2 ? parse(halves[1]) : []
+  if ([...left, ...right].some(Number.isNaN)) return undefined
+  if (halves.length === 2) {
+    const fill = 8 - left.length - right.length
+    return fill < 1 ? undefined : [...left, ...Array<number>(fill).fill(0), ...right]
+  }
+  return left.length === 8 ? left : undefined
+}
+/** IPv4-mapped / translated（::ffff:…、::ffff:0:…）按内嵌 IPv4 判定：换写法不能绕过元数据拦截，也不误伤映射的公网地址。 */
+const mappedIPv4 = (value: string): string | undefined => {
+  const groups = ipv6Groups(value)
+  if (groups === undefined) return undefined
+  const prefixes = [[0, 0, 0, 0, 0, 0xffff], [0, 0, 0, 0, 0xffff, 0], [0, 0, 0, 0xffff, 0, 0]]
+  if (!prefixes.some(prefix => prefix.every((part, index) => groups[index] === part))) return undefined
+  const high = groups[6], low = groups[7]
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`
 }
 export function canonicalEndpointAddress(address: string): { ip: string; family: 'ipv4' | 'ipv6' } {
   const value = address.replace(/^\[|\]$/g, '')

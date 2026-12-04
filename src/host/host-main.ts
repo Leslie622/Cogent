@@ -226,16 +226,25 @@ async function main(): Promise<void> {
       if (started) return
       started = true
       // 全量哈希未完成前办公作业必须等待；旧 overlay 也只在核验通过后回收，避免把唯一可用副本删掉。
-      const check = verifyRuntimeIntegrityAsync(checkedDir).then(result => {
-        if (result.ok) { process.stderr.write('[toolchain] 全量完整性校验通过\n'); manager.pruneInactive(); return }
-        officeRuntime.markIntegrityDegraded(`随包工具链完整性校验失败：${result.errors.slice(0, 5).join('；')}`)
-        process.stderr.write(`[toolchain] 全量完整性校验失败，托管办公工具链已降级（普通对话与文件操作不受影响）：${result.errors.slice(0, 5).join('；')}\n`)
-      }, error => {
-        officeRuntime.markIntegrityDegraded('随包工具链完整性校验异常')
-        process.stderr.write(`[toolchain] 全量完整性校验异常，托管办公工具链已降级：${error instanceof Error ? error.message : String(error)}\n`)
+      // 注意：verifyRuntimeIntegrityAsync 在首个 await 前会同步读清单/扫目录，不能在这里直接调用，
+      // 否则 initialize 仍会被阻塞；Promise 先登记，真正启动放到 setImmediate。
+      const check = new Promise<void>(resolve => {
+        setImmediate(() => {
+          void verifyRuntimeIntegrityAsync(checkedDir).then(result => {
+            if (result.ok) {
+              process.stderr.write('[toolchain] 全量完整性校验通过\n')
+              try { manager.pruneInactive() } catch (error) { process.stderr.write(`[toolchain] 旧运行时回收失败（不影响本次完整性结论）：${error instanceof Error ? error.message : String(error)}\n`) }
+              return
+            }
+            officeRuntime.markIntegrityDegraded(`随包工具链完整性校验失败：${result.errors.slice(0, 5).join('；')}`)
+            process.stderr.write(`[toolchain] 全量完整性校验失败，托管办公工具链已降级（普通对话与文件操作不受影响）：${result.errors.slice(0, 5).join('；')}\n`)
+          }).catch(error => {
+            officeRuntime.markIntegrityDegraded('随包工具链完整性校验异常')
+            process.stderr.write(`[toolchain] 全量完整性校验异常，托管办公工具链已降级：${error instanceof Error ? error.message : String(error)}\n`)
+          }).finally(resolve)
+        })
       })
       officeRuntime.trackIntegrityCheck(check)
-      setImmediate(() => { void check })
     }
   }
   for (const removed of officeRuntime.cleanup()) process.stderr.write(`[office] 清理过期输出目录：${removed}\n`)

@@ -78,6 +78,17 @@ it('后台完整性校验未完成时办公作业等待，不会抢跑未核验�
   release()
   await expect(job).resolves.toMatchObject({ backend: 'javascript' })
 })
+it('等待完整性校验时取消立即结束，不等待 450MB 校验完成', async () => {
+  const owner = fixture()
+  let release!: () => void
+  owner.trackIntegrityCheck(new Promise<void>(resolve => { release = resolve }))
+  const controller = new AbortController()
+  const job = owner.capabilities(controller.signal)
+  controller.abort()
+  await expect(job).rejects.toThrow('Aborted')
+  release()
+  expect(owner.status()).toMatchObject({ busy: 0, queued: 0 })
+})
 it('降级后清空已缓存的能力与产物，后续调用立即拒绝', async () => {
   const owner = fixture()
   await expect(owner.capabilities()).resolves.toMatchObject({ backend: 'javascript' })

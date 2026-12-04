@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { collectInlineScripts, contentSecurityPolicy, cspMetaTag, rendererCsp } from '../../scripts/build/renderer-csp'
+import { officePreviewCsp } from '../../src/shared/office-preview-csp'
 
 const indexHtml = readFileSync(resolve('src/renderer/index.html'), 'utf8')
 
@@ -15,6 +16,7 @@ describe('主窗口内容安全策略', () => {
     expect(html).toContain("script-src cogent-document: 'wasm-unsafe-eval'")
     expect(html).toContain("frame-src 'none'")
     expect(html).toContain("form-action 'none'")
+    expect(html).toContain(cspMetaTag(officePreviewCsp({ code: 'cogent-document:' })))
     expect(html).not.toMatch(/https?:|file:|unsafe-inline.*script-src/)
   })
   it('只收集无 src 的内联脚本，原文与文件一致且按解析器口径归一换行', () => {

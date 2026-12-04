@@ -40,6 +40,21 @@ export class OfficeRuntimeOwner {
     this.cache.clear()
   }
 
+  /** 等待后台完整性校验，但必须让取消/超时/Host 退出信号立即生效，不能把作业卡到 450 MB 校验结束。 */
+  private async awaitIntegrity(signal: AbortSignal): Promise<void> {
+    const check = this.integrityCheck
+    if (check === undefined) return
+    signal.throwIfAborted()
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = (): void => {
+        signal.removeEventListener('abort', onAbort)
+        reject(signal.reason instanceof OfficeRuntimeError ? signal.reason : new DOMException('Aborted', 'AbortError'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      check.then(() => { signal.removeEventListener('abort', onAbort); resolve() }, error => { signal.removeEventListener('abort', onAbort); reject(error instanceof Error ? error : new Error(String(error))) })
+    })
+  }
+
   private async prepareInputs(): Promise<void> {
     const directory = join(this.options.hostRoot, 'tmp', 'office-inputs')
     let entries
@@ -134,7 +149,7 @@ export class OfficeRuntimeOwner {
     const deadline = setTimeout(() => timeout.abort(new OfficeRuntimeError('OFFICE_TIMEOUT', '办公作业超时，进程树已终止')), this.options.defaultTimeoutMs ?? 180_000)
     const combined = AbortSignal.any([this.lifetime.signal, timeout.signal, ...(signal === undefined ? [] : [signal])])
     const job = (async (): Promise<T> => {
-      if (this.integrityCheck !== undefined) await this.integrityCheck
+      await this.awaitIntegrity(combined)
       if (this.integrityError !== undefined) throw new OfficeRuntimeError('OFFICE_UNAVAILABLE', `托管办公工具链已降级：${this.integrityError}`)
       await (this.prepared ??= this.prepareInputs())
       const release = await this.acquire(priority, combined)
