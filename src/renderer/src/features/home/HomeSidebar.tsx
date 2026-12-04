@@ -73,6 +73,7 @@ export function HomeSidebar() {
   // 此前只切 home 视图态不选会话，行与内容错位（真实化要修的核心之一）
   const selectSession = useChatStore((s) => s.selectSession)
   const projects = useProjectStore((s) => s.projects)
+  const projectsLoaded = useProjectStore((s) => s.loaded)
   const loadProjects = useProjectStore((s) => s.load)
   const setPinnedProject = useProjectStore((s) => s.setPinned)
   // 视图态只管"新聊天进行中"的信息区/无行选中；chat 行高亮直接看 chat store 的
@@ -138,9 +139,14 @@ export function HomeSidebar() {
     return map
   }, [projects, sessions])
   const byProject = (projectId: string) => chatsByProject.get(projectId) ?? []
-  // 最近 = 无归属且未置顶的会话（移动语义下不重复）
+  // 最近 = 无归属且未置顶的会话（移动语义下不重复）。项目删除不级联（悬挂
+  // projectId 保留），悬空归属的会话按契约（project.ts / 归档视图恢复路径
+  // archive-view.ts）也落「最近」——否则项目一移除，会话从侧栏消失却仍在盘
+  // 上，看不见删不掉，重启还会被 load() 自动选中成"幽灵聊天"。项目表未
+  // 加载完不猜归属：避免项目会话先闪进「最近」再跳回项目分区。
+  const knownProjectIds = new Set(projects.map((p) => p.id))
   const recent = sessions
-    .filter((s) => s.projectId === undefined && s.pinnedAt === undefined)
+    .filter((s) => (s.projectId === undefined || (projectsLoaded && !knownProjectIds.has(s.projectId))) && s.pinnedAt === undefined)
     .sort((a, b) => b.updatedAt - a.updatedAt)
 
   // 新聊天入口只回到同一份未发送草稿；首条提交才创建引擎会话和侧栏列表项。

@@ -331,4 +331,29 @@ describe('项目移除确认', () => {
     expect(remove).toHaveBeenCalledTimes(2)
     expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('项目已移除')
   })
+
+  it('悬空归属的会话落「最近」分区可见可归档；在册项目会话不进最近', async () => {
+    const user = userEvent.setup()
+    const archive = vi.fn().mockResolvedValue(undefined)
+    // project.list 只返回在册项目：归属它的会话进项目分区；projectId 指向已
+    // 不存在的项目（移除后悬挂，删除不级联）的会话须落「最近」——此前过滤条件
+    // projectId === undefined 把它排除在所有分区外：盘上还在、侧栏看不见、
+    // 删不掉，重启还被 load() 自动选中成"幽灵聊天"（2026-12 用户实测）。
+    engineRequest.mockImplementation((method) => {
+      if (method === 'project.list') return Promise.resolve([project])
+      throw new Error(`未预期的方法：${method}`)
+    })
+    const dangling = { id: 'ghost', title: '悬空会话', createdAt: 1, updatedAt: 2, projectId: 'gone' }
+    const owned = { id: 'owned', title: '项目内会话', createdAt: 1, updatedAt: 3, projectId: project.id }
+    useChatStore.setState({ sessions: [dangling, owned], archive })
+    render(<HomeSidebar />)
+    const row = await screen.findByRole('button', { name: '悬空会话' })
+    const recentSection = row.closest('section')
+    expect(recentSection).not.toBeNull()
+    expect(within(recentSection as HTMLElement).getByText('最近')).toBeInTheDocument()
+    expect(recentSection).not.toContainElement(screen.getByRole('button', { name: '项目内会话' }))
+    fireEvent.contextMenu(row)
+    await user.click(await screen.findByRole('menuitem', { name: '归档聊天' }))
+    expect(archive).toHaveBeenCalledExactlyOnceWith('ghost', true)
+  })
 })
