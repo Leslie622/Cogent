@@ -4,11 +4,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { RenderErrorBoundary, RenderErrorFallback } from './RenderErrorBoundary'
 
 export function DialogErrorBoundary({ label, open, onClose, children }: { label: string; open: boolean; onClose: () => void; children: ReactNode }) {
-  return <RenderErrorBoundary label={label} resetKey={open} fallback={(retry) => open ? <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
+  return <RenderErrorBoundary label={label} resetKey={open} fallback={(recovery) => open ? <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
     <DialogContent>
       <DialogTitle>{label}</DialogTitle>
-      <DialogDescription>此区域显示失败，可以重试或关闭后继续操作。</DialogDescription>
-      <RenderErrorFallback label={label} onRetry={retry} />
+      <DialogDescription>此区域显示失败，可按下方提示恢复，或关闭后继续操作。</DialogDescription>
+      <RenderErrorFallback label={label} recovery={recovery} />
     </DialogContent>
   </Dialog> : null}>{children}</RenderErrorBoundary>
 }

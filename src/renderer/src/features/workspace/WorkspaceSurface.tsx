@@ -249,7 +249,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     <div className="min-h-0 flex-1 overflow-hidden">
       <WorkspaceAnimatingContext.Provider value={animating}>
         {/* 文件工作面自身失败也只替换该区域；其他作用域的网页/MCP实例继续保活。 */}
-        <RenderErrorBoundary label="文件工作区" resetKey={scopeId} fallback={(retry) => fileVisible ? <RenderErrorFallback label="文件工作区" onRetry={retry} /> : null}>
+        <RenderErrorBoundary label="文件工作区" resetKey={scopeId} fallback={(recovery) => fileVisible ? <RenderErrorFallback label="文件工作区" recovery={recovery} /> : null}>
         <FileWorkspacePane tabs={all.filter(tab => tab.kind === 'file' || tab.kind === 'files')} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={fileVisible} activeTabId={scope.activeId}
           onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
         </RenderErrorBoundary>

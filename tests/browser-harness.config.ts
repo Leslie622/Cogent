@@ -13,6 +13,13 @@ import { pdfAssets } from '../scripts/build/pdf-assets'
 
 export default defineConfig({
   root: resolve('.'),
+  // 缓存必须独立：默认 cacheDir 与 electron-vite 渲染进程 dev 同为 node_modules/.vite，
+  // 而本配置的插件与扫描入口不同、配置哈希不同，两者交替启动时后启动的一方会把
+  // 同一份预构建目录整体重写。运行中的 dev 仍按内存里的旧 chunk 名取文件而得到
+  // 404，Streamdown 代码块/Mermaid 的 React.lazy 把这次失败永久缓存，应用内重试
+  // 无法恢复（2026-12-05 预览"正文暂时无法显示"实况）。取绝对路径，root 被探针
+  // 覆盖时不随 root 偏移。
+  cacheDir: resolve('node_modules/.vite/browser-harness'),
   resolve: {
     alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') }
   },

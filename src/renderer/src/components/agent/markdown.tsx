@@ -141,8 +141,8 @@ const components: Components = {
 interface MarkdownProps { content: string; streaming?: boolean; documentPlugins?: ComponentProps<typeof Streamdown>['plugins'] }
 
 export function Markdown(props: MarkdownProps) {
-  return <RenderErrorBoundary label="正文" resetKey={props.content} fallback={(retry) => <>
-    <RenderErrorFallback label="正文" onRetry={retry} />
+  return <RenderErrorBoundary label="正文" resetKey={props.content} fallback={(recovery) => <>
+    <RenderErrorFallback label="正文" recovery={recovery} />
     <pre className="whitespace-pre-wrap break-words text-sm">{props.content}</pre>
   </>}><MarkdownContent {...props} /></RenderErrorBoundary>
 }
