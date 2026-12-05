@@ -163,6 +163,19 @@ describe('标签条及关闭协商', () => {
     expect(request).not.toHaveBeenCalled()
     expect(useWorkspaceStore.getState().scopes.s.tabs[0].id).toBe(id)
   })
+  /** 浏览器标签的兜底图标是透明底地球标记；站点 favicon 仍优先，加载中显示转圈 */
+  it('浏览器标签兜底显示地球标记，站点favicon优先，加载中显示转圈', () => {
+    const id = useWorkspaceStore.getState().openBrowser()
+    render(<Subject />)
+    const tab = () => document.getElementById('workspace-tab-' + id)!
+    expect(tab().querySelector('[data-capability-icon="browser-globe"]')).not.toBeNull()
+    act(() => useWorkspaceStore.getState().updateBrowser(id, { favicon: 'data:image/png;base64,AAAA' }))
+    expect(tab().querySelector('img[src="data:image/png;base64,AAAA"]')).not.toBeNull()
+    expect(tab().querySelector('[data-capability-icon]')).toBeNull()
+    act(() => useWorkspaceStore.getState().updateBrowser(id, { loading: true }))
+    expect(tab().querySelector('.animate-spin')).not.toBeNull()
+    expect(tab().querySelector('img')).toBeNull()
+  })
 })
 
 describe('标签条与头部按钮的悬停滑动装配', () => {

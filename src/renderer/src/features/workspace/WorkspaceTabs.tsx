@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DndContext, PointerSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronsDown, Expand, File, FileDiff, Folder, Globe, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { ChevronsDown, Expand, File, FileDiff, Folder, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { Tabs, TabsItem, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -22,9 +23,10 @@ import { closeWorkspaceTab, closeWorkspaceTabs } from '../../lib/workspace-runti
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 
+/** 浏览器标签的兜底图标用透明底地球标记：窗口造型在 16px 下细节糊成一团，地球在这个尺寸仍可辨；有站点 favicon 时仍优先显示 favicon。 */
 function TabIcon({ tab }: { tab: WorkspaceTab }) {
-  const Icon = tab.kind === 'browser' ? Globe : tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File
-  return tab.kind === 'browser' && tab.loading ? <LoaderCircle className="size-4 animate-spin" /> : tab.kind === 'browser' && tab.favicon != null && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd.microsoft.icon);base64,/.test(tab.favicon) ? <img src={tab.favicon} alt="" className="size-4" /> : <Icon className="size-4" />
+  const Icon = tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File
+  return tab.kind === 'browser' && tab.loading ? <LoaderCircle className="size-4 animate-spin" /> : tab.kind === 'browser' && tab.favicon != null && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd.microsoft.icon);base64,/.test(tab.favicon) ? <img src={tab.favicon} alt="" className="size-4" /> : tab.kind === 'browser' ? <CapabilityIcon kind="browser-globe" className="size-4" /> : <Icon className="size-4" />
 }
 
 function TabHeader({ tab, active, onError }: { tab: WorkspaceTab; active: boolean; onError: (error: string) => void }) {

@@ -1,4 +1,5 @@
-/** 插件、MCP 与技能共用的彩色图标；原创 SVG 随包离线加载，深色主题保留原色。 */
+/** 设置页的插件、MCP、技能与新标签页入口共用的彩色图标；原创 SVG 随包离线加载，深色主题保留原色。
+ *  `browser-mark`、`browser-globe` 是同一浏览器的透明底标记，不带圆角浅底，尺寸由调用方的 className 决定。 */
 import { IconBook2, IconPlugConnected, IconPuzzle } from '@tabler/icons-react'
 import { cn } from 'cn'
 import type { CapabilityIconKind } from '@/lib/capability-presentation'

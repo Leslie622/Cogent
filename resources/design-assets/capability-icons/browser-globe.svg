@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="4 4 40 40" fill="none">
+  <defs><linearGradient id="globe" x1="12.3" y1="12.3" x2="35.7" y2="35.7" gradientUnits="userSpaceOnUse"><stop stop-color="#43BEF7"/><stop offset="1" stop-color="#0C82D8"/></linearGradient></defs>
+  <circle cx="24" cy="24" r="16.5" fill="url(#globe)"/>
+  <ellipse cx="24" cy="24" rx="7.4" ry="16.5" stroke="white" stroke-width="2.4"/>
+  <path d="M7.5 24h33" stroke="white" stroke-width="2.4"/>
+</svg>

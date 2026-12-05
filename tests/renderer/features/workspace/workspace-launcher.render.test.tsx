@@ -50,4 +50,13 @@ describe('新标签页入口', () => {
     expect(normal).not.toHaveProperty('privateGroupId')
     expect(useWorkspaceStore.getState().recent).toHaveLength(1)
   })
+
+  /** 入口左侧与设置页同源：40px 彩色能力图标自带圆角浅底，不再套 ItemMedia 灰色图标块 */
+  it('两个入口渲染彩色能力图标，不包灰色图标块', () => {
+    const view = render(<WorkspaceLauncher />)
+    const [files, browser] = view.container.querySelectorAll('[role="listitem"]')
+    expect(files.querySelector('[data-capability-icon="files"]')).not.toBeNull()
+    expect(browser.querySelector('[data-capability-icon="browser"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-slot="item-media"]')).toBeNull()
+  })
 })

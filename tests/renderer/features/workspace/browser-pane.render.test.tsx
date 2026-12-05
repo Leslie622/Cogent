@@ -55,8 +55,8 @@ describe('BrowserPane 的原生资源接线', () => {
   it('空白页显示浏览器引导，地址提交沿用真实导航，网页加载后移除空态', async () => {
     const view = render(<BrowserPane scopeId="draft" tabId="tab" active onState={vi.fn()} />)
     expect(screen.getByRole('heading', { name: '浏览器' })).toBeInTheDocument()
-    expect(screen.getByText('粘贴或输入 URL 以打开网页。')).toBeInTheDocument()
-    expect(view.container.querySelector('[data-browser-empty] svg')).toBeInTheDocument()
+    expect(screen.getByText('粘贴或输入 URL 以打开网页')).toBeInTheDocument()
+    expect(view.container.querySelector('[data-browser-empty] [data-capability-icon="browser-mark"]')).toBeInTheDocument()
     const navigation = view.container.querySelector<HTMLElement>('[data-browser-navigation]')!
     expect(within(navigation).getByLabelText('网页后退')).toBeInTheDocument()
     expect(within(navigation).getByLabelText('网页前进')).toBeInTheDocument()

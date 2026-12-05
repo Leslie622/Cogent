@@ -1,6 +1,7 @@
 /** 普通网页仅在初始化重试/休眠恢复时重建；排序/布局变化不会搬动 guest 的父树。 */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Copy, Ellipsis, ExternalLink, FolderOpen, Globe, History, Minus, Plus, RotateCw, Search, Shield, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Ellipsis, ExternalLink, FolderOpen, History, Minus, Plus, RotateCw, Search, Shield, X } from 'lucide-react'
+import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
@@ -261,9 +262,9 @@ export function BrowserPane(props: BrowserPaneProps) {
     <div className="relative min-h-0 flex-1" data-browser-body>
       <div ref={host} className="h-full" style={{ backgroundColor: '#fff' }} data-browser-surface />
       {sleeping ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6"><p className="text-sm text-muted-foreground">网页已休眠</p><Button variant="outline" onClick={() => setSleeping(false)}>恢复网页</Button></div> : !state?.url && !state?.localFile && !state?.loading && !error && !state?.error && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-background p-6 text-center" data-browser-empty>
-        <Globe className="mb-6 size-20 text-muted-foreground/50" strokeWidth={1.5} aria-hidden="true" />
+        <CapabilityIcon kind="browser-mark" className="mb-6 size-16" />
         <h2 className="text-base font-medium">浏览器</h2>
-        <p className="mt-3 text-sm text-muted-foreground">粘贴或输入 URL 以打开网页。</p>
+        <p className="mt-3 text-sm text-muted-foreground">粘贴或输入 URL 以打开网页</p>
       </div>}
     </div>
 
