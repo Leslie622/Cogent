@@ -77,7 +77,7 @@ beforeEach(async () => {
       prompt: async (text: string, opts?: Parameters<AgentSession['prompt']>[1]) => {
         opts?.preflightResult?.('started')
         const message = { role: 'user' as const, content: text, timestamp: 1 }
-        options.onUserEntry?.(tree.appendMessage(message), root)
+        options.onUserEntry?.(tree.appendMessage(message), root, message)
         state.messages.push(message)
         options.onEvent({ type: 'message_end', message })
         await gate.promise

@@ -170,7 +170,7 @@ function SkillScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
           license: r.license,
           compatibility: r.compatibility,
           allowedTools: r.allowedTools,
-          unsupportedRuntime: r.unsupportedRuntime,
+          fork: r.fork,
           resourceFiles: r.resourceFiles ?? [],
           readonly: isReadonly
         })
@@ -346,7 +346,7 @@ void runAction(async () => {
               {s.resourceCount !== undefined && s.resourceCount > 0 && (
                 <span className={BADGE}>{s.resourceCount} 个附带文件</span>
               )}
-              {s.unsupportedRuntime === 'context-fork' && <span className={BADGE}>主会话兼容</span>}
+              {s.fork === true && <span className={BADGE}>独立子会话</span>}
             </div>
             {s.description.length > 0 && (
               <Hint tip={s.whenToUse !== undefined ? `${s.description}\n触发场景：${s.whenToUse}` : s.description} side="top">

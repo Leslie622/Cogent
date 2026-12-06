@@ -28,11 +28,77 @@
  * 绝不许炸掉用户的一次对话 —— safeStringify 内部兜底记 stderr，其余逻辑
  * （数组推送 / notify）与既有代码同待遇不再包 try。
  */
-import type { InspectEntryDetail, InspectEntryKind, InspectEntrySummary } from '../../protocol'
+import type { InspectEntryDetail, InspectEntryKind, InspectEntrySummary, SubagentOrigin } from '../../protocol'
 import type { InspectRecord } from '../storage'
 import type { ProviderResponse } from '@earendil-works/pi-ai'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 
+/** 一轮的终态快照（pi AssistantMessage 的投影口径）：主会话与子会话的 turnCompleted 共用 */
+export interface TurnSnapshot {
+  model: string
+  provider: string
+  api: string
+  stopReason: string
+  rawStopReason?: string
+  /** 请求的思考档（pi loop 回盖到消息：config.reasoning ?? 'off'） */
+  thinkingLevel?: string
+  /** 端点实际使用的原生力度档（如 openai 的 low/medium/high） */
+  providerThinkingLevel?: string
+  durationMs?: number
+  usage: {
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    reasoning?: number
+    totalTokens: number
+    cost: { total: number; totalFromProvider?: boolean }
+  }
+  diagnostics?: unknown[]
+}
+
+/** 一轮终态的 overview 键值行（turn.completed 与子会话的同名条目共用） */
+function turnOverview(message: TurnSnapshot): Array<{ label: string; value: string }> {
+  return [
+    { label: '模型', value: message.model },
+    { label: 'Provider', value: `${message.provider}（${message.api}）` },
+    ...(message.thinkingLevel !== undefined
+      ? [
+          {
+            label: '思考力度',
+            // 原生档与请求档不一致时并列展示（thinkingLevelMap 重映射的痕迹）
+            value:
+              message.providerThinkingLevel !== undefined && message.providerThinkingLevel !== message.thinkingLevel
+                ? `${message.thinkingLevel}（原生: ${message.providerThinkingLevel}）`
+                : message.thinkingLevel
+          }
+        ]
+      : []),
+    { label: '停止原因', value: message.rawStopReason !== undefined ? `${message.stopReason}（原生: ${message.rawStopReason}）` : message.stopReason },
+    { label: '输入 tokens', value: message.usage.input.toLocaleString() },
+    { label: '输出 tokens', value: message.usage.output.toLocaleString() },
+    ...(message.usage.cacheRead > 0 ? [{ label: '缓存读', value: message.usage.cacheRead.toLocaleString() }] : []),
+    ...(message.usage.cacheWrite > 0 ? [{ label: '缓存写', value: message.usage.cacheWrite.toLocaleString() }] : []),
+    ...(message.usage.reasoning !== undefined ? [{ label: '其中思考', value: message.usage.reasoning.toLocaleString() }] : []),
+    { label: '总 tokens', value: message.usage.totalTokens.toLocaleString() },
+    {
+      label: '成本',
+      value: `${message.usage.cost.totalFromProvider === true ? '' : '≈ '}$${message.usage.cost.total.toFixed(6)}`
+    },
+    ...(message.durationMs !== undefined ? [{ label: '耗时', value: `${message.durationMs} ms` }] : []),
+    ...(message.diagnostics !== undefined && message.diagnostics.length > 0
+      ? [{ label: '诊断', value: `${message.diagnostics.length} 条（见详情）` }]
+      : [])
+  ]
+}
+
+/** 子会话条目的来源行（overview 前两行；不改条目 schema —— 来源只走键值位） */
+function subagentSource(origin: SubagentOrigin): Array<{ label: string; value: string }> {
+  return [
+    { label: '来源', value: `子智能体 ${origin.name}（${origin.type}）` },
+    { label: '激活', value: `#${origin.activationSeq}` }
+  ]
+}
 /** 辅助请求独立捕获 run，不能在迟到收尾时读取已经前进的主回合编号。 */
 export interface TitleTrace {
   run: number
@@ -106,6 +172,11 @@ export class SessionInspector {
    * 聚合成一条"共 N 片 + 逐片详情"才可读。
    */
   private streamAgg: { requestTs: number; firstChunkAt?: number; chunks: unknown[]; count: number } | null = null
+  /**
+   * 子会话（子会话座）的分片聚合：按子会话各开一档。父会话与在跑的子会话可能同时流式，
+   * 共用一份 buffer 会把两边的分片混进同一条 SSE 条目 —— 各自的档在自己的轮次收尾时冲刷。
+   */
+  private readonly childStreams = new Map<string, { requestTs: number; firstChunkAt?: number; chunks: unknown[]; count: number }>()
 
   constructor(
     private emit: InspectEmit,
@@ -249,66 +320,101 @@ export class SessionInspector {
    * 齐），是"引擎层看到的本轮结果"的最佳快照点；详情给归一化后完整消息，
    * 与 api.stream 的原始分片形成归一化前后的两相对照。
    */
-  turnCompleted(message: {
-    model: string
-    provider: string
-    api: string
-    stopReason: string
-    rawStopReason?: string
-    /** 请求的思考档（pi loop 回盖到消息：config.reasoning ?? 'off'） */
-    thinkingLevel?: string
-    /** 端点实际使用的原生力度档（如 openai 的 low/medium/high） */
-    providerThinkingLevel?: string
-    durationMs?: number
-    usage: {
-      input: number
-      output: number
-      cacheRead: number
-      cacheWrite: number
-      reasoning?: number
-      totalTokens: number
-      cost: { total: number; totalFromProvider?: boolean }
-    }
-    diagnostics?: unknown[]
-  }): void {
+  turnCompleted(message: TurnSnapshot): void {
     this.flushStream()
-    const overview: Array<{ label: string; value: string }> = [
-      { label: '模型', value: message.model },
-      { label: 'Provider', value: `${message.provider}（${message.api}）` },
-      ...(message.thinkingLevel !== undefined
-        ? [
-            {
-              label: '思考力度',
-              // 原生档与请求档不一致时并列展示（thinkingLevelMap 重映射的痕迹）
-              value:
-                message.providerThinkingLevel !== undefined && message.providerThinkingLevel !== message.thinkingLevel
-                  ? `${message.thinkingLevel}（原生: ${message.providerThinkingLevel}）`
-                  : message.thinkingLevel
-            }
-          ]
-        : []),
-      { label: '停止原因', value: message.rawStopReason !== undefined ? `${message.stopReason}（原生: ${message.rawStopReason}）` : message.stopReason },
-      { label: '输入 tokens', value: message.usage.input.toLocaleString() },
-      { label: '输出 tokens', value: message.usage.output.toLocaleString() },
-      ...(message.usage.cacheRead > 0 ? [{ label: '缓存读', value: message.usage.cacheRead.toLocaleString() }] : []),
-      ...(message.usage.cacheWrite > 0 ? [{ label: '缓存写', value: message.usage.cacheWrite.toLocaleString() }] : []),
-      ...(message.usage.reasoning !== undefined ? [{ label: '其中思考', value: message.usage.reasoning.toLocaleString() }] : []),
-      { label: '总 tokens', value: message.usage.totalTokens.toLocaleString() },
-      {
-        label: '成本',
-        value: `${message.usage.cost.totalFromProvider === true ? '' : '≈ '}$${message.usage.cost.total.toFixed(6)}`
-      },
-      ...(message.durationMs !== undefined ? [{ label: '耗时', value: `${message.durationMs} ms` }] : []),
-      ...(message.diagnostics !== undefined && message.diagnostics.length > 0
-        ? [{ label: '诊断', value: `${message.diagnostics.length} 条（见详情）` }]
-        : [])
-    ]
     this.record(
       'turn.completed',
       `turn ${this.runTurns} · ${message.stopReason}`,
-      overview,
+      turnOverview(message),
       [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }]
     )
+  }
+
+  // ———— 子会话（子会话座）：挂在父会话的同一条时间线上，来源写在 overview 的键值位 ————
+
+  /** 一次子会话激活的开始（child-bridge 装配完成后调）：引擎层条目，不冒充父会话的 run 边界 */
+  subagentStarted(origin: SubagentOrigin, info: { background: boolean; model?: string }): void {
+    this.record(
+      'turn.started',
+      `子会话 ${origin.name} · 激活 #${origin.activationSeq} 开始`,
+      [
+        ...subagentSource(origin),
+        { label: '运行形态', value: info.background ? '后台（不阻塞父回合）' : '前台（父回合内等待）' },
+        ...(info.model !== undefined ? [{ label: '模型', value: info.model }] : [])
+      ]
+    )
+  }
+
+  /** 子会话的厂商请求体（pi onPayload）：标题与来源行标明它来自哪个子会话 */
+  subagentApiRequest(origin: SubagentOrigin, payload: unknown, model: { provider: string; id: string; api: string }): void {
+    this.flushStream()
+    const body = safeStringify(payload)
+    this.childStreams.set(origin.childSessionId, { requestTs: Date.now(), chunks: [], count: 0 })
+    this.record(
+      'api.request',
+      `POST ${model.provider} · ${model.id} · 子会话 ${origin.name}`,
+      [
+        ...subagentSource(origin),
+        { label: 'API 方言', value: model.api },
+        { label: '请求体', value: `${body.length.toLocaleString()} 字符` }
+      ],
+      [{ name: '请求体（厂商原生 JSON，含 system/messages/tools）', format: 'json', content: body }]
+    )
+  }
+
+  /** 子会话的响应头 */
+  subagentApiResponse(origin: SubagentOrigin, response: ProviderResponse): void {
+    this.record(
+      'api.response',
+      `HTTP ${response.status} · 子会话 ${origin.name}`,
+      [...subagentSource(origin), { label: '状态', value: String(response.status) }],
+      [{ name: '响应头', format: 'json', content: safeStringify(response.headers) }]
+    )
+  }
+
+  /** 子会话的 SSE 分片：只攒进它自己的档，轮次收尾时冲刷 */
+  subagentStreamChunk(origin: SubagentOrigin, data: unknown): void {
+    let agg = this.childStreams.get(origin.childSessionId)
+    if (agg === undefined) {
+      agg = { requestTs: Date.now(), chunks: [], count: 0 }
+      this.childStreams.set(origin.childSessionId, agg)
+    }
+    if (agg.firstChunkAt === undefined) agg.firstChunkAt = Date.now()
+    agg.count++
+    if (agg.chunks.length < 512) agg.chunks.push(data)
+  }
+
+  /** 子会话的一轮收尾（child-bridge 的 turn_end）：冲刷该子会话的分片档，记本轮的模型与用量 */
+  subagentTurn(origin: SubagentOrigin, message: TurnSnapshot): void {
+    this.flushChildStream(origin)
+    this.record(
+      'turn.completed',
+      `子会话 ${origin.name} · ${message.stopReason}`,
+      [...subagentSource(origin), ...turnOverview(message)],
+      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }]
+    )
+  }
+
+  /** 一次子会话激活的收尾（服务在落定后调）：flush 残留分片，状态与用量各一行 */
+  subagentSettled(origin: SubagentOrigin, info: { status: string; turns: number; durationMs: number; totalTokens?: number }): void {
+    this.flushChildStream(origin)
+    this.record(
+      'turn.completed',
+      `子会话 ${origin.name} · 激活 #${origin.activationSeq} 结束`,
+      [
+        ...subagentSource(origin),
+        { label: '状态', value: info.status },
+        { label: '轮次', value: String(info.turns) },
+        ...(info.totalTokens !== undefined ? [{ label: '总 tokens', value: info.totalTokens.toLocaleString() }] : []),
+        { label: '耗时', value: `${info.durationMs} ms` }
+      ]
+    )
+  }
+
+  private flushChildStream(origin: SubagentOrigin): void {
+    const agg = this.childStreams.get(origin.childSessionId)
+    this.childStreams.delete(origin.childSessionId)
+    if (agg !== undefined) this.recordStream(agg, origin)
   }
 
   // ———— 接口层（pi hooks，全部立即快照）————
@@ -353,7 +459,12 @@ export class SessionInspector {
   private flushStream(): void {
     const agg = this.streamAgg
     this.streamAgg = null
-    if (agg === null || agg.chunks.length === 0) return
+    if (agg !== null) this.recordStream(agg, undefined)
+  }
+
+  /** 聚合态 → 一条 api.stream 条目；childLabel 给定时是子会话的分片（来源写字、标题带名字）。NDJSON 是解析后事件的存档格式，并非 wire 字节 */
+  private recordStream(agg: { requestTs: number; firstChunkAt?: number; chunks: unknown[]; count: number }, childLabel: { name: string; activationSeq: number } | undefined): void {
+    if (agg.chunks.length === 0) return
     const firstDelay = agg.firstChunkAt !== undefined ? agg.firstChunkAt - agg.requestTs : undefined
     let content = ''
     for (const chunk of agg.chunks) {
@@ -366,21 +477,22 @@ export class SessionInspector {
     }
     if (agg.count > agg.chunks.length || content.length >= MAX_BLOCK_CHARS) content += '\n…[SSE观测已截断，模型输出和转录不受影响]'
     try {
-    this.record(
-      'api.stream',
-      `SSE 分片 ×${agg.count}`,
-      [
-        { label: '分片数', value: String(agg.count) },
-        ...(firstDelay !== undefined ? [{ label: '首块延迟', value: `${firstDelay} ms` }] : [])
-      ],
-      [
-        {
-          name: '原始分片（归一化前，一行一条）',
-          format: 'text',
-          content: content.trimEnd()
-        }
-      ]
-    )
+      this.record(
+        'api.stream',
+        childLabel === undefined ? `SSE 分片 ×${agg.count}` : `SSE 分片 ×${agg.count} · 子会话 ${childLabel.name}`,
+        [
+          ...(childLabel !== undefined ? [{ label: '来源', value: `子智能体 ${childLabel.name}（激活 #${childLabel.activationSeq}）` }] : []),
+          { label: '分片数', value: String(agg.count) },
+          ...(firstDelay !== undefined ? [{ label: '首块延迟', value: `${firstDelay} ms` }] : [])
+        ],
+        [
+          {
+            name: '原始分片（归一化前，一行一条）',
+            format: 'text',
+            content: content.trimEnd()
+          }
+        ]
+      )
     } catch (error) { process.stderr.write(`[host] SSE观测收尾失败：${error instanceof Error ? error.message : String(error)}\n`) }
   }
 

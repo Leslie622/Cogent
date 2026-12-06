@@ -8,6 +8,8 @@ describe('toolKindLabel', () => {
     ['find', '搜索'], ['grep', '搜索'], ['glob', '搜索'], ['ls', '目录'],
     ['powershell', '终端'], ['bash', '终端'], ['todo_write', '待办'], ['ask_user', '提问'],
     ['enter_plan', '计划'], ['submit_plan', '计划'],
+    // 子会话座的五个委派工具：subagent 在消息流里另成一行（SubagentRow），其余四个是通用单行卡
+    ['subagent', '子智能体'], ['send_message', '发信'], ['list_agents', '智能体'], ['wait_agent', '等待'], ['interrupt_agent', '中止'],
     ['list_mcp_resources', 'MCP'], ['list_mcp_resource_templates', 'MCP'], ['read_mcp_resource', 'MCP'],
     ['mcp__image_search__search_image', 'MCP'], ['旧历史名', '工具'], ['constructor', '工具']
   ])('%s 按用途归类为 %s', (name, label) => {

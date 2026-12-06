@@ -9,10 +9,11 @@
  * RunTrace / CompactionBar / PrunedBar 用真件 —— 它们的文案正是被验收的呈现。
  */
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { ChatMessage } from '@/env.d'
+import type { ChatMessage, SubagentTurnOrigin } from '@/env.d'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatTurn } from '@/features/home/TurnGroup'
-import { TurnGroup } from '@/features/home/TurnGroup'
+import { TurnGroup, groupTurns } from '@/features/home/TurnGroup'
+import { emptyBucket, useChatStore } from '@/stores/chat'
 import type { MessageItem, PrunedItem } from '@/stores/chat'
 
 // mock 忠实带 data-slot / data-message-id（折叠体条目摘除包装的回归钉要查它）
@@ -241,6 +242,38 @@ describe('TurnGroup 工具读取记录', () => {
     expect(screen.getByText('版本B')).toBeVisible()
     expect(tool.fileRefs).toEqual([{ path }])
   })
+
+  it.each(['subagent', 'skill'] as const)('%s 调用绑定了子会话时渲染成子智能体行（技能 fork 同一行）；没绑定的 skill 调用仍是通用卡', (name) => {
+    const bound: MessageItem = {
+      id: 't-bound', type: 'tool', name, toolKind: 'read', summary: `${name}(x)`, status: 'ok',
+      subagent: { childSessionId: 'c1', name: 'skill-1', type: 'skill:review' }
+    }
+    const plain: MessageItem = { id: 't-plain', type: 'tool', name: 'skill', toolKind: 'read', summary: 'skill(x)', status: 'ok' }
+    render(<TurnGroup turn={{ user: userMsg('u1'), items: [bound, plain] }} phase="live" sessionId="s1" />)
+    expect(screen.getAllByRole('button', { name: '打开子智能体 skill-1 的过程页' })).toHaveLength(1)
+    expect(screen.getByText('技能 review')).toBeInTheDocument()
+  })
+
+  it('技能 fork 还在跑（skill 调用没返回）：行按目录快照显示任务与运行状态，不是通用卡', () => {
+    const running: MessageItem = {
+      id: 't-live', type: 'tool', name: 'skill', toolKind: 'read', summary: 'skill(review)', status: 'running',
+      subagent: { childSessionId: 'c1', name: 'skill-1', type: 'skill:review' }
+    }
+    const before = useChatStore.getState()
+    useChatStore.setState({ bySession: { s1: { ...emptyBucket(), subagents: [{
+      id: 'c1', parentSessionId: 's1', name: 'skill-1', type: 'skill:review', description: '分叉审查', status: 'running',
+      depth: 1, fork: false, background: false, activations: 1, createdAt: 1, startedAt: 1, parentCallId: 't-live'
+    }] } } })
+    try {
+      render(<TurnGroup turn={{ user: userMsg('u1'), items: [running] }} phase="live" sessionId="s1" />)
+      expect(screen.getByRole('button', { name: '打开子智能体 skill-1 的过程页' })).toBeInTheDocument()
+      expect(screen.getByText('技能 review')).toBeInTheDocument()
+      expect(screen.getByText('分叉审查')).toBeInTheDocument()
+      expect(screen.getByText('第 1 轮')).toBeInTheDocument()
+    } finally {
+      useChatStore.setState(before, true)
+    }
+  })
 })
 
 describe('TurnGroup 审批痕迹收进工具行', () => {
@@ -312,5 +345,36 @@ describe('TurnGroup 封段正文衔接（计划/正文衔接连续性修复）',
     expect(screen.getByText(poem)).toBe(el1)
     expect(el1.isConnected).toBe(true)
     expect(screen.getByTestId('msg-p2')).toBeInTheDocument()
+  })
+})
+
+describe('合成回合的边界条目（子会话座）', () => {
+  const origin: SubagentTurnOrigin = { kind: 'subagent', names: ['reviewer'] }
+  /** 宿主消息留成的隐藏用户条目：只切分回合，不出气泡 */
+  const boundary: ChatMessage = { id: 'turn-s', turnId: 'turn-s', role: 'user', content: '[cogent:subagent] reviewer 已完成', timestamp: 3_000, hidden: true, origin }
+  const history = (): ChatTurn[] => groupTurns([
+    userMsg('u1', 1_000), assistantMsg('a1', 2_000), boundary, { ...assistantMsg('a2', 4_000), origin }
+  ])
+
+  it('分组：边界条目另起一回合；终态不出用户泡，回答前标注来源', () => {
+    const turns = history()
+    expect(turns.map((turn) => turn.user?.id)).toEqual(['u1', 'turn-s'])
+    render(<TurnGroup turn={turns[1]} phase="done" />)
+    expect(screen.queryByTestId('msg-turn-s')).toBeNull()
+    expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
+    expect(screen.getAllByText('由子智能体结果触发')).toHaveLength(1)
+  })
+
+  it('直播期：标注读边界条目身上的 origin，回答还没到也看得到来源', () => {
+    const turns = history()
+    render(<TurnGroup turn={turns[1]} phase="live" />)
+    expect(screen.queryByTestId('msg-turn-s')).toBeNull()
+    expect(screen.getAllByText('由子智能体结果触发')).toHaveLength(1)
+  })
+
+  it('零产出的合成回合在终态不渲染空壳', () => {
+    render(<TurnGroup turn={{ user: boundary, items: [] }} phase="done" />)
+    expect(screen.queryByTestId('msg-turn-s')).toBeNull()
+    expect(screen.queryByText(/用时/)).toBeNull()
   })
 })

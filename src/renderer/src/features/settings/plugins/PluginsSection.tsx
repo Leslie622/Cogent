@@ -8,7 +8,8 @@ import { onEngineEvent } from '@/lib/engine-events'
  *
  * 关键特性：
  * - 来源域分开展示（内置 / 本地已装 / 项目开发目录），同名不同来源各自独立启停；
- * - 组件级诊断（manifest / 技能 / MCP / 面板）就地展示，单个组件损坏不影响其余合法组件；
+ * - 组件级诊断（manifest / 技能 / 子智能体 / MCP / 面板）就地展示，单个组件损坏不影响其余合法组件；
+ * - 插件可携带子智能体（`agents/*.md`，限定名 `<pluginId>:<name>`）：这里列出组件，启停与点名在「子智能体」分区；
  * - 开发目录插件的 MCP 需项目显式审阅（pendingTrust 卡片 → 信任 / 拒绝），快照变更自动失效；
  * - 回合边界热刷新：启停 / 卸载 / 安装在下一回合生效，`plugins.changed` 事件即时刷新列表。
  */
@@ -158,7 +159,7 @@ void runAction(async () => {
     void runAction(async () => {
       const result = await window.cogent.installPlugin({ kind })
       if (result.canceled) return
-      const parts = [`已安装插件「${result.pluginId}」${result.version !== undefined ? ` ${result.version}` : ''}：${result.skills.length} 枚技能、${result.mcpServers.length} 个 MCP 服务`]
+      const parts = [`已安装插件「${result.pluginId}」${result.version !== undefined ? ` ${result.version}` : ''}：${result.skills.length} 枚技能、${result.agents?.length ?? 0} 个子智能体、${result.mcpServers.length} 个 MCP 服务`]
       if (result.diagnostics.some((d) => d.level === 'error')) parts.push(`${result.diagnostics.filter((d) => d.level === 'error').length} 个组件因错误被隔离，详见列表诊断`)
       return parts.join('；')
     })
@@ -210,8 +211,10 @@ void runAction(async () => {
     const hasError = diags.some((d) => d.level === 'error')
     const hasWarning = diags.some((d) => d.level === 'warn')
     const isOpen = expanded === plugin.pluginId
+    const agents = plugin.agents ?? []
     const componentSummary = [
       plugin.skills.length > 0 ? `${plugin.skills.length} 技能` : null,
+      agents.length > 0 ? `${agents.length} 子智能体` : null,
       plugin.mcpServers.length > 0 ? `${plugin.mcpServers.length} MCP` : null,
       plugin.surfaces.length > 0 ? `${plugin.surfaces.length} 面板` : null
     ].filter((v): v is string => v !== null).join(' · ')
@@ -311,6 +314,20 @@ void runAction(async () => {
                     <li key={skill.qualifiedRef} className="break-all">
                       <span className="font-mono text-foreground">{skill.name}</span>
                       <span className="ml-1 font-mono">限定引用 {skill.qualifiedRef}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {agents.length > 0 && (
+              <div>
+                <div className="mb-1 font-medium text-foreground">子智能体（{agents.length}）</div>
+                <ul className="flex flex-col gap-0.5 text-muted-foreground">
+                  {agents.map((agent) => (
+                    <li key={agent.qualifiedRef} className="break-all">
+                      <span className="font-mono text-foreground">{agent.name}</span>
+                      {agent.description !== undefined && <span className="ml-1">{agent.description}</span>}
+                      <span className="ml-1 font-mono">限定名 {agent.qualifiedRef}</span>
                     </li>
                   ))}
                 </ul>

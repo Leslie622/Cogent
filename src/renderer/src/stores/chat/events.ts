@@ -10,7 +10,7 @@ import { onEngineEvent } from '@/lib/engine-events'
  */
 import { rememberDuringHistory, setHistoryReplay } from './hydration'
 import type { EngineEvent } from '@/env.d'
-import { replaceRunTerminal } from './flatten'
+import { bindCallRows, replaceRunTerminal } from './flatten'
 import { emptyBucket, invalidateHistories, messageDeltas, patchBucket, recordTurnOutcome, useChatStore } from './store'
 import { notifyEvent } from '@/lib/notify'
 import { useEngineStore } from '@/stores/engine'
@@ -97,13 +97,42 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'run.started': {
-        const { sessionId, turnId, runId, input } = event.params
+        const { sessionId, turnId, runId, input, origin } = event.params
         useChatStore.setState(state => patchBucket(state, sessionId, bucket => {
           const matched = turnId === undefined ? undefined : bucket.messages.find(item => item.type === undefined && item.role === 'user' && (item.id === turnId || item.turnId === turnId))
-          const messages = matched ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item) :
+          const appended = matched ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item) :
             input && turnId ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp }] : bucket.messages
+          // 宿主内部消息不渲染（事件先于历史水合到达的边角）。续写指令直接跳过：截断段与续写段相邻、由终态整段替换成一个回合。
+          // 子会话座的合成回合留一条隐藏的用户条目当回合边界：它开启的是独立回合，上一回合的回答不能被这次终态
+          // 替换掉，分组与来源标注也要有边界可依（历史快照为进行中的合成回合补同一条目，两条路径同形）
+          const internal = input !== undefined && (input.text.startsWith('[cogent:continue]') || input.text.startsWith('[cogent:subagent]'))
+          const synthetic = internal && input.text.startsWith('[cogent:subagent]')
+          const messages = !synthetic ? (internal ? bucket.messages : appended)
+            : turnId !== undefined
+              ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp, hidden: true, ...(origin !== undefined && { origin }) }]
+              : bucket.messages
           return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false } }
         }))
+        return
+      }
+      case 'subagents.updated': {
+        // 快照语义整段替换（与 todos.updated 同）；空目录也写——全部结束是用户可见状态
+        const { sessionId, subagents } = event.params
+        useChatStore.setState((state) => patchBucket(state, sessionId, (bucket) => {
+          // 已不在目录里的子会话不残留活动镜像（删除/级联后不应再出现）
+          const alive = new Set(subagents.map((subagent) => subagent.id))
+          const subagentActivity = Object.fromEntries(Object.entries(bucket.subagentActivity).filter(([id]) => alive.has(id)))
+          // 发起调用行按快照先绑到子会话（技能 fork 要等子会话结束 skill 调用才返回，结果里的绑定记录随结果才到）
+          return { ...bucket, subagents, subagentActivity, messages: bindCallRows(bucket.messages, subagents) }
+        }))
+        return
+      }
+      case 'subagents.activity': {
+        // 实时镜像按子会话 id 镜像存放；目录行不存在时也先记下（快照随后到）
+        const { sessionId, subagentId, activity } = event.params
+        useChatStore.setState((state) => state.bySession[sessionId] === undefined ? state : patchBucket(state, sessionId, (bucket) => ({
+          ...bucket, subagentActivity: { ...bucket.subagentActivity, [subagentId]: activity }
+        })))
         return
       }
       case 'host.disconnected': {
@@ -144,7 +173,7 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'tool.completed': {
-        const { sessionId, callId, isError, summary, diff, fileRefs, mcpResult } = event.params
+        const { sessionId, callId, isError, summary, diff, fileRefs, mcpResult, subagent } = event.params
         useChatStore.setState((state) => {
           const bucket = state.bySession[sessionId]
           if (bucket === undefined) return state
@@ -159,7 +188,7 @@ export function bindEngineEvents(): () => void {
                 ...bucket,
                 messages: bucket.messages.map((m): MessageItem =>
                   m.type === 'tool' && m.id === callId
-                    ? { ...m, status: nextStatus, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }) }
+                    ? { ...m, status: nextStatus, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }) }
                     : m
                 )
               }
@@ -191,7 +220,7 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'approval.request': {
-        const { sessionId, requestId, callId, toolName, kind, summary, outsideRoots, mcpMeta } = event.params
+        const { sessionId, requestId, callId, toolName, kind, summary, outsideRoots, mcpMeta, source } = event.params
         useChatStore.setState((state) =>
           // pending 不进消息流 —— 会话桶的挂起位，确认面板（ApprovalPanel）
           // 是唯一呈现位；数组追加（并行写工具会并发多个请求）
@@ -199,7 +228,7 @@ export function bindEngineEvents(): () => void {
             ...bucket,
             pendingApprovals: [
               ...bucket.pendingApprovals,
-              { requestId, callId, toolName, toolKind: kind, summary, ...(outsideRoots === true && { outsideRoots: true }), ...(mcpMeta !== undefined && { mcpMeta }) }
+              { requestId, callId, toolName, toolKind: kind, summary, ...(outsideRoots === true && { outsideRoots: true }), ...(mcpMeta !== undefined && { mcpMeta }), ...(source !== undefined && { source }) }
             ]
           }))
         )
@@ -208,7 +237,7 @@ export function bindEngineEvents(): () => void {
       }
       case 'todos.updated': {
         // 快照语义整段替换（全量替换的清单没有增量合并问题）；空清单也写 ——
-        // 清空是用户可见状态（TodoStrip 收起）
+        // 清空是用户可见状态（会话状态浮窗的待办组收起）
         const { sessionId, todos } = event.params
         useChatStore.setState((state) =>
           patchBucket(state, sessionId, (bucket) => ({ ...bucket, todos }))
@@ -216,11 +245,11 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'question.asked': {
-        const { sessionId, requestId, questions } = event.params
+        const { sessionId, requestId, questions, source } = event.params
         useChatStore.setState((state) =>
           patchBucket(state, sessionId, (bucket) => ({
             ...bucket,
-            pendingQuestions: [...bucket.pendingQuestions, { requestId, questions }]
+            pendingQuestions: [...bucket.pendingQuestions, { requestId, questions, ...(source !== undefined && { source }) }]
           }))
         )
         if (!replaying) notifyEvent('question', useEngineStore.getState().notify)

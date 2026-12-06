@@ -352,12 +352,17 @@ describe('SkillStore', () => {
     )
 
     const before = store.read('user', undefined, 'rich')
+    // wire 上 unsupportedRuntime 是 fork 的弃用别名：v4 内继续下发（协议纪律：字段只增），新消费者只读 fork
     expect(before).toMatchObject({
       license: 'Apache-2.0',
       compatibility: 'Node >= 22',
       allowedTools: ['Read', 'Bash(git diff *)'],
+      fork: true,
       unsupportedRuntime: 'context-fork'
     })
+    // 列表与执行加载看到同一份声明；加载结果带描述，fork 成子会话时作记录的任务概要
+    expect(store.list().skills.find((skill) => skill.name === 'rich')).toMatchObject({ fork: true, unsupportedRuntime: 'context-fork' })
+    expect(store.loadForExecution('rich', { requireModelInvocable: true })).toMatchObject({ fork: true, description: '旧描述' })
 
     // 通过 save 编辑描述、正文和高级开关后，license / allowed-tools / context / metadata 全部无损保留
     store.save('user', undefined, 'rich', '新描述', '新正文', {
@@ -377,7 +382,7 @@ describe('SkillStore', () => {
       license: 'Apache-2.0',
       compatibility: 'Node >= 22',
       allowedTools: ['Read', 'Bash(git diff *)'],
-      unsupportedRuntime: 'context-fork'
+      fork: true
     })
     const raw = readFileSync(join(root, 'skills', 'rich', 'SKILL.md'), 'utf8')
     expect(raw).toContain('author: "team-a"')

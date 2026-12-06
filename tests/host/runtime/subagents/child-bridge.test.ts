@@ -1,0 +1,574 @@
+/**
+ * 子会话装配适配器的源码级集成（docs/模块/子会话座.md）：真实父 pi（产品工厂）→ SessionChildBridge
+ * → 产品工厂的 child 分支 → loopback SSE。只在模型端点造假；装配、工具面、审批桥、AGENTS.md
+ * 快照、转录落盘与 pi 实例释放都走产品实现。SessionManager 的接线在服务层（步 4）另有集成册。
+ */
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import type { MutableModels } from '@earendil-works/pi-ai'
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import { ModelRuntime, type AgentSession, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { shutdownPiSession } from '../../../../src/host/kernel/pi-lifecycle'
+import { createPiSession } from '../../../../src/host/kernel/pi-session-factory'
+import { readSessionBranch } from '../../../../src/host/kernel/transcript'
+import { createAskTool, createTodoTool } from '../../../../src/host/runtime/interact-tools'
+import { CustomProviderRegistry } from '../../../../src/host/runtime/models/custom-providers'
+import { McpConfigStore } from '../../../../src/host/runtime/mcp/config'
+import { McpRuntimeManager } from '../../../../src/host/runtime/mcp/runtime'
+import { buildSystemPrompt } from '../../../../src/host/runtime/prompts'
+import { SkillStore } from '../../../../src/host/runtime/skills/store'
+import { createSkillTool } from '../../../../src/host/runtime/skills/tool'
+import { SessionChildBridge, lastCompleteTurnEntryId, type ChildBridgeContext } from '../../../../src/host/runtime/session/child-bridge'
+import type { Session } from '../../../../src/host/runtime/session/state'
+import { Activation } from '../../../../src/host/runtime/subagents/activation'
+import { builtinAgentDefinitions } from '../../../../src/host/runtime/subagents/definitions'
+import type { AgentDefinition, ChildEvent, ChildRun, ChildRunSpec } from '../../../../src/host/runtime/subagents/types'
+
+vi.setConfig({ testTimeout: 30_000 })
+
+const PROVIDER = 'custom/child-bridge'
+const NOKEY_PROVIDER = 'custom/child-nokey'
+const MODEL = 'child-model'
+const SLASH_MODEL = 'deepseek-ai/DeepSeek-V4'
+const NOKEY_MODEL = 'nokey-model'
+const AGENTS_MARKER = '工作区规则标记-CHILD-BRIDGE'
+const NOTE = 'note.txt'
+
+/** 假模型的一步应答：工具调用或正文；gate 是写响应前的闸门，测试在它后面做投递、中止等动作 */
+interface Step { text?: string; calls?: Array<{ name: string; args: object }>; gate?: Promise<void> }
+interface WireRequest {
+  model: string
+  messages: Array<{ role: string; content: unknown; tool_calls?: Array<{ id: string; function: { name: string } }> }>
+  tools?: Array<{ function: { name: string } }>
+}
+
+function deferred(): { promise: Promise<void>; release: () => void } {
+  let release!: () => void
+  const promise = new Promise<void>((done) => { release = done })
+  return { promise, release }
+}
+
+let root: string
+let ws: string
+let hostRoot: string
+let server: Server
+let runtime: ModelRuntime
+let catalog: MutableModels
+let mcpRuntime: McpRuntimeManager
+let script: Step[]
+let requests: WireRequest[]
+let callSeq: number
+let releases: Array<() => void>
+let parent: Session
+let parentPi: AgentSession
+let context: ChildBridgeContext
+let decideApproval: Mock<ChildBridgeContext['decideApproval']>
+let askUser: Mock<ChildBridgeContext['askUser']>
+let bridge: SessionChildBridge
+let general: AgentDefinition
+let explore: AgentDefinition
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'cogent-child-bridge-'))
+  ws = join(root, 'ws')
+  hostRoot = join(root, 'home')
+  mkdirSync(ws)
+  mkdirSync(hostRoot)
+  writeFileSync(join(ws, 'AGENTS.md'), `# 规则\n${AGENTS_MARKER}\n`, 'utf8')
+  writeFileSync(join(ws, NOTE), 'hello', 'utf8')
+  script = []
+  requests = []
+  callSeq = 0
+  releases = []
+  server = createServer((request, response) => {
+    let body = ''
+    request.on('data', (part: Buffer) => { body += part.toString() })
+    // 脚本按请求先后出队；闸门后面的写入可能落在已断开的连接上，一律吞掉
+    const respond = async (step: Step | undefined): Promise<void> => {
+      requests.push(JSON.parse(body) as WireRequest)
+      try {
+        if (step?.gate !== undefined) await step.gate
+        if (step === undefined || response.destroyed) { response.end(); return }
+        const frame = (delta: object, finish: string | null) => ({
+          id: 'child-bridge', object: 'chat.completion.chunk', created: 0, model: MODEL,
+          choices: [{ index: 0, delta, finish_reason: finish }]
+        })
+        const usage = { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        if (step.calls !== undefined) {
+          const tool_calls = step.calls.map((call, index) => ({
+            index, id: `call-${callSeq++}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) }
+          }))
+          response.write(`data: ${JSON.stringify(frame({ role: 'assistant', tool_calls }, null))}\n\n`)
+          response.write(`data: ${JSON.stringify({ ...frame({}, 'tool_calls'), usage })}\n\n`)
+        } else {
+          response.write(`data: ${JSON.stringify(frame({ role: 'assistant', content: step.text ?? '' }, null))}\n\n`)
+          response.write(`data: ${JSON.stringify({ ...frame({}, 'stop'), usage })}\n\n`)
+        }
+        response.end('data: [DONE]\n\n')
+      } catch { /* 客户端已断开 */ }
+    }
+    request.on('end', () => { void respond(script.shift()) })
+  })
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done) })
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`
+  runtime = await ModelRuntime.create({
+    modelsPath: null, modelsStorePath: join(root, 'models-cache.json'), refreshOnCreate: false,
+    credentials: { read: () => Promise.resolve(undefined), list: () => Promise.resolve([]), modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined) }
+  })
+  await runtime.setRuntimeApiKey(PROVIDER, 'test-key')
+  const modelDefs = [
+    { id: MODEL, reasoning: false, input: ['text' as const], contextWindow: 128_000, maxTokens: 4_096 },
+    // 模型 id 自带斜杠：定义里写 provider/id 时要按已知供应商前缀切分
+    { id: SLASH_MODEL, reasoning: false, input: ['text' as const], contextWindow: 128_000, maxTokens: 4_096 }
+  ]
+  // 第二家供应商不带凭据：模型目录里有、却发不出请求；它也收录了同名模型，用来制造 id 歧义
+  catalog = builtinModels()
+  new CustomProviderRegistry(catalog, runtime).sync([
+    { id: PROVIDER, name: '子会话测试', baseUrl, models: [], modelDefs },
+    { id: NOKEY_PROVIDER, name: '无凭据', baseUrl, models: [], modelDefs: [modelDefs[0], { ...modelDefs[0], id: NOKEY_MODEL }] }
+  ], [])
+  mcpRuntime = new McpRuntimeManager({ config: new McpConfigStore(hostRoot), hostRoot })
+
+  parent = {
+    summary: { id: randomUUID(), title: '父会话', createdAt: 0, updatedAt: 0, cwd: ws, permissionMode: 'ask', planEnabled: false },
+    todos: [],
+    workspace: { cwd: ws, roots: [ws] }
+  }
+  // 与 InteractionBroker 的判定矩阵同构：ask 档的写类与执行类工具挂到用户面板（调 onPending），
+  // autonomous 只挂执行类，auto 与只读工具自动放行
+  decideApproval = vi.fn<ChildBridgeContext['decideApproval']>((_session, toolName, _callId, _args, _signal, child, onPending) => {
+    const pending = child?.mode === 'ask' ? ['bash', 'edit', 'write'].includes(toolName) : child?.mode === 'autonomous' && toolName === 'bash'
+    if (pending) onPending()
+    return Promise.resolve({ block: false })
+  })
+  askUser = vi.fn<ChildBridgeContext['askUser']>(() => Promise.resolve({ answers: [] }))
+  context = {
+    sessions: new Map([[parent.summary.id, parent]]),
+    ensurePiSession: async (session) => {
+      if (session.pi === undefined) {
+        const { session: pi } = await createPiSession({
+          cwd: ws, hostRoot, sessionId: session.summary.id, mcpRuntime, modelRuntime: runtime,
+          systemPrompt: buildSystemPrompt([ws], [ws]),
+          // 父会话的宿主工具（与 kernel-bridge 同名）：子会话据此求工具面的交集
+          customTools: [
+            createSkillTool({ load: () => { throw new Error('父会话的技能加载在本册不使用') } }),
+            createAskTool({ ask: () => Promise.resolve({ answers: [] }) }),
+            createTodoTool({ updateTodos: () => {} })
+          ],
+          approval: { decide: () => Promise.resolve({ block: false }) },
+          onEvent: () => {},
+          observe: () => {}
+        })
+        session.pi = pi
+      }
+      return session.pi
+    },
+    captureWorkspace: (session) => session.workspace!,
+    workspaceRoots: (session) => session.workspace!.roots,
+    projectIdOf: () => undefined,
+    modelRuntime: runtime,
+    models: catalog,
+    mcpRuntime,
+    hostRoot,
+    runtimeSection: null,
+    skillStore: new SkillStore(hostRoot, join(root, 'agents')),
+    decideApproval,
+    askUser,
+    // 观测归属：装配侧经这两个端口把子会话的请求/轮次记进父会话时间线；这里的单测不关心观测
+    observeChild: () => {},
+    noteChildTurn: () => {}
+  }
+  bridge = new SessionChildBridge(context)
+  // 父会话已选定模型（产品里由 submit 的 RunCoordinator 设置）：子会话缺省继承它
+  parentPi = await context.ensurePiSession(parent)
+  await parentPi.setModel(catalog.getModel(PROVIDER, MODEL)!)
+  const definitions = builtinAgentDefinitions()
+  general = definitions.find((definition) => definition.name === 'general')!
+  explore = definitions.find((definition) => definition.name === 'explore')!
+})
+
+afterEach(async () => {
+  for (const release of releases) release()
+  if (parent.pi !== undefined) await shutdownPiSession(parent.pi)
+  await mcpRuntime.disposeAll()
+  server.closeAllConnections()
+  await new Promise<void>((done) => { server.close(() => done()) })
+  // 删除目标必须是本测试在系统临时根下创建的单个目录。
+  expect(dirname(root)).toBe(resolve(tmpdir()))
+  expect(root.split(/[\\/]/).at(-1)).toMatch(/^cogent-child-bridge-/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+function gate(): { promise: Promise<void>; release: () => void } {
+  const next = deferred()
+  releases.push(next.release)
+  return next
+}
+
+function makeSpec(overrides: Partial<ChildRunSpec> = {}): ChildRunSpec {
+  const childId = randomUUID()
+  return {
+    childId,
+    parentSessionId: parent.summary.id,
+    origin: { kind: 'subagent', name: 'agent-1', type: 'general', childSessionId: childId, parentSessionId: parent.summary.id, parentCallId: 'parent-call-1', activationSeq: 1 },
+    definition: general,
+    transcriptCwd: ws,
+    depth: 1,
+    maxDepth: 1,
+    tools: [],
+    definitions: [general],
+    agentsSection: null,
+    launchedBy: 'main',
+    prompt: '[来自智能体 main 的消息]\n读 note.txt 并汇报内容',
+    fork: false,
+    changeTurn: { turnId: `sub:${childId}:1`, owner: {} },
+    limits: { maxTurns: 30, foreground: false },
+    ...overrides
+  }
+}
+
+/** 启动一次激活，并把折叠事件喂给真实的 Activation（与服务层的接法一致） */
+async function drive(spec: ChildRunSpec): Promise<{ run: ChildRun; events: ChildEvent[]; activation: Activation }> {
+  const events: ChildEvent[] = []
+  // start 返回句柄之前事件就已开始到达：中止回调经 holder 拿句柄，不在句柄存在前调用
+  const holder: { run?: ChildRun } = {}
+  const activation = new Activation(spec.limits, () => { void holder.run?.abort() })
+  const run = await bridge.start(spec, (event) => { events.push(event); activation.handle(event) })
+  holder.run = run
+  return { run, events, activation }
+}
+
+const readNote = (): { name: string; args: object } => ({ name: 'read', args: { path: join(ws, NOTE) } })
+const toolNames = (request: WireRequest): string[] => (request.tools ?? []).map((tool) => tool.function.name).sort()
+const systemText = (request: WireRequest): string => request.messages.filter((message) => message.role === 'system').map((message) => String(message.content)).join('\n')
+/** 正文块数组取其文本（pi 的 openai-completions 方言把用户消息发成 text 块数组；工具调用的助手消息 content 为 null） */
+const textPart = (part: unknown): string => (typeof part === 'object' && part !== null && 'text' in part && typeof part.text === 'string' ? part.text : '')
+const contentText = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? content.map(textPart).join('') : '')
+const dialog = (request: WireRequest): string[] => request.messages.filter((message) => message.role !== 'system').map((message) => contentText(message.content))
+const eventTypes = (events: ChildEvent[], ...excluded: ChildEvent['type'][]): string[] => events.filter((event) => !excluded.includes(event.type)).map((event) => event.type)
+const textOf = (events: ChildEvent[]): string => events.flatMap((event) => (event.type === 'textDelta' ? [event.delta] : [])).join('')
+/**
+ * 子转录里的对话消息。不含 pi 的 system 条目（系统提示词与工具声明的快照，fork 来的转录里有两份）；
+ * 转录文件还没落盘（一条消息都没追加过）时为空
+ */
+const transcriptMessages = (file: string, childId: string): AgentMessage[] =>
+  existsSync(file) ? readSessionBranch(file, ws, childId).flatMap((entry) => (entry.type === 'message' && entry.message.role !== 'system' ? [entry.message] : [])) : []
+const transcriptRoles = (file: string, childId: string): string[] => transcriptMessages(file, childId).map((message) => message.role)
+/** 子转录根目录下的全部文件（目录还没建 = 没有任何子转录） */
+const subagentFiles = (): string[] => {
+  const dir = join(hostRoot, 'pi', 'subagents')
+  return existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }) : []
+}
+
+describe('lastCompleteTurnEntryId · fork 切点', () => {
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+  const entry = (id: string, message: AgentMessage): SessionEntry => ({ type: 'message', id, parentId: null, timestamp: '', message })
+  const user = (id: string, text: string): SessionEntry => entry(id, { role: 'user', content: text, timestamp: 0 })
+  const assistant = (id: string, toolCalls = 0): SessionEntry =>
+    entry(id, { role: 'assistant', content: toolCalls === 0 ? [{ type: 'text', text: '答' }] : Array.from({ length: toolCalls }, (_, i) => ({ type: 'toolCall' as const, id: `${id}-c${i}`, name: 'read', arguments: {} })), api: 'openai-completions', provider: 'custom/x', model: 'm', usage, stopReason: toolCalls === 0 ? 'stop' : 'toolUse', timestamp: 0 })
+  const results = (assistantId: string, count: number): SessionEntry[] =>
+    Array.from({ length: count }, (_, i): SessionEntry => entry(`${assistantId}-r${i}`, { role: 'toolResult', toolCallId: `${assistantId}-c${i}`, toolName: 'read', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 0 }))
+
+  it('空分支没有切点；纯文本回合的助手消息就是切点', () => {
+    expect(lastCompleteTurnEntryId([])).toBeUndefined()
+    expect(lastCompleteTurnEntryId([user('u1', '问')])).toBeUndefined()
+    expect(lastCompleteTurnEntryId([user('u1', '问'), assistant('a1')])).toBe('a1')
+  })
+
+  it('带工具调用的回合：声明的调用都已有结果才算完整，切点落在最后一个结果上', () => {
+    expect(lastCompleteTurnEntryId([user('u1', '问'), assistant('a1', 2), ...results('a1', 2)])).toBe('a1-r1')
+    // 结果不够：在途回合，跳过它继续往前找
+    expect(lastCompleteTurnEntryId([user('u1', '问'), assistant('a1', 2), ...results('a1', 1)])).toBeUndefined()
+    // 结果多于声明（不该出现）：同样不算完整
+    expect(lastCompleteTurnEntryId([user('u1', '问'), assistant('a1', 1), ...results('a1', 2)])).toBeUndefined()
+  })
+
+  it('最近一个完整回合之前的在途回合不影响；非消息条目跳过', () => {
+    const branch: SessionEntry[] = [
+      user('u1', '问一'), assistant('a1', 1), ...results('a1', 1), user('u2', '问二'), assistant('a2'),
+      { type: 'model_change', id: 'm1', parentId: null, timestamp: '', provider: 'custom/x', modelId: 'm' },
+      assistant('a3', 2)
+    ]
+    expect(lastCompleteTurnEntryId(branch)).toBe('a2')
+  })
+})
+
+describe('SessionChildBridge · 起一个子会话并收尾', () => {
+  it('真实工具调用、事件折叠、用量累计；转录落在父会话名下并带血缘', async () => {
+    script.push({ calls: [readNote()] }, { text: '读到：hello' })
+    const spec = makeSpec()
+    const { run, events, activation } = await drive(spec)
+    expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
+
+    expect(eventTypes(events, 'textDelta')).toEqual(['turnStart', 'toolStart', 'toolEnd', 'turnEnd', 'turnStart', 'turnEnd', 'settled'])
+    expect(textOf(events)).toBe('读到：hello')
+    const toolStart = events.find((event) => event.type === 'toolStart')
+    expect(toolStart).toMatchObject({ name: 'read' })
+    // 摘要走 tool-meta 的 read 摘要器（参数超长时按既定上限截断）
+    expect(toolStart?.type === 'toolStart' && toolStart.summary.startsWith('read(')).toBe(true)
+    expect(events.find((event) => event.type === 'toolEnd')).toMatchObject({ name: 'read', isError: false })
+    const turns = events.filter((event) => event.type === 'turnEnd')
+    expect(turns[0]).toMatchObject({ text: '', toolCalls: 1, usage: { input: 10, output: 2 } })
+    // 用量是 bridge 逐轮累加后的累计值
+    expect(turns[1]).toMatchObject({ text: '读到：hello', toolCalls: 0, stopReason: 'stop', usage: { input: 20, output: 4 } })
+    expect(activation.finish()).toMatchObject({ stopReason: 'completed', turns: 2, text: '读到：hello' })
+
+    const file = run.transcriptFile!
+    expect(dirname(file)).toBe(join(hostRoot, 'pi', 'subagents', parent.summary.id))
+    const header = JSON.parse(readFileSync(file, 'utf8').split('\n')[0]) as Record<string, unknown>
+    expect(header).toMatchObject({ type: 'session', id: spec.childId, parentSession: parent.pi!.sessionManager.getSessionFile() })
+    expect(transcriptRoles(file, spec.childId)).toEqual(['user', 'assistant', 'toolResult', 'assistant'])
+  })
+
+  it('工具面是父工具面的子集：继承内置与宿主工具，按父会话登记的四件与深度闸门收走', async () => {
+    script.push({ text: '收到' })
+    await drive(makeSpec())
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const names = toolNames(requests[0])
+    for (const tool of ['read', 'grep', 'find', 'ls', 'bash', 'edit', 'write', 'skill', 'ask_user']) expect(names, tool).toContain(tool)
+    for (const tool of ['todo_write', 'report_outputs', 'read_attachment', 'enter_plan', 'submit_plan', 'subagent', 'tool_search', 'app__canvas__render']) {
+      expect(names, tool).not.toContain(tool)
+    }
+  })
+
+  it('系统提示词：类型正文与子智能体须知在前，AGENTS.md 取父会话快照且只出现一次，父会话的段不带进来', async () => {
+    script.push({ text: '收到' })
+    await drive(makeSpec())
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const system = systemText(requests[0])
+    expect(system).toContain('你是一个通用子智能体')
+    expect(system).toContain('# 子智能体须知')
+    expect(system).toContain('你由智能体 main 委派')
+    expect(system).toContain('# 工作区')
+    expect(system.split(AGENTS_MARKER)).toHaveLength(2)
+    expect(system).not.toContain('<workspace_instructions')
+    for (const section of ['cogent_outputs', 'cogent_session_assets', 'cogent_todos', 'cogent_plan_active', 'mcp_servers']) {
+      expect(system, section).not.toContain(`<${section}>`)
+    }
+    expect(system).toContain('<cogent_permission>')
+  })
+
+  it('explore：只给只读四件，不注入 AGENTS.md，说明里不提它没有的能力', async () => {
+    script.push({ text: '找到两处' })
+    await drive(makeSpec({ definition: explore }))
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(toolNames(requests[0])).toEqual(['find', 'grep', 'ls', 'read'])
+    const system = systemText(requests[0])
+    expect(system).toContain('你是一个只读的探索子智能体')
+    expect(system).not.toContain(AGENTS_MARKER)
+    expect(system).not.toContain('ask_user 的提问会显示在父会话里')
+    expect(system).not.toContain('send_message 用于中途协调与汇报')
+  })
+})
+
+describe('SessionChildBridge · 投递、中止与两道闸', () => {
+  it('运行中 steer 的消息在下一步模型请求前送达并进转录；落定后拒收', async () => {
+    const first = gate()
+    script.push({ calls: [readNote()], gate: first.promise }, { text: '补充已收到' })
+    const spec = makeSpec()
+    const { run } = await drive(spec)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const followUp = '[来自智能体 main 的消息]\n补充：结论里注明文件名'
+    const second = '[来自智能体 main 的消息]\n再补充：顺带看一眼测试'
+    expect(await run.steer(followUp)).toBe(true)
+    // 第二条也在同一个下一步请求里：工厂把 pi 的 steer 模式设成 all（缺省 one-at-a-time 每个步边界只送一条）
+    expect(await run.steer(second)).toBe(true)
+    first.release()
+    expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
+    expect(dialog(requests[1])).toEqual([spec.prompt, expect.any(String), expect.any(String), followUp, second])
+    expect(transcriptRoles(run.transcriptFile!, spec.childId)).toEqual(['user', 'assistant', 'toolResult', 'user', 'user', 'assistant'])
+    expect(await run.steer('太晚了')).toBe(false)
+  })
+
+  it('已被接收却没来得及消费的消息如实报回：运行被中止，它不进转录', async () => {
+    const final = gate()
+    script.push({ calls: [readNote()] }, { text: '不该出现', gate: final.promise })
+    const spec = makeSpec()
+    const { run, activation } = await drive(spec)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    expect(await run.steer('迟到的消息')).toBe(true)
+    await run.abort()
+    final.release()
+    expect(await run.done).toEqual({ aborted: true, delivered: true, undelivered: ['迟到的消息'] })
+    expect(activation.finish().stopReason).toBe('cancelled')
+    // pi 给被中止的那一轮留一条 aborted 的助手消息；没消费的投递不在转录里
+    const messages = transcriptMessages(run.transcriptFile!, spec.childId)
+    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant'])
+    expect(messages.at(-1)).toMatchObject({ role: 'assistant', stopReason: 'aborted' })
+    expect(JSON.stringify(messages)).not.toContain('迟到的消息')
+    expect(requests).toHaveLength(2)
+  })
+
+  it('中止：正在流式的请求被取消，转录保留首条消息，不再有模型请求', async () => {
+    const blocked = gate()
+    script.push({ text: '不会写完', gate: blocked.promise })
+    const spec = makeSpec()
+    const { run, activation } = await drive(spec)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    await run.abort()
+    blocked.release()
+    expect(await run.done).toEqual({ aborted: true, delivered: true, undelivered: [] })
+    expect(activation.finish().stopReason).toBe('cancelled')
+    const messages = transcriptMessages(run.transcriptFile!, spec.childId)
+    expect(messages[0]).toMatchObject({ role: 'user' })
+    for (const message of messages.slice(1)) expect(message).toMatchObject({ role: 'assistant', stopReason: 'aborted' })
+    await vi.waitFor(() => expect(run.steer('x')).resolves.toBe(false))
+    expect(requests).toHaveLength(1)
+  })
+
+  it('maxTurns：达限的那一轮还要调工具，Activation 中止运行，不再发模型请求', async () => {
+    script.push({ calls: [readNote()] }, { calls: [readNote()] }, { text: '第三轮不该发生' })
+    const { activation } = await drive(makeSpec({ limits: { maxTurns: 2, foreground: false } }))
+    await vi.waitFor(() => expect(script).toHaveLength(1), { timeout: 10_000 })
+    await vi.waitUntil(() => activation.running === false, { timeout: 10_000 })
+    expect(requests).toHaveLength(2)
+    expect(activation.finish().stopReason).toBe('max_turns')
+    expect(activation.finish().turns).toBe(2)
+  })
+
+  it('模型鉴权失败：激活没跑起来，delivered 为 false、首条消息不进转录', async () => {
+    script.push({ text: '不会发生' })
+    const spec = makeSpec({ definition: { ...general, model: `${NOKEY_PROVIDER}/${NOKEY_MODEL}` } })
+    const { run, events, activation } = await drive(spec)
+    const outcome = await run.done
+    expect(outcome.delivered).toBe(false)
+    expect(outcome.undelivered).toEqual([])
+    expect(typeof outcome.error).toBe('string')
+    expect(requests).toHaveLength(0)
+    expect(transcriptRoles(run.transcriptFile!, spec.childId)).toEqual([])
+    expect(eventTypes(events)).toEqual(['settled'])
+    expect(activation.finish()).toMatchObject({ stopReason: 'error', turns: 0 })
+  })
+})
+
+describe('SessionChildBridge · fork 与续聊', () => {
+  it('fork：继承父转录最后一个完整回合之前的对话，在途回合不进子会话', async () => {
+    script.push({ text: '之前的回答' })
+    const parentPi = await context.ensurePiSession(parent)
+    await parentPi.prompt('之前的问题', { expandPromptTemplates: false })
+    // 父转录里的在途回合：助手声明了工具调用，还没有结果
+    const template = parentPi.sessionManager.getBranch().find((entry) => entry.type === 'message' && entry.message.role === 'assistant')!
+    if (template.type !== 'message' || template.message.role !== 'assistant') throw new Error('缺少真实助手夹具')
+    parentPi.sessionManager.appendMessage({ ...template.message, content: [{ type: 'toolCall', id: 'dangling-1', name: 'read', arguments: { path: 'x' } }] })
+
+    script.push({ text: '基于继承的上下文作答' })
+    const spec = makeSpec({ fork: true, prompt: '[来自智能体 main 的消息]\n接着刚才的结论往下做' })
+    const { run } = await drive(spec)
+    expect((await run.done).delivered).toBe(true)
+    expect(dialog(requests[1])).toEqual(['之前的问题', '之前的回答', spec.prompt])
+    expect(JSON.stringify(requests[1])).not.toContain('dangling-1')
+    expect(systemText(requests[1])).toContain('这个会话从启动你的会话分叉而来')
+    expect(transcriptRoles(run.transcriptFile!, spec.childId)).toEqual(['user', 'assistant', 'user', 'assistant'])
+  })
+
+  it('没有完整回合时不 fork：全新上下文', async () => {
+    script.push({ text: '答' })
+    const spec = makeSpec({ fork: true })
+    const { run } = await drive(spec)
+    await run.done
+    expect(dialog(requests[0])).toEqual([spec.prompt])
+    expect(systemText(requests[0])).not.toContain('从启动你的会话分叉而来')
+  })
+
+  it('续聊：第二次激活打开同一转录并带着上一轮对话；fork 标记被忽略', async () => {
+    script.push({ text: '第一次的答复' }, { text: '续答' })
+    const spec = makeSpec()
+    const first = await drive(spec)
+    await first.run.done
+    const second = await drive(makeSpec({ childId: spec.childId, prompt: '[来自智能体 main 的消息]\n再补充一点', fork: true, origin: { ...spec.origin, activationSeq: 2 } }))
+    await second.run.done
+    expect(second.run.transcriptFile).toBe(first.run.transcriptFile)
+    expect(dialog(requests[1])).toEqual([spec.prompt, '第一次的答复', '[来自智能体 main 的消息]\n再补充一点'])
+    expect(readdirSync(dirname(first.run.transcriptFile!))).toHaveLength(1)
+  })
+})
+
+describe('SessionChildBridge · 审批与提问上浮', () => {
+  it('工具调用上浮父会话裁决，带来源与本次生效档位；父会话中途调严即时生效', async () => {
+    decideApproval.mockImplementationOnce(() => {
+      // 第一次裁决之后，用户把父会话从 auto 调严到 ask
+      parent.summary.permissionMode = 'ask'
+      return Promise.resolve({ block: true, reason: '用户拒绝了这次执行' })
+    })
+    script.push(
+      { calls: [{ name: 'bash', args: { command: 'echo hi' } }] },
+      { calls: [{ name: 'bash', args: { command: 'echo again' } }] },
+      { text: '完成' }
+    )
+    parent.summary.permissionMode = 'auto'
+    const spec = makeSpec()
+    const { events, run } = await drive(spec)
+    await run.done
+
+    expect(decideApproval).toHaveBeenCalledTimes(2)
+    const [first, second] = decideApproval.mock.calls
+    expect(first[0]).toBe(parent)
+    expect(first.slice(1, 4)).toEqual(['bash', 'call-0', { command: 'echo hi' }])
+    expect(first[5]).toEqual({ origin: spec.origin, mode: 'auto', planOnly: false, changeTurn: spec.changeTurn })
+    expect(second[0]).toBe(parent)
+    expect(second.slice(1, 4)).toEqual(['bash', 'call-1', { command: 'echo again' }])
+    expect(second[5]).toEqual({ origin: spec.origin, mode: 'ask', planOnly: false, changeTurn: spec.changeTurn })
+    // auto 档自动放行不算等待；挂到用户面板的那一次才有起止事件（bash 的流式输出是 toolProgress）
+    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'toolProgress', 'turnStart', 'turnEnd')).toEqual(['interactionStart', 'interactionEnd', 'settled'])
+    // 拒绝的原因进模型可见的工具结果，子会话据此调整
+    expect(JSON.stringify(requests[1])).toContain('用户拒绝了这次执行')
+    const ends = events.filter((event) => event.type === 'toolEnd')
+    expect(ends[0]).toMatchObject({ name: 'bash', isError: true })
+    expect(ends[1]).toMatchObject({ name: 'bash', isError: false })
+  })
+
+  it('定义声明的档位只能收紧：父会话 auto、定义 ask，裁决按 ask', async () => {
+    parent.summary.permissionMode = 'auto'
+    script.push({ calls: [{ name: 'bash', args: { command: 'echo hi' } }] }, { text: '完成' })
+    const spec = makeSpec({ definition: { ...general, permissionMode: 'ask' } })
+    const { run } = await drive(spec)
+    await run.done
+    expect(decideApproval.mock.calls[0][5]).toEqual({ origin: spec.origin, mode: 'ask', planOnly: false, changeTurn: spec.changeTurn })
+  })
+
+  it('ask_user 上浮父会话的提问面板，答案回到子会话的工具结果', async () => {
+    askUser.mockResolvedValue({ answers: ['用方案 A'] })
+    const questions = [{ question: '用方案 A 还是 B？', header: '方案', options: [{ label: '方案 A', description: '稳' }, { label: '方案 B', description: '快' }] }]
+    script.push({ calls: [{ name: 'ask_user', args: { questions } }] }, { text: '按方案 A 执行' })
+    const spec = makeSpec()
+    const { events, run } = await drive(spec)
+    await run.done
+    expect(askUser).toHaveBeenCalledTimes(1)
+    expect(askUser.mock.calls[0][0]).toBe(parent)
+    expect(askUser.mock.calls[0][1]).toEqual(questions)
+    expect(askUser.mock.calls[0][3]).toEqual(spec.origin)
+    expect(JSON.stringify(requests[1])).toContain('用方案 A')
+    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'turnStart', 'turnEnd')).toEqual(['interactionStart', 'interactionEnd', 'settled'])
+  })
+})
+
+describe('SessionChildBridge · 启动前解析与拒绝', () => {
+  it.each([
+    ['父会话不存在', { parentSessionId: 'missing-parent' }, /父会话不存在/],
+    ['定义点名的工具父会话没有', { definition: { ...general, tools: ['read', 'nope'] } }, /不可用：nope/],
+    ['定义指定的模型不存在', { definition: { ...general, model: 'no-such-model' } }, /模型不存在：no-such-model/],
+    ['模型 id 在多家目录里重名', { definition: { ...general, model: MODEL } }, /重名/],
+    ['思考档模型不支持', { definition: { ...general, thoughtLevel: 'high' } }, /不支持思考档 high/]
+  ])('%s：拒绝启动、不回落，也不留下子转录', async (_title, overrides, pattern) => {
+    await expect(bridge.start(makeSpec(overrides), () => {})).rejects.toThrow(pattern)
+    expect(subagentFiles()).toHaveLength(0)
+  })
+
+  it.each([
+    ['定义写全 provider/id 时按限定名解析', `${PROVIDER}/${MODEL}`, MODEL],
+    // 供应商 id 与模型 id 都自带斜杠：按已知供应商前缀切分，两边都不切错
+    ['模型 id 自带斜杠时按供应商前缀切分', `${PROVIDER}/${SLASH_MODEL}`, SLASH_MODEL]
+  ])('%s', async (_title, reference, expected) => {
+    script.push({ text: '收到' })
+    const { run } = await drive(makeSpec({ definition: { ...general, model: reference } }))
+    await run.done
+    expect(requests[0].model).toBe(expected)
+  })
+})

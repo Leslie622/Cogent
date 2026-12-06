@@ -208,7 +208,8 @@ describe('多根技能合并与 Inspector 完整提示词观测', () => {
   it('PROMPT_INVENTORY 覆盖全部三层与辅助调用', () => {
     expect(PROMPT_INVENTORY.system).toContain('cogent_outputs')
     expect(PROMPT_INVENTORY.system).toContain('cogent_session_assets')
-    expect(PROMPT_INVENTORY.hostTools).toHaveLength(6)
+    // 交互座 6 件 + 子会话座 5 件委派工具
+    expect(PROMPT_INVENTORY.hostTools).toHaveLength(11)
     expect(PROMPT_INVENTORY.reminders).toContain('output_reminder')
     expect(PROMPT_INVENTORY.auxiliary).toContain('session-title')
     expect(PROMPT_INVENTORY.auxiliary).toContain('compaction-instructions')

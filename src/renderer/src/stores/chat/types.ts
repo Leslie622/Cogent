@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -41,6 +41,9 @@ export interface ToolItem {
    *  聚合行只在终态渲染，恰好只消费有打点的那条来源） */
   startedAt?: number
   endedAt?: number
+  /** subagent 调用绑定的子会话（子会话座）：行上的状态跟随子会话而不是这次调用 ——
+   *  后台形态下工具调用立即返回，子会话还在跑 */
+  subagent?: SubagentCallRecord
 }
 
 /**
@@ -81,6 +84,8 @@ export interface PendingApproval {
   /** 写类目标在工作区根之外（引擎标记）：面板据此隐藏「始终允许此工作区」
       （规则 = 根内信任记忆，永不覆盖越界；允许并切换为不受影响） */
   outsideRoots?: boolean
+  /** 子会话发起的审批（子会话座）：面板据此显示来源行；不改变裁决权（仍只走主窗） */
+  source?: SubagentOrigin
 }
 
 /**
@@ -89,6 +94,8 @@ export interface PendingApproval {
  */
 export interface PendingQuestion {
   requestId: string
+  /** 子会话发起的提问：面板显示来源行 */
+  source?: SubagentOrigin
   questions: Array<{
     question: string
     header?: string
@@ -177,8 +184,12 @@ export interface SessionBucket {
   messages: MessageItem[]
   /** 已加载消息的user.id -> 已知终态；后续提交不能把旧回合重标为完成。 */
   turnOutcomes: Partial<Record<string, RunOutcome>>
-  /** 任务清单（交互座 4c，TodoStrip 数据源）：todo_write 全量快照 + 历史种子 */
+  /** 任务清单（交互座 4c，会话状态浮窗的数据源）：todo_write 全量快照 + 历史种子 */
   todos: TodoItem[]
+  /** 子会话（子会话座）：父会话目录快照（subagents.updated 整段替换 + 历史种子） */
+  subagents: SubagentState[]
+  /** 子会话的实时活动（subagents.activity，按子会话 id 镜像；不进父转录） */
+  subagentActivity: Partial<Record<string, SubagentActivity>>
   runtime: SessionRuntime
   /** 挂起审批（ApprovalPanel 数据源；run 终态兜底清空 —— 引擎侧挂起审批在
       run 终态前必被 resolve，此清是防御不是常态路径） */

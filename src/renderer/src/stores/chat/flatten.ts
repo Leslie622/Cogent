@@ -1,10 +1,10 @@
 /**
  * chat store 的纯函数层（2026-11-17 会话状态重构 P2 自 chat.ts 拆出）：
- * 段化消息 → 消息流元素的展平、run 终态整段替换与并回手术。全部无副作用，
+ * 段化消息 → 消息流元素的展平、run 终态整段替换与并回手术、发起调用的子会话实时绑定。全部无副作用，
  * 单测直测（flatten.test.ts）；事件层（events.ts）与历史加载（store.ts
  * selectSession）共用。
  */
-import type { ChatMessage } from '@/env.d'
+import type { ChatMessage, SubagentCallRecord, SubagentState } from '@/env.d'
 import type { ApprovalItem, MessageItem, PrunedItem } from './types'
 
 /**
@@ -32,7 +32,8 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
         diff: call.diff,
         fileRefs: call.fileRefs,
         startedAt: call.startedAt,
-        endedAt: call.endedAt
+        endedAt: call.endedAt,
+        ...(call.subagent !== undefined && { subagent: call.subagent })
       })
     }
     if (segment.content !== '' || segment.thinking !== undefined || (segment.attachments?.length ?? 0) > 0 || (segment.directories?.length ?? 0) > 0) {
@@ -40,6 +41,33 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
     }
   }
   return items
+}
+
+/**
+ * 发起调用的实时绑定（子会话座；subagents.updated 快照与历史加载共用）：前台调用
+ * （技能 fork、前台的 subagent）要等子会话结束工具调用才返回，绑定记录随结果才到
+ * （tool.completed 的 subagent、转录里的 ToolCallRecord.subagent）。这期间行按目录里的
+ * parentCallId 先绑到子会话 —— 运行中就显示成子智能体行，状态跟随子会话。
+ * 判据是「行还没绑 + 发起调用 id 命中」，不看行的 status：快照里的 ToolCallRecord 没有
+ * running 一档，运行中的调用在历史水合时与已返回的同形。已绑的不动，结果里的记录是同一份事实。
+ * 没有行要改时原样返回同一个数组（快照到达不换 messages 的引用）。
+ */
+export function bindCallRows(list: MessageItem[], subagents: readonly SubagentState[]): MessageItem[] {
+  const byCall = new Map<string, SubagentCallRecord>()
+  for (const subagent of subagents) {
+    if (subagent.parentCallId !== undefined) byCall.set(subagent.parentCallId, { childSessionId: subagent.id, name: subagent.name, type: subagent.type })
+  }
+  if (byCall.size === 0) return list
+  let bound: MessageItem[] | undefined
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i]
+    if (item.type !== 'tool' || item.subagent !== undefined || (item.name !== 'subagent' && item.name !== 'skill')) continue
+    const record = byCall.get(item.id)
+    if (record === undefined) continue
+    bound ??= [...list]
+    bound[i] = { ...item, subagent: record }
+  }
+  return bound ?? list
 }
 
 /**

@@ -68,7 +68,9 @@ export class SessionArtifactRetention {
     }
     if (files.length === 0 || !current()) return 0
     const retained = new Set<string>()
-    for (const path of [join(this.root, 'sessions'), join(this.root, 'pi', 'sessions')]) for await (const file of sourceFiles(path)) {
+    // 子会话转录（pi/subagents/<父会话 id>/）同样是引用源：它引用的副本随父会话在则留、父会话删除时
+    // 随子目录一并清（子会话目录由子会话座级联删除）
+    for (const path of [join(this.root, 'sessions'), join(this.root, 'pi', 'sessions'), join(this.root, 'pi', 'subagents')]) for await (const file of sourceFiles(path)) {
       let tail = ''
       for await (const chunk of createReadStream(file, { encoding: 'utf8' })) {
         if (!current()) return 0

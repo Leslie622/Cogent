@@ -21,6 +21,7 @@ import { MessageScrollerItem } from '@/components/agent/message-scroller'
 import { Reasoning } from '@/components/agent/reasoning'
 import { RunTrace, WorkingLine } from '@/components/agent/run-trace'
 import { ToolCard } from '@/components/agent/tool'
+import { SubagentRow, SubagentTurnNote } from '@/components/agent/subagent-row'
 import type { ChatMessage, MessageUsage } from '@/env.d'
 import type { ApprovalItem, MessageItem } from '@/stores/chat'
 import { MessageRow, UsageLine } from './MessageRow'
@@ -176,6 +177,8 @@ function sumUsage(items: MessageItem[]): MessageUsage | undefined {
   let totalCost: number | undefined
   let allFromProvider = true
   let any = false
+  // 子会话用量单列的一笔（MessageUsage.subagents）：父自己的口径不变，回合合计里另加
+  let subagents: MessageUsage['subagents']
   for (const item of items) {
     if (item.type !== undefined) continue
     const u = item.usage
@@ -191,6 +194,19 @@ function sumUsage(items: MessageItem[]): MessageUsage | undefined {
       totalCost = (totalCost ?? 0) + u.totalCost
       allFromProvider = allFromProvider && u.totalCostFromProvider !== false
     }
+    if (u.subagents !== undefined) {
+      const current = subagents
+      subagents = current === undefined ? { ...u.subagents } : {
+        calls: current.calls + u.subagents.calls,
+        input: current.input + u.subagents.input,
+        output: current.output + u.subagents.output,
+        cacheRead: current.cacheRead + u.subagents.cacheRead,
+        cacheWrite: current.cacheWrite + u.subagents.cacheWrite,
+        totalTokens: current.totalTokens + u.subagents.totalTokens,
+        ...((current.totalCost !== undefined || u.subagents.totalCost !== undefined) && { totalCost: (current.totalCost ?? 0) + (u.subagents.totalCost ?? 0) }),
+        ...(current.totalCostFromProvider === true && u.subagents.totalCostFromProvider === true && { totalCostFromProvider: true })
+      }
+    }
   }
   if (!any) return undefined
   return {
@@ -201,7 +217,8 @@ function sumUsage(items: MessageItem[]): MessageUsage | undefined {
     totalTokens,
     reasoning,
     totalCost,
-    totalCostFromProvider: totalCost === undefined ? undefined : allFromProvider
+    totalCostFromProvider: totalCost === undefined ? undefined : allFromProvider,
+    ...(subagents !== undefined && { subagents })
   }
 }
 
@@ -248,8 +265,14 @@ function sumToolMs(items: MessageItem[]): number | undefined {
 
 /** 过程项渲染：工具卡 / 审批卡 / 纯思考段（终答思考剥出的伪段）/ 中间正文段
  *  （后者带自己的用量小字 —— 展开过程的逐段透明度） */
-const ProcessItem = memo(function ProcessItem({ item, approval }: { item: MessageItem; approval?: ApprovalItem['status'] }) {
+const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { item: MessageItem; approval?: ApprovalItem['status']; sessionId?: string }) {
   if (item.type === 'tool') {
+    // subagent 调用是一行（子智能体图标 + 类型 + 任务概要），状态跟随子会话；技能 fork（声明
+    // context: fork 的技能经 skill 工具在子会话里执行）同一行。其余四个委派工具是通用单行卡
+    //（文档给出「其余四个工具是通用单行卡」）
+    if ((item.name === 'subagent' || item.name === 'skill') && item.subagent !== undefined) {
+      return <SubagentRow record={item.subagent} sessionId={sessionId} />
+    }
     return (
       <ToolCard
         name={item.name}
@@ -281,7 +304,7 @@ const ProcessItem = memo(function ProcessItem({ item, approval }: { item: Messag
   return <MessageRow message={item} />
 })
 
-function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean }) {
+function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string }) {
   const revealKey = useSearchStore((state) => state.target !== null && turn.items.some((item) =>
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
   // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，
@@ -296,6 +319,9 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
   const items = turn.items.filter((item) =>
     item.type !== 'approval' || item.callId === undefined || approvals.get(item.callId) !== item
   )
+  // 合成回合的边界条目（子会话座的宿主消息，hidden）只切分回合：不出用户泡；直播期的来源标注读它身上的 origin
+  const visibleUser = turn.user !== undefined && turn.user.hidden !== true ? turn.user : undefined
+  const liveOrigin = turn.user?.hidden === true ? turn.user.origin : undefined
   // 回合外压缩条独立行（手动「立即压缩」/idle，groupTurns 按「bar 之后
   // 无工作项」判出）：不套「用时」头条/统计行 —— 那是一个 run 的语义，
   // 压缩不是 run，且它是用户的显式动作、要直接可见。组内可带 L1 prune
@@ -310,7 +336,7 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
             {item.type === undefined && item.role === 'compaction' ? (
               <CompactionBar message={item} />
             ) : (
-              <ProcessItem item={item} approval={approvals.get(item.id)?.status} />
+              <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
             )}
           </MessageScrollerItem>
         ))}
@@ -323,9 +349,9 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
   // 的工作中行还得有；stopped/failed 不走此路 —— 零产出的中止/失败头条
   // 是有效信息，保留
   if (items.length === 0 && phase === 'done') {
-    return turn.user !== undefined ? (
-      <><MessageScrollerItem messageId={turn.user.id}>
-        <MessageRow message={turn.user} />
+    return visibleUser !== undefined ? (
+      <><MessageScrollerItem messageId={visibleUser.id}>
+        <MessageRow message={visibleUser} />
       </MessageScrollerItem><OutputCards /><TurnChangesBar /></>
     ) : null
   }
@@ -355,15 +381,20 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
     // 体内一致
     return (
       <>
-        {turn.user !== undefined && (
-          <MessageScrollerItem messageId={turn.user.id}>
-            <MessageRow message={turn.user} />
+        {/* 用户泡的位置在合成回合里空着：直播期的来源标注顶在这里，不能另起一个兄弟节点——
+            后面每个子级的位置都要与终态分支一一对齐，分段容器换了位置，按段 key 保住旧 DOM 就落空 */}
+        {visibleUser !== undefined ? (
+          <MessageScrollerItem messageId={visibleUser.id}>
+            <MessageRow message={visibleUser} />
           </MessageScrollerItem>
-        )}
+        ) : liveOrigin !== undefined ? (
+          <SubagentTurnNote origin={liveOrigin} />
+        ) : null}
         {/* 零工作项不渲染空过程容器：外层 gap-3 会给空盒子两侧各记一个间距，
             回合底缘比终态「出错了/已停止」头条多占一行 gap —— 立马失败的
             瞬时翻相让贴底内容跳这 12px。省掉后用户泡→状态行栈高与终态
-            逐像素一致，翻相零位移 */}
+            逐像素一致，翻相零位移。容器里也只能有映射出的分段：多一个兄弟节点会改变
+            分段的 key 追踪（见下方段身份注释） */}
         {items.length > 0 && (
           <div className="flex min-w-0 flex-col gap-3">
             {items.map((item, index) => (
@@ -371,7 +402,7 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
                 {item.type === undefined && item.role === 'assistant' ? (
                   <MessageRow message={item} />
                 ) : (
-                  <ProcessItem item={item} approval={approvals.get(item.id)?.status} />
+                  <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
                 )}
               </MessageScrollerItem>
             ))}
@@ -386,6 +417,14 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
     )
   }
   const { process, answer, answerOriginal } = splitTurn(items)
+  // 合成回合的来源取本回合首条带标注的助手消息（origin 只标在首段；终答可能是后续段）
+  let turnOrigin: ChatMessage['origin']
+  for (const item of items) {
+    if (item.type === undefined && item.role === 'assistant' && item.origin !== undefined) {
+      turnOrigin = item.origin
+      break
+    }
+  }
   if (phase === 'done' && process.length === 0) {
     // 无过程回合（2026-11-11 修订）：纯文本也恒挂「用时」头条（ZCode
     // 实测对齐：无思考无工具的问候也显示耗时 —— 慢本身是信号，
@@ -394,15 +433,16 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
     // 时长 —— 此分支没有聚合行，剥过的副本会丢统计，首验即栽过）
     return (
       <>
-        {turn.user !== undefined && (
-          <MessageScrollerItem messageId={turn.user.id}>
-            <MessageRow message={turn.user} />
+        {visibleUser !== undefined && (
+          <MessageScrollerItem messageId={visibleUser.id}>
+            <MessageRow message={visibleUser} />
           </MessageScrollerItem>
         )}
         {/* 与 live 同一个平级容器 + 段 key 对齐 = 终答行跨终态保留旧 DOM；
             RunTrace 显式 key：容器子级在 live 是段/工具 key 数组，隐式位置
             匹配会有歧义 */}
         <div className="flex min-w-0 flex-col gap-3">
+          {turnOrigin !== undefined && <SubagentTurnNote origin={turnOrigin} />}
           <RunTrace key="trace" phase="done" durationMs={turnDurationMs(turn)} />
           {answerOriginal !== undefined && (
             <MessageScrollerItem key={tailKey} messageId={answerOriginal.id}>
@@ -421,12 +461,13 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
   // = 模型净耗时（不含排队/引擎处理），两个数不冲突
   return (
     <>
-      {turn.user !== undefined && (
-        <MessageScrollerItem messageId={turn.user.id}>
-          <MessageRow message={turn.user} />
+      {visibleUser !== undefined && (
+        <MessageScrollerItem messageId={visibleUser.id}>
+          <MessageRow message={visibleUser} />
         </MessageScrollerItem>
       )}
       <div className="flex min-w-0 flex-col gap-3">
+        {turnOrigin !== undefined && <SubagentTurnNote origin={turnOrigin} />}
         {/* 折叠体条目**不套** MessageScrollerItem：那会给每条挂
             content-visibility:auto —— 开合动画期间条目随裁切边缘进出
             渲染态、10rem 占位翻真实高度，grid 轨道分母（= 内容自然高度）
@@ -435,7 +476,7 @@ function TurnGroupBody({ turn, phase, stopping = false }: { turn: ChatTurn; phas
             只有索引刻度在调、目标恒为 user 消息（顶层另有包装） */}
         <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey}>
           {process.map((item) => (
-            <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} />
+            <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
           ))}
         </RunTrace>
         {answer !== undefined && (

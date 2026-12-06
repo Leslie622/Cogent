@@ -89,6 +89,8 @@ export function UsageLine({
     if (usage.cacheWrite > 0) parts.push(`缓存写 ${formatTokens(usage.cacheWrite)}`)
     const cost = usage.totalCost
     if (cost !== undefined && cost > 0) parts.push(formatCost(cost, !usage.totalCostFromProvider))
+    // 子会话用量单列：只报结算的次数，详细账（token/成本）在子会话的过程页
+    if (usage.subagents !== undefined && usage.subagents.calls > 0) parts.push(`子智能体 ${usage.subagents.calls} 次`)
   }
   if (durationMs !== undefined) {
     if (toolMs !== undefined) {

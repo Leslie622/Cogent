@@ -28,7 +28,8 @@ describe('protocol/method-access', () => {
       'skills.export',
       'skills.revealTarget',
       'plugins.install',
-      'plugins.revealTarget'
+      'plugins.revealTarget',
+      'agents.revealTarget'
     ]) {
       expect(allowed.has(restricted)).toBe(false)
     }
@@ -60,10 +61,24 @@ describe('protocol/method-access', () => {
       'mcp.sync', 'mcp.override', 'mcp.probe', 'mcp.probeConfirmed', 'mcp.reconnect', 'mcp.trust.decide',
       'mcp.oauth.login', 'mcp.oauth.completeManual', 'mcp.oauth.cancel', 'mcp.oauth.logout',
       'skills.save', 'skills.delete', 'skills.setEnabled',
-      'plugins.setEnabled', 'plugins.uninstall', 'plugins.refreshDevDir', 'plugins.trust.decide'
+      'plugins.setEnabled', 'plugins.uninstall', 'plugins.refreshDevDir', 'plugins.trust.decide',
+      'agents.setEnabled', 'agents.setModelOverride', 'agents.save', 'agents.delete', 'agents.config.set'
     ]) expect(httpMethodMinScope(method), method).toBeUndefined()
     // 桌面设置仍使用原有受信 IPC/通用代理，网络拒绝不能破坏本地配置。
     expect(rendererAllowedMethods().has('mcp.probe')).toBe(false)
     expect(rendererAllowedMethods().has('skills.save')).toBe(true)
+  })
+
+  it('子会话座：定义与状态的读为网络只读，停止与发消息同 agent.abort 的写档，裁决通道不因本座外泄', () => {
+    for (const method of ['agents.list', 'agents.config.get', 'agents.read', 'session.subagents', 'session.subagentMessages']) {
+      expect(httpMethodMinScope(method), method).toBe('readonly')
+      expect(rendererAllowedMethods().has(method), method).toBe(true)
+    }
+    for (const method of ['session.subagentInterrupt', 'session.subagentSend']) {
+      expect(httpMethodMinScope(method), method).toBe('write')
+      expect(rendererAllowedMethods().has(method), method).toBe(true)
+    }
+    // 子会话的审批与提问上浮父会话面板，裁决仍只走主窗专属通道，不经 renderer 通用代理
+    for (const method of ['approval.respond', 'question.respond']) expect(rendererAllowedMethods().has(method), method).toBe(false)
   })
 })

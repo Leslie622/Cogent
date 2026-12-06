@@ -41,13 +41,16 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.messages 需要 { sessionId: string }')
     }
     const todos = sessions.todos(p.sessionId)
+    // 子会话座：会话状态浮窗与对话里的行打开会话的种子（运行中增量走 subagents.updated 事件）
+    const subagents = sessions.subagentStates(p.sessionId)
     return {
       messages: sessions.snapshotMessages(p.sessionId),
       interactions: sessions.interactionSnapshot(p.sessionId),
       runtime: sessions.runtimeSnapshot(p.sessionId),
       eventWatermark: getEventWatermark(),
-      // 交互座 4c：TodoStrip 打开会话的种子数据（运行中增量走 todos.updated 事件）
-      ...(todos.length > 0 && { todos })
+      // 交互座 4c：会话状态浮窗打开会话的种子数据（运行中增量走 todos.updated 事件）
+      ...(todos.length > 0 && { todos }),
+      ...(subagents.length > 0 && { subagents })
     }
   }
 

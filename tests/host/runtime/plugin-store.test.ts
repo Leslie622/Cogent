@@ -2,7 +2,7 @@
  * plugin-store.ts 单元测试（docs/计划/插件座实现.md §4.2–4.4；机制见 docs/模块/插件座.md）：安装身份与版本缓存键、事务安装
  * （目录 / ZIP / 单顶层目录 / 幂等复用 / 升级）、崩溃恢复对账（孤儿 staging / tx / 版本目录、
  * 索引损坏不误删）、两级启停、开发目录发现与同名先到先得、插件 MCP 投影与来源信任快照、
- * 技能根注入、卸载排空与 data 保留。
+ * 技能根注入、子智能体定义目录注入、卸载排空与 data 保留。
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginStore } from '../../../src/host/runtime/plugins/store'
 import { McpTrustStore } from '../../../src/host/runtime/mcp/trust'
 import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
+import { AgentRegistry } from '../../../src/host/runtime/subagents/registry'
+import { readPluginAgent } from '../../../src/host/runtime/subagents/definitions'
+import { resolveAgentType } from '../../../src/host/runtime/subagents/policy'
 import { extractZipFixture } from './archive-fixture'
 
 const roots: string[] = []
@@ -418,5 +421,45 @@ describe('PluginStore · 发现合并、开发目录与信任', () => {
     await store.refreshDevDir()
     expect(events).toEqual(['refresh'])
     expect(installed.pluginId).toBe('local:r')
+  })
+})
+
+describe('PluginStore · 子智能体投影', () => {
+  const placeAgent = (dir: string, file: string, frontmatter: string): void => {
+    mkdirSync(join(dir, 'agents'), { recursive: true })
+    writeFileSync(join(dir, 'agents', file), `---\n${frontmatter}\n---\n\n你是审查者。\n`)
+  }
+
+  it('agents/*.md 经注入的解析列出限定名与描述，坏定义只进诊断；定义目录只交给子会话座且只给已启用的插件', async () => {
+    const { root, home, trust } = fixture()
+    const source = join(root, 'team')
+    makePlugin(source, 'team', '1.0.0', { skill: false, mcp: false })
+    placeAgent(source, 'reviewer.md', 'name: reviewer\ndescription: 审查改动')
+    placeAgent(source, 'code-review.md', 'description: 名字取文件名')
+    placeAgent(source, 'broken.md', 'name: broken')
+    writeFileSync(join(source, 'agents', 'notes.txt'), '不是定义')
+    // 未注入解析（插件座单独使用）：只按文件名列出，不解析也不诊断
+    const bare = new PluginStore(join(home, 'plugins'), trust, { extract: extractZipFixture })
+    const installed = await bare.install(source)
+    expect(installed.agents).toEqual(['local:team:broken', 'local:team:code-review', 'local:team:reviewer'])
+    expect(installed.diagnostics).toEqual([])
+    expect(bare.list().plugins[0].agents?.map((agent) => agent.name)).toEqual(['broken', 'code-review', 'reviewer'])
+    // 注入子会话座的解析（host-main 的接法）：坏定义不进清单，诊断带着原因
+    const store = new PluginStore(join(home, 'plugins'), trust, { parseAgent: readPluginAgent })
+    const [plugin] = store.list().plugins
+    expect(plugin.diagnostics).toEqual([{ level: 'warn', component: 'agents', code: 'agent_invalid', message: 'agents/broken.md：缺少必填的 description' }])
+    const cache = join(home, 'plugins', 'cache', 'local-team', installed.storageKey, 'agents')
+    expect(plugin.agents).toEqual([
+      { name: 'code-review', qualifiedRef: 'local:team:code-review', description: '名字取文件名', path: join(cache, 'code-review.md') },
+      { name: 'reviewer', qualifiedRef: 'local:team:reviewer', description: '审查改动', path: join(cache, 'reviewer.md') }
+    ])
+    expect(store.agentRoots([])).toEqual([{ pluginId: 'local:team', dir: cache }])
+    // 子会话座按这份目录发现：限定名可直接点名，裸名在全插件集内唯一时是别名
+    const registry = new AgentRegistry(join(home, 'host'), { pluginRoots: (cwds) => store.agentRoots(cwds) })
+    expect(registry.list().agents.filter((agent) => agent.source === 'plugin').map((agent) => agent.name)).toEqual(['local:team:code-review', 'local:team:reviewer'])
+    expect(resolveAgentType('reviewer', registry.snapshot([]).agents)).toMatchObject({ ok: true, definition: { name: 'local:team:reviewer', source: 'plugin' } })
+    await store.setEnabled({ pluginId: 'local:team', scope: 'user', value: 'disabled' })
+    expect(store.agentRoots([])).toEqual([])
+    expect(registry.list().agents.some((agent) => agent.source === 'plugin')).toBe(false)
   })
 })

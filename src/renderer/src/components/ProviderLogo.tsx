@@ -106,7 +106,7 @@ export function ProviderLogo({
     return (
       <span
         /* 品牌 svg 尺寸经 CSS 变量 + ! 钉死：Button 基类有
-           [&_svg:not([class*='size-'])]:size-4 后代兜底（TodoStrip 同坑）——
+           [&_svg:not([class*='size-'])]:size-4 后代兜底（胶囊档小控件同坑）——
            品牌 svg 的尺寸写在 width/height 属性上、没有 Tailwind size 类，
            CSS 必压属性，size prop 落在 Button 里会被无声钉成 16px（模型
            触发钮调大不生效即此）。任意值类吃不进动态数字，尺寸走变量下发；

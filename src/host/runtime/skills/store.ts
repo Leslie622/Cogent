@@ -47,6 +47,7 @@ import type {
   SkillListResult,
   SkillReadResult,
   SkillScope,
+  SkillSummary,
   SubmittedSkillRef
 } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
@@ -56,6 +57,14 @@ import { expandTemplateVars } from '../template-vars'
 
 /** 技能正文单次加载字节上限（对齐 zcode core/src/tool/handlers/skill.ts:18） */
 export const MAX_SKILL_BYTES = 100_000
+
+/**
+ * wire 上的 fork 标记（skills.list 与 skills.read 同一处）：`fork` 是现行字段；`unsupportedRuntime`
+ * 是它在 v4 内继续下发的弃用别名——协议纪律「字段只增」（docs/约定.md §2），版本递增时移除。
+ */
+function forkFlags(fork: boolean): Pick<SkillSummary, 'fork' | 'unsupportedRuntime'> {
+  return fork ? { fork: true, unsupportedRuntime: 'context-fork' } : {}
+}
 
 function readStateFile<T>(path: string, check: (value: unknown) => T | undefined): { state: T; error?: string } {
   if (!existsSync(path)) return { state: check({}) as T }
@@ -200,7 +209,7 @@ export class SkillStore {
         ...(skill.whenToUse !== undefined && { whenToUse: skill.whenToUse }),
         ...(skill.argumentHint !== undefined && { argumentHint: skill.argumentHint }),
         ...(skill.allowedTools !== undefined && { allowedTools: skill.allowedTools }),
-        ...(skill.unsupportedRuntime !== undefined && { unsupportedRuntime: skill.unsupportedRuntime }),
+        ...forkFlags(skill.fork),
         ...(resourceCount > 0 && { resourceCount }),
         ...(skill.readonly && { readonly: true }),
         ...(skill.pluginId !== undefined && { pluginId: skill.pluginId, qualifiedRef: qualifiedSkillRef(skill.pluginId, skill.name) }),
@@ -443,7 +452,7 @@ export class SkillStore {
       ...(skill.license !== undefined && { license: skill.license }),
       ...(skill.compatibility !== undefined && { compatibility: skill.compatibility }),
       ...(skill.allowedTools !== undefined && { allowedTools: skill.allowedTools }),
-      ...(skill.unsupportedRuntime !== undefined && { unsupportedRuntime: skill.unsupportedRuntime }),
+      ...forkFlags(skill.fork),
       ...(resourceFiles.length > 0 && { resourceFiles }),
       ...(skill.readonly && { readonly: true })
     }
@@ -589,7 +598,10 @@ export class SkillStore {
       content: lines.join('\n'),
       truncated,
       resourceFiles,
-      ...(resourceScan.truncated && { resourceFilesTruncated: true })
+      ...(resourceScan.truncated && { resourceFilesTruncated: true }),
+      description: skill.description,
+      fork: skill.fork,
+      ...(skill.forkAgent !== undefined && { forkAgent: skill.forkAgent })
     }
   }
 

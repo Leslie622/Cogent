@@ -155,11 +155,15 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
   // 共用；老目录无字段回落 0.9
   const compactThreshold = activeModel?.compactionThresholdRatio ?? COMPACT_THRESHOLD_FALLBACK
 
-  const { used, cacheHit, estimate, approximate } = useMemo(() => {
+  const { used, cacheHit, estimate, approximate, subagents } = useMemo(() => {
     let usage: MessageUsage | undefined
     let usageAt = 0
     let cacheRead = 0
     let cacheDen = 0
+    // 子会话用量（子会话座）全会话合计：每笔只挂在归它的那一段上（前台 = 工具调用所在段，
+    // 后台 = 接收结算的那段），逐段相加即总数。子会话的 token 不进本会话上下文，不计入上方占用
+    let subagentCalls = 0
+    let subagentTokens = 0
     // 从后往前扫：首条命中即"末条已完成回答"的 usage（流式中末条还没有 usage）；
     // 命中率顺路全会话聚合，分母 = input（未命中部分）+ cacheRead（命中部分）。
     // 工具卡行没有 usage，先判别跳过（消息联合见 stores/chat MessageItem）
@@ -174,6 +178,10 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
       }
       cacheRead += u.cacheRead
       cacheDen += u.input + u.cacheRead
+      if (u.subagents !== undefined) {
+        subagentCalls += u.subagents.calls
+        subagentTokens += u.subagents.totalTokens
+      }
     }
     // 压缩回落：压缩条比末条 usage 新 = usage 还是压缩前的旧账（引擎侧
     // 同款守卫，pi-ai estimate 按时间戳判 usage 失效）→ 分子切压缩后估算
@@ -204,6 +212,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
       approximate: contextLive == null && overridden !== undefined,
       // 端点不报缓存的模型 cacheRead 恒 0，"0%" 是误导 → 不显示（零值省略同 UsageLine）
       cacheHit: cacheRead > 0 && cacheDen > 0 ? cacheRead / cacheDen : undefined,
+      subagents: subagentCalls > 0 ? { calls: subagentCalls, tokens: subagentTokens } : undefined,
       // 明细三段（引擎粗估，随末轮 usage 落盘流转）；旧会话/引擎未算/压缩回落时
       // undefined，明细区整块不渲染（不硬造占位行）
       estimate: overridden !== undefined ? undefined : usage?.contextEstimate
@@ -323,6 +332,15 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
             <span className="text-xs">平均缓存命中率</span>
             <span className="text-xs font-semibold tabular-nums">
               {parseFloat((cacheHit * 100).toFixed(1))}%
+            </span>
+          </div>
+        )}
+        {/* 子智能体用量单列（子会话座）：次数与 token 是全会话合计，不进上方的占用与进度条 */}
+        {subagents !== undefined && (
+          <div className="mt-3 flex items-center justify-between border-t pt-3">
+            <span className="text-xs">子智能体</span>
+            <span className="text-xs font-semibold tabular-nums">
+              {subagents.calls} 次 · {formatTokens(subagents.tokens)}
             </span>
           </div>
         )}

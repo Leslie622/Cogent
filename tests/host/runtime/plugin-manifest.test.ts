@@ -195,3 +195,64 @@ describe('plugin-manifest · 兼容入口适配', () => {
     }
   })
 })
+
+describe('plugin-manifest · 子智能体组件', () => {
+  const placeAgent = (root: string, dir: string): void => {
+    mkdirSync(join(root, dir), { recursive: true })
+    writeFileSync(join(root, dir, 'reviewer.md'), '---\nname: reviewer\ndescription: 审查改动\n---\n\n你是审查者。\n')
+  }
+
+  it('四种格式都接受 agents：约定目录不必声明，声明了也不报未知键或不支持', () => {
+    const manifests: Array<[string, Record<string, unknown>]> = [
+      ['plugin.json', { $schema: 's', name: 'core' }],
+      ['plugin.json', { $schema: 's', name: 'core', agents: './agents' }],
+      ['.claude-plugin/plugin.json', { name: 'claude', agents: './agents' }],
+      ['.codex-plugin/plugin.json', { name: 'codex', agents: ['./agents', 'team'] }],
+      ['.zcode-plugin/plugin.json', { name: 'zcode', agents: './agents' }]
+    ]
+    for (const [manifest, value] of manifests) {
+      const root = newRoot()
+      placeAgent(root, 'agents')
+      placeAgent(root, 'team')
+      writeJson(join(root, manifest), value)
+      const parsed = parsePluginManifest(root)
+      expect(parsed.ok).toBe(true)
+      if (!parsed.ok) continue
+      const declared = Array.isArray(value.agents) ? value.agents : [value.agents ?? 'agents']
+      expect(parsed.resolution.agentDirs).toEqual(declared.map((dir) => join(parsed.resolution.root, dir as string)))
+      const codes = parsed.resolution.diagnostics.map((d) => d.code)
+      expect(codes).not.toContain('manifest_unknown_key')
+      expect(codes).not.toContain('component_unsupported')
+    }
+  })
+
+  it('缺省目录不存在不算错；显式声明取代约定目录，逃逸、绝对路径与缺失按子智能体的诊断码记下并被忽略', () => {
+    const root = newRoot()
+    writeJson(join(root, 'plugin.json'), { $schema: 's', name: 'core' })
+    expect(parsePluginManifest(root)).toMatchObject({ ok: true, resolution: { agentDirs: [], diagnostics: [] } })
+    placeAgent(root, 'agents')
+    writeJson(join(root, 'plugin.json'), { $schema: 's', name: 'core', agents: ['../outside', '/abs', 'missing'] })
+    const parsed = parsePluginManifest(root)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.resolution.agentDirs).toEqual([])
+    expect(parsed.resolution.diagnostics).toEqual([
+      { level: 'warn', component: 'agents', code: 'agent_dir_invalid', message: '子智能体目录逃逸包根，已忽略：../outside' },
+      { level: 'warn', component: 'agents', code: 'agent_dir_invalid', message: '子智能体目录须为包内相对路径，已忽略：/abs' },
+      { level: 'warn', component: 'agents', code: 'agent_dir_missing', message: '声明的子智能体目录不存在：missing' }
+    ])
+  })
+
+  it('agents 不是字符串或字符串数组：记诊断并回落约定目录', () => {
+    const root = newRoot()
+    placeAgent(root, 'agents')
+    writeJson(join(root, '.claude-plugin', 'plugin.json'), { name: 'claude', agents: { reviewer: { description: '内联声明不支持' } } })
+    const parsed = parsePluginManifest(root)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.resolution.agentDirs).toEqual([join(parsed.resolution.root, 'agents')])
+    expect(parsed.resolution.diagnostics).toEqual([
+      { level: 'warn', component: 'agents', code: 'agents_field_invalid', message: 'agents 字段须为字符串或字符串数组，已忽略并回落默认 agents/' }
+    ])
+  })
+})

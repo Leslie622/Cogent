@@ -80,7 +80,7 @@ export interface SlashCommandDef {
 
 export interface ComposerSuggestionItem {
   id: string
-  group: 'command' | 'skill' | 'mcp-prompt' | 'mcp-resource'
+  group: 'command' | 'agent' | 'skill' | 'mcp-prompt' | 'mcp-resource'
   label: string
   description: string
   /** 右侧来源或行为徽标（如「项目」「用户」「生态」「仅单独发送」「快捷操作」） */
@@ -89,10 +89,26 @@ export interface ComposerSuggestionItem {
   keywords: readonly string[]
   payload:
     | { kind: 'command'; command: SlashCommandDef }
+    | { kind: 'agent'; name: string }
     | { kind: 'skill'; name: string; scope: 'user' | 'project' | 'bundled'; eco?: boolean; pluginId?: string; ref?: string }
     | { kind: 'mcp-resource'; name: string; server: string; uri: string }
     | { kind: 'mcp-prompt'; prompt: McpPromptInfo }
 }
+
+/**
+ * 候选面板的分组：键的书写序即展示序，值是分组标题。键集必须覆盖 ComposerSuggestionItem['group']
+ * （漏登记在编译期报错，不会等到面板按组归并时才炸）；面板的分组表与过滤排序都从这里取。
+ */
+export const SUGGESTION_GROUPS = {
+  command: '命令',
+  agent: '子智能体',
+  skill: '技能',
+  'mcp-prompt': 'MCP 提示词',
+  'mcp-resource': 'MCP 资源'
+} satisfies Record<ComposerSuggestionItem['group'], string>
+
+// Object.keys 的返回类型是 string[]（TS 的已知盲点），键集由上面的 satisfies 钉死，断言收窄
+export const SUGGESTION_GROUP_ORDER = Object.keys(SUGGESTION_GROUPS) as ComposerSuggestionItem['group'][]
 
 export function isComposerEntity(value: unknown): value is ComposerEntity {
   if (typeof value !== 'object' || value === null) return false

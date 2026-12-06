@@ -75,6 +75,12 @@ export interface MessageUsage {
    * 三段：系统提示词 / 系统工具声明 / 对话消息；缺省 = 引擎未算（旧会话投影）。
    */
   contextEstimate?: ContextEstimate
+  /**
+   * 归到本回合的子会话用量合计（子会话座，additive）：后台子会话记在接收其
+   * 结算通知的回合，前台子会话记在发起它的工具调用所在回合。单列而不并入
+   * input/output —— 子会话的 token 不进父上下文，contextEstimate 口径不变。
+   */
+  subagents?: import('./agents').SubagentUsageSummary
 }
 
 /** 上下文明细估算（token 数；见 MessageUsage.contextEstimate，兼容既有 3 段并增量细拆） */
@@ -124,6 +130,11 @@ export interface ToolCallRecord {
    *  定稿进协议 —— 工具卡 diff 呈现的数据源。缺省 = 非
    *  edit 工具或旧转录，UI 自然不渲染 diff 块） */
   diff?: string
+  /**
+   * subagent 调用绑定的子会话（子会话座，additive；引擎从工具 details 提取）：
+   * 对话里的行据此跟随子会话状态，而不是工具调用自身的执行态。非 subagent 调用缺省。
+   */
+  subagent?: import('./agents').SubagentCallRecord
 }
 
 /**
@@ -161,6 +172,17 @@ export interface ChatMessage {
   skills?: SubmittedSkillRef[]
   /** 本条用户消息显式携带的内置 Prompt 命令实体 */
   command?: SubmittedCommandRef
+  /**
+   * 本回合由子会话结算触发（additive；见 run.started.origin）：合成回合的首条 assistant 消息携带；
+   * 回合进行中挂在它的边界条目（下一条 hidden 的用户消息）上，渲染层据此在直播期就标注来源
+   */
+  origin?: import('./agents').SubagentTurnOrigin
+  /**
+   * 回合边界条目（additive，子会话座）：合成回合的宿主消息不渲染，但要在消息流里占一个回合边界——
+   * 上一回合的回答不能被这次终态替换掉，分组、来源标注与终态归属都靠它。只在回合进行中出现
+   * （事件路径的 run.started 与历史快照为进行中的合成回合补的那一条）；不渲染、不进对话索引
+   */
+  hidden?: boolean
   id: string
   /**
    * role 'compaction'（additive）= 上下文压缩折叠条：
@@ -235,10 +257,15 @@ export interface SessionMessagesResult {
   messages: ChatMessage[]
   /**
    * 当前任务清单（交互座 4c，additive）：todo_write 维护的活清单 —— 打开
-   * 会话时 TodoStrip 的种子数据；运行中增量走 todos.updated 事件。缺省 =
+   * 会话时会话状态浮窗的种子数据；运行中增量走 todos.updated 事件。缺省 =
    * 无清单（从未写过 todo_write 的会话 / 旧引擎）。
    */
   todos?: TodoItem[]
+  /**
+   * 父会话的子会话目录（子会话座，additive）：打开会话时会话状态浮窗与
+   * 对话里的行的种子数据；运行中增量走 subagents.updated 事件。缺省 = 无子会话。
+   */
+  subagents?: import('./agents').SubagentState[]
 }
 
 /**

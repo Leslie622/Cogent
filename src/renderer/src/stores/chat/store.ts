@@ -24,7 +24,7 @@ import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
 import { useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
-import { flattenSegments } from './flatten'
+import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
 
@@ -66,6 +66,8 @@ export function emptyBucket(): SessionBucket {
     messages: [],
     turnOutcomes: {},
     todos: [],
+    subagents: [],
+    subagentActivity: {},
     runtime: {
       running: false,
       stopping: false,
@@ -189,12 +191,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   hydrateSession: async (sessionId, attempt = 0) => {
     // 按需拉历史建桶（盘上转录已持久化，切换时重拉一次拿最新；本地缓存优化属后续件）。
     // 展平：段化消息里的 toolCalls → 独立工具卡行（与流式期事件路径同一形状）；
-    // todos 字段 = TodoStrip 种子（运行中增量走 todos.updated 事件）
+    // todos / subagents 字段 = 会话状态浮窗的种子（运行中增量走 todos.updated / subagents.updated）
     if (!get().bySession[sessionId]?.historyLoaded) {
       const owner = Symbol(sessionId)
       historyLoads.set(sessionId, owner)
       beginHistory(sessionId, owner)
-      const { messages, todos, runtime, interactions, eventWatermark } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
+      const { messages, todos, subagents, runtime, interactions, eventWatermark } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
         cancelHistory(sessionId, owner)
         if (historyLoads.get(sessionId) === owner) historyLoads.delete(sessionId)
         throw error
@@ -206,7 +208,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         bySession: {
           ...state.bySession,
           [sessionId]: { ...(state.bySession[sessionId] ?? emptyBucket()), historyLoaded: true,
-            messages: flattenSegments(messages).map(item => item.type === undefined && item.role === 'assistant' && item.id === runtime?.activeMessageId ? { ...item, placeholder: true } : item), ...(todos !== undefined && { todos }),
+            // 发起调用行按目录种子先绑到子会话（与 subagents.updated 同一手术；运行中的调用在快照里还没有绑定记录）
+            messages: bindCallRows(flattenSegments(messages), subagents ?? []).map(item => item.type === undefined && item.role === 'assistant' && item.id === runtime?.activeMessageId ? { ...item, placeholder: true } : item), ...(todos !== undefined && { todos }), ...(subagents !== undefined && { subagents }),
             ...(runtime && { runtime: { ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime), ...runtime } }),
             ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
         }

@@ -248,6 +248,7 @@ const PAGE_ALIASES: Record<SettingsSectionId, readonly string[]> = {
   plugins: ['扩展', 'Plugin'],
   connections: ['MCP', '服务器', 'Tools'],
   skills: ['Skill', '技能包', '指令'],
+  agents: ['子智能体', 'Subagent', 'Agent', '委派', '并行'],
   commands: ['斜杠命令', 'Command'],
   hooks: ['Hook', '生命周期钩子'],
 }

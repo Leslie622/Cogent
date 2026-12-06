@@ -16,7 +16,7 @@ export type PluginDiagnosticLevel = 'error' | 'warn'
 export interface PluginDiagnostic {
   level: PluginDiagnosticLevel
   /** 缺省 = 包级诊断（manifest 本身） */
-  component?: 'manifest' | 'skills' | 'mcp' | 'surface' | 'storage'
+  component?: 'manifest' | 'skills' | 'agents' | 'mcp' | 'surface' | 'storage'
   code: string
   message: string
 }
@@ -28,6 +28,17 @@ export interface PluginSkillComponent {
   qualifiedRef: string
   /** 技能目录绝对路径 */
   dir: string
+}
+
+/** 插件携带的子智能体定义（`agents/*.md`；Cogent 自有扩展，Agent Plugins 1.0.0 没有此组件） */
+export interface PluginAgentComponent {
+  /** 原始短名（frontmatter.name，缺省取文件名） */
+  name: string
+  /** 限定名 `<pluginId>:<name>`：`subagent_type` 与 `/agent:` 点名用它，裸名在全部插件里唯一时可省略插件前缀 */
+  qualifiedRef: string
+  description?: string
+  /** 定义文件绝对路径 */
+  path: string
 }
 
 export interface PluginMcpComponent {
@@ -66,6 +77,8 @@ export interface PluginDescriptor {
   /** 持久数据目录 ${PLUGIN_DATA}（升级保留、卸载默认保留） */
   dataDir: string
   skills: PluginSkillComponent[]
+  /** 插件 `agents/` 目录下的子智能体定义；没有时为空数组（旧 Host 不带此字段） */
+  agents?: PluginAgentComponent[]
   mcpServers: PluginMcpComponent[]
   surfaces: PluginSurface[]
   diagnostics: PluginDiagnostic[]
@@ -120,6 +133,8 @@ export interface PluginInstallResult {
   storageKey: string
   version?: string
   skills: string[]
+  /** 插件携带的子智能体限定名；旧 Host 不带此字段 */
+  agents?: string[]
   mcpServers: string[]
   diagnostics: PluginDiagnostic[]
 }

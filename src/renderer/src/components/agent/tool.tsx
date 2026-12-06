@@ -15,10 +15,15 @@ import type { McpToolPresentation } from '@shared/mcp'
 import {
   CircleHelpIcon,
   FileDiffIcon,
+  BanIcon,
+  BotIcon,
   FileTextIcon,
   FolderSearchIcon,
   ListChecksIcon,
+  ListIcon,
   SearchIcon,
+  SendIcon,
+  TimerIcon,
   TerminalIcon,
   WandSparklesIcon,
   WrenchIcon,
@@ -57,7 +62,12 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
   ask_user: <CircleHelpIcon />,
   todo_write: <ListChecksIcon />,
   bash: <TerminalIcon />,
-  powershell: <TerminalIcon />
+  powershell: <TerminalIcon />,
+  subagent: <BotIcon />,
+  send_message: <SendIcon />,
+  list_agents: <ListIcon />,
+  wait_agent: <TimerIcon />,
+  interrupt_agent: <BanIcon />
 }
 
 /** skill 工具专属展开体：顶栏展示「技能 [name]」徽章，下方保留换行展示 `<skill_content>` */

@@ -23,6 +23,14 @@ import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs 
 import type { ToolKind } from '../../protocol'
 import { attachmentToolDeclaration } from './attachments/read-tool'
 import { outputToolDeclaration } from './outputs/tool'
+import {
+  delegationToolDeclarations,
+  summarizeInterruptAgentArgs,
+  summarizeListAgentsArgs,
+  summarizeSendMassageArgs,
+  summarizeSubagentArgs,
+  summarizeWaitAgentArgs
+} from './subagents/tools'
 import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
@@ -110,6 +118,13 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   ask_user: { kind: 'read', summarize: summarizeAskUserArgs },
   enter_plan: { kind: 'read', summarize: () => 'enter_plan()' },
   submit_plan: { kind: 'read', summarize: () => 'submit_plan(方案)' },
+  // 子会话座（5 件）：委派、发信、中止本身不改文件与进程，风险在各次子调用上逐项过审批
+  // → read 档，计划模式下可用（zcode 把 Agent、SendMessage 声明只读，设计 07:650）
+  subagent: { kind: 'read', summarize: summarizeSubagentArgs },
+  send_message: { kind: 'read', summarize: summarizeSendMassageArgs },
+  list_agents: { kind: 'read', summarize: summarizeListAgentsArgs },
+  wait_agent: { kind: 'read', summarize: summarizeWaitAgentArgs },
+  interrupt_agent: { kind: 'read', summarize: summarizeInterruptAgentArgs },
   // 历史名（v1 旧转录）：glob，kind 同只读
   glob: { kind: 'read', summarize: (a) => summarizeArgs('glob', a) }
 }
@@ -145,6 +160,7 @@ export function toolDeclarations(): Array<{ name: string; description: string; p
   return [
     ...tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
     ...interactToolDeclarations(),
+    ...delegationToolDeclarations(),
     attachmentToolDeclaration(), outputToolDeclaration(), skillToolDeclaration()
   ]
 }

@@ -149,6 +149,9 @@ function PendingQuestionCard({ pending, autoFocus }: { pending: PendingQuestion;
   return (
     <div ref={cardRef} data-slot="interaction-panel" tabIndex={-1} onKeyDown={onKeyDown} className="rounded-2xl border border-border bg-background p-4">
       {/* 头部：header 胶囊 + 问题正文；右侧问题切换器（单问题不渲染） */}
+      {pending.source !== undefined && (
+        <div className="mb-1.5 text-xs text-muted-foreground">来自子智能体 {pending.source.name}（{pending.source.type}）</div>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-foreground">
           {question.header !== undefined && question.header !== '' && (

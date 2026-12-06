@@ -579,16 +579,17 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     name: '执行能力',
     kind: '运行时装配（消费能力配置 · 点击下钻）',
     icon: BlocksIcon,
-    status: 'partial',
+    status: 'implemented',
     navigateTo: 'capabilities',
     navigateOnClick: true,
     features: [
       { label: '工具 · MCP · 技能 · 钩子', status: 'implemented' },
-      { label: '子会话', status: 'planned' },
+      { label: '子会话', status: 'implemented' },
     ],
     summary: 'KernelRunner 内的运行时能力装配层：消费服务层「能力配置」给出的快照，将其装入 pi 的工具、扩展与提示段；点击可下钻查看六类能力与上下游链路。',
     responsibilities: [
       '把内置工具、MCP 扩展、技能提示段、生命周期钩子与交互工具装配进 PiSdkKernel 会话。',
+      '子会话由 Host 在同进程内另起 AgentSession，协调不归 pi。',
       '不直接持久化配置文件，所有配置真源仍由 Host 服务层「能力配置」负责。',
     ],
     boundary: '位于 KernelRunner 内是因为能力最终绑定在内核会话上运行，而非独立于服务的第三进程。',
@@ -697,13 +698,37 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'host.runtime.capabilities.subagents': {
     name: '子会话',
-    kind: '多 Agent 调度预留',
-    icon: BlocksIcon,
-    status: 'planned',
-    summary: '为多 Agent 协作与后台派发预留子会话协调能力，当前尚未实现。',
-    responsibilities: ['未来在 Host 侧负责子任务生命周期编排与结果回传。'],
-    boundary: '仅为目标预留位，当前无子会话调度器。',
-    sources: [{ path: 'docs/计划/全局架构.md', symbol: '子会话协调器' }],
+    kind: '主智能体委派 · 子会话 · 结算',
+    icon: BotIcon,
+    status: 'implemented',
+    verifiedAt: '2026-12-06',
+    summary: '主智能体经 subagent 工具把独立任务委派给同进程内的子会话（子智能体）：定义、子会话与激活三分开，每棵树一份目录，每次激活恰好一条结算通知回到启动方。',
+    responsibilities: [
+      '发现内置、用户、项目与插件携带的定义并管启停；五个委派工具与 session.subagent* 读回。',
+      '父会话忙时结算在下一步模型请求前一次合流，闲时起合成回合；审批与提问上浮父会话面板。',
+      'Host 启动时对账残留的运行，失联的子会话可带原有上下文冷恢复。',
+    ],
+    boundary: 'pi 只提供嵌套会话的原语，协调全部由 Host 自建；权限只收紧，子转录不进会话列表、搜索与标题生成。',
+    comparisons: [
+      {
+        repo: 'zcode',
+        approach: '缺省后台、五个模型工具；父会话在忙时把排队的通知一次排空再进下一步；插件携带的子智能体在标准里只是诊断项。',
+        diff: 'Cogent 同取默认后台与两条投递路由；插件 agents 当自有扩展并在四种格式里接受，另加收紧即时生效、全路径套框架、用量聚合与技能 fork。',
+      },
+      {
+        repo: 'deepseek-harness',
+        approach: '结算恒投给直接上级，父忙 steer、父闲入队；子会话被告知权限在启动时固定、被拒不重试。',
+        diff: 'Cogent 同构；pi 的 steer 缺省一次只送一条，工厂把主会话的 steer 模式设成 all 才做到下一步一次合流。',
+      },
+    ],
+    sources: [
+      { path: 'src/host/runtime/subagents/service.ts', symbol: 'SubagentService' },
+      { path: 'src/host/runtime/subagents/settlement.ts', symbol: 'SettlementQueue' },
+      { path: 'src/host/runtime/subagents/policy.ts', symbol: 'resolveChildToolSurface' },
+      { path: 'src/host/runtime/session/child-bridge.ts', symbol: 'SessionChildBridge' },
+      { path: 'src/protocol/agents.ts', symbol: 'SubagentState' },
+      { path: 'docs/模块/子会话座.md', symbol: '是什么 / 在哪' },
+    ],
   },
   'host.provider': {
     name: '模型协议适配',
@@ -2191,7 +2216,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       {
         repo: 'deepseek-harness',
         approach: '全链路自研：工具执行后自动头尾落盘 → 超压先不调模型裁剪旧结果 → 摘要直接复用主对话热缓存，并支持子会话隔离与子目录规则动态加载。',
-        diff: 'Cogent 不重复造轮子，把核心摘要与落盘交给 pi 托管，自己只补最值钱的 MCP 落盘与轻度裁剪，维护成本低得多；子会话隔离留待后续独立模块。',
+        diff: 'Cogent 不重复造轮子，把核心摘要与落盘交给 pi 托管，自己只补最值钱的 MCP 落盘与轻度裁剪，维护成本低得多；子会话各起独立 AgentSession，隔离归子会话座。',
       },
       {
         repo: 'zcode',

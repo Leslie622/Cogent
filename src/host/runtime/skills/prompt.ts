@@ -110,8 +110,9 @@ export function formatSkillsSection(skills: PromptSkillEntry[], budget: number =
 
 /**
  * 用户显式点名技能（`$skill` 实体或 `/skill:name args`）的回合提示词组装（对标 zcode `buildManualSkillPrompt`）：
- * 统一引导模型先调用专用 `skill` 工具加载正文，再结合用户正文执行，确保：
- * 1. 手动触发与模型自主触发共享同一条 `skill` 工具调用链与 UI 技能卡；
+ * 统一引导模型先调用专用 `skill` 工具，再结合用户正文执行，确保：
+ * 1. 手动触发与模型自主触发共享同一条 `skill` 工具调用链与 UI 技能卡（声明 `context: fork` 的技能也由此
+ *    进子会话座执行，不走别的入口）；
  * 2. 附带简短问题（如「你能做什么？」）时模型注意力牢牢锚定在刚加载的技能上，不会答偏。
  */
 export function buildManualSkillPrompt(skillNames: readonly string[], taskText: string): string {
@@ -131,7 +132,8 @@ export function buildManualSkillPrompt(skillNames: readonly string[], taskText: 
   return [
     useLine,
     callLine,
-    'After the skill content is loaded, follow its instructions and continue.',
+    // 声明 context: fork 的技能由子会话座执行：工具带回来的是它的报告而不是技能正文
+    'After the `skill` tool returns, follow the skill instructions and continue. A skill that runs in a forked subagent returns its report instead of instructions: use that result, do not redo its work.',
     '',
     taskBlock
   ].join('\n')

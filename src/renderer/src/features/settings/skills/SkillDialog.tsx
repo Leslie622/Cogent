@@ -24,7 +24,8 @@ export interface SkillDraft {
   license?: string
   compatibility?: string
   allowedTools?: string[]
-  unsupportedRuntime?: 'context-fork'
+  /** frontmatter `context: fork`：加载时在独立的前台子会话里执行 */
+  fork?: boolean
   resourceFiles: string[]
   readonly: boolean
 }
@@ -105,7 +106,7 @@ export function SkillDialog({
         initial.allowedTools !== undefined ||
         initial.license !== undefined ||
         initial.compatibility !== undefined ||
-        initial.unsupportedRuntime !== undefined)
+        initial.fork === true)
     )
     setFormError(null)
   }, [open, initial])
@@ -212,9 +213,9 @@ export function SkillDialog({
                   <Switch checked={userInvocable} disabled={readonly} onCheckedChange={setUserInvocable} aria-label="允许输入框面板选择" />
                 </div>
 
-                {initial?.unsupportedRuntime === 'context-fork' && (
-                  <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                    该技能声明了 <span className="font-mono">context: fork</span>（独立子会话执行），待子会话座就绪前将在主会话中执行。
+                {initial?.fork === true && (
+                  <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                    执行方式：<span className="font-mono">context: fork</span>——加载时在独立的前台子会话里执行，技能正文作它的系统提示、参数作任务，结束后把报告作为工具结果返回。
                   </div>
                 )}
 

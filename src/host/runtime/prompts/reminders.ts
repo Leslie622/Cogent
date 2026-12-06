@@ -13,13 +13,30 @@ export const SYSTEM_REMINDER_SOURCES = [
   'output_reminder',
   'attachments_meta',
   'directory_references',
-  'auto_continue'
+  'auto_continue',
+  'subagent_notice',
+  'subagent_message',
+  'subagent_stall'
 ] as const
 
 export type SystemReminderSource = (typeof SYSTEM_REMINDER_SOURCES)[number]
 
 /** 自动/手动续写消息的隐藏前缀（message-projection.ts 据此跳过成泡并合并相邻 assistant 段） */
 export const AUTO_CONTINUE_PREFIX = '[cogent:continue]'
+
+/**
+ * 子会话座宿主消息的隐藏前缀（结算通知、子智能体发来的消息、停滞提醒）：不出泡。
+ * 与续写前缀不同，它不出泡却要隔断相邻合并——它开启的是一个可见的合成回合。
+ */
+export const SUBAGENT_NOTICE_PREFIX = '[cogent:subagent]'
+
+/**
+ * 宿主内部消息的统一判定（历史投影、来源追踪与流式快照三处同一口径）：
+ * 续写指令与子会话座的宿主消息都不成用户气泡。
+ */
+export function isHostInternalMessage(text: string): boolean {
+  return text.startsWith(AUTO_CONTINUE_PREFIX) || text.startsWith(SUBAGENT_NOTICE_PREFIX)
+}
 
 const NESTED_SYSTEM_REMINDER_TAG = /<\/?system-reminder\b/gi
 

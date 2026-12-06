@@ -103,6 +103,8 @@ length 有两级恢复：pi 的可恢复 length 会省略截断消息、压缩�
 | 审批链式包装 `beforeToolCall` | AgentSession 扩展适配器未向 tool_call 事件透传核心 signal，挂起审批需要保住 signal |
 | 观测钩子链式包装 | SDK 已用 onPayload/onResponse/onProviderStreamEvent 转发扩展；直接赋值会拆原接线 |
 | 动态提示段走 before_agent_start | sections 按名 diff、净变更追加进树；整体 override 只在 reload 求值，不适合活权限与技能 |
+| steer 模式设成 `all`（只设在 agent 上，不写设置） | pi 缺省一次只送一条 steer（`agent.ts:255`）；Cogent 的 steer 只走宿主与智能体的消息，队列里的全部应在下一步请求前合流。见[子会话座](子会话座.md) |
+| 主会话装配沿用转录里最后一次 `model_change` | 显式传模型会让 pi 跳过自己的还原（`sdk.ts:223-232`）：重启后还没经过用户回合的会话，起子会话或合成回合会落到工厂缺省的供应商上。新会话、或选过的模型已不在目录里时仍用缺省 |
 
 Pi-meme 的 SDK 形态是 worker 内嵌 SdkSession，Host 只见 HostApi；
 `reference/Pi-meme/packages/pi-runtime/src/sdk/session.ts:917` 也手动调用 bindExtensions。

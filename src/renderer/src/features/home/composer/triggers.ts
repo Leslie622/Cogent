@@ -4,7 +4,7 @@
  * - `$`、`¥`(U+00A5)、`￥`(U+FFE5) 均归一为 `$` 唤起技能面板（兼容中文输入法 Shift+4）；
  * - `@` 唤起当前作用域下 MCP 资源，不把普通邮箱或正文标签当结构化引用。
  */
-import type { ActiveTrigger, ComposerSuggestionItem, TriggerKind } from '../../../lib/composer/types'
+import { SUGGESTION_GROUP_ORDER, type ActiveTrigger, type ComposerSuggestionItem, type TriggerKind } from '../../../lib/composer/types'
 
 const ACTIVE_TRIGGER_RE = /(?:^|[\s\uFFFC])([/@$¥￥])([^\s/@$¥￥]*)$/
 
@@ -91,8 +91,7 @@ export function filterSuggestions(
     if (score !== null) scored.push({ item, score, order })
   })
   scored.sort((a, b) => {
-    const groups = { command: 0, skill: 1, 'mcp-prompt': 2, 'mcp-resource': 3 }
-    if (a.item.group !== b.item.group) return groups[a.item.group] - groups[b.item.group]
+    if (a.item.group !== b.item.group) return SUGGESTION_GROUP_ORDER.indexOf(a.item.group) - SUGGESTION_GROUP_ORDER.indexOf(b.item.group)
     if (a.score !== b.score) return a.score - b.score
     return a.order - b.order
   })

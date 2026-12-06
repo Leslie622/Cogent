@@ -7,7 +7,7 @@ import { SessionKernelBridge } from './kernel-bridge'
 import { ModelCatalogService } from './model-catalog'
 import { RunCoordinator } from './run-coordinator'
 import { displaySegments } from './segments'
-import { Notify, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { Notify, noteHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
 import { SessionStore } from './store'
 import { SessionTitleCoordinator } from './title-coordinator'
 export { toChatMessages } from '../message-projection'
@@ -43,10 +43,15 @@ export type { Notify } from './state'
  * - handler 内信任协议类型，不做二次防御（约定.md §1.3，边界校验在 dispatch 入口）。
  */
 import type { SearchPage, SearchQuery } from '../../../shared/session-search'
-import { findPiTranscriptFile, type AttachmentMessage } from '../../kernel/transcript'
+import { findPiTranscriptFile, PI_AGENT_DIR_NAME, piSubagentsDir, readChildTranscript, type AttachmentMessage } from '../../kernel/transcript'
 import { SessionArtifactRetention } from '../artifact-retention'
-import { toChatMessages } from '../message-projection'
+import { addSubagentUsageSummary, toChatMessages } from '../message-projection'
 import { SessionSearchService } from '../search/service'
+import { SubagentPersistence } from '../subagents/persistence'
+import type { AgentRegistry } from '../subagents/registry'
+import { SubagentService } from '../subagents/service'
+import type { ChildApprovalSource, ChildChangeTurn, HostMessageOrigin, SubagentUsageSource } from '../subagents/types'
+import { SessionChildBridge } from './child-bridge'
 
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { MutableModels } from '@earendil-works/pi-ai'
@@ -68,7 +73,7 @@ import type {
   InspectEntrySummary, McpPromptRef, McpResourceRef, ModelSummary,
   PermissionMode,
   ProviderOverrideDef,
-  SessionSummary, SubmittedSkillRef, TodoItem, ToolKind
+  SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
 } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { DirectoryRef } from '../../../shared/attachments'
@@ -89,7 +94,8 @@ import { SessionInspector } from '../inspector'
 import {
   planSectionText,
   todosSectionText,
-  type AskAnswers
+  type AskAnswers,
+  type AskQuestion
 } from '../interact-tools'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import { McpConfigStore } from '../mcp/config'
@@ -101,6 +107,7 @@ import { OutputsService } from '../outputs/service'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
+  isHostInternalMessage,
   renderPromptWithSections
 } from '../prompts'
 import { formatSkillsSection } from '../skills/prompt'
@@ -147,10 +154,10 @@ export class SessionManager implements CogentKernel {
 
   private get compacting() { return this.runs.compacting }
 
-  private get pendingQuestions() { return this.interactions.pendingQuestions }
-
   private get pendingPlans() { return this.interactions.pendingPlans }
 
+  /** 子会话座（docs/模块/子会话座.md）：宿主给了子智能体注册表才装配；服务经端口回借本管理器的能力 */
+  private readonly subagentService: SubagentService | undefined
   private models: MutableModels
   private customProviders: CustomProviderRegistry
   /** 项目注册表（构造注入；submit/buildPiSession 时解析 projectId → 项目多根目录） */
@@ -184,7 +191,9 @@ export class SessionManager implements CogentKernel {
     readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
     private readonly mcpElicitation?: McpElicitationService,
     /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
-    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge }
+    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge },
+    /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
+    agentRegistry?: AgentRegistry
   ) {
     this.projects = projects
     this.approvals = approvals
@@ -199,6 +208,55 @@ export class SessionManager implements CogentKernel {
     this.fileRoots = new FileRootRegistry(storage)
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
     this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary))
+    // 子会话座（docs/模块/子会话座.md）：装配器（子会话座里唯一碰 pi 的适配器）与服务。服务经端口回借
+    // 本管理器的能力，端口全部以 sessionId 为键——服务不依赖 session/ 的类型。目录与模型目录都是取值时再读：
+    // 它们在本构造器里更晚才建好，或由 host-main 稍后赋值
+    if (agentRegistry !== undefined) {
+      const owner = () => this
+      const bridge = new SessionChildBridge({
+        get sessions() { return owner().sessions },
+        ensurePiSession: (session) => owner().ensurePiSession(session),
+        captureWorkspace: (session) => owner().captureWorkspace(session),
+        workspaceRoots: (session) => owner().workspaceRoots(session),
+        projectIdOf: (session) => owner().projectIdOf(session),
+        get modelRuntime() { return owner().modelRuntime },
+        get models() { return owner().models },
+        get mcpRuntime() { return owner().mcpRuntime },
+        get hostRoot() { return owner().hostRoot },
+        get runtimeSection() { return owner().runtimeSection },
+        get skillStore() { return owner().skillStore },
+        decideApproval: (session, toolName, callId, args, signal, child, onPending) => owner().decideApproval(session, toolName, callId, args, signal, child, onPending),
+        askUser: (session, questions, signal, source) => owner().askUser(session, questions, signal, source),
+        // 观测：子会话的请求/响应/分片与轮次记进父会话的时间线（来源标在条目键值位）
+        observeChild: (agent, parent, origin) => owner().events.attachSubagentInspector(agent, parent, origin),
+        noteChildTurn: (parent, origin, message) => owner().events.noteSubagentTurn(parent, origin, message),
+        // 子会话里 skill 工具的 fork 入口：调用方身份（子会话自己的名字、深度与类型快照）由 bridge 给出
+        forkSkill: (caller, request, signal, callId) =>
+          owner().subagentService?.runSkill(caller, request, signal, callId)
+            ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' })
+      })
+      this.subagentService = new SubagentService({
+        registry: agentRegistry,
+        persistence: new SubagentPersistence(piSubagentsDir(join(hostRoot, PI_AGENT_DIR_NAME))),
+        ports: {
+          notify: (method, params) => owner().notify(method, params),
+          notifyActivity: (params) => owner().notify('subagents.activity', params),
+          parentState: (sessionId) => owner().subagentParentState(sessionId),
+          parentBusy: (sessionId) => owner().streaming.has(sessionId) || owner().compacting.has(sessionId),
+          parentRun: (sessionId) => owner().streaming.get(sessionId),
+          steerParent: (sessionId, text, origin) => owner().steerParent(sessionId, text, origin),
+          pendingInput: (sessionId) => owner().pendingHostInput(sessionId),
+          deliver: (sessionId, text, origin, usage) => owner().runs.deliver(sessionId, text, origin, usage),
+          noteUsage: (sessionId, usage, source) => owner().noteSubagentUsage(sessionId, usage, source),
+          startChild: (spec, sink) => bridge.start(spec, sink),
+          get changes() { return owner().changes },
+          workspaceOf: (sessionId) => owner().subagentWorkspaceOf(sessionId),
+          readChildMessages: (parentId, childId, transcriptCwd) => owner().readChildMessages(parentId, childId, transcriptCwd),
+          noteStarted: (sessionId, origin, info) => owner().noteSubagentStarted(sessionId, origin, info),
+          noteSettled: (sessionId, origin, info) => owner().noteSubagentSettled(sessionId, origin, info)
+        }
+      })
+    }
     // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
     // pi 内核的请求路由走 modelRuntime —— custom provider 经 registerNativeProvider
     // 双注册（见 custom-providers.ts），内置 provider 的 key 经凭据 sink 进 runtime
@@ -274,7 +332,13 @@ export class SessionManager implements CogentKernel {
         get sessions() { return owner().sessions },
         get titleTasks() { return owner().titleTasks },
         cancelTitle: owner().cancelTitle.bind(owner()),
-        messages: sessionId => owner().messages(sessionId)
+        messages: sessionId => owner().messages(sessionId),
+        projectBusy: (session) => session.summary.projectId !== undefined && owner().changingProjects.has(session.summary.projectId),
+        requeueHostMessage: (sessionId, text, names, usage) => owner().subagentService?.requeueHostMessage(sessionId, text, names, usage),
+        takeHostPrefix: (sessionId) => owner().subagentService?.takeHostPrefix(sessionId) ?? [],
+        // 没装配子会话座的 Host（嵌入与测试）没有 subagent 工具：点名只能拒绝，不能把原文当普通输入发给模型
+        resolveNamedAgent: (session, requested) => owner().subagentService?.resolveNamedAgent(session.summary.id, requested)
+          ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' }
       })
     }
     {
@@ -310,10 +374,17 @@ export class SessionManager implements CogentKernel {
         noteSkillLoaded: owner().noteSkillLoaded.bind(owner()),
         get outputs() { return owner().outputs },
         get notify() { return owner().notify },
-        get pendingQuestions() { return owner().pendingQuestions },
+        askUser: owner().askUser.bind(owner()),
         setPlanMode: owner().setPlanMode.bind(owner()),
         get pendingPlans() { return owner().pendingPlans },
         decideApproval: owner().decideApproval.bind(owner()),
+        // 子会话座：本回合的类型清单段与委派工具（座未装配时撤段、不注册工具）
+        agentsSection: (sessionId) => owner().subagentService?.agentsSection(sessionId) ?? null,
+        delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? [],
+        // 主会话里 skill 工具的 fork 入口：根会话身份（名字 main、深度 0、本回合的类型快照）
+        forkSkill: (session, request, signal, callId) =>
+          owner().subagentService?.forkFromRoot(session.summary.id, request, signal, callId)
+            ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
         get messageSources() { return owner().messageSources },
         translateEvent: owner().translateEvent.bind(owner()),
         attachInspector: owner().attachInspector.bind(owner())
@@ -371,6 +442,8 @@ export class SessionManager implements CogentKernel {
         const stored = this.storage.get(SESSION_COLLECTION, id)
         const doc = asStoredSession(stored, id)
         if (stored?.deleted === true) {
+          // 上次没删完的会话：子会话目录一并级联清理（与 delete 同一路）
+          this.subagentService?.onParentDeleted(id)
           this.trackDeletion(id, this.cleanupDeleted(id, doc.piCwd ?? this.projectByIdOrCwd(doc.summary.cwd, doc.summary.projectId)?.cwds[0] ?? doc.summary.cwd ?? homedir()))
           continue
         }
@@ -576,10 +649,20 @@ export class SessionManager implements CogentKernel {
   setPinned(sessionId: string, pinned: boolean): SessionSummary { return this.repository.setPinned(sessionId, pinned) }
 
   /** 归档/恢复（回收站语义：archived=false = 恢复回活跃列表）。归档不中止进行中
-      回复 —— 转录由 pi 照常落盘，只是会话从主列表消失（agent_settled 不受影响） */
-  archive(sessionId: string, archived: boolean): SessionSummary { return this.repository.archive(sessionId, archived) }
+      回复 —— 转录由 pi 照常落盘，只是会话从主列表消失（agent_settled 不受影响）。
+      子会话座随之关闭准入：归档中断其在跑的子会话，恢复后把挂起的通知送出去 */
+  archive(sessionId: string, archived: boolean): SessionSummary {
+    const summary = this.repository.archive(sessionId, archived)
+    this.subagentService?.onParentArchived(sessionId, archived)
+    return summary
+  }
 
-  delete(sessionId: string): boolean { return this.repository.delete(sessionId) }
+  /** 彻底删除：子会话目录与待送达的通知一并级联清理 */
+  delete(sessionId: string): boolean {
+    const deleted = this.repository.delete(sessionId)
+    if (deleted) this.subagentService?.onParentDeleted(sessionId)
+    return deleted
+  }
 
   private trackDeletion(id: string, work: Promise<void>): void { return this.repository.trackDeletion(id, work) }
   async deletionSettled(id: string): Promise<string | undefined> { return this.repository.deletionSettled(id) }
@@ -615,11 +698,21 @@ export class SessionManager implements CogentKernel {
     const history = this.messages(sessionId), run = this.streaming.get(sessionId)
     if (!run) return history
     const userAt = history.findLastIndex(message => message.role === 'user' && message.turnId === run.turnId)
-    const prefix = userAt >= 0 ? history.slice(0, userAt + 1) : [...history]
-    if (userAt < 0 && run.input !== null) prefix.push({
+    let prefix = userAt >= 0 ? history.slice(0, userAt + 1) : [...history]
+    // 宿主内部消息（合成回合带的隐藏前缀正文、失联说明）不成用户气泡
+    if (userAt < 0 && run.input !== null && !isHostInternalMessage(run.input.text)) prefix.push({
       id: run.turnId!, turnId: run.turnId, role: 'user', content: run.input.text, timestamp: run.input.timestamp,
       attachments: run.attachmentInput?.attachments, directories: run.attachmentInput?.directories
     })
+    // 合成回合进行中（run.origin，子会话座）：转录投影与上面的补位都不含宿主消息，渲染层就没有这一回合的边界——
+    // 历史水合赶上它在跑时补一条隐藏的边界条目。与用户回合同则：转录里本回合开始之后的部分换成下面的实时分段
+    //（否则已落盘的那几段出现两次），终态替换与回合分组也才不会把上一回合的回答算进来
+    const startedAt = run.input?.timestamp
+    if (run.origin !== undefined && startedAt !== undefined) {
+      const firstOfRun = prefix.findIndex(message => message.timestamp >= startedAt)
+      if (firstOfRun >= 0) prefix = prefix.slice(0, firstOfRun)
+      prefix.push({ id: run.turnId!, turnId: run.turnId, role: 'user', content: '', timestamp: startedAt, hidden: true, origin: run.origin })
+    }
     const segments = displaySegments(run)
     if (run.text !== '' || run.thinking !== '' || run.tools.length > 0) segments.push({
       id: run.messageId, role: 'assistant', turnId: run.turnId, content: run.text, thinking: run.thinking || undefined,
@@ -664,6 +757,7 @@ export class SessionManager implements CogentKernel {
           skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
           todosSection: todosSectionText(session.todos),
           planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+          agentsSection: this.subagentService?.agentsSection(sessionId) ?? null,
           runtimeSection: this.runtimeSection
         })
       )
@@ -710,7 +804,7 @@ export class SessionManager implements CogentKernel {
         // 只有用户真实输入能授予“精确文件”来源：助手正文由模型生成，提示注入可让它写出任意本机路径；
         // 助手真正读过/产出的文件由成功工具引用与产物登记授权，不靠正文自证。
         if (message.role === 'user') {
-          const text = input?.text ?? message.skillInput?.text ?? message.mcpInput?.text
+          const text = input?.text ?? message.skillInput?.text ?? message.mcpInput?.text ?? message.agentInput?.text
           const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
           if (content !== '') explicitTargets.push(...messageFileTargets(content, messageContext))
         }
@@ -743,11 +837,48 @@ export class SessionManager implements CogentKernel {
   }
 
   /**
-   * 当前任务清单（session.messages 的 todos 字段 / TodoStrip 打开会话的种子）。
+   * 当前任务清单（session.messages 的 todos 字段 / 会话状态浮窗打开会话的种子）。
    * 惰性会话零成本：清单在会话文档里（todo_write 落笔即 persist），不依赖 pi 装配。
    */
   todos(sessionId: string): TodoItem[] {
     return [...this.requireSession(sessionId).todos]
+  }
+
+  // ———— 子会话座（docs/模块/子会话座.md）：session.subagent* 的后端 ————
+
+  /** 启动对账：上次异常退出时残留的 running / queued 子会话标为失联，在各自父会话的下一回合前说明一次。座未装配时无事 */
+  reconcileSubagents(): void {
+    this.subagentService?.reconcile()
+  }
+
+  /** 父会话的子会话快照（session.subagents 与 session.messages 的 subagents 种子）；座未装配或没有子会话时为空 */
+  subagentStates(sessionId: string): SubagentState[] {
+    this.requireSession(sessionId)
+    return this.subagentService?.states(sessionId) ?? []
+  }
+
+  /** 子会话的转录投影（过程页）；子会话不属于该父会话时 InvalidParams */
+  subagentMessages(sessionId: string, childId: string): ChatMessage[] {
+    this.requireSession(sessionId)
+    const messages = this.subagentService?.messages(sessionId, childId)
+    if (messages === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '子会话不属于该父会话')
+    return messages
+  }
+
+  /** 中止子会话的当前激活；没有在跑的激活返回 false */
+  subagentInterrupt(sessionId: string, childId: string): boolean {
+    this.requireSession(sessionId)
+    const interrupted = this.subagentService?.interruptFromUser(sessionId, childId)
+    if (interrupted === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '子会话不属于该父会话')
+    return interrupted
+  }
+
+  /** 用户直接给子会话发消息（过程页）；子会话不属于该父会话时 InvalidParams，归档等拒绝由服务以 InvalidRequest 抛出 */
+  subagentSend(sessionId: string, childId: string, message: string): string {
+    this.requireSession(sessionId)
+    const messageId = this.subagentService?.sendFromUser(sessionId, childId, message)
+    if (messageId === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '子会话不属于该父会话')
+    return messageId
   }
 
   // ———— 运行时控制台（inspect 域后端）————
@@ -831,7 +962,13 @@ export class SessionManager implements CogentKernel {
   ): { runId: string; turnId: string } { return this.runs.submit(sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId) }
 
   /** 产物保存与模型结果分开记错；预约直到文件终态落定才释放。所有收口共用此门。 */
-  private finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> { return this.runs.finishRun(session, streaming, outcome, complete) }
+  private finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> {
+    // 回合落定后子会话座再路由一次挂起的通知（父会话已空闲即起合成回合）；它自己的异常不许反噬收口
+    return this.runs.finishRun(session, streaming, outcome, complete).finally(() => {
+      try { this.subagentService?.onParentRunEnded(session.summary.id) }
+      catch (error) { process.stderr.write(`[host] 回合结束后的子会话通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
+    })
+  }
 
   /**
    * 末条是否为可续写的 length 截断(R6③):纯文本/思考被截且续写预算未尽。
@@ -874,9 +1011,11 @@ export class SessionManager implements CogentKernel {
       const pi = session.pi ?? await session.piBuilding
       if (pi) await shutdownPiSession(pi)
     })
+    // 子会话的在跑激活全部置 interrupted（不发通知），各自释放 pi 实例；与主会话的退出并行等待
+    const children = this.subagentService?.shutdown()
     let timer: ReturnType<typeof setTimeout> | undefined
     const drain = async () => {
-      const results = await Promise.allSettled(work)
+      const results = await Promise.allSettled(children === undefined ? work : [...work, children])
       for (const result of results) if (result.status === 'rejected') process.stderr.write(`[host] 会话退出失败: ${String(result.reason)}\n`)
       await Promise.all([...this.streaming.values()].flatMap(run => run.finalization ? [run.finalization] : []))
       await Promise.allSettled(this.deletionTasks.values())
@@ -892,6 +1031,7 @@ export class SessionManager implements CogentKernel {
   /** 进程退出前统一收尾（引擎随宿主关闭；pi dispose 内聚 abort 全部运行） */
   disposeAll(): void {
     this.shuttingDown = true
+    this.subagentService?.dispose()
     this.searchService.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
@@ -976,21 +1116,31 @@ export class SessionManager implements CogentKernel {
     toolName: string,
     kind: ToolKind,
     args: Record<string, unknown>,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    changeTurn?: ChildChangeTurn
   ): Promise<{ block: boolean; reason?: string }> {
     if (signal?.aborted) return { block: true, reason: '已中止' }
     if (kind === 'read') return { block: false }
-    const streaming = this.streaming.get(session.summary.id)
-    if (streaming?.turnId === undefined) return { block: false }
-    const cwd = streaming.fileContext?.cwd ?? streaming.workspace.cwd
+    // 子会话的调用记入该激活自己的改动回合；主会话的调用记入当前回合
+    const target = changeTurn ?? this.currentChangeTarget(session)
+    if (target === undefined) return { block: false }
+    // 子会话的 cwd 取父会话当前工作区；主会话沿用回合自己的来源上下文
+    const active = this.streaming.get(session.summary.id)
+    const cwd = changeTurn !== undefined || active === undefined ? this.captureWorkspace(session).cwd : active.fileContext?.cwd ?? active.workspace.cwd
     try {
-      await this.changes.beforeTool(session.summary.id, streaming.turnId, streaming, toolName, args, cwd, signal)
+      await this.changes.beforeTool(session.summary.id, target.turnId, target.owner, toolName, args, cwd, signal)
       return { block: false }
     } catch (error) {
       if (signal?.aborted) return { block: true, reason: '已中止' }
       process.stderr.write(`[changes] 写前捕获失败（${toolName}）: ${error instanceof Error ? error.message : String(error)}\n`)
       return { block: false }
     }
+  }
+
+  /** 主会话当前回合的改动回合身份；回合还没预约到 turnId 时（准备期极短窗口）返回 undefined = 不记 */
+  private currentChangeTarget(session: Session): ChildChangeTurn | undefined {
+    const run = this.streaming.get(session.summary.id)
+    return run?.turnId === undefined ? undefined : { turnId: run.turnId, owner: run }
   }
 
   private get officeSkillsLoaded() { return this.extensions.officeSkillsLoaded }
@@ -1087,13 +1237,102 @@ export class SessionManager implements CogentKernel {
   /** 用户显式选择的生产技能在首个模型请求前实读并激活；随后 skill 卡沿用现有展示链。 */
   private activateExplicitOfficeSkills(session: Session, refs: readonly string[]): void { return this.extensions.activateExplicitOfficeSkills(session, refs) }
 
+  /** child 给定时是子会话的调用上浮（子会话座）：档位取子会话自己的生效值、请求带来源、写前快照记入该激活的改动回合 */
   private decideApproval(
     session: Session,
     toolName: string,
     callId: string,
     args: Record<string, unknown>,
-    signal: AbortSignal | undefined
-  ): Promise<{ block: boolean; reason?: string }> { return this.interactions.decideApproval(session, toolName, callId, args, signal) }
+    signal: AbortSignal | undefined,
+    child?: ChildApprovalSource,
+    onPending?: () => void
+  ): Promise<{ block: boolean; reason?: string }> {
+    return this.interactions.decideApproval(session, toolName, callId, args, signal, child, onPending)
+  }
+
+  /** ask_user 的挂起（主会话与子会话同一道路）；source 给定时是子会话的提问上浮到父会话面板 */
+  private askUser(
+    session: Session,
+    questions: AskQuestion[],
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ): Promise<{ answers: AskAnswers; cancelled?: boolean }> {
+    return this.interactions.askUser(session, questions, signal, source)
+  }
+
+  // ———— 子会话座的端口（subagents/service.ts 经它们回借会话运行时的能力；全部以 sessionId 为键）————
+
+  private subagentParentState(sessionId: string): 'active' | 'archived' | 'missing' {
+    const session = this.sessions.get(sessionId)
+    return session === undefined ? 'missing' : session.summary.archivedAt === undefined ? 'active' : 'archived'
+  }
+
+  private subagentWorkspaceOf(sessionId: string): { cwd: string; roots: string[] } | undefined {
+    const session = this.sessions.get(sessionId)
+    return session === undefined ? undefined : { cwd: this.captureWorkspace(session).cwd, roots: [...this.workspaceRoots(session)] }
+  }
+
+  /**
+   * 往在跑的父回合合流一条宿主消息：pi 的 steer 队列，下一步模型请求前与当前工具结果一起送达
+   * （工厂把 steer 模式设成 all：队列里的全部在同一步合流）。来源按正文登记，内核落盘这条时写来源条目。
+   * 进不去运行循环的几种情形返回 false，由调用方放回队列稍后再投：内核未装好、手动压缩中、
+   * 运行已越过最后一次模型请求（收尾中——这时进的是没人消费的待发队列）。
+   */
+  private async steerParent(sessionId: string, text: string, origin: HostMessageOrigin): Promise<boolean> {
+    const session = this.sessions.get(sessionId)
+    const run = this.streaming.get(sessionId)
+    const pi = session?.pi
+    if (session === undefined || run === undefined || pi === undefined || this.compacting.has(sessionId)) return false
+    if (run.disposition === 'started' && !pi.isStreaming) return false
+    noteHostOrigin(run, text, origin)
+    const disposition = await pi.steer(text, undefined, { source: 'extension' })
+    // pi 一旦收下，消息就在它的队列里：哪怕回合刚换了接收方，也不能报拒收让对方再投一遍
+    if (disposition !== 'queued') {
+      // 没收下：撤回登记（这条会放回队列，之后经合成回合或再次合流时重新登记）
+      run.hostOrigins?.delete(text)
+      return false
+    }
+    if (this.streaming.get(sessionId) === run) {
+      run.hostInputs ??= { delivered: 0, seen: 0, steered: false, barriers: new Set() }
+      run.hostInputs.delivered++
+    }
+    return true
+  }
+
+  /** 本回合有已合流、下一步才送达的宿主消息（wait_agent 据此立即返回） */
+  private pendingHostInput(sessionId: string): boolean {
+    const run = this.streaming.get(sessionId)
+    return run?.hostInputs !== undefined && run.hostInputs.delivered > run.hostInputs.seen
+  }
+
+  /**
+   * 子会话用量记到当前父回合。两路分开记：前台报告随工具结果回来，挂到它所在的轮；
+   * 宿主消息带来的（结算经 steer 合流、前缀代送）挂到读到那条消息的轮
+   */
+  private noteSubagentUsage(sessionId: string, usage: SubagentUsageSummary, source: SubagentUsageSource): void {
+    const run = this.streaming.get(sessionId)
+    if (run === undefined) return
+    run.subagentUsage = addSubagentUsageSummary(run.subagentUsage, usage)
+    if (source === 'tool') run.turnToolUsage = addSubagentUsageSummary(run.turnToolUsage, usage)
+    else run.turnHostUsage = addSubagentUsageSummary(run.turnHostUsage, usage)
+  }
+
+  /** 子会话转录的呈现投影（与主会话同一个投影器） */
+  private readChildMessages(parentSessionId: string, childId: string, transcriptCwd: string): ChatMessage[] {
+    const source = readChildTranscript(this.hostRoot, parentSessionId, childId, transcriptCwd)
+    return source === undefined ? [] : toChatMessages(source)
+  }
+
+  /** 子会话激活的开始/收尾记进父会话的运行时控制台（会话已不在了就跳过：观测不拦收尾） */
+  private noteSubagentStarted(sessionId: string, origin: SubagentOrigin, info: { background: boolean; model?: string }): void {
+    const session = this.sessions.get(sessionId)
+    if (session !== undefined) this.ensureInspector(session).subagentStarted(origin, info)
+  }
+
+  private noteSubagentSettled(sessionId: string, origin: SubagentOrigin, info: { status: string; turns: number; durationMs: number; totalTokens?: number }): void {
+    const session = this.sessions.get(sessionId)
+    if (session !== undefined) this.ensureInspector(session).subagentSettled(origin, info)
+  }
 
   /** 某会话的全部挂起审批以 block 收尾（删除/退出兜底；abort 走 signal listener） */
   private settleApprovals(sessionId: string, reason: string): void { return this.interactions.settleApprovals(sessionId, reason) }

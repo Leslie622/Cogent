@@ -81,7 +81,8 @@ it('对话区块缺省详细 / 两位小数，实际选择即时保存，重读�
   expect(useAppearanceStore.getState().showProcessUsage).toBe(false)
   await act(() => useAppearanceStore.persist.rehydrate())
   expect(processUsage).not.toBeChecked()
-})
+  // 一串 userEvent + Base UI 下拉交互：空载约 2.5 秒，机器有别的负载（全套并行、开发态应用在跑）时会越过 5 秒缺省上限
+}, 20_000)
 
 it.each([
   [{}, defaults],

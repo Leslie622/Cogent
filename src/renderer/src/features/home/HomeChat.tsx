@@ -66,7 +66,6 @@ import { ProjectPicker } from './ProjectPicker'
 import { ApprovalPanel } from './ApprovalPanel'
 import { PermissionMenu } from './PermissionMenu'
 import { PlanToggle } from './PlanToggle'
-import { TodoStrip } from './TodoStrip'
 import { QuestionPanel } from './QuestionPanel'
 import { PlanPanel } from './PlanPanel'
 import { ElicitationPanel } from './ElicitationPanel'
@@ -119,12 +118,13 @@ const ChatMessages = memo(function ChatMessages() {
   // 索引只预览已完成回合的末段回答；工具间已封段的正文也不能冒充最终回答。
   const indexAnswers = new Map<string, string>()
   for (const turn of turns) {
-    if (turn.user === undefined || (turn === turns.at(-1) && running) || terminalPhase(turnOutcomes[turn.user.id]) !== 'done') continue
+    // 合成回合的边界条目（hidden）不是提问：不进对话索引
+    if (turn.user === undefined || turn.user.hidden === true || (turn === turns.at(-1) && running) || terminalPhase(turnOutcomes[turn.user.id]) !== 'done') continue
     const answer = turn.items.findLast((item) => item.type === undefined && item.role === 'assistant' && !item.placeholder && item.content.trim() !== '')
     if (answer !== undefined && answer.type === undefined) indexAnswers.set(turn.user.id, answer.content)
   }
   const index = useRef<{ messages: MessageLike[]; answers: Map<string, string> }>({ messages: [], answers: new Map() })
-  const users = messages.filter((item): item is MessageLike => item.type === undefined && item.role === 'user')
+  const users = messages.filter((item): item is MessageLike => item.type === undefined && item.role === 'user' && item.hidden !== true)
   if (index.current.messages.length !== users.length || users.some((item, position) => item !== index.current.messages[position])) index.current.messages = users
   if (indexAnswers.size !== index.current.answers.size || [...indexAnswers].some(([id, answer]) => index.current.answers.get(id) !== answer)) index.current.answers = indexAnswers
   // 段间排期接力种子：随活动会话更换（切会话时消息全部重挂，旧段排期自然作废）
@@ -600,12 +600,10 @@ export function HomeChat() {
           发送时 scrollToEnd（显式 API）不受影响；悬浮钮显隐由库按位置自判 */}
       <MessageScrollerProvider defaultScrollPosition="end">
         <SearchNavigator />
-        {/* 内容区主体（relative 供 TodoStrip absolute 挂靠）：清单浮在消息流
-            右上角（2026-11-16 用户定调），不再占输入区上方布局位 —— 跨回合的
-            "进行中"状态与"当下"输入（下方的面板/输入框）彻底分离 */}
+        {/* 内容区主体：子智能体与待办同属会话状态，已迁到对话头的会话状态浮窗
+            （2026-12-05 用户定调），消息流不再挂浮动卡 */}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <ChatMessages />
-          <TodoStrip />
         </div>
         {hasPendingApproval ? (
           <ApprovalPanel />

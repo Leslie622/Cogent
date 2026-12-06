@@ -9,6 +9,9 @@
  * - 缺必填 $schema / name 或 name 非法 → 整包拒绝（fatal）；
  * - 未知顶层键 / 非对象 extensions / 单个技能目录缺失 / 单个 MCP 定义非法 → 记诊断并跳过该组件。
  *
+ * 组件：skills（技能根，交给技能座）、mcpServers（定义交给 McpConfigStore）、surfaces（交互面板）
+ * 与 agents（子智能体定义目录，交给子会话座）。后者的 `agents` 键是 Cogent 自有扩展，四种格式都接受。
+ *
  * 本文件不做 fs 写入、不解析 MCP 定义为运行配置（交 PluginStore 调 mcp-config 校验）。
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -24,10 +27,22 @@ const CORE_KNOWN_KEYS = new Set([
   '$schema', 'name', 'version', 'description', 'author', 'authors', 'license', 'homepage', 'repository',
   'keywords', 'skills', 'mcpServers', 'extensions'
 ])
+/**
+ * Cogent 自有扩展的组件键，四种格式都接受。Agent Plugins 1.0.0 只定义 skills 与 MCP servers，
+ * 规范要求客户端忽略不支持的组件；`agents` 与 Claude Code 插件同形（约定目录 `agents/` + 可选的
+ * 包内路径声明），不接受的客户端只是看不到这些子智能体（docs/模块/子会话座.md）。
+ */
+const COGENT_EXTENSION_KEYS = new Set(['agents'])
 /** 三类兼容格式明确不支持的组件：记 warn（管理页可见），绝不静默假装支持 */
 const UNSUPPORTED_COMPAT_COMPONENTS = new Set([
-  'commands', 'agents', 'hooks', 'lspServers', 'outputStyles', 'userConfig'
+  'commands', 'hooks', 'lspServers', 'outputStyles', 'userConfig'
 ])
+/** 目录类组件（skills / agents）：字段形状、默认目录与诊断码共用一套解析 */
+type DirectoryComponent = 'skills' | 'agents'
+const DIRECTORY_COMPONENT_LABELS: Record<DirectoryComponent, { name: string; code: string }> = {
+  skills: { name: '技能', code: 'skill' },
+  agents: { name: '子智能体', code: 'agent' }
+}
 
 export type PluginVariableAliases = {
   /** 包根变量名（不含 ${}），如 PLUGIN_ROOT / CLAUDE_PLUGIN_ROOT */
@@ -55,6 +70,8 @@ export interface PluginManifestResolution {
   license?: string
   /** 需扫描一级子目录的技能根（绝对路径，已校验落在包根内） */
   skillDirs: string[]
+  /** 子智能体定义目录（绝对路径，已校验落在包根内）：目录下的直接 *.md 各是一枚定义 */
+  agentDirs: string[]
   /** 按声明顺序的 MCP 定义来源（后出现同名覆盖先出现）；快照摘要覆盖全部来源文件 */
   mcpSources: McpDefinitionSource[]
   mcpIsolation: Record<string, 'global' | 'workspace'>
@@ -185,31 +202,35 @@ function parseAuthor(raw: unknown): string | undefined {
   return undefined
 }
 
-/** 解析 `skills` 字段：string | string[] → 包根内的绝对目录；逃逸或非目录记诊断并跳过 */
-function resolveSkillDirs(root: string, raw: unknown, diagnostics: PluginDiagnostic[]): string[] {
-  const list = raw === undefined ? ['skills'] : typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : undefined
+/**
+ * 解析目录类组件的字段（`skills` / `agents`）：string | string[] → 包根内的绝对目录；
+ * 缺省取同名约定目录；逃逸或非目录记诊断并跳过。
+ */
+function resolveComponentDirs(root: string, raw: unknown, component: DirectoryComponent, diagnostics: PluginDiagnostic[]): string[] {
+  const { name, code } = DIRECTORY_COMPONENT_LABELS[component]
+  const list = raw === undefined ? [component] : typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : undefined
   if (list === undefined) {
-    diagnostics.push({ level: 'warn', component: 'skills', code: 'skills_field_invalid', message: 'skills 字段须为字符串或字符串数组，已忽略并回落默认 skills/' })
-    return resolveSkillDirs(root, 'skills', diagnostics)
+    diagnostics.push({ level: 'warn', component, code: `${component}_field_invalid`, message: `${component} 字段须为字符串或字符串数组，已忽略并回落默认 ${component}/` })
+    return resolveComponentDirs(root, undefined, component, diagnostics)
   }
   if (raw !== undefined && Array.isArray(raw) && raw.length !== list.length) {
-    diagnostics.push({ level: 'warn', component: 'skills', code: 'skills_entry_invalid', message: 'skills 数组含非字符串项，已忽略' })
+    diagnostics.push({ level: 'warn', component, code: `${component}_entry_invalid`, message: `${component} 数组含非字符串项，已忽略` })
   }
   const dirs: string[] = []
   for (const rel of list) {
     const trimmed = rel.trim()
     if (trimmed.length === 0 || isAbsolute(trimmed)) {
-      diagnostics.push({ level: 'warn', component: 'skills', code: 'skill_dir_invalid', message: `技能目录须为包内相对路径，已忽略：${rel}` })
+      diagnostics.push({ level: 'warn', component, code: `${code}_dir_invalid`, message: `${name}目录须为包内相对路径，已忽略：${rel}` })
       continue
     }
     const dir = resolve(root, trimmed)
     if (!isInsideDirectory(root, dir)) {
-      diagnostics.push({ level: 'warn', component: 'skills', code: 'skill_dir_invalid', message: `技能目录逃逸包根，已忽略：${rel}` })
+      diagnostics.push({ level: 'warn', component, code: `${code}_dir_invalid`, message: `${name}目录逃逸包根，已忽略：${rel}` })
       continue
     }
     if (!existsSync(dir) || !statSync(dir).isDirectory()) {
       // 缺省目录不存在不算错（纯 MCP 插件）；显式声明的目录缺失才提示
-      if (raw !== undefined) diagnostics.push({ level: 'warn', component: 'skills', code: 'skill_dir_missing', message: `声明的技能目录不存在：${trimmed}` })
+      if (raw !== undefined) diagnostics.push({ level: 'warn', component, code: `${code}_dir_missing`, message: `声明的${name}目录不存在：${trimmed}` })
       continue
     }
     if (!dirs.some((existing) => samePath(existing, dir))) dirs.push(dir)
@@ -353,6 +374,8 @@ export function parsePluginManifest(root: string): PluginManifestParseResult {
     return { ok: false, format, manifestRelPath, diagnostics: [{ level: 'error', component: 'manifest', code: 'manifest_invalid_name', message: `plugin.json name 非法：${nameErrors.join('；')}` }] }
   }
   for (const key of Object.keys(manifest)) {
+    // Cogent 自有扩展的组件键在四种格式里都接受：既不是未知键，也不是不支持的组件
+    if (COGENT_EXTENSION_KEYS.has(key)) continue
     if (format === 'agent-plugins-1.0' && !CORE_KNOWN_KEYS.has(key)) {
       diagnostics.push({ level: 'warn', component: 'manifest', code: 'manifest_unknown_key', message: `未知顶层键已忽略：${key}` })
     }
@@ -364,7 +387,8 @@ export function parsePluginManifest(root: string): PluginManifestParseResult {
     diagnostics.push({ level: 'warn', component: 'manifest', code: 'extensions_invalid', message: 'extensions 须为对象，已忽略' })
   }
 
-  const skillDirs = resolveSkillDirs(canonicalRoot, manifest.skills, diagnostics)
+  const skillDirs = resolveComponentDirs(canonicalRoot, manifest.skills, 'skills', diagnostics)
+  const agentDirs = resolveComponentDirs(canonicalRoot, manifest.agents, 'agents', diagnostics)
   const mcpIsolation = parseMcpPolicy(manifest)
 
   // ———— MCP 定义来源（按声明顺序，后出现同名覆盖先出现）————
@@ -448,6 +472,7 @@ export function parsePluginManifest(root: string): PluginManifestParseResult {
       ...(parseAuthor(manifest.author ?? manifest.authors) !== undefined && { author: parseAuthor(manifest.author ?? manifest.authors) }),
       ...(typeof manifest.license === 'string' && manifest.license.trim().length > 0 && { license: manifest.license.trim() }),
       skillDirs,
+      agentDirs,
       mcpSources,
       mcpIsolation,
       surfaces,
@@ -480,6 +505,19 @@ export interface PluginSkillRoot {
   scope: 'user' | 'project' | 'bundled'
   dir: string
 }
+
+/** 插件的子智能体定义目录（子会话座第 2 级来源）：目录下的直接 *.md 各是一枚定义，wire 名为 <pluginId>:<name> */
+export interface PluginAgentRoot {
+  pluginId: string
+  dir: string
+}
+
+/**
+ * 一枚插件子智能体定义文件的解析结论：可用（限定名与描述）或不可用（整枚不进清单的原因）。
+ * 插件座不解析 frontmatter：子会话座把解析函数经 host-main 注入（PluginStoreOptions.parseAgent），
+ * 插件管理页据此列出组件并转述诊断——同一套解析，不另写一份。
+ */
+export type PluginAgentParse = { name: string; description?: string } | { errors: string[] }
 
 /** 解析限定引用：按最后一个分隔符拆为 (pluginId, name) —— pluginId 自身含冒号（bundled:pdf / dev:hash:name），技能名不含 */
 export function parseQualifiedSkillRef(ref: string): { pluginId: string; name: string } | undefined {

@@ -22,6 +22,7 @@ export type SettingsSectionId =
   | 'plugins'
   | 'connections'
   | 'skills'
+  | 'agents'
   | 'commands'
   | 'hooks'
 

@@ -63,12 +63,15 @@ function PendingApprovalCard({
   outsideRoots,
   mcpMeta,
   toolKind,
+  source,
   autoFocus
 }: {
   requestId: string
   summary: string
   mcpMeta?: PendingApproval['mcpMeta']
   toolKind?: string
+  /** 子会话发起的审批：标题行下多一条来源（子会话座） */
+  source?: PendingApproval['source']
   /** 有绑定根才显「始终允许此工作区」（无根规则 = 全放主目录，过大） */
   hasRoots: boolean
   /** 越界写（引擎标记）：规则 = 根内信任记忆，永不覆盖越界 → 隐藏「始终允许」 */
@@ -172,6 +175,9 @@ function PendingApprovalCard({
     >
       {/* 标题行：参考图灰色小字「需要权限」 */}
       <div className="text-sm font-medium text-foreground">需要权限</div>
+      {source !== undefined && (
+        <div className="mt-0.5 text-xs text-muted-foreground">来自子智能体 {source.name}（{source.type}）</div>
+      )}
       {/* 参数行：铅笔 + 等待确认状态 + 文件图标 + 文件名（深）+ 路径（灰） */}
       <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-sm">
         <IconPencil className="size-4 shrink-0 text-muted-foreground" />
@@ -304,6 +310,7 @@ export function ApprovalPanel() {
             outsideRoots={p.outsideRoots === true}
             mcpMeta={p.mcpMeta}
             toolKind={p.toolKind}
+            source={p.source}
             autoFocus={i === 0}
           />
         ))}

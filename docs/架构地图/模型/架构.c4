@@ -180,13 +180,13 @@ model {
 
       capabilities = system '执行能力' {
         technology '运行时装配（消费能力配置）'
-        description '消费 Host 服务层能力配置快照，按 pi 官方工具和扩展形状装配进内核会话；含交互工具，子会话为预留。'
+        description '消费 Host 服务层能力配置快照，按 pi 官方工具和扩展形状装配进内核会话；含交互工具与子会话（Host 在同进程内另起 AgentSession）。'
         tools = component '内置工具' { technology '文件 · 搜索 · 执行' }
         mcp = component 'MCP 工具' { technology 'Host共享连接 · pi会话工具桥' }
         skills = component '技能' { technology '知识与提示段加载' }
         hooks = component '钩子' { technology '生命周期干预' }
         interaction = component '交互工具' { technology '提问 · 方案 · 任务清单' }
-        subagents = component '子会话' { technology '多 Agent 调度预留' }
+        subagents = component '子会话' { technology '主智能体委派 · 子会话 · 结算' }
       }
     }
 

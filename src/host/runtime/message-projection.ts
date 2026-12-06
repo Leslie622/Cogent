@@ -1,10 +1,15 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import type { ChatMessage, MessageUsage, ToolCallRecord } from '../../protocol'
+import { isSubagentUsage, type ChatMessage, type MessageUsage, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
+import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
 import type { McpToolPresentation, ToolKind } from '../../protocol'
-const AUTO_CONTINUE_PREFIX = '[cogent:continue]'
+
+/** 用户消息的纯文本（pi 的字符串正文与文本块数组两种形态；steer 进队列的消息是后者） */
+export function userMessageText(content: string | ReadonlyArray<{ type: string; text?: string }>): string {
+  return typeof content === 'string' ? content : content.map((block) => (block.type === 'text' ? block.text ?? '' : '')).join('')
+}
 /** MCP 富内容来自工具结果；只投影声明的图像/链接字段，不执行服务器返回的标记。 */
 export function extractMcpResult(result: unknown, name: string): McpToolPresentation | undefined {
   if (!name.startsWith('mcp__') || typeof result !== 'object' || result === null) return undefined
@@ -101,12 +106,75 @@ export function sumOptional(a: number | undefined, b: number | undefined): numbe
 }
 
 /**
+ * 子会话用量相加（子会话跨激活累计、通知合批、回合内归集共用）。缺省项保持缺省：没报告 ≠ 报告了 0。
+ * 成本口径跟随求和：任何一次是估价，总和就只能是估价
+ */
+function sumSubagentUsage(a: SubagentUsage, b: SubagentUsage): SubagentUsage {
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite: a.cacheWrite + b.cacheWrite,
+    totalTokens: a.totalTokens + b.totalTokens,
+    reasoning: sumOptional(a.reasoning, b.reasoning),
+    totalCost: sumOptional(a.totalCost, b.totalCost),
+    totalCostFromProvider: a.totalCostFromProvider === true && b.totalCostFromProvider === true
+  }
+}
+
+export function addSubagentUsage(a: SubagentUsage | undefined, b: SubagentUsage | undefined): SubagentUsage | undefined {
+  return a === undefined ? b : b === undefined ? a : sumSubagentUsage(a, b)
+}
+
+/** 归到一个父回合的子会话用量合计相加：calls 也相加（结算的激活次数） */
+export function addSubagentUsageSummary(a: SubagentUsageSummary | undefined, b: SubagentUsageSummary | undefined): SubagentUsageSummary | undefined {
+  if (a === undefined) return b
+  if (b === undefined) return a
+  return { ...sumSubagentUsage(a, b), calls: a.calls + b.calls }
+}
+
+/** 父自己的用量加上单列的子会话用量（没归集到就原样返回同一个对象） */
+export function withSubagentUsage(usage: MessageUsage, subagents: SubagentUsageSummary | undefined): MessageUsage {
+  return subagents === undefined ? usage : { ...usage, subagents }
+}
+
+/**
+ * 工具结果 details.subagent 里投影要读的事实（写入方是 subagents/result.ts 的 SubagentDetails：subagent 的
+ * 前台报告与技能 fork 都用它；历史回查读的是盘上 JSON，逐字段校验）。形状不符返回 undefined。
+ */
+export interface SubagentFacts {
+  childSessionId: string
+  name: string
+  type: string
+  usage?: SubagentUsage
+}
+
+export function extractSubagentDetails(result: unknown): SubagentFacts | undefined {
+  if (typeof result !== 'object' || result === null) return undefined
+  const details = (result as { details?: unknown }).details
+  if (typeof details !== 'object' || details === null) return undefined
+  const subagent = (details as { subagent?: unknown }).subagent
+  if (typeof subagent !== 'object' || subagent === null) return undefined
+  const record = subagent as Record<string, unknown>
+  if (typeof record.childSessionId !== 'string' || typeof record.name !== 'string' || typeof record.type !== 'string') return undefined
+  const usage = record.usage
+  return {
+    childSessionId: record.childSessionId,
+    name: record.name,
+    type: record.type,
+    ...(isSubagentUsage(usage) && { usage })
+  }
+}
+
+/**
  * 用量累加（工具循环多轮时 turn_end 逐轮到达，当前无工具 = 恒单轮直通）。
  * 口径 = 各轮之和：每轮请求都携带全量上下文重发，端点账单就是逐轮相加，
  * 这也是"本次回答共消耗多少"的计费真相，而非只看末轮。
+ * 子会话用量是单列的一笔（MessageUsage.subagents）：任一侧带了就相加，父自己的口径不变。
  */
 export function accumulateUsage(current: MessageUsage | undefined, add: MessageUsage): MessageUsage {
   if (!current) return add
+  const subagents = addSubagentUsageSummary(current.subagents, add.subagents)
   return {
     input: current.input + add.input,
     output: current.output + add.output,
@@ -117,7 +185,8 @@ export function accumulateUsage(current: MessageUsage | undefined, add: MessageU
     totalCost: sumOptional(current.totalCost, add.totalCost),
     // 成本口径跟随求和：任何一轮是估价，总和就只能是估价（缺省按估价参与 AND）
     totalCostFromProvider:
-      (current.totalCostFromProvider ?? false) && (add.totalCostFromProvider ?? false)
+      (current.totalCostFromProvider ?? false) && (add.totalCostFromProvider ?? false),
+    ...(subagents !== undefined && { subagents })
   }
 }
 
@@ -142,7 +211,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
   // durationMs 反推起点）—— 历史回查与流式打点两条来源同一形状，重启不漂移
   const results = new Map<
     string,
-    { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation }
+    { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts }
   >()
   for (const message of messages) {
     if (message.role === 'toolResult') {
@@ -152,6 +221,8 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         diff: extractResultDiff({ details: message.details }),
         kind: message.toolName.startsWith('mcp__') ? persistedMcpKind(message.details) : undefined,
         mcpResult: extractMcpResult(message, message.toolName),
+        // 与事件路径同一形状：extractSubagentDetails 读的是「工具结果的 details.subagent」
+        subagent: extractSubagentDetails({ details: message.details }),
         endedAt: message.timestamp,
         startedAt: message.durationMs !== undefined ? message.timestamp - message.durationMs : undefined
       })
@@ -159,6 +230,12 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
   }
 
   const result: ChatMessage[] = []
+  // 宿主消息（子会话座）开启的合成回合：其后的首条 assistant 带 origin 与这次结算的子会话用量，
+  // 与事件路径（run.started.origin、段上的 usage.subagents）同形
+  let pendingOrigin: SubagentTurnOrigin | undefined
+  let pendingUsage: SubagentUsageSummary | undefined
+  // 宿主消息隔断相邻 assistant 合并：它开启的是一个独立的可见回合，不与之前的回答并成一条
+  let barrier = false
   // 保留式呈现位 = 时间序（压缩时刻），非转录切点：压缩条在转录里插在
   // 切点（影子区/活区的语义边界，保留区 20K 之前），但 UI 上应落在压缩
   // **发生**的地方（Codex 标记行形态，与渲染层 completed 手术同规则）——
@@ -194,16 +271,23 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
     }
     if (pendingBar !== undefined && message.timestamp > pendingBar.timestamp) flushBar()
     if (message.role === 'user') {
-      const text =
-        typeof message.content === 'string'
-          ? message.content
-          : message.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
-      // 续写注入的指令消息（R6③）：不单独成泡 —— 跳过它让截断段与续写段
-      // 在投影里相邻，由下方 assistant 分支合并（保真在转录，聚合在投影）
-      if (text.startsWith(AUTO_CONTINUE_PREFIX)) continue
+      const text = userMessageText(message.content)
+      // 宿主内部消息不单独成泡。续写指令（R6③）：跳过它让截断段与续写段在投影里相邻，
+      // 由下方 assistant 分支合并（保真在转录，聚合在投影）。子会话座的宿主消息则是隔断：
+      // 带来源条目的，其后的首条 assistant 据此还原——turn（合成回合自己的首条消息）给来源标注，
+      // 用量不分哪一路（合流、前缀代送进来的结算通知也带），都记到其后的首条 assistant
+      if (isHostInternalMessage(text)) {
+        if (text.startsWith(SUBAGENT_NOTICE_PREFIX)) {
+          const marked = (message as AttachmentMessage).subagentOrigin
+          pendingOrigin = marked?.turn === true ? { kind: 'subagent', names: marked.names } : undefined
+          if (marked?.usage !== undefined) pendingUsage = addSubagentUsageSummary(pendingUsage, marked.usage)
+          barrier = true
+        }
+        continue
+      }
       const attach = (message as AttachmentMessage).attachmentInput
       const skillIn = (message as AttachmentMessage).skillInput
-      const displayText = attach?.text ?? skillIn?.text ?? (message as AttachmentMessage).mcpInput?.text ?? text
+      const displayText = attach?.text ?? skillIn?.text ?? (message as AttachmentMessage).mcpInput?.text ?? (message as AttachmentMessage).agentInput?.text ?? text
       result.push({
         // 位置式 id（同 assistant 的 a-N 手法）：timestamp 在同一毫秒内可撞
         // （React key 重复），投影位置在单写者下稳定且跨加载不变
@@ -238,10 +322,14 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
           if (end === 0) break
         }
       }
+      // 前台 subagent 调用与技能 fork（skill 工具）的报告用量：随工具结果 details 落在转录里，归到这次调用所在的这条消息
+      let toolUsage: SubagentUsageSummary | undefined
       for (const block of message.content) {
         if (block.type !== 'toolCall') continue
         const meta = toolMeta(block.name)
         const paired = results.get(block.id)
+        const subagent = block.name === 'subagent' || block.name === 'skill' ? paired?.subagent : undefined
+        if (subagent?.usage !== undefined) toolUsage = addSubagentUsageSummary(toolUsage, { ...subagent.usage, calls: 1 })
         toolCalls.push({
           callId: block.id,
           fileRefs: refsByCall.get(block.id) ?? [],
@@ -251,6 +339,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
           status: paired?.isError ? 'error' : 'ok',
           resultSummary: paired?.text,
           ...(paired?.mcpResult !== undefined && { mcpResult: paired.mcpResult }),
+          ...(subagent !== undefined && { subagent: { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type } }),
           diff: paired?.diff,
           startedAt: paired?.startedAt,
           endedAt: paired?.endedAt
@@ -263,9 +352,10 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       // 指令泡后，截断段与续写段在 result 里直接相邻 → 并回前一条（正文无缝
       // 拼接、用量/耗时相加），与事件路径的段合并同形态，重启前后不漂移。
       // 门 = 双方都无工具卡：工具轮后的文本轮（转录里有 toolResult 隔开、
-      // 投影里天然相邻）是正常交错形态，不许并
+      // 投影里天然相邻）是正常交错形态，不许并；宿主消息刚隔断过也不许并
       const prev = result.at(-1)
       if (
+        !barrier &&
         prev !== undefined &&
         prev.role === 'assistant' &&
         (prev.toolCalls ?? []).length === 0 &&
@@ -291,7 +381,8 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         thinking: thinking || undefined,
         // 用量三件套同投影：pi 转录的 assistant 消息 usage 必有，历史会话与
         // 流式结束态同一套数据源，老会话 UI 上也可见统计
-        usage: projectUsage(message.usage),
+        usage: withSubagentUsage(projectUsage(message.usage), addSubagentUsageSummary(pendingUsage, toolUsage)),
+        ...(pendingOrigin !== undefined && { origin: pendingOrigin }),
         durationMs: message.durationMs,
         model: message.model,
         toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
@@ -299,6 +390,9 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         // 此前取 Date.now() 在恢复历史时会漂移成回查时刻
         timestamp: message.timestamp
       })
+      pendingOrigin = undefined
+      pendingUsage = undefined
+      barrier = false
     }
   }
   flushBar()

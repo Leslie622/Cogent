@@ -157,3 +157,39 @@ describe('composer 触发浮层 ESC 后再唤起', () => {
     expect(panel()).not.toBeNull()
   })
 })
+
+describe('composer 的 /agent: 点名（子会话座）', () => {
+  it('输入 / 列出已启用的子智能体类型；选中后插入 /agent:<名> 纯文本并收起浮层', async () => {
+    // 回归：候选面板的分组表曾缺「子智能体」，真实清单一到就按组归并崩溃；此前用例都把清单桩成空
+    const previous = engineRequest.getMockImplementation()
+    engineRequest.mockImplementation((method) => Promise.resolve(
+      method === 'agents.list'
+        ? { agents: [
+            { name: 'reviewer', description: '审查改动', source: 'builtin', enabled: true },
+            { name: 'off', description: '已禁用的类型', source: 'user', enabled: false }
+          ], errors: [] }
+        : method === 'skills.list' ? { skills: [] }
+          : method === 'mcp.prompts.list' ? { prompts: [] }
+            : method === 'mcp.resources.list' ? { resources: [], resourceTemplates: [] } : []))
+    try {
+      const changes: string[] = []
+      const el = await mount({ onChange: (text) => { changes.push(text) } })
+      el.focus()
+      typeInto(el, '/')
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+      const headers = Array.from(document.querySelectorAll('[data-composer-group-header]')).map((node) => node.textContent)
+      expect(headers).toContain('子智能体')
+      expect(document.querySelector('[data-suggestion-item="agent:reviewer"]')).not.toBeNull()
+      expect(document.querySelector('[data-suggestion-item="agent:off"]')).toBeNull()
+
+      fireEvent.mouseDown(document.querySelector('[data-suggestion-item="agent:reviewer"]')!)
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+      // 纯文本前缀（Host 受理时展开成回合指令），不是实体；尾随空格让浮层不再被同一处触发
+      expect(el.textContent).toBe('/agent:reviewer ')
+      expect(panel()).toBeNull()
+      expect(changes.at(-1)).toBe('/agent:reviewer ')
+    } finally {
+      engineRequest.mockImplementation(previous!)
+    }
+  })
+})
