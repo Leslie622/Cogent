@@ -32,11 +32,22 @@ export const METHOD_ACCESS = {
   'models.list': { httpScope: 'readonly', rendererAllowed: true },
   'models.test': { httpScope: 'write', rendererAllowed: true },
   'models.discover': { rendererAllowed: true },
+  // 用量账本：只读票据可读汇总与标题（暴露面与 session.list 同级）；重建仅管理命令。
+  'usage.summary': { httpScope: 'readonly', rendererAllowed: true },
+  'usage.sessions': { httpScope: 'readonly', rendererAllowed: true },
+  'usage.export': { httpScope: 'readonly', rendererAllowed: true },
+  'usage.rebuild': { httpScope: 'admin', rendererAllowed: false },
 
   // ———— 会话与检索 ————
   'session.list': { httpScope: 'readonly', rendererAllowed: true },
   'session.listArchived': { httpScope: 'readonly', rendererAllowed: true },
   'session.messages': { httpScope: 'readonly', rendererAllowed: true },
+  // 上下文明细只含名称与 token；原文/图片按需另取。不放开 HTTP/WS。
+  'session.context': { rendererAllowed: true },
+  'session.contextItem': { rendererAllowed: true },
+  'session.contextText': { rendererAllowed: true },
+  'session.contextImage': { rendererAllowed: true },
+  'session.contextReply': { rendererAllowed: true },
   'session.search': { httpScope: 'readonly', rendererAllowed: true },
   'session.search.rebuild': { httpScope: 'admin', rendererAllowed: true },
   'session.titleSettings.get': { httpScope: 'readonly', rendererAllowed: true },

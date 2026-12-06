@@ -95,6 +95,8 @@ export interface StreamingState {
   /** 原始输入只在submit存在；尚未交付pi的早停仍须落入转录。 */
   input: { text: string; timestamp: number } | null
   inputDelivered: boolean
+  /** 已记录首字的请求打开时刻（多轮工具循环各记一档；仅观测） */
+  firstTokenRequest?: number
   disposition: 'handled' | 'queued' | 'started' | undefined
   /** 已封存的段（turn_end 时 push） */
   segments: ChatMessage[]

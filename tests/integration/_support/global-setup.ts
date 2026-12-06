@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const ENTRIES = ['host', 'mcp', 'attachment-worker', 'search-worker', 'file-view-worker', 'change-diff-worker', 'office-worker', 'archive-worker']
+const ENTRIES = ['host', 'mcp', 'attachment-worker', 'search-worker', 'usage-worker', 'file-view-worker', 'change-diff-worker', 'office-worker', 'archive-worker']
   .map((name) => join('out', 'main', `${name}.js`))
 const SOURCE_ROOTS = ['src/host', 'src/electron', 'src/shared', 'src/protocol', 'src/node', 'src/plugins/office']
 const BUILD_INPUTS = ['electron.vite.config.ts', 'package.json', 'package-lock.json', 'scripts/build/pdf-assets.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts', 'scripts/build/build-office-plugins.mjs']

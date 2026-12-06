@@ -22,6 +22,7 @@ import { getStorageDirName } from '../shared/brand'
 // 覆盖（冒烟测试 / 并存调试）
 process.env.PI_CODING_AGENT_DIR ??= join(process.env.COGENT_HOME || join(homedir(), getStorageDirName()), 'pi')
 process.env.COGENT_SEARCH_WORKER ??= join(import.meta.dirname, 'search-worker.js')
+process.env.COGENT_USAGE_WORKER ??= join(import.meta.dirname, 'usage-worker.js')
 process.env.COGENT_ATTACHMENT_WORKER ??= join(import.meta.dirname, 'attachment-worker.js')
 process.env.COGENT_CHANGE_DIFF_WORKER ??= join(import.meta.dirname, 'change-diff-worker.js')
 process.env.COGENT_ARCHIVE_WORKER ??= join(import.meta.dirname, 'archive-worker.js')

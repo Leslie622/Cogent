@@ -15,7 +15,6 @@ import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, extractMcpResult, extractResultDiff, projectUsage, summarizeToolResult, sumOptional, tailToolResult } from '../message-projection'
 import { OutputsService } from '../outputs/service'
 import { toolMeta } from '../tool-meta'
-import { estimateContext } from './prompt'
 import { displaySegments } from './segments'
 import { Session, StreamingState } from './state'
 interface SessionEventProjectorContext {
@@ -30,6 +29,8 @@ interface SessionEventProjectorContext {
   readonly finishRun: (session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void) => Promise<void>
   readonly lengthContinuable: (agent: Agent, sessionId: string) => boolean
   readonly ensureSystemPrompt: (session: Session) => string
+  /** 首字耗时旁路（请求打开时刻 = assistant 时间戳；首个文本/思考增量到达时记录一次） */
+  readonly recordFirstToken?: (sessionId: string, requestStartedAt: number, arrivedAt: number) => void
 }
 export class SessionEventProjector {
   constructor(private readonly context: SessionEventProjectorContext) { }
@@ -90,6 +91,11 @@ export class SessionEventProjector {
         const kind = delta.type === 'thinking_delta' ? ('thinking' as const) : ('text' as const)
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
+        // 首字：每个 assistant 请求只记一次（工具循环多轮各自有新的请求时间戳）
+        if (streaming.firstTokenRequest !== delta.partial.timestamp) {
+          streaming.firstTokenRequest = delta.partial.timestamp
+          this.context.recordFirstToken?.(sessionId, delta.partial.timestamp, Date.now())
+        }
         if (kind === 'thinking') streaming.thinking += delta.delta
         else streaming.text += delta.delta
         this.context.notify('message.delta', {
@@ -302,12 +308,6 @@ export class SessionEventProjector {
           session.inspector?.runFailed(message)
           // aborted/error 也会经过 turn_end，已封存段包含被打断那轮的正文与 usage。
           // Host 给完整快照，宿主不可再补一份流式占位；相邻纯文本段按完成路径合并。
-          if (streaming.usage && pi !== undefined) {
-            const estimate = estimateContext(pi.agent.state.messages, pi.systemPrompt, pi.agent.state.tools)
-            streaming.usage.contextEstimate = estimate
-            const lastSegment = streaming.segments.at(-1)
-            if (lastSegment?.usage) lastSegment.usage.contextEstimate = { ...estimate }
-          }
           void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason, message, messages: displaySegments(streaming) }))
           return
         }
@@ -316,27 +316,6 @@ export class SessionEventProjector {
         // agent_settled 正常收尾。抑制意味着本轮转录不重写盘:续写中途崩溃
         // 丢当前段（pi JSONL 已逐条落盘的除外），与"尽力落盘"语义一致可接受
         if (!streaming.stopRequested && session.pi !== undefined && this.context.lengthContinuable(session.pi.agent, sessionId)) return
-
-        // 上下文明细估算挂到本回合 usage 上（turn_end 逐轮累加的 usage 已聚合；
-        // 明细只描述"此刻转录长什么样"，与轮次无关，算一次即可）。挂 usage 而非
-        // 单独字段：renderer 旧数据无此字段自然降级（additive，见
-        // MessageUsage.contextEstimate）。聚合与末段各挂一份 —— 指示器分子读的是
-        // "末条带 usage 的消息"（分段终态下 = 末段），聚合份供兼容形态与观测
-        // 快照，两处是独立对象不共享。盘上转录（pi 树）不带明细 —— 历史回查
-        // 路径在 messages() 按需现算，两条路各自出同源数据（estimateContext
-        // 纯转录函数，见其注释）
-        if (streaming.usage) {
-          // system 段：piSession.systemPrompt = 当前完整渲染（自拼 + pi
-          // 追加节），与请求组装同源；与历史回查路径（messages()）同表达式
-          const estimate = estimateContext(
-            session.pi?.agent.state.messages ?? [],
-            session.pi?.systemPrompt ?? this.context.ensureSystemPrompt(session),
-            session.pi?.agent.state.tools
-          )
-          streaming.usage.contextEstimate = estimate
-          const lastSegment = streaming.segments.at(-1)
-          if (lastSegment?.usage) lastSegment.usage.contextEstimate = { ...estimate }
-        }
 
         // 观测快照吃结构类型（顶层 text/thinking）—— 段化后顶层缓冲已清空，
         // 传各段聚合值（口径 = 拼接后总字符）

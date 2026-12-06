@@ -29,7 +29,6 @@ import {
   wrapSystemReminder
 } from '../../../src/host/runtime/prompts'
 import { SessionInspector } from '../../../src/host/runtime/inspector'
-import { estimateContext } from '../../../src/host/runtime/session/prompt'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
 
 const tempDirs: string[] = []
@@ -225,33 +224,5 @@ describe('多根技能合并与 Inspector 完整提示词观测', () => {
     const rendered = buildSystemPrompt([wsOverride], [wsOverride])
     expect(rendered).toContain('覆盖版 AGENTS')
     expect(rendered).not.toContain('普通 AGENTS')
-  })
-
-  it('estimateContext 细拆技能、MCP 工具与工具输出占用', () => {
-    const sys = '核心系统提示\n\n<skills>\n<available_skills><skill><name>demo</name></skill></available_skills>\n</skills>'
-    const est = estimateContext(
-      [
-        { role: 'user', content: '你好', timestamp: 1 },
-        {
-          role: 'toolResult',
-          toolCallId: 'c1',
-          toolName: 'read',
-          content: [{ type: 'text', text: 'x'.repeat(400) }],
-          isError: false,
-          timestamp: 2
-        }
-      ],
-      sys,
-      [
-        { name: 'read', description: 'read file' },
-        { name: 'mcp__docs__search', description: 'search docs', parameters: { type: 'object' } }
-      ]
-    )
-    expect(est.skills).toBeGreaterThan(0)
-    expect(est.mcpTools).toBeGreaterThan(0)
-    expect(est.toolResults).toBeGreaterThan(0)
-    expect(est.systemPrompt).toBeGreaterThan(est.skills!)
-    expect(est.toolDefs).toBeGreaterThanOrEqual(est.mcpTools!)
-    expect(est.messages).toBeGreaterThan(est.toolResults!)
   })
 })

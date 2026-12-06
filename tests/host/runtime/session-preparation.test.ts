@@ -347,7 +347,6 @@ describe('Host 准备阶段停止与运行预约', () => {
       messages: [{ content: '已有前缀新增尾部', usage: { input: 24, output: 8 } }],
       message: { usage: { input: 24, output: 8 }, durationMs: 100 }
     } })
-    expect(terminal[0].params.messages?.[0].usage?.contextEstimate?.total).toEqual(expect.any(Number))
   })
 
   it('setModel等待时停止：配置返回后保存user并停止，不继续prompt', async () => {

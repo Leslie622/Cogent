@@ -8,6 +8,7 @@ export const REQUIRED_MAIN_ENTRIES = [
   'host.js',
   'mcp.js',
   'search-worker.js',
+  'usage-worker.js',
   'attachment-worker.js',
   'file-view-worker.js',
   'change-diff-worker.js',

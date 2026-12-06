@@ -15,6 +15,7 @@ import { NotificationsSection } from './NotificationsSection'
 import { ModelsSection } from './models/ModelsSection'
 import { ArchivedChatsSection } from './archive/ArchivedChatsSection'
 import { StorageSection } from './storage/StorageSection'
+import { UsageSection } from './usage/UsageSection'
 import { McpSection } from './mcp/McpSection'
 import { SkillSection } from './skills/SkillSection'
 import { PluginsSection } from './plugins/PluginsSection'
@@ -31,6 +32,7 @@ const SECTIONS: Partial<Record<SettingsSectionId, ComponentType>> = {
   models: ModelsSection,
   'archived-chats': ArchivedChatsSection,
   storage: StorageSection,
+  usage: UsageSection,
   connections: McpSection,
   skills: SkillSection,
   plugins: PluginsSection,

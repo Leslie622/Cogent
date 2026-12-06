@@ -92,6 +92,7 @@ export default defineConfig({
           host: resolve('src/host/index.ts'),
           mcp: resolve('src/host/mcp-server/main.ts'),
           'search-worker': resolve('src/host/runtime/search/worker.ts'),
+          'usage-worker': resolve('src/host/runtime/usage/worker.ts'),
           'archive-worker': resolve('src/host/runtime/archive/worker.ts'),
           'attachment-worker': resolve('src/host/runtime/attachments/worker.ts'),
           'file-view-worker': resolve('src/host/runtime/file-views/scan-worker.ts'),

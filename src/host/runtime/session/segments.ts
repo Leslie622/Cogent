@@ -8,10 +8,6 @@ export function displaySegments(streaming: StreamingState): ChatMessage[] {
   // merge会原位并相邻文本；克隆片段，不能改写已保存的旧回答或重复累加其用量。
   const source = [...streaming.baseSegments, ...streaming.segments]
   const segments = mergeContinuedSegments(source.map((segment) => ({ ...segment })))
-  // 费用按全部显示段求和，上下文估算只描述末次请求后的转录，不能随费用累加丢失。
-  const contextEstimate = source.findLast((segment) => segment.usage !== undefined)?.usage?.contextEstimate
-  const last = segments.findLast((segment) => segment.usage !== undefined)
-  if (last?.usage !== undefined && contextEstimate !== undefined) last.usage = { ...last.usage, contextEstimate }
   return segments
 }
 

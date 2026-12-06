@@ -9,7 +9,13 @@ import {
   type QuestionRespondParams,
   type SessionArchiveParams,
   type SessionCompactParams,
+  type SessionContextImageParams,
+  type SessionContextItemParams,
+  type SessionContextReplyParams,
+  type SessionContextTextParams,
   type SessionMessagesParams,
+  type UsageSessionsParams,
+  type UsageSummaryParams,
   type SessionRenameParams,
   type SessionSetPermissionParams,
   type SessionSetPinnedParams,
@@ -347,7 +353,111 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
 
-  /** inspect.entries 入口校验：sessionId 非空 string */
+  /** session.context：会话 + 可选快照锚点 */
+  function contextParams(params: unknown): { sessionId: string; at?: string } {
+    const p = params as { sessionId?: unknown; at?: unknown }
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.context 需要 { sessionId: string }')
+    }
+    if (p.at !== undefined && (typeof p.at !== 'string' || p.at.length === 0)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.context 的 at 必须是非空 string')
+    }
+    return { sessionId: p.sessionId, ...(typeof p.at === 'string' ? { at: p.at } : {}) }
+  }
+
+  function handleSessionContext(params: unknown) {
+    const p = contextParams(params)
+    return sessions.context(p.sessionId, p.at)
+  }
+
+  /** 分区页入口：kind 必须属于 7 类，name 非空 */
+  function contextItemParams(params: unknown): { sessionId: string; kind: string; name: string; at?: string } {
+    const p = params as Partial<SessionContextItemParams>
+    const base = contextParams(params)
+    const kinds = ['system', 'tools', 'skills', 'memory', 'files', 'results', 'chat']
+    if (typeof p.kind !== 'string' || !kinds.includes(p.kind)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextItem 的 kind 必须是 7 类之一')
+    }
+    if (typeof p.name !== 'string' || p.name.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextItem 需要 { name: string }')
+    }
+    return { ...base, kind: p.kind, name: p.name }
+  }
+
+  function handleSessionContextItem(params: unknown) {
+    const p = contextItemParams(params)
+    const result = sessions.contextItem(p.sessionId, p.kind, p.name, p.at)
+    if (result === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '上下文中没有这个条目')
+    return result
+  }
+
+  function handleSessionContextText(params: unknown) {
+    const p = params as Partial<SessionContextTextParams>
+    const base = contextItemParams(params)
+    if (typeof p.piece !== 'number' || !Number.isInteger(p.piece) || p.piece < 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextText 需要非负整数 piece')
+    }
+    if (typeof p.offset !== 'number' || !Number.isInteger(p.offset) || p.offset < 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextText 需要非负整数 offset')
+    }
+    const result = sessions.contextText(base.sessionId, base.kind, base.name, p.piece, p.offset, base.at)
+    if (result === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '该段没有更多正文')
+    return result
+  }
+
+  function handleSessionContextImage(params: unknown) {
+    const p = params as Partial<SessionContextImageParams>
+    const base = contextItemParams(params)
+    if (typeof p.piece !== 'number' || !Number.isInteger(p.piece) || p.piece < 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextImage 需要非负整数 piece')
+    }
+    const result = sessions.contextImage(base.sessionId, base.kind, base.name, p.piece, base.at)
+    if (result === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '该段不是图片')
+    return result
+  }
+
+  function handleSessionContextReply(params: unknown) {
+    const p = contextParams(params) as Partial<SessionContextReplyParams>
+    return sessions.contextReply(p.sessionId!, p.at)
+  }
+
+  /** usage.* 的范围与筛选校验（本地时区的起止由渲染层算好，Host 不再解释）。 */
+  function usageParams(params: unknown, method: string): UsageSummaryParams {
+    const p = params as Partial<UsageSummaryParams>
+    if (typeof p.from !== 'number' || !Number.isFinite(p.from) || typeof p.to !== 'number' || !Number.isFinite(p.to) || p.to < p.from) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 需要 { from: number, to: number }`)
+    }
+    const bucket = p.bucket
+    if (bucket !== 'hour' && bucket !== 'day' && bucket !== 'week' && bucket !== 'auto') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 bucket 必须是 hour / day / week / auto`)
+    }
+    const filters = p.filters ?? {}
+    for (const key of ['provider', 'model', 'projectId'] as const) {
+      const value = (filters as Record<string, unknown>)[key]
+      if (value !== undefined && (typeof value !== 'string' || value.length === 0)) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 filters.${key} 必须是非空 string`)
+      }
+    }
+    if (p.includeRetryOmissions !== undefined && typeof p.includeRetryOmissions !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 includeRetryOmissions 必须是 boolean`)
+    }
+    return { from: p.from, to: p.to, bucket, filters, ...(p.includeRetryOmissions !== undefined ? { includeRetryOmissions: p.includeRetryOmissions } : {}) }
+  }
+
+  function handleUsageSummary(params: unknown) {
+    return sessions.usageSummary(usageParams(params, 'usage.summary'))
+  }
+
+  function handleUsageSessions(params: unknown) {
+    const p = usageParams(params, 'usage.sessions') as UsageSessionsParams
+    return sessions.usageSessions({ from: p.from, to: p.to, filters: p.filters, ...(p.includeRetryOmissions !== undefined ? { includeRetryOmissions: p.includeRetryOmissions } : {}) })
+  }
+
+  function handleUsageExport(params: unknown) {
+    return sessions.usageExport(usageParams(params, 'usage.export'))
+  }
+
+
   function handleInspectEntries(params: unknown) {
     const p = params as Partial<{ sessionId: unknown }>
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
@@ -372,6 +482,15 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.create', handleSessionCreate],
     ['session.delete', handleSessionDelete],
     ['session.messages', handleSessionMessages],
+    ['session.context', handleSessionContext],
+    ['session.contextItem', handleSessionContextItem],
+    ['session.contextText', handleSessionContextText],
+    ['session.contextImage', handleSessionContextImage],
+    ['session.contextReply', handleSessionContextReply],
+    ['usage.summary', handleUsageSummary],
+    ['usage.sessions', handleUsageSessions],
+    ['usage.export', handleUsageExport],
+    ['usage.rebuild', () => sessions.usageRebuild()],
     ['session.setPinned', handleSessionSetPinned],
     ['session.rename', handleSessionRename],
     ['session.titleSettings.get', () => sessions.titleSettings.get()],

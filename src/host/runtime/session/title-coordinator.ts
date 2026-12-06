@@ -47,13 +47,32 @@ export class SessionTitleCoordinator {
       this.context.writeSession({ ...session, summary })
       session.summary = summary
       this.context.notify('session.summaryChanged', { summary: { ...summary } })
+      this.recordTitleUsage(session, task)
       inspector.titleFinished(trace, 'completed', title, task.response)
     })().catch((error: unknown) => {
       if (this.titleTasks.get(sessionId) !== task) return
       const reason = error instanceof Error ? error.message : String(error)
+      this.recordTitleUsage(session, task)
       inspector.titleFinished(trace, 'failed', reason, task.response)
       process.stderr.write(`[host] 自动标题失败（${sessionId}）: ${reason}\n`)
     }).finally(() => { if (this.titleTasks.get(sessionId) === task) this.titleTasks.delete(sessionId) })
+  }
+
+  /**
+   * 标题生成用量写进转录（不参与 LLM 上下文的 usage 条目）：设置页总账因此
+   * 含辅助请求，聊天消息的 usage 与主回合总账不受影响（模块页验收不变）。
+   */
+  private recordTitleUsage(
+    session: Session,
+    task: { trace: TitleTrace; response?: AssistantMessage }
+  ): void {
+    const usage = task.response?.usage
+    if (usage === undefined || session.pi === undefined) return
+    try {
+      session.pi.sessionManager.appendUsage('aux_title', task.trace.model.provider, task.trace.model.id, usage)
+    } catch (error) {
+      process.stderr.write(`[host] 标题用量写入转录失败（${session.summary.id}）：${error instanceof Error ? error.message : String(error)}\n`)
+    }
   }
 
 
@@ -62,6 +81,8 @@ export class SessionTitleCoordinator {
     if (task === undefined) return
     this.titleTasks.delete(sessionId)
     task.controller.abort(new Error(reason))
+    const session = this.context.sessions.get(sessionId)
+    if (session !== undefined) this.recordTitleUsage(session, { trace: task.trace, ...(task.response !== undefined ? { response: task.response } : {}) })
     task.inspector.titleFinished(task.trace, 'cancelled', reason, task.response)
   }
 }

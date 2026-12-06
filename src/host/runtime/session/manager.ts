@@ -105,7 +105,11 @@ import {
 } from '../prompts'
 import { formatSkillsSection } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
-import { buildSystemPrompt, estimateContext } from './prompt'
+import { buildContextView, CONTEXT_TEXT_STEP, toWirePiece } from '../context/view'
+import { loadContextSnapshot } from '../context/snapshot'
+import { UsageService } from '../usage/service'
+import { buildSystemPrompt } from './prompt'
+import { toolDeclarations } from '../tool-meta'
 import { asStoredSession, SESSION_COLLECTION } from './storage'
 import { SessionTitleConfig } from './title-config'
 
@@ -129,6 +133,7 @@ export class SessionManager implements CogentKernel {
   private changingProjects = new Set<string>()
   private shuttingDown = false
   readonly searchService: SessionSearchService
+  readonly usage: UsageService
   private get messageSources() { return this.events.messageSources }
 
   /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八个会话。 */
@@ -193,6 +198,7 @@ export class SessionManager implements CogentKernel {
     this.hostRoot = hostRoot
     this.artifacts = new SessionArtifactRetention(hostRoot, () => this.streaming.size > 0 || this.shuttingDown)
     this.searchService = new SessionSearchService(hostRoot)
+    this.usage = new UsageService(hostRoot)
     this.titleSettings = new SessionTitleConfig(hostRoot)
     this.attachments = new AttachmentService(hostRoot)
     this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
@@ -331,7 +337,10 @@ export class SessionManager implements CogentKernel {
         get compacting() { return owner().compacting },
         finishRun: owner().finishRun.bind(owner()),
         lengthContinuable: owner().lengthContinuable.bind(owner()),
-        ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner())
+        ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner()),
+        recordFirstToken: (sessionId, startedAt, arrivedAt) => {
+          if (arrivedAt > startedAt) owner().recordUsageTiming(sessionId, startedAt, arrivedAt - startedAt)
+        }
       })
     }
     {
@@ -634,6 +643,152 @@ export class SessionManager implements CogentKernel {
     return { running: run !== undefined, ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }) }
   }
 
+  /** 系统提示词：活会话取 pi 当前渲染（含 pi 追加节），惰性会话回落自拼提示词（≈ 粗估）。 */
+  private systemPromptOf(session: Session): string {
+    if (session.pi?.systemPrompt !== undefined) return session.pi.systemPrompt
+    const roots = this.workspaceRoots(session)
+    return renderPromptWithSections(
+      this.ensureSystemPrompt(session),
+      roots[0] ?? homedir(),
+      buildDynamicSections({
+        permissionMode: session.summary.permissionMode ?? 'ask',
+        planEnabled: session.summary.planEnabled === true,
+        skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
+        todosSection: todosSectionText(session.todos),
+        planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+        runtimeSection: this.runtimeSection
+      })
+    )
+  }
+
+  private contextView(sessionId: string, at?: string) {
+    const session = this.requireSession(sessionId)
+    const snapshot = loadContextSnapshot({
+      session,
+      cwd: this.transcriptCwd(session),
+      hostRoot: this.hostRoot,
+      ...(at !== undefined ? { at } : {}),
+      systemPromptOf: (target) => this.systemPromptOf(target),
+      toolDeclarations,
+      windowOf: (model) => {
+        const found = this.models
+          .getModels()
+          .find((candidate) => candidate.provider === model.provider && candidate.id === model.id)
+        return found?.contextWindow ?? null
+      }
+    })
+    return {
+      snapshot,
+      view: buildContextView({
+        messages: snapshot.messages,
+        systemPrompt: snapshot.systemPrompt,
+        tools: snapshot.tools,
+        targetTokens: snapshot.tokens,
+        ...(snapshot.reply !== undefined ? { replyMessage: snapshot.reply } : {})
+      })
+    }
+  }
+
+  /** 上下文窗口摘要（悬浮卡 / 详情总览）；只读。 */
+  context(sessionId: string, at?: string) {
+    const { snapshot, view } = this.contextView(sessionId, at)
+    return {
+      sessionId,
+      at: snapshot.at,
+      model: snapshot.model,
+      contextWindow: snapshot.window,
+      tokens: snapshot.tokens,
+      counted: snapshot.counted,
+      detail: snapshot.detail,
+      turns: view.turns,
+      compactionThreshold: snapshot.threshold,
+      parts: view.parts,
+      series: snapshot.series,
+      cache: snapshot.cache,
+      cacheAverage: snapshot.cacheAverage
+    }
+  }
+
+  /** 分区页：单个条目的原文段（正文首屏 20,000 字符，图片只带元数据）。 */
+  contextItem(sessionId: string, kind: string, name: string, at?: string) {
+    const { view } = this.contextView(sessionId, at)
+    const part = view.parts.find((candidate) => candidate.kind === kind)
+    const item = part?.items.find((candidate) => candidate.name === name)
+    const pieces = view.pieces.get(`${kind}:${name}`) ?? []
+    if (item === undefined || pieces.length === 0) return undefined
+    return {
+      sessionId,
+      kind,
+      name,
+      tokens: item.tokens,
+      total: pieces.length,
+      pieces: pieces.map(toWirePiece)
+    }
+  }
+
+  /** 长正文续取：offset 起 20,000 字符。 */
+  contextText(sessionId: string, kind: string, name: string, piece: number, offset: number, at?: string) {
+    const { view } = this.contextView(sessionId, at)
+    const raw = view.pieces.get(`${kind}:${name}`)?.[piece]
+    if (raw === undefined || raw.text === undefined) return undefined
+    const safeOffset = Math.max(0, Math.min(Math.trunc(offset), raw.text.length))
+    const text = raw.text.slice(safeOffset, safeOffset + CONTEXT_TEXT_STEP)
+    const nextOffset = safeOffset + text.length < raw.text.length ? safeOffset + text.length : null
+    return { text, nextOffset, chars: raw.text.length }
+  }
+
+  /** 图片段：按需返回 base64（不随列表页传输）。 */
+  contextImage(sessionId: string, kind: string, name: string, piece: number, at?: string) {
+    const { view } = this.contextView(sessionId, at)
+    const raw = view.pieces.get(`${kind}:${name}`)?.[piece]
+    if (raw?.image === undefined) return undefined
+    return { mimeType: raw.image.mimeType, dataBase64: raw.image.data }
+  }
+
+  /** 「回复」：该次请求的助手终态消息（文本 / 思考段）。 */
+  contextReply(sessionId: string, at?: string) {
+    const { view } = this.contextView(sessionId, at)
+    return { tokens: view.replyTokens, pieces: view.reply.map(toWirePiece) }
+  }
+
+  /** 用量账本的输入：全部会话的描述符 + 当前模型目录的窗口表。 */
+  private usageInput(): { descriptors: Array<{ id: string; title: string; projectId?: string; cwd: string }>; windows: Record<string, number> } {
+    const descriptors = [...this.sessions.values()].map((session) => ({
+      id: session.summary.id,
+      title: session.summary.title,
+      ...(session.summary.projectId !== undefined ? { projectId: session.summary.projectId } : {}),
+      cwd: this.transcriptCwd(session)
+    }))
+    const windows: Record<string, number> = {}
+    for (const model of this.models.getModels()) windows[`${model.provider}/${model.id}`] = model.contextWindow
+    return { descriptors, windows }
+  }
+
+  usageSummary(params: import('../../../protocol').UsageSummaryParams) {
+    const { descriptors, windows } = this.usageInput()
+    return this.usage.summary(descriptors, windows, params)
+  }
+
+  usageSessions(params: import('../../../protocol').UsageSessionsParams) {
+    const { descriptors, windows } = this.usageInput()
+    return this.usage.sessions(descriptors, windows, params)
+  }
+
+  usageExport(params: import('../../../protocol').UsageExportParams) {
+    const { descriptors, windows } = this.usageInput()
+    return this.usage.export(descriptors, windows, params)
+  }
+
+  usageRebuild() {
+    const { descriptors, windows } = this.usageInput()
+    return this.usage.rebuild(descriptors, windows)
+  }
+
+  /** 首字耗时（事件侧旁路记录；不是请求行，失败不影响主回合）。 */
+  recordUsageTiming(sessionId: string, ts: number, ttft: number): void {
+    this.usage.recordTiming(sessionId, ts, ttft)
+  }
+
   messages(sessionId: string): ChatMessage[] {
     const session = this.requireSession(sessionId)
     const source: AgentMessage[] = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
@@ -643,37 +798,6 @@ export class SessionManager implements CogentKernel {
         { kind: 'session', sessionId, turnId: input.inputId }, input.directories)
     }
     const projected = toChatMessages(source)
-    // 上下文明细按需现算挂"末条带 usage 的消息"（历史回查路径，重启/切换会话
-    // 走这）：agent_settled 只把估算挂到事件侧 streaming 对象随 run.completed
-    // 飞走，不进 pi 转录（pi 形状，塞协议字段会浑浊真源）—— 不现算的话明细
-    // 只在运行当次可见，重启即丢（2026-11-11 用户报障）。
-    // estimateContext 是纯转录函数，读时重算幂等、免盘上迁移，旧会话也由此
-    // 直接有明细（免"无字段降级"）。挂点 = 从后往前首条带 usage 的 assistant，
-    // 与指示器分子的读取序一致；纯工具段末条无正文本体的边角与事件路径同缺
-    // （flattenSegments 不落本体），不另补。system 段：活会话取 pi
-    // 当前渲染（含 pi 追加节），惰性回落自拼提示词（≈ 粗估）
-    const roots = this.workspaceRoots(session)
-    const systemPrompt =
-      session.pi?.systemPrompt ??
-      renderPromptWithSections(
-        this.ensureSystemPrompt(session),
-        roots[0] ?? homedir(),
-        buildDynamicSections({
-          permissionMode: session.summary.permissionMode ?? 'ask',
-          planEnabled: session.summary.planEnabled === true,
-          skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
-          todosSection: todosSectionText(session.todos),
-          planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
-          runtimeSection: this.runtimeSection
-        })
-      )
-    for (let i = projected.length - 1;i >= 0;i--) {
-      const m = projected[i]
-      if (m.role === 'assistant' && m.usage) {
-        m.usage = { ...m.usage, contextEstimate: estimateContext(source, systemPrompt, session.pi?.agent.state.tools) }
-        break
-      }
-    }
     return projected
   }
 
@@ -893,6 +1017,7 @@ export class SessionManager implements CogentKernel {
   disposeAll(): void {
     this.shuttingDown = true
     this.searchService.dispose()
+    this.usage.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
     this.changes.dispose()

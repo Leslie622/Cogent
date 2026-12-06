@@ -2,7 +2,7 @@
 
 
 /** 协议版本：语义承诺 = 帧格式与既有 method 语义不变，新增能力走可选字段/新 method */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 // ———— JSON-RPC 2.0 极简子集 ————
 

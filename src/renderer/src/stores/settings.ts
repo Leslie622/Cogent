@@ -19,6 +19,7 @@ export type SettingsSectionId =
   | 'shortcuts'
   | 'archived-chats'
   | 'storage'
+  | 'usage'
   | 'plugins'
   | 'connections'
   | 'skills'

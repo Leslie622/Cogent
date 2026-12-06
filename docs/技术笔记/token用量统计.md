@@ -56,15 +56,15 @@ Cogent 的估算转录整形与真实请求组装近似同源，并非精确 tok
 ```text
 owner: pi（每轮 usage 与转录）
 turn_end → Host 累计本 run，并发布本轮 context.updated
-agent_settled → 当前上下文估算 → 终态分段/聚合 Usage
-历史回查 → 从 pi 树重投影 usage → 按需补末条上下文明细
+agent_settled → 终态分段/聚合 Usage（不再附带上下文估算）
+上下文窗口 → 按需读 pi 投影（活会话 / 转录回放），7 类拆分后按实报总量对账
+用量账本 → usage-worker 按会话修订提取请求行；标题生成走 pi appendUsage('aux_title')
 owner: renderer（展示，不维护第二份账本）
 ```
 
-usage 已在 pi JSONL，历史回查直接投影；contextEstimate 是 Host 的展示估算，
-不硬塞进 pi Usage 真源，事件与历史路径分别从同一估算函数获得。
-只在事件路径挂明细会导致重启后消失；把投影的 timestamp 造为 Date.now 也会让
-历史耗时和时间漂移。投影层应保留源事实，不在读取时偷偷更新事实。
+usage 已在 pi JSONL，历史回查直接投影；旧的 `MessageUsage.contextEstimate` 已退役
+（2026-12-05，协议 5），上下文拆分改由只读 RPC `session.context` 现算，不塞进 pi Usage
+真源。投影层应保留源事实，不在读取时偷偷更新事实。
 
 模型 durationMs 是各轮请求耗时，工具耗时另算；两者都不同于用户回合墙钟。
 不要从“头条显示工作多久”倒推 API 持续时长。运行中 usage 只在端点报告后可用，

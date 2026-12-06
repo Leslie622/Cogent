@@ -8,8 +8,9 @@ import type { FileInternalMethods, FileMethods, FileReference } from './files'
 import type { OutputMethods, TurnOutputs } from './outputs'
 import type { ChangeMethods, TurnChangesSummary } from './changes'
 import type { FileViewHostMethods } from './file-views'
-import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCompactParams, SessionCompactResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
+import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
 import type { SessionSearchMethods } from './search'
+import type { UsageExportParams, UsageExportResult, UsageRebuildResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult } from './usage'
 import type { ModelsDiscoverParams, ModelsDiscoverResult, ModelsListResult, ProvidersCustomSyncParams, ProvidersCustomSyncResult } from './models'
 import type { InitializeParams, InitializeResult, PermissionMode, ToolKind } from './core'
 import type { ProjectCreateParams, ProjectCreateResult, ProjectDeleteParams, ProjectDeleteResult, ProjectRenameParams, ProjectRenameResult, ProjectSetPinnedParams, ProjectSetPinnedResult, ProjectSummary, ProjectUpdateParams, ProjectUpdateResult } from './projects'
@@ -30,6 +31,16 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
   'session.create': { params: { title?: string; permissionMode?: PermissionMode; planEnabled?: boolean; cwd?: string; projectId?: string }; result: SessionSummary }
   'session.delete': { params: { sessionId: string }; result: { deleted: boolean; cleanupPending?: boolean; cleanupError?: string } }
   'session.messages': { params: SessionMessagesParams; result: SessionMessagesResult }
+  /** 上下文窗口摘要（7 类拆分 + 走势 + 缓存）；只读，仅壳内 */
+  'session.context': { params: SessionContextParams; result: SessionContextResult }
+  /** 分区页：单个条目的原文段（正文首屏 ≤ 20,000 字符，图片只带元数据） */
+  'session.contextItem': { params: SessionContextItemParams; result: SessionContextItemResult }
+  /** 长正文续取（按 20,000 字符步长） */
+  'session.contextText': { params: SessionContextTextParams; result: SessionContextTextResult }
+  /** 图片段按需取 base64（宿主侧已校验大小） */
+  'session.contextImage': { params: SessionContextImageParams; result: SessionContextImageResult }
+  /** 分区页底部的「回复」：该次请求的助手终态消息 */
+  'session.contextReply': { params: SessionContextReplyParams; result: SessionContextReplyResult }
   'session.setPinned': { params: SessionSetPinnedParams; result: SessionSetPinnedResult }
   'session.rename': { params: SessionRenameParams; result: SessionRenameResult }
   'session.listArchived': { params: Record<string, never>; result: SessionSummary[] }
@@ -61,6 +72,12 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
   /** 端点模型列表自动发现（OpenAI/Anthropic 兼容 /models） */
   'models.discover': { params: ModelsDiscoverParams; result: ModelsDiscoverResult }
   'providers.custom.sync': { params: ProvidersCustomSyncParams; result: ProvidersCustomSyncResult }
+  /** 用量统计（转录派生的账本；只读，可经 HTTP/WS 只读票据访问） */
+  'usage.summary': { params: UsageSummaryParams; result: UsageSummaryResult }
+  'usage.sessions': { params: UsageSessionsParams; result: UsageSessionsResult }
+  'usage.export': { params: UsageExportParams; result: UsageExportResult }
+  /** 删库重建（管理命令，不放开给渲染层网络入口） */
+  'usage.rebuild': { params: Record<string, never>; result: UsageRebuildResult }
   /** MCP 座：server 摘要 + 配置诊断（缺省 user 级视图；带 cwd = 项目合并视图） */
   /** MCP 座：全量写 user 级定义（新增/编辑/删除/导入的写路径） */
   /** MCP 座：全量替换某项的项目级 override（空 patch = 清除回落用户级） */

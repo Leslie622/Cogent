@@ -14,6 +14,19 @@ beforeEach(() => {
   useChatStore.setState({ activeSessionId: session.chatId, bySession: { [session.chatId]: {
     ...emptyBucket(), messages: [{ id: 'answer', role: 'assistant', timestamp: 0, content: '回答', usage: { input: 39_000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 40_000 } }],
   } } })
+  const context = {
+    sessionId: session.chatId, at: null, model: { provider: 'deepseek', id: 'model' }, contextWindow: 128_000,
+    tokens: 40_000, counted: true, detail: 'live', turns: 1, compactionThreshold: 1 - 16384 / 128_000,
+    parts: [{ kind: 'chat', tokens: 40_000, items: [{ name: '1', tokens: 40_000, tag: 'turn' }] }],
+    series: [{ id: 'answer', t: 0, tokens: 40_000, window: 128_000 }], cache: null, cacheAverage: null
+  }
+  Object.defineProperty(window, 'cogent', {
+    configurable: true,
+    value: {
+      engineRequest: (method: string) => Promise.resolve(method === 'session.context' ? context : {}),
+      onEngineEvent: () => () => {}
+    }
+  })
 })
 
 afterEach(() => {
@@ -27,7 +40,8 @@ describe('上下文用量入口', () => {
     expect(container.querySelector('.context-ring circle[pathLength]')).toHaveAttribute('stroke-dashoffset', '68.75')
     fireEvent.click(screen.getByRole('button', { name: '上下文窗口用量：31.25%' }))
     await waitFor(() => expect(screen.getByText('上下文容量')).toBeVisible())
-    expect(screen.getByText(/40K\/128K/)).toBeVisible()
+    expect(screen.getAllByText('40K').length).toBeGreaterThan(0)
+    expect(screen.getByText('128K token')).toBeVisible()
     expect(screen.queryByText(/自动压缩上下文/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '立即压缩上下文' })).not.toBeInTheDocument()
   })

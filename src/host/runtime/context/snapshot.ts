@@ -1,0 +1,176 @@
+/**
+ * 上下文快照：把活会话 / 惰性会话 / 历史请求统一成「模型当时看到的消息」。
+ *
+ * - 活会话当前：`pi.agent.state.messages` + `pi.systemPrompt` + `agent.state.tools`；
+ * - 惰性会话：读转录分支，交给 `PiSessionManager.inMemory` 现建投影（压缩、L1 裁剪、重试省略已应用）；
+ * - 历史请求 `at`：同一批条目 `branch(父条目)` 后取投影；系统提示词与工具声明没有历史快照，
+ *   回放用当前值（界面标「回放」）。
+ */
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import { SessionManager as PiSessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import type { ContextPoint } from '../../../protocol'
+import { convertToLlmMessages } from '../compaction'
+import { piTriggerRatio } from '../compaction'
+import { findPiTranscriptFile, readSessionBranch } from '../../kernel/transcript'
+import type { Session } from '../session/state'
+import type { ToolDeclLike } from '../session/prompt'
+
+export interface ContextSnapshot {
+  messages: AgentMessage[]
+  systemPrompt: string
+  tools: readonly ToolDeclLike[]
+  /** 已用 token（实报优先；压缩后没有新实报时为估算） */
+  tokens: number
+  counted: boolean
+  approximate: boolean
+  window: number | null
+  model: { provider: string; id: string } | null
+  threshold: number | null
+  series: ContextPoint[]
+  cache: { read: number; total: number } | null
+  cacheAverage: number | null
+  detail: 'live' | 'replayed'
+  /** 快照锚点（null = 当前） */
+  at: string | null
+  reply: AgentMessage | undefined
+}
+
+interface LoadInput {
+  session: Session
+  cwd: string
+  hostRoot: string
+  at?: string
+  systemPromptOf: (session: Session) => string
+  toolDeclarations: () => readonly ToolDeclLike[]
+  /** 惰性会话没有 pi.model 时，按末条消息的模型回查目录窗口。 */
+  windowOf?: (model: { provider: string; id: string }) => number | null
+}
+
+const usageTokens = (usage: { input: number; output: number; cacheRead: number; cacheWrite: number }): number =>
+  usage.input + usage.output + usage.cacheRead + usage.cacheWrite
+
+export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
+  const { session, at } = input
+  const live = session.pi !== undefined && at === undefined
+  const entries: SessionEntry[] = live
+    ? (session.pi!.sessionManager.getEntries())
+    : readEntries(session, input)
+  const leafMessages: AgentMessage[] = live ? session.pi!.agent.state.messages : []
+
+  let messages = leafMessages
+  const detail: 'live' | 'replayed' = live ? 'live' : 'replayed'
+  if (!live && entries.length > 0) {
+    const manager = PiSessionManager.inMemory(input.cwd, undefined, entries)
+    if (at !== undefined) {
+      const entry = entries.find((candidate) => candidate.id === at)
+      if (entry !== undefined) {
+        const parent = (entry as { parentId?: string }).parentId
+        if (parent !== undefined && parent.length > 0) manager.branch(parent)
+      }
+    }
+    messages = manager.buildSessionProjection().messages
+  }
+
+  const systemPrompt = input.systemPromptOf(session)
+  const tools = live ? (session.pi!.agent.state.tools as unknown as readonly ToolDeclLike[]) : input.toolDeclarations()
+  const model =
+    session.pi?.model !== undefined
+      ? { provider: session.pi.model.provider, id: session.pi.model.id }
+      : modelOf(messages)
+  const window =
+    session.pi?.model?.contextWindow ??
+    (model !== null && input.windowOf !== undefined ? input.windowOf(model) : null)
+
+  // 已用：末条 assistant 实报；压缩条更新时回落 tokensAfter（≈）
+  let lastUsage: { timestamp: number; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } } | undefined
+  let lastCompaction: { timestamp: number; tokensAfter?: number } | undefined
+  let cacheRead = 0
+  let cacheDen = 0
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      lastUsage = { timestamp: message.timestamp, usage: message.usage }
+      cacheRead += message.usage.cacheRead
+      cacheDen += message.usage.input + message.usage.cacheRead + message.usage.cacheWrite
+    }
+    if (message.role === 'compactionSummary') {
+      lastCompaction = message
+    }
+  }
+  const approximate = lastCompaction !== undefined && lastCompaction.tokensAfter !== undefined && (lastUsage === undefined || lastCompaction.timestamp > lastUsage.timestamp)
+  const tokens = approximate
+    ? lastCompaction!.tokensAfter!
+    : lastUsage !== undefined
+      ? usageTokens(lastUsage.usage)
+      : estimateContextTokens(convertToLlmMessages(messages)).tokens
+  const counted = !approximate && lastUsage !== undefined
+
+  const series = buildSeries(entries, messages, window)
+  const reply = at !== undefined
+    ? (messages.filter((message) => message.role === 'assistant').at(-1) as AgentMessage | undefined)
+    : undefined
+
+  return {
+    messages,
+    systemPrompt,
+    tools,
+    tokens,
+    counted,
+    approximate,
+    window,
+    model,
+    threshold: window !== null && window > 0 && Number.isFinite(piTriggerRatio(window)) ? piTriggerRatio(window) : null,
+    series,
+    cache: cacheRead > 0 && cacheDen > 0 ? { read: cacheRead, total: cacheDen } : null,
+    cacheAverage: cacheRead > 0 && cacheDen > 0 ? cacheRead / cacheDen : null,
+    detail,
+    at: at ?? null,
+    reply
+  }
+}
+
+function readEntries(session: Session, input: LoadInput): SessionEntry[] {
+  if (session.pi !== undefined) return session.pi.sessionManager.getEntries()
+  const file = findPiTranscriptFile(input.cwd, input.hostRoot, session.summary.id)
+  if (file !== undefined) {
+    try {
+      return readSessionBranch(file, input.cwd, session.summary.id)
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+function modelOf(messages: readonly AgentMessage[]): { provider: string; id: string } | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.role === 'assistant') return { provider: message.provider, id: message.responseModel ?? message.model }
+  }
+  return null
+}
+
+/** 走势：当前分支每次主对话请求的已用 token；压缩后接着记（呈锯齿）。 */
+function buildSeries(entries: readonly SessionEntry[], messages: readonly AgentMessage[], window: number | null): ContextPoint[] {
+  const points: ContextPoint[] = []
+  const source = entries.length > 0 ? entries : []
+  for (const entry of source) {
+    if (entry.type !== 'message') continue
+    const message = entry.message
+    if (message.role !== 'assistant') continue
+    if (message.stopReason === 'error' || message.stopReason === 'aborted') continue
+    points.push({
+      id: entry.id,
+      t: Date.parse(entry.timestamp) || message.timestamp,
+      tokens: usageTokens(message.usage),
+      window
+    })
+  }
+  if (points.length > 0) return points
+  // 无条目（v1 旧转录/内存态）时按消息序回退，id 用序号（不可快照）
+  return messages.flatMap((message, index) =>
+    message.role === 'assistant'
+      ? [{ id: `msg-${index}`, t: message.timestamp, tokens: usageTokens(message.usage), window }]
+      : []
+  )
+}

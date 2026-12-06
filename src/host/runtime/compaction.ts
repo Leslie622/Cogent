@@ -3,8 +3,8 @@
  * （决定 26：reserve/keep 窗口、溢出恢复、摘要请求全在 prompt()
  * 生命周期内自管），Cogent 侧不再有压缩驱动。本文件只剩：
  *
- * - convertToLlmMessages：上下文明细估算的转录整形（session.ts estimateContext
- *   的输入）。pi 的真实请求组装走 sdk 的 convertToLlmWithBlockImages，两者
+ * - convertToLlmMessages：转录整形（上下文窗口快照与 pi 预算共用的投影口径）。
+ *   pi 的真实请求组装走 sdk 的 convertToLlmWithBlockImages，两者
  *   同为"压缩条 → user 摘要消息"口径，估算与预算近似同源（明细本就是粗估）。
  *   compactionSummary 角色由 pi coding-agent 原生声明（core/messages.ts 的
  *   CustomAgentMessages 合并），本文件不再自行声明；

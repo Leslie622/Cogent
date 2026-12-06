@@ -68,31 +68,6 @@ export interface MessageUsage {
   totalCost?: number
   /** 成本是否端点实报（OpenRouter 等）；false/缺省 = 目录估价（旧会话数据同按估价处理） */
   totalCostFromProvider?: boolean
-  /**
-   * 上下文明细估算（2026-11-11 additive；悬浮卡分类区数据源）。粗估口径 =
-   * pi estimateContextTokens（3.5 chars/token，与引擎 max_tokens 预算同源），
-   * 与末轮端点实报的 input/cache* 有误差 —— UI 据此带 ≈ 标记。
-   * 三段：系统提示词 / 系统工具声明 / 对话消息；缺省 = 引擎未算（旧会话投影）。
-   */
-  contextEstimate?: ContextEstimate
-}
-
-/** 上下文明细估算（token 数；见 MessageUsage.contextEstimate，兼容既有 3 段并增量细拆） */
-export interface ContextEstimate {
-  /** leading system message 文本（工作区上下文 + 权限通告 + 技能清单等） */
-  systemPrompt: number
-  /** 工具 JSON schema 声明总量（内置 + 宿主 + MCP） */
-  toolDefs: number
-  /** 其余全部消息（user/assistant/toolResult） */
-  messages: number
-  /** 三段之和（= estimateContextTokens().tokens，即 max_tokens 预算式里的"占用"） */
-  total: number
-  /** 技能清单 `<skills>` 占用（systemPrompt 子项，缺省 = 旧估算） */
-  skills?: number
-  /** MCP 工具 schema 占用（toolDefs 子项，缺省 = 旧估算） */
-  mcpTools?: number
-  /** 工具执行输出 `toolResult` 占用（messages 子项，缺省 = 旧估算） */
-  toolResults?: number
 }
 
 /**
@@ -353,4 +328,128 @@ export interface SessionTitleSettings {
 export interface SessionTitleMethods {
   'session.titleSettings.get': { params: Record<string, never>; result: SessionTitleSettings }
   'session.titleSettings.set': { params: SessionTitleSettings; result: SessionTitleSettings }
+}
+
+// ———— 上下文窗口（session.context / contextItem / contextReply） ————
+
+/** 上下文 7 类：与 magpie / Pi-meme 同名同序 */
+export type ContextPartKind = 'system' | 'tools' | 'skills' | 'memory' | 'files' | 'results' | 'chat'
+
+export interface ContextItem {
+  name: string
+  /** 文件类副行显示的相对目录 */
+  dir?: string
+  /** 同一名称出现次数（如 bash ×12） */
+  n?: number
+  /** 行内标签：read / result / mcp / project / skills … */
+  tag?: string
+  tokens: number
+}
+
+export interface ContextPart {
+  kind: ContextPartKind
+  tokens: number
+  items: ContextItem[]
+}
+
+/** 走势点：一次主对话请求；id = 转录条目 id（快照回看的锚点） */
+export interface ContextPoint {
+  id: string
+  t: number
+  tokens: number
+  window: number | null
+}
+
+export interface SessionContextParams {
+  sessionId: string
+  /** 快照所在的请求条目 id；缺省 = 当前 */
+  at?: string
+}
+
+export interface SessionContextResult {
+  sessionId: string
+  at: string | null
+  model: { provider: string; id: string } | null
+  contextWindow: number | null
+  /** 已用（与指示器同一口径） */
+  tokens: number
+  /** 总数来自实报 */
+  counted: boolean
+  /** 活会话 / 由转录回放 */
+  detail: 'live' | 'replayed'
+  turns: number
+  compactionThreshold: number | null
+  /** 恒为 7 项 */
+  parts: ContextPart[]
+  series: ContextPoint[]
+  cache: { read: number; total: number } | null
+  cacheAverage: number | null
+}
+
+export type ContextPieceRole = 'system' | 'user' | 'image' | 'thinking' | 'assistant' | 'call' | 'result'
+
+/** 原文段：正文首屏截到 20,000 字符，其余用 contextText 续取；图片段只带元数据 */
+export interface ContextPiece {
+  role: ContextPieceRole
+  name: string
+  tokens: number
+  chars: number
+  text?: string
+  hasMoreText?: boolean
+  image?: { mimeType: string; bytes: number }
+}
+
+export interface SessionContextItemParams {
+  sessionId: string
+  at?: string
+  kind: ContextPartKind
+  name: string
+}
+
+export interface SessionContextItemResult {
+  sessionId: string
+  kind: ContextPartKind
+  name: string
+  tokens: number
+  /** 该条目的段数 */
+  total: number
+  pieces: ContextPiece[]
+}
+
+export interface SessionContextTextParams {
+  sessionId: string
+  at?: string
+  kind: ContextPartKind
+  name: string
+  piece: number
+  offset: number
+}
+
+export interface SessionContextTextResult {
+  text: string
+  nextOffset: number | null
+  chars: number
+}
+
+export interface SessionContextImageParams {
+  sessionId: string
+  at?: string
+  kind: ContextPartKind
+  name: string
+  piece: number
+}
+
+export interface SessionContextImageResult {
+  mimeType: string
+  dataBase64: string
+}
+
+export interface SessionContextReplyParams {
+  sessionId: string
+  at?: string
+}
+
+export interface SessionContextReplyResult {
+  tokens: number
+  pieces: ContextPiece[]
 }
