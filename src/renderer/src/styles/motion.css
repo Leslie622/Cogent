@@ -115,7 +115,7 @@
   }
 }
 
-/* ── 思考力度滑杆的渐变端点色（HomeChat 的 ThinkingSlider 使用）──
+/* ── 思考力度滑杆的渐变端点色（components/thinking-slider.tsx 使用）──
    未注册的自定义属性不参与 transition：linear-gradient(90deg, var(--think-from),
    var(--think-to)) 在档位切换时会整体跳色。注册为 <color> 后，在滑杆根元素上
    transition 这两个变量，渐变便能逐帧插值地"变色"。inherits: true 让端点供
