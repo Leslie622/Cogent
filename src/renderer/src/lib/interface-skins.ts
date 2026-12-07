@@ -94,6 +94,9 @@ export function interfaceSkinVariables(
     // 宽幅漫射：顶部偏左大范围柔光晕 + 135deg 对角微跨色相渐变，避免色彩聚在左上死角。
     '--chrome-surface': `radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(${channel(palette.glow)} / ${glowAlpha}) 0%, transparent 72%), linear-gradient(135deg in oklab, ${paint(palette.start)} 0%, ${paint(palette.middle)} 48%, ${paint(palette.end)} 100%)`,
     '--sidebar': paint(palette.middle),
+    // 不透明的侧栏底色：Acrylic 外壳下侧栏底必须是不透明合成，否则覆盖其上的
+    // 毛玻璃浮层采不到侧栏内容（顶部菜单后的文字直接透出）。见 shell.css。
+    '--sidebar-solid': palette.middle,
     '--visual-radio-color': palette.detail,
   }
 }

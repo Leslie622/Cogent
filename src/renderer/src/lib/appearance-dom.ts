@@ -49,6 +49,7 @@ export function bindAppearanceDom(): () => void {
     const skin = interfaceSkinVariables(interfaceSkin, dark, effectiveBackdrop, shellOpacity)
     root.style.setProperty('--chrome-surface', skin['--chrome-surface'])
     root.style.setProperty('--sidebar', skin['--sidebar'])
+    root.style.setProperty('--sidebar-solid', skin['--sidebar-solid'])
     root.toggleAttribute('data-code-wrap', codeWrap)
     // 悬停过渡时长：base 层默认规则与对齐后的 duration-(…) 都读它；关 = 0ms（减少动画由 CSS 媒体查询再压成 0）
     root.style.setProperty('--hover-transition-duration', `${hoverTransition ? hoverTransitionMs : 0}ms`)
