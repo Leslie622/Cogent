@@ -7,6 +7,7 @@ import {
   isSkillForkType,
   SUBAGENT_FACE_INK,
   SUBAGENT_FACE_TILE,
+  SUBAGENT_TURN_SURFACE,
   subagentFaceState,
   subagentStatusText,
   subagentTypeLabel
@@ -50,10 +51,11 @@ describe('subagentFaceState（子会话状态 → 脸谱）', () => {
 })
 
 describe('脸谱机身色板', () => {
-  it('八种身份色都有机身底色与浅底档的眼睛色', () => {
+  it('八种身份色都有机身底色、浅底档的眼睛色与最淡对话块底色', () => {
     for (const color of AGENT_COLORS) {
       expect(SUBAGENT_FACE_TILE[color], color).toMatch(/^bg-/)
       expect(SUBAGENT_FACE_INK[color], color).toMatch(/^bg-/)
+      expect(SUBAGENT_TURN_SURFACE[color], color).toMatch(/^bg-/)
     }
   })
 })
@@ -71,6 +73,7 @@ describe('状态与类型文案', () => {
     expect(subagentStatusText(running, undefined, 0)).toBe('第 1 轮')
     expect(subagentStatusText(state({ status: 'running', waitingFor: 'approval' }), undefined, 0)).toBe('等待你审批')
     expect(subagentStatusText(state({ status: 'completed', startedAt: 0, endedAt: 5000 }), undefined, 9000)).toBe('已完成 · 用时 5 秒')
+    expect(subagentStatusText(state({ status: 'completed', startedAt: 0, endedAt: 15_990 }), undefined, 20_000, 2)).toBe('已完成 · 用时 15.99 秒')
     expect(subagentStatusText(state({ status: 'failed', startedAt: 0, endedAt: 5000, activations: 2 }), undefined, 9000)).toBe('失败 · 用时 5 秒 · 2 次激活')
     expect(subagentStatusText(state({ status: 'queued' }), undefined, 0)).toBe('排队中，等执行闸门')
   })

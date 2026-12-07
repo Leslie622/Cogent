@@ -84,7 +84,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('页头：脸谱、名字、类型与描述、状态；根节点是对话流的尺寸容器；只读——没有输入框和发消息钮', async () => {
+it('页头：极简无下边框、显示脸谱与隶属于行，不堆砌类型/用时文案；只读——没有输入框和发消息钮', async () => {
   seed([state({ status: 'running', startedAt: 1 })], { c1: { turn: 2 } })
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
   render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
@@ -92,9 +92,11 @@ it('页头：脸谱、名字、类型与描述、状态；根节点是对话流�
   // 列宽的容器单位以这个节点解析：工作区面板挂在主页的容器之外
   expect(document.querySelector('.home-chat[data-subagent-tab="c1"]')).not.toBeNull()
   expect(document.querySelector('[data-slot="message-scroller"]')).not.toBeNull()
-  expect(screen.getByText('reviewer')).toBeTruthy()
-  expect(screen.getByText('general · 审查改动')).toBeTruthy()
-  expect(screen.getByText('第 3 轮')).toBeTruthy()
+  const header = document.querySelector<HTMLElement>('[data-subagent-tab="c1"] header')!
+  expect(header.className).not.toContain('border-b')
+  expect(screen.getByText('隶属于 · 主会话')).toBeTruthy()
+  expect(screen.queryByText(/general · 审查改动/)).toBeNull()
+  expect(screen.queryByText(/^第 3 轮/)).toBeNull()
   expect(document.querySelector('[data-agent-face="running"]')).not.toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
@@ -197,17 +199,18 @@ it('停止走 session.subagentInterrupt，参数带父会话与子会话；排�
 
   seed([state({ status: 'queued' })])
   render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
-  await screen.findByText('排队中，等执行闸门')
+  await screen.findByText('还没有消息。')
+  expect(document.querySelector('[data-agent-face="waiting"]')).not.toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '停止' }))
   await waitFor(() => expect(engineRequest.mock.calls.filter(([method]) => method === 'session.subagentInterrupt')).toHaveLength(2))
 })
 
-it('技能 fork 的过程页：类型显示成「技能 <技能名>」；同样是只读', async () => {
+it('技能 fork 的过程页：同样是只读且极简顶栏', async () => {
   seed([state({ name: 'skill-1', type: 'skill:review', skill: 'review', description: '分叉审查', background: false })])
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: [] } : {}))
   render(<SubagentTab tab={tab(CHILD, 'skill-1')} active />)
   await screen.findByText('还没有消息。')
-  expect(screen.getByText('技能 review · 分叉审查')).toBeTruthy()
+  expect(screen.getByText('隶属于 · 主会话')).toBeTruthy()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
 })
@@ -250,4 +253,73 @@ it('卸载时没人看又不在跑的桶回收；在跑的留着', async () => {
   expect(bucket()?.runtime.running).toBe(true)
   stream({ method: 'run.completed', params: { runId: RUN, messages: MESSAGES } })
   expect(bucket()).toBeUndefined()
+})
+
+it('页头显示父会话隶属行、同会话多子智能体 < / > 切换（带提示）且无下边框和冗余用时', async () => {
+  useChatStore.setState({
+    sessions: [{
+      id: SESSION, title: '主任务会话', cwd: 'D:/ws', createdAt: 1, updatedAt: 1, permissionMode: 'ask'
+    }],
+    bySession: {
+      [SESSION]: {
+        ...emptyBucket(),
+        subagents: [
+          state({ id: CHILD, name: 'reviewer', status: 'running', startedAt: Date.now() - 5_000 }),
+          state({ id: 'c2', name: 'scout', type: 'explore', description: '找入口', status: 'completed', startedAt: 1, endedAt: 3_000 })
+        ]
+      }
+    }
+  })
+  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText(/审查改动/)
+  const header = document.querySelector<HTMLElement>('[data-subagent-tab="c1"] header')!
+  expect(header.className).not.toContain('border-b')
+  expect(within(header).getByText('隶属于 · 主任务会话')).toBeTruthy()
+  expect(within(header).queryByText(/^已工作 /)).toBeNull()
+  expect(within(header).queryByText(/已完成/)).toBeNull()
+  const prev = screen.getByRole('button', { name: '上一个子智能体' })
+  const next = screen.getByRole('button', { name: '下一个子智能体' })
+  expect((prev as HTMLButtonElement).disabled).toBe(true)
+  expect((next as HTMLButtonElement).disabled).toBe(false)
+  fireEvent.click(next)
+  expect(useWorkspaceStore.getState().scopes['scope-1'].tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c2', title: 'scout' })
+})
+
+it('重载错过 run.started 时半截桶先回查转录并把历史拼在直播片段之前', async () => {
+  seed([state({ status: 'running', startedAt: Date.now() })])
+  // 模拟重载后先收到流式增量，未见 run.started（historyLoaded 未置真）
+  stream({ method: 'message.delta', params: { messageId: RUN, delta: '新片段', kind: 'text' } })
+  await waitFor(() => expect(bucket()?.messages.at(-1)).toMatchObject({ role: 'assistant', content: '新片段' }))
+  expect(bucket()?.historyLoaded).not.toBe(true)
+
+  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText(/审查改动/)
+  expect(transcriptCalls()).toBe(1)
+  expect(bucket()?.historyLoaded).toBe(true)
+  expect(bucket()?.messages.map((item) => item.id).slice(0, 2)).toEqual(['u1', 'call-1'])
+  expect(bucket()?.messages.at(-1)).toMatchObject({ role: 'assistant', content: '新片段' })
+})
+
+it('父桶未加载时使用回查返回的 subagent 还原头像/停止钮并可执行停止；种子同步绑定孙代行', async () => {
+  // 父会话桶未塞进 subagents：只靠 session.subagentMessages 返回的 subagent 元数据与兄弟行绑定
+  seed([state({ id: 'g2', name: 'grandchild', type: 'explore', description: '孙代任务', depth: 2, status: 'running', parentCallId: 'call-g2' })])
+  const seedMessages: ChatMessage[] = [
+    { id: 'u-seed', role: 'user', content: '派孙代去查', timestamp: 1 },
+    {
+      id: 'a-seed', role: 'assistant', content: '', timestamp: 2,
+      toolCalls: [{ callId: 'call-g2', name: 'subagent', kind: 'read', summary: 'subagent(grandchild)', status: 'ok' }]
+    }
+  ]
+  engineRequest.mockImplementation((method) => Promise.resolve(
+    method === 'session.subagentMessages'
+      ? { subagent: state({ id: CHILD, type: 'explore', status: 'queued', color: 'cyan' }), messages: seedMessages }
+      : { ok: true }
+  ))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText('孙代任务')
+  expect(document.querySelector('[data-agent-face="waiting"]')).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '停止' }))
+  await waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: CHILD }))
 })

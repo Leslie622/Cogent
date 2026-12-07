@@ -15,7 +15,7 @@
  * 直播事件对所有订阅者推送、不做按需订阅，回收只在渲染层这一侧。
  */
 import type { EngineEvent, SubagentState } from '@/env.d'
-import { appendInput, appendToolStart, completeTool, flattenSegments, progressTool, replaceSubagentTranscript } from './flatten'
+import { appendInput, appendToolStart, bindCallRows, completeTool, flattenSegments, progressTool, replaceSubagentTranscript } from './flatten'
 import { dropBucket, messageDeltas, patchBucket, recordTurnOutcome, useChatStore } from './store'
 import type { MessageItem, RunOutcome, ToolItem } from './types'
 
@@ -31,8 +31,12 @@ const watchers = new Map<string, number>()
  *  过程页的本轮改动条、产物与文件入口的作用域都按它查父会话的桶，直播中与结束后同一套 */
 const runs = new Map<string, string>()
 
+/** 已知子会话桶键集合（含尚未写进父会话目录快照的孤立直播桶与过程页回查桶），供断线统一回收 */
+const childBuckets = new Set<string>()
+
 /** 过程页挂载/卸载：登记/注销观看。注销时没人看又不在跑的桶即删 */
 export function watchSubagent(childId: string): () => void {
+  childBuckets.add(childId)
   watchers.set(childId, (watchers.get(childId) ?? 0) + 1)
   return () => {
     const left = (watchers.get(childId) ?? 1) - 1
@@ -50,25 +54,36 @@ export function watchSubagent(childId: string): () => void {
 function collectIfIdle(childId: string): void {
   if (watchers.has(childId)) return
   if (useChatStore.getState().bySession[childId]?.runtime.running === true) return
+  childBuckets.delete(childId)
+  runs.delete(childId)
   dropBucket(childId)
 }
 
-/** Host 连接断开：终态可能在断开期间错过，手里的直播项不再可信——整批回收，过程页重连后回查转录 */
+/** Host 连接断开：终态可能在断开期间错过，手里的直播项不再可信——整批回收（含未入父目录的孤立桶与 runs 映射），重连后回查转录 */
 export function releaseChildBuckets(): void {
-  const ids = new Set<string>()
+  const ids = new Set<string>([...childBuckets, ...runs.keys()])
   for (const bucket of Object.values(useChatStore.getState().bySession)) {
     for (const subagent of bucket?.subagents ?? []) ids.add(subagent.id)
   }
+  runs.clear()
+  childBuckets.clear()
   for (const id of ids) dropBucket(id)
 }
 
-/** 一次运行开始：带历史快照就整段落桶（读不出转录时宿主不带，保留手里的内容），置运行位 */
-function begin(childId: string, messages: MessageItem[] | undefined): void {
+/** 一次运行开始：带历史快照就整段落桶（读不出转录时宿主不带，保留手里的内容），置运行位；收到 run.started 即视为本次历史已对齐 */
+function begin(childId: string, messages: MessageItem[] | undefined, markLoaded: boolean): void {
+  childBuckets.add(childId)
   useChatStore.setState((state) => patchBucket(state, childId, (bucket) => ({
     ...bucket,
     ...(messages !== undefined && { messages }),
+    ...(markLoaded && { historyLoaded: true }),
     runtime: { ...bucket.runtime, running: true, stopping: false, lastRunOutcome: null, lastError: null }
   })))
+}
+
+/** 没赶上 run.started（渲染层在子会话跑到一半时重载）：任何直播事件到达都激活运行位并保留 historyLoaded 以便回查补齐前文 */
+function ensureLive(childId: string): void {
+  if (useChatStore.getState().bySession[childId]?.runtime.running !== true) begin(childId, undefined, false)
 }
 
 /** 终态不带权威转录（宿主读不出转录）：把手里的直播项就地封口——半截占位定格、没跑完的工具卡标 blocked */
@@ -101,6 +116,7 @@ function finish(childId: string, event: Terminal, outcome: RunOutcome): void {
         [childId]: {
           ...bucket,
           messages,
+          ...(event.params.messages !== undefined && { historyLoaded: true }),
           turnOutcomes: ownInput ? recordTurnOutcome({ ...bucket, messages }, outcome) : bucket.turnOutcomes,
           runtime: {
             ...bucket.runtime,
@@ -124,20 +140,23 @@ export function consumeSubagentStream(params: StreamParams): void {
   const event = params.event
   if (event.method === 'message.delta') {
     // 与主会话同一份增量批处理：按子会话 id 键入队，30ms 一拍。
-    // 没赶上 run.started（渲染层在子会话跑到一半时重载）也按直播呈现：有增量就有运行
-    if (useChatStore.getState().bySession[childId]?.runtime.running !== true) begin(childId, undefined)
+    // 没赶上 run.started（渲染层在子会话跑到一半时重载）也按直播呈现：有增量就有运行（保持 historyLoaded 为假以便打开过程页时补齐前文）
+    ensureLive(childId)
     messageDeltas.enqueue({ sessionId: childId, ...event.params })
     return
   }
   // 非连续事件先排空该子会话的在途增量：别的写入一换 messages 的引用，在途的批就被 store 的订阅丢弃
   messageDeltas.flush(childId)
   switch (event.method) {
-    case 'run.started':
+    case 'run.started': {
       // 改动回合 id 留给随后的输入气泡当回合身份（与转录投影里用户消息的 turnId 同一个值）
       runs.set(childId, event.params.runId)
-      begin(childId, event.params.messages === undefined ? undefined : flattenSegments(event.params.messages))
+      const siblings = useChatStore.getState().bySession[params.sessionId]?.subagents ?? []
+      begin(childId, event.params.messages === undefined ? undefined : bindCallRows(flattenSegments(event.params.messages), siblings), true)
       return
+    }
     case 'input.delivered': {
+      ensureLive(childId)
       const { messageId, text, timestamp } = event.params
       const runId = runs.get(childId)
       useChatStore.setState((state) => patchBucket(state, childId, (bucket) => ({
@@ -147,19 +166,16 @@ export function consumeSubagentStream(params: StreamParams): void {
       return
     }
     case 'tool.started':
+      ensureLive(childId)
       useChatStore.setState((state) => patchBucket(state, childId, (bucket) => ({ ...bucket, messages: appendToolStart(bucket.messages, event.params) })))
       return
     case 'tool.progress':
-      useChatStore.setState((state) => {
-        const bucket = state.bySession[childId]
-        return bucket === undefined ? state : patchBucket(state, childId, (current) => ({ ...current, messages: progressTool(current.messages, event.params.callId, event.params.text) }))
-      })
+      ensureLive(childId)
+      useChatStore.setState((state) => patchBucket(state, childId, (current) => ({ ...current, messages: progressTool(current.messages, event.params.callId, event.params.text) })))
       return
     case 'tool.completed':
-      useChatStore.setState((state) => {
-        const bucket = state.bySession[childId]
-        return bucket === undefined ? state : patchBucket(state, childId, (current) => ({ ...current, messages: completeTool(current.messages, event.params) }))
-      })
+      ensureLive(childId)
+      useChatStore.setState((state) => patchBucket(state, childId, (current) => ({ ...current, messages: completeTool(current.messages, event.params) })))
       return
     case 'run.completed':
       finish(childId, event, 'completed')
@@ -175,13 +191,13 @@ export function consumeSubagentStream(params: StreamParams): void {
  * abort 同则；终态到达时消费。是否在跑以目录里的状态为准（运行的权威来源），不看桶——过程页没
  * 打开过就没有桶，停止照样要发。引擎拒绝只收本次操作：运行位不动，错误落子会话桶的错误条
  */
-export async function stopSubagent(parentSessionId: string, childId: string): Promise<void> {
+export async function stopSubagent(parentSessionId: string, childId: string, activeHint = false): Promise<void> {
   messageDeltas.flush(childId)
   const statusOf = (): SubagentState['status'] | undefined =>
     useChatStore.getState().bySession[parentSessionId]?.subagents.find((subagent) => subagent.id === childId)?.status
   const active = (status: SubagentState['status'] | undefined): boolean => status === 'running' || status === 'queued'
-  // 没有在跑的激活就不产生停止请求（停止钮对空闲行是幂等的空操作）；目录还没到时退回桶的运行位（直播的增量已经到了）
-  if (!active(statusOf()) && useChatStore.getState().bySession[childId]?.runtime.running !== true) return
+  // 没有在跑的激活就不产生停止请求（停止钮对空闲行是幂等的空操作）；目录还没到时退回桶的运行位或回查活跃提示
+  if (!active(statusOf()) && !activeHint && useChatStore.getState().bySession[childId]?.runtime.running !== true) return
   const stop = (): void => {
     useChatStore.setState((state) => {
       // 过程页没打开过就没有桶：停止位不必凭空建桶

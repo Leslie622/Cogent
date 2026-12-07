@@ -107,19 +107,48 @@ export function bindEngineEvents(): () => void {
         const { sessionId, turnId, runId, input, origin } = event.params
         useChatStore.setState(state => patchBucket(state, sessionId, bucket => {
           const matched = turnId === undefined ? undefined : bucket.messages.find(item => item.type === undefined && item.role === 'user' && (item.id === turnId || item.turnId === turnId))
-          const appended = matched ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item) :
-            input && turnId ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp }] : bucket.messages
           // 宿主内部消息不渲染（事件先于历史水合到达的边角）。续写指令直接跳过：截断段与续写段相邻、由终态整段替换成一个回合。
-          // 子会话座的合成回合留一条隐藏的用户条目当回合边界：它开启的是独立回合，上一回合的回答不能被这次终态
-          // 替换掉，分组与来源标注也要有边界可依（历史快照为进行中的合成回合补同一条目，两条路径同形）
-          const internal = input !== undefined && (input.text.startsWith('[cogent:continue]') || input.text.startsWith('[cogent:subagent]'))
-          const synthetic = internal && input.text.startsWith('[cogent:subagent]')
-          const messages = !synthetic ? (internal ? bucket.messages : appended)
-            : turnId !== undefined
-              ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp, hidden: true, ...(origin !== undefined && { origin }) }]
-              : bucket.messages
+          // 子会话座的合成回合（RunCoordinator.deliver 仅带 origin、无 input）留一条隐藏的用户条目当回合边界：
+          // 它开启的是独立回合，上一回合的回答不能被这次终态替换掉，分组与来源标注也要有边界可依
+          // （历史快照为进行中的合成回合补同一条目，两条路径同形）
+          const synthetic = origin !== undefined || (input !== undefined && input.text.startsWith('[cogent:subagent]'))
+          const internal = synthetic || (input !== undefined && input.text.startsWith('[cogent:continue]'))
+          const messages = synthetic
+            ? (matched
+                ? bucket.messages.map(item => item === matched ? { ...item, turnId, hidden: true, ...(origin !== undefined && { origin }) } : item)
+                : turnId !== undefined
+                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input?.text ?? '', timestamp: input?.timestamp ?? Date.now(), hidden: true, ...(origin !== undefined && { origin }) }]
+                  : bucket.messages)
+            : internal
+              ? bucket.messages
+              : matched
+                ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item)
+                : input && turnId
+                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp }]
+                  : bucket.messages
           return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false } }
         }))
+        return
+      }
+      case 'subagents.originUpdated': {
+        const { sessionId, turnId, origin } = event.params
+        useChatStore.setState((state) => {
+          const bucket = state.bySession[sessionId]
+          if (bucket === undefined) return state
+          const targetIndex = bucket.messages.findLastIndex(
+            (item) =>
+              item.type === undefined &&
+              item.role === 'user' &&
+              item.hidden === true &&
+              (turnId === undefined || item.turnId === turnId || item.id === turnId)
+          )
+          if (targetIndex < 0) return state
+          const target = bucket.messages[targetIndex]
+          if (target.type !== undefined) return state
+          const messages = [...bucket.messages]
+          messages[targetIndex] = { ...target, origin }
+          return patchBucket(state, sessionId, (current) => ({ ...current, messages }))
+        })
         return
       }
       case 'subagents.updated': {

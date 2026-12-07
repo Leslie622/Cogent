@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SubagentFace } from '@/components/agent/subagent-face'
+import { useLiveNow } from '@/hooks/use-live-now'
 import { stopSubagent, useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { CHROME_HOVER } from '@/lib/chrome'
@@ -70,8 +71,10 @@ export function SessionStatePopover() {
   const activity = useChatStore((s) => (sessionId === undefined ? EMPTY_ACTIVITY : s.bySession[sessionId]?.subagentActivity ?? EMPTY_ACTIVITY))
   const todos = useChatStore((s) => (sessionId === undefined ? EMPTY_TODOS : s.bySession[sessionId]?.todos ?? EMPTY_TODOS))
   const [expanded, setExpanded] = useState(false)
+  const [open, setOpen] = useState(false)
 
   const running = subagents.filter((subagent) => subagent.status === 'running')
+  const now = useLiveNow(open && subagents.some((s) => s.status === 'running' || s.status === 'queued'))
   // 运行中优先、最近活动在前；已结束的技能 fork 排在已结束的子智能体之后（一次性的执行，不挤占预览位）
   const ordered = [...subagents].sort((a, b) => {
     const rank = (state: SubagentState): number =>
@@ -91,7 +94,7 @@ export function SessionStatePopover() {
   }
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <Button variant="ghost" size="icon-sm" className={cn(CHROME_HOVER, 'relative')} aria-label="会话状态" />
@@ -151,7 +154,7 @@ export function SessionStatePopover() {
                             {subagent.description}
                           </span>
                           <span className="truncate text-xs text-muted-foreground">
-                            {subagentStatusText(subagent, live, Date.now())}
+                            {subagentStatusText(subagent, live, now)}
                           </span>
                         </span>
                         {isRunning && sessionId !== undefined && (

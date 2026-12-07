@@ -103,14 +103,14 @@ describe('合成回合的边界条目', () => {
       { id: 'u1', role: 'user', content: '帮我查一下', timestamp: 1 },
       { id: 'a1', role: 'assistant', content: '已经让 reviewer 去找了。', timestamp: 2 }
     ] } } }))
-    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-s', turnId: 'turn-s', input: { text: HOST_MESSAGE, timestamp: 10 }, origin } })
-    expect(bucket().messages.at(-1)).toMatchObject({ role: 'user', id: 'turn-s', hidden: true, origin, content: HOST_MESSAGE })
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-s', turnId: 'turn-s', origin } })
+    expect(bucket().messages.at(-1)).toMatchObject({ role: 'user', id: 'turn-s', hidden: true, origin, content: '' })
     expect(bucket().runtime).toMatchObject({ running: true, runId: 'run-s' })
 
     emit({ method: 'run.completed', params: { sessionId: SID, runId: 'run-s', messages: [
       { id: 'a2', role: 'assistant', content: 'reviewer 回报：找到了。', timestamp: 11, origin }
     ] } })
-    // 回归：边界靠「最后一条用户消息」推断时，合成回合的终态会把上一回合的回答整段换掉
+    // 回归：RunCoordinator.deliver 的真实事件只有 origin 没有 input，终态也不能替换上一回合的回答
     expect(bucket().messages.map((item) => item.id)).toEqual(['u1', 'a1', 'turn-s', 'a2'])
     expect(bucket().messages[1]).toMatchObject({ role: 'assistant', content: '已经让 reviewer 去找了。' })
     expect(bucket().messages[3]).toMatchObject({ role: 'assistant', origin })
@@ -118,9 +118,23 @@ describe('合成回合的边界条目', () => {
     expect(bucket().runtime.running).toBe(false)
   })
 
+  it('带宿主输入正文的事件形态同样留隐藏边界条目，并保住正文', () => {
+    seed()
+    useChatStore.setState((state) => ({ bySession: { ...state.bySession, [SID]: { ...bucket(), messages: [
+      { id: 'u1', role: 'user', content: '帮我查一下', timestamp: 1 },
+      { id: 'a1', role: 'assistant', content: '已经让 reviewer 去找了。', timestamp: 2 }
+    ] } } }))
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-s', turnId: 'turn-s', input: { text: HOST_MESSAGE, timestamp: 10 }, origin } })
+    expect(bucket().messages.at(-1)).toMatchObject({ role: 'user', id: 'turn-s', hidden: true, origin, content: HOST_MESSAGE })
+    emit({ method: 'run.completed', params: { sessionId: SID, runId: 'run-s', messages: [
+      { id: 'a2', role: 'assistant', content: 'reviewer 回报：找到了。', timestamp: 11, origin }
+    ] } })
+    expect(bucket().messages.map((item) => item.id)).toEqual(['u1', 'a1', 'turn-s', 'a2'])
+  })
+
   it('没有历史也成立：合成回合的回答不会因为找不到用户消息而被整段丢弃', () => {
     seed()
-    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-s', turnId: 'turn-s', input: { text: HOST_MESSAGE, timestamp: 10 }, origin } })
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-s', turnId: 'turn-s', origin } })
     emit({ method: 'run.completed', params: { sessionId: SID, runId: 'run-s', messages: [{ id: 'a1', role: 'assistant', content: '找到了。', timestamp: 11 }] } })
     expect(bucket().messages.map((item) => item.id)).toEqual(['turn-s', 'a1'])
   })
@@ -130,5 +144,21 @@ describe('合成回合的边界条目', () => {
     emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-c', turnId: 'turn-c', input: { text: '[cogent:continue] 继续写', timestamp: 10 } } })
     expect(bucket().messages).toEqual([])
     expect(bucket().runtime.running).toBe(true)
+  })
+
+  it('合成回合途中合流第二个子智能体：subagents.originUpdated 与 run.completed 同步更新边界来源', () => {
+    seed()
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-m', turnId: 'turn-m', origin } })
+    const mergedOrigin: SubagentTurnOrigin = {
+      kind: 'subagent',
+      names: ['reviewer', 'scout'],
+      status: 'completed',
+      summary: '两份结果汇总'
+    }
+    emit({ method: 'subagents.originUpdated', params: { sessionId: SID, turnId: 'turn-m', origin: mergedOrigin } })
+    expect(bucket().messages[0]).toMatchObject({ role: 'user', hidden: true, origin: mergedOrigin })
+    const terminalOrigin: SubagentTurnOrigin = { kind: 'subagent', names: ['reviewer', 'scout', 'planner'], status: 'completed' }
+    emit({ method: 'run.completed', params: { sessionId: SID, runId: 'run-m', messages: [{ id: 'a-end', role: 'assistant', content: '全部汇总完毕。', timestamp: 20, origin: terminalOrigin }] } })
+    expect(bucket().messages[0]).toMatchObject({ role: 'user', hidden: true, origin: terminalOrigin })
   })
 })

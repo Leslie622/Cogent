@@ -54,10 +54,22 @@ describe('flattenSegments', () => {
     expect((out[1] as ChatMessage).toolCalls).toBeUndefined()
   })
 
-  it('无正文但有思考的段落消息本体（thinking 也要可见）', () => {
+  it('无正文但有思考的段落保留消息本体（thinking 也要可见）', () => {
     const out = flattenSegments([{ ...segment('a1', ''), thinking: 'hmm' }])
     expect(out).toHaveLength(1)
     expect((out[0] as ChatMessage).thinking).toBe('hmm')
+  })
+
+  it('带 origin 的分段：若有工具卡由首张卡继承 origin（纯工具段不丢回合边界），消息本体不重复带', () => {
+    const origin = { kind: 'subagent' as const, names: ['reviewer'] }
+    const pureTool = flattenSegments([{ ...segment('a1', '', [call('t1'), call('t2')]), origin }])
+    expect(pureTool.map((item) => item.id)).toEqual(['t1', 't2'])
+    expect((pureTool[0] as ToolItem).origin).toEqual(origin)
+    expect((pureTool[1] as ToolItem).origin).toBeUndefined()
+
+    const mixed = flattenSegments([{ ...segment('a1', '我查到了', [call('t1')]), origin }])
+    expect((mixed[0] as ToolItem).origin).toEqual(origin)
+    expect((mixed[1] as ChatMessage).origin).toBeUndefined()
   })
 })
 

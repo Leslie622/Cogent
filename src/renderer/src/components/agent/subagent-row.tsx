@@ -10,17 +10,32 @@
  */
 import { TraceIcon, TraceLine, TraceTitle } from '@/components/agent/trace'
 import { SubagentFace } from '@/components/agent/subagent-face'
+import { useLiveNow } from '@/hooks/use-live-now'
+import { useAppearanceStore } from '@/stores/appearance'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
+import type { DurationPrecision } from '@/lib/format-duration'
 import { subagentFaceState, subagentStatusText, subagentTypeLabel } from '@/lib/subagents'
 import type { SubagentCallRecord } from '@/env.d'
 
 /** 子会话行：点击打开过程页；状态文案与浮窗共用 lib/subagents 的同一实现 */
-export function SubagentRow({ record, sessionId }: { record: SubagentCallRecord; sessionId?: string }) {
+export function SubagentRow({
+  record,
+  sessionId,
+  precision: precisionProp
+}: {
+  record: SubagentCallRecord
+  sessionId?: string
+  precision?: DurationPrecision
+}) {
+  const storedPrecision = useAppearanceStore((s) => s.durationPrecision)
+  const precision = precisionProp ?? storedPrecision
   const subagent = useChatStore((s) => sessionId === undefined ? undefined : s.bySession[sessionId]?.subagents.find((state) => state.id === record.childSessionId))
   const activity = useChatStore((s) => sessionId === undefined ? undefined : s.bySession[sessionId]?.subagentActivity[record.childSessionId])
+  const live = subagent !== undefined && (subagent.status === 'running' || subagent.status === 'queued')
+  const now = useLiveNow(live)
   // 目录里没有记录 = 不可能在跑：Host 先落记录再启动，记录不在只剩「早已结束」一种解释
-  const status = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, Date.now())
+  const status = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, now, precision)
   const type = subagent?.type ?? record.type
   const description = subagent?.description ?? ''
   const open = (): void => {

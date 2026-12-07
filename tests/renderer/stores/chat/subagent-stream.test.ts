@@ -277,4 +277,51 @@ describe('停止钮', () => {
     expect(child()?.runtime).toMatchObject({ stopping: false, lastError: null })
     unwatch()
   })
+
+  it('错过 run.started 的中途增量先建未对齐历史的桶（historyLoaded 保持假），收到 run.started 后标已对齐', async () => {
+    seedParent([subagent(CHILD, 'running')])
+    const unwatch = watchSubagent(CHILD)
+    stream({ method: 'message.delta', params: { messageId: RUN, delta: '半路片段', kind: 'text' } })
+    await vi.waitFor(() => expect(child()?.messages.at(-1)).toMatchObject({ content: '半路片段' }))
+    expect(child()?.historyLoaded).not.toBe(true)
+
+    stream({ method: 'run.started', params: { runId: RUN, messages: HISTORY } })
+    expect(child()?.historyLoaded).toBe(true)
+    expect(child()?.messages.map((item) => item.id)).toEqual(['u1', 'a1'])
+    unwatch()
+  })
+
+  it('重载错过 run.started 时，input.delivered / tool.started / tool.progress / tool.completed 均激活直播运行态', () => {
+    const unwatch = watchSubagent(CHILD)
+    stream({ method: 'input.delivered', params: { messageId: `${RUN}:1`, text: '中途输入', timestamp: 5 } })
+    expect(child()?.runtime.running).toBe(true)
+    expect(child()?.historyLoaded).not.toBe(true)
+    emit({ method: 'host.disconnected', params: { message: 'reset' } })
+
+    stream({ method: 'tool.started', params: { callId: 'call-x', name: 'bash', kind: 'exec', summary: 'run' } })
+    expect(child()?.runtime.running).toBe(true)
+    emit({ method: 'host.disconnected', params: { message: 'reset' } })
+
+    stream({ method: 'tool.progress', params: { callId: 'call-x', text: 'line' } })
+    expect(child()?.runtime.running).toBe(true)
+    emit({ method: 'host.disconnected', params: { message: 'reset' } })
+
+    stream({ method: 'tool.completed', params: { callId: 'call-x', isError: false, summary: 'done' } })
+    expect(child()?.runtime.running).toBe(true)
+    unwatch()
+  })
+
+  it('Host 断线清理未入父目录的孤立子桶，并清掉残留的 runs 映射', () => {
+    // 不写父桶 subagents：直接产生孤立子桶与 runs 映射
+    stream({ method: 'run.started', params: { runId: 'old-run-id' } })
+    expect(child()).toBeDefined()
+    emit({ method: 'host.disconnected', params: { message: 'Host exited' } })
+    expect(child()).toBeUndefined()
+
+    // 重连后若跳过 run.started 直接到 input.delivered，不得复用断线前残留的 turnId
+    stream({ method: 'input.delivered', params: { messageId: 'new:1', text: '重连后输入', timestamp: 9 } })
+    expect(child()?.messages.at(-1)).toMatchObject({ role: 'user', id: 'new:1' })
+    const delivered = child()?.messages.at(-1)
+    expect(delivered !== undefined && delivered.type === undefined ? delivered.turnId : 'invalid').toBeUndefined()
+  })
 })

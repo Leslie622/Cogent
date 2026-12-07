@@ -66,6 +66,7 @@ import { ElicitationPanel } from './ElicitationPanel'
 import { findActiveModel, useEngineStore, type SendShortcut } from '@/stores/engine'
 import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationStream } from './ConversationStream'
+import { ActiveSubagentsBar } from './ActiveSubagentsBar'
 import { ModelMenu } from './ModelMenu'
 import { ContextIndicator } from './ContextIndicator'
 import { RenameChatDialog } from './RenameChatDialog'
@@ -375,6 +376,9 @@ function ChatComposer({
             ) : null}
           </div>
         )}
+
+        {/* 有运行中或排队中的子智能体时，输入框上方显出轻量状态条 */}
+        <ActiveSubagentsBar sessionId={session.kind === 'chat' ? session.chatId : undefined} />
 
         {/* 输入卡盖住信息条下沿，圆角与阴影由原语的 composer 档统一维护。 */}
         <InputGroup variant="composer" className="relative">

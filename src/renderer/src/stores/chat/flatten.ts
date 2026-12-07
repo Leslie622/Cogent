@@ -20,7 +20,11 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
   for (const segment of segments) {
     if (seen.has(segment.id)) continue
     seen.add(segment.id)
+    // 合成回合的来源标注只留在本回合首项上：有工具卡就让首卡带走（避免纯工具段丢边界，也防止同段后续项重复拆回合）
+    let pendingOrigin = segment.origin
     for (const call of segment.toolCalls ?? []) {
+      const origin = pendingOrigin
+      pendingOrigin = undefined
       items.push({
         id: call.callId,
         type: 'tool',
@@ -34,11 +38,14 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
         fileRefs: call.fileRefs,
         startedAt: call.startedAt,
         endedAt: call.endedAt,
-        ...(call.subagent !== undefined && { subagent: call.subagent })
+        ...(call.subagent !== undefined && { subagent: call.subagent }),
+        ...(origin !== undefined && { origin })
       })
     }
     if (segment.content !== '' || segment.thinking !== undefined || (segment.attachments?.length ?? 0) > 0 || (segment.directories?.length ?? 0) > 0) {
-      items.push({ ...segment, toolCalls: undefined })
+      const message: ChatMessage = { ...segment, toolCalls: undefined }
+      if (pendingOrigin === undefined) delete message.origin
+      items.push(message)
     }
   }
   return items
@@ -144,9 +151,17 @@ export function replaceRunTerminal(list: MessageItem[], segments: ChatMessage[])
       ? list.slice(lastUser + 1).filter((m) => m.type === 'pruned' || (m.type === undefined && m.role === 'compaction'))
       : []
   ) as Array<ChatMessage | PrunedItem> // 谓词保证形状，联合收窄用断言（filter 不做类型谓词）
+  const mergedOrigin = segments[0]?.origin
+  const head = lastUser >= 0
+    ? list.slice(0, lastUser + 1).map((item, idx) =>
+        idx === lastUser && item.type === undefined && item.hidden === true && mergedOrigin !== undefined
+          ? { ...item, origin: mergedOrigin }
+          : item
+      )
+    : []
   return lastUser >= 0
     ? [
-        ...list.slice(0, lastUser + 1),
+        ...head,
         ...flatWithApprovals(flatWithCompaction(flattenSegments(segments), keptCompaction), keptApprovals)
       ]
     : list

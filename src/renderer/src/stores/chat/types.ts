@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -44,6 +44,8 @@ export interface ToolItem {
   /** subagent 调用绑定的子会话（子会话座）：行上的状态跟随子会话而不是这次调用 ——
    *  后台形态下工具调用立即返回，子会话还在跑 */
   subagent?: SubagentCallRecord
+  /** 合成回合的历史首项标记：纯工具段被展平省去空正文段时，保住该回合在渲染期分组的起点 */
+  origin?: SubagentTurnOrigin
 }
 
 /**

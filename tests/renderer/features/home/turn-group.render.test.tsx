@@ -8,13 +8,14 @@
  * MessageRow / MessageScrollerItem mock 掉（几何归 scroller 集成回归），
  * RunTrace / CompactionBar / PrunedBar 用真件 —— 它们的文案正是被验收的呈现。
  */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ChatMessage, SubagentTurnOrigin } from '@/env.d'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatTurn } from '@/features/home/TurnGroup'
 import { TurnGroup, groupTurns } from '@/features/home/TurnGroup'
 import { emptyBucket, useChatStore } from '@/stores/chat'
-import type { MessageItem, PrunedItem } from '@/stores/chat'
+import type { MessageItem, PrunedItem, ToolItem } from '@/stores/chat'
+import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 
 // mock 忠实带 data-slot / data-message-id（折叠体条目摘除包装的回归钉要查它）
 vi.mock('@/components/agent/message-scroller', async (importOriginal) => ({
@@ -348,36 +349,163 @@ describe('TurnGroup 封段正文衔接（计划/正文衔接连续性修复）',
   })
 })
 
-describe('合成回合的边界条目（子会话座）', () => {
-  const origin: SubagentTurnOrigin = { kind: 'subagent', names: ['reviewer'] }
+describe('合成回合的边界条目与常驻子智能体卡片（子会话座）', () => {
+  const origin: SubagentTurnOrigin = {
+    kind: 'subagent',
+    names: ['reviewer'],
+    status: 'completed',
+    summary: '已核对改动并确认无异常。'
+  }
   /** 宿主消息留成的隐藏用户条目：只切分回合，不出气泡 */
   const boundary: ChatMessage = { id: 'turn-s', turnId: 'turn-s', role: 'user', content: '[cogent:subagent] reviewer 已完成', timestamp: 3_000, hidden: true, origin }
   const history = (): ChatTurn[] => groupTurns([
     userMsg('u1', 1_000), assistantMsg('a1', 2_000), boundary, { ...assistantMsg('a2', 4_000), origin }
   ])
-  it('分组：边界条目另起一回合；终态不出用户泡，也不出现来源标注（后台交付不进对话）', () => {
+  it('分组：边界条目另起一回合；终态不出用户泡，顶部显示交付通知头并可点开过程页', () => {
     const turns = history()
     expect(turns.map((turn) => turn.user?.id)).toEqual(['u1', 'turn-s'])
+    useWorkspaceStore.setState({ activeScopeId: 's1', scopes: { s1: { ...EMPTY_WORKSPACE } } })
+    useChatStore.setState({
+      bySession: {
+        s1: {
+          ...emptyBucket(),
+          subagents: [{
+            id: 'c-rev', parentSessionId: 's1', name: 'reviewer', type: 'explore', color: 'purple',
+            description: '代码审查', status: 'interrupted', depth: 1, fork: false, background: true, activations: 2, createdAt: 1_000
+          }]
+        }
+      }
+    })
     render(<TurnGroup turn={turns[1]} phase="done" sessionId="s1" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
     expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
-    // 结算回合只有「用时」与回答：后台子智能体的交付归会话状态浮窗，不在对话里留痕迹
+    const block = document.querySelector<HTMLElement>('[data-subagent-turn]')
+    expect(block).not.toBeNull()
+    expect(block?.dataset.subagentColor).toBe('purple')
+    expect(block?.className).toContain('bg-purple-500/[0.014]')
+    expect(block?.className).toContain('-mx-3')
+    expect(block?.className).toContain('px-3')
+    const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')
+    expect(header).not.toBeNull()
+    expect(header?.className).not.toContain('border ')
+    expect(header?.className).not.toMatch(/\bbg-\w+-\d+/)
+    expect(header?.textContent).toContain('reviewer')
+    expect(header?.textContent).toContain('已核对改动并确认无异常。')
+    // 快照优先：即使子会话后来被重新激活并中止，当年完成交付的头仍保持已完成，且不附带当前时钟 HH:mm
+    expect(header?.textContent).toContain('已完成')
+    expect(header?.textContent).not.toMatch(/\d{2}:\d{2}/)
     expect(screen.getAllByText(/^用时/)).toHaveLength(1)
-    expect(screen.queryByText(/由 .* 的结果触发/)).toBeNull()
-    expect(screen.queryByText(/的报告/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '打开子智能体 reviewer 的过程页' }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c-rev', title: 'reviewer' })
   })
 
-  it('直播期：同样不出现来源标注，回答照常直播', () => {
+  it('合批或途中合流的多个子智能体：通知头叠加展示全部名字与各自颜色脸谱', () => {
+    const mergedOrigin: SubagentTurnOrigin = {
+      kind: 'subagent',
+      names: ['explore-a', 'explore-b'],
+      status: 'completed',
+      summary: '前端结论；后端结论'
+    }
+    const mergedBoundary: ChatMessage = {
+      id: 'turn-merged',
+      turnId: 'turn-merged',
+      role: 'user',
+      content: '[cogent:subagent] merged',
+      timestamp: 3_000,
+      hidden: true,
+      origin: mergedOrigin
+    }
+    useWorkspaceStore.setState({ activeScopeId: 's1', scopes: { s1: { ...EMPTY_WORKSPACE } } })
+    useChatStore.setState({
+      bySession: {
+        s1: {
+          ...emptyBucket(),
+          subagents: [
+            { id: 'ca', parentSessionId: 's1', name: 'explore-a', type: 'explore', color: 'green', description: '前端', status: 'completed', depth: 1, fork: false, background: true, activations: 1, createdAt: 1_000 },
+            { id: 'cb', parentSessionId: 's1', name: 'explore-b', type: 'explore', color: 'pink', description: '后端', status: 'completed', depth: 1, fork: false, background: true, activations: 1, createdAt: 1_000 }
+          ]
+        }
+      }
+    })
+    render(<TurnGroup turn={{ user: mergedBoundary, items: [{ ...assistantMsg('a-merged', 4_000), origin: mergedOrigin }] }} phase="done" sessionId="s1" />)
+    const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')!
+    expect(header.textContent).toContain('explore-a、explore-b')
+    expect(header.textContent).toContain('前端结论；后端结论')
+    expect(header.querySelectorAll('[data-agent-face]')).toHaveLength(2)
+  })
+
+  it('直播期：同样呈现交付通知头，回答照常直播', () => {
     const turns = history()
+    useChatStore.setState({ bySession: {} })
     render(<TurnGroup turn={turns[1]} phase="live" sessionId="s1" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
-    expect(screen.queryByText(/由 .* 的结果触发/)).toBeNull()
+    expect(document.querySelector('[data-subagent-delivery]')?.textContent).toContain('reviewer')
+    expect(document.querySelector('[data-subagent-delivery]')?.textContent).toContain('已核对改动并确认无异常。')
     expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
+  })
+
+  it('终态回合启动的 subagent / skill 调用外移为常驻摘要卡，不再藏进折叠的 RunTrace', () => {
+    useWorkspaceStore.setState({ activeScopeId: 's1', scopes: { s1: { ...EMPTY_WORKSPACE } } })
+    useChatStore.setState({
+      bySession: {
+        s1: {
+          ...emptyBucket(),
+          subagents: [
+            { id: 'c1', parentSessionId: 's1', name: 'scout-1', type: 'explore', description: '找入口', status: 'running', depth: 1, fork: false, background: true, activations: 1, createdAt: 1_000, startedAt: 1_500 },
+            { id: 'c2', parentSessionId: 's1', name: 'skill-1', type: 'skill:review', skill: 'review', description: '分叉审查', status: 'completed', depth: 1, fork: false, background: false, activations: 1, createdAt: 1_000, startedAt: 2_000, endedAt: 17_990 }
+          ]
+        }
+      }
+    })
+    const turn: ChatTurn = {
+      user: userMsg('u-launch', 1_000),
+      items: [
+        { id: 't-read', type: 'tool', name: 'read', toolKind: 'read', summary: 'read(a.ts)', status: 'ok', startedAt: 1_100, endedAt: 1_200 },
+        { id: 't-sub', type: 'tool', name: 'subagent', toolKind: 'read', summary: 'subagent(scout)', status: 'ok', startedAt: 1_500, endedAt: 1_600, subagent: { childSessionId: 'c1', name: 'scout-1', type: 'explore' } },
+        { id: 't-skill', type: 'tool', name: 'skill', toolKind: 'read', summary: 'skill(review)', status: 'ok', startedAt: 2_000, endedAt: 17_990, subagent: { childSessionId: 'c2', name: 'skill-1', type: 'skill:review' } },
+        { ...assistantMsg('a-final', 18_000), content: '已派出两个子智能体。' }
+      ]
+    }
+    render(<TurnGroup turn={turn} phase="done" sessionId="s1" />)
+    const card = document.querySelector<HTMLElement>('[data-subagent-launch-card]')
+    expect(card).not.toBeNull()
+    expect(card?.className).not.toContain('border')
+    expect(card?.textContent).toContain('2 个子智能体')
+    expect(card?.textContent).toContain('1 个运行中 · 1 个已完成')
+    // 常规 read 仍在 RunTrace 折叠体里，subagent 不在 RunTrace 内重复出现
+    const trace = document.querySelector<HTMLElement>('[data-slot="trace-collapsible-content"]')
+    expect(trace?.textContent).toContain('a.ts')
+    expect(within(trace!).queryByRole('button', { name: /打开子智能体/ })).toBeNull()
+    // 展开摘要卡后子行用时精度与卡头一致（15.99 秒，不进位成 16 秒），并可直接点开过程页
+    fireEvent.click(within(card!).getByRole('button', { name: /2 个子智能体/ }))
+    expect(within(card!).getByText('已完成 · 用时 15.99 秒')).toBeTruthy()
+    fireEvent.click(within(card!).getByRole('button', { name: /打开子智能体 scout-1/ }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c1', title: 'scout-1' })
   })
 
   it('零产出的合成回合在终态不渲染空壳', () => {
     render(<TurnGroup turn={{ user: boundary, items: [] }} phase="done" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
+    expect(document.querySelector('[data-subagent-delivery]')).toBeNull()
     expect(screen.queryByText(/用时/)).toBeNull()
+  })
+
+  it('历史重载（无隐藏边界条目）：首项携带 origin 仍单独成组，且前面若手动压缩过也不误并进上一回合', () => {
+    const toolStart: ToolItem = {
+      id: 't1', type: 'tool', name: 'read', toolKind: 'read', summary: 'read(a.ts)', status: 'ok', startedAt: 4_500, endedAt: 4_800, origin
+    }
+    const turns = groupTurns([
+      userMsg('u1', 1_000),
+      assistantMsg('a1', 2_000),
+      compactionBar('bar1', 3_000),
+      toolStart,
+      assistantMsg('a2', 5_000)
+    ])
+    expect(turns).toHaveLength(3)
+    expect(turns[0].user?.id).toBe('u1')
+    expect(turns[0].items.map((item) => item.id)).toEqual(['a1'])
+    expect(turns[1].items.map((item) => item.id)).toEqual(['bar1'])
+    expect(turns[2].startedAt).toBe(4_500)
+    expect(turns[2].items.map((item) => item.id)).toEqual(['t1', 'a2'])
   })
 })

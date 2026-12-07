@@ -11,6 +11,7 @@ import { SettingsAction } from '@/components/ui/settings-action'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SubagentFace } from '@/components/agent/subagent-face'
+import { defaultAgentColor } from '@/lib/subagents'
 import { AGENT_COLORS, AGENT_DEFINITION_NAME_PATTERN, AGENT_MAX_TURNS_CAP } from '@shared/renderer-contracts'
 import type { AgentDefinitionScope, AgentReadResult, AgentSaveParams } from '@/env.d'
 import { SettingsPage } from '../SettingsParts'
@@ -19,7 +20,7 @@ import { AgentModelFields } from './agent-model-fields'
 const COLORS = { red: '红色', blue: '蓝色', green: '绿色', yellow: '黄色', purple: '紫色', orange: '橙色', pink: '粉色', cyan: '青色' }
 const TOOL_OPTIONS = [
   ['read', '读取文件'], ['grep', '搜索内容'], ['find', '查找文件'], ['ls', '列出目录'],
-  ['write', '写入文件'], ['edit', '编辑文件'], ['bash', '终端命令'], ['read_attachment', '读取附件'],
+  ['write', '写入文件'], ['edit', '编辑文件'], ['bash', '终端命令'],
   ['skill', '调用技能'], ['tool_search', '搜索 MCP 工具'], ['ask_user', '向用户提问']
 ] as const
 const TOOL_MODES = [{ value: 'inherit', label: '继承全部工具' }, { value: 'custom', label: '自定义可用工具' }, { value: 'none', label: '不提供工具' }] as const
@@ -43,7 +44,7 @@ export function AgentEditor({ initial, scope, location, saving, error, onSave, o
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [body, setBody] = useState(initial?.body ?? '')
-  const [color, setColor] = useState(initial?.color ?? (initial?.name === 'explore' ? 'cyan' : 'blue'))
+  const [color, setColor] = useState(initial?.color ?? defaultAgentColor(initial?.name ?? 'general'))
   const [colorTouched, setColorTouched] = useState(false)
   const [model, setModel] = useState(initial?.model)
   const [thoughtLevel, setThoughtLevel] = useState(initial?.thoughtLevel)

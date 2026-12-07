@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { AgentEditor } from '@/features/settings/agents/agent-editor'
+import { defaultAgentColor } from '@/lib/subagents'
 import { useEngineStore } from '@/stores/engine'
 import { pickModel, stubReducedMotion } from './model-menu'
 
@@ -74,4 +75,16 @@ it('顶栏标明存到哪里：项目作用域下新建时说明只在这个项�
   view.rerender(<AgentEditor initial={{ name: 'review', description: '审查', body: '正文' }} scope="project" location="本机 · 甲项目" saving={false} error={null} onSave={save} onClose={vi.fn()} />)
   expect(screen.getByText('本机 · 甲项目')).toBeInTheDocument()
   expect(screen.queryByText(/只在这个项目的会话里生效/)).not.toBeInTheDocument()
+})
+
+it('工具列表不暴露恒定禁用的 read_attachment；缺省颜色按定义名哈希与列表图标一致', async () => {
+  const save = vi.fn(() => Promise.resolve())
+  const user = userEvent.setup()
+  render(<AgentEditor initial={{ name: 'review', description: '审查', body: '正文', tools: ['read'] }} scope="user" location="本机 · 用户" saving={false} error={null} onSave={save} onClose={vi.fn()} />)
+  expect(screen.queryByLabelText('读取附件')).not.toBeInTheDocument()
+  const expectedColor = defaultAgentColor('review')
+  const labels: Record<string, string> = { red: '红色', blue: '蓝色', green: '绿色', yellow: '黄色', purple: '紫色', orange: '橙色', pink: '粉色', cyan: '青色' }
+  expect(screen.getByRole('radio', { name: labels[expectedColor] })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() => expect(save).toHaveBeenCalledOnce())
 })

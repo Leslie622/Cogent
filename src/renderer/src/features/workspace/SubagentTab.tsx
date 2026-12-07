@@ -1,95 +1,159 @@
 /**
  * 子会话过程页（子会话座，`docs/模块/子会话座.md`）：工作区的一种标签，内容是子会话的只读对话流
- * ——与主页同一条渲染链（ConversationStream），运行中逐字直播；页头一行是脸谱、名字、类型、描述、
- * 状态与停止钮。只读：没有输入框（对照 zcode 的只读子会话面板，a4b4445141eb SessionPane.tsx:6372），
- * 要指挥子智能体回对话里说。一个子会话一个标签（`workspace.openSubagent` 同键去重），从会话状态
- * 浮窗或对话里的行打开。
- *
- * 消息在子会话自己的会话桶里（stores/chat/subagent-stream.ts：直播事件驱动，激活结束以权威转录
- * 整段替换）。没有桶（从没直播过，或桶已回收）时经 `session.subagentMessages` 回查一次做种子；
- * 回查在途期间直播开了头或终态到了，迟到的转录就丢弃。整棵树（含孙代）的目录都在根会话的同一份
- * 快照里，所以这里读的会话桶与对话里的行同源；孙代的行在本页里照常显示，点开是它自己的过程页。
- * 子会话的审批与提问仍上浮父会话面板（这里不出现裁决入口）。
- *
- * 回合身份是本次激活的改动回合（sub-<子会话 id>-<序号>），记在父会话名下：本轮改动条、产物与文件入口
- * 的作用域都按它查父会话的桶（与对话流同一套 TurnGroup）；文件服务据此回到子会话的转录取来源。
- * 只读流：用户气泡不出编辑入口（ReadOnlyStreamContext）。
- *
- * 根节点带 `.home-chat`：正文列宽（.chat-column）按容器单位算，尺寸容器就取这个面板。工作区面板
- * 挂在主页的容器之外，没有它列宽会按视口算、比面板宽（右侧被裁）。
+ * ——与主页同一条渲染链（ConversationStream），运行中逐字直播；顶部仅保留轻量的「隶属于 · <父会话>」
+ * 归属行、带悬停提示的同会话兄弟切换箭头（多子智能体时）与运行/排队中的停止钮（无下边框、不重复
+ * 标签页里的名字/类型或冗余「已完成 · 用时」文案，对齐 T3 Code 极简顶栏）。只读：没有输入框。
  */
 import { useEffect, useState } from 'react'
-import { SquareIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, CornerDownRightIcon, SquareIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { MessageScrollerProvider } from '@/components/agent/message-scroller'
 import { SubagentFace } from '@/components/agent/subagent-face'
 import { ConversationStream } from '@/features/home/ConversationStream'
-import { flattenSegments, patchBucket, stopSubagent, useChatStore, watchSubagent } from '@/stores/chat'
-import { subagentFaceState, subagentStatusText, subagentTypeLabel } from '@/lib/subagents'
-import type { WorkspaceTab } from '@/stores/workspace'
+import { bindCallRows, flattenSegments, patchBucket, stopSubagent, useChatStore, watchSubagent, type MessageItem } from '@/stores/chat'
+import { subagentFaceState } from '@/lib/subagents'
+import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
+import type { SubagentState } from '@/env.d'
+
+const EMPTY_SUBAGENTS: SubagentState[] = []
+
+/** 协议回查结果里的子会话状态（兼容缺省返回仅含 messages 的测试桩） */
+function seedSubagentOf(result: { subagent?: SubagentState }): SubagentState | undefined {
+  return result.subagent
+}
+
+/** 重载时若直播先落了片段、历史快照才补回：将前序历史拼到直播项之前并去重已有 id 与本次激活的输入气泡 */
+function mergeSeedWithLive(history: MessageItem[], live: MessageItem[]): MessageItem[] {
+  if (live.length === 0) return history
+  const liveIds = new Set(live.map((item) => item.id))
+  const firstLiveUser = live.find((item) => item.type === undefined && item.role === 'user')
+  let filtered = history.filter((item) => !liveIds.has(item.id))
+  if (firstLiveUser !== undefined && firstLiveUser.type === undefined) {
+    const dupIndex = filtered.findLastIndex(
+      (item) => item.type === undefined && item.role === 'user' && item.content === firstLiveUser.content
+    )
+    if (dupIndex !== -1 && dupIndex >= filtered.length - 2) {
+      filtered = [...filtered.slice(0, dupIndex), ...filtered.slice(dupIndex + 1)]
+    }
+  }
+  return [...filtered, ...live]
+}
 
 export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'subagent' }>; active: boolean }) {
-  const subagent = useChatStore((state) => state.bySession[tab.sessionId]?.subagents.find((entry) => entry.id === tab.subagentId))
-  const activity = useChatStore((state) => state.bySession[tab.sessionId]?.subagentActivity[tab.subagentId])
+  const siblings = useChatStore((state) => state.bySession[tab.sessionId]?.subagents ?? EMPTY_SUBAGENTS)
+  const subagent = siblings.find((entry) => entry.id === tab.subagentId)
+  const parentTitle = useChatStore((state) => state.sessions.find((entry) => entry.id === tab.sessionId)?.title)
   // 目录快照的引用变化 = subagents.updated 到过（回查失败后的重试时机）
   const revision = useChatStore((state) => state.bySession[tab.sessionId]?.subagents)
   const bucket = useChatStore((state) => state.bySession[tab.subagentId])
   const [seedError, setSeedError] = useState<string | null>(null)
-  const hasBucket = bucket !== undefined
-  // 直播的运行位（桶里）与目录里的状态取并：run.started 还没到、目录已说在跑，也要按直播呈现
+  const [seedSubagent, setSeedSubagent] = useState<SubagentState | null>(null)
+  const resolvedSubagent = subagent ?? (seedSubagent?.id === tab.subagentId ? seedSubagent : undefined)
+  const historyLoaded = bucket?.historyLoaded === true
+  // 直播的运行位（桶里）与目录/回查里的状态取并：run.started 还没到、目录或回查已说在跑，也要按直播呈现
   const running = bucket?.runtime.running === true
-  const live = running || subagent?.status === 'running' || subagent?.status === 'queued'
+  const live = running || resolvedSubagent?.status === 'running' || resolvedSubagent?.status === 'queued'
 
   // 观看登记：在跑的桶保留，卸载时没人看又不在跑即回收
   useEffect(() => watchSubagent(tab.subagentId), [tab.subagentId])
 
-  // 种子：没有桶才回查转录（每打开一次至多一次；失败等目录快照再来时重试）
+  // 种子：未收齐完整历史才回查转录（无桶或重载错过 run.started 只有半截直播时；失败等目录快照再来时重试）
   useEffect(() => {
     let alive = true
-    if (useChatStore.getState().bySession[tab.subagentId] !== undefined) return
+    if (useChatStore.getState().bySession[tab.subagentId]?.historyLoaded === true) return
     void window.cogent.engineRequest('session.subagentMessages', { sessionId: tab.sessionId, subagentId: tab.subagentId }).then(
       (result) => {
         if (!alive) return
-        // 回查在途期间直播开了头，或别的回查先落了桶：手里的更新，迟到的转录丢弃
-        if (useChatStore.getState().bySession[tab.subagentId] !== undefined) return
-        useChatStore.setState((state) => patchBucket(state, tab.subagentId, (empty) => ({ ...empty, messages: flattenSegments(result.messages) })))
+        const seeded = seedSubagentOf(result)
+        if (seeded !== undefined) setSeedSubagent(seeded)
+        // 回查在途期间 run.started / 终态 / 另一份种子已提供完整历史：手里的更新，迟到的转录丢弃
+        if (useChatStore.getState().bySession[tab.subagentId]?.historyLoaded === true) return
+        const siblingsSnapshot = useChatStore.getState().bySession[tab.sessionId]?.subagents
+        const catalog = siblingsSnapshot ?? (seeded !== undefined ? [seeded] : [])
+        const history = bindCallRows(flattenSegments(result.messages), catalog)
+        useChatStore.setState((state) => {
+          if (state.bySession[tab.subagentId]?.historyLoaded === true) return state
+          return patchBucket(state, tab.subagentId, (current) => ({
+            ...current,
+            historyLoaded: true,
+            messages: mergeSeedWithLive(history, current.messages)
+          }))
+        })
         setSeedError(null)
       },
       (cause: unknown) => { if (alive) setSeedError(cause instanceof Error ? cause.message : String(cause)) }
     )
     return () => { alive = false }
-  }, [tab.sessionId, tab.subagentId, hasBucket, revision])
+  }, [tab.sessionId, tab.subagentId, historyLoaded, revision])
 
   const error = seedError ?? bucket?.runtime.lastError ?? null
-  const detail = subagent !== undefined ? `${subagentTypeLabel(subagent.type)} · ${subagent.description}` : '子会话'
+  const siblingIndex = siblings.findIndex((entry) => entry.id === tab.subagentId)
+  const prevSibling = siblingIndex > 0 ? siblings[siblingIndex - 1] : undefined
+  const nextSibling = siblingIndex >= 0 && siblingIndex < siblings.length - 1 ? siblings[siblingIndex + 1] : undefined
+
+  const switchTo = (target: SubagentState | undefined): void => {
+    if (target === undefined) return
+    useWorkspaceStore.getState().openSubagent({ sessionId: tab.sessionId, subagentId: target.id, title: target.name }, tab.scopeId)
+  }
 
   return (
     <div className="home-chat flex h-full min-h-0 min-w-0 flex-col" data-subagent-tab={tab.subagentId}>
-      <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-        {subagent !== undefined ? (
-          <SubagentFace state={subagentFaceState(subagent)} color={subagent.color} name={subagent.type} className="size-5" />
-        ) : (
-          // 目录里还没这条记录（父会话的桶没加载）：中性脸占位
-          <SubagentFace state="waiting" name={tab.title} className="size-5 opacity-50" />
-        )}
-        <span className="min-w-0 shrink-0 text-sm font-medium">{subagent?.name ?? tab.title}</span>
-        {/* 窄面板下描述截断：整句放悬停提示里（Hint，不用原生 title） */}
-        <Hint tip={detail}>
-          <span className="min-w-0 truncate text-xs text-muted-foreground">{detail}</span>
-        </Hint>
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-          {subagent !== undefined ? subagentStatusText(subagent, activity, Date.now()) : ''}
-        </span>
-        {/* 排队中的也能停（服务在闸门外直接落定），与会话状态浮窗的停止钮同一口径 */}
-        {live && (
-          <Button variant="outline" size="xs" onClick={() => void stopSubagent(tab.sessionId, tab.subagentId)}>
-            <SquareIcon className="size-3" />
-            停止
-          </Button>
+      <header className="flex min-w-0 items-center gap-2 px-3 py-2 select-none">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-xs text-muted-foreground">
+          {resolvedSubagent !== undefined ? (
+            <SubagentFace state={subagentFaceState(resolvedSubagent)} color={resolvedSubagent.color} name={resolvedSubagent.type} className="size-4 shrink-0" />
+          ) : (
+            <SubagentFace state="waiting" name={tab.title} className="size-4 shrink-0 opacity-50" />
+          )}
+          <CornerDownRightIcon className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">隶属于 · {parentTitle ?? '主会话'}</span>
+        </div>
+        {(siblings.length > 1 || live) && (
+          <div className="flex shrink-0 items-center gap-1">
+            {siblings.length > 1 && (
+              <div className="flex items-center gap-0.5">
+                <Hint tip={prevSibling !== undefined ? `上一个子智能体：${prevSibling.name}` : '没有上一个子智能体'} side="bottom">
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="上一个子智能体"
+                      disabled={prevSibling === undefined}
+                      onClick={() => switchTo(prevSibling)}
+                    >
+                      <ChevronLeftIcon className="size-3.5" />
+                    </Button>
+                  </span>
+                </Hint>
+                <Hint tip={nextSibling !== undefined ? `下一个子智能体：${nextSibling.name}` : '没有下一个子智能体'} side="bottom">
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="下一个子智能体"
+                      disabled={nextSibling === undefined}
+                      onClick={() => switchTo(nextSibling)}
+                    >
+                      <ChevronRightIcon className="size-3.5" />
+                    </Button>
+                  </span>
+                </Hint>
+              </div>
+            )}
+            {/* 排队中的也能停（服务在闸门外直接落定），与会话状态浮窗的停止钮同一口径 */}
+            {live && (
+              <Button variant="outline" size="xs" onClick={() => void stopSubagent(tab.sessionId, tab.subagentId, live)}>
+                <SquareIcon className="size-3" />
+                停止
+              </Button>
+            )}
+          </div>
         )}
       </header>
-      {error !== null && <div role="alert" className="border-b border-border px-3 py-1.5 text-xs text-destructive">{error}</div>}
+      {error !== null && <div role="alert" className="px-3 py-1.5 text-xs text-destructive">{error}</div>}
       {/* 与对话流同一套滚动壳：TurnGroup 的消息行挂 MessageScrollerItem，必须在这个 Provider 里 */}
       <MessageScrollerProvider defaultScrollPosition="end">
         <ConversationStream

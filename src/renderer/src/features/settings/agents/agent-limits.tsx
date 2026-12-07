@@ -25,6 +25,17 @@ export function AgentLimitsPanel({ config, busy, onLimit, onBackground }: {
 }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const commit = (input: HTMLInputElement, key: keyof AgentLimits, title: string): void => {
+    const value = input.valueAsNumber
+    const { min, max } = AGENT_LIMIT_BOUNDS[key]
+    if (!Number.isInteger(value) || value < min || value > max) {
+      input.value = String(config.limits[key])
+      setError(`${title}须为 ${min}–${max} 的整数。`)
+      return
+    }
+    setError(null)
+    if (value !== config.limits[key]) onLimit(key, value)
+  }
   return <Collapsible open={open} onOpenChange={setOpen} className="mt-8">
     <CollapsibleTrigger render={<SettingsAction className="w-full justify-between" />}>
       运行设置<IconChevronRight className="size-4 transition-transform duration-(--hover-transition-duration) group-aria-expanded/button:rotate-90" />
@@ -34,17 +45,22 @@ export function AgentLimitsPanel({ config, busy, onLimit, onBackground }: {
         <Switch checked={config.defaultBackground} disabled={busy} onCheckedChange={onBackground} aria-label="默认后台运行" />
       </SettingsRow>
       {LIMITS.map(({ key, title, desc }) => <SettingsRow key={key} title={title} desc={desc}>
-        <Input key={`${key}:${config.limits[key]}`} type="number" aria-label={title} className="w-24" min={AGENT_LIMIT_BOUNDS[key].min} max={AGENT_LIMIT_BOUNDS[key].max} defaultValue={config.limits[key]} disabled={busy} onBlur={event => {
-          const value = event.currentTarget.valueAsNumber
-          const { min, max } = AGENT_LIMIT_BOUNDS[key]
-          if (!Number.isInteger(value) || value < min || value > max) {
-            event.currentTarget.value = String(config.limits[key])
-            setError(`${title}须为 ${min}–${max} 的整数。`)
-            return
-          }
-          setError(null)
-          if (value !== config.limits[key]) onLimit(key, value)
-        }} />
+        <Input
+          key={`${key}:${config.limits[key]}`}
+          type="number"
+          aria-label={title}
+          className="w-24"
+          min={AGENT_LIMIT_BOUNDS[key].min}
+          max={AGENT_LIMIT_BOUNDS[key].max}
+          defaultValue={config.limits[key]}
+          disabled={busy}
+          onBlur={event => commit(event.currentTarget, key, title)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            commit(event.currentTarget, key, title)
+          }}
+        />
       </SettingsRow>)}
     </div>{error !== null && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}</CollapsibleContent>
   </Collapsible>

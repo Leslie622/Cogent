@@ -14,7 +14,8 @@
  */
 import { useSearchStore } from '@/stores/search'
 
-import { memo, useMemo, useRef } from 'react'
+import { memo, useMemo, useRef, type ReactNode } from 'react'
+import { cn } from 'cn'
 import type { FileReference } from '@shared/files'
 import { FileLinkContext } from '../files/FileLink'
 import { MessageScrollerItem } from '@/components/agent/message-scroller'
@@ -22,7 +23,10 @@ import { Reasoning } from '@/components/agent/reasoning'
 import { RunTrace, WorkingLine } from '@/components/agent/run-trace'
 import { ToolCard } from '@/components/agent/tool'
 import { SubagentRow } from '@/components/agent/subagent-row'
-import type { ChatMessage, MessageUsage } from '@/env.d'
+import { SubagentLaunchCard, type BoundSubagentTool } from '@/components/agent/subagent-launch-card'
+import { SubagentDeliveryHeader } from '@/components/agent/subagent-delivery-header'
+import { SUBAGENT_TURN_SURFACE, resolveTurnSubagent } from '@/lib/subagents'
+import type { ChatMessage, MessageUsage, SubagentState, SubagentTurnOrigin } from '@/env.d'
 import type { ApprovalItem, MessageItem } from '@/stores/chat'
 import { MessageRow, UsageLine } from './MessageRow'
 import { ApprovalCard } from './ApprovalCard'
@@ -60,6 +64,7 @@ export function groupTurns(items: MessageItem[]): ChatTurn[] {
   let lastUserAt: number | undefined
   const isWorkItem = (x: MessageItem): boolean =>
     x.type === 'tool' || x.type === 'approval' || (x.type === undefined && x.role !== 'compaction' && x.role !== 'user')
+  const originOf = (x: MessageItem) => (x.type === 'tool' || x.type === undefined ? x.origin : undefined)
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (item.type === undefined && item.role === 'user') {
@@ -67,11 +72,11 @@ export function groupTurns(items: MessageItem[]): ChatTurn[] {
       current = { user: item, items: [] }
       turns.push(current)
     } else if (item.type === undefined && item.role === 'compaction' && current !== undefined && current.items.length > 0) {
-      // 向后看到下一个 user：还有工作项 = 轮间（行内）；没有 = 回合外（独立行）
+      // 向后看到下一个 user 或合成回合起点（origin）：还有工作项 = 轮间（行内）；没有 = 回合外（独立行）
       let hasWorkInTurn = false
       for (let j = i + 1; j < items.length; j++) {
         const next = items[j]
-        if (next.type === undefined && next.role === 'user') break
+        if ((next.type === undefined && next.role === 'user') || originOf(next) !== undefined) break
         if (isWorkItem(next)) {
           hasWorkInTurn = true
           break
@@ -82,6 +87,14 @@ export function groupTurns(items: MessageItem[]): ChatTurn[] {
         continue
       }
       current.items.push(item)
+    } else if (originOf(item) !== undefined && !(current?.user?.hidden === true && current.items.length === 0)) {
+      // 历史回放没有隐藏 user 边界条目（session.messages 不落它们）：合成回合靠首项携带的 origin 另起一回合，
+      // 避免与上一回合的回答并在一起；起点时间取当前项时刻，不借用上一轮用户的旧时间戳
+      current = {
+        items: [item],
+        startedAt: item.type === 'tool' ? item.startedAt : item.type === undefined ? item.timestamp : undefined
+      }
+      turns.push(current)
     } else {
       if (current === undefined) {
         current = { items: [], startedAt: lastUserAt }
@@ -263,6 +276,29 @@ function sumToolMs(items: MessageItem[]): number | undefined {
   return total
 }
 
+function isBoundSubagentCall(item: MessageItem): item is BoundSubagentTool {
+  return item.type === 'tool' && (item.name === 'subagent' || item.name === 'skill') && item.subagent !== undefined
+}
+
+function turnOrigin(turn: ChatTurn): SubagentTurnOrigin | undefined {
+  if (turn.user?.origin !== undefined) return turn.user.origin
+  for (const item of turn.items) {
+    if ((item.type === 'tool' || item.type === undefined) && item.origin !== undefined) {
+      return item.origin
+    }
+  }
+  return undefined
+}
+
+function firstNonEmptyLine(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed !== '') return trimmed.length > 160 ? `${trimmed.slice(0, 160).trimEnd()}…` : trimmed
+  }
+  return undefined
+}
+
 /** 过程项渲染：工具卡 / 审批卡 / 纯思考段（终答思考剥出的伪段）/ 中间正文段
  *  （后者带自己的用量小字 —— 展开过程的逐段透明度） */
 const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { item: MessageItem; approval?: ApprovalItem['status']; sessionId?: string }) {
@@ -270,7 +306,7 @@ const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { i
     // subagent 调用是一行（子智能体图标 + 类型 + 任务概要），状态跟随子会话；技能 fork（声明
     // context: fork 的技能经 skill 工具在子会话里执行）同一行。其余四个委派工具是通用单行卡
     //（文档给出「其余四个工具是通用单行卡」）
-    if ((item.name === 'subagent' || item.name === 'skill') && item.subagent !== undefined) {
+    if (isBoundSubagentCall(item)) {
       return <SubagentRow record={item.subagent} sessionId={sessionId} />
     }
     return (
@@ -304,6 +340,23 @@ const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { i
   return <MessageRow message={item} />
 })
 
+const EMPTY_SUBAGENTS: SubagentState[] = []
+
+/** 合成回合（「子智能体对话块」）外层浅底容器：-mx-3 px-3 外扩涂色、保持文本列与普通回合左右平级对齐 */
+function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTurnOrigin; sessionId?: string; children: ReactNode }) {
+  const subagents = useChatStore((s) => (sessionId === undefined ? EMPTY_SUBAGENTS : s.bySession[sessionId]?.subagents ?? EMPTY_SUBAGENTS))
+  const { color } = resolveTurnSubagent(origin, subagents)
+  return (
+    <div
+      data-subagent-turn
+      data-subagent-color={color}
+      className={cn('-mx-3 flex min-w-0 flex-col gap-3 rounded-xl px-3 py-2.5', SUBAGENT_TURN_SURFACE[color])}
+    >
+      {children}
+    </div>
+  )
+}
+
 function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string }) {
   const revealKey = useSearchStore((state) => state.target !== null && turn.items.some((item) =>
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
@@ -319,9 +372,10 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
   const items = turn.items.filter((item) =>
     item.type !== 'approval' || item.callId === undefined || approvals.get(item.callId) !== item
   )
-  // 合成回合的边界条目（子会话座的宿主消息，hidden）只切分回合：不出用户泡。
-  // 后台结算的交付本身不进对话（归会话状态浮窗），对话框里只留父会话那次 subagent 调用行
+  // 合成回合的边界条目（子会话座的宿主消息，hidden）不出用户泡，由 SubagentDeliveryHeader
+  // 呈现后台交付摘要头并支持点击跳转过程页
   const visibleUser = turn.user !== undefined && turn.user.hidden !== true ? turn.user : undefined
+  const origin = visibleUser === undefined ? turnOrigin(turn) : undefined
   // 回合外压缩条独立行（手动「立即压缩」/idle，groupTurns 按「bar 之后
   // 无工作项」判出）：不套「用时」头条/统计行 —— 那是一个 run 的语义，
   // 压缩不是 run，且它是用户的显式动作、要直接可见。组内可带 L1 prune
@@ -367,32 +421,29 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     item.type === undefined && item.role === 'assistant' ? `seg-${segmentSeq++}` : item.id
   )
   const tailKey = `seg-${segmentSeq - 1}`
+  const buildHeaderSlot = (fallbackPreview?: string) =>
+    visibleUser !== undefined ? (
+      <MessageScrollerItem messageId={visibleUser.id}>
+        <MessageRow message={visibleUser} />
+      </MessageScrollerItem>
+    ) : origin !== undefined ? (
+      <SubagentDeliveryHeader
+        origin={origin}
+        sessionId={sessionId}
+        fallbackSummary={fallbackPreview}
+      />
+    ) : null
+
+  const wrapTurn = (content: ReactNode) =>
+    origin !== undefined ? (
+      <SubagentTurnShell origin={origin} sessionId={sessionId}>{content}</SubagentTurnShell>
+    ) : content
+
   if (phase === 'live') {
-    // 进行中：全部项（工具卡/中间正文/活跃占位）在同一平级列表按序直播（各行
-    // 单行化，上方高度恒定）；工作中行留在内容流，短回复紧跟正文，阅读态也
-    // 保留业务与布局源。正文段与封段后走同一渲染链（MessageScrollerItem +
-    // MessageRow）：封段 = 原项翻 placeholder 留在原位 + 尾部追加新项，
-    // key/父容器/位置三不变，正文行零重挂（计划/正文衔接连续性修复）。
-    // 容器与终态折叠头**平级同款**（无导线缩进，2026-11-16 用户定调）：
-    // ask_user 挂起会把 live 阶段拉得很长，相邻回合同屏时两态左缘必须
-    // 逐像素一致（曾差 23px 即「图标没对齐」）—— 导线退役后两侧一同
-    // 归 0，收尾翻折叠横向零位移的约束不变。中间正文段随之呈过程灰
-    // （text-muted-foreground 继承）—— 过程语义本就如此，与终态折叠
-    // 体内一致
-    return (
+    return wrapTurn(
       <>
-        {/* 用户泡的位置在合成回合里空着（后台交付不进对话）：不能另起兄弟节点——
-            后面每个子级的位置都要与终态分支一一对齐，分段容器换了位置，按段 key 保住旧 DOM 就落空 */}
-        {visibleUser !== undefined && (
-          <MessageScrollerItem messageId={visibleUser.id}>
-            <MessageRow message={visibleUser} />
-          </MessageScrollerItem>
-        )}
-        {/* 零工作项不渲染空过程容器：外层 gap-3 会给空盒子两侧各记一个间距，
-            回合底缘比终态「出错了/已停止」头条多占一行 gap —— 立马失败的
-            瞬时翻相让贴底内容跳这 12px。省掉后用户泡→状态行栈高与终态
-            逐像素一致，翻相零位移。容器里也只能有映射出的分段：多一个兄弟节点会改变
-            分段的 key 追踪（见下方段身份注释） */}
+        {/* 保持 Slot 1 与终态分支对齐：普通回合是用户泡，合成回合是交付通知头，不改变后续段容器位置 */}
+        {buildHeaderSlot()}
         {items.length > 0 && (
           <div className="flex min-w-0 flex-col gap-3">
             {items.map((item, index) => (
@@ -415,19 +466,25 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     )
   }
   const { process, answer, answerOriginal } = splitTurn(items)
-  if (phase === 'done' && process.length === 0) {
+  const launchedCalls: BoundSubagentTool[] = []
+  const traceProcess: MessageItem[] = []
+  for (const item of process) {
+    if (isBoundSubagentCall(item)) {
+      launchedCalls.push(item)
+    } else {
+      traceProcess.push(item)
+    }
+  }
+  const fallbackPreview = origin !== undefined ? firstNonEmptyLine((answerOriginal ?? answer)?.content) : undefined
+  if (phase === 'done' && traceProcess.length === 0 && launchedCalls.length === 0) {
     // 无过程回合（2026-11-11 修订）：纯文本也恒挂「用时」头条（ZCode
     // 实测对齐：无思考无工具的问候也显示耗时 —— 慢本身是信号，
     // 原"直出不挂条"让用户看着计时器数到 5s 后整行消失）；空过程体在
     // RunTrace 内退化为不可展开单行。统计行渲染**原文**（自带 usage/接口
     // 时长 —— 此分支没有聚合行，剥过的副本会丢统计，首验即栽过）
-    return (
+    return wrapTurn(
       <>
-        {visibleUser !== undefined && (
-          <MessageScrollerItem messageId={visibleUser.id}>
-            <MessageRow message={visibleUser} />
-          </MessageScrollerItem>
-        )}
+        {buildHeaderSlot(fallbackPreview)}
         {/* 与 live 同一个平级容器 + 段 key 对齐 = 终答行跨终态保留旧 DOM；
             RunTrace 显式 key：容器子级在 live 是段/工具 key 数组，隐式位置
             匹配会有歧义 */}
@@ -445,28 +502,22 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
       </>
     )
   }
-  // 终态：过程收进头条折叠体，终答常驻，用量聚合一行。时长双口径
-  // 并存（2026-11-11 用户定调）：头条墙钟 = 用户等了多久；统计行接口时长
-  // = 模型净耗时（不含排队/引擎处理），两个数不冲突
-  return (
+  // 终态：常规过程收进头条折叠体，本轮启动的子智能体常驻外层摘要卡，终答常驻，用量聚合一行
+  return wrapTurn(
     <>
-      {visibleUser !== undefined && (
-        <MessageScrollerItem messageId={visibleUser.id}>
-          <MessageRow message={visibleUser} />
-        </MessageScrollerItem>
-      )}
+      {buildHeaderSlot(fallbackPreview)}
       <div className="flex min-w-0 flex-col gap-3">
-        {/* 折叠体条目**不套** MessageScrollerItem：那会给每条挂
-            content-visibility:auto —— 开合动画期间条目随裁切边缘进出
-            渲染态、10rem 占位翻真实高度，grid 轨道分母（= 内容自然高度）
-            被中途改动，收起动画肉眼卡顿（2026-11-16 用户实测，决定 17；
-            zcode 折叠体同为纯 div）。定位/刻度无消费方：scrollToMessage
-            只有索引刻度在调、目标恒为 user 消息（顶层另有包装） */}
+        {/* 折叠体条目**不套** MessageScrollerItem：见下方说明，保持纯 div 避免收起卡顿 */}
         <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey}>
-          {process.map((item) => (
-            <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
-          ))}
+          {traceProcess.length > 0
+            ? traceProcess.map((item) => (
+                <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
+              ))
+            : undefined}
         </RunTrace>
+        {launchedCalls.length > 0 && (
+          <SubagentLaunchCard key="subagent-launch-card" calls={launchedCalls} sessionId={sessionId} />
+        )}
         {answer !== undefined && (
           <MessageScrollerItem key={tailKey} messageId={answer.id}>
             <MessageRow message={answer} />
