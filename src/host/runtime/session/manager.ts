@@ -43,11 +43,12 @@ export type { Notify } from './state'
  * - handler 内信任协议类型，不做二次防御（约定.md §1.3，边界校验在 dispatch 入口）。
  */
 import type { SearchPage, SearchQuery } from '../../../shared/session-search'
-import { findPiTranscriptFile, PI_AGENT_DIR_NAME, piSubagentsDir, readChildTranscript, type AttachmentMessage } from '../../kernel/transcript'
+import { findChildTranscriptFile, findPiTranscriptFile, PI_AGENT_DIR_NAME, piSubagentsDir, readChildTranscript, type AttachmentMessage } from '../../kernel/transcript'
 import { SessionArtifactRetention } from '../artifact-retention'
 import { addSubagentUsageSummary, toChatMessages } from '../message-projection'
 import { SessionSearchService } from '../search/service'
 import { SubagentPersistence } from '../subagents/persistence'
+import { childOfChangeTurn } from '../subagents/policy'
 import type { AgentRegistry } from '../subagents/registry'
 import { SubagentService } from '../subagents/service'
 import type { ChildApprovalSource, ChildChangeTurn, HostMessageOrigin, SubagentUsageSource } from '../subagents/types'
@@ -116,6 +117,10 @@ import { buildSystemPrompt, estimateContext } from './prompt'
 import { asStoredSession, SESSION_COLLECTION } from './storage'
 import { SessionTitleConfig } from './title-config'
 
+/** 文件来源缓存的键：父会话自己一条；它名下每个子会话的改动回合另有一条（子转录是另一份文件，见 fileContext），
+ *  挂在「<会话 id>\n<子会话 id>」下——删除父会话时以 fileSourceHistoryKey(会话 id, '') 为前缀一并清掉 */
+const fileSourceHistoryKey = (sessionId: string, child?: string): string => child === undefined ? sessionId : `${sessionId}\n${child}`
+
 export class SessionManager implements CogentKernel {
   private readonly repository: SessionStore
 
@@ -138,7 +143,7 @@ export class SessionManager implements CogentKernel {
   readonly searchService: SessionSearchService
   private get messageSources() { return this.events.messageSources }
 
-  /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八个会话。 */
+  /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八条（父会话与子会话改动回合各算一条）。 */
   private fileSourceHistories = new Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>()
   readonly titleSettings: SessionTitleConfig
   private get titleTasks() { return this.titles.titleTasks }
@@ -241,6 +246,8 @@ export class SessionManager implements CogentKernel {
         ports: {
           notify: (method, params) => owner().notify(method, params),
           notifyActivity: (params) => owner().notify('subagents.activity', params),
+          // 过程直播（过程页逐字直播）：与实时镜像同一出口，只发给订阅者
+          notifyStream: (params) => owner().notify('subagents.stream', params),
           parentState: (sessionId) => owner().subagentParentState(sessionId),
           parentBusy: (sessionId) => owner().streaming.has(sessionId) || owner().compacting.has(sessionId),
           parentRun: (sessionId) => owner().streaming.get(sessionId),
@@ -417,7 +424,7 @@ export class SessionManager implements CogentKernel {
         get streaming() { return owner().streaming },
         settleApprovals: owner().settleApprovals.bind(owner()),
         settleInteractions: owner().settleInteractions.bind(owner()),
-        get fileSourceHistories() { return owner().fileSourceHistories },
+        forgetFileSources: owner().forgetFileSources.bind(owner()),
         get approvals() { return owner().approvals },
         get apps() { return owner().apps },
         releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
@@ -776,15 +783,25 @@ export class SessionManager implements CogentKernel {
     const session = this.requireSession(sessionId)
     const active = this.streaming.get(sessionId)
     const context = active?.turnId === turnId ? active?.fileContext : undefined
-    const file = findPiTranscriptFile(this.transcriptCwd(session), this.hostRoot, sessionId)
+    // 子会话的改动回合（sub-<子会话 id>-<序号>）记在父会话名下，来源却在子会话自己的转录里：转录与缓存
+    // 都另取一份（缓存键带上子会话，不与父会话那条互相顶掉）。查无此子会话：与查无此回合同一个答复
+    const child = turnId === undefined ? undefined : childOfChangeTurn(turnId)
+    const anchor = child === undefined ? undefined : this.subagentService?.transcriptCwd(sessionId, child)
+    if (child !== undefined && anchor === undefined) throw new Error('文件来源尚未保存或该回合不存在，请稍后重试')
+    const file = child === undefined || anchor === undefined
+      ? findPiTranscriptFile(this.transcriptCwd(session), this.hostRoot, sessionId)
+      : findChildTranscriptFile(this.hostRoot, sessionId, child, anchor)
     const info = file === undefined ? undefined : statSync(file, { bigint: true })
     const revision = info === undefined ? 'missing' : `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
-    let cached = this.fileSourceHistories.get(sessionId)
+    const historyKey = fileSourceHistoryKey(sessionId, child)
+    let cached = this.fileSourceHistories.get(historyKey)
     if (cached === undefined || cached.revision !== revision || cached.legacy !== session.legacyTranscript) {
-      const messages = transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+      const messages = child === undefined || anchor === undefined
+        ? transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
+        : readChildTranscript(this.hostRoot, sessionId, child, anchor) ?? []
       cached = { revision, legacy: session.legacyTranscript, messages, sources: new Map() }
       if (this.fileSourceHistories.size >= 8) this.fileSourceHistories.delete(this.fileSourceHistories.keys().next().value!)
-      this.fileSourceHistories.set(sessionId, cached)
+      this.fileSourceHistories.set(historyKey, cached)
     }
     const history = cached.messages
     const saved = context ?? (turnId === undefined ? undefined : history.find(message => message.fileContext?.turnId === turnId)?.fileContext)
@@ -803,7 +820,8 @@ export class SessionManager implements CogentKernel {
           { kind: 'session', sessionId, turnId: input.inputId }, input.directories))
         // 只有用户真实输入能授予“精确文件”来源：助手正文由模型生成，提示注入可让它写出任意本机路径；
         // 助手真正读过/产出的文件由成功工具引用与产物登记授权，不靠正文自证。
-        if (message.role === 'user') {
+        // 子会话的「用户」条目是父模型写的任务文本，不是用户本人的输入：同样不授予。
+        if (message.role === 'user' && child === undefined) {
           const text = input?.text ?? message.skillInput?.text ?? message.mcpInput?.text ?? message.agentInput?.text
           const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
           if (content !== '') explicitTargets.push(...messageFileTargets(content, messageContext))
@@ -834,6 +852,11 @@ export class SessionManager implements CogentKernel {
         return allowed
       }
     }
+  }
+
+  /** 会话删除后不留它的文件来源缓存：父会话自己那条，连同它名下子会话改动回合的那几条 */
+  private forgetFileSources(sessionId: string): void {
+    for (const key of this.fileSourceHistories.keys()) if (key === sessionId || key.startsWith(fileSourceHistoryKey(sessionId, ''))) this.fileSourceHistories.delete(key)
   }
 
   /**
@@ -871,14 +894,6 @@ export class SessionManager implements CogentKernel {
     const interrupted = this.subagentService?.interruptFromUser(sessionId, childId)
     if (interrupted === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '子会话不属于该父会话')
     return interrupted
-  }
-
-  /** 用户直接给子会话发消息（过程页）；子会话不属于该父会话时 InvalidParams，归档等拒绝由服务以 InvalidRequest 抛出 */
-  subagentSend(sessionId: string, childId: string, message: string): string {
-    this.requireSession(sessionId)
-    const messageId = this.subagentService?.sendFromUser(sessionId, childId, message)
-    if (messageId === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '子会话不属于该父会话')
-    return messageId
   }
 
   // ———— 运行时控制台（inspect 域后端）————

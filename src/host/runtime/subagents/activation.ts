@@ -80,12 +80,21 @@ export class Activation {
   handle(event: ChildEvent): void {
     if (this.settled) return
     switch (event.type) {
+      case 'runStart':
+      case 'inputDelivered':
+        // 过程直播专用的两个信号（服务原样转发）：对账本只说明运行在推进，喂看门狗
+        this.markProgress()
+        return
       case 'turnStart':
         this.markProgress()
         this.markStallProgress()
         return
       case 'textDelta':
         this.tail = `${this.tail}${event.delta}`.slice(-TEXT_TAIL_CHARS)
+        this.markProgress()
+        return
+      case 'thinkingDelta':
+        // 思考增量与正文增量同是模型在出字，一样喂看门狗；活动镜像的正文尾部只收正文
         this.markProgress()
         return
       case 'turnEnd': {

@@ -9,14 +9,18 @@ import type {
   AgentDefinitionSource,
   AgentEvents,
   ChatMessage,
+  McpToolPresentation,
   MessageUsage,
   PermissionMode,
+  SubagentCallRecord,
   SubagentState,
   SubagentStopReason,
   SubagentOrigin,
   SubagentTurnOrigin,
-  SubagentUsageSummary
+  SubagentUsageSummary,
+  ToolKind
 } from '../../../protocol'
+import type { FileReference } from '../../../shared/files'
 import type { PluginAgentRoot } from '../plugins/manifest'
 
 /** 目录族：cogent = 自有目录（内置、插件、用户与项目的 .cogent）；claude = 生态兼容目录（~/.claude、项目 .claude，只读） */
@@ -60,7 +64,7 @@ export interface AgentDefinition {
   unsupportedFields: string[]
   /** 定义级诊断（覆盖了低优先级定义、字段被忽略或钳制） */
   diagnostics: string[]
-  /** 不可在 UI 编辑或删除：内置、插件、生态兼容目录与项目目录 */
+  /** 不可在设置页编辑或删除：内置、插件与 .claude 生态兼容目录；用户目录与项目 .cogent/agents 里的可写 */
   readonly: boolean
 }
 
@@ -90,11 +94,17 @@ export const DELEGATION_TOOLS = [SUBAGENT_TOOL, SEND_MESSAGE_TOOL, LIST_AGENTS_T
 
 /**
  * child-bridge 把 pi 事件折叠后的形状；activation.ts 只消费这些，不含 pi 类型。
- * settled 一定最后到且只到一次。
+ * settled 一定最后到且只到一次。带「直播」注释的字段只给过程页的 subagents.stream 用（服务原样转发），
+ * 账本不读它们——放在同一个联合里，是为了让直播与账本吃同一条有序事件流，不另设第二条通道。
  */
 export type ChildEvent =
+  /** 运行即将开始（bridge 在发出首条消息之前）：服务据此先发 run.started，并带上此前历史的快照 */
+  | { type: 'runStart' }
+  /** 一条输入进了子转录（首条任务、steer 投递）；直播：过程页据此追加用户气泡 */
+  | { type: 'inputDelivered'; text: string; timestamp: number }
   | { type: 'turnStart' }
   | { type: 'textDelta'; delta: string }
+  | { type: 'thinkingDelta'; delta: string }
   | {
       type: 'turnEnd'
       /** 本轮助手正文（工具轮通常为空） */
@@ -105,10 +115,21 @@ export type ChildEvent =
       /** 本次激活累计到本轮的用量（bridge 逐轮累加后的值） */
       usage: MessageUsage | undefined
     }
-  | { type: 'toolStart'; callId: string; name: string; summary: string }
-  /** 工具有新输出（bash 的流式快照）：只让前台看门狗重新起算，不算停滞意义上的进展（卡死的命令也会一直发心跳） */
-  | { type: 'toolProgress'; callId: string }
-  | { type: 'toolEnd'; callId: string; name: string; isError: boolean }
+  | { type: 'toolStart'; callId: string; name: string; summary: string; kind: ToolKind }
+  /** 工具有新输出（bash 的流式快照）：只让前台看门狗重新起算，不算停滞意义上的进展（卡死的命令也会一直发心跳）；直播：text 是尾部快照 */
+  | { type: 'toolProgress'; callId: string; text: string }
+  | {
+      type: 'toolEnd'
+      callId: string
+      name: string
+      isError: boolean
+      /** 直播：与主会话 tool.completed 事件同一组字段（结果摘要、diff、文件引用、MCP 富内容、嵌套子会话的绑定） */
+      summary: string
+      diff: string | undefined
+      fileRefs: FileReference[]
+      mcpResult: McpToolPresentation | undefined
+      subagent: SubagentCallRecord | undefined
+    }
   /** 审批或提问上浮到父会话面板：等待期间不算进展（不提醒、不看门狗），结束才算 */
   | { type: 'interactionStart'; kind: 'approval' | 'question' }
   | { type: 'interactionEnd' }
@@ -142,7 +163,7 @@ export interface ChildToolResult {
   details?: Record<string, unknown>
 }
 
-/** 一次激活的改动回合（sub:<子会话 id>:<序号>）；owner 是该次激活独有的对象身份（改动服务的预约键） */
+/** 一次激活的改动回合（sub-<子会话 id>-<序号>，受管存储认的安全 id）；owner 是该次激活独有的对象身份（改动服务的预约键） */
 export interface ChildChangeTurn {
   turnId: string
   owner: object
@@ -247,6 +268,8 @@ export interface ChangeTrackingPort {
 export interface SubagentServicePorts {
   readonly notify: (method: 'subagents.updated', params: { sessionId: string; subagents: SubagentState[] }) => void
   readonly notifyActivity: (params: AgentEvents['subagents.activity']) => void
+  /** 子会话过程直播（过程页逐字直播）：每次激活一条 run.started … run.completed / run.failed 的有序事件流 */
+  readonly notifyStream: (params: AgentEvents['subagents.stream']) => void
   /** 父会话现状：missing = 已删除，或 Host 退出中（会话表已清） */
   readonly parentState: (parentSessionId: string) => 'active' | 'archived' | 'missing'
   /** 父会话此刻在回合中（流式回复或手动压缩） */

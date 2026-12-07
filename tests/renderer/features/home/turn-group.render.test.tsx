@@ -355,21 +355,24 @@ describe('合成回合的边界条目（子会话座）', () => {
   const history = (): ChatTurn[] => groupTurns([
     userMsg('u1', 1_000), assistantMsg('a1', 2_000), boundary, { ...assistantMsg('a2', 4_000), origin }
   ])
-
-  it('分组：边界条目另起一回合；终态不出用户泡，回答前标注来源', () => {
+  it('分组：边界条目另起一回合；终态不出用户泡，也不出现来源标注（后台交付不进对话）', () => {
     const turns = history()
     expect(turns.map((turn) => turn.user?.id)).toEqual(['u1', 'turn-s'])
-    render(<TurnGroup turn={turns[1]} phase="done" />)
+    render(<TurnGroup turn={turns[1]} phase="done" sessionId="s1" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
     expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
-    expect(screen.getAllByText('由子智能体结果触发')).toHaveLength(1)
+    // 结算回合只有「用时」与回答：后台子智能体的交付归会话状态浮窗，不在对话里留痕迹
+    expect(screen.getAllByText(/^用时/)).toHaveLength(1)
+    expect(screen.queryByText(/由 .* 的结果触发/)).toBeNull()
+    expect(screen.queryByText(/的报告/)).toBeNull()
   })
 
-  it('直播期：标注读边界条目身上的 origin，回答还没到也看得到来源', () => {
+  it('直播期：同样不出现来源标注，回答照常直播', () => {
     const turns = history()
-    render(<TurnGroup turn={turns[1]} phase="live" />)
+    render(<TurnGroup turn={turns[1]} phase="live" sessionId="s1" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
-    expect(screen.getAllByText('由子智能体结果触发')).toHaveLength(1)
+    expect(screen.queryByText(/由 .* 的结果触发/)).toBeNull()
+    expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
   })
 
   it('零产出的合成回合在终态不渲染空壳', () => {

@@ -212,9 +212,18 @@ export function canDelegate(depth: number, maxDepth: number): boolean {
   return depth < maxDepth
 }
 
-/** 每次激活是一个独立的改动回合，回合 id 带上激活序号 */
+/**
+ * 每次激活是一个独立的改动回合，回合 id 带上激活序号。字符集必须是受管存储与 RPC 认的安全 id
+ * （`^[a-zA-Z0-9_-]+$`，见 changes / outputs 的 storage 与 handlers）：早先的 `sub:<id>:<序号>` 带冒号，
+ * 改动回合一收尾就被存储拒收，改动清单从未落盘。
+ */
 export function changeTurnId(childId: string, seq: number): string {
-  return `sub:${childId}:${seq}`
+  return `sub-${childId}-${seq}`
+}
+
+/** 改动回合 id 里的子会话 id（changeTurnId 的逆运算）；不是子会话的改动回合返回 undefined */
+export function childOfChangeTurn(turnId: string): string | undefined {
+  return /^sub-(.+)-\d+$/.exec(turnId)?.[1]
 }
 
 /** 结束原因 → 子会话状态。看门狗判定的无活动归 failed（没做完，也不是谁主动停的）；Host 退出归 interrupted */

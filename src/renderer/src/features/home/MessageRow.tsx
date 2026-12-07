@@ -6,7 +6,7 @@
  * MessageLike 是这组会话视图件共享的消息渲染形状（ConversationIndex 等经
  * HomeChat 再导出使用），定义在此、经 props 单向下发。
  */
-import { memo } from 'react'
+import { createContext, memo, useContext } from 'react'
 import { IconCopy, IconPencil } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,12 @@ export type MessageLike = {
   durationMs?: number
   timestamp: number
 }
+
+/**
+ * 只读的对话流（子会话过程页）：用户气泡不出编辑入口——那里没有可重发的回合，对照 zcode 的只读
+ * 子会话面板（编辑与重试禁用，a4b4445141eb SessionPane.tsx:5520-5556）。主页不提供，缺省可编辑。
+ */
+export const ReadOnlyStreamContext = createContext(false)
 
 /** 消息时间戳：HH:MM（气泡下小字） */
 function formatTime(timestamp: number): string {
@@ -109,6 +115,7 @@ export function UsageLine({
  *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制 */
 function UserMessageFooter({ message }: { message: { content: string; timestamp: number } }) {
   const slide = useHoverSlide({ lazy: true })
+  const readOnly = useContext(ReadOnlyStreamContext)
   return (
     <MessageFooter ref={slide.containerRef} className={cn(slide.containerClassName, 'gap-1 px-0')}>
       {slide.pill}
@@ -124,16 +131,18 @@ function UserMessageFooter({ message }: { message: { content: string; timestamp:
       >
         <IconCopy className="size-3.5" />
       </Button>
-      {/* 编辑：重发用户消息属后续件（依赖消息级编辑协议），先占位 */}
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        className="size-6"
-        data-hover-slide
-        aria-label="编辑"
-      >
-        <IconPencil className="size-3.5" />
-      </Button>
+      {/* 编辑：重发用户消息属后续件（依赖消息级编辑协议），先占位；只读的对话流不出这个入口 */}
+      {readOnly ? null : (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="size-6"
+          data-hover-slide
+          aria-label="编辑"
+        >
+          <IconPencil className="size-3.5" />
+        </Button>
+      )}
     </MessageFooter>
   )
 }

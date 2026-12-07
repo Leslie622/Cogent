@@ -15,17 +15,17 @@ import {
   IconListDetails,
   IconListCheck,
   IconPlayerStop,
-  IconProgress,
-  IconRobot
+  IconProgress
 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useChatStore } from '@/stores/chat'
+import { SubagentFace } from '@/components/agent/subagent-face'
+import { stopSubagent, useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { CHROME_HOVER } from '@/lib/chrome'
-import { subagentDotClass, subagentStatusText, subagentTypeLabel } from '@/lib/subagents'
+import { subagentFaceState, subagentStatusText, subagentTypeLabel } from '@/lib/subagents'
 import type { SubagentActivity, SubagentState, TodoItem } from '@/env.d'
 
 /** 浮窗默认只列前 5 行子智能体，余下展开 */
@@ -114,7 +114,7 @@ export function SessionStatePopover() {
             {subagents.length > 0 && (
               <div className="px-3.5 py-2.5">
                 <GroupTitle
-                  icon={<IconRobot className="size-4 text-muted-foreground" />}
+                  icon={<SubagentFace state="waiting" name="general" className="size-4 opacity-60" />}
                   label="子智能体"
                   count={running.length > 0 ? `运行中 ${running.length}` : undefined}
                 />
@@ -136,12 +136,11 @@ export function SessionStatePopover() {
                         }}
                         className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-hidden hover:bg-muted focus-visible:bg-muted"
                       >
-                        <span
-                          className={cn(
-                            'size-2 shrink-0 rounded-full',
-                            subagentDotClass(subagent)
-                          )}
-                          aria-hidden="true"
+                        <SubagentFace
+                          state={subagentFaceState(subagent)}
+                          color={subagent.color}
+                          name={subagent.type}
+                          className="size-5"
                         />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="flex min-w-0 items-baseline gap-1.5">
@@ -164,9 +163,8 @@ export function SessionStatePopover() {
                               className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                               onClick={(event) => {
                                 event.stopPropagation()
-                                void window.cogent.engineRequest('session.subagentInterrupt', { sessionId, subagentId: subagent.id }).catch((error: unknown) => {
-                                  console.error('停止子智能体失败', error)
-                                })
+                                // 与过程页的停止钮同一入口：先乐观置停止位，终态消费；拒绝的原因落子会话桶的错误条
+                                void stopSubagent(sessionId, subagent.id)
                               }}
                             >
                               <IconPlayerStop className="size-4" />

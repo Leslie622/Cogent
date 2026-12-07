@@ -39,11 +39,6 @@ export function formatAgentMessage(from: string, message: string): string {
   return `[来自智能体 ${from} 的消息]\n${message}`
 }
 
-/** 用户在过程页直接发给子会话的消息的抬头：这是用户本人的话，与智能体消息区分开 */
-export function formatUserDirectMessage(message: string): string {
-  return `[来自用户的消息]\n${message}`
-}
-
 /**
  * 技能 fork 的首条消息（技能座 `context: fork`）：参数即任务；调用时没给任务就让它按技能正文自行开工，
  * 并在最终答复里说明做了什么——技能正文已经作它的 system prompt，这里不重复。

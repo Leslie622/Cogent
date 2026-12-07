@@ -17,7 +17,7 @@ import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
 import { OutputsService } from '../outputs/service'
 import { SUBAGENT_TOOL } from '../subagents/types'
-import { toolMeta } from '../tool-meta'
+import { toolKindOf, toolMeta } from '../tool-meta'
 import { estimateContext } from './prompt'
 import { displaySegments } from './segments'
 import { Session, StreamingState } from './state'
@@ -209,7 +209,8 @@ export class SessionEventProjector {
         session.inspector?.toolStarted(event.toolName, event.args)
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
-        // kind/摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
+        // kind 取静态元数据表与 MCP 注解的同一求值（toolKindOf，与子会话的过程直播共用）；
+        // 摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
         // 事件路径上两者必然一致，表查询天然覆盖历史工具名）
         const meta = toolMeta(event.toolName)
         const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta({ cwd: streaming.workspace.cwd, projectId: this.context.projectIdOf(session) }, event.toolName) : undefined
@@ -221,7 +222,7 @@ export class SessionEventProjector {
         const record: ToolCallRecord = {
           callId: event.toolCallId,
           name: event.toolName,
-          kind: mcp === undefined ? meta?.kind ?? 'read' : mcp.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true ? 'read' : 'exec',
+          kind: toolKindOf(event.toolName, mcp),
           summary: meta !== undefined ? meta.summarize(event.args) : `${event.toolName}(?)`,
           status: 'ok',
           // 工具时长区间起点（UI 聚合「模型 Xs · 工具 Ys」分解用）

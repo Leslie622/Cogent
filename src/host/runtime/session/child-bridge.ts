@@ -23,12 +23,22 @@ import {
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
 import type { MessageUsage, SubagentOrigin } from '../../../protocol'
+import type { FileContext, FileReference } from '../../../shared/files'
 import { buildMcpCatalog } from '../../kernel/cogent-mcp-extension'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { createPiSession, type PiChildOptions } from '../../kernel/pi-session-factory'
 import { PI_AGENT_DIR_NAME, piSubagentsDir } from '../../kernel/transcript'
 import { createAskTool, type AskAnswers, type AskQuestion } from '../interact-tools'
-import { accumulateUsage, projectUsage } from '../message-projection'
+import {
+  accumulateUsage,
+  extractMcpResult,
+  extractResultDiff,
+  extractSubagentDetails,
+  projectUsage,
+  summarizeToolResult,
+  tailToolResult,
+  userMessageText
+} from '../message-projection'
 import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../mcp/runtime'
 import { buildChildSections, buildChildSystemPrompt } from '../prompts/subagent'
 import { buildWorkspaceEnvironmentSection } from '../prompts/system'
@@ -38,6 +48,7 @@ import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '..
 import { canDelegate, resolveChildPermission, resolveChildToolSurface } from '../subagents/policy'
 import {
   SEND_MESSAGE_TOOL,
+  SUBAGENT_TOOL,
   type AgentDefinition,
   type ChildApprovalSource,
   type ChildEvent,
@@ -46,7 +57,7 @@ import {
   type ChildTool,
   type DelegationCaller
 } from '../subagents/types'
-import { summarizeArgs, toolMeta } from '../tool-meta'
+import { summarizeArgs, toolKindOf, toolMeta } from '../tool-meta'
 import { Session, WorkspaceSnapshot } from './state'
 
 export interface ChildBridgeContext {
@@ -263,11 +274,15 @@ export class SessionChildBridge {
       abortRequested: boolean
       delivered: boolean
       finished: boolean
+      /** 本次激活已落过文件上下文：与主会话同一规则，一次激活只有首条用户条目带它 */
+      fileContext: boolean
     }
-    const state: RunState = { usage: undefined, aborted: false, abortRequested: false, delivered: false, finished: false }
+    const state: RunState = { usage: undefined, aborted: false, abortRequested: false, delivered: false, finished: false, fileContext: false }
     /** 跨 await 读 finished 要走函数：直接读 let 变量会被流分析收窄成恒假 */
     const isFinished = (): boolean => state.finished
     const forkSkill = this.context.forkSkill
+    /** 工具调用产出的文件引用（factory 经 onFileReferences 交来）：工具结束时随直播事件带走，键可以是 callId 或 callId/子路径 */
+    const fileReferences = new Map<string, FileReference[]>()
 
     const fold = (event: AgentSessionEvent): void => {
       switch (event.type) {
@@ -277,6 +292,7 @@ export class SessionChildBridge {
         case 'message_update': {
           const delta = event.assistantMessageEvent
           if (delta.type === 'text_delta') sink({ type: 'textDelta', delta: delta.delta })
+          else if (delta.type === 'thinking_delta') sink({ type: 'thinkingDelta', delta: delta.delta })
           return
         }
         case 'turn_end': {
@@ -295,17 +311,45 @@ export class SessionChildBridge {
         }
         case 'tool_execution_start': {
           const meta = toolMeta(event.toolName)
-          sink({ type: 'toolStart', callId: event.toolCallId, name: event.toolName, summary: meta !== undefined ? meta.summarize(event.args) : summarizeArgs(event.toolName, event.args) })
+          // 种类与摘要跟主会话的事件转译同一求值（event-projector 的 tool_execution_start）
+          const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta(scope, event.toolName) : undefined
+          sink({
+            type: 'toolStart',
+            callId: event.toolCallId,
+            name: event.toolName,
+            kind: toolKindOf(event.toolName, mcp),
+            summary: meta !== undefined ? meta.summarize(event.args) : summarizeArgs(event.toolName, event.args)
+          })
           return
         }
         case 'tool_execution_update':
-          sink({ type: 'toolProgress', callId: event.toolCallId })
+          sink({ type: 'toolProgress', callId: event.toolCallId, text: tailToolResult(event.partialResult) })
           return
-        case 'tool_execution_end':
-          sink({ type: 'toolEnd', callId: event.toolCallId, name: event.toolName, isError: event.isError })
+        case 'tool_execution_end': {
+          // 直播字段与主会话的 tool.completed 同一组；嵌套的子会话调用（subagent、技能 fork）同样带绑定记录，
+          // 过程页里孙代的行据此跟随它自己的状态
+          const fileRefs = [...fileReferences]
+            .filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/'))
+            .flatMap(([, refs]) => refs)
+          const nested = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
+          sink({
+            type: 'toolEnd',
+            callId: event.toolCallId,
+            name: event.toolName,
+            isError: event.isError,
+            summary: summarizeToolResult(event.result, event.toolName),
+            diff: extractResultDiff(event.result),
+            fileRefs,
+            mcpResult: extractMcpResult(event.result, event.toolName),
+            subagent: nested === undefined ? undefined : { childSessionId: nested.childSessionId, name: nested.name, type: nested.type }
+          })
           return
+        }
         case 'message_end':
-          if (event.message.role === 'user') state.delivered = true
+          if (event.message.role === 'user') {
+            state.delivered = true
+            sink({ type: 'inputDelivered', text: userMessageText(event.message.content), timestamp: event.message.timestamp })
+          }
           return
         case 'agent_settled':
           state.aborted = event.aborted
@@ -397,6 +441,20 @@ export class SessionChildBridge {
         }
       },
       onEvent: fold,
+      /**
+       * 子会话的用户条目同样落文件上下文（cogent.file-context.v1），回合身份取本次激活的改动回合
+       * （sub-<子会话 id>-<序号>；一次激活就是一个改动回合）。工厂的 tool_result 钩子只在转录里有它时才记录
+       * read / write / edit 的目标（cogent.file-refs.v1），直播的 toolEnd.fileRefs 与历史投影的 fileRefs 同出这里
+       * ——过程页里回答提到的文件才是可点的链接，文件服务也按这个回合 id 回到子转录取来源。
+       * 与主会话同一规则：一次激活只有首条用户条目带它（steer 进来的输入不带，它起的那一组回合没有回合身份，
+       * 与主页里 steer 之后的消息一致）；改动清单整个激活只有一份，落在这个回合上。
+       */
+      onUserEntry: (entryId, cwd): { fileContext: FileContext } | undefined => {
+        if (state.fileContext) return undefined
+        state.fileContext = true
+        return { fileContext: { version: 1, turnId: spec.changeTurn.turnId, userEntryId: entryId, cwd, roots: [...roots], platform: process.platform } }
+      },
+      onFileReferences: (callId, refs) => { fileReferences.set(callId, refs) },
       // 观测：子会话的模型请求/响应/分片挂到父会话的时间线上，来源标在条目键值位（链式包裹 pi 的钩子）
       observe: (agent) => this.context.observeChild(agent, parent, spec.origin),
       child: {
@@ -416,6 +474,8 @@ export class SessionChildBridge {
     const done = (async (): Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[] }> => {
       let outcome: { aborted: boolean; error?: string }
       try {
+        // 过程直播从这里开始：先于首条消息的任何 pi 事件，服务据此先发 run.started
+        sink({ type: 'runStart' })
         await session.prompt(spec.prompt, { expandPromptTemplates: false })
         // 中止不是失败：pi 中止后 errorMessage 是 "Request aborted"，发起过中止就不把它当错误
         const error = state.abortRequested ? undefined : session.agent.state.errorMessage

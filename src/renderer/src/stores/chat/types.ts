@@ -171,6 +171,9 @@ export interface SessionRuntime {
  * 单会话的 renderer 侧全部状态（桶）：消息流 + 任务清单 + 运行标志 + 三类
  * 挂起面板态。桶由 emptyBucket() 工厂创建（字段恒全，读写免判缺省），
  * 生命周期 = 会话生命周期（selectSession/createSession 建，deleteSession 删）。
+ * 子会话的过程直播也用同一套桶，键是子会话 id（subagent-stream.ts）：过程页与主页因此
+ * 走同一条渲染链。这类桶永不成为活动会话、永不被历史水合，只装消息流与运行位；
+ * 生命周期跟着直播——在跑保留，终态后没人看即回收，随父会话删除级联。
  */
 export interface SessionBucket {
   historyLoaded?: boolean

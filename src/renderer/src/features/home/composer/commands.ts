@@ -178,7 +178,7 @@ export function buildAgentSuggestions(agents: readonly AgentDefinitionSummary[])
       : agent.source === 'plugin' ? `插件 · ${agent.pluginId ?? ''}`.trim()
         : agent.source === 'project' ? '项目' : '用户',
     keywords: [agent.name, agent.description, 'agent', '子智能体', '委派'],
-    payload: { kind: 'agent', name: agent.name }
+    payload: { kind: 'agent', name: agent.name, ...(agent.color !== undefined && { color: agent.color }) }
   }))
 }
 

@@ -8,6 +8,7 @@
  */
 import type { PermissionMode } from './core'
 import type { ChatMessage } from './session'
+import type { ProtocolEvents } from './registry'
 
 // ———— 定义 ————
 
@@ -56,6 +57,9 @@ export interface AgentDefinitionSummary {
   thoughtLevel?: string
   /** 用户级模型覆盖本身；model / thoughtLevel 是应用覆盖后的有效值，定义文件不变。 */
   modelOverride?: AgentModelOverride
+  /** 定义文件自己声明的模型与档位（应用覆盖前）。只在有用户覆盖时随 agents.list 下发：设置页据此区分
+   *  「继承主会话」与「恢复定义默认」——定义没声明模型时两者是同一件事。 */
+  definitionModel?: AgentModelOverride
   color?: AgentColor
   /** 声明的权限档位。项目级定义在解析时剥离，恒为缺省；其余来源只能收紧父会话档位。 */
   permissionMode?: PermissionMode
@@ -66,7 +70,7 @@ export interface AgentDefinitionSummary {
   background?: boolean
   injectAgentsMd?: boolean
   mcpServers?: string[]
-  /** 只读来源（内置、插件、生态兼容目录、项目目录）：不可在 UI 编辑或删除；可写的只有用户自有目录 */
+  /** 只读来源（内置、插件、.claude 生态兼容目录）：不可在设置页编辑或删除；可写的只有自有目录（用户目录与项目的 .cogent/agents） */
   readonly?: boolean
   enabled: boolean
   /** frontmatter 里声明但本座不消费的字段（设置页提示用） */
@@ -105,7 +109,8 @@ export interface AgentModelOverride {
 }
 
 export interface AgentConfig {
-  /** 被禁用的定义名（含插件限定名） */
+  /** 停用的定义：按 Host 生成的身份键记录（与 modelOverrides 同一把键，两个项目里的同名定义互不牵连）；
+   *  旧版按名字写下的条目照旧生效，对那一枚定义再启停一次即换成键。 */
   disabled: string[]
   /** subagent 调用未指明 background 且定义也未声明时的缺省形态 */
   defaultBackground: boolean
@@ -207,7 +212,7 @@ export interface SubagentState {
   waitingFor?: 'approval' | 'question'
   activity?: SubagentActivity
   usage?: SubagentUsage
-  /** 最近一次激活的改动回合 id（sub:<id>:<seq>）；只读激活缺省 */
+  /** 最近一次激活的改动回合 id（sub-<id>-<seq>，对客户端是不透明串）；只读激活缺省 */
   changeTurnId?: string
   /** 呈现色：定义声明的预设色，缺省由呈现层按名字哈希 */
   color?: AgentColor
@@ -257,8 +262,12 @@ export interface AgentListResult {
   errors: string[]
 }
 
+/** 自有定义的存放位置：用户目录，或某项目的 .cogent/agents（zcode 的 workspace 作用域同义） */
+export type AgentDefinitionScope = 'user' | 'project'
+
 /**
- * 新建或编辑用户级定义。编辑既有文件时 frontmatter 无损合并：没有提交的字段原样保留。
+ * 新建或编辑自有目录里的一枚定义：用户目录，或 <cwd>/.cogent/agents。编辑既有文件时 frontmatter 无损合并：
+ * 没有提交的字段原样保留；按 scope 与 cwd 在当前视图里找到同名的那一枚原样改写。
  */
 export interface AgentSaveParams {
   /** 定义名，同时是文件名主干（AGENT_DEFINITION_NAME_PATTERN） */
@@ -283,11 +292,15 @@ export interface AgentSaveParams {
   maxTurns?: number | null
   /** 该类型的缺省运行形态；null 恢复全局默认，缺省 = 不改。 */
   background?: boolean | null
+  /** 存到哪里：缺省 user = 用户目录；project = <cwd>/.cogent/agents，须带 cwd */
+  scope?: AgentDefinitionScope
+  /** 当前查看的项目（作用域菜单选中的那个）；scope=project 必带 */
+  cwd?: string
 }
 
 /**
- * 读用户级定义的文件内容（设置页编辑弹窗用）。只有用户自有目录里的定义可编辑；
- * 内置、插件、生态兼容目录与项目定义在列表里标 readonly，不经本方法。
+ * 读自有定义的文件内容（设置页编辑器用）。只有用户目录与项目 .cogent/agents 里的定义可编辑；
+ * 内置、插件与 .claude 在列表里标 readonly，不经本方法。
  */
 export interface AgentReadResult {
   name: string
@@ -304,7 +317,7 @@ export interface AgentReadResult {
   background?: boolean
 }
 
-/** 写 agents.json：只带需要改的字段；disabled 整表替换，limits 只改带到的项（取值范围见 AGENT_LIMIT_BOUNDS） */
+/** 写 agents.json：只带需要改的字段；disabled 整表替换（条目是 Host 生成的身份键），limits 只改带到的项（取值范围见 AGENT_LIMIT_BOUNDS） */
 export interface AgentConfigSetParams {
   disabled?: string[]
   defaultBackground?: boolean
@@ -319,18 +332,18 @@ export interface SubagentMessagesResult {
 export interface AgentMethods {
   /** 子会话座：定义摘要 + 发现诊断（带 cwd = 含项目级定义的合并视图） */
   'agents.list': { params: { cwd?: string }; result: AgentListResult }
-  /** 子会话座：写启停名单（用户级，按名） */
+  /** 子会话座：写启停名单（用户级配置，按定义身份记录；含项目级定义的视图带 cwd） */
   'agents.setEnabled': { params: { name: string; enabled: boolean; cwd?: string }; result: { ok: true } }
   /** 子会话座：只读定义的用户模型覆盖；省略两个选择字段即恢复定义默认，不修改原文件。 */
   'agents.setModelOverride': { params: AgentSetModelOverrideParams; result: { ok: true } }
-  /** 子会话座：在用户目录新建或覆盖一枚定义（frontmatter 引擎生成） */
+  /** 子会话座：在自有目录新建或编辑一枚定义（frontmatter 引擎生成）；scope=project 存进 <cwd>/.cogent/agents */
   'agents.save': { params: AgentSaveParams; result: { ok: true; path: string } }
-  /** 读用户目录里一枚定义的文件内容（设置页编辑弹窗）；不可写来源拒绝 */
-  'agents.read': { params: { name: string }; result: AgentReadResult }
-  /** 子会话座：删除用户目录里的一枚定义 */
-  'agents.delete': { params: { name: string }; result: { ok: true } }
-  /** 子会话座：核验用户定义目录的真实路径，供主进程 shell.openPath 打开目录（仅壳内） */
-  'agents.revealTarget': { params: Record<string, never>; result: { dir: string } }
+  /** 读自有目录里一枚定义的文件内容（设置页编辑器）；带 cwd = 在该项目的合并视图里找；不可写来源拒绝 */
+  'agents.read': { params: { name: string; cwd?: string }; result: AgentReadResult }
+  /** 子会话座：删除自有目录里的一枚定义；带 cwd 时项目定义只删当前视图里胜出的那一枚 */
+  'agents.delete': { params: { name: string; cwd?: string }; result: { ok: true } }
+  /** 子会话座：核验定义目录的真实路径，供主进程 shell.openPath 打开目录（仅壳内）；带 cwd = 该项目的 .cogent/agents */
+  'agents.revealTarget': { params: { cwd?: string }; result: { dir: string } }
   'agents.config.get': { params: Record<string, never>; result: AgentConfig }
   'agents.config.set': { params: AgentConfigSetParams; result: AgentConfig }
   /** 父会话的子会话目录（当前状态） */
@@ -339,11 +352,30 @@ export interface AgentMethods {
   'session.subagentMessages': { params: { sessionId: string; subagentId: string }; result: SubagentMessagesResult }
   /** 中断子会话的当前激活（过程页与会话状态浮窗的停止钮） */
   'session.subagentInterrupt': { params: { sessionId: string; subagentId: string }; result: { ok: true } }
-  /** 用户直接给子会话发消息（过程页）；空闲或冷态子会话开启新激活 */
-  'session.subagentSend': { params: { sessionId: string; subagentId: string; message: string }; result: { ok: true; messageId: string } }
 }
 
 // ———— 事件映射 ————
+
+/**
+ * 子会话过程直播里的一个事件（`subagents.stream` 的 event）：载荷与对话流的同名事件同形，只去掉
+ * sessionId——子会话的身份在信封上。对话流的渲染件与增量 reducer 因此原样复用，不为子会话另写一套。
+ *
+ * 三处 messages 是子转录的权威投影（与 session.subagentMessages 同一投影器）：**在场 = 整段替换**宿主手里
+ * 这个子会话的消息流；**缺省 = Host 读不出转录**（损坏等），宿主保留已有内容。直播项只是缓存，
+ * 每次激活以转录投影收口，所以「刚跑完」与「重开标签」看到的是同一份。
+ */
+export type SubagentStreamEvent =
+  /** 激活开始：messages 是此前历史的快照（新激活的首条消息此刻还没进转录），此后的直播项接在它后面 */
+  | { method: 'run.started'; params: { runId: string; messages?: ChatMessage[] } }
+  /** 一条输入进了子转录（首条任务、steer 投递）：宿主据此追加用户气泡，与转录同序 */
+  | { method: 'input.delivered'; params: { messageId: string; text: string; timestamp: number } }
+  | { method: 'message.delta'; params: Omit<ProtocolEvents['message.delta'], 'sessionId'> }
+  | { method: 'tool.started'; params: Omit<ProtocolEvents['tool.started'], 'sessionId'> }
+  | { method: 'tool.progress'; params: Omit<ProtocolEvents['tool.progress'], 'sessionId'> }
+  | { method: 'tool.completed'; params: Omit<ProtocolEvents['tool.completed'], 'sessionId'> }
+  | { method: 'run.completed'; params: { runId: string; messages?: ChatMessage[] } }
+  /** reason 与主会话的 run.failed 同义：error 带失败说明；aborted 是被停下（用户停止、轮数上限、无活动看门狗） */
+  | { method: 'run.failed'; params: { runId: string; reason: 'aborted' | 'error'; message: string; messages?: ChatMessage[] } }
 
 export interface AgentEvents {
   /**
@@ -361,4 +393,9 @@ export interface AgentEvents {
     origin: Pick<SubagentOrigin, 'parentSessionId' | 'parentCallId'>
     activity: SubagentActivity
   }
+  /**
+   * 过程直播（子会话座）：子会话一次激活里的对话流事件，按父会话 + 子会话 id 寻址，给过程页逐字直播。
+   * 只发给订阅者，不进父转录；每次激活恰好以一个 run.started 开始、以一个 run.completed / run.failed 收尾。
+   */
+  'subagents.stream': { sessionId: string; subagentId: string; event: SubagentStreamEvent }
 }

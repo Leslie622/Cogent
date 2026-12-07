@@ -3,7 +3,9 @@
  * 只在模型端点造假（OpenAI chat.completions 流）。方案 §6 验收清单的「集成」一项：
  * - 合批：父模型一条消息派出两个后台子会话 → 父回合先结束 → 两个子会话各跑一轮 →
  *   两条结算只起**一个**带 origin 的合成回合，每条通知恰好送达一次，历史里留一条隐藏的边界条目，用量归到它；
- * - 父忙合流：父回合还在跑时子会话结束 → 结算在父会话下一步模型请求前合流，每条恰好一次，不起合成回合。
+ * - 父忙合流：父回合还在跑时子会话结束 → 结算在父会话下一步模型请求前合流，每条恰好一次，不起合成回合；
+ * - 过程直播：每个子会话经 subagents.stream 收到一条 run.started … run.completed 的有序事件流，
+ *   终态带的权威转录与 session.subagentMessages 的回查一致。
  * SessionManager 一级的同类场景在 tests/host/runtime/subagents/service-e2e.test.ts；这里多验的是
  * 打包后的装配（host-main 注入、RPC 注册、事件曝光）与跨进程协议链路。
  */
@@ -17,6 +19,7 @@ import type {
   SubagentCallRecord,
   SubagentMessagesResult,
   SubagentState,
+  SubagentStreamEvent,
   SubagentTurnOrigin
 } from '../../src/protocol'
 import {
@@ -272,6 +275,28 @@ it('一条消息派出两个后台子会话：父回合先结束，两条结算�
   expect(child.messages.some((message) => message.role === 'assistant' && message.content.includes('CHILD-DONE'))).toBe(true)
   const listed = (await engine.send<SessionSummary[]>('session.list')).result!
   expect(listed.some((session) => childIds.includes(session.id))).toBe(false)
+
+  // 过程直播（subagents.stream）经打包后的 Host 出门：每个子会话一条有序事件流——历史快照（首次激活为空）→
+  // 输入气泡 → 逐字正文 → 终态；终态带的权威转录与过程页的回查（session.subagentMessages）是同一份
+  for (const childId of childIds) {
+    const stream = engine.events
+      .filter((event) => event.method === 'subagents.stream' && (event.params as { subagentId?: string }).subagentId === childId)
+      .map((event) => (event.params as unknown as { sessionId: string; event: SubagentStreamEvent }))
+    expect(stream.every((item) => item.sessionId === id)).toBe(true)
+    const events = stream.map((item) => item.event)
+    expect(events[0]).toMatchObject({ method: 'run.started', params: { messages: [] } })
+    const methods = events.map((event) => event.method)
+    expect(methods.indexOf('input.delivered')).toBe(1)
+    expect(methods.indexOf('message.delta')).toBeGreaterThan(1)
+    expect(methods.at(-1)).toBe('run.completed')
+    const input = events.find((event) => event.method === 'input.delivered')
+    const task = input === undefined ? undefined : /TASK-(\w+)/.exec(input.params.text)?.[1]
+    expect(task).toBeDefined()
+    expect(events.flatMap((event) => (event.method === 'message.delta' ? [event.params.delta] : [])).join('')).toBe(`CHILD-DONE ${task}`)
+    const final = events.at(-1)
+    const child = (await engine.send<SubagentMessagesResult>('session.subagentMessages', { sessionId: id, subagentId: childId })).result!
+    expect(final?.method === 'run.completed' ? final.params.messages : null).toEqual(child.messages)
+  }
 }, 90_000)
 
 it('父回合还在跑时子会话结束：结算在下一步模型请求前合流，每条恰好一次，不起合成回合', async () => {

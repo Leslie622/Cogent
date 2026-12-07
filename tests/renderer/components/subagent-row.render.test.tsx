@@ -1,10 +1,12 @@
 /**
- * 对话里的子智能体行（子会话座）：一行（类型 + 任务概要 + 状态），状态跟随**子会话**——
+ * 对话里的子智能体行（子会话座）：一行（脸谱 + 类型 + 任务概要 + 状态），状态跟随**子会话**——
  * 后台形态下工具调用早已返回，行仍显示运行到第几轮；点击打开该子会话的过程页。
+ * 脸谱（素材库 agent-faces）随子会话状态换眼睛与徽标，机身取身份色（声明色，否则按类型求缺省）。
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { SubagentRow, SubagentTurnNote } from '@/components/agent/subagent-row'
+import { SubagentRow } from '@/components/agent/subagent-row'
+import { SUBAGENT_FACE_TILE, defaultAgentColor } from '@/lib/subagents'
 import { emptyBucket, useChatStore } from '@/stores/chat'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import type { SubagentState } from '@/env.d'
@@ -31,15 +33,27 @@ beforeEach(() => {
   useWorkspaceStore.setState({ activeScopeId: 'scope-1', scopes: { 'scope-1': { ...EMPTY_WORKSPACE } } })
 })
 
-it('运行中：行尾是子会话的状态（第几轮、当前工具），不跟工具调用的执行态', () => {
+it('运行中：行尾是子会话的状态（第几轮、当前工具），不跟工具调用的执行态；脸谱跟随状态与身份色', () => {
   seed({
-    id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',
+    id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动', color: 'purple',
     status: 'running', depth: 1, fork: false, background: true, activations: 1, createdAt: 1, startedAt: 1
   }, { turn: 0, tool: { name: 'grep' } })
-  render(<SubagentRow record={RECORD} sessionId={SESSION} />)
+  const view = render(<SubagentRow record={RECORD} sessionId={SESSION} />)
   expect(screen.getByText('general')).toBeTruthy()
   expect(screen.getByText('审查改动')).toBeTruthy()
   expect(screen.getByText('第 1 轮 · 正在执行 grep')).toBeTruthy()
+  // 运行中的脸：左右看的眼睛；机身取定义声明的身份色
+  const face = document.querySelector<HTMLElement>('[data-agent-face="running"]')
+  expect(face).not.toBeNull()
+  expect(face?.className).toContain(SUBAGENT_FACE_TILE.purple)
+  view.unmount()
+  // 等你裁决：眼睛回到静态的等待态
+  seed({
+    id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',
+    status: 'running', waitingFor: 'approval', depth: 1, fork: false, background: true, activations: 1, createdAt: 1, startedAt: 1
+  })
+  render(<SubagentRow record={RECORD} sessionId={SESSION} />)
+  expect(document.querySelector('[data-agent-face="waiting"]')).not.toBeNull()
 })
 
 it('结束态跟随快照（完成/失败/失联），目录里没有记录时退回「已结束」', () => {
@@ -49,13 +63,23 @@ it('结束态跟随快照（完成/失败/失联），目录里没有记录时�
   })
   const view = render(<SubagentRow record={RECORD} sessionId={SESSION} />)
   expect(screen.getByText('已完成')).toBeTruthy()
+  // 完成的脸带绿勾
+  expect(document.querySelector('[data-agent-face="completed"] img')?.getAttribute('src')).toContain('completed.svg')
   view.unmount()
+  seed({
+    id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',
+    status: 'lost', stopReason: 'host_restart', depth: 1, fork: false, background: true, activations: 1, createdAt: 1
+  })
+  const lost = render(<SubagentRow record={RECORD} sessionId={SESSION} />)
+  expect(screen.getByText(/^已失联/)).toBeTruthy()
+  expect(document.querySelector('[data-agent-face="stopped"]')).not.toBeNull()
+  lost.unmount()
   seed(undefined)
   render(<SubagentRow record={RECORD} sessionId={SESSION} />)
   expect(screen.getByText('已结束')).toBeTruthy()
 })
 
-it('技能 fork：类型显示成「技能 <技能名>」、图标换成技能的；目录里没有记录时按调用记录上的类型判断', () => {
+it('技能 fork：类型显示成「技能 <技能名>」，脸谱按它的类型取缺省色；目录里没有记录时按调用记录上的类型判断', () => {
   const record = { childSessionId: 'c1', name: 'skill-1', type: 'skill:review' }
   seed({
     id: 'c1', parentSessionId: SESSION, name: 'skill-1', type: 'skill:review', skill: 'review', description: '分叉审查',
@@ -63,8 +87,8 @@ it('技能 fork：类型显示成「技能 <技能名>」、图标换成技能�
   })
   const view = render(<SubagentRow record={record} sessionId={SESSION} />)
   expect(screen.getByText('技能 review')).toBeTruthy()
-  expect(document.querySelector('.lucide-wand-sparkles')).not.toBeNull()
   expect(document.querySelector('.lucide-bot')).toBeNull()
+  expect(document.querySelector('[data-agent-face="completed"]')?.className).toContain(SUBAGENT_FACE_TILE[defaultAgentColor('skill:review')])
   view.unmount()
   seed(undefined)
   render(<SubagentRow record={record} sessionId={SESSION} />)
@@ -83,10 +107,4 @@ it('点击打开过程页标签；同键重复打开只聚焦已有标签', () =
   const scope = useWorkspaceStore.getState().scopes['scope-1']
   expect(scope.tabs).toHaveLength(1)
   expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c1', title: 'reviewer' })
-})
-
-it('合成回合标注：说明来源与触发它的子会话', () => {
-  render(<SubagentTurnNote origin={{ kind: 'subagent', names: ['reviewer', 'planner'] }} />)
-  expect(screen.getByText('由子智能体结果触发')).toBeTruthy()
-  expect(screen.getByText('reviewer、planner')).toBeTruthy()
 })

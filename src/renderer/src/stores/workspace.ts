@@ -16,7 +16,7 @@ export type WorkspaceTab =
   | (TabBase & { kind: 'files' })
   | (TabBase & { kind: 'file'; source: FileTabSource; resourceKey: string; aliasKeys?: string[]; navigation: number; navigationMode?: 'current' })
   | (TabBase & { kind: 'diff'; sessionId: string; turnId: string; changeId: string; path: string; absolutePath: string; revision: number })
-  /** 子会话过程页（子会话座）：父会话 + 子会话 id；内容经 session.subagentMessages 回查 */
+  /** 子会话过程页（子会话座）：父会话 + 子会话 id；消息在子会话自己的会话桶里（过程直播，stores/chat/subagent-stream.ts），没有桶时经 session.subagentMessages 回查 */
   | (TabBase & { kind: 'subagent'; sessionId: string; subagentId: string })
   | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean })
   /** MCP Apps 面板标签（docs/模块/MCPApps.md）：instanceId 对应 Host 实例；fileSource 为 file-route 来源（lease 由面板自取） */

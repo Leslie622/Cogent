@@ -17,7 +17,6 @@ import {
 } from '../../protocol'
 import { isAgentLimit, isAgentLimitKey } from '../runtime/subagents/registry'
 import { isAgentThoughtLevel } from '../runtime/subagents/model-overrides'
-import { SEND_MESSAGE_MAX_CHARS } from '../runtime/subagents/tools'
 import type { RuntimeRpcContext } from './context'
 
 export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry' | 'sessions'>) {
@@ -61,6 +60,15 @@ export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry'
     return { ok: true as const }
   }
 
+  /** save 的存放位置：scope 缺省 = 用户目录；project 须带 cwd（形状在这里收窄，「project 需要 cwd」由注册表给出） */
+  function saveScope(params: unknown, method: string): { scope: 'user' | 'project'; cwd: string | undefined } {
+    const p = params as Partial<{ scope: unknown }>
+    if (p.scope !== undefined && p.scope !== 'user' && p.scope !== 'project') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 scope 必须是 user / project`)
+    }
+    return { scope: p.scope ?? 'user', cwd: optionalCwd(params, method) }
+  }
+
   /** agents.save：这里只收窄形状；名字规则、描述与正文的语义校验在注册表（同一份规则也管着手放的文件） */
   function handleAgentsSave(params: unknown): { ok: true; path: string } {
     const p = params as Partial<AgentSaveParams>
@@ -95,10 +103,13 @@ export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry'
     if (maxTurns !== undefined && maxTurns !== null && (typeof maxTurns !== 'number' || !Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > AGENT_MAX_TURNS_CAP)) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `agents.save 的 maxTurns 必须是 1–${AGENT_MAX_TURNS_CAP} 的整数`)
     }
+    const { scope, cwd } = saveScope(params, 'agents.save')
     const path = agentRegistry.save({
       name: definitionName(params, 'agents.save'),
       description: p.description,
       body: p.body,
+      scope,
+      cwd,
       tools: stringList(p.tools, 'tools'),
       toolsMode: p.toolsMode,
       disallowedTools: stringList(p.disallowedTools, 'disallowedTools'),
@@ -113,18 +124,18 @@ export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry'
   }
 
   function handleAgentsDelete(params: unknown): { ok: true } {
-    agentRegistry.delete(definitionName(params, 'agents.delete'))
+    agentRegistry.delete(definitionName(params, 'agents.delete'), optionalCwd(params, 'agents.delete'))
     return { ok: true as const }
   }
 
-  /** agents.read：用户目录里的定义原文（编辑弹窗）；不可写来源由注册表以 InvalidParams 拒绝 */
+  /** agents.read：自有目录里的定义原文（设置页编辑器）；带 cwd = 在该项目的合并视图里找。不可写来源由注册表以 InvalidParams 拒绝 */
   function handleAgentsRead(params: unknown): AgentReadResult {
-    return agentRegistry.read(definitionName(params, 'agents.read'))
+    return agentRegistry.read(definitionName(params, 'agents.read'), optionalCwd(params, 'agents.read'))
   }
 
-  /** agents.revealTarget（仅壳内）：核验用户定义目录的真实路径供主进程 shell.openPath */
-  function handleAgentsRevealTarget(): { dir: string } {
-    return { dir: agentRegistry.revealUserDir() }
+  /** agents.revealTarget（仅壳内）：核验定义目录的真实路径供主进程 shell.openPath；带 cwd = 该项目的 .cogent/agents */
+  function handleAgentsRevealTarget(params: unknown): { dir: string } {
+    return { dir: agentRegistry.revealDir(optionalCwd(params, 'agents.revealTarget')) }
   }
 
   function handleAgentsConfigGet(): AgentConfig {
@@ -195,18 +206,6 @@ export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry'
     return { ok: true as const }
   }
 
-  function handleSessionSubagentSend(params: unknown): { ok: true; messageId: string } {
-    const target = subagentTarget(params, 'session.subagentSend')
-    const message = (params as Partial<{ message: unknown }>).message
-    if (typeof message !== 'string' || message.trim() === '') {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.subagentSend 需要 message: 非空 string')
-    }
-    if (message.length > SEND_MESSAGE_MAX_CHARS) {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, `消息不能超过 ${SEND_MESSAGE_MAX_CHARS} 字符`)
-    }
-    return { ok: true as const, messageId: sessions.subagentSend(target.sessionId, target.subagentId, message) }
-  }
-
   return {
     handlers: new Map<string, (params: unknown) => unknown>([
       ['agents.list', handleAgentsList],
@@ -220,8 +219,7 @@ export function createAgentsRpc(context: Pick<RuntimeRpcContext, 'agentRegistry'
       ['agents.config.set', handleAgentsConfigSet],
       ['session.subagents', handleSessionSubagents],
       ['session.subagentMessages', handleSessionSubagentMessages],
-      ['session.subagentInterrupt', handleSessionSubagentInterrupt],
-      ['session.subagentSend', handleSessionSubagentSend]
+      ['session.subagentInterrupt', handleSessionSubagentInterrupt]
     ])
   }
 }

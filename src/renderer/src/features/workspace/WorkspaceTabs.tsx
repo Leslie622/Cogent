@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DndContext, PointerSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Bot, ChevronsDown, Expand, File, FileDiff, Folder, Globe, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { ChevronsDown, Expand, File, FileDiff, Folder, Globe, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, X } from 'lucide-react'
 import { Tabs, TabsItem, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -17,13 +17,23 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
+import { SubagentFace } from '@/components/agent/subagent-face'
+import { useChatStore } from '@/stores/chat'
+import { subagentFaceState } from '@/lib/subagents'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { closeWorkspaceTab, closeWorkspaceTabs } from '../../lib/workspace-runtime'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 
+/** 子会话标签的图标是它的脸谱：状态与身份色跟随目录里的那条记录（整棵树的快照都在根会话的桶里） */
+function SubagentTabFace({ tab }: { tab: Extract<WorkspaceTab, { kind: 'subagent' }> }) {
+  const subagent = useChatStore((state) => state.bySession[tab.sessionId]?.subagents.find((entry) => entry.id === tab.subagentId))
+  return <SubagentFace state={subagent === undefined ? 'completed' : subagentFaceState(subagent)} color={subagent?.color} name={subagent?.type ?? tab.title} className="size-4" />
+}
+
 function TabIcon({ tab }: { tab: WorkspaceTab }) {
-  const Icon = tab.kind === 'browser' ? Globe : tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : tab.kind === 'subagent' ? Bot : File
+  if (tab.kind === 'subagent') return <SubagentTabFace tab={tab} />
+  const Icon = tab.kind === 'browser' ? Globe : tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File
   return tab.kind === 'browser' && tab.loading ? <LoaderCircle className="size-4 animate-spin" /> : tab.kind === 'browser' && tab.favicon != null && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd.microsoft.icon);base64,/.test(tab.favicon) ? <img src={tab.favicon} alt="" className="size-4" /> : <Icon className="size-4" />
 }
 

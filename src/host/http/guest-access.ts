@@ -26,9 +26,10 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'tool.progress': 'session',
   'approval.request': 'session',
   'todos.updated': 'session',
-  // 子会话快照与实时镜像：归属随父会话（与 session.subagents 方法的只读档一致）
+  // 子会话快照、实时镜像与过程直播：归属随父会话（与 session.subagents 方法的只读档一致）
   'subagents.updated': 'session',
   'subagents.activity': 'session',
+  'subagents.stream': 'session',
   'question.asked': 'session',
   'plan.requested': 'session',
   'session.summaryChanged': 'summary',

@@ -9,6 +9,7 @@ import {
   allocateAgentName,
   canDelegate,
   changeTurnId,
+  childOfChangeTurn,
   FORCED_DISALLOWED_TOOLS,
   matchesToolPattern,
   resolveAgentType,
@@ -270,9 +271,20 @@ describe('判定语与映射', () => {
     expect(canDelegate(2, 3)).toBe(true)
   })
 
-  it('每次激活一个独立的改动回合，id 带激活序号', () => {
-    expect(changeTurnId('child-1', 2)).toBe('sub:child-1:2')
+  it('每次激活一个独立的改动回合，id 带激活序号，且是受管存储认的安全 id', () => {
+    expect(changeTurnId('child-1', 2)).toBe('sub-child-1-2')
     expect(changeTurnId('child-1', 3)).not.toBe(changeTurnId('child-1', 2))
+    // 改动清单与产物落盘拿它当目录名（changes / outputs 的 storage 与 RPC 都按这个字符集校验）
+    expect(changeTurnId('d733e8c2-9f48-457b-845e-2998d353716a', 12)).toMatch(/^[a-zA-Z0-9_-]{1,160}$/)
+  })
+
+  it('改动回合 id 还原出子会话 id（文件服务按改动回合定位子转录）；主会话自己的回合不是改动回合', () => {
+    expect(childOfChangeTurn(changeTurnId('child-1', 2))).toBe('child-1')
+    // 子会话 id 里的连字符（uuid）完整保留：只有结尾的「-序号」被剥掉
+    expect(childOfChangeTurn(changeTurnId('a-b-c', 7))).toBe('a-b-c')
+    for (const turnId of ['', 'sub-', 'sub--1', 'sub-child-1-x', 'msg-123', 'prefix-sub-child-1-1', 'sub:child-1:1']) {
+      expect(childOfChangeTurn(turnId), turnId).toBeUndefined()
+    }
   })
 
   it.each<[SubagentStopReason, SubagentStatus]>([

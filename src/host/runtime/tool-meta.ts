@@ -149,6 +149,20 @@ export function toolMeta(name: string): { kind: ToolKind; summarize: (args: unkn
   return TOOL_METAS[name]
 }
 
+/** 判定呈现种类时要读的 MCP 工具注解（与 mcpRuntime.getToolMeta 的返回形状相容） */
+export interface ToolAnnotationKind {
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+}
+
+/**
+ * 执行事件的工具种类，主会话的事件转译与子会话的过程直播共用：给了 MCP 元信息就看它的注解
+ * （readOnlyHint 且非 destructive 才算 read），否则查静态表，未知名字按只读兜底。
+ */
+export function toolKindOf(name: string, mcp: ToolAnnotationKind | undefined): ToolKind {
+  if (mcp === undefined) return toolMeta(name)?.kind ?? 'read'
+  return mcp.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true ? 'read' : 'exec'
+}
+
 /**
  * 重建会话工具集的模型侧声明（name/description/parameters）—— 供上下文明细
  * 的 toolDefs 段估算：pi 的工具 schema 不进会话树，估算时按同一构造

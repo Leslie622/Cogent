@@ -14,8 +14,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import type { ChatMessage, SubagentOrigin, SubagentState, SubagentUsageSummary } from '../../../protocol'
-import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import type { ChatMessage, SubagentOrigin, SubagentState, SubagentStreamEvent, SubagentUsageSummary } from '../../../protocol'
 import { AGENT_MAX_TURNS_CAP, AGENT_ROOT_NAME, SKILL_TYPE_PREFIX } from '../../../protocol'
 import { addSubagentUsage, addSubagentUsageSummary } from '../message-projection'
 import {
@@ -23,7 +22,6 @@ import {
   backgroundLaunchReceipt,
   formatAgentList,
   formatAgentMessage,
-  formatUserDirectMessage,
   lostNoticeText,
   messageReceipt,
   skillForkPrompt,
@@ -106,6 +104,10 @@ interface ActiveActivation {
   failedSteers: string[]
   /** 装配期间收到中止：运行就绪后立刻执行 */
   stopAfterStart: boolean
+  /** 过程直播已开始（run.started 已发）：落定时才发终态；排队中被停、装配前就失败的激活没有直播 */
+  streamOpen: boolean
+  /** 本次激活里已进转录的输入条数：直播里用户气泡的 messageId 序号 */
+  inputs: number
   settled: boolean
   /** 自上次 turnStart 以来收到的输入条数：wait_agent 的立即返回条件 */
   pendingInputs: number
@@ -279,6 +281,12 @@ export class SubagentService implements DelegationToolContext {
     return record === undefined ? undefined : this.context.ports.readChildMessages(parentSessionId, childId, record.stored.transcriptCwd)
   }
 
+  /** 子会话转录的目录锚点（文件服务按改动回合取来源时据此定位子转录）；子会话不属于该父会话返回 undefined */
+  transcriptCwd(parentSessionId: string, childId: string): string | undefined {
+    const record = this.recordById(parentSessionId, childId)
+    return record === undefined ? undefined : record.stored.transcriptCwd
+  }
+
   /** 用户中止子会话的当前激活（过程页与会话状态浮窗的停止钮）：false = 此刻没有在跑的激活，undefined = 子会话不属于该父会话 */
   interruptFromUser(parentSessionId: string, childId: string): boolean | undefined {
     const record = this.recordById(parentSessionId, childId)
@@ -286,19 +294,6 @@ export class SubagentService implements DelegationToolContext {
     if (record.activation === undefined) return false
     record.activation.ledger.requestStop('cancelled')
     return true
-  }
-
-  /** 用户直接给子会话发消息（过程页）：在跑则下一步送达，空闲或冷态则开始新的一轮。返回消息 id；undefined = 子会话不属于该父会话 */
-  sendFromUser(parentSessionId: string, childId: string, message: string): string | undefined {
-    const record = this.recordById(parentSessionId, childId)
-    if (record === undefined) return undefined
-    if (record.stored.skill !== undefined && record.activation === undefined) {
-      throw new ProtocolError(RpcErrorCode.InvalidRequest, '这是一次性的技能执行，已经结束，不能再续聊')
-    }
-    const admission = this.assertAdmission(record.dir)
-    if (admission !== undefined) throw new ProtocolError(RpcErrorCode.InvalidRequest, admission)
-    this.deliverToChild(record.dir, record, formatUserDirectMessage(message), undefined, undefined)
-    return `msg-${randomUUID()}`
   }
 
   /** 父回合结束：挂起的条目再路由一次（父会话已空闲即起合成回合）。退出中不路由——合成回合没有接收方 */
@@ -699,6 +694,8 @@ export class SubagentService implements DelegationToolContext {
       preStart: [],
       failedSteers: [],
       stopAfterStart: false,
+      streamOpen: false,
+      inputs: 0,
       settled: false,
       pendingInputs: inbox.length,
       stallTimer: undefined,
@@ -802,12 +799,22 @@ export class SubagentService implements DelegationToolContext {
     }
   }
 
-  /** bridge 折叠好的子会话事件：喂账本、维护输入计数与停滞提醒、转发实时镜像 */
+  /** bridge 折叠好的子会话事件：喂账本、维护输入计数与停滞提醒、转发实时镜像与过程直播 */
   private onChildEvent(dir: ParentDirectory, record: ChildRecord, event: ChildEvent): void {
     const activation = record.activation
     if (activation === undefined || activation.settled) return
     activation.ledger.handle(event)
     if (event.type === 'settled') return
+    if (event.type === 'runStart') {
+      // 过程直播从这里开始：先给此前历史的快照，此后的直播项接在它后面。此刻新激活的首条消息还没进转录，
+      // 快照恰好只含历史；读不出转录就不带 messages，宿主保留手里的内容
+      activation.streamOpen = true
+      const messages = this.snapshot(record)
+      this.emitStream(record, { method: 'run.started', params: { runId: activation.changeTurn.turnId, ...(messages !== undefined && { messages }) } })
+      return
+    }
+    const stream = this.streamEvent(activation, event)
+    if (stream !== undefined) this.emitStream(record, stream)
     if (event.type === 'turnStart') {
       // turn_start = 上一步的 steering 已被消费
       activation.pendingInputs = 0
@@ -857,6 +864,12 @@ export class SubagentService implements DelegationToolContext {
     stored.status = statusForStopReason(outcome.stopReason)
     stored.stopReason = outcome.stopReason
     stored.endedAt = this.now()
+    // 过程直播收尾：以权威转录整段替换此前的直播项（pi 实例已释放，转录在此刻定稿）。
+    // 排队中被停、装配前就失败的激活没有直播（streamOpen 为假），不发终态
+    if (activation.streamOpen) {
+      activation.streamOpen = false
+      this.emitStream(record, this.streamOutcome(activation, outcome, this.snapshot(record)))
+    }
     // 没进转录的消息回收入件箱：首条消息没被接受（鉴权失败等），或已接收却没来得及在本次运行里消费
     const leftover = [...(done?.delivered === true ? [] : [activation.prompt]), ...(done?.undelivered ?? []), ...activation.failedSteers, ...activation.preStart]
     if (leftover.length > 0) stored.inbox = [...(stored.inbox ?? []), ...leftover]
@@ -1061,6 +1074,82 @@ export class SubagentService implements DelegationToolContext {
       origin: { parentSessionId: record.dir.parentSessionId, parentCallId: record.stored.parentCallId },
       activity: activation.ledger.activity
     })
+  }
+
+  // ———— 过程直播（subagents.stream：过程页逐字直播）————
+
+  /** ChildEvent → 直播事件。账本专用的信号（轮次起止、审批与提问的挂起起止）没有直播对应，返回 undefined */
+  private streamEvent(activation: ActiveActivation, event: ChildEvent): SubagentStreamEvent | undefined {
+    const runId = activation.changeTurn.turnId
+    switch (event.type) {
+      case 'inputDelivered':
+        activation.inputs++
+        return { method: 'input.delivered', params: { messageId: `${runId}:${activation.inputs}`, text: event.text, timestamp: event.timestamp } }
+      case 'textDelta':
+        return { method: 'message.delta', params: { messageId: runId, delta: event.delta, kind: 'text' } }
+      case 'thinkingDelta':
+        return { method: 'message.delta', params: { messageId: runId, delta: event.delta, kind: 'thinking' } }
+      case 'toolStart':
+        return { method: 'tool.started', params: { callId: event.callId, name: event.name, kind: event.kind, summary: event.summary } }
+      case 'toolProgress':
+        // 工具还没有可显示的输出（空快照）不发
+        return event.text === '' ? undefined : { method: 'tool.progress', params: { callId: event.callId, text: event.text } }
+      case 'toolEnd':
+        return {
+          method: 'tool.completed',
+          params: {
+            callId: event.callId,
+            isError: event.isError,
+            summary: event.summary,
+            ...(event.diff !== undefined && { diff: event.diff }),
+            ...(event.fileRefs.length > 0 && { fileRefs: event.fileRefs }),
+            ...(event.mcpResult !== undefined && { mcpResult: event.mcpResult }),
+            ...(event.subagent !== undefined && { subagent: event.subagent })
+          }
+        }
+      case 'runStart':
+      case 'turnStart':
+      case 'turnEnd':
+      case 'interactionStart':
+      case 'interactionEnd':
+      case 'settled':
+        return undefined
+    }
+  }
+
+  /** 激活落定时的直播终态：完成是 run.completed，其余都是 run.failed——出错带原因，被停下带说明 */
+  private streamOutcome(activation: ActiveActivation, outcome: ActivationOutcome, messages: ChatMessage[] | undefined): SubagentStreamEvent {
+    const runId = activation.changeTurn.turnId
+    const snapshot = messages === undefined ? {} : { messages }
+    if (outcome.stopReason === 'error') {
+      return { method: 'run.failed', params: { runId, reason: 'error', message: outcome.error ?? '子会话运行失败', ...snapshot } }
+    }
+    if (outcome.stopReason === 'completed') return { method: 'run.completed', params: { runId, ...snapshot } }
+    const note =
+      outcome.stopReason === 'max_turns' ? `已达轮数上限（${activation.maxTurns} 轮），运行被中止`
+        : outcome.stopReason === 'inactivity' ? '长时间没有活动，运行被中止'
+          : outcome.stopReason === 'host_restart' ? '宿主退出，运行被中断'
+            : '已停止'
+    return { method: 'run.failed', params: { runId, reason: 'aborted', message: note, ...snapshot } }
+  }
+
+  /**
+   * 子转录的呈现快照（直播用）。读不出来不拦运行：返回 undefined，直播里不带 messages，
+   * 宿主保留手里的内容；回查路径（session.subagentMessages）仍会如实报错
+   */
+  private snapshot(record: ChildRecord): ChatMessage[] | undefined {
+    try {
+      return this.context.ports.readChildMessages(record.dir.parentSessionId, record.stored.id, record.stored.transcriptCwd)
+    } catch (error) {
+      process.stderr.write(`[host] 子会话转录快照读取失败（${record.stored.name}）: ${messageOf(error)}\n`)
+      return undefined
+    }
+  }
+
+  /** 父会话已删或 Host 退出中：没有接收方，不再发直播事件 */
+  private emitStream(record: ChildRecord, event: SubagentStreamEvent): void {
+    if (record.dir.closed || this.shuttingDown) return
+    this.context.ports.notifyStream({ sessionId: record.dir.parentSessionId, subagentId: record.stored.id, event })
   }
 
   // ———— 内部 ————

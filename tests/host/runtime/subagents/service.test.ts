@@ -1,13 +1,13 @@
 /**
  * 子会话座的服务总控（docs/计划/子会话座实现.md §3.1、§3.8–§3.10）：准入与命名、激活与结算、
- * 收件箱与冷恢复、给在跑/空闲子会话投递、中止与寻址、归档/删除级联、重启对账与代送。
+ * 收件箱与冷恢复、给在跑/空闲子会话投递、中止与寻址、归档/删除级联、重启对账与代送、过程直播。
  * 装配与运行用假端口（startChild 交回可控的 ChildRun）；碰 pi 的真实装配在 child-bridge 测试里。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ChatMessage, SubagentOrigin, SubagentTurnOrigin, SubagentUsageSummary } from '../../../../src/protocol'
+import type { AgentEvents, ChatMessage, SubagentOrigin, SubagentTurnOrigin, SubagentUsageSummary } from '../../../../src/protocol'
 import type { ChildEvent, ChildRunSpec, DelegationCaller, SubagentServicePorts } from '../../../../src/host/runtime/subagents/types'
 import type { StoredSubagent } from '../../../../src/host/runtime/subagents/persistence'
 import { AgentRegistry } from '../../../../src/host/runtime/subagents/registry'
@@ -22,12 +22,12 @@ afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: tr
 const usage = (total: number): { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; totalCost: number; totalCostFromProvider: boolean } =>
   ({ input: total - 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: total, totalCost: 0.001, totalCostFromProvider: true })
 
-/** 可驱动的子运行：emit 喂事件，finish 落定 done（服务据此结算） */
+/** 可驱动的子运行：emit 逐条喂事件，finish 落定 done（服务据此结算） */
 interface FakeRun {
   spec: ChildRunSpec
   steers: string[]
   aborted: boolean
-  emit: (event: ChildEvent) => void
+  emit: (...events: ChildEvent[]) => void
   finish: (done?: { delivered: boolean; undelivered: string[] }) => void
 }
 
@@ -40,7 +40,9 @@ function setup(options: { failStartTimes?: number } = {}) {
     parent: 'active' as 'active' | 'archived' | 'missing',
     busy: false,
     run: undefined as object | undefined,
-    startFailures: options.failStartTimes ?? 0
+    startFailures: options.failStartTimes ?? 0,
+    /** 子转录的呈现投影（直播起止的快照读它）；Error = 读不出来 */
+    transcript: [] as ChatMessage[] | Error
   }
   const log = {
     delivered: [] as Array<{ text: string; origin: SubagentTurnOrigin; usage: SubagentUsageSummary | undefined }>,
@@ -49,12 +51,14 @@ function setup(options: { failStartTimes?: number } = {}) {
     settled: [] as Array<{ origin: SubagentOrigin; status: string; turns: number }>,
     updates: [] as unknown[],
     activity: [] as unknown[],
+    stream: [] as AgentEvents['subagents.stream'][],
     changes: [] as Array<{ turnId: string; phase: 'begin' | 'finalize' }>
   }
   const runs: FakeRun[] = []
   const ports: SubagentServicePorts = {
     notify: (_method, params) => { log.updates.push(params) },
     notifyActivity: (params) => { log.activity.push(params) },
+    notifyStream: (params) => { log.stream.push(params) },
     parentState: () => state.parent,
     parentBusy: () => state.busy,
     parentRun: () => state.run,
@@ -73,7 +77,7 @@ function setup(options: { failStartTimes?: number } = {}) {
         spec,
         steers: [],
         aborted: false,
-        emit: sink,
+        emit: (...events) => { for (const event of events) sink(event) },
         finish: (settled = { delivered: true, undelivered: [] }) => resolveDone({ aborted: run.aborted, ...settled })
       }
       runs.push(run)
@@ -91,7 +95,10 @@ function setup(options: { failStartTimes?: number } = {}) {
       finalize: (_id, turnId) => { log.changes.push({ turnId, phase: 'finalize' }); return Promise.resolve() }
     },
     workspaceOf: () => ({ cwd: root, roots: [root] }),
-    readChildMessages: (): ChatMessage[] => [],
+    readChildMessages: () => {
+      if (state.transcript instanceof Error) throw state.transcript
+      return state.transcript
+    },
     noteStarted: (_sessionId, origin, info) => { log.started.push({ origin, background: info.background }) },
     noteSettled: (_sessionId, origin, info) => { log.settled.push({ origin, status: info.status, turns: info.turns }) }
   }
@@ -413,11 +420,10 @@ describe('技能 fork（技能座 context: fork）', () => {
     expect(harness.log.noted[0]).toMatchObject({ calls: 1, totalTokens: 10 })
     expect(harness.log.delivered).toHaveLength(0)
 
-    // 结束后不能续聊：模型发消息被拒，用户直发报错，list_agents 不再列出它
+    // 结束后不能续聊：模型发消息被拒，list_agents 不再列出它
     const resumed = harness.service.send(harness.rootCaller(), { to: 'skill-1', message: '再来一次' }, 'call-10')
     expect(resumed.isError).toBe(true)
     expect(resumed.text).toContain('一次性的技能执行')
-    expect(() => harness.service.sendFromUser(PARENT, run.spec.childId, '再来一次')).toThrow('一次性的技能执行')
     expect(harness.runs).toHaveLength(1)
     expect(harness.service.list(harness.rootCaller()).text).not.toContain('skill-1')
   })
@@ -483,5 +489,210 @@ describe('技能 fork（技能座 context: fork）', () => {
     expect(stored).toMatchObject({ status: 'interrupted', stopReason: 'host_restart', skill: 'review' })
     expect(stored?.lostNoticePending).toBeUndefined()
     expect(harness.service.takeHostPrefix(PARENT)).toEqual([])
+  })
+})
+
+// ———— 过程直播（subagents.stream）————
+
+describe('过程直播', () => {
+  const message = (id: string, role: 'user' | 'assistant', content: string): ChatMessage => ({ id, role, content, timestamp: 1 })
+  const toolStart = (callId: string, name = 'read', summary = 'a.ts'): Extract<ChildEvent, { type: 'toolStart' }> => ({ type: 'toolStart', callId, name, summary, kind: 'read' })
+  const toolEnd = (callId: string, name = 'read', isError = false): Extract<ChildEvent, { type: 'toolEnd' }> => ({
+    type: 'toolEnd', callId, name, isError, summary: '读到 12 行', diff: undefined, fileRefs: [], mcpResult: undefined, subagent: undefined
+  })
+  /** 某个子会话收到的直播事件（去掉信封） */
+  const eventsOf = (harness: Harness, subagentId: string) => harness.log.stream.filter((item) => item.subagentId === subagentId).map((item) => item.event)
+
+  it('一次运行的事件顺序：run.started 带历史快照 → 输入气泡 → 思考与正文增量 → 工具起止 → run.completed 带权威转录', async () => {
+    const harness = setup()
+    const history = [message('u1', 'user', '上一轮的任务'), message('a1', 'assistant', '上一轮的报告')]
+    const full = [...history, message('u2', 'user', '审查 src/a.ts'), message('a2', 'assistant', '结论')]
+    harness.state.transcript = history
+    const { run } = await launchBackground(harness)
+    const childId = run.spec.childId
+    const runId = run.spec.changeTurn.turnId
+    // 排队、装配到句柄交出都没有直播：run.started 一定是第一条
+    expect(harness.log.stream).toEqual([])
+
+    run.emit({ type: 'runStart' })
+    expect(harness.log.stream).toEqual([{ sessionId: PARENT, subagentId: childId, event: { method: 'run.started', params: { runId, messages: history } } }])
+
+    // 与 pi 的实际顺序一致：先开轮，首条任务才进转录
+    run.emit({ type: 'turnStart' }, { type: 'inputDelivered', text: '审查 src/a.ts', timestamp: 7 })
+    run.emit({ type: 'thinkingDelta', delta: '先看' })
+    run.emit({ type: 'textDelta', delta: '结论' })
+    run.emit(toolStart('c1'))
+    // 工具还没有可显示的输出：不发 progress
+    run.emit({ type: 'toolProgress', callId: 'c1', text: '' })
+    run.emit({ type: 'toolProgress', callId: 'c1', text: 'a.ts:1' })
+    run.emit(toolEnd('c1'))
+    // 账本专用的事件（轮次起止、审批与提问的挂起起止）没有直播对应
+    run.emit({ type: 'turnEnd', text: '结论', toolCalls: 1, stopReason: 'toolUse', usage: usage(5) })
+    run.emit({ type: 'interactionStart', kind: 'approval' }, { type: 'interactionEnd' })
+    expect(eventsOf(harness, childId).slice(1)).toEqual([
+      { method: 'input.delivered', params: { messageId: `${runId}:1`, text: '审查 src/a.ts', timestamp: 7 } },
+      { method: 'message.delta', params: { messageId: runId, delta: '先看', kind: 'thinking' } },
+      { method: 'message.delta', params: { messageId: runId, delta: '结论', kind: 'text' } },
+      { method: 'tool.started', params: { callId: 'c1', name: 'read', kind: 'read', summary: 'a.ts' } },
+      { method: 'tool.progress', params: { callId: 'c1', text: 'a.ts:1' } },
+      { method: 'tool.completed', params: { callId: 'c1', isError: false, summary: '读到 12 行' } }
+    ])
+
+    // 落定时转录已定稿：权威全量随终态下发，替换此前的直播项
+    harness.state.transcript = full
+    run.emit({ type: 'settled', aborted: false })
+    run.finish()
+    await vi.waitFor(() => expect(harness.log.settled).toHaveLength(1))
+    expect(eventsOf(harness, childId)).toHaveLength(8)
+    expect(eventsOf(harness, childId).at(-1)).toEqual({ method: 'run.completed', params: { runId, messages: full } })
+  })
+
+  it('工具结束带全组呈现字段：结果摘要、diff、文件引用、MCP 富内容与嵌套子会话的绑定', async () => {
+    const harness = setup()
+    const { run } = await launchBackground(harness)
+    run.emit({ type: 'runStart' })
+    run.emit({
+      type: 'toolEnd', callId: 'edit-1', name: 'edit', isError: false, summary: '已更新 a.ts', diff: '@@ -1 +1 @@\n-old\n+new',
+      fileRefs: [{ path: join(harness.root, 'a.ts') }], mcpResult: { images: [{ data: 'AA==', mimeType: 'image/png' }] },
+      subagent: { childSessionId: 'grandchild-1', name: 'agent-2', type: 'general' }
+    })
+    expect(eventsOf(harness, run.spec.childId).at(-1)).toEqual({
+      method: 'tool.completed',
+      params: {
+        callId: 'edit-1', isError: false, summary: '已更新 a.ts', diff: '@@ -1 +1 @@\n-old\n+new',
+        fileRefs: [{ path: join(harness.root, 'a.ts') }], mcpResult: { images: [{ data: 'AA==', mimeType: 'image/png' }] },
+        subagent: { childSessionId: 'grandchild-1', name: 'agent-2', type: 'general' }
+      }
+    })
+    // 出错的工具：只有错误标记与摘要，空字段不带
+    run.emit({ ...toolEnd('bash-1', 'bash', true), summary: '命令以状态码 1 结束' })
+    expect(eventsOf(harness, run.spec.childId).at(-1)).toEqual({ method: 'tool.completed', params: { callId: 'bash-1', isError: true, summary: '命令以状态码 1 结束' } })
+  })
+
+  it('运行中投递的消息进了转录也是一条输入气泡：序号在本次激活内递增', async () => {
+    const harness = setup()
+    const { name, run } = await launchBackground(harness)
+    const runId = run.spec.changeTurn.turnId
+    run.emit({ type: 'runStart' }, { type: 'inputDelivered', text: '审查 src/a.ts', timestamp: 1 })
+    harness.service.send(harness.rootCaller(), { to: name!, message: '补一句' }, 'call-2')
+    // pi 在下一步模型请求前送达（bridge 折成 inputDelivered）
+    const steered = '[来自智能体 main 的消息]\n补一句'
+    run.emit({ type: 'inputDelivered', text: steered, timestamp: 2 })
+    expect(eventsOf(harness, run.spec.childId).slice(1)).toEqual([
+      { method: 'input.delivered', params: { messageId: `${runId}:1`, text: '审查 src/a.ts', timestamp: 1 } },
+      { method: 'input.delivered', params: { messageId: `${runId}:2`, text: steered, timestamp: 2 } }
+    ])
+  })
+
+  it('终态按结束原因分：出错是 run.failed(error)，用户停止、达轮数上限是 run.failed(aborted) 带说明；都带权威转录', async () => {
+    const harness = setup()
+    const transcript = [message('u1', 'user', '任务'), message('a1', 'assistant', '做了一半')]
+    harness.state.transcript = transcript
+
+    const failed = (await launchBackground(harness, { name: 'failed-one' })).run
+    failed.emit({ type: 'runStart' }, { type: 'settled', aborted: false, error: '401 unauthorized' })
+    failed.finish({ delivered: false, undelivered: [] })
+    await vi.waitFor(() => expect(harness.service.states(PARENT)[0].status).toBe('failed'))
+    expect(eventsOf(harness, failed.spec.childId).at(-1)).toEqual({
+      method: 'run.failed',
+      params: { runId: failed.spec.changeTurn.turnId, reason: 'error', message: '401 unauthorized', messages: transcript }
+    })
+
+    const stopped = (await launchBackground(harness, { name: 'stopped-one' })).run
+    stopped.emit({ type: 'runStart' })
+    expect(harness.service.interruptFromUser(PARENT, stopped.spec.childId)).toBe(true)
+    await vi.waitFor(() => expect(stopped.aborted).toBe(true))
+    stopped.emit({ type: 'turnEnd', text: '', toolCalls: 0, stopReason: 'aborted', usage: undefined }, { type: 'settled', aborted: true })
+    stopped.finish()
+    await vi.waitFor(() => expect(eventsOf(harness, stopped.spec.childId).at(-1)?.method).toBe('run.failed'))
+    expect(eventsOf(harness, stopped.spec.childId).at(-1)).toEqual({
+      method: 'run.failed',
+      params: { runId: stopped.spec.changeTurn.turnId, reason: 'aborted', message: '已停止', messages: transcript }
+    })
+
+    // 达轮数上限：账本在 turnEnd 上中止
+    harness.registry.updateConfig({ limits: { maxTurns: 1 } })
+    const limited = (await launchBackground(harness, { name: 'limited-one' })).run
+    limited.emit({ type: 'runStart' }, { type: 'turnStart' }, { type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'toolUse', usage: usage(3) })
+    await vi.waitFor(() => expect(limited.aborted).toBe(true))
+    limited.emit({ type: 'settled', aborted: true })
+    limited.finish()
+    await vi.waitFor(() => expect(eventsOf(harness, limited.spec.childId).at(-1)?.method).toBe('run.failed'))
+    expect(eventsOf(harness, limited.spec.childId).at(-1)).toMatchObject({
+      method: 'run.failed',
+      params: { reason: 'aborted', message: '已达轮数上限（1 轮），运行被中止', messages: transcript }
+    })
+  })
+
+  it('没有直播的激活：装配前就失败、排队中被停都不发任何事件', async () => {
+    const harness = setup({ failStartTimes: 1 })
+    await harness.service.launch(harness.rootCaller(), { description: '审查改动', prompt: '第一份指示', name: 'reviewer' }, undefined, 'call-1')
+    await vi.waitFor(() => expect(harness.log.delivered).toHaveLength(1))
+    expect(harness.log.stream).toEqual([])
+
+    // 第二个排在执行闸门外，还没装配就被停下
+    harness.registry.updateConfig({ limits: { maxRunningPerSession: 1 } })
+    await launchBackground(harness, { name: 'worker-1' })
+    const launch = harness.service.launch(harness.rootCaller(), { description: '排队的那份', prompt: '等一等', name: 'worker-2' }, undefined, 'call-2')
+    const queued = harness.service.states(PARENT).find((state) => state.name === 'worker-2')!
+    expect(queued.status).toBe('queued')
+    expect(harness.service.interruptFromUser(PARENT, queued.id)).toBe(true)
+    await launch
+    await vi.waitFor(() => expect(harness.service.states(PARENT).find((state) => state.name === 'worker-2')?.status).toBe('interrupted'))
+    expect(eventsOf(harness, queued.id)).toEqual([])
+  })
+
+  it('转录读不出来不拦运行：run.started 与终态都不带 messages，直播事件照发', async () => {
+    const harness = setup()
+    harness.state.transcript = new Error('EACCES: permission denied')
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    try {
+      const { run } = await launchBackground(harness)
+      const runId = run.spec.changeTurn.turnId
+      run.emit({ type: 'runStart' }, { type: 'textDelta', delta: '写' }, { type: 'settled', aborted: false })
+      run.finish()
+      await vi.waitFor(() => expect(harness.log.settled).toHaveLength(1))
+      expect(eventsOf(harness, run.spec.childId)).toEqual([
+        { method: 'run.started', params: { runId } },
+        { method: 'message.delta', params: { messageId: runId, delta: '写', kind: 'text' } },
+        { method: 'run.completed', params: { runId } }
+      ])
+      expect(harness.service.states(PARENT)[0].status).toBe('completed')
+    } finally {
+      stderr.mockRestore()
+    }
+  })
+
+  it('父会话被彻底删除后不再有直播：没有接收方，终态也不发', async () => {
+    const harness = setup()
+    const { run } = await launchBackground(harness)
+    run.emit({ type: 'runStart' })
+    expect(eventsOf(harness, run.spec.childId)).toHaveLength(1)
+    harness.service.onParentDeleted(PARENT)
+    await vi.waitFor(() => expect(run.aborted).toBe(true))
+    run.emit({ type: 'textDelta', delta: '晚到' }, { type: 'settled', aborted: true })
+    run.finish()
+    await vi.waitFor(() => expect(harness.log.settled).toHaveLength(1))
+    expect(eventsOf(harness, run.spec.childId)).toHaveLength(1)
+  })
+
+  it('再次激活是另一条直播：新的 runId，输入序号从 1 起算', async () => {
+    const harness = setup()
+    const { run } = await launchBackground(harness)
+    run.emit({ type: 'runStart' }, { type: 'inputDelivered', text: '第一轮任务', timestamp: 1 }, { type: 'settled', aborted: false })
+    run.finish()
+    await vi.waitFor(() => expect(harness.log.settled).toHaveLength(1))
+    const firstId = run.spec.changeTurn.turnId
+
+    const resumed = harness.service.send(harness.rootCaller(), { to: 'reviewer', message: '再来' }, 'call-2')
+    expect(resumed.text).toContain('已为此开始新的一轮')
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    const second = harness.runs[1]
+    second.emit({ type: 'runStart' }, { type: 'inputDelivered', text: '[来自智能体 main 的消息]\n再来', timestamp: 2 })
+    const events = eventsOf(harness, second.spec.childId)
+    expect(events.at(-2)).toMatchObject({ method: 'run.started' })
+    expect((events.at(-2) as { params: { runId: string } }).params.runId).not.toBe(firstId)
+    expect(events.at(-1)).toMatchObject({ method: 'input.delivered' })
+    expect((events.at(-1) as { params: { messageId: string } }).params.messageId).toMatch(/:1$/)
   })
 })

@@ -10,19 +10,26 @@ import { onEngineEvent } from '@/lib/engine-events'
  */
 import { rememberDuringHistory, setHistoryReplay } from './hydration'
 import type { EngineEvent } from '@/env.d'
-import { bindCallRows, replaceRunTerminal } from './flatten'
+import { appendToolStart, bindCallRows, completeTool, progressTool, replaceRunTerminal } from './flatten'
+import { consumeSubagentStream, releaseChildBuckets } from './subagent-stream'
 import { emptyBucket, invalidateHistories, messageDeltas, patchBucket, recordTurnOutcome, useChatStore } from './store'
 import { notifyEvent } from '@/lib/notify'
 import { useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
 import { invalidateProjectNavigators } from '@/lib/files/navigator-owner'
 import type { ChatMessage } from '@/env.d'
-import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime, ToolItem } from './types'
+import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime } from './types'
 
 export function bindEngineEvents(): () => void {
   const consume = (event: EngineEvent, replaying = false): void => {
     if (event.method === 'message.delta') {
       messageDeltas.enqueue(event.params)
+      return
+    }
+    // 子会话过程直播走它自己的转译：信封的 sessionId 是父会话，在途增量在子会话桶上，由它自己排空。
+    // 历史重放不再过一遍——父会话的水合快照不碰子会话桶，直播事件在暂存期已经实时落桶，重放会把增量与气泡记两遍
+    if (event.method === 'subagents.stream') {
+      if (!replaying) consumeSubagentStream(event.params)
       return
     }
     // 非连续 delta 不跨事件合并；摘要没有 sessionId，使用其明确的摘要身份。
@@ -118,13 +125,28 @@ export function bindEngineEvents(): () => void {
       case 'subagents.updated': {
         // 快照语义整段替换（与 todos.updated 同）；空目录也写——全部结束是用户可见状态
         const { sessionId, subagents } = event.params
-        useChatStore.setState((state) => patchBucket(state, sessionId, (bucket) => {
-          // 已不在目录里的子会话不残留活动镜像（删除/级联后不应再出现）
-          const alive = new Set(subagents.map((subagent) => subagent.id))
-          const subagentActivity = Object.fromEntries(Object.entries(bucket.subagentActivity).filter(([id]) => alive.has(id)))
-          // 发起调用行按快照先绑到子会话（技能 fork 要等子会话结束 skill 调用才返回，结果里的绑定记录随结果才到）
-          return { ...bucket, subagents, subagentActivity, messages: bindCallRows(bucket.messages, subagents) }
-        }))
+        // 绑定会换子会话桶 messages 的引用，先排空它在途的增量（见下面的循环）
+        for (const subagent of subagents) {
+          if (useChatStore.getState().bySession[subagent.id] !== undefined) messageDeltas.flush(subagent.id)
+        }
+        useChatStore.setState((state) => {
+          const base = patchBucket(state, sessionId, (bucket) => {
+            // 已不在目录里的子会话不残留活动镜像（删除/级联后不应再出现）
+            const alive = new Set(subagents.map((subagent) => subagent.id))
+            const subagentActivity = Object.fromEntries(Object.entries(bucket.subagentActivity).filter(([id]) => alive.has(id)))
+            // 发起调用行按快照先绑到子会话（技能 fork 要等子会话结束 skill 调用才返回，结果里的绑定记录随结果才到）
+            return { ...bucket, subagents, subagentActivity, messages: bindCallRows(bucket.messages, subagents) }
+          })
+          // 整棵树（含孙代）的快照都在这一个目录里：过程页里孙代的前台调用行同样先绑到它自己的子会话
+          const bySession = { ...base.bySession }
+          for (const subagent of subagents) {
+            const child = bySession[subagent.id]
+            if (child === undefined) continue
+            const messages = bindCallRows(child.messages, subagents)
+            if (messages !== child.messages) bySession[subagent.id] = { ...child, messages }
+          }
+          return { bySession }
+        })
         return
       }
       case 'subagents.activity': {
@@ -142,58 +164,24 @@ export function bindEngineEvents(): () => void {
         useChatStore.setState(state => ({ bySession: Object.fromEntries(Object.entries(state.bySession).map(([id, bucket]) => [id, bucket && { ...bucket, historyLoaded: false,
           pendingApprovals: [], pendingQuestions: [], pendingPlans: [], pendingElicitations: [], runtime: { ...bucket.runtime, running: false, stopping: false, compacting: false,
             runRequestId: null, stopRequestId: null, lastRunOutcome: null, lastError: bucket.runtime.running ? '连接已断开，运行结果待确认' : bucket.runtime.lastError } }])) }))
+        // 子会话过程直播的桶是缓存：终态可能在断开期间错过，整批回收，重连后由过程页回查
+        releaseChildBuckets()
         return
       }
       case 'session.defaultsChanged': useEngineStore.setState({ defaultPermissionMode: event.params.defaultPermissionMode }); return
       case 'providers.custom.changed': void useEngineStore.getState().load(); return
       case 'tool.started': {
-        const { sessionId, callId, name, kind, summary } = event.params
-        useChatStore.setState((state) =>
-          patchBucket(state, sessionId, (bucket) => {
-            // 封段接力：模型先出文字再调工具时，活跃占位翻 placeholder 定格在本位
-            // —— id 不变（id 换名 = 渲染 key 变 = 正文行重挂，见计划/正文衔接连续性
-            // 修复）；后续轮次的 delta 会另起占位，文字与工具卡交错不失真
-            const messages = bucket.messages
-            const last = messages.at(-1)
-            const sealed =
-              last !== undefined && last.type === undefined && last.role === 'assistant' && last.placeholder
-                ? [...messages.slice(0, -1), { ...last, placeholder: false }]
-                : messages
-            const item: ToolItem = {
-              id: callId,
-              type: 'tool',
-              name,
-              toolKind: kind,
-              summary: summary ?? `${name}()`,
-              status: 'running'
-            }
-            return { ...bucket, messages: [...sealed, item] }
-          })
-        )
+        // 封段接力与工具卡的落法在 flatten.ts（与子会话的过程直播共用同一份）。
+        // 与原实现同：无桶也落键（patchBucket 读侧兜底建桶）
+        const { sessionId } = event.params
+        useChatStore.setState((state) => patchBucket(state, sessionId, (bucket) => ({ ...bucket, messages: appendToolStart(bucket.messages, event.params) })))
         return
       }
       case 'tool.completed': {
-        const { sessionId, callId, isError, summary, diff, fileRefs, mcpResult, subagent } = event.params
         useChatStore.setState((state) => {
-          const bucket = state.bySession[sessionId]
+          const bucket = state.bySession[event.params.sessionId]
           if (bucket === undefined) return state
-          // 带注解的中间变量锚定字面量联合：spread 字面量的属性会被 TS 展宽成
-          // string（带 spread 的对象字面量不参与上下文类型），断言写法又会被
-          // no-unnecessary-type-assertion 拦 —— 变量注解是两边都干净的形式
-          const nextStatus: ToolItem['status'] = isError ? 'error' : 'ok'
-          return {
-            bySession: {
-              ...state.bySession,
-              [sessionId]: {
-                ...bucket,
-                messages: bucket.messages.map((m): MessageItem =>
-                  m.type === 'tool' && m.id === callId
-                    ? { ...m, status: nextStatus, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }) }
-                    : m
-                )
-              }
-            }
-          }
+          return patchBucket(state, event.params.sessionId, (current) => ({ ...current, messages: completeTool(current.messages, event.params) }))
         })
         return
       }
@@ -203,19 +191,7 @@ export function bindEngineEvents(): () => void {
         useChatStore.setState((state) => {
           const bucket = state.bySession[sessionId]
           if (bucket === undefined) return state
-          return {
-            bySession: {
-              ...state.bySession,
-              [sessionId]: {
-                ...bucket,
-                messages: bucket.messages.map((m): MessageItem =>
-                  m.type === 'tool' && m.id === callId && m.status === 'running'
-                    ? { ...m, progress: text }
-                    : m
-                )
-              }
-            }
-          }
+          return patchBucket(state, sessionId, (current) => ({ ...current, messages: progressTool(current.messages, callId, text) }))
         })
         return
       }

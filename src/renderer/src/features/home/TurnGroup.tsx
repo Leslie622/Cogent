@@ -21,7 +21,7 @@ import { MessageScrollerItem } from '@/components/agent/message-scroller'
 import { Reasoning } from '@/components/agent/reasoning'
 import { RunTrace, WorkingLine } from '@/components/agent/run-trace'
 import { ToolCard } from '@/components/agent/tool'
-import { SubagentRow, SubagentTurnNote } from '@/components/agent/subagent-row'
+import { SubagentRow } from '@/components/agent/subagent-row'
 import type { ChatMessage, MessageUsage } from '@/env.d'
 import type { ApprovalItem, MessageItem } from '@/stores/chat'
 import { MessageRow, UsageLine } from './MessageRow'
@@ -319,9 +319,9 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
   const items = turn.items.filter((item) =>
     item.type !== 'approval' || item.callId === undefined || approvals.get(item.callId) !== item
   )
-  // 合成回合的边界条目（子会话座的宿主消息，hidden）只切分回合：不出用户泡；直播期的来源标注读它身上的 origin
+  // 合成回合的边界条目（子会话座的宿主消息，hidden）只切分回合：不出用户泡。
+  // 后台结算的交付本身不进对话（归会话状态浮窗），对话框里只留父会话那次 subagent 调用行
   const visibleUser = turn.user !== undefined && turn.user.hidden !== true ? turn.user : undefined
-  const liveOrigin = turn.user?.hidden === true ? turn.user.origin : undefined
   // 回合外压缩条独立行（手动「立即压缩」/idle，groupTurns 按「bar 之后
   // 无工作项」判出）：不套「用时」头条/统计行 —— 那是一个 run 的语义，
   // 压缩不是 run，且它是用户的显式动作、要直接可见。组内可带 L1 prune
@@ -381,15 +381,13 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     // 体内一致
     return (
       <>
-        {/* 用户泡的位置在合成回合里空着：直播期的来源标注顶在这里，不能另起一个兄弟节点——
+        {/* 用户泡的位置在合成回合里空着（后台交付不进对话）：不能另起兄弟节点——
             后面每个子级的位置都要与终态分支一一对齐，分段容器换了位置，按段 key 保住旧 DOM 就落空 */}
-        {visibleUser !== undefined ? (
+        {visibleUser !== undefined && (
           <MessageScrollerItem messageId={visibleUser.id}>
             <MessageRow message={visibleUser} />
           </MessageScrollerItem>
-        ) : liveOrigin !== undefined ? (
-          <SubagentTurnNote origin={liveOrigin} />
-        ) : null}
+        )}
         {/* 零工作项不渲染空过程容器：外层 gap-3 会给空盒子两侧各记一个间距，
             回合底缘比终态「出错了/已停止」头条多占一行 gap —— 立马失败的
             瞬时翻相让贴底内容跳这 12px。省掉后用户泡→状态行栈高与终态
@@ -417,14 +415,6 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     )
   }
   const { process, answer, answerOriginal } = splitTurn(items)
-  // 合成回合的来源取本回合首条带标注的助手消息（origin 只标在首段；终答可能是后续段）
-  let turnOrigin: ChatMessage['origin']
-  for (const item of items) {
-    if (item.type === undefined && item.role === 'assistant' && item.origin !== undefined) {
-      turnOrigin = item.origin
-      break
-    }
-  }
   if (phase === 'done' && process.length === 0) {
     // 无过程回合（2026-11-11 修订）：纯文本也恒挂「用时」头条（ZCode
     // 实测对齐：无思考无工具的问候也显示耗时 —— 慢本身是信号，
@@ -442,7 +432,6 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
             RunTrace 显式 key：容器子级在 live 是段/工具 key 数组，隐式位置
             匹配会有歧义 */}
         <div className="flex min-w-0 flex-col gap-3">
-          {turnOrigin !== undefined && <SubagentTurnNote origin={turnOrigin} />}
           <RunTrace key="trace" phase="done" durationMs={turnDurationMs(turn)} />
           {answerOriginal !== undefined && (
             <MessageScrollerItem key={tailKey} messageId={answerOriginal.id}>
@@ -467,7 +456,6 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
         </MessageScrollerItem>
       )}
       <div className="flex min-w-0 flex-col gap-3">
-        {turnOrigin !== undefined && <SubagentTurnNote origin={turnOrigin} />}
         {/* 折叠体条目**不套** MessageScrollerItem：那会给每条挂
             content-visibility:auto —— 开合动画期间条目随裁切边缘进出
             渲染态、10rem 占位翻真实高度，grid 轨道分母（= 内容自然高度）

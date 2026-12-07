@@ -64,7 +64,6 @@ export {
   elapsedText,
   formatAgentList,
   formatAgentMessage,
-  formatUserDirectMessage,
   frameReport,
   lostNoticeText,
   messageReceipt,

@@ -16,7 +16,6 @@ import {
   CircleHelpIcon,
   FileDiffIcon,
   BanIcon,
-  BotIcon,
   FileTextIcon,
   FolderSearchIcon,
   ListChecksIcon,
@@ -43,6 +42,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useAppearanceStore } from '@/stores/appearance'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { ApprovalMark, type ApprovalStatus } from '@/components/agent/approval-mark'
+import { SubagentFace } from '@/components/agent/subagent-face'
 import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel, type ToolDisplayStatus } from './tool-display'
 
 export type ToolStatus = ToolDisplayStatus
@@ -63,7 +63,8 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
   todo_write: <ListChecksIcon />,
   bash: <TerminalIcon />,
   powershell: <TerminalIcon />,
-  subagent: <BotIcon />,
+  // 没绑到子会话记录的 subagent 调用才走通用卡（绑上的显示成子智能体行）：图标同用脸谱
+  subagent: <SubagentFace state="waiting" name="general" className="size-4" />,
   send_message: <SendIcon />,
   list_agents: <ListIcon />,
   wait_agent: <TimerIcon />,

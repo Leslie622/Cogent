@@ -3,6 +3,7 @@
  * 约束：实体通过编辑器原子节点写入 Draft.entities，纯文本不触发任何命令或技能展开。
  */
 import type { McpPromptInfo } from '@shared/mcp'
+import type { AgentColor } from '@shared/renderer-contracts'
 
 /** 编辑器与草稿中占位哨兵字符（与 entities 数组按出现序一一对应） */
 export const ENTITY_SENTINEL = '\uFFFC'
@@ -89,7 +90,8 @@ export interface ComposerSuggestionItem {
   keywords: readonly string[]
   payload:
     | { kind: 'command'; command: SlashCommandDef }
-    | { kind: 'agent'; name: string }
+    /** 子智能体类型：color 是定义声明的身份色（候选行的脸谱用它，缺省色由呈现侧按 name 求值） */
+    | { kind: 'agent'; name: string; color?: AgentColor }
     | { kind: 'skill'; name: string; scope: 'user' | 'project' | 'bundled'; eco?: boolean; pluginId?: string; ref?: string }
     | { kind: 'mcp-resource'; name: string; server: string; uri: string }
     | { kind: 'mcp-prompt'; prompt: McpPromptInfo }

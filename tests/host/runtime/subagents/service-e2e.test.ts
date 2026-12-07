@@ -23,6 +23,8 @@ import { SessionManager } from '../../../../src/host/runtime/session/manager'
 import { SubagentPersistence, type StoredSubagent } from '../../../../src/host/runtime/subagents/persistence'
 import { AgentRegistry } from '../../../../src/host/runtime/subagents/registry'
 import { SkillStore } from '../../../../src/host/runtime/skills/store'
+import { FileService } from '../../../../src/host/runtime/files/reader'
+import { canonicalFilePath } from '../../../../src/host/runtime/files/authority'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -237,6 +239,110 @@ it('前台：报告作为工具结果交回父回合，不起合成回合；用�
   expect(history.every((message) => !(message.role === 'user' && message.content.startsWith('[cogent:subagent]')))).toBe(true)
 })
 
+/** 某个子会话的过程直播信封（按到达序） */
+const streamOf = (childId: string): ProtocolEvents['subagents.stream'][] =>
+  events.filter((event) => event.method === 'subagents.stream')
+    .map((event) => event.params as ProtocolEvents['subagents.stream'])
+    .filter((item) => item.subagentId === childId)
+
+it('过程直播经会话管理器逐事件出门：历史快照 → 输入气泡 → 工具起止 → 逐字正文 → 终态的权威转录与回查一致', async () => {
+  writeFileSync(join(ws, 'note.txt'), 'hello', 'utf8')
+  parentScript.push(
+    { calls: [{ name: 'subagent', args: { description: '查一处实现', prompt: '查一下 read 工具在哪实现', name: 'worker', background: false } }] },
+    { text: 'worker 说 read 工具在 src/host/... 里实现。' }
+  )
+  childScript.push({ calls: [{ name: 'read', args: { path: join(ws, 'note.txt') } }] }, { text: 'read 工具在 src/host/... 里实现。' })
+  manager.submit(sessionId, '帮我查 read 工具的实现', MODEL, undefined, PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(1))
+  const childId = manager.subagentStates(sessionId)[0].id
+  const stream = streamOf(childId)
+  // 信封的归属是父会话 + 子会话；父会话自己的事件不混进来
+  expect(stream.every((item) => item.sessionId === sessionId)).toBe(true)
+
+  const started = stream[0].event
+  if (started.method !== 'run.started') throw new Error(`直播的第一条应当是 run.started，实际是 ${started.method}`)
+  // 首次激活没有历史：快照为空；此后每个带运行身份的事件都是同一个 runId
+  const runId = started.params.runId
+  expect(started.params).toEqual({ runId, messages: [] })
+  const scoped = stream.flatMap((item) => {
+    const params = item.event.params
+    if ('runId' in params) return [params.runId]
+    return 'messageId' in params ? [params.messageId] : []
+  })
+  expect(scoped.length).toBeGreaterThan(1)
+  expect(scoped.every((id) => id === runId || id.startsWith(`${runId}:`))).toBe(true)
+
+  const methods = stream.map((item) => item.event.method)
+  expect(methods.indexOf('input.delivered')).toBe(1)
+  expect(methods.indexOf('tool.started')).toBeLessThan(methods.indexOf('tool.completed'))
+  expect(methods.indexOf('tool.completed')).toBeLessThan(methods.indexOf('message.delta'))
+  expect(methods.at(-1)).toBe('run.completed')
+  expect(stream[1].event).toMatchObject({ method: 'input.delivered', params: { messageId: `${runId}:1`, text: expect.stringContaining('查一下 read 工具在哪实现') as string } })
+  expect(stream.find((item) => item.event.method === 'tool.started')?.event).toMatchObject({ params: { name: 'read', kind: 'read' } })
+  expect(stream.find((item) => item.event.method === 'tool.completed')?.event).toMatchObject({ params: { isError: false } })
+  // 正文逐字：增量拼起来就是最终回答
+  const deltas = stream.flatMap((item) => (item.event.method === 'message.delta' ? [item.event.params.delta] : []))
+  expect(deltas.join('')).toBe('read 工具在 src/host/... 里实现。')
+  // 终态带权威转录，与过程页的回查是同一份
+  const final = stream.at(-1)?.event
+  if (final?.method !== 'run.completed') throw new Error(`直播的最后一条应当是 run.completed，实际是 ${final?.method}`)
+  expect(final.params).toEqual({ runId, messages: manager.subagentMessages(sessionId, childId) })
+})
+
+/** 见到上浮的审批就批：子会话的写调用在父会话面板裁决，端到端里没有人点，轮询代点 */
+async function approveAll(): Promise<void> {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const request = events.find((event) => event.method === 'approval.request')
+    if (request !== undefined) { manager.respondApproval((request.params as { requestId: string }).requestId, true); return }
+    await new Promise((done) => setTimeout(done, 20))
+  }
+}
+
+it('子会话改了文件：改动清单在改动回合收尾时落定并发布；过程页的文件入口按同一回合取来源，父模型写的任务文本不算用户授权', async () => {
+  // 工作区外的文件：任务文本（父模型写的）与用户输入里带同一个链接，授权结果必须不同
+  const outside = join(root, 'outside.txt').replace(/\\/g, '/')
+  writeFileSync(outside, 'private', 'utf8')
+  parentScript.push(
+    { calls: [{ name: 'subagent', args: { description: '写一个文件', prompt: `把 note.txt 写成 hello，再看看 [工作区外的文件](${outside})`, name: 'writer', background: false } }] },
+    { text: 'writer 说写完了。' }
+  )
+  childScript.push({ calls: [{ name: 'write', args: { path: join(ws, 'note.txt'), content: 'hello' } }] }, { text: '写完了。' })
+  void approveAll()
+  manager.submit(sessionId, `让 writer 写文件，对一下 [工作区外的文件](${outside})`, MODEL, undefined, PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(1))
+  const childId = manager.subagentStates(sessionId)[0].id
+  const started = streamOf(childId)[0].event
+  if (started.method !== 'run.started') throw new Error(`直播的第一条应当是 run.started，实际是 ${started.method}`)
+  const turnId = started.params.runId
+  const same = (a: string, b: string): boolean => canonicalFilePath(a) === canonicalFilePath(b)
+
+  // 改动回合记在父会话名下，id 是受管存储认的安全 id：子会话收尾时清单落定并发布（带冒号的旧 id 在这里被存储拒收）
+  expect(turnId).toMatch(/^[a-zA-Z0-9_-]{1,160}$/)
+  await until(() => expect(events.filter((event) => event.method === 'changes.updated')).toHaveLength(1))
+  expect(events.find((event) => event.method === 'changes.updated')?.params).toMatchObject({
+    sessionId, turnId, state: 'ready', totalAdded: 1, totalDeleted: 0, items: [{ path: 'note.txt' }]
+  })
+
+  // 过程页的文件入口按改动回合取来源：读的是子转录里那次激活的上下文与工具引用
+  const source = manager.fileContext(sessionId, turnId)
+  expect(source.saved).toBe(true)
+  expect(source.context.roots.some((path) => same(path, ws))).toBe(true)
+  expect(source.references?.map(ref => [canonicalFilePath(ref.path), ref.turnId])).toEqual([[canonicalFilePath(join(ws, 'note.txt')), turnId]])
+  expect(source.explicitTargets).toEqual([])
+  const files = new FileService((owner, turn) => manager.fileContext(owner, turn))
+  // 子会话真写过的文件进得了预览；任务文本里那条链接不授予精确来源（工作区外）
+  expect(same((await files.resolve(sessionId, join(ws, 'note.txt'), turnId)).path, join(ws, 'note.txt'))).toBe(true)
+  await expect(files.resolve(sessionId, outside, turnId)).rejects.toThrow('文件不在已授权工作区、目录或真实消息引用中')
+
+  // 对照：同一条链接出自用户本人的输入（父会话自己的来源）就是精确来源；两份缓存互不顶掉
+  expect(same((await files.resolve(sessionId, outside)).path, outside)).toBe(true)
+  expect(manager.fileContext(sessionId, turnId).explicitTargets).toEqual([])
+  await expect(files.resolve(sessionId, outside, turnId)).rejects.toThrow('文件不在已授权工作区、目录或真实消息引用中')
+
+  // 查无此子会话的改动回合：与查无此回合同一个答复
+  expect(() => manager.fileContext(sessionId, 'sub-nobody-1')).toThrow('文件来源尚未保存或该回合不存在')
+})
+
 it('设置里的内置模型覆盖进入真实子会话请求，重置后下一回合恢复父模型', async () => {
   registry.setModelOverride({ name: 'general', model: `${PROVIDER}/child-reasoner`, thoughtLevel: 'high' })
   parentScript.push(
@@ -309,9 +415,14 @@ it('技能 fork：声明 context: fork 的技能在一次性子会话里前台�
   expect(parentSaw).toContain('[子会话回传]')
   expect(parentSaw).toContain('src/auth 审查完毕，没有发现问题。')
   expect(parentSaw).not.toContain('继续指挥')
-  // 过程页可回看；结束后不能续聊
+  // 过程页可回看
   expect(manager.subagentMessages(sessionId, states[0].id).some((message) => message.role === 'assistant' && message.content.includes('审查完毕'))).toBe(true)
-  expect(() => manager.subagentSend(sessionId, states[0].id, '再来一次')).toThrow('一次性的技能执行')
+  // 结束后不能续聊：父模型再给它发消息被拒，不起第二次激活
+  parentScript.push({ calls: [{ name: 'send_message', args: { to: 'skill-1', message: '再来一次' } }] }, { text: '它是一次性的执行，已经结束了。' })
+  manager.submit(sessionId, '再让它审查一次', MODEL, undefined, PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(2))
+  expect(JSON.stringify(requests.filter((request) => request.tools !== undefined).at(-1)?.messages)).toContain('一次性的技能执行')
+  expect(manager.subagentStates(sessionId)[0]).toMatchObject({ status: 'completed', activations: 1 })
 })
 
 it('技能 fork 遇上委派关闭：技能改在当前会话加载，工具结果里附说明，不起子会话', async () => {
@@ -425,8 +536,8 @@ it('父回合还在跑时结算合流：下一步模型请求前送达、不起�
   expect(marked[0]?.data).not.toHaveProperty('turn')
 })
 
-it('合成回合起步时带着前缀代送的失联说明：回合身份与来源条目落在合成回合自己的那条消息上', async () => {
-  // 父会话先有一个普通回合：模型选择随会话持久化，重启后冷恢复的子会话继承它
+it('失联说明随重启后的第一次用户回合代送；模型给失联的子会话发消息让它从索引冷恢复，结算在父会话空闲后起合成回合，来源条目落在合成回合自己的那条消息上', async () => {
+  // 父会话先有一个普通回合
   parentScript.push({ text: '好的，先聊点别的。' })
   manager.submit(sessionId, '先聊点别的', MODEL, undefined, PROVIDER)
   await until(() => expect(terminals()).toHaveLength(1))
@@ -437,23 +548,41 @@ it('合成回合起步时带着前缀代送的失联说明：回合身份与来�
   }
   remount(() => new SubagentPersistence(piSubagentsDir(join(hostRoot, PI_AGENT_DIR_NAME))).write(sessionId, { version: 1, seq: 1, subagents: [stale] }))
   expect(manager.subagentStates(sessionId)[0]).toMatchObject({ name: 'old-worker', status: 'lost' })
-  parentScript.push({ text: 'old-worker 把结论发回来了。' })
-  childScript.push({ text: '接着上次的说：read 工具在 src/host/... 里实现。' })
-  // 用户在过程页直接给失联的子会话发消息（不起父会话的回合）：它冷恢复后结算，父会话空闲即起合成回合
-  manager.subagentSend(sessionId, 'stale-1', '把结论发回来')
+
+  // 父模型给失联的子会话发消息：目录从盘上加载，它带着新消息开始一轮；子会话的应答卡在闸门后。
+  // 父脚本的第三步留给后面的合成回合
+  parentScript.push(
+    { calls: [{ name: 'send_message', args: { to: 'old-worker', message: '把结论发回来' } }] },
+    { text: '已经让 old-worker 把结论发回来。' },
+    { text: 'old-worker 把结论发回来了。' }
+  )
+  childScript.push({ text: '接着上次的说：read 工具在 src/host/... 里实现。', gate })
+  manager.submit(sessionId, '让 old-worker 把结论发回来', MODEL, undefined, PROVIDER)
+  // 失联说明在这一回合的首次模型请求前代送；结算通知那时还没有
+  const notice = (request: { messages: Array<{ role: string; content: unknown }> }): string => JSON.stringify(request.messages)
+  await until(() => expect(requests.some((request) => request.tools !== undefined && notice(request).includes('宿主上次没有正常退出'))).toBe(true))
+  const first = requests.find((request) => request.tools !== undefined && notice(request).includes('宿主上次没有正常退出'))
+  expect(notice(first!)).toContain('old-worker')
+  expect(notice(first!)).not.toContain('后台子智能体 old-worker 已完成')
+  await until(() => expect(manager.subagentStates(sessionId)[0]).toMatchObject({ status: 'running', activations: 2 }))
+  // 冷恢复的子会话沿用父会话的模型（子会话的请求卡在闸门后，但已经发出）
+  await until(() => {
+    const child = requests.find((request) => JSON.stringify(request.messages).includes('你由智能体 main 委派'))
+    expect(child?.model).toBe(MODEL)
+  })
+
+  // 父回合先结束，才放行子会话的应答：结算落在父会话空闲时 → 合成回合
+  await until(() => expect(terminals()).toHaveLength(2))
+  release()
   await until(() => expect(syntheticStarts()).toHaveLength(1))
   expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toEqual({ kind: 'subagent', names: ['old-worker'] })
-  await until(() => expect(terminals()).toHaveLength(2))
-  expect((terminals()[1].params as { reason?: string }).reason).toBeUndefined()
-  // 重启后父会话还没经过用户回合：冷恢复的子会话与合成回合都沿用会话上次的模型（不是工厂缺省）
+  await until(() => expect(terminals()).toHaveLength(3))
+  expect((terminals()[2].params as { reason?: string }).reason).toBeUndefined()
   expect(manager.subagentStates(sessionId)[0]).toMatchObject({ name: 'old-worker', status: 'completed', activations: 2 })
 
-  // 合成回合的第一步请求：失联说明在前、结算通知在后，两条都送到了
-  const first = requests.find((request) => JSON.stringify(request.messages).includes('后台子智能体 old-worker 已完成'))
-  const text = JSON.stringify(first?.messages)
-  expect(text.indexOf('宿主上次没有正常退出')).toBeGreaterThan(-1)
-  expect(text.indexOf('宿主上次没有正常退出')).toBeLessThan(text.indexOf('后台子智能体 old-worker 已完成'))
-  // 来源条目（turn）落在合成回合自己的那条宿主消息上，不是失联说明；回合身份绑的也是它
+  // 合成回合的第一步请求带着结算通知
+  expect(requests.some((request) => JSON.stringify(request.messages).includes('后台子智能体 old-worker 已完成'))).toBe(true)
+  // 来源条目（turn）落在合成回合自己的那条宿主消息上，不是失联说明（它没有来源）；回合身份绑的也是它
   const entries = transcriptEntries(sessionId)
   const marked = entries.filter((entry) => entry.customType === 'cogent.subagent-origin.v1')
   expect(marked).toHaveLength(1)

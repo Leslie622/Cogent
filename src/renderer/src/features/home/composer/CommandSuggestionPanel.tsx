@@ -4,10 +4,11 @@
  */
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, CornerDownLeftIcon } from 'lucide-react'
-import { IconDatabase, IconInfoCircle, IconPlug, IconRobot, IconTerminal2, IconWand } from '@tabler/icons-react'
+import { IconDatabase, IconInfoCircle, IconPlug, IconTerminal2, IconWand } from '@tabler/icons-react'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
+import { SubagentFace } from '@/components/agent/subagent-face'
 import { SUGGESTION_GROUPS, SUGGESTION_GROUP_ORDER, type ComposerSuggestionItem, type TriggerKind } from '../../../lib/composer/types'
 
 interface CommandSuggestionPanelProps {
@@ -99,6 +100,8 @@ export function CommandSuggestionPanel({
   const renderRow = (item: ComposerSuggestionItem, index: number) => {
     const active = index === selectedIndex
     const isSkill = item.group === 'skill'
+    // 子智能体候选项的脸谱：按类型的身份色（没声明就走缺省色求值），与对话里、设置页同一个形象
+    const agent = item.group === 'agent' && item.payload.kind === 'agent' ? item.payload : undefined
     return (
       <button
         key={item.id}
@@ -129,7 +132,7 @@ export function CommandSuggestionPanel({
               : 'border-border/60 bg-background/60 text-foreground/80 dark:border-white/10 dark:bg-white/[0.06]'
           )}
         >
-          {item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : item.group === 'agent' ? <IconRobot className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
+          {item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : agent !== undefined ? <SubagentFace state="waiting" name={agent.name} color={agent.color} className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
         </span>
 
         <div className="flex min-w-0 flex-1 items-baseline gap-2">

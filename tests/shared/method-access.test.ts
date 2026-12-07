@@ -69,15 +69,18 @@ describe('protocol/method-access', () => {
     expect(rendererAllowedMethods().has('skills.save')).toBe(true)
   })
 
-  it('子会话座：定义与状态的读为网络只读，停止与发消息同 agent.abort 的写档，裁决通道不因本座外泄', () => {
+  it('子会话座：定义与状态的读为网络只读，停止同 agent.abort 的写档，过程页只读没有发消息方法，裁决通道不因本座外泄', () => {
     for (const method of ['agents.list', 'agents.config.get', 'agents.read', 'session.subagents', 'session.subagentMessages']) {
       expect(httpMethodMinScope(method), method).toBe('readonly')
       expect(rendererAllowedMethods().has(method), method).toBe(true)
     }
-    for (const method of ['session.subagentInterrupt', 'session.subagentSend']) {
+    for (const method of ['session.subagentInterrupt']) {
       expect(httpMethodMinScope(method), method).toBe('write')
       expect(rendererAllowedMethods().has(method), method).toBe(true)
     }
+    // 过程页只读：发消息的方法已随输入框一起撤下，协议里不再有它
+    expect(httpMethodMinScope('session.subagentSend')).toBeUndefined()
+    expect(rendererAllowedMethods().has('session.subagentSend')).toBe(false)
     // 子会话的审批与提问上浮父会话面板，裁决仍只走主窗专属通道，不经 renderer 通用代理
     for (const method of ['approval.respond', 'question.respond']) expect(rendererAllowedMethods().has(method), method).toBe(false)
   })

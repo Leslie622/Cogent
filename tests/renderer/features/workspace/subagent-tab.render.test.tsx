@@ -1,22 +1,27 @@
 /**
- * 子会话过程页（子会话座）：转录经 session.subagentMessages 回查，挂在对话流同一套滚动壳里
- * （TurnGroup 的消息行依赖 MessageScroller）；重取时机 = 目录快照变化，或本子会话的实时活动
- * 换了轮次/换了工具；孙代的行与对话里的行读同一份根会话目录，点开是它自己的过程页。
+ * 子会话过程页（子会话座）：只读的对话流，与主页同一条渲染链（挂在对话流同一套滚动壳里，TurnGroup 的
+ * 消息行依赖 MessageScroller）。消息在子会话自己的会话桶里——有桶直接读，没有桶经 session.subagentMessages
+ * 回查一次做种子；回查在途期间直播开了头，迟到的转录丢弃。页头是脸谱、名字、类型与状态；停止走
+ * session.subagentInterrupt。孙代的行与对话里的行读同一份根会话目录，点开是它自己的过程页。
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { TurnChangesSummary } from '@shared/changes'
 import { SubagentTab } from '@/features/workspace/SubagentTab'
+import { consumeSubagentStream } from '@/stores/chat/subagent-stream'
 import { emptyBucket, useChatStore } from '@/stores/chat'
 import { EMPTY_WORKSPACE, useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
-import type { ChatMessage, SubagentState } from '@/env.d'
+import type { ChatMessage, EngineEvent, SubagentState } from '@/env.d'
 
 type SubagentTabSpec = Extract<WorkspaceTab, { kind: 'subagent' }>
 const SESSION = 'parent-1'
+const CHILD = 'c1'
+const RUN = 'sub-c1-2'
 const engineRequest = vi.fn<(method: string, params: unknown) => Promise<unknown>>()
 
 function state(overrides: Partial<SubagentState>): SubagentState {
   return {
-    id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',
+    id: CHILD, parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',
     status: 'completed', depth: 1, fork: false, background: true, activations: 1, createdAt: 1, ...overrides
   }
 }
@@ -37,12 +42,19 @@ const seed = (subagents: SubagentState[], activity: Record<string, { turn: numbe
 
 const transcriptCalls = (): number => engineRequest.mock.calls.filter(([method]) => method === 'session.subagentMessages').length
 
-/** 滚动壳的内容区：转录渲染在这里（正文经 Markdown 分段，按片段找） */
+/** 滚动壳的内容区：对话流渲染在这里（正文经 Markdown 分段，按片段找） */
 const content = (): HTMLElement => {
   const node = document.querySelector<HTMLElement>('[data-slot="message-scroller-content"]')
   if (node === null) throw new Error('过程页没有挂上滚动壳')
   return node
 }
+
+type StreamEvent = Extract<EngineEvent, { method: 'subagents.stream' }>['params']['event']
+/** 子会话的一条直播事件（真接线的转译在 store 册；这里直接驱动） */
+const stream = (event: StreamEvent): void => {
+  act(() => { consumeSubagentStream({ sessionId: SESSION, subagentId: CHILD, event }) })
+}
+const bucket = () => useChatStore.getState().bySession[CHILD]
 
 /** 一段带用户消息与 subagent 调用（绑定孙代 g1）的子会话转录 */
 const MESSAGES: ChatMessage[] = [
@@ -52,6 +64,13 @@ const MESSAGES: ChatMessage[] = [
     toolCalls: [{ callId: 'call-1', name: 'subagent', kind: 'read', summary: 'subagent(...)', status: 'ok', subagent: { childSessionId: 'g1', name: 'scout', type: 'explore' } }]
   }
 ]
+
+/** 本次激活的改动清单：子会话的改动记在父会话名下，回合 id 是改动回合（Host 的 changes.updated 落在父会话的桶里） */
+const CHANGES: TurnChangesSummary = {
+  version: 1, sessionId: SESSION, turnId: RUN, revision: 1, state: 'ready', coverage: 'tools-only',
+  totalAdded: 1, totalDeleted: 1, incompleteCount: 0, warnings: [],
+  items: [{ changeId: 'cd1', path: 'a.ts', absolutePath: 'D:/ws/a.ts', kind: 'modified', added: 1, deleted: 1, source: 'tool' }]
+}
 
 beforeEach(() => {
   engineRequest.mockReset()
@@ -65,83 +84,144 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('状态读会话桶；转录回查一次并挂在滚动壳里渲染（用户消息行依赖 MessageScroller）；快照换引用才重取', async () => {
+it('页头：脸谱、名字、类型与描述、状态；根节点是对话流的尺寸容器；只读——没有输入框和发消息钮', async () => {
   seed([state({ status: 'running', startedAt: 1 })], { c1: { turn: 2 } })
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
-  render(<SubagentTab tab={tab('c1', 'reviewer')} active />)
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
   await within(content()).findByText(/审查改动/)
+  // 列宽的容器单位以这个节点解析：工作区面板挂在主页的容器之外
+  expect(document.querySelector('.home-chat[data-subagent-tab="c1"]')).not.toBeNull()
   expect(document.querySelector('[data-slot="message-scroller"]')).not.toBeNull()
-  expect(screen.getByText('第 3 轮')).toBeTruthy()
+  expect(screen.getByText('reviewer')).toBeTruthy()
   expect(screen.getByText('general · 审查改动')).toBeTruthy()
+  expect(screen.getByText('第 3 轮')).toBeTruthy()
+  expect(document.querySelector('[data-agent-face="running"]')).not.toBeNull()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
   expect(screen.getByRole('button', { name: '停止' })).toBeTruthy()
-  expect(engineRequest).toHaveBeenCalledWith('session.subagentMessages', { sessionId: SESSION, subagentId: 'c1' })
-
-  act(() => {
-    useChatStore.setState((previous) => ({ bySession: { [SESSION]: { ...previous.bySession[SESSION]!, subagents: [state({ status: 'completed', startedAt: 1, endedAt: 5000 })] } } }))
-  })
-  await waitFor(() => expect(transcriptCalls()).toBe(2))
-  expect(screen.getByText('已完成 · 用时 5 秒')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
+  // 只读流：用户气泡留复制，不出编辑入口（主页照旧有）
+  expect(await within(content()).findByRole('button', { name: '复制' })).toBeTruthy()
+  expect(within(content()).queryByRole('button', { name: '编辑' })).toBeNull()
 })
 
-it('在跑时活动换了轮次或换了工具就重取转录；只变正文尾部不重取', async () => {
-  seed([state({ status: 'running', startedAt: 1 })], { c1: { turn: 0, tool: { name: 'grep', summary: 'grep(src)' } } })
-  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
-  render(<SubagentTab tab={tab('c1', 'reviewer')} active />)
-  await within(content()).findByText(/审查改动/)
-  expect(screen.getByText('第 1 轮 · 正在执行 grep')).toBeTruthy()
-  expect(transcriptCalls()).toBe(1)
-
-  const patchActivity = (activity: { turn: number; tool?: { name: string; summary?: string }; textTail?: string }): void => {
-    act(() => {
-      useChatStore.setState((previous) => ({ bySession: { [SESSION]: { ...previous.bySession[SESSION]!, subagentActivity: { c1: activity } } } }))
-    })
-  }
-  // 同一轮同一个工具、正文尾部在长：转录里还没有新条目
-  patchActivity({ turn: 0, tool: { name: 'grep', summary: 'grep(src)' }, textTail: '正在读 src/a.ts' })
-  expect(transcriptCalls()).toBe(1)
-  // 换了工具：助手消息带着新的工具调用落盘了
-  patchActivity({ turn: 0, tool: { name: 'read', summary: 'read(src/a.ts)' } })
-  await waitFor(() => expect(transcriptCalls()).toBe(2))
-  // 进入下一轮：上一轮整条回答落盘了
-  patchActivity({ turn: 1 })
-  await waitFor(() => expect(transcriptCalls()).toBe(3))
-  expect(screen.getByText('第 2 轮')).toBeTruthy()
-})
-
-it('发消息与停止走子会话专属通道，参数带父会话', async () => {
-  seed([state({ status: 'running', startedAt: 1 })])
-  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: [] } : { messageId: 'msg-1' }))
-  render(<SubagentTab tab={tab('c1', 'reviewer')} active />)
+it('没有桶时回查一次转录做种子；空转录显示空态；回查失败把原因显示出来', async () => {
+  seed([state({})])
+  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: [] } : {}))
+  const first = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
   await screen.findByText('还没有消息。')
-  fireEvent.change(screen.getByPlaceholderText('给 reviewer 发消息（空闲时即开始新的一轮）'), { target: { value: '再看一处' } })
-  fireEvent.click(screen.getByRole('button', { name: '发送' }))
-  await waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.subagentSend', { sessionId: SESSION, subagentId: 'c1', message: '再看一处' }))
-  expect(screen.getByPlaceholderText<HTMLInputElement>('给 reviewer 发消息（空闲时即开始新的一轮）').value).toBe('')
-  fireEvent.click(screen.getByRole('button', { name: '停止' }))
-  expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: 'c1' })
+  expect(engineRequest).toHaveBeenCalledWith('session.subagentMessages', { sessionId: SESSION, subagentId: CHILD })
+  expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
+  first.unmount()
+  // 卸载后的桶回收推迟一个微任务（同一拍里又挂回来就不回收）
+  await act(async () => { await Promise.resolve() })
+
+  engineRequest.mockRejectedValueOnce(new Error('子会话不属于该父会话'))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  expect((await screen.findByRole('alert')).textContent).toContain('子会话不属于该父会话')
 })
 
-it('技能 fork 的过程页：类型显示成「技能 <技能名>」；一次性的子会话，没有发消息入口', async () => {
+/** 流式正文被逐字渐显拆成多个 span：按段落的整体文本找 */
+const paragraph = (text: string) => (_: unknown, element: Element | null): boolean => element?.tagName === 'P' && element.textContent === text
+
+it('有桶（直播）时直接读桶、不回查；末回合在跑走直播相位；目录快照变化不再重取', async () => {
+  seed([state({ status: 'running', startedAt: Date.now() })])
+  stream({ method: 'run.started', params: { runId: RUN, messages: MESSAGES } })
+  stream({ method: 'input.delivered', params: { messageId: `${RUN}:1`, text: '再审一处', timestamp: Date.now() } })
+  stream({ method: 'message.delta', params: { messageId: RUN, delta: '正在看', kind: 'text' } })
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText(paragraph('正在看'))
+  expect(transcriptCalls()).toBe(0)
+  // 与主页同一个判定：末回合在跑是 live（工作中行留在内容流）
+  expect(document.querySelector('[data-slot="live-working-line-source"]')).not.toBeNull()
+
+  // 状态迁移的快照到了：直播事件已经驱动消息，不再整段重取
+  act(() => {
+    useChatStore.setState((previous) => ({ bySession: { ...previous.bySession, [SESSION]: { ...previous.bySession[SESSION]!, subagents: [state({ status: 'running', startedAt: 1, lastActivityAt: 5 })] } } }))
+  })
+  expect(transcriptCalls()).toBe(0)
+
+  // 终态：权威转录整段替换，相位收进「用时」轨迹；目录快照随终态更新，停止钮收起
+  act(() => {
+    useChatStore.setState((previous) => ({ bySession: { ...previous.bySession, [SESSION]: { ...previous.bySession[SESSION]!, subagents: [state({ status: 'completed', startedAt: 1, endedAt: 5000 })] } } }))
+  })
+  stream({ method: 'run.completed', params: { runId: RUN, messages: [...MESSAGES, { id: 'a2', role: 'assistant', content: '看完了', timestamp: Date.now() }] } })
+  await within(content()).findByText(paragraph('看完了'))
+  expect(document.querySelector('[data-slot="live-working-line-source"]')).toBeNull()
+  await waitFor(() => expect(screen.queryByRole('button', { name: '停止' })).toBeNull())
+  expect(document.querySelector('[data-agent-face="completed"]')).not.toBeNull()
+})
+
+it('子会话改了文件：直播中的输入气泡带本次激活的改动回合 id，本轮改动条按它读父会话桶里的清单；结束后还在', async () => {
+  useChatStore.setState({ bySession: { [SESSION]: { ...emptyBucket(), subagents: [state({ status: 'running', startedAt: 1 })], changes: { [RUN]: CHANGES } } } })
+  stream({ method: 'run.started', params: { runId: RUN, messages: [] } })
+  stream({ method: 'input.delivered', params: { messageId: `${RUN}:1`, text: '把 a.ts 的常量改成 2', timestamp: 3 } })
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText('把 a.ts 的常量改成 2')
+  // 回合身份 = 改动回合（与转录投影里用户消息的 turnId 同一个值）：清单记在父会话名下，这里按它取到
+  expect(bucket()?.messages.at(-1)).toMatchObject({ role: 'user', id: `${RUN}:1`, turnId: RUN })
+  const bar = () => content().querySelector<HTMLElement>(`[data-turn-changes="${RUN}"]`)
+  expect(bar()).not.toBeNull()
+  expect(bar()?.textContent).toContain('1 个文件已更改')
+  expect(bar()?.textContent).toContain('a.ts')
+
+  // 终态：权威转录整段替换，清单仍挂在这个回合上
+  stream({ method: 'run.completed', params: { runId: RUN, messages: [{ id: `${RUN}:1`, role: 'user', content: '把 a.ts 的常量改成 2', timestamp: 3, turnId: RUN }, { id: 'a9', role: 'assistant', content: '改好了。', timestamp: 4, turnId: RUN }] } })
+  await within(content()).findByText(paragraph('改好了。'))
+  expect(bar()).not.toBeNull()
+})
+
+it('回查在途期间直播开了头：迟到的转录丢弃，页面跟着直播走', async () => {
+  seed([state({ status: 'running', startedAt: 1 })])
+  let release!: (value: unknown) => void
+  engineRequest.mockImplementation((method) => method === 'session.subagentMessages' ? new Promise((resolve) => { release = resolve }) : Promise.resolve({}))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await waitFor(() => expect(transcriptCalls()).toBe(1))
+  stream({ method: 'run.started', params: { runId: RUN, messages: [] } })
+  stream({ method: 'input.delivered', params: { messageId: `${RUN}:1`, text: '直播里的任务', timestamp: 2 } })
+  await act(async () => { release({ messages: MESSAGES }); await Promise.resolve() })
+  expect(bucket()?.messages.map((item) => item.id)).toEqual([`${RUN}:1`])
+  await within(content()).findByText('直播里的任务')
+  expect(within(content()).queryByText(/审查改动/)).toBeNull()
+})
+
+it('停止走 session.subagentInterrupt，参数带父会话与子会话；排队中的也能停', async () => {
+  seed([state({ status: 'running', startedAt: 1 })])
+  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: [] } : { ok: true }))
+  const running = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await screen.findByText('还没有消息。')
+  fireEvent.click(screen.getByRole('button', { name: '停止' }))
+  await waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: CHILD }))
+  running.unmount()
+  // 卸载后的桶回收推迟一个微任务
+  await act(async () => { await Promise.resolve() })
+
+  seed([state({ status: 'queued' })])
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await screen.findByText('排队中，等执行闸门')
+  fireEvent.click(screen.getByRole('button', { name: '停止' }))
+  await waitFor(() => expect(engineRequest.mock.calls.filter(([method]) => method === 'session.subagentInterrupt')).toHaveLength(2))
+})
+
+it('技能 fork 的过程页：类型显示成「技能 <技能名>」；同样是只读', async () => {
   seed([state({ name: 'skill-1', type: 'skill:review', skill: 'review', description: '分叉审查', background: false })])
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: [] } : {}))
-  render(<SubagentTab tab={tab('c1', 'skill-1')} active />)
+  render(<SubagentTab tab={tab(CHILD, 'skill-1')} active />)
   await screen.findByText('还没有消息。')
   expect(screen.getByText('技能 review · 分叉审查')).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
-  expect(screen.getByText('一次性的技能执行，结束后不能续聊；要再做一次就在对话里重新调用该技能。')).toBeTruthy()
 })
 
 it('页里孙代的行读根会话目录里它自己的状态；点开是孙代的过程页（同一父会话）', async () => {
   seed(
     [
-      state({ id: 'c1', status: 'running', startedAt: 1 }),
+      state({ status: 'running', startedAt: 1 }),
       state({ id: 'g1', name: 'scout', type: 'explore', description: '找入口', depth: 2, status: 'running', startedAt: 1 })
     ],
     { g1: { turn: 3, tool: { name: 'grep', summary: 'grep(entry)' } } }
   )
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
-  render(<SubagentTab tab={tab('c1', 'reviewer')} active />)
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
   await within(content()).findByText('找入口')
   expect(screen.getByText('第 4 轮 · 正在执行 grep')).toBeTruthy()
   // 终态回合的过程条目收在折叠体里（与对话流同一配方）：行在 DOM 里，展开后才可见、可点
@@ -149,4 +229,25 @@ it('页里孙代的行读根会话目录里它自己的状态；点开是孙代�
   const scope = useWorkspaceStore.getState().scopes['scope-1']
   expect(scope.tabs).toHaveLength(1)
   expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'g1', title: 'scout' })
+})
+
+it('卸载时没人看又不在跑的桶回收；在跑的留着', async () => {
+  seed([state({})])
+  engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
+  const idle = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText(/审查改动/)
+  expect(bucket()).toBeDefined()
+  idle.unmount()
+  await act(async () => { await Promise.resolve() })
+  expect(bucket()).toBeUndefined()
+
+  stream({ method: 'run.started', params: { runId: RUN, messages: MESSAGES } })
+  const live = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  await within(content()).findByText(/审查改动/)
+  live.unmount()
+  await act(async () => { await Promise.resolve() })
+  // 在跑：桶留着，中途点开就是完整过程；终态后才回收
+  expect(bucket()?.runtime.running).toBe(true)
+  stream({ method: 'run.completed', params: { runId: RUN, messages: MESSAGES } })
+  expect(bucket()).toBeUndefined()
 })

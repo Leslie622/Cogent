@@ -35,13 +35,15 @@ vi.setConfig({ testTimeout: 30_000 })
 const PROVIDER = 'custom/child-bridge'
 const NOKEY_PROVIDER = 'custom/child-nokey'
 const MODEL = 'child-model'
+/** 会出思考增量的模型：过程直播里思考逐字下发的夹具 */
+const REASONER = 'child-reasoner'
 const SLASH_MODEL = 'deepseek-ai/DeepSeek-V4'
 const NOKEY_MODEL = 'nokey-model'
 const AGENTS_MARKER = '工作区规则标记-CHILD-BRIDGE'
 const NOTE = 'note.txt'
 
-/** 假模型的一步应答：工具调用或正文；gate 是写响应前的闸门，测试在它后面做投递、中止等动作 */
-interface Step { text?: string; calls?: Array<{ name: string; args: object }>; gate?: Promise<void> }
+/** 假模型的一步应答：思考、工具调用或正文；gate 是写响应前的闸门，测试在它后面做投递、中止等动作 */
+interface Step { text?: string; thinking?: string; calls?: Array<{ name: string; args: object }>; gate?: Promise<void> }
 interface WireRequest {
   model: string
   messages: Array<{ role: string; content: unknown; tool_calls?: Array<{ id: string; function: { name: string } }> }>
@@ -108,6 +110,7 @@ beforeEach(async () => {
           response.write(`data: ${JSON.stringify(frame({ role: 'assistant', tool_calls }, null))}\n\n`)
           response.write(`data: ${JSON.stringify({ ...frame({}, 'tool_calls'), usage })}\n\n`)
         } else {
+          if (step.thinking !== undefined) response.write(`data: ${JSON.stringify(frame({ role: 'assistant', reasoning_content: step.thinking }, null))}\n\n`)
           response.write(`data: ${JSON.stringify(frame({ role: 'assistant', content: step.text ?? '' }, null))}\n\n`)
           response.write(`data: ${JSON.stringify({ ...frame({}, 'stop'), usage })}\n\n`)
         }
@@ -128,10 +131,11 @@ beforeEach(async () => {
     // 模型 id 自带斜杠：定义里写 provider/id 时要按已知供应商前缀切分
     { id: SLASH_MODEL, reasoning: false, input: ['text' as const], contextWindow: 128_000, maxTokens: 4_096 }
   ]
+  const reasoner = { id: REASONER, reasoning: true, thinkingLevels: ['low', 'high'], input: ['text' as const], contextWindow: 128_000, maxTokens: 4_096 }
   // 第二家供应商不带凭据：模型目录里有、却发不出请求；它也收录了同名模型，用来制造 id 歧义
   catalog = builtinModels()
   new CustomProviderRegistry(catalog, runtime).sync([
-    { id: PROVIDER, name: '子会话测试', baseUrl, models: [], modelDefs },
+    { id: PROVIDER, name: '子会话测试', baseUrl, models: [], modelDefs: [...modelDefs, reasoner] },
     { id: NOKEY_PROVIDER, name: '无凭据', baseUrl, models: [], modelDefs: [modelDefs[0], { ...modelDefs[0], id: NOKEY_MODEL }] }
   ], [])
   mcpRuntime = new McpRuntimeManager({ config: new McpConfigStore(hostRoot), hostRoot })
@@ -228,7 +232,7 @@ function makeSpec(overrides: Partial<ChildRunSpec> = {}): ChildRunSpec {
     launchedBy: 'main',
     prompt: '[来自智能体 main 的消息]\n读 note.txt 并汇报内容',
     fork: false,
-    changeTurn: { turnId: `sub:${childId}:1`, owner: {} },
+    changeTurn: { turnId: `sub-${childId}-1`, owner: {} },
     limits: { maxTurns: 30, foreground: false },
     ...overrides
   }
@@ -307,13 +311,21 @@ describe('SessionChildBridge · 起一个子会话并收尾', () => {
     const { run, events, activation } = await drive(spec)
     expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
 
-    expect(eventTypes(events, 'textDelta')).toEqual(['turnStart', 'toolStart', 'toolEnd', 'turnEnd', 'turnStart', 'turnEnd', 'settled'])
+    // runStart 先于一切（过程直播从这里开始）；pi 先开轮（turn_start）、再追加用户消息——首条任务进了转录
+    // 才折成 inputDelivered，排在首个 turnStart 之后、任何增量之前（agent-loop.ts:127-130,216-222）
+    expect(eventTypes(events, 'textDelta')).toEqual(['runStart', 'turnStart', 'inputDelivered', 'toolStart', 'toolEnd', 'turnEnd', 'turnStart', 'turnEnd', 'settled'])
     expect(textOf(events)).toBe('读到：hello')
+    expect(events[2]).toMatchObject({ type: 'inputDelivered', text: spec.prompt, timestamp: expect.any(Number) as number })
     const toolStart = events.find((event) => event.type === 'toolStart')
-    expect(toolStart).toMatchObject({ name: 'read' })
+    expect(toolStart).toMatchObject({ name: 'read', kind: 'read' })
     // 摘要走 tool-meta 的 read 摘要器（参数超长时按既定上限截断）
     expect(toolStart?.type === 'toolStart' && toolStart.summary.startsWith('read(')).toBe(true)
-    expect(events.find((event) => event.type === 'toolEnd')).toMatchObject({ name: 'read', isError: false })
+    // 工具结束带主会话 tool.completed 同一组的呈现字段：结果摘要与工具产出的文件引用
+    const toolEnd = events.find((event) => event.type === 'toolEnd')
+    expect(toolEnd).toMatchObject({ name: 'read', isError: false, diff: undefined, mcpResult: undefined, subagent: undefined })
+    if (toolEnd?.type !== 'toolEnd') throw new Error('缺少 toolEnd 事件')
+    expect(toolEnd.summary.length).toBeGreaterThan(0)
+    expect(toolEnd.fileRefs.map((ref) => ref.path)).toEqual([join(ws, NOTE)])
     const turns = events.filter((event) => event.type === 'turnEnd')
     expect(turns[0]).toMatchObject({ text: '', toolCalls: 1, usage: { input: 10, output: 2 } })
     // 用量是 bridge 逐轮累加后的累计值
@@ -366,6 +378,29 @@ describe('SessionChildBridge · 起一个子会话并收尾', () => {
     expect(system).not.toContain('ask_user 的提问会显示在父会话里')
     expect(system).not.toContain('send_message 用于中途协调与汇报')
   })
+
+  it('思考增量与正文增量各走各的：thinkingDelta 在前、textDelta 在后，互不混入', async () => {
+    script.push({ thinking: '先想一想', text: '答案' })
+    const { run, events } = await drive(makeSpec({ definition: { ...general, model: `${PROVIDER}/${REASONER}` } }))
+    await run.done
+    const deltas = events.flatMap((event) => (event.type === 'thinkingDelta' || event.type === 'textDelta' ? [`${event.type}:${event.delta}`] : []))
+    expect(deltas).toEqual(['thinkingDelta:先想一想', 'textDelta:答案'])
+    // 思考不进账本：轮数与正文都只认正文
+    expect(events.filter((event) => event.type === 'turnEnd').at(-1)).toMatchObject({ text: '答案' })
+  })
+
+  it('bash 的流式输出折成 toolProgress 的尾部快照；结束时 toolEnd 带结果摘要', async () => {
+    script.push({ calls: [{ name: 'bash', args: { command: 'echo first; sleep 1; echo second' } }] }, { text: '完成' })
+    const { run, events } = await drive(makeSpec())
+    await run.done
+    const progress = events.flatMap((event) => (event.type === 'toolProgress' ? [event.text] : []))
+    // pi 的 bash 工具按 100ms 节流下发输出快照：命令跑了一秒多，中途至少有一帧带着第一行
+    expect(progress.some((text) => text.includes('first'))).toBe(true)
+    const end = events.find((event) => event.type === 'toolEnd')
+    expect(end).toMatchObject({ name: 'bash', isError: false })
+    if (end?.type !== 'toolEnd') throw new Error('缺少 toolEnd 事件')
+    expect(end.summary).toContain('second')
+  })
 })
 
 describe('SessionChildBridge · 投递、中止与两道闸', () => {
@@ -373,7 +408,7 @@ describe('SessionChildBridge · 投递、中止与两道闸', () => {
     const first = gate()
     script.push({ calls: [readNote()], gate: first.promise }, { text: '补充已收到' })
     const spec = makeSpec()
-    const { run } = await drive(spec)
+    const { run, events } = await drive(spec)
     await vi.waitFor(() => expect(requests).toHaveLength(1))
     const followUp = '[来自智能体 main 的消息]\n补充：结论里注明文件名'
     const second = '[来自智能体 main 的消息]\n再补充：顺带看一眼测试'
@@ -384,6 +419,8 @@ describe('SessionChildBridge · 投递、中止与两道闸', () => {
     expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
     expect(dialog(requests[1])).toEqual([spec.prompt, expect.any(String), expect.any(String), followUp, second])
     expect(transcriptRoles(run.transcriptFile!, spec.childId)).toEqual(['user', 'assistant', 'toolResult', 'user', 'user', 'assistant'])
+    // 进了转录的三条输入各是一条 inputDelivered（过程页的用户气泡）
+    expect(events.flatMap((event) => (event.type === 'inputDelivered' ? [event.text] : []))).toEqual([spec.prompt, followUp, second])
     expect(await run.steer('太晚了')).toBe(false)
   })
 
@@ -443,7 +480,8 @@ describe('SessionChildBridge · 投递、中止与两道闸', () => {
     expect(typeof outcome.error).toBe('string')
     expect(requests).toHaveLength(0)
     expect(transcriptRoles(run.transcriptFile!, spec.childId)).toEqual([])
-    expect(eventTypes(events)).toEqual(['settled'])
+    // 直播开了头就失败（runStart → settled）：过程页收到 run.started 与 run.failed(error)，没有输入气泡
+    expect(eventTypes(events)).toEqual(['runStart', 'settled'])
     expect(activation.finish()).toMatchObject({ stopReason: 'error', turns: 0 })
   })
 })
@@ -516,7 +554,7 @@ describe('SessionChildBridge · 审批与提问上浮', () => {
     expect(second.slice(1, 4)).toEqual(['bash', 'call-1', { command: 'echo again' }])
     expect(second[5]).toEqual({ origin: spec.origin, mode: 'ask', planOnly: false, changeTurn: spec.changeTurn })
     // auto 档自动放行不算等待；挂到用户面板的那一次才有起止事件（bash 的流式输出是 toolProgress）
-    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'toolProgress', 'turnStart', 'turnEnd')).toEqual(['interactionStart', 'interactionEnd', 'settled'])
+    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'toolProgress', 'turnStart', 'turnEnd')).toEqual(['runStart', 'inputDelivered', 'interactionStart', 'interactionEnd', 'settled'])
     // 拒绝的原因进模型可见的工具结果，子会话据此调整
     expect(JSON.stringify(requests[1])).toContain('用户拒绝了这次执行')
     const ends = events.filter((event) => event.type === 'toolEnd')
@@ -545,7 +583,7 @@ describe('SessionChildBridge · 审批与提问上浮', () => {
     expect(askUser.mock.calls[0][1]).toEqual(questions)
     expect(askUser.mock.calls[0][3]).toEqual(spec.origin)
     expect(JSON.stringify(requests[1])).toContain('用方案 A')
-    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'turnStart', 'turnEnd')).toEqual(['interactionStart', 'interactionEnd', 'settled'])
+    expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'turnStart', 'turnEnd')).toEqual(['runStart', 'inputDelivered', 'interactionStart', 'interactionEnd', 'settled'])
   })
 })
 

@@ -17,6 +17,13 @@ const usage = (input: number, output: number): MessageUsage => ({
   contextEstimate: { systemPrompt: 100, toolDefs: 50, messages: input, total: input + 150 }
 })
 
+// 账本只读工具事件的 callId / name / summary / isError；标「直播」的字段（types.ts）只给过程页，这里给空值
+const toolStart = (callId: string, name: string, summary: string): ChildEvent => ({ type: 'toolStart', callId, name, summary, kind: 'read' })
+const toolProgress = (callId: string): ChildEvent => ({ type: 'toolProgress', callId, text: '' })
+const toolEnd = (callId: string, name: string, isError: boolean): ChildEvent => ({
+  type: 'toolEnd', callId, name, isError, summary: '', diff: undefined, fileRefs: [], mcpResult: undefined, subagent: undefined
+})
+
 function fixture(limits: { maxTurns?: number; foreground?: boolean; inactivityMs?: number } = {}) {
   const abort = vi.fn()
   const activation = new Activation({ maxTurns: 30, foreground: true, ...limits }, abort)
@@ -32,9 +39,9 @@ describe('Activation · 账本', () => {
       { type: 'textDelta', delta: '先看' },
       { type: 'textDelta', delta: '一眼' },
       { type: 'turnEnd', text: '先看一眼', toolCalls: 1, stopReason: 'toolUse', usage: usage(10, 4) },
-      { type: 'toolStart', callId: 'c1', name: 'read', summary: 'a.ts' },
-      { type: 'toolProgress', callId: 'c1' },
-      { type: 'toolEnd', callId: 'c1', name: 'read', isError: false },
+      toolStart('c1', 'read', 'a.ts'),
+      toolProgress('c1'),
+      toolEnd('c1', 'read', false),
       { type: 'turnEnd', text: '', toolCalls: 0, stopReason: 'toolUse', usage: usage(20, 6) },
       { type: 'turnEnd', text: '  结论是…  ', toolCalls: 0, stopReason: 'stop', usage: usage(30, 9) },
       { type: 'settled', aborted: false }
@@ -125,8 +132,8 @@ describe('Activation · 结束原因', () => {
     feed(
       { type: 'turnStart' },
       { type: 'turnEnd', text: '先说结论', toolCalls: 1, stopReason: 'toolUse', usage: undefined },
-      { type: 'toolStart', callId: 'm1', name: 'send_message', summary: '→ main' },
-      { type: 'toolEnd', callId: 'm1', name: 'send_message', isError: false }
+      toolStart('m1', 'send_message', '→ main'),
+      toolEnd('m1', 'send_message', false)
     )
     activation.noteMessageToParent()
     feed({ type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'stop', usage: undefined }, { type: 'settled', aborted: false })
@@ -153,13 +160,28 @@ describe('Activation · 看门狗', () => {
     const { activation, abort, feed } = fixture({ inactivityMs: 1_000 })
     vi.advanceTimersByTime(999)
     expect(abort).not.toHaveBeenCalled()
-    feed({ type: 'toolProgress', callId: 'c1' })
+    feed(toolProgress('c1'))
     vi.advanceTimersByTime(999)
     expect(abort).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(abort).toHaveBeenCalledExactlyOnceWith('inactivity')
     feed({ type: 'settled', aborted: true })
     expect(activation.finish().stopReason).toBe('inactivity')
+  })
+
+  it('直播专用的三个信号也喂看门狗：运行开始、输入进转录、思考增量', () => {
+    const { abort, feed } = fixture({ inactivityMs: 1_000 })
+    feed({ type: 'runStart' })
+    vi.advanceTimersByTime(999)
+    expect(abort).not.toHaveBeenCalled()
+    feed({ type: 'inputDelivered', text: '查一下', timestamp: Date.now() })
+    vi.advanceTimersByTime(999)
+    expect(abort).not.toHaveBeenCalled()
+    feed({ type: 'thinkingDelta', delta: '想一想' })
+    vi.advanceTimersByTime(999)
+    expect(abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(abort).toHaveBeenCalledExactlyOnceWith('inactivity')
   })
 
   it('等用户裁决不算停滞：挂起期间停表，裁决结束重新起算', () => {
@@ -206,12 +228,12 @@ describe('Activation · 镜像', () => {
     feed(
       { type: 'turnStart' },
       { type: 'turnEnd', text: '', toolCalls: 2, stopReason: 'toolUse', usage: undefined },
-      { type: 'toolStart', callId: 'c1', name: 'read', summary: 'a.ts' },
-      { type: 'toolStart', callId: 'c2', name: 'bash', summary: 'npm test' },
+      toolStart('c1', 'read', 'a.ts'),
+      toolStart('c2', 'bash', 'npm test'),
       { type: 'textDelta', delta: 'x'.repeat(260) }
     )
     expect(activation.activity).toEqual({ turn: 1, tool: { name: 'bash', summary: 'npm test' }, textTail: 'x'.repeat(200) })
-    feed({ type: 'toolEnd', callId: 'c2', name: 'bash', isError: false })
+    feed(toolEnd('c2', 'bash', false))
     expect(activation.activity.tool).toEqual({ name: 'read', summary: 'a.ts' })
     feed({ type: 'turnEnd', text: '', toolCalls: 2, stopReason: 'stop', usage: undefined })
     expect(activation.activity).toEqual({ turn: 2 })
@@ -235,17 +257,24 @@ describe('Activation · 镜像', () => {
     const { activation, feed } = fixture({ foreground: false })
     const first = activation.stallProgress
     expect(first.seq).toBe(0)
-    feed({ type: 'textDelta', delta: '流式' }, { type: 'toolProgress', callId: 'c1' })
+    // 思考增量同正文：喂看门狗、不算停滞进展，也不进活动镜像的正文尾部
+    feed({ type: 'textDelta', delta: '流式' }, toolProgress('c1'), { type: 'thinkingDelta', delta: '想一想' })
+    expect(activation.stallProgress.seq).toBe(0)
+    expect(activation.activity.textTail).toBe('流式')
+    feed({ type: 'runStart' }, { type: 'inputDelivered', text: '查一下', timestamp: Date.now() })
     expect(activation.stallProgress.seq).toBe(0)
     feed({ type: 'turnStart' })
     expect(activation.stallProgress.seq).toBe(1)
     expect(activation.stallProgress.at).toBeGreaterThanOrEqual(first.at)
-    feed({ type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'toolUse', usage: undefined }, { type: 'toolStart', callId: 'c1', name: 'bash', summary: 'npm test' })
+    feed(
+      { type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'toolUse', usage: undefined },
+      toolStart('c1', 'bash', 'npm test')
+    )
     expect(activation.stallProgress.seq).toBe(3)
     // 等用户裁决期间不算进展；裁决结束从这一刻重新计时
     feed({ type: 'interactionStart', kind: 'approval' }, { type: 'interactionEnd' })
     expect(activation.stallProgress.seq).toBe(4)
-    feed({ type: 'toolEnd', callId: 'c1', name: 'bash', isError: false })
+    feed(toolEnd('c1', 'bash', false))
     expect(activation.stallProgress.seq).toBe(5)
   })
 })

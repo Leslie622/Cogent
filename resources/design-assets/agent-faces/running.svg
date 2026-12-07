@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none"><style>
+.look{animation:agent-face-look 3.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.lids{animation:agent-face-blink 4.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes agent-face-look{0%,100%{transform:translateX(0)}18%,40%{transform:translateX(1.3px)}62%,84%{transform:translateX(-1.3px)}}
+@keyframes agent-face-blink{0%,88%,100%{transform:scaleY(1)}91%,94%{transform:scaleY(.12)}97%{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){.look,.lids{animation:none}}
+</style><g fill="#FFFFFF" fill-opacity="0.96"><g class="look"><g class="lids"><rect x="5.2" y="4.6" width="2.8" height="5.8" rx="1.4" fill-opacity="1"/><rect x="11.2" y="4.6" width="2.8" height="5.8" rx="1.4" fill-opacity="1"/></g></g></g></svg>
