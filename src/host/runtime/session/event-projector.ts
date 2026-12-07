@@ -410,6 +410,8 @@ export class SessionEventProjector {
         // run，带工具的 length 轮段里必带工具卡），合并无歧义；正文无缝拼接
         // （续写指令就是"从截断处接着写"），用量/耗时相加 = 计费真相
         const segments = displaySegments(streaming)
+        const firstSegment = segments.at(0)
+        if (streaming.origin !== undefined && firstSegment !== undefined) segments[0] = { ...firstSegment, origin: streaming.origin }
         const displayUsage = segments.reduce<MessageUsage | undefined>((usage, segment) =>
           segment.usage !== undefined ? accumulateUsage(usage, segment.usage) : usage, undefined)
         const displayDuration = segments.reduce<number | undefined>((duration, segment) => sumOptional(duration, segment.durationMs), undefined)

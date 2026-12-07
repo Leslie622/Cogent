@@ -361,15 +361,22 @@ describe('AgentRegistry · save 与 delete', () => {
     expect(new AgentRegistry(root).getConfig().modelOverrides).toEqual({})
   })
 
-  it('revealUserDir / revealDir：目录不存在则建出，返回真实路径；带 cwd 是该项目的 .cogent/agents', () => {
+  it('revealUserDir / revealDir：用户目录不存在则建出；项目目录须先存在，否则拒绝并不误建空树', () => {
     const root = newRoot()
     const ws = join(root, 'ws')
+    const missing = join(root, 'missing-ws')
+    const file = join(root, 'not-a-dir')
+    mkdirSync(ws, { recursive: true })
+    writeFileSync(file, 'x')
     const registry = new AgentRegistry(root)
     expect(existsSync(join(root, 'agents'))).toBe(false)
     expect(registry.revealUserDir()).toBe(realpathSync.native(join(root, 'agents')))
     expect(existsSync(join(root, 'agents'))).toBe(true)
     expect(registry.revealDir(ws)).toBe(realpathSync.native(join(ws, '.cogent', 'agents')))
     expect(registry.revealDir()).toBe(realpathSync.native(join(root, 'agents')))
+    expect(() => registry.revealDir(missing)).toThrow(/项目工作区目录不存在或不是目录/)
+    expect(existsSync(missing)).toBe(false)
+    expect(() => registry.revealDir(file)).toThrow(/项目工作区目录不存在或不是目录/)
   })
 
   it('delete：只能删用户自有目录；按声明名找文件；删后清出启停名单', () => {

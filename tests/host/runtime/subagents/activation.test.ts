@@ -109,6 +109,17 @@ describe('Activation · 结束原因', () => {
     const cancelled = fixture()
     cancelled.feed({ type: 'settled', aborted: true })
     expect(cancelled.activation.finish()).toMatchObject({ stopReason: 'cancelled', error: undefined })
+    expect(cancelled.activation.finish().stopInitiator).toBeUndefined()
+
+    const byUser = fixture()
+    byUser.activation.requestStop('cancelled', 'user')
+    byUser.feed({ type: 'settled', aborted: true })
+    expect(byUser.activation.finish()).toMatchObject({ stopReason: 'cancelled', stopInitiator: 'user' })
+
+    const byModel = fixture()
+    byModel.activation.requestStop('cancelled', 'model')
+    byModel.feed({ type: 'settled', aborted: true })
+    expect(byModel.activation.finish()).toMatchObject({ stopReason: 'cancelled', stopInitiator: 'model' })
 
     const rejected = fixture()
     rejected.activation.fail('父会话不存在')

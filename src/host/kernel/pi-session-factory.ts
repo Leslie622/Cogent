@@ -80,7 +80,7 @@ import type { ApprovalBridge } from './approval-bridge'
 
 /**
  * 子会话的装配材料（子会话座）。每一项都是父会话在子会话创建时刻的快照：
- * 子会话不重读设置与 AGENTS.md、不自行发现扩展，工具面也只能是父工具面的子集。
+ * 子会话不重读设置、不自行发现扩展，工具面也只能是父工具面的子集。
  */
 export interface PiChildOptions {
   /** 子转录目录：<hostRoot>/pi/subagents/<父会话 id>。与 pi/sessions 分开，不进会话列表、搜索与标题生成 */
@@ -92,8 +92,6 @@ export interface PiChildOptions {
   forkFromEntryId?: string
   /** 父会话设置快照（SettingsManager.getSettings() 的产物）；装进内存设置，不读盘 */
   settings: ReturnType<SettingsManager['getSettings']>
-  /** 父会话已解析的上下文文件（AGENTS.md 等）；空数组 = 不注入 */
-  agentsFiles: Array<{ path: string; content: string }>
   /** 工具面：子会话可用的工具名，显式白名单（空数组 = 不给工具） */
   toolNames: string[]
   /** 在白名单之后整体剔除的工具名模式（如 mcp__*：白名单没点名 MCP 时不留 tool_search 的后门） */
@@ -166,6 +164,11 @@ export interface PiSessionOptions {
   settleOutput?: (callId: string, successful: boolean) => Promise<import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined>
   outputReminder?: () => Promise<string | undefined>
   approval: ApprovalBridge
+  /**
+   * 工具批次完成且回合确定继续下一次模型请求（或扩展显式要求 continue）时回调；
+   * 纯文本回复收尾、中止与整批 terminate 终止前不触发。
+   */
+  onContinuingTurnEnd?: () => Promise<void> | void
   /** AgentSessionEvent 出口（session.ts 的转译入口；不关心的会话层事件自然落 default） */
   onEvent: (event: AgentSessionEvent) => void
   /** 观测钩装配（inspector 的惰性解析由调用方闭包）—— 链式包裹，见函数体注释 */
@@ -304,18 +307,20 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // 可见面走 before_agent_start 的 skills 段（见下）
     noSkills: true,
     skillsOverride: () => ({ skills: [], diagnostics: [] }),
+    // 规则文件全关（主会话与子会话均由 prompts/system.ts 从绑定根单源解析并包裹进
+    // <workspace_instructions>，不再让 pi 沿 cwd 祖先链 / agentDir 扫描 <project_context>）
+    noContextFiles: true,
+    agentsFilesOverride: () => ({ agentsFiles: [] }),
     // 权限模式通告：每轮按活 mode 设 cogent_permission section
     // （四档全设正向文案）。pi 对 sections 的 diff 保证树内只留净变更史
     ...(child === undefined
       ? {}
       : {
           // 子会话：pi 原生的扩展、提示模板与主题发现全关（noExtensions 只过滤发现路径，
-          // 不影响下面显式传入的 extensionFactories，resource-loader.ts:609-615）；
-          // AGENTS.md 取父会话已解析的快照，子会话不重读文件
+          // 不影响下面显式传入的 extensionFactories，resource-loader.ts:609-615）
           noExtensions: true,
           noPromptTemplates: true,
-          noThemes: true,
-          agentsFilesOverride: () => ({ agentsFiles: child.agentsFiles })
+          noThemes: true
         }),
     extensionFactories: [
       // MCP 座（4a）：pi 官方工厂 + Host 配置注入（决定 27 不造轮子）。loadConfig
@@ -485,6 +490,34 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
 
   // 保留pi的请求准备钩子；已在启动交接时收到的取消，不再进入provider。
   session.agent.prepareRequest = wrapRequestCancellation(session.agent.prepareRequest)
+
+  // 工具批次边界（zcode tool_batch 对齐）：只在有工具执行且未中止/未 terminate（或扩展显式 continue）时
+  // 让宿主把等待中的后台通知经 steer 并入下一步请求前；纯文本回复结束后直接收尾，不被后台通知劫持。
+  if (opts.onContinuingTurnEnd !== undefined) {
+    let stepToolCount = 0
+    let stepTerminatedCount = 0
+    session.agent.subscribe((event) => {
+      if (event.type === 'turn_start') {
+        stepToolCount = 0
+        stepTerminatedCount = 0
+      } else if (event.type === 'tool_execution_end') {
+        stepToolCount++
+        if ((event.result as { terminate?: boolean } | undefined)?.terminate === true) stepTerminatedCount++
+      }
+    })
+    const piFinishTurn = session.agent.finishTurn
+    session.agent.finishTurn = async (turn, signal) => {
+      const decision = (await piFinishTurn?.(turn, signal)) ?? undefined
+      if (decision?.action === 'end' || signal?.aborted) return decision
+      if (turn.message.stopReason === 'error' || turn.message.stopReason === 'aborted') return decision
+      const terminated = stepTerminatedCount > 0 && stepTerminatedCount >= stepToolCount
+      const hasMoreToolCalls = turn.toolResults.length > 0 && !terminated
+      if (hasMoreToolCalls) {
+        await opts.onContinuingTurnEnd!()
+      }
+      return decision
+    }
+  }
 
   // 观测三钩直挂（官方先例手法：pi 不占这些字段；inspector 惰性由调用方闭包）
   opts.observe(session.agent)

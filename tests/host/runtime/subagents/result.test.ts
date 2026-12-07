@@ -132,6 +132,25 @@ describe('settlementBody · 结算通知正文', () => {
   it('结尾被截断：注明不完整', () => {
     expect(settlementBody(outcome({ truncated: true }), SOURCE)).toContain('结尾消息不完整')
   })
+
+  it('中止发起方分流：用户主动停止明确禁续跑/禁接管，智能体中止与外部中止措辞区分', () => {
+    const byUser = settlementBody(outcome({ stopReason: 'cancelled', stopInitiator: 'user', text: '部分统计结果' }), SOURCE)
+    expect(byUser.startsWith('后台子智能体 reviewer 已被用户主动停止，没有做完。')).toBe(true)
+    expect(byUser).toContain('不要用 send_message 让它继续或重跑，也不要由你自己接手去执行它未完成的工作')
+    expect(byUser).toContain('部分统计结果')
+
+    const byUserEmpty = settlementBody(outcome({ stopReason: 'cancelled', stopInitiator: 'user', text: '' }), SOURCE)
+    expect(byUserEmpty.startsWith('后台子智能体 reviewer 已被用户主动停止，没有做完。')).toBe(true)
+    expect(byUserEmpty).toContain('不要用 send_message 让它继续或重跑')
+    expect(byUserEmpty).toContain('它没有留下结尾消息。')
+
+    const byModel = settlementBody(outcome({ stopReason: 'cancelled', stopInitiator: 'model', text: '' }), SOURCE)
+    expect(byModel.startsWith('后台子智能体 reviewer 已被智能体中止，没有做完。')).toBe(true)
+    expect(byModel).not.toContain('不要用 send_message 让它继续或重跑')
+
+    const neutral = settlementBody(outcome({ stopReason: 'cancelled', text: '' }), SOURCE)
+    expect(neutral.startsWith('后台子智能体 reviewer 被中止，没有做完。')).toBe(true)
+  })
 })
 
 describe('用量与失联名', () => {

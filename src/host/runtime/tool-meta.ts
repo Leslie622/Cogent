@@ -27,7 +27,7 @@ import {
   delegationToolDeclarations,
   summarizeInterruptAgentArgs,
   summarizeListAgentsArgs,
-  summarizeSendMassageArgs,
+  summarizeSendMessageArgs,
   summarizeSubagentArgs,
   summarizeWaitAgentArgs
 } from './subagents/tools'
@@ -121,7 +121,7 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   // 子会话座（5 件）：委派、发信、中止本身不改文件与进程，风险在各次子调用上逐项过审批
   // → read 档，计划模式下可用（zcode 把 Agent、SendMessage 声明只读，设计 07:650）
   subagent: { kind: 'read', summarize: summarizeSubagentArgs },
-  send_message: { kind: 'read', summarize: summarizeSendMassageArgs },
+  send_message: { kind: 'read', summarize: summarizeSendMessageArgs },
   list_agents: { kind: 'read', summarize: summarizeListAgentsArgs },
   wait_agent: { kind: 'read', summarize: summarizeWaitAgentArgs },
   interrupt_agent: { kind: 'read', summarize: summarizeInterruptAgentArgs },

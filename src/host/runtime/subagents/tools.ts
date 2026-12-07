@@ -173,7 +173,7 @@ export function summarizeSubagentArgs(args: unknown): string {
   return `subagent(${argText(args, 'subagent_type') ?? 'general'}, ${argText(args, 'description') ?? ''})`
 }
 
-export function summarizeSendMassageArgs(args: unknown): string {
+export function summarizeSendMessageArgs(args: unknown): string {
   return `send_message(发给 ${argText(args, 'to') ?? '?'})`
 }
 

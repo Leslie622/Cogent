@@ -49,7 +49,7 @@ import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '..
 import type { ChildApprovalSource, ChildTool } from '../subagents/types'
 import { userMessageText } from '../message-projection'
 import { toPiTool } from './child-bridge'
-import { Session, StreamingState, WorkspaceSnapshot } from './state'
+import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
 interface SessionKernelBridgeContext {
   readonly sessions: Map<string, Session>
   readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
@@ -99,6 +99,7 @@ interface SessionKernelBridgeContext {
   readonly messageSources: WeakMap<AgentMessage, string>
   readonly translateEvent: (session: Session, event: AgentSessionEvent) => void
   readonly attachInspector: (agent: Agent, session: Session) => void
+  readonly onContinuingTurnEnd?: (sessionId: string) => Promise<void> | void
 }
 export class SessionKernelBridge {
   constructor(private readonly context: SessionKernelBridgeContext) { }
@@ -177,11 +178,19 @@ export class SessionKernelBridge {
         // 登记过的宿主消息都不是本回合的输入：前缀代送的失联说明（无来源）只跳过；steer 合流、前缀代送的
         // 结算通知带来源——来源条目随它落盘，历史投影据它还原子会话用量。先于下面两道早退判断：
         // 前缀消息排在回合输入之前，合流的消息排在回合身份已绑定之后
-        if (run.hostOrigins?.has(text) === true) {
-          const merged = run.hostOrigins.get(text) ?? undefined
-          run.hostOrigins.delete(text)
+        const consumed = consumeHostOrigin(run, text)
+        if (consumed.found) {
+          const merged = consumed.origin
           if (merged === undefined) return undefined
-          return { subagentOrigin: { version: 1 as const, names: merged.names, ...(merged.usage !== undefined && { usage: merged.usage }) } }
+          return {
+            subagentOrigin: {
+              version: 1 as const,
+              names: merged.names,
+              ...(merged.status !== undefined && { status: merged.status }),
+              ...(merged.summary !== undefined && { summary: merged.summary }),
+              ...(merged.usage !== undefined && { usage: merged.usage })
+            }
+          }
         }
         if (run.input === null || run.fileContext !== undefined) return undefined
         // 宿主内部消息（子会话座赶在模型请求前送入的通知、续写指令）不是用户输入：不绑定回合来源、
@@ -225,8 +234,17 @@ export class SessionKernelBridge {
           ...(skillInput !== undefined && { skillInput }),
           // 键入式点名：模型收到的是改写后的回合指令，原文随首条用户条目落盘供历史回显
           ...(namedIn !== undefined && !namedIn.bound && ((namedIn.bound = true), { agentInput: { version: 1 as const, text: run.input.text, type: namedIn.type } })),
-          // 子会话座的宿主消息起的合成回合：来源标注随首条用户条目落盘（turn：它开启了这个回合），历史投影据此还原 origin 与子会话用量
-          ...(run.origin !== undefined && { subagentOrigin: { version: 1 as const, turn: true as const, names: run.origin.names, ...(run.subagentUsage !== undefined && { usage: run.subagentUsage }) } })
+          // 子会话座的宿主消息起的合成回合：来源标注随首条用户条目落盘（turn：它开启了这个回合），历史投影据此还原 origin 与本批子会话用量（后续合流另有自己的来源条目）
+          ...(run.origin !== undefined && {
+            subagentOrigin: {
+              version: 1 as const,
+              turn: true as const,
+              names: run.origin.names,
+              ...(run.origin.status !== undefined && { status: run.origin.status }),
+              ...(run.origin.summary !== undefined && { summary: run.origin.summary }),
+              ...(run.originUsage !== undefined && { usage: run.originUsage })
+            }
+          })
         }
       },
       onFileReferences: (callId, refs) => { this.context.streaming.get(sessionId)?.fileReferences.set(callId, refs) },
@@ -356,6 +374,9 @@ export class SessionKernelBridge {
       },
       onEvent: (event) => this.context.translateEvent(session, event),
       observe: (agent) => this.context.attachInspector(agent, session),
+      ...(this.context.onContinuingTurnEnd !== undefined && {
+        onContinuingTurnEnd: () => this.context.onContinuingTurnEnd!(sessionId)
+      }),
       // MCP 座（4a）：server 日志落 pi 域（与 fd/rg 同目录族），写回通道见 store
       mcp: {
         snapshot: mcpSnapshot,

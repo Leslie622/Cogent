@@ -15,6 +15,8 @@ import {
   buildCoreSystemPrompt,
   buildDynamicSections,
   buildSystemPrompt,
+  buildWorkspaceInstructionsSection,
+  discoverWorkspaceInstructionFiles,
   DYNAMIC_SECTION_ORDER,
   escapeSystemReminderTags,
   formatAttachmentsBlock,
@@ -254,5 +256,26 @@ describe('多根技能合并与 Inspector 完整提示词观测', () => {
     expect(est.systemPrompt).toBeGreaterThan(est.skills!)
     expect(est.toolDefs).toBeGreaterThanOrEqual(est.mcpTools!)
     expect(est.messages).toBeGreaterThan(est.toolResults!)
+  })
+
+  it('discoverWorkspaceInstructionFiles 与 buildWorkspaceInstructionsSection 按真实路径去重且无文件时返回 null', () => {
+    const empty = makeTempDir('cogent-instr-empty-')
+    expect(discoverWorkspaceInstructionFiles([])).toEqual([])
+    expect(discoverWorkspaceInstructionFiles([empty])).toEqual([])
+    expect(buildWorkspaceInstructionsSection([empty])).toBeNull()
+
+    const rootA = makeTempDir('cogent-instr-a-')
+    const rootB = makeTempDir('cogent-instr-b-')
+    writeFileSync(join(rootA, 'AGENTS.md'), '根 A 规则', 'utf-8')
+    writeFileSync(join(rootB, 'CLAUDE.md'), '根 B 规则', 'utf-8')
+
+    // 同一根目录重复出现时按真实路径去重，但保留多根标签与顺序
+    const discovered = discoverWorkspaceInstructionFiles([rootA, rootA, rootB])
+    expect(discovered.map((item) => item.content)).toEqual(['根 A 规则', '根 B 规则'])
+
+    const section = buildWorkspaceInstructionsSection([rootA, rootA, rootB])!
+    expect(section).toContain(`工作区指令（${rootA} 的 AGENTS.md）`)
+    expect(section).toContain(`工作区指令（${rootB} 的 CLAUDE.md）`)
+    expect(section.split('根 A 规则')).toHaveLength(2)
   })
 })

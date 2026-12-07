@@ -123,6 +123,8 @@ export interface StreamingState {
    * 本回合首段 assistant 携带它（ChatMessage.origin），历史投影从转录的自定义条目读回同一个值
    */
   origin?: SubagentTurnOrigin
+  /** 合成回合首条宿主消息自身携带的子会话用量（与 run 级 subagentUsage 分离，防止首条入库前后续合流 steer 到来时被双记） */
+  originUsage?: SubagentUsageSummary
   /** 本回合归集到的子会话用量合计（MessageUsage.subagents，run 级）；父自己的 input/output 口径不变 */
   subagentUsage?: SubagentUsageSummary
   /**
@@ -144,18 +146,36 @@ export interface StreamingState {
    */
   hostInputs?: { delivered: number; seen: number; steered: boolean; barriers: Set<number> }
   /**
-   * 本回合里「不是回合输入」的宿主消息（按正文登记，子会话座）：值是它的来源——steer 合流与前缀代送进来的
+   * 本回合里「不是回合输入」的宿主消息（按正文 FIFO 队列登记，子会话座）：值是它的来源——steer 合流与前缀代送进来的
    * 结算通知带来源，内核在落盘那条用户条目时写来源条目（cogent.subagent-origin.v1），历史投影据它还原
-   * 子会话用量；前缀代送的失联说明没有来源（null）。登记本身也让内核不把它们当成本回合的首条输入
-   * （合成回合起步时可能带着失联说明，回合身份与来源条目要落在合成回合自己的那条上）
+   * 子会话用量；前缀代送的失联说明没有来源（null）。同文两条消息按入队顺序各自消费，不互相覆盖。
    */
-  hostOrigins?: Map<string, HostMessageOrigin | null>
+  hostOrigins?: Map<string, Array<HostMessageOrigin | null>>
 }
 
-/** 登记一条将要落盘的宿主消息的来源；同一条正文只对应最靠近落盘的那次登记 */
+/** 登记一条将要落盘的宿主消息的来源（同文正文按队列排在尾部，落盘按 FIFO 消费） */
 export function noteHostOrigin(run: StreamingState, text: string, origin: HostMessageOrigin | null): void {
   run.hostOrigins ??= new Map()
-  run.hostOrigins.set(text, origin)
+  const queue = run.hostOrigins.get(text)
+  if (queue === undefined) run.hostOrigins.set(text, [origin])
+  else queue.push(origin)
+}
+
+/** 消费最先登记的同文宿主消息来源；found 为真表示确属已登记的宿主消息（origin 可能为空） */
+export function consumeHostOrigin(run: StreamingState, text: string): { found: boolean; origin?: HostMessageOrigin } {
+  const queue = run.hostOrigins?.get(text)
+  if (queue === undefined || queue.length === 0) return { found: false }
+  const origin = queue.shift() ?? undefined
+  if (queue.length === 0) run.hostOrigins?.delete(text)
+  return { found: true, ...(origin !== undefined && { origin }) }
+}
+
+/** 撤回最近一次同文宿主消息登记（steer 被拒绝时只退最后这条，不影响队列里前一条同文消息） */
+export function unnoteHostOrigin(run: StreamingState, text: string): void {
+  const queue = run.hostOrigins?.get(text)
+  if (queue === undefined || queue.length === 0) return
+  queue.pop()
+  if (queue.length === 0) run.hostOrigins?.delete(text)
 }
 
 /** 内置 /init 命令展开提示词：引导 Agent 检查当前工作区并生成或更新 AGENTS.md */

@@ -23,7 +23,7 @@ import { WorkspaceChangesService } from '../changes/service'
 import { SessionInspector, type TitleTrace } from '../inspector'
 import { prepareMcpInput } from '../mcp/input'
 import { McpRuntimeManager } from '../mcp/runtime'
-import { toChatMessages } from '../message-projection'
+import { mergeSubagentTurnOrigin, toChatMessages } from '../message-projection'
 import { OutputsService } from '../outputs/service'
 import {
   AUTO_CONTINUE_MESSAGE,
@@ -345,7 +345,7 @@ export class RunCoordinator {
       thinking: '',
       tools: [],
       origin,
-      ...(usage !== undefined && { subagentUsage: usage, turnHostUsage: usage })
+      ...(usage !== undefined && { originUsage: usage, subagentUsage: usage, turnHostUsage: usage })
     }
     this.context.artifacts.invalidate()
     this.streaming.set(sessionId, streaming)
@@ -491,7 +491,7 @@ export class RunCoordinator {
     }
     // 子会话座赶在首次模型请求前送达的宿主消息（重启对账的失联说明、挂起与交还的通知）：直接进转录，
     // 不另起回合——紧接着的这次请求本来就要发生，这就是最早的送达时机
-    this.prependHostMessages(pi, streaming, this.context.takeHostPrefix(session.summary.id))
+    this.prependHostMessages(session.summary.id, pi, streaming, this.context.takeHostPrefix(session.summary.id))
     await this.promptRun(session, pi, streaming, prompt)
     await this.settleRun(session, pi, streaming)
   }
@@ -501,13 +501,21 @@ export class RunCoordinator {
    * 每条都先登记：内核因此不把它们当成本回合的首条输入；带来源的（交还、挂起的结算通知）落盘时写来源条目，
    * 历史投影据它还原本回合的子会话用量
    */
-  private prependHostMessages(pi: AgentSession, streaming: StreamingState, messages: HostPrefixMessage[]): void {
+  private prependHostMessages(sessionId: string, pi: AgentSession, streaming: StreamingState, messages: HostPrefixMessage[]): void {
     if (messages.length === 0) return
+    let originMerged = false
     for (const message of messages) {
       noteHostOrigin(streaming, message.text, message.origin ?? null)
+      if (streaming.origin !== undefined && message.origin !== undefined) {
+        streaming.origin = mergeSubagentTurnOrigin(streaming.origin, message.origin)
+        originMerged = true
+      }
       pi.sessionManager.appendMessage({ role: 'user', content: message.text, timestamp: Date.now() })
     }
     pi.refreshContext()
+    if (originMerged && streaming.origin !== undefined) {
+      this.context.notify('subagents.originUpdated', { sessionId, turnId: streaming.turnId, origin: streaming.origin })
+    }
   }
 
 
@@ -539,7 +547,7 @@ export class RunCoordinator {
       (outcome === 'error' || !streaming.inputDelivered) &&
       this.ownsRun(session, streaming)
     ) {
-      try { this.context.requeueHostMessage(session.summary.id, streaming.input.text, streaming.origin.names, streaming.subagentUsage) }
+      try { this.context.requeueHostMessage(session.summary.id, streaming.input.text, streaming.origin.names, streaming.originUsage) }
       catch (requeueError) { process.stderr.write(`[host] 宿主消息交还失败（${session.summary.id}）: ${String(requeueError)}\n`) }
     }
     if (!this.ownsRun(session, streaming)) return Promise.resolve()

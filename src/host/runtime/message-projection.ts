@@ -1,6 +1,6 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import { isSubagentUsage, type ChatMessage, type MessageUsage, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
+import { isSubagentUsage, type ChatMessage, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
 import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
@@ -190,6 +190,36 @@ export function accumulateUsage(current: MessageUsage | undefined, add: MessageU
   }
 }
 
+/** 合并多笔子智能体结算/通知的来源快照（并行合批、合流进同一合成回合、前缀代送共用） */
+export function mergeSubagentTurnOrigin(
+  current: SubagentTurnOrigin | undefined,
+  incoming: { names: readonly string[]; status?: SubagentStatus; summary?: string }
+): SubagentTurnOrigin {
+  const names = [...new Set([...(current?.names ?? []), ...incoming.names])]
+  const statuses = [...new Set([current?.status, incoming.status].filter((value): value is SubagentStatus => value !== undefined))]
+  const status =
+    statuses.length === 1
+      ? statuses[0]
+      : statuses.includes('failed')
+        ? 'failed'
+        : statuses.includes('lost')
+          ? 'lost'
+          : statuses.includes('interrupted')
+            ? 'interrupted'
+            : statuses.includes('max_turns')
+              ? 'max_turns'
+              : undefined
+  const summaries = [...new Set([current?.summary, incoming.summary].filter((value): value is string => value !== undefined && value !== ''))]
+  const joined = summaries.join('；')
+  const summary = joined === '' ? undefined : joined.length > 160 ? `${joined.slice(0, 160).trimEnd()}…` : joined
+  return {
+    kind: 'subagent',
+    names,
+    ...(status !== undefined && { status }),
+    ...(summary !== undefined && { summary })
+  }
+}
+
 /**
  * pi Message[] → ChatMessage[]：取 user/assistant 的纯文本内容 + assistant
  * 用量三件套 + 工具调用投影。system 消息（prompt 载体）与 toolResult 消息
@@ -233,6 +263,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
   // 宿主消息（子会话座）开启的合成回合：其后的首条 assistant 带 origin 与这次结算的子会话用量，
   // 与事件路径（run.started.origin、段上的 usage.subagents）同形
   let pendingOrigin: SubagentTurnOrigin | undefined
+  let currentTurnOriginIndex: number | undefined
   let pendingUsage: SubagentUsageSummary | undefined
   // 宿主消息隔断相邻 assistant 合并：它开启的是一个独立的可见回合，不与之前的回答并成一条
   let barrier = false
@@ -279,12 +310,32 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       if (isHostInternalMessage(text)) {
         if (text.startsWith(SUBAGENT_NOTICE_PREFIX)) {
           const marked = (message as AttachmentMessage).subagentOrigin
-          pendingOrigin = marked?.turn === true ? { kind: 'subagent', names: marked.names } : undefined
+          if (marked?.turn === true) {
+            pendingOrigin = {
+              kind: 'subagent',
+              names: [...marked.names],
+              ...(marked.status !== undefined && { status: marked.status }),
+              ...(marked.summary !== undefined && { summary: marked.summary })
+            }
+            currentTurnOriginIndex = undefined
+          } else if (marked !== undefined) {
+            if (pendingOrigin !== undefined) {
+              pendingOrigin = mergeSubagentTurnOrigin(pendingOrigin, marked)
+            } else if (currentTurnOriginIndex !== undefined) {
+              const anchor = result.at(currentTurnOriginIndex)
+              if (anchor?.origin !== undefined) {
+                result[currentTurnOriginIndex] = { ...anchor, origin: mergeSubagentTurnOrigin(anchor.origin, marked) }
+              }
+            }
+          }
           if (marked?.usage !== undefined) pendingUsage = addSubagentUsageSummary(pendingUsage, marked.usage)
           barrier = true
         }
         continue
       }
+      pendingOrigin = undefined
+      currentTurnOriginIndex = undefined
+      barrier = false
       const attach = (message as AttachmentMessage).attachmentInput
       const skillIn = (message as AttachmentMessage).skillInput
       const displayText = attach?.text ?? skillIn?.text ?? (message as AttachmentMessage).mcpInput?.text ?? (message as AttachmentMessage).agentInput?.text ?? text
@@ -371,6 +422,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         prev.model = message.model
         continue
       }
+      if (pendingOrigin !== undefined) currentTurnOriginIndex = result.length
       result.push({
         id: `a-${result.length}`,
         sources: message.sourceId === undefined ? undefined : [{ id: message.sourceId, start: 0, end: content.length }],

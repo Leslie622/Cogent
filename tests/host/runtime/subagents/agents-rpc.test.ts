@@ -155,6 +155,8 @@ it('项目作用域：save 带 scope=project 与 cwd 写进 <cwd>/.cogent/agents
   expect(call('agents.read', { name: 'helper', cwd: ws })).toMatchObject({ name: 'helper', body: '正文' })
   rejected({ name: 'eco', cwd: ws }, /不可编辑/, 'agents.read')
   expect(call('agents.revealTarget', { cwd: ws })).toEqual({ dir: agentRegistry.revealDir(ws) })
+  rejected({ cwd: join(root, 'missing-ws') }, /项目工作区目录不存在或不是目录/, 'agents.revealTarget')
+  expect(existsSync(join(root, 'missing-ws'))).toBe(false)
   expect(call('agents.delete', { name: 'helper', cwd: ws })).toEqual({ ok: true })
   expect(existsSync(saved.path)).toBe(false)
 })

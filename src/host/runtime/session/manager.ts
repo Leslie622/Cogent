@@ -7,7 +7,7 @@ import { SessionKernelBridge } from './kernel-bridge'
 import { ModelCatalogService } from './model-catalog'
 import { RunCoordinator } from './run-coordinator'
 import { displaySegments } from './segments'
-import { Notify, noteHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { Notify, noteHostOrigin, Session, StreamingState, unnoteHostOrigin, WorkspaceSnapshot } from './state'
 import { SessionStore } from './store'
 import { SessionTitleCoordinator } from './title-coordinator'
 export { toChatMessages } from '../message-projection'
@@ -45,7 +45,7 @@ export type { Notify } from './state'
 import type { SearchPage, SearchQuery } from '../../../shared/session-search'
 import { findChildTranscriptFile, findPiTranscriptFile, PI_AGENT_DIR_NAME, piSubagentsDir, readChildTranscript, type AttachmentMessage } from '../../kernel/transcript'
 import { SessionArtifactRetention } from '../artifact-retention'
-import { addSubagentUsageSummary, toChatMessages } from '../message-projection'
+import { addSubagentUsageSummary, mergeSubagentTurnOrigin, toChatMessages } from '../message-projection'
 import { SessionSearchService } from '../search/service'
 import { SubagentPersistence } from '../subagents/persistence'
 import { childOfChangeTurn } from '../subagents/policy'
@@ -394,7 +394,8 @@ export class SessionManager implements CogentKernel {
             ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
         get messageSources() { return owner().messageSources },
         translateEvent: owner().translateEvent.bind(owner()),
-        attachInspector: owner().attachInspector.bind(owner())
+        attachInspector: owner().attachInspector.bind(owner()),
+        onContinuingTurnEnd: (sessionId) => owner().subagentService?.onParentToolBatchEnd(sessionId)
       })
     }
     {
@@ -1298,18 +1299,24 @@ export class SessionManager implements CogentKernel {
     const run = this.streaming.get(sessionId)
     const pi = session?.pi
     if (session === undefined || run === undefined || pi === undefined || this.compacting.has(sessionId)) return false
+    if (run.stopRequested || pi.agent.signal?.aborted) return false
     if (run.disposition === 'started' && !pi.isStreaming) return false
     noteHostOrigin(run, text, origin)
     const disposition = await pi.steer(text, undefined, { source: 'extension' })
     // pi 一旦收下，消息就在它的队列里：哪怕回合刚换了接收方，也不能报拒收让对方再投一遍
     if (disposition !== 'queued') {
       // 没收下：撤回登记（这条会放回队列，之后经合成回合或再次合流时重新登记）
-      run.hostOrigins?.delete(text)
+      unnoteHostOrigin(run, text)
       return false
     }
     if (this.streaming.get(sessionId) === run) {
       run.hostInputs ??= { delivered: 0, seen: 0, steered: false, barriers: new Set() }
       run.hostInputs.delivered++
+      if (run.origin !== undefined) {
+        run.origin = mergeSubagentTurnOrigin(run.origin, origin)
+        if (run.segments.length > 0) run.segments[0] = { ...run.segments[0], origin: run.origin }
+        this.notify('subagents.originUpdated', { sessionId, turnId: run.turnId, origin: run.origin })
+      }
     }
     return true
   }

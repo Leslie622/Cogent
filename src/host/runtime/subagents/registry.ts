@@ -16,7 +16,7 @@
  * 固定用这份。因此发现不设缓存，定义文件改完下一回合生效。
  */
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
@@ -180,8 +180,12 @@ export class AgentRegistry {
     const { agents, errors } = this.discover(cwd === undefined ? [] : [cwd])
     return {
       agents: agents.map((agent) => {
-        const override = this.config.modelOverrides?.[definitionKey(agent)]
+        const rawOverride = this.config.modelOverrides?.[definitionKey(agent)]
         const definition = declaredModel(agent)
+        const override =
+          rawOverride !== undefined && definition === undefined && rawOverride.model === 'inherit' && rawOverride.thoughtLevel === undefined
+            ? undefined
+            : rawOverride
         return {
           ...toAgentSummary(applyModelOverride(agent, override), !isDisabled(agent, this.config.disabled)),
           ...(override !== undefined && { modelOverride: { ...override }, ...(definition !== undefined && { definitionModel: definition }) })
@@ -224,8 +228,12 @@ export class AgentRegistry {
     if (!agent.readonly) invalid(['自有定义（用户目录与项目 .cogent/agents）请通过编辑表单选择模型'])
     const overrides = { ...this.config.modelOverrides }
     const key = definitionKey(agent)
-    if (params.model === undefined && params.thoughtLevel === undefined) delete overrides[key]
-    else {
+    if (
+      (params.model === undefined && params.thoughtLevel === undefined) ||
+      (params.model === 'inherit' && params.thoughtLevel === undefined && declaredModel(agent) === undefined)
+    ) {
+      delete overrides[key]
+    } else {
       const parsed = parseModelOverrides({ [key]: { model: params.model, thoughtLevel: params.thoughtLevel } })
       if (parsed === undefined) invalid(['子智能体模型覆盖的 model 或 thoughtLevel 不合法'])
       overrides[key] = parsed[key]
@@ -401,9 +409,18 @@ export class AgentRegistry {
 
   /**
    * 核验并返回自有定义目录的真实路径（agents.revealTarget 委托，供主进程安全打开文件夹）；目录不存在则建出。
-   * 不带 cwd = 用户目录；带 cwd = 该项目的 .cogent/agents。
+   * 不带 cwd = 用户目录；带 cwd = 该项目的 .cogent/agents（先校验工作区目录本身存在且是目录，防错造空树）。
    */
   revealDir(cwd?: string): string {
+    if (cwd !== undefined) {
+      let exists = false
+      try {
+        exists = statSync(cwd).isDirectory()
+      } catch {
+        exists = false
+      }
+      if (!exists) invalid([`项目工作区目录不存在或不是目录：${cwd}`])
+    }
     const dir = cwd === undefined ? this.userDir : join(cwd, '.cogent', 'agents')
     mkdirSync(dir, { recursive: true })
     return realpathSync.native(dir)

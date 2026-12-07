@@ -13,6 +13,7 @@ import {
   buildCoreSystemPrompt,
   buildSystemPrompt,
   buildWorkspaceEnvironmentSection,
+  buildWorkspaceInstructionsSection,
   childPlanSectionText,
   DYNAMIC_SECTION_ORDER,
   formatAgentMessage,
@@ -188,5 +189,39 @@ describe('buildWorkspaceEnvironmentSection · 主会话与子会话共用', () =
 
   it('子会话提示词登记进 PROMPT_INVENTORY 的辅助调用', () => {
     expect(PROMPT_INVENTORY.auxiliary).toContain('subagent-system')
+  })
+
+  it('buildChildSystemPrompt 在提供 instructionsSection 时追加至工作区环境段之后，null 时不注入', () => {
+    const ws = makeTempDir('cogent-child-instr-')
+    writeFileSync(join(ws, 'AGENTS.md'), '子会话共享规则正文', 'utf-8')
+    const workspaceSection = buildWorkspaceEnvironmentSection([ws])
+    const instructionsSection = buildWorkspaceInstructionsSection([ws])!
+
+    const withInstructions = buildChildSystemPrompt({
+      persona: '通用子智能体',
+      launchedBy: 'main',
+      fallbackRoot: ws,
+      workspaceSection,
+      instructionsSection,
+      canMessage: false,
+      canAsk: false,
+      forked: false
+    })
+    expect(withInstructions).toContain('# 工作区指令（AGENTS.md）')
+    expect(withInstructions).toContain(`<workspace_instructions path="${join(ws, 'AGENTS.md')}">\n子会话共享规则正文\n</workspace_instructions>`)
+    expect(withInstructions.indexOf('# 工作区指令')).toBeGreaterThan(withInstructions.indexOf('# 环境'))
+
+    const withoutInstructions = buildChildSystemPrompt({
+      persona: '只读探索子智能体',
+      launchedBy: 'main',
+      fallbackRoot: ws,
+      workspaceSection,
+      instructionsSection: null,
+      canMessage: false,
+      canAsk: false,
+      forked: false
+    })
+    expect(withoutInstructions).not.toContain('子会话共享规则正文')
+    expect(withoutInstructions).not.toContain('<workspace_instructions')
   })
 })

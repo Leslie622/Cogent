@@ -8,7 +8,7 @@
  * frameReport 与 wrapSystemReminder 里。
  */
 import type { SubagentCallRecord, SubagentStatus, SubagentState, SubagentUsage, SubagentUsageSummary } from '../../../protocol'
-import { frameReport, settlementHeadline, SUBAGENT_PARTIAL_NOTE } from '../prompts/subagent'
+import { frameReport, settlementHeadline, SUBAGENT_PARTIAL_NOTE, SUBAGENT_USER_STOPPED_GUIDANCE } from '../prompts/subagent'
 import type { ActivationOutcome } from './activation'
 import { statusForStopReason } from './policy'
 
@@ -146,17 +146,32 @@ export function toSummary(usage: SubagentUsage | undefined, calls: number): Suba
  * 省略结尾，避免重复（deepseek subagent/src/continuation-messages.ts:106-129）。
  */
 export function settlementBody(outcome: ActivationOutcome, source: ReportSource): string {
-  const headline = settlementHeadline(source.name, outcome.stopReason, outcome.error)
+  const headline = settlementHeadline(source.name, outcome.stopReason, outcome.error, outcome.stopInitiator)
+  const userStopGuidance =
+    outcome.stopReason === 'cancelled' && outcome.stopInitiator === 'user' ? [SUBAGENT_USER_STOPPED_GUIDANCE] : []
   if (outcome.stopReason === 'error' && outcome.turns === 0) return `${headline}\n这次激活没有启动起来：${outcome.error ?? '未知原因'}`
-  if (outcome.endedWithMessage) return `${headline}\n它结束前刚给你发过消息，这里不再重复它的结尾。`
+  if (outcome.endedWithMessage) return [headline, ...userStopGuidance, '它结束前刚给你发过消息，这里不再重复它的结尾。'].join('\n')
   const picked = truncateToBytes(outcome.text)
-  if (picked.text === '') return `${headline}\n它没有留下结尾消息。`
+  if (picked.text === '') return [headline, ...userStopGuidance, '它没有留下结尾消息。'].join('\n')
   return [
     headline,
+    ...userStopGuidance,
     '它最后的消息：',
     frameReport(source.name, picked.text),
     ...(outcome.truncated || picked.truncated ? ['（结尾消息不完整：因过长或输出上限被截断；完整过程在它的对话里，可让它续聊）'] : [])
   ].join('\n')
+}
+
+/** 单行摘要（压平空白并封顶 160 字符；空白返回 undefined） */
+export function oneLineSummary(raw: string): string | undefined {
+  const singleLine = raw.replace(/\s+/g, ' ').trim()
+  if (singleLine === '') return undefined
+  return singleLine.length > 160 ? `${singleLine.slice(0, 160).trimEnd()}…` : singleLine
+}
+
+/** 结算通知头用的一行结果预览（取正文或错误；空白则返回 undefined 交由 UI 兜底） */
+export function settlementSummary(outcome: ActivationOutcome): string | undefined {
+  return oneLineSummary(outcome.text.trim() !== '' ? outcome.text : outcome.error ?? '')
 }
 
 /** 重启对账后要在说明里点名的子会话 */

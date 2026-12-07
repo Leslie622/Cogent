@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvents, ChatMessage, SubagentOrigin, SubagentTurnOrigin, SubagentUsageSummary } from '../../../../src/protocol'
-import type { ChildEvent, ChildRunSpec, DelegationCaller, SubagentServicePorts } from '../../../../src/host/runtime/subagents/types'
+import type { ChildEvent, ChildRunSpec, DelegationCaller, HostMessageOrigin, SubagentServicePorts } from '../../../../src/host/runtime/subagents/types'
 import type { StoredSubagent } from '../../../../src/host/runtime/subagents/persistence'
 import { AgentRegistry } from '../../../../src/host/runtime/subagents/registry'
 import { SubagentPersistence } from '../../../../src/host/runtime/subagents/persistence'
@@ -46,6 +46,7 @@ function setup(options: { failStartTimes?: number } = {}) {
   }
   const log = {
     delivered: [] as Array<{ text: string; origin: SubagentTurnOrigin; usage: SubagentUsageSummary | undefined }>,
+    steers: [] as Array<{ text: string; origin: HostMessageOrigin }>,
     noted: [] as SubagentUsageSummary[],
     started: [] as Array<{ origin: SubagentOrigin; background: boolean }>,
     settled: [] as Array<{ origin: SubagentOrigin; status: string; turns: number }>,
@@ -62,7 +63,7 @@ function setup(options: { failStartTimes?: number } = {}) {
     parentState: () => state.parent,
     parentBusy: () => state.busy,
     parentRun: () => state.run,
-    steerParent: () => Promise.resolve(true),
+    steerParent: (_sessionId, text, origin) => { log.steers.push({ text, origin }); return Promise.resolve(true) },
     pendingInput: () => false,
     deliver: (_sessionId, text, origin, sent) => { log.delivered.push({ text, origin, usage: sent }); return 'started' },
     noteUsage: (_sessionId, sent) => { log.noted.push(sent) },
@@ -182,13 +183,26 @@ describe('激活与结算', () => {
     expect(delivery.text.startsWith('[cogent:subagent]')).toBe(true)
     expect(delivery.text).toContain('后台子智能体 reviewer 已完成')
     expect(delivery.text).toContain('做完了')
-    expect(delivery.origin).toEqual({ kind: 'subagent', names: ['reviewer'] })
+    expect(delivery.origin).toEqual({ kind: 'subagent', names: ['reviewer'], status: 'completed', summary: '做完了' })
     expect(delivery.usage).toMatchObject({ calls: 1, totalTokens: 10 })
 
     expect(harness.service.states(PARENT)[0]).toMatchObject({ status: 'completed', activations: 1 })
     expect(harness.log.started[0]).toMatchObject({ background: true })
     expect(harness.log.settled[0]).toMatchObject({ status: 'completed', turns: 1 })
     expect(harness.log.changes.filter((entry) => entry.phase === 'begin')).toHaveLength(1)
+  })
+
+  it('同一父会话连续派出多个同类型子智能体时优先错开随机颜色', async () => {
+    const harness = setup()
+    const a = await harness.service.launch(harness.rootCaller(), { description: 'A', prompt: 'A', subagent_type: 'explore', background: true }, undefined, 'call-a')
+    const b = await harness.service.launch(harness.rootCaller(), { description: 'B', prompt: 'B', subagent_type: 'explore', background: true }, undefined, 'call-b')
+    expect(a.isError).not.toBe(true)
+    expect(b.isError).not.toBe(true)
+    const states = harness.service.states(PARENT)
+    expect(states).toHaveLength(2)
+    expect(states[0].color).toBeDefined()
+    expect(states[1].color).toBeDefined()
+    expect(states[1].color).not.toBe(states[0].color)
   })
 
   it('前台：报告作为工具结果返回（不起合成回合），用量记到工具调用所在的父回合', async () => {
@@ -270,11 +284,42 @@ describe('投递与寻址', () => {
     const accepted = harness.service.interrupt(harness.rootCaller(), name!)
     expect(accepted.text).toContain('已请求中止')
     await vi.waitFor(() => expect(run.aborted).toBe(true))
-    // 被中止的运行记账后状态是 interrupted，可再次激活
+    // 被中止的运行记账后状态是 interrupted，可再次激活；工具中止带「已被智能体中止」文案
     run.emit({ type: 'turnEnd', text: '', toolCalls: 0, stopReason: 'aborted', usage: usage(3) })
     run.emit({ type: 'settled', aborted: true })
     run.finish()
     await vi.waitFor(() => expect(harness.service.states(PARENT)[0].status).toBe('interrupted'))
+    expect(harness.log.delivered.at(-1)?.text).toContain('已被智能体中止，没有做完')
+  })
+
+  it('用户界面停止与工具批次排空：用户停止带禁续跑/禁接管引导，父忙只在 onParentToolBatchEnd 合流', async () => {
+    const harness = setup()
+    harness.state.busy = true
+    const { run } = await launchBackground(harness, { name: 'disk-check' })
+    expect(harness.service.interruptFromUser(PARENT, run.spec.childId)).toBe(true)
+    await vi.waitFor(() => expect(run.aborted).toBe(true))
+    run.emit({ type: 'turnEnd', text: '', toolCalls: 0, stopReason: 'aborted', usage: usage(2) })
+    run.emit({ type: 'settled', aborted: true })
+    run.finish()
+    await vi.waitFor(() => expect(harness.service.states(PARENT)[0].status).toBe('interrupted'))
+    // 父忙期间不急着 steer 抢断，也不立即起合成回合
+    expect(harness.log.steers).toEqual([])
+    expect(harness.log.delivered).toHaveLength(0)
+
+    // 纯文本父回合结束 → flush → 另起合成回合，通知写明用户主动停止并禁止模型代跑
+    harness.state.busy = false
+    harness.service.onParentRunEnded(PARENT)
+    expect(harness.log.delivered).toHaveLength(1)
+    expect(harness.log.delivered[0].text).toContain('已被用户主动停止，没有做完')
+    expect(harness.log.delivered[0].text).toContain('不要用 send_message 让它继续或重跑，也不要由你自己接手去执行它未完成的工作')
+
+    // 对照：若父回合进入工具批次边界（onParentToolBatchEnd），等待中的通知才经 steer 合流
+    harness.state.busy = true
+    harness.service.send(harness.childCaller('disk-check', run.spec.childId), { to: 'main', message: '补报进度' }, 'call-m')
+    expect(harness.log.steers).toEqual([])
+    await harness.service.onParentToolBatchEnd(PARENT)
+    expect(harness.log.steers).toHaveLength(1)
+    expect(harness.log.steers[0].text).toContain('补报进度')
   })
 })
 
@@ -694,5 +739,190 @@ describe('过程直播', () => {
     expect((events.at(-2) as { params: { runId: string } }).params.runId).not.toBe(firstId)
     expect(events.at(-1)).toMatchObject({ method: 'input.delivered' })
     expect((events.at(-1) as { params: { messageId: string } }).params.messageId).toMatch(/:1$/)
+  })
+})
+
+describe('执行闸门与并发边界回归', () => {
+  it('全局上限让出名额时推进其他等待中的父会话，不跨会话饿死', async () => {
+    const harness = setup()
+    harness.registry.updateConfig({ limits: { maxRunningGlobal: 1 } })
+    const { run: first } = await launchBackground(harness, { name: 'a1' })
+    const secondLaunch = harness.service.launch({ parentSessionId: 'parent-2', selfName: 'main', depth: 0, definitions: harness.definitions }, { description: '二号工作区', prompt: '执行', name: 'b1' }, undefined, 'call-2')
+    await secondLaunch
+    expect(harness.runs).toHaveLength(1)
+    expect(harness.service.states('parent-2')[0].status).toBe('queued')
+
+    await completeRun(harness, first)
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    expect(harness.runs[1].spec.parentSessionId).toBe('parent-2')
+    expect(harness.service.states('parent-2')[0].status).toBe('running')
+  })
+
+  it('排队态刚进泵就被中止后立即续聊：旧微任务不串场，globalRunning 与激活数保持唯一', async () => {
+    const harness = setup()
+    harness.registry.updateConfig({ limits: { maxRunningGlobal: 1, maxRunningPerSession: 1 } })
+    const firstLaunch = harness.service.launch(harness.rootCaller(), { description: '任务一', prompt: 'p1', name: 'worker' }, undefined, 'call-1')
+    // 同一同步帧内（pump 已放进 running 并安排 start 微任务，phase 仍为 queued）：中止第 1 次激活并立即续聊第 2 次激活
+    expect(harness.service.interrupt(harness.rootCaller(), 'worker').details).toEqual({ accepted: true })
+    const resumed = harness.service.send(harness.rootCaller(), { to: 'worker', message: '重来' }, 'call-2')
+    expect(resumed.details).toMatchObject({ delivery: 'resumed' })
+    await firstLaunch
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(1))
+    expect(harness.runs[0].spec.origin.activationSeq).toBe(2)
+    await completeRun(harness, harness.runs[0])
+    // 确认名额未泄漏：再启动下一个时不被全局上限 1 卡死
+    const next = await harness.service.launch(harness.rootCaller(), { description: '任务二', prompt: 'p2', name: 'other' }, undefined, 'call-3')
+    expect(next.isError).toBeUndefined()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+  })
+
+  it('preStart 严格先于后续运行态 steer 送达，且 steer 拒绝异常进入收件箱不产生未捕获拒绝', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-subagent-steer-'))
+    roots.push(root)
+    const registry = new AgentRegistry(root)
+    const persistence = new SubagentPersistence(join(root, 'subagents'))
+    let resolveSteerGate!: (value: boolean) => void
+    const steers: string[] = []
+    let finishRun!: () => void
+    let failNextSteer = false
+    const ports: SubagentServicePorts = {
+      notify: () => {},
+      notifyActivity: () => {},
+      notifyStream: () => {},
+      parentState: () => 'active',
+      parentBusy: () => false,
+      parentRun: () => undefined,
+      steerParent: () => Promise.resolve(true),
+      pendingInput: () => false,
+      deliver: () => 'started',
+      noteUsage: () => {},
+      startChild: (spec) => Promise.resolve({
+        childId: spec.childId,
+        transcriptFile: undefined,
+        steer: (text) => {
+          steers.push(text)
+          if (failNextSteer) return Promise.reject(new Error('steer 失败'))
+          if (steers.length === 1) return new Promise<boolean>((resolve) => { resolveSteerGate = resolve })
+          return Promise.resolve(true)
+        },
+        abort: () => Promise.resolve(),
+        done: new Promise((resolve) => { finishRun = () => resolve({ aborted: false, delivered: true, undelivered: [] }) })
+      }),
+      changes: { begin: () => {}, finishEmpty: () => true, finalize: () => Promise.resolve() },
+      workspaceOf: () => ({ cwd: root, roots: [root] }),
+      readChildMessages: () => [],
+      noteStarted: () => {},
+      noteSettled: () => {}
+    }
+    const service = new SubagentService({ registry, persistence, ports })
+    const definitions = registry.snapshot([root]).agents
+    const caller: DelegationCaller = { parentSessionId: PARENT, selfName: 'main', depth: 0, definitions }
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      await service.launch(caller, { description: '排序检查', prompt: '首条', name: 'ordered' }, undefined, 'call-1')
+      // 装配尚未进 running 前的投递进 preStart
+      service.send(caller, { to: 'ordered', message: '第一句' }, 'call-2')
+      await vi.waitFor(() => expect(steers).toHaveLength(1))
+      // preStart 第一条还在 steer() await 上：此刻再发一句仍应排在它后面（activation.run 尚未公开）
+      service.send(caller, { to: 'ordered', message: '第二句' }, 'call-3')
+      expect(steers).toHaveLength(1)
+      resolveSteerGate(true)
+      await vi.waitFor(() => expect(steers).toEqual(['[来自智能体 main 的消息]\n第一句', '[来自智能体 main 的消息]\n第二句']))
+      // 运行态 steer 抛 reject 时回收入件箱且无 unhandledRejection
+      failNextSteer = true
+      service.send(caller, { to: 'ordered', message: '第三句失败' }, 'call-4')
+      await vi.waitFor(() => expect(steers).toHaveLength(3))
+      finishRun()
+      await vi.waitFor(() => expect(service.states(PARENT)[0].status).toBe('completed'))
+      expect(persistence.read(PARENT)?.subagents[0].inbox).toEqual(['[来自智能体 main 的消息]\n第三句失败'])
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  it('settle 在 changes.finalize 异步收尾期间保持互斥，窗内续聊排入延后激活不互相覆盖', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-subagent-finalize-'))
+    roots.push(root)
+    const registry = new AgentRegistry(root)
+    const persistence = new SubagentPersistence(join(root, 'subagents'))
+    const delivered: string[] = []
+    const runs: Array<{ spec: ChildRunSpec; finish: () => void; emit: (...events: ChildEvent[]) => void }> = []
+    let releaseFinalize!: () => void
+    const finalizeStarted = vi.fn()
+    const finalizeGate = new Promise<void>((resolve) => { releaseFinalize = resolve })
+    const ports: SubagentServicePorts = {
+      notify: () => {},
+      notifyActivity: () => {},
+      notifyStream: () => {},
+      parentState: () => 'active',
+      parentBusy: () => false,
+      parentRun: () => undefined,
+      steerParent: () => Promise.resolve(true),
+      pendingInput: () => false,
+      deliver: (_id, text) => { delivered.push(text); return 'started' },
+      noteUsage: () => {},
+      startChild: (spec, sink) => {
+        let done!: (d: { aborted: boolean; delivered: boolean; undelivered: string[] }) => void
+        const entry = {
+          spec,
+          emit: (...events: ChildEvent[]) => { for (const event of events) sink(event) },
+          finish: () => done({ aborted: false, delivered: true, undelivered: [] })
+        }
+        runs.push(entry)
+        return Promise.resolve({
+          childId: spec.childId,
+          transcriptFile: undefined,
+          steer: () => Promise.resolve(true),
+          abort: () => Promise.resolve(),
+          done: new Promise((resolve) => { done = resolve })
+        })
+      },
+      changes: {
+        begin: () => {},
+        finishEmpty: () => false,
+        finalize: () => {
+          finalizeStarted()
+          return finalizeGate
+        }
+      },
+      workspaceOf: () => ({ cwd: root, roots: [root] }),
+      readChildMessages: () => [],
+      noteStarted: () => {},
+      noteSettled: () => {}
+    }
+    const service = new SubagentService({ registry, persistence, ports })
+    const definitions = registry.snapshot([root]).agents
+    const caller: DelegationCaller = { parentSessionId: PARENT, selfName: 'main', depth: 0, definitions }
+
+    await service.launch(caller, { description: '改文件', prompt: '第一次任务', name: 'editor' }, undefined, 'call-1')
+    await vi.waitFor(() => expect(runs).toHaveLength(1))
+    runs[0].emit(
+      { type: 'turnStart' },
+      { type: 'runStart' },
+      { type: 'textDelta', delta: '第一轮结论' },
+      { type: 'turnEnd', text: '第一轮结论', toolCalls: 0, stopReason: 'stop', usage: usage(3) },
+      { type: 'settled', aborted: false }
+    )
+    runs[0].finish()
+    await vi.waitFor(() => expect(finalizeStarted).toHaveBeenCalledOnce())
+
+    // finalize 窗口期间：首轮尚未发布终态；此时续聊不会覆写首轮 activation，而是延后到收口后起第二轮
+    expect(service.states(PARENT)[0].status).toBe('running')
+    expect(service.interruptFromUser(PARENT, runs[0].spec.childId)).toBe(false)
+    const queued = service.send(caller, { to: 'editor', message: '继续修第二处' }, 'call-2')
+    expect(queued.details).toMatchObject({ delivery: 'queued' })
+    expect(runs).toHaveLength(1)
+    expect(delivered).toEqual([])
+
+    // 放行 finalize：首轮先落盘并通知父会话，紧接着第二轮激活按原序启动
+    releaseFinalize()
+    await vi.waitFor(() => expect(runs).toHaveLength(2))
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]).toContain('第一轮结论')
+    expect(runs[1].spec.origin.activationSeq).toBe(2)
+    expect(runs[1].spec.prompt).toContain('继续修第二处')
+    expect(service.states(PARENT)[0].activations).toBe(2)
   })
 })

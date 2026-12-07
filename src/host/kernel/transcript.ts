@@ -111,6 +111,8 @@ export interface SubagentOriginInput {
   usage?: import('../../protocol').SubagentUsageSummary
   /** 有值 = 这条宿主消息开启了一个合成回合 */
   turn?: true
+  status?: import('../../protocol').SubagentStatus
+  summary?: string
 }
 
 /**
@@ -201,6 +203,8 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
       const turn: unknown = data.turn
       if (data.version !== 1 || typeof data.userEntryId !== 'string' || !Array.isArray(data.names) || !data.names.every((name) => typeof name === 'string') ||
         (turn !== undefined && turn !== true) ||
+        (data.status !== undefined && typeof data.status !== 'string') ||
+        (data.summary !== undefined && typeof data.summary !== 'string') ||
         (usage !== undefined && (!isSubagentUsage(usage) || typeof usage.calls !== 'number'))) throw new Error('子会话来源元数据损坏')
       origins.set(data.userEntryId, data as SubagentOriginInput)
     }

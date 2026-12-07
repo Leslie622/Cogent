@@ -11,8 +11,11 @@ export {
   buildCoreSystemPrompt,
   buildSystemPrompt,
   buildWorkspaceEnvironmentSection,
+  buildWorkspaceInstructionsSection,
+  discoverWorkspaceInstructionFiles,
   readGitBranch,
-  WORKSPACE_INSTRUCTION_FILES
+  WORKSPACE_INSTRUCTION_FILES,
+  type WorkspaceInstructionFile
 } from './system'
 
 export {
@@ -73,6 +76,7 @@ export {
   SUBAGENT_HANDBACK_FRAME,
   SUBAGENT_NOTICE_BANNER,
   SUBAGENT_PARTIAL_NOTE,
+  SUBAGENT_USER_STOPPED_GUIDANCE,
   subagentHostMessage,
   type AgentListRow,
   type ChildSectionsInput,

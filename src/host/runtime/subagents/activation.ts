@@ -15,7 +15,7 @@
  * 状态不另设状态机：是否在跑、是否在等审批、结束原因都从事件派生（方案 §3.1）。
  */
 import type { MessageUsage, SubagentActivity, SubagentStopReason, SubagentUsage } from '../../../protocol'
-import type { ActivationLimits, ChildEvent, ChildStopRequest } from './types'
+import type { ActivationLimits, ChildEvent, ChildStopRequest, StopInitiator } from './types'
 
 /** 前台无活动看门狗：600 秒没有任何活动就中止（zcode core/subagent/runner.ts 同值） */
 export const FOREGROUND_INACTIVITY_MS = 600_000
@@ -34,6 +34,8 @@ export interface ActivationOutcome {
   durationMs: number
   /** 结束原因为 error 时的说明 */
   error: string | undefined
+  /** stopReason === 'cancelled' 时的中止发起方；缺席表示归档或未标明的中止 */
+  stopInitiator?: StopInitiator
   /** 临结束前最后一个是给父会话发的消息、之后没有再给出正文：结算通知据此省略结尾 */
   endedWithMessage: boolean
 }
@@ -51,6 +53,7 @@ export class Activation {
   private truncated = false
   private usage: MessageUsage | undefined
   private stopRequest: ChildStopRequest | undefined
+  private stopInitiator: StopInitiator | undefined
   private failure: string | undefined
   private aborted = false
   private settled = false
@@ -156,10 +159,11 @@ export class Activation {
     this.messageSeq = ++this.seq
   }
 
-  /** 用户或宿主发起的中止：interrupt_agent、归档父会话、Host 退出 */
-  requestStop(request: ChildStopRequest): void {
+  /** 用户或宿主发起的中止：过程页/浮窗停止、interrupt_agent、归档父会话、Host 退出 */
+  requestStop(request: ChildStopRequest, initiator?: StopInitiator): void {
     if (this.settled || this.stopRequest !== undefined) return
     this.stopRequest = request
+    this.stopInitiator = request === 'cancelled' ? initiator : undefined
     this.abort(request)
   }
 
@@ -176,6 +180,7 @@ export class Activation {
     const stopReason: SubagentStopReason = this.stopRequest ?? (this.failure === undefined ? (this.aborted ? 'cancelled' : 'completed') : 'error')
     return {
       stopReason,
+      ...(stopReason === 'cancelled' && this.stopInitiator !== undefined && { stopInitiator: this.stopInitiator }),
       text: this.text,
       truncated: this.truncated,
       turns: this.turns,

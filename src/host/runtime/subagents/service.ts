@@ -12,10 +12,10 @@
  * - 每次激活恰好一条结算通知（Host 退出与父会话被删除外），去哪由 settlement.ts 按父会话忙闲路由；
  * - 用量跟着结果走：前台归到工具调用所在的回合，后台随通知归到接收它的回合，下级的再往上汇总。
  */
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import type { ChatMessage, SubagentOrigin, SubagentState, SubagentStreamEvent, SubagentUsageSummary } from '../../../protocol'
-import { AGENT_MAX_TURNS_CAP, AGENT_ROOT_NAME, SKILL_TYPE_PREFIX } from '../../../protocol'
+import type { AgentColor, ChatMessage, SubagentOrigin, SubagentState, SubagentStreamEvent, SubagentUsageSummary } from '../../../protocol'
+import { AGENT_COLORS, AGENT_MAX_TURNS_CAP, AGENT_ROOT_NAME, SKILL_TYPE_PREFIX } from '../../../protocol'
 import { addSubagentUsage, addSubagentUsageSummary } from '../message-projection'
 import {
   agentsSectionText,
@@ -34,7 +34,7 @@ import { Activation, type ActivationOutcome } from './activation'
 import { activeLimitMessage, allocateAgentName, canDelegate, changeTurnId, resolveAgentType, statusForStopReason, type AgentTypeResolution } from './policy'
 import { SubagentPersistence, type StoredSubagent, type SubagentIndex } from './persistence'
 import { toAgentSummary, type AgentRegistry } from './registry'
-import { resolveReport, settlementBody, toSummary, type ReportSource } from './result'
+import { oneLineSummary, resolveReport, settlementBody, settlementSummary, toSummary, type ReportSource } from './result'
 import { STALL_FIRST_MS, STALL_MAX_MS, SettlementQueue } from './settlement'
 import {
   createDelegationTools,
@@ -102,6 +102,8 @@ interface ActiveActivation {
   preStart: string[]
   /** 投递时运行恰好结束的消息：放回收件箱 */
   failedSteers: string[]
+  /** finalize 异步窗口期间到达的续聊/子结算消息：等收口原子完成后再起下一轮激活 */
+  deferredResumes: Array<{ text: string; usage: SubagentUsageSummary | undefined; callId: string | undefined }>
   /** 装配期间收到中止：运行就绪后立刻执行 */
   stopAfterStart: boolean
   /** 过程直播已开始（run.started 已发）：落定时才发终态；排队中被停、装配前就失败的激活没有直播 */
@@ -128,6 +130,12 @@ interface ChildRecord {
 /** 技能 fork 的实例名前缀：与模型起的子智能体名字（agent-N 或自定义）区分开 */
 const SKILL_RUN_NAME_PREFIX = 'skill-'
 
+/** 等执行闸门的待启动项（绑定具体激活实例，防排队中止后立即续聊时微任务/队列串场） */
+interface WaitingActivation {
+  readonly record: ChildRecord
+  readonly activation: ActiveActivation
+}
+
 interface ParentDirectory {
   readonly parentSessionId: string
   index: SubagentIndex
@@ -136,7 +144,7 @@ interface ParentDirectory {
   /** 正在执行的激活（执行闸门的会话侧） */
   readonly running: Set<string>
   /** 等执行闸门的激活，先到先起 */
-  readonly waiting: ChildRecord[]
+  readonly waiting: WaitingActivation[]
   turnKey: object | undefined
   definitions: AgentDefinition[] | undefined
   readonly activityPending: Map<string, ChildRecord>
@@ -291,8 +299,8 @@ export class SubagentService implements DelegationToolContext {
   interruptFromUser(parentSessionId: string, childId: string): boolean | undefined {
     const record = this.recordById(parentSessionId, childId)
     if (record === undefined) return undefined
-    if (record.activation === undefined) return false
-    record.activation.ledger.requestStop('cancelled')
+    if (record.activation === undefined || record.activation.settled) return false
+    record.activation.ledger.requestStop('cancelled', 'user')
     return true
   }
 
@@ -300,6 +308,17 @@ export class SubagentService implements DelegationToolContext {
   onParentRunEnded(parentSessionId: string): void {
     if (this.shuttingDown) return
     this.directories.get(parentSessionId)?.queue.flush()
+  }
+
+  /**
+   * 父回合完成一批工具调用且即将进入下一次模型请求（zcode tool_batch 对齐）：
+   * 把等待中的通知合批经 steer 注入这一步之前；纯文本回复收尾不调此方法。
+   */
+  async onParentToolBatchEnd(parentSessionId: string): Promise<void> {
+    if (this.shuttingDown) return
+    const queue = this.directories.get(parentSessionId)?.queue
+    if (queue === undefined) return
+    await queue.drainForActiveToolBatch()
   }
 
   /** 归档中断其在跑的子会话并关闭准入（再次启动与投递会被拒）；恢复后把挂起的通知送出去 */
@@ -412,7 +431,7 @@ export class SubagentService implements DelegationToolContext {
       // 子转录的目录锚点：首次激活时父会话的工作目录，之后不变
       transcriptCwd: this.context.ports.workspaceOf(caller.parentSessionId)?.cwd ?? homedir(),
       status: 'queued',
-      ...(definition.color !== undefined && { color: definition.color })
+      color: pickInstanceColor(dir, definition.color)
     }
     // 先持久化再发布：索引写不进去就没有这个子会话
     const index: SubagentIndex = { version: 1, seq: dir.index.seq, subagents: [...dir.index.subagents, stored] }
@@ -495,6 +514,7 @@ export class SubagentService implements DelegationToolContext {
       lastSeq: 0,
       transcriptCwd: this.context.ports.workspaceOf(caller.parentSessionId)?.cwd ?? homedir(),
       status: 'queued',
+      color: pickInstanceColor(dir),
       skill: request.skill
     }
     // 先持久化再发布：索引写不进去就没有这个子会话
@@ -564,11 +584,13 @@ export class SubagentService implements DelegationToolContext {
     const messageId = `msg-${randomUUID()}`
     if (to === AGENT_ROOT_NAME) {
       // 给根会话的消息进结算队列：父会话忙则下一步合流，闲则起合成回合
+      const messageSummary = oneLineSummary(args.message)
       const outcome = dir.queue.enqueue({
         kind: 'message',
         text: subagentHostMessage('subagent_message', formatAgentMessage(caller.selfName, args.message)),
         names: [caller.selfName],
-        usage: undefined
+        usage: undefined,
+        ...(messageSummary !== undefined && { summary: messageSummary })
       })
       if (outcome === 'dropped') return failure('父会话已不存在，消息未送达')
       // 临结束前最后一个是给父会话发消息时，结算通知省略结尾
@@ -578,8 +600,8 @@ export class SubagentService implements DelegationToolContext {
     }
     const target = dir.records.find((record) => record.stored.name === to)
     if (target === undefined) return failure(`没有名为 "${to}" 的智能体。用 list_agents 查看名字；根会话是 main`)
-    // 技能 fork 是一次性的：在跑时可以投递，结束后没有可续聊的定义
-    if (target.stored.skill !== undefined && target.activation === undefined) {
+    // 技能 fork 是一次性的：在跑时可以投递，结束后（含收尾窗口）没有可续聊的定义
+    if (target.stored.skill !== undefined && (target.activation === undefined || target.activation.settled)) {
       return failure(`"${to}" 是一次性的技能执行，已经结束，不能再续聊；需要再做一次就重新调用 skill 工具`)
     }
     const delivery = receiptDelivery(this.deliverToChild(dir, target, formatAgentMessage(caller.selfName, args.message), undefined, callId))
@@ -635,8 +657,8 @@ export class SubagentService implements DelegationToolContext {
       return failure(`"${to}" 不是你启动的子智能体，也不是你这一支的下级，不能中止它`)
     }
     const activation = target.activation
-    if (activation === undefined) return failure(`"${to}" 此刻没有在运行，不需要中止`)
-    activation.ledger.requestStop('cancelled')
+    if (activation === undefined || activation.settled) return failure(`"${to}" 此刻没有在运行，不需要中止`)
+    activation.ledger.requestStop('cancelled', 'model')
     return { text: `已请求中止 ${target.stored.name}。它停下后你会收到通知；它的对话保留，之后可以用 send_message 让它接着做。`, details: { accepted: true } }
   }
 
@@ -693,6 +715,7 @@ export class SubagentService implements DelegationToolContext {
       run: undefined,
       preStart: [],
       failedSteers: [],
+      deferredResumes: [],
       stopAfterStart: false,
       streamOpen: false,
       inputs: 0,
@@ -706,7 +729,7 @@ export class SubagentService implements DelegationToolContext {
     record.activation = activation
     this.persist(dir)
     this.publish(dir)
-    dir.waiting.push(record)
+    dir.waiting.push({ record, activation })
     this.pump(dir)
     return activation
   }
@@ -714,55 +737,79 @@ export class SubagentService implements DelegationToolContext {
   /** 执行闸门：每会话与全局各有上限（同一父会话的子会话同时打模型请求是限速错误的主要来源），先到先起 */
   private pump(dir: ParentDirectory): void {
     const limits = this.context.registry.getConfig().limits
-    while (!this.shuttingDown && dir.waiting.length > 0 && dir.running.size < limits.maxRunningPerSession && this.globalRunning < limits.maxRunningGlobal) {
-      // 排队期间已被停下（归档、删除）的记录没有激活了：跳过
-      const record = dir.waiting.shift()
-      if (record === undefined) break
-      if (record.activation === undefined) continue
+    while (!this.shuttingDown && !dir.closed && dir.waiting.length > 0 && dir.running.size < limits.maxRunningPerSession && this.globalRunning < limits.maxRunningGlobal) {
+      // 排队期间已被停下或不再是当前激活的条目直接跳过；绑定这次激活进微任务，防立即续聊时错启动或双计 globalRunning
+      const entry = dir.waiting.shift()
+      if (entry === undefined) break
+      const { record, activation } = entry
+      if (record.activation !== activation || activation.settled) continue
+      if (dir.running.has(record.stored.id)) continue
       dir.running.add(record.stored.id)
       this.globalRunning++
-      void Promise.resolve().then(() => this.start(dir, record))
+      void Promise.resolve().then(() => this.start(dir, record, activation))
+    }
+  }
+
+  /** 全局名额让出后先推当前会话，再依次推其余有排队项的会话，防止跨会话饿死 */
+  private pumpAll(priorityDir: ParentDirectory): void {
+    this.pump(priorityDir)
+    if (this.shuttingDown) return
+    const maxGlobal = this.context.registry.getConfig().limits.maxRunningGlobal
+    for (const other of this.directories.values()) {
+      if (this.globalRunning >= maxGlobal) break
+      if (other !== priorityDir && !other.closed && other.waiting.length > 0) this.pump(other)
     }
   }
 
   /** 装配并启动（闸门放行后）：预约改动回合 → 交给 child-bridge → 补投启动前收到的消息 */
-  private async start(dir: ParentDirectory, record: ChildRecord): Promise<void> {
-    const activation = record.activation
-    if (activation === undefined || activation.settled) return
+  private async start(dir: ParentDirectory, record: ChildRecord, activation: ActiveActivation): Promise<void> {
+    if (record.activation !== activation || activation.settled) return
     activation.phase = 'starting'
     const parentSessionId = dir.parentSessionId
     const roots = this.context.ports.workspaceOf(parentSessionId)?.roots ?? []
+    let run: ChildRun
     try {
       this.context.ports.changes.begin(parentSessionId, activation.changeTurn.turnId, activation.changeTurn.owner, roots)
-      const run = await this.context.ports.startChild(this.spec(dir, record, activation), (event) => this.onChildEvent(dir, record, event))
-      activation.run = run
-      activation.phase = 'running'
-      record.stored.status = 'running'
-      record.stored.startedAt = this.now()
-      this.persist(dir)
-      this.publish(dir)
-      if (activation.background) this.armStall(dir, record)
-      // 观测：激活开始记进父会话的运行时控制台（来源标在条目键值位）
-      this.context.ports.noteStarted(parentSessionId, activation.origin, { background: activation.background })
-      // 排队与装配期间收到的消息：运行就绪后立即投递（pi 的 steer 队列，下一步模型请求前送达）
-      const queued = activation.preStart
-      activation.preStart = []
-      for (const text of queued) {
-        if (!(await run.steer(text))) activation.failedSteers.push(text)
-      }
-      // 装配期间收到中止：现在才拿得到句柄
-      if (activation.stopAfterStart) await run.abort()
-      void run.done.then(
-        (done) => this.settle(dir, record, done),
-        (error: unknown) => {
-          activation.ledger.fail(messageOf(error))
-          return this.settle(dir, record, undefined)
-        }
+      run = await this.context.ports.startChild(
+        this.spec(dir, record, activation),
+        (event) => this.onChildEvent(dir, record, activation, event)
       )
     } catch (error) {
       // 没进入运行就失败（装配炸、首条消息被拒、定义已不存在）：按 error 收口，首条消息回收入件箱
       activation.ledger.fail(messageOf(error))
-      await this.settle(dir, record, undefined)
+      await this.settle(dir, record, activation, undefined)
+      return
+    }
+    // startChild 交回运行句柄后立即接管 run.done，确保后续排空与中止分支抛错也不会漏掉结算
+    void run.done.then(
+      (done) => this.settle(dir, record, activation, done),
+      (error: unknown) => {
+        activation.ledger.fail(messageOf(error))
+        return this.settle(dir, record, activation, undefined)
+      }
+    )
+    /** 跨 await 读 settled 要走函数：直接读属性会被流分析收窄成恒假 */
+    const isSettled = (): boolean => activation.settled || record.activation !== activation
+    // 先排空排队与装配期间收到的 preStart，再公开 activation.run，保证消息严格按到达顺序进 steer 队列；若已待中止则不必再 steer，留给 settle 收进收件箱
+    while (activation.preStart.length > 0 && !isSettled() && !activation.stopAfterStart) {
+      const text = activation.preStart.shift()!
+      await this.deliverSteer(dir, record, activation, run, text)
+    }
+    if (isSettled()) return
+    activation.run = run
+    activation.phase = 'running'
+    record.stored.status = 'running'
+    record.stored.startedAt = this.now()
+    this.persist(dir)
+    this.publish(dir)
+    if (activation.background) this.armStall(dir, record)
+    // 观测：激活开始记进父会话的运行时控制台（来源标在条目键值位）
+    this.context.ports.noteStarted(parentSessionId, activation.origin, { background: activation.background })
+    // 装配（含 preStart 排空）期间收到中止：现在才拿得到句柄
+    if (activation.stopAfterStart) {
+      void run.abort().catch((error: unknown) => {
+        process.stderr.write(`[host] 子会话中止未正常完成（${record.stored.name}）: ${messageOf(error)}\n`)
+      })
     }
   }
 
@@ -800,9 +847,8 @@ export class SubagentService implements DelegationToolContext {
   }
 
   /** bridge 折叠好的子会话事件：喂账本、维护输入计数与停滞提醒、转发实时镜像与过程直播 */
-  private onChildEvent(dir: ParentDirectory, record: ChildRecord, event: ChildEvent): void {
-    const activation = record.activation
-    if (activation === undefined || activation.settled) return
+  private onChildEvent(dir: ParentDirectory, record: ChildRecord, activation: ActiveActivation, event: ChildEvent): void {
+    if (record.activation !== activation || activation.settled) return
     activation.ledger.handle(event)
     if (event.type === 'settled') return
     if (event.type === 'runStart') {
@@ -836,9 +882,11 @@ export class SubagentService implements DelegationToolContext {
   /** 中止的发起方（账本的 abort 回调）：按阶段分派，先到先得由账本保证 */
   private halt(record: ChildRecord, activation: ActiveActivation): void {
     if (activation.settled) return
-    // 还在排队等闸门：不必为一个立刻要停的运行去装配，直接落定
+    // 还在排队等闸门：不必为一个立刻要停的运行去装配，从等候队列摘除并直接落定
     if (activation.phase === 'queued') {
-      void this.settle(record.dir, record, undefined)
+      const index = record.dir.waiting.findIndex((entry) => entry.activation === activation)
+      if (index >= 0) record.dir.waiting.splice(index, 1)
+      void this.settle(record.dir, record, activation, undefined)
       return
     }
     if (activation.run === undefined) {
@@ -850,16 +898,26 @@ export class SubagentService implements DelegationToolContext {
     })
   }
 
-  /** 运行落定：状态、收件箱、用量与改动回合收尾，然后结算（恰好一次）并放出行使闸门 */
-  private async settle(dir: ParentDirectory, record: ChildRecord, done: RunDone | undefined): Promise<void> {
-    const activation = record.activation
-    if (activation === undefined || activation.settled) return
+  /** 运行落定：先完成改动回合异步收尾，再原子落定状态/收件箱/用量/发布与放门，最后续跑窗口期排入的消息 */
+  private async settle(dir: ParentDirectory, record: ChildRecord, activation: ActiveActivation, done: RunDone | undefined): Promise<void> {
+    if (activation.settled || record.activation !== activation) return
     activation.settled = true
     if (activation.stallTimer !== undefined) clearTimeout(activation.stallTimer)
     activation.stallTimer = undefined
     for (const wake of activation.waiters) wake()
     activation.waiters.clear()
     const outcome = activation.ledger.finish()
+    if (activation.phase !== 'queued') {
+      const turn = activation.changeTurn
+      const result = outcome.stopReason === 'completed' ? 'completed' : outcome.stopReason === 'error' ? 'error' : 'aborted'
+      try {
+        if (!this.context.ports.changes.finishEmpty(dir.parentSessionId, turn.turnId, turn.owner)) {
+          await this.context.ports.changes.finalize(dir.parentSessionId, turn.turnId, turn.owner, result)
+        }
+      } catch (error) {
+        process.stderr.write(`[host] 子会话改动回合收尾失败（${turn.turnId}）: ${messageOf(error)}\n`)
+      }
+    }
     const stored = record.stored
     stored.status = statusForStopReason(outcome.stopReason)
     stored.stopReason = outcome.stopReason
@@ -872,27 +930,18 @@ export class SubagentService implements DelegationToolContext {
     }
     // 没进转录的消息回收入件箱：首条消息没被接受（鉴权失败等），或已接收却没来得及在本次运行里消费
     const leftover = [...(done?.delivered === true ? [] : [activation.prompt]), ...(done?.undelivered ?? []), ...activation.failedSteers, ...activation.preStart]
+    activation.preStart = []
+    activation.failedSteers = []
     if (leftover.length > 0) stored.inbox = [...(stored.inbox ?? []), ...leftover]
     stored.usage = addSubagentUsage(stored.usage, outcome.usage)
     record.activation = undefined
     if (dir.running.delete(stored.id)) this.globalRunning--
-    if (activation.phase !== 'queued') {
-      const turn = activation.changeTurn
-      const result = outcome.stopReason === 'completed' ? 'completed' : outcome.stopReason === 'error' ? 'error' : 'aborted'
-      try {
-        if (!this.context.ports.changes.finishEmpty(dir.parentSessionId, turn.turnId, turn.owner)) {
-          await this.context.ports.changes.finalize(dir.parentSessionId, turn.turnId, turn.owner, result)
-        }
-      } catch (error) {
-        process.stderr.write(`[host] 子会话改动回合收尾失败（${turn.turnId}）: ${messageOf(error)}\n`)
-      }
-    }
     if (!dir.closed) {
       this.persist(dir)
       this.publish(dir)
     }
     activation.resolveOutcome(outcome)
-    this.pump(dir)
+    this.pumpAll(dir)
     // 观测：激活收尾（状态、轮次、用量、耗时）
     this.context.ports.noteSettled(dir.parentSessionId, activation.origin, {
       status: stored.status,
@@ -901,18 +950,38 @@ export class SubagentService implements DelegationToolContext {
       ...(outcome.usage !== undefined && { totalTokens: outcome.usage.totalTokens })
     })
     // 前台的报告经工具结果回去；Host 退出与父会话被删没有接收方。其余每次激活恰好一条通知
-    if (dir.closed || !activation.background || outcome.stopReason === 'host_restart') return
-    // 用量 = 本次激活自己的 + 下级结算带回的，随通知给接收方；下级的由此一层层往上汇总
-    const usage = activation.nested.reduce<SubagentUsageSummary | undefined>((sum, item) => addSubagentUsageSummary(sum, item), toSummary(outcome.usage, 1))
-    const text = subagentHostMessage('subagent_notice', settlementBody(outcome, this.source(record)))
-    const launcher = dir.records.find((candidate) => candidate.stored.name === activation.launcher)
-    // 启动方是根会话（或已不在目录里）：进它的结算队列。是子会话：投给它——在跑则下一步送达，
-    // 空闲则带着通知开始新的一轮，它的结算再往上走
-    if (launcher === undefined || activation.launcher === AGENT_ROOT_NAME) {
-      dir.queue.enqueue({ kind: 'settlement', text, names: [stored.name], usage })
-      return
+    if (!dir.closed && activation.background && outcome.stopReason !== 'host_restart') {
+      // 用量 = 本次激活自己的 + 下级结算带回的，随通知给接收方；下级的由此一层层往上汇总
+      const usage = activation.nested.reduce<SubagentUsageSummary | undefined>((sum, item) => addSubagentUsageSummary(sum, item), toSummary(outcome.usage, 1))
+      const text = subagentHostMessage('subagent_notice', settlementBody(outcome, this.source(record)))
+      const launcher = dir.records.find((candidate) => candidate.stored.name === activation.launcher)
+      // 启动方是根会话（或已不在目录里）：进它的结算队列。是子会话：投给它——在跑则下一步送达，
+      // 空闲则带着通知开始新的一轮，它的结算再往上走
+      if (launcher === undefined || activation.launcher === AGENT_ROOT_NAME) {
+        const summary = settlementSummary(outcome)
+        dir.queue.enqueue({
+          kind: 'settlement',
+          text,
+          names: [stored.name],
+          usage,
+          status: stored.status,
+          ...(summary !== undefined && { summary })
+        })
+      } else {
+        this.deliverToChild(dir, launcher, text, usage, undefined)
+      }
     }
-    this.deliverToChild(dir, launcher, text, usage, undefined)
+    if (activation.deferredResumes.length > 0) {
+      const deferredResumes = activation.deferredResumes.splice(0)
+      if (!dir.closed && !this.shuttingDown) {
+        for (const pending of deferredResumes) {
+          this.deliverToChild(dir, record, pending.text, pending.usage, pending.callId)
+        }
+      } else if (!dir.closed) {
+        stored.inbox = [...(stored.inbox ?? []), ...deferredResumes.map((pending) => pending.text)]
+        this.persist(dir)
+      }
+    }
   }
 
   // ———— 投递 ————
@@ -929,24 +998,15 @@ export class SubagentService implements DelegationToolContext {
     callId: string | undefined
   ): ChildDelivery {
     const activation = target.activation
-    if (activation !== undefined && !activation.settled) {
+    if (activation !== undefined) {
+      if (activation.settled) {
+        activation.deferredResumes.push({ text, usage, callId })
+        return 'queued'
+      }
       if (usage !== undefined) activation.nested.push(usage)
       this.noteInput(activation)
       if (activation.run === undefined) activation.preStart.push(text)
-      else {
-        void activation.run.steer(text).then((accepted) => {
-          if (accepted) return
-          // 运行恰好结束：这条消息没进转录。结算还没走就归入本次激活的未投递清单，已经走完就直接进收件箱
-          if (activation.settled) {
-            if (!dir.closed) {
-              target.stored.inbox = [...(target.stored.inbox ?? []), text]
-              this.persist(dir)
-            }
-            return
-          }
-          activation.failedSteers.push(text)
-        })
-      }
+      else void this.deliverSteer(dir, target, activation, activation.run, text)
       return activation.run === undefined ? 'queued' : 'steered'
     }
     const resumed = this.activate(dir, target, {
@@ -958,6 +1018,30 @@ export class SubagentService implements DelegationToolContext {
     })
     if (usage !== undefined) resumed.nested.push(usage)
     return 'started'
+  }
+
+  /** 向在跑的子会话 steer 一条消息；拒收或抛错时按是否已落定归入 failedSteers 或直写收件箱 */
+  private async deliverSteer(
+    dir: ParentDirectory,
+    record: ChildRecord,
+    activation: ActiveActivation,
+    run: ChildRun,
+    text: string
+  ): Promise<void> {
+    try {
+      if (await run.steer(text)) return
+    } catch (error) {
+      process.stderr.write(`[host] 子会话消息投递失败（${record.stored.name}）: ${messageOf(error)}\n`)
+    }
+    // 运行恰好结束：这条消息没进转录。结算还没走就归入本次激活的未投递清单，已经走完就直接进收件箱
+    if (!activation.settled) {
+      activation.failedSteers.push(text)
+      return
+    }
+    if (!dir.closed) {
+      record.stored.inbox = [...(record.stored.inbox ?? []), text]
+      this.persist(dir)
+    }
   }
 
   /** 前台报告的用量：归到工具调用所在的父回合；启动方是子会话时记到它这次激活里，随它的结算往上走 */
@@ -1250,11 +1334,38 @@ export class SubagentService implements DelegationToolContext {
   }
 }
 
-/** 有激活时的对外状态：装配中算排队，句柄就绪才算在跑 */
-function liveStatus(record: ChildRecord): SubagentState['status'] {
-  const activation = record.activation
-  if (activation === undefined) return record.stored.status
+/** 为新建子会话挑一枚实例颜色：优先避开本会话已有记录与在跑兄弟的配色，在剩余调色盘里随机选取 */
+function pickInstanceColor(dir: ParentDirectory, preferred?: AgentColor): AgentColor {
+  const historyUsed = new Set(
+    dir.records.map((record) => record.stored.color).filter((color): color is AgentColor => color !== undefined)
+  )
+  let pool = AGENT_COLORS.filter((color) => !historyUsed.has(color))
+  if (pool.length === 0) {
+    const activeUsed = new Set(
+      dir.records
+        .filter((record) => {
+          const status = liveStatus(record)
+          return status === 'running' || status === 'queued'
+        })
+        .map((record) => record.stored.color)
+        .filter((color): color is AgentColor => color !== undefined)
+    )
+    pool = AGENT_COLORS.filter((color) => !activeUsed.has(color))
+  }
+  const candidates = pool.length > 0 ? pool : AGENT_COLORS
+  if (preferred !== undefined && candidates.includes(preferred)) return preferred
+  return candidates[randomInt(candidates.length)]
+}
+
+/** 激活存在时的对外状态：排队/装配中算 queued，运行句柄就绪才算 running */
+function statusOf(stored: StoredSubagent, activation: ActiveActivation | undefined): SubagentState['status'] {
+  if (activation === undefined) return stored.status
   return activation.run === undefined ? 'queued' : 'running'
+}
+
+/** 有激活时的对外状态（list_agents 与计运行数共用） */
+function liveStatus(record: ChildRecord): SubagentState['status'] {
+  return statusOf(record.stored, record.activation)
 }
 
 /** 父会话视角的快照行 */
@@ -1266,7 +1377,7 @@ function project(parentSessionId: string, stored: StoredSubagent, activation: Ac
     name: stored.name,
     type: stored.type,
     description: stored.description,
-    status: activation === undefined ? stored.status : activation.run === undefined ? 'queued' : 'running',
+    status: statusOf(stored, activation),
     depth: stored.depth,
     fork: stored.fork,
     background: stored.background,

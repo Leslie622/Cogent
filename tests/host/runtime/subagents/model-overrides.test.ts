@@ -33,6 +33,21 @@ it('内置覆盖随重启、启停和上限修改保留；列表与回合快照�
   expect(restored.list().agents.find(agent => agent.name === 'explore')).not.toHaveProperty('modelOverride')
 })
 
+it('未声明模型的只读定义切回 inherit 时清掉冗余覆盖，兼容忽略盘上遗留的 bare inherit', () => {
+  const root = rootOf()
+  const registry = new AgentRegistry(root)
+  registry.setModelOverride({ name: 'general', model: 'custom/gateway/model-x', thoughtLevel: 'high' })
+  registry.setModelOverride({ name: 'general', model: 'inherit' })
+  expect(registry.getConfig().modelOverrides).toEqual({})
+  expect(registry.list().agents.find(agent => agent.name === 'general')).not.toHaveProperty('modelOverride')
+
+  const raw = JSON.parse(readFileSync(join(root, 'agents.json'), 'utf8')) as Record<string, unknown>
+  raw.modelOverrides = { '["builtin","explore"]': { model: 'inherit' } }
+  writeFileSync(join(root, 'agents.json'), JSON.stringify(raw))
+  const reloaded = new AgentRegistry(root)
+  expect(reloaded.list().agents.find(agent => agent.name === 'explore')).not.toHaveProperty('modelOverride')
+})
+
 it('插件覆盖跟稳定限定名，升级目录不丢；重置恢复文件模型，显式 inherit 不吃原档位', () => {
   const root = rootOf()
   let version = 'v1'

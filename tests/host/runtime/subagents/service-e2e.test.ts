@@ -192,7 +192,12 @@ it('后台：父回合先结束，子会话结算后起一个带 origin 的合�
   release()
   // 结算投到空闲的父会话 → 合成回合
   await until(() => expect(syntheticStarts()).toHaveLength(1))
-  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toEqual({ kind: 'subagent', names: ['worker'] })
+  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toEqual({
+    kind: 'subagent',
+    names: ['worker'],
+    status: 'completed',
+    summary: 'read 工具在 src/host/... 里实现。'
+  })
   await until(() => expect(terminals().length).toBe(2))
 
   const states = manager.subagentStates(sessionId)
@@ -207,7 +212,12 @@ it('后台：父回合先结束，子会话结算后起一个带 origin 的合�
   const history = manager.messages(sessionId)
   expect(history.every((message) => !(message.role === 'user' && message.content.startsWith('[cogent:subagent]')))).toBe(true)
   const synthetic = history.findLast((message) => message.role === 'assistant')
-  expect(synthetic?.origin).toEqual({ kind: 'subagent', names: ['worker'] })
+  expect(synthetic?.origin).toEqual({
+    kind: 'subagent',
+    names: ['worker'],
+    status: 'completed',
+    summary: 'read 工具在 src/host/... 里实现。'
+  })
   expect(synthetic?.content).toContain('worker 回报')
   expect(synthetic?.usage?.subagents).toMatchObject({ calls: 1 })
   // 第一条真实的 subagent 调用在历史里绑到了子会话
@@ -575,7 +585,7 @@ it('失联说明随重启后的第一次用户回合代送；模型给失联的�
   await until(() => expect(terminals()).toHaveLength(2))
   release()
   await until(() => expect(syntheticStarts()).toHaveLength(1))
-  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toEqual({ kind: 'subagent', names: ['old-worker'] })
+  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toMatchObject({ kind: 'subagent', names: ['old-worker'], status: 'completed' })
   await until(() => expect(terminals()).toHaveLength(3))
   expect((terminals()[2].params as { reason?: string }).reason).toBeUndefined()
   expect(manager.subagentStates(sessionId)[0]).toMatchObject({ name: 'old-worker', status: 'completed', activations: 2 })
@@ -592,7 +602,7 @@ it('失联说明随重启后的第一次用户回合代送；模型给失联的�
   expect(JSON.stringify(own?.message)).toContain('后台子智能体 old-worker 已完成')
   const final = manager.messages(sessionId).findLast((message) => message.role === 'assistant')
   expect(final?.content).toContain('old-worker 把结论发回来了')
-  expect(final?.origin).toEqual({ kind: 'subagent', names: ['old-worker'] })
+  expect(final?.origin).toMatchObject({ kind: 'subagent', names: ['old-worker'], status: 'completed' })
   expect(final?.usage?.subagents).toMatchObject({ calls: 1 })
   expect(final?.fileContext?.userEntryId).toBe(origin.userEntryId)
 })
@@ -640,4 +650,118 @@ it('点名解析不出（拼写错误、已禁用、委派关闭）在受理段�
   expect(events.filter((event) => event.method === 'run.started')).toHaveLength(0)
   expect(requests).toHaveLength(0)
   expect(readPiTranscript(ws, hostRoot, sessionId)).toBeUndefined()
+})
+
+it('合成回合途中第二个子智能体完成合流：直播与历史投影同步合并双方名字与摘要', async () => {
+  let releaseA!: () => void
+  let releaseB!: () => void
+  let releaseSynth!: () => void
+  const gateA = new Promise<void>((done) => { releaseA = done })
+  const gateB = new Promise<void>((done) => { releaseB = done })
+  const gateSynth = new Promise<void>((done) => { releaseSynth = done })
+  parentScript.push(
+    {
+      calls: [
+        { name: 'subagent', args: { description: 'A', prompt: '做 A', name: 'worker-a' } },
+        { name: 'subagent', args: { description: 'B', prompt: '做 B', name: 'worker-b' } }
+      ]
+    },
+    { text: '已派出两个子智能体。' },
+    { calls: [{ name: 'list_agents', args: {} }], gate: gateSynth },
+    { text: '两个都已完成。' }
+  )
+  childScript.push({ text: '报告A', gate: gateA }, { text: '报告B', gate: gateB })
+  manager.submit(sessionId, '并行做 A 和 B', MODEL, undefined, PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(1))
+
+  // worker-a 先结算并开启合成回合；合成回合在首轮模型请求处悬停等待
+  releaseA()
+  await until(() => expect(syntheticStarts()).toHaveLength(1))
+  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toMatchObject({ kind: 'subagent', names: ['worker-a'] })
+
+  // worker-b 在合成回合进行中完成，先留在队列；放行工具调用批次后于 tool_batch 边界 steer 并入该回合
+  releaseB()
+  await until(() => expect(manager.subagentStates(sessionId).find((state) => state.name === 'worker-b')?.status).toBe('completed'))
+  expect(events.some((event) => event.method === 'subagents.originUpdated')).toBe(false)
+
+  releaseSynth()
+  await until(() => expect(events.some((event) => event.method === 'subagents.originUpdated')).toBe(true))
+  const originUpdate = events.findLast((event) => event.method === 'subagents.originUpdated')?.params as { origin: { names: string[]; status?: string; summary?: string } }
+  expect(originUpdate.origin).toEqual({ kind: 'subagent', names: ['worker-a', 'worker-b'], status: 'completed', summary: '报告A；报告B' })
+
+  await until(() => expect(terminals()).toHaveLength(2))
+  const originUpdatedIndex = events.findIndex((event) => event.method === 'subagents.originUpdated')
+  const syntheticEndIndex = events.findLastIndex((event) => event.method === 'run.completed')
+  expect(originUpdatedIndex).toBeGreaterThan(-1)
+  expect(originUpdatedIndex).toBeLessThan(syntheticEndIndex)
+  const syntheticFirst = manager.messages(sessionId).find((message) => message.role === 'assistant' && message.origin !== undefined)
+  expect(syntheticFirst?.origin).toEqual({ kind: 'subagent', names: ['worker-a', 'worker-b'], status: 'completed', summary: '报告A；报告B' })
+})
+
+it('纯文本回复途中用户主动停止后台子智能体：不被 steer 劫持进同一回合，文章完整保留；另起合成回合带禁接管约束', async () => {
+  let openEssay!: () => void
+  let openChild!: () => void
+  let openSynth!: () => void
+  const essayGate = new Promise<void>((done) => { openEssay = done })
+  const childWaitGate = new Promise<void>((done) => { openChild = done })
+  const synthGate = new Promise<void>((done) => { openSynth = done })
+  parentScript.push(
+    { calls: [{ name: 'subagent', args: { description: '查磁盘空间', prompt: '统计主目录占用', name: 'disk-audit' } }] },
+    { text: '已派出 disk-audit 在后台查看。' },
+    // 第二轮用户输入「输出1000字」：纯文本回复挂在闸门上期间用户停止 disk-audit
+    { text: '这里是完整的千字文章正文。', gate: essayGate },
+    // 上一轮结束后另起合成回合，看到用户主动停止指引后只做简短确认（挂闸以核对独立回合边界）
+    { text: '收到，disk-audit 已按你的操作停止，未继续执行。', gate: synthGate }
+  )
+  childScript.push({ text: '不会跑完的中途输出', gate: childWaitGate })
+
+  // 先让第一轮派出并进入后台等待
+  manager.submit(sessionId, '帮我看下磁盘空间', MODEL, undefined, PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(1))
+  const subagentId = manager.subagentStates(sessionId)[0].id
+  // 等子会话真正发出首个模型请求并悬停在闸门上
+  await until(() => expect(requests.some((request) => JSON.stringify(request.messages).includes('你由智能体 main 委派'))).toBe(true))
+
+  // 第二轮：用户让模型输出 1000 字，模型纯文本响应挂起中
+  manager.submit(sessionId, '输出1000字', MODEL, undefined, PROVIDER)
+  await until(() => expect(parentRequests()).toHaveLength(3))
+
+  // 中途用户停止后台子智能体（与问题截图同场景）
+  expect(manager.subagentInterrupt(sessionId, subagentId)).toBe(true)
+  openChild()
+  await until(() => expect(manager.subagentStates(sessionId)[0]?.status).toBe('interrupted'))
+  // 父回合还在等文章出完：没有开启合成回合，也没把用户停止的通知提前并进千字回合
+  expect(syntheticStarts()).toHaveLength(0)
+
+  // 放行千字文章的纯文本回复：本回合干净收尾，文章本身不被后续消息压进折叠区
+  openEssay()
+  await until(() => expect(terminals()).toHaveLength(2))
+  expect(terminals()[1].method).toBe('run.completed')
+
+  // 回合结束后才另起一个独立的合成回合，并告诉主模型是用户主动取消、不要接管重跑
+  await until(() => expect(syntheticStarts()).toHaveLength(1))
+  expect((syntheticStarts()[0].params as ProtocolEvents['run.started']).origin).toMatchObject({
+    kind: 'subagent',
+    names: ['disk-audit'],
+    status: 'interrupted'
+  })
+  openSynth()
+  await until(() => expect(terminals()).toHaveLength(3))
+
+  const parentReqs = parentRequests()
+  expect(parentReqs).toHaveLength(4)
+  // 第 3 次请求（输出 1000 字）未混入子智能体通知；第 4 次请求（独立合成回合）才携带用户停止与禁接管提示
+  expect(JSON.stringify(parentReqs[2]?.messages)).not.toContain('后台子智能体 disk-audit')
+  const syntheticReqText = JSON.stringify(parentReqs[3]?.messages)
+  expect(syntheticReqText).toContain('后台子智能体 disk-audit 已被用户主动停止，没有做完')
+  expect(syntheticReqText).toContain('不要用 send_message 让它继续或重跑，也不要由你自己接手去执行它未完成的工作')
+
+  // 历史回读：千字文章在用户回合干净独立成段，独立合成回合在后且带上 interrupted origin
+  const history = manager.messages(sessionId)
+  const essayAssistant = history.find((message) => message.role === 'assistant' && message.content.includes('这里是完整的千字文章正文'))
+  expect(essayAssistant).toBeDefined()
+  expect(essayAssistant?.origin).toBeUndefined()
+  const synthAssistant = history.findLast((message) => message.role === 'assistant')
+  expect(synthAssistant?.content).toContain('disk-audit 已按你的操作停止')
+  expect(synthAssistant?.origin).toMatchObject({ kind: 'subagent', names: ['disk-audit'], status: 'interrupted' })
 })

@@ -252,6 +252,10 @@ export interface SubagentTurnOrigin {
   kind: 'subagent'
   /** 触发本回合的子会话名字 */
   names: string[]
+  /** 触发结算时的状态快照（历史通知头稳定呈现，不随后续重激活改写） */
+  status?: SubagentStatus
+  /** 触发结算时的子会话结果一行预览（来自结果正文或错误，供通知头呈现） */
+  summary?: string
 }
 
 // ———— 方法映射 ————
@@ -398,4 +402,9 @@ export interface AgentEvents {
    * 只发给订阅者，不进父转录；每次激活恰好以一个 run.started 开始、以一个 run.completed / run.failed 收尾。
    */
   'subagents.stream': { sessionId: string; subagentId: string; event: SubagentStreamEvent }
+  /**
+   * 合成回合运行时合流了后续到达的子智能体结算/消息：增量同步更新回合来源快照
+   * （例如首个子会话起合成回合后、第二个子会话在回合收尾前经 steer 并入同一回合）。
+   */
+  'subagents.originUpdated': { sessionId: string; turnId?: string; origin: SubagentTurnOrigin }
 }

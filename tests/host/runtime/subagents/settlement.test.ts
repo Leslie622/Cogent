@@ -64,36 +64,68 @@ describe('路由 · 父会话空闲：起合成回合', () => {
     expect(queue.pending).toBe(0)
   })
 
-  it('父会话在忙：合批经 steer 合流，落地后补记用量；投不进去就放回队列', async () => {
-    const { queue, state, steer, noteUsage } = setup()
+  it('父会话在忙：先留在队列不抢先 steer；纯文本收尾后经 flush 另起合成回合', () => {
+    const { queue, state, deliver, steer } = setup()
     state.busy = true
     const usage: SubagentUsageSummary = { calls: 1, input: 5, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 7 }
-    expect(queue.enqueue(item('通知一', { usage }))).toBe('steered')
-    // 合流在飞的窗口里再入队：等它落地再路由（不抢先后）
-    expect(queue.enqueue(item('通知二'))).toBe('held')
-    await vi.waitFor(() => expect(steer).toHaveBeenCalled())
+    expect(queue.enqueue(item('通知一', { usage }))).toBe('busy')
+    expect(queue.enqueue(item('通知二'))).toBe('busy')
+    // 纯文本回合进行中不会主动 steer，避免打断正在收尾的用户回复
+    expect(steer).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+    expect(queue.pending).toBe(2)
+
+    state.busy = false
+    queue.flush()
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(deliver.mock.calls[0][1]).toBe('通知一\n\n通知二')
+    expect(queue.pending).toBe(0)
+  })
+
+  it('父会话工具批次边界：drainForActiveToolBatch 合批经 steer 合流并补记用量；投不进去就放回队首保序', async () => {
+    const { queue, state, steer, noteUsage, deliver } = setup()
+    state.busy = true
+    const usage: SubagentUsageSummary = { calls: 1, input: 5, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 7 }
+    expect(queue.enqueue(item('通知一', { usage }))).toBe('busy')
+    await queue.drainForActiveToolBatch()
+    expect(steer).toHaveBeenCalledTimes(1)
     expect(steer.mock.calls[0][1]).toBe('通知一')
     // 来源随消息同行：父会话落盘这条时写来源条目，历史投影据它还原这一回合的子会话用量
     expect(steer.mock.calls[0][2]).toEqual({ names: ['reviewer'], usage })
     expect(noteUsage).toHaveBeenCalledWith('parent-1', expect.objectContaining({ calls: 1, totalTokens: 7 }), 'host')
-    // 回合结束 → flush 把第二批送出去（已空闲就起合成回合）；在飞的合流落地后再断言
+    expect(queue.pending).toBe(0)
+
+    // 工具批次排空被拒（回合中止/收尾中）：放回队首，后到的不插队，回合结束后按序经合成回合补送
+    steer.mockResolvedValueOnce(false)
+    expect(queue.enqueue(item('一'))).toBe('busy')
+    await queue.drainForActiveToolBatch()
+    expect(queue.enqueue(item('二'))).toBe('busy')
     state.busy = false
     queue.flush()
-    await vi.waitFor(() => expect(queue.pending).toBe(0))
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(deliver.mock.calls[0][1]).toBe('一\n\n二')
+    expect(queue.pending).toBe(0)
   })
 
-  it('steer 被拒（回合收尾中）：这批放回队首，后到的不插队；回合结束后按序补送', async () => {
+  it('工具批次排空在途又到新结算：同一批次内串行续推进 steer，不漏在下一轮', async () => {
     const { queue, state, steer } = setup()
     state.busy = true
-    steer.mockResolvedValueOnce(false)
-    expect(queue.enqueue(item('一'))).toBe('steered')
+    let releaseFirstSteer!: () => void
+    steer.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseFirstSteer = () => resolve(true)
+        })
+    )
+    queue.enqueue(item('先到'))
+    const draining = queue.drainForActiveToolBatch()
     await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1))
-    queue.enqueue(item('二'))
-    state.busy = false
-    queue.flush()
-    await vi.waitFor(() => expect(queue.pending).toBe(0))
-    // 补送的是「一」，后到的「二」没插到它前面
-    expect(queue.takePrefix().map((entry) => entry.text)).toEqual([])
+    // 第一批 steer 还在 await：后到的留在队列里，等第一批落地后同一边界继续送进 steer
+    expect(queue.enqueue(item('后到'))).toBe('busy')
+    releaseFirstSteer()
+    await draining
+    expect(steer.mock.calls.map((call) => call[1])).toEqual(['先到', '后到'])
+    expect(queue.pending).toBe(0)
   })
 })
 

@@ -1,7 +1,7 @@
 /**
  * 子会话装配适配器的源码级集成（docs/模块/子会话座.md）：真实父 pi（产品工厂）→ SessionChildBridge
- * → 产品工厂的 child 分支 → loopback SSE。只在模型端点造假；装配、工具面、审批桥、AGENTS.md
- * 快照、转录落盘与 pi 实例释放都走产品实现。SessionManager 的接线在服务层（步 4）另有集成册。
+ * → 产品工厂的 child 分支 → loopback SSE。只在模型端点造假；装配、工具面、审批桥、工作区指令
+ * 单源装配、转录落盘与 pi 实例释放都走产品实现。SessionManager 的接线在服务层（步 4）另有集成册。
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -350,7 +350,7 @@ describe('SessionChildBridge · 起一个子会话并收尾', () => {
     }
   })
 
-  it('系统提示词：类型正文与子智能体须知在前，AGENTS.md 取父会话快照且只出现一次，父会话的段不带进来', async () => {
+  it('系统提示词：类型正文与子智能体须知在前，AGENTS.md 单源注入一次且不含 pi <project_context>，父会话动态段不带进来', async () => {
     script.push({ text: '收到' })
     await drive(makeSpec())
     await vi.waitFor(() => expect(requests).toHaveLength(1))
@@ -360,7 +360,8 @@ describe('SessionChildBridge · 起一个子会话并收尾', () => {
     expect(system).toContain('你由智能体 main 委派')
     expect(system).toContain('# 工作区')
     expect(system.split(AGENTS_MARKER)).toHaveLength(2)
-    expect(system).not.toContain('<workspace_instructions')
+    expect(system).toContain('<workspace_instructions')
+    expect(system).not.toContain('<project_context>')
     for (const section of ['cogent_outputs', 'cogent_session_assets', 'cogent_todos', 'cogent_plan_active', 'mcp_servers']) {
       expect(system, section).not.toContain(`<${section}>`)
     }
@@ -458,6 +459,31 @@ describe('SessionChildBridge · 投递、中止与两道闸', () => {
     for (const message of messages.slice(1)) expect(message).toMatchObject({ role: 'assistant', stopReason: 'aborted' })
     await vi.waitFor(() => expect(run.steer('x')).resolves.toBe(false))
     expect(requests).toHaveLength(1)
+  })
+
+  it('并发边界：steer 与 run 完成/中止交错时不丢不重（入队列只记在 undelivered，未入队列才拒收）', async () => {
+    const final = gate()
+    script.push({ calls: [readNote()] }, { text: '终止', gate: final.promise })
+    const spec = makeSpec()
+    const { run } = await drive(spec)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    const steerPromise = run.steer('并发投递')
+    await run.abort()
+    final.release()
+    const [accepted, done] = await Promise.all([steerPromise, run.done])
+    // 绝不出现「steer 报拒收(false) 同时 undelivered 又包含该消息」导致上层重复入收件箱
+    expect(accepted).toBe(true)
+    expect(done.undelivered).toEqual(['并发投递'])
+  })
+
+  it('跨模型继承思考档位：父模型开着 high、子定义切到非思考模型（未显式设 thoughtLevel）自动钳制到可用档', async () => {
+    await parentPi.setModel(catalog.getModel(PROVIDER, REASONER)!)
+    parentPi.setThinkingLevel('high')
+    script.push({ text: '收到' })
+    const { run } = await drive(makeSpec({ definition: { ...general, model: `${PROVIDER}/${MODEL}` } }))
+    const done = await run.done
+    expect(done).toMatchObject({ aborted: false, delivered: true })
+    expect(done.error).toBeUndefined()
   })
 
   it('maxTurns：达限的那一轮还要调工具，Activation 中止运行，不再发模型请求', async () => {
@@ -608,5 +634,45 @@ describe('SessionChildBridge · 启动前解析与拒绝', () => {
     const { run } = await drive(makeSpec({ definition: { ...general, model: reference } }))
     await run.done
     expect(requests[0].model).toBe(expected)
+  })
+})
+
+describe('SessionChildBridge · 工作区指令单源与多根', () => {
+  it('主会话禁用 pi 上下文扫描，AGENTS.md 在真实请求里只注入一次', async () => {
+    expect(parentPi.resourceLoader.getAgentsFiles().agentsFiles).toEqual([])
+    script.push({ text: '主回复' })
+    await parentPi.prompt('核对主会话系统提示词')
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    const system = systemText(requests[0])
+    expect(system.split(AGENTS_MARKER)).toHaveLength(2)
+    expect(system).toContain('<workspace_instructions')
+    expect(system).not.toContain('<project_context>')
+  })
+
+  it('多绑定根时按 injectAgentsMd 控制是否注入全部绑定根（非仅主根 cwd）的规则文件', async () => {
+    const ws2 = join(root, 'ws2')
+    mkdirSync(ws2)
+    const secondMarker = '第二绑定根规则标记-WS2'
+    writeFileSync(join(ws2, 'CLAUDE.md'), `# 次根规则\n${secondMarker}\n`, 'utf-8')
+    parent.workspace = { cwd: ws, roots: [ws, ws2] }
+
+    script.push({ text: '通用完成' }, { text: '探索完成' })
+    const gen = await drive(makeSpec())
+    await gen.run.done
+    const exp = await drive(makeSpec({ definition: explore }))
+    await exp.run.done
+
+    const genSystem = systemText(requests[0])
+    expect(genSystem.split(AGENTS_MARKER)).toHaveLength(2)
+    expect(genSystem.split(secondMarker)).toHaveLength(2)
+    expect(genSystem).toContain(`工作区指令（${ws} 的 AGENTS.md）`)
+    expect(genSystem).toContain(`工作区指令（${ws2} 的 CLAUDE.md）`)
+    expect(genSystem).not.toContain('<project_context>')
+
+    const expSystem = systemText(requests[1])
+    expect(expSystem).not.toContain(AGENTS_MARKER)
+    expect(expSystem).not.toContain(secondMarker)
+    expect(expSystem).not.toContain('<workspace_instructions')
+    expect(expSystem).not.toContain('<project_context>')
   })
 })

@@ -14,6 +14,7 @@ import type { AgentColor, SubagentStatus, SubagentStopReason, SubagentUsage } fr
 import { AGENT_COLORS, AGENT_INSTANCE_NAME_PATTERN, isSubagentUsage } from '../../../protocol'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
+import { isRecord } from './definitions'
 
 /** 会话 id 与子会话 id 都进路径：只接受 uuid 形状，杜绝分隔符与穿越 */
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
@@ -75,10 +76,6 @@ export interface SubagentIndex {
 
 export function isSessionId(value: unknown): value is string {
   return typeof value === 'string' && ID_PATTERN.test(value)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** 单条记录的形状校验：必需字段齐、取值在枚举内；可选项给了就必须是对的类型 */

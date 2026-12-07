@@ -109,10 +109,31 @@ const holdFirstSynthetic = (): (() => void) => {
   syntheticHeld = false
   return open
 }
+let holdEssay = false
+let essayHeld = false
+let essayGate: Promise<void> = Promise.resolve()
+const holdNextEssay = (): (() => void) => {
+  let open!: () => void
+  essayGate = new Promise<void>((resolve) => { open = resolve })
+  holdEssay = true
+  essayHeld = false
+  return open
+}
+/** 停止场景里子会话的挂起闸门 */
+let stopChildHeld = false
+/** 停止场景里合成回合的挂起闸门 */
+let stopSynthGate: Promise<void> = Promise.resolve()
+let holdStopSynth = false
+const holdNextStopSynth = (): (() => void) => {
+  let open!: () => void
+  stopSynthGate = new Promise<void>((resolve) => { open = resolve })
+  holdStopSynth = true
+  return open
+}
 /** 父会话每一步请求的留存：按用户文本认场景，按原文数通知 */
-const parentRequests: Array<{ scenario: 'batch' | 'busy'; step: number; rounds: number; raw: string }> = []
+const parentRequests: Array<{ scenario: 'batch' | 'busy' | 'essay-stop'; step: number; rounds: number; raw: string }> = []
 /** 每个场景里父会话已应答到第几步（每个用例开头清零） */
-let steps: { batch: number; busy: number } = { batch: 0, busy: 0 }
+let steps: { batch: number; busy: number; 'essay-stop': number } = { batch: 0, busy: 0, 'essay-stop': 0 }
 
 const server: Server = createServer((req, res) => {
   let raw = ''
@@ -123,6 +144,7 @@ const server: Server = createServer((req, res) => {
     const system = messages.filter((message) => message.role === 'system').map((message) => textOf(message.content)).join('\n')
     // 子会话的系统提示写明「你由智能体 main 委派」（buildChildSystemPrompt）
     if (system.includes('你由智能体 main 委派')) {
+      if (raw.includes('TASK-ESSAYSTOP')) stopChildHeld = true
       void childGate.then(() => text(res, `CHILD-DONE ${/TASK-(\w+)/.exec(raw)?.[1] ?? '?'}`))
       return
     }
@@ -130,10 +152,27 @@ const server: Server = createServer((req, res) => {
     if (request.tools === undefined) { text(res, 'ok'); return }
     const firstUser = textOf(messages.find((message) => message.role === 'user')?.content)
     const rounds = messages.filter((message) => message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0).length
-    const scenario = firstUser.includes('CASE-BUSY') ? 'busy' : 'batch'
+    const scenario = firstUser.includes('CASE-ESSAY-STOP') ? 'essay-stop' : firstUser.includes('CASE-BUSY') ? 'busy' : 'batch'
     // 父会话的应答按场景步进（请求序 = 步序，串行驱动确定）；合成回合的请求是这个场景的后续步
     const step = steps[scenario]++
     parentRequests.push({ scenario, step, rounds, raw })
+    if (scenario === 'essay-stop') {
+      if (step === 0) { calls(res, [subagentCall('disk-audit', 'ESSAYSTOP')]); return }
+      if (step === 1) { text(res, LAUNCHED); return }
+      if (holdEssay) {
+        holdEssay = false
+        essayHeld = true
+        void essayGate.then(() => text(res, '完整千字文章正文。'))
+        return
+      }
+      if (holdStopSynth) {
+        holdStopSynth = false
+        void stopSynthGate.then(() => text(res, '已按用户操作停止，不接手重跑。'))
+        return
+      }
+      text(res, '已按用户操作停止，不接手重跑。')
+      return
+    }
     if (step === 0) {
       calls(res, [subagentCall(scenario === 'busy' ? 'scout-c' : 'scout-a', 'ONE'), subagentCall(scenario === 'busy' ? 'scout-d' : 'scout-b', 'TWO')])
       return
@@ -146,7 +185,8 @@ const server: Server = createServer((req, res) => {
     if (holdSynthetic && textOf(messages.at(-1)?.content).startsWith('[cogent:subagent]')) {
       holdSynthetic = false
       syntheticHeld = true
-      void syntheticGate.then(() => text(res, SUMMARY))
+      const hasBoth = ['scout-a', 'scout-b'].every((name) => raw.includes(headline(name)))
+      void syntheticGate.then(() => (hasBoth ? text(res, SUMMARY) : calls(res, [{ name: 'list_agents', args: {} }])))
       return
     }
     text(res, step === 1 ? LAUNCHED : SUMMARY)
@@ -208,7 +248,7 @@ it('模型覆盖方法在真实 Host 注册，列表投影与恢复默认一致'
 })
 
 it('一条消息派出两个后台子会话：父回合先结束，两条结算只起一个合成回合，用量归到它', async () => {
-  steps = { batch: 0, busy: 0 }
+  steps = { batch: 0, busy: 0, 'essay-stop': 0 }
   const releaseChildren = holdChildren()
   const releaseSynthetic = holdFirstSynthetic()
   const id = (await engine.send<SessionSummary>('session.create', { cwd: ws })).result!.id
@@ -241,8 +281,8 @@ it('一条消息派出两个后台子会话：父回合先结束，两条结算�
   expect(snapshot[boundary]).toMatchObject({ role: 'user', content: '', origin: { kind: 'subagent' } })
   expect(snapshot.slice(0, boundary).at(-1)?.content).toContain(LAUNCHED)
   expect(snapshot.slice(boundary + 1).filter((message) => message.role === 'user')).toEqual([])
-  releaseSynthetic()
   await engine.waitEvent('subagents.updated', (params) => bothDone(params, id), 30_000)
+  releaseSynthetic()
   await engine.waitEvent('run.completed', (params) => params.sessionId === id, 30_000)
   // run.completed 的帧本身不带 origin：来源挂在 run.started 与回答的消息上
   expect(syntheticStarts(id)).toBe(1)
@@ -300,7 +340,7 @@ it('一条消息派出两个后台子会话：父回合先结束，两条结算�
 }, 90_000)
 
 it('父回合还在跑时子会话结束：结算在下一步模型请求前合流，每条恰好一次，不起合成回合', async () => {
-  steps = { batch: 0, busy: 0 }
+  steps = { batch: 0, busy: 0, 'essay-stop': 0 }
   busyHeld = false
   releaseBusy = () => {}
   const id = (await engine.send<SessionSummary>('session.create', { cwd: ws })).result!.id
@@ -311,12 +351,10 @@ it('父回合还在跑时子会话结束：结算在下一步模型请求前合�
   expect(busyHeld).toBe(true)
   expect(engine.events.some((event) => event.method === 'run.completed' && event.params.sessionId === id)).toBe(false)
   expect(syntheticStarts(id)).toBe(0)
-  // 两条结算先后经 steer 落进父会话的队列是 Host 内部的异步链，没有事件可观察；放行前留一段静置，
-  // 否则父会话可能恰好在第二条入队前走到步边界（真实使用里模型一步远慢于这条链，撞不上）
-  await sleep(300)
+  // 等两个子会话的结算都进父会话队列（留在队列里等 tool_batch 边界，不会提前 steer 进当前步）
+  await sleep(100)
 
-  // 放行：父会话再走一步（list_agents）。pi 的 steer 模式在工厂里设成 all，
-  // 那一步的请求里带着两条通知——不是每个步边界只送一条
+  // 放行：父会话完成工具批次（list_agents）后，在 tool_batch 边界把两条等待中的结算合批经 steer 注入下一步
   releaseBusy()
   const done = await engine.waitEvent('run.completed', (params) => params.sessionId === id, 30_000)
   expect(originOf(done.params)).toBeUndefined()
@@ -325,7 +363,7 @@ it('父回合还在跑时子会话结束：结算在下一步模型请求前合�
   expect(busy.map((request) => request.step)).toEqual([0, 1, 2])
   const merged = JSON.parse(busy[2].raw) as WireRequest
   const notices = (merged.messages ?? []).filter((message) => message.role === 'user' && textOf(message.content).includes('[cogent:subagent]'))
-  expect(notices.map((message) => ['scout-c', 'scout-d'].filter((name) => textOf(message.content).includes(headline(name))))).toEqual([['scout-c'], ['scout-d']])
+  expect(notices.map((message) => ['scout-c', 'scout-d'].filter((name) => textOf(message.content).includes(headline(name))))).toEqual([['scout-c', 'scout-d']])
   for (const name of ['scout-c', 'scout-d']) expect(count(busy[2].raw, headline(name))).toBe(1)
 
   // 用量归到接收结算的父回合（直播终态与历史投影同一份账）；合流的宿主消息不成泡
@@ -336,4 +374,49 @@ it('父回合还在跑时子会话结束：结算在下一步模型请求前合�
   expect(history.some((message) => message.hidden === true)).toBe(false)
   expect(history.findLast((message) => message.role === 'assistant')?.content).toContain(SUMMARY)
   expect(subagentCalls(history)).toBe(2)
+}, 90_000)
+
+it('纯文本回复途中用户主动停止后台子智能体：文章完整不被劫持，结束后另起带禁接管提示的合成回合', async () => {
+  steps = { batch: 0, busy: 0, 'essay-stop': 0 }
+  stopChildHeld = false
+  const releaseChildren = holdChildren()
+  const releaseEssay = holdNextEssay()
+  const releaseStopSynth = holdNextStopSynth()
+  const id = (await engine.send<SessionSummary>('session.create', { cwd: ws })).result!.id
+  await engine.send('agent.submit', { sessionId: id, text: 'CASE-ESSAY-STOP 帮我查磁盘', model: 'mock' })
+  await engine.waitEvent('run.completed', (params) => params.sessionId === id, 30_000)
+  await vi.waitFor(() => expect(stopChildHeld).toBe(true), { timeout: 30_000 })
+  const childId = (await engine.send<{ subagents: SubagentState[] }>('session.subagents', { sessionId: id })).result!.subagents[0].id
+
+  // 用户在第二轮请求输出千字纯文本，回复途中经协议发起 session.subagentInterrupt
+  await engine.send('agent.submit', { sessionId: id, text: '输出1000字', model: 'mock' })
+  await vi.waitFor(() => expect(essayHeld).toBe(true), { timeout: 30_000 })
+  const interrupted = await engine.send<{ ok: true }>('session.subagentInterrupt', { sessionId: id, subagentId: childId })
+  expect(interrupted.error).toBeUndefined()
+  releaseChildren()
+  await engine.waitEvent('subagents.updated', (params) => params.sessionId === id && subagentsOf(params)[0]?.status === 'interrupted', 30_000)
+  expect(syntheticStarts(id)).toBe(0)
+
+  // 放行纯文本回合：完整收尾且不受后续消息劫持，之后才另起合成回合
+  releaseEssay()
+  const essayDone = await engine.waitEvent('run.completed', (params) => params.sessionId === id, 30_000)
+  expect(originOf(essayDone.params)).toBeUndefined()
+  const synthStarted = await engine.waitEvent('run.started', (params) => params.sessionId === id && originOf(params) !== undefined, 30_000)
+  expect(originOf(synthStarted.params)).toMatchObject({ kind: 'subagent', names: ['disk-audit'], status: 'interrupted' })
+  releaseStopSynth()
+  await engine.waitEvent('run.completed', (params) => params.sessionId === id, 30_000)
+
+  const essayReqs = parentRequests.filter((request) => request.scenario === 'essay-stop')
+  expect(essayReqs.map((request) => request.step)).toEqual([0, 1, 2, 3])
+  expect(essayReqs[2].raw).not.toContain('[cogent:subagent]')
+  expect(essayReqs[3].raw).toContain('后台子智能体 disk-audit 已被用户主动停止，没有做完')
+  expect(essayReqs[3].raw).toContain('不要用 send_message 让它继续或重跑，也不要由你自己接手去执行它未完成的工作')
+
+  const history = await historyOf(id)
+  const essayAssistant = history.find((message) => message.role === 'assistant' && message.content.includes('完整千字文章正文。'))
+  expect(essayAssistant).toBeDefined()
+  expect(essayAssistant?.origin).toBeUndefined()
+  const finalAssistant = history.findLast((message) => message.role === 'assistant')
+  expect(finalAssistant?.content).toContain('已按用户操作停止')
+  expect(finalAssistant?.origin).toMatchObject({ kind: 'subagent', names: ['disk-audit'], status: 'interrupted' })
 }, 90_000)

@@ -99,15 +99,15 @@ export interface ChildToolSurface {
 export function resolveChildToolSurface(input: ChildToolSurfaceInput): ChildToolSurface {
   const base = resolveChildTools(input)
   const { mcpServers } = input.definition
-  const hasMcp = base.tools.some(isMcpTool)
+  const serverExcludes =
+    mcpServers === undefined
+      ? []
+      : input.mcpServers.filter((server) => !mcpServers.includes(server)).map((server) => `mcp__${server}__*`)
+  const hasMcp = base.tools.some(
+    (tool) => isMcpTool(tool) && !serverExcludes.some((pattern) => matchesToolPattern(tool, pattern))
+  )
   const mcpNarrowed = mcpServers !== undefined || !hasMcp
-  const excludeTools = ['app__*']
-  if (mcpServers !== undefined) {
-    for (const server of input.mcpServers) {
-      if (!mcpServers.includes(server)) excludeTools.push(`mcp__${server}__*`)
-    }
-  }
-  if (!hasMcp) excludeTools.push('mcp__*')
+  const excludeTools = hasMcp ? ['app__*', ...serverExcludes] : ['app__*', 'mcp__*']
   const tools = base.tools.filter(
     (tool) =>
       !excludeTools.some((pattern) => matchesToolPattern(tool, pattern)) &&

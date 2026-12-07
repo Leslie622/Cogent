@@ -4,7 +4,7 @@
  */
 import { expect, it, vi } from 'vitest'
 import type { ChildToolResult, DelegationCaller } from '../../../../src/host/runtime/subagents/types'
-import { createDelegationTools, delegationToolDeclarations, summarizeInterruptAgentArgs, summarizeListAgentsArgs, summarizeSendMassageArgs, summarizeSubagentArgs, summarizeWaitAgentArgs, WAIT_AGENT_DEFAULT_MS } from '../../../../src/host/runtime/subagents/tools'
+import { createDelegationTools, delegationToolDeclarations, summarizeInterruptAgentArgs, summarizeListAgentsArgs, summarizeSendMessageArgs, summarizeSubagentArgs, summarizeWaitAgentArgs, WAIT_AGENT_DEFAULT_MS } from '../../../../src/host/runtime/subagents/tools'
 import { toolDeclarations, toolMeta } from '../../../../src/host/runtime/tool-meta'
 
 const caller: DelegationCaller = { parentSessionId: 'parent-1', selfName: 'main', depth: 0, definitions: [] }
@@ -54,7 +54,7 @@ it('实例把调用方与工具调用 id 原样转交：launch 带 signal，send
 it('参数摘要一行看清委派了什么（对话行与工具卡头文案）', () => {
   expect(summarizeSubagentArgs({ subagent_type: 'explore', description: '查实现' })).toBe('subagent(explore, 查实现)')
   expect(summarizeSubagentArgs({ description: '查实现' })).toBe('subagent(general, 查实现)')
-  expect(summarizeSendMassageArgs({ to: 'reviewer' })).toBe('send_message(发给 reviewer)')
+  expect(summarizeSendMessageArgs({ to: 'reviewer' })).toBe('send_message(发给 reviewer)')
   expect(summarizeListAgentsArgs()).toBe('list_agents()')
   expect(summarizeWaitAgentArgs({ timeout_ms: 60_000 })).toBe('wait_agent(60 秒)')
   expect(summarizeWaitAgentArgs({})).toBe('wait_agent()')

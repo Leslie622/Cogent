@@ -138,6 +138,9 @@ export type ChildEvent =
 /** 中止的发起方，决定激活的结束原因（completed 与 error 不经中止，不在这里） */
 export type ChildStopRequest = Extract<SubagentStopReason, 'max_turns' | 'inactivity' | 'cancelled' | 'host_restart'>
 
+/** cancelled 中止的操作方（zcode SubagentStopOptions.initiator）：用户界面操作或智能体调用 interrupt_agent */
+export type StopInitiator = 'user' | 'model'
+
 export interface ActivationLimits {
   maxTurns: number
   /** 前台运行才启用无活动看门狗：父回合被它阻塞，必须兜底；后台长任务没有固定墙钟上限，停滞只提醒不停止 */
@@ -243,6 +246,8 @@ export type Delivery = 'started' | 'steered' | 'busy' | 'held' | 'dropped'
 export interface HostMessageOrigin {
   /** 触发这条消息的子会话名字 */
   names: string[]
+  status?: SubagentState['status']
+  summary?: string
   usage?: SubagentUsageSummary
 }
 

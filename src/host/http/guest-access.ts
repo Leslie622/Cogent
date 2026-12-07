@@ -30,6 +30,7 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'subagents.updated': 'session',
   'subagents.activity': 'session',
   'subagents.stream': 'session',
+  'subagents.originUpdated': 'session',
   'question.asked': 'session',
   'plan.requested': 'session',
   'session.summaryChanged': 'summary',

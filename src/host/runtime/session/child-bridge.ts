@@ -1,7 +1,7 @@
 /**
  * 子会话装配适配器（docs/模块/子会话座.md）：子会话座里唯一碰 pi 的文件。
  * 把一份 ChildRunSpec 装配成一个真实的子 AgentSession——工具面、系统提示词、设置与
- * AGENTS.md 都取父会话在创建时刻的快照——并把 pi 事件折叠成不含 pi 类型的 ChildEvent。
+ * 工作区指令都与主会话同口径按当前绑定根及创建时刻快照装配——并把 pi 事件折叠成不含 pi 类型的 ChildEvent。
  * subagents/ 经 types.ts 的类型调用它，自己不 import pi。
  *
  * 边界：
@@ -13,7 +13,7 @@
  */
 import { join } from 'node:path'
 import type { Agent, AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
-import { getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
 import {
   defineTool,
   type AgentSession,
@@ -41,7 +41,7 @@ import {
 } from '../message-projection'
 import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../mcp/runtime'
 import { buildChildSections, buildChildSystemPrompt } from '../prompts/subagent'
-import { buildWorkspaceEnvironmentSection } from '../prompts/system'
+import { buildWorkspaceEnvironmentSection, buildWorkspaceInstructionsSection } from '../prompts/system'
 import { formatSkillsSection } from '../skills/prompt'
 import { SkillStore, type DiscoveredSkill, type LoadedSkillResult } from '../skills/store'
 import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
@@ -134,7 +134,7 @@ export function resolveChildModel(models: Models, reference: string): Model<Api>
 }
 
 function resolveChildThinkingLevel(model: Model<Api>, requested: string | undefined, inherited: ThinkingLevel): ThinkingLevel {
-  if (requested === undefined) return inherited
+  if (requested === undefined) return clampThinkingLevel(model, inherited)
   const supported = getSupportedThinkingLevels(model)
   if (!(supported as string[]).includes(requested)) {
     throw new Error(`模型 ${model.id} 不支持思考档 ${requested}；可用档位：${supported.join('、')}`)
@@ -280,6 +280,8 @@ export class SessionChildBridge {
     const state: RunState = { usage: undefined, aborted: false, abortRequested: false, delivered: false, finished: false, fileContext: false }
     /** 跨 await 读 finished 要走函数：直接读 let 变量会被流分析收窄成恒假 */
     const isFinished = (): boolean => state.finished
+    /** 已受理、尚未完成 session.steer 入队的投递：done 落闸后须等它们全进队列再 peek，避免和 failedSteers 双重入箱 */
+    const inFlightSteers = new Set<Promise<void>>()
     const forkSkill = this.context.forkSkill
     /** 工具调用产出的文件引用（factory 经 onFileReferences 交来）：工具结束时随直播事件带走，键可以是 callId 或 callId/子路径 */
     const fileReferences = new Map<string, FileReference[]>()
@@ -401,6 +403,7 @@ export class SessionChildBridge {
         launchedBy: spec.launchedBy,
         fallbackRoot: workspace.cwd,
         workspaceSection: buildWorkspaceEnvironmentSection(roots),
+        instructionsSection: spec.definition.injectAgentsMd ? buildWorkspaceInstructionsSection(roots) : null,
         canMessage: surface.tools.includes(SEND_MESSAGE_TOOL),
         canAsk: surface.tools.includes('ask_user'),
         forked
@@ -463,7 +466,6 @@ export class SessionChildBridge {
         ...(parentTranscript !== undefined && { parentTranscript }),
         ...(forkFromEntryId !== undefined && { forkFromEntryId }),
         settings: parentPi.settingsManager.getSettings(),
-        agentsFiles: spec.definition.injectAgentsMd ? parentPi.resourceLoader.getAgentsFiles().agentsFiles : [],
         toolNames: surface.tools,
         excludeTools: surface.excludeTools,
         model,
@@ -486,9 +488,10 @@ export class SessionChildBridge {
           ? { aborted: true }
           : { aborted: false, error: error instanceof Error ? error.message : String(error) }
       }
-      // 先取未消费队列再落闸：之后到的 steer 一律拒收，两边合起来不丢不多
-      const undelivered = session.agent.peekQueuedMessages().flatMap(queuedText)
+      // 先落闸拒收新的 steer，等已经在途的 session.steer 完成入队后再读未消费队列——两边合起来不丢不重
       state.finished = true
+      while (inFlightSteers.size > 0) await Promise.allSettled([...inFlightSteers])
+      const undelivered = session.agent.peekQueuedMessages().flatMap(queuedText)
       sink({ type: 'settled', aborted: outcome.aborted, ...(outcome.error !== undefined && { error: outcome.error }) })
       // 清理超时不改运行结论：settled 已发出，实例在 pi-lifecycle 的 finally 里总会 dispose
       await shutdownPiSession(session).catch((error: unknown) => {
@@ -502,10 +505,17 @@ export class SessionChildBridge {
       transcriptFile: session.sessionManager.getSessionFile(),
       steer: async (text: string) => {
         if (isFinished()) return false
-        const accepted = (await session.steer(text)) === 'queued'
-        // 等待投递期间运行落定：这条消息进不了转录，如实报拒收，由服务放回收件箱
-        if (isFinished()) return false
-        return accepted
+        let accepted = false
+        const op = (async () => {
+          accepted = (await session.steer(text)) === 'queued'
+        })()
+        inFlightSteers.add(op)
+        try {
+          await op
+          return accepted
+        } finally {
+          inFlightSteers.delete(op)
+        }
       },
       abort: async () => {
         if (isFinished()) return

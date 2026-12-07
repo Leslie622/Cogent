@@ -136,6 +136,16 @@ describe('resolveChildToolSurface · MCP 收窄', () => {
     expect(result.mcpNarrowed).toBe(true)
   })
 
+  it('mcpServers: []（明确不给任何 MCP）：整体剔除 mcp__*，同时撤下 tool_search 与资源三件', () => {
+    const result = surface({ definition: definition({ mcpServers: [] }) })
+    expect(result.tools.some((tool) => tool.startsWith('mcp__'))).toBe(false)
+    expect(result.tools).not.toContain('tool_search')
+    expect(result.tools).not.toContain('read_mcp_resource')
+    expect(result.excludeTools).toEqual(['app__*', 'mcp__*'])
+    expect(result.mcpNarrowed).toBe(true)
+    expect(result.unknown).toEqual([])
+  })
+
   it('mcpServers 点名了没连接的服务：进 unknown，由 bridge 拒绝启动', () => {
     const result = surface({ definition: definition({ mcpServers: ['github', 'linear'] }) })
     expect(result.unknown).toEqual(['linear'])

@@ -62,6 +62,8 @@ export interface ChildSystemPromptInput {
   fallbackRoot: string
   /** 工作区与环境段（buildWorkspaceEnvironmentSection 的产物）；无绑定根时 null */
   workspaceSection: string | null
+  /** 工作区项目指令段（buildWorkspaceInstructionsSection 的产物）；未绑定根/无文件/关闭 injectAgentsMd 时 null */
+  instructionsSection?: string | null
   /** 工具面带来的能力：send_message 与 ask_user 是否可用，说明随之增减 */
   canMessage: boolean
   canAsk: boolean
@@ -94,8 +96,11 @@ export function buildChildSystemPrompt(input: ChildSystemPromptInput): string {
     `# 角色\n${input.persona}`,
     `# 子智能体须知\n${notes.join('\n')}`
   ]
-  // 工作区段自带段前空行（主会话里紧跟核心块拼接）；这里各段统一用空行分隔，去掉它的前导换行
+  // 工作区与指令段自带段前空行（主会话里紧跟核心块拼接）；这里各段统一用空行分隔，去掉前导换行
   if (input.workspaceSection !== null) parts.push(input.workspaceSection.trimStart())
+  if (input.instructionsSection !== undefined && input.instructionsSection !== null) {
+    parts.push(input.instructionsSection.trimStart())
+  }
   return parts.join('\n\n')
 }
 
@@ -242,6 +247,13 @@ export const SUBAGENT_HANDBACK_FRAME =
 /** 没做完的报告前的说明（zcode SUBAGENT_PARTIAL_OUTPUT_NOTE 同义）：父模型不能把它当成完成的结论 */
 export const SUBAGENT_PARTIAL_NOTE = '以下是被停下之前从子智能体取回的部分输出。它没有完成任务，这些结果不完整。'
 
+/**
+ * 用户主动停止后台子智能体时追加给父智能体的行动约束（zcode a4b444514 core/runtime-task/notification.ts:273-282 同则）：
+ * 用户停止是明确决策而非故障，必须禁止主智能体自行重跑、用 send_message 续接或代为执行原任务。
+ */
+export const SUBAGENT_USER_STOPPED_GUIDANCE =
+  '这是用户主动取消的决定，不要用 send_message 让它继续或重跑，也不要由你自己接手去执行它未完成的工作，除非用户另行要求。如有已完成的阶段结果可简要说明，否则简短确认已停止即可。'
+
 // 先把各种换行变体统一成 \n，再按行缩进（zcode SUBAGENT_REPORT_LINE_BREAKS 同集）
 const REPORT_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085\v\f\u001c-\u001e]/g
 
@@ -251,10 +263,16 @@ export function frameReport(name: string, report: string): string {
 }
 
 /**
- * 结算通知的首行：按停止原因说清它是怎么结束的（deepseek subagent/src/continuation-messages.ts:106-129 同构）。
+ * 结算通知的首行：按停止原因与发起方说清它是怎么结束的
+ * （zcode a4b444514 core/subagent/completion-notification.ts:83-92 与 deepseek continuation-messages.ts:106-129）。
  * host_restart 正常不发通知（Host 退出时在跑的子会话只置 interrupted），分支留全是为了对停止原因穷尽
  */
-export function settlementHeadline(name: string, stopReason: SubagentStopReason, error?: string): string {
+export function settlementHeadline(
+  name: string,
+  stopReason: SubagentStopReason,
+  error?: string,
+  initiator?: 'user' | 'model'
+): string {
   const subject = `后台子智能体 ${name}`
   switch (stopReason) {
     case 'completed':
@@ -266,6 +284,8 @@ export function settlementHeadline(name: string, stopReason: SubagentStopReason,
     case 'inactivity':
       return `${subject} 长时间没有活动，被停下，没有做完。`
     case 'cancelled':
+      if (initiator === 'user') return `${subject} 已被用户主动停止，没有做完。`
+      if (initiator === 'model') return `${subject} 已被智能体中止，没有做完。`
       return `${subject} 被中止，没有做完。`
     case 'host_restart':
       return `${subject} 因宿主退出被中止，没有做完。`
