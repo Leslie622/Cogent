@@ -2,7 +2,7 @@
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
 import type {
-  UsageExportParams, UsageExportResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult
+  UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult
 } from '../../../protocol'
 import type { UsageDescriptor, UsageWorkerRequest, UsageWorkerResponse } from './worker'
 
@@ -25,10 +25,6 @@ export class UsageService {
 
   async sessions(descriptors: UsageDescriptor[], windows: Record<string, number>, params: UsageSessionsParams): Promise<UsageSessionsResult> {
     return await this.request({ op: 'sessions', descriptors, windows, params }) as UsageSessionsResult
-  }
-
-  async export(descriptors: UsageDescriptor[], windows: Record<string, number>, params: UsageExportParams): Promise<UsageExportResult> {
-    return await this.request({ op: 'export', descriptors, windows, params }) as UsageExportResult
   }
 
   async rebuild(descriptors: UsageDescriptor[], windows: Record<string, number>): Promise<{ ok: true }> {

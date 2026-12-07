@@ -105,6 +105,7 @@ export function ProviderLogo({
   if (brand) {
     return (
       <span
+        aria-hidden
         /* 品牌 svg 尺寸经 CSS 变量 + ! 钉死：Button 基类有
            [&_svg:not([class*='size-'])]:size-4 后代兜底（TodoStrip 同坑）——
            品牌 svg 的尺寸写在 width/height 属性上、没有 Tailwind size 类，
@@ -136,6 +137,7 @@ export function ProviderLogo({
          （全部后代染文字色，为单色品牌标跟色而设），特异性压过本元素的
          text-background —— 首字变黑没入黑底方标（模型菜单 hover 自定义
          provider 时踩响）。!important 是唯一能赢过该后代规则的口子。 */
+      aria-hidden
       className={cn('flex shrink-0 items-center justify-center rounded-md bg-foreground font-semibold text-background!', className)}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.45) }}
     >

@@ -108,34 +108,133 @@ export interface UsageSessionRow {
   sessionId: string
   title: string
   projectId?: string
+  projectName?: string
+  cwd?: string
+  provider?: string
   model?: string
+  servedModel?: string
+  thinkingLevel?: string
+  lastTs?: number
+  activeMs?: number
+  prompts?: number
+  replies?: number
+  toolCalls?: number
   requests: number
+  input?: number
+  output?: number
+  cacheRead?: number
+  cacheWrite?: number
   tokens: number
   cost: number
+  unpriced?: number
   peak: number | null
   window: number | null
   series: Array<{ t: number; tokens: number }>
 }
 
+export interface UsageSessionBreakdownItem {
+  key: string
+  label: string
+  filterValue?: string
+  tokens: number
+  cost: number
+  unpriced: number
+}
+
+export interface UsageSessionDayPoint {
+  day: string
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  tokens: number
+  cost: number
+  sessions: number
+  messages: number
+  activeMs: number
+}
+
+export interface UsageSessionShape {
+  edges: number[]
+  counts: number[]
+  total: number
+}
+
+export interface UsageSessionToolStat {
+  name: string
+  category: string
+  calls: number
+  sessions: number
+}
+
+export interface UsageSessionToolWeek {
+  start: string
+  calls: Record<string, number>
+}
+
+export interface UsageSessionSkillStat {
+  name: string
+  calls: number
+  sessions: number
+  last: string
+  projects: Array<{ key: string; name: string; calls: number }>
+}
+
+export interface UsageSessionsOverview {
+  count: number
+  medianTokens: number
+  p90Tokens: number
+  totals: {
+    requests: number
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    tokens: number
+    cost: number
+    unpriced: number
+    activeMs: number
+    activeDays: number
+  }
+  days: UsageSessionDayPoint[]
+  hours: number[][]
+  projects: UsageSessionBreakdownItem[]
+  models: UsageSessionBreakdownItem[]
+  top: {
+    tokens: UsageSessionRow[]
+    cost: UsageSessionRow[]
+    active: UsageSessionRow[]
+  }
+  shape: {
+    messages: UsageSessionShape
+    minutes: UsageSessionShape
+    autonomy: UsageSessionShape
+  }
+  tools: {
+    calls: number
+    sessions: number
+    top: UsageSessionToolStat[]
+    categories: UsageSessionToolStat[]
+    weeks: UsageSessionToolWeek[]
+  }
+  skills: {
+    calls: number
+    count: number
+    top: UsageSessionSkillStat[]
+  }
+}
+
 export interface UsageSessionsResult {
   sessions: UsageSessionRow[]
   pending: number
-}
-
-export interface UsageExportParams extends UsageSummaryParams {
-  sessionIds?: string[]
-}
-
-export interface UsageExportResult {
-  csv: string
-  rows: number
+  overview?: UsageSessionsOverview
 }
 
 export interface UsageRebuildResult {
   ok: true
 }
 
-/** 账本请求行（worker 内部与导出共用） */
+/** 账本请求行（worker 内部聚合共用） */
 export interface UsageRequestRow {
   sessionId: string
   entryId: string
@@ -143,6 +242,7 @@ export interface UsageRequestRow {
   kind: string
   provider: string | null
   model: string | null
+  requestedModel?: string | null
   input: number
   output: number
   cacheRead: number

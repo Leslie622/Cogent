@@ -30,6 +30,13 @@ describe('searchSettings', () => {
     const archivedHit = searchSettings('已归档的聊天')
     expect(archivedHit.pages.some((p) => p.entry.section === 'archived-chats')).toBe(true)
     expect(archivedHit.items.length).toBe(0)
+
+    // 页面改名后新旧词都能命中；用量归入数据统计分组
+    const renamed = searchSettings('使用统计')
+    expect(renamed.pages.some((p) => p.entry.section === 'usage' && p.entry.groupLabel === '数据统计')).toBe(true)
+    expect(renamed.items.some((r) => r.entry.section === 'usage')).toBe(true)
+    const oldAlias = searchSettings('用量')
+    expect(oldAlias.pages.some((p) => p.entry.section === 'usage')).toBe(true)
   })
 
   it('占位分区可搜到页面入口，不生成假配置项；平台与环境条件与原页面一致', () => {

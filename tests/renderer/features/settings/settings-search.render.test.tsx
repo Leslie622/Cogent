@@ -72,10 +72,11 @@ it('输入关键词过滤左侧分组，点左侧页从顶部浏览，点结果�
   const searchInput = screen.getByRole('textbox', { name: '搜索设置' })
   await user.type(searchInput, '字体风格')
 
-  // 左侧只保留命中的「外观」及所属「基础设置」分组，隐藏「Agent 能力」
+  // 左侧只保留命中的「外观」及所属「基础设置」分组，隐藏其余分组
   expect(screen.getByText('基础设置')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '外观' })).toBeInTheDocument()
   expect(screen.queryByText('Agent 能力')).not.toBeInTheDocument()
+  expect(screen.queryByText('数据统计')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '常规' })).not.toBeInTheDocument()
 
   // 右侧展示搜索结果及别名匹配说明

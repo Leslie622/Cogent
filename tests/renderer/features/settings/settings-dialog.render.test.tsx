@@ -60,8 +60,13 @@ it('打开时以模态弹窗呈现左栏导航与当前分区，点关闭钮后�
   render(<Harness />)
   const dialog = screen.getByRole('dialog', { name: '设置' })
   expect(within(dialog).getByText('基础设置')).toBeInTheDocument()
+  expect(within(dialog).getByText('数据统计')).toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: '常规' })).toHaveAttribute('aria-current', 'true')
   expect(within(dialog).getByRole('button', { name: '外观' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: '归档' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: '使用统计' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: '存储' })).toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: '用量' })).not.toBeInTheDocument()
   expect(within(dialog).getByRole('heading', { name: '常规', level: 2 })).toBeInTheDocument()
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))

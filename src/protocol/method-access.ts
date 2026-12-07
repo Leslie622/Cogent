@@ -35,7 +35,6 @@ export const METHOD_ACCESS = {
   // 用量账本：只读票据可读汇总与标题（暴露面与 session.list 同级）；重建仅管理命令。
   'usage.summary': { httpScope: 'readonly', rendererAllowed: true },
   'usage.sessions': { httpScope: 'readonly', rendererAllowed: true },
-  'usage.export': { httpScope: 'readonly', rendererAllowed: true },
   'usage.rebuild': { httpScope: 'admin', rendererAllowed: false },
 
   // ———— 会话与检索 ————

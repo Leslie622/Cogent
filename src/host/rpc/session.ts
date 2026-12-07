@@ -426,13 +426,13 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
   /** usage.* 的范围与筛选校验（本地时区的起止由渲染层算好，Host 不再解释）。 */
-  function usageParams(params: unknown, method: string): UsageSummaryParams {
+  function usageParams(params: unknown, method: string, requireBucket = true): UsageSummaryParams {
     const p = params as Partial<UsageSummaryParams>
     if (typeof p.from !== 'number' || !Number.isFinite(p.from) || typeof p.to !== 'number' || !Number.isFinite(p.to) || p.to < p.from) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 需要 { from: number, to: number }`)
     }
     const bucket = p.bucket
-    if (bucket !== 'hour' && bucket !== 'day' && bucket !== 'week' && bucket !== 'auto') {
+    if (requireBucket && bucket !== 'hour' && bucket !== 'day' && bucket !== 'week' && bucket !== 'auto') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 bucket 必须是 hour / day / week / auto`)
     }
     const filters = p.filters ?? {}
@@ -445,7 +445,8 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (p.includeRetryOmissions !== undefined && typeof p.includeRetryOmissions !== 'boolean') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `${method} 的 includeRetryOmissions 必须是 boolean`)
     }
-    return { from: p.from, to: p.to, bucket, filters, ...(p.includeRetryOmissions !== undefined ? { includeRetryOmissions: p.includeRetryOmissions } : {}) }
+    // usage.sessions 没有桶参数；只有 summary 需要，缺省 auto 只为复用返回形状。
+    return { from: p.from, to: p.to, bucket: bucket ?? 'auto', filters, ...(p.includeRetryOmissions !== undefined ? { includeRetryOmissions: p.includeRetryOmissions } : {}) }
   }
 
   function handleUsageSummary(params: unknown) {
@@ -453,12 +454,8 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
   function handleUsageSessions(params: unknown) {
-    const p = usageParams(params, 'usage.sessions') as UsageSessionsParams
+    const p = usageParams(params, 'usage.sessions', false) as UsageSessionsParams
     return sessions.usageSessions({ from: p.from, to: p.to, filters: p.filters, ...(p.includeRetryOmissions !== undefined ? { includeRetryOmissions: p.includeRetryOmissions } : {}) })
-  }
-
-  function handleUsageExport(params: unknown) {
-    return sessions.usageExport(usageParams(params, 'usage.export'))
   }
 
 
@@ -493,7 +490,6 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.contextReply', handleSessionContextReply],
     ['usage.summary', handleUsageSummary],
     ['usage.sessions', handleUsageSessions],
-    ['usage.export', handleUsageExport],
     ['usage.rebuild', () => sessions.usageRebuild()],
     ['session.setPinned', handleSessionSetPinned],
     ['session.rename', handleSessionRename],

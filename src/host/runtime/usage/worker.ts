@@ -1,32 +1,35 @@
 /**
- * 用量 worker：独占派生账本；按会话修订增量提取转录，聚合汇总 / 会话 / 导出。
+ * 用量 worker：独占派生账本；按会话修订增量提取转录，聚合汇总 / 会话。
  * Host 事件侧的首字耗时经 op=timing 写入（按会话 + 请求时间戳，不依赖条目 id）。
  */
 import { statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import type {
-  UsageBucket, UsageBucketRow, UsageDay, UsageExportParams, UsageModelSpeed,
-  UsageRequestRow, UsageSeries, UsageSeriesKind, UsageSeriesPoint, UsageSessionRow, UsageSessionsParams,
+  UsageBucket, UsageBucketRow, UsageDay, UsageModelSpeed,
+  UsageSeries, UsageSeriesKind, UsageSeriesPoint, UsageSessionsParams,
   UsageSessionsResult, UsageSummaryParams, UsageSummaryResult, UsageTotals
 } from '../../../protocol'
 import { findPiTranscriptFile, readSessionBranch } from '../../kernel/transcript'
-import { extractUsage } from './extract'
-import { UsageLedger } from './ledger'
+import { extractSessionUsage } from './extract'
+import { UsageLedger, type RequestDbRow } from './ledger'
+import { buildSessionsResult } from './sessions-overview'
 
 export interface UsageDescriptor {
   id: string
   title: string
   projectId?: string
+  projectName?: string
+  workspaceCwd?: string
   cwd: string
 }
 
 export interface UsageWorkerRequest {
   id: number
-  op: 'summary' | 'sessions' | 'export' | 'rebuild' | 'timing'
+  op: 'summary' | 'sessions' | 'rebuild' | 'timing'
   descriptors: UsageDescriptor[]
   windows: Record<string, number>
-  params?: UsageSummaryParams | UsageSessionsParams | UsageExportParams
+  params?: UsageSummaryParams | UsageSessionsParams
   timing?: { sessionId: string; ts: number; ttft: number }
 }
 
@@ -51,15 +54,21 @@ function sync(descriptors: UsageDescriptor[], windows: Record<string, number>): 
         ledger!.remove(descriptor.id)
         continue
       }
+      const meta = {
+        sessionId: descriptor.id,
+        title: descriptor.title,
+        ...(descriptor.projectId !== undefined ? { projectId: descriptor.projectId } : {}),
+        ...(descriptor.projectName !== undefined ? { projectName: descriptor.projectName } : {}),
+        ...(descriptor.workspaceCwd !== undefined ? { workspaceCwd: descriptor.workspaceCwd } : {})
+      }
       const revision = revisionOf(file)
-      if (ledger!.revision(descriptor.id) === revision) continue
+      if (ledger!.revision(descriptor.id) === revision) {
+        ledger!.updateMeta(meta)
+        continue
+      }
       const entries = readSessionBranch(file, descriptor.cwd, descriptor.id)
-      const rows = extractUsage(descriptor.id, entries, windows)
-      ledger!.sync(
-        { sessionId: descriptor.id, title: descriptor.title, ...(descriptor.projectId !== undefined ? { projectId: descriptor.projectId } : {}) },
-        revision,
-        rows
-      )
+      const extracted = extractSessionUsage(descriptor.id, entries, windows)
+      ledger!.syncSession(meta, revision, extracted)
     } catch (error) {
       pending += 1
       process.stderr.write(`[usage] 同步会话失败 ${descriptor.id}：${error instanceof Error ? error.message : String(error)}\n`)
@@ -116,7 +125,14 @@ const dayKey = (t: number): string => {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
-type Row = UsageRequestRow & { projectId: string | null; title: string; ttft: number | null }
+type Row = RequestDbRow
+
+const folderLabel = (cwd: string | null): string | null => {
+  if (cwd === null || cwd === '') return null
+  const normalized = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  const slash = normalized.lastIndexOf('/')
+  return (slash >= 0 ? normalized.slice(slash + 1) : normalized) || cwd
+}
 
 function totalsOf(rows: readonly Row[]): UsageTotals {
   const totals: UsageTotals = { requests: 0, failures: 0, stopped: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, cost: 0, unpriced: 0, timed: 0, ttftSum: 0, speed: null }
@@ -179,7 +195,13 @@ function seriesOf(rows: readonly Row[], bucket: Exclude<UsageBucket, 'auto'>): U
     const groups = new Map<string, { label: string; points: Map<number, UsageSeriesPoint> }>()
     for (const row of rows) {
       const key = kind === 'model' ? `${row.provider ?? ''}/${row.model ?? ''}` : kind === 'provider' ? row.provider ?? '' : kind === 'project' ? row.projectId ?? '' : row.kind
-      const label = kind === 'model' ? row.model ?? '未知模型' : kind === 'provider' ? row.provider ?? '未知供应商' : kind === 'project' ? row.projectId ?? '未归属' : typeLabel(row.kind)
+      const label = kind === 'model'
+        ? row.model ?? '未知模型'
+        : kind === 'provider'
+          ? row.provider ?? '未知供应商'
+          : kind === 'project'
+            ? row.projectName ?? folderLabel(row.workspaceCwd) ?? row.projectId ?? '未归属'
+            : typeLabel(row.kind)
       let group = groups.get(key)
       if (group === undefined) {
         group = { label, points: new Map() }
@@ -253,7 +275,8 @@ function daysOf(rows: readonly Row[]): UsageDay[] {
 function summary(params: UsageSummaryParams): UsageSummaryResult {
   const includeOmitted = params.includeRetryOmissions === true
   const rows = ledger!.rowsBetween(params.from, params.to, params.filters, includeOmitted)
-  const from = rows.length > 0 ? Math.min(params.from, rows[0].ts) : params.from
+  // 「全部」的 params.from 是 0；桶粒度按最早一条请求的实际跨度选，不能拿 1970 当起点。
+  const from = params.from > 0 ? params.from : (rows[0]?.ts ?? params.to)
   const bucket = params.bucket === 'auto' ? chooseBucket(from, params.to) : params.bucket
   const daysFrom = Date.now() - 53 * WEEK
   const days = daysOf(ledger!.rowsBetween(daysFrom, Date.now(), params.filters, includeOmitted))
@@ -271,54 +294,7 @@ function summary(params: UsageSummaryParams): UsageSummaryResult {
 }
 
 function sessions(params: UsageSessionsParams): UsageSessionsResult {
-  const rows = (ledger!.rowsBetween(params.from, params.to, params.filters, params.includeRetryOmissions === true) as Row[])
-  const groups = new Map<string, Row[]>()
-  for (const row of rows) {
-    const list = groups.get(row.sessionId)
-    if (list === undefined) groups.set(row.sessionId, [row])
-    else list.push(row)
-  }
-  const result: UsageSessionRow[] = [...groups.entries()].map(([sessionId, list]) => {
-    let tokens = 0
-    let cost = 0
-    let peak = 0
-    let window = 0
-    for (const row of list) {
-      tokens += row.input + row.output + row.cacheRead + row.cacheWrite
-      cost += row.cost
-      if (row.contextWindow > 0) {
-        peak = Math.max(peak, (row.promptTokens / row.contextWindow) * 100)
-        window = row.contextWindow
-      }
-    }
-    return {
-      sessionId,
-      title: list[0]?.title ?? '未命名会话',
-      ...(list[0]?.projectId != null ? { projectId: list[0].projectId } : {}),
-      ...(list[0]?.model != null ? { model: list[0].model } : {}),      requests: list.length,
-      tokens,
-      cost,
-      peak: window > 0 ? Math.round(peak) : null,
-      window: window > 0 ? window : null,
-      series: list.slice(-120).map((row) => ({ t: row.ts, tokens: row.input + row.output + row.cacheRead + row.cacheWrite }))
-    }
-  })
-  return { sessions: result.sort((a, b) => b.tokens - a.tokens).slice(0, 100), pending: 0 }
-}
-
-function exportCsv(params: UsageExportParams): { csv: string; rows: number } {
-  const rows = ledger!.rowsBetween(params.from, params.to, params.filters, params.includeRetryOmissions === true) as Row[]
-  const header = ['时间', '会话', '项目', '类型', '供应商', '模型', '输入', '输出', '缓存读', '缓存写', '费用', '停止原因', '耗时ms', '首字ms']
-  const escape = (value: string): string => `"${value.replace(/"/g, '""')}"`
-  const lines = [header.join(',')]
-  for (const row of rows) {
-    lines.push([
-      new Date(row.ts).toISOString(), escape(row.title), escape(row.projectId ?? ''), typeLabel(row.kind),
-      escape(row.provider ?? ''), escape(row.model ?? ''), row.input, row.output, row.cacheRead, row.cacheWrite,
-      row.cost.toFixed(6), escape(row.stopReason ?? ''), row.durationMs ?? '', row.ttft ?? ''
-    ].join(','))
-  }
-  return { csv: lines.join('\n'), rows: rows.length }
+  return buildSessionsResult(ledger!, params)
 }
 
 function handle(request: UsageWorkerRequest): void {
@@ -342,9 +318,7 @@ function handle(request: UsageWorkerRequest): void {
     const { pending } = sync(request.descriptors, request.windows)
     const result = request.op === 'summary'
       ? { ...summary(request.params as UsageSummaryParams), pending }
-      : request.op === 'sessions'
-        ? { ...sessions(request.params as UsageSessionsParams), pending }
-        : exportCsv(request.params as UsageExportParams)
+      : { ...sessions(request.params as UsageSessionsParams), pending }
     parentPort!.postMessage({ id: request.id, result } satisfies UsageWorkerResponse)
   } catch (error) {
     parentPort!.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) } satisfies UsageWorkerResponse)

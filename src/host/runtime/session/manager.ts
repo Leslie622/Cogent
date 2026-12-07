@@ -770,13 +770,22 @@ export class SessionManager implements CogentKernel {
   }
 
   /** 用量账本的输入：全部会话的描述符 + 当前模型目录的窗口表。 */
-  private usageInput(): { descriptors: Array<{ id: string; title: string; projectId?: string; cwd: string }>; windows: Record<string, number> } {
-    const descriptors = [...this.sessions.values()].map((session) => ({
-      id: session.summary.id,
-      title: session.summary.title,
-      ...(session.summary.projectId !== undefined ? { projectId: session.summary.projectId } : {}),
-      cwd: this.transcriptCwd(session)
-    }))
+  private usageInput(): {
+    descriptors: Array<{ id: string; title: string; projectId?: string; projectName?: string; workspaceCwd?: string; cwd: string }>
+    windows: Record<string, number>
+  } {
+    const projectNames = new Map(this.projects.list().map((project) => [project.id, project.name]))
+    const descriptors = [...this.sessions.values()].map((session) => {
+      const projectName = session.summary.projectId !== undefined ? projectNames.get(session.summary.projectId) : undefined
+      return {
+        id: session.summary.id,
+        title: session.summary.title,
+        ...(session.summary.projectId !== undefined ? { projectId: session.summary.projectId } : {}),
+        ...(projectName !== undefined ? { projectName } : {}),
+        ...(session.summary.cwd !== undefined ? { workspaceCwd: session.summary.cwd } : {}),
+        cwd: this.transcriptCwd(session)
+      }
+    })
     const windows: Record<string, number> = {}
     for (const model of this.models.getModels()) windows[`${model.provider}/${model.id}`] = model.contextWindow
     return { descriptors, windows }
@@ -790,11 +799,6 @@ export class SessionManager implements CogentKernel {
   usageSessions(params: import('../../../protocol').UsageSessionsParams) {
     const { descriptors, windows } = this.usageInput()
     return this.usage.sessions(descriptors, windows, params)
-  }
-
-  usageExport(params: import('../../../protocol').UsageExportParams) {
-    const { descriptors, windows } = this.usageInput()
-    return this.usage.export(descriptors, windows, params)
   }
 
   usageRebuild() {

@@ -10,7 +10,7 @@ import type { ChangeMethods, TurnChangesSummary } from './changes'
 import type { FileViewHostMethods } from './file-views'
 import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
 import type { SessionSearchMethods } from './search'
-import type { UsageExportParams, UsageExportResult, UsageRebuildResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult } from './usage'
+import type { UsageRebuildResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult } from './usage'
 import type { ModelsDiscoverParams, ModelsDiscoverResult, ModelsListResult, ProvidersCustomSyncParams, ProvidersCustomSyncResult } from './models'
 import type { InitializeParams, InitializeResult, PermissionMode, ToolKind } from './core'
 import type { ProjectCreateParams, ProjectCreateResult, ProjectDeleteParams, ProjectDeleteResult, ProjectRenameParams, ProjectRenameResult, ProjectSetPinnedParams, ProjectSetPinnedResult, ProjectSummary, ProjectUpdateParams, ProjectUpdateResult } from './projects'
@@ -75,7 +75,6 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
   /** 用量统计（转录派生的账本；只读，可经 HTTP/WS 只读票据访问） */
   'usage.summary': { params: UsageSummaryParams; result: UsageSummaryResult }
   'usage.sessions': { params: UsageSessionsParams; result: UsageSessionsResult }
-  'usage.export': { params: UsageExportParams; result: UsageExportResult }
   /** 删库重建（管理命令，不放开给渲染层网络入口） */
   'usage.rebuild': { params: Record<string, never>; result: UsageRebuildResult }
   /** MCP 座：server 摘要 + 配置诊断（缺省 user 级视图；带 cwd = 项目合并视图） */

@@ -207,7 +207,7 @@ export const SETTING_COPY = {
     desc: '统计应用数据占用的磁盘空间与分类分布',
   },
   'usage.overview': {
-    title: '用量统计',
+    title: '使用统计',
     desc: 'Token、费用、请求、缓存命中率与输出速度',
   },
   'storage.detail': {
@@ -246,7 +246,7 @@ const PAGE_ALIASES: Record<SettingsSectionId, readonly string[]> = {
   models: ['供应商', 'Provider', 'API Key', 'Base URL', '模型', '推理', '上下文'],
   'archived-chats': ['已归档的聊天', '归档会话', '恢复会话'],
   storage: ['磁盘', '清理', '缓存', '数据目录'],
-  usage: ['Token', '费用', '请求', '缓存命中率', '输出速度', '统计', '账本'],
+  usage: ['用量', 'Token', '费用', '请求', '缓存命中率', '输出速度', '统计', '账本'],
   browser: ['内置浏览器', '网页'],
   'computer-control': ['桌面控制', '自动化'],
   shortcuts: ['快捷键', '热键'],
@@ -355,7 +355,7 @@ export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
   item('storage.detail', 'storage', '空间占用', ['会话转录大小', '磁盘明细'], 2),
   item('storage.data-folder', 'storage', '数据文件夹', ['存储路径', '打开文件夹', 'cogent 目录'], 3),
 
-  // 用量
-  item('usage.overview', 'usage', '用量', ['token', '费用', '请求', '缓存', '速度', '统计', 'usage'], 1),
+  // 使用统计
+  item('usage.overview', 'usage', '概览', ['用量', 'token', '费用', '请求', '缓存', '速度', '统计', 'usage'], 1),
 
 ]
