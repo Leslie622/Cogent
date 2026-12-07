@@ -177,4 +177,12 @@
     --accent: var(--popover-glass-hover);
     --border: var(--popover-glass-border);
   }
+  /* 聊天输入卡停靠在滚动视口内，消息从卡片后面滚过：跟随同一开关与三个维度
+     （通道取浅色白 / 深色 card，与关闭时的实色卡面同色，切换只改透明度）。
+     不像浮层那样重映射 accent / border —— 卡内的悬停软底、分隔线与附件卡
+     保持各自的原生配方。 */
+  html[data-popover-glass] [data-slot='input-group'][data-variant='composer'] {
+    background-color: var(--popover-glass);
+    backdrop-filter: blur(var(--popover-glass-blur, 16px)) saturate(var(--popover-glass-saturate, 1.4));
+  }
 }

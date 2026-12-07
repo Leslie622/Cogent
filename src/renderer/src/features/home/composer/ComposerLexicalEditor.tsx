@@ -67,6 +67,7 @@ export function ComposerLexicalEditor(props: ComposerLexicalEditorProps) {
           onExecuteAction={props.onExecuteAction}
           onPasteFiles={props.onPasteFiles}
           onPasteError={props.onPasteError}
+          suggestionSlot={props.suggestionSlot}
         />
       </div>
     </LexicalComposer>

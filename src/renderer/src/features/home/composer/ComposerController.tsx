@@ -31,6 +31,7 @@ import {
   type LexicalEditor
 } from 'lexical'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { bindComposerInserter } from '../../../lib/composer/insert-bus'
 import {
@@ -83,7 +84,8 @@ export function EditorControllerPlugin({
   onSend,
   onExecuteAction,
   onPasteFiles,
-  onPasteError
+  onPasteError,
+  suggestionSlot
 }: Omit<ComposerLexicalEditorProps, 'placeholder'>) {
   const [editor] = useLexicalComposerContext()
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null)
@@ -585,24 +587,29 @@ export function EditorControllerPlugin({
     callbacksRef.current.onChange(next.text, next.entities)
   }, [])
 
+  // 候选面板自身带毛玻璃。输入卡透光后卡片也是 backdrop-filter 元素，成为模糊的采样
+  // 边界：面板留在卡内就采不到卡片外面的消息，只剩透明底色（2026-12-06 用户实况）。
+  // 有停靠槽就 portal 到卡片外侧，定位仍以卡片为准；没有槽则就地渲染。
+  const suggestionPanel = disabled || activeTrigger === null ? null : (
+    <CommandSuggestionPanel
+      triggerKind={activeTrigger.kind}
+      items={filteredSuggestions}
+      selectedIndex={selectedIndex}
+      selectionSource={selectionSource}
+      loading={activeTrigger.kind === '@' ? mcpLoading : skillsLoading || mcpLoading}
+      error={mcpError}
+      onSelectIndex={(index) => {
+        setSelectionSource('pointer')
+        setSelectedIndex(index)
+      }}
+      onPick={applySuggestion}
+    />
+  )
+
   return (
     <>
       <OnChangePlugin onChange={handleEditorChange} ignoreSelectionChange />
-      {!disabled && activeTrigger !== null && (
-        <CommandSuggestionPanel
-          triggerKind={activeTrigger.kind}
-          items={filteredSuggestions}
-          selectedIndex={selectedIndex}
-          selectionSource={selectionSource}
-          loading={activeTrigger.kind === '@' ? mcpLoading : skillsLoading || mcpLoading}
-          error={mcpError}
-          onSelectIndex={(index) => {
-            setSelectionSource('pointer')
-            setSelectedIndex(index)
-          }}
-          onPick={applySuggestion}
-        />
-      )}
+      {suggestionPanel !== null && (suggestionSlot != null ? createPortal(suggestionPanel, suggestionSlot) : suggestionPanel)}
       {pendingPrompt !== null && <McpPromptArgumentsDialog key={`${pendingPrompt.draftId}:${pendingPrompt.scopeKey}:${pendingPrompt.item.id}`}
         prompt={pendingPrompt.item.payload.prompt}
         onCancel={() => { setPendingPrompt(null); requestAnimationFrame(() => editor.focus()) }}

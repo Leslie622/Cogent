@@ -151,7 +151,7 @@ shell ─┬─ header            48px 拖拽区，单行三区块：侧栏块 /
 | hover / active | 玻璃外壳（header / app-sidebar）使用半透明柔光胶囊（`--chrome-hover` / `--chrome-active` + 微高光）；并列的悬停行（外壳按钮组、两级内容侧栏、下拉与右键菜单项、Select / Combobox / Command 浮层行、标签列表弹层、审批 / 计划 / 提问面板选项行、命令建议面板行、项目类型卡与项目选择弹层行、改动列表文件行、差异视图切换钮、用户消息复制 / 编辑钮、输入区工具行左右两簇、截断动作条钮、控制台窗口钮 / 会话列表 / 时间线条目、模型页供应商清单与图标栏、模型发现候选行、归档分组头、文件树与搜索结果行、工作区标签条与头部右钮、文件面板打开钮组、浏览器导航三钮、图片控件两组）之间由 `useHoverSlide` 的单层滑动胶囊随指针 / 焦点 / 高亮属性滑行：胶囊读各行自己的悬停底色与圆角，行原有 hover 类不动，悬停不改底色的行（active 钮、已选卡）不停上去；选中态由 mouseEnter 落进 state 的行（审批 / 计划 / 提问）胶囊随类名变化重取色；由外观「开启滑动动画」全局控制，关闭即各行自画。减少动画下即时切换；active 保持清晰层级且不叠色加深 |
 | 行内小钮 | 原生 ghost（hover `bg-muted`）；侧栏搜索入口用 Button ghost-soft，与会话行同为 `bg-accent-foreground/5`；软叠由组件变体提供，不落在 Button 调用点。hover 过渡默认由 base 层规则按 `hover:` 类与浮层行 `data-slot` 补齐（底色 / 文字色 / 边框 / 阴影 / 透明度，时长读外观「开启过渡效果」的滑杆），显式 `transition-*` / `duration-*` 照旧覆盖 |
 | 文字 | 实色 token；次级 `muted-foreground`，placeholder `--placeholder`；层级靠实色深浅 |
-| 轻量浮层 | `Select` / `DropdownMenu` / `ContextMenu` / `Popover` / `Combobox` / `HoverCard` 支持「浮层毛玻璃」总开关与独立三维度滑杆（不透明度 `0–100%` 默认 `60%`、模糊度 `0–32px` 默认 `10px`、饱和度 `100–250%` 默认 `140%`，`lib/popover-glass.ts` 投影 `--popover-glass` / `--popover-glass-sub` / `--popover-glass-blur` / `--popover-glass-saturate`），在 `html[data-popover-glass]` 且支持 `backdrop-filter` 时启用 `.popover-glass` 与防嵌套发灰的 `.popover-glass-sub`，并在作用域内将 `--accent` / `--border` 重映射为半透明软叠（浅 6% 黑 / 8% 线，深 9% 白 / 10% 线）保持通透；关闭或不支持时自动回落实色 `bg-popover`。`Dialog` / `AlertDialog` / `CommandDialog` 与 `Tooltip` 保持实色本体 |
+| 轻量浮层 | `Select` / `DropdownMenu` / `ContextMenu` / `Popover` / `Combobox` / `HoverCard` 与输入区的命令候选面板支持「浮层毛玻璃」总开关与独立三维度滑杆（不透明度 `0–100%` 默认 `60%`、模糊度 `0–32px` 默认 `10px`、饱和度 `100–250%` 默认 `140%`，`lib/popover-glass.ts` 投影 `--popover-glass` / `--popover-glass-sub` / `--popover-glass-blur` / `--popover-glass-saturate`），在 `html[data-popover-glass]` 且支持 `backdrop-filter` 时启用 `.popover-glass` 与防嵌套发灰的 `.popover-glass-sub`，并在作用域内将 `--accent` / `--border` 重映射为半透明软叠（浅 6% 黑 / 8% 线，深 9% 白 / 10% 线）保持通透；关闭或不支持时自动回落实色 `bg-popover`。`Dialog` / `AlertDialog` / `CommandDialog` 与 `Tooltip` 保持实色本体；聊天输入卡停靠后跟随同一开关与三维度，但不重映射 `--accent` / `--border` |
 | 菜单行距 | `DropdownMenu` / `ContextMenu` 统一标准放大档：面板 `rounded-xl` + `p-1.5`，行 `px-2` / `py-1.5` / `gap-2`，标签与分割线同步放宽（`my-1.5`），子菜单与勾选/单选行同档；2026-12-04 起不再提供紧凑档。`Select` / `Combobox` / `Command` 弹层行仍按各自组件档位 |
 | 语义色 | destructive 错误红；warning 琥珀 `oklch(0.666 0.155 70)`；chrome-accent 品牌蓝 `#0231fa` |
 | 聚焦 | `--focus-width: 2px` 内贴实线，`--focus-color` 取强调色 `--chrome-accent` 并压成不透明（跟随「强调色」设置；默认品牌蓝 `#0231fa` / 深色 `oklch(0.72 0.21 264)`），默认 150ms 淡入淡出。控件例外见[组件库与安装](#组件库与安装) |
@@ -202,7 +202,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 | 项目移除 | “更多”与右键菜单共用 AlertDialog；描述含项目名与保留范围，原生取消钮和 destructive 确认钮；在途显示“移除中…”并禁用按钮，错误留在弹窗；成功反馈用 sonner 短语通知 |
 | 侧栏折叠 | `CollapsibleContent variant="navigation"`，200ms ease-out，仅过渡 grid 轨道；裁剪层与自然高度列表分开，间距固定，不整块淡出；起步样式只在恢复显示时生效；keepMounted，收起 inert，结束后 hidden |
 | 等待确认 tag | 占行尾动作簇的位置，常显；emerald `/15` 背景 + 实色深绿文字 + 小呼吸点 |
-| 输入区 | `InputGroup variant="composer"`：`rounded-2xl` 大圆角、薄边、浮层投影 `shadow-composer` token（浅 `0 4px 12px rgb(0 0 0/0.05)`，深同几何提黑 alpha 0.4；shadcn 无官方阴影 token，自建于 globals.css）；浅色白卡，深色用抬亮的 card 底色。发送钮禁用不降低整卡透明度；聚焦不改变描边、底色与阴影。新聊天的灰色信息条两侧内收 16px、下沿被输入卡覆盖 12px，形成前后叠层；外观原理见[输入区外观](技术笔记/输入区外观.md) |
+| 输入区 | `InputGroup variant="composer"`：`rounded-2xl` 大圆角、薄边、浮层投影 `shadow-composer` token（浅 `0 4px 12px rgb(0 0 0/0.05)`，深同几何提黑 alpha 0.4；shadcn 无官方阴影 token，自建于 globals.css）；浅色白卡，深色用抬亮的 card 底色。输入卡是滚动视口内的 sticky dock（2026-12-06）：视口铺到卡片下沿、下方固定留 16px，未滚到底时卡片贴视口下沿、消息从卡片后面滚过，到底后回到内容末位；「浮层毛玻璃」开启时卡面按同一组不透明度 / 模糊度 / 饱和度透光，关闭回落实色。发送钮禁用不降低整卡透明度；聚焦不改变描边、底色与阴影。新聊天的灰色信息条高 36px、两侧内收 16px，与输入卡上沿相接，不向卡内伸入；外观原理见[输入区外观](技术笔记/输入区外观.md) |
 | 附件区 | 同一 InputGroup 内、正文上方的 block-start addon；空时不占位。输入区 AttachmentGroup 自动换行，最高 160px，超过后纵向滚动；挂按需边缘渐隐（滚到顶/底的那侧不遮，单卡不遮，见[滚动边缘渐隐](技术笔记/滚动边缘渐隐.md)）；图片和文件卡外层统一 rounded-lg（10px）；图片用 Attachment image 变体的 45px 正方形缩略图，不显示文件名/大小/读取说明，简短导入/错误状态放底部，重试放左上；文件/视频用 sm、file 变体，最小高 45px、按内容收缩且最大宽度 180px，文件名单行省略，悬停显示全名；关闭统一用 AttachmentRemove 放右上角，悬停卡片或按钮获键盘焦点时显示，图片/文件同位置同尺寸，文件预留按钮位置避免遮挡或跳动；输入与历史沿用同一尺寸规则 |
 | 附件反馈 | 排队项显示“等待导入”/图片“等待中”，复制项显示进度；部分接收后的未添加数量位于输入卡底部，ghost/xs按钮打开Popover查看全部文件名与原因，明细最高160px纵向滚动，icon-xs按钮清除提示；不在正常就绪卡添加内部机制说明 |
 | 目录引用 | 加号触发DropdownMenu，含“添加图片或文件”“引用文件夹”；目录沿用最小45px高、最大180px、10px圆角文件卡，文件夹图标、名称、路径副标题，整卡可打开目录；无大小/另存，移除仍右上hover显示；历史与普通文件同行靠右 |
@@ -235,9 +235,9 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
   浅灰 PlanToggle 状态 chip + h-4 矮竖线；主体复用 Button ghost/xs 的 hover 外观与
   箭头光标，两侧沿用 xs 的对称内距，点击不切换计划；独立 ghost-soft/icon-2xs
   关闭钮在 hover 或组内键盘聚焦时浮现，悬停关闭钮时叠加独立背景，关闭后整组消失。
-- 输入卡工具行以聊天面板宽度做容器查询：≤640px 时权限仅显示档位图标，
-  上下文显示无数值圆环，模型仅显示厂商图标；计划 chip 隐藏文字，保留计划图标
-  及悬停/聚焦时的独立关闭钮。
+- 输入卡工具行以聊天面板宽度做容器查询：≤640px 时权限仅显示档位图标，模型仅显示厂商图标；
+  计划 chip 隐藏文字，保留计划图标及悬停/聚焦时的独立关闭钮。上下文入口不分宽窄都是
+  无数字圆环（28×28 图标钮），占比只进 aria-label 与悬浮卡。
   图标按钮保留完整 aria-label 与原菜单/详情入口。宽态模型名称超长省略，
   间距随面板宽度缩小；极窄时工具组换行，不能裁掉发送按钮。
 - FullAccessConfirm 用 alert-dialog + checkbox；权限卡列文件/终端，确认钮为
@@ -305,6 +305,12 @@ Windows Acrylic 下 body 始终透明，弹窗打开时对 `.shell-panes` 源内
   `clamp(6px,(100cqw−320px)/16,20px)` 连续变化，宽度充裕时各超出 20px，
   窄面板逐步收敛至 6px，两者始终同轴。消息视口用双侧稳定滚动条槽，避免单侧占位推偏正文；
   留白需覆盖滚动条槽并保留正文呼吸空间，不能只验证列宽相差 20px 而忽略真实视口裁切。
+- 输入卡停靠在消息视口内（2026-12-06）：消息列（`role=log`、正文主题与可选中范围只到这一层）
+  与输入卡叠在同一层常规滚动流里，卡片是末尾的 sticky 节点，高度自然计入滚动范围，末回合连同
+  呼吸垫完整停在卡片上方。停靠时视口整段不挂渐隐遮罩——遮罩会让卡片的毛玻璃采不到后面的
+  消息，只剩透明；顶部渐隐改由滚动根上的同色渐变叠层承担，底部不渐隐，消息在卡片下沿由视口
+  overflow 裁切；回底圆钮挂在停靠层上沿之外，显隐只看离底距离。审批 / 提问 / 计划 / 信息请求
+  面板占位时输入卡卸载，面板回到视口外，视口恢复渐隐遮罩。机制见[输入区外观](技术笔记/输入区外观.md)。
 - 对话索引每轮提问一刻度，激活项按真实视口/scrollHeight 自算；hover 宽度阶梯
   24/17/14/10px；常态刻度 15%、激活 35%，hover 阶梯 40/30/20/15% 前景透明度。
   200ms 悬停后显示右侧 HoverCard：问题最多两行、已完成回答摘要最多三行；
@@ -413,6 +419,8 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 | 原语与调用点 | 同属性的基态/激活/hover 在同一层维护；高特异性调用点覆写会压死原语 hover |
 | 组合按钮尺寸 | InputGroupButton 把 size 同时传给 Button 原语，不能只覆写外层宽高；否则底层默认 min-h-8 会把 24px 图标钮撑成 24×32px |
 | JSX 文字 | 属性内的引号使用合法转义或中文弯引号，避免裸引号截断属性 |
+| 遮罩下的毛玻璃 | `mask-image` 祖先内的 `backdrop-filter` 采不到后面的内容，只剩透明；带滚动渐隐的容器里要放毛玻璃面时整段摘掉遮罩，渐隐改同色叠层。计算样式全对也只有像素能发现，见[输入区外观](技术笔记/输入区外观.md) |
+| 毛玻璃里的毛玻璃 | 带 `backdrop-filter` 的元素是模糊的采样边界，其后代的毛玻璃只能采到该元素内部；不走 portal 的浮层要落到毛玻璃容器之外（命令候选面板挂在输入卡外侧的停靠槽） |
 
 ### 分栏与滑杆
 

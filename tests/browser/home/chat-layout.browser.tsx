@@ -1,4 +1,7 @@
-/** 浏览器几何回归：真实滚动壳与消息组件；jsdom 不提供实际裁切、槽宽或换行证据。 */
+/** 浏览器几何回归：真实滚动壳与消息组件；jsdom 不提供实际裁切、槽宽或换行证据。
+ *  同时按应用的真实状态启动滚动渐隐管理器：输入卡停靠时视口不能挂遮罩，这一条只有在
+ *  遮罩真的会被写上的环境里才测得出；末尾再由驱动截帧做像素级采样（2026-12-06 卡面只透明
+ *  不模糊的漏检：样式值全对，只有像素不对）。 */
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HomeChat } from '@/features/home/HomeChat'
@@ -8,9 +11,20 @@ import { useHomeStore } from '@/stores/home'
 import { useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
 import { useScrollbarAutoHide } from '@/hooks/use-scrollbar-auto-hide'
+import { startScrollFadeEdges } from '@/lib/scroll-fade'
 import '@/globals.css'
 
-declare global { interface Window { chatLayoutResult?: { passed: boolean; results?: unknown[]; error?: string } } }
+type GlassEdge = { max: number; mean: number }
+type GlassMetric = { blurred: GlassEdge; unfiltered: GlassEdge }
+declare global {
+  interface Window {
+    chatLayoutResult?: { passed: boolean; results?: unknown[]; error?: string }
+    /** 采样区（CSS 像素，相对窗口内容区）连同显示缩放，交给驱动截图；驱动算完边缘强度经 done 回填
+     *  （页面读不到合成后的像素）。 */
+    chatLayoutGlassRect?: { left: number; top: number; right: number; bottom: number; scale: number; cssWidth: number }
+    chatLayoutGlassDone?: (metric: GlassMetric) => void
+  }
+}
 
 // 走时检查需要秒级回合；纪元起点会落入省略秒的小时档，短等待不能观察到文本变化。
 const fixtureTime = Date.now()
@@ -40,9 +54,30 @@ useEngineStore.setState({
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 // 下一次 rAF 仍在本帧布局/RO 之前；跨两帧再检查观察者更新后的真实定位。
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+/** 等状态条件成立或超时：滚动管理器、库的吸底判定都要再走几帧，帧率高的窗口里两帧不一定够。 */
+async function until(condition: () => boolean, message: string): Promise<void> {
+  const started = performance.now()
+  while (!condition()) {
+    if (performance.now() - started > 3000) throw new Error(message)
+    await frame()
+  }
+}
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message)
 }
+
+/** 视口里伸出内容盒右缘的节点，报错时点名用；只看几何，不区分是否被内层滚动容器裁切。 */
+function overflowing(viewport: HTMLElement): string {
+  const right = viewport.getBoundingClientRect().left + viewport.clientLeft + viewport.clientWidth
+  return [...viewport.querySelectorAll<HTMLElement>('*')]
+    .filter((node) => node.getClientRects().length > 0 && node.getBoundingClientRect().right > right + .5)
+    .slice(0, 6)
+    .map((node) => `${node.tagName.toLowerCase()}"${node.textContent.slice(0, 12)}"+${(node.getBoundingClientRect().right - right).toFixed(1)}`)
+    .join(' | ')
+}
+
+// 像素采样（?pixels）要有 test:chat-layout-browser 的驱动截帧配合；入口矩阵（?driver）只验自检出口。
+const pixels = new URLSearchParams(location.search).has('pixels')
 
 function SidebarFixture() {
   useScrollbarAutoHide()
@@ -107,13 +142,19 @@ function App() {
   const root = useRef<HTMLDivElement>(null)
   const [report, setReport] = useState('正在测量…')
   useEffect(() => {
+    // 与应用一致：全局管理器按滚动位置给视口写 data-scroll-*，渐隐遮罩由此才会真的出现。
+    const stopFade = startScrollFadeEdges()
     let cancelled = false
     const run = async () => {
       const chat = root.current!
       const viewport = chat.querySelector<HTMLElement>('[data-slot=message-scroller-viewport]')!
-      const body = chat.querySelector<HTMLElement>('[data-slot=message-scroller-content]')!
+      // 正文列 = 滚动流里的 log 层；输入卡与它同在常规流里（库只量这一层），不在这条列里。
+      const body = chat.querySelector<HTMLElement>('[data-slot=chat-stack] > [role=log]')!
       const input = chat.querySelector<HTMLElement>('.chat-composer-column')!
       const index = chat.querySelector<HTMLElement>('.conversation-index')!
+      const dock = chat.querySelector<HTMLElement>('[data-slot=chat-dock]')!
+      const card = chat.querySelector<HTMLElement>('[data-slot=input-group][data-variant=composer]')!
+      const scroller = chat.querySelector<HTMLElement>('[data-slot=message-scroller]')!
       const results = []
       // 重复缩窄/放宽，覆盖已有长消息重新换行，不只检查空容器首次布局。
       for (const width of [1100, 761, 760, 641, 640, 480, 340, 280, 240, 896, 340]) {
@@ -130,7 +171,7 @@ function App() {
         const outset = b.left - i.left
         assert(outset >= 5.9 && outset <= 20.1 && Math.abs(i.right - b.right - outset) < .1, `${width}px 外扩不对称`)
         if (width >= 640) assert(Math.abs(outset - 20) < .1, `${width}px 宽屏未外扩20px`)
-        assert(viewport.scrollWidth <= viewport.clientWidth + 1, `${width}px 视口横向溢出`)
+        assert(viewport.scrollWidth <= viewport.clientWidth + 1, `${width}px 视口横向溢出(${viewport.scrollWidth}/${viewport.clientWidth})：${overflowing(viewport)}`)
         const v = viewport.getBoundingClientRect()
         assert(b.left >= v.left + viewport.clientLeft + 14, `${width}px 正文贴近左槽`)
         assert(b.right <= v.left + viewport.clientLeft + viewport.clientWidth - 14, `${width}px 正文贴近右槽`)
@@ -149,13 +190,96 @@ function App() {
         }
         const visible = (node: Element) => getComputedStyle(node).display !== 'none'
         assert(visible(toolbar.querySelector('.composer-context-trigger')!), `${width}px 上下文按钮不可见`)
-        assert(visible(toolbar.querySelector('.context-ring')!) === (width <= 640), `${width}px 上下文圆环切换错误`)
-        assert(visible(toolbar.querySelector('.context-wide')!) === (width > 640), `${width}px 上下文数值切换错误`)
+        assert(visible(toolbar.querySelector('.context-ring')!), `${width}px 上下文圆环不可见`)
         for (const label of toolbar.querySelectorAll('.composer-label,.composer-chevron')) {
           assert(visible(label) === (width > 640), `${width}px 文字/箭头切换错误`)
         }
+        // 输入卡停靠：在滚动视口内、下沿与视口下沿重合，视口下方固定留 16px。
+        // 视口处于可上滚状态（管理器已写 data-scroll-top）却不能挂遮罩：遮罩会让卡片的
+        // backdrop-filter 采不到后面的消息，卡面只透明不模糊。顶部渐隐改由滚动根的叠层承担。
+        const k = card.getBoundingClientRect()
+        assert(viewport.contains(dock) && dock.contains(input) && viewport.hasAttribute('data-chat-dock'), `${width}px 输入卡未停进滚动视口`)
+        // 库按内容槽的直接子节点量滚动范围：除库自己的 spacer 外只能有滚动流一层，
+        // sticky 卡片不能直接挂在内容槽下。
+        const measured = [...(chat.querySelector('[data-slot=message-scroller-content]')!.children)]
+          .filter((node) => !node.hasAttribute('data-message-scroller-spacer'))
+        assert(measured.length === 1 && measured[0].contains(dock), `${width}px 内容槽下出现了滚动流以外的直接子节点`)
+        assert(dock.contains(chat.querySelector('[data-slot=message-scroller-button]')), `${width}px 回底圆钮未随停靠层`)
+        assert(Math.abs(k.bottom - v.bottom) < .5, `${width}px 输入卡下沿未贴视口下沿：${k.bottom - v.bottom}`)
+        assert(Math.abs(c.bottom - v.bottom - 16) < .5, `${width}px 视口下方留白不是 16px：${c.bottom - v.bottom}`)
+        assert(viewport.hasAttribute('data-scroll-top'), `${width}px 贴底长内容没有进入可上滚状态`)
+        assert(getComputedStyle(viewport).maskImage === 'none', `${width}px 停靠后视口仍挂着渐隐遮罩`)
+        assert(getComputedStyle(scroller, '::before').opacity === '1', `${width}px 顶部渐隐叠层没有随离顶状态显示`)
         results.push({ width, bodyMargin: b.left - c.left, inputMargin: i.left - c.left, outset, toolbarWidth: toolbar.clientWidth })
       }
+      // 停靠的两种位置：离底时 sticky 贴视口下沿，正文从卡片后面滚过；到底后回到内容末位，
+      // 末条消息连同呼吸垫完整停在卡片上方。玻璃面的样式值随「浮层毛玻璃」变量。
+      document.documentElement.dataset.chatLayoutStage = '输入卡停靠'
+      chat.style.width = '896px'
+      await frame()
+      await delay(240)
+      await frame()
+      const log = body
+      const cardBox = () => card.getBoundingClientRect()
+      const view = () => viewport.getBoundingClientRect()
+      assert(viewport.scrollHeight > viewport.clientHeight, '停靠回归需要可滚动内容')
+      viewport.scrollTop = 0
+      await until(() => !viewport.hasAttribute('data-scroll-top'), '到顶后视口没有退出可上滚状态')
+      assert(Math.abs(cardBox().bottom - view().bottom) < .5, '离底时输入卡没有贴在视口下沿')
+      assert(log.getBoundingClientRect().bottom > view().bottom + 40, '离底时正文没有伸到输入卡后面')
+      assert(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 200, '离底位移不足')
+      // 顶部叠层与原遮罩同条件：到顶不渐隐，离顶才渐隐。
+      const fade = () => getComputedStyle(scroller, '::before').opacity
+      assert(fade() === '0', '到顶时顶部渐隐叠层仍然显示')
+      viewport.scrollTop = 200
+      await until(() => viewport.hasAttribute('data-scroll-top'), '离顶后视口没有进入可上滚状态')
+      assert(fade() === '1', '离顶后顶部渐隐叠层没有显示')
+      assert(getComputedStyle(viewport).maskImage === 'none', '离顶后停靠视口又挂上了遮罩')
+      // 回底圆钮挂在停靠层上沿之外。入场动画走 transition：先关过渡再量终态几何。
+      const returnButton = chat.querySelector<HTMLButtonElement>('[data-slot=message-scroller-button]')!
+      await until(() => !returnButton.inert, '离底后回底按钮未就绪')
+      const noTransition = document.createElement('style')
+      noTransition.textContent = '*{transition:none!important}'
+      document.head.append(noTransition)
+      await frame()
+      const rb = returnButton.getBoundingClientRect()
+      assert(rb.height > 0 && Math.abs(rb.bottom - (cardBox().top - 16)) < 1, `回底圆钮没有停在输入卡上方 16px：${JSON.stringify({ button: { top: rb.top, bottom: rb.bottom, height: rb.height }, card: { top: cardBox().top } })}`)
+      noTransition.remove()
+      // 用户回底：显式回底恢复跟随，后面的工作行用例继续建立在跟随态上。
+      returnButton.click()
+      await until(() => Math.abs(log.getBoundingClientRect().bottom - cardBox().top) < 1, '到底后输入卡没有回到内容末位')
+      // 回底圆钮只看离底距离：卡片钉在视口下沿不能把"还能向下滚"的判定撑出一个卡高的死区。
+      await until(() => returnButton.inert, '到底后回底按钮没有收起')
+      viewport.scrollTop -= 40
+      await until(() => !returnButton.inert, '离底 40px 时回底按钮未出现：死区被卡高撑大')
+      returnButton.click()
+      await until(() => returnButton.inert && Math.abs(log.getBoundingClientRect().bottom - cardBox().top) < 1, '再次回底后输入卡没有回到内容末位')
+      // 呼吸垫（正文列 pb-6）在卡片上方完整露出：最后一回合连同用量行不压在卡片后面。
+      const lastTurnBottom = log.lastElementChild!.getBoundingClientRect().bottom
+      assert(Math.abs(lastTurnBottom - (cardBox().top - 24)) < 1, `末回合到卡片上沿不是 24px：${lastTurnBottom - cardBox().top}`)
+      // 玻璃面跟随「浮层毛玻璃」：变量由外观投影写在 html 上，这里直接投影同一组值。
+      // 卡面底色走 transition-colors（150ms）：等过渡播完再读终值。
+      const doc = document.documentElement
+      const opaque = getComputedStyle(card).backgroundColor
+      doc.style.setProperty('--popover-glass', 'oklch(1 0 0 / 0.62)')
+      doc.style.setProperty('--popover-glass-blur', '10px')
+      doc.style.setProperty('--popover-glass-saturate', '1.4')
+      doc.toggleAttribute('data-popover-glass', true)
+      await delay(300)
+      await frame()
+      const glass = getComputedStyle(card)
+      assert(glass.backdropFilter === 'blur(10px) saturate(1.4)', `输入卡未应用毛玻璃：${glass.backdropFilter}`)
+      const glassColor = glass.backgroundColor
+      assert(glassColor !== opaque && glassColor.includes('0.62'), `输入卡底色未透光：${glassColor}`)
+      doc.toggleAttribute('data-popover-glass', false)
+      doc.style.removeProperty('--popover-glass')
+      doc.style.removeProperty('--popover-glass-blur')
+      doc.style.removeProperty('--popover-glass-saturate')
+      await delay(300)
+      await frame()
+      const restored = getComputedStyle(card)
+      assert(restored.backgroundColor === opaque && restored.backdropFilter === 'none', '关闭毛玻璃后输入卡未回落实色')
+      results.push({ composerDock: '离底贴底、末回合露出、玻璃随浮层设置', glass: glassColor, opaque })
       const updateRuntime = (running: boolean, stopping = false) => useChatStore.setState((state) => ({
         bySession: { ...state.bySession, [sessionId]: {
           ...state.bySession[sessionId]!, runtime: { ...emptyBucket().runtime, running, stopping },
@@ -196,13 +320,10 @@ function App() {
         viewport.scrollTop -= 100
         viewport.dispatchEvent(new Event('scroll'))
         // 库按钮仅在 active 提交后接收点击；同栈点尚为 inert 的按钮不代表用户回底。
-        await frame()
         const returnButton = chat.querySelector<HTMLButtonElement>('[data-slot=message-scroller-button]')!
-        assert(!returnButton.inert, '离底后回底按钮未就绪')
+        await until(() => !returnButton.inert, '离底后回底按钮未就绪')
         returnButton.click()
-        await frame()
-        await delay(120)
-        assert(workingRow() === row && row.style.position === 'fixed', '显式回底时工作行丢失或重挂')
+        await until(() => workingRow() === row && row.style.position === 'fixed', '显式回底时工作行丢失或重挂')
         assertVisible(row, `${width}px 回底`)
         results.push({ width, left, top, workingLine: '可见、走时、增长与阅读切换通过' })
       }
@@ -224,16 +345,69 @@ function App() {
       assert(shortRow.style.position === '', '短内容不应固定到底部')
       assertVisible(shortRow, '短内容')
       results.push({ workingLine: '短内容随正文、停止在途与终态清理通过' })
+      // 面板占位：输入卡卸载后视口退出停靠，渐隐遮罩回来、顶部叠层收起。
+      document.documentElement.dataset.chatLayoutStage = '面板占位恢复遮罩'
+      useChatStore.setState((state) => ({ bySession: { ...state.bySession, [sessionId]: {
+        ...emptyBucket(), messages,
+        pendingQuestions: [{ requestId: 'question', questions: [{ question: '继续吗', options: [{ label: '继续' }] }] }],
+      } } }))
+      await delay(240)
+      await frame()
+      assert(chat.querySelector('[data-slot=chat-dock]') === null && !viewport.hasAttribute('data-chat-dock'), '面板占位时输入卡仍在停靠')
+      // 无停靠时内容换长不会自动贴底，显式下滚一段让视口离顶。
+      assert(viewport.scrollHeight > viewport.clientHeight, '面板占位回归需要可滚动内容')
+      viewport.scrollTop = 200
+      await until(() => viewport.hasAttribute('data-scroll-top'), '面板占位下滚后视口没有进入可上滚状态')
+      const restoredMask = getComputedStyle(viewport).maskImage
+      assert(restoredMask.startsWith('linear-gradient'), `面板占位后视口没有恢复渐隐遮罩：${restoredMask}`)
+      assert(getComputedStyle(scroller, '::before').opacity === '0', '面板占位时顶部叠层没有收起')
+      results.push({ composerPanel: '面板占位恢复遮罩、叠层收起' })
       document.documentElement.dataset.chatLayoutStage = '会话列表滚动条占位'
       results.push(...await checkSidebarGutter())
+      if (pixels) {
+        // 毛玻璃的像素采样：页面读不到合成后的像素，把采样区交给驱动截两帧，算横向亮度梯度。
+        // 采样区取输入行右半（占位文案到不了这里），先把最长的一段正文挪到卡片后面并核对几何；
+        // 一帧按设置的模糊，一帧关掉 backdrop-filter 作对照，对照必须清晰，否则采样本身无效。
+        // 只查样式值不够：样式值全对而卡面不模糊，这次就是这么漏过去的。
+        document.documentElement.dataset.chatLayoutStage = '输入卡毛玻璃'
+        const glassDoc = document.documentElement
+        glassDoc.style.setProperty('--popover-glass', 'oklch(1 0 0 / 0.62)')
+        glassDoc.style.setProperty('--popover-glass-blur', '10px')
+        glassDoc.style.setProperty('--popover-glass-saturate', '1.4')
+        glassDoc.toggleAttribute('data-popover-glass', true)
+        useChatStore.setState((state) => ({ bySession: { ...state.bySession, [sessionId]: { ...emptyBucket(), messages } } }))
+        await delay(400)
+        await frame()
+        // 面板占位期间输入卡卸载过，重挂后是另一个节点。
+        const glassCard = chat.querySelector<HTMLElement>('[data-slot=input-group][data-variant=composer]')!
+        viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }))
+        const paragraph = [...viewport.querySelectorAll<HTMLElement>('.md-body p')].sort((a, b) => b.offsetHeight - a.offsetHeight)[0]
+        const g = glassCard.getBoundingClientRect()
+        viewport.scrollTop += paragraph.getBoundingClientRect().top - g.top + (paragraph.offsetHeight - g.height) / 2
+        await delay(600)
+        await frame()
+        const glassBox = glassCard.getBoundingClientRect()
+        const sample = { left: glassBox.left + glassBox.width * 0.56, top: glassBox.top + 18, right: glassBox.right - 28, bottom: glassBox.top + 46 }
+        const p = paragraph.getBoundingClientRect()
+        assert(p.left <= sample.left && p.right >= sample.right && p.top <= sample.top && p.bottom >= sample.bottom,
+          `采样区没有压到正文：${JSON.stringify({ sample, paragraph: { left: p.left, top: p.top, right: p.right, bottom: p.bottom }, scrollTop: viewport.scrollTop })}`)
+        const glassMetric = await new Promise<GlassMetric>((resolve) => {
+          window.chatLayoutGlassRect = { ...sample, scale: window.devicePixelRatio, cssWidth: window.innerWidth }
+          window.chatLayoutGlassDone = resolve
+        })
+        const sharp = glassMetric.unfiltered.max
+        assert(sharp > 30, `对照帧没有采到文字，采样无效：${JSON.stringify(glassMetric)}`)
+        assert(glassMetric.blurred.max < sharp / 4, `输入卡后面的正文没有被模糊：${JSON.stringify(glassMetric)}`)
+        results.push({ composerGlass: glassMetric })
+      }
       window.chatLayoutResult = { passed: true, results }
-      setReport(`全部通过：真实 HomeChat 缩放与工作行可见性\n${JSON.stringify(results, null, 2)}`)
+      setReport(`全部通过：真实 HomeChat 缩放、工作行可见性${pixels ? '与输入卡毛玻璃像素采样' : ''}\n${JSON.stringify(results, null, 2)}`)
     }
     void run().catch((error: unknown) => {
       window.chatLayoutResult = { passed: false, error: String(error) }
       setReport(String(error))
     })
-    return () => { cancelled = true }
+    return () => { cancelled = true; stopFade() }
   }, [])
   return <>
     <div className="flex gap-2">

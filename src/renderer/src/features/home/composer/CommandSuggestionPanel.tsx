@@ -175,14 +175,19 @@ export function CommandSuggestionPanel({
       aria-label={triggerKind === '$' ? '技能候选列表' : triggerKind === '@' ? 'MCP 资源候选列表' : '命令、技能与 MCP 提示词候选列表'}
       data-composer-suggestion-panel
       className={cn(
-        'absolute right-0 bottom-full left-0 z-30 mb-2 overflow-hidden rounded-2xl',
-        'border border-border/65 bg-popover/75 backdrop-blur-xl backdrop-saturate-150',
-        'ring-1 ring-inset ring-white/30 dark:border-white/12 dark:bg-popover/70 dark:ring-white/10',
+        // pointer-events-auto：面板 portal 到的停靠槽整体不接事件，面板自身恢复命中。
+        // popover-glass：与下拉 / 菜单同一套「浮层毛玻璃」配方（开关 + 三个滑杆）。原先写死的
+        // 75% 不透明 + 24px 模糊会把后面的正文糊到看不见，观感是一块不透明白板（2026-12-06 用户实况）。
+        'pointer-events-auto popover-glass absolute right-0 bottom-full left-0 z-30 mb-2 overflow-hidden rounded-2xl',
+        'border border-border/65 bg-popover',
+        'ring-1 ring-inset ring-white/30 dark:border-white/12 dark:ring-white/10',
         'shadow-[0_14px_40px_-10px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_48px_-10px_rgba(0,0,0,0.55)]',
         'animate-in fade-in-0 slide-in-from-bottom-1 duration-150'
       )}
     >
-      <div ref={scrollRef} className="scroll-fade-y scroll-fade-edges max-h-72 overflow-y-auto scroll-smooth px-1.5 pb-1.5">
+      {/* 不加滚动渐隐：面板自身已是半透明毛玻璃面，再叠一层 mask 渐隐观感发灰，
+          吸顶分组标题的 backdrop-blur 也会被遮罩祖先废掉（2026-12-06 用户定调）。 */}
+      <div ref={scrollRef} className="max-h-72 overflow-y-auto scroll-smooth px-1.5 pb-1.5">
         {items.length === 0 ? (
           <div className="px-3 py-5 text-center text-xs text-muted-foreground">
             {error ?? (loading

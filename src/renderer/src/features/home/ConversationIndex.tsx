@@ -92,7 +92,8 @@ export const ConversationIndex = memo(function ConversationIndex({ messages, ans
 
   return (
     <div
-      className="conversation-index absolute top-1/2 left-3 -translate-y-1/2"
+      // z-30：高于停靠输入卡时滚动根上的顶部渐隐叠层（z-25）。轨道在视口外，遮罩时代不受渐隐影响。
+      className="conversation-index absolute top-1/2 left-3 z-30 -translate-y-1/2"
       onMouseLeave={() => setHoverIndex(null)}
     >
       <div className="flex w-6 flex-col items-start">

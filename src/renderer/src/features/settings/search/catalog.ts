@@ -96,7 +96,7 @@ export const SETTING_COPY = {
   },
   'appearance.popover-glass': {
     title: '浮层毛玻璃',
-    desc: '开启下拉选择、菜单与轻量浮层的毛玻璃效果，关闭后回落实色',
+    desc: '开启下拉选择、菜单、轻量浮层与聊天输入卡的毛玻璃效果，关闭后回落实色',
   },
   'appearance.popover-glass-opacity': {
     title: '浮层不透明度',
@@ -319,7 +319,7 @@ export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
   item('appearance.shell-opacity', 'appearance', '界面样式', ['透明度', '毛玻璃', '透光', 'acrylic'], 3, {
     isVisible: (env) => Boolean(env.backdropSupported) && !env.dark,
   }),
-  item('appearance.popover-glass', 'appearance', '界面样式', ['毛玻璃', '下拉', '菜单', '浮层', 'glass'], 4),
+  item('appearance.popover-glass', 'appearance', '界面样式', ['毛玻璃', '下拉', '菜单', '浮层', '输入框', 'glass'], 4),
   item('appearance.popover-glass-opacity', 'appearance', '界面样式', ['毛玻璃', '不透明度', '半透明', '透明度', '透光', 'alpha'], 5),
   item('appearance.popover-glass-blur', 'appearance', '界面样式', ['毛玻璃', '模糊度', '模糊半径', '磨砂', 'blur'], 6),
   item('appearance.popover-glass-saturate', 'appearance', '界面样式', ['毛玻璃', '饱和度', '鲜艳', 'saturate'], 7),

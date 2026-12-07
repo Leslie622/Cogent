@@ -89,11 +89,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** 保留真实组件与 observer 接线，只注入 jsdom 缺失的溢出几何。 */
+/** 保留真实组件与 observer 接线，只注入 jsdom 缺失的溢出几何。
+ *  几何注入的是库的内容槽：跟随控制器观察并量它的下沿；role=log 的消息列
+ *  是它的内层（输入卡停靠在两者之间之后），不是同一个节点。 */
 function overflowWorkingLine(container: HTMLElement) {
   const root = container.querySelector<HTMLElement>('[data-slot="message-scroller"]')!
   const viewport = screen.getByRole('region')
-  const content = screen.getByRole('log')
+  const content = container.querySelector<HTMLElement>('[data-slot="message-scroller-content"]')!
   const source = container.querySelector<HTMLElement>('[data-slot="live-working-line-source"]')!
   let scrollTop = 400
   Object.defineProperties(viewport, {
@@ -105,11 +107,18 @@ function overflowWorkingLine(container: HTMLElement) {
   vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600))
   vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -400, 800, 1_000))
   vi.spyOn(source, 'getBoundingClientRect').mockReturnValue(new DOMRect(64, 556, 712, 20))
+  // 跟随定位量的是工作行与它的占位槽（都在 live 源的内层）：尾距 = 内容槽下沿 −
+  // 槽下沿，行高取工作行自身。只给源注入矩形时行高为 0，恒走短内容分支。
+  const row = source.querySelector<HTMLElement>('[data-slot="message-scroller-pinned-row"]')!
+  vi.spyOn(row.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(64, 576, 712, 0))
+  vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(64, 556, 712, 20))
   act(() => {
     for (const observer of observers.filter((entry) => !entry.disconnected && entry.targets.has(content))) {
       observer.callback([], {} as ResizeObserver)
     }
   })
+  // 几何必须真的把工作行推入跟随定位；否则下面各项在短内容路径上也会空过。
+  expect(row.style.position).toBe('fixed')
   expect(root.querySelector('[data-slot="message-scroller-decoration"]')).toBeNull()
   expect(source.style.opacity).toBe('')
   expect(screen.getAllByText('工作中')).toHaveLength(1)
@@ -136,13 +145,54 @@ describe('HomeChat 挂起交互终态恢复', () => {
   })
 })
 
+describe('HomeChat 输入卡停靠', () => {
+  const slots = (container: HTMLElement) => ({
+    root: container.querySelector<HTMLElement>('[data-slot="message-scroller"]')!,
+    viewport: container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!,
+    dock: container.querySelector<HTMLElement>('[data-slot="chat-dock"]'),
+    button: container.querySelector<HTMLElement>('[data-slot="message-scroller-button"]')!,
+  })
+
+  it('输入卡停在滚动内容末尾、视口退出底部渐隐，回底圆钮随停靠层', () => {
+    const { container } = render(<HomeChat />)
+    const { viewport, dock, button } = slots(container)
+    const textbox = screen.getByRole('textbox', { name: '聊天输入框' })
+    expect(dock).not.toBeNull()
+    expect(viewport.contains(textbox)).toBe(true)
+    expect(dock!.contains(textbox)).toBe(true)
+    // 停靠层是内容流里的最后一个布局节点，其后只剩库的隐藏 spacer
+    const next = dock!.nextElementSibling
+    expect(next === null || next.hasAttribute('hidden')).toBe(true)
+    expect(dock!.contains(button)).toBe(true)
+    expect(viewport.hasAttribute('data-chat-dock')).toBe(true)
+  })
+
+  it('面板占位时输入卡卸载、停靠与视口标记撤销，回底圆钮回到滚动根', () => {
+    useChatStore.setState(state => ({ bySession: { ...state.bySession, [SID]: {
+      ...state.bySession[SID]!,
+      pendingQuestions: [{ requestId: 'question', questions: [{ question: '继续吗', options: [{ label: '继续' }] }] }],
+    } } }))
+    const { container } = render(<HomeChat />)
+    const { root, viewport, dock, button } = slots(container)
+    expect(screen.queryByRole('textbox', { name: '聊天输入框' })).toBeNull()
+    expect(dock).toBeNull()
+    expect(viewport.hasAttribute('data-chat-dock')).toBe(false)
+    expect(viewport.contains(button)).toBe(false)
+    expect(root.contains(button)).toBe(true)
+  })
+})
+
 describe('HomeChat 流内 live 工作状态', () => {
   it('短内容的工作状态在正文末尾保留唯一可访问源，不装配 root sibling', () => {
     const { container } = render(<HomeChat />)
     expect(screen.getAllByText('工作中')).toHaveLength(1)
     const source = container.querySelector('[data-slot="live-working-line-source"]')!
     expect(source).not.toBeNull()
-    expect(source.closest('[data-slot="message-scroller-content"]')).toBe(screen.getByRole('log'))
+    // log 语义只到消息列：工作行在列内，停靠的输入卡不落进 live region。
+    const log = screen.getByRole('log')
+    expect(log.contains(source)).toBe(true)
+    expect(log.closest('[data-slot="message-scroller-content"]')).not.toBeNull()
+    expect(screen.getByRole('textbox', { name: '聊天输入框' }).closest('[role="log"]')).toBeNull()
     expect(source.parentElement?.lastElementChild).toBe(source)
     expect(source.closest('[aria-hidden="true"]')).toBeNull()
     expect(source.querySelector('[data-slot="trace-title"]')?.textContent).toBe('工作中')
@@ -220,7 +270,7 @@ describe('HomeChat 流内 live 工作状态', () => {
     const restored = container.querySelector('[data-slot="live-working-line-source"]')!
     expect(restored).not.toBeNull()
     expect(restored).not.toBe(source)
-    expect(restored.closest('[data-slot="message-scroller-content"]')).toBe(screen.getByRole('log'))
+    expect(screen.getByRole('log').contains(restored)).toBe(true)
     const nextLive = overflowWorkingLine(container)
     expect(nextLive.source).not.toBe(live.source)
     expect(container.querySelectorAll('[data-slot="message-scroller-decoration"]')).toHaveLength(0)
@@ -625,6 +675,12 @@ describe('HomeChat /new 命令视图切换', () => {
     })
     await act(async () => { await Promise.resolve() })
     expect(document.querySelector('[data-composer-suggestion-panel]')).not.toBeNull()
+    // 候选面板自身带毛玻璃，不能渲染在同样带毛玻璃的输入卡内部（卡片成了模糊的采样边界，
+    // 面板采不到卡片外面的消息）；应 portal 到卡片外侧的停靠槽，并挂上共享的浮层毛玻璃配方。
+    const suggestionPanel = document.querySelector('[data-composer-suggestion-panel]') as HTMLElement
+    expect(document.querySelector('[data-slot=input-group][data-variant=composer]')!.contains(suggestionPanel)).toBe(false)
+    expect(document.querySelector('[data-slot=composer-suggestion-slot]')!.contains(suggestionPanel)).toBe(true)
+    expect(suggestionPanel.classList.contains('popover-glass')).toBe(true)
 
     const newRow = screen.getByText('/new').closest('button') as HTMLElement
     fireEvent.mouseDown(newRow)

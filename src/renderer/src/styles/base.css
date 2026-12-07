@@ -123,6 +123,32 @@
   scrollbar-gutter: stable both-edges;
 }
 
+/* 输入卡停靠在视口内（HomeChat 的 sticky dock）时，视口不能再挂渐隐遮罩：遮罩会让
+   卡片的 backdrop-filter 采不到后面的消息，卡面只透明不模糊（Electron 40 可见窗口实测，
+   与遮罩画哪一侧无关，挪滤镜或加合成层都救不回来）。顶部渐隐改由滚动根上的同色渐变
+   叠层承担，仍由全局管理器写在视口上的 data-scroll-top 驱动；阅读面恒为实色 --app-canvas，
+   叠层与遮罩观感一致。底部不渐隐：消息在卡片下沿由视口的 overflow 裁切。
+   面板占位（无停靠）时视口恢复遮罩。 */
+.chat-viewport[data-chat-dock] {
+  mask-image: none;
+}
+
+/* 高度与 scroll.css 的 --scroll-fade-size 默认值相同；变量定义在视口上，不继承到这里。 */
+.chat-scroller::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 24px;
+  z-index: 25;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to bottom, var(--app-canvas), transparent);
+}
+
+.chat-scroller:has(> .chat-viewport[data-chat-dock][data-scroll-top])::before {
+  opacity: 1;
+}
+
 /* 刻度保留固定内宽，由外壳裁切到零；先播完收拢，再从焦点导航中隐藏。 */
 .conversation-index {
   width: 0;
