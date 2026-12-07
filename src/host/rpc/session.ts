@@ -417,8 +417,12 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
   function handleSessionContextReply(params: unknown) {
-    const p = contextParams(params) as Partial<SessionContextReplyParams>
-    return sessions.contextReply(p.sessionId!, p.at)
+    const p = params as Partial<SessionContextReplyParams>
+    const base = contextParams(params)
+    if (p.turn !== undefined && (typeof p.turn !== 'number' || !Number.isInteger(p.turn) || p.turn < 1)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.contextReply 的 turn 必须是正整数')
+    }
+    return sessions.contextReply(base.sessionId, base.at, p.turn)
   }
 
   /** usage.* 的范围与筛选校验（本地时区的起止由渲染层算好，Host 不再解释）。 */

@@ -1,9 +1,10 @@
-/** 输入区悬浮卡：两条标尺（窗口占用 / 已用构成）、图例、缓存、实体压缩按钮、详情入口。 */
+/** 输入区悬浮卡：两条标尺（窗口占用 / 已用构成）、图例、缓存、次级压缩按钮、详情入口。 */
 import type { SessionContextResult } from '@/env.d'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { ArrowUpRight } from 'lucide-react'
 import { formatTokens } from '@/lib/format-tokens'
+import { contextUsageBand } from '@/lib/context-usage'
 import { CONTEXT_KIND_BG, CONTEXT_KIND_LABEL } from './palette'
 
 interface Props {
@@ -35,6 +36,8 @@ export function ContextHoverCard({ data, loading, error, running, compacting, on
   const pct = window != null && window > 0 ? used / window : null
   const threshold = data.compactionThreshold
   const parts = data.parts.filter((part) => part.tokens > 0)
+  // 与触发器同一条分带：没进预警带就不出压缩按钮，够不着的事不摆在眼前。
+  const band = pct !== null && threshold !== null ? contextUsageBand(pct, threshold) : 'normal'
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -108,9 +111,18 @@ export function ContextHoverCard({ data, loading, error, running, compacting, on
         </div>
       )}
 
-      <Button variant="default" size="default" className="w-full" disabled={running || compacting} onClick={onCompact}>
-        {compacting ? '正在压缩上下文…' : '压缩上下文'}
-      </Button>
+      {/* 渐满时是次级小按钮，越线转警示色；压缩进行中即使已降回预警带以下也留着，免得进行中的反馈突然消失 */}
+      {(band !== 'normal' || compacting) && (
+        <Button
+          variant={band === 'critical' ? 'destructive' : 'outline'}
+          size="sm"
+          className="self-start"
+          disabled={running || compacting}
+          onClick={onCompact}
+        >
+          {compacting ? '正在压缩上下文…' : '压缩上下文'}
+        </Button>
+      )}
     </div>
   )
 }

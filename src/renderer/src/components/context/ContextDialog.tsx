@@ -44,6 +44,10 @@ export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
   }, [data])
   const part = page === null ? undefined : parts.find((candidate) => candidate.kind === page.kind)
   const free = data?.contextWindow != null ? Math.max(0, data.contextWindow - data.tokens) : 0
+  // 分区页「回复」用的两个数：锚点是第几次请求；总览数据变了让正开着的「回复」重取。
+  const requestIndex = at !== null && data !== null ? data.series.findIndex((point) => point.id === at) : -1
+  const requestNo = requestIndex >= 0 ? requestIndex + 1 : null
+  const revision = data !== null ? `${data.tokens}/${data.series.length}` : ''
   const rows = useMemo(() => {
     if (data === null) return []
     const all = data.parts.flatMap((entry) => entry.items.map((item) => ({ kind: entry.kind, item })))
@@ -52,17 +56,25 @@ export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
   const shownRows = focus === null ? rows : rows.filter((row) => row.kind === focus)
   const most = Math.max(1, ...rows.map((row) => row.item.tokens))
 
+  /** 真正关闭：清掉分区页 / 快照 / 筛选，下次打开回到当前的总览。 */
+  const reset = () => {
+    setPage(null)
+    setAt(null)
+    setFocus(null)
+    setHighlight(null)
+    setShowAll(false)
+  }
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
+        // 二级视图（分区页）里点弹窗外面或按 Esc：只退回总览，一层一层退，不连弹窗一起关。
+        if (!next && page !== null) {
           setPage(null)
-          setAt(null)
-          setFocus(null)
-          setHighlight(null)
-          setShowAll(false)
+          return
         }
+        if (!next) reset()
         onOpenChange(next)
       }}
     >
@@ -72,15 +84,22 @@ export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
         showCloseButton={page === null}
       >
         <DialogTitle className="sr-only">上下文窗口</DialogTitle>
+        {/* 分区页的 key = 页面身份：换分区 / 换聚焦条目 / 换快照时整页重挂，展开与「回复」状态自然归零。 */}
         {page !== null && part !== undefined ? (
           <ContextPartPage
+            key={`${sessionId ?? ''}\u0000${at ?? ''}\u0000${page.kind}\u0000${page.item ?? ''}`}
             sessionId={sessionId ?? ''}
             at={at}
             kind={page.kind}
             part={part}
             focusItem={page.item}
+            requestNo={requestNo}
+            revision={revision}
             onBack={() => setPage(null)}
-            onClose={() => onOpenChange(false)}
+            onClose={() => {
+              reset()
+              onOpenChange(false)
+            }}
           />
         ) : (
           <Overview
@@ -175,8 +194,9 @@ function Overview({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2 pr-6">
         <span className="text-base font-semibold">上下文窗口</span>
+        {/* 右侧留出弹窗自带关闭钮的位置：p-6 内距下它会伸进内容区 12px，不留会与这里的按钮贴死 */}
         {at !== null && (
           <Button variant="ghost" size="xs" className="ml-auto" onClick={onBackToNow}>
             回到当前

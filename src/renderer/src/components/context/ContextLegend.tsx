@@ -1,7 +1,7 @@
 /** 7 类图例 + 地图 / 方格切换。图例悬停只高亮地图，不改内容筛选；点击进入分区页。 */
 import type { ContextPart, ContextPartKind } from '@/env.d'
 import { cn } from 'cn'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatTokens } from '@/lib/format-tokens'
 import { CONTEXT_KIND_BG, CONTEXT_KIND_LABEL } from './palette'
@@ -54,8 +54,9 @@ export function ContextLegend({ parts, free, look, onLook, onHover, onOpen }: Pr
           <span className="text-muted-foreground tabular-nums">{formatTokens(part.tokens)}</span>
         </Button>
       ))}
+      {/* 「剩余空间」没有可进的分区页，所以不是按钮；外观与相邻图例项同配方，悬停同样出底色。 */}
       <span
-        className="inline-flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground"
+        className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'h-6 cursor-default gap-1.5 px-1.5 text-xs font-normal text-muted-foreground')}
         onMouseEnter={() => onHover('free')}
         onMouseLeave={() => onHover(null)}
       >

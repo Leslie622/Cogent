@@ -745,10 +745,28 @@ export class SessionManager implements CogentKernel {
     return { mimeType: raw.image.mimeType, dataBase64: raw.image.data }
   }
 
-  /** 「回复」：该次请求的助手终态消息（文本 / 思考段）。 */
-  contextReply(sessionId: string, at?: string) {
+  /**
+   * 「回复」按范围取：指定轮取该轮；回放（at）取所选请求自己的回复；否则取当前上下文的全部回复（按轮）。
+   * groups 以 [from, to) 指向 pieces，正文不重复传。
+   */
+  contextReply(sessionId: string, at?: string, turn?: number) {
     const { view } = this.contextView(sessionId, at)
-    return { tokens: view.replyTokens, pieces: view.reply.map(toWirePiece) }
+    const groups = turn !== undefined
+      ? view.replies.filter((group) => group.turn === turn)
+      : at !== undefined && view.requestReply !== null
+        ? [view.requestReply]
+        : view.replies
+    let from = 0
+    return {
+      tokens: groups.reduce((sum, group) => sum + group.tokens, 0),
+      pieces: groups.flatMap((group) => group.pieces).map(toWirePiece),
+      groups: groups.map((group) => {
+        const to = from + group.pieces.length
+        const span = { turn: group.turn, name: group.name, ...(group.prompt !== undefined ? { prompt: group.prompt } : {}), tokens: group.tokens, from, to }
+        from = to
+        return span
+      })
+    }
   }
 
   /** 用量账本的输入：全部会话的描述符 + 当前模型目录的窗口表。 */

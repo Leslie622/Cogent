@@ -2,7 +2,7 @@
  * 上下文窗口的拆分与原文分段（Host 只读投影，零副作用）。
  *
  * 输入 = 模型实际收到的消息（pi 投影或活会话 agent.state.messages）+ 系统提示词 + 工具声明；
- * 输出 = 7 类条目（估算 token，调用方按实报总量对账）与条目原文段（分区页按需取）。
+ * 输出 = 7 类条目（估算 token，调用方按实报总量对账）、条目原文段（分区页按需取）与按轮分组的回复。
  *
  * 拆分按 Cogent 提示词结构确定性归类：系统提示词的具名段、skills、工具声明、read 类工具结果、
  * 只读 shell 命令读的文件、其余工具结果、按轮归并的对话。轮以用户消息计，续写前缀与纯 reminder
@@ -18,13 +18,14 @@ interface ToolDeclLike {
   parameters?: unknown
 }
 
-/** 内部段：text 保留全文（RPC 层按 20,000 字符分页），图片只留元数据与数据引用 */
+/** 内部段：text 保留全文（RPC 层按 20,000 字符分页），图片只留元数据与数据引用；ref = 该段在条目里的位置，供续取 */
 export interface RawPiece {
   role: ContextPieceRole
   name: string
   text?: string
   image?: { mimeType: string; data: string }
   tokens: number
+  ref?: { kind: ContextPartKind; name: string; piece: number }
 }
 
 interface Accum {
@@ -32,7 +33,20 @@ interface Accum {
   name: string
   dir?: string
   tag?: string
+  /** 轮序号；只有会话内容里的轮条目带 */
+  turn?: number
   n: number
+  tokens: number
+  pieces: RawPiece[]
+}
+
+/** 一轮的回复：该轮全部助手消息的 text / thinking 段，按原顺序 */
+export interface ReplyGroup {
+  /** 轮序号；用户消息之前就出现的助手回复不属于任何一轮，为 null */
+  turn: number | null
+  name: string
+  /** 该轮用户消息的首行预览 */
+  prompt?: string
   tokens: number
   pieces: RawPiece[]
 }
@@ -41,9 +55,10 @@ export interface ContextView {
   parts: ContextPart[]
   /** `${kind}:${name}` → 该条目的全部段 */
   pieces: Map<string, RawPiece[]>
-  /** 「回复」视图：该请求的助手终态消息 */
-  reply: RawPiece[]
-  replyTokens: number
+  /** 全部回复：按轮分组，没有正文的轮也保留空组；不属于任何一轮的在最前 */
+  replies: ReplyGroup[]
+  /** 所选请求自己的回复（回放用）；当前上下文为 null */
+  requestReply: ReplyGroup | null
   turns: number
 }
 
@@ -142,17 +157,34 @@ interface BuildInput {
   tools?: readonly ToolDeclLike[]
   /** 对账目标：实报已用（counted）或引擎预算同源估算 */
   targetTokens: number
-  /** 当前请求的助手终态消息（「回复」视图）；缺省取最后一条 assistant */
+  /** 所选请求的助手消息（回放时的「回复」）；缺省不取，此时「回复」是全部回复 */
   replyMessage?: AgentMessage
 }
+
+const PROMPT_PREVIEW = 80
+
+/** 轮的首行预览：去掉开头的系统提醒与续写标记，空白折叠成一行。 */
+function previewOf(text: string): string | undefined {
+  const flat = text
+    .replace(/^\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*/, '')
+    .replace(/^\[cogent:continue\]\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (flat.length === 0) return undefined
+  return flat.length > PROMPT_PREVIEW ? `${flat.slice(0, PROMPT_PREVIEW)}…` : flat
+}
+
+const tokensOfPieces = (pieces: readonly RawPiece[]): number => pieces.reduce((sum, piece) => sum + piece.tokens, 0)
 
 export function buildContextView(input: BuildInput): ContextView {
   const accs: Accum[] = []
   const index = new Map<string, Accum>()
   let turn = 0
   let currentTurn: Accum | undefined
-  let reply: RawPiece[] = []
-  let replyTokens = 0
+  const turnReplies = new Map<number, RawPiece[]>()
+  const turnPrompts = new Map<number, string>()
+  let orphanReply: RawPiece[] = []
+  let requestReply: ReplyGroup | null = null
 
   const add = (kind: ContextPartKind, name: string, meta: { dir?: string; tag?: string }, piece: RawPiece): void => {
     const key = `${kind}:${name}`
@@ -166,6 +198,18 @@ export function buildContextView(input: BuildInput): ContextView {
     }
     acc.pieces.push(piece)
     acc.tokens += piece.tokens
+  }
+
+  /** 回复段入条目并记下位置：同一段对象既留在轮（或「回答」）里，也进回复分组，续取按 ref 寻址。 */
+  const putReply = (piece: RawPiece): void => {
+    const target = currentTurn ?? index.get('chat:回答')
+    piece.ref = { kind: 'chat', name: target?.name ?? '回答', piece: target?.pieces.length ?? 0 }
+    if (currentTurn !== undefined) {
+      currentTurn.pieces.push(piece)
+      currentTurn.tokens += piece.tokens
+    } else {
+      add('chat', '回答', {}, piece)
+    }
   }
 
   // ———— 系统提示词：具名段 + 基础提示词 + 指令文件 / 计划 ————
@@ -270,9 +314,12 @@ export function buildContextView(input: BuildInput): ContextView {
         continue
       }
       turn += 1
-      currentTurn = { kind: 'chat', name: String(turn), tag: 'turn', n: 1, tokens: 0, pieces: [] }
+      // 条目名直接用「第 N 轮」：地图瓦片、浮卡、列表与回复分组共用一个名字，界面不再另贴 turn 标签。
+      currentTurn = { kind: 'chat', name: `第 ${turn} 轮`, turn, n: 1, tokens: 0, pieces: [] }
       index.set(`chat:${turn}`, currentTurn)
       accs.push(currentTurn)
+      const preview = previewOf(text)
+      if (preview !== undefined) turnPrompts.set(turn, preview)
       if (!continuation) {
         currentTurn.pieces.push({ role: 'user', name: `第 ${turn} 轮`, text, tokens: tokensOfText(text) })
       } else {
@@ -288,25 +335,21 @@ export function buildContextView(input: BuildInput): ContextView {
     }
     if (message.role === 'assistant') {
       const pieceTokens = (text: string) => tokensOfText(text)
+      const own: RawPiece[] = []
       for (const block of message.content) {
+        // 只含空白的思考 / 正文不成段：估算本就是 0 token，留着只会渲染出一个空块。
         if (block.type === 'text') {
           const text = block.text
-          if (text.length === 0) continue
+          if (text.trim().length === 0) continue
           const piece: RawPiece = { role: 'assistant', name: '', text, tokens: pieceTokens(text) }
-          if (currentTurn !== undefined) {
-            currentTurn.pieces.push(piece)
-            currentTurn.tokens += piece.tokens
-          } else {
-            add('chat', '回答', {}, piece)
-          }
+          putReply(piece)
+          own.push(piece)
         } else if (block.type === 'thinking') {
           const text = block.thinking
-          if (text.length === 0) continue
+          if (text.trim().length === 0 || currentTurn === undefined) continue
           const piece: RawPiece = { role: 'thinking', name: '', text, tokens: pieceTokens(text) }
-          if (currentTurn !== undefined) {
-            currentTurn.pieces.push(piece)
-            currentTurn.tokens += piece.tokens
-          }
+          putReply(piece)
+          own.push(piece)
         } else {
           callArgs.set(block.id, block.arguments)
           const json = JSON.stringify(block.arguments)
@@ -317,13 +360,17 @@ export function buildContextView(input: BuildInput): ContextView {
           }
         }
       }
-      if (message === input.replyMessage || (input.replyMessage === undefined && message === input.messages.filter((m) => m.role === 'assistant').at(-1))) {
-        reply = message.content.flatMap((block): RawPiece[] => {
-          if (block.type === 'text' && block.text.length > 0) return [{ role: 'assistant' as const, name: '', text: block.text, tokens: tokensOfText(block.text) }]
-          if (block.type === 'thinking' && block.thinking.length > 0) return [{ role: 'thinking' as const, name: '', text: block.thinking, tokens: tokensOfText(block.thinking) }]
-          return []
-        })
-        replyTokens = reply.reduce((sum, piece) => sum + piece.tokens, 0)
+      if (own.length > 0) {
+        if (currentTurn !== undefined) turnReplies.set(turn, [...(turnReplies.get(turn) ?? []), ...own])
+        else orphanReply = [...orphanReply, ...own]
+      }
+      if (message === input.replyMessage) {
+        requestReply = {
+          turn: currentTurn !== undefined ? turn : null,
+          name: currentTurn !== undefined ? `第 ${turn} 轮` : '回答',
+          tokens: tokensOfPieces(own),
+          pieces: own
+        }
       }
       continue
     }
@@ -367,12 +414,21 @@ export function buildContextView(input: BuildInput): ContextView {
       tokens,
       ...(acc.dir ? { dir: acc.dir } : {}),
       ...(acc.n > 1 ? { n: acc.n } : {}),
-      ...(acc.tag ? { tag: acc.tag } : {})
+      ...(acc.tag ? { tag: acc.tag } : {}),
+      ...(acc.turn !== undefined ? { turn: acc.turn } : {})
     }))
     parts.push({ kind, tokens: items.reduce((sum, item) => sum + item.tokens, 0), items })
     for (const { acc } of members) pieces.set(`${acc.kind}:${acc.name}`, acc.pieces)
   }
-  return { parts, pieces, reply, replyTokens, turns: turn }
+
+  const replies: ReplyGroup[] = []
+  if (orphanReply.length > 0) replies.push({ turn: null, name: '回答', tokens: tokensOfPieces(orphanReply), pieces: orphanReply })
+  for (let t = 1; t <= turn; t += 1) {
+    const pieces = turnReplies.get(t) ?? []
+    const prompt = turnPrompts.get(t)
+    replies.push({ turn: t, name: `第 ${t} 轮`, ...(prompt !== undefined ? { prompt } : {}), tokens: tokensOfPieces(pieces), pieces })
+  }
+  return { parts, pieces, replies, requestReply, turns: turn }
 }
 
 /** 本地对账（与 shared/context/math.ts 的 alignTokens 同式；避免 Host 侧 import 渲染层别名）。 */
@@ -418,6 +474,7 @@ export function toWirePiece(piece: RawPiece): ContextPiece {
     name: piece.name,
     tokens: piece.tokens,
     chars: text.length,
-    ...(text.length > CONTEXT_TEXT_STEP ? { text: text.slice(0, CONTEXT_TEXT_STEP), hasMoreText: true } : { text })
+    ...(text.length > CONTEXT_TEXT_STEP ? { text: text.slice(0, CONTEXT_TEXT_STEP), hasMoreText: true } : { text }),
+    ...(piece.ref !== undefined ? { ref: piece.ref } : {})
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildContextView, filesOfCommand } from '../../../src/host/runtime/context/view'
+import { buildContextView, filesOfCommand, toWirePiece } from '../../../src/host/runtime/context/view'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 
 const assistant = (content: unknown[], usage = { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 }) =>
@@ -85,5 +85,63 @@ describe('buildContextView', () => {
     const view = buildContextView({ messages, targetTokens: 200 })
     expect(view.parts.find((part) => part.kind === 'files')?.items.some((item) => item.name === '图片')).toBe(true)
     expect(view.turns).toBe(2)
+  })
+
+  it('回复按轮分组：思考与正文带续取地址，没有正文的轮保留空组', () => {
+    const messages: AgentMessage[] = [
+      user('写一个任务管理器'),
+      assistant([
+        { type: 'thinking', thinking: '先想一下' },
+        { type: 'toolCall', id: 'c1', name: 'read', arguments: { path: 'src/a.ts' } }
+      ]),
+      { role: 'toolResult', toolCallId: 'c1', toolName: 'read', content: [{ type: 'text', text: 'const a = 1' }], isError: false, timestamp: 2 } as unknown as AgentMessage,
+      user('[cogent:continue] 继续'),
+      assistant([{ type: 'text', text: '做完了' }]),
+      user('再加一个枚举'),
+      assistant([{ type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'npm test' } }])
+    ]
+    const view = buildContextView({ messages, targetTokens: 500 })
+    expect(view.replies.map((group) => [group.turn, group.name, group.prompt, group.pieces.map((piece) => piece.role)])).toEqual([
+      [1, '第 1 轮', '写一个任务管理器', ['thinking', 'assistant']],
+      [2, '第 2 轮', '再加一个枚举', []]
+    ])
+    expect(view.requestReply).toBeNull()
+    // 续写不开新轮：第二次请求的正文仍在第 1 轮；地址指向轮里同一段
+    const [firstReply] = view.replies
+    expect(firstReply.pieces.map((piece) => piece.ref)).toEqual([
+      { kind: 'chat', name: '第 1 轮', piece: 1 },
+      { kind: 'chat', name: '第 1 轮', piece: 4 }
+    ])
+    const turnPieces = view.pieces.get('chat:第 1 轮') ?? []
+    expect(turnPieces[1].text).toBe('先想一下')
+    expect(turnPieces[4].text).toBe('做完了')
+    expect(toWirePiece(firstReply.pieces[0]).ref).toEqual({ kind: 'chat', name: '第 1 轮', piece: 1 })
+    // 会话内容里的轮条目就叫「第 N 轮」，轮序号在 turn 上，不另贴 turn 标签
+    const chatItems = view.parts.find((part) => part.kind === 'chat')?.items ?? []
+    expect(chatItems.map((item) => [item.name, item.turn, item.tag])).toEqual([
+      ['第 1 轮', 1, undefined],
+      ['第 2 轮', 2, undefined]
+    ])
+  })
+
+  it('指定请求的回复取该条消息自己的思考与正文', () => {
+    const messages: AgentMessage[] = [
+      user('问'),
+      assistant([{ type: 'text', text: '答一' }]),
+      user('再问'),
+      assistant([{ type: 'thinking', thinking: '想一想' }, { type: 'text', text: '答二' }])
+    ]
+    const view = buildContextView({ messages, targetTokens: 100, replyMessage: messages[3] })
+    expect(view.requestReply?.turn).toBe(2)
+    expect(view.requestReply?.pieces.map((piece) => piece.text)).toEqual(['想一想', '答二'])
+    // 全部回复仍按轮给全，不因指定了请求而只剩一条
+    expect(view.replies.map((group) => group.pieces.map((piece) => piece.text))).toEqual([['答一'], ['想一想', '答二']])
+  })
+
+  it('只含空白的思考或正文不成段', () => {
+    const messages: AgentMessage[] = [user('问'), assistant([{ type: 'thinking', thinking: ' \n ' }, { type: 'text', text: '' }, { type: 'text', text: '答' }])]
+    const view = buildContextView({ messages, targetTokens: 100 })
+    expect(view.replies[0]?.pieces.map((piece) => piece.text)).toEqual(['答'])
+    expect(view.pieces.get('chat:第 1 轮')?.map((piece) => piece.text)).toEqual(['问', '答'])
   })
 })

@@ -343,6 +343,8 @@ export interface ContextItem {
   n?: number
   /** 行内标签：read / result / mcp / project / skills … */
   tag?: string
+  /** 轮序号；只有会话内容里的轮条目带，「回复」按轮取数用 */
+  turn?: number
   tokens: number
 }
 
@@ -397,6 +399,8 @@ export interface ContextPiece {
   text?: string
   hasMoreText?: boolean
   image?: { mimeType: string; bytes: number }
+  /** 续取正文 / 取图的地址（所在分区条目与段序号）；缺省 = 取本条目的第 N 段 */
+  ref?: { kind: ContextPartKind; name: string; piece: number }
 }
 
 export interface SessionContextItemParams {
@@ -446,10 +450,30 @@ export interface SessionContextImageResult {
 
 export interface SessionContextReplyParams {
   sessionId: string
+  /** 快照所在的请求条目 id；给出时回复 = 该次请求自己的回复 */
   at?: string
+  /** 只取某一轮（轮序号，同会话内容里的条目名）；缺省 = at 时取该次请求，否则取当前上下文的全部回复 */
+  turn?: number
+}
+
+/** 回复分组：一轮的助手 text / thinking 段，在 pieces 里占 [from, to)；没有正文的轮 from === to */
+export interface ContextReplyGroup {
+  /** 轮序号；不落在任何一轮里的回复（用户消息之前就出现的助手消息）为 null */
+  turn: number | null
+  /** 「第 N 轮」 */
+  name: string
+  /** 该轮用户消息的首行预览 */
+  prompt?: string
+  tokens: number
+  from: number
+  to: number
 }
 
 export interface SessionContextReplyResult {
+  /** 各段 token 之和 */
   tokens: number
+  /** 全部回复段，按轮、按原顺序平铺 */
   pieces: ContextPiece[]
+  /** 按轮分组；后加的可选字段，旧 Host 不回时按未分组平铺 */
+  groups?: ContextReplyGroup[]
 }

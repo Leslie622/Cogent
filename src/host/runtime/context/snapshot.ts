@@ -3,8 +3,8 @@
  *
  * - 活会话当前：`pi.agent.state.messages` + `pi.systemPrompt` + `agent.state.tools`；
  * - 惰性会话：读转录分支，交给 `PiSessionManager.inMemory` 现建投影（压缩、L1 裁剪、重试省略已应用）；
- * - 历史请求 `at`：同一批条目 `branch(父条目)` 后取投影；系统提示词与工具声明没有历史快照，
- *   回放用当前值（界面标「回放」）。
+ * - 历史请求 `at`：同一批条目 `branch(该请求条目)` 后取投影，= 当时发送的消息 + 这次回复，已用即该次
+ *   实报（与走势点同值）；系统提示词与工具声明没有历史快照，回放用当前值（界面标「回放」）。
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { SessionManager as PiSessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
@@ -60,15 +60,11 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
 
   let messages = leafMessages
   const detail: 'live' | 'replayed' = live ? 'live' : 'replayed'
+  const anchor = at === undefined ? undefined : entries.find((candidate) => candidate.id === at)
   if (!live && entries.length > 0) {
     const manager = PiSessionManager.inMemory(input.cwd, undefined, entries)
-    if (at !== undefined) {
-      const entry = entries.find((candidate) => candidate.id === at)
-      if (entry !== undefined) {
-        const parent = (entry as { parentId?: string }).parentId
-        if (parent !== undefined && parent.length > 0) manager.branch(parent)
-      }
-    }
+    // 叶子落在该请求条目本身（不是它的父条目）：投影里才有这次回复，末条 assistant 实报也才是这次请求的用量。
+    if (anchor !== undefined) manager.branch(anchor.id)
     messages = manager.buildSessionProjection().messages
   }
 
@@ -106,9 +102,8 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
   const counted = !approximate && lastUsage !== undefined
 
   const series = buildSeries(entries, messages, window)
-  const reply = at !== undefined
-    ? (messages.filter((message) => message.role === 'assistant').at(-1) as AgentMessage | undefined)
-    : undefined
+  // 回放锚点是一次 assistant 请求时，回复就是这条消息自己（不从投影里取末条，避免带上下文编辑时错位）。
+  const reply = anchor !== undefined && anchor.type === 'message' && anchor.message.role === 'assistant' ? anchor.message : undefined
 
   return {
     messages,

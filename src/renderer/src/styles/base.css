@@ -104,25 +104,14 @@
   text-overflow: ellipsis;
 }
 
-.context-wide {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .context-ring {
-  display: none;
+  display: block;
 }
 
 @container home-chat (width <= 640px) {
   .composer-label,
-  .composer-chevron,
-  .context-wide {
+  .composer-chevron {
     display: none;
-  }
-
-  .context-ring {
-    display: block;
   }
 
   .composer-model-trigger {
