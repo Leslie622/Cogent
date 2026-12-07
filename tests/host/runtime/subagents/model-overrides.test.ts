@@ -20,6 +20,8 @@ it('内置覆盖随重启、启停和上限修改保留；列表与回合快照�
   const registry = new AgentRegistry(root)
   registry.setModelOverride({ name: 'explore', model: 'custom/gateway/model-x', thoughtLevel: 'high' })
   expect(registry.list().agents.find(agent => agent.name === 'explore')).toMatchObject({ model: 'custom/gateway/model-x', thoughtLevel: 'high', modelOverride: { model: 'custom/gateway/model-x', thoughtLevel: 'high' } })
+  // 内置没声明模型：有覆盖也不下发 definitionModel，设置页不给「恢复定义默认」——继承就是它的默认
+  expect(registry.list().agents.find(agent => agent.name === 'explore')).not.toHaveProperty('definitionModel')
   const snapshot = registry.snapshot([])
   registry.setEnabled('general', false)
   registry.updateConfig({ limits: { maxDepth: 2 } })
@@ -44,16 +46,20 @@ it('插件覆盖跟稳定限定名，升级目录不丢；重置恢复文件模�
   const inherited = registry.snapshot([]).agents.find(agent => agent.name === 'plugin:code:review')
   expect(inherited).not.toHaveProperty('model')
   expect(inherited).not.toHaveProperty('thoughtLevel')
+  // 列表在有覆盖时带出定义自己声明的模型，设置页据此给出「恢复定义默认」
+  expect(registry.list().agents.find(agent => agent.name === 'plugin:code:review')).toMatchObject({ modelOverride: { model: 'inherit' }, definitionModel: { model: 'original/llm', thoughtLevel: 'low' } })
   registry.setModelOverride({ name: 'plugin:code:review' })
   expect(registry.snapshot([]).agents.find(agent => agent.name === 'plugin:code:review')).toMatchObject({ model: 'original/llm', thoughtLevel: 'low' })
+  expect(registry.list().agents.find(agent => agent.name === 'plugin:code:review')).not.toHaveProperty('definitionModel')
   expect(readFileSync(join(root, 'v1', 'agents', 'review.md'), 'utf8')).toBe(original)
 })
 
 it('同名用户覆盖内置时不冒用内置模型；两个项目同名也不串', () => {
   const root = rootOf()
   const a = join(root, 'a'), b = join(root, 'b')
-  place(join(a, '.cogent', 'agents'), 'local')
-  place(join(b, '.cogent', 'agents'), 'local')
+  // 项目的 .claude 目录只读，模型只能走用户覆盖；项目 .cogent/agents 里的定义可编辑，在表单里选（另有用例）
+  place(join(a, '.claude', 'agents'), 'local')
+  place(join(b, '.claude', 'agents'), 'local')
   const registry = new AgentRegistry(root, { projectDirs: cwds => cwds })
   registry.setModelOverride({ name: 'general', model: 'provider/builtin' })
   registry.save({ name: 'general', description: '自有定义', body: '正文' })
@@ -64,6 +70,7 @@ it('同名用户覆盖内置时不冒用内置模型；两个项目同名也不�
   expect(registry.list(b).agents.find(agent => agent.name === 'local')).not.toHaveProperty('model')
   registry.setEnabled('local', false, a)
   expect(registry.list(a).agents.find(agent => agent.name === 'local')?.enabled).toBe(false)
+  expect(registry.list(b).agents.find(agent => agent.name === 'local')?.enabled).toBe(true)
 })
 
 it('覆盖写盘失败不发布，损坏覆盖会留诊断且不覆写原件', () => {

@@ -1,4 +1,4 @@
-/** 子智能体设置：与技能页共用作用域/分组/动作配方；读取按代次，写操作按行，旧作用域回包不重开编辑器。 */
+/** 子智能体设置：与技能页共用作用域/分组/动作配方——存放位置跟着页面的作用域菜单走；读取按代次，写操作按行，旧作用域回包不重开编辑器。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconChevronRight, IconFolderOpen, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -12,7 +12,7 @@ import { useScopedListCache } from '@/hooks/use-scoped-list-cache'
 import { groupCapabilities, pluginPresentation } from '@/lib/capability-presentation'
 import { onEngineEvent } from '@/lib/engine-events'
 import { unwrapIpcError } from '@/lib/ipc'
-import type { AgentConfig, AgentDefinitionSummary, AgentModelOverride, AgentReadResult, AgentSaveParams } from '@/env.d'
+import type { AgentConfig, AgentDefinitionScope, AgentDefinitionSummary, AgentModelOverride, AgentReadResult, AgentSaveParams } from '@/env.d'
 import { SettingsGroup, SettingsLoading, SettingsPage } from '../SettingsParts'
 import { ScopeMenu } from '../ScopeMenu'
 import { AgentEditor } from './agent-editor'
@@ -21,7 +21,8 @@ import { AgentRow } from './agent-row'
 
 interface AgentSettingsSnapshot { agents: AgentDefinitionSummary[]; errors: string[]; config: AgentConfig }
 const agentsCache = new Map<string, AgentSettingsSnapshot>()
-type Editor = { kind: 'new' } | { kind: 'edit'; initial: AgentReadResult }
+/** scope = 这次保存写到哪里；location = 编辑器顶栏标明的存放位置 */
+type Editor = { kind: 'new'; scope: AgentDefinitionScope; location: string } | { kind: 'edit'; initial: AgentReadResult; scope: AgentDefinitionScope; location: string }
 
 export function AgentSection() {
   const scopeState = useProjectScope()
@@ -96,22 +97,35 @@ function AgentScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
     }
   }
 
-  const openCreate = (): void => { latestEdit.current = null; setSaveError(null); setEditor({ kind: 'new' }) }
+  // 存放位置跟着页面的作用域菜单走（技能页同一配方）：在项目视图里新建就存进该项目的 .cogent/agents
+  const projectLocation = scopeState.items.find(item => item.value === scopeState.selectValue)?.label ?? '本机 · 用户'
+  const openCreate = (): void => {
+    latestEdit.current = null
+    setSaveError(null)
+    setEditor(projectCwd === undefined ? { kind: 'new', scope: 'user', location: '本机 · 用户' } : { kind: 'new', scope: 'project', location: projectLocation })
+  }
   const openEdit = (agent: AgentDefinitionSummary): void => {
+    // 项目里的定义按 cwd 在该项目的合并视图里读、原样改写；用户级的（哪怕是在项目视图里看到的）照旧读写用户目录
+    const project = agent.source === 'project' && projectCwd !== undefined
     const read = Symbol(agent.name)
     latestEdit.current = read
     setActionError(null)
-    void window.cogent.engineRequest('agents.read', { name: agent.name }).then(initial => {
-      if (latestEdit.current === read) { setSaveError(null); setEditor({ kind: 'edit', initial }) }
+    void window.cogent.engineRequest('agents.read', { name: agent.name, ...(project && { cwd: projectCwd }) }).then(initial => {
+      if (latestEdit.current === read) {
+        setSaveError(null)
+        setEditor(project ? { kind: 'edit', initial, scope: 'project', location: projectLocation } : { kind: 'edit', initial, scope: 'user', location: '本机 · 用户' })
+      }
     }, error => { if (latestEdit.current === read) setActionError(unwrapIpcError(error)) })
   }
   const closeEditor = (): void => { latestEdit.current = null; setEditor(null); setSaveError(null) }
   const save = async (input: AgentSaveParams): Promise<void> => {
-    await runAction('@save', () => window.cogent.engineRequest('agents.save', input), closeEditor)
+    const scope = editor?.scope ?? 'user'
+    await runAction('@save', () => window.cogent.engineRequest('agents.save', { ...input, ...(scope === 'project' && projectCwd !== undefined && { scope, cwd: projectCwd }) }), closeEditor)
   }
   const remove = (agent: AgentDefinitionSummary): void => deletion.ask({
-    title: `删除「${agent.name}」？`, description: '删除后无法恢复。',
-    run: () => { void runAction(agent.name, () => window.cogent.engineRequest('agents.delete', { name: agent.name })) }
+    title: `删除「${agent.name}」？`,
+    description: agent.source === 'project' ? '删除项目里的这一份定义文件，删除后无法恢复。' : '删除后无法恢复。',
+    run: () => { void runAction(agent.name, () => window.cogent.engineRequest('agents.delete', { name: agent.name, ...(agent.source === 'project' && projectCwd !== undefined && { cwd: projectCwd }) })) }
   })
   const selectModel = (agent: AgentDefinitionSummary, selection?: AgentModelOverride): void => {
     void runAction(agent.name, () => window.cogent.engineRequest('agents.setModelOverride', {
@@ -123,6 +137,7 @@ function AgentScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
   if (editor !== null) return <AgentEditor
     key={editor.kind === 'edit' ? editor.initial.name : '@new'}
     initial={editor.kind === 'edit' ? editor.initial : undefined}
+    scope={editor.scope} location={editor.location}
     saving={busy.has('@save')} error={saveError} onSave={save} onClose={closeEditor}
   />
 
@@ -151,7 +166,7 @@ function AgentScopeView({ scopeState, scopeKey }: { scopeState: ProjectScope; sc
   }>
     {snapshot === null ? <SettingsLoading label="正在读取子智能体…" /> : <>
       <SettingsGroup variant="plain" label="已安装" count={installedCount} empty={grouped.installed.length === 0} actions={<>
-        <Hint tip="打开用户定义目录"><SettingsAction icon disabled={busy.size > 0} aria-label="打开子智能体定义目录" onClick={() => { void window.cogent.revealAgentDir().catch(error => { if (active.current) setActionError(unwrapIpcError(error)) }) }}><IconFolderOpen className="size-4" /></SettingsAction></Hint>
+        <Hint tip={projectCwd === undefined ? '打开用户定义目录' : '打开项目定义目录'}><SettingsAction icon disabled={busy.size > 0} aria-label={projectCwd === undefined ? '打开子智能体定义目录' : '打开项目子智能体定义目录'} onClick={() => { void window.cogent.revealAgentDir(projectCwd === undefined ? undefined : { cwd: projectCwd }).catch(error => { if (active.current) setActionError(unwrapIpcError(error)) }) }}><IconFolderOpen className="size-4" /></SettingsAction></Hint>
         <Hint tip="刷新"><SettingsAction icon aria-label="刷新子智能体" onClick={() => { setActionError(null); void refresh().catch(() => {}) }}><IconRefresh className="size-4" /></SettingsAction></Hint>
         <Button disabled={busy.has('@save')} onClick={openCreate}><IconPlus className="size-4" />新建</Button>
       </>}>

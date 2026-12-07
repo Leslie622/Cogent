@@ -141,7 +141,8 @@ describe('parseAgentDefinition · 解析', () => {
       expect(project.permissionMode).toBeUndefined()
       expect(project.planOnly).toBe(false)
       expect(project.diagnostics).toEqual([expect.stringContaining('项目级定义不能声明 permissionMode')])
-      expect(project.readonly).toBe(true)
+      // 可编辑不等于能放宽权限：项目 .cogent/agents 里的定义可在设置页改，permissionMode 照样剥离
+      expect(project.readonly).toBe(false)
     }
     for (const file of [
       { path: 'u.md', source: 'user', origin: 'cogent' },
@@ -200,7 +201,8 @@ describe('discoverAgentDefinitions · 发现', () => {
     )
     expect(agents.map((agent) => agent.name)).toEqual(['general', 'explore', 'bundled:pdf:explore', 'bundled:pdf:extract', 'lint', 'local'])
     const winner = agents.find((agent) => agent.name === 'explore')
-    expect(winner).toMatchObject({ description: '项目版', source: 'project', origin: 'cogent', path: join(ws, '.cogent', 'agents', 'explore.md'), readonly: true })
+    // 项目 .cogent/agents 里的定义可编辑（readonly=false）；项目 .claude、插件与内置只读
+    expect(winner).toMatchObject({ description: '项目版', source: 'project', origin: 'cogent', path: join(ws, '.cogent', 'agents', 'explore.md'), readonly: false })
     // 五层同名 = 四次覆盖；被覆盖的只有紧邻的下一层留得下诊断（最后一步是项目 .cogent 压项目 .claude）
     expect(winner?.diagnostics).toEqual(['已覆盖低优先级同名定义（项目 .claude）'])
     expect(errors).toHaveLength(4)
@@ -210,7 +212,7 @@ describe('discoverAgentDefinitions · 发现', () => {
     expect(agents.find((agent) => agent.name === 'bundled:pdf:explore')).toMatchObject({ source: 'plugin', pluginId: 'bundled:pdf', readonly: true })
     expect(agents.find((agent) => agent.name === 'bundled:pdf:explore')?.diagnostics).toEqual(['裸名 "explore" 与已有类型同名，点名需用限定名'])
     expect(agents.find((agent) => agent.name === 'bundled:pdf:extract')).toMatchObject({ source: 'plugin', pluginId: 'bundled:pdf', readonly: true, diagnostics: [] })
-    expect(agents.find((agent) => agent.name === 'local')).toMatchObject({ source: 'project', origin: 'cogent', path: join(ws, '.cogent', 'agents', 'local.md'), readonly: true })
+    expect(agents.find((agent) => agent.name === 'local')).toMatchObject({ source: 'project', origin: 'cogent', path: join(ws, '.cogent', 'agents', 'local.md'), readonly: false })
   })
 
   it('坏文件进 errors 不进清单，路径作前缀；好文件与其他扩展名不受影响', () => {

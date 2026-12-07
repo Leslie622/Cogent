@@ -38,8 +38,8 @@ export interface CogentApi {
     cwd?: string
     name: string
   }) => Promise<{ ok: true }>
-  /** 经 Host 核验用户子智能体定义目录后，在系统文件管理器中打开（子会话座设置页） */
-  revealAgentDir: () => Promise<{ ok: true }>
+  /** 经 Host 核验子智能体定义目录后（不带 cwd = 用户目录；带 cwd = 该项目的 .cogent/agents），在系统文件管理器中打开（子会话座设置页） */
+  revealAgentDir: (params?: { cwd?: string }) => Promise<{ ok: true }>
   installPlugin: (params: { kind: 'directory' | 'zip' }) => Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; agents?: string[]; mcpServers: string[]; diagnostics: PluginDiagnostic[] }>
   revealPluginDir: (params: { pluginId: string; cwd?: string }) => Promise<{ ok: true }>
   mcpApps: {

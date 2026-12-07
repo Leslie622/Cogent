@@ -6,17 +6,24 @@
  * 启动纪律」）。文件损坏或版本不符时按默认值运行并带诊断，不阻断 Host 启动；下一次写入先
  * 用 preserveCorruptFile 留证再落新文件——降级读出的默认值不直接盖掉用户的原件（约定 §1.2 第 1 条）。
  *
+ * 启停名单与模型覆盖记同一把定义身份键（definitionKey）：两个项目里的同名定义各有各的启停状态。
+ * 旧版按名字写下的条目照旧生效，用户对那一枚定义再启停一次即换成键。
+ *
+ * 自有定义的新建、编辑与删除按作用域定位：用户目录，或 <cwd>/.cogent/agents（设置页选中的作用域）；
+ * .claude 生态兼容目录、插件与内置只读。
+ *
  * 快照时机（zcode docs/subagent-runtime-refresh.md:10-13）：每个父回合开始时取一次，本回合内
  * 固定用这份。因此发现不设缓存，定义文件改完下一回合生效。
  */
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
 import type {
   AgentConfig,
   AgentConfigSetParams,
+  AgentDefinitionScope,
   AgentDefinitionSummary,
   AgentListResult,
   AgentLimits,
@@ -25,9 +32,9 @@ import type {
   AgentSetModelOverrideParams
 } from '../../../protocol'
 import { AGENT_COLORS, AGENT_DEFINITION_NAME_PATTERN, AGENT_LIMIT_BOUNDS } from '../../../protocol'
-import { invalid, serializeFrontmatter, validateDescription } from '../skills/frontmatter'
+import { asNonEmptyString, invalid, serializeFrontmatter, validateDescription } from '../skills/frontmatter'
 import { discoverAgentDefinitions, isRecord } from './definitions'
-import { applyModelOverride, isAgentThoughtLevel, modelOverrideKey, parseModelOverrides } from './model-overrides'
+import { applyModelOverride, declaredModel, definitionKey, isAgentThoughtLevel, parseModelOverrides } from './model-overrides'
 import type { AgentDefinition, AgentRegistryOptions } from './types'
 
 type AgentLimitKey = keyof AgentLimits
@@ -127,6 +134,11 @@ export function toAgentSummary(agent: AgentDefinition, enabled: boolean): AgentD
   }
 }
 
+/** 启停名单的条目是定义身份键；旧版文件里是裸名字，照旧按名字生效。名字里出不了 `[`，两种条目不会撞 */
+function isDisabled(agent: AgentDefinition, disabled: readonly string[]): boolean {
+  return disabled.includes(definitionKey(agent)) || disabled.includes(agent.name)
+}
+
 /** 数组字段：缺省 = 不改；空数组（或全空白项）= 清除，回到继承 */
 function setList(record: Record<string, unknown>, key: string, value: readonly string[] | undefined): void {
   if (value === undefined) return
@@ -165,12 +177,15 @@ export class AgentRegistry {
 
   /** agents.list 响应。cwd 缺省 = 内置、插件与用户级视图；带 cwd = 含项目级定义的合并视图。列表即管理面，含被禁用项 */
   list(cwd?: string): AgentListResult {
-    const disabled = new Set(this.config.disabled)
     const { agents, errors } = this.discover(cwd === undefined ? [] : [cwd])
     return {
       agents: agents.map((agent) => {
-        const override = this.config.modelOverrides?.[modelOverrideKey(agent)]
-        return { ...toAgentSummary(applyModelOverride(agent, override), !disabled.has(agent.name)), ...(override !== undefined && { modelOverride: { ...override } }) }
+        const override = this.config.modelOverrides?.[definitionKey(agent)]
+        const definition = declaredModel(agent)
+        return {
+          ...toAgentSummary(applyModelOverride(agent, override), !isDisabled(agent, this.config.disabled)),
+          ...(override !== undefined && { modelOverride: { ...override }, ...(definition !== undefined && { definitionModel: definition }) })
+        }
       }),
       errors: [...errors, ...this.configErrors]
     }
@@ -178,10 +193,9 @@ export class AgentRegistry {
 
   /** 每回合快照：已启用的定义（求值后的有效集，同名后者胜）。无缓存——改完定义文件下一回合生效 */
   snapshot(cwds: readonly string[]): { agents: AgentDefinition[]; errors: string[] } {
-    const disabled = new Set(this.config.disabled)
     const { agents, errors } = this.discover(cwds)
     return {
-      agents: agents.filter((agent) => !disabled.has(agent.name)).map((agent) => applyModelOverride(agent, this.config.modelOverrides?.[modelOverrideKey(agent)])),
+      agents: agents.filter((agent) => !isDisabled(agent, this.config.disabled)).map((agent) => applyModelOverride(agent, this.config.modelOverrides?.[definitionKey(agent)])),
       errors: [...errors, ...this.configErrors]
     }
   }
@@ -190,7 +204,7 @@ export class AgentRegistry {
     return structuredClone(this.config)
   }
 
-  /** 写配置：先落盘再发布。disabled 整表替换，limits 只改带到的项；返回值与入参都不与内部状态共用引用 */
+  /** 写配置：先落盘再发布。disabled 整表替换（条目是定义身份键），limits 只改带到的项；返回值与入参都不与内部状态共用引用 */
   updateConfig(patch: AgentConfigSetParams): AgentConfig {
     const next: AgentConfig = {
       ...this.config,
@@ -207,9 +221,9 @@ export class AgentRegistry {
   setModelOverride(params: AgentSetModelOverrideParams): void {
     const agent = this.discover(params.cwd === undefined ? [] : [params.cwd]).agents.find(candidate => candidate.name === params.name)
     if (agent === undefined) invalid([`子智能体 "${params.name}" 不存在`])
-    if (!agent.readonly) invalid(['用户自有定义请通过编辑表单选择模型'])
+    if (!agent.readonly) invalid(['自有定义（用户目录与项目 .cogent/agents）请通过编辑表单选择模型'])
     const overrides = { ...this.config.modelOverrides }
-    const key = modelOverrideKey(agent)
+    const key = definitionKey(agent)
     if (params.model === undefined && params.thoughtLevel === undefined) delete overrides[key]
     else {
       const parsed = parseModelOverrides({ [key]: { model: params.model, thoughtLevel: params.thoughtLevel } })
@@ -221,12 +235,17 @@ export class AgentRegistry {
     this.config = next
   }
 
-  /** 按名启停（用户级名单）。任意已发现的定义都可启停；项目视图须带 cwd。 */
+  /**
+   * 按名启停。任意已发现的定义都可启停；项目视图须带 cwd。名单里记该定义的身份键：同名后来者胜，
+   * 这里拿到的一定是当前视图里可见的那一枚。旧版按名字记下的条目随这次表态一并换成键。
+   */
   setEnabled(name: string, enabled: boolean, cwd?: string): void {
-    if (!this.discover(cwd === undefined ? [] : [cwd]).agents.some((agent) => agent.name === name)) invalid([`子智能体 "${name}" 不存在或不可启停`])
+    const agent = this.discover(cwd === undefined ? [] : [cwd]).agents.find((candidate) => candidate.name === name)
+    if (agent === undefined) invalid([`子智能体 "${name}" 不存在或不可启停`])
     const disabled = new Set(this.config.disabled)
-    if (enabled) disabled.delete(name)
-    else disabled.add(name)
+    disabled.delete(agent.name)
+    if (enabled) disabled.delete(definitionKey(agent))
+    else disabled.add(definitionKey(agent))
     this.updateConfig({ disabled: [...disabled] })
   }
 
@@ -239,17 +258,16 @@ export class AgentRegistry {
   }
 
   /**
-   * 读用户目录里一枚定义的文件内容（agents.read 委托，设置页编辑弹窗）。
-   * 只有用户自有目录（source=user、origin=cogent）里的定义可编辑；其余来源按只读拒绝。
+   * 读一枚自有定义的文件内容（agents.read 委托，设置页编辑器）。按当前视图找同名且胜出的那一枚：
+   * 只有用户目录与项目 .cogent/agents 里的可编辑，内置、插件与 .claude 按只读拒绝。
    * 正文取 frontmatter 之后的部分；字段取解析后的定义（与运行期看到的是同一份）。
    */
-  read(name: string): AgentReadResult {
+  read(name: string, cwd?: string): AgentReadResult {
     if (!AGENT_DEFINITION_NAME_PATTERN.test(name)) invalid([`名字 "${name}" 不合法（小写字母、数字、连字符，1–64 字符）`])
-    const agent = this.discover([]).agents.find(
-      (candidate): candidate is AgentDefinition & { path: string } =>
-        candidate.name === name && candidate.source === 'user' && candidate.origin === 'cogent' && candidate.path !== undefined
-    )
-    if (agent === undefined) invalid([`子智能体 "${name}" 不在用户目录：内置、插件、生态兼容目录与项目里的定义不可编辑`])
+    const agent = this.discover(cwd === undefined ? [] : [cwd]).agents.find((candidate) => candidate.name === name)
+    if (agent === undefined || agent.readonly || agent.path === undefined) {
+      invalid([`子智能体 "${name}" 不可编辑：内置、插件与 .claude 里的定义只读，只有用户目录和项目 .cogent/agents 里的可以改`])
+    }
     const { body } = parseFrontmatter(readFileSync(agent.path, 'utf8'))
     return {
       name: agent.name,
@@ -266,30 +284,47 @@ export class AgentRegistry {
     }
   }
 
+  /** 自有定义的存放目录：用户目录，或 <cwd>/.cogent/agents（技能座的项目目录同一口径） */
+  private writableDirFor(scope: AgentDefinitionScope, cwd: string | undefined): string {
+    if (scope === 'user') return this.userDir
+    if (cwd === undefined) invalid(['scope=project 需要 cwd（项目定义目录所在工作区）'])
+    return join(cwd, '.cogent', 'agents')
+  }
+
   /**
-   * 新建或编辑一枚用户级定义（agents.save 委托），目标文件 <userDir>/<name>.md，返回该路径。
-   * 编辑既有文件时读取原 frontmatter 无损合并，未提交字段原样保留；旧 tools: [] 仍表示清除，
-   * toolsMode: none 才显式写「不给工具」。两者都未提交时保住原工具策略。
+   * 新建或编辑一枚自有定义（agents.save 委托）。scope 缺省 = 用户目录；project 写 <cwd>/.cogent/agents，须带 cwd。
+   * 编辑改原文件：按作用域在当前视图里找同名的那一枚——项目定义可能躺在祖先目录里（近者胜），
+   * 用户定义的文件名也可以与声明名不一致。编辑既有文件时读取原 frontmatter 无损合并，未提交字段原样保留；
+   * 旧 tools: [] 仍表示清除，toolsMode: none 才显式写「不给工具」。两者都未提交时保住原工具策略。
    */
   save(params: AgentSaveParams): string {
     if (!AGENT_DEFINITION_NAME_PATTERN.test(params.name)) invalid([`名字 "${params.name}" 不合法（小写字母、数字、连字符，1–64 字符）`])
     const descriptionError = validateDescription(params.description)
     if (descriptionError !== undefined) invalid([descriptionError])
     if (params.body.trim() === '') invalid(['正文不能为空（正文即 system prompt）'])
-    const target = join(this.userDir, `${params.name}.md`)
-    // 同目录里已有另一个文件声明了同名（frontmatter.name 与文件名不一致）：写下去会被它遮蔽，直接拒绝
-    const clash = this.discover([]).agents.find(
-      (agent) => agent.name === params.name && agent.source === 'user' && agent.origin === 'cogent' && agent.path !== target
+    const scope: AgentDefinitionScope = params.scope ?? 'user'
+    const current = this.discover(params.cwd === undefined ? [] : [params.cwd]).agents.find(
+      (agent): agent is AgentDefinition & { path: string } =>
+        agent.name === params.name && agent.source === scope && agent.origin === 'cogent' && agent.path !== undefined
     )
-    if (clash !== undefined) invalid([`名字 "${params.name}" 已被 ${clash.path} 使用：直接编辑该文件，或换一个名字`])
+    const target = current?.path ?? join(this.writableDirFor(scope, params.cwd), `${params.name}.md`)
+    // 可编辑定义的模型以表单为准：这一枚若还留着早先经行内菜单写下的用户覆盖，先清掉——
+    // 项目 .cogent/agents 的定义在本座早期版本里是只读的，覆盖会继续在运行时生效，而设置页已没有入口清它
+    if (current !== undefined) this.dropModelOverride(current)
     let existing: Record<string, unknown> = {}
     if (existsSync(target)) {
+      let frontmatter: unknown
       try {
-        const frontmatter = parseFrontmatter(readFileSync(target, 'utf8')).frontmatter
-        existing = isRecord(frontmatter) ? frontmatter : {}
+        frontmatter = parseFrontmatter(readFileSync(target, 'utf8')).frontmatter
       } catch {
         invalid([`${target} 的 YAML frontmatter 无法解析：请先修复或删除该文件，再保存`])
       }
+      // 新建时目标文件已被另一枚定义占着（文件名与声明名不一致）：写下去会让那一枚悄悄消失
+      if (current === undefined && isRecord(frontmatter)) {
+        const occupant = asNonEmptyString(frontmatter.name) ?? basename(target, '.md').toLowerCase()
+        if (occupant !== params.name) invalid([`${basename(target)} 里定义的是 "${occupant}"：换个名字，或去编辑那一枚`])
+      }
+      existing = isRecord(frontmatter) ? frontmatter : {}
     }
     const merged: Record<string, unknown> = { ...existing, name: params.name, description: params.description.trim() }
     if (params.toolsMode === 'none') merged.tools = []
@@ -319,26 +354,62 @@ export class AgentRegistry {
     else if (params.maxTurns !== undefined) merged.maxTurns = params.maxTurns
     if (params.background === null) delete merged.background
     else if (params.background !== undefined) merged.background = params.background
-    mkdirSync(this.userDir, { recursive: true })
+    mkdirSync(dirname(target), { recursive: true })
     writeAtomicFileSync(target, `${serializeFrontmatter(merged)}\n\n${params.body.trim()}\n`)
     return target
   }
 
-  /** 删除用户目录里的一枚定义（agents.delete 委托）：按声明名找文件，同名的文件一并删除，并清出启停名单 */
-  delete(name: string): void {
+  /**
+   * 删除自有目录里的一枚定义（agents.delete 委托）。用户目录按声明名找文件，同名的文件一并删除；
+   * 项目目录（带 cwd）只删当前视图里胜出的那一枚——近者胜，祖先目录里更远的那份不动。两者都清出启停名单。
+   */
+  delete(name: string, cwd?: string): void {
     if (!AGENT_DEFINITION_NAME_PATTERN.test(name)) invalid([`名字 "${name}" 不合法（小写字母、数字、连字符，1–64 字符）`])
+    const winner = this.discover(cwd === undefined ? [] : [cwd]).agents.find((candidate) => candidate.name === name)
+    if (winner?.source === 'project') {
+      if (winner.origin !== 'cogent' || winner.path === undefined) {
+        invalid([`子智能体 "${name}" 在项目的 .claude/agents 里：生态兼容目录不可删除，可用启停开关禁用`])
+      }
+      rmSync(winner.path, { force: true })
+      const stale = new Set([name, definitionKey(winner)])
+      if (this.config.disabled.some((item) => stale.has(item))) this.updateConfig({ disabled: this.config.disabled.filter((item) => !stale.has(item)) })
+      // 同一位置日后重建的定义不吃旧覆盖
+      this.dropModelOverride(winner)
+      return
+    }
     const owned = this.discover([]).agents.filter(
       (agent): agent is AgentDefinition & { path: string } =>
         agent.name === name && agent.source === 'user' && agent.origin === 'cogent' && agent.path !== undefined
     )
-    if (owned.length === 0) invalid([`子智能体 "${name}" 不在用户目录：内置、插件、生态兼容目录与项目里的定义不可删除，可用启停开关禁用`])
+    if (owned.length === 0) invalid([`子智能体 "${name}" 不在用户目录：内置、插件与 .claude 里的定义不可删除，可用启停开关禁用`])
     for (const agent of owned) rmSync(agent.path, { force: true })
-    if (this.config.disabled.includes(name)) this.updateConfig({ disabled: this.config.disabled.filter((item) => item !== name) })
+    const stale = new Set([name, ...owned.map(definitionKey)])
+    if (this.config.disabled.some((item) => stale.has(item))) this.updateConfig({ disabled: this.config.disabled.filter((item) => !stale.has(item)) })
+    for (const agent of owned) this.dropModelOverride(agent)
   }
 
-  /** 核验并返回用户定义目录的真实路径（agents.revealTarget 委托，供主进程安全打开文件夹）；目录不存在则建出 */
+  /** 清掉一枚定义名下残留的用户模型覆盖；没有就不写盘。可编辑定义的模型以表单为准 */
+  private dropModelOverride(agent: AgentDefinition): void {
+    const key = definitionKey(agent)
+    if (this.config.modelOverrides?.[key] === undefined) return
+    const modelOverrides = { ...this.config.modelOverrides }
+    delete modelOverrides[key]
+    const next = { ...this.config, modelOverrides }
+    this.persist(next)
+    this.config = next
+  }
+
+  /**
+   * 核验并返回自有定义目录的真实路径（agents.revealTarget 委托，供主进程安全打开文件夹）；目录不存在则建出。
+   * 不带 cwd = 用户目录；带 cwd = 该项目的 .cogent/agents。
+   */
+  revealDir(cwd?: string): string {
+    const dir = cwd === undefined ? this.userDir : join(cwd, '.cogent', 'agents')
+    mkdirSync(dir, { recursive: true })
+    return realpathSync.native(dir)
+  }
+
   revealUserDir(): string {
-    mkdirSync(this.userDir, { recursive: true })
-    return realpathSync.native(this.userDir)
+    return this.revealDir()
   }
 }

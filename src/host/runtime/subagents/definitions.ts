@@ -52,6 +52,14 @@ function isAgentColor(value: string | undefined): value is AgentColor {
 }
 
 /**
+ * 可在设置页编辑、删除的定义：自有目录里的（用户目录与项目的 .cogent/agents）。
+ * .claude 生态兼容目录、插件与内置只读——它们不是用户手上的文件，改了会被同步或升级覆盖。
+ */
+export function isOwnedDefinition(agent: { source: AgentDefinitionSource; origin: AgentDefinitionOrigin }): boolean {
+  return agent.origin === 'cogent' && (agent.source === 'user' || agent.source === 'project')
+}
+
+/**
  * 内置类型：正文在 prompts/subagent.ts。explore 不给 bash——Cogent 的 bash 只读分类未实施，
  * 无法保证 shell 不改状态；也不注入 AGENTS.md（zcode core/subagent/profile.ts:23-37、72-87）。
  * 每次返回新对象：发现结果会被挂诊断，不能让共享常量被改写。
@@ -191,7 +199,7 @@ export function parseAgentDefinition(raw: string, file: AgentDefinitionFile): Pa
       ...(mcpServers !== undefined && { mcpServers }),
       unsupportedFields: Object.keys(frontmatter).filter((key) => !CONSUMED_FIELDS.has(key)),
       diagnostics,
-      readonly: !(file.source === 'user' && file.origin === 'cogent')
+      readonly: !isOwnedDefinition(file)
     }
   }
 }

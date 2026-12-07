@@ -1,6 +1,6 @@
-/** 子智能体页内编辑器：常用字段优先，继承与显式配置分开；未改的 frontmatter 字段不回写。 */
+/** 子智能体页内编辑器：常用字段优先，继承与显式配置分开；未改的 frontmatter 字段不回写。顶栏标明存到哪里。 */
 import { useId, useState } from 'react'
-import { IconArrowLeft, IconChevronRight, IconDeviceDesktop, IconRobot } from '@tabler/icons-react'
+import { IconArrowLeft, IconChevronRight, IconDeviceDesktop } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -10,9 +10,9 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { SettingsAction } from '@/components/ui/settings-action'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { SUBAGENT_COLOR_TEXT } from '@/lib/subagents'
+import { SubagentFace } from '@/components/agent/subagent-face'
 import { AGENT_COLORS, AGENT_DEFINITION_NAME_PATTERN, AGENT_MAX_TURNS_CAP } from '@shared/renderer-contracts'
-import type { AgentReadResult, AgentSaveParams } from '@/env.d'
+import type { AgentDefinitionScope, AgentReadResult, AgentSaveParams } from '@/env.d'
 import { SettingsPage } from '../SettingsParts'
 import { AgentModelFields } from './agent-model-fields'
 
@@ -28,8 +28,12 @@ type ToolMode = NonNullable<AgentSaveParams['toolsMode']>
 const modeOf = (tools: string[] | undefined): ToolMode => tools === undefined || tools.includes('*') ? 'inherit' : tools.length === 0 ? 'none' : 'custom'
 const listOf = (text: string): string[] => [...new Set(text.split(/[,\n]/).map(item => item.trim()).filter(Boolean))]
 
-export function AgentEditor({ initial, saving, error, onSave, onClose }: {
+export function AgentEditor({ initial, scope, location, saving, error, onSave, onClose }: {
   initial?: AgentReadResult
+  /** 存到哪里（跟页面的作用域菜单走）；这里只管说明文字，落点由保存时的 scope 与 cwd 决定 */
+  scope: AgentDefinitionScope
+  /** 顶栏的存放位置文案，与作用域菜单的触发器同一说法 */
+  location: string
   saving: boolean
   error: string | null
   onSave: (input: AgentSaveParams) => Promise<void>
@@ -79,10 +83,10 @@ export function AgentEditor({ initial, saving, error, onSave, onClose }: {
     })
   }
 
-  return <SettingsPage title={editing ? '编辑子智能体' : '新建子智能体'} desc={editing ? '修改配置，保存后返回列表。' : '设置角色、模型和工具，交给主智能体按需调用。'} toolbar={
+  return <SettingsPage title={editing ? '编辑子智能体' : '新建子智能体'} desc={editing ? '修改配置，保存后返回列表。' : scope === 'project' ? '设置角色、模型和工具，交给主智能体按需调用。只在这个项目的会话里生效，同名的用户级定义被它覆盖。' : '设置角色、模型和工具，交给主智能体按需调用。'} toolbar={
     <div className="flex w-full items-center justify-between gap-3">
       <SettingsAction disabled={saving} onClick={onClose}><IconArrowLeft className="size-4" />返回列表</SettingsAction>
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><IconDeviceDesktop className="size-4" />本机 · 用户</span>
+      <span data-editor-location className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><IconDeviceDesktop className="size-4 shrink-0" /><span className="truncate">{location}</span></span>
     </div>
   }>
     <form onSubmit={event => { void submit(event) }} className="mt-6 flex min-w-0 flex-col gap-5 rounded-lg border border-border p-5" aria-label={editing ? `编辑 ${initial.name}` : '新建子智能体'}>
@@ -95,14 +99,14 @@ export function AgentEditor({ initial, saving, error, onSave, onClose }: {
           <span id={`${id}-color`} className="text-sm">颜色标记</span>
           <RadioGroup value={color} onValueChange={value => { setColor(value); setColorTouched(true) }} disabled={saving} aria-labelledby={`${id}-color`} className="mt-1.5 flex flex-wrap gap-0.5">
             {AGENT_COLORS.map(value => <RadioGroupSwatch key={value} value={value} label={COLORS[value]}>
-              <IconRobot className={`size-5 ${SUBAGENT_COLOR_TEXT[value]}`} />
+              <SubagentFace state="waiting" tinted color={value} name={value} className="size-5" />
             </RadioGroupSwatch>)}
           </RadioGroup>
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-sm">模型与思考</span>
-        <AgentModelFields model={model} thoughtLevel={thoughtLevel} disabled={saving} onChange={next => { setModel(next.model); setThoughtLevel(next.thoughtLevel); setModelTouched(true) }} />
+        <AgentModelFields model={model} thoughtLevel={thoughtLevel} disabled={saving} align="start" onChange={next => { setModel(next.model); setThoughtLevel(next.thoughtLevel); setModelTouched(true) }} />
       </div>
       <div>
         <label htmlFor={`${id}-description`} className="text-sm">描述</label>
