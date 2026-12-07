@@ -6,6 +6,8 @@
    二、按需（哪一侧画）：叠 .scroll-fade-edges 后只有还能滚向的那一侧渐隐，滚到头与短内容
        完全不遮。实现是脚本（lib/scroll-fade.ts 的全局管理器）按滚动位置写
        data-scroll-left/right/top/bottom；全项目滚动容器统一走这一档，业务侧只挂两个类。
+       短内容 = 可滚动距离不到两条渐隐带（默认 48px）：此时 24px 遮罩会吃掉大半行程，
+       管理器整轴不写 data，mask-image 为 none（见 lib/scroll-fade.ts 的 MIN_SCROLL_RANGE_BANDS）。
        曾试过纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测内容在滚到末尾时收缩
        scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留，故弃用。
    CodeMirror 视口（.cm-scroller）由管理器直接纳入，样式同 -y + edges。

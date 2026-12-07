@@ -249,7 +249,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 
 ## 设置页与通用组件
 
-设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题、圆角和行分隔线的组卡，`SettingsRow` 左文右控件。
+设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽与按需边缘渐隐（`scroll-fade-y scroll-fade-edges`）。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题、圆角和行分隔线的组卡，`SettingsRow` 左文右控件。
 插件页头只保留标题和作用域工具行；已安装区在上，内置插件在下。三页能力列表无外框、无行间分割线、行内左右零内距，
 图标与分组标题对齐；名称与简短状态／描述两行排列，组头动作与行尾控件在窄窗换行。搜索框右对齐、256px 限宽，
 作用域分隔线两侧各留16px。三页复用 40px 彩色 `CapabilityIcon`，
@@ -359,7 +359,7 @@ Windows Acrylic 下 body 始终透明，弹窗打开时对 `.shell-panes` 源内
 - Markdown 代码块 pre 默认内距收紧为 `0.75em 0.9em`；`codeBlock.padding` 令牌优先，支持设为 `0`。
 - 正文短批 300ms 淡入，代码与表格只动新行。完整动效、合批预算和终态见[流式呈现动效](技术笔记/流式呈现动效.md)。
 - `.shimmer` 必须用 Tailwind `@utility` 注册；前景实色 + 透明淡带，300% 底、扫 2s 停 2s。
-  `.scroll-fade-x/-y/-xy` 用 24px mask；叠 `.scroll-fade-edges` 走按需档（全局管理器按滚动位置写属性，只有还能滚向的一侧渐隐，滚到头与短内容不遮），全项目滚动容器统一用这一档；单独用 `-b` 是恒渐隐，消费区域需留足边距。
+  `.scroll-fade-x/-y/-xy` 用 24px mask；叠 `.scroll-fade-edges` 走按需档（全局管理器按滚动位置写属性，只有还能滚向的一侧渐隐，滚到头与短内容不遮；可滚动距离不到两条渐隐带 48px 时整轴不遮，避免短列表被遮罩吃掉行程），全项目滚动容器统一用这一档；单独用 `-b` 是恒渐隐，消费区域需留足边距。
 
 ## 会话搜索浮层
 

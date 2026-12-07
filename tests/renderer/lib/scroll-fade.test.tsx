@@ -63,6 +63,29 @@ describe('滚动边缘渐隐管理器', () => {
     at(node, false, false)
   })
 
+  it('可滚动距离不到两条渐隐带时不遮：短列表不会被 24px 遮罩吃掉大半行程', async () => {
+    startScrollFadeEdges()
+    render(<Box />)
+    await flush()
+    const node = screen.getByTestId('viewport')
+    total = 140 // max 40 < 48
+    act(() => observers.at(-1)!.resize()); flushFrame()
+    at(node, false, false)
+    node.scrollTop = 20; fireEvent.scroll(node); flushFrame()
+    at(node, false, false)
+    total = 148 // max 48 = 两条渐隐带，仍不遮
+    act(() => observers.at(-1)!.resize()); flushFrame()
+    at(node, false, false)
+    total = 160 // max 60 > 48，恢复按需遮罩
+    node.scrollTop = 0
+    act(() => observers.at(-1)!.resize()); flushFrame()
+    at(node, false, true)
+    node.scrollTop = 30; fireEvent.scroll(node); flushFrame()
+    at(node, true, true)
+    node.scrollTop = 60; fireEvent.scroll(node); flushFrame()
+    at(node, true, false)
+  })
+
   it('滚到末尾后内容收缩到不可滚：钳位不触发 scroll 事件也要重新量边（scroll-driven 动画的盲区）', async () => {
     startScrollFadeEdges()
     render(<Box />)

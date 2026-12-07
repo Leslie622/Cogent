@@ -10,7 +10,8 @@
  *
  *  为什么不用纯 CSS 的 animation-timeline: scroll(self)：Electron 40 实测，内容在滚到末尾时收缩
  *  （消息流压缩、列表过滤）scrollTop 被钳回 0 后动画不重新求值，不可滚动的容器顶部渐隐残留；
- *  ResizeObserver + scroll 监听没有这个问题。 */
+ *  ResizeObserver + scroll 监听没有这个问题。
+ *  短内容（可滚动距离不到两条渐隐带）整轴不遮：24px 遮罩会吃掉大半行程，短列表滚动看起来像粘住。 */
 import type { RefObject } from 'react'
 
 export type ScrollFadeAxis = 'x' | 'y' | 'both'
@@ -18,6 +19,11 @@ export type ScrollFadeTarget = HTMLElement | RefObject<HTMLElement | null> | nul
 
 /** LTR 视口在端点可能有不到 1px 的取整差，不能让已完整露出的内容继续被遮淡。 */
 const EDGE_TOLERANCE_PX = 1
+
+/** 渐隐带默认宽度，与 scroll.css 的 --scroll-fade-size 缺省值一致。 */
+const DEFAULT_FADE_SIZE_PX = 24
+/** 可滚动距离不到两条渐隐带时不遮：24px 遮罩会吃掉大半行程，短列表滚动看起来像粘住。 */
+const MIN_SCROLL_RANGE_BANDS = 2
 
 const EDGES = {
   x: ['data-scroll-left', 'data-scroll-right'],
@@ -43,6 +49,12 @@ function scheduleMeasure(read: () => () => void): void {
 export function subscribeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): ScrollFadeSubscription {
   const axes: ('x' | 'y')[] = axis === 'both' ? ['x', 'y'] : [axis]
   const observedChildren = new Set<Element>()
+  // 只在订阅时读一次：短内容阈值跟随容器实际覆盖的 --scroll-fade-size；滚动帧里不读计算样式。
+  const fadeSize = (() => {
+    const value = Number.parseFloat(getComputedStyle(node).getPropertyValue('--scroll-fade-size'))
+    return Number.isFinite(value) && value > 0 ? value : DEFAULT_FADE_SIZE_PX
+  })()
+  const minScrollRange = fadeSize * MIN_SCROLL_RANGE_BANDS
   const schedule = (): void => scheduleMeasure(read)
   const observer = new ResizeObserver(schedule)
   function observeNewChildren() {
@@ -58,10 +70,15 @@ export function subscribeScrollFade(node: HTMLElement, axis: ScrollFadeAxis): Sc
     const flags: Array<[string, boolean]> = []
     for (const a of axes) {
       const [start, end] = EDGES[a]
+      // 可滚动距离不到两条渐隐带：该轴完全不遮，否则遮罩会盖住整段可滚动行程。
       if (a === 'x') {
-        flags.push([start, node.scrollLeft > EDGE_TOLERANCE_PX], [end, node.scrollWidth - node.clientWidth - node.scrollLeft > EDGE_TOLERANCE_PX])
+        const max = node.scrollWidth - node.clientWidth
+        const scrollable = max > minScrollRange
+        flags.push([start, scrollable && node.scrollLeft > EDGE_TOLERANCE_PX], [end, scrollable && max - node.scrollLeft > EDGE_TOLERANCE_PX])
       } else {
-        flags.push([start, node.scrollTop > EDGE_TOLERANCE_PX], [end, node.scrollHeight - node.clientHeight - node.scrollTop > EDGE_TOLERANCE_PX])
+        const max = node.scrollHeight - node.clientHeight
+        const scrollable = max > minScrollRange
+        flags.push([start, scrollable && node.scrollTop > EDGE_TOLERANCE_PX], [end, scrollable && max - node.scrollTop > EDGE_TOLERANCE_PX])
       }
     }
     return () => { for (const [attribute, value] of flags) node.toggleAttribute(attribute, value) }
