@@ -3,8 +3,8 @@
  * 各区块的宽度与下方各列的边缘严格对齐（globals.css「应用头部的三个区块」），不靠 JS 镜像宽度：
  * 开合与拖拽经 shell-panes.ts 把分栏宽内联写给区块与列身（左块、右块写 width；中块的让位公式带
  * max()，读它自己持有的变量），同一条过渡、同帧起止。左块与右块是分栏宽的消费端（data-shell-pane）。
- * 左块：图标栏 50px + 会话侧栏宽。折叠开关位置不变；文件、编辑、视图、
- *     帮助四个文字菜单（shadcn ghost）在会话侧栏那一段，随侧栏宽度被裁。左块窄到放不下两枚文字菜单
+ * 左块：图标栏 50px + 会话侧栏宽。折叠开关位置不变；视图、帮助两个文字菜单
+ *     （shadcn ghost，点击出下拉）在会话侧栏那一段，随侧栏宽度被裁。左块窄到放不下两枚文字菜单
  *     时（容器查询，看块的实际宽度）整段换成应用菜单钮，收起后停在「折叠钮 + 应用菜单钮」的宽度
  *     —— 随侧栏开合而不是窗口断点（760px 断点下侧栏本就自动收起）。
  * 中块：对话头（ChatHeader，原在 HomeChat 顶部）；工作区占满时 inert、被右块挤到 0 宽。
@@ -20,20 +20,29 @@
  * 对称：折叠钮距左缘 = 关闭钮距右缘。
  * 图标：Tabler（尺寸：折叠开关 19px 与侧栏同基准，窗口控制 —/× 16px、方框 14px）。
  */
-import { useEffect, useState, type CSSProperties, type RefObject } from 'react'
+import { Fragment, useEffect, useState, type ComponentType, type CSSProperties, type RefObject } from 'react'
 import {
   IconCopy,
+  IconInfoCircle,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
-  IconMinus,
   IconMenu2,
+  IconMinus,
   IconSquare,
+  IconTerminal2,
+  IconWorld,
   IconX,
 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { ChatHeader } from '@/features/home/ChatHeader'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
@@ -41,8 +50,38 @@ import type { AppView } from '@/stores/ui'
 import { CHROME_HOVER, NO_DRAG } from '../../lib/chrome'
 import { SIDEBAR_PANE, WORKSPACE_PANE, useShellPane } from '../../lib/shell-panes'
 
-/** 菜单名：点击行为空位（后续件接菜单），先只出形 */
-const MENUS = ['文件', '编辑', '视图', '帮助'] as const
+type HeaderMenuItem = {
+  label: string
+  icon: ComponentType<{ className?: string }>
+  /** 行为空位 = 尚未接线（当前仅「关于」） */
+  onSelect?: () => void
+}
+
+/** 头部菜单（文件、编辑已删）：视图放窗口级入口，帮助放关于；侧栏收起时同一组项平铺进应用菜单 */
+const MENUS: ReadonlyArray<{ label: string; items: ReadonlyArray<HeaderMenuItem> }> = [
+  {
+    label: '视图',
+    items: [
+      { label: '运行时控制台', icon: IconTerminal2, onSelect: () => void window.cogent.openConsole() },
+      ...(import.meta.env.DEV
+        ? [{ label: '内嵌页面', icon: IconWorld, onSelect: () => void window.cogent.openEmbedded() }]
+        : []),
+    ],
+  },
+  {
+    label: '帮助',
+    items: [{ label: '关于', icon: IconInfoCircle }],
+  },
+]
+
+function HeaderMenuRow({ label, icon: Icon, onSelect }: HeaderMenuItem) {
+  return (
+    <DropdownMenuItem onClick={onSelect}>
+      <Icon className="size-[17px]" />
+      {label}
+    </DropdownMenuItem>
+  )
+}
 
 /** 头部两道分界线共用的外观：贴块缘、垂直居中的 16px 短竖线，前景色 7%（与下方会话侧栏
  *    分屏线同色）。左块尾贴右缘、右块首贴左缘，各靠 data-shell-pane 的宽度对齐下方列的边缘；
@@ -67,7 +106,7 @@ export function AppHeader({
   // 左块是会话侧栏的消费端，中块与右块是工作区的消费端：挂载后照当前宽度补写
   useShellPane(SIDEBAR_PANE)
   useShellPane(WORKSPACE_PANE)
-  /* 两组按钮各自加悬停滑动（2026-11-28 试装）：左组 = 折叠钮 + 四个文字菜单（侧栏收起时是
+  /* 两组按钮各自加悬停滑动（2026-11-28 试装）：左组 = 折叠钮 + 两个文字菜单（侧栏收起时是
      折叠钮 + 应用菜单钮），右组 = 窗口控制三钮。只加滑动不改高亮 —— 关闭钮的红色 hover 由胶囊原样读出 */
   const leftSlide = useHoverSlide()
   const rightSlide = useHoverSlide()
@@ -113,28 +152,35 @@ export function AppHeader({
           </div>
           {/* 会话侧栏那一段：文字菜单随块宽被裁。块窄到放不下两枚时由容器查询整段换成下面的菜单钮
               （globals.css .app-header-sidebar）—— 看的是块的实际宽度：拖拽把侧栏拖过折叠阈值时宽度
-              当帧落 0、松手才提交状态，开合过渡还有中间帧，按状态切换会露出一个只剩「文件」的菜单 */}
+              当帧落 0、松手才提交状态，开合过渡还有中间帧，按状态切换会露出一个只剩「视图」的菜单 */}
           <nav className="app-header-menus flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden" style={NO_DRAG}>
-            {MENUS.map((label) => (
-              <Button
-                key={label}
-                variant="ghost"
-                size="header"
-                className={CHROME_HOVER}
-                data-hover-slide
-              >
-                {label}
-              </Button>
+            {MENUS.map(({ label, items }) => (
+              <DropdownMenu key={label}>
+                <DropdownMenuTrigger
+                  render={<Button variant="ghost" size="header" className={CHROME_HOVER} data-hover-slide />}
+                >
+                  {label}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-auto min-w-36">
+                  {items.map((item) => <HeaderMenuRow key={item.label} {...item} />)}
+                </DropdownMenuContent>
+              </DropdownMenu>
             ))}
           </nav>
-          {/* 菜单入口：与文字菜单互斥（容器查询切换），显示时接在折叠钮后面 */}
+          {/* 菜单入口：与文字菜单互斥（容器查询切换），显示时接在折叠钮后面。
+              侧栏收起时把视图/帮助两组项按原顺序平铺，分隔线保留组边界 */}
           <div className="app-header-menu-button flex h-full items-center pl-2" style={NO_DRAG}>
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="应用菜单" className={CHROME_HOVER} data-hover-slide />}>
                 <IconMenu2 />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-auto min-w-40" align="start">
-                {MENUS.map((label) => <DropdownMenuItem key={label}>{label}</DropdownMenuItem>)}
+                {MENUS.map((menu, index) => (
+                  <Fragment key={menu.label}>
+                    {index > 0 && <DropdownMenuSeparator />}
+                    {menu.items.map((item) => <HeaderMenuRow key={item.label} {...item} />)}
+                  </Fragment>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

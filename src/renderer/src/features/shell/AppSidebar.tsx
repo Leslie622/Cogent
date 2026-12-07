@@ -2,9 +2,8 @@
  * app-sidebar 区（区域代号见 AGENTS.md「区域代号」）：上/下两组路由钮，点击切
  * AppView，content（content-sidebar + content-main 整体）随之换内容 —— 路由语义。
  * 上区：首页/定时任务/插件；active = 圆角块底 + Tabler 实心变体（Filled 后缀；
- * 选图标时须成对存在——smart-home 无 Filled 已被否）。下区：设置钮，点击出
- * shadcn DropdownMenu（向右弹出），「设置」走路由，「运行时控制台」与「内嵌页面」
- * 打开各自独立窗口，「关于」行为空位；
+ * 选图标时须成对存在——smart-home 无 Filled 已被否）。下区：设置钮直接进入设置视图
+ * （原下拉菜单已移除；运行时控制台、内嵌页面与关于迁到应用头部的视图/帮助菜单）；
  * 处在设置视图时设置钮同样亮 active（齿轮实心）。
  */
 import type { ComponentType } from 'react'
@@ -13,24 +12,14 @@ import {
   IconClockFilled,
   IconHome,
   IconHomeFilled,
-  IconInfoCircle,
   IconPuzzle,
   IconPuzzleFilled,
   IconSettings,
   IconSettingsFilled,
-  IconTerminal2,
-  IconWorld,
 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { useUiStore, type AppView } from '@/stores/ui'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 
@@ -88,54 +77,23 @@ export function AppSidebar() {
       </nav>
 
       <div className="mt-auto">
-        <DropdownMenu>
-          {/* base-ui 触发器无 asChild，用 render 挂到我们的 Button 上 */}
-          {/* Hint 包在 DropdownMenuTrigger **外层**（同 ProjectPicker 教训：塞进
-              render 里 children 被吞）；base-ui 嵌套触发器（tooltip → menu）
-              官方支持，hover 出气泡、点击出菜单 */}
-          <Hint tip="设置" side="right">
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  className={railButton(view === 'settings')}
-                  aria-label="设置"
-                />
-              }
-            >
-              {view === 'settings' ? (
-                <IconSettingsFilled className="size-5" />
-              ) : (
-                <IconSettings className="size-5" />
-              )}
-            </DropdownMenuTrigger>
-          </Hint>
-          {/* 50px 窄栏贴左缘，菜单向右弹出、底端对齐；菜单项带左侧图标。
-              原语已是统一放大档（2026-12-04，所有菜单同一行距）；
-              w-auto 覆写原语 w-(--anchor-width)（锚点是图标钮，不覆写则菜单
-              钉在 min-w-32 地板压窄） */}
-          <DropdownMenuContent side="right" align="end" sideOffset={4} className="w-auto min-w-36">
-            <DropdownMenuItem onClick={() => setView('settings')}>
-              <IconSettings className="size-[17px]" />
-              设置
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => void window.cogent.openConsole()}>
-              <IconTerminal2 className="size-[17px]" />
-              运行时控制台
-            </DropdownMenuItem>
-            {import.meta.env.DEV && <DropdownMenuItem onClick={() => void window.cogent.openEmbedded()}>
-              <IconWorld className="size-[17px]" />
-              内嵌页面
-            </DropdownMenuItem>}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <IconInfoCircle className="size-[17px]" />
-              关于
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {/* 独钮直接走路由：设置菜单已移除，菜单项按域归到应用头部的视图/帮助 */}
+        <Hint tip="设置" side="right">
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className={railButton(view === 'settings')}
+            aria-label="设置"
+            aria-current={view === 'settings' ? 'page' : undefined}
+            onClick={() => setView('settings')}
+          >
+            {view === 'settings' ? (
+              <IconSettingsFilled className="size-5" />
+            ) : (
+              <IconSettings className="size-5" />
+            )}
+          </Button>
+        </Hint>
       </div>
     </aside>
   )

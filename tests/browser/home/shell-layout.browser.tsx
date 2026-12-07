@@ -79,7 +79,7 @@ async function run() {
       doc.documentElement.style.setProperty('--ui-font-size', `${size}px`)
       await settleLayout()
       const controls = doc.querySelectorAll<HTMLButtonElement>('.app-header-menus button')
-      assert(Array.from(controls, control => control.textContent).join('/') === '文件/编辑/视图/帮助', '头部文字菜单缺失')
+      assert(Array.from(controls, control => control.textContent).join('/') === '视图/帮助', '头部文字菜单缺失')
       for (const control of controls) {
         const computed = iframe.contentWindow!.getComputedStyle(control)
         assert(parseFloat(computed.fontSize) === size, `头部 ${control.textContent} 没有使用正文阶`)
