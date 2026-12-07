@@ -13,6 +13,7 @@ import { Hint } from '@/components/Hint'
 import { SettingsAction } from '@/components/ui/settings-action'
 import { Switch } from '@/components/ui/switch'
 import { ModelVisionBadge } from '@/components/ModelVisionBadge'
+import { humanizeError } from '@/lib/ipc'
 import { providerDisplayName, useEngineStore } from '@/stores/engine'
 import { formatThinkingSummary, resolveSupportedThinkingLevels } from '@shared/model-presets'
 import type { ModelDef, ThinkingLevelWithOff } from '@/env.d'
@@ -78,8 +79,9 @@ function ModelRowActions({
         id, description: `耗时 ${(result.elapsedMs / 1000).toFixed(2)} 秒`, duration: 5000
       })
     } catch (error) {
+      // 详情经 humanizeError：剥 Electron 的 "Error invoking remote method …" 壳（R10）并折叠空白
       toast.error(`模型测试失败：${identity}`, {
-        id, description: error instanceof Error ? error.message : String(error), duration: 8000
+        id, description: humanizeError(error), duration: 8000
       })
     } finally {
       setTesting(false)

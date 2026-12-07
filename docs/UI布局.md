@@ -178,7 +178,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 - 更新组件时先比较官方 Merge diff，CLI 检测不了 electron-vite 时用临时 Vite 项目取基准，preset 用 `--preset nova --base base`。保留本地 token、字体、`@source streamdown`、滚动、渐隐与动效，基础 radius 为 `0.625rem`。
 - 聚焦由 `globals.css` 的 `:focus-visible` 维护。附件主触发器、代码块、滑杆拇指和普通 InputGroup 只在外层画线。原生 input 和自定义外壳内的 `Input embedded` 不加入公共轮廓，后者的外壳也不画线。
 - composer、审批/询问/方案卡和聊天视口本身无聚焦轮廓，保留键盘焦点及内部按钮的焦点提示。错误边框、菜单导航高亮和减少动画规则仍生效。[界面聚焦样式](技术笔记/界面聚焦样式.md)
-- 升级原语时核对下方样式陷阱。Sonner 消费 appearance store、继承应用字体；普通宽 356px、错误 560px，action 使用同色淡底，App 挂 top-center。
+- 升级原语时核对下方样式陷阱。Sonner 消费 appearance store、继承应用字体；普通宽 356px、错误 560px（超长文案折行，不横向溢出），action 使用同色淡底，App 挂 top-center。
 - 一次性动作结果（复制、另存、系统打开、目录打开等）成功与失败统一走 sonner：短句用 `toast.success`，失败用 `showErrorToast` 带标题与详情；阅读面只保留内容自身的加载、解码、预算与降级状态，不往正文里插动作结果行（动作不改变正文排版）。
   两处有文档依据的例外：正文文件链接与产物卡片的动作失败用「文件操作失败」弹窗（[产物文件卡片](测试用例/产物文件卡片.md)），文本预览顶部保留「已定位」行列提示作为链接定位的可视证据（[正文文件链接](测试用例/正文文件链接.md)）。
 - registry 的 IconPlaceholder 换实际图标，CLI 标记沿用官方含义。安装后检查构建产物。

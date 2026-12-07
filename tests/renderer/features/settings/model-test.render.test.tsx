@@ -36,12 +36,13 @@ it('点击测试传供应商/模型双键，等待中禁止重复，成功反馈
   expect(toast.success).toHaveBeenCalledWith('模型连接成功：DeepSeek / mock', expect.objectContaining({ description: '耗时 1.25 秒' }))
 })
 
-it('失败显示接口错误，并可重新测试', async () => {
-  request.mockRejectedValueOnce(new Error('403 Forbidden')).mockResolvedValueOnce({ elapsedMs: 20 })
+it('失败显示接口错误（剥 IPC 壳），并可重新测试', async () => {
+  // 真实失败经 ipcRenderer.invoke 拒绝，带 Electron 的远程方法壳（R10）
+  request.mockRejectedValueOnce(new Error("Error invoking remote method 'engine:request': Error: 模型测试超时（60 秒）")).mockResolvedValueOnce({ elapsedMs: 20 })
   row()
   const button = screen.getByRole('button', { name: '测试模型 mock' })
   await act(async () => { fireEvent.click(button); await Promise.resolve() })
-  expect(toast.error).toHaveBeenCalledWith('模型测试失败：DeepSeek / mock', expect.objectContaining({ description: '403 Forbidden' }))
+  expect(toast.error).toHaveBeenCalledWith('模型测试失败：DeepSeek / mock', expect.objectContaining({ description: '模型测试超时（60 秒）' }))
   expect(button).toBeEnabled()
   await act(async () => { fireEvent.click(button); await Promise.resolve() })
   expect(toast.success).toHaveBeenCalledTimes(1)

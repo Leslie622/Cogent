@@ -9,6 +9,7 @@
  * - 宽度随内容（2026-11-30 用户定调，推翻 11-20「按条定宽」）：toast 不定宽，只限最小 / 最大 ——
  *   最小 160px、最大 = --width（缺省 356px，长错误详情放宽到 560px）。sonner 的
  *   styles.css 是 width:var(--width)，这里用 toast 类名压成 fit-content + max-width；
+ *   超长详情在 max-width 处折行（content 须可收缩，否则撑出圆角外横向溢出）；
  * - 字体对齐应用：sonner 硬编码系统栈（Windows 上 Segoe UI/雅黑）+ 13/12px
  *   固定，不跟项目的 Inter + HarmonyOS Sans SC 双字体栈与统一字号档 ——
  *   fontFamily inherit 吃 body 栈，toast/description 挂 text-sm!/text-xs!
@@ -72,8 +73,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
             "ml-3! bg-current/10! px-3! rounded-md! text-inherit! transition-colors! hover:bg-current/20!",
           // 随内容宽：fit-content，最小 160、最大 --width（width 由 sonner 样式表的 var 提供，这里压掉）
           toast: "text-sm! w-fit! min-w-40! max-w-(--width)",
-          // sonner 给正文 flex:1 + min-width:0，max-content 贡献趋零、fit-content 量不出文字宽；改回按内容
-          content: "flex-none! min-w-0!",
+          // sonner 给正文 flex:1（basis 0）+ min-width:0。toast 是 fit-content，正文得「按内容量宽、
+          // 但可收缩」：flex-none 量宽正确却撑出 toast 边界（超长 IPC 报错横向溢出圆角）；
+          // flex:0 1 auto 兼得 —— basis auto 参与 fit-content 量宽，shrink 1 让超长详情在 max-w 处折行。
+          content: "flex-initial! min-w-0!",
           description: "text-xs!",
         },
       }}
