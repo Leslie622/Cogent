@@ -80,6 +80,7 @@
     "@uiw/react-color-saturation": "2.10.3",
     "@uiw/react-color-swatch": "2.10.3",
     "@xmldom/xmldom": "^0.9.12",
+    "@xyflow/react": "^13.0.3",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",

@@ -111,3 +111,43 @@ describe('SessionInspector 审批审计对', () => {
     expect(insp.entries().at(-1)?.overview?.find((o) => o.label === '原因')?.value.length).toBe(120)
   })
 })
+
+describe('SessionInspector 轨迹图字段', () => {
+  it('工具条目带调用标识与参数摘要：并行同名工具可由 callId 区分，标签位不外溢', () => {
+    const insp = newInspector()
+    insp.toolStarted('read', { path: 'a.ts' }, { callId: 'call-1', summary: 'read(a.ts)' })
+    const entry = insp.entries().at(-1)!
+    expect(entry.overview).toEqual([
+      { label: '调用', value: 'read(a.ts)' },
+      { label: '调用标识', value: 'call-1' }
+    ])
+    // 老调用方（不带 info）保持原来的无概览形状，不写空键
+    insp.toolStarted('read', { path: 'b.ts' })
+    expect(insp.entries().at(-1)?.overview).toBeUndefined()
+  })
+
+  it('轮终概览带思考/正文/工具调用规模，供轨迹图节点副标题直接读', () => {
+    const insp = newInspector()
+    insp.turnCompleted({
+      model: 'm',
+      provider: 'p',
+      api: 'openai-completions',
+      stopReason: 'toolUse',
+      content: [
+        { type: 'thinking', thinking: '想了一下' },
+        { type: 'text', text: '先说一句' },
+        { type: 'toolCall' },
+        { type: 'toolCall' }
+      ],
+      usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3, cost: { total: 0 } }
+    })
+    const overview = insp.entries().at(-1)!.overview ?? []
+    expect(overview).toEqual(
+      expect.arrayContaining([
+        { label: '思考', value: '4 字符' },
+        { label: '正文', value: '4 字符' },
+        { label: '工具调用', value: '2' }
+      ])
+    )
+  })
+})

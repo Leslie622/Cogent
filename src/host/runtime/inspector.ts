@@ -45,6 +45,8 @@ export interface TurnSnapshot {
   /** 端点实际使用的原生力度档（如 openai 的 low/medium/high） */
   providerThinkingLevel?: string
   durationMs?: number
+  /** 终态内容块（pi AssistantMessage.content 原样）：轨迹图按块类型数思考/正文/工具调用 */
+  content?: ReadonlyArray<{ type: string; text?: string; thinking?: string }>
   usage: {
     input: number
     output: number
@@ -55,6 +57,25 @@ export interface TurnSnapshot {
     cost: { total: number; totalFromProvider?: boolean }
   }
   diagnostics?: unknown[]
+}
+
+/** 一轮内容块的规模（轨迹图节点副标题的数据源）：按块类型累字符数，不做截断 */
+function contentScale(message: TurnSnapshot): Array<{ label: string; value: string }> {
+  const content = message.content
+  if (content === undefined) return []
+  let thinking = 0
+  let text = 0
+  let tools = 0
+  for (const block of content) {
+    if (block.type === 'thinking') thinking += block.thinking?.length ?? 0
+    else if (block.type === 'text') text += block.text?.length ?? 0
+    else if (block.type === 'toolCall') tools += 1
+  }
+  return [
+    { label: '思考', value: `${thinking.toLocaleString()} 字符` },
+    { label: '正文', value: `${text.toLocaleString()} 字符` },
+    { label: '工具调用', value: String(tools) }
+  ]
 }
 
 /** 一轮终态的 overview 键值行（turn.completed 与子会话的同名条目共用） */
@@ -75,6 +96,7 @@ function turnOverview(message: TurnSnapshot): Array<{ label: string; value: stri
         ]
       : []),
     { label: '停止原因', value: message.rawStopReason !== undefined ? `${message.stopReason}（原生: ${message.rawStopReason}）` : message.stopReason },
+    ...contentScale(message),
     { label: '输入 tokens', value: message.usage.input.toLocaleString() },
     { label: '输出 tokens', value: message.usage.output.toLocaleString() },
     ...(message.usage.cacheRead > 0 ? [{ label: '缓存读', value: message.usage.cacheRead.toLocaleString() }] : []),
@@ -498,22 +520,33 @@ export class SessionInspector {
 
   // ———— 工具层 ————
 
-  toolStarted(toolName: string, args: unknown): void {
+  /**
+   * 工具开始。info.callId 让轨迹图把并行执行的同名工具配成对（pi 默认
+   * toolExecution: "parallel"，按名字配会串行错配）；info.summary 是模型
+   * 这次调用的参数摘要（与聊天侧同一份 toolMeta.summarize），节点标题直接可读。
+   */
+  toolStarted(toolName: string, args: unknown, info?: { callId?: string; summary?: string }): void {
+    // 键值位只在有值时才占位：老调用方（无 info）保持原来的无概览形状
+    const overview = [
+      ...(info?.summary !== undefined && info.summary !== '' ? [{ label: '调用', value: info.summary.slice(0, 160) }] : []),
+      ...(info?.callId !== undefined ? [{ label: '调用标识', value: info.callId }] : [])
+    ]
     this.record(
       'tool.started',
       `工具 · ${toolName}`,
-      undefined,
+      overview.length > 0 ? overview : undefined,
       [{ name: '调用参数', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { omitted: '页面工具参数仅记录名称，选区正文不入 inspect' } : args) }]
     )
   }
 
-  toolCompleted(toolName: string, result: unknown, isError: boolean, durationMs?: number): void {
+  toolCompleted(toolName: string, result: unknown, isError: boolean, durationMs?: number, info?: { callId?: string }): void {
     this.record(
       'tool.completed',
       `工具 ${isError ? '失败' : '完成'} · ${toolName}`,
       [
         { label: '结果', value: isError ? '错误' : '正常' },
-        ...(durationMs !== undefined ? [{ label: '耗时', value: `${durationMs} ms` }] : [])
+        ...(durationMs !== undefined ? [{ label: '耗时', value: `${durationMs} ms` }] : []),
+        ...(info?.callId !== undefined ? [{ label: '调用标识', value: info.callId }] : [])
       ],
       [{ name: '执行结果', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { isError, omitted: '页面工具内容不入 inspect' } : result) }]
     )

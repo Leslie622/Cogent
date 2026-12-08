@@ -212,13 +212,17 @@ export class SessionEventProjector {
         return
       }
       case 'tool_execution_start': {
-        session.inspector?.toolStarted(event.toolName, event.args)
+        // 观测条目带 callId 与参数摘要：轨迹图节点标题直接可读，并行同名工具能配对
+        const meta = toolMeta(event.toolName)
+        session.inspector?.toolStarted(event.toolName, event.args, {
+          callId: event.toolCallId,
+          summary: meta?.summarize(event.args)
+        })
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
         // kind 取静态元数据表与 MCP 注解的同一求值（toolKindOf，与子会话的过程直播共用）；
         // 摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
         // 事件路径上两者必然一致，表查询天然覆盖历史工具名）
-        const meta = toolMeta(event.toolName)
         const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta({ cwd: streaming.workspace.cwd, projectId: this.context.projectIdOf(session) }, event.toolName) : undefined
         if (meta === undefined) {
           // pi 只执行注册过的工具，未知名字 = 引擎注册表与循环不一致的 bug：
@@ -265,7 +269,8 @@ export class SessionEventProjector {
           event.toolName,
           event.result,
           event.isError,
-          event.durationMs
+          event.durationMs,
+          { callId: event.toolCallId }
         )
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
