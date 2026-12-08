@@ -7,5 +7,6 @@
 | 文件状态徽章 | 七种文件变化状态，文字与图形两种形态，深浅两套配色 | [规格与用法](change-badges/README.md) · [交互预览](change-badges/预览.html) |
 | 能力图标 | 四种办公能力、技能创建器、文件与浏览器入口的原创彩色 SVG，以及浏览器的两枚透明底标记 | [规格与用法](capability-icons/README.md) |
 | 子智能体脸谱 | 身份色机身加五种状态的眼睛与徽标叠加层，完成态带绿勾 | [规格与用法](agent-faces/README.md) · [交互预览](agent-faces/预览.html) |
+| 运行时控制台重构效果图 | 评审用静态效果图（时间线 / 轨迹图 / 空态 / 暂停跟随四块画板），未落地代码 | [说明](console-redesign/README.md) · [交互预览](console-redesign/预览.html) |
 
 `resources/design-assets/` 不作为整个目录加入安装包。应用由消费组件明确导入所需 SVG，交给 Vite 输出本地构建资源；素材源文件与预览继续在这里维护。文件状态徽章仅导入深浅两套文字版，能力图标导入九枚共用原色资源，子智能体脸谱导入五枚状态叠加层。

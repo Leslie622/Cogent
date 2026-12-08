@@ -87,6 +87,48 @@ html[data-backdrop] [data-sidebar-clip] {
   transition-property: --shell-workspace-w;
 }
 
+/* ── 控制台外壳上的两块圆角卡（ConsoleApp）── 会话块沿用外壳渐变（按视口定位，与外壳
+   逐点对齐）再叠一层轻雾保住面层区分；内容块垫实色阅读面。两块卡之间与四周露出外壳，
+   层次靠面色与间距，不画分栏线。 */
+.console-sessions-card,
+.console-content-card {
+  border-radius: calc(var(--radius) + 4px);
+  border: 1px solid var(--shell-main-border);
+  box-shadow: var(--shell-main-shadow);
+  overflow: hidden;
+}
+
+.console-sessions-card {
+  color: var(--sidebar-foreground);
+  background-image: linear-gradient(var(--sidebar-veil), var(--sidebar-veil)), var(--chrome-surface);
+  background-attachment: fixed;
+}
+
+.console-content-card {
+  background: var(--background);
+}
+
+/* 控制台会话行：外壳面的悬停 / 激活用柔光胶囊（与头部、图标栏同一套 chrome 变量）；
+   激活行自带底色，悬停滑动胶囊因此不停上去。 */
+.console-session-row {
+  transition: background-color var(--hover-transition-duration, 150ms) ease-out;
+}
+
+.console-session-row:hover {
+  background-color: var(--chrome-hover);
+}
+
+.console-session-row[data-active='true'] {
+  background-color: var(--chrome-active);
+  box-shadow: var(--chrome-active-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console-session-row {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(.shell-pane-sidebar, .shell-pane-width, .shell-pane-inset, .shell-pane-var) {
     transition: none;

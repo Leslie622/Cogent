@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsoleApp } from '@/features/console/ConsoleApp'
 import { ConsoleSidebar } from '@/features/console/ConsoleSidebar'
+import { ConsoleTelemetry } from '@/features/console/ConsoleTelemetry'
 import { useAppearanceStore } from '@/stores/appearance'
 import { ConsoleDetail } from '@/features/console/ConsoleDetail'
 import { ConsoleTimeline } from '@/features/console/ConsoleTimeline'
@@ -182,13 +183,52 @@ describe('控制台悬停滑动装配', () => {
     expect(sessionList).toHaveClass('relative', 'isolate')
     expect(sessionList.firstElementChild).toHaveClass('hover-slide-pill')
     expect(sessionList.querySelectorAll('[data-hover-slide]')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: '会话一' })).toHaveClass('bg-foreground/5')
-    expect(screen.getByRole('button', { name: '会话二' })).toHaveClass('hover:bg-foreground/5')
-    const timeline = container.querySelector('ul.rounded-lg.border') as HTMLElement
+    // 行底色交给 .console-session-row（外壳柔光），激活态走 data-active
+    expect(screen.getByRole('button', { name: '会话一' })).toHaveClass('console-session-row')
+    expect(screen.getByRole('button', { name: '会话一' })).toHaveAttribute('data-active', 'true')
+    expect(screen.getByRole('button', { name: '会话二' })).toHaveAttribute('data-active', 'false')
+    const timeline = container.querySelector('ul[data-console-rows]') as HTMLElement
     expect(timeline).toHaveClass('relative', 'isolate')
     expect(timeline.firstElementChild).toHaveClass('hover-slide-pill')
     expect(timeline.querySelectorAll('[data-hover-slide]')).toHaveLength(2)
     expect(container.querySelectorAll('.hover-slide-pill')).toHaveLength(2)
+  })
+
+  it('暂停跟随时累计新记录胶囊，恢复跟随清零', () => {
+    useConsoleStore.setState({ sessionId: 'one', entries: [entry(1, 'run.started')], follow: false, pending: 0 })
+    useConsoleStore.getState().applyEntry('one', entry(2))
+    expect(useConsoleStore.getState().pending).toBe(1)
+    render(<ConsoleTimeline />)
+    fireEvent.click(screen.getByRole('button', { name: /1 条新记录/ }))
+    expect(useConsoleStore.getState().follow).toBe(true)
+    expect(useConsoleStore.getState().pending).toBe(0)
+  })
+
+  it('向上翻历史自动暂停跟随', () => {
+    useConsoleStore.setState({ sessionId: 'one', entries: [entry(1, 'run.started'), entry(2)], follow: true })
+    const { container } = render(<ConsoleTimeline />)
+    const scroller = container.querySelector('.scroll-fade-y') as HTMLElement
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 400 })
+    scroller.scrollTop = 100
+    fireEvent.scroll(scroller)
+    expect(useConsoleStore.getState().follow).toBe(false)
+  })
+
+  it('遥测条给运行态与实时指标', () => {
+    useConsoleStore.setState({
+      sessionId: 'one',
+      entries: [
+        { ...entry(1, 'run.started'), ts: 1000 },
+        { ...entry(2, 'turn.started'), ts: 1500 },
+        { ...entry(3, 'api.stream'), ts: 2000, overview: [{ label: '首块延迟', value: '612 ms' }] },
+      ],
+      runningBySession: { one: true },
+    })
+    const { container } = render(<ConsoleTelemetry />)
+    expect(container.textContent).toContain('Run #1')
+    expect(container.textContent).toContain('第 1 轮')
+    expect(container.textContent).toContain('612 ms')
   })
 
   it('窗口控制三钮一组，关闭钮保留红色 hover 类；外观关闭时不渲染胶囊、容器类不变', () => {

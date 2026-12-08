@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>运行时控制台 · 重构效果图</title>
+<style>
+/* ============================================================
+   设计令牌：取自 src/renderer/src/styles/tokens.css（浅/深两套）
+   层次规则：面靠色阶区分，分组靠间距，可点控件靠浅底；
+   只在「需要形状」的地方留线（输入框、代码块、轨迹图节点、窗口外框）。
+   ============================================================ */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --placeholder: oklch(0.71 0 0);
+  --empty-hint: oklch(0.78 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --warning: oklch(0.666 0.155 70);
+  --border: oklch(0.922 0 0);
+  --chrome-accent: #0231fa;
+  --layer-api: oklch(0.623 0.214 259.815);
+  --layer-engine: oklch(0.596 0.145 163.225);
+  --layer-tool: oklch(0.769 0.188 70.08);
+  --layer-session: oklch(0.35 0 0);
+  --ok: oklch(0.596 0.145 163.225);
+  --canvas: oklch(0.955 0 0);
+  /* 外壳与内容卡（照抄 tokens.css 的 chrome / shell 配方） */
+  --radius-xl: calc(var(--radius) + 4px);
+  --chrome-surface:
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(165 243 224 / 0.22) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #c9f0e4 0%, #dff4f2 48%, #eef6fb 100%);
+  --sidebar-veil: rgb(255 255 255 / 0.2);
+  --sidebar-foreground: oklch(0.205 0 0);
+  --chrome-hover: rgb(255 255 255 / 0.36);
+  --chrome-active: rgb(255 255 255 / 0.58);
+  --chrome-active-shadow: 0 1px 2px rgb(15 23 42 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.8);
+  --shell-main-border: rgb(15 23 42 / 0.08);
+  --shell-main-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 2px 6px rgb(0 0 0 / 0.04);
+}
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --placeholder: oklch(0.55 0 0);
+  --empty-hint: oklch(0.45 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --warning: oklch(0.828 0.189 84.429);
+  --border: oklch(1 0 0 / 10%);
+  --chrome-accent: oklch(0.72 0.21 264);
+  --layer-api: oklch(0.707 0.165 254.624);
+  --layer-engine: oklch(0.765 0.177 163.223);
+  --layer-tool: oklch(0.828 0.189 84.429);
+  --layer-session: oklch(0.85 0 0);
+  --ok: oklch(0.765 0.177 163.223);
+  --canvas: oklch(0.12 0 0);
+  --chrome-surface:
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(45 140 120 / 0.16) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #163b36 0%, #172c30 48%, #161f24 100%);
+  --sidebar-veil: rgb(255 255 255 / 0.05);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --chrome-hover: rgb(255 255 255 / 0.07);
+  --chrome-active: rgb(255 255 255 / 0.12);
+  --chrome-active-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --shell-main-border: rgb(255 255 255 / 0.09);
+  --shell-main-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+
+/* 派生色阶：整份效果图只用这四档面 + 两个语义底 */
+:root, .dark {
+  --wash-1: color-mix(in oklab, var(--muted) 50%, var(--background));   /* 侧栏面 / 控件底 */
+  --wash-2: color-mix(in oklab, var(--muted) 22%, var(--background));   /* 详情面 */
+  --wash-3: color-mix(in oklab, var(--foreground) 4.5%, transparent);    /* 行悬停 */
+  --wash-4: color-mix(in oklab, var(--foreground) 7.5%, transparent);    /* 行选中 */
+  --code-bg: color-mix(in oklab, var(--muted) 60%, var(--background));
+  --line: color-mix(in oklab, var(--foreground) 9%, transparent);        /* 仅时间轴导轨 */
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 14px; }
+body {
+  font-family: Inter, 'HarmonyOS Sans SC', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  background: var(--canvas); color: var(--foreground);
+  -webkit-font-smoothing: antialiased; line-height: 1.45;
+}
+code, pre, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, 'HarmonyOS Sans SC', monospace; }
+.tnum { font-variant-numeric: tabular-nums; }
+svg { display: block; }
+
+/* ============================================================
+   页面外壳
+   ============================================================ */
+.page { max-width: 1520px; margin: 0 auto; padding: 28px 28px 72px; }
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+.page-head h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.page-head p { color: var(--muted-foreground); font-size: 13px; margin-top: 4px; }
+.page-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+.btn {
+  height: 30px; padding: 0 12px; border-radius: calc(var(--radius) - 2px); border: 0;
+  background: var(--wash-1); color: var(--foreground); font: inherit; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--wash-4); }
+.btn.primary { background: var(--primary); color: var(--primary-foreground); }
+.btn.ghost { background: transparent; color: var(--muted-foreground); }
+.btn.ghost:hover { background: var(--wash-3); color: var(--foreground); }
+.btn.xs { height: 26px; padding: 0 9px; font-size: 12.5px; border-radius: calc(var(--radius) - 4px); }
+
+.board { margin-top: 36px; }
+.board-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.board-head h2 { font-size: 15px; font-weight: 600; }
+.board-head span { font-size: 12.5px; color: var(--muted-foreground); }
+.board-note { font-size: 12.5px; color: var(--muted-foreground); margin: 0 0 14px; max-width: 1080px; }
+
+.win {
+  width: 1440px; height: 900px; background: var(--chrome-surface); border-radius: calc(var(--radius) + 4px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.08);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.win.small { width: 1180px; height: 720px; }
+.win.mini { width: 1180px; height: 440px; }
+
+/* ============================================================
+   标题栏 + 遥测条
+   ============================================================ */
+.titlebar { height: 44px; flex: none; display: flex; align-items: center; padding: 0 8px 0 18px; gap: 10px; color: var(--sidebar-foreground); }
+.tb-title { display: flex; align-items: center; gap: 8px; font-size: 13px; color: color-mix(in oklab, var(--sidebar-foreground) 62%, transparent); min-width: 0; }
+.tb-title b { color: var(--sidebar-foreground); font-weight: 600; }
+.tb-title .slash { opacity: .45; }
+.tb-title .sess { color: var(--sidebar-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.tb-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.winbtn { width: 28px; height: 28px; border-radius: calc(var(--radius) - 4px); display: grid; place-items: center; color: color-mix(in oklab, var(--sidebar-foreground) 62%, transparent); }
+.winbtn:hover { background: var(--chrome-hover); color: var(--sidebar-foreground); }
+.winbtn.close:hover { background: var(--destructive); color: #fff; }
+
+.live {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 500; white-space: nowrap;
+  background: color-mix(in oklab, var(--ok) 11%, transparent); color: var(--ok);
+}
+.live .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--ok); animation: pulse 1.6s ease-in-out infinite; }
+.live.paused { background: var(--wash-3); color: var(--muted-foreground); }
+.live.paused .dot { background: var(--muted-foreground); animation: none; }
+@keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+
+.telemetry { flex: none; height: 44px; display: flex; align-items: center; gap: 22px; padding: 0 20px; overflow: hidden; }
+.tele { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.tele b { color: var(--foreground); font-weight: 600; font-size: 13px; }
+.tele-spacer { flex: 1; }
+.picker {
+  height: 28px; padding: 0 10px; border-radius: calc(var(--radius) - 2px); background: var(--wash-1);
+  display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.picker:hover { background: var(--wash-4); }
+.picker .muted { color: var(--muted-foreground); font-size: 12px; }
+.chip-run {
+  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  background: color-mix(in oklab, var(--ok) 11%, transparent); color: var(--ok);
+}
+.chip-run .sep { opacity: .45; }
+.chip-run b { font-weight: 600; }
+
+/* ============================================================
+   主体三栏：靠面色区分，不画分栏线
+   ============================================================ */
+/* ============================================================
+   主体：外壳上并排两块圆角卡 —— 会话块（薄荷雾面）+ 内容块（白卡）
+   ============================================================ */
+.body { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }
+.col-sessions {
+  width: 248px; flex: none; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--radius-xl); border: 1px solid var(--shell-main-border); box-shadow: var(--shell-main-shadow);
+  background: linear-gradient(var(--sidebar-veil), var(--sidebar-veil)), var(--chrome-surface);
+  color: var(--sidebar-foreground);
+}
+.col-right {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--radius-xl); border: 1px solid var(--shell-main-border); box-shadow: var(--shell-main-shadow);
+  background: var(--background);
+}
+.panes { flex: 1; min-height: 0; display: flex; }
+.col-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.col-detail { width: 468px; flex: none; background: var(--wash-2); display: flex; flex-direction: column; }
+.gutter { display: none; }
+
+.sec-title { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px; font-size: 11.5px; font-weight: 600; color: color-mix(in oklab, var(--sidebar-foreground) 55%, transparent); letter-spacing: .04em; }
+.sec-title .count { font-weight: 400; opacity: .7; letter-spacing: 0; }
+.search {
+  margin: 0 12px 8px; height: 30px; border-radius: calc(var(--radius) - 2px); background: var(--chrome-hover);
+  display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 13px; color: color-mix(in oklab, var(--sidebar-foreground) 45%, transparent);
+}
+.sessions { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 10px; display: flex; flex-direction: column; gap: 1px; }
+.srow { height: 34px; border-radius: calc(var(--radius) - 2px); padding: 0 10px; display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.srow:hover { background: var(--chrome-hover); }
+.srow.active { background: var(--chrome-active); box-shadow: var(--chrome-active-shadow); }
+.srow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.srow .c { flex: none; font-size: 11.5px; color: color-mix(in oklab, var(--sidebar-foreground) 52%, transparent); }
+.sdot { width: 6px; height: 6px; border-radius: 999px; flex: none; background: color-mix(in oklab, var(--sidebar-foreground) 28%, transparent); }
+.sdot.run { background: var(--ok); animation: pulse 1.6s ease-in-out infinite; }
+.sdot.err { background: var(--destructive); }
+
+.side-foot { flex: none; padding: 10px 16px 14px; font-size: 11.5px; color: color-mix(in oklab, var(--sidebar-foreground) 45%, transparent); line-height: 1.6; }
+
+/* ============================================================
+   中栏工具条 + 时间线
+   ============================================================ */
+.toolbar { flex: none; height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 20px; }
+.tabs { display: inline-flex; padding: 3px; border-radius: calc(var(--radius) - 2px); background: var(--wash-1); flex: none; }
+.tab { height: 26px; padding: 0 11px; border-radius: calc(var(--radius) - 4px); font-size: 12.5px; color: var(--muted-foreground); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; flex: none; }
+.tab.on { background: var(--background); color: var(--foreground); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .07); }
+.filters { display: flex; align-items: center; gap: 2px; flex: none; }
+.fchip { height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); cursor: pointer; white-space: nowrap; flex: none; }
+.fchip:hover { background: var(--wash-3); color: var(--foreground); }
+.fchip .swatch { width: 6px; height: 6px; border-radius: 999px; }
+.fchip.off { opacity: .4; }
+.tb-spacer { flex: 1; min-width: 0; }
+.tb-meta { font-size: 12px; color: var(--muted-foreground); display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
+.mini-search { height: 28px; width: 176px; flex: none; border-radius: calc(var(--radius) - 2px); background: var(--wash-1); display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 12.5px; color: var(--placeholder); white-space: nowrap; overflow: hidden; }
+
+.stream { flex: 1; min-height: 0; overflow: auto; padding: 6px 20px 32px; display: flex; flex-direction: column; gap: 26px; }
+.tailnote { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+
+/* Run：无框无阴影，靠间距成组；运行中的 Run 头带一层语义底 */
+.run-head { height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: calc(var(--radius) - 2px); cursor: pointer; }
+.run-head:hover { background: var(--wash-3); }
+.live-run .run-head { background: color-mix(in oklab, var(--ok) 6%, transparent); }
+.run-head .chev { color: var(--muted-foreground); }
+.run-head .no { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+.run-head .ask { font-size: 13px; color: var(--muted-foreground); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-stats { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted-foreground); }
+.run-stats .i { display: inline-flex; align-items: center; gap: 5px; }
+.status { height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.status.run { background: color-mix(in oklab, var(--ok) 14%, transparent); color: var(--ok); }
+.status.done { color: var(--muted-foreground); }
+.status.fail { background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive); }
+.run.collapsed .rows { display: none; }
+
+/* 条目行：时间轴导轨 + 层色节点 + 标题 + 徽标 + 瀑布条（无轨道底） */
+.rows { position: relative; padding: 4px 0 0; }
+.rows::before { content: ''; position: absolute; left: 23px; top: 12px; bottom: 10px; width: 1px; background: var(--line); }
+.erow { position: relative; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: calc(var(--radius) - 4px); cursor: pointer; }
+.erow:hover { background: var(--wash-3); }
+.erow.sel { background: var(--wash-4); }
+.erow.sel::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--chrome-accent); }
+.erow .time { width: 112px; flex: none; font-size: 12px; color: var(--muted-foreground); padding-left: 26px; white-space: nowrap; }
+.erow .node { position: absolute; left: 19px; width: 9px; height: 9px; border-radius: 999px; box-shadow: 0 0 0 3px var(--background); }
+.erow .ico { flex: none; color: color-mix(in oklab, var(--muted-foreground) 80%, transparent); }
+.erow .ttl { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.erow .ttl .dim { color: var(--muted-foreground); }
+.erow .meta { display: flex; align-items: center; gap: 10px; flex: none; }
+.pill { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.pill.offset { font-size: 11.5px; color: var(--placeholder); }
+.pill.warn { color: var(--warning); }
+.pill.err { color: var(--destructive); }
+.pill.ok { color: var(--ok); }
+.pill.solid { height: 19px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; }
+.pill.solid.warn { background: color-mix(in oklab, var(--warning) 12%, transparent); }
+.pill.solid.err { background: color-mix(in oklab, var(--destructive) 10%, transparent); }
+.pill.solid.ok { background: color-mix(in oklab, var(--ok) 12%, transparent); }
+.erow .fill { flex: 1; min-width: 8px; }
+.erow .wf { width: 96px; flex: none; height: 6px; position: relative; }
+.erow .wf::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; transform: translateY(-50%); background: var(--line); }
+.erow .wf i { position: absolute; top: 0; bottom: 0; border-radius: 2px; min-width: 3px; }
+.erow.running .wf i { background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / .38) 0 4px, transparent 4px 8px); background-size: 16px 100%; animation: flow 1s linear infinite; }
+.erow.new { animation: rowIn .42s cubic-bezier(.16,.84,.44,1); }
+@keyframes rowIn { from { opacity: 0; transform: translateY(6px); background: color-mix(in oklab, var(--chrome-accent) 10%, transparent); } to { opacity: 1; transform: none; } }
+@keyframes flow { to { background-position: 16px 0; } }
+.shimmer { background: linear-gradient(90deg, var(--foreground) 0%, color-mix(in oklab, var(--foreground) 35%, transparent) 50%, var(--foreground) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2s ease-in-out infinite; }
+@keyframes shimmer { 0% { background-position: 150% 0; } 100% { background-position: -150% 0; } }
+
+.newtip {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  height: 30px; padding: 0 13px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground);
+  font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .16); cursor: pointer;
+}
+
+/* ============================================================
+   右栏详情：全无框，靠字重与间距
+   ============================================================ */
+.dt-head { flex: none; padding: 22px 24px 4px; }
+.dt-kind { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+.badge { font-size: 12px; display: inline-flex; align-items: center; gap: 7px; color: var(--muted-foreground); white-space: nowrap; }
+.badge .swatch { width: 7px; height: 7px; border-radius: 2px; }
+.dt-title { margin-top: 10px; font-size: 18px; font-weight: 650; letter-spacing: -.015em; line-height: 1.35; }
+.dt-sub { margin-top: 9px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); flex-wrap: wrap; }
+.dt-sub .dot { color: var(--placeholder); }
+.dt-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 24px 32px; display: flex; flex-direction: column; gap: 24px; }
+
+.kpis { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 26px; }
+.kpi { min-width: 0; }
+.kpi .k { font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; }
+.kpi .v { margin-top: 4px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.kpi .v small { font-size: 11.5px; font-weight: 400; color: var(--muted-foreground); margin-left: 3px; }
+
+.explain { font-size: 12.5px; color: var(--muted-foreground); line-height: 1.75; }
+
+.sec { display: flex; flex-direction: column; gap: 10px; }
+.sec-h { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); letter-spacing: .04em; }
+.sec-h .act { margin-left: auto; display: flex; gap: 4px; }
+
+.kv { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; }
+.kv .r { display: flex; gap: 14px; }
+.kv .k { width: 88px; flex: none; color: var(--muted-foreground); font-size: 12px; }
+.kv .v { flex: 1; min-width: 0; word-break: break-word; }
+
+.block { display: flex; flex-direction: column; gap: 8px; }
+.block-h { display: flex; align-items: center; gap: 10px; font-size: 12.5px; white-space: nowrap; }
+.block-h .name { font-weight: 600; display: flex; align-items: center; gap: 6px; flex: none; }
+.block-h .sp { flex: 1; min-width: 0; }
+.seg { display: inline-flex; border-radius: calc(var(--radius) - 4px); background: var(--wash-1); padding: 2px; flex: none; }
+.seg span { height: 22px; padding: 0 8px; font-size: 11.5px; border-radius: calc(var(--radius) - 6px); display: inline-flex; align-items: center; color: var(--muted-foreground); white-space: nowrap; }
+.seg span.on { background: var(--background); color: var(--foreground); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .07); }
+.code { background: var(--code-bg); border-radius: calc(var(--radius) - 2px); padding: 12px 14px; font-size: 12.5px; line-height: 1.7; max-height: 260px; overflow: auto; white-space: pre; }
+.code .k { color: oklch(0.55 0.16 262); }
+.dark .code .k { color: oklch(0.72 0.14 262); }
+.code .s { color: oklch(0.52 0.13 152); }
+.dark .code .s { color: oklch(0.76 0.14 152); }
+.code .n { color: oklch(0.58 0.16 48); }
+.dark .code .n { color: oklch(0.78 0.14 62); }
+.code .fold { color: var(--muted-foreground); background: color-mix(in oklab, var(--foreground) 7%, transparent); border-radius: 4px; padding: 0 5px; font-size: 11.5px; margin-left: 2px; }
+
+/* ============================================================
+   画板二：轨迹图（节点需要形状，保留极淡描边）
+   ============================================================ */
+.graph { flex: 1; min-height: 0; position: relative; background:
+  radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 0) 0 0 / 22px 22px; overflow: hidden; }
+.gnode { position: absolute; background: var(--background); border: 1px solid color-mix(in oklab, var(--border) 75%, transparent); border-radius: var(--radius); padding: 9px 12px 10px 14px; }
+.gnode .bar { position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; }
+.gnode .h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.gnode .h .r { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--muted-foreground); padding-left: 8px; }
+.gnode .h .shimmer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gnode .sub { margin-top: 3px; font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gnode .tags { margin-top: 7px; display: flex; gap: 10px; }
+.gnode.sel { border-color: var(--chrome-accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--chrome-accent) 14%, transparent); }
+.gnode.running { border-color: color-mix(in oklab, var(--ok) 50%, transparent); }
+.gnode.user { border-radius: 999px; padding: 7px 14px 7px 16px; }
+.edge { position: absolute; }
+.gctl { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.gctl .b { width: 30px; height: 30px; border-radius: calc(var(--radius) - 2px); background: var(--background); box-shadow: 0 1px 3px rgb(0 0 0 / .12); display: grid; place-items: center; color: var(--muted-foreground); }
+.glegend { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 14px; font-size: 11.5px; color: var(--muted-foreground); background: color-mix(in oklab, var(--background) 86%, transparent); border-radius: calc(var(--radius) - 2px); padding: 7px 11px; }
+.glegend span { display: inline-flex; align-items: center; gap: 6px; }
+.glegend i { width: 14px; height: 2px; border-radius: 2px; display: inline-block; }
+
+/* ============================================================
+   空态
+   ============================================================ */
+.empty { flex: 1; display: grid; place-items: center; }
+.empty .in { text-align: center; max-width: 320px; }
+.empty .glyph { width: 52px; height: 52px; margin: 0 auto 16px; border-radius: calc(var(--radius) + 2px); background: var(--wash-1); display: grid; place-items: center; color: var(--empty-hint); }
+.empty h4 { font-size: 14px; font-weight: 600; }
+.empty p { margin-top: 6px; font-size: 12.5px; color: var(--empty-hint); line-height: 1.7; }
+
+/* 单画板模式（?board=1|2|3|4）：供无头截图使用 */
+body.single { background: var(--background); }
+body.single .page { padding: 0; max-width: none; }
+body.single .page-head, body.single .notes, body.single .board-head, body.single .board-note { display: none; }
+body.single .board { margin: 0; }
+body.single .board:not(.only) { display: none; }
+body.single .win { border-radius: 0; box-shadow: none; }
+
+/* 说明区 */
+.notes { margin-top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.note { border-radius: calc(var(--radius) + 2px); background: var(--background); padding: 16px 18px; }
+.note h3 { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.note h3 .n { width: 18px; height: 18px; border-radius: 999px; background: var(--wash-1); font-size: 11px; display: grid; place-items: center; color: var(--muted-foreground); }
+.note ul { margin-top: 8px; padding-left: 16px; font-size: 12.5px; color: var(--muted-foreground); line-height: 1.8; }
+.note b { color: var(--foreground); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="page-head">
+    <div>
+      <h1>运行时控制台 · 重构效果图</h1>
+      <p>静态效果图，未改动任何应用代码。画板内数据为真实 inspect 条目形态的样例；主画板带实时流入演示。</p>
+    </div>
+    <div class="page-tools">
+      <button class="btn" id="toggleTheme">切换深色</button>
+      <button class="btn" id="toggleLive">暂停演示</button>
+    </div>
+  </div>
+
+  <!-- ============================ 画板一 ============================ -->
+  <section class="board" id="board1">
+    <div class="board-head">
+      <h2>画板一 · 时间线主视图（运行中）</h2>
+      <span>1440 × 900</span>
+    </div>
+    <p class="board-note">顶部新增遥测条；时间线改为「Run 头 + 时间轴导轨 + 右侧瀑布条」，每行直接看到相对偏移与耗时；详情区顶部补关键指标与说明。整份界面不靠描边分块，靠面色、间距和字重。</p>
+
+    <div class="win" id="win1">
+      <div class="titlebar">
+        <div class="tb-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M8 10l2 2-2 2"/><path d="M12 14h4"/></svg>
+          <b>运行时控制台</b>
+          <span class="slash">/</span>
+          <span class="sess">重构运行时控制台的布局与样式</span>
+        </div>
+        <div class="tb-right">
+          <span class="live" id="liveChip"><span class="dot"></span>实时</span>
+          <span class="winbtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+          <span class="winbtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span>
+          <span class="winbtn close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+        </div>
+      </div>
+
+      <div class="body">
+        <aside class="col-sessions">
+          <div class="sec-title">会话 <span class="count">12</span></div>
+          <div class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            搜索会话
+          </div>
+          <div class="sessions">
+            <div class="srow active"><span class="sdot run"></span><span class="name">重构运行时控制台的布局与样式</span><span class="c tnum" id="sessCount">427</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子智能体状态机与 UI 映射</span><span class="c tnum">1,204</span></div>
+            <div class="srow"><span class="sdot err"></span><span class="name">Acrylic 材质下侧栏透明度联动</span><span class="c tnum">318</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">设置页视觉风格调整</span><span class="c tnum">96</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">前端架构与审美审查</span><span class="c tnum">2,871</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">MCP 服务器连接排查</span><span class="c tnum">512</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">打包脚本与 CI 矩阵</span><span class="c tnum">143</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">提示词工程与缓存命中</span><span class="c tnum">676</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">凭据与模型目录</span><span class="c tnum">89</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">滚动边缘渐隐实验</span><span class="c tnum">234</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子会话座实现</span><span class="c tnum">1,508</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">上下文与用量统计</span><span class="c tnum">402</span></div>
+          </div>
+
+          <div class="side-foot">记录落盘 ~/.cogent/inspect<br />每个会话保留尾部 500 条</div>
+        </aside>
+
+        <div class="gutter"></div>
+
+        <div class="col-right">
+          <div class="telemetry">
+            <span class="chip-run"><span class="sdot run" style="background:var(--ok)"></span>Run #12<span class="sep">·</span>第 3 轮<span class="sep">·</span><b class="tnum" id="elapsed">00:06.4</b></span>
+            <span class="tele">事件 <b class="tnum" id="eps">3.2</b> /秒</span>
+            <span class="tele">首块延迟 <b class="tnum">612</b> ms</span>
+            <span class="tele">累计 <b class="tnum">18.4K</b> tok · $0.042</span>
+            <span class="tele-spacer"></span>
+            <button class="btn xs ghost">导出</button>
+            <button class="btn xs" id="followBtn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14"/><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/></svg>
+              实时跟随
+            </button>
+          </div>
+
+          <div class="panes">
+            <main class="col-main">
+          <div class="toolbar">
+            <div class="tabs">
+              <span class="tab on">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+                时间线
+              </span>
+              <span class="tab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 6.8l7 4.4M8.5 17.2l7-4.4"/></svg>
+                轨迹图
+              </span>
+            </div>
+            <div class="filters">
+              <span class="fchip"><span class="swatch" style="background:var(--layer-api)"></span>接口</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-engine)"></span>引擎</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-tool)"></span>工具</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-session)"></span>会话</span>
+            </div>
+            <div class="tb-spacer"></div>
+            <div class="mini-search">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              过滤标题 / 事件名
+            </div>
+            <div class="tb-meta"><span class="tnum" id="totalCount">23 条</span></div>
+          </div>
+
+          <div class="stream" id="stream">
+            <div class="tailnote">
+              <span>仅显示留存尾部</span>
+              <span style="color:var(--placeholder)">·</span>
+              <span>更早的记录已随环形上限淘汰，当前从第 405 条开始。</span>
+            </div>
+
+            <section class="run collapsed">
+              <div class="run-head">
+                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+                <span class="no">Run #11</span>
+                <span class="ask">“把侧栏的背景跟外壳联动一下”</span>
+                <div class="run-stats">
+                  <span class="status done">完成</span>
+                  <span class="i tnum">2 轮</span>
+                  <span class="i tnum">38.2 s</span>
+                  <span class="i tnum">24.6K tok</span>
+                  <span class="i tnum">$0.061</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="run live-run" id="liveRun">
+              <div class="run-head">
+                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                <span class="no">Run #12</span>
+                <span class="ask">“重构运行时控制台的布局与样式”</span>
+                <div class="run-stats">
+                  <span class="status run"><span class="sdot run" style="background:var(--ok)"></span>进行中</span>
+                  <span class="i tnum" id="turnCount">3 轮</span>
+                  <span class="i tnum" id="runElapsed">6.4 s</span>
+                  <span class="i tnum">18.4K tok</span>
+                  <span class="i tnum">$0.042</span>
+                </div>
+              </div>
+              <ul class="rows" id="rows"></ul>
+            </section>
+          </div>
+        </main>
+
+        <div class="gutter"></div>
+
+        <aside class="col-detail">
+          <div class="dt-head">
+            <div class="dt-kind">
+              <span class="badge"><span class="swatch" style="background:var(--layer-api)"></span>接口 · 请求</span>
+              <span class="mono" style="font-size:11.5px">api.request</span>
+            </div>
+            <div class="dt-title">POST anthropic · claude-sonnet-4-5</div>
+            <div class="dt-sub">
+              <span class="mono tnum">#416</span><span class="dot">·</span>
+              <span>Run #12</span><span class="dot">·</span>
+              <span class="tnum">09:41:02.171</span><span class="dot">·</span>
+              <span class="tnum">+0.04 s</span>
+              <span style="flex:1"></span>
+              <span class="btn xs ghost">复制标识</span>
+            </div>
+          </div>
+
+          <div class="dt-body">
+            <div class="kpis">
+              <div class="kpi"><div class="k">请求体</div><div class="v tnum">128,410<small>字符</small></div></div>
+              <div class="kpi"><div class="k">消息</div><div class="v tnum">27<small>条</small></div></div>
+              <div class="kpi"><div class="k">工具</div><div class="v tnum">18<small>个</small></div></div>
+              <div class="kpi"><div class="k">首块延迟</div><div class="v tnum">612<small>ms</small></div></div>
+            </div>
+
+            <p class="explain">pi onPayload 在 SDK 发送前提供的厂商请求对象快照，包含该调用的提示词、上下文、工具及参数。POST 是展示标签；当前未采集实际 HTTP 方法、URL、请求头与线上字节，不能当作完整网络抓包。</p>
+
+            <div class="sec">
+              <div class="sec-h">记录信息</div>
+              <div class="kv">
+                <div class="r"><div class="k">记录</div><div class="v mono tnum">#416 · Run #12</div></div>
+                <div class="r"><div class="k">类别</div><div class="v">接口 · 请求</div></div>
+                <div class="r"><div class="k">事件</div><div class="v mono">api.request</div></div>
+                <div class="r"><div class="k">时间</div><div class="v tnum">2026-12-08 09:41:02</div></div>
+                <div class="r"><div class="k">时间戳</div><div class="v mono tnum">1796708462171 ms</div></div>
+                <div class="r"><div class="k">Provider</div><div class="v">anthropic</div></div>
+                <div class="r"><div class="k">模型</div><div class="v mono">claude-sonnet-4-5</div></div>
+                <div class="r"><div class="k">长度</div><div class="v tnum">128,410 字符</div></div>
+              </div>
+            </div>
+
+            <div class="sec">
+              <div class="sec-h">数据块</div>
+              <div class="block">
+                <div class="block-h">
+                  <span class="name">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                    请求体
+                  </span>
+                  <span class="pill">JSON · 128,410 字符</span>
+                  <span class="sp"></span>
+                  <span class="seg"><span class="on">2 层</span><span>5 层</span><span>全部</span></span>
+                  <span class="btn xs ghost">搜索</span>
+                  <span class="btn xs ghost">复制</span>
+                </div>
+                <div class="code"><span class="k">"model"</span>: <span class="s">"claude-sonnet-4-5"</span>,
+<span class="k">"max_tokens"</span>: <span class="n">8192</span>,
+<span class="k">"thinking"</span>: { <span class="k">"type"</span>: <span class="s">"enabled"</span>, <span class="k">"budget_tokens"</span>: <span class="n">8192</span> },
+<span class="k">"system"</span>: [
+  { <span class="k">"type"</span>: <span class="s">"text"</span>, <span class="k">"text"</span>: <span class="s">"You are Cogent…"</span> }<span class="fold">+ 3 项</span>
+],
+<span class="k">"tools"</span>: [ <span class="fold">18 项折叠</span> ],
+<span class="k">"messages"</span>: [
+  { <span class="k">"role"</span>: <span class="s">"user"</span>, <span class="k">"content"</span>: [ <span class="fold">4 项</span> ] },
+  { <span class="k">"role"</span>: <span class="s">"assistant"</span>, <span class="k">"content"</span>: [ <span class="fold">6 项</span> ] }<span class="fold">+ 25 项</span>
+]</div>
+              </div>
+
+              <div class="block">
+                <div class="block-h">
+                  <span class="name">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(-90deg)"><path d="M6 9l6 6 6-6"/></svg>
+                    提示词快照
+                  </span>
+                  <span class="pill">text · 18,204 字符</span>
+                  <span class="sp"></span>
+                  <span class="btn xs ghost">展开</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 画板二 ============================ -->
+  <section class="board" id="board2">
+    <div class="board-head">
+      <h2>画板二 · 轨迹图视图</h2>
+      <span>同一套节点语言，读图与读时间线一致</span>
+    </div>
+    <p class="board-note">节点沿用层色竖条与文字徽标；运行中的节点描边呼吸、边流动；选中节点高亮直连上下游。节点是画布上唯一保留描边的元素。</p>
+
+    <div class="win">
+      <div class="titlebar">
+        <div class="tb-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M8 10l2 2-2 2"/><path d="M12 14h4"/></svg>
+          <b>运行时控制台</b><span class="slash">/</span><span class="sess">重构运行时控制台的布局与样式</span>
+        </div>
+        <div class="tb-right">
+          <span class="live"><span class="dot"></span>实时</span>
+          <span class="winbtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+          <span class="winbtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span>
+          <span class="winbtn close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+        </div>
+      </div>
+
+      <div class="body">
+        <aside class="col-sessions">
+          <div class="sec-title">会话 <span class="count">12</span></div>
+          <div class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            搜索会话
+          </div>
+          <div class="sessions">
+            <div class="srow active"><span class="sdot run"></span><span class="name">重构运行时控制台的布局与样式</span><span class="c tnum">427</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子智能体状态机与 UI 映射</span><span class="c tnum">1,204</span></div>
+            <div class="srow"><span class="sdot err"></span><span class="name">Acrylic 材质下侧栏透明度联动</span><span class="c tnum">318</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">设置页视觉风格调整</span><span class="c tnum">96</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">前端架构与审美审查</span><span class="c tnum">2,871</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">MCP 服务器连接排查</span><span class="c tnum">512</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">打包脚本与 CI 矩阵</span><span class="c tnum">143</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">提示词工程与缓存命中</span><span class="c tnum">676</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">凭据与模型目录</span><span class="c tnum">89</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">滚动边缘渐隐实验</span><span class="c tnum">234</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子会话座实现</span><span class="c tnum">1,508</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">上下文与用量统计</span><span class="c tnum">402</span></div>
+          </div>
+          <div class="side-foot">记录落盘 ~/.cogent/inspect<br />每个会话保留尾部 500 条</div>
+        </aside>
+
+        <div class="gutter"></div>
+
+        <div class="col-right">
+          <div class="telemetry">
+            <span class="chip-run"><span class="sdot run" style="background:var(--ok)"></span>Run #12<span class="sep">·</span>第 3 轮<span class="sep">·</span><b class="tnum">00:06.4</b></span>
+            <span class="tele">节点 <b class="tnum">9</b> · 边 <b class="tnum">11</b></span>
+            <span class="tele-spacer"></span>
+            <button class="btn xs ghost">适应画布</button>
+            <button class="btn xs">实时跟随</button>
+          </div>
+
+          <div class="panes">
+            <main class="col-main">
+              <div class="toolbar">
+            <div class="tabs">
+              <span class="tab"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>时间线</span>
+              <span class="tab on"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 6.8l7 4.4M8.5 17.2l7-4.4"/></svg>轨迹图</span>
+            </div>
+            <div class="tb-spacer"></div>
+            <div class="tb-meta"><span>Run</span>
+              <span class="picker" style="height:26px">#12 · 进行中<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+            </div>
+          </div>
+
+          <div class="graph">
+            <svg class="edge" style="inset:0;width:100%;height:100%" fill="none">
+              <path d="M380 102 V150" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M380 242 C380 282 190 282 190 320" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M380 242 V320" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M380 242 C380 282 570 282 570 320" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M190 404 C190 432 380 432 380 452" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M380 404 V452" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M570 404 C570 432 380 432 380 452" stroke="var(--line)" stroke-width="1.4"/>
+              <path d="M380 536 V560" stroke="var(--ok)" stroke-width="1.6" stroke-dasharray="4 4">
+                <animate attributeName="stroke-dashoffset" from="16" to="0" dur="0.9s" repeatCount="indefinite"/>
+              </path>
+            </svg>
+
+            <div class="gnode user" style="left:266px; top:44px; width:228px">
+              <span class="bar" style="background:var(--layer-session)"></span>
+              <div class="h">用户输入<span class="r tnum">09:41:02</span></div>
+              <div class="sub">“重构运行时控制台的布局与样式”</div>
+            </div>
+
+            <div class="gnode" style="left:250px; top:150px; width:260px">
+              <span class="bar" style="background:var(--layer-engine)"></span>
+              <div class="h">turn 1 · 推理<span class="r tnum">2.74 s</span></div>
+              <div class="sub mono">claude-sonnet-4-5 · 3.2K / 412</div>
+              <div class="tags"><span class="pill">思考 高</span><span class="pill">缓存 92%</span><span class="pill">$0.018</span></div>
+            </div>
+
+            <div class="gnode" style="left:100px; top:320px; width:180px">
+              <span class="bar" style="background:var(--layer-tool)"></span>
+              <div class="h">read_file<span class="r tnum">1.26 s</span></div>
+              <div class="sub mono">ConsoleApp.tsx</div>
+              <div class="tags"><span class="pill ok">已放行</span></div>
+            </div>
+            <div class="gnode sel" style="left:290px; top:320px; width:180px">
+              <span class="bar" style="background:var(--layer-tool)"></span>
+              <div class="h">grep<span class="r tnum">0.42 s</span></div>
+              <div class="sub mono">"ResizablePanel"</div>
+              <div class="tags"><span class="pill">12 命中</span></div>
+            </div>
+            <div class="gnode" style="left:480px; top:320px; width:180px">
+              <span class="bar" style="background:var(--layer-tool)"></span>
+              <div class="h">bash<span class="r tnum">0.90 s</span></div>
+              <div class="sub mono">npx vitest run</div>
+              <div class="tags"><span class="pill warn">等待审批</span></div>
+            </div>
+
+            <div class="gnode" style="left:250px; top:452px; width:260px">
+              <span class="bar" style="background:var(--layer-engine)"></span>
+              <div class="h">turn 2 · 观察<span class="r tnum">1.88 s</span></div>
+              <div class="sub mono">工具结果回灌 · 3 个结果</div>
+              <div class="tags"><span class="pill">4,812 字符</span><span class="pill">缓存 88%</span></div>
+            </div>
+
+            <div class="gnode running" style="left:250px; top:560px; width:260px">
+              <span class="bar" style="background:var(--layer-engine)"></span>
+              <div class="h"><span class="shimmer">turn 3 · 生成中</span><span class="r tnum" style="color:var(--ok)">00:01.2</span></div>
+              <div class="sub mono">流式输出 · 96 片</div>
+              <div class="tags"><span class="pill ok">运行中</span></div>
+            </div>
+
+            <div class="gctl">
+              <span class="b"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+              <span class="b"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+              <span class="b"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></span>
+            </div>
+            <div class="glegend">
+              <span><i style="background:var(--layer-engine)"></i>引擎</span>
+              <span><i style="background:var(--layer-tool)"></i>工具</span>
+              <span><i style="background:var(--layer-session)"></i>会话</span>
+              <span><i style="background:var(--ok)"></i>运行中流动边</span>
+            </div>
+          </div>
+        </main>
+
+        <div class="gutter"></div>
+
+        <aside class="col-detail" style="width:420px">
+          <div class="dt-head">
+            <div class="dt-kind">
+              <span class="badge"><span class="swatch" style="background:var(--layer-tool)"></span>工具 · 开始</span>
+              <span class="mono" style="font-size:11.5px">tool.started</span>
+            </div>
+            <div class="dt-title">grep · "ResizablePanel"</div>
+            <div class="dt-sub">
+              <span class="mono tnum">#431</span><span class="dot">·</span><span>Run #12</span><span class="dot">·</span>
+              <span class="tnum">09:41:08.402</span><span class="dot">·</span><span class="tnum">+6.27 s</span>
+            </div>
+          </div>
+          <div class="dt-body">
+            <div class="kpis">
+              <div class="kpi"><div class="k">耗时</div><div class="v tnum">420<small>ms</small></div></div>
+              <div class="kpi"><div class="k">命中</div><div class="v tnum">12<small>处</small></div></div>
+              <div class="kpi"><div class="k">返回</div><div class="v tnum">2,904<small>字符</small></div></div>
+              <div class="kpi"><div class="k">审批</div><div class="v" style="color:var(--ok)">自动放行</div></div>
+            </div>
+            <p class="explain">引擎开始执行模型要求的工具调用。详情是模型给出的调用参数（模型「想做什么」的结构化表达）。</p>
+            <div class="sec">
+              <div class="sec-h">数据块</div>
+              <div class="block">
+                <div class="block-h">
+                  <span class="name"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>调用参数</span>
+                  <span class="pill">JSON</span>
+                  <span class="sp"></span><span class="btn xs ghost">复制</span>
+                </div>
+                <div class="code">{
+  <span class="k">"pattern"</span>: <span class="s">"ResizablePanel"</span>,
+  <span class="k">"path"</span>: <span class="s">"src/renderer/src"</span>,
+  <span class="k">"glob"</span>: <span class="s">"**/*.tsx"</span>,
+  <span class="k">"maxResults"</span>: <span class="n">50</span>
+}</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 画板三 ============================ -->
+  <section class="board" id="board3">
+    <div class="board-head">
+      <h2>画板三 · 窄窗空态</h2>
+      <span>1180 × 720</span>
+    </div>
+    <p class="board-note">未选会话时中栏给结构化空态而不是一段裸文字；窄窗下右栏收起，观测层过滤随侧栏保留。</p>
+
+    <div class="win small">
+      <div class="titlebar">
+        <div class="tb-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M8 10l2 2-2 2"/><path d="M12 14h4"/></svg>
+          <b>运行时控制台</b>
+        </div>
+        <div class="tb-right">
+          <span class="live paused"><span class="dot"></span>已暂停</span>
+          <span class="winbtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+          <span class="winbtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span>
+          <span class="winbtn close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+        </div>
+      </div>
+
+      <div class="body">
+        <aside class="col-sessions" style="width:220px">
+          <div class="sec-title">会话 <span class="count">12</span></div>
+          <div class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            搜索会话
+          </div>
+          <div class="sessions">
+            <div class="srow"><span class="sdot run"></span><span class="name">重构运行时控制台的布局与样式</span><span class="c tnum">427</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子智能体状态机与 UI 映射</span><span class="c tnum">1,204</span></div>
+            <div class="srow"><span class="sdot err"></span><span class="name">Acrylic 材质下侧栏透明度联动</span><span class="c tnum">318</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">设置页视觉风格调整</span><span class="c tnum">96</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">前端架构与审美审查</span><span class="c tnum">2,871</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">MCP 服务器连接排查</span><span class="c tnum">512</span></div>
+          </div>
+          <div class="side-foot">记录落盘 ~/.cogent/inspect<br />每个会话保留尾部 500 条</div>
+        </aside>
+
+        <div class="col-right">
+          <div class="panes">
+            <main class="col-main">
+              <div class="toolbar">
+                <div class="tabs">
+                  <span class="tab on">时间线</span><span class="tab">轨迹图</span>
+                </div>
+                <div class="filters">
+                  <span class="fchip"><span class="swatch" style="background:var(--layer-api)"></span>接口</span>
+                  <span class="fchip"><span class="swatch" style="background:var(--layer-engine)"></span>引擎</span>
+                  <span class="fchip"><span class="swatch" style="background:var(--layer-tool)"></span>工具</span>
+                  <span class="fchip"><span class="swatch" style="background:var(--layer-session)"></span>会话</span>
+                </div>
+                <div class="tb-spacer"></div>
+                <div class="tb-meta"><span>未选择会话</span></div>
+              </div>
+          <div class="empty">
+            <div class="in">
+              <div class="glyph">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M8 10l2 2-2 2"/><path d="M12 14h4"/></svg>
+              </div>
+              <h4>还没有选中会话</h4>
+              <p>在左侧选择一个会话回看观测记录；或去主窗口发一条消息，这里会实时出现引擎的每一步。</p>
+              <div style="margin-top:16px;display:flex;gap:8px;justify-content:center">
+                <span class="btn xs">选择最近会话</span>
+                <span class="btn xs ghost">了解四层观测</span>
+              </div>
+            </div>
+          </div>
+            </main>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 画板四 ============================ -->
+  <section class="board" id="board4">
+    <div class="board-head">
+      <h2>画板四 · 暂停跟随</h2>
+      <span>向上翻历史时自动停跟随，不打断阅读</span>
+    </div>
+    <p class="board-note">实时徽标与跟随按钮同时转「已暂停」；新条目继续入库但不滚屏，底部浮出「N 条新记录」胶囊，回点即回底并恢复跟随。</p>
+
+    <div class="win mini">
+      <div class="titlebar">
+        <div class="tb-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M8 10l2 2-2 2"/><path d="M12 14h4"/></svg>
+          <b>运行时控制台</b><span class="slash">/</span><span class="sess">重构运行时控制台的布局与样式</span>
+        </div>
+        <div class="tb-right">
+          <span class="live paused"><span class="dot"></span>已暂停</span>
+          <span class="winbtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></span>
+          <span class="winbtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span>
+          <span class="winbtn close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+        </div>
+      </div>
+
+      <div class="body">
+        <aside class="col-sessions">
+          <div class="sec-title">会话 <span class="count">12</span></div>
+          <div class="search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            搜索会话
+          </div>
+          <div class="sessions">
+            <div class="srow active"><span class="sdot run"></span><span class="name">重构运行时控制台的布局与样式</span><span class="c tnum">427</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">子智能体状态机与 UI 映射</span><span class="c tnum">1,204</span></div>
+            <div class="srow"><span class="sdot err"></span><span class="name">Acrylic 材质下侧栏透明度联动</span><span class="c tnum">318</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">设置页视觉风格调整</span><span class="c tnum">96</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">前端架构与审美审查</span><span class="c tnum">2,871</span></div>
+            <div class="srow"><span class="sdot"></span><span class="name">MCP 服务器连接排查</span><span class="c tnum">512</span></div>
+          </div>
+        </aside>
+
+        <div class="gutter"></div>
+
+        <div class="col-right">
+          <div class="telemetry">
+            <span class="chip-run"><span class="sdot run" style="background:var(--ok)"></span>Run #12<span class="sep">·</span>第 3 轮<span class="sep">·</span><b class="tnum">00:48.2</b></span>
+            <span class="tele">事件 <b class="tnum">3.1</b> /秒</span>
+            <span class="tele-spacer"></span>
+            <button class="btn xs ghost">导出</button>
+            <button class="btn xs primary">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14"/><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/></svg>
+              恢复跟随
+            </button>
+          </div>
+
+          <div class="panes">
+            <main class="col-main">
+          <div class="toolbar">
+            <div class="tabs">
+              <span class="tab on">时间线</span><span class="tab">轨迹图</span>
+            </div>
+            <div class="filters">
+              <span class="fchip"><span class="swatch" style="background:var(--layer-api)"></span>接口</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-engine)"></span>引擎</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-tool)"></span>工具</span>
+              <span class="fchip"><span class="swatch" style="background:var(--layer-session)"></span>会话</span>
+            </div>
+            <div class="tb-spacer"></div>
+            <div class="tb-meta"><span>正在看 Run #10</span><span>·</span><span class="tnum">427 条</span></div>
+          </div>
+
+          <div class="stream">
+            <section class="run">
+              <div class="run-head">
+                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                <span class="no">Run #10</span>
+                <span class="ask">“把控制台的时间线按 run 分组折叠”</span>
+                <div class="run-stats">
+                  <span class="status done">完成</span>
+                  <span class="i tnum">4 轮</span><span class="i tnum">52.7 s</span><span class="i tnum">31.2K tok</span><span class="i tnum">$0.084</span>
+                </div>
+              </div>
+              <ul class="rows">
+                <li class="erow"><span class="node" style="background:var(--layer-session)"></span><span class="time tnum mono">09:38:11.204</span><span class="ico"></span><span class="ttl">run #10 · “把控制台的时间线按 run 分组折叠”</span><span class="fill"></span><span class="wf"><i style="left:0%;width:1.5%;background:var(--layer-session)"></i></span></li>
+                <li class="erow"><span class="node" style="background:var(--layer-api)"></span><span class="time tnum mono">09:38:11.240</span><span class="ico"></span><span class="ttl">POST anthropic · claude-sonnet-4-5 <span class="dim">· 96,204 字符</span></span><span class="fill"></span><span class="wf"><i style="left:1.5%;width:8%;background:var(--layer-api)"></i></span></li>
+                <li class="erow"><span class="node" style="background:var(--layer-tool)"></span><span class="time tnum mono">09:38:14.802</span><span class="ico"></span><span class="ttl">read_file <span class="dim">· ConsoleTimeline.tsx</span></span><span class="meta"><span class="pill">1.02 s</span></span><span class="fill"></span><span class="wf"><i style="left:9.5%;width:6%;background:var(--layer-tool)"></i></span></li>
+                <li class="erow"><span class="node" style="background:var(--layer-engine)"></span><span class="time tnum mono">09:38:16.118</span><span class="ico"></span><span class="ttl">turn 2 开始</span><span class="fill"></span><span class="wf"><i style="left:15.5%;width:1%;background:var(--layer-engine)"></i></span></li>
+                <li class="erow"><span class="node" style="background:var(--layer-api)"></span><span class="time tnum mono">09:38:16.130</span><span class="ico"></span><span class="ttl">POST anthropic · claude-sonnet-4-5 <span class="dim">· 99,880 字符</span></span><span class="meta"><span class="pill ok">604 ms 首块</span></span><span class="fill"></span><span class="wf"><i style="left:16.5%;width:9%;background:var(--layer-api)"></i></span></li>
+                <li class="erow"><span class="node" style="background:var(--layer-session)"></span><span class="time tnum mono">09:38:53.902</span><span class="ico"></span><span class="ttl">run 完成 · 4 轮 <span class="dim">· 52.7 s · 31.2K tok</span></span><span class="meta"><span class="pill ok">完成</span></span><span class="fill"></span><span class="wf"><i style="left:98%;width:1.5%;background:var(--layer-session)"></i></span></li>
+              </ul>
+            </section>
+          </div>
+
+          <div class="newtip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg>
+            14 条新记录
+          </div>
+            </main>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ 设计说明 ============================ -->
+  <section class="notes">
+    <div class="note">
+      <h3><span class="n">1</span>信息：从「流水」到「可读账本」</h3>
+      <ul>
+        <li>顶部<b>遥测条</b>：运行态、已运行时长、事件/秒、首块延迟、累计 tokens 与成本 —— 现状这些全都没有。</li>
+        <li>时间线每行补<b>相对偏移</b>与<b>右侧瀑布条</b>，一眼看出节奏与耗时，不必切到轨迹图。</li>
+        <li>Run 头直接给<b>状态 / 轮数 / 耗时 / tokens / 成本</b>，折叠的旧 Run 也保留总账。</li>
+        <li>详情顶部<b>关键指标</b>（请求体、消息、工具、首块延迟）取代埋在表格里的数字。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3><span class="n">2</span>实时性：让「正在发生」可见</h3>
+      <ul>
+        <li>标题栏常驻<b>实时 / 已暂停</b>状态胶囊，耗时按 100ms 刷新。</li>
+        <li>新条目<b>自下而上滑入</b>并带一次强调底色；运行中的行标题扫光、瀑布条流动。</li>
+        <li>向上翻历史自动停跟随，底部浮<b>「N 条新记录」</b>胶囊，回点即回底。</li>
+        <li>轨迹图：运行节点描边呼吸、边流动、右上角现算已用时（沿用现有 ticker 思路）。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3><span class="n">3</span>样式：项目语言，不堆边框</h3>
+      <ul>
+        <li>面靠<b>色阶</b>（侧栏 / 中栏 / 详情三档），分组靠<b>间距</b>，主次靠<b>字重与灰度</b>；全界面没有一条装饰描边。</li>
+        <li>只保留必要的形状线：输入框与分段控件用浅底、代码块用浅底圆角、轨迹图节点保留极淡描边。</li>
+        <li>徽标默认是<b>纯文字</b>，只有状态（等待裁决 / 放行 / 失败）才给一层语义底色。</li>
+        <li>令牌全部取自 <b>tokens.css</b>（圆角 0.625rem、Inter + 鸿蒙 + JetBrains Mono、层色沿用 kinds.ts），浅深两套都能看。</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------- 演示数据：真实 inspect 条目形态 ---------- */
+const LAYER = { api: 'var(--layer-api)', engine: 'var(--layer-engine)', tool: 'var(--layer-tool)', session: 'var(--layer-session)' };
+const base = [
+  { t: '09:41:02.130', off: 0.00, dur: 0.02, layer: 'session', kind: 'run.started', ttl: 'run #12 · “重构运行时控制台的布局与样式”', pills: [['请求力度 高', '']] },
+  { t: '09:41:02.142', off: 0.01, dur: 0.02, layer: 'engine', kind: 'system.prompt', ttl: '系统提示词', dim: '18,204 字符', pills: [] },
+  { t: '09:41:02.151', off: 0.02, dur: 0.02, layer: 'session', kind: 'run.configured', ttl: '运行配置已应用', dim: '实际力度 high', pills: [] },
+  { t: '09:41:02.163', off: 0.03, dur: 0.04, layer: 'engine', kind: 'turn.started', ttl: 'turn 1 开始', pills: [] },
+  { t: '09:41:02.171', off: 0.04, dur: 0.61, layer: 'api', kind: 'api.request', ttl: 'POST anthropic · claude-sonnet-4-5', dim: '128,410 字符 · 18 工具', pills: [], sel: true },
+  { t: '09:41:02.783', off: 0.65, dur: 0.06, layer: 'api', kind: 'api.response', ttl: '200 OK', dim: 'req_01J9…', pills: [['612 ms 首块', 'ok']] },
+  { t: '09:41:04.920', off: 2.79, dur: 0.01, layer: 'api', kind: 'api.stream', ttl: 'SSE 流', dim: '214 片', pills: [['tool_use', '']] },
+  { t: '09:41:04.931', off: 2.80, dur: 1.26, layer: 'tool', kind: 'tool.started', ttl: 'read_file', dim: 'src/renderer/src/features/console/ConsoleApp.tsx', pills: [] },
+  { t: '09:41:04.940', off: 2.81, dur: 1.18, layer: 'tool', kind: 'approval.asked', ttl: '审批 · 询问', dim: '读取工作区文件', pills: [['等待裁决', 'warn solid']] },
+  { t: '09:41:06.120', off: 3.99, dur: 0.05, layer: 'tool', kind: 'approval.decided', ttl: '审批 · 裁决：允许', dim: '档位规则自动放行', pills: [['放行', 'ok solid']] },
+  { t: '09:41:06.190', off: 4.06, dur: 0.01, layer: 'tool', kind: 'tool.completed', ttl: 'read_file 完成', dim: '4,812 字符', pills: [['1.26 s', '']] },
+  { t: '09:41:06.201', off: 4.07, dur: 0.01, layer: 'engine', kind: 'turn.completed', ttl: 'turn 1 · tool_use', dim: '3,204 in / 412 out', pills: [['缓存 92%', '']] },
+  { t: '09:41:06.210', off: 4.08, dur: 0.02, layer: 'engine', kind: 'turn.started', ttl: 'turn 2 开始', pills: [] },
+  { t: '09:41:06.220', off: 4.09, dur: 0.67, layer: 'api', kind: 'api.request', ttl: 'POST anthropic · claude-sonnet-4-5', dim: '131,902 字符', pills: [] },
+  { t: '09:41:06.890', off: 4.76, dur: 0.05, layer: 'api', kind: 'api.response', ttl: '200 OK', pills: [['588 ms 首块', 'ok']] },
+  { t: '09:41:08.400', off: 6.27, dur: 0.01, layer: 'api', kind: 'api.stream', ttl: 'SSE 流', dim: '96 片', pills: [['tool_use', '']] },
+  { t: '09:41:08.402', off: 6.27, dur: 0.42, layer: 'tool', kind: 'tool.started', ttl: 'grep', dim: '"ResizablePanel" · **/*.tsx', pills: [] },
+  { t: '09:41:08.822', off: 6.69, dur: 0.01, layer: 'tool', kind: 'tool.completed', ttl: 'grep 完成', dim: '12 处命中', pills: [['0.42 s', '']] },
+  { t: '09:41:08.830', off: 6.70, dur: 0.01, layer: 'engine', kind: 'turn.completed', ttl: 'turn 2 · tool_use', dim: '3,610 in / 388 out', pills: [] },
+  { t: '09:41:08.840', off: 6.71, dur: 0.02, layer: 'engine', kind: 'turn.started', ttl: 'turn 3 开始', pills: [] },
+  { t: '09:41:08.850', off: 6.72, dur: 0.55, layer: 'api', kind: 'api.request', ttl: 'POST anthropic · claude-sonnet-4-5', dim: '134,118 字符', pills: [] },
+  { t: '09:41:09.400', off: 7.27, dur: 0.05, layer: 'api', kind: 'api.response', ttl: '200 OK', pills: [['541 ms 首块', 'ok']] },
+  { t: '09:41:10.120', off: 7.99, dur: 0.01, layer: 'api', kind: 'api.stream', ttl: 'SSE 流', dim: '96 片', pills: [['生成中', 'ok']], running: true }
+];
+/* 演示队列：实时追加 */
+const queue = [
+  { off: 8.2, dur: 0.9, layer: 'tool', kind: 'tool.started', ttl: 'read_file', dim: 'ConsoleTimeline.tsx', pills: [] },
+  { off: 8.4, dur: 0.6, layer: 'tool', kind: 'tool.progress', ttl: 'read_file · 进度', dim: '读取 2,048 / 4,812 字符', pills: [['进度', '']] },
+  { off: 9.1, dur: 0.01, layer: 'tool', kind: 'tool.completed', ttl: 'read_file 完成', dim: '4,812 字符', pills: [['0.90 s', '']] },
+  { off: 9.2, dur: 0.01, layer: 'engine', kind: 'turn.completed', ttl: 'turn 3 · end_turn', dim: '4,120 in / 1,204 out', pills: [['缓存 90%', '']] },
+  { off: 9.3, dur: 0.01, layer: 'session', kind: 'run.completed', ttl: 'run 完成 · 3 轮', dim: '10.9 s · 21.7K tok', pills: [['完成', 'ok solid']] },
+  { off: 9.4, dur: 0.02, layer: 'engine', kind: 'turn.started', ttl: 'turn 4 开始', pills: [] },
+  { off: 9.5, dur: 0.5, layer: 'api', kind: 'api.request', ttl: 'POST anthropic · claude-sonnet-4-5', dim: '136,004 字符', pills: [] },
+  { off: 10.0, dur: 0.05, layer: 'api', kind: 'api.response', ttl: '200 OK', pills: [['560 ms 首块', 'ok']] },
+  { off: 10.4, dur: 0.01, layer: 'api', kind: 'api.stream', ttl: 'SSE 流', dim: '128 片', pills: [['生成中', 'ok']], running: true }
+];
+
+const rows = document.getElementById('rows');
+const stream = document.getElementById('stream');
+/* 按事件类型区分的行内图标（Tabler 线性风格，14px / 1.7 描边） */
+const ICON = {
+  'run.started': '<path d="M7 5l12 7-12 7z"/>',
+  'run.completed': '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  'run.failed': '<path d="M6 6l12 12M18 6L6 18"/>',
+  'run.configured': '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  'system.prompt': '<path d="M6 4h12v16H6z"/><path d="M9 9h6M9 13h4"/>',
+  'turn.started': '<path d="M7 5l12 7-12 7z"/>',
+  'turn.completed': '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
+  'api.request': '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
+  'api.response': '<path d="M5 9h14M5 15h14"/><path d="M9 5l-4 4 4 4M15 19l4-4-4-4"/>',
+  'api.stream': '<path d="M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/>',
+  'tool.started': '<path d="M5 7l5 5-5 5"/><path d="M12 17h7"/>',
+  'tool.completed': '<path d="M6 4h12v16H6z"/><path d="M9 12l2 2 4-4"/>',
+  'tool.progress': '<path d="M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/>',
+  'approval.asked': '<path d="M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/><path d="M12 9v4"/><path d="M12 16h.01"/>',
+  'approval.decided': '<path d="M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/><path d="M9 12l2 2 4-4"/>'
+};
+const ICON_DEFAULT = '<path d="M5 12h14M12 5v14"/>';
+const icon = (kind) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[kind] ?? ICON_DEFAULT}</svg>`;
+
+let entries = base.slice();
+let total = 6.4;      // run 内时间轴总长（秒），随实时推进增长
+let elapsed = 6.4;
+let count = 427;
+let paused = false;
+let qi = 0;
+
+function clock(off) {
+  const start = 9 * 3600 + 41 * 60 + 2.130;
+  const t = start + off;
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s.toFixed(3).padStart(6, '0')}`;
+}
+
+function render() {
+  rows.innerHTML = entries.map((e) => {
+    const left = Math.min(100, (e.off / total) * 100);
+    const width = Math.max(1.2, (e.dur / total) * 100);
+    const pills = (e.pills || []).map(([txt, cls]) => `<span class="pill ${cls}">${txt}</span>`).join('');
+    return `<li class="erow${e.sel ? ' sel' : ''}${e.running ? ' running' : ''}${e.fresh ? ' new' : ''}">
+      <span class="node" style="background:${LAYER[e.layer]}"></span>
+      <span class="time tnum mono">${e.t ?? clock(e.off)}</span>
+      <span class="ico">${icon(e.kind)}</span>
+      <span class="ttl">${e.ttl}${e.dim ? ` <span class="dim">· ${e.dim}</span>` : ''}</span>
+      <span class="meta"><span class="pill offset mono tnum">+${e.off.toFixed(2)}</span>${pills}</span>
+      <span class="fill"></span>
+      <span class="wf"><i style="left:${left}%;width:${width}%;background:${LAYER[e.layer]}"></i></span>
+    </li>`;
+  }).join('');
+  entries.forEach((e) => { e.fresh = false; });
+}
+
+function fmtElapsed(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec - m * 60;
+  return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`;
+}
+
+function push() {
+  if (paused) return;
+  const next = queue[qi % queue.length];
+  qi += 1;
+  entries.forEach((e) => { e.running = false; });
+  const item = { ...next, off: elapsed + (next.off - 8.2) * 0.6, fresh: true };
+  entries.push(item);
+  if (entries.length > 26) entries.shift();
+  count += 1;
+  total = Math.max(total, item.off + item.dur);
+  document.getElementById('totalCount').textContent = `${entries.length} 条`;
+  document.getElementById('sessCount').textContent = count.toLocaleString();
+  document.getElementById('eps').textContent = (2.4 + Math.random() * 2.2).toFixed(1);
+  render();
+  if (follow) stream.scrollTop = stream.scrollHeight;
+}
+
+let follow = true;
+document.getElementById('followBtn').addEventListener('click', (ev) => {
+  follow = !follow;
+  ev.currentTarget.lastChild.textContent = follow ? '实时跟随' : '已暂停';
+  if (follow) stream.scrollTop = stream.scrollHeight;
+});
+
+document.getElementById('toggleLive').addEventListener('click', (ev) => {
+  paused = !paused;
+  ev.currentTarget.textContent = paused ? '继续演示' : '暂停演示';
+  const chip = document.getElementById('liveChip');
+  chip.classList.toggle('paused', paused);
+  chip.lastChild.textContent = paused ? '已暂停' : '实时';
+});
+
+document.getElementById('toggleTheme').addEventListener('click', (ev) => {
+  const dark = document.documentElement.classList.toggle('dark');
+  ev.currentTarget.textContent = dark ? '切换浅色' : '切换深色';
+});
+
+render();
+/* 画板四是手写静态行：按标题关键词补图标，并按首行时间算出相对偏移 */
+const toSec = (s) => {
+  const [h, m, rest] = s.split(':');
+  return Number(h) * 3600 + Number(m) * 60 + Number(rest);
+};
+const rows4 = [...document.querySelectorAll('#board4 .erow')];
+const base4 = rows4.length > 0 ? toSec(rows4[0].querySelector('.time').textContent) : 0;
+rows4.forEach((li) => {
+  const t = li.querySelector('.ttl')?.textContent ?? '';
+  const kind = t.startsWith('run #') ? 'run.started'
+    : t.startsWith('run 完成') ? 'run.completed'
+    : t.includes('POST') ? 'api.request'
+    : t.includes('read_file') ? 'tool.started'
+    : t.includes('turn') ? 'turn.started'
+    : null;
+  const slot = li.querySelector('.ico');
+  if (kind !== null && slot !== null) slot.innerHTML = icon(kind);
+  const offset = document.createElement('span');
+  offset.className = 'pill offset mono tnum';
+  offset.textContent = `+${(toSec(li.querySelector('.time').textContent) - base4).toFixed(2)}`;
+  const meta = li.querySelector('.meta');
+  if (meta !== null) meta.prepend(offset);
+  else {
+    const wrap = document.createElement('span');
+    wrap.className = 'meta';
+    wrap.append(offset);
+    li.querySelector('.ttl').after(wrap);
+  }
+});
+const query = new URLSearchParams(location.search);
+const board = query.get('board');
+if (query.has('dark')) document.documentElement.classList.add('dark');
+if (board !== null) {
+  document.body.classList.add('single');
+  document.getElementById(`board${board}`)?.classList.add('only');
+}
+setInterval(() => {
+  if (paused) return;
+  elapsed += 0.1;
+  total = Math.max(total, elapsed);
+  document.getElementById('elapsed').textContent = fmtElapsed(elapsed);
+  document.getElementById('runElapsed').textContent = `${elapsed.toFixed(1)} s`;
+}, 100);
+setInterval(push, 1500);
+</script>
+</body>
+</html>

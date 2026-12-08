@@ -23,8 +23,12 @@ interface ConsoleState {
   /** 选中条目详情拉取失败的原因（环形丢弃/引擎重启丢内存），选中切换即重置 */
   detailError: string | null
   layers: Record<ConsoleLayer, boolean>
+  /** 时间线过滤词（标题与事件名，实时作用于已加载条目） */
+  query: string
   /** 实时跟随滚动（时间线新条目自动滚到底；翻阅历史时可关） */
   follow: boolean
+  /** 暂停跟随后新到的条目数（「N 条新记录」胶囊；恢复跟随即清零） */
+  pending: number
   /** sessionId → 是否正在 run（run.started 置位、completed/failed 复位；侧栏呼吸点） */
   runningBySession: Partial<Record<string, boolean>>
   /** load 是否在途（去重用：主窗口新会话首跑的事件风暴会并发触发几十次 load） */
@@ -39,6 +43,7 @@ interface ConsoleState {
   applyEntry: (sessionId: string, entry: InspectEntrySummary) => void
   selectEntry: (seq: number) => Promise<void>
   toggleLayer: (layer: ConsoleLayer) => void
+  setQuery: (query: string) => void
   setFollow: (follow: boolean) => void
 }
 
@@ -52,7 +57,9 @@ export const useConsoleStore = create<ConsoleState>((set, get) => ({
   selectedSeq: null,
   detailError: null,
   layers: { api: true, engine: true, tool: true, session: true },
+  query: '',
   follow: true,
+  pending: 0,
   runningBySession: {},
   loading: false,
   loadError: null,
@@ -83,7 +90,7 @@ export const useConsoleStore = create<ConsoleState>((set, get) => ({
     entriesRequest = request
     set((state) => ({
       entriesError: null,
-      ...(state.sessionId !== sessionId && { sessionId, entries: [], details: {}, selectedSeq: null, detailError: null })
+      ...(state.sessionId !== sessionId && { sessionId, entries: [], details: {}, selectedSeq: null, detailError: null, pending: 0 })
     }))
     try {
       const { entries } = await window.cogent.engineRequest('inspect.entries', { sessionId })
@@ -118,7 +125,7 @@ export const useConsoleStore = create<ConsoleState>((set, get) => ({
     }
     // 去重守卫：inspect.entries 初载与实时事件在边界处可能重叠（seq 单调可判）
     if (state.entries.length > 0 && entry.seq <= state.entries[state.entries.length - 1].seq) return
-    set({ entries: [...state.entries, entry], runningBySession })
+    set({ entries: [...state.entries, entry], runningBySession, pending: state.follow ? state.pending : state.pending + 1 })
   },
 
   selectEntry: async (seq) => {
@@ -148,7 +155,10 @@ export const useConsoleStore = create<ConsoleState>((set, get) => ({
   toggleLayer: (layer) =>
     set((state) => ({ layers: { ...state.layers, [layer]: !state.layers[layer] } })),
 
-  setFollow: (follow) => set({ follow })
+  setQuery: (query) => set({ query }),
+
+  // 恢复跟随时新记录胶囊清零；暂停期间累计的条目已在列表里，滚到底即可
+  setFollow: (follow) => set((state) => ({ follow, pending: follow ? 0 : state.pending }))
 }))
 
 /**

@@ -46,8 +46,10 @@ export default function InspectCodeViewer({ content, format, label, raw, wrap, r
             'Fold line': '折叠此行', 'Unfold line': '展开此行',
           }),
           // 控制台按内容长到上限；文件预览仍用共享主题的填满容器语义。
+          // 上限留出块上方标识与指标的高度：块内搜索定位时 CodeMirror 会连带卷走祖先滚动容器，
+          // 块底一旦落在详情页可视区之外，搜索栏与外层详情就一起被卷走。
           Prec.high(EditorView.theme({
-            '&': { height: 'auto', maxHeight: 'min(60cqh, 40rem)' },
+            '&': { height: 'auto', maxHeight: 'min(50cqh, 40rem)' },
             '.cm-scroller': { minHeight: '0', overflow: 'auto', overscrollBehavior: 'contain' },
             '.cm-gutterElement': { paddingLeft: '8px' },
             '.cm-panels': { backgroundColor: 'transparent' },
@@ -80,7 +82,7 @@ export default function InspectCodeViewer({ content, format, label, raw, wrap, r
     <Button variant="disclosure" size="console" disabled={raw} onClick={() => openSearchPanel(editor.current!)}>搜索</Button>
   </>
   const body = raw
-    ? <pre className={`code-typography max-h-[min(60cqh,40rem)] overflow-auto overscroll-contain p-3 font-mono ${wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}>{content}</pre>
+    ? <pre className={`code-typography max-h-[min(50cqh,40rem)] overflow-auto overscroll-contain p-3 font-mono ${wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}>{content}</pre>
     : <div ref={container} className="code-typography" />
   return render(controls, body)
 }
