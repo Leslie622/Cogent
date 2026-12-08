@@ -58,7 +58,7 @@ describe('会话状态浮窗', () => {
     // 行标题是任务概要（类型名跟在旁边），模型面的名字不上界面；运行中优先：审查改动在制定计划之前
     const titles = within(panel).getAllByText(/^(审查改动|制定计划)$/).map((node) => node.textContent)
     expect(titles).toEqual(['审查改动', '制定计划'])
-    expect(within(panel).getAllByText('general', { selector: 'span.truncate + span' })).toHaveLength(2)
+    expect(within(panel).getAllByText('General', { selector: 'span.truncate + span' })).toHaveLength(2)
     expect(within(panel).queryByText(/^(reviewer|planner)$/)).toBeNull()
     expect(within(panel).getByText('第 3 轮 · 正在执行 grep')).toBeTruthy()
     expect(within(panel).getByText('已完成 · 用时 8 秒')).toBeTruthy()

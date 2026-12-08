@@ -136,17 +136,20 @@ export type ChildEvent =
   | { type: 'settled'; aborted: boolean; error?: string }
 
 /** 中止的发起方，决定激活的结束原因（completed 与 error 不经中止，不在这里） */
-export type ChildStopRequest = Extract<SubagentStopReason, 'max_turns' | 'inactivity' | 'cancelled' | 'host_restart'>
+export type ChildStopRequest = Extract<SubagentStopReason, 'max_turns' | 'inactivity' | 'timeout' | 'cancelled' | 'host_restart'>
 
 /** cancelled 中止的操作方（zcode SubagentStopOptions.initiator）：用户界面操作或智能体调用 interrupt_agent */
 export type StopInitiator = 'user' | 'model'
 
 export interface ActivationLimits {
-  maxTurns: number
-  /** 前台运行才启用无活动看门狗：父回合被它阻塞，必须兜底；后台长任务没有固定墙钟上限，停滞只提醒不停止 */
+  /** 轮数上限；缺省或 <= 0 表示不限轮数 */
+  maxTurns?: number
+  /** 前台运行才启用无活动看门狗：父回合被它阻塞，必须兜底；后台长任务靠运行时长上限兜底、停滞只提醒不停止 */
   foreground: boolean
   /** 看门狗时长（毫秒）；缺省取 activation.ts 的 FOREGROUND_INACTIVITY_MS，测试注入用 */
   inactivityMs?: number
+  /** 单次激活最长运行时长（毫秒，不含等待审批/提问）；缺省取 activation.ts 的 DEFAULT_MAX_DURATION_MS，<= 0 表示不限时 */
+  maxDurationMs?: number
 }
 
 /** 宿主侧的委派工具形状：child-bridge 把它包成 pi 工具，subagents/ 不碰 pi */

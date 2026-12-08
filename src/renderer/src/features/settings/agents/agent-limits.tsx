@@ -11,10 +11,9 @@ import { SettingsRow } from '../SettingsParts'
 
 const LIMITS: Array<{ key: keyof AgentLimits; title: string; desc: string }> = [
   { key: 'maxDepth', title: '委派深度', desc: '0 关闭委派；1 表示子智能体不能继续委派。' },
-  { key: 'maxActivePerSession', title: '单会话活跃上限', desc: '同时运行和排队的总数，超出后拒绝新委派。' },
-  { key: 'maxRunningPerSession', title: '单会话并行数', desc: '其余子智能体排队，空出位置后依次开始。' },
-  { key: 'maxRunningGlobal', title: '全局并行数', desc: '所有会话共用的同时执行上限。' },
-  { key: 'maxTurns', title: '默认轮数上限', desc: '单次激活的模型轮数；定义可以单独设置。' }
+  { key: 'maxRunningPerSession', title: '单会话并行数', desc: '同时运行的子智能体上限，其余自动排队依次开始。' },
+  { key: 'maxTurns', title: '默认轮数上限', desc: '单次激活的模型轮数，0 为不限；定义可以单独设置。' },
+  { key: 'maxDurationMinutes', title: '运行时长上限（分钟）', desc: '单次激活最长运行时间（不含等待确认），0 为不限。' }
 ]
 
 export function AgentLimitsPanel({ config, busy, onLimit, onBackground }: {

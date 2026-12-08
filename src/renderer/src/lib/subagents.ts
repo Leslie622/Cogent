@@ -11,9 +11,15 @@ export function isSkillForkType(type: string): boolean {
   return type.startsWith(SKILL_TYPE_PREFIX)
 }
 
-/** 类型名的呈现：技能 fork 显示成「技能 <技能名>」，其余原样 */
+/** 定义名首字母大写（只在呈现层用：名字本身是 id —— `subagent_type` 的路由键、定义
+ *  文件名与启停键，大写不能回写存储，否则选型与查表都对不上） */
+export function agentNameLabel(name: string): string {
+  return name === '' ? name : name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** 类型名的呈现：技能 fork 显示成「技能 <技能名>」，其余首字母大写 */
 export function subagentTypeLabel(type: string): string {
-  return isSkillForkType(type) ? `技能 ${type.slice(SKILL_TYPE_PREFIX.length)}` : type
+  return isSkillForkType(type) ? `技能 ${type.slice(SKILL_TYPE_PREFIX.length)}` : agentNameLabel(type)
 }
 
 /** 内置类型的缺省身份色：探索青、通用蓝（按名字查，查不到的是 undefined） */
@@ -144,7 +150,7 @@ export function subagentStatusHint(status: SubagentStatus): string | undefined {
   switch (status) {
     case 'interrupted': return '被停下，任务没有做完'
     case 'max_turns': return '跑满了轮数上限被停下，任务没有做完；上限在「设置 · 子智能体 · 运行设置」里调整'
-    case 'failed': return '出错或长时间没有活动，任务没有做完'
+    case 'failed': return '出错、超时或长时间没有活动，任务没有做完'
     case 'lost': return '宿主上次没有正常退出，它不会自己继续'
     default: return undefined
   }
@@ -180,7 +186,8 @@ export function subagentStatusText(
   }
   const reason =
     subagent.status === 'completed' ? '已完成'
-      : subagent.status === 'failed' ? `失败${subagent.stopReason === 'inactivity' ? '（长时间无活动）' : ''}`
+      : subagent.status === 'failed'
+        ? `失败${subagent.stopReason === 'inactivity' ? '（长时间无活动）' : subagent.stopReason === 'timeout' ? '（已超时）' : ''}`
         : subagent.status === 'interrupted' ? '已中止'
           : subagent.status === 'max_turns' ? '达轮数上限'
             : '已失联'

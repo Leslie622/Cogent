@@ -65,6 +65,11 @@ export interface SubagentServiceContext {
   readonly ports: SubagentServicePorts
   /** 时钟（测试注入）；缺省 Date.now */
   readonly now?: () => number
+  /** 内部并发保护上限覆盖（测试注入）：缺省按 maxRunningPerSession 自动派生 */
+  readonly limits?: {
+    readonly maxActivePerSession?: number
+    readonly maxRunningGlobal?: number
+  }
 }
 
 /** 激活的阶段：排队等执行闸门 → 装配中 → 运行中 */
@@ -76,8 +81,10 @@ type ChildDelivery = 'started' | 'steered' | 'queued'
 interface ActiveActivation {
   readonly seq: number
   readonly ledger: Activation
-  /** 本次激活的轮数上限（定义覆盖过的） */
-  readonly maxTurns: number
+  /** 本次激活的轮数上限（定义覆盖或全局配置；undefined = 不限轮数） */
+  readonly maxTurns: number | undefined
+  /** 本次激活的运行时长上限（分钟；0 = 不限时） */
+  readonly maxDurationMinutes: number
   readonly background: boolean
   /** 启动方在模型面的名字（根会话 = main）：结算通知与用量回给它 */
   readonly launcher: string
@@ -407,9 +414,10 @@ export class SubagentService implements DelegationToolContext {
     if (admission !== undefined) return failure(admission)
     const type = resolveAgentType(args.subagent_type, caller.definitions)
     if (!type.ok) return failure(type.error)
-    // 准入上限按活子会话（排队 + 在跑）计，超限直接拒绝、不排队
-    if (dir.records.filter((record) => record.activation !== undefined).length >= config.limits.maxActivePerSession) {
-      return failure(activeLimitMessage(config.limits.maxActivePerSession))
+    // 准入上限按活子会话（排队 + 在跑）计，自动随并行数放大、超限拒绝不排队
+    const activeCap = this.activeLimit(config.limits.maxRunningPerSession)
+    if (dir.records.filter((record) => record.activation !== undefined).length >= activeCap) {
+      return failure(activeLimitMessage(activeCap))
     }
     const name = allocateAgentName(args.name, new Set(dir.records.map((record) => record.stored.name)), dir.index.seq + 1)
     if (!name.ok) return failure(name.error)
@@ -497,7 +505,7 @@ export class SubagentService implements DelegationToolContext {
     if (dir === undefined) return { kind: 'rejected', reason: '父会话已不存在' }
     const admission = this.assertAdmission(dir)
     if (admission !== undefined) return { kind: 'rejected', reason: admission }
-    const limit = this.context.registry.getConfig().limits.maxActivePerSession
+    const limit = this.activeLimit(this.context.registry.getConfig().limits.maxRunningPerSession)
     if (dir.records.filter((record) => record.activation !== undefined).length >= limit) return { kind: 'rejected', reason: activeLimitMessage(limit) }
     const stored: StoredSubagent = {
       id: randomUUID(),
@@ -633,8 +641,9 @@ export class SubagentService implements DelegationToolContext {
     // 运行数与活子会话数按全部记录算：技能 fork 同样占着两道上限
     const running = records.filter((record) => liveStatus(record) === 'running').length
     const active = records.filter((record) => record.activation !== undefined).length
+    const activeCap = this.activeLimit(config.limits.maxRunningPerSession)
     return {
-      text: formatAgentList({ running, runningLimit: config.limits.maxRunningPerSession, active, activeLimit: config.limits.maxActivePerSession, rows }),
+      text: formatAgentList({ running, runningLimit: config.limits.maxRunningPerSession, active, activeLimit: activeCap, rows }),
       details: { running, limit: config.limits.maxRunningPerSession, agents: rows }
     }
   }
@@ -670,12 +679,14 @@ export class SubagentService implements DelegationToolContext {
    */
   private activate(dir: ParentDirectory, record: ChildRecord, input: ActivationInput): ActiveActivation {
     const stored = record.stored
-    const maxTurns = Math.min(
+    const limits = this.context.registry.getConfig().limits
+    const configuredTurns =
       input.definition?.maxTurns
         ?? input.definitions.find((agent) => agent.name === stored.type)?.maxTurns
-        ?? this.context.registry.getConfig().limits.maxTurns,
-      AGENT_MAX_TURNS_CAP
-    )
+        ?? limits.maxTurns
+    const maxTurns = configuredTurns > 0 ? Math.min(configuredTurns, AGENT_MAX_TURNS_CAP) : undefined
+    const maxDurationMinutes = limits.maxDurationMinutes
+    const maxDurationMs = maxDurationMinutes > 0 ? maxDurationMinutes * 60_000 : 0
     const seq = dir.index.seq + 1
     dir.index.seq = seq
     stored.activations++
@@ -690,8 +701,9 @@ export class SubagentService implements DelegationToolContext {
     const outcome = deferred<ActivationOutcome>()
     const activation: ActiveActivation = {
       seq,
-      ledger: new Activation({ maxTurns, foreground: !input.background }, () => this.halt(record, activation)),
+      ledger: new Activation({ maxTurns, foreground: !input.background, maxDurationMs }, () => this.halt(record, activation)),
       maxTurns,
+      maxDurationMinutes,
       background: input.background,
       launcher: input.launcher,
       prompt: [...inbox, input.prompt].join('\n\n'),
@@ -734,10 +746,11 @@ export class SubagentService implements DelegationToolContext {
     return activation
   }
 
-  /** 执行闸门：每会话与全局各有上限（同一父会话的子会话同时打模型请求是限速错误的主要来源），先到先起 */
+  /** 执行闸门：每会话并行上限可配，全局上限随它自动放宽；先到先起 */
   private pump(dir: ParentDirectory): void {
     const limits = this.context.registry.getConfig().limits
-    while (!this.shuttingDown && !dir.closed && dir.waiting.length > 0 && dir.running.size < limits.maxRunningPerSession && this.globalRunning < limits.maxRunningGlobal) {
+    const globalCap = this.globalLimit(limits.maxRunningPerSession)
+    while (!this.shuttingDown && !dir.closed && dir.waiting.length > 0 && dir.running.size < limits.maxRunningPerSession && this.globalRunning < globalCap) {
       // 排队期间已被停下或不再是当前激活的条目直接跳过；绑定这次激活进微任务，防立即续聊时错启动或双计 globalRunning
       const entry = dir.waiting.shift()
       if (entry === undefined) break
@@ -754,7 +767,7 @@ export class SubagentService implements DelegationToolContext {
   private pumpAll(priorityDir: ParentDirectory): void {
     this.pump(priorityDir)
     if (this.shuttingDown) return
-    const maxGlobal = this.context.registry.getConfig().limits.maxRunningGlobal
+    const maxGlobal = this.globalLimit(this.context.registry.getConfig().limits.maxRunningPerSession)
     for (const other of this.directories.values()) {
       if (this.globalRunning >= maxGlobal) break
       if (other !== priorityDir && !other.closed && other.waiting.length > 0) this.pump(other)
@@ -842,7 +855,11 @@ export class SubagentService implements DelegationToolContext {
       // 续聊回放自己的转录，不重新分叉
       fork: stored.fork && stored.activations === 1,
       changeTurn: activation.changeTurn,
-      limits: { maxTurns: activation.maxTurns, foreground: !activation.background }
+      limits: {
+        ...(activation.maxTurns !== undefined && { maxTurns: activation.maxTurns }),
+        foreground: !activation.background,
+        maxDurationMs: activation.maxDurationMinutes > 0 ? activation.maxDurationMinutes * 60_000 : 0
+      }
     }
   }
 
@@ -1210,10 +1227,11 @@ export class SubagentService implements DelegationToolContext {
     }
     if (outcome.stopReason === 'completed') return { method: 'run.completed', params: { runId, ...snapshot } }
     const note =
-      outcome.stopReason === 'max_turns' ? `已达轮数上限（${activation.maxTurns} 轮），运行被中止`
-        : outcome.stopReason === 'inactivity' ? '长时间没有活动，运行被中止'
-          : outcome.stopReason === 'host_restart' ? '宿主退出，运行被中断'
-            : '已停止'
+      outcome.stopReason === 'max_turns' ? `已达轮数上限（${activation.maxTurns ?? 0} 轮），运行被中止`
+        : outcome.stopReason === 'timeout' ? `已达运行时长上限（${activation.maxDurationMinutes} 分钟），运行被中止`
+          : outcome.stopReason === 'inactivity' ? '长时间没有活动，运行被中止'
+            : outcome.stopReason === 'host_restart' ? '宿主退出，运行被中断'
+              : '已停止'
     return { method: 'run.failed', params: { runId, reason: 'aborted', message: note, ...snapshot } }
   }
 
@@ -1262,6 +1280,14 @@ export class SubagentService implements DelegationToolContext {
   }
 
   /** 准入：退出中、父会话已删或已归档时拒绝新的启动与投递（在跑的照旧收尾） */
+  private activeLimit(maxRunningPerSession: number): number {
+    return this.context.limits?.maxActivePerSession ?? Math.max(maxRunningPerSession * 4, 32)
+  }
+
+  private globalLimit(maxRunningPerSession: number): number {
+    return this.context.limits?.maxRunningGlobal ?? Math.max(maxRunningPerSession * 2, 16)
+  }
+
   private assertAdmission(dir: ParentDirectory): string | undefined {
     if (this.shuttingDown || dir.closed) return '宿主正在退出，子智能体不再受理新的工作'
     if (this.context.ports.parentState(dir.parentSessionId) === 'archived') return '父会话已归档，子智能体暂停受理；恢复父会话后再试'

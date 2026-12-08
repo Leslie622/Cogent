@@ -66,6 +66,19 @@ describe('AgentRegistry · 配置文件', () => {
     expect(new AgentRegistry(root).getConfig()).toEqual(registry.getConfig())
   })
 
+  it('兼容旧版 v1 agents.json（缺少 maxDurationMinutes 且含旧上限字段）：平滑补齐默认时长上限，不触发损坏诊断', () => {
+    const root = newRoot()
+    writeFileSync(configPath(root), JSON.stringify({
+      version: 1,
+      disabled: ['explore'],
+      defaultBackground: true,
+      limits: { maxDepth: 2, maxActivePerSession: 8, maxRunningPerSession: 4, maxRunningGlobal: 16, maxTurns: 30 }
+    }))
+    const registry = new AgentRegistry(root)
+    expect(registry.list().errors).toEqual([])
+    expect(registry.getConfig().limits).toEqual({ maxDepth: 2, maxRunningPerSession: 4, maxTurns: 30, maxDurationMinutes: 30 })
+  })
+
   it.each<[string, string, RegExp]>([
     ['不是 JSON', '{', /不是合法 JSON（.+），已按默认值运行$/],
     ['版本来自未来', JSON.stringify({ version: 2, disabled: [], defaultBackground: true, limits: DEFAULT_AGENT_LIMITS }), new RegExp(SHAPE_ERROR)],
@@ -74,6 +87,7 @@ describe('AgentRegistry · 配置文件', () => {
     ['上限越界', JSON.stringify({ version: 1, disabled: [], defaultBackground: true, limits: { ...DEFAULT_AGENT_LIMITS, maxDepth: 9 } }), new RegExp(SHAPE_ERROR)],
     ['缺一项上限', JSON.stringify({ version: 1, disabled: [], defaultBackground: true, limits: { maxDepth: 1 } }), new RegExp(SHAPE_ERROR)],
     ['上限不是整数', JSON.stringify({ version: 1, disabled: [], defaultBackground: true, limits: { ...DEFAULT_AGENT_LIMITS, maxTurns: 1.5 } }), new RegExp(SHAPE_ERROR)],
+    ['时长上限越界', JSON.stringify({ version: 1, disabled: [], defaultBackground: true, limits: { ...DEFAULT_AGENT_LIMITS, maxDurationMinutes: 999 } }), new RegExp(SHAPE_ERROR)],
     ['disabled 混入数字', JSON.stringify({ version: 1, disabled: [1], defaultBackground: true, limits: DEFAULT_AGENT_LIMITS }), new RegExp(SHAPE_ERROR)],
     ['defaultBackground 不是布尔', JSON.stringify({ version: 1, disabled: [], defaultBackground: 'yes', limits: DEFAULT_AGENT_LIMITS }), new RegExp(SHAPE_ERROR)]
   ])('坏文件（%s）：带诊断按默认值运行，读取不改原件', (_label, text, pattern) => {

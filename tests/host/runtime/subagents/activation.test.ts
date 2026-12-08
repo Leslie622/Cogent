@@ -7,6 +7,7 @@ import type { MessageUsage } from '../../../../src/protocol'
 import {
   Activation,
   type ActivationOutcome,
+  DEFAULT_MAX_DURATION_MS,
   FOREGROUND_INACTIVITY_MS,
   toSubagentUsage
 } from '../../../../src/host/runtime/subagents/activation'
@@ -23,9 +24,9 @@ const toolEnd = (callId: string, name: string, isError: boolean): ChildEvent => 
   type: 'toolEnd', callId, name, isError, summary: '', diff: undefined, fileRefs: [], mcpResult: undefined, subagent: undefined
 })
 
-function fixture(limits: { maxTurns?: number; foreground?: boolean; inactivityMs?: number } = {}) {
+function fixture(limits: { maxTurns?: number; foreground?: boolean; inactivityMs?: number; maxDurationMs?: number } = {}) {
   const abort = vi.fn()
-  const activation = new Activation({ maxTurns: 30, foreground: true, ...limits }, abort)
+  const activation = new Activation({ foreground: true, ...limits }, abort)
   const feed = (...events: ChildEvent[]): void => { for (const event of events) activation.handle(event) }
   return { activation, abort, feed }
 }
@@ -86,6 +87,18 @@ describe('Activation · 结束原因', () => {
     )
     expect(natural.abort).not.toHaveBeenCalled()
     expect(natural.activation.finish()).toMatchObject({ stopReason: 'completed', turns: 2 })
+  })
+
+  it('默认不限轮数（maxTurns 缺省或 0）：跑过 35 轮仍不中止', () => {
+    for (const maxTurns of [undefined, 0]) {
+      const { activation, abort, feed } = fixture({ maxTurns, maxDurationMs: 0 })
+      for (let i = 0; i < 35; i++) {
+        feed({ type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'toolUse', usage: undefined })
+      }
+      expect(abort).not.toHaveBeenCalled()
+      feed({ type: 'turnEnd', text: '全部做完', toolCalls: 0, stopReason: 'stop', usage: undefined }, { type: 'settled', aborted: false })
+      expect(activation.finish()).toMatchObject({ stopReason: 'completed', turns: 36, text: '全部做完' })
+    }
   })
 
   it('中止先到先得：之后的原因不覆盖，abort 只调一次', () => {
@@ -216,11 +229,38 @@ describe('Activation · 看门狗', () => {
     expect(abort).toHaveBeenCalledExactlyOnceWith('inactivity')
   })
 
-  it('后台子会话不设看门狗：长任务没有墙钟上限，停滞只提醒不停止', () => {
-    const { abort, activation } = fixture({ foreground: false, inactivityMs: 1_000 })
+  it('后台子会话不设无活动看门狗，但受运行时长上限兜底（缺省 30 分钟）；maxDurationMs=0 时不限时长', () => {
+    expect(DEFAULT_MAX_DURATION_MS).toBe(1_800_000)
+    const unlimited = fixture({ foreground: false, inactivityMs: 1_000, maxDurationMs: 0 })
     vi.advanceTimersByTime(24 * 60 * 60 * 1_000)
+    expect(unlimited.abort).not.toHaveBeenCalled()
+    expect(unlimited.activation.running).toBe(true)
+
+    const capped = fixture({ foreground: false, maxDurationMs: 5_000 })
+    capped.feed({ type: 'turnStart' })
+    vi.advanceTimersByTime(2_000)
+    capped.feed({ type: 'toolProgress', callId: 'c1', text: 'running' })
+    vi.advanceTimersByTime(2_999)
+    expect(capped.abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(capped.abort).toHaveBeenCalledExactlyOnceWith('timeout')
+    capped.feed({ type: 'settled', aborted: true })
+    expect(capped.activation.finish().stopReason).toBe('timeout')
+  })
+
+  it('运行时长上限在审批/提问挂起期间停表，裁决结束后按剩余预算继续计时', () => {
+    const { activation, abort, feed } = fixture({ foreground: true, inactivityMs: 60_000, maxDurationMs: 5_000 })
+    vi.advanceTimersByTime(2_000)
+    feed({ type: 'interactionStart', kind: 'approval' })
+    vi.advanceTimersByTime(30_000)
     expect(abort).not.toHaveBeenCalled()
-    expect(activation.running).toBe(true)
+    feed({ type: 'interactionEnd' })
+    vi.advanceTimersByTime(2_999)
+    expect(abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(abort).toHaveBeenCalledExactlyOnceWith('timeout')
+    feed({ type: 'settled', aborted: true })
+    expect(activation.finish().stopReason).toBe('timeout')
   })
 
   it('落定后看门狗失效：不再回调中止', () => {

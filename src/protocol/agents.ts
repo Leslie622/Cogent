@@ -83,23 +83,20 @@ export interface AgentDefinitionSummary {
 export interface AgentLimits {
   /** 委派深度上限：0 = 禁止委派，1 = 子会话不能再派子会话 */
   maxDepth: number
-  /** 单个父会话允许的活子会话数（queued + running）；超限拒绝、不排队 */
-  maxActivePerSession: number
-  /** 单个父会话同时执行的激活数；其余置 queued，先到先起 */
+  /** 单个父会话同时执行的激活数；其余置 queued，先到先起。Host 内部按它派生队列上限与全局并发上限，避免多套静态数字互相卡死 */
   maxRunningPerSession: number
-  /** Host 全局同时执行的激活数 */
-  maxRunningGlobal: number
-  /** maxTurns 缺省值；定义可覆盖，封顶 AGENT_MAX_TURNS_CAP */
+  /** maxTurns 缺省值（0 = 不限）；定义可单独覆盖，封顶 AGENT_MAX_TURNS_CAP */
   maxTurns: number
+  /** 单次激活最长运行时长（分钟，不含等待审批/提问；0 = 不限） */
+  maxDurationMinutes: number
 }
 
 /** 运行上限的取值范围。Host 在写入口与磁盘读取两处校验，设置页据此渲染控件——范围只在协议里写一次 */
 export const AGENT_LIMIT_BOUNDS: Readonly<Record<keyof AgentLimits, { readonly min: number; readonly max: number }>> = {
   maxDepth: { min: 0, max: 3 },
-  maxActivePerSession: { min: 1, max: 32 },
   maxRunningPerSession: { min: 1, max: 16 },
-  maxRunningGlobal: { min: 1, max: 64 },
-  maxTurns: { min: 1, max: AGENT_MAX_TURNS_CAP }
+  maxTurns: { min: 0, max: AGENT_MAX_TURNS_CAP },
+  maxDurationMinutes: { min: 0, max: 480 }
 }
 
 /** 只读定义的用户级模型覆盖；inherit 显式继承父会话，缺省字段沿用定义文件。 */
@@ -182,7 +179,7 @@ export interface SubagentActivity {
 }
 
 /** 最近一次激活的结束原因 */
-export type SubagentStopReason = 'completed' | 'error' | 'max_turns' | 'cancelled' | 'inactivity' | 'host_restart'
+export type SubagentStopReason = 'completed' | 'error' | 'max_turns' | 'cancelled' | 'inactivity' | 'timeout' | 'host_restart'
 
 /** 父会话视角的子会话快照行 */
 export interface SubagentState {
@@ -378,7 +375,7 @@ export type SubagentStreamEvent =
   | { method: 'tool.progress'; params: Omit<ProtocolEvents['tool.progress'], 'sessionId'> }
   | { method: 'tool.completed'; params: Omit<ProtocolEvents['tool.completed'], 'sessionId'> }
   | { method: 'run.completed'; params: { runId: string; messages?: ChatMessage[] } }
-  /** reason 与主会话的 run.failed 同义：error 带失败说明；aborted 是被停下（用户停止、轮数上限、无活动看门狗） */
+  /** reason 与主会话的 run.failed 同义：error 带失败说明；aborted 是被停下（用户停止、轮数上限、运行时长上限、无活动看门狗） */
   | { method: 'run.failed'; params: { runId: string; reason: 'aborted' | 'error'; message: string; messages?: ChatMessage[] } }
 
 export interface AgentEvents {

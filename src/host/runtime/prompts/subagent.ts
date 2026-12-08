@@ -283,6 +283,8 @@ export function settlementHeadline(
       return `${subject} 达到轮数上限被停下，没有做完。`
     case 'inactivity':
       return `${subject} 长时间没有活动，被停下，没有做完。`
+    case 'timeout':
+      return `${subject} 已达运行时长上限被停下，没有做完。`
     case 'cancelled':
       if (initiator === 'user') return `${subject} 已被用户主动停止，没有做完。`
       if (initiator === 'model') return `${subject} 已被智能体中止，没有做完。`

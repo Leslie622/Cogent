@@ -39,7 +39,7 @@ it('运行中：行尾是子会话的状态（第几轮、当前工具），不�
     status: 'running', depth: 1, fork: false, background: true, activations: 1, createdAt: 1, startedAt: 1
   }, { turn: 0, tool: { name: 'grep' } })
   const view = render(<SubagentRow record={RECORD} sessionId={SESSION} />)
-  expect(screen.getByText('general')).toBeTruthy()
+  expect(screen.getByText('General')).toBeTruthy()
   expect(screen.getByText('审查改动')).toBeTruthy()
   expect(screen.getByText('第 1 轮 · 正在执行 grep')).toBeTruthy()
   // 运行中的脸：左右看的眼睛；机身取定义声明的身份色

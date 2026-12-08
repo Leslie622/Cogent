@@ -125,14 +125,18 @@ it('agents.config.get / agents.config.set：只认三个字段，上限逐项按
   rejected({ defaultBackground: 1 }, /defaultBackground 必须是 boolean/)
   rejected({ limits: [] }, /limits 必须是对象/)
   rejected({ limits: { maxDepth: 4 } }, /limits\.maxDepth 必须是 0–3 的整数/)
-  rejected({ limits: { maxTurns: 0 } }, /limits\.maxTurns 必须是 1–100 的整数/)
+  rejected({ limits: { maxTurns: -1 } }, /limits\.maxTurns 必须是 0–100 的整数/)
+  rejected({ limits: { maxDurationMinutes: 481 } }, /limits\.maxDurationMinutes 必须是 0–480 的整数/)
+  rejected({ limits: { maxRunningPerSession: 0 } }, /limits\.maxRunningPerSession 必须是 1–16 的整数/)
   rejected({ limits: { speed: 1 } }, /limits\.speed 不是已知上限/)
   // 越界整体拒绝：同一补丁里合法的那一项也不生效
   expect(agentRegistry.getConfig()).toEqual(DEFAULT_CONFIG)
-  expect(call('agents.config.set', { limits: { maxDepth: 3 }, defaultBackground: false })).toEqual({
-    ...DEFAULT_CONFIG, defaultBackground: false, limits: { ...DEFAULT_AGENT_LIMITS, maxDepth: 3 }
+  expect(call('agents.config.set', { limits: { maxDepth: 3, maxTurns: 0, maxDurationMinutes: 45 }, defaultBackground: false })).toEqual({
+    ...DEFAULT_CONFIG, defaultBackground: false, limits: { ...DEFAULT_AGENT_LIMITS, maxDepth: 3, maxTurns: 0, maxDurationMinutes: 45 }
   })
-  expect(call('agents.config.set', { disabled: ['explore'] })).toEqual({ ...DEFAULT_CONFIG, defaultBackground: false, limits: { ...DEFAULT_AGENT_LIMITS, maxDepth: 3 }, disabled: ['explore'] })
+  expect(call('agents.config.set', { disabled: ['explore'] })).toEqual({
+    ...DEFAULT_CONFIG, defaultBackground: false, limits: { ...DEFAULT_AGENT_LIMITS, maxDepth: 3, maxTurns: 0, maxDurationMinutes: 45 }, disabled: ['explore']
+  })
 })
 
 it('agents.revealTarget：返回用户定义目录的真实路径', () => {

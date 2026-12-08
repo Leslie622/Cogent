@@ -79,8 +79,8 @@ describe('resolveReport · 一次激活的模型可见报告', () => {
     expect(report.usage).toEqual({ calls: 1, input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150, totalCost: 0.001, totalCostFromProvider: true })
   })
 
-  it('没做完（失败/中止/超轮数）：先声明是部分输出，状态如实投影', () => {
-    for (const [stopReason, status] of [['error', 'failed'], ['cancelled', 'interrupted'], ['max_turns', 'max_turns'], ['inactivity', 'failed']] as const) {
+  it('没做完（失败/中止/超轮数/超时）：先声明是部分输出，状态如实投影', () => {
+    for (const [stopReason, status] of [['error', 'failed'], ['cancelled', 'interrupted'], ['max_turns', 'max_turns'], ['inactivity', 'failed'], ['timeout', 'failed']] as const) {
       const report = resolveReport(outcome({ stopReason }), SOURCE)
       expect(report.text.startsWith('以下是被停下之前从子智能体取回的部分输出')).toBe(true)
       expect(report.details.status).toBe(status)
@@ -150,6 +150,9 @@ describe('settlementBody · 结算通知正文', () => {
 
     const neutral = settlementBody(outcome({ stopReason: 'cancelled', text: '' }), SOURCE)
     expect(neutral.startsWith('后台子智能体 reviewer 被中止，没有做完。')).toBe(true)
+
+    const timeoutBody = settlementBody(outcome({ stopReason: 'timeout', text: '' }), SOURCE)
+    expect(timeoutBody.startsWith('后台子智能体 reviewer 已达运行时长上限被停下，没有做完。')).toBe(true)
   })
 })
 
