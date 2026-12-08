@@ -147,20 +147,29 @@ it('分段控件用 Tabs，筛选只列已配置的供应商与模型，且不�
 
   const provider = screen.getByRole('combobox', { name: '供应商' })
   expect(provider).toHaveTextContent('全部供应商')
+  // 「全部」是范围不是厂商：触发器与选项都不挂图标，只有具体供应商带品牌标。
+  expect(provider.querySelector('[data-slot="select-value"] svg')).toBeNull()
   await user.click(provider)
   await waitFor(() => expect(provider).toHaveAttribute('aria-expanded', 'true'))
   const providers = within(await screen.findByRole('listbox'))
   expect(providers.getByRole('option', { name: '全部供应商' })).toBeVisible()
+  expect(providers.getByRole('option', { name: '全部供应商' }).querySelector('svg:not(.lucide-check)')).toBeNull()
+  expect(providers.getByRole('option', { name: 'Anthropic' }).querySelector('svg:not(.lucide-check)')).not.toBeNull()
   expect(providers.getByRole('option', { name: 'Anthropic' })).toBeVisible()
   expect(providers.queryByRole('option', { name: 'OpenAI' })).not.toBeInTheDocument()
   await user.keyboard('{Escape}')
 
   const modelSelect = screen.getByRole('combobox', { name: '模型' })
   expect(modelSelect).toHaveTextContent('全部模型')
+  expect(modelSelect.querySelector('[data-slot="select-value"] svg')).toBeNull()
   await user.click(modelSelect)
   await waitFor(() => expect(modelSelect).toHaveAttribute('aria-expanded', 'true'))
   const models = within(await screen.findByRole('listbox'))
-  expect(models.getAllByRole('option').map((option) => option.textContent)).toEqual(['全部模型', 'Claude Sonnet'])
+  expect(models.getAllByRole('option')).toHaveLength(2)
+  expect(models.getByRole('option', { name: 'Claude Sonnet' })).toBeVisible()
+  // 模型选项带所属供应商品牌标；「全部模型」不带。
+  expect(models.getByRole('option', { name: '全部模型' }).querySelector('svg:not(.lucide-check)')).toBeNull()
+  expect(models.getByRole('option', { name: 'Claude Sonnet' }).querySelector('svg:not(.lucide-check)')).not.toBeNull()
 })
 
 it('会话页切换仍走 Tabs，热力图有月份/星期刻度并可悬停查看当天明细', async () => {

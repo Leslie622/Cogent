@@ -7,7 +7,7 @@
  * 不落盘，也不替调用方回落：当前模型不在可用集里时照原样显示。
  */
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { IconBuilding, IconCheck, IconChevronDown, IconCube, IconSettingsAi } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconCloud, IconCube, IconSettingsAi } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
@@ -150,10 +150,10 @@ function ModelPickerPanel({ active, fallback, actions, onManage, onProviderPick,
         </>
       )}
       {/* 厂商段：标签 + 钻入厂商子列表（配了 key 的厂商 + 管理模型），与下方
-          模型段同构（标签立方体 → 此处楼房 = 提供商组织单元） */}
+          模型段同构（标签立方体 → 此处云 = 外部模型服务提供方） */}
       <DropdownMenuGroup>
         <DropdownMenuLabel className="flex items-center gap-1.5">
-          <IconBuilding className="size-3.5" />
+          <IconCloud className="size-3.5" />
           提供商
         </DropdownMenuLabel>
         <DropdownMenuSub>

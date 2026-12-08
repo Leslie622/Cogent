@@ -18,7 +18,7 @@ import { ContextDialog } from '@/components/context/ContextDialog'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { providerDisplayName, usableModels, useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
-import { Boxes, CalendarDays, RotateCw } from 'lucide-react'
+import { CalendarDays, RotateCw } from 'lucide-react'
 import { HeatLegend, placeSideHover, SideHoverPortal, type SideHoverState } from './HeatTooltip'
 import { UsageSessionsView } from './UsageSessionsView'
 import {
@@ -157,11 +157,14 @@ export function UsageSection() {
   )
   const modelOptions = useMemo(() => {
     const seen = new Set<string>()
-    return [{ value: 'all', label: '全部模型' }, ...models.flatMap((entry) => {
-      if (seen.has(entry.id)) return []
-      seen.add(entry.id)
-      return [{ value: entry.id, label: entry.name }]
-    })]
+    return [
+      { value: 'all', label: '全部模型', provider: '' },
+      ...models.flatMap((entry) => {
+        if (seen.has(entry.id)) return []
+        seen.add(entry.id)
+        return [{ value: entry.id, label: entry.name, provider: entry.provider }]
+      })
+    ]
   }, [models])
   const projectOptions = useMemo(
     () => [{ value: 'all', label: '全部项目' }, ...projects.map((entry) => ({ value: entry.id, label: entry.name }))],
@@ -169,6 +172,7 @@ export function UsageSection() {
   )
 
   const trend = useMemo(() => buildTrend(summary, metric, split, mode), [summary, metric, split, mode])
+  const selectedModel = model === '' ? undefined : modelOptions.find((entry) => entry.value === model)
 
   return (
     <div className="@container/settings mx-auto w-full max-w-6xl px-10 py-8">
@@ -237,9 +241,8 @@ export function UsageSection() {
         }}>
           <SelectTrigger className="w-36" aria-label="供应商">
             <SelectValue>
-              {provider === '' ? (
-                <><Boxes className="size-4 text-muted-foreground" />全部供应商</>
-              ) : (
+              {/* 触发器只在选中具体供应商时带品牌标；「全部供应商」是范围而非厂商，不挂图标 */}
+              {provider === '' ? '全部供应商' : (
                 <>
                   <ProviderLogo providerId={provider} name={providerDisplayName(provider, customProviders)} size={16} />
                   {providerDisplayName(provider, customProviders)}
@@ -250,20 +253,34 @@ export function UsageSection() {
           <SelectContent align="start"><SelectGroup>
             {providerOptions.map((option) => (
               <SelectItem key={option.value} value={option.value}>
-                {option.value === 'all'
-                  ? <Boxes className="size-4 text-muted-foreground" />
-                  : <ProviderLogo providerId={option.value} name={option.label} size={16} />}
+                {option.value !== 'all' && <ProviderLogo providerId={option.value} name={option.label} size={16} />}
                 {option.label}
               </SelectItem>
             ))}
           </SelectGroup></SelectContent>
         </Select>
         <Select value={model === '' ? 'all' : model} items={modelOptions} onValueChange={(value) => setModel(value == null || value === 'all' ? '' : value)}>
-          <SelectTrigger className="w-40" aria-label="模型">
-            <SelectValue>{model === '' ? '全部模型' : (modelOptions.find((entry) => entry.value === model)?.label ?? model)}</SelectValue>
+          {/* 模型名可能比触发器宽：宽度跟内容走，封顶后再截断，避免筛选栏被拉长 */}
+          <SelectTrigger className="w-auto min-w-40 max-w-64" aria-label="模型">
+            <SelectValue>
+              {model === '' ? '全部模型' : (
+                <>
+                  {selectedModel !== undefined && (
+                    <ProviderLogo providerId={selectedModel.provider} name={selectedModel.label} size={16} />
+                  )}
+                  {selectedModel?.label ?? model}
+                </>
+              )}
+            </SelectValue>
           </SelectTrigger>
-          <SelectContent align="start"><SelectGroup>
-            {modelOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+          {/* 模型名比触发器宽：覆写原语的锚宽跟随，按最长模型名撑开，过长封顶后再截断 */}
+          <SelectContent align="start" className="w-auto min-w-52 max-w-[calc(100vw-2rem)]"><SelectGroup>
+            {modelOptions.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.value !== 'all' && <ProviderLogo providerId={option.provider} name={option.label} size={16} />}
+                {option.label}
+              </SelectItem>
+            ))}
           </SelectGroup></SelectContent>
         </Select>
         <Select value={projectId === '' ? 'all' : projectId} items={projectOptions} onValueChange={(value) => setProjectId(value == null || value === 'all' ? '' : value)}>
