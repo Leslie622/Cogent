@@ -170,7 +170,7 @@ describe('交互座集成（customTools 注入 + todo_write 全链）', () => {
       JSON.stringify(toolEnd.params)
     )
 
-    // 2. 北向事件：全量清单快照（TodoStrip 数据源）
+    // 2. 北向事件：全量清单快照（会话状态浮窗的数据源）
     const todosEvent = await engine.waitEvent('todos.updated', (p) => p.sessionId === sessionId, 30_000)
     const updated = todosEvent.params.todos as TodoItem[]
     check(
@@ -201,7 +201,7 @@ describe('交互座集成（customTools 注入 + todo_write 全链）', () => {
       systemText.slice(0, 300)
     )
 
-    // 5. session.messages 带 todos 种子（StoredSession 持久化 → TodoStrip 打开会话）
+    // 5. session.messages 带 todos 种子（StoredSession 持久化 → 会话状态浮窗打开会话）
     const messages = await engine.send<SessionMessagesResult>('session.messages', { sessionId })
     check(
       '5. session.messages 带 todos 种子',

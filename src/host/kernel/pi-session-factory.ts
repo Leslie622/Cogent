@@ -18,8 +18,13 @@
  * - 压缩：pi 内置（settings 默认 reserve 16384 / keep 20000，含溢出恢复与
  *   provider 自动重试，全部发生在 prompt() Promise 生命周期内）；Cogent 侧
  *   只做小窗自适应（见 factory 尾部的 settings 链式包裹）。
+ * - 子会话分支（子会话座，docs/模块/子会话座.md）：opts.child 给定时，转录目录、
+ *   设置、上下文文件与工具面都取调用方备好的父会话快照（见 PiChildOptions）——
+ *   装配材料由 session/child-bridge.ts 解析，这里只负责按分支装配。
  */
 import { join } from 'node:path'
+import type { ThinkingLevel } from '@earendil-works/pi-agent-core'
+import type { Api, Model } from '@earendil-works/pi-ai'
 import {
   compact,
   createAgentSession,
@@ -33,7 +38,9 @@ import {
   type ExtensionAPI,
   type LoadedMcpConfig,
   type McpServerEntry,
+  type ModelChangeEntry,
   type ModelRuntime,
+  type SessionEntry,
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
@@ -57,9 +64,9 @@ import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
 import { toolFileReferences } from '../runtime/files/paths'
 
-import { PI_AGENT_DIR_NAME, piSessionDir, type AttachmentInput, type SkillInput } from './transcript'
+import { PI_AGENT_DIR_NAME, piSessionDir, type AgentInput, type AttachmentInput, type SkillInput, type SubagentOriginInput } from './transcript'
 export { readPiTranscript, PI_AGENT_DIR_NAME } from './transcript'
-export type { AttachmentMessage, CompactionBarSource, SkillInput } from './transcript'
+export type { AgentInput, AttachmentMessage, CompactionBarSource, SkillInput } from './transcript'
 
 /**
  * 审批桥：判定与挂起语义住在 session.ts（mode 活值/规则表/北向请求都在那）。
@@ -71,10 +78,33 @@ export type { AttachmentMessage, CompactionBarSource, SkillInput } from './trans
 export type { ApprovalBridge } from './approval-bridge'
 import type { ApprovalBridge } from './approval-bridge'
 
+/**
+ * 子会话的装配材料（子会话座）。每一项都是父会话在子会话创建时刻的快照：
+ * 子会话不重读设置、不自行发现扩展，工具面也只能是父工具面的子集。
+ */
+export interface PiChildOptions {
+  /** 子转录目录：<hostRoot>/pi/subagents/<父会话 id>。与 pi/sessions 分开，不进会话列表、搜索与标题生成 */
+  sessionDir: string
+  parentSessionId: string
+  /** 父转录文件：写进 pi 会话头的 parentSession（血缘）；分叉时是源文件。父会话还没有转录文件时缺省 */
+  parentTranscript?: string
+  /** 从父转录分叉：新建子转录并以该条目为叶子（父转录的已完成回合前缀，切点由调用方算好） */
+  forkFromEntryId?: string
+  /** 父会话设置快照（SettingsManager.getSettings() 的产物）；装进内存设置，不读盘 */
+  settings: ReturnType<SettingsManager['getSettings']>
+  /** 工具面：子会话可用的工具名，显式白名单（空数组 = 不给工具） */
+  toolNames: string[]
+  /** 在白名单之后整体剔除的工具名模式（如 mcp__*：白名单没点名 MCP 时不留 tool_search 的后门） */
+  excludeTools: string[]
+  model: Model<Api>
+  thinkingLevel: ThinkingLevel
+}
+
 export interface PiSessionOptions {
   /** appendMessage 返回后才有真实条目 id；公开 message_end 尚早于持久化。 */
   onMessageCommitted?: (message: AgentMessage, entryId: string) => void
-  onUserEntry?: (entryId: string, cwd: string) => {
+  /** message 是刚落盘的用户消息本体：调用方据正文区分宿主内部消息与用户输入。 */
+  onUserEntry?: (entryId: string, cwd: string, message: Extract<AgentMessage, { role: 'user' }>) => {
     attachment?: Omit<AttachmentInput, 'userEntryId'>
     skillInput?: Omit<SkillInput, 'userEntryId'>
     mcpInput?: {
@@ -83,7 +113,11 @@ export interface PiSessionOptions {
       resources?: Array<{ server: string; uri: string }>
       prompts?: Array<{ server: string; name: string; arguments?: Record<string, string> }>
     }
+    /** 键入式点名（/agent:<类型> <任务>）的原文：随首条用户条目落盘，历史回读时气泡显示它而不是改写后的指令 */
+    agentInput?: Omit<AgentInput, 'userEntryId'>
     fileContext?: FileContext
+    /** 子会话座的宿主消息起的合成回合：跟随本条用户条目的来源标注（transcript.ts 的 SubagentOriginInput） */
+    subagentOrigin?: Omit<SubagentOriginInput, 'userEntryId'>
   } | undefined
   onFileReferences?: (callId: string, refs: FileReference[]) => void
   /** 本次工作主根（工具、配置和项目发现）；转录目录由独立锚点决定。 */
@@ -130,6 +164,11 @@ export interface PiSessionOptions {
   settleOutput?: (callId: string, successful: boolean) => Promise<import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined>
   outputReminder?: () => Promise<string | undefined>
   approval: ApprovalBridge
+  /**
+   * 工具批次完成且回合确定继续下一次模型请求（或扩展显式要求 continue）时回调；
+   * 纯文本回复收尾、中止与整批 terminate 终止前不触发。
+   */
+  onContinuingTurnEnd?: () => Promise<void> | void
   /** AgentSessionEvent 出口（session.ts 的转译入口；不关心的会话层事件自然落 default） */
   onEvent: (event: AgentSessionEvent) => void
   /** 观测钩装配（inspector 的惰性解析由调用方闭包）—— 链式包裹，见函数体注释 */
@@ -145,6 +184,27 @@ export interface PiSessionOptions {
     logPath: string
     updateConfig: (entry: McpServerEntry, patch: McpSettingsPatch) => void
   }
+  /** 子会话分支（子会话座）。缺省 = 主会话装配；给定时按 PiChildOptions 的快照装配 */
+  child?: PiChildOptions
+}
+
+/** 新建子会话的 pi 会话树：普通新建带血缘；分叉则复制父转录后把叶子移回调用方给的切点 */
+function createChildSessionManager(child: PiChildOptions, cwd: string, sessionDir: string, sessionId: string): PiSessionManager {
+  if (child.forkFromEntryId === undefined) {
+    return PiSessionManager.create(cwd, sessionDir, { id: sessionId, ...(child.parentTranscript !== undefined && { parentSession: child.parentTranscript }) })
+  }
+  if (child.parentTranscript === undefined) throw new Error('子会话分叉需要父会话的转录文件')
+  const forked = PiSessionManager.forkFrom(child.parentTranscript, cwd, sessionDir, { id: sessionId })
+  forked.branch(child.forkFromEntryId)
+  return forked
+}
+
+/**
+ * 转录分支上最后一次模型选择（最后一条 model_change）。pi 装配时自己也这样还原
+ * （core/sdk.ts:219-232 的 getBranchSelection，未从包导出），但只在调用方不显式传模型时才做
+ */
+function lastModelSelection(branch: readonly SessionEntry[]): ModelChangeEntry | undefined {
+  return branch.findLast((entry): entry is ModelChangeEntry => entry.type === 'model_change')
 }
 
 /** 装配一个 Cogent 会话的 pi 内核。createdNew = 新建会话树（false = 恢复已有 JSONL） */
@@ -155,24 +215,32 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
 }> {
   const agentDir = join(opts.hostRoot, PI_AGENT_DIR_NAME)
   const transcriptCwd = opts.transcriptCwd ?? opts.cwd
-  const sessionDir = piSessionDir(transcriptCwd, agentDir)
+  const child = opts.child
+  // MCP 结果溢出文件的归属会话：子会话的溢出文件落在父会话名下——读取授权与保留都随父会话
+  const artifactSessionId = child?.parentSessionId ?? opts.sessionId
 
-  // pi 会话定位：先找旧（本 Cogent 会话已落过 pi JSONL），没有则新建（id 对齐）
+  // pi 会话定位：先找旧（本 Cogent 会话已落过 pi JSONL），没有则新建（id 对齐）。
+  // 子会话同理：已有转录就续聊回放，分叉只发生在第一次新建
+  const sessionDir = child?.sessionDir ?? piSessionDir(transcriptCwd, agentDir)
   const existingFile = PiSessionManager.findById(transcriptCwd, opts.sessionId, sessionDir)
   const createdNew = existingFile === undefined
-  const piSessionManager = createdNew
-    ? PiSessionManager.create(transcriptCwd, sessionDir, { id: opts.sessionId })
-    : PiSessionManager.open(existingFile, sessionDir)
+  const piSessionManager = existingFile !== undefined
+    ? PiSessionManager.open(existingFile, sessionDir)
+    : child !== undefined
+      ? createChildSessionManager(child, transcriptCwd, sessionDir, opts.sessionId)
+      : PiSessionManager.create(transcriptCwd, sessionDir, { id: opts.sessionId })
 
   const appendMessage = piSessionManager.appendMessage.bind(piSessionManager)
   piSessionManager.appendMessage = (message) => {
     const id = appendMessage(message)
     if (message.role === 'user') {
-      const input = opts.onUserEntry?.(id, opts.cwd)
+      const input = opts.onUserEntry?.(id, opts.cwd, message)
       if (input?.attachment !== undefined) piSessionManager.appendCustomEntry('cogent.attachment-input.v1', { ...input.attachment, userEntryId: id })
       if (input?.skillInput !== undefined) piSessionManager.appendCustomEntry('cogent.skill-input.v1', { ...input.skillInput, userEntryId: id })
       if (input?.mcpInput !== undefined) piSessionManager.appendCustomEntry('cogent.mcp-input.v1', { ...input.mcpInput, userEntryId: id })
+      if (input?.agentInput !== undefined) piSessionManager.appendCustomEntry('cogent.agent-input.v1', { ...input.agentInput, userEntryId: id })
       if (input?.fileContext !== undefined) piSessionManager.appendCustomEntry('cogent.file-context.v1', input.fileContext)
+      if (input?.subagentOrigin !== undefined) piSessionManager.appendCustomEntry('cogent.subagent-origin.v1', { ...input.subagentOrigin, userEntryId: id })
     }
     opts.onMessageCommitted?.(message, id)
     return id
@@ -194,12 +262,13 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     }
   }
 
-    // 压缩参数小窗自适应：pi 的 reserve/keep 固定默认对小窗模型
+  // 压缩参数小窗自适应：pi 的 reserve/keep 固定默认对小窗模型
   // （ctx ≤ keep）会「触发即无可压缩」。链式包裹 getCompactionSettings 按
   // 活模型的 contextWindow 收敛（公式见 adaptCompactionToWindow；标准窗
   // 零变化）。同一实例传 loader 与 session（此前 sdk 会自建第二个实例，
-  // 补丁只挂在我们这份上——现在统一单实例，顺带消灭双份）
-  const settingsManager = SettingsManager.create(opts.cwd, agentDir)
+  // 补丁只挂在我们这份上——现在统一单实例，顺带消灭双份）。
+  // 子会话装父会话设置的内存快照：与父会话同一份压缩、重试与请求参数，且不读盘
+  const settingsManager = child === undefined ? SettingsManager.create(opts.cwd, agentDir) : SettingsManager.inMemory(child.settings)
   const innerCompactionSettings = settingsManager.getCompactionSettings.bind(settingsManager)
   settingsManager.getCompactionSettings = (model) => {
     const resolved = innerCompactionSettings(model)
@@ -238,16 +307,31 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // 可见面走 before_agent_start 的 skills 段（见下）
     noSkills: true,
     skillsOverride: () => ({ skills: [], diagnostics: [] }),
+    // 规则文件全关（主会话与子会话均由 prompts/system.ts 从绑定根单源解析并包裹进
+    // <workspace_instructions>，不再让 pi 沿 cwd 祖先链 / agentDir 扫描 <project_context>）
+    noContextFiles: true,
+    agentsFilesOverride: () => ({ agentsFiles: [] }),
     // 权限模式通告：每轮按活 mode 设 cogent_permission section
     // （四档全设正向文案）。pi 对 sections 的 diff 保证树内只留净变更史
+    ...(child === undefined
+      ? {}
+      : {
+          // 子会话：pi 原生的扩展、提示模板与主题发现全关（noExtensions 只过滤发现路径，
+          // 不影响下面显式传入的 extensionFactories，resource-loader.ts:609-615）
+          noExtensions: true,
+          noPromptTemplates: true,
+          noThemes: true
+        }),
     extensionFactories: [
       // MCP 座（4a）：pi 官方工厂 + Host 配置注入（决定 27 不造轮子）。loadConfig
       // 返回装配期快照（Pi-meme 快照语义）；MCP 工具经 pi 工具管线注册
       // （"Every call runs through pi's tool pipeline" —— mcp/index.ts:20-21），
       // 因此下方链式包裹的 beforeToolCall 审批对 mcp__* 同样生效，零新增链路。
       // 连接后台跑；direct 工具的 server 首请求最多等 startupWaitMs（默认 10s）。
+      // 子会话座：子会话的 MCP 扩展挂父会话 id——连接归 Host 连接池，会话级规则、
+      // elicitation 与结果路由都落在父会话上，子会话不自行连接或重连
       ...(opts.mcpRuntime !== undefined
-        ? [createCogentMcpExtension({ runtime: opts.mcpRuntime, cwd: opts.cwd, projectId: opts.projectId, sessionId: opts.sessionId, ...(opts.mcpApps !== undefined && { mcpApps: opts.mcpApps }) }), createToolSearchExtension()]
+        ? [createCogentMcpExtension({ runtime: opts.mcpRuntime, cwd: opts.cwd, projectId: opts.projectId, sessionId: child?.parentSessionId ?? opts.sessionId, ...(opts.mcpApps !== undefined && { mcpApps: opts.mcpApps }) }), createToolSearchExtension()]
         : mcp !== undefined
         ? [
             createMcpExtension({
@@ -311,7 +395,12 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   })
   await resourceLoader.reload()
 
-  const model = opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-5')
+  // 主会话的装配模型：有历史时沿用转录里最后一次模型选择，没有（新会话，或选过的模型已不在目录里）才用缺省。
+  // 显式传模型会让 pi 跳过它自己的还原（sdk.ts:214-250）——Host 重启后还没经过用户回合的会话要起子会话
+  // 或合成回合（都不带模型参数），用的必须是这个会话上次的模型，不能是工厂缺省
+  const saved = child === undefined && !createdNew ? lastModelSelection(piSessionManager.getBranch()) : undefined
+  const model = (saved !== undefined ? opts.modelRuntime.getModel(saved.provider, saved.modelId) : undefined)
+    ?? opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-5')
   const { session } = await createAgentSession({
     cwd: opts.cwd,
     agentDir,
@@ -319,8 +408,10 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     sessionManager: piSessionManager,
     resourceLoader,
     settingsManager,
-    ...(model !== undefined && { model }),
-    thinkingLevel: 'off',
+    ...(child === undefined
+      ? { ...(model !== undefined && { model }), thinkingLevel: 'off' as const }
+      // 子会话：模型与思考档继承父会话当前选择（或定义指定）
+      : { model: child.model, thinkingLevel: child.thinkingLevel }),
     // 工具集：pi 内置 8 选 7，shell 全平台统一 Bash（见
     // tool-meta.ts 的 COGENT_TOOL_NAMES）。显式 allowlist 替换 pi 默认
     // （read/bash/edit/write）—— Cogent 的只读三件（grep/find/ls）也进集；
@@ -329,9 +420,18 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // 交互座（4c）：customTools 的名称并入白名单（customTools 同样过
     // _isAllowedTool 过滤，不列名 = 注册不激活）
     customTools: [createCogentBashTool(opts.cwd), ...(opts.customTools ?? [])],
-    tools: [...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.customTools?.map((t) => t.name) ?? [])]
+    ...(child === undefined
+      ? { tools: [...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.customTools?.map((t) => t.name) ?? [])] }
+      // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
+      : { tools: child.toolNames, excludeTools: child.excludeTools })
   })
   sessionRef.current = session
+  // pi 的 steer 队列在 Cogent 里只走宿主与智能体的消息（子会话座的结算合流、给在跑的子会话的投递），
+  // 没有交互式插话。pi 缺省 one-at-a-time（agent.ts:255）：每个步边界只送一条，父会话忙时几条结算
+  // 要分几步才送完，每步多一次模型往返。设为 all = 下一步模型请求前把队列里的全部合流
+  // （zcode a4b444514 core/runtime/methods/runtime-command-active-loop.ts:22-91 同则：排队的通知一次排空）。
+  // 只设在 agent 上、不写设置：这是 Cogent 的固定策略；Host 不调 session.reload()，不会被设置同步覆盖
+  session.agent.steeringMode = 'all'
   if (opts.mcpRuntime !== undefined) {
     const releaseMcpScope = opts.mcpRuntime.retainScope({ cwd: opts.cwd, projectId: opts.projectId })
     const dispose = session.dispose.bind(session)
@@ -365,13 +465,13 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     const isError = result?.isError ?? context.isError
     if (isMcpResultTool(context.toolCall.name)) {
       const content = result?.content ?? context.result.content
-      const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: opts.sessionId })
+      const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: artifactSessionId })
       const structured = result?.structuredContent !== undefined ? result.structuredContent : context.result.structuredContent
-      const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot, opts.sessionId)
+      const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot, artifactSessionId)
       const originalDetails: unknown = result?.details !== undefined ? result.details : context.result.details
       const details = typeof originalDetails === 'object' && originalDetails !== null && !Array.isArray(originalDetails)
         ? originalDetails as Record<string, unknown> : undefined
-      const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot, opts.sessionId)
+      const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot, artifactSessionId)
       if (spilled !== undefined || structuredSpill !== undefined || detailsSpill !== undefined) {
         const bounded = spilled?.content ?? content
         const fullOutputPath = structuredSpill?.fullOutputPath ?? spilled?.artifactPath ?? detailsSpill?.fullOutputPath
@@ -390,6 +490,34 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
 
   // 保留pi的请求准备钩子；已在启动交接时收到的取消，不再进入provider。
   session.agent.prepareRequest = wrapRequestCancellation(session.agent.prepareRequest)
+
+  // 工具批次边界（zcode tool_batch 对齐）：只在有工具执行且未中止/未 terminate（或扩展显式 continue）时
+  // 让宿主把等待中的后台通知经 steer 并入下一步请求前；纯文本回复结束后直接收尾，不被后台通知劫持。
+  if (opts.onContinuingTurnEnd !== undefined) {
+    let stepToolCount = 0
+    let stepTerminatedCount = 0
+    session.agent.subscribe((event) => {
+      if (event.type === 'turn_start') {
+        stepToolCount = 0
+        stepTerminatedCount = 0
+      } else if (event.type === 'tool_execution_end') {
+        stepToolCount++
+        if ((event.result as { terminate?: boolean } | undefined)?.terminate === true) stepTerminatedCount++
+      }
+    })
+    const piFinishTurn = session.agent.finishTurn
+    session.agent.finishTurn = async (turn, signal) => {
+      const decision = (await piFinishTurn?.(turn, signal)) ?? undefined
+      if (decision?.action === 'end' || signal?.aborted) return decision
+      if (turn.message.stopReason === 'error' || turn.message.stopReason === 'aborted') return decision
+      const terminated = stepTerminatedCount > 0 && stepTerminatedCount >= stepToolCount
+      const hasMoreToolCalls = turn.toolResults.length > 0 && !terminated
+      if (hasMoreToolCalls) {
+        await opts.onContinuingTurnEnd!()
+      }
+      return decision
+    }
+  }
 
   // 观测三钩直挂（官方先例手法：pi 不占这些字段；inspector 惰性由调用方闭包）
   opts.observe(session.agent)

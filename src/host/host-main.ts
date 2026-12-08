@@ -7,6 +7,7 @@ import { createSessionRpc } from './rpc/session'
 import { disposeAttachmentParsers } from './runtime/attachments/read-tool'
 import { parseRpcParams } from './rpc/validation'
 import { createSkillsRpc } from './rpc/skills'
+import { createAgentsRpc } from './rpc/agents'
 /**
  * Host —— 独立 Node 进程入口，Cogent 的"引擎"。
  *
@@ -83,6 +84,9 @@ import { PluginStore } from './runtime/plugins/store'
 import { ProjectRegistry } from './runtime/project'
 import { SessionManager } from './runtime/session/manager'
 import { SkillStore } from './runtime/skills/store'
+import { readPluginAgent } from './runtime/subagents/definitions'
+import { AgentRegistry } from './runtime/subagents/registry'
+import { resolveProjectAncestors } from './runtime/skills/discovery'
 import { applyToolchainEnvironment, describeToolchain, resolveToolchainLayout } from './runtime/toolchain-env'
 import { InspectStore, JsonStorageDriver } from './storage'
 
@@ -193,13 +197,15 @@ async function main(): Promise<void> {
     onStatus: (servers, scope) => notify('mcp.statusChanged', { servers, ...scope }),
     onElicitation: (params, context) => mcpElicitation.request(params, context)
   })
-  // 插件座（docs/模块/插件座.md）：发现/安装/启停/信任单写者；技能与 MCP 只产出投影给既有两座。
+  // 插件座（docs/模块/插件座.md）：发现/安装/启停/信任单写者；技能、MCP 与子智能体只产出投影给既有三座。
   // 升级/卸载提交索引后立即排空旧版本连接，再把技能根与 MCP 定义交给 SkillStore / McpConfigStore。
+  // 子智能体定义的解析由子会话座提供（两座互不依赖，在这里对接）：插件管理页列出的是同一套解析的结论。
   const archiveExtractor = createArchiveExtractor()
   const pluginStore = new PluginStore(join(STORAGE_ROOT, 'plugins'), mcpTrust, {
     extract: archiveExtractor.extract,
     ...(BUNDLED_PLUGINS_DIR !== undefined && { bundledDir: BUNDLED_PLUGINS_DIR }),
-    onDrain: (request) => mcpRuntime.drainPlugin(request.pluginId, request.oldStorageKey)
+    onDrain: (request) => mcpRuntime.drainPlugin(request.pluginId, request.oldStorageKey),
+    parseAgent: readPluginAgent
   })
   mcpConfig.setPluginProvider((cwd, projectId) => pluginStore.mcpEntries(cwd, projectId))
   pluginStore.subscribe((reason, pluginId) => notify('plugins.changed', { reason, ...(pluginId !== undefined && { pluginId }) }))
@@ -211,6 +217,14 @@ async function main(): Promise<void> {
     claudeRoot: CLAUDE_ROOT,
     ...(BUNDLED_SKILLS_DIR !== undefined && { bundledDir: BUNDLED_SKILLS_DIR }),
     pluginRoots: (cwds) => pluginStore.skillRoots(cwds)
+  })
+  // 子智能体注册表（docs/模块/子会话座.md）：内置垫底 + 插件 agents 根 + 用户与项目逐级祖先的
+  // .claude/agents、.cogent/agents；启停与运行上限在 <hostRoot>/agents.json。项目祖先在这里
+  // 注入、本座不重写（与技能根同一模式：次根先入、主根最后入，各自远祖先在前）
+  const agentRegistry = new AgentRegistry(STORAGE_ROOT, {
+    claudeRoot: CLAUDE_ROOT,
+    pluginRoots: (cwds) => pluginStore.agentRoots(cwds),
+    projectDirs: (cwds) => [...cwds].reverse().flatMap((cwd) => resolveProjectAncestors(cwd))
   })
   const officeRuntime = new OfficeRuntimeOwner({
     hostRoot: STORAGE_ROOT,
@@ -260,7 +274,10 @@ async function main(): Promise<void> {
     modelRuntime,
     STORAGE_ROOT,
     mcpRuntime,
-    mcpElicitation
+    mcpElicitation,
+    // MCP Apps 三件随后经 attachAppServices 装配；子智能体注册表在这里给，子会话座才装配
+    undefined,
+    agentRegistry
   )
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
@@ -291,6 +308,8 @@ async function main(): Promise<void> {
   })
   sessions.attachAppServices({ mcpApps, office: officeRuntime, leaseBridge })
   sessions.runtimeSection = describeToolchain(toolchain)
+  // 子会话座启动对账：上次异常退出时残留的 running 子会话标为失联，在各自父会话的下一回合前说明一次
+  sessions.reconcileSubagents()
   mcpRuntime.subscribe(() => mcpApps.invalidateUnavailable())
   await leaseBridge.ensureEndpoint()
   // 插件 stdio MCP 子进程经 COGENT_LEASE_BRIDGE_URL 读取受控 grant（OfficeRuntimeOwner 不需要：worker 按作业显式拿 url）
@@ -418,6 +437,7 @@ async function main(): Promise<void> {
   const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey })
   const modelsRpc = createModelsRpc({ sessions, notify })
   const skillsRpc = createSkillsRpc({ skillStore })
+  const agentsRpc = createAgentsRpc({ agentRegistry, sessions })
   const mcpAppsRpc = createMcpAppsRpc({ mcpApps })
   const pluginsRpc = createPluginsRpc({ mcpRuntime, pluginStore })
 
@@ -433,6 +453,7 @@ async function main(): Promise<void> {
     ...credentialsRpc.handlers,
     ...modelsRpc.handlers,
     ...skillsRpc.handlers,
+    ...agentsRpc.handlers,
     ...mcpAppsRpc.handlers,
     ...pluginsRpc.handlers,
 

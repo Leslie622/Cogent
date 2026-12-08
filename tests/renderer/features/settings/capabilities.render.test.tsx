@@ -77,6 +77,23 @@ it('只有内置插件时已安装为零，仍有安装与刷新入口', async (
   expect(screen.getByRole('region', { name: '内置 4' })).toBeVisible()
 })
 
+it('插件携带的子智能体计入组件摘要，详情里列出名字、描述与限定名；没有时不出这一块', async () => {
+  setup({ plugins: [...officePlugins, { ...plugin('team', 'local'), agents: [
+    { name: 'reviewer', qualifiedRef: 'local:team:reviewer', description: '审查改动', path: 'C:/plugins/local-team/agents/reviewer.md' },
+    { name: 'lint', qualifiedRef: 'local:team:lint', path: 'C:/plugins/local-team/agents/lint.md' }
+  ] }] })
+  render(<PluginsSection />)
+  const installed = await screen.findByRole('region', { name: '已安装 1' })
+  fireEvent.click(within(installed).getByRole('button', { name: '详情 team' }))
+  expect(within(installed).getByText('2 子智能体')).toBeVisible()
+  expect(within(installed).getByText('子智能体（2）')).toBeVisible()
+  expect(within(installed).getByText('审查改动').parentElement).toHaveTextContent('reviewer审查改动限定名 local:team:reviewer')
+  expect(within(installed).getByText('限定名 local:team:lint')).toBeVisible()
+  const builtins = screen.getByRole('region', { name: '内置 4' })
+  fireEvent.click(within(builtins).getByRole('button', { name: '详情 Word 文档' }))
+  expect(within(builtins).queryByText(/子智能体/)).not.toBeInTheDocument()
+})
+
 it('技能按插件身份分组，独立内置技能单列，中文所属插件名称可搜索', async () => {
   const skills = [...officeSkills, skill('my-note'), skill('local-docx', 'local:documents')]
   setup({ skills })

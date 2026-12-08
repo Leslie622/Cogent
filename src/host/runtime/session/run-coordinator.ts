@@ -7,7 +7,7 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { formatDimensionNote, resizeImage } from '@earendil-works/pi-coding-agent'
 import { existsSync, readFileSync } from 'node:fs'
-import type { ChatMessage, McpPromptRef, McpResourceRef, SubmittedSkillRef } from '../../../protocol'
+import type { ChatMessage, McpPromptRef, McpResourceRef, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { DirectoryRef } from '../../../shared/attachments'
 import type { OutputOutcome } from '../../../shared/outputs'
@@ -23,17 +23,21 @@ import { WorkspaceChangesService } from '../changes/service'
 import { SessionInspector, type TitleTrace } from '../inspector'
 import { prepareMcpInput } from '../mcp/input'
 import { McpRuntimeManager } from '../mcp/runtime'
-import { toChatMessages } from '../message-projection'
+import { mergeSubagentTurnOrigin, toChatMessages } from '../message-projection'
 import { OutputsService } from '../outputs/service'
 import {
   AUTO_CONTINUE_MESSAGE,
+  buildNamedAgentPrompt,
   formatAttachmentsBlock,
-  formatDirectoryReferencesBlock
+  formatDirectoryReferencesBlock,
+  parseNamedAgentCommand
 } from '../prompts'
 import { buildManualSkillPrompt } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
+import type { AgentTypeResolution } from '../subagents/policy'
+import type { Delivery, HostPrefixMessage } from '../subagents/types'
 import { displaySegments } from './segments'
-import { AUTO_CONTINUE_LIMIT, DEFAULT_PROVIDER, INIT_COMMAND_PROMPT, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
+import { AUTO_CONTINUE_LIMIT, DEFAULT_PROVIDER, INIT_COMMAND_PROMPT, noteHostOrigin, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
 import { SessionTitleConfig } from './title-config'
 interface RunCoordinatorContext {
   readonly requireSession: (sessionId: string) => Session
@@ -63,6 +67,14 @@ interface RunCoordinatorContext {
   readonly titleTasks: Map<string, { controller: AbortController; trace: TitleTrace; inspector: SessionInspector; owner: StreamingState; response?: AssistantMessage }>
   readonly cancelTitle: (sessionId: string, reason: string) => void
   readonly messages: (sessionId: string) => ChatMessage[]
+  /** 会话所属项目正在切换目录（宿主消息投递期间的并发护栏，与 submit 的同步拒绝同源） */
+  readonly projectBusy: (session: Session) => boolean
+  /** 合成回合在没有任何一段回答时失败：宿主消息交还子会话座，由它在下一回合首次模型请求前再送 */
+  readonly requeueHostMessage: (sessionId: string, text: string, names: readonly string[], usage: SubagentUsageSummary | undefined) => void
+  /** 父会话下一次运行在首次模型请求前代送的宿主消息（失联说明、挂起与交还的通知）；没有就为空 */
+  readonly takeHostPrefix: (sessionId: string) => HostPrefixMessage[]
+  /** 键入式点名（/agent:<类型> <任务>）的受理解析：与 subagent 工具同一套类型解析；解析不出即同步拒绝 */
+  readonly resolveNamedAgent: (session: Session, requested: string) => AgentTypeResolution
 }
 export class RunCoordinator {
   constructor(private readonly context: RunCoordinatorContext) { }
@@ -150,6 +162,9 @@ export class RunCoordinator {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '/init 需要先绑定项目或工作区目录')
     }
     this.context.skillStore.assertSkillsAvailable(skills, workspace.roots)
+    // 键入式点名 /agent:<类型> <任务>：类型在受理段解析、解析不出同步驳回（用户消息尚未落盘）。
+    // 带结构化技能/命令实体时正文是它们的任务文本，不按点名解释
+    const namedAgent = skills.length === 0 && command === undefined ? this.namedAgent(session, text) : undefined
     let target: Model<Api> | undefined
     if (model) {
       // provider 双键限定优先：同名模型会被多家目录收录（azure 目录也有
@@ -210,7 +225,8 @@ export class RunCoordinator {
       segments: [],
       text: '',
       thinking: '',
-      tools: []
+      tools: [],
+      ...(namedAgent !== undefined && { namedAgent }),
     }
     const titlePolicy = this.context.titleSettings.get()
     if (mcpResources.length > 0 || mcpPrompts.length > 0) streaming.mcpInput = { text, resources: mcpResources, prompts: mcpPrompts, bound: false }
@@ -246,31 +262,99 @@ export class RunCoordinator {
     this.context.outputs.begin(sessionId, inputId, streaming)
     this.context.changes.begin(sessionId, inputId, streaming, workspace.roots)
     this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
-    // 异步段的三类失败（装配炸 / prompt 前置校验拒 / 续写链异常）都收口到
-    // run.failed —— run.started 已发，宿主在等终态事件，不能让拒绝裸奔
-    void this.driveRun(session, text, target, thinkingLevel, streaming).catch(async (error: unknown) => {
-      // 终态已由 pi 事件收口或会话已删时，旧异步链不能再发第二份终态、更不能清新 run。
-      if (this.streaming.get(sessionId) !== streaming) return
-      try {
-        if (streaming.attachmentInput !== undefined && session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
-        await this.finishRun(session, streaming, 'error', () => this.context.notify('run.failed', {
-          runId: streaming.runId, turnId: streaming.turnId,
-          sessionId,
-          reason: 'error',
-          message: error instanceof Error ? error.message : String(error)
-        }))
-      } catch (cleanupError) {
-        // 失败收尾本身也可能写盘失败；后台 catch 不能再产生无人处理的 rejection 或永久占住预约。
-        const detail = cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-        process.stderr.write(`[host] 运行失败后的收尾失败（${sessionId}）: ${detail}\n`)
-        if (!this.ownsRun(session, streaming)) return
-        this.streaming.delete(sessionId)
-        void this.context.artifacts.collect()
-        try { this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason: 'error', message: detail }) }
-        catch (notifyError) { process.stderr.write(`[host] 失败终态投递失败: ${String(notifyError)}\n`) }
-      }
-    })
+    void this.driveRun(session, text, target, thinkingLevel, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
     return { runId, turnId: inputId }
+  }
+
+  /**
+   * 解析 /agent:<类型> <任务>（子会话座）。类型不可用则在受理段同步拒绝（与未知模型同一处理位）：
+   * 点名却不存在的类型不能把原文发给模型——那是静默换成主会话自己做。返回归一后的类型名。
+   */
+  private namedAgent(session: Session, text: string): NonNullable<StreamingState['namedAgent']> | undefined {
+    const named = parseNamedAgentCommand(text)
+    if (named === undefined) return undefined
+    const resolved = this.context.resolveNamedAgent(session, named.type)
+    if (!resolved.ok) throw new ProtocolError(RpcErrorCode.InvalidParams, resolved.error)
+    return { type: resolved.definition.name, task: named.task, bound: false }
+  }
+
+  /**
+   * 受理之后异步段的失败收口（装配炸 / prompt 前置校验拒 / 续写链异常都归到 run.failed）：
+   * run.started 已发，宿主在等终态事件，不能让拒绝裸奔。submit 与 deliver 共用这一道门。
+   */
+  private async failRun(session: Session, streaming: StreamingState, error: unknown): Promise<void> {
+    const sessionId = session.summary.id
+    // 终态已由 pi 事件收口或会话已删时，旧异步链不能再发第二份终态、更不能清新 run。
+    if (this.streaming.get(sessionId) !== streaming) return
+    try {
+      if (streaming.attachmentInput !== undefined && session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
+      await this.finishRun(session, streaming, 'error', () => this.context.notify('run.failed', {
+        runId: streaming.runId, turnId: streaming.turnId,
+        sessionId,
+        reason: 'error',
+        message: error instanceof Error ? error.message : String(error)
+      }))
+    } catch (cleanupError) {
+      // 失败收尾本身也可能写盘失败；后台 catch 不能再产生无人处理的 rejection 或永久占住预约。
+      const detail = cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+      process.stderr.write(`[host] 运行失败后的收尾失败（${sessionId}）: ${detail}\n`)
+      if (!this.ownsRun(session, streaming)) return
+      this.streaming.delete(sessionId)
+      void this.context.artifacts.collect()
+      try { this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason: 'error', message: detail }) }
+      catch (notifyError) { process.stderr.write(`[host] 失败终态投递失败: ${String(notifyError)}\n`) }
+    }
+  }
+
+  /**
+   * 宿主消息起合成回合（子会话座的结算队列在父会话空闲时的投递路径）。
+   * 与 submit 同一预约、同一条异步链、同一个收口门；差异只在来源——没有用户输入可显示：
+   * input 是带隐藏前缀的宿主消息（不成泡、不触发自动标题），run.started 带 origin，段上带子会话用量。
+   * 调用方是后台队列，所以不同步 throw，五种结果经返回值交回：会话没了丢弃、已归档挂起、
+   * 在忙（回合中 / 手动压缩 / 项目切目录）稍后合流、工作区根不在挂起。
+   */
+  deliver(sessionId: string, text: string, origin: SubagentTurnOrigin, usage: SubagentUsageSummary | undefined): Delivery {
+    const session = this.context.sessions.get(sessionId)
+    if (session === undefined) return 'dropped'
+    if (session.summary.archivedAt !== undefined) return 'held'
+    if (this.streaming.has(sessionId) || this.compacting.has(sessionId) || this.context.projectBusy(session)) return 'busy'
+    const workspace = this.context.captureWorkspace(session)
+    // 工作区根被删/移（多根复查，同 submit）：合成回合没有用户在场修正，挂起等调用方稍后重试
+    const missingRoot = this.context.workspaceRoots(session).find((root) => !existsSync(root))
+    if (missingRoot !== undefined) {
+      process.stderr.write(`[host] 宿主消息未投递（${sessionId}）：工作区目录不存在或已被移动: ${missingRoot}\n`)
+      return 'held'
+    }
+    const runId = crypto.randomUUID()
+    const turnId = crypto.randomUUID()
+    this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session))
+    const streaming: StreamingState = {
+      workspace,
+      runId,
+      turnId,
+      fileReferences: new Map(),
+      messageId: `m-${crypto.randomUUID()}`,
+      stopRequested: false,
+      baseSegments: [],
+      // 留着原文：准备期被停时照 submit 的规矩补存进转录；没等到回答就失败时交还子会话座
+      input: { text, timestamp: Date.now() },
+      inputDelivered: false,
+      disposition: undefined,
+      segments: [],
+      text: '',
+      thinking: '',
+      tools: [],
+      origin,
+      ...(usage !== undefined && { originUsage: usage, subagentUsage: usage, turnHostUsage: usage })
+    }
+    this.context.artifacts.invalidate()
+    this.streaming.set(sessionId, streaming)
+    this.context.notify('run.started', { sessionId, runId, turnId, origin })
+    this.context.outputs.begin(sessionId, turnId, streaming)
+    this.context.changes.begin(sessionId, turnId, streaming, workspace.roots)
+    this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
+    void this.driveRun(session, text, undefined, undefined, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
+    return 'started'
   }
 
 
@@ -328,17 +412,20 @@ export class RunCoordinator {
       const explicitNames = streaming.skillInput.skills?.map((ref) => SkillStore.refLabel(ref)) ?? []
       this.context.activateExplicitOfficeSkills(session, explicitNames)
       prompt = explicitNames.length > 0 ? buildManualSkillPrompt(explicitNames, taskText) : taskText
-    } else {
-      const roots = this.context.workspaceRoots(session)
-      const parsed = this.context.skillStore.parseSkillCommand(text, roots)
-      if (parsed !== undefined) {
-        streaming.explicitSkills = this.context.skillStore.resolveSkillIdentities([parsed.ref], roots)
-        this.context.activateExplicitOfficeSkills(session, [parsed.ref])
-        prompt = buildManualSkillPrompt([parsed.ref], parsed.args)
+      } else if (streaming.namedAgent !== undefined) {
+        // 子智能体点名（/agent:<类型> <任务>）：类型已在受理段解析，这里改写成引导模型调 subagent 的回合指令
+        prompt = buildNamedAgentPrompt(streaming.namedAgent.type, streaming.namedAgent.task)
       } else {
-        prompt = text
+        const roots = this.context.workspaceRoots(session)
+        const parsed = this.context.skillStore.parseSkillCommand(text, roots)
+        if (parsed !== undefined) {
+          streaming.explicitSkills = this.context.skillStore.resolveSkillIdentities([parsed.ref], roots)
+          this.context.activateExplicitOfficeSkills(session, [parsed.ref])
+          prompt = buildManualSkillPrompt([parsed.ref], parsed.args)
+        } else {
+          prompt = text
+        }
       }
-    }
     if (streaming.attachmentInput !== undefined) {
       const refs = streaming.attachmentInput.attachments
       const controller = new AbortController()
@@ -402,8 +489,33 @@ export class RunCoordinator {
       assertNewImageMessage(streaming.images.length, pi.model)
       prompt += prepared.text
     }
+    // 子会话座赶在首次模型请求前送达的宿主消息（重启对账的失联说明、挂起与交还的通知）：直接进转录，
+    // 不另起回合——紧接着的这次请求本来就要发生，这就是最早的送达时机
+    this.prependHostMessages(session.summary.id, pi, streaming, this.context.takeHostPrefix(session.summary.id))
     await this.promptRun(session, pi, streaming, prompt)
     await this.settleRun(session, pi, streaming)
+  }
+
+  /**
+   * 宿主消息先于本回合的输入落进转录（带隐藏前缀，不绑定回合来源、不成泡），并让内核上下文看到它们。
+   * 每条都先登记：内核因此不把它们当成本回合的首条输入；带来源的（交还、挂起的结算通知）落盘时写来源条目，
+   * 历史投影据它还原本回合的子会话用量
+   */
+  private prependHostMessages(sessionId: string, pi: AgentSession, streaming: StreamingState, messages: HostPrefixMessage[]): void {
+    if (messages.length === 0) return
+    let originMerged = false
+    for (const message of messages) {
+      noteHostOrigin(streaming, message.text, message.origin ?? null)
+      if (streaming.origin !== undefined && message.origin !== undefined) {
+        streaming.origin = mergeSubagentTurnOrigin(streaming.origin, message.origin)
+        originMerged = true
+      }
+      pi.sessionManager.appendMessage({ role: 'user', content: message.text, timestamp: Date.now() })
+    }
+    pi.refreshContext()
+    if (originMerged && streaming.origin !== undefined) {
+      this.context.notify('subagents.originUpdated', { sessionId, turnId: streaming.turnId, origin: streaming.origin })
+    }
   }
 
 
@@ -425,6 +537,19 @@ export class RunCoordinator {
   finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> {
     if (outcome === 'aborted' && this.context.titleTasks.get(session.summary.id)?.owner === streaming) this.context.cancelTitle(session.summary.id, '首轮已停止')
     if (streaming.finalization !== undefined) return streaming.finalization
+    // 合成回合没等到任何一段回答就收场（装配或请求失败、准备期被停）：宿主消息没进模型，交还子会话座，
+    // 由它在下一回合首次模型请求前再送——结算通知没有用户来重试。用户主动停止、或已有完整段
+    // （模型处理过这条消息）的不重送
+    if (
+      streaming.origin !== undefined &&
+      streaming.input !== null &&
+      streaming.segments.length === 0 &&
+      (outcome === 'error' || !streaming.inputDelivered) &&
+      this.ownsRun(session, streaming)
+    ) {
+      try { this.context.requeueHostMessage(session.summary.id, streaming.input.text, streaming.origin.names, streaming.originUsage) }
+      catch (requeueError) { process.stderr.write(`[host] 宿主消息交还失败（${session.summary.id}）: ${String(requeueError)}\n`) }
+    }
     if (!this.ownsRun(session, streaming)) return Promise.resolve()
     const outputsEmpty = streaming.turnId === undefined || this.context.outputs.finishEmpty(session.summary.id, streaming.turnId, streaming)
     const changesEmpty = streaming.turnId === undefined || this.context.changes.finishEmpty(session.summary.id, streaming.turnId, streaming)
@@ -593,7 +718,7 @@ export class RunCoordinator {
       segments: [],
       text: '',
       thinking: '',
-      tools: []
+      tools: [],
     }
     this.context.artifacts.invalidate()
     this.streaming.set(sessionId, streaming)

@@ -15,6 +15,8 @@ import {
   buildCoreSystemPrompt,
   buildDynamicSections,
   buildSystemPrompt,
+  buildWorkspaceInstructionsSection,
+  discoverWorkspaceInstructionFiles,
   DYNAMIC_SECTION_ORDER,
   escapeSystemReminderTags,
   formatAttachmentsBlock,
@@ -207,7 +209,8 @@ describe('多根技能合并与 Inspector 完整提示词观测', () => {
   it('PROMPT_INVENTORY 覆盖全部三层与辅助调用', () => {
     expect(PROMPT_INVENTORY.system).toContain('cogent_outputs')
     expect(PROMPT_INVENTORY.system).toContain('cogent_session_assets')
-    expect(PROMPT_INVENTORY.hostTools).toHaveLength(6)
+    // 交互座 6 件 + 子会话座 5 件委派工具
+    expect(PROMPT_INVENTORY.hostTools).toHaveLength(11)
     expect(PROMPT_INVENTORY.reminders).toContain('output_reminder')
     expect(PROMPT_INVENTORY.auxiliary).toContain('session-title')
     expect(PROMPT_INVENTORY.auxiliary).toContain('compaction-instructions')
@@ -224,5 +227,25 @@ describe('多根技能合并与 Inspector 完整提示词观测', () => {
     const rendered = buildSystemPrompt([wsOverride], [wsOverride])
     expect(rendered).toContain('覆盖版 AGENTS')
     expect(rendered).not.toContain('普通 AGENTS')
+  })
+  it('discoverWorkspaceInstructionFiles 与 buildWorkspaceInstructionsSection 按真实路径去重且无文件时返回 null', () => {
+    const empty = makeTempDir('cogent-instr-empty-')
+    expect(discoverWorkspaceInstructionFiles([])).toEqual([])
+    expect(discoverWorkspaceInstructionFiles([empty])).toEqual([])
+    expect(buildWorkspaceInstructionsSection([empty])).toBeNull()
+
+    const rootA = makeTempDir('cogent-instr-a-')
+    const rootB = makeTempDir('cogent-instr-b-')
+    writeFileSync(join(rootA, 'AGENTS.md'), '根 A 规则', 'utf-8')
+    writeFileSync(join(rootB, 'CLAUDE.md'), '根 B 规则', 'utf-8')
+
+    // 同一根目录重复出现时按真实路径去重，但保留多根标签与顺序
+    const discovered = discoverWorkspaceInstructionFiles([rootA, rootA, rootB])
+    expect(discovered.map((item) => item.content)).toEqual(['根 A 规则', '根 B 规则'])
+
+    const section = buildWorkspaceInstructionsSection([rootA, rootA, rootB])!
+    expect(section).toContain(`工作区指令（${rootA} 的 AGENTS.md）`)
+    expect(section).toContain(`工作区指令（${rootB} 的 CLAUDE.md）`)
+    expect(section.split('根 A 规则')).toHaveLength(2)
   })
 })

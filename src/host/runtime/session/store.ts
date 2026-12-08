@@ -1,5 +1,4 @@
 /** SessionStore拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { rmSync } from 'node:fs'
 import type {
   PermissionMode,
@@ -9,7 +8,7 @@ import type {
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { KernelNotifier } from '../../kernel/contract'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
-import { findPiTranscriptFile, type AttachmentMessage } from '../../kernel/transcript'
+import { findPiTranscriptFile } from '../../kernel/transcript'
 import type { InspectStore, StorageDriver } from '../../storage'
 import type { ApprovalRegistry } from '../approvals'
 import { SessionArtifactRetention } from '../artifact-retention'
@@ -19,7 +18,6 @@ import { AttachmentService } from '../attachments/service'
 import { BusinessConfig } from '../business-config'
 import { WorkspaceChangesService } from '../changes/service'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
-import { type FileSource } from '../files/sources'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
@@ -36,7 +34,8 @@ interface SessionStoreContext {
   readonly streaming: Map<string, StreamingState>
   readonly settleApprovals: (sessionId: string, reason: string) => void
   readonly settleInteractions: (sessionId: string) => void
-  readonly fileSourceHistories: Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>
+  /** 会话删除后清掉它的文件来源缓存（父会话自己那条，连同它名下子会话改动回合的那几条） */
+  readonly forgetFileSources: (sessionId: string) => void
   readonly approvals: ApprovalRegistry
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
   readonly releaseExtensionApi: (sessionId: string) => void
@@ -175,7 +174,7 @@ export class SessionStore {
     this.context.settleApprovals(sessionId, '会话已删除')
     this.context.settleInteractions(sessionId)
     this.sessions.delete(sessionId)
-    this.context.fileSourceHistories.delete(sessionId)
+    this.context.forgetFileSources(sessionId)
     this.context.approvals.clearMcp(sessionId)
     // MCP Apps：撤销该会话全部活实例（页面工具目录随之失效）与延迟注册的工具记忆
     this.context.apps?.mcpApps.closeSession(sessionId, 'host-shutdown')

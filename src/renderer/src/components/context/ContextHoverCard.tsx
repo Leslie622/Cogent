@@ -13,12 +13,13 @@ interface Props {
   error: string | null
   running: boolean
   compacting: boolean
+  subagents?: { calls: number; tokens: number }
   onCompact: () => void
   onOpenDetail: () => void
   onReload: () => void
 }
 
-export function ContextHoverCard({ data, loading, error, running, compacting, onCompact, onOpenDetail, onReload }: Props) {
+export function ContextHoverCard({ data, loading, error, running, compacting, subagents, onCompact, onOpenDetail, onReload }: Props) {
   if (error !== null) {
     return (
       <div className="flex flex-col gap-2 p-1">
@@ -108,6 +109,14 @@ export function ContextHoverCard({ data, loading, error, running, compacting, on
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>缓存命中率</span>
           <b className="font-semibold text-foreground tabular-nums">{((data.cache.read / data.cache.total) * 100).toFixed(1)}%</b>
+        </div>
+      )}
+
+      {/* 子智能体用量单列（子会话座）：次数与 token 是全会话合计，不进上方的占用与进度条 */}
+      {subagents !== undefined && (
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>子智能体</span>
+          <b className="font-semibold text-foreground tabular-nums">{subagents.calls} 次 · {formatTokens(subagents.tokens)}</b>
         </div>
       )}
 

@@ -142,6 +142,20 @@ describe('外部运行与历史水合', () => {
     expect(messages().some(item => item.type === undefined && item.content === '迟到快照')).toBe(false)
     expect(useChatStore.getState().bySession[SID]!.runtime).toMatchObject({ running: false, lastRunOutcome: null, lastError: '连接已断开，运行结果待确认' })
   })
+
+  it('历史水合赶上运行中的技能 fork：调用行按目录种子绑到子会话（与 subagents.updated 同一手术）', async () => {
+    engineRequest.mockImplementation(method => method === 'session.messages' ? Promise.resolve({
+      messages: [{ id: 'a1', role: 'assistant', content: '', timestamp: 1, toolCalls: [
+        { callId: 'call-1', name: 'skill', kind: 'read', summary: 'skill(review)', status: 'ok', startedAt: 2 }
+      ] }],
+      // 快照里的 ToolCallRecord 没有 running 一档：运行中的调用与已返回的同形，绑定记录要等结果才写
+      subagents: [{ id: 'c1', parentSessionId: SID, name: 'c1', type: 'skill:review', description: '审查', status: 'running', depth: 1, fork: false, background: false, activations: 1, createdAt: 1, parentCallId: 'call-1' }],
+      runtime: { running: true, runId: 'run' }, eventWatermark: 0
+    }) : Promise.resolve([]))
+    await useChatStore.getState().selectSession(SID)
+    expect(messages()[0]).toMatchObject({ type: 'tool', id: 'call-1', subagent: { childSessionId: 'c1', type: 'skill:review' } })
+    expect(useChatStore.getState().bySession[SID]!.subagents).toHaveLength(1)
+  })
 })
 
 describe('审批调用关联', () => {

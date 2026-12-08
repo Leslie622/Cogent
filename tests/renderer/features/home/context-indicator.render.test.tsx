@@ -90,4 +90,21 @@ describe('上下文用量入口', () => {
     await openCard()
     expect(screen.getByRole('button', { name: '压缩上下文' })).toHaveClass('bg-destructive/10')
   })
+
+  it('子智能体用量单列（子会话座）：悬浮卡给全会话合计的次数与 token，不计入上方占用', async () => {
+    useChatStore.setState((state) => ({ bySession: { ...state.bySession, [session.chatId]: {
+      ...state.bySession[session.chatId]!, messages: [
+        { id: 'answer', role: 'assistant', timestamp: 0, content: '回答', usage: { input: 39_000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 40_000,
+          subagents: { calls: 1, input: 8000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 9000 } } },
+        { id: 'answer-2', role: 'assistant', timestamp: 1, content: '后续', usage: { input: 10_000, output: 500, cacheRead: 0, cacheWrite: 0, totalTokens: 10_500,
+          subagents: { calls: 2, input: 2000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 3000 } } }
+      ]
+    } } }))
+    render(<ContextIndicator session={session} />)
+    // 占用仍按末条回答自己的 token（10.5K / 128K）：子会话的 12K 不进本会话上下文
+    expect(screen.getByRole('button', { name: '上下文窗口用量：8.20%' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /上下文窗口用量/ }))
+    await waitFor(() => expect(screen.getByText('上下文容量')).toBeVisible())
+    expect(screen.getByText('3 次 · 12K')).toBeVisible()
+  })
 })

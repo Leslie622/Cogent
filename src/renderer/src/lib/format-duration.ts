@@ -1,6 +1,7 @@
 /**
  * 对话耗时的统一格式化：单位语言由消费点指定，偏好只控制秒位小数。
- * 先按精度舍入再拆分秒，避免出现 60 秒；小时档省略秒，不受秒位精度影响。
+ * 三档各舍去比自身更细的刻度：秒档带秒位小数（码表走字），分秒档只到整秒，小时档省略秒——
+ * 分钟旁边再挂小数（「1 分 10.25 秒」）读不出来也用不上。先按精度舍入再拆分，避免出现 60 秒。
  */
 export type DurationPrecision = 0 | 1 | 2
 
@@ -15,9 +16,10 @@ export function formatDuration(
   }
   const scale = 10 ** precision
   const ticks = Math.round(ms / (1000 / scale))
-  const minuteTicks = 60 * scale
-  const minutes = Math.floor(ticks / minuteTicks)
+  if (ticks < 60 * scale) return `${(ticks / scale).toFixed(precision)}${secondUnit}`
+  // 分秒档按整秒舍入：先舍到秒再拆分，59.96 秒进位成「1 分 0 秒」而不是「1 分 60 秒」
+  const totalSeconds = Math.round(ms / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
   if (minutes === 60) return `1${hourUnit} 0${minuteUnit}`
-  const seconds = ((ticks % minuteTicks) / scale).toFixed(precision)
-  return minutes > 0 ? `${minutes}${minuteUnit} ${seconds}${secondUnit}` : `${seconds}${secondUnit}`
+  return `${minutes}${minuteUnit} ${totalSeconds % 60}${secondUnit}`
 }

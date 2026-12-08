@@ -44,7 +44,12 @@ export interface SkillSummary {
   argumentHint?: string
   /** frontmatter allowed-tools（静态无损保留与展示，不接运行时审批引擎） */
   allowedTools?: string[]
-  /** 需前置运行时支持的高阶声明提示（如 context: fork 等待子会话座） */
+  /** frontmatter `context: fork`：加载时在独立的前台子会话里执行，报告作工具结果返回（缺省 = 在当前会话加载） */
+  fork?: boolean
+  /**
+   * 已弃用，`fork` 的旧名：运行时还不支持 fork 时借它提示「主会话兼容」。v4 内按「字段只增」
+   * （docs/约定.md §2）与 `fork` 一并下发，协议版本递增时移除；新消费者只读 `fork`
+   */
   unsupportedRuntime?: 'context-fork'
   /** 同级附属文件数量（scripts/references/assets 等，不含 SKILL.md 本身） */
   resourceCount?: number
@@ -163,6 +168,8 @@ export interface SkillReadResult {
   license?: string
   compatibility?: string
   allowedTools?: string[]
+  fork?: boolean
+  /** 已弃用的 `fork` 旧名，v4 内继续下发（同 SkillSummary） */
   unsupportedRuntime?: 'context-fork'
   /** 同级附属文件相对路径列表（不含 SKILL.md） */
   resourceFiles?: string[]

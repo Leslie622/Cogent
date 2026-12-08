@@ -108,6 +108,21 @@ export const METHOD_ACCESS = {
   'skills.export': { rendererAllowed: false },
   'skills.revealTarget': { rendererAllowed: false },
 
+  // ———— 子会话座（docs/模块/子会话座.md）：读为网络只读；停止同 agent.abort 的写档；
+  // 定义与配置的写只开壳内（同技能座）。子会话的审批仍只走 approval.respond 的主窗专属通道 ————
+  'agents.list': { httpScope: 'readonly', rendererAllowed: true },
+  'agents.read': { httpScope: 'readonly', rendererAllowed: true },
+  'agents.setEnabled': { rendererAllowed: true },
+  'agents.setModelOverride': { rendererAllowed: true },
+  'agents.save': { rendererAllowed: true },
+  'agents.delete': { rendererAllowed: true },
+  'agents.revealTarget': { rendererAllowed: false },
+  'agents.config.get': { httpScope: 'readonly', rendererAllowed: true },
+  'agents.config.set': { rendererAllowed: true },
+  'session.subagents': { httpScope: 'readonly', rendererAllowed: true },
+  'session.subagentMessages': { httpScope: 'readonly', rendererAllowed: true },
+  'session.subagentInterrupt': { httpScope: 'write', rendererAllowed: true },
+
   // ———— 插件座（docs/计划/插件座实现.md §4.5；机制见 docs/模块/插件座.md）————
   'plugins.list': { httpScope: 'readonly', rendererAllowed: true },
   'plugins.read': { httpScope: 'readonly', rendererAllowed: true },

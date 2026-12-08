@@ -4,7 +4,7 @@
  * - 所有实体仅来自面板选中产生的 Draft.entities，绝不对纯文本做 `$xxx` 或 `/xxx` 隐藏解析；
  * - 只能单独发送的命令（/compact、/continue）禁止与技能实体、附件或前置正文混发。
  */
-import type { SkillSummary, SubmittedSkillRef } from '@/env.d'
+import type { AgentDefinitionSummary, SkillSummary, SubmittedSkillRef } from '@/env.d'
 import type { McpPromptInfo, McpPromptRef, McpResourceInfo, McpResourceRef } from '@shared/mcp'
 import {
   ENTITY_SENTINEL,
@@ -161,6 +161,25 @@ export function buildSkillSuggestions(skills: readonly SkillSummary[]): Composer
         ...(skill.qualifiedRef !== undefined && { ref: skill.qualifiedRef })
       }
     }))
+}
+
+/**
+ * `/` 面板的子智能体类型（子会话座）：选中后插入纯文本 `/agent:<类型> ` —— Host 在受理时把
+ * 它展开成「请用该类型完成下面的任务」的回合指令（与 `/skill:` 的键入式点名同构）。
+ * 这里只列已启用的类型；插件的限定名原样出现在前缀里。
+ */
+export function buildAgentSuggestions(agents: readonly AgentDefinitionSummary[]): ComposerSuggestionItem[] {
+  return agents.filter((agent) => agent.enabled).map((agent) => ({
+    id: `agent:${agent.name}`,
+    group: 'agent',
+    label: `/agent:${agent.name}`,
+    description: agent.description,
+    badge: agent.source === 'builtin' ? '内置'
+      : agent.source === 'plugin' ? `插件 · ${agent.pluginId ?? ''}`.trim()
+        : agent.source === 'project' ? '项目' : '用户',
+    keywords: [agent.name, agent.description, 'agent', '子智能体', '委派'],
+    payload: { kind: 'agent', name: agent.name, ...(agent.color !== undefined && { color: agent.color }) }
+  }))
 }
 
 export function buildMcpResourceSuggestions(resources: readonly McpResourceInfo[]): ComposerSuggestionItem[] {

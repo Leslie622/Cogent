@@ -85,8 +85,10 @@ const api = {
     cwd?: string
     name: string
   }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.skillsReveal, params),
+  /** 子智能体定义目录（不带 cwd = 用户目录；带 cwd = 该项目的 .cogent/agents）：Host 核验后由主进程打开 */
+  revealAgentDir: (params?: { cwd?: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.agentsReveal, params),
   /** 选择插件目录或 .zip 安装（主进程弹窗选源后直调 Host plugins.install） */
-  installPlugin: (params: { kind: 'directory' | 'zip' }): Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; mcpServers: string[]; diagnostics: import('../../protocol').PluginDiagnostic[] }> =>
+  installPlugin: (params: { kind: 'directory' | 'zip' }): Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; agents?: string[]; mcpServers: string[]; diagnostics: import('../../protocol').PluginDiagnostic[] }> =>
     ipcRenderer.invoke(IPC.pluginsInstall, params),
   /** 经 Host 核验路径后在系统文件管理器中打开插件目录 */
   revealPluginDir: (params: { pluginId: string; cwd?: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.pluginsReveal, params),

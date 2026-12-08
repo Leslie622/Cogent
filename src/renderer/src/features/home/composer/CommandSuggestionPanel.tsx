@@ -1,6 +1,6 @@
 /**
- * 输入区上方的命令 / 技能候选浮层（毛玻璃材质 + 分组排布 + 键盘导航）。
- * `/` 显示「命令」与「技能」两组；`$`/`￥` 专显「技能」。
+ * 输入区上方的命令候选浮层（毛玻璃材质 + 分组排布 + 键盘导航）。
+ * `/` 按分组展示命令、子智能体、技能、MCP 提示词与 MCP 资源（序与标题取 SUGGESTION_GROUPS）；`$`/`￥` 专显「技能」。
  */
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, CornerDownLeftIcon } from 'lucide-react'
@@ -8,7 +8,8 @@ import { IconDatabase, IconInfoCircle, IconPlug, IconTerminal2, IconWand } from 
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import type { ComposerSuggestionItem, TriggerKind } from '../../../lib/composer/types'
+import { SubagentFace } from '@/components/agent/subagent-face'
+import { SUGGESTION_GROUPS, SUGGESTION_GROUP_ORDER, type ComposerSuggestionItem, type TriggerKind } from '../../../lib/composer/types'
 
 interface CommandSuggestionPanelProps {
   triggerKind: TriggerKind
@@ -37,12 +38,13 @@ export function CommandSuggestionPanel({
   // bg-* 类（↑↓ 与鼠标都落 selectedIndex），走 highlight 驱动；由外观「开启滑动动画」全局控制
   const slide = useHoverSlide({ mode: 'highlight' })
 
-  const groups: Array<{ key: ComposerSuggestionItem['group']; label: string; entries: Array<{ item: ComposerSuggestionItem; index: number }> }> = [
-    { key: 'command', label: '命令', entries: [] }, { key: 'skill', label: '技能', entries: [] },
-    { key: 'mcp-prompt', label: 'MCP 提示词', entries: [] }, { key: 'mcp-resource', label: 'MCP 资源', entries: [] }
-  ]
+  const groups: Array<{ key: ComposerSuggestionItem['group']; label: string; entries: Array<{ item: ComposerSuggestionItem; index: number }> }> =
+    SUGGESTION_GROUP_ORDER.map((key) => ({ key, label: SUGGESTION_GROUPS[key], entries: [] }))
   items.forEach((item, index) => {
-    groups.find(group => group.key === item.group)!.entries.push({ item, index })
+    // 分组表覆盖全部 group 键（SUGGESTION_GROUPS 由 satisfies 保证），走不到抛出那一行
+    const bucket = groups.find((group) => group.key === item.group)
+    if (bucket === undefined) throw new Error(`候选分组未登记：${item.group}`)
+    bucket.entries.push({ item, index })
   })
   const visibleGroups = groups.filter(group => group.entries.length > 0)
 
@@ -93,11 +95,13 @@ export function CommandSuggestionPanel({
     </div>
   )
 
-  const footerText = triggerKind === '$' ? '输入内容以搜索技能' : triggerKind === '@' ? '输入内容以搜索 MCP 资源' : '输入内容以搜索命令、技能或 MCP 提示词'
+  const footerText = triggerKind === '$' ? '输入内容以搜索技能' : triggerKind === '@' ? '输入内容以搜索 MCP 资源' : '输入内容以搜索命令、子智能体、技能或 MCP 提示词'
 
   const renderRow = (item: ComposerSuggestionItem, index: number) => {
     const active = index === selectedIndex
     const isSkill = item.group === 'skill'
+    // 子智能体候选项的脸谱：按类型的身份色（没声明就走缺省色求值），与对话里、设置页同一个形象
+    const agent = item.group === 'agent' && item.payload.kind === 'agent' ? item.payload : undefined
     return (
       <button
         key={item.id}
@@ -128,7 +132,7 @@ export function CommandSuggestionPanel({
               : 'border-border/60 bg-background/60 text-foreground/80 dark:border-white/10 dark:bg-white/[0.06]'
           )}
         >
-          {item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
+          {item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : agent !== undefined ? <SubagentFace state="waiting" name={agent.name} color={agent.color} className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
         </span>
 
         <div className="flex min-w-0 flex-1 items-baseline gap-2">

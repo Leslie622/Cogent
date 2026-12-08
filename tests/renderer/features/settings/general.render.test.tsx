@@ -81,7 +81,8 @@ it('对话区块缺省详细 / 两位小数，实际选择即时保存，重读�
   expect(useAppearanceStore.getState().showProcessUsage).toBe(false)
   await act(() => useAppearanceStore.persist.rehydrate())
   expect(processUsage).not.toBeChecked()
-})
+  // 一串 userEvent + Base UI 下拉交互：空载约 2.5 秒，机器有别的负载（全套并行、开发态应用在跑）时会越过 5 秒缺省上限
+}, 20_000)
 
 it.each([
   [{}, defaults],
@@ -99,30 +100,34 @@ it.each([
   expect(useAppearanceStore.getState()).toMatchObject(expected)
 })
 
-it('精度切换同步更新完成头条、思考和模型 / 工具统计；长耗时自动换单位', () => {
+it('精度切换同步更新完成头条、思考和模型 / 工具统计；长耗时自动换单位，分秒档只到整秒', () => {
   render(<>
     <RunTrace phase="done" durationMs={65_350} />
     <Reasoning text="思考内容" running={false} durationMs={2_350} />
-    <UsageLine durationMs={65_350} toolMs={3_725_350} />
+    <UsageLine durationMs={2_350} toolMs={3_725_350} />
   </>)
-  expect(screen.getByText('用时 1 分 5.35 秒')).toBeVisible()
+  // 分秒档不带秒位小数（「1 分 5.35 秒」回归）；秒位精度只作用在不足一分钟的秒档
+  expect(screen.getByText('用时 1 分 5 秒')).toBeVisible()
   expect(screen.getByText('持续了 2.35s')).toBeVisible()
-  expect(screen.getByText('1m 5.35s 模型 · 1h 2m 工具')).toBeVisible()
+  expect(screen.getByText('2.35s 模型 · 1h 2m 工具')).toBeVisible()
   act(() => useAppearanceStore.getState().setDurationPrecision(0))
   expect(screen.getByText('用时 1 分 5 秒')).toBeVisible()
   expect(screen.getByText('持续了 2s')).toBeVisible()
-  expect(screen.getByText('1m 5s 模型 · 1h 2m 工具')).toBeVisible()
+  expect(screen.getByText('2s 模型 · 1h 2m 工具')).toBeVisible()
 })
 
-it('进行中的码表也消费精度，切档不重置计时起点', () => {
+it('进行中的码表也消费精度，切档不重置计时起点；过一分钟只到整秒', () => {
   vi.useFakeTimers()
-  vi.setSystemTime(65_350)
+  vi.setSystemTime(5_350)
   render(<MessageScrollerProvider><WorkingLine startTs={0} /></MessageScrollerProvider>)
-  expect(screen.getByText('1 分 5.35 秒')).toBeVisible()
+  expect(screen.getByText('5.35 秒')).toBeVisible()
   act(() => useAppearanceStore.getState().setDurationPrecision(1))
-  expect(screen.getByText('1 分 5.4 秒')).toBeVisible()
+  expect(screen.getByText('5.4 秒')).toBeVisible()
   act(() => { vi.advanceTimersByTime(1_000) })
-  expect(screen.getByText('1 分 6.4 秒')).toBeVisible()
+  expect(screen.getByText('6.4 秒')).toBeVisible()
+  // 起点（startTs=0）不变：走到一分零五秒，分秒档不再带小数
+  act(() => { vi.advanceTimersByTime(59_000) })
+  expect(screen.getByText('1 分 5 秒')).toBeVisible()
 })
 
 it.each([false, true])('简洁模式移除思考全文和流式摘要，切回详细恢复（running=%s）', (running) => {

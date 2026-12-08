@@ -244,18 +244,20 @@ export function extractExtendedMeta(filePath: string): {
   license?: string
   compatibility?: string
   allowedTools?: string[]
-  unsupportedRuntime?: 'context-fork'
+  /** frontmatter `context: fork`：加载时在独立的前台子会话里执行（执行入口由会话上下文注入，技能座不依赖子会话座） */
+  fork: boolean
+  /** frontmatter `agent`：fork 沿用的子智能体类型（工具面、模型与权限约束取它，正文仍作 system prompt）；缺省 = 不限工具面 */
+  forkAgent?: string
 } {
   try {
     const { frontmatter } = parseFrontmatter<Record<string, unknown>>(readFileSync(filePath, 'utf8'))
     const userInvocable = frontmatter['user-invocable'] !== false
-    const whenToUse = asNonEmptyString(frontmatter['when_to_use']) ?? asNonEmptyString(frontmatter['whenToUse'])
-    const argumentHint = asNonEmptyString(frontmatter['argument-hint']) ?? asNonEmptyString(frontmatter['argumentHint'])
+    const whenToUse = asNonEmptyString(frontmatter['when_to_use']) ?? asNonEmptyString(frontmatter.whenToUse)
+    const argumentHint = asNonEmptyString(frontmatter['argument-hint']) ?? asNonEmptyString(frontmatter.argumentHint)
     const license = asNonEmptyString(frontmatter.license)
     const compatibility = asNonEmptyString(frontmatter.compatibility)
     const allowedTools = parseAllowedTools(frontmatter['allowed-tools'] ?? frontmatter.allowedTools)
-    const context = asNonEmptyString(frontmatter.context)
-    const unsupportedRuntime = context === 'fork' ? 'context-fork' : undefined
+    const forkAgent = asNonEmptyString(frontmatter.agent)
     return {
       userInvocable,
       ...(whenToUse !== undefined && { whenToUse }),
@@ -263,9 +265,10 @@ export function extractExtendedMeta(filePath: string): {
       ...(license !== undefined && { license }),
       ...(compatibility !== undefined && { compatibility }),
       ...(allowedTools !== undefined && { allowedTools }),
-      ...(unsupportedRuntime !== undefined && { unsupportedRuntime })
+      fork: asNonEmptyString(frontmatter.context) === 'fork',
+      ...(forkAgent !== undefined && { forkAgent })
     }
   } catch {
-    return { userInvocable: true }
+    return { userInvocable: true, fork: false }
   }
 }

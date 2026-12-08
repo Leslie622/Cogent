@@ -18,6 +18,7 @@ import { registerSettingsIpc } from './settings'
 import { registerStorageIpc } from './storage'
 import { registerAttachmentIpc } from './attachments'
 import { registerSkillsIpc } from './skills'
+import { registerAgentsIpc } from './agents'
 import { registerPluginsIpc } from './plugins'
 import { registerMcpAppsIpc } from './mcp-apps'
 import { registerFileIpc } from './files'
@@ -43,6 +44,7 @@ export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
   registerStorageIpc()
   registerAttachmentIpc(deps)
   registerSkillsIpc(deps)
+  registerAgentsIpc(deps)
   registerPluginsIpc(deps)
   if (deps.mcpApps !== undefined) registerMcpAppsIpc(deps, deps.mcpApps)
   registerFileIpc(deps)

@@ -3,8 +3,8 @@
  *
  * 职责：发现（bundled + installed.json 索引 + 项目 .cogent/plugins.json dirs）、多格式
  * 解析/适配（plugin-manifest）、事务安装/卸载与全状态崩溃恢复、版本缓存排空、两级启停、
- * 安装身份与诊断。技能/MCP 组件只产出投影：技能根交给 SkillStore 第 2 级，MCP 定义交给
- * McpConfigStore 合并（绝不把插件定义回写进用户 mcp.json）。
+ * 安装身份与诊断。技能/MCP/子智能体组件只产出投影：技能根交给 SkillStore 第 2 级，MCP 定义交给
+ * McpConfigStore 合并（绝不把插件定义回写进用户 mcp.json），子智能体定义目录交给子会话座。
  *
  * 存储布局（§4.3）：
  *   ~/.cogent/plugins/installed.json     唯一索引权威（tmp+rename 原子写）
@@ -25,7 +25,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { appendRotatingLog } from '../../../node/rotating-log'
 import { loadSkillsFromDir } from '@earendil-works/pi-coding-agent'
 import type {
-  PluginDescriptor, PluginDiagnostic, PluginDetail, PluginInstallResult, PluginListResult, PluginManifestFormat,
+  PluginAgentComponent, PluginDescriptor, PluginDiagnostic, PluginDetail, PluginInstallResult, PluginListResult, PluginManifestFormat,
   PluginMcpComponent, PluginSetEnabledParams, PluginSourceKind, PluginTrustDecideParams, PluginUninstallParams,
   McpServerDef
 } from '../../../protocol'
@@ -35,7 +35,7 @@ import { mcpFileDigest, writeMcpFileAtomically, type McpTrustStore } from '../mc
 import { validateSkillName } from '../skills/store'
 import {
   buildPluginId, isInsideDirectory, nativeRealpath, parsePluginManifest, pluginStorageKey, qualifiedSkillRef,
-  safePluginId, sanitizePluginName, type PluginManifestResolution, type PluginSkillRoot
+  safePluginId, sanitizePluginName, type PluginAgentParse, type PluginAgentRoot, type PluginManifestResolution, type PluginSkillRoot
 } from './manifest'
 import type { McpPluginContext } from '../mcp/env'
 import { extractArchive, type ArchiveExtract } from '../archive/client'
@@ -67,7 +67,7 @@ export interface PluginDrainRequest {
   oldStorageKey?: string
 }
 
-export type { PluginSkillRoot }
+export type { PluginAgentRoot, PluginSkillRoot }
 
 export interface PluginStoreOptions {
   /** Host 共用后台归档服务；源码测试显式注入同合同适配器。 */
@@ -75,9 +75,16 @@ export interface PluginStoreOptions {
   bundledDir?: string
   /** 升级/卸载提交索引后回调：Host 据此关闭旧版本 MCP 连接与活面板实例 */
   onDrain?: (request: PluginDrainRequest) => Promise<void>
+  /**
+   * 子智能体定义文件的解析（子会话座经 host-main 注入，插件座不依赖那座）：管理页据此列出名字与描述、
+   * 把坏文件记进诊断。未注入时只按文件名列出，不解析也不诊断。
+   */
+  parseAgent?: (path: string, pluginId: string) => PluginAgentParse
 }
 
 interface InternalPlugin extends PluginDescriptor {
+  /** 插件里可用的子智能体定义（坏文件不进清单，只进 diagnostics） */
+  agents: PluginAgentComponent[]
   priority: number
   resolution: PluginManifestResolution
   mcpDefs: Array<{ serverKey: string; def: McpServerDef; isolation: 'global' | 'workspace' }>
@@ -306,6 +313,24 @@ export class PluginStore {
         }
       }
     }
+    // ———— 子智能体组件：agents 目录下的直接 *.md 各是一枚定义，坏文件只隔离该定义 ————
+    const agents: PluginAgentComponent[] = []
+    for (const dir of resolution.agentDirs) {
+      let entries: import('node:fs').Dirent[]
+      try { entries = readdirSync(dir, { withFileTypes: true }) }
+      catch (error) { diagnostics.push({ level: 'warn', component: 'agents', code: 'agent_dir_unreadable', message: `${dir}: ${errorText(error)}` }); continue }
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!entry.name.endsWith('.md') || entry.name.startsWith('.') || (!entry.isFile() && !entry.isSymbolicLink())) continue
+        const file = join(dir, entry.name)
+        const rel = relative(resolution.root, file).split(sep).join('/')
+        // 定义文件自身也可能是逃出包根的链接（isInsideDirectory 存在时按真实路径校验）
+        if (!isInsideDirectory(resolution.root, file)) { diagnostics.push({ level: 'warn', component: 'agents', code: 'agent_file_invalid', message: `子智能体定义文件逃逸包根，已忽略：${rel}` }); continue }
+        const parsed = this.options.parseAgent?.(file, pluginId) ?? { name: `${pluginId}:${entry.name.slice(0, -'.md'.length).toLowerCase()}` }
+        if ('errors' in parsed) { diagnostics.push({ level: 'warn', component: 'agents', code: 'agent_invalid', message: `${rel}：${parsed.errors.join('；')}` }); continue }
+        if (agents.some((agent) => agent.qualifiedRef === parsed.name)) { diagnostics.push({ level: 'warn', component: 'agents', code: 'agent_duplicate', message: `插件内子智能体同名，已忽略后者：${parsed.name}` }); continue }
+        agents.push({ name: parsed.name.slice(parsed.name.lastIndexOf(':') + 1), qualifiedRef: parsed.name, path: file, ...(parsed.description !== undefined && { description: parsed.description }) })
+      }
+    }
     // ———— MCP 组件：逐 server 解析，非法只隔离该 server ————
     const mcpDefs: InternalPlugin['mcpDefs'] = []
     const mcpComponents: PluginMcpComponent[] = []
@@ -337,7 +362,7 @@ export class PluginStore {
       ...(resolution.license !== undefined && { license: resolution.license }),
       ...(storageKey !== undefined && { storageKey }), ...(contentSha256 !== undefined && { contentSha256 }),
       root: resolution.root, dataDir,
-      skills, mcpServers: mcpComponents, surfaces: resolution.surfaces.map(surface => ({ ...surface, serverName: registeredServerName(pluginId, surface.serverName) })),
+      skills, agents, mcpServers: mcpComponents, surfaces: resolution.surfaces.map(surface => ({ ...surface, serverName: registeredServerName(pluginId, surface.serverName) })),
       diagnostics, enabled: true, userDisabled: false, builtin: sourceKind === 'bundled', uninstallable: sourceKind !== 'bundled',
       priority, resolution, mcpDefs, fileDigests
     }
@@ -464,6 +489,13 @@ export class PluginStore {
         scope: plugin.sourceKind === 'bundled' ? 'bundled' : plugin.sourceKind === 'dev' ? 'project' : 'user',
         dir: skill.dir
       }))
+    )
+  }
+
+  /** 已启用插件的子智能体定义目录（子会话座第 2 级来源；与 skillRoots 同构：按插件优先级，只给已启用的） */
+  agentRoots(cwds: readonly string[]): PluginAgentRoot[] {
+    return this.snapshot(cwds).plugins.filter((plugin) => plugin.enabled).flatMap((plugin) =>
+      plugin.resolution.agentDirs.map((dir) => ({ pluginId: plugin.pluginId, dir }))
     )
   }
 
@@ -625,7 +657,7 @@ export class PluginStore {
       }
       return {
         pluginId, storageKey, ...(record.version !== undefined && { version: record.version }),
-        skills: built.skills.map((s) => s.name), mcpServers: built.mcpServers.map((s) => s.serverKey), diagnostics: built.diagnostics
+        skills: built.skills.map((s) => s.name), agents: built.agents.map((agent) => agent.qualifiedRef), mcpServers: built.mcpServers.map((s) => s.serverKey), diagnostics: built.diagnostics
       }
     } finally {
       // 失败路径：staging / 解压临时目录 / 未提交 tx 日志都不得残留（启动对账也会清，就地清更干净）

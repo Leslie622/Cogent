@@ -15,10 +15,12 @@
  * 审批 / 提问 / 计划 / 信息请求面板仍占视口外的输入位，不进 dock。
  * 会话头（标题 + 更多 + 标签页区展开入口）不在本组件：它挂在应用头部的中块
  * （ChatHeader，由 AppHeader 渲染），与侧栏块、标签页块同处一行。
- * 会话视图的自成一域单元已拆至同目录单文件：回合容器（TurnGroup，内含分组/
+ * 会话视图的自成一域单元已拆至同目录单文件：对话流（ConversationStream，滚动壳 + 回合 +
+ * 索引轨道，主页与子会话过程页共用同一条渲染链）、回合容器（TurnGroup，内含分组/
  * 切分/聚合，复用 MessageRow）、单条消息（MessageRow，导出 UsageLine/MessageLike）、
- * 对话索引轨道（ConversationIndex，消息流左侧刻度列）、模型下拉（ModelMenu，
- * 内嵌思考力度滑杆 ThinkingSlider）、上下文指示器（ContextIndicator）。
+ * 对话索引轨道（ConversationIndex，消息流左侧刻度列）、模型下拉（ModelMenu，只做
+ * 输入框触发钮与 store 绑定，面板和思考力度滑杆是共用件 components/model-picker.tsx）、
+ * 上下文指示器（ContextIndicator）。
  * 项目回显走 project store（真数据）。
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -38,15 +40,9 @@ import {
   InputGroupAddon,
 } from '@/components/ui/input-group'
 import {
-  MessageScroller,
-  MessageScrollerButton,
-  MessageScrollerContent,
   MessageScrollerProvider,
-  MessageScrollerViewport,
   useMessageScroller,
 } from '@/components/agent/message-scroller'
-import { RevealPacingContext } from '@/components/agent/markdown'
-import { createStreamingRevealPacing } from '@/lib/stream-reveal'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 import { bindChatDraft, chatDraftId, EMPTY_DRAFT, useAttachmentStore, type Draft } from '@/stores/attachments'
 import { AttachmentRejections } from './AttachmentRejections'
@@ -55,7 +51,6 @@ import { ATTACHMENT_LIMITS, formatAttachmentBytes } from '@shared/attachments'
 import { AttachmentCards, isReferenceOnlyAttachment } from './AttachmentCards'
 import { unwrapIpcError } from '@/lib/ipc'
 import {
-  EMPTY_MESSAGES,
   isChatSubmissionPending,
   selectRunning,
   selectStopping,
@@ -63,25 +58,21 @@ import {
   selectCompacting,
   selectTruncated,
   useChatStore,
-  type SessionBucket,
 } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import { ProjectPicker } from './ProjectPicker'
 import { ApprovalPanel } from './ApprovalPanel'
 import { PermissionMenu } from './PermissionMenu'
 import { PlanToggle } from './PlanToggle'
-import { TodoStrip } from './TodoStrip'
 import { QuestionPanel } from './QuestionPanel'
 import { PlanPanel } from './PlanPanel'
 import { ElicitationPanel } from './ElicitationPanel'
 import { findActiveModel, useEngineStore, type SendShortcut } from '@/stores/engine'
 import { SearchNavigator } from './search/SearchNavigator'
-import { ConversationIndex } from './ConversationIndex'
+import { ConversationStream } from './ConversationStream'
+import { ActiveSubagentsBar } from './ActiveSubagentsBar'
 import { ModelMenu } from './ModelMenu'
 import { ContextIndicator } from './ContextIndicator'
-import { useContentTheme } from '@/lib/theme/content-theme'
-import type { MessageLike } from './MessageRow'
-import { groupTurns, TurnGroup, type TurnPhase } from './TurnGroup'
 import { RenameChatDialog } from './RenameChatDialog'
 import { useUiStore } from '@/stores/ui'
 import { ComposerLexicalEditor, type LocalSlashAction } from './composer/ComposerLexicalEditor'
@@ -91,23 +82,14 @@ import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
 export type { MessageLike } from './MessageRow'
 
-const EMPTY_TURN_OUTCOMES: SessionBucket['turnOutcomes'] = {}
-
-/** 对话流：消息源 = chat store 活动会话（引擎事件流驱动，含流式占位与工具卡行），
-    渲染期按回合分组（TurnGroup 管两态呈现）。截断动作条挂在消息末尾
+/** 对话流：消息源 = chat store 活动会话（引擎事件流驱动，含流式占位与工具卡行）。
+    滚动壳、回合分组（TurnGroup 管两态呈现）与索引轨道在 ConversationStream，与子会话过程页
+    共用同一条渲染链；本组件只挂主会话专属的三件。截断动作条挂在消息末尾
     （stopReason=length 是正常结束的附属信息，不是错误）；运行/操作失败
     （lastError）不进对话流，App 层 useErrorToast 弹 toast 呈现 */
 // dock：停在滚动流末尾的输入卡（HomeChat 传入）；面板占位时不传。
 const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) {
   const activeSessionId = useChatStore((s) => s.activeSessionId)
-  const messages = useChatStore(
-    (s) => s.bySession[activeSessionId ?? '']?.messages ?? EMPTY_MESSAGES
-  )
-  const turnOutcomes = useChatStore(
-    (s) => s.bySession[s.activeSessionId ?? '']?.turnOutcomes ?? EMPTY_TURN_OUTCOMES
-  )
-  // 按明暗编译的主题变量挂消息流容器，extraCss 与文件预览共享。
-  const themeProps = useContentTheme()
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
@@ -115,137 +97,51 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   // 压缩进行中：started→completed 窗口，消息流内状态条
   const compacting = useChatStore(selectCompacting)
   const outputHistoryError = useChatStore((state) => activeSessionId === null ? undefined : state.bySession[activeSessionId]?.outputErrors.history)
-
-  // 结果属于用户回合；新提问只改变当前live，不能把旧中止/失败改成done。
-  // 仅末尾无user兜底组沿用会话最近结果，其他未知结果默认done。
-  const turns = groupTurns(messages)
-  const terminalPhase = (outcome: SessionBucket['runtime']['lastRunOutcome'] | undefined): TurnPhase =>
-    outcome === 'stopped' ? 'stopped' : outcome === 'failed' ? 'failed' : 'done'
-  // 索引只预览已完成回合的末段回答；工具间已封段的正文也不能冒充最终回答。
-  const indexAnswers = new Map<string, string>()
-  for (const turn of turns) {
-    if (turn.user === undefined || (turn === turns.at(-1) && running) || terminalPhase(turnOutcomes[turn.user.id]) !== 'done') continue
-    const answer = turn.items.findLast((item) => item.type === undefined && item.role === 'assistant' && !item.placeholder && item.content.trim() !== '')
-    if (answer !== undefined && answer.type === undefined) indexAnswers.set(turn.user.id, answer.content)
-  }
-  const index = useRef<{ messages: MessageLike[]; answers: Map<string, string> }>({ messages: [], answers: new Map() })
-  const users = messages.filter((item): item is MessageLike => item.type === undefined && item.role === 'user')
-  if (index.current.messages.length !== users.length || users.some((item, position) => item !== index.current.messages[position])) index.current.messages = users
-  if (indexAnswers.size !== index.current.answers.size || [...indexAnswers].some(([id, answer]) => index.current.answers.get(id) !== answer)) index.current.answers = indexAnswers
-  // 段间排期接力种子：随活动会话更换（切会话时消息全部重挂，旧段排期自然作废）
-  const revealPacing = useMemo(() => createStreamingRevealPacing(), [activeSessionId])
   // 截断动作条两个按钮之间的悬停滑动（2026-11-28）；由外观「开启滑动动画」全局控制
   const bannerSlide = useHoverSlide()
 
   return (
-    <RevealPacingContext.Provider value={revealPacing}>
-    <MessageScroller className="chat-scroller min-h-0 flex-1">
-      <MessageScrollerViewport className="chat-viewport" data-chat-dock={dock !== undefined ? '' : undefined}>
-        {/* select-text：对话正文是正文类内容（AGENTS.md 方针 5 的首个放开点）。
-            放开区里的 chrome 行在行上收回 select-none（TraceLine 轨道行族 /
-            用量行 / 时间戳）—— 放开的是正文，不是行头。
-            正文与输入框共用 chat-column，索引仅使用列外留白；留白不足时收起，
-            不靠正文单侧 padding 给索引让位，避免正文与输入框中心线错开。
-            回合 = 视觉单元：外层 gap-6 回合间，回合内 gap-3 紧凑成组。顶层
-            条目（user/终答/live 过程行）挂 scroller item 供刻度/定位按
-            messageId 查表；终态折叠体内的过程条目不挂 —— content-visibility
-            会扰动开合动画的轨道分母（见 TurnGroup 终态分支）。
-
-            消息列单独成一层：log 语义、正文主题变量与可选中范围都只到这一层，
-            输入卡不落进 live region，也不继承主题字体。外层内容槽只是滚动流
-            （库按它的子节点量滚动范围），因此改 role=presentation。
-            正文与停靠卡片再叠进同一层常规流：库按内容槽的直接子节点量滚动
-            范围，而 sticky 卡片贴在视口下沿时下沿不随滚动变 —— 直接当子节点会
-            让"还能向下滚"的判定多出一个卡高的死区（离底不到一个卡高时回底
-            圆钮不出现）。库只量这一层常规流，卡片钉在哪都不影响。 */}
-        <MessageScrollerContent role="presentation" className="gap-0">
-          <div data-slot="chat-stack" className="flex min-w-0 flex-1 flex-col">
-            <div
-              role="log"
-              aria-relevant="additions"
-              data-content-theme
-              {...themeProps}
-              className="chat-column flex-1 gap-6 py-6 select-text"
-            >
-              {turns.map((turn) => (
-                // key：user 有则用 user；无 user 头组取首项 id（保留式下压缩条
-                // 原位成组、可多条并存，静态 'head' 会撞 key；无 user 的组结构上
-                // 必有首项 —— 压缩条组带 bar、尾部兜底组先 push 再填 items）
-                <div key={turn.user?.id ?? turn.items[0].id} className="flex min-w-0 flex-col gap-3">
-                  <TurnGroup
-                    sessionId={activeSessionId ?? undefined}
-                    turn={turn}
-                    phase={turn === turns.at(-1) && running
-                      ? 'live'
-                      : terminalPhase(turn.user !== undefined
-                        ? turnOutcomes[turn.user.id]
-                        : turn === turns.at(-1) ? lastRunOutcome : undefined)}
-                    stopping={turn === turns.at(-1) && stopping}
-                  />
-                </div>
-              ))}
-              {/* 压缩中状态条（Codex 两态的前态）：started→completed 窗口
-                  常驻行；摘要是一次秒级 LLM 调用，期间本条与流式占位/工具卡并存 */}
-              {compacting && (
-                <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                  <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" aria-hidden="true" />
-                  正在压缩上下文…
-                </div>
-              )}
-              {/* 截断动作条：自动续写预算尽
-                  （3 次）仍截断时交还用户 ——「继续生成」走 session.continue（引擎注入
-                  续写指令并再给满预算），「立即压缩」走 session.compact（腾地后重发更
-                  稳）。流式中隐藏（续写中 truncated 已被乐观清位，双保险） */}
-              {truncated && !running && (
-                <div ref={bannerSlide.containerRef} className={cn(bannerSlide.containerClassName, 'flex items-center justify-center gap-1.5 text-xs text-warning')}>
-                  {bannerSlide.pill}
-                  <span>回复被输出长度上限截断</span>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    data-hover-slide
-                    className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
-                    onClick={() => void useChatStore.getState().continueGeneration()}
-                  >
-                    <IconPlayerPlayFilled className="size-3" aria-hidden="true" />
-                    继续生成
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    data-hover-slide
-                    className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
-                    onClick={() => void useChatStore.getState().compactNow()}
-                  >
-                    <IconStack2Filled className="size-3" aria-hidden="true" />
-                    立即压缩
-                  </Button>
-                </div>
-              )}
-              {outputHistoryError !== undefined && <p role="alert" className="text-sm">产物记录读取失败：{outputHistoryError}</p>}
-            </div>
-            {/* 输入卡停靠在滚动流末尾：未滚到底时 sticky 把卡片贴在视口下沿，到底后
-                回到内容末位，两种位置是同一 DOM。overflow-anchor:none 把卡片子树
-                排除出原生滚动锚点 —— 否则内容骤缩（切到空草稿）时 Chromium 会选
-                sticky 卡片当锚点，覆盖跟随控制器的贴底（zcode 同坑）。 */}
-            {dock !== undefined && (
-              <div data-slot="chat-dock" className="sticky bottom-0 z-20 shrink-0 [overflow-anchor:none]">
-                {/* 回底圆钮挂在停靠层上沿之外：留在滚动根上会被卡片盖住 */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-full">
-                  <MessageScrollerButton />
-                </div>
-                {dock}
-              </div>
-            )}
-          </div>
-        </MessageScrollerContent>
-      </MessageScrollerViewport>
-      {/* 索引轨道只标注内容消息（工具卡不是刻度目标，过滤掉） */}
-      <ConversationIndex messages={index.current.messages} answers={index.current.answers} />
-      {/* 非底部时浮现的"滚到底部"圆钮，message-scroller 现成；输入卡停靠时改随停靠层 */}
-      {dock === undefined && <MessageScrollerButton />}
-    </MessageScroller>
-    </RevealPacingContext.Provider>
+    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} dock={dock}>
+      {/* 压缩中状态条（Codex 两态的前态）：started→completed 窗口
+          常驻行；摘要是一次秒级 LLM 调用，期间本条与流式占位/工具卡并存 */}
+      {compacting && (
+        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" aria-hidden="true" />
+          正在压缩上下文…
+        </div>
+      )}
+      {/* 截断动作条：自动续写预算尽
+          （3 次）仍截断时交还用户 ——「继续生成」走 session.continue（引擎注入
+          续写指令并再给满预算），「立即压缩」走 session.compact（腾地后重发更
+          稳）。流式中隐藏（续写中 truncated 已被乐观清位，双保险） */}
+      {truncated && !running && (
+        <div ref={bannerSlide.containerRef} className={cn(bannerSlide.containerClassName, 'flex items-center justify-center gap-1.5 text-xs text-warning')}>
+          {bannerSlide.pill}
+          <span>回复被输出长度上限截断</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            data-hover-slide
+            className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
+            onClick={() => void useChatStore.getState().continueGeneration()}
+          >
+            <IconPlayerPlayFilled className="size-3" aria-hidden="true" />
+            继续生成
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            data-hover-slide
+            className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
+            onClick={() => void useChatStore.getState().compactNow()}
+          >
+            <IconStack2Filled className="size-3" aria-hidden="true" />
+            立即压缩
+          </Button>
+        </div>
+      )}
+      {outputHistoryError !== undefined && <p role="alert" className="text-sm">产物记录读取失败：{outputHistoryError}</p>}
+    </ConversationStream>
   )
 })
 
@@ -489,6 +385,9 @@ function ChatComposer({
         </div>
       )}
 
+      {/* 有运行中或排队中的子智能体时，输入框上方显出轻量状态条 */}
+      <ActiveSubagentsBar sessionId={session.kind === 'chat' ? session.chatId : undefined} />
+
       {/* 信息条与输入卡上沿相接，不再向卡内伸入 12px：卡片透光后，原先被不透明
           卡面盖住的灰条会从卡顶透出来。圆角与阴影由原语的 composer 档统一维护。 */}
       {/* 命令候选面板不走 Base UI 浮层，原先直接渲染在输入卡内部。卡片透光后自身带
@@ -659,14 +558,12 @@ export function HomeChat() {
           发送时 scrollToEnd（显式 API）不受影响；悬浮钮显隐由库按位置自判 */}
       <MessageScrollerProvider defaultScrollPosition="end">
         <SearchNavigator />
-        {/* 内容区主体（relative 供 TodoStrip absolute 挂靠）：清单浮在消息流
-            右上角（2026-11-16 用户定调），不再占输入区上方布局位 —— 跨回合的
-            "进行中"状态与"当下"输入（下方的面板/输入框）彻底分离。
+        {/* 内容区主体：子智能体与待办同属会话状态，已迁到对话头的会话状态浮窗
+            （2026-12-05 用户定调），消息流不再挂浮动卡。
             输入卡停靠时主体在视口下方留 16px：不放在滚动根的内边距上，
             对话索引轨道与滚动几何的基准仍是完整视口 */}
         <div className={cn('relative flex min-h-0 flex-1 flex-col', panel === null && 'pb-4')}>
           <ChatMessages dock={panel === null ? composer : undefined} />
-          <TodoStrip />
         </div>
         {panel}
       </MessageScrollerProvider>

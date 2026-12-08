@@ -18,6 +18,7 @@ import { StorageSection } from './storage/StorageSection'
 import { UsageSection } from './usage/UsageSection'
 import { McpSection } from './mcp/McpSection'
 import { SkillSection } from './skills/SkillSection'
+import { AgentSection } from './agents/AgentSection'
 import { PluginsSection } from './plugins/PluginsSection'
 import { findSettingsItem } from './data'
 import { useSettingsStore, type SettingsSectionId } from '@/stores/settings'
@@ -35,6 +36,7 @@ const SECTIONS: Partial<Record<SettingsSectionId, ComponentType>> = {
   usage: UsageSection,
   connections: McpSection,
   skills: SkillSection,
+  agents: AgentSection,
   plugins: PluginsSection,
 }
 

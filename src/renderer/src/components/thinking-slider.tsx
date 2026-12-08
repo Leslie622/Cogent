@@ -1,15 +1,16 @@
 /**
- * 思考力度滑杆（content-main 首页会话视图 → 底部输入卡 → 模型下拉第三段）：
- * 架构位置 = ModelMenu 菜单面板的末段；职责边界 = 纯呈现件 —— 坡道取色 +
- * 渐变滑杆 + 血流粒子 WAAPI 动效，档位值（off = 跟随引擎默认，其余透传
- * agent.submit）由 engine store 的 thinkingLevel 持有，经 value/onChange 单向流过。
- * thinkingVisuals 一并导出：菜单标签文字色需与滑杆填充同取坡道色（ModelMenu 用）。
+ * 思考力度滑杆（输入框工具行的模型菜单末段；设置页的子智能体经同一菜单复用）：
+ * 架构位置 = 模型选择菜单（components/model-picker.tsx）面板的末段；职责边界 = 纯呈现件 ——
+ * 坡道取色 + 渐变滑杆 + 血流粒子 WAAPI 动效。停靠点与当前值由调用方单向传入，本件不持有状态：
+ * 输入框菜单传模型支持的档位（off = 跟随引擎默认，其余透传 agent.submit，值由 engine store 的
+ * thinkingLevel 持有），子智能体设置在最前多一个「继承」停靠点。
+ * thinkingVisuals 一并导出：菜单标签文字色需与滑杆填充同取坡道色（model-picker 用）。
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { cn } from 'cn'
 import { Slider } from '@/components/ui/slider'
 import { THINKING_LEVEL_LABELS, THINKING_ORDER } from '@shared/model-presets'
-import type { ThinkingLevel } from '@/env.d'
+import type { ThinkingLevel, ThinkingLevelWithOff } from '@/env.d'
 
 /** 思考力度选项（业界通用英文档位：Off / Minimal / Low / Medium / High / XHigh / Max） */
 const THINKING_OPTIONS: ReadonlyArray<{ id: 'off' | ThinkingLevel; label: string }> = THINKING_ORDER.map((id) => ({
@@ -88,35 +89,73 @@ function randomCells(): FlowCell[] {
   })
 }
 
-/** 思考力度的视觉呈现：按档位在可用档中的相对位置（而非绝对档名）取坡道色 ——
+/** 滑杆停靠点：id 进出 value/onChange；tone 是坡道取色位置（0 = 灰蓝、无动效）；
+ *  invalid = 该档位当前不可用（如定义里的档位不受所选模型支持），改用警示色 */
+export interface ThinkingStop {
+  id: string
+  label: string
+  tone: number
+  invalid?: boolean
+}
+
+/** 模型支持的档位 → 停靠点：按档位在可用档中的相对位置（而非绝对档名）取坡道色 ——
  *  模型只支持部分档位时，可用档仍铺满整条坡道，"力度递进"不失真。
- *  滑杆（渐变端点/光晕 CSS 变量）与标签文字色共用，保证两处一致。 */
-export function thinkingVisuals(
-  value: 'off' | ThinkingLevel,
-  supportedLevels?: ReadonlyArray<'off' | ThinkingLevel>
-) {
+ *  单档非 off 模型（如仅 High 的纯推理模型）仍取对应力度色并保留呼吸动效，仅 Off 为灰蓝。
+ *  缺省 = 全档可用（无模型/旧数据兼容）。 */
+export function thinkingStops(supportedLevels?: ReadonlyArray<'off' | ThinkingLevel>): ThinkingStop[] {
   const options =
     supportedLevels === undefined
       ? THINKING_OPTIONS
       : THINKING_OPTIONS.filter((option) => supportedLevels.includes(option.id))
-  const matched = options.findIndex((option) => option.id === value)
+  return options.map((option, index) => ({
+    id: option.id,
+    label: option.label,
+    tone:
+      options.length > 1
+        ? index / (options.length - 1)
+        : option.id === 'off'
+          ? 0
+          : Math.max(0.25, THINKING_ORDER.indexOf(option.id) / (THINKING_ORDER.length - 1))
+  }))
+}
+
+/** 停档位不可用时注入的滑杆变量：渐变端点与轨道底色取警示色，光晕与呼吸关闭 */
+const UNSUPPORTED_VARS = {
+  '--think-from': 'var(--warning)',
+  '--think-to': 'var(--warning)',
+  '--think-r': 0,
+  '--think-g': 0,
+  '--think-b': 0,
+  '--think-glow-alpha': '0',
+  '--think-glow-min': '0',
+  '--think-glow-max': '0',
+  '--think-glow-blur': '0px',
+  '--think-pulse-anim': 'none'
+} as CSSProperties
+
+/** 思考力度的视觉呈现。值不在停靠点里时（禁 Off 模型上残留的 off 偏好）按首个停靠点呈现 ——
+ *  滑杆与标签绝不展示模型不支持的档；调用方要保留一个不受支持的档位，须把它列成 invalid 停靠点。
+ *  滑杆（渐变端点/光晕 CSS 变量）与标签文字色共用，保证两处一致。 */
+export function thinkingVisuals(stops: ReadonlyArray<ThinkingStop>, value: string) {
+  const matched = stops.findIndex((stop) => stop.id === value)
   const index = matched >= 0 ? matched : 0
-  const effective = options.at(index)
-  const effectiveId = effective?.id ?? value
-  // 单档非 off 模型（如仅 High 的纯推理模型）仍取对应力度色并保留呼吸动效，仅 Off 为灰蓝
+  const stop = stops.at(index)
+  const effectiveId = stop?.id ?? value
   const t =
-    options.length > 1
-      ? index / (options.length - 1)
+    stop !== undefined
+      ? stop.tone
       : effectiveId === 'off'
         ? 0
-        : Math.max(0.25, THINKING_ORDER.indexOf(effectiveId) / (THINKING_ORDER.length - 1))
+        : Math.max(0.25, THINKING_ORDER.indexOf(effectiveId as ThinkingLevelWithOff) / (THINKING_ORDER.length - 1))
+  const label = stop?.label ?? THINKING_OPTIONS.find((option) => option.id === effectiveId)?.label
+  if (stop?.invalid === true) return { stops, index, t: 0, label, text: 'var(--warning)', vars: UNSUPPORTED_VARS }
   const from = rampColor(t * 0.55)
   const to = rampColor(t)
   return {
-    options,
+    stops,
     index,
     t,
-    label: effective?.label ?? THINKING_OPTIONS.find((option) => option.id === effectiveId)?.label,
+    label,
     text: `rgb(${to.join(' ')})`,
     /* 注入滑杆根元素的 CSS 变量：--think-from/to 已在 globals.css 注册为
        可插值颜色（配合 transition 平滑变色）；--think-r/g/b 通道 + 透明度
@@ -140,24 +179,25 @@ export function thinkingVisuals(
 }
 
 /**
- * 思考力度滑杆（对标参考稿：渐变轨道 + 白色圆滑块，7 档吸附，键盘 ←→ 可调）。
+ * 思考力度滑杆（对标参考稿：渐变轨道 + 白色圆滑块，逐档吸附，键盘 ←→ 可调）。
  * 嵌在菜单里：非 MenuItem，点击不会关闭菜单。
- * 只呈现当前模型实际支持的档位，避免把不可选的能力展示成噪音。
+ * 只呈现调用方给出的停靠点（当前模型实际支持的档位），避免把不可选的能力展示成噪音。
  * 档位升高时填充条内的"血流粒子"（JS 挂载时随机生成、WAAPI 流动，每次
  * 打开菜单换一批、全参数独立随机）流速加快、拇指光晕呼吸增强、轨道底色
- * 染上档位色；off 档粒子隐去、动效全关。
+ * 染上档位色；灰蓝档（off、继承）粒子隐去、动效全关。
  */
 export function ThinkingSlider({
   value,
-  supportedLevels,
+  stops,
   onChange,
 }: {
-  value: 'off' | ThinkingLevel
-  /** 当前模型支持的档（含 off）；缺省 = 全档可用（无模型/旧数据兼容） */
-  supportedLevels?: ReadonlyArray<'off' | ThinkingLevel>
-  onChange: (level: 'off' | ThinkingLevel) => void
+  /** 当前停靠点 id；不在 stops 里时按首个停靠点呈现 */
+  value: string
+  /** 停靠点，按力度升序 */
+  stops: ReadonlyArray<ThinkingStop>
+  onChange: (id: string) => void
 }) {
-  const { options, index, t, vars } = thinkingVisuals(value, supportedLevels)
+  const { index, t, vars } = thinkingVisuals(stops, value)
   const wrapRef = useRef<HTMLDivElement>(null)
   const animRef = useRef<Animation | null>(null)
   // 白色圆拇指的挂载动画抑制开关（2026-11-16）：slider 原语基类的过渡清单
@@ -212,19 +252,19 @@ export function ThinkingSlider({
       <Slider
         value={[index]}
         min={0}
-        max={Math.max(1, options.length - 1)}
+        max={Math.max(1, stops.length - 1)}
         step={1}
-        disabled={options.length <= 1}
-        marks={options.length > 1 ? options.map((_, i) => i) : undefined}
+        disabled={stops.length <= 1}
+        marks={stops.length > 1 ? stops.map((_, i) => i) : undefined}
         /* 拇指在下方覆写为 size-6（24px），定位点公式必须同步真实拇指宽，
            否则端点圆点落在拇指停靠行程外、贴住轨道圆角端部 */
         thumbSizePx={24}
         filledThrough={index}
         thumbAriaLabel="思考力度"
-        getThumbAriaValueText={() => options[index]?.label ?? THINKING_LEVEL_LABELS[value]}
+        getThumbAriaValueText={() => stops[index]?.label ?? (THINKING_LEVEL_LABELS as Partial<Record<string, string>>)[value]}
         onValueChange={(next) => {
-          if (options.length <= 1) return
-          const picked = options.at(next[0])
+          if (stops.length <= 1) return
+          const picked = stops.at(next[0])
           if (!picked) return
           setSteered(true)
           onChange(picked.id)

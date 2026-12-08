@@ -19,11 +19,12 @@ import type { CredentialsListResult, CredentialsRemoveParams, CredentialsRemoveR
 import type { SkillDeleteParams, SkillExportParams, SkillImportParams, SkillImportResult, SkillListResult, SkillReadResult, SkillRevealResult, SkillSaveParams, SkillSetEnabledParams, SkillWriteResult } from './skills'
 import type { InspectEntriesParams, InspectEntriesResult, InspectEntryDetail, InspectEntryParams, InspectEntrySummary } from './inspect'
 import type { CapabilityIssueParams, CapabilityIssueResult, CapabilityRevokeParams } from './auth'
+import type { AgentEvents, AgentMethods, SubagentOrigin, SubagentTurnOrigin } from './agents'
 
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods {
+export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
@@ -107,7 +108,7 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
 
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
-export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
+export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents, AgentEvents {
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
   'providers.custom.changed': Record<string, never>
@@ -118,7 +119,11 @@ export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
   'changes.updated': TurnChangesSummary
   'changes.error': { sessionId: string; turnId: string; message: string }
   'files.invalidated': Record<string, never>
-  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number } }
+  /**
+   * origin（子会话座，additive）：本回合由子会话结算通知触发、没有用户输入。
+   * 缺省 = 普通的用户回合。
+   */
+  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number }; origin?: SubagentTurnOrigin }
   'run.completed': {
     runId?: string
     turnId?: string
@@ -185,8 +190,10 @@ export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
    * 宿主若关心可在 ChatMessage.toolCalls.status 看到）。
    * diff = edit 工具的展示 diff（与 ToolCallRecord.diff 同源，流式路径数据源，
    * 2026-11-11 additive）。
+   * subagent = subagent 调用绑定的子会话（子会话座，additive；与 ToolCallRecord.subagent 同源）：
+   * 对话里的行据此在工具调用返回后改跟随子会话状态——后台形态下工具调用立即返回，子会话还在跑。
    */
-  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation }
+  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation; subagent?: import('./agents').SubagentCallRecord }
   /**
    * 工具执行中的流式进度（已定稿，additive）：长时工具
    *（当前 = bash）的尾部输出快照，引擎侧 100ms 节流。text = 滚动快照全文
@@ -210,10 +217,15 @@ export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
      */
     outsideRoots?: boolean
     mcpMeta?: { serverName: string; originalToolName: string; destructive: boolean; openWorld: boolean }
+    /**
+     * 来源（子会话座，additive）：请求由子会话的工具调用发起。裁决仍走父会话的
+     * 规则与「始终允许」记忆；宿主据此显示「来自子智能体」。缺省 = 父会话自己的调用。
+     */
+    source?: SubagentOrigin
   }
   /**
    * 任务清单更新（交互座 4c）：todo_write 每次落笔即推全量清单（快照语义，
-   * 宿主整段替换渲染）。TodoStrip 的运行中增量源；打开会话的种子走
+   * 宿主整段替换渲染）。会话状态浮窗的运行中增量源；打开会话的种子走
    * session.messages 的 todos 字段。
    */
   'todos.updated': { sessionId: string; todos: TodoItem[] }
@@ -222,7 +234,7 @@ export interface ProtocolEvents extends McpEvents, PluginEvents, McpAppsEvents {
    * 回答（面板替换输入区，与 approval.request 同款"占位等待"语义；无超时，
    * 宿主输入框变停止钮可 abort）。answers 按问题序，空串 = 跳过该问。
    */
-  'question.asked': { sessionId: string; requestId: string; questions: AskQuestionParam[] }
+  'question.asked': { sessionId: string; requestId: string; questions: AskQuestionParam[]; source?: SubagentOrigin }
   /**
    * 方案审批请求（交互座 4c-3）：submit_plan 工具挂起中 —— 宿主以 plan.respond
    * 裁决（批准 = 关计划开关，档位不动 / 拒绝可附反馈，开关保持开）。

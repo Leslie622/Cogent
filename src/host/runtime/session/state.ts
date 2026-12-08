@@ -4,13 +4,14 @@ import type {
   AgentSession
 } from '@earendil-works/pi-coding-agent'
 import type {
-  ChatMessage, McpPromptRef, McpResourceRef, MessageUsage, SessionSummary, SubmittedSkillRef, TodoItem,
+  ChatMessage, McpPromptRef, McpResourceRef, MessageUsage, SessionSummary, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef, TodoItem,
   ToolCallRecord
 } from '../../../protocol'
 import type { AttachmentRef, DirectoryRef } from '../../../shared/attachments'
 import type { FileContext, FileReference } from '../../../shared/files'
 import type { KernelNotifier } from '../../kernel/contract'
 import { SessionInspector } from '../inspector'
+import type { HostMessageOrigin } from '../subagents/types'
 import {
   type PlanRecord
 } from '../interact-tools'
@@ -82,6 +83,11 @@ export interface StreamingState {
   attachmentInput?: { inputId: string; text: string; attachments: AttachmentRef[]; directories?: DirectoryRef[]; bound: boolean }
   skillInput?: { text: string; skills?: SubmittedSkillRef[]; command?: { name: 'init' }; bound: boolean }
   mcpInput?: { text: string; resources: McpResourceRef[]; prompts: McpPromptRef[]; bound: boolean }
+  /**
+   * 键入式点名（`/agent:<类型> <任务>`，子会话座）：受理段已解析并归一的类型与任务；模型收到的是改写后的
+   * 回合指令，原文经 cogent.agent-input.v1 随首条用户条目落盘（bound = 已落）。缺省 = 普通输入
+   */
+  namedAgent?: { type: string; task: string; bound: boolean }
   /** 本轮用户显式点名的技能集（`$skill` 实体或 `/skill:` 命令）：放行 `disable-model-invocation` 技能走 `skill` 工具 */
   /** 用户显式携带技能的稳定身份集（SkillStore.skillIdentity），模型调 skill 工具命中即免 manualOnly 限制 */
   explicitSkills?: Set<string>
@@ -114,6 +120,64 @@ export interface StreamingState {
   durationMs?: number
   /** 模型 id（末轮记录） */
   model?: string
+  /**
+   * 合成回合的来源（子会话座的宿主消息起的回合，run.started.origin 同值）；用户回合缺省。
+   * 本回合首段 assistant 携带它（ChatMessage.origin），历史投影从转录的自定义条目读回同一个值
+   */
+  origin?: SubagentTurnOrigin
+  /** 合成回合首条宿主消息自身携带的子会话用量（与 run 级 subagentUsage 分离，防止首条入库前后续合流 steer 到来时被双记） */
+  originUsage?: SubagentUsageSummary
+  /** 本回合归集到的子会话用量合计（MessageUsage.subagents，run 级）；父自己的 input/output 口径不变 */
+  subagentUsage?: SubagentUsageSummary
+  /**
+   * 当前轮内由前台报告带来的子会话用量（subagent / skill 工具的结果）：封段时挂到该段——
+   * 用量在工具调用所在的那条消息上，与历史投影同则；随后清零
+   */
+  turnToolUsage?: SubagentUsageSummary
+  /**
+   * 还没挂出去的、宿主消息带来的子会话用量（结算经 steer 合流、前缀代送）：挂到读到那条消息的那一段。
+   * 合流的消息在下一步模型请求前才送达——被它打断前就在途的应答那一轮看不到它，用量留到下一段
+   * （与历史投影同则：转录里用量记在宿主消息之后的首条 assistant 上）
+   */
+  turnHostUsage?: SubagentUsageSummary
+  /**
+   * 宿主消息在本回合的投递账（子会话座经 steer 合流进来的消息；没有就缺省）。
+   * delivered = 已合流条数；seen 在每个 turn_start 对齐 delivered——turn_start 即上一步的 steering
+   * 已被消费，两者不等 = 有待送达的输入（wait_agent 据此立即返回）。steered = 本轮以宿主消息开头，
+   * 其段序号进 barriers：续写合并不得跨过它（它回答的是另一条消息），与历史投影的隔断同则
+   */
+  hostInputs?: { delivered: number; seen: number; steered: boolean; barriers: Set<number> }
+  /**
+   * 本回合里「不是回合输入」的宿主消息（按正文 FIFO 队列登记，子会话座）：值是它的来源——steer 合流与前缀代送进来的
+   * 结算通知带来源，内核在落盘那条用户条目时写来源条目（cogent.subagent-origin.v1），历史投影据它还原
+   * 子会话用量；前缀代送的失联说明没有来源（null）。同文两条消息按入队顺序各自消费，不互相覆盖。
+   */
+  hostOrigins?: Map<string, Array<HostMessageOrigin | null>>
+}
+
+/** 登记一条将要落盘的宿主消息的来源（同文正文按队列排在尾部，落盘按 FIFO 消费） */
+export function noteHostOrigin(run: StreamingState, text: string, origin: HostMessageOrigin | null): void {
+  run.hostOrigins ??= new Map()
+  const queue = run.hostOrigins.get(text)
+  if (queue === undefined) run.hostOrigins.set(text, [origin])
+  else queue.push(origin)
+}
+
+/** 消费最先登记的同文宿主消息来源；found 为真表示确属已登记的宿主消息（origin 可能为空） */
+export function consumeHostOrigin(run: StreamingState, text: string): { found: boolean; origin?: HostMessageOrigin } {
+  const queue = run.hostOrigins?.get(text)
+  if (queue === undefined || queue.length === 0) return { found: false }
+  const origin = queue.shift() ?? undefined
+  if (queue.length === 0) run.hostOrigins?.delete(text)
+  return { found: true, ...(origin !== undefined && { origin }) }
+}
+
+/** 撤回最近一次同文宿主消息登记（steer 被拒绝时只退最后这条，不影响队列里前一条同文消息） */
+export function unnoteHostOrigin(run: StreamingState, text: string): void {
+  const queue = run.hostOrigins?.get(text)
+  if (queue === undefined || queue.length === 0) return
+  queue.pop()
+  if (queue.length === 0) run.hostOrigins?.delete(text)
 }
 
 /** 内置 /init 命令展开提示词：引导 Agent 检查当前工作区并生成或更新 AGENTS.md */

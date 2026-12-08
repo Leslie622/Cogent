@@ -7,6 +7,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
+import { isSubagentUsage } from '../../protocol'
 
 /** 只校验呈现消费的磁盘字段；其他内核消息仍由 pi 按原格式保留。 */
 function validateSearchMessage(value: unknown): void {
@@ -72,6 +73,8 @@ export type AttachmentMessage = AgentMessage & {
   attachmentInput?: AttachmentInput
   skillInput?: SkillInput
   mcpInput?: McpInput
+  agentInput?: AgentInput
+  subagentOrigin?: SubagentOriginInput
   fileContext?: FileContext
   toolFileRefs?: Record<string, FileReference[]>
 }
@@ -82,6 +85,34 @@ export interface McpInput {
   text: string
   resources?: import('../../protocol').McpResourceRef[]
   prompts?: import('../../protocol').McpPromptRef[]
+}
+/**
+ * 键入式点名的呈现元数据（子会话座）：模型转录里是改写后的回合指令（引导调 subagent），
+ * 用户气泡只显示原文 `/agent:<类型> <任务>`。type 是受理时归一后的类型名（限定名）。
+ */
+export interface AgentInput {
+  version: 1
+  userEntryId: string
+  text: string
+  type: string
+}
+
+/**
+ * 宿主消息的来源标注（子会话座）：跟随它在父转录里的那条用户条目。
+ * - turn：合成回合自己的首条宿主消息——其后的首条 assistant 据此标 origin，并挂上这次结算带来的子会话用量；
+ * - 没有 turn：合流进回合的结算通知（steer 合流、前缀代送）——只把用量记到其后的首条 assistant，不改回合来源。
+ * 两条都与事件路径（run.started.origin 与段上的 usage.subagents）同形，重启前后不漂移。
+ */
+export interface SubagentOriginInput {
+  version: 1
+  userEntryId: string
+  /** 触发这条消息的子会话名字 */
+  names: string[]
+  usage?: import('../../protocol').SubagentUsageSummary
+  /** 有值 = 这条宿主消息开启了一个合成回合 */
+  turn?: true
+  status?: import('../../protocol').SubagentStatus
+  summary?: string
 }
 
 /**
@@ -100,6 +131,28 @@ export type CompactionBarSource = Extract<AgentMessage, { role: 'compactionSumma
 export function piSessionDir(cwd: string, agentDir: string): string {
   const safePath = `--${resolve(cwd).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`
   return join(resolve(agentDir), 'sessions', safePath)
+}
+
+/**
+ * 子会话转录的根目录（子会话座，docs/模块/子会话座.md）：<agentDir>/subagents/<父会话 id>/。
+ * 与 sessions/ 分开：按会话 id 找转录的 findPiTranscriptFile 只查 sessions/，
+ * 子会话因此不进会话列表、搜索与标题生成。
+ */
+export function piSubagentsDir(agentDir: string): string {
+  return join(resolve(agentDir), 'subagents')
+}
+
+/**
+ * 按子会话 id 找它的转录文件：只在父会话的子目录里找，锚点是记录里的 transcriptCwd
+ * （首次激活时父会话的工作目录，之后不变——父会话换工作区后仍找得到）。找不到返回 undefined。
+ */
+export function findChildTranscriptFile(
+  hostRoot: string,
+  parentSessionId: string,
+  childId: string,
+  transcriptCwd: string
+): string | undefined {
+  return PiSessionManager.findById(transcriptCwd, childId, join(piSubagentsDir(join(hostRoot, PI_AGENT_DIR_NAME)), parentSessionId))
 }
 
 /** Cogent Host 根（COGENT_HOME ?? ~/.cogent）下的 pi 域目录（即 pi 的 agentDir） */
@@ -123,15 +176,38 @@ export function findPiTranscriptFile(cwd: string, hostRoot: string, sessionId: s
  */
 export function readPiTranscript(cwd: string, hostRoot: string, sessionId: string): AttachmentMessage[] | undefined {
   const file = findPiTranscriptFile(cwd, hostRoot, sessionId)
-  if (file === undefined) return undefined
+  return file === undefined ? undefined : readTranscriptFile(file, cwd, sessionId)
+}
+
+/** 子会话转录的只读回查（过程页与再次激活前的回看）：同一个投影器，文件在父会话的子目录里 */
+export function readChildTranscript(hostRoot: string, parentSessionId: string, childId: string, transcriptCwd: string): AttachmentMessage[] | undefined {
+  const file = findChildTranscriptFile(hostRoot, parentSessionId, childId, transcriptCwd)
+  return file === undefined ? undefined : readTranscriptFile(file, transcriptCwd, childId)
+}
+
+function readTranscriptFile(file: string, cwd: string, sessionId: string): AttachmentMessage[] {
   const messages: AttachmentMessage[] = []
   const branch = readSessionBranch(file, cwd, sessionId)
   const inputs = new Map<string, AttachmentInput>()
   const skillInputs = new Map<string, SkillInput>()
   const mcpInputs = new Map<string, McpInput>()
+  const agentInputs = new Map<string, AgentInput>()
+  const origins = new Map<string, SubagentOriginInput>()
   const contexts = new Map<string, FileContext>()
   const references: Record<string, FileReference[]> = {}
   for (const entry of branch) {
+    if (entry.type === 'custom' && entry.customType === 'cogent.subagent-origin.v1') {
+      const data = entry.data as Partial<SubagentOriginInput>
+      const usage = data.usage as { calls?: unknown } | undefined
+      // turn 在类型上是字面量 true，但这是在读盘：按 unknown 核对
+      const turn: unknown = data.turn
+      if (data.version !== 1 || typeof data.userEntryId !== 'string' || !Array.isArray(data.names) || !data.names.every((name) => typeof name === 'string') ||
+        (turn !== undefined && turn !== true) ||
+        (data.status !== undefined && typeof data.status !== 'string') ||
+        (data.summary !== undefined && typeof data.summary !== 'string') ||
+        (usage !== undefined && (!isSubagentUsage(usage) || typeof usage.calls !== 'number'))) throw new Error('子会话来源元数据损坏')
+      origins.set(data.userEntryId, data as SubagentOriginInput)
+    }
     if (entry.type === 'custom' && entry.customType === 'cogent.file-context.v1') {
       const data = entry.data as Partial<FileContext>
       if (data.version !== 1 || typeof data.turnId !== 'string' || typeof data.userEntryId !== 'string' || typeof data.cwd !== 'string' ||
@@ -159,6 +235,11 @@ export function readPiTranscript(cwd: string, hostRoot: string, sessionId: strin
         (data.prompts !== undefined && (!Array.isArray(data.prompts) || !data.prompts.every((ref: unknown) => typeof ref === 'object' && ref !== null && 'server' in ref && typeof ref.server === 'string' && 'name' in ref && typeof ref.name === 'string')))) throw new Error('MCP 引用消息元数据损坏')
       mcpInputs.set(data.userEntryId, data as McpInput)
     }
+    if (entry.type === 'custom' && entry.customType === 'cogent.agent-input.v1') {
+      const data = entry.data as Partial<AgentInput>
+      if (data.version !== 1 || typeof data.userEntryId !== 'string' || typeof data.text !== 'string' || typeof data.type !== 'string') throw new Error('子智能体点名消息元数据损坏')
+      agentInputs.set(data.userEntryId, data as AgentInput)
+    }
     if (entry.type === 'custom' && entry.customType === 'cogent.skill-input.v1') {
       const data = entry.data as Partial<Record<keyof SkillInput, unknown>>
       if (
@@ -185,6 +266,8 @@ export function readPiTranscript(cwd: string, hostRoot: string, sessionId: strin
         ...(input !== undefined && { attachmentInput: input }),
         ...(skillInput !== undefined && { skillInput }),
         ...(mcpInputs.has(entry.id) && { mcpInput: mcpInputs.get(entry.id) }),
+        ...(agentInputs.has(entry.id) && { agentInput: agentInputs.get(entry.id) }),
+        ...(origins.has(entry.id) && { subagentOrigin: origins.get(entry.id) }),
         ...(context !== undefined && { fileContext: context }),
         toolFileRefs: references
       })

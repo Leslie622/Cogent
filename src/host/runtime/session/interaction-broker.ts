@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import type {
   PermissionMode,
   SessionSummary,
+  SubagentOrigin,
   ToolKind
 } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
@@ -20,6 +21,7 @@ import type { McpElicitationService } from '../mcp/elicitation'
 import { McpRuntimeManager } from '../mcp/runtime'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import type { ProjectRegistry } from '../project'
+import type { ChildApprovalSource, ChildChangeTurn } from '../subagents/types'
 import { toolMeta } from '../tool-meta'
 import { approvalRootIdentity, approvalTargetIdentity, matchingWriteRoots } from '../write-boundary'
 import { APPROVAL_MESSAGE_MAX_CHARS, Session, WorkspaceSnapshot } from './state'
@@ -37,7 +39,15 @@ interface InteractionBrokerContext {
   readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
   readonly mcpScopeOf: (sessionId: string) => { cwd?: string; projectId?: string } | undefined
-  readonly prepareToolChanges: (session: Session, toolName: string, kind: ToolKind, args: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<{ block: boolean; reason?: string }>
+  /** changeTurn 给定时写前快照记入该改动回合（子会话的激活回合），否则记入父会话当前回合 */
+  readonly prepareToolChanges: (
+    session: Session,
+    toolName: string,
+    kind: ToolKind,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    changeTurn: ChildChangeTurn | undefined
+  ) => Promise<{ block: boolean; reason?: string }>
   readonly sessions: Map<string, Session>
   readonly writeSession: (session: Session, deleted?: boolean) => void
 }
@@ -64,6 +74,8 @@ export class InteractionBroker {
       fileTarget?: { input: string; cwd: string; identity: string | undefined }
       withinRoots: boolean
       mcpMeta?: { serverName: string; originalToolName: string; destructive: boolean; openWorld: boolean }
+      /** 子会话发起的调用带来源（快照回查时面板仍能显示「来自子智能体」） */
+      source?: SubagentOrigin
       resolve: (result: { block: boolean; reason?: string }) => void
     }
   >()
@@ -76,7 +88,7 @@ export class InteractionBroker {
    */
   pendingQuestions = new Map<
     string,
-    { sessionId: string; questions: AskQuestion[]; resolve: (result: { answers: AskAnswers; cancelled?: boolean }) => void }
+    { sessionId: string; questions: AskQuestion[]; source?: SubagentOrigin; resolve: (result: { answers: AskAnswers; cancelled?: boolean }) => void }
   >()
 
   /**
@@ -96,8 +108,8 @@ export class InteractionBroker {
 
   interactionSnapshot(sessionId: string) {
     return {
-      approvals: [...this.pendingApprovals].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, callId: p.callId, toolName: p.toolName, kind: p.kind, summary: p.summary, outsideRoots: !p.withinRoots, ...(p.mcpMeta !== undefined && { mcpMeta: p.mcpMeta }) })),
-      questions: [...this.pendingQuestions].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, questions: p.questions })),
+      approvals: [...this.pendingApprovals].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, callId: p.callId, toolName: p.toolName, kind: p.kind, summary: p.summary, outsideRoots: !p.withinRoots, ...(p.mcpMeta !== undefined && { mcpMeta: p.mcpMeta }), ...(p.source !== undefined && { source: p.source }) })),
+      questions: [...this.pendingQuestions].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, questions: p.questions, ...(p.source !== undefined && { source: p.source }) })),
       plans: [...this.pendingPlans].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, plan: p.plan })),
       elicitations: this.context.mcpElicitation?.list(sessionId) ?? []
     }
@@ -179,12 +191,20 @@ export class InteractionBroker {
   }
 
 
+  /**
+   * 工具调用裁决。child 给定时是子会话的调用上浮（子会话座）：档位与计划开关取子会话自己的生效值
+   * ——它是父档位与定义声明里最严的那个，bridge 每次裁决现算（父会话中途收紧即时生效）；
+   * approval.request 带 source，写前快照记入该激活的改动回合。onPending 在裁决真正挂到用户面板
+   * 时回调一次（只读、auto 与规则命中都自动放行，不调）：bridge 据此起止子会话的等待态。
+   */
   decideApproval(
     session: Session,
     toolName: string,
     callId: string,
     args: Record<string, unknown>,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    child?: ChildApprovalSource,
+    onPending?: () => void
   ): Promise<{ block: boolean; reason?: string }> {
     const meta = toolMeta(toolName)
     // 未知名字兜底 read：与事件转译同口径（pi 只执行注册过的工具，未知 =
@@ -217,26 +237,29 @@ export class InteractionBroker {
         return Promise.resolve({ block: true, reason: '文件工具路径无法解析，请检查路径或使用小写 file:// URI' })
       }
     }
-    const mode = session.summary.permissionMode ?? 'ask'
+    const mode = child?.mode ?? session.summary.permissionMode ?? 'ask'
+    const planEnabled = child?.planOnly ?? session.summary.planEnabled === true
+    const changeTurn = child?.changeTurn
+    const prepare = (): Promise<{ block: boolean; reason?: string }> => this.context.prepareToolChanges(session, toolName, kind, args, signal, changeTurn)
     // 页面工具：ask 档下即使只读也询问（支持会话内记忆）；计划模式放行只读、拦截其余
-    if (kind === 'read' && page !== undefined && (mode !== 'ask' || session.summary.planEnabled === true)) {
-      audit.approvalDecided({ toolName, verdict: session.summary.planEnabled === true ? 'plan' : mode === 'auto' ? 'auto' : 'autonomous' })
+    if (kind === 'read' && page !== undefined && (mode !== 'ask' || planEnabled)) {
+      audit.approvalDecided({ toolName, verdict: planEnabled ? 'plan' : mode === 'auto' ? 'auto' : 'autonomous' })
       return Promise.resolve({ block: false })
     }
-    if (kind === 'read' && ((mcp === undefined && page === undefined) || mode !== 'ask' || session.summary.planEnabled === true)) return Promise.resolve({ block: false })
+    if (kind === 'read' && ((mcp === undefined && page === undefined) || mode !== 'ask' || planEnabled)) return Promise.resolve({ block: false })
     // 计划开关短路优先于档位放行（zcode permission/service.ts:148 同序）：
     // 「完全访问 + 计划开着」= 只读 —— 开关语义不受档位影响
-    if (session.summary.planEnabled === true) {
+    if (planEnabled) {
       audit.approvalDecided({ toolName, verdict: 'plan' })
       return Promise.resolve({ block: true, reason: '计划模式（只读）下写类与执行类工具被禁止' })
     }
     if (external !== undefined && this.context.approvals.allowsMcp(session.summary.id, toolName, external.serverName, externalReadOnly)) {
       if (page !== undefined) audit.approvalDecided({ toolName, verdict: 'always-session' })
-      return this.context.prepareToolChanges(session, toolName, kind, args, signal)
+      return prepare()
     }
     if (mode === 'auto') {
       audit.approvalDecided({ toolName, verdict: 'auto' })
-      return this.context.prepareToolChanges(session, toolName, kind, args, signal)
+      return prepare()
     }
     // 写类根内判定（软边界瘦身为"规则适用域"）：越界与否不再决定放拦，
     // 只决定 ask 是否可吃「始终允许」规则 —— 信任记忆的范围 = 根内写
@@ -253,12 +276,12 @@ export class InteractionBroker {
     // exec 等风险类照旧走询问（落到下方 ask 流程）
     if (mode === 'autonomous' && (kind === 'write' || kind === 'edit')) {
       audit.approvalDecided({ toolName, verdict: 'autonomous' })
-      return this.context.prepareToolChanges(session, toolName, kind, args, signal)
+      return prepare()
     }
     // 写类只匹配覆盖本次目标的已授权根，新增根不会沿用旧根的规则。
     if (external === undefined && roots.length > 0 && withinRoots && this.context.approvals.allows(isFileWrite ? targetRoots : roots, kind)) {
       audit.approvalDecided({ toolName, verdict: 'always-workspace' })
-      return this.context.prepareToolChanges(session, toolName, kind, args, signal)
+      return prepare()
     }
     // 弹审批面板并挂起（无超时 —— 用户不点就一直等，宿主输入框变停止
     // 钮可 abort；signal abort 兜底 resolve）
@@ -281,8 +304,11 @@ export class InteractionBroker {
       this.pendingApprovals.set(requestId, {
         sessionId, kind, toolName, callId, summary, ruleRoots: roots,
         ruleRootIdentities: roots.map(approvalRootIdentity), ...(fileTarget !== undefined && { fileTarget }),
-        withinRoots, resolve: finish, ...(mcpMeta !== undefined && { mcpMeta })
+        withinRoots, resolve: finish, ...(mcpMeta !== undefined && { mcpMeta }),
+        ...(child !== undefined && { source: child.origin })
       })
+      // 真正挂起了才通知（子会话据此起等待态）
+      onPending?.()
       audit.approvalAsked({ requestId, toolName, kind, summary, mode, outsideRoots: !withinRoots })
       this.context.notify('approval.request', {
         sessionId,
@@ -292,10 +318,11 @@ export class InteractionBroker {
         kind,
         summary,
         ...(!withinRoots && { outsideRoots: true }),
-        ...(mcpMeta !== undefined && { mcpMeta })
+        ...(mcpMeta !== undefined && { mcpMeta }),
+        ...(child !== undefined && { source: child.origin })
       })
       signal?.addEventListener('abort', onAbort)
-    }).then((verdict) => verdict.block ? verdict : this.context.prepareToolChanges(session, toolName, kind, args, signal))
+    }).then((verdict) => verdict.block ? verdict : prepare())
   }
 
 
@@ -316,7 +343,43 @@ export class InteractionBroker {
   }
 
 
-  // ———— 交互座提问（4c-2，respondApproval 同款骨架） ——
+  // ———— 交互座提问（4c-2，respondApproval 同款骨架） ————
+
+  /**
+   * ask_user 的挂起：主会话与子会话走同一道路，execute 悬着等 question.respond。
+   * source 给定时是子会话的提问上浮到父会话面板（子会话座），question.asked 与快照都带来源。
+   * signal 已中止直接取消——abort 事件不会重放，登记了就只能永远挂着。
+   */
+  askUser(
+    session: Session,
+    questions: AskQuestion[],
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ): Promise<{ answers: AskAnswers; cancelled?: boolean }> {
+    if (signal?.aborted) return Promise.resolve({ answers: [], cancelled: true })
+    const sessionId = session.summary.id
+    return new Promise<{ answers: AskAnswers; cancelled?: boolean }>((resolve) => {
+      const requestId = `ask-${crypto.randomUUID()}`
+      const finish = (value: { answers: AskAnswers; cancelled?: boolean }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
+      const onAbort = (): void => {
+        // 已被 respondQuestion 消费则不动（作答与中止竞态，先到先得）
+        if (this.pendingQuestions.delete(requestId)) finish({ answers: [], cancelled: true })
+      }
+      this.pendingQuestions.set(requestId, { sessionId, questions, resolve: finish, ...(source !== undefined && { source }) })
+      this.context.notify('question.asked', {
+        sessionId,
+        requestId,
+        questions: questions.map((q) => ({
+          question: q.question,
+          ...(q.header !== undefined && q.header !== '' && { header: q.header }),
+          options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined && o.description !== '' && { description: o.description }) })),
+          ...(q.multiSelect === true && { multiSelect: true })
+        })),
+        ...(source !== undefined && { source })
+      })
+      signal?.addEventListener('abort', onAbort)
+    })
+  }
 
   /**
    * 宿主作答回流：resolve 挂起中的 ask_user Promise。唔配对 requestId

@@ -59,4 +59,17 @@ function RadioGroupCard<Value>({
   )
 }
 
-export { RadioGroup, RadioGroupItem, RadioGroupCard }
+/** 紧凑色标/图标单选：保留原生方向键与 roving focus，选中框不由业务层各自拼。 */
+function RadioGroupSwatch<Value>({ label, children, className, ...props }: Omit<RadioPrimitive.Root.Props<Value>, 'children'> & { label: string; children: ReactNode }) {
+  return <RadioPrimitive.Root
+    data-slot="radio-group-swatch"
+    aria-label={label}
+    className={cn('relative flex size-8 shrink-0 items-center justify-center rounded-lg border border-transparent p-1 outline-none transition-colors hover:bg-accent data-checked:border-border data-checked:bg-accent disabled:pointer-events-none disabled:opacity-50', className)}
+    {...props}
+  >
+    {children}
+    <RadioPrimitive.Indicator className="sr-only">已选中</RadioPrimitive.Indicator>
+  </RadioPrimitive.Root>
+}
+
+export { RadioGroup, RadioGroupItem, RadioGroupCard, RadioGroupSwatch }

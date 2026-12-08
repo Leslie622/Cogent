@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  buildAgentSuggestions,
   buildCommandSuggestions,
   buildSkillSuggestions,
   prepareComposerSubmission
@@ -87,7 +88,34 @@ describe('buildSkillSuggestions', () => {
   })
 })
 
+describe('buildAgentSuggestions', () => {
+  it('仅列已启用类型；/agent:<名> 前缀原样带限定名，徽标区分内置/插件/项目/用户', () => {
+    const items = buildAgentSuggestions([
+      { name: 'reviewer', description: '审查改动', source: 'builtin', enabled: true },
+      { name: 'pdf:lint', description: '插件类型', source: 'plugin', pluginId: 'pdf', enabled: true },
+      { name: 'local-helper', description: '项目类型', source: 'project', enabled: true },
+      { name: 'mine', description: '用户类型', source: 'user', enabled: true },
+      { name: 'off', description: '已禁用类型', source: 'user', enabled: false }
+    ])
+    expect(items.map((x) => [x.id, x.label, x.badge, x.group])).toEqual([
+      ['agent:reviewer', '/agent:reviewer', '内置', 'agent'],
+      ['agent:pdf:lint', '/agent:pdf:lint', '插件 · pdf', 'agent'],
+      ['agent:local-helper', '/agent:local-helper', '项目', 'agent'],
+      ['agent:mine', '/agent:mine', '用户', 'agent']
+    ])
+    expect(items[0].payload).toEqual({ kind: 'agent', name: 'reviewer' })
+  })
+})
+
 describe('prepareComposerSubmission', () => {
+  it('/agent:<类型> <任务> 是键入式点名：渲染层不改写，正文原样交给 Host 在受理时解析', () => {
+    expect(prepareComposerSubmission('/agent:reviewer 检查登录流程', [], 0)).toEqual({
+      kind: 'message',
+      text: '/agent:reviewer 检查登录流程',
+      skills: []
+    })
+  })
+
   it('纯文本 $control-browser 与 /compact 不产生任何实体或独占命令', () => {
     expect(prepareComposerSubmission('$control-browser 请帮我查一下', [], 0)).toEqual({
       kind: 'message',

@@ -88,6 +88,27 @@ describe('ApprovalPanel 档位交互回归钉', () => {
     expect(screen.getByRole('button', { name: '自主模式' })).toBeInTheDocument()
     expect(screen.getByText('需要权限')).toBeInTheDocument()
   })
+
+  it('子智能体发起的调用带来源行（子会话座）：面板标出是谁在请求，裁决仍走同一通道', () => {
+    const respondApproval = vi.fn()
+    useChatStore.setState({
+      activeSessionId: SID,
+      sessions: [],
+      // 来源行按 childSessionId 回查父会话目录：有记录就显示任务概要，不是模型面的名字 reviewer
+      bySession: { [SID]: {
+        ...emptyBucket(),
+        subagents: [{ id: 'c1', parentSessionId: SID, name: 'reviewer', type: 'general', description: '审查改动', status: 'running', depth: 1, fork: false, background: true, activations: 1, createdAt: 1 }],
+        pendingApprovals: [{ ...approval, source: {
+          kind: 'subagent', name: 'reviewer', type: 'general', childSessionId: 'c1', parentSessionId: SID, parentCallId: 'call-1', activationSeq: 1
+        } }]
+      } },
+      respondApproval
+    })
+    render(<ApprovalPanel />)
+    expect(screen.getByText('来自子智能体 审查改动（general）')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    expect(respondApproval).toHaveBeenCalledWith('req-approval', true, undefined)
+  })
 })
 
 describe('PlanPanel 裁决回归钉', () => {

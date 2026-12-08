@@ -1,4 +1,4 @@
-/** 对话头：会话标题 + [更多 / 标签页区开关]（标题来自 chat store 的活动会话）。
+/** 对话头：会话标题 + [会话状态 / 标签页区开关]（标题来自 chat store 的活动会话）。
  *  挂在应用头部的中块（AppHeader），与侧栏块、标签页块同处一行，不再占对话列的高度；
  *  数据自取，HomeChat 不经 props 下发开合命令。
  *  头部行是窗口拖拽区：标题簇与右侧钮簇标 no-drag（拖拽区内的元素收不到指针事件，hover
@@ -12,7 +12,7 @@
  *  git 分支行暂缺 —— 引擎协议与壳桥均无分支通道（UI布局.md 已记录），留工作区面板后续件。
  *  触发区是非交互 span 不包 Button */
 import { Expand, PanelRightClose } from 'lucide-react'
-import { IconClock, IconDots, IconFolder, IconLayoutSidebarRightExpand, IconMessage } from '@tabler/icons-react'
+import { IconClock, IconFolder, IconLayoutSidebarRightExpand, IconMessage } from '@tabler/icons-react'
 import { Hint } from '@/components/Hint'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,7 @@ import { useChatStore } from '@/stores/chat'
 import { useHomeStore } from '@/stores/home'
 import { useProjectStore } from '@/stores/project'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
+import { SessionStatePopover } from './SessionStatePopover'
 
 /** 相对时间文案（信息卡「最近活动」行用）：刚刚 / N 分钟前 / N 小时前 /
     N 天前，更久落本地日期 —— 会话 updatedAt 随消息推进（chat store），
@@ -79,8 +80,8 @@ export function ChatHeader() {
                 <span className="flex min-w-0 cursor-default items-center gap-1.5" />
               }
             >
-              {/* 图标是按钮（同「更多」钮 ghost 同款，hover 出底）；点击行为空位
-                  —— 同头部「更多」钮先占位后接线的惯例 */}
+              {/* 图标是按钮（同会话状态钮 ghost 同款，hover 出底）；点击行为空位
+                  —— 同头部会话状态钮的占位惯例 */}
               <Button variant="ghost" size="icon-sm" className={CHROME_HOVER} aria-label={`项目：${project.name}`}>
                 <IconFolder className="size-4.5" />
               </Button>
@@ -142,11 +143,9 @@ export function ChatHeader() {
       {/* 两簇之间留给窗口拖拽（头部行是拖拽区，这里不标 no-drag） */}
       <div className="min-w-0 flex-1" />
       <div className="flex shrink-0 items-center gap-2" style={NO_DRAG}>
-        <Hint tip="更多" side="bottom">
-          <Button variant="ghost" size="icon-sm" className={CHROME_HOVER} aria-label="更多">
-            <IconDots className="size-4" />
-          </Button>
-        </Hint>
+        {/* 会话状态（子会话座）：子智能体与待办同属会话状态，收在这一处浮窗里；
+            原「更多」占位钮在此位，换钮后头部布局不横跳（2026-12-05 用户定调） */}
+        <SessionStatePopover />
         {/* 工作区的开关恒在这一位（面板左缘）：收起时是展开入口，并排时是占满与收起。
             它们原在标签头右端 —— 窗口三钮钉到行右端后标签头要让出槽位，开关留在那里会把
             标签列表挤到放不下一枚标签的关闭钮。占满时对话头让位，两枚开关回到标签头右端

@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -41,6 +41,11 @@ export interface ToolItem {
    *  聚合行只在终态渲染，恰好只消费有打点的那条来源） */
   startedAt?: number
   endedAt?: number
+  /** subagent 调用绑定的子会话（子会话座）：行上的状态跟随子会话而不是这次调用 ——
+   *  后台形态下工具调用立即返回，子会话还在跑 */
+  subagent?: SubagentCallRecord
+  /** 合成回合的历史首项标记：纯工具段被展平省去空正文段时，保住该回合在渲染期分组的起点 */
+  origin?: SubagentTurnOrigin
 }
 
 /**
@@ -81,6 +86,8 @@ export interface PendingApproval {
   /** 写类目标在工作区根之外（引擎标记）：面板据此隐藏「始终允许此工作区」
       （规则 = 根内信任记忆，永不覆盖越界；允许并切换为不受影响） */
   outsideRoots?: boolean
+  /** 子会话发起的审批（子会话座）：面板据此显示来源行；不改变裁决权（仍只走主窗） */
+  source?: SubagentOrigin
 }
 
 /**
@@ -89,6 +96,8 @@ export interface PendingApproval {
  */
 export interface PendingQuestion {
   requestId: string
+  /** 子会话发起的提问：面板显示来源行 */
+  source?: SubagentOrigin
   questions: Array<{
     question: string
     header?: string
@@ -164,6 +173,9 @@ export interface SessionRuntime {
  * 单会话的 renderer 侧全部状态（桶）：消息流 + 任务清单 + 运行标志 + 三类
  * 挂起面板态。桶由 emptyBucket() 工厂创建（字段恒全，读写免判缺省），
  * 生命周期 = 会话生命周期（selectSession/createSession 建，deleteSession 删）。
+ * 子会话的过程直播也用同一套桶，键是子会话 id（subagent-stream.ts）：过程页与主页因此
+ * 走同一条渲染链。这类桶永不成为活动会话、永不被历史水合，只装消息流与运行位；
+ * 生命周期跟着直播——在跑保留，终态后没人看即回收，随父会话删除级联。
  */
 export interface SessionBucket {
   historyLoaded?: boolean
@@ -177,8 +189,12 @@ export interface SessionBucket {
   messages: MessageItem[]
   /** 已加载消息的user.id -> 已知终态；后续提交不能把旧回合重标为完成。 */
   turnOutcomes: Partial<Record<string, RunOutcome>>
-  /** 任务清单（交互座 4c，TodoStrip 数据源）：todo_write 全量快照 + 历史种子 */
+  /** 任务清单（交互座 4c，会话状态浮窗的数据源）：todo_write 全量快照 + 历史种子 */
   todos: TodoItem[]
+  /** 子会话（子会话座）：父会话目录快照（subagents.updated 整段替换 + 历史种子） */
+  subagents: SubagentState[]
+  /** 子会话的实时活动（subagents.activity，按子会话 id 镜像；不进父转录） */
+  subagentActivity: Partial<Record<string, SubagentActivity>>
   runtime: SessionRuntime
   /** 挂起审批（ApprovalPanel 数据源；run 终态兜底清空 —— 引擎侧挂起审批在
       run 终态前必被 resolve，此清是防御不是常态路径） */

@@ -106,7 +106,8 @@ it('输入关键词过滤左侧分组，点左侧页从顶部浏览，点结果�
   })
   expect(targetRow).not.toHaveAttribute('data-search-highlighted')
   expect(window.cogent.engineRequest).not.toHaveBeenCalledWith('session.titleSettings.set', expect.anything())
-})
+  // 假时钟下连续 userEvent 操作：机器有别的负载（全套并行、开发态应用在跑）时会越过 5 秒缺省上限
+}, 20_000)
 
 it('侧栏折叠时在主内容顶部提供同源搜索框与返回入口，IME 组词期间 Escape 不清词', async () => {
   const user = userEvent.setup()

@@ -23,6 +23,14 @@ import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs 
 import type { ToolKind } from '../../protocol'
 import { attachmentToolDeclaration } from './attachments/read-tool'
 import { outputToolDeclaration } from './outputs/tool'
+import {
+  delegationToolDeclarations,
+  summarizeInterruptAgentArgs,
+  summarizeListAgentsArgs,
+  summarizeSendMessageArgs,
+  summarizeSubagentArgs,
+  summarizeWaitAgentArgs
+} from './subagents/tools'
 import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
@@ -110,6 +118,13 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   ask_user: { kind: 'read', summarize: summarizeAskUserArgs },
   enter_plan: { kind: 'read', summarize: () => 'enter_plan()' },
   submit_plan: { kind: 'read', summarize: () => 'submit_plan(方案)' },
+  // 子会话座（5 件）：委派、发信、中止本身不改文件与进程，风险在各次子调用上逐项过审批
+  // → read 档，计划模式下可用（zcode 把 Agent、SendMessage 声明只读，设计 07:650）
+  subagent: { kind: 'read', summarize: summarizeSubagentArgs },
+  send_message: { kind: 'read', summarize: summarizeSendMessageArgs },
+  list_agents: { kind: 'read', summarize: summarizeListAgentsArgs },
+  wait_agent: { kind: 'read', summarize: summarizeWaitAgentArgs },
+  interrupt_agent: { kind: 'read', summarize: summarizeInterruptAgentArgs },
   // 历史名（v1 旧转录）：glob，kind 同只读
   glob: { kind: 'read', summarize: (a) => summarizeArgs('glob', a) }
 }
@@ -134,6 +149,20 @@ export function toolMeta(name: string): { kind: ToolKind; summarize: (args: unkn
   return TOOL_METAS[name]
 }
 
+/** 判定呈现种类时要读的 MCP 工具注解（与 mcpRuntime.getToolMeta 的返回形状相容） */
+export interface ToolAnnotationKind {
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+}
+
+/**
+ * 执行事件的工具种类，主会话的事件转译与子会话的过程直播共用：给了 MCP 元信息就看它的注解
+ * （readOnlyHint 且非 destructive 才算 read），否则查静态表，未知名字按只读兜底。
+ */
+export function toolKindOf(name: string, mcp: ToolAnnotationKind | undefined): ToolKind {
+  if (mcp === undefined) return toolMeta(name)?.kind ?? 'read'
+  return mcp.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true ? 'read' : 'exec'
+}
+
 /**
  * 重建会话工具集的模型侧声明（name/description/parameters）—— 供上下文明细
  * 的 toolDefs 段估算：pi 的工具 schema 不进会话树，估算时按同一构造
@@ -145,6 +174,7 @@ export function toolDeclarations(): Array<{ name: string; description: string; p
   return [
     ...tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
     ...interactToolDeclarations(),
+    ...delegationToolDeclarations(),
     attachmentToolDeclaration(), outputToolDeclaration(), skillToolDeclaration()
   ]
 }

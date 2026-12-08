@@ -18,13 +18,23 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia } from '@/components/ui/item'
 import { Separator } from '@/components/ui/separator'
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
+import { SubagentFace } from '@/components/agent/subagent-face'
+import { useChatStore } from '@/stores/chat'
+import { subagentFaceState } from '@/lib/subagents'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { closeWorkspaceTab, closeWorkspaceTabs } from '../../lib/workspace-runtime'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 
+/** 子会话标签的图标是它的脸谱：状态与身份色跟随目录里的那条记录（整棵树的快照都在根会话的桶里） */
+function SubagentTabFace({ tab }: { tab: Extract<WorkspaceTab, { kind: 'subagent' }> }) {
+  const subagent = useChatStore((state) => state.bySession[tab.sessionId]?.subagents.find((entry) => entry.id === tab.subagentId))
+  return <SubagentFace state={subagent === undefined ? 'completed' : subagentFaceState(subagent)} color={subagent?.color} name={subagent?.type ?? tab.title} className="size-4" />
+}
+
 /** 浏览器标签的兜底图标用透明底地球标记：窗口造型在 16px 下细节糊成一团，地球在这个尺寸仍可辨；有站点 favicon 时仍优先显示 favicon。 */
 function TabIcon({ tab }: { tab: WorkspaceTab }) {
+  if (tab.kind === 'subagent') return <SubagentTabFace tab={tab} />
   const Icon = tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File
   return tab.kind === 'browser' && tab.loading ? <LoaderCircle className="size-4 animate-spin" /> : tab.kind === 'browser' && tab.favicon != null && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd.microsoft.icon);base64,/.test(tab.favicon) ? <img src={tab.favicon} alt="" className="size-4" /> : tab.kind === 'browser' ? <CapabilityIcon kind="browser-globe" className="size-4" /> : <Icon className="size-4" />
 }

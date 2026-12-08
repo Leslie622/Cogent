@@ -9,7 +9,8 @@ import type {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
-  SessionSummary
+  SessionSummary,
+  SubagentOrigin
 } from '../../../protocol'
 import type { FileContext } from '../../../shared/files'
 import type { KernelNotifier } from '../../kernel/contract'
@@ -39,13 +40,16 @@ import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
 import { createReportOutputsTool, outputReceipt } from '../outputs/tool'
 import {
-  AUTO_CONTINUE_PREFIX,
-  buildDynamicSections
+  buildDynamicSections,
+  isHostInternalMessage
 } from '../prompts'
 import { formatSkillsSection } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
-import { createSkillTool } from '../skills/tool'
-import { Session, StreamingState, WorkspaceSnapshot } from './state'
+import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
+import type { ChildApprovalSource, ChildTool } from '../subagents/types'
+import { userMessageText } from '../message-projection'
+import { toPiTool } from './child-bridge'
+import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
 interface SessionKernelBridgeContext {
   readonly sessions: Map<string, Session>
   readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
@@ -69,13 +73,33 @@ interface SessionKernelBridgeContext {
   readonly noteSkillLoaded: (sessionId: string, skill: { name: string; pluginId?: string }) => void
   readonly outputs: OutputsService
   readonly notify: KernelNotifier
-  readonly pendingQuestions: Map<string, { sessionId: string; questions: AskQuestion[]; resolve: (result: { answers: AskAnswers; cancelled?: boolean }) => void }>
   readonly setPlanMode: (sessionId: string, enabled: boolean) => SessionSummary
   readonly pendingPlans: Map<string, { sessionId: string; plan: string; resolve: (verdict: { approved: true; switchMode?: string } | { approved: false; message?: string }) => void }>
-  readonly decideApproval: (session: Session, toolName: string, callId: string, args: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<{ block: boolean; reason?: string }>
+  readonly decideApproval: (
+    session: Session,
+    toolName: string,
+    callId: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    child: ChildApprovalSource | undefined,
+    onPending: (() => void) | undefined
+  ) => Promise<{ block: boolean; reason?: string }>
+  /** ask_user 的挂起（主会话与子会话同一道路）；source 给定时是子会话的提问上浮 */
+  readonly askUser: (
+    session: Session,
+    questions: AskQuestion[],
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ) => Promise<{ answers: AskAnswers; cancelled?: boolean }>
+  /** 子会话座的两个入口：本回合的类型清单段（null = 撤段）与本会话的委派工具（座未装配或不可委派时为空） */
+  readonly agentsSection: (sessionId: string) => string | null
+  readonly delegationTools: (sessionId: string) => ChildTool[]
+  /** skill 工具对 `context: fork` 技能的执行入口（子会话座提供）；座未装配时缺省，技能只能在会话内加载 */
+  readonly forkSkill?: (session: Session, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
   readonly messageSources: WeakMap<AgentMessage, string>
   readonly translateEvent: (session: Session, event: AgentSessionEvent) => void
   readonly attachInspector: (agent: Agent, session: Session) => void
+  readonly onContinuingTurnEnd?: (sessionId: string) => Promise<void> | void
 }
 export class SessionKernelBridge {
   constructor(private readonly context: SessionKernelBridgeContext) { }
@@ -133,6 +157,7 @@ export class SessionKernelBridge {
       this.context.writeSession({ ...session, legacyTranscript: undefined })
       session.legacyTranscript = undefined
     }
+    const forkSkill = this.context.forkSkill
     const { session: pi } = await createPiSession({
       // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
       // 项目发现（.gitignore/AGENTS.md）与会话目录编码都锚在它上；
@@ -144,16 +169,39 @@ export class SessionKernelBridge {
       mcpRuntime: this.context.mcpRuntime,
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),
       projectId: this.context.projectIdOf(session),
-      onUserEntry: (entryId, cwd) => {
+      onUserEntry: (entryId, cwd, message) => {
         // 装配期间导入的是历史条目，当前回合的输入由接管后的 pi 保存。
         if (session.pi === undefined) return undefined
         const run = this.context.streaming.get(sessionId)
-        if (run === undefined || run.input === null || run.fileContext !== undefined) return undefined
+        if (run === undefined) return undefined
+        const text = userMessageText(message.content)
+        // 登记过的宿主消息都不是本回合的输入：前缀代送的失联说明（无来源）只跳过；steer 合流、前缀代送的
+        // 结算通知带来源——来源条目随它落盘，历史投影据它还原子会话用量。先于下面两道早退判断：
+        // 前缀消息排在回合输入之前，合流的消息排在回合身份已绑定之后
+        const consumed = consumeHostOrigin(run, text)
+        if (consumed.found) {
+          const merged = consumed.origin
+          if (merged === undefined) return undefined
+          return {
+            subagentOrigin: {
+              version: 1 as const,
+              names: merged.names,
+              ...(merged.status !== undefined && { status: merged.status }),
+              ...(merged.summary !== undefined && { summary: merged.summary }),
+              ...(merged.usage !== undefined && { usage: merged.usage })
+            }
+          }
+        }
+        if (run.input === null || run.fileContext !== undefined) return undefined
+        // 宿主内部消息（子会话座赶在模型请求前送入的通知、续写指令）不是用户输入：不绑定回合来源、
+        // 不触发自动标题。例外是合成回合自己的首条消息（带隐藏前缀的宿主消息）——它要回合身份与来源标注
+        const host = isHostInternalMessage(text)
+        if (host && run.origin === undefined) return undefined
         const fileContext: FileContext = { version: 1, turnId: run.turnId!, userEntryId: entryId, cwd, roots: [...run.workspace.roots], platform: process.platform }
         run.fileContext = fileContext
         session.piCwd ??= this.context.transcriptCwd(session)
         this.context.persist(sessionId)
-        this.context.startTitle(session, run)
+        if (!host) this.context.startTitle(session, run)
         const input = run.attachmentInput
         const skillIn = run.skillInput
         const mcpIn = run.mcpInput
@@ -178,11 +226,25 @@ export class SessionKernelBridge {
               ...(skillIn.command !== undefined && { command: skillIn.command })
             })
             : undefined
+        const namedIn = run.namedAgent
         return {
           fileContext,
           ...(attachment !== undefined && { attachment }),
           ...(mcpIn !== undefined && !mcpIn.bound && ((mcpIn.bound = true), { mcpInput: { version: 1 as const, text: mcpIn.text, resources: mcpIn.resources, prompts: mcpIn.prompts } })),
-          ...(skillInput !== undefined && { skillInput })
+          ...(skillInput !== undefined && { skillInput }),
+          // 键入式点名：模型收到的是改写后的回合指令，原文随首条用户条目落盘供历史回显
+          ...(namedIn !== undefined && !namedIn.bound && ((namedIn.bound = true), { agentInput: { version: 1 as const, text: run.input.text, type: namedIn.type } })),
+          // 子会话座的宿主消息起的合成回合：来源标注随首条用户条目落盘（turn：它开启了这个回合），历史投影据此还原 origin 与本批子会话用量（后续合流另有自己的来源条目）
+          ...(run.origin !== undefined && {
+            subagentOrigin: {
+              version: 1 as const,
+              turn: true as const,
+              names: run.origin.names,
+              ...(run.origin.status !== undefined && { status: run.origin.status }),
+              ...(run.origin.summary !== undefined && { summary: run.origin.summary }),
+              ...(run.originUsage !== undefined && { usage: run.originUsage })
+            }
+          })
         }
       },
       onFileReferences: (callId, refs) => { this.context.streaming.get(sessionId)?.fileReferences.set(callId, refs) },
@@ -199,6 +261,8 @@ export class SessionKernelBridge {
           todosSection: todosSectionText(session.todos),
           planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
           sessionAssetsSection,
+          // 子会话类型清单：与 subagent 工具用同一份回合快照（回合内改定义文件下一回合生效）
+          agentsSection: this.context.agentsSection(sessionId),
           runtimeSection: this.context.runtimeSection
         }),
       // 压缩后的资产索引带原件路径：记录和原件都在才给，模型据此用工具读取早期附件。
@@ -233,7 +297,11 @@ export class SessionKernelBridge {
             })
             this.context.noteSkillLoaded(sessionId, loaded)
             return loaded
-          }
+          },
+          // 技能 fork 的执行入口由会话上下文注入（技能座不依赖子会话座）：座未装配时缺省，声明 fork 的技能在会话内加载
+          ...(forkSkill !== undefined && {
+            fork: (request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => forkSkill(session, request, signal, callId)
+          })
         }),
         createReportOutputsTool((callId, declarations, cwd, signal) => {
           const run = this.context.streaming.get(sessionId)!
@@ -249,27 +317,8 @@ export class SessionKernelBridge {
           }
         }),
         createAskTool({
-          ask: (questions: AskQuestion[], signal) =>
-            signal?.aborted ? Promise.resolve({ answers: [], cancelled: true }) : new Promise<{ answers: AskAnswers; cancelled?: boolean }>((resolve) => {
-              const requestId = `ask-${crypto.randomUUID()}`
-              const finish = (value: { answers: AskAnswers; cancelled?: boolean }): void => { signal?.removeEventListener('abort', onAbort); resolve(value) }
-              const onAbort = (): void => {
-                // 已被 respondQuestion 消费则不动（作答与中止竞态，先到先得）
-                if (this.context.pendingQuestions.delete(requestId)) finish({ answers: [], cancelled: true })
-              }
-              this.context.pendingQuestions.set(requestId, { sessionId, questions, resolve: finish })
-              this.context.notify('question.asked', {
-                sessionId,
-                requestId,
-                questions: questions.map((q) => ({
-                  question: q.question,
-                  ...(q.header !== undefined && q.header !== '' && { header: q.header }),
-                  options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined && o.description !== '' && { description: o.description }) })),
-                  ...(q.multiSelect === true && { multiSelect: true })
-                }))
-              })
-              signal?.addEventListener('abort', onAbort)
-            })
+          // 挂起与三路收尾（respond / abort / 会话收尾）住在 interaction-broker，子会话的 ask_user 走同一道路
+          ask: (questions: AskQuestion[], signal) => this.context.askUser(session, questions, signal, undefined)
         }),
         createEnterPlanTool({
           enterPlan: () => {
@@ -294,7 +343,9 @@ export class SessionKernelBridge {
           },
           // 活开关读引用（未开启时 submit_plan 拒绝的判定源；运行中切换即时生效）
           () => session.summary.planEnabled === true
-        )
+        ),
+        // 子会话座的委派工具（座未装配、没有启用的类型或深度上限为 0 时为空）：与子会话侧同一份定义
+        ...this.context.delegationTools(sessionId).map(toPiTool)
       ],
       settleOutput: async (callId, successful) => {
         const doc = await this.context.outputs.settle(sessionId, callId, successful)
@@ -305,14 +356,16 @@ export class SessionKernelBridge {
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
       approval: {
+        // 主会话自己的调用没有子会话来源与独立改动回合（那两项是 child-bridge 上浮时才带）
         decide: (toolName, toolCallId, args, signal) =>
-          this.context.decideApproval(session, toolName, toolCallId, args, signal)
+          this.context.decideApproval(session, toolName, toolCallId, args, signal, undefined, undefined)
       },
       onMessageCommitted: (message, sourceId) => {
         if (session.pi === undefined) return
         this.context.messageSources.set(message, sourceId)
-        // 续写指令和纯工具/思考消息没有正文节点，不能覆盖上一条可见消息的来源。
-        if (message.role === 'user' && typeof message.content === 'string' && message.content.startsWith(AUTO_CONTINUE_PREFIX)) return
+        // 宿主内部消息（续写指令、子会话座的宿主消息）没有可见气泡，不能覆盖上一条可见消息的来源；
+        // 纯工具/思考消息没有正文节点，同理
+        if (message.role === 'user' && isHostInternalMessage(userMessageText(message.content))) return
         if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
         const run = this.context.streaming.get(sessionId)
         if (run?.turnId !== undefined && (message.role === 'user' || message.role === 'assistant')) {
@@ -321,6 +374,9 @@ export class SessionKernelBridge {
       },
       onEvent: (event) => this.context.translateEvent(session, event),
       observe: (agent) => this.context.attachInspector(agent, session),
+      ...(this.context.onContinuingTurnEnd !== undefined && {
+        onContinuingTurnEnd: () => this.context.onContinuingTurnEnd!(sessionId)
+      }),
       // MCP 座（4a）：server 日志落 pi 域（与 fd/rg 同目录族），写回通道见 store
       mcp: {
         snapshot: mcpSnapshot,

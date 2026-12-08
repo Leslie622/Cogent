@@ -1,13 +1,13 @@
 /**
  * chat store 纯逻辑单元测试（docs/模块/测试.md）：段展平 / 终态替换并回
  * （审批锚回 + 压缩条时间序合并 —— run.completed 整段替换吞 pruned/bar
- * = 「已裁剪」行消失的回归钉）。事件驱动的 store 行为（伪事件序列经
- * bindEngineEvents）与 projectDefaultMode 见 store.test.ts；IPC 剥壳见
- * lib/ipc.test.ts。
+ * = 「已裁剪」行消失的回归钉）/ 发起调用行的子会话实时绑定 / 子会话直播的终态替换。
+ * 事件驱动的 store 行为（伪事件序列经 bindEngineEvents）与 projectDefaultMode 见 store.test.ts；
+ * IPC 剥壳见 lib/ipc.test.ts。
  */
-import type { ChatMessage, ToolCallRecord } from '@/env.d'
+import type { ChatMessage, SubagentCallRecord, SubagentState, ToolCallRecord } from '@/env.d'
 import { describe, expect, it } from 'vitest'
-import { flatWithApprovals, flatWithCompaction, flattenSegments } from '@/stores/chat/flatten'
+import { bindCallRows, flatWithApprovals, flatWithCompaction, flattenSegments, replaceSubagentTranscript } from '@/stores/chat/flatten'
 import type { ApprovalItem, MessageItem, PrunedItem, ToolItem } from '@/stores/chat/types'
 
 // ———— fixture 工厂 ————
@@ -54,10 +54,22 @@ describe('flattenSegments', () => {
     expect((out[1] as ChatMessage).toolCalls).toBeUndefined()
   })
 
-  it('无正文但有思考的段落消息本体（thinking 也要可见）', () => {
+  it('无正文但有思考的段落保留消息本体（thinking 也要可见）', () => {
     const out = flattenSegments([{ ...segment('a1', ''), thinking: 'hmm' }])
     expect(out).toHaveLength(1)
     expect((out[0] as ChatMessage).thinking).toBe('hmm')
+  })
+
+  it('带 origin 的分段：若有工具卡由首张卡继承 origin（纯工具段不丢回合边界），消息本体不重复带', () => {
+    const origin = { kind: 'subagent' as const, names: ['reviewer'] }
+    const pureTool = flattenSegments([{ ...segment('a1', '', [call('t1'), call('t2')]), origin }])
+    expect(pureTool.map((item) => item.id)).toEqual(['t1', 't2'])
+    expect((pureTool[0] as ToolItem).origin).toEqual(origin)
+    expect((pureTool[1] as ToolItem).origin).toBeUndefined()
+
+    const mixed = flattenSegments([{ ...segment('a1', '我查到了', [call('t1')]), origin }])
+    expect((mixed[0] as ToolItem).origin).toEqual(origin)
+    expect((mixed[1] as ChatMessage).origin).toBeUndefined()
   })
 })
 
@@ -150,5 +162,84 @@ describe('flatWithCompaction（终态替换的压缩条/副行并回，回归钉
     const out = flatWithCompaction(flat, [bar('b1', 30), pruned('p1', 30)])
     // pruned 与 bar 同 timestamp：先插 bar，pruned 随后（首个 > 30 仍是 s2）→ 紧随 bar
     expect(out.map((i) => i.id)).toEqual(['s1', 'b1', 'p1', 's2'])
+  })
+})
+
+describe('bindCallRows（发起调用行的实时绑定，子会话座）', () => {
+  const tool = (id: string, name: string, subagent?: SubagentCallRecord): ToolItem => ({
+    id, type: 'tool', name, toolKind: 'read', summary: `${name}()`, status: 'running', ...(subagent !== undefined && { subagent })
+  })
+  const state = (id: string, parentCallId?: string): SubagentState => ({
+    id, parentSessionId: 's1', name: id, type: 'skill:review', description: '', status: 'running', depth: 1, fork: false, background: false, activations: 1, createdAt: 1,
+    ...(parentCallId !== undefined && { parentCallId })
+  })
+  const bound: SubagentCallRecord = { childSessionId: 'c1', name: 'c1', type: 'skill:review' }
+
+  it('运行中的 skill / subagent 调用行按 parentCallId 绑到子会话；不改原列表，其余行原引用', () => {
+    const flat: MessageItem[] = [
+      tool('call-1', 'skill'),
+      { id: 's1', role: 'assistant', content: '正文', timestamp: 1 },
+      tool('call-2', 'subagent')
+    ]
+    const out = bindCallRows(flat, [state('c1', 'call-1'), state('c2', 'call-2')])
+    expect(out[0]).toEqual({ ...flat[0], subagent: bound })
+    expect(out[1]).toBe(flat[1])
+    expect(out[2]).toMatchObject({ type: 'tool', subagent: { childSessionId: 'c2' } })
+    expect(flat[0]).not.toHaveProperty('subagent')
+  })
+
+  it('历史水合赶上运行中的调用也绑：快照里的 ToolCallRecord 没有 running 一档，运行中的行与已返回的同形', () => {
+    const snapshotRow: ToolItem = { ...tool('call-1', 'skill'), status: 'ok' }
+    expect(bindCallRows([snapshotRow], [state('c1', 'call-1')])[0]).toMatchObject({ type: 'tool', status: 'ok', subagent: bound })
+  })
+
+  it('只绑还没绑的调用行：已绑的不动，别的工具与续聊的 send_message 不在范围', () => {
+    const record: SubagentCallRecord = { childSessionId: 'old', name: 'old', type: 'general' }
+    const flat: MessageItem[] = [
+      tool('call-1', 'subagent', record),
+      tool('call-1', 'read'),
+      tool('call-1', 'send_message')
+    ]
+    expect(bindCallRows(flat, [state('c1', 'call-1')])).toBe(flat)
+  })
+
+  it('目录里没有带 parentCallId 的子会话、或没有行要改 → 原引用直通（快照到达不换 messages 引用）', () => {
+    const flat: MessageItem[] = [tool('call-1', 'skill')]
+    expect(bindCallRows(flat, [])).toBe(flat)
+    expect(bindCallRows(flat, [state('c1')])).toBe(flat)
+    expect(bindCallRows(flat, [state('c1', 'call-other')])).toBe(flat)
+  })
+})
+
+describe('replaceSubagentTranscript（子会话直播的终态替换，子会话座）', () => {
+  const RUN = 'sub-c1-2'
+  const user = (id: string, content: string): ChatMessage => ({ id, role: 'user', content, timestamp: 1 })
+  const streaming = (content: string): ChatMessage => ({ id: 'placeholder', role: 'assistant', content, timestamp: 2, placeholder: true })
+
+  it('整段换成转录；本次运行的输入气泡按正文对位、保留直播 id（回合 key 不换）；半截占位与运行中的工具卡不再残留', () => {
+    const live: MessageItem[] = [
+      user('u1', '旧任务'), segment('a1', '旧报告'), user(`${RUN}:1`, '任务一'),
+      { id: 'call-1', type: 'tool', name: 'read', toolKind: 'read', summary: 'read(a.ts)', status: 'running' }, streaming('半截')
+    ]
+    const transcript = [user('u1', '旧任务'), segment('a1', '旧报告'), user('t1', '任务一'), user('t2', '任务二'), segment('a2', '报告')]
+    const out = replaceSubagentTranscript(live, transcript, RUN)
+    expect(out.map((item) => item.id)).toEqual(['u1', 'a1', `${RUN}:1`, 't2', 'a2'])
+    expect(out.some((item) => item.id === 'placeholder' || item.id === 'call-1')).toBe(false)
+  })
+
+  it('同一句任务在历史里也出现过：只认本次运行的那一条，历史不动', () => {
+    const live: MessageItem[] = [user('u1', '再来一次'), segment('a1', '报告'), user(`${RUN}:1`, '再来一次')]
+    const transcript = [user('u1', '再来一次'), segment('a1', '报告'), user('t1', '再来一次'), segment('a2', '新报告')]
+    expect(replaceSubagentTranscript(live, transcript, RUN).map((item) => item.id)).toEqual(['u1', 'a1', `${RUN}:1`, 'a2'])
+  })
+
+  it('多条输入按先后顺序各对各位；哪一条对不上就整体不改 id（宁可换一次 key，也不猜）', () => {
+    const live: MessageItem[] = [user(`${RUN}:1`, '任务一'), user(`${RUN}:2`, '任务二')]
+    expect(replaceSubagentTranscript(live, [user('t1', '任务一'), user('t2', '任务二')], RUN).map((item) => item.id)).toEqual([`${RUN}:1`, `${RUN}:2`])
+    expect(replaceSubagentTranscript(live, [user('t1', '任务一')], RUN).map((item) => item.id)).toEqual(['t1'])
+  })
+
+  it('没有本次运行的输入气泡（刚起就失败）：就是一次整段替换', () => {
+    expect(replaceSubagentTranscript([user('u1', '旧任务'), streaming('半截')], [user('u1', '旧任务')], RUN).map((item) => item.id)).toEqual(['u1'])
   })
 })

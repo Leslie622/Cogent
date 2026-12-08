@@ -3,6 +3,7 @@
  * 约束：实体通过编辑器原子节点写入 Draft.entities，纯文本不触发任何命令或技能展开。
  */
 import type { McpPromptInfo } from '@shared/mcp'
+import type { AgentColor } from '@shared/renderer-contracts'
 
 /** 编辑器与草稿中占位哨兵字符（与 entities 数组按出现序一一对应） */
 export const ENTITY_SENTINEL = '\uFFFC'
@@ -80,7 +81,7 @@ export interface SlashCommandDef {
 
 export interface ComposerSuggestionItem {
   id: string
-  group: 'command' | 'skill' | 'mcp-prompt' | 'mcp-resource'
+  group: 'command' | 'agent' | 'skill' | 'mcp-prompt' | 'mcp-resource'
   label: string
   description: string
   /** 右侧来源或行为徽标（如「项目」「用户」「生态」「仅单独发送」「快捷操作」） */
@@ -89,10 +90,27 @@ export interface ComposerSuggestionItem {
   keywords: readonly string[]
   payload:
     | { kind: 'command'; command: SlashCommandDef }
+    /** 子智能体类型：color 是定义声明的身份色（候选行的脸谱用它，缺省色由呈现侧按 name 求值） */
+    | { kind: 'agent'; name: string; color?: AgentColor }
     | { kind: 'skill'; name: string; scope: 'user' | 'project' | 'bundled'; eco?: boolean; pluginId?: string; ref?: string }
     | { kind: 'mcp-resource'; name: string; server: string; uri: string }
     | { kind: 'mcp-prompt'; prompt: McpPromptInfo }
 }
+
+/**
+ * 候选面板的分组：键的书写序即展示序，值是分组标题。键集必须覆盖 ComposerSuggestionItem['group']
+ * （漏登记在编译期报错，不会等到面板按组归并时才炸）；面板的分组表与过滤排序都从这里取。
+ */
+export const SUGGESTION_GROUPS = {
+  command: '命令',
+  agent: '子智能体',
+  skill: '技能',
+  'mcp-prompt': 'MCP 提示词',
+  'mcp-resource': 'MCP 资源'
+} satisfies Record<ComposerSuggestionItem['group'], string>
+
+// Object.keys 的返回类型是 string[]（TS 的已知盲点），键集由上面的 satisfies 钉死，断言收窄
+export const SUGGESTION_GROUP_ORDER = Object.keys(SUGGESTION_GROUPS) as ComposerSuggestionItem['group'][]
 
 export function isComposerEntity(value: unknown): value is ComposerEntity {
   if (typeof value !== 'object' || value === null) return false

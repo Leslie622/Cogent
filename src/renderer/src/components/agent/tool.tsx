@@ -15,10 +15,14 @@ import type { McpToolPresentation } from '@shared/mcp'
 import {
   CircleHelpIcon,
   FileDiffIcon,
+  BanIcon,
   FileTextIcon,
   FolderSearchIcon,
   ListChecksIcon,
+  ListIcon,
   SearchIcon,
+  SendIcon,
+  TimerIcon,
   TerminalIcon,
   WandSparklesIcon,
   WrenchIcon,
@@ -38,6 +42,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useAppearanceStore } from '@/stores/appearance'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { ApprovalMark, type ApprovalStatus } from '@/components/agent/approval-mark'
+import { SubagentFace } from '@/components/agent/subagent-face'
 import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel, type ToolDisplayStatus } from './tool-display'
 
 export type ToolStatus = ToolDisplayStatus
@@ -57,7 +62,13 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
   ask_user: <CircleHelpIcon />,
   todo_write: <ListChecksIcon />,
   bash: <TerminalIcon />,
-  powershell: <TerminalIcon />
+  powershell: <TerminalIcon />,
+  // 没绑到子会话记录的 subagent 调用才走通用卡（绑上的显示成子智能体行）：图标同用脸谱
+  subagent: <SubagentFace state="waiting" name="general" className="size-4" />,
+  send_message: <SendIcon />,
+  list_agents: <ListIcon />,
+  wait_agent: <TimerIcon />,
+  interrupt_agent: <BanIcon />
 }
 
 /** skill 工具专属展开体：顶栏展示「技能 [name]」徽章，下方保留换行展示 `<skill_content>` */

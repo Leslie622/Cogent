@@ -43,15 +43,23 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
   const sessionId = session.kind === 'chat' ? session.chatId : null
   const context = useContextOverview(sessionId, open || dialogOpen, null)
 
-  const { used, approximate } = useMemo(() => {
+  const { used, approximate, subagents } = useMemo(() => {
     let usage: MessageUsage | undefined
     let usageAt = 0
+    // 子会话用量（子会话座）全会话合计：每笔只挂在归它的那一段上（前台 = 工具调用所在段，
+    // 后台 = 接收结算的那段），逐段相加即总数。子会话的 token 不进本会话上下文，不计入上方占用
+    let subagentCalls = 0
+    let subagentTokens = 0
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const item = messages[i]
       if (item.type !== undefined) continue
       if (item.usage !== undefined && usage === undefined) {
         usage = item.usage
         usageAt = item.timestamp
+      }
+      if (item.usage?.subagents !== undefined) {
+        subagentCalls += item.usage.subagents.calls
+        subagentTokens += item.usage.subagents.totalTokens
       }
     }
     let compactionAfter: number | undefined
@@ -70,7 +78,8 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
         contextLive != null
           ? contextLive.input + contextLive.cacheRead + contextLive.cacheWrite + contextLive.output
           : overridden ?? (usage ? usage.input + usage.cacheRead + usage.cacheWrite + usage.output : 0),
-      approximate: contextLive == null && overridden !== undefined
+      approximate: contextLive == null && overridden !== undefined,
+      subagents: subagentCalls > 0 ? { calls: subagentCalls, tokens: subagentTokens } : undefined
     }
   }, [messages, contextLive])
 
@@ -112,6 +121,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
             error={context.error}
             running={running}
             compacting={compacting}
+            subagents={subagents}
             onCompact={() => void compactNow()}
             onReload={() => void context.reload()}
             onOpenDetail={() => {

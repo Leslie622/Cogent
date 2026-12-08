@@ -11,6 +11,7 @@ import type { AssistantMessage, SystemMessage, ToolResultMessage, Usage, UserMes
 import { describe, expect, it } from 'vitest'
 import type { CompactionBarSource } from '../../../src/host/kernel/pi-session-factory'
 import { toChatMessages } from '../../../src/host/runtime/session/manager'
+import { consumeHostOrigin, noteHostOrigin, type StreamingState, unnoteHostOrigin } from '../../../src/host/runtime/session/state'
 
 // ———— fixture 工厂 ————
 
@@ -242,5 +243,41 @@ describe('toChatMessages 压缩条时间序落位（呈现位回归钉）', () =
     // 无 usage（pi 树原生形状）→ summaryUsage 缺省，兼容旧会话
     const plain = toChatMessages([userMsg('q', 10), barMsg('S2', 100), assistantMsg('a', 150)])
     expect(plain.find((m) => m.role === 'compaction')?.compaction).toEqual({ tokensBefore: 100 })
+  })
+
+  it('未等出助手回复的合成回合不会把 origin 串到后续普通用户回合，takeHostPrefix 携带的用量不丢失', () => {
+    const notice = (text: string, subagentOrigin: Record<string, unknown>, at: number) => ({
+      role: 'user' as const,
+      content: text,
+      timestamp: at,
+      subagentOrigin
+    }) as AgentMessage
+    const out = toChatMessages([
+      notice('[cogent:subagent] aborted turn', { version: 1, turn: true, names: ['scout-a'] }, 10),
+      notice('[cogent:subagent] prefix usage', { version: 1, names: ['scout-b'], usage: { calls: 1, input: 3, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 5 } }, 20),
+      userMsg('正常提问', 30),
+      assistantMsg('正常回答', 40),
+      notice('[cogent:subagent] steer usage', { version: 1, names: ['scout-c'], usage: { calls: 1, input: 4, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 5 } }, 50),
+      assistantMsg('合流回答', 60)
+    ])
+    expect(out.map((m) => `${m.role}:${m.content}`)).toEqual(['user:正常提问', 'assistant:正常回答', 'assistant:合流回答'])
+    expect(out[1].origin).toBeUndefined()
+    expect(out[1].usage?.subagents).toMatchObject({ calls: 1, totalTokens: 5 })
+    // 首条 assistant 消费后 pendingUsage 必须清零，第二条只带自己的 scout-c 用量
+    expect(out[2].usage?.subagents).toMatchObject({ calls: 1, totalTokens: 5 })
+  })
+
+  it('hostOrigins 按正文 FIFO 队列登记与消费：同文消息不互覆盖，拒收仅回滚队尾', () => {
+    const run = {} as StreamingState
+    const sameText = '[cogent:subagent] 相同提示正文'
+    noteHostOrigin(run, sameText, { names: ['worker-a'], status: 'completed' })
+    noteHostOrigin(run, sameText, null)
+    noteHostOrigin(run, sameText, { names: ['worker-b'], status: 'failed' })
+    // 模拟最末一条 steer 被拒：只撤回队尾 worker-b，不伤前面两条
+    unnoteHostOrigin(run, sameText)
+
+    expect(consumeHostOrigin(run, sameText)).toEqual({ found: true, origin: { names: ['worker-a'], status: 'completed' } })
+    expect(consumeHostOrigin(run, sameText)).toEqual({ found: true })
+    expect(consumeHostOrigin(run, sameText)).toEqual({ found: false })
   })
 })

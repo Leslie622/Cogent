@@ -19,6 +19,7 @@ import {
   IconSettings,
   IconSun,
   IconTerminal2,
+  IconUsers,
   IconWand,
   IconWebhook,
 } from '@tabler/icons-react'
@@ -51,6 +52,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       { id: 'plugins', label: '插件', icon: IconPuzzle },
       { id: 'connections', label: 'MCP 服务器', icon: IconPlug },
       { id: 'skills', label: '技能', icon: IconWand },
+      { id: 'agents', label: '子智能体', icon: IconUsers },
       { id: 'commands', label: '命令', icon: IconTerminal2 },
       { id: 'hooks', label: '钩子', icon: IconWebhook },
     ],

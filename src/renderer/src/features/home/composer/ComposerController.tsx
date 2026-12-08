@@ -1,5 +1,5 @@
 /** 聊天编辑器 ComposerController 职责模块；公开组件负责节点与插件装配。 */
-import type { SkillSummary } from '@/env.d'
+import type { AgentDefinitionSummary, SkillSummary } from '@/env.d'
 import { onEngineEvent } from '@/lib/engine-events'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
@@ -41,6 +41,7 @@ import {
   type ComposerSuggestionItem
 } from '../../../lib/composer/types'
 import {
+  buildAgentSuggestions,
   buildCommandSuggestions,
   buildMcpPromptSuggestions,
   buildMcpResourceSuggestions,
@@ -92,6 +93,7 @@ export function EditorControllerPlugin({
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [selectionSource, setSelectionSource] = useState<'keyboard' | 'pointer'>('keyboard')
   const [skills, setSkills] = useState<SkillSummary[]>([])
+  const [agentTypes, setAgentTypes] = useState<AgentDefinitionSummary[]>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
   const scopeKey = JSON.stringify([primaryCwd, projectId])
   const [mcpSnapshot, setMcpSnapshot] = useState<{ scopeKey: string; resources: McpResourceInfo[]; prompts: McpPromptInfo[] }>({ scopeKey: '', resources: [], prompts: [] })
@@ -166,6 +168,21 @@ export function EditorControllerPlugin({
     }
   }, [activeTrigger?.kind, primaryCwd])
 
+  // `/` 面板的子智能体类型（子会话座）：只在这类触发下取已启用清单；失败按空处理（不影响技能与命令）
+  useEffect(() => {
+    if (activeTrigger?.kind !== '/') return
+    let cancelled = false
+    void window.cogent
+      .engineRequest('agents.list', primaryCwd !== undefined ? { cwd: primaryCwd } : {})
+      .then((result) => {
+        if (!cancelled) setAgentTypes(Array.isArray(result.agents) ? result.agents : [])
+      })
+      .catch(() => {
+        if (!cancelled) setAgentTypes([])
+      })
+    return () => { cancelled = true }
+  }, [activeTrigger?.kind, primaryCwd])
+
   // 状态通知只按实际能力修订刷新；不同项目的迟到回包不得出现在当前候选列表。
   useEffect(() => onEngineEvent(event => {
     if (event.method !== 'mcp.statusChanged') return
@@ -211,8 +228,8 @@ export function EditorControllerPlugin({
     if (activeTrigger.kind === '@') return buildMcpResourceSuggestions(mcpSnapshot.scopeKey === scopeKey ? mcpSnapshot.resources : [])
     const skillItems = buildSkillSuggestions(skills)
     if (activeTrigger.kind === '$') return skillItems
-    return [...buildCommandSuggestions(commandContext), ...skillItems, ...buildMcpPromptSuggestions(mcpSnapshot.scopeKey === scopeKey ? mcpSnapshot.prompts : [])]
-  }, [activeTrigger?.kind, skills, commandContext, mcpSnapshot, scopeKey])
+    return [...buildCommandSuggestions(commandContext), ...buildAgentSuggestions(agentTypes), ...skillItems, ...buildMcpPromptSuggestions(mcpSnapshot.scopeKey === scopeKey ? mcpSnapshot.prompts : [])]
+  }, [activeTrigger?.kind, skills, agentTypes, commandContext, mcpSnapshot, scopeKey])
 
   const filteredSuggestions = useMemo(
     () => (activeTrigger === null ? [] : filterSuggestions(allSuggestions, activeTrigger.query)),
@@ -271,6 +288,14 @@ export function EditorControllerPlugin({
           if (trigger === null) return
 
           selection.setTextNodeRange(anchorNode, trigger.start, anchorNode, trigger.end)
+          if (item.payload.kind === 'agent') {
+            // 子智能体点名是键入式前缀（Host 受理时展开成回合指令）：插入纯文本，不做实体
+            selection.removeText()
+            const text = $createTextNode(`/agent:${item.payload.name} `)
+            selection.insertNodes([text])
+            text.selectEnd()
+            return
+          }
           if (item.payload.kind === 'command') {
             const exec = item.payload.command.execution
             if (exec.kind === 'action') {

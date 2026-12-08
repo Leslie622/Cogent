@@ -70,6 +70,11 @@ export interface LoadedSkillResult {
   resourceFiles: string[]
   /** 附属文件清单是否因超出 MAX_RESOURCE_FILES 发生截断 */
   resourceFilesTruncated?: boolean
+  /** frontmatter description：fork 成子会话时作该子会话记录的任务概要 */
+  description: string
+  /** `context: fork`：skill 工具据此后转给会话上下文注入的 fork 执行入口 */
+  fork: boolean
+  forkAgent?: string
 }
 
 
@@ -87,7 +92,10 @@ export interface DiscoveredSkill extends Skill {
   license?: string
   compatibility?: string
   allowedTools?: string[]
-  unsupportedRuntime?: 'context-fork'
+  /** `context: fork`：加载时在独立的前台子会话里执行 */
+  fork: boolean
+  /** `agent`：fork 沿用的子智能体类型 */
+  forkAgent?: string
   diagnostics?: SkillDiagnosticItem[]
 }
 

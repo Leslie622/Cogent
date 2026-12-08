@@ -1,10 +1,12 @@
 /** SessionEventProjector拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type {
   AgentSessionEvent
 } from '@earendil-works/pi-coding-agent'
 import type {
   MessageUsage,
+  SubagentOrigin,
   ToolCallRecord
 } from '../../../protocol'
 import type { OutputOutcome } from '../../../shared/outputs'
@@ -12,9 +14,10 @@ import type { KernelNotifier } from '../../kernel/contract'
 import { assertAttachmentRequest } from '../attachments/request-limits'
 import { SessionInspector } from '../inspector'
 import { McpRuntimeManager } from '../mcp/runtime'
-import { accumulateUsage, extractMcpResult, extractResultDiff, projectUsage, summarizeToolResult, sumOptional, tailToolResult } from '../message-projection'
+import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
 import { OutputsService } from '../outputs/service'
-import { toolMeta } from '../tool-meta'
+import { SUBAGENT_TOOL } from '../subagents/types'
+import { toolKindOf, toolMeta } from '../tool-meta'
 import { displaySegments } from './segments'
 import { Session, StreamingState } from './state'
 interface SessionEventProjectorContext {
@@ -37,6 +40,36 @@ export class SessionEventProjector {
 
   messageSources = new WeakMap<AgentMessage, string>()
 
+
+  /**
+   * 子会话的观测归属（子会话座）：子会话的模型请求与轮次记进**父会话**的同一条时间线，
+   * 来源经 overview 键值位标注（不改条目 schema、不另开 kind）。链式包裹的纪律同上——
+   * 直接赋值会拆掉 pi 自己的钩子接线。
+   */
+  attachSubagentInspector(agent: Agent, session: Session, origin: SubagentOrigin): void {
+    const inspector = (): SessionInspector => this.context.ensureInspector(session)
+    const prevPayload = agent.onPayload
+    agent.onPayload = async (payload, model) => {
+      const transformed = await prevPayload?.(payload, model)
+      inspector().subagentApiRequest(origin, transformed === undefined ? payload : transformed, model)
+      return transformed
+    }
+    const prevResponse = agent.onResponse
+    agent.onResponse = (response, model) => {
+      inspector().subagentApiResponse(origin, response)
+      return prevResponse?.(response, model)
+    }
+    const prevStream = agent.onProviderStreamEvent
+    agent.onProviderStreamEvent = (data, model) => {
+      inspector().subagentStreamChunk(origin, data)
+      return prevStream?.(data, model)
+    }
+  }
+
+  /** 子会话一轮的终态（child-bridge 的 turn_end 调）：记本轮的模型与用量，冲刷它的分片档 */
+  noteSubagentTurn(session: Session, origin: SubagentOrigin, message: AssistantMessage): void {
+    this.context.ensureInspector(session).subagentTurn(origin, message)
+  }
 
   /**
    * 观测三钩挂载（factory 的 observe 回调）：**链式包裹**而非直赋 —— sdk.ts
@@ -108,6 +141,12 @@ export class SessionEventProjector {
       }
       case 'turn_start': {
         session.inspector?.turnStarted()
+        const streaming = this.context.streaming.get(sessionId)
+        // turn_start = 上一步的 steering 已被消费：本轮以宿主消息开头，记一笔供封段时隔断
+        if (streaming?.hostInputs !== undefined && streaming.hostInputs.seen < streaming.hostInputs.delivered) {
+          streaming.hostInputs.seen = streaming.hostInputs.delivered
+          streaming.hostInputs.steered = true
+        }
         return
       }
       case 'turn_end': {
@@ -129,11 +168,16 @@ export class SessionEventProjector {
             // assistant timestamp = 请求打开时刻，与历史回查路径（树里的同一
             // 消息）完全一致 —— 气泡 HH:MM / 时长起点重启前后不漂移（不取
             // 轮结束墙钟：那样流式期与重载后能差出整个回合时长）
+            // 子会话用量单列：前台报告随它所在的这一轮；宿主消息带来的挂在读到那条消息的那一段——
+            // 已合流、下一步才送达的（seen < delivered）本轮还没看到，留到下一段（与历史投影同则）
+            const hostPending = streaming.hostInputs !== undefined && streaming.hostInputs.seen < streaming.hostInputs.delivered
             if (streaming.text !== '' || streaming.thinking !== '' || streaming.tools.length > 0) {
+              const index = streaming.segments.length
+              if (streaming.hostInputs?.steered === true) streaming.hostInputs.barriers.add(index)
               streaming.segments.push({
                 // id 带 run 级前缀：段序号只在 run 内唯一，同会话多 run 会撞
                 // （宿主把段直接铺进消息列表作 React key）
-                id: `${streaming.messageId}-${streaming.segments.length}`,
+                id: `${streaming.messageId}-${index}`,
                 role: 'assistant',
                 turnId: streaming.turnId,
                 fileContext: streaming.fileContext,
@@ -141,12 +185,18 @@ export class SessionEventProjector {
                 sources: this.messageSources.has(event.message) ? [{ id: this.messageSources.get(event.message)!, start: 0, end: streaming.text.length }] : undefined,
                 thinking: streaming.thinking || undefined,
                 toolCalls: streaming.tools.length > 0 ? streaming.tools.map((t) => ({ ...t })) : undefined,
-                usage: projectUsage(event.message.usage),
+                // 本轮归集到的子会话用量单列挂上（前台：subagent 工具调用的报告；后台：结算通知带来的）
+                usage: withSubagentUsage(projectUsage(event.message.usage), addSubagentUsageSummary(streaming.turnToolUsage, hostPending ? undefined : streaming.turnHostUsage)),
                 durationMs: event.message.durationMs,
                 model: event.message.model,
-                timestamp: event.message.timestamp
+                timestamp: event.message.timestamp,
+                // 合成回合的来源只标在首段（ChatMessage.origin；历史投影读回同一个值）
+                ...(index === 0 && streaming.origin !== undefined && { origin: streaming.origin })
               })
             }
+            streaming.turnToolUsage = undefined
+            if (!hostPending) streaming.turnHostUsage = undefined
+            if (streaming.hostInputs !== undefined) streaming.hostInputs.steered = false
             streaming.text = ''
             streaming.thinking = ''
             streaming.tools = []
@@ -165,7 +215,8 @@ export class SessionEventProjector {
         session.inspector?.toolStarted(event.toolName, event.args)
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
-        // kind/摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
+        // kind 取静态元数据表与 MCP 注解的同一求值（toolKindOf，与子会话的过程直播共用）；
+        // 摘要取静态元数据表（与 buildTools 同源；不依赖会话工具实例 ——
         // 事件路径上两者必然一致，表查询天然覆盖历史工具名）
         const meta = toolMeta(event.toolName)
         const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta({ cwd: streaming.workspace.cwd, projectId: this.context.projectIdOf(session) }, event.toolName) : undefined
@@ -177,7 +228,7 @@ export class SessionEventProjector {
         const record: ToolCallRecord = {
           callId: event.toolCallId,
           name: event.toolName,
-          kind: mcp === undefined ? meta?.kind ?? 'read' : mcp.annotations?.readOnlyHint === true && mcp.annotations.destructiveHint !== true ? 'read' : 'exec',
+          kind: toolKindOf(event.toolName, mcp),
           summary: meta !== undefined ? meta.summarize(event.args) : `${event.toolName}(?)`,
           status: 'ok',
           // 工具时长区间起点（UI 聚合「模型 Xs · 工具 Ys」分解用）
@@ -222,14 +273,18 @@ export class SessionEventProjector {
         const summary = summarizeToolResult(event.result, event.toolName)
         const diff = extractResultDiff(event.result)
         const mcpResult = extractMcpResult(event.result, event.toolName)
+        // subagent 调用与技能 fork（skill 工具）绑定的子会话（工具结果 details.subagent）：对话里的行据此跟随子会话状态
+        const subagent = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
         const record = streaming.tools.find((t) => t.callId === event.toolCallId)
         const fileRefs = [...streaming.fileReferences].filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/')).flatMap(([, refs]) => refs)
+        const bound = subagent === undefined ? undefined : { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type }
         if (record !== undefined) {
           if (fileRefs.length > 0) record.fileRefs = fileRefs
           record.status = event.isError ? 'error' : 'ok'
           record.resultSummary = summary
           if (mcpResult !== undefined) record.mcpResult = mcpResult
           if (diff !== undefined) record.diff = diff
+          if (bound !== undefined) record.subagent = bound
           // 区间终点（与 startedAt 同为引擎打点；历史回查路径另从 toolResult
           // 消息重建，两条来源同一形状）
           record.endedAt = Date.now()
@@ -241,7 +296,8 @@ export class SessionEventProjector {
           summary,
           ...(mcpResult !== undefined && { mcpResult }),
           ...(fileRefs.length > 0 && { fileRefs }),
-          diff
+          diff,
+          ...(bound !== undefined && { subagent: bound })
         })
         return
       }
@@ -308,6 +364,9 @@ export class SessionEventProjector {
           session.inspector?.runFailed(message)
           // aborted/error 也会经过 turn_end，已封存段包含被打断那轮的正文与 usage。
           // Host 给完整快照，宿主不可再补一份流式占位；相邻纯文本段按完成路径合并。
+          if (streaming.usage) {
+            streaming.usage = withSubagentUsage(streaming.usage, streaming.subagentUsage)
+          }
           void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason, message, messages: displaySegments(streaming) }))
           return
         }
@@ -317,6 +376,10 @@ export class SessionEventProjector {
         // 丢当前段（pi JSONL 已逐条落盘的除外），与"尽力落盘"语义一致可接受
         if (!streaming.stopRequested && session.pi !== undefined && this.context.lengthContinuable(session.pi.agent, sessionId)) return
 
+        if (streaming.usage) {
+          // 聚合账挂上本回合归集的子会话用量（段上各自带自己那笔）
+          streaming.usage = withSubagentUsage(streaming.usage, streaming.subagentUsage)
+        }
         // 观测快照吃结构类型（顶层 text/thinking）—— 段化后顶层缓冲已清空，
         // 传各段聚合值（口径 = 拼接后总字符）
         session.inspector?.runCompleted({
@@ -332,6 +395,8 @@ export class SessionEventProjector {
         // run，带工具的 length 轮段里必带工具卡），合并无歧义；正文无缝拼接
         // （续写指令就是"从截断处接着写"），用量/耗时相加 = 计费真相
         const segments = displaySegments(streaming)
+        const firstSegment = segments.at(0)
+        if (streaming.origin !== undefined && firstSegment !== undefined) segments[0] = { ...firstSegment, origin: streaming.origin }
         const displayUsage = segments.reduce<MessageUsage | undefined>((usage, segment) =>
           segment.usage !== undefined ? accumulateUsage(usage, segment.usage) : usage, undefined)
         const displayDuration = segments.reduce<number | undefined>((duration, segment) => sumOptional(duration, segment.durationMs), undefined)
@@ -359,7 +424,8 @@ export class SessionEventProjector {
                 usage: displayUsage,
                 durationMs: displayDuration,
                 model: streaming.model,
-                timestamp: Date.now()
+                timestamp: Date.now(),
+                ...(streaming.origin !== undefined && { origin: streaming.origin })
               }
               : undefined,
           stopReason: streaming.stopReason

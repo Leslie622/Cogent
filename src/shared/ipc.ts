@@ -24,6 +24,8 @@ export const IPC = {
   skillsExport: 'skills:export',
   /** renderer → main：经 Host 核验后在系统文件管理器打开技能目录 */
   skillsReveal: 'skills:reveal',
+  /** renderer → main：经 Host 核验后在系统文件管理器打开子智能体定义目录 */
+  agentsReveal: 'agents:reveal',
   /** renderer → main：选择插件目录或 .zip 安装（路径不经 renderer，main 弹窗后直调 Host plugins.install） */
   pluginsInstall: 'plugins:install',
   /** renderer → main：经 Host 核验后在系统文件管理器打开插件目录 */

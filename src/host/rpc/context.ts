@@ -8,6 +8,7 @@ import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { PluginStore } from '../runtime/plugins/store'
 import type { ProjectRegistry } from '../runtime/project'
 import type { SessionManager } from '../runtime/session/manager'
+import type { AgentRegistry } from '../runtime/subagents/registry'
 import type { SkillStore } from '../runtime/skills/store'
 
 export interface RuntimeRpcContext {
@@ -21,6 +22,7 @@ export interface RuntimeRpcContext {
   mcpRuntime: McpRuntimeManager
   pluginStore: PluginStore
   skillStore: SkillStore
+  agentRegistry: AgentRegistry
   notify: KernelNotifier
   applyRuntimeKey: (providerId: string, apiKey?: string) => Promise<void>
   STORAGE_ROOT: string
