@@ -1,11 +1,41 @@
 /**
  * 默认 Bash 的宿主装配：优先显式覆盖与随包发行物，未配置运行时的开发环境才探测本机 Bash。
- * 复用 pi 原生执行、截断、超时与杀树；非登录 -c 不加载 profile/rc，并移除非交互启动钩子。
+ * 复用 pi 原生执行、截断、超时与杀树；Windows 长命令经临时文件完整传输，仍在非登录 -c 上下文执行。
  */
 import { existsSync } from 'node:fs'
+import { mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { createBashToolDefinition, createLocalBashOperations, defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent'
+import { createBashToolDefinition, createLocalBashOperations, defineTool, type BashOperations, type ToolDefinition } from '@earendil-works/pi-coding-agent'
+
+// Windows MSYS/Git Bash 的 -c 参数可能在约 8 KiB 处静默截断；预留编码/引号余量，短命令保持原链路。
+const WINDOWS_INLINE_COMMAND_BYTES = 4 * 1024
+
+const execCogentBash: BashOperations['exec'] = async (command, directory, options) => {
+  const operations = createLocalBashOperations({ shellPath: resolveCogentBash() })
+  if (process.platform !== 'win32' || Buffer.byteLength(command, 'utf8') < WINDOWS_INLINE_COMMAND_BYTES) {
+    return operations.exec(command, directory, options)
+  }
+  // argv 原本拒绝 NUL；不能让文件传输将它当提前结束，静默执行命令前缀。
+  if (command.includes('\0')) throw new Error('Bash 命令不能含 NUL 字符')
+  if (options.signal?.aborted) throw new Error('aborted')
+  const temporary = await mkdtemp(join(tmpdir(), 'cogent-bash-command-'))
+  const script = join(temporary, 'command.sh')
+  try {
+    // read -d '' 保留完整 UTF-8 和尾部换行，NUL 仅为传输终止符；子命令仍从原有关闭的 stdin 读取。
+    await writeFile(script, command + '\0', { encoding: 'utf8', mode: 0o600 })
+    if (options.signal?.aborted) throw new Error('aborted')
+    const quoted = "'" + script.replaceAll('\\', '/').replaceAll("'", "'\\''") + "'"
+    // 不 source 文件、不用 bash -s：eval 保留 -c 的 $0、位置参数与顶层 return 行为。
+    // eval 的参数先展开，再清掉内部变量；原始命令不会携带在进程 argv 或新的子进程环境中。
+    const bootstrap = `IFS= read -r -d '' __COGENT_BASH_COMMAND < ${quoted} && eval -- 'unset __COGENT_BASH_COMMAND;'"$__COGENT_BASH_COMMAND"`
+    return await operations.exec(bootstrap, directory, options)
+  } finally {
+    // 只回收本次创建的单个传输文件和空目录，不递归删除命令可能额外写入的用户文件。
+    await rm(script, { force: true })
+    await rmdir(temporary)
+  }
+}
 
 export function resolveCogentBash(env: NodeJS.ProcessEnv = process.env): string {
   const explicit = env.COGENT_BASH_PATH
@@ -38,7 +68,7 @@ export function resolveCogentBash(env: NodeJS.ProcessEnv = process.env): string 
 export function createCogentBashTool(cwd: string): ToolDefinition {
   return defineTool(createBashToolDefinition(cwd, {
     operations: {
-      exec: (command, directory, options) => createLocalBashOperations({ shellPath: resolveCogentBash() }).exec(command, directory, options)
+      exec: execCogentBash
     },
     spawnHook: context => {
       const env: NodeJS.ProcessEnv = { ...context.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }

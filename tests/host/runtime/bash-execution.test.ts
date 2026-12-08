@@ -1,13 +1,24 @@
 /** 默认 Bash 的实际方言、中文路径与非交互启动钩子隔离；复用真实 pi 工具执行。 */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ExtensionToolContext } from '@earendil-works/pi-coding-agent'
+import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { createCogentBashTool, resolveCogentBash } from '../../../src/host/runtime/bash-execution'
 import { COGENT_TOOL_NAMES, toolDeclarations, toolMeta } from '../../../src/host/runtime/tool-meta'
 
 const roots: string[] = []
+const padding = '# ' + 'padding '.repeat(1200) + '\n'
+const context = undefined as unknown as ExtensionToolContext
+const toolText = (result: Awaited<ReturnType<ToolDefinition['execute']>>): string => result.content.map(block => block.type === 'text' ? block.text : '').join('\n')
+function workspaceAndTemp(): { cwd: string; temporary: string } {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "cogent Bash 长命令 ' ")))
+  roots.push(root)
+  // 同一隔离目录同时作工作区和 OS 临时根，覆盖中文、空格与单引号；命令传输目录必须在收口时回收。
+  for (const key of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(key, root)
+  return { cwd: root, temporary: root }
+}
+const transportFiles = (temporary: string): string[] => readdirSync(temporary).filter(name => name.startsWith('cogent-bash-command-'))
 afterEach(() => {
   vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -48,4 +59,69 @@ it.skipIf(process.platform !== 'win32')('显式配置 Git 包装器时仍使用�
   const actual = resolveCogentBash()
   const wrapper = join(actual, '..', '..', '..', 'bin', 'bash.exe')
   expect(resolveCogentBash({ COGENT_BASH_PATH: wrapper })).toBe(actual)
+})
+
+it.each([9_000, 24_000, 70_000])('真实长 heredoc %i 字符完整写入，保留 Unicode/引号且 stdin 为 EOF', async size => {
+  const { cwd, temporary } = workspaceAndTemp()
+  const payload = '中文 Ω "quoted" \'single\' $HOME `literal` \\\n' + 'A'.repeat(size)
+  const command = `read -r value && exit 91; printf STDIN_EOF; cat > '生成 脚本.txt' <<'COGENT_EOF'\n${payload}\nCOGENT_EOF\nprintf COMMAND_TAIL`
+  const result = await createCogentBashTool(cwd).execute('long-heredoc', { command }, undefined, undefined, context)
+  expect(result.isError, toolText(result)).not.toBe(true)
+  expect(toolText(result)).toBe('STDIN_EOFCOMMAND_TAIL')
+  expect(readFileSync(join(cwd, '生成 脚本.txt'), 'utf8')).toBe(payload + '\n')
+  expect(transportFiles(temporary)).toEqual([])
+})
+
+it.each([
+  ['末尾反斜杠', 'printf "%s" end\\', 'end\\'],
+  ['末尾续行', 'printf "%s" end\\\n\n', 'end'],
+  ['换行数据', "cat <<'EOF'\nfirst\n\nEOF\n", 'first\n\n'],
+  ['非交互上下文', 'printf "%s|%s|%s" "${0##*/}" "$#" "${BASH_SOURCE[*]}"', 'bash|0|'],
+  ['管道和选项', 'set -euo pipefail; values=("中文 参数" ok); printf "%s" "${values[0]}" | cat', '中文 参数']
+])('长命令保留 -c 的%s语义', async (_label, body, expected) => {
+  const { cwd, temporary } = workspaceAndTemp()
+  const result = await createCogentBashTool(cwd).execute('shell-context', { command: padding + body }, undefined, undefined, context)
+  expect(result.isError, toolText(result)).not.toBe(true)
+  expect(toolText(result)).toBe(expected)
+  expect(transportFiles(temporary)).toEqual([])
+})
+
+it.each([['显式退出', 'printf before; exit 23', 23], ['顶层 return', 'return 9', 2], ['errexit', 'set -e; false; printf UNREACHABLE', 1]])('长命令的%s保留非零退出码并清理', async (_label, body, code) => {
+  const { cwd, temporary } = workspaceAndTemp()
+  const result = await createCogentBashTool(cwd).execute('nonzero', { command: padding + body }, undefined, undefined, context)
+  expect(result.isError).toBe(true)
+  expect(result).toHaveProperty('structuredContent.exit_code', code)
+  expect(toolText(result)).not.toContain('UNREACHABLE')
+  if (body.startsWith('return')) expect(toolText(result)).toContain('can only')
+  expect(transportFiles(temporary)).toEqual([])
+})
+
+it('长命令并行执行不串内容、不留下传输文件', async () => {
+  const { cwd, temporary } = workspaceAndTemp()
+  const results = await Promise.all(Array.from({ length: 4 }, (_, index) => createCogentBashTool(cwd)
+    .execute(`parallel-${index}`, { command: padding + `printf marker-${index}` }, undefined, undefined, context)))
+  expect(results.map(toolText)).toEqual(['marker-0', 'marker-1', 'marker-2', 'marker-3'])
+  expect(transportFiles(temporary)).toEqual([])
+})
+
+it('长命令遇到 cwd 缺失、NUL 或预先取消时不执行前缀且不遗留临时文件', async () => {
+  const { cwd, temporary } = workspaceAndTemp()
+  await expect(createCogentBashTool(join(cwd, 'missing')).execute('missing-cwd', { command: padding + 'printf unreachable' }, undefined, undefined, context)).rejects.toThrow('Working directory does not exist')
+  await expect(createCogentBashTool(cwd).execute('nul', { command: "printf dangerous > 'should-not-exist';\0" + padding }, undefined, undefined, context)).rejects.toThrow(/NUL|null bytes/)
+  const controller = new AbortController(); controller.abort()
+  await expect(createCogentBashTool(cwd).execute('pre-abort', { command: padding + 'printf unreachable' }, controller.signal, undefined, context)).rejects.toThrow('aborted')
+  expect(existsSync(join(cwd, 'should-not-exist'))).toBe(false)
+  expect(transportFiles(temporary)).toEqual([])
+})
+
+it.each(['abort', 'timeout'] as const)('长命令 %s 沿 pi 杀树并回收传输文件', async mode => {
+  const { cwd, temporary } = workspaceAndTemp()
+  const controller = new AbortController()
+  const command = padding + "(sleep 1; printf stray > 'late.txt') & printf READY; wait"
+  const pending = createCogentBashTool(cwd).execute(mode, { command, ...(mode === 'timeout' && { timeout: 0.3 }) }, controller.signal,
+    update => { if (mode === 'abort' && toolText(update).includes('READY')) controller.abort() }, context)
+  await expect(pending).rejects.toThrow(mode === 'abort' ? 'Command aborted' : 'Command timed out')
+  expect(transportFiles(temporary)).toEqual([])
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  expect(existsSync(join(cwd, 'late.txt'))).toBe(false)
 })
