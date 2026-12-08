@@ -45,8 +45,8 @@ function headerLabel(phase: RunPhase, durationMs: number | undefined, precision:
  *  数字就是准的 */
 function useElapsed(startTs: number): string {
   const precision = useAppearanceStore((state) => state.durationPrecision)
-  // 与子智能体的计时共用同一个挂钟钩子（use-live-now.ts）；步长固定 100ms，整秒档也按码表刷新，秒界不迟到
-  const now = useLiveNow(true, 100)
+  // 与子智能体的计时共用同一个挂钟钩子（use-live-now.ts），步长随小数精度；整秒档也按 100ms 码表刷新，秒界不迟到
+  const now = useLiveNow(true)
   return formatDuration(Math.max(now - startTs, 0), precision, 'chinese')
 }
 

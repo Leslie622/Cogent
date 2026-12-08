@@ -487,7 +487,8 @@ describe('MessageScroller 跟随状态', () => {
     act(() => { vi.advanceTimersByTime(64) })
     g.rootRect.mockClear(); g.viewportRect.mockClear(); g.contentRect.mockClear(); g.sourceRect.mockClear()
     act(() => { vi.advanceTimersByTime(100) })
-    expect(description).toHaveTextContent('1.10 秒')
+    // 2 位小数按 20ms 走字：164ms 时最后一次走字在 160ms，尾部 4ms 不产生新读数
+    expect(description).toHaveTextContent('1.16 秒')
     expect(g.rootRect).not.toHaveBeenCalled()
     expect(g.viewportRect).not.toHaveBeenCalled()
     expect(g.contentRect).not.toHaveBeenCalled()
