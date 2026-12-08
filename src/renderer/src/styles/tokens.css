@@ -56,10 +56,6 @@
   --muted: oklch(0.97 0 0);
   /* 次级文字/图标灰：0.556 偏浅（对比 ChatGPT 观感"发灰发飘"），压深一档 */
   --muted-foreground: oklch(0.5 0 0);
-  /* 设置页画布（浅灰底 + 白底分组块）：刻意比 --muted 深一档 —— muted 是 shadcn 组件的
-     通用底色（TabsList 轨道、Kbd、secondary 按钮等），画布同值时组件底色会与页面融成一片
-     （2026-12-07 使用统计页 Tabs 实测）。 */
-  --settings-canvas: oklch(0.955 0 0);
   /* 占位符灰：比次级灰再浅一档（输入框 placeholder 观感要"虚"，实色 token
      不用透明度 —— 方针 3；muted-foreground 做 placeholder 偏黑，视觉 diff
      对标 ChatGPT ~#B8B8B8） */
@@ -137,8 +133,6 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  /* 深色下 muted 与 card 本就比 background 亮一档，画布沿用 background 即可 */
-  --settings-canvas: var(--background);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
@@ -227,7 +221,6 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-settings-canvas: var(--settings-canvas);
   --color-placeholder: var(--placeholder);
   --color-empty-hint: var(--empty-hint);
   --color-accent: var(--accent);

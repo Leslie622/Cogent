@@ -2,7 +2,7 @@
  * 设置页通用件（件 7 定风格，所有设置分区共用）：
  *   SettingsPage         —— 详情页骨架（限宽单列 + 大标题 + 描述/工具行）
  *   SettingsHeader       —— 页头块（标题/描述/工具行），全分区一致
- *   SettingsGroup        —— 组标题 + 无描边白底分组块（行间不画线，靠留白分组）
+ *   SettingsGroup        —— 组标题 + 圆角描边卡片（行间 divide-y 细分隔线）
  *   SettingsRow          —— 左标题+描述、右控件的横行（可选 searchId 接入搜索定位）
  *   SettingsLocateTarget —— 供非标准行（如主题色、存储统计块）共用的定位与高亮容器
  *   SettingsLoading      —— 列表首载占位：spinner + 文案，在内容区垂直水平居中
@@ -65,7 +65,7 @@ export function SettingsLocateTarget({
       data-search-id={searchId}
       data-search-highlighted={highlighted ? 'true' : undefined}
       className={cn(
-        'rounded-md outline-none transition-colors duration-500',
+        'outline-none transition-colors duration-500',
         highlighted && 'bg-chrome-accent/[0.08] dark:bg-chrome-accent/[0.14]',
         className,
       )}
@@ -145,14 +145,14 @@ export function SettingsGroup({
       {(label !== undefined || actions !== undefined) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            {label !== undefined && <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>}
+            {label !== undefined && <h3 className="text-base font-semibold">{label}</h3>}
             {count !== undefined && <span aria-label={`${count} 项`} className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{count}</span>}
           </div>
           {actions !== undefined && <SettingsActions>{actions}</SettingsActions>}
         </div>
       )}
       <div className={cn(dense ? 'mt-2' : 'mt-3', 'flex flex-col overflow-hidden rounded-lg',
-        variant === 'card' && 'rounded-xl bg-card p-1 shadow-xs', variant === 'muted' && 'bg-accent-foreground/[0.03]', empty && 'border border-dashed border-border')}>
+        variant === 'card' && 'divide-y divide-border border border-border', variant === 'muted' && 'bg-accent-foreground/[0.03]', empty && 'border border-dashed border-border')}>
         {children}
       </div>
     </section>
@@ -189,7 +189,7 @@ export function SettingsRow({
       data-search-id={searchId}
       data-search-highlighted={highlighted ? 'true' : undefined}
       className={cn(
-        'flex flex-col items-stretch gap-3 rounded-md px-3 py-2.5 outline-none transition-colors duration-500 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6',
+        'flex flex-col items-stretch gap-3 px-5 py-4 outline-none transition-colors duration-500 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6',
         highlighted && 'bg-chrome-accent/[0.08] dark:bg-chrome-accent/[0.14]',
       )}
     >

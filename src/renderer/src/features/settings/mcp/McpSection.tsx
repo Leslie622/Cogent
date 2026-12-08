@@ -365,7 +365,7 @@ const next = configured.filter((s) => s.name !== summary.name).map((s) => s.def)
     {fileErrors.length > 0 && (
       <SettingsGroup label="配置诊断">
         {fileErrors.map((e, i) => (
-          <div key={i} className="px-3 py-2.5 text-sm leading-relaxed text-destructive">
+          <div key={i} className="px-5 py-3 text-sm leading-relaxed text-destructive">
             {e}
           </div>
         ))}

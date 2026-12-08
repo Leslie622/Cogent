@@ -271,7 +271,7 @@ export function AppearanceSection() {
             </SelectContent>
           </Select>
         </SettingsRow>
-        <SettingsLocateTarget searchId="appearance.interface-skin" className="space-y-3 px-3 py-3">
+        <SettingsLocateTarget searchId="appearance.interface-skin" className="space-y-3 px-5 py-4">
           <div>
             <div className="text-sm font-medium">{SETTING_COPY['appearance.interface-skin'].title}</div>
             <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{SETTING_COPY['appearance.interface-skin'].desc}</div>
