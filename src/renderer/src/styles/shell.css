@@ -56,10 +56,14 @@
    （顶部菜单等）采不到侧栏内容，只叠自己的底色，后面的文字直接透出来——
    同一组毛玻璃值，侧栏底不透明时就会正常糊掉（2026-12-07 实测：改外壳或
    侧栏任一为不透明即恢复，只改 contain / transform / isolation 无效）。
-   用皮肤侧栏色打底、再叠原来的轻雾，观感不变，只少了桌面从侧栏透出。 */
+   底色改为「浅色材质假设 + 外壳同一张渐变」：渐变按视口定位（fixed），与外壳
+   同一坐标系逐点对齐，外壳不透明度变化时侧栏跟着变，透明与不透明都与外框同色；
+   上面再叠一层轻雾（--sidebar-veil）保住面层区分，外壳不透明时也不至于糊成一片。
+   实测（Electron 40 离屏比对）材质为白时底色与外壳逐像素一致。 */
 html[data-backdrop] [data-sidebar-clip] {
-  background-color: var(--sidebar-solid, var(--sidebar));
-  background-image: linear-gradient(var(--content-sidebar-overlay), var(--content-sidebar-overlay));
+  background-color: #fff;
+  background-image: linear-gradient(var(--sidebar-veil), var(--sidebar-veil)), var(--chrome-surface);
+  background-attachment: fixed;
 }
 
 /* 每个消费端只过渡自己被写的那条属性：由公式派生的量（如中块内距 = 槽位 − 变量）即时跟随，
