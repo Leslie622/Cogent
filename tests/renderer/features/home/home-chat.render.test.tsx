@@ -637,11 +637,12 @@ describe('HomeChat /new 命令视图切换', () => {
   /** 真实 Lexical 键盘流：输入 / 唤出面板、选中 /new，视图与消息必须同时离开旧会话。 */
   it('/new 选中后清 activeSessionId，对话不再读旧会话', async () => {
     // 环境补丁：Lexical 选区提交需要 Range 布局方法，浮层键盘导航需要 matchMedia/scrollTo
+    // （空态的 useIsDarkMode 会订阅系统明暗，桩要带 addEventListener/removeEventListener）
     const rect = { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }
     Range.prototype.getBoundingClientRect = (): DOMRect => rect
     Range.prototype.getClientRects = (): DOMRectList =>
       ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] })
-    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     Element.prototype.scrollTo = () => {}
     // 面板打开会拉 skills.list，缺省 mock 回 [] 会让 result.skills 为 undefined
     engineRequest.mockImplementation((method) =>

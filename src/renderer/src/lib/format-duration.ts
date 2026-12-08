@@ -5,6 +5,14 @@
  */
 export type DurationPrecision = 0 | 1 | 2
 
+/**
+ * 运行中的实时码表最多展示到 0.1 秒：避免 20ms（50Hz）高频刷新导致视觉跳动过快，
+ * 配合 100ms（10Hz）挂钟步长平滑走字；终态定格后仍展示用户选择的完整精度。
+ */
+export function liveDurationPrecision(precision: DurationPrecision): DurationPrecision {
+  return precision >= 2 ? 1 : precision
+}
+
 export function formatDuration(
   ms: number,
   precision: DurationPrecision = 2,

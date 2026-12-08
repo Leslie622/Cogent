@@ -77,6 +77,7 @@ import { RenameChatDialog } from './RenameChatDialog'
 import { useUiStore } from '@/stores/ui'
 import { ComposerLexicalEditor, type LocalSlashAction } from './composer/ComposerLexicalEditor'
 import { prepareComposerSubmission } from './composer/commands'
+import { HomeHero } from './hero/HomeHero'
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
 
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
@@ -516,6 +517,9 @@ export function HomeChat() {
   const activeSessionSummary = useChatStore((s) =>
     session.kind === 'chat' ? s.sessions.find((x) => x.id === session.chatId) : undefined
   )
+  // 新会话空态：没有消息时在内容区中部（输入卡上方的空白里）放一块极光背景 + 打字机问候
+  // （挂在本组件根节点上，不进滚动流；首条消息落库即卸载）
+  const emptySession = useChatStore((s) => (s.bySession[s.activeSessionId ?? '']?.messages.length ?? 0) === 0)
   const [renaming, setRenaming] = useState(false)
   const draftId = session.kind === 'chat' ? chatDraftId(session.chatId) : `new-${session.draftId ?? 'default'}`
   const draftLoaded = useAttachmentStore((s) => s.drafts[draftId]?.loaded ?? false)
@@ -551,6 +555,13 @@ export function HomeChat() {
         if (draftLoaded) useAttachmentStore.getState().add(draftId, Array.from(event.dataTransfer.files))
       }}>
       {dragging && <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed bg-background/90" role="status">添加到当前聊天</div>}
+      {emptySession && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 pb-48">
+          <div className="h-[360px] w-[min(680px,100%)]">
+            <HomeHero />
+          </div>
+        </div>
+      )}
       {/* 吸底跟随不走库 autoScroll（已关）：其 RO→rAF→scrollTo 链路慢一帧，
           流式期间"增长帧推下、下一帧拉回"即工作中行抖动；跟随由
           message-scroller 的 useStreamingBottomPin 独占（增长当帧贴底），

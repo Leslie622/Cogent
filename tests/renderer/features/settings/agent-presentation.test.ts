@@ -56,5 +56,5 @@ it('插件行显示末段名字，但编辑能力只给自有定义，不给同�
   expect(editableAgent({ ...own, source: 'project' })).toBe(true)
   expect(editableAgent({ ...own, source: 'project', origin: 'claude' })).toBe(false)
   expect(editableAgent({ ...own, source: 'project', readonly: true })).toBe(false)
-  expect(agentDisplayName({ ...own, source: 'plugin', name: 'local:code-review:review' })).toBe('review')
+  expect(agentDisplayName({ ...own, source: 'plugin', name: 'local:code-review:review' })).toBe('Review')
 })

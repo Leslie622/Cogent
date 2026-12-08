@@ -19,7 +19,7 @@ import { isRecord } from './definitions'
 /** 会话 id 与子会话 id 都进路径：只接受 uuid 形状，杜绝分隔符与穿越 */
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 const STATUSES: readonly SubagentStatus[] = ['queued', 'running', 'completed', 'failed', 'interrupted', 'max_turns', 'lost']
-const STOP_REASONS: readonly SubagentStopReason[] = ['completed', 'error', 'max_turns', 'cancelled', 'inactivity', 'host_restart']
+const STOP_REASONS: readonly SubagentStopReason[] = ['completed', 'error', 'max_turns', 'cancelled', 'inactivity', 'timeout', 'host_restart']
 
 /** 父会话目录里的一条子会话记录：重启与冷恢复要用的持久事实（运行态不在这里） */
 export interface StoredSubagent {

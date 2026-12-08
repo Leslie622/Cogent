@@ -1,7 +1,7 @@
 /**
  * 输入框上方活跃子智能体状态条（ActiveSubagentsBar）组件测试：
  * - 无活跃子智能体 / 无 sessionId 时不挂载 DOM；
- * - running / queued / 等待确认与回答按优先级选中主状态项并逐 20ms 更新计时（2 位小数）；
+ * - running / queued / 等待确认与回答按优先级选中主状态项并逐 100ms 更新计时（活计时最多 1 位小数）；
  * - 条是无边框的浅底卡片，左侧是主子智能体的脸谱（运行中即左右看的动画态），不再是通用 spinner；
  * - 点击「详情」打开对应过程页，点击「停止」触发 session.subagentInterrupt；全部落定后自动收起。
  */
@@ -102,15 +102,15 @@ it('展示运行中子智能体与计数、实时走字；可点详情与停止�
   expect(bar?.textContent).toContain('运行中 · 磁盘审计')
   expect(bar?.textContent).not.toContain('disk-audit')
   expect(bar?.textContent).toContain('等 2 个')
-  expect(bar?.textContent).toContain('5.00 秒')
+  expect(bar?.textContent).toContain('5.0 秒')
 
-  // 计时器与工作行同一个挂钟钩子：2 位小数逐 20ms 走百分位，不卡成整秒跳
+  // 计时器与工作行同一个 100ms 挂钟钩子，活计时展示到 0.1 秒，不因 50Hz 高频跳动
   act(() => { vi.advanceTimersByTime(20) })
-  expect(bar?.textContent).toContain('5.02 秒')
+  expect(bar?.textContent).toContain('5.0 秒')
   act(() => { vi.advanceTimersByTime(80) })
-  expect(bar?.textContent).toContain('5.10 秒')
+  expect(bar?.textContent).toContain('5.1 秒')
   act(() => { vi.advanceTimersByTime(1_900) })
-  expect(bar?.textContent).toContain('7.00 秒')
+  expect(bar?.textContent).toContain('7.0 秒')
 
   fireEvent.click(screen.getByRole('button', { name: '详情' }))
   expect(useWorkspaceStore.getState().scopes[SESSION].tabs[0]).toMatchObject({

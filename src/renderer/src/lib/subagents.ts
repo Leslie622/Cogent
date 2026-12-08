@@ -11,9 +11,15 @@ export function isSkillForkType(type: string): boolean {
   return type.startsWith(SKILL_TYPE_PREFIX)
 }
 
-/** 类型名的呈现：技能 fork 显示成「技能 <技能名>」，其余原样 */
+/** 定义名首字母大写（只在呈现层用：名字本身是 id —— `subagent_type` 的路由键、定义
+ *  文件名与启停键，大写不能回写存储，否则选型与查表都对不上） */
+export function agentNameLabel(name: string): string {
+  return name === '' ? name : name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** 类型名的呈现：技能 fork 显示成「技能 <技能名>」，其余首字母大写 */
 export function subagentTypeLabel(type: string): string {
-  return isSkillForkType(type) ? `技能 ${type.slice(SKILL_TYPE_PREFIX.length)}` : type
+  return isSkillForkType(type) ? `技能 ${type.slice(SKILL_TYPE_PREFIX.length)}` : agentNameLabel(type)
 }
 
 /** 内置类型的缺省身份色：探索青、通用蓝（按名字查，查不到的是 undefined） */
@@ -52,26 +58,26 @@ export const SUBAGENT_FACE_INK: Record<AgentColor, string> = {
  * 黄在浅底上存在感弱，比其余色略高。
  */
 export const SUBAGENT_TURN_SURFACE: Record<AgentColor, string> = {
-  red: 'bg-red-500/[0.05] dark:bg-red-400/[0.07]',
-  blue: 'bg-blue-500/[0.05] dark:bg-blue-400/[0.07]',
-  green: 'bg-emerald-500/[0.05] dark:bg-emerald-400/[0.07]',
-  yellow: 'bg-amber-500/[0.06] dark:bg-amber-400/[0.085]',
-  purple: 'bg-purple-500/[0.05] dark:bg-purple-400/[0.07]',
-  orange: 'bg-orange-500/[0.05] dark:bg-orange-400/[0.07]',
-  pink: 'bg-pink-500/[0.05] dark:bg-pink-400/[0.07]',
-  cyan: 'bg-cyan-500/[0.05] dark:bg-cyan-400/[0.07]'
+  red: 'bg-red-500/[0.03] dark:bg-red-400/[0.045]',
+  blue: 'bg-blue-500/[0.03] dark:bg-blue-400/[0.045]',
+  green: 'bg-emerald-500/[0.03] dark:bg-emerald-400/[0.045]',
+  yellow: 'bg-amber-500/[0.035] dark:bg-amber-400/[0.055]',
+  purple: 'bg-purple-500/[0.03] dark:bg-purple-400/[0.045]',
+  orange: 'bg-orange-500/[0.03] dark:bg-orange-400/[0.045]',
+  pink: 'bg-pink-500/[0.03] dark:bg-pink-400/[0.045]',
+  cyan: 'bg-cyan-500/[0.03] dark:bg-cyan-400/[0.045]'
 }
 
 /** 交付头可点时的悬停与键盘聚焦底色（变体写死在类名里，Tailwind 才扫得到） */
 export const SUBAGENT_TURN_HOVER: Record<AgentColor, string> = {
-  red: 'hover:bg-red-500/[0.09] focus-visible:bg-red-500/[0.09] dark:hover:bg-red-400/[0.12] dark:focus-visible:bg-red-400/[0.12]',
-  blue: 'hover:bg-blue-500/[0.09] focus-visible:bg-blue-500/[0.09] dark:hover:bg-blue-400/[0.12] dark:focus-visible:bg-blue-400/[0.12]',
-  green: 'hover:bg-emerald-500/[0.09] focus-visible:bg-emerald-500/[0.09] dark:hover:bg-emerald-400/[0.12] dark:focus-visible:bg-emerald-400/[0.12]',
-  yellow: 'hover:bg-amber-500/[0.11] focus-visible:bg-amber-500/[0.11] dark:hover:bg-amber-400/[0.14] dark:focus-visible:bg-amber-400/[0.14]',
-  purple: 'hover:bg-purple-500/[0.09] focus-visible:bg-purple-500/[0.09] dark:hover:bg-purple-400/[0.12] dark:focus-visible:bg-purple-400/[0.12]',
-  orange: 'hover:bg-orange-500/[0.09] focus-visible:bg-orange-500/[0.09] dark:hover:bg-orange-400/[0.12] dark:focus-visible:bg-orange-400/[0.12]',
-  pink: 'hover:bg-pink-500/[0.09] focus-visible:bg-pink-500/[0.09] dark:hover:bg-pink-400/[0.12] dark:focus-visible:bg-pink-400/[0.12]',
-  cyan: 'hover:bg-cyan-500/[0.09] focus-visible:bg-cyan-500/[0.09] dark:hover:bg-cyan-400/[0.12] dark:focus-visible:bg-cyan-400/[0.12]'
+  red: 'hover:bg-red-500/[0.06] focus-visible:bg-red-500/[0.06] dark:hover:bg-red-400/[0.09] dark:focus-visible:bg-red-400/[0.09]',
+  blue: 'hover:bg-blue-500/[0.06] focus-visible:bg-blue-500/[0.06] dark:hover:bg-blue-400/[0.09] dark:focus-visible:bg-blue-400/[0.09]',
+  green: 'hover:bg-emerald-500/[0.06] focus-visible:bg-emerald-500/[0.06] dark:hover:bg-emerald-400/[0.09] dark:focus-visible:bg-emerald-400/[0.09]',
+  yellow: 'hover:bg-amber-500/[0.075] focus-visible:bg-amber-500/[0.075] dark:hover:bg-amber-400/[0.105] dark:focus-visible:bg-amber-400/[0.105]',
+  purple: 'hover:bg-purple-500/[0.06] focus-visible:bg-purple-500/[0.06] dark:hover:bg-purple-400/[0.09] dark:focus-visible:bg-purple-400/[0.09]',
+  orange: 'hover:bg-orange-500/[0.06] focus-visible:bg-orange-500/[0.06] dark:hover:bg-orange-400/[0.09] dark:focus-visible:bg-orange-400/[0.09]',
+  pink: 'hover:bg-pink-500/[0.06] focus-visible:bg-pink-500/[0.06] dark:hover:bg-pink-400/[0.09] dark:focus-visible:bg-pink-400/[0.09]',
+  cyan: 'hover:bg-cyan-500/[0.06] focus-visible:bg-cyan-500/[0.06] dark:hover:bg-cyan-400/[0.09] dark:focus-visible:bg-cyan-400/[0.09]'
 }
 
 /** 按合成回合来源解析目录中的子智能体序列与主配色（保证头卡与回合块背景同源，多合一时按序全部返回） */
@@ -144,7 +150,7 @@ export function subagentStatusHint(status: SubagentStatus): string | undefined {
   switch (status) {
     case 'interrupted': return '被停下，任务没有做完'
     case 'max_turns': return '跑满了轮数上限被停下，任务没有做完；上限在「设置 · 子智能体 · 运行设置」里调整'
-    case 'failed': return '出错或长时间没有活动，任务没有做完'
+    case 'failed': return '出错、超时或长时间没有活动，任务没有做完'
     case 'lost': return '宿主上次没有正常退出，它不会自己继续'
     default: return undefined
   }
@@ -180,7 +186,8 @@ export function subagentStatusText(
   }
   const reason =
     subagent.status === 'completed' ? '已完成'
-      : subagent.status === 'failed' ? `失败${subagent.stopReason === 'inactivity' ? '（长时间无活动）' : ''}`
+      : subagent.status === 'failed'
+        ? `失败${subagent.stopReason === 'inactivity' ? '（长时间无活动）' : subagent.stopReason === 'timeout' ? '（已超时）' : ''}`
         : subagent.status === 'interrupted' ? '已中止'
           : subagent.status === 'max_turns' ? '达轮数上限'
             : '已失联'

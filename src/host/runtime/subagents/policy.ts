@@ -232,6 +232,7 @@ export function statusForStopReason(reason: SubagentStopReason): SubagentStatus 
     case 'completed': return 'completed'
     case 'error': return 'failed'
     case 'inactivity': return 'failed'
+    case 'timeout': return 'failed'
     case 'max_turns': return 'max_turns'
     case 'cancelled': return 'interrupted'
     case 'host_restart': return 'interrupted'

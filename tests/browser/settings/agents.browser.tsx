@@ -21,7 +21,7 @@ const user: AgentDefinitionSummary = { name: 'code-reviewer', description: '审�
 /** 项目 .cogent/agents 里的一枚：可编辑删除。项目名故意取长，看编辑器顶栏的截断 */
 const projectAgent: AgentDefinitionSummary = { name: 'deploy-check', description: '核对部署脚本与配置，只读检查后给出结论。', source: 'project', enabled: true, color: 'orange', tools: ['read', 'bash'] }
 const projectName = '子智能体完整链路（名称故意取得很长的示例仓库，用来看顶栏截断）'
-const config = { disabled: [], defaultBackground: true, limits: { maxDepth: 1, maxActivePerSession: 8, maxRunningPerSession: 4, maxRunningGlobal: 16, maxTurns: 30 } }
+const config = { disabled: [], defaultBackground: true, limits: { maxDepth: 1, maxRunningPerSession: 6, maxTurns: 0, maxDurationMinutes: 30 } }
 Object.defineProperty(window, 'cogent', { value: {
   engineRequest: (method: string, params: Record<string, unknown>) => Promise.resolve().then(() => {
     // 带 cwd = 项目视图：用户级与项目里的定义都出现

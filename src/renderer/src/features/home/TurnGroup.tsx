@@ -333,7 +333,7 @@ const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { i
 
 const EMPTY_SUBAGENTS: SubagentState[] = []
 
-/** 合成回合（「子智能体对话块」）外层浅底容器：-mx-3 px-3 外扩涂色、保持文本列与普通回合左右平级对齐 */
+/** 合成回合（「子智能体对话块」）外层浅底容器：-mx-4 px-4 py-3.5 外扩涂色、保持文本列与普通回合左右平级对齐 */
 function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTurnOrigin; sessionId?: string; children: ReactNode }) {
   const subagents = useChatStore((s) => (sessionId === undefined ? EMPTY_SUBAGENTS : s.bySession[sessionId]?.subagents ?? EMPTY_SUBAGENTS))
   const { color } = resolveTurnSubagent(origin, subagents)
@@ -341,7 +341,7 @@ function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTu
     <div
       data-subagent-turn
       data-subagent-color={color}
-      className={cn('-mx-3 flex min-w-0 flex-col gap-3 rounded-xl px-3 py-2.5', SUBAGENT_TURN_SURFACE[color])}
+      className={cn('-mx-4 flex min-w-0 flex-col gap-3 rounded-xl px-4 py-3.5', SUBAGENT_TURN_SURFACE[color])}
     >
       {children}
     </div>

@@ -116,15 +116,15 @@ it('精度切换同步更新完成头条、思考和模型 / 工具统计；长�
   expect(screen.getByText('2s 模型 · 1h 2m 工具')).toBeVisible()
 })
 
-it('进行中的码表也消费精度，切档不重置计时起点；过一分钟只到整秒', () => {
+it('进行中的码表也消费精度（最多展示 1 位小数，切 0 位显示整秒），切档不重置计时起点；过一分钟只到整秒', () => {
   vi.useFakeTimers()
   vi.setSystemTime(5_350)
   render(<MessageScrollerProvider><WorkingLine startTs={0} /></MessageScrollerProvider>)
-  expect(screen.getByText('5.35 秒')).toBeVisible()
-  act(() => useAppearanceStore.getState().setDurationPrecision(1))
   expect(screen.getByText('5.4 秒')).toBeVisible()
+  act(() => useAppearanceStore.getState().setDurationPrecision(0))
+  expect(screen.getByText('5 秒')).toBeVisible()
   act(() => { vi.advanceTimersByTime(1_000) })
-  expect(screen.getByText('6.4 秒')).toBeVisible()
+  expect(screen.getByText('6 秒')).toBeVisible()
   // 起点（startTs=0）不变：走到一分零五秒，分秒档不再带小数
   act(() => { vi.advanceTimersByTime(59_000) })
   expect(screen.getByText('1 分 5 秒')).toBeVisible()

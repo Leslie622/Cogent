@@ -11,8 +11,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { SubagentFace } from '@/components/agent/subagent-face'
 import { SubagentRow } from '@/components/agent/subagent-row'
 import { useLiveNow } from '@/hooks/use-live-now'
-import { formatDuration } from '@/lib/format-duration'
-import { subagentBadgeLabel, subagentFaceState, subagentStatusText, subagentTitle } from '@/lib/subagents'
+import { formatDuration, liveDurationPrecision } from '@/lib/format-duration'
+import { subagentBadgeLabel, subagentFaceState, subagentTitle } from '@/lib/subagents'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useChatStore, type ToolItem } from '@/stores/chat'
 import type { SubagentActivity, SubagentCallRecord, SubagentState, SubagentStatus } from '@/env.d'
@@ -62,13 +62,13 @@ export function SubagentLaunchCard({ calls, sessionId }: { calls: readonly Bound
   let subtitle = ''
   if (resolved.length === 1) {
     const only = resolved[0]
-    const singleStatus = only.state !== undefined
-      ? subagentStatusText(only.state, only.activity, now, precision)
-      : subagentBadgeLabel(only.status)
-    subtitle = `${subagentTitle(only.state ?? only.tool.subagent)} · ${singleStatus}`
+    // 只留任务概要：状态与用时已在行尾（汇总时长 + 脸谱状态），副标题再报
+    // 「已完成 · 用时 X 秒」是同一事实的第二遍（2026-11-29 用户验收）
+    subtitle = subagentTitle(only.state ?? only.tool.subagent)
   } else {
+    // 多个时只报非完成态（运行 / 排队 / 失败…）：全部完成是常态，不占一行
     subtitle = SUMMARY_STATUS_ORDER
-      .filter((status) => (counts.get(status) ?? 0) > 0)
+      .filter((status) => status !== 'completed' && (counts.get(status) ?? 0) > 0)
       .map((status) => `${counts.get(status)} 个${subagentBadgeLabel(status)}`)
       .join(' · ')
   }
@@ -115,15 +115,21 @@ export function SubagentLaunchCard({ calls, sessionId }: { calls: readonly Bound
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
-            {spanMs !== undefined && <span>{formatDuration(spanMs, precision, 'chinese')}</span>}
+            {spanMs !== undefined && <span>{formatDuration(spanMs, hasLive ? liveDurationPrecision(precision) : precision, 'chinese')}</span>}
             <ChevronDownIcon className={cn('size-4 transition-transform duration-150', open && 'rotate-180')} aria-hidden="true" />
           </div>
         </CollapsibleTrigger>
-        <CollapsibleContent keepMounted className="px-2.5 pb-2 pt-1">
-          <div className="flex flex-col gap-1">
-            {calls.map((tool) => (
-              <SubagentRow key={tool.id} record={tool.subagent} sessionId={sessionId} precision={precision} />
-            ))}
+        <CollapsibleContent
+          keepMounted
+          className="grid min-w-0 grid-rows-[minmax(0,0fr)] overflow-hidden transition-[grid-template-rows] duration-(--hover-transition-duration) ease-out data-open:grid-rows-[minmax(0,1fr)] data-open:duration-[calc(var(--hover-transition-duration)*2)] data-open:ease-in-out data-starting-style:grid-rows-[minmax(0,0fr)] data-ending-style:grid-rows-[minmax(0,0fr)] motion-reduce:transition-none"
+        >
+          {/* 裁剪层不做 flex 容器：行列表的间距随完整列表一起被裁，收起时不残留缝隙 */}
+          <div className="min-h-0 min-w-0 px-2.5 pb-2 pt-1">
+            <div className="flex flex-col gap-1">
+              {calls.map((tool) => (
+                <SubagentRow key={tool.id} record={tool.subagent} sessionId={sessionId} precision={precision} />
+              ))}
+            </div>
           </div>
         </CollapsibleContent>
       </Collapsible>

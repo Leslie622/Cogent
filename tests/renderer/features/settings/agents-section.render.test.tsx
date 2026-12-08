@@ -11,7 +11,7 @@ import type { AgentConfig, AgentDefinitionSummary } from '@/env.d'
 vi.mock('@/components/ui/sonner', () => ({ showErrorToast: vi.fn() }))
 const initialEngine = useEngineStore.getState()
 const initialProject = useProjectStore.getState()
-const config: AgentConfig = { disabled: [], defaultBackground: true, limits: { maxDepth: 1, maxActivePerSession: 8, maxRunningPerSession: 4, maxRunningGlobal: 16, maxTurns: 30 } }
+const config: AgentConfig = { disabled: [], defaultBackground: true, limits: { maxDepth: 1, maxRunningPerSession: 6, maxTurns: 0, maxDurationMinutes: 30 } }
 const agents: AgentDefinitionSummary[] = [
   { name: 'general', description: '通用子智能体', source: 'builtin', readonly: true, enabled: true },
   { name: 'explore', description: '只读探索', tools: ['read', 'grep'], source: 'builtin', readonly: true, enabled: true },
@@ -64,14 +64,14 @@ it('分组与搜索跟能力页一致，内置不堆来源徽标；只读定义�
   expect(screen.getByRole('button', { name: '编辑 mine' })).toBeInTheDocument()
   expect(screen.queryByText('不可编辑')).not.toBeInTheDocument()
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索子智能体' }), { target: { value: '只读' } })
-  expect(screen.getByText('explore')).toBeInTheDocument()
-  expect(screen.queryByText('general')).not.toBeInTheDocument()
+  expect(screen.getByText('Explore')).toBeInTheDocument()
+  expect(screen.queryByText('General')).not.toBeInTheDocument()
 })
 
 it('内置模型经输入框同款菜单从真实目录选择，provider/id 与档位一起写覆盖；内置没有恢复钮，「继承主会话」就是默认', async () => {
   const { request } = setup()
   render(<AgentSection />)
-  await screen.findByText('general')
+  await screen.findByText('General')
   await pickModel('general 模型', '继承主会话', provider, 'reasoner')
   await waitFor(() => expect(request).toHaveBeenCalledWith('agents.setModelOverride', { name: 'general', model: 'custom/gateway/reasoner', thoughtLevel: 'high' }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'general 模型' })).toHaveTextContent('reasoner'))
@@ -164,6 +164,11 @@ it('删除确认实际挂载；运行设置默认收起，失焦校验且只提�
   const maxTurns = await screen.findByRole('spinbutton', { name: '默认轮数上限' })
   fireEvent.change(maxTurns, { target: { value: '45' } }); fireEvent.keyDown(maxTurns, { key: 'Enter' })
   await waitFor(() => expect(request).toHaveBeenCalledWith('agents.config.set', { limits: { maxTurns: 45 } }))
+  const maxDuration = await screen.findByRole('spinbutton', { name: '运行时长上限（分钟）' })
+  fireEvent.change(maxDuration, { target: { value: '60' } }); fireEvent.keyDown(maxDuration, { key: 'Enter' })
+  await waitFor(() => expect(request).toHaveBeenCalledWith('agents.config.set', { limits: { maxDurationMinutes: 60 } }))
+  expect(screen.queryByRole('spinbutton', { name: '单会话活跃上限' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('spinbutton', { name: '全局并行数' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '打开子智能体定义目录' }))
   await waitFor(() => expect(revealAgentDir).toHaveBeenCalledOnce())
 })

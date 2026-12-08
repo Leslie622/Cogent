@@ -123,7 +123,7 @@ describe('TurnGroup 零内容组', () => {
     expect(screen.getAllByText('工作中')).toHaveLength(1)
     expect(source).not.toBeNull()
     expect(source).toContainElement(screen.getByText('工作中'))
-    expect(source).toContainElement(screen.getByText(/\d+\.\d\d 秒/))
+    expect(source).toContainElement(screen.getByText(/\d+\.\d 秒/))
     expect(source.closest('[aria-hidden="true"]')).toBeNull()
   })
 
@@ -383,16 +383,17 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     const block = document.querySelector<HTMLElement>('[data-subagent-turn]')
     expect(block).not.toBeNull()
     expect(block?.dataset.subagentColor).toBe('purple')
-    expect(block?.className).toContain('bg-purple-500/[0.05]')
-    expect(block?.className).toContain('-mx-3')
-    expect(block?.className).toContain('px-3')
+    expect(block?.className).toContain('bg-purple-500/[0.03]')
+    expect(block?.className).toContain('-mx-4')
+    expect(block?.className).toContain('px-4')
+    expect(block?.className).toContain('py-3.5')
     const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')
     expect(header).not.toBeNull()
     expect(header?.className).not.toContain('border ')
     // 常态透明（没有裸的 bg-* 类），悬停与键盘聚焦用身份色深一档，不压中性灰
     expect(header?.className.split(/\s+/).some((name) => name.startsWith('bg-'))).toBe(false)
-    expect(header?.className).toContain('hover:bg-purple-500/[0.09]')
-    expect(header?.className).toContain('focus-visible:bg-purple-500/[0.09]')
+    expect(header?.className).toContain('hover:bg-purple-500/[0.06]')
+    expect(header?.className).toContain('focus-visible:bg-purple-500/[0.06]')
     expect(header?.className).not.toContain('hover:bg-foreground')
     // 一行：标题是任务概要，结果预览不再占一行；模型面的名字（reviewer）不上界面
     expect(header?.textContent).toContain('代码审查')
@@ -491,7 +492,7 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     expect(card).not.toBeNull()
     expect(card?.className).not.toContain('border')
     expect(card?.textContent).toContain('2 个子智能体')
-    expect(card?.textContent).toContain('1 个运行中 · 1 个已完成')
+    expect(card?.textContent).toContain('1 个运行中')
     // 常规 read 仍在 RunTrace 折叠体里，subagent 不在 RunTrace 内重复出现
     const trace = document.querySelector<HTMLElement>('[data-slot="trace-collapsible-content"]')
     expect(trace?.textContent).toContain('a.ts')
@@ -527,12 +528,12 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     const card = view.container.querySelector<HTMLElement>('[data-subagent-launch-card]')!
     expect(card.textContent).toContain('1 分 10 秒')
     expect(card.textContent).not.toContain('10.25')
-    expect(card.textContent).toContain('1 个已完成 · 1 个达轮数上限')
+    expect(card.textContent).toContain('1 个达轮数上限')
     view.unmount()
 
     const single: ChatTurn = { user: userMsg('u-launch', 1_000), items: [call('t-a', 'c1', 'env-recon', 'explore')] }
     const singleView = render(<TurnGroup turn={single} phase="done" sessionId="s1" />)
-    expect(singleView.container.querySelector('[data-subagent-launch-card]')?.textContent).toContain('环境侦察 · 已完成 · 用时 19.00 秒')
+    expect(singleView.container.querySelector('[data-subagent-launch-card]')?.textContent).toContain('环境侦察')
   })
 
   it('零产出的合成回合在终态不渲染空壳', () => {

@@ -40,10 +40,17 @@ import type { AgentDefinition, AgentRegistryOptions } from './types'
 type AgentLimitKey = keyof AgentLimits
 
 /**
- * 运行上限的缺省值：深度 1 与活子会话 8 取 deepseek（841f76d3c519 subagent/index.ts:199-202）；
- * 执行闸门 4 与 16 另设，因为同一父会话的子会话同时打模型请求是限速错误的主要来源。
+ * 运行上限的缺省值：
+ * - 深度 1（deepseek 841f76d3c519 subagent/index.ts:199-202、Codex max_depth=1）；
+ * - 单会话并行数 6（对标 Codex max_threads=6；队列上限与全局上限由 Host 按它自动派生，不再拆成三项互相耦合）；
+ * - 默认不限轮数（maxTurns=0），由时长上限（默认 30 分钟，不含等待用户）与前台 10 分钟无活动看门狗兜底。
  */
-export const DEFAULT_AGENT_LIMITS: Readonly<AgentLimits> = { maxDepth: 1, maxActivePerSession: 8, maxRunningPerSession: 4, maxRunningGlobal: 16, maxTurns: 30 }
+export const DEFAULT_AGENT_LIMITS: Readonly<AgentLimits> = {
+  maxDepth: 1,
+  maxRunningPerSession: 6,
+  maxTurns: 0,
+  maxDurationMinutes: 30
+}
 
 const LIMIT_KEYS = Object.keys(AGENT_LIMIT_BOUNDS) as AgentLimitKey[]
 
@@ -62,7 +69,7 @@ function defaultAgentConfig(): AgentConfig {
   return { disabled: [], defaultBackground: true, limits: { ...DEFAULT_AGENT_LIMITS } }
 }
 
-/** 解析已解析成 JSON 的 agents.json 值：版本或形状不符返回 undefined（五项上限必须齐全且在范围内） */
+/** 解析已解析成 JSON 的 agents.json 值：版本或形状不符返回 undefined（旧 v1 缺少 maxDurationMinutes 时按默认值补齐） */
 export function parseAgentConfigValue(value: unknown): AgentConfig | undefined {
   if (!isRecord(value) || value.version !== 1 || typeof value.defaultBackground !== 'boolean' || !isRecord(value.limits)) return undefined
   const disabled = value.disabled
@@ -70,6 +77,10 @@ export function parseAgentConfigValue(value: unknown): AgentConfig | undefined {
   const limits = {} as Record<AgentLimitKey, number>
   for (const key of LIMIT_KEYS) {
     const raw = value.limits[key]
+    if (key === 'maxDurationMinutes' && raw === undefined) {
+      limits[key] = DEFAULT_AGENT_LIMITS.maxDurationMinutes
+      continue
+    }
     if (!isAgentLimit(key, raw)) return undefined
     limits[key] = raw
   }

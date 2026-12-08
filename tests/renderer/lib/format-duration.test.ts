@@ -1,6 +1,6 @@
 /** 耗时显示契约：秒位精度、单位切换和舍入进位共用同一口径；分秒档只到整秒。 */
 import { describe, expect, it } from 'vitest'
-import { formatDuration, type DurationPrecision } from '@/lib/format-duration'
+import { formatDuration, liveDurationPrecision, type DurationPrecision } from '@/lib/format-duration'
 
 describe('对话耗时格式', () => {
   it.each<[number, DurationPrecision, string, string]>([
@@ -41,5 +41,11 @@ describe('对话耗时格式', () => {
     expect(formatDuration(70_250, 2, 'chinese')).toBe('1 分 10 秒')
     expect(formatDuration(70_250, 2)).toBe('1m 10s')
     expect(formatDuration(119_960, 2, 'chinese')).toBe('2 分 0 秒')
+  })
+
+  it('活计时精度上限收敛到 1 位小数，避免 50Hz 过快跳动', () => {
+    expect(liveDurationPrecision(0)).toBe(0)
+    expect(liveDurationPrecision(1)).toBe(1)
+    expect(liveDurationPrecision(2)).toBe(1)
   })
 })

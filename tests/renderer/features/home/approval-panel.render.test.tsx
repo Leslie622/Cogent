@@ -105,7 +105,7 @@ describe('ApprovalPanel 档位交互回归钉', () => {
       respondApproval
     })
     render(<ApprovalPanel />)
-    expect(screen.getByText('来自子智能体 审查改动（general）')).toBeInTheDocument()
+    expect(screen.getByText('来自子智能体 审查改动（General）')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认' }))
     expect(respondApproval).toHaveBeenCalledWith('req-approval', true, undefined)
   })

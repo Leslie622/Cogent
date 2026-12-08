@@ -112,12 +112,20 @@ export function UsageLine({
 }
 
 /** 用户消息行尾：时间戳 + 复制 / 编辑两个并列图标钮，钮之间接悬停滑动（2026-11-28）；
- *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制 */
+ *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制。
+ *  整行是 chrome：静息透明、悬停消息（或键盘焦点进入）才显形（主流形态，2026-11-29 回归）——
+ *  opacity 而非条件挂载，占位不变、显隐不推挤气泡；焦点路径靠 focus-within 兜住。 */
 function UserMessageFooter({ message }: { message: { content: string; timestamp: number } }) {
   const slide = useHoverSlide({ lazy: true })
   const readOnly = useContext(ReadOnlyStreamContext)
   return (
-    <MessageFooter ref={slide.containerRef} className={cn(slide.containerClassName, 'gap-1 px-0')}>
+    <MessageFooter
+      ref={slide.containerRef}
+      className={cn(
+        slide.containerClassName,
+        'gap-1 px-0 opacity-0 transition-opacity duration-(--hover-transition-duration) group-hover/message:opacity-100 group-focus-within/message:opacity-100',
+      )}
+    >
       {slide.pill}
       {/* 时间戳是 chrome：select-none（气泡正文保持可选，zcode 时间戳同款） */}
       <span className="text-xs text-muted-foreground select-none">{formatTime(message.timestamp)}</span>

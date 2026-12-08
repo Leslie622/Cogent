@@ -31,7 +31,7 @@ interface FakeRun {
   finish: (done?: { delivered: boolean; undelivered: string[] }) => void
 }
 
-function setup(options: { failStartTimes?: number } = {}) {
+function setup(options: { failStartTimes?: number; limits?: { maxActivePerSession?: number; maxRunningGlobal?: number } } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cogent-subagent-service-'))
   roots.push(root)
   const registry = new AgentRegistry(root)
@@ -107,7 +107,7 @@ function setup(options: { failStartTimes?: number } = {}) {
     run.steers.push(text)
     return true
   }
-  const service = new SubagentService({ registry, persistence, ports })
+  const service = new SubagentService({ registry, persistence, ports, ...(options.limits !== undefined && { limits: options.limits }) })
   const definitions = registry.snapshot([root]).agents
   const rootCaller = (): DelegationCaller => ({ parentSessionId: PARENT, selfName: 'main', depth: 0, definitions })
   const childCaller = (selfName: string, childId: string, depth = 1): DelegationCaller => ({ parentSessionId: PARENT, selfName, depth, childId, definitions })
@@ -152,13 +152,20 @@ describe('准入、命名与持久化', () => {
     expect(again.text).toContain('已被现有子会话占用')
   })
 
-  it('活子会话上限：超限直接拒绝、不排队（提示语给出两条出路）', async () => {
-    const harness = setup()
-    harness.registry.updateConfig({ limits: { maxActivePerSession: 1 } })
+  it('活子会话上限：超限直接拒绝、不排队（提示语给出两条出路）；并行数调高时不再被旧静态上限 8 卡死', async () => {
+    const harness = setup({ limits: { maxActivePerSession: 1 } })
     await launchBackground(harness)
     const second = await harness.service.launch(harness.rootCaller(), { description: '第二份', prompt: '再来', name: 'second' }, undefined, 'call-2')
     expect(second.isError).toBe(true)
     expect(second.text).toBe('子会话数量已达上限 1，等现有子会话结束，或用现有子会话完成这项工作')
+
+    const scaled = setup()
+    scaled.registry.updateConfig({ limits: { maxRunningPerSession: 10 } })
+    for (let i = 1; i <= 10; i++) {
+      const launched = await scaled.service.launch(scaled.rootCaller(), { description: `任务 ${i}`, prompt: `p-${i}`, name: `w-${i}` }, undefined, `call-${i}`)
+      expect(launched.isError).toBeUndefined()
+    }
+    await vi.waitFor(() => expect(scaled.runs).toHaveLength(10))
   })
 
   it('深度闸门：上限 0 时没有委派工具，调用也被拒', async () => {
@@ -396,7 +403,7 @@ describe('列出与等待', () => {
     expect(listed.text).toContain('根会话')
     expect(listed.text).toContain('reviewer')
     expect(listed.text).toContain('运行中 1')
-    expect(listed.details).toMatchObject({ running: 1, limit: 4 })
+    expect(listed.details).toMatchObject({ running: 1, limit: 6 })
     expect(harness.log.delivered).toHaveLength(0)
     expect(harness.log.started[0].background).toBe(true)
   })
@@ -503,15 +510,14 @@ describe('技能 fork（技能座 context: fork）', () => {
   })
 
   it('活子会话已达上限：拒绝并给出出路；运行中的技能 fork 占着计数、可被中止；父会话不在时拒绝', async () => {
-    const harness = setup()
-    harness.registry.updateConfig({ limits: { maxActivePerSession: 1 } })
+    const harness = setup({ limits: { maxActivePerSession: 1 } })
     await startFork(harness)
     const second = await harness.service.runSkill(harness.rootCaller(), request({ skill: 'lint' }), undefined, 'call-2')
     expect(second).toEqual({ kind: 'rejected', reason: '子会话数量已达上限 1，等现有子会话结束，或用现有子会话完成这项工作' })
     // 运行中：list_agents 列出它（可以被中止），运行计数按全部记录算
     const listed = harness.service.list(harness.rootCaller())
     expect(listed.text).toContain('skill-1（skill:review，running）：分叉审查')
-    expect(listed.text).toContain('运行中 1（同时执行上限 4），活子会话 1（上限 1）')
+    expect(listed.text).toContain('运行中 1（同时执行上限 6），活子会话 1（上限 1）')
     expect(harness.service.interrupt(harness.rootCaller(), 'skill-1').text).toContain('已请求中止')
     await vi.waitFor(() => expect(harness.runs[0].aborted).toBe(true))
 
@@ -667,6 +673,19 @@ describe('过程直播', () => {
       method: 'run.failed',
       params: { reason: 'aborted', message: '已达轮数上限（1 轮），运行被中止', messages: transcript }
     })
+
+    // 缺省不限轮数（maxTurns=0）并带 30 分钟时长兜底：连续超过 30 轮也不被轮数中止，按超时规格透传
+    harness.registry.updateConfig({ limits: { maxTurns: 0, maxDurationMinutes: 25 } })
+    const unlimited = (await launchBackground(harness, { name: 'unlimited-one' })).run
+    expect(unlimited.spec.limits).toEqual({ foreground: false, maxDurationMs: 25 * 60_000 })
+    unlimited.emit({ type: 'runStart' }, { type: 'turnStart' })
+    for (let i = 0; i < 35; i++) {
+      unlimited.emit({ type: 'turnEnd', text: '', toolCalls: 1, stopReason: 'toolUse', usage: usage(1) })
+    }
+    expect(unlimited.aborted).toBe(false)
+    unlimited.emit({ type: 'turnEnd', text: '全部做完', toolCalls: 0, stopReason: 'stop', usage: usage(5) }, { type: 'settled', aborted: false })
+    unlimited.finish()
+    await vi.waitFor(() => expect(eventsOf(harness, unlimited.spec.childId).at(-1)?.method).toBe('run.completed'))
   })
 
   it('没有直播的激活：装配前就失败、排队中被停都不发任何事件', async () => {
@@ -744,8 +763,7 @@ describe('过程直播', () => {
 
 describe('执行闸门与并发边界回归', () => {
   it('全局上限让出名额时推进其他等待中的父会话，不跨会话饿死', async () => {
-    const harness = setup()
-    harness.registry.updateConfig({ limits: { maxRunningGlobal: 1 } })
+    const harness = setup({ limits: { maxRunningGlobal: 1 } })
     const { run: first } = await launchBackground(harness, { name: 'a1' })
     const secondLaunch = harness.service.launch({ parentSessionId: 'parent-2', selfName: 'main', depth: 0, definitions: harness.definitions }, { description: '二号工作区', prompt: '执行', name: 'b1' }, undefined, 'call-2')
     await secondLaunch
@@ -759,8 +777,8 @@ describe('执行闸门与并发边界回归', () => {
   })
 
   it('排队态刚进泵就被中止后立即续聊：旧微任务不串场，globalRunning 与激活数保持唯一', async () => {
-    const harness = setup()
-    harness.registry.updateConfig({ limits: { maxRunningGlobal: 1, maxRunningPerSession: 1 } })
+    const harness = setup({ limits: { maxRunningGlobal: 1 } })
+    harness.registry.updateConfig({ limits: { maxRunningPerSession: 1 } })
     const firstLaunch = harness.service.launch(harness.rootCaller(), { description: '任务一', prompt: 'p1', name: 'worker' }, undefined, 'call-1')
     // 同一同步帧内（pump 已放进 running 并安排 start 微任务，phase 仍为 queued）：中止第 1 次激活并立即续聊第 2 次激活
     expect(harness.service.interrupt(harness.rootCaller(), 'worker').details).toEqual({ accepted: true })

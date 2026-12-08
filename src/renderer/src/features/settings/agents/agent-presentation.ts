@@ -1,6 +1,7 @@
 /** 子智能体设置的纯呈现：来源、工具摘要、目录模型解析与思考档位停靠点。执行与配置优先级仍由 Host 决定。 */
 import { THINKING_LEVEL_LABELS } from '@shared/model-presets'
 import { thinkingStops, type ThinkingStop } from '@/components/thinking-slider'
+import { agentNameLabel } from '@/lib/subagents'
 import type { AgentDefinitionSummary, AgentModelOverride, ModelSummary, ThinkingLevelWithOff } from '@/env.d'
 
 /** 可在页内编辑、删除的定义：自有目录里的（用户目录与项目的 .cogent/agents）；.claude、插件与内置只读 */
@@ -9,7 +10,8 @@ export function editableAgent(agent: AgentDefinitionSummary): boolean {
 }
 
 export function agentDisplayName(agent: AgentDefinitionSummary): string {
-  return agent.source === 'plugin' ? agent.name.slice(agent.name.lastIndexOf(':') + 1) : agent.name
+  // 插件定义只露裸名；首字母大写同对话里的类型名（`agentNameLabel`），id 本身不改
+  return agentNameLabel(agent.source === 'plugin' ? agent.name.slice(agent.name.lastIndexOf(':') + 1) : agent.name)
 }
 
 export function agentSourceLabel(agent: AgentDefinitionSummary): string | undefined {

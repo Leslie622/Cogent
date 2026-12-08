@@ -1,18 +1,17 @@
 /**
  * useLiveNow（对话活计时的共用挂钟）单测：
- * - 步长随小数精度，且不粗于读数的刻度：2 位小数逐 20ms 走百分位（「0.0x 不动」回归），
- *   1 位小数与整秒逐 100ms；
- * - 运行中切换小数精度，步长随之切换；
+ * - 统一按 100ms（10Hz）步进，配合 liveDurationPrecision 最多展示到 0.1 秒，
+ *   避免 20ms（50Hz）高频刷新导致数字跳动过快，同时让 0.1 秒与整秒边界准时落帧；
  * - 隐藏时暂停，回到可见或获焦立即对齐；
  * - inactive 不走，激活时先对齐再走。
  */
 import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLiveNow } from '@/hooks/use-live-now'
-import { formatDuration } from '@/lib/format-duration'
+import { formatDuration, liveDurationPrecision } from '@/lib/format-duration'
 import { useAppearanceStore } from '@/stores/appearance'
 
-/** 起点带非零相位：0.66 秒起步，末位数字在不在动一眼可辨 */
+/** 起点带非零相位：0.66 秒起步，按 liveDurationPrecision(2)=1 初值为 0.7 秒 */
 const START = 9_340
 
 let hidden = false
@@ -20,7 +19,7 @@ let hidden = false
 function Stopwatch({ active = true }: { active?: boolean }) {
   const precision = useAppearanceStore((state) => state.durationPrecision)
   const now = useLiveNow(active)
-  return <span data-testid="clock">{formatDuration(Math.max(now - START, 0), precision, 'chinese')}</span>
+  return <span data-testid="clock">{formatDuration(Math.max(now - START, 0), liveDurationPrecision(precision), 'chinese')}</span>
 }
 
 type View = ReturnType<typeof render>
@@ -48,17 +47,15 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('2 位小数逐 20ms 走百分位：每次 0.02，不再每 100ms 才跳 0.10', () => {
+it('2 位小数配置下活计时按 100ms 步进、展示 1 位小数，避免 50Hz 过快跳动', () => {
   const view = render(<Stopwatch />)
-  // 回归前：0.66 → 0.76 → 0.86，百分位钉死在 6（步长比刻度粗，末位只剩定时器相位可变）
-  expect(reading(view)).toBe('0.66 秒')
-  expect(advance(view, 10)).toBe('0.66 秒')
-  expect(advance(view, 10)).toBe('0.68 秒')
-  expect(advance(view, 20)).toBe('0.70 秒')
-  expect(advance(view, 60)).toBe('0.76 秒')
+  expect(reading(view)).toBe('0.7 秒')
+  expect(advance(view, 60)).toBe('0.7 秒')
+  expect(advance(view, 40)).toBe('0.8 秒')
+  expect(advance(view, 100)).toBe('0.9 秒')
 })
 
-it('1 位小数与整秒逐 100ms 走', () => {
+it('1 位小数与整秒同样逐 100ms 走', () => {
   useAppearanceStore.setState({ durationPrecision: 1 })
   const one = render(<Stopwatch />)
   expect(reading(one)).toBe('0.7 秒')
@@ -76,17 +73,16 @@ it('1 位小数与整秒逐 100ms 走', () => {
   expect(advance(zero, 20)).toBe('2 秒')
 })
 
-it('运行中切换小数精度，步长随之切换', () => {
+it('运行中切换小数精度立即按新精度渲染并保持 100ms 步长', () => {
   const view = render(<Stopwatch />)
-  expect(advance(view, 20)).toBe('0.68 秒')
+  expect(advance(view, 100)).toBe('0.8 秒')
 
   act(() => { useAppearanceStore.setState({ durationPrecision: 0 }) })
   expect(reading(view)).toBe('1 秒')
-  // 换成 100ms 步长后，20ms 处不再变化；秒界落在重启后的 100ms 栅格上
   expect(advance(view, 20)).toBe('1 秒')
   expect(advance(view, 100)).toBe('1 秒')
-  expect(advance(view, 760)).toBe('1 秒')
-  expect(advance(view, 20)).toBe('2 秒')
+  expect(advance(view, 600)).toBe('1 秒')
+  expect(advance(view, 80)).toBe('2 秒')
 })
 
 it('隐藏时暂停，回到可见或获焦立即对齐', () => {
@@ -113,10 +109,10 @@ it('隐藏时暂停，回到可见或获焦立即对齐', () => {
 
 it('inactive 不走，激活时先对齐再走', () => {
   const view = render(<Stopwatch active={false} />)
-  expect(reading(view)).toBe('0.66 秒')
-  expect(advance(view, 200)).toBe('0.66 秒')
+  expect(reading(view)).toBe('0.7 秒')
+  expect(advance(view, 200)).toBe('0.7 秒')
 
   view.rerender(<Stopwatch active />)
-  expect(reading(view)).toBe('0.86 秒')
-  expect(advance(view, 20)).toBe('0.88 秒')
+  expect(reading(view)).toBe('0.9 秒')
+  expect(advance(view, 100)).toBe('1.0 秒')
 })

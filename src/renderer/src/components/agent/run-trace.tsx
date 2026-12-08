@@ -16,7 +16,7 @@ import { WorkingSpinner } from '@/components/WorkingSpinner'
 import { MessageScrollerPinnedRow } from '@/components/agent/message-scroller'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { useAppearanceStore } from '@/stores/appearance'
-import { formatDuration, type DurationPrecision } from '@/lib/format-duration'
+import { formatDuration, liveDurationPrecision, type DurationPrecision } from '@/lib/format-duration'
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -45,9 +45,9 @@ function headerLabel(phase: RunPhase, durationMs: number | undefined, precision:
  *  数字就是准的 */
 function useElapsed(startTs: number): string {
   const precision = useAppearanceStore((state) => state.durationPrecision)
-  // 与子智能体的计时共用同一个挂钟钩子（use-live-now.ts），步长随小数精度；整秒档也按 100ms 码表刷新，秒界不迟到
+  // 与子智能体的计时共用同一个 100ms 挂钟（use-live-now.ts）；运行中最多展示到 0.1 秒，避免读数跳动过快
   const now = useLiveNow(true)
-  return formatDuration(Math.max(now - startTs, 0), precision, 'chinese')
+  return formatDuration(Math.max(now - startTs, 0), liveDurationPrecision(precision), 'chinese')
 }
 
 /** 回合过程轨迹：终态头条 + 折叠体（children = 过程项，间距在此统一 ——

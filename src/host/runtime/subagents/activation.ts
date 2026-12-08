@@ -20,6 +20,9 @@ import type { ActivationLimits, ChildEvent, ChildStopRequest, StopInitiator } fr
 /** 前台无活动看门狗：600 秒没有任何活动就中止（zcode core/subagent/runner.ts 同值） */
 export const FOREGROUND_INACTIVITY_MS = 600_000
 
+/** 单次激活最长运行时长兜底（毫秒，不含等待审批/提问）：默认 30 分钟 */
+export const DEFAULT_MAX_DURATION_MS = 30 * 60_000
+
 /** 活动镜像里正文尾部的长度上限：够看出在写什么，不成第二个转录 */
 const TEXT_TAIL_CHARS = 200
 
@@ -70,13 +73,20 @@ export class Activation {
   private stallAt = this.startedAt
   private stallSeq = 0
   private watchdog: ReturnType<typeof setTimeout> | undefined
+  /** 最长运行时长兜底：按纯运行时间扣减（审批与提问挂起期间停表） */
+  private remainingDurationMs: number | undefined
+  private durationStartedAt: number | undefined
+  private durationTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly limits: ActivationLimits,
     /** 中止当前运行（bridge 的 abort）；先到先得，之后的原因不覆盖 */
     private readonly abort: (request: ChildStopRequest) => void
   ) {
+    const rawMaxDuration = limits.maxDurationMs === undefined ? DEFAULT_MAX_DURATION_MS : limits.maxDurationMs
+    this.remainingDurationMs = rawMaxDuration > 0 ? rawMaxDuration : undefined
     this.armWatchdog()
+    this.armDurationTimer()
   }
 
   /** child-bridge 逐事件喂入；settled 之后的事件忽略 */
@@ -114,7 +124,9 @@ export class Activation {
         this.markProgress()
         this.markStallProgress()
         // 达限：这一轮还要接着调工具就中止；不带工具调用的是自然收尾，不必打断
-        if (this.turns >= this.limits.maxTurns && event.toolCalls > 0) this.requestStop('max_turns')
+        if (this.limits.maxTurns !== undefined && this.limits.maxTurns > 0 && this.turns >= this.limits.maxTurns && event.toolCalls > 0) {
+          this.requestStop('max_turns')
+        }
         return
       }
       case 'toolStart':
@@ -133,13 +145,19 @@ export class Activation {
         return
       case 'interactionStart':
         this.pendingInteractions++
-        if (this.pendingInteractions === 1) this.pendingKind = event.kind
-        // 等用户裁决不是子会话停滞：看门狗停表，否则用户想十分钟就会被判无活动
+        if (this.pendingInteractions === 1) {
+          this.pendingKind = event.kind
+          this.pauseDurationTimer()
+        }
+        // 等用户裁决不是子会话停滞：看门狗与时长预算都停表，否则用户想十分钟就会被判超时
         this.disarmWatchdog()
         return
       case 'interactionEnd':
         this.pendingInteractions = Math.max(0, this.pendingInteractions - 1)
-        if (this.pendingInteractions === 0) this.pendingKind = undefined
+        if (this.pendingInteractions === 0) {
+          this.pendingKind = undefined
+          this.armDurationTimer()
+        }
         this.markProgress()
         this.markStallProgress()
         return
@@ -147,7 +165,7 @@ export class Activation {
         this.settled = true
         this.aborted = event.aborted
         this.failure = event.error
-        this.disarmWatchdog()
+        this.disarmTimers()
         return
     }
   }
@@ -171,12 +189,12 @@ export class Activation {
   fail(message: string): void {
     this.settled = true
     this.failure = message
-    this.disarmWatchdog()
+    this.disarmTimers()
   }
 
   /** 运行落定后取结果。结束原因优先取中止发起方，其次看 pi 的失败与中止标记 */
   finish(): ActivationOutcome {
-    this.disarmWatchdog()
+    this.disarmTimers()
     const stopReason: SubagentStopReason = this.stopRequest ?? (this.failure === undefined ? (this.aborted ? 'cancelled' : 'completed') : 'error')
     return {
       stopReason,
@@ -239,5 +257,36 @@ export class Activation {
     if (this.watchdog === undefined) return
     clearTimeout(this.watchdog)
     this.watchdog = undefined
+  }
+
+  private armDurationTimer(): void {
+    this.disarmDurationTimer()
+    if (this.remainingDurationMs === undefined || this.settled || this.pendingInteractions > 0) return
+    if (this.remainingDurationMs <= 0) {
+      this.requestStop('timeout')
+      return
+    }
+    this.durationStartedAt = Date.now()
+    this.durationTimer = setTimeout(() => this.requestStop('timeout'), this.remainingDurationMs)
+    this.durationTimer.unref()
+  }
+
+  private pauseDurationTimer(): void {
+    if (this.remainingDurationMs !== undefined && this.durationStartedAt !== undefined) {
+      this.remainingDurationMs = Math.max(0, this.remainingDurationMs - Math.max(0, Date.now() - this.durationStartedAt))
+    }
+    this.durationStartedAt = undefined
+    this.disarmDurationTimer()
+  }
+
+  private disarmDurationTimer(): void {
+    if (this.durationTimer === undefined) return
+    clearTimeout(this.durationTimer)
+    this.durationTimer = undefined
+  }
+
+  private disarmTimers(): void {
+    this.disarmWatchdog()
+    this.disarmDurationTimer()
   }
 }
