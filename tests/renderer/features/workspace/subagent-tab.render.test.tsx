@@ -225,7 +225,7 @@ it('页里孙代的行读根会话目录里它自己的状态；点开是孙代�
   )
   engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.subagentMessages' ? { messages: MESSAGES } : {}))
   render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
-  await within(content()).findByText('找入口')
+  await within(content()).findByRole('button', { name: '打开子智能体 找入口 的过程页', hidden: true })
   expect(screen.getByText('第 4 轮 · 正在执行 grep')).toBeTruthy()
   // 终态回合的过程条目收在折叠体里（与对话流同一配方）：行在 DOM 里，展开后才可见、可点；标签标题取任务概要
   fireEvent.click(within(content()).getByRole('button', { name: /打开子智能体 找入口/, hidden: true }))
@@ -318,7 +318,7 @@ it('父桶未加载时使用回查返回的 subagent 还原头像/停止钮并�
       : { ok: true }
   ))
   render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
-  await within(content()).findByText('孙代任务')
+  await within(content()).findByRole('button', { name: '打开子智能体 孙代任务 的过程页', hidden: true })
   expect(document.querySelector('[data-agent-face="waiting"]')).not.toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '停止' }))
   await waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: CHILD }))

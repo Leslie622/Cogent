@@ -16,7 +16,7 @@
 import { createServer, type Server } from 'node:http'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import {
   closeLoopback,
@@ -38,6 +38,17 @@ const SHARED_BIN = join(tmpdir(), 'cogent-test-pi-domain', 'bin')
 
 writeFileSync(join(ws, 'hello.txt'), 'pi-bin hello')
 
+function resolveCommand(command: string): string | undefined {
+  const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE').split(';') : ['']
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    for (const ext of exts) {
+      const candidate = join(dir, command + ext)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
 /** 种 fd 进 <home>/pi/bin；成功 = 测试可跑 */
 async function seedFd(): Promise<boolean> {
   const dest = join(home, 'pi', 'bin', 'fd.exe')
@@ -56,8 +67,12 @@ async function seedFd(): Promise<boolean> {
   )) as { ensureTool: (tool: 'fd' | 'rg') => Promise<string | undefined> }
   const path = await tm.ensureTool('fd')
   if (path === undefined) return false
+  // 命中系统 PATH 时 ensureTool 返回裸命令名（tools-manager 的 getToolPath），
+  // 不是绝对路径 —— 直接 copyFileSync 会按 cwd 解析成 ENOENT
+  const source = isAbsolute(path) && existsSync(path) ? path : resolveCommand(path)
+  if (source === undefined) return false
   mkdirSync(join(home, 'pi', 'bin'), { recursive: true })
-  copyFileSync(path, dest)
+  copyFileSync(source, dest)
   return true
 }
 

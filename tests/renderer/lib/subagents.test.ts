@@ -70,12 +70,12 @@ describe('状态与类型文案', () => {
   it('类型名：技能 fork 显示成「技能 <技能名>」', () => {
     expect(isSkillForkType('skill:review')).toBe(true)
     expect(subagentTypeLabel('skill:review')).toBe('技能 review')
-    expect(subagentTypeLabel('explore')).toBe('explore')
+    expect(subagentTypeLabel('explore')).toBe('Explore')
   })
 
   it('界面标题：任务概要在前，没有概要时退回类型名（调用记录）；模型面的名字不当标题', () => {
     expect(subagentTitle(state({ name: 'env-recon', description: '环境侦察' }))).toBe('环境侦察')
-    expect(subagentTitle(state({ description: '  ' }))).toBe('general')
+    expect(subagentTitle(state({ description: '  ' }))).toBe('General')
     const record: SubagentCallRecord = { childSessionId: 'c1', name: 'skill-1', type: 'skill:review' }
     expect(subagentTitle(record)).toBe('技能 review')
   })
