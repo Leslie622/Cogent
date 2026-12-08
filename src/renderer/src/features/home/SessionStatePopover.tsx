@@ -15,7 +15,8 @@ import {
   IconListDetails,
   IconListCheck,
   IconPlayerStop,
-  IconProgress
+  IconProgress,
+  IconUsersGroup
 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -115,9 +116,9 @@ export function SessionStatePopover() {
         ) : (
           <>
             {subagents.length > 0 && (
-              <div className="px-3.5 py-2.5">
+              <div className="px-2.5 py-3">
                 <GroupTitle
-                  icon={<SubagentFace state="waiting" name="general" className="size-4 opacity-60" />}
+                  icon={<IconUsersGroup className="size-4 text-muted-foreground" />}
                   label="子智能体"
                   count={running.length > 0 ? `运行中 ${running.length}` : undefined}
                 />
@@ -137,7 +138,7 @@ export function SessionStatePopover() {
                             openSubagent(subagent)
                           }
                         }}
-                        className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-hidden hover:bg-muted focus-visible:bg-muted"
+                        className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-hidden transition-colors duration-(--hover-transition-duration) hover:bg-accent focus-visible:bg-accent"
                       >
                         <SubagentFace
                           state={subagentFaceState(subagent)}
@@ -161,7 +162,7 @@ export function SessionStatePopover() {
                               variant="ghost"
                               size="icon-xs"
                               aria-label={`停止 ${subagentTitle(subagent)}`}
-                              className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                              className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent focus-visible:bg-accent focus-visible:opacity-100"
                               onClick={(event) => {
                                 event.stopPropagation()
                                 // 与过程页的停止钮同一入口：先乐观置停止位，终态消费；拒绝的原因落子会话桶的错误条
@@ -176,7 +177,7 @@ export function SessionStatePopover() {
                     )
                   })}
                   {ordered.length > SUBAGENT_PREVIEW && (
-                    <Button variant="ghost" size="sm" className="mt-0.5 justify-start text-xs text-muted-foreground" onClick={() => setExpanded((value) => !value)}>
+                    <Button variant="ghost" size="sm" className="mt-0.5 justify-start text-xs text-muted-foreground hover:bg-accent" onClick={() => setExpanded((value) => !value)}>
                       {expanded ? '收起' : `展开其余 ${ordered.length - SUBAGENT_PREVIEW} 个`}
                     </Button>
                   )}
@@ -184,7 +185,7 @@ export function SessionStatePopover() {
               </div>
             )}
             {todos.length > 0 && (
-              <div className={cn('px-3.5 py-2.5', subagents.length > 0 && 'border-t')}>
+              <div className={cn('px-2.5 py-3', subagents.length > 0 && 'border-t')}>
                 <GroupTitle
                   icon={<IconListCheck className="size-4 text-muted-foreground" />}
                   label="待办"

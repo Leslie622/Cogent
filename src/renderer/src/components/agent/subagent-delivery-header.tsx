@@ -90,7 +90,7 @@ export function SubagentDeliveryHeader({ origin, sessionId }: { origin: Subagent
         aria-label={`打开子智能体 ${title} 的过程页`}
         onClick={() => useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: primarySubagent.id, title: subagentTitle(primarySubagent) })}
         className={cn(
-          'group -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left outline-none transition-colors select-none',
+          'group -mx-2 flex w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors select-none',
           SUBAGENT_TURN_HOVER[color]
         )}
       >
@@ -102,7 +102,7 @@ export function SubagentDeliveryHeader({ origin, sessionId }: { origin: Subagent
   return (
     <div
       data-subagent-delivery
-      className="flex w-full min-w-0 items-center gap-2.5 py-1 text-left select-none"
+      className="flex w-full min-w-0 items-center gap-2.5 py-1.5 text-left select-none"
     >
       {body}
     </div>

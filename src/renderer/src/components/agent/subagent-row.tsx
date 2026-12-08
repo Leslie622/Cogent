@@ -15,7 +15,7 @@ import { useLiveNow } from '@/hooks/use-live-now'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
-import type { DurationPrecision } from '@/lib/format-duration'
+import { liveDurationPrecision, type DurationPrecision } from '@/lib/format-duration'
 import { subagentFaceState, subagentStatusText, subagentTitle, subagentTypeLabel } from '@/lib/subagents'
 import type { SubagentCallRecord } from '@/env.d'
 
@@ -35,8 +35,9 @@ export function SubagentRow({
   const activity = useChatStore((s) => sessionId === undefined ? undefined : s.bySession[sessionId]?.subagentActivity[record.childSessionId])
   const live = subagent !== undefined && (subagent.status === 'running' || subagent.status === 'queued')
   const now = useLiveNow(live)
+  const displayPrecision = live ? liveDurationPrecision(precision) : precision
   // 目录里没有记录 = 不可能在跑：Host 先落记录再启动，记录不在只剩「早已结束」一种解释
-  const status = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, now, precision)
+  const status = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, now, displayPrecision)
   const type = subagent?.type ?? record.type
   const description = subagent?.description ?? ''
   const title = subagentTitle(subagent ?? record)

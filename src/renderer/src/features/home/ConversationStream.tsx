@@ -111,7 +111,7 @@ export function ConversationStream({
               aria-relevant="additions"
               data-content-theme
               {...themeProps}
-              className="chat-column flex-1 gap-6 py-6 select-text"
+              className="chat-column flex flex-1 flex-col gap-6 py-6 select-text"
             >
           {turns.length === 0 && empty}
           {turns.map((turn) => (

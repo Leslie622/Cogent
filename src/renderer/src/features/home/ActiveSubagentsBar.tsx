@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SubagentFace } from '@/components/agent/subagent-face'
 import { useLiveNow } from '@/hooks/use-live-now'
-import { formatDuration } from '@/lib/format-duration'
+import { formatDuration, liveDurationPrecision } from '@/lib/format-duration'
 import { subagentElapsedMs, subagentFaceState, subagentTitle } from '@/lib/subagents'
 import { useAppearanceStore } from '@/stores/appearance'
 import { stopSubagent, useChatStore } from '@/stores/chat'
@@ -63,7 +63,7 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
         )}
         {elapsedMs !== undefined && (
           <span className="shrink-0 tabular-nums text-muted-foreground">
-            {formatDuration(elapsedMs, precision, 'chinese')}
+            {formatDuration(elapsedMs, liveDurationPrecision(precision), 'chinese')}
           </span>
         )}
       </div>

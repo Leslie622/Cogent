@@ -482,13 +482,13 @@ describe('MessageScroller 跟随状态', () => {
     const g = geometry(); g.resize()
     const description = g.source.querySelector('[data-slot="trace-description"]')!
     expect(screen.getAllByText('工作中')).toHaveLength(1)
-    expect(description).toHaveTextContent('1.00 秒')
+    expect(description).toHaveTextContent('1.0 秒')
     expect(interval.mock.calls.length - clearInterval.mock.calls.length).toBe(1)
     act(() => { vi.advanceTimersByTime(64) })
     g.rootRect.mockClear(); g.viewportRect.mockClear(); g.contentRect.mockClear(); g.sourceRect.mockClear()
     act(() => { vi.advanceTimersByTime(100) })
-    // 2 位小数按 20ms 走字：164ms 时最后一次走字在 160ms，尾部 4ms 不产生新读数
-    expect(description).toHaveTextContent('1.16 秒')
+    // 按 100ms 走字：64ms 时未到刻度，164ms 时走字在 100ms（1.1 秒），不读取任何布局几何
+    expect(description).toHaveTextContent('1.1 秒')
     expect(g.rootRect).not.toHaveBeenCalled()
     expect(g.viewportRect).not.toHaveBeenCalled()
     expect(g.contentRect).not.toHaveBeenCalled()

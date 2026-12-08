@@ -18,6 +18,25 @@
   --md-default-task-border: var(--muted-foreground);
 }
 
+/* 子智能体对话块带身份浅底：块内行内代码/代码块/引用/表头改用基于前景色的半透明叠色与弱边线，
+   自动吃进底层 8 种身份色并在明暗模式间自适应，不影响普通消息回合的默认与主题令牌。 */
+[data-subagent-turn] {
+  --md-default-border: color-mix(in oklch, var(--foreground) 11%, transparent);
+  --md-default-inline-bg: color-mix(in oklch, var(--foreground) 5.5%, transparent);
+  --md-default-code-bg: color-mix(in oklch, var(--foreground) 4%, transparent);
+  --md-default-task-border: color-mix(in oklch, var(--foreground) 32%, transparent);
+  --t-inline-code-bg: color-mix(in oklch, var(--foreground) 5.5%, transparent);
+  --t-inline-code-border-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+  --t-code-bg: color-mix(in oklch, var(--foreground) 4%, transparent);
+  --t-code-border-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+  --t-quote-bg: color-mix(in oklch, var(--foreground) 3.5%, transparent);
+  --t-quote-border-color: color-mix(in oklch, var(--foreground) 18%, transparent);
+  --t-th-bg: color-mix(in oklch, var(--foreground) 4.5%, transparent);
+  --t-table-stripe: color-mix(in oklch, var(--foreground) 2.5%, transparent);
+  --t-row-hover: color-mix(in oklch, var(--foreground) 4.5%, transparent);
+  --t-table-border-color: color-mix(in oklch, var(--foreground) 11%, transparent);
+}
+
 /* 反引号文件已经是链接，不再叠行内代码底色与衬垫；普通代码继续消费主题令牌。 */
 .md-body [data-file-link] code {
   background: transparent;
