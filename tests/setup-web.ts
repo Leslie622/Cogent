@@ -62,4 +62,23 @@ Object.defineProperty(Blob.prototype, 'stream', {
   }
 })
 
+// jsdom 不实现 matchMedia；外观 store 的系统明暗订阅与动效偏好都要它。
+// 各测试文件仍可 vi.stubGlobal 覆盖自己的返回值。
+if (typeof window.matchMedia !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    })
+  })
+}
+
 afterEach(cleanup)

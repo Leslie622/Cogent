@@ -11,7 +11,7 @@
  *
  * 对话正文是「正文类内容」，按 AGENTS.md 方针 5 在内容容器上 select-text 放开选中。
  * 主会话专属的内容（压缩状态条、截断动作条、产物读取失败提示）由调用方经 children 插在
- * 回合之后；空列表的占位由 empty 给（主页没有空态）。
+ * 回合之后；空列表的占位由 empty 给（主页的空态挂在 HomeChat 根节点上，不走这个槽）。
  */
 import { useMemo, useRef, type ReactNode } from 'react'
 import {
