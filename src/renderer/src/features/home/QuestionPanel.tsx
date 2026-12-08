@@ -53,6 +53,8 @@ function PendingQuestionCard({ pending, autoFocus }: { pending: PendingQuestion;
 
   const question = questions[current]
   const isLast = current === questions.length - 1
+  const hasHeader = question.header !== undefined && question.header !== ''
+  const showTopRow = hasHeader || questions.length > 1
   /** 单题视图只看当前题；末行「其他」与选项共用序号空间（zcode 同构） */
   const rowCount = question.options.length + 1
   const otherRow = question.options.length
@@ -153,40 +155,46 @@ function PendingQuestionCard({ pending, autoFocus }: { pending: PendingQuestion;
       {pending.source !== undefined && (
         <SubagentSourceLine source={pending.source} className="mb-1.5 text-xs text-muted-foreground" />
       )}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-foreground">
-          {question.header !== undefined && question.header !== '' && (
-            <span className="shrink-0 rounded-md border border-border px-1.5 py-px text-xs font-normal text-muted-foreground">
-              {question.header}
-            </span>
-          )}
-          <span className="truncate">{question.question}</span>
-        </div>
-        {questions.length > 1 && (
-          <div className="flex shrink-0 items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
-            <button
-              type="button"
-              aria-label="上一问"
-              disabled={current === 0}
-              className="rounded-md p-1.5 transition-colors duration-(--hover-transition-duration) hover:bg-muted/75 disabled:text-muted-foreground/40 disabled:hover:bg-transparent"
-              onClick={() => setCurrent(current - 1)}
-            >
-              <IconChevronLeft className="size-4" aria-hidden="true" />
-            </button>
-            <span>
-              {current + 1}/{questions.length}
-            </span>
-            <button
-              type="button"
-              aria-label="下一问"
-              disabled={isLast}
-              className="rounded-md p-1.5 transition-colors duration-(--hover-transition-duration) hover:bg-muted/75 disabled:text-muted-foreground/40 disabled:hover:bg-transparent"
-              onClick={() => setCurrent(current + 1)}
-            >
-              <IconChevronRight className="size-4" aria-hidden="true" />
-            </button>
+      {/* 顶部行：header 胶囊 + 问题切换器单独一行；问题正文另起一行完整换行（2026-12-08 用户反馈：
+          正文与胶囊同行时被挤成窄列，换行后布局难读）。 */}
+      {showTopRow && (
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {hasHeader && (
+              <span className="shrink-0 rounded-md border border-border px-1.5 py-px text-xs font-normal text-muted-foreground">
+                {question.header}
+              </span>
+            )}
           </div>
-        )}
+          {questions.length > 1 && (
+            <div className="flex shrink-0 items-center gap-0.5 text-xs tabular-nums text-muted-foreground">
+              <button
+                type="button"
+                aria-label="上一问"
+                disabled={current === 0}
+                className="rounded-md p-1.5 transition-colors duration-(--hover-transition-duration) hover:bg-muted/75 disabled:text-muted-foreground/40 disabled:hover:bg-transparent"
+                onClick={() => setCurrent(current - 1)}
+              >
+                <IconChevronLeft className="size-4" aria-hidden="true" />
+              </button>
+              <span>
+                {current + 1}/{questions.length}
+              </span>
+              <button
+                type="button"
+                aria-label="下一问"
+                disabled={isLast}
+                className="rounded-md p-1.5 transition-colors duration-(--hover-transition-duration) hover:bg-muted/75 disabled:text-muted-foreground/40 disabled:hover:bg-transparent"
+                onClick={() => setCurrent(current + 1)}
+              >
+                <IconChevronRight className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <div className={cn('min-w-0 break-words text-sm font-medium text-foreground', showTopRow && 'mt-2')}>
+        {question.question}
       </div>
       <div ref={slide.containerRef} className={cn(slide.containerClassName, 'mt-2 flex flex-col gap-1')}>
         {slide.pill}

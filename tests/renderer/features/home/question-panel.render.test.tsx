@@ -56,6 +56,14 @@ describe('QuestionPanel 向导式（单题视图 + 切换）', () => {
     expect(screen.getByText('界面风格选哪种？')).toBeInTheDocument()
   })
 
+  it('长提问完整换行显示，不截断（2026-12-08 用户反馈）', () => {
+    const long = '根据这封邮件，这次发票里涉及两家公司（仅双电智能科技（上海）有限公司 / 北京梦创双杨数据科技有限公司），请列出报销事项并核对抬头'
+    mount({ ...TWO_QUESTIONS, questions: [{ question: long, options: [{ label: '继续' }] }] })
+    const text = screen.getByText(long)
+    expect(text).toHaveClass('break-words')
+    expect(text).not.toHaveClass('truncate')
+  })
+
   it('多问题只显示当前题：头部问题正文 + 1/2 切换器，‹ 禁用 › 可点', () => {
     mount()
     expect(screen.getByText('界面风格选哪种？')).toBeInTheDocument()
@@ -66,6 +74,15 @@ describe('QuestionPanel 向导式（单题视图 + 切换）', () => {
     // 选项带序号；header 呈胶囊文案
     expect(screen.getByText('1.')).toBeInTheDocument()
     expect(screen.getByText('风格')).toBeInTheDocument()
+  })
+
+  it('header 胶囊与切换器独占一行，问题正文另起一行', () => {
+    mount()
+    const text = screen.getByText('界面风格选哪种？')
+    const topRow = screen.getByText('风格').parentElement!.parentElement!
+    expect(topRow).toContainElement(screen.getByText('1/2'))
+    expect(topRow).not.toContainElement(text)
+    expect(text).toHaveClass('break-words')
   })
 
   it('切换器翻页：› 到第 2 题（2/2、› 禁用），‹ 翻回第 1 题', () => {

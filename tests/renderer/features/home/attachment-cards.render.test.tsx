@@ -50,6 +50,33 @@ describe('附件图片布局', () => {
     expect(description).toHaveTextContent(/^4\.0 KiB$/)
     expect(description).not.toHaveAttribute('title')
     expect(screen.queryByText(/已保存|文档工具|按需|读取过程|未解析/)).not.toBeInTheDocument()
+    const card = container.querySelector('[data-slot=attachment]')!
+    const media = card.querySelector('[data-slot=attachment-media]')!
+    if (history) {
+      // 历史文件卡：无外边框、浅灰面卡、无阴影；图标去灰底，操作按钮 hover 才出
+      expect(card).toHaveClass('border-0', 'rounded-xl', 'bg-secondary')
+      expect(card).toHaveClass('has-data-[slot=attachment-content]:px-3', 'has-data-[slot=attachment-media]:px-3', 'has-data-[slot=attachment-media]:py-1.5')
+      expect(card).not.toHaveClass('border')
+      expect(card).not.toHaveClass('rounded-lg')
+      expect(card).not.toHaveClass('bg-card')
+      expect(card.className).not.toContain('shadow')
+      expect(card.className).toContain('has-[>a,>button]:hover:bg-secondary')
+      expect(card.className).not.toContain('has-[>a,>button]:hover:bg-muted/50')
+      expect(media).toHaveClass('bg-transparent', 'group-data-[size=sm]/attachment:w-6')
+      expect(media).not.toHaveClass('bg-muted')
+      const actions = card.querySelector('[data-slot=attachment-actions]')!
+      expect(actions).toHaveClass('absolute', 'opacity-0')
+      expect(actions.className).toContain('group-hover/attachment:opacity-100')
+      // 文件类型图标 24px，操作钮 28px / 图标 18px
+      expect(media.querySelector('svg')).toHaveClass('size-6')
+      const locate = screen.getByRole('button', { name: `定位 ${file.name}` })
+      expect(locate).toHaveClass('size-7', 'text-muted-foreground', 'hover:bg-transparent', 'hover:text-foreground')
+      expect(locate).not.toHaveClass('hover:bg-muted')
+      expect(locate.querySelector('svg')).toHaveClass('size-4.5')
+    } else {
+      expect(card).toHaveClass('border')
+      expect(media).toHaveClass('bg-muted')
+    }
   })
   it('输入图片只显示方形缩略图和移除操作，不显示文件详情', async () => {
     const remove = vi.fn()
@@ -62,6 +89,13 @@ describe('附件图片布局', () => {
     fireEvent.click(screen.getByRole('button', { name: '移除 截图.png' }))
     expect(remove).toHaveBeenCalledWith(image.id)
   })
+  it('文件操作按钮带 tooltip（定位 / 另存为）', async () => {
+    render(<AttachmentCards items={[item(file)]} history />)
+    const locate = screen.getByRole('button', { name: `定位 ${file.name}` })
+    fireEvent.focus(locate)
+    expect(await screen.findByText('定位')).toBeInTheDocument()
+  })
+
   it('历史图片和普通文件分行靠右，正文仍在附件下方', async () => {
     const { container } = render(<MessageRow message={{ id: 'u1', role: 'user', content: '这两张是什么？', timestamp: 1,
       attachments: [image, { ...image, id: '33333333-3333-3333-3333-333333333333', name: '另一张.png' }, file] }} />)

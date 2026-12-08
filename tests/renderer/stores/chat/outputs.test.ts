@@ -50,16 +50,14 @@ describe('产物状态水合', () => {
     finish([doc]); await select
     expect(useChatStore.getState().bySession.s1!.outputs).toEqual({})
   })
-  it('启动恢复不等待产物磁盘查询，先恢复真实聊天与草稿身份', async () => {
+  it('打开会话不等待产物磁盘查询，先恢复真实聊天与草稿身份', async () => {
     useHomeStore.setState({ session: { kind: 'new', draftId: 'initial' } })
     useChatStore.setState({ activeSessionId: null, bySession: {} })
     let finish!: (docs: TurnOutputs[]) => void
-    request.mockImplementation((method) => method === 'session.list'
-      ? Promise.resolve([{ id: 's1', title: '原聊天', createdAt: 0, updatedAt: 0 }])
-      : method === 'session.messages' ? Promise.resolve({ messages: [] })
+    request.mockImplementation((method) => method === 'session.messages' ? Promise.resolve({ messages: [] })
       : method === 'changes.get' ? Promise.resolve([])
       : new Promise((resolve) => { finish = resolve }))
-    await useChatStore.getState().load()
+    await useChatStore.getState().selectSession('s1')
     expect(useHomeStore.getState().session).toEqual({ kind: 'chat', chatId: 's1' })
     expect(useChatStore.getState().bySession.s1!.outputs).toEqual({})
     finish([doc]); await vi.waitFor(() => expect(useChatStore.getState().bySession.s1!.outputs.t1).toBeDefined())

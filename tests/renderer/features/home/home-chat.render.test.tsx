@@ -126,6 +126,20 @@ function overflowWorkingLine(container: HTMLElement) {
   return { source }
 }
 
+describe('带附件的用户消息', () => {
+  it('与上一回合多留一档垂直间距（2026-12-08 用户反馈）', () => {
+    const attached: ChatMessage = {
+      id: 'u-att', role: 'user', content: '分析发票', timestamp: 1_200,
+      attachments: [{ id: 'att-1', name: '发票.pdf', size: 1024, mime: 'application/pdf', sha256: 'x' }]
+    }
+    useChatStore.setState((state) => ({ bySession: { ...state.bySession, [SID]: {
+      ...state.bySession[SID]!, historyLoaded: true, messages: [completed, attached], runtime: { ...emptyBucket().runtime }
+    } } }))
+    const { container } = render(<HomeChat />)
+    expect(container.querySelector('[data-search-message="u-att"]')).toHaveClass('mt-3')
+  })
+})
+
 describe('HomeChat 挂起交互终态恢复', () => {
   it.each(['completed', 'aborted', 'error'] as const)('%s 后解除提问/计划面板对输入框的占用', (outcome) => {
     useChatStore.setState(state => ({ bySession: { ...state.bySession, [SID]: {

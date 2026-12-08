@@ -161,7 +161,7 @@ export function HomeSidebar() {
   /** 归档（回收站语义）：归档的活动会话 → 视图落 kind:'new'（chat store 内已处理）。
    *  成功弹 sonner 带「撤销」action：撤销 = archive(false)（store 恢复时重拉
    *  session.list 回主栏）；归档时正开着的会话撤销连视图一起还原
-   *  （selectSession + openChat，对齐 load() 的选中/视图配对）。归档失败只进
+   *  （selectSession + openChat；导航只由撤销发起方决定，不借启动入口）。归档失败只进
    *  控制台 —— 菜单流不打断的既定口径（移动/删除同款） */
   const archiveChat = useCallback((chatId: string) => {
     const { sessions, activeSessionId, archive } = useChatStore.getState()

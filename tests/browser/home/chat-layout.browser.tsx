@@ -401,6 +401,35 @@ function App() {
         assert(glassMetric.blurred.max < sharp / 4, `输入卡后面的正文没有被模糊：${JSON.stringify(glassMetric)}`)
         results.push({ composerGlass: glassMetric })
       }
+      // 短内容 + 更高的视口（2026-12-08 用户实况：拉高窗口后输入卡下方留白）：
+      // 内容槽显式撑满视口，停靠卡仍贴视口下沿。
+      document.documentElement.dataset.chatLayoutStage = '短内容贴底'
+      useChatStore.setState((state) => ({
+        bySession: {
+          ...state.bySession,
+          [sessionId]: {
+            ...state.bySession[sessionId]!,
+            messages: [
+              { id: 'short-u', role: 'user', timestamp: Date.now(), content: '你好' },
+              { id: 'short-a', role: 'assistant', timestamp: Date.now() + 1, content: '你好！有什么可以帮你？' },
+            ],
+            runtime: { ...emptyBucket().runtime },
+            turnOutcomes: {},
+          },
+        },
+      }))
+      root.current!.style.width = '896px'
+      root.current!.style.height = '900px'
+      chat.style.marginLeft = '0'
+      await frame()
+      await delay(240)
+      await frame()
+      const shortView = viewport.getBoundingClientRect()
+      const shortCard = chat.querySelector<HTMLElement>('[data-slot=input-group][data-variant=composer]')!
+      assert(shortView.height > 700, `短内容视口高度不足：${shortView.height}`)
+      assert(Math.abs(shortCard.getBoundingClientRect().bottom - shortView.bottom) < .5,
+        `短内容输入卡未贴视口下沿：${shortCard.getBoundingClientRect().bottom - shortView.bottom}`)
+      results.push({ shortContentDock: '内容槽撑满、输入卡贴底' })
       window.chatLayoutResult = { passed: true, results }
       setReport(`全部通过：真实 HomeChat 缩放、工作行可见性${pixels ? '与输入卡毛玻璃像素采样' : ''}\n${JSON.stringify(results, null, 2)}`)
     }

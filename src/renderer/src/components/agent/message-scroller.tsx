@@ -61,6 +61,7 @@ const ScrollerNodesContext = React.createContext<{
 function useStreamingBottomPin() {
   const refs = React.useContext(ScrollerRefsContext)!
   const { viewport, content } = React.useContext(ScrollerNodesContext)!
+  const primitive = usePrimitiveMessageScroller()
   React.useLayoutEffect(() => {
     // null 是 DOM 撤销/尚未提交的生命周期信号；节点就绪会重新注册，而非跳过初始化。
     if (viewport === null || content === null) return
@@ -88,6 +89,15 @@ function useStreamingBottomPin() {
       refs.readingIntent.current = { ...current, source, moved: false }
     }
     const pin = () => {
+      // 库的定位 spacer 会在内容末尾追加空白（scrollToMessage 给目标留居中的滚动行程）：
+      // 内容本来就放得下、或已在跟随底部时，它只会把停靠输入卡顶离视口底边，留下一条空白。
+      // 让库走它自己的 scrollToEnd 把 spacer 归零（内部 ref 一并复位），再回底。
+      const spacer = content.querySelector<HTMLElement>('[data-message-scroller-spacer]')
+      const spacerHeight = spacer !== null && spacer.hidden !== true ? spacer.offsetHeight : 0
+      if (spacerHeight > 0 && (refs.following.get() || content.scrollHeight - spacerHeight <= viewport.clientHeight + 1)) {
+        primitive.scrollToEnd({ behavior: 'instant' })
+        if (refs.following.get()) return
+      }
       if (!refs.following.get()) {
         const intent = refs.readingIntent.current
         if (intent !== null && !sameLayout(intent, position())) refs.readingIntent.current = null
@@ -96,6 +106,11 @@ function useStreamingBottomPin() {
       viewport.scrollTop = viewport.scrollHeight
     }
     refs.pin.current = pin
+    // spacer 由库在 scrollToMessage 等定位时写入；内容槽 border-box 因显式 min-height
+    // 不因此变化，RO 不会响。直接盯 spacer 的 hidden/style，一写入就把不需要的空白清掉。
+    const spacerNode = content.querySelector<HTMLElement>('[data-message-scroller-spacer]')
+    const spacerObserver = new MutationObserver(pin)
+    if (spacerNode !== null) spacerObserver.observe(spacerNode, { attributes: true, attributeFilter: ['hidden', 'style'] })
     const onScroll = () => {
       const intent = refs.readingIntent.current
       if (intent === null || refs.following.get()) return
@@ -198,6 +213,7 @@ function useStreamingBottomPin() {
     window.addEventListener("pointercancel", onPointerCancel, true)
     pin()
     return () => {
+      spacerObserver.disconnect()
       observer.disconnect()
       if (refs.pin.current === pin) {
         refs.pin.current = NOOP_PIN
@@ -217,7 +233,28 @@ function useStreamingBottomPin() {
       window.removeEventListener("pointermove", onPointerMove, true)
       window.removeEventListener("pointercancel", onPointerCancel, true)
     }
-  }, [refs, viewport, content])
+  }, [refs, viewport, content, primitive])
+}
+
+/** 内容槽显式撑到视口高。百分比 min-height + 内层 flex-1 在窗口刚拉高、嵌套 flex
+ *  或滚动库测量时机里不一定兼得：短内容的停靠卡会停在自己的自然末尾，下方留一条与
+ *  “视口 − 内容”等高的空白（2026-12-08 用户实况）。像素值是同一事实的硬口径，
+ *  随视口 RO 更新；内容本身更高时 min-height 不起作用，不压滚动范围。 */
+function useContentFillToViewport() {
+  const { viewport, content } = React.useContext(ScrollerNodesContext)!
+  React.useLayoutEffect(() => {
+    if (viewport === null || content === null) return
+    const apply = () => {
+      content.style.minHeight = `${viewport.getBoundingClientRect().height}px`
+    }
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(viewport)
+    return () => {
+      observer.disconnect()
+      content.style.minHeight = ''
+    }
+  }, [viewport, content])
 }
 
 function MessageScrollerProvider({ children, ...props }: React.ComponentProps<typeof MessageScrollerPrimitive.Provider>) {
@@ -360,6 +397,7 @@ function useMessageScroller() {
 
 function MessageScroller({ className, ...props }: React.ComponentProps<typeof MessageScrollerPrimitive.Root>) {
   useStreamingBottomPin()
+  useContentFillToViewport()
   return <MessageScrollerPrimitive.Root data-slot="message-scroller"
     className={cn("group/message-scroller relative flex min-h-0 w-full flex-1 flex-col overflow-hidden", className)} {...props} />
 }

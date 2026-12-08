@@ -168,7 +168,8 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Messa
     const hasEntities =
       message.command !== undefined || (message.skills !== undefined && message.skills.length > 0)
     return (
-      <Message align="end" data-search-message={message.id}>
+      <Message align="end" data-search-message={message.id}
+        className={cn((message.attachments !== undefined || message.directories !== undefined) && 'mt-3')}>
         <MessageContent>
           {(message.attachments !== undefined || message.directories !== undefined) && <AttachmentCards history items={[
             ...(message.attachments ?? []).map((ref) => ({ key: ref.id, name: ref.name, size: ref.size, ref, status: 'ready' as const })),

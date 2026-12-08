@@ -218,8 +218,9 @@ export interface ChatState {
   loadError: string | null
   creationError: { message: string } | null
 
-  /** 初载：拉会话列表并选中最近会话。空列表（首装/全部已归档）不自动建会话，
-      落"新聊天"着陆页、发送时由 submit 按需物化 —— 会话只随用户动作产生 */
+  /** 初载：只拉会话列表，不自动打开历史会话 —— 进入应用始终落"新聊天"着陆页
+      （首装/全部已归档同样）。不自动建会话，发送时由 submit 按需物化 ——
+      会话只随用户动作产生 */
   load: () => Promise<void>
   selectSession: (sessionId: string) => Promise<void>
   /** 仅加载/重试历史，不改变当前选择；导航入口对同会话水合去重。 */

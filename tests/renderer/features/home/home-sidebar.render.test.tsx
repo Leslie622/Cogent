@@ -338,7 +338,7 @@ describe('项目移除确认', () => {
     // project.list 只返回在册项目：归属它的会话进项目分区；projectId 指向已
     // 不存在的项目（移除后悬挂，删除不级联）的会话须落「最近」——此前过滤条件
     // projectId === undefined 把它排除在所有分区外：盘上还在、侧栏看不见、
-    // 删不掉，重启还被 load() 自动选中成"幽灵聊天"（2026-12 用户实测）。
+    // 删不掉（2026-12 用户实测）。
     engineRequest.mockImplementation((method) => {
       if (method === 'project.list') return Promise.resolve([project])
       throw new Error(`未预期的方法：${method}`)

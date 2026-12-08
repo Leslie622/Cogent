@@ -158,6 +158,22 @@ describe('外部运行与历史水合', () => {
   })
 })
 
+describe('初载不打开历史会话', () => {
+  it('拉会话列表后落新聊天：不选中最近会话、不读历史、不建会话', async () => {
+    const recent = { id: 'recent', title: '最近会话', createdAt: 1, updatedAt: 2 }
+    engineRequest.mockImplementation((method) =>
+      method === 'session.list' ? Promise.resolve([recent]) : Promise.resolve(undefined))
+    useHomeStore.setState({ session: { kind: 'new', draftId: 'startup-draft' } })
+    await useChatStore.getState().load()
+    expect(useChatStore.getState().sessions).toEqual([recent])
+    expect(useChatStore.getState().activeSessionId).toBeNull()
+    expect(useChatStore.getState().bySession).toEqual({})
+    expect(useHomeStore.getState().session).toMatchObject({ kind: 'new' })
+    expect(engineRequest).not.toHaveBeenCalledWith('session.messages', expect.anything())
+    expect(engineRequest).not.toHaveBeenCalledWith('session.create', expect.anything())
+  })
+})
+
 describe('审批调用关联', () => {
   it('事件携带的 callId 经过挂起与裁决留存，重复摘要不串到先一张卡', async () => {
     seedMessages(['t1', 't2'].map((id) => ({

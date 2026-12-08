@@ -79,7 +79,8 @@ export default function App() {
     // （load 内部已把失败落 error 状态，void 不产生 unhandled rejection）
     const unbind = bindEngineEvents()
     let active = true
-    // 等待完整 load（配置/模型、项目目录与首个会话历史），Overlay 退场即可直接交互。
+    // 等待完整 load（配置/模型、项目目录与会话列表），Overlay 退场即可直接交互。
+    // 进入应用落“新聊天”着陆页：历史会话不自动打开（chat.load 只拉列表）。
     void Promise.all([
       useEngineStore.getState().load(),
       useChatStore.getState().load(),

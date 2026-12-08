@@ -238,6 +238,13 @@
     height: 100%;
   }
 
+  /* 桌面壳的滚动都在内部容器，文档层不允许滚动：浮层（Tooltip 等）portal 到 body
+     后，绝对定位的瞬时溢出会在 html 上撑出滚条，窗口尺寸随开合变化，整页跟着左右跳
+     （2026-12-08 用户实况）。裁剪而非 auto/hidden 滚动：超出视口的浮层宁可裁掉。 */
+  html {
+    overflow: hidden;
+  }
+
   body {
     @apply bg-background text-sm text-foreground;
     /* UI 文字默认不可选中（ChatGPT 同款）：chrome/侧栏/菜单文字在拖拽（拖窗、

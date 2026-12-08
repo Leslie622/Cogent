@@ -157,8 +157,8 @@ function ErrorStatus({ message }: { message?: string }) {
         >
           执行失败
         </TooltipTrigger>
-        <TooltipContent align="start" className="max-w-96">
-          <div className="flex max-w-96 items-start gap-2">
+        <TooltipContent align="start" className="max-w-[min(24rem,calc(100vw-2rem))]">
+          <div className="flex max-w-[min(24rem,calc(100vw-2rem))] items-start gap-2">
             <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words">
               {message}
             </span>

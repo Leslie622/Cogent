@@ -40,12 +40,12 @@ export function ComposerLexicalEditor(props: ComposerLexicalEditorProps) {
               aria-label="聊天输入框"
               aria-placeholder={props.placeholder ?? '随心输入'}
               placeholder={
-                <div className="content-typography pointer-events-none absolute top-5 right-4 left-4 text-placeholder select-none">
+                <div className="content-typography pointer-events-none absolute top-3 right-4 left-4 text-placeholder select-none">
                   {props.placeholder ?? '随心输入'}
                 </div>
               }
               className={cn(
-                'scroll-fade-y scroll-fade-edges content-typography max-h-52 min-h-[3.5rem] w-full overflow-y-auto px-4 pt-5 pb-2 outline-none break-words',
+                'scroll-fade-y scroll-fade-edges content-typography max-h-52 min-h-[3.5rem] w-full overflow-y-auto px-4 pt-3 pb-2 outline-none break-words',
                 props.disabled && 'cursor-not-allowed opacity-60'
               )}
             />

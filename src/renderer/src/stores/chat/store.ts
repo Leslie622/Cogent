@@ -172,20 +172,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadError: null,
   creationError: null,
 
-  // 初载不自动建会话：归档是回收站语义，"活跃列表空"有两种含义 —— 首装，或
+  // 初载只拉会话列表，不自动打开历史会话（2026-12 用户定调：进入应用落
+  // "新聊天"，历史会话由侧栏/搜索显式进入）。视图态 owner 是 home store，
+  // 其初值就是 kind:'new'，这里再 selectSession(sessions[0]) 会抢走首屏。
+  // 也不自动建会话：归档是回收站语义，"活跃列表空"有两种含义 —— 首装，或
   // 用户归档了全部会话（合法终态）。原"列表空就建一个"在后者每次重启都复活
   // 一个幽灵"新会话"（用户归档两个会话后重启"还在"的元凶；且 StrictMode 双
-  // 挂载下 load 并发跑两遍会各建一个，盘上留下 13ms 双胞胎）。空列表统一落
-  // "新聊天"着陆页，会话只在首条 submit 时物化，导航和项目选择不创建空会话。
+  // 挂载下 load 并发跑两遍会各建一个，盘上留下 13ms 双胞胎）。会话只在首条
+  // submit 时物化，导航和项目选择不创建空会话。
   // 失败落 loadError（引擎不可用时 App 横幅呈现 + 重试），不再裸抛成
   // unhandled rejection
   load: async () => {
     try {
       const sessions = await window.cogent.engineRequest('session.list', {})
       set({ sessions, loadError: null })
-      if (get().activeSessionId === null && sessions.length > 0) {
-        await get().selectSession(sessions[0].id)
-      }
     } catch (error) {
       set({ loadError: error instanceof Error ? error.message : String(error) })
     }
@@ -315,8 +315,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   /** 归档/恢复（回收站语义）：引擎 session.list 已滤掉归档会话，归档把摘要
       移出本地列表；恢复重拉 session.list 让会话回主栏（2026-11-20 归档撤销
       toast 落地时收进来 —— 此前"由调用方刷新"，撤销处没有自然的刷新时机；
-      不走 load()：它会自动选中首个会话，恢复不该带导航副作用，选中/视图
-      还原由撤销发起方决定）。归档**活动**会话时视图才落 kind:'new'
+      不走 load()：恢复只刷列表，选中/视图还原由撤销发起方按来源决定）。归档**活动**会话时视图才落 kind:'new'
       （须比对 chatId：侧栏可归档任意后台会话，无条件踢视图会把
       正打开的对话误拉到新聊天着陆页） */
   archive: async (sessionId, archived) => {
