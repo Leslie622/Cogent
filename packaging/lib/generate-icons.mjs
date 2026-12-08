@@ -1,20 +1,24 @@
 #!/usr/bin/env node
 /**
- * 纯 Node PNG + ICO 图标生成器（零第三方原生依赖）。
+ * 从品牌 PNG 母版生成多分辨率图标；缩放复用项目已有的 @napi-rs/canvas。
  *
  * 为默认项目组或新项目组生成合规多分辨率图标资产：
  * - linux/{16x16,24x24,32x32,48x48,64x64,96x96,128x128,256x256,512x512}.png
  * - icon.png (512x512), tray.png (64x64)
  * - icon.ico / tray.ico（16/24/32/48/64 采用 32bpp BMP DIB 以兼容 NSIS makensis/rcedit，256 采用 PNG）
  *
- * 用法：node packaging/lib/generate-icons.mjs [输出目录]
+ * 用法：node packaging/lib/generate-icons.mjs [输出目录] [母版 PNG]
+ * 默认母版为 packaging/icons/cogent/source.png，保留已确认的造型、材质和透明圆角。
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
 
 const LINUX_SIZES = [16, 24, 32, 48, 64, 96, 128, 256, 512]
 const ICO_SIZES = [16, 24, 32, 48, 64, 256]
+const DEFAULT_SOURCE = fileURLToPath(new URL('../icons/cogent/source.png', import.meta.url))
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256)
@@ -113,113 +117,21 @@ function encodeIco(frames) {
   return Buffer.concat([header, ...dirEntries, ...frames.map((f) => f.data)])
 }
 
-function clamp01(v) {
-  return v < 0 ? 0 : v > 1 ? 1 : v
-}
-
-function smoothstep(edge0, edge1, x) {
-  const t = clamp01((x - edge0) / (edge1 - edge0))
-  return t * t * (3 - 2 * t)
-}
-
-function sdRoundedRect(px, py, half, radius) {
-  const qx = Math.abs(px) - half + radius
-  const qy = Math.abs(py) - half + radius
-  const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0))
-  const inside = Math.min(Math.max(qx, qy), 0)
-  return out + inside - radius
-}
-
-/** 渲染抗锯齿矢量风图标（4x 超采样） */
-function renderBrandRgba(size) {
-  const rgba = Buffer.alloc(size * size * 4)
-  const samples = size <= 32 ? 4 : 2
-  const invSamples2 = 1 / (samples * samples)
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let accR = 0
-      let accG = 0
-      let accB = 0
-      let accA = 0
-
-      for (let sy = 0; sy < samples; sy++) {
-        for (let sx = 0; sx < samples; sx++) {
-          const u = ((x + (sx + 0.5) / samples) / size) * 2 - 1
-          const v = ((y + (sy + 0.5) / samples) / size) * 2 - 1
-
-          const bgDist = sdRoundedRect(u, v, 0.88, 0.24)
-          const bgAlpha = 1 - smoothstep(-0.02, 0.02, bgDist)
-          if (bgAlpha <= 0) continue
-
-          // 薄荷-深墨科技渐变底板
-          const grad = clamp01((u * 0.45 + v * 0.55 + 1) * 0.5)
-          let r = 18 + grad * 14
-          let g = 34 + grad * 38
-          let b = 46 + grad * 42
-
-          // 顶部微高光环
-          const rim = smoothstep(-0.06, -0.015, bgDist) * (1 - smoothstep(-0.015, 0.01, bgDist))
-          r += rim * 48
-          g += rim * 96
-          b += rim * 88
-
-          // 中心几何 "C" 环与核心节点（象征 Agent 内核）
-          const distCenter = Math.hypot(u, v)
-          const ring = Math.abs(distCenter - 0.42) - 0.105
-          const angle = Math.atan2(v, u) // [-pi, pi]
-          const gap = Math.abs(angle) < 0.62 ? (0.62 - Math.abs(angle)) * 0.35 : -1
-          const cDist = Math.max(ring, gap)
-          const cAlpha = 1 - smoothstep(-0.025, 0.025, cDist)
-
-          const dotDist = Math.hypot(u - 0.26, v) - 0.115
-          const dotAlpha = 1 - smoothstep(-0.025, 0.025, dotDist)
-
-          const fgAlpha = Math.max(cAlpha, dotAlpha)
-          if (fgAlpha > 0) {
-            const fgR = 232
-            const fgG = 250
-            const fgB = 244
-            const accentR = 94
-            const accentG = 234
-            const accentB = 212
-            const isDot = dotAlpha > cAlpha
-            const tr = isDot ? accentR : fgR
-            const tg = isDot ? accentG : fgG
-            const tb = isDot ? accentB : fgB
-            r = r * (1 - fgAlpha) + tr * fgAlpha
-            g = g * (1 - fgAlpha) + tg * fgAlpha
-            b = b * (1 - fgAlpha) + tb * fgAlpha
-          }
-
-          accR += r * bgAlpha
-          accG += g * bgAlpha
-          accB += b * bgAlpha
-          accA += 255 * bgAlpha
-        }
-      }
-
-      const idx = (y * size + x) * 4
-      const totalA = accA * invSamples2
-      if (totalA > 0) {
-        rgba[idx] = Math.round(accR / (accA / 255))
-        rgba[idx + 1] = Math.round(accG / (accA / 255))
-        rgba[idx + 2] = Math.round(accB / (accA / 255))
-        rgba[idx + 3] = Math.round(totalA)
-      }
-    }
-  }
-  return rgba
-}
-
-export function generateIconSet(targetDir) {
+export async function generateIconSet(targetDir, sourceFile = DEFAULT_SOURCE) {
+  const source = await loadImage(resolve(sourceFile))
+  if (source.width !== source.height) throw new Error('图标母版必须为正方形')
   const outDir = resolve(targetDir)
   const linuxDir = join(outDir, 'linux')
   mkdirSync(linuxDir, { recursive: true })
 
   const pngBySize = new Map()
   for (const size of LINUX_SIZES) {
-    const rgba = renderBrandRgba(size)
+    const canvas = createCanvas(size, size)
+    const context = canvas.getContext('2d')
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(source, 0, 0, size, size)
+    const rgba = Buffer.from(context.getImageData(0, 0, size, size).data)
     const png = encodePng(size, size, rgba)
     pngBySize.set(size, { rgba, png })
     writeFileSync(join(linuxDir, `${size}x${size}.png`), png)
@@ -240,8 +152,8 @@ export function generateIconSet(targetDir) {
   writeFileSync(join(outDir, 'tray.ico'), icoBuffer)
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const target = process.argv[2] ?? 'packaging/icons/cogent'
-  generateIconSet(target)
+  await generateIconSet(target, process.argv[3])
   console.log(`[icons] 已生成图标集: ${resolve(target)}`)
 }
