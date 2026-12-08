@@ -15,7 +15,7 @@
  *  S5 并发写队列：同批并行 4 写（race×2 + 不同文件×2）→ 同文件串行
  *  （pi 的 withFileMutationQueue：realpath 键 Promise 链）
  *  S6 杀引擎重启：session.messages 历史回查 toolCalls 复原
- *  S7 无绑定会话：相对路径按主目录（覆写后的 home）兜底
+ *  S7 无项目新会话：相对路径按 Host 受管 cwd 读取，不回落主目录
  *  S8 edit：精确替换/diff、多处匹配、不存在、CRLF 保留、越界（审批层软边界）
  *  S9 shell（全平台 bash）：echo 往返、大输出截断+转存、
  *     超时击杀、非零退出码、abort 杀树
@@ -29,6 +29,7 @@ import { createServer, type Server } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { SessionSummary } from '../../src/protocol'
 import {
   closeLoopback,
   listenLoopback,
@@ -65,7 +66,7 @@ writeFileSync(join(ws, 'needle.txt'), 'z'.repeat(2000) + 'NEEDLE')
 // S5 并发写内容（各 ~200KB：writeFile 分多块写，无队列时高概率交错撕裂）
 const RACE_A = Array.from({ length: 2000 }, (_, i) => `A${i}-${'a'.repeat(96)}`).join('\n')
 const RACE_B = Array.from({ length: 2000 }, (_, i) => `B${i}-${'b'.repeat(96)}`).join('\n')
-// S7 无绑定会话：主目录（= 覆写后的 home）下放文件
+// S7 放同名不同内容作为反证：相对读取必须取受管 cwd 的文件。
 writeFileSync(join(home, 'homefile.txt'), 'from isolated home')
 // S8 edit 工具场景数据
 writeFileSync(join(ws, 'edit-me.txt'), 'alpha\nbeta\ngamma\n')
@@ -378,13 +379,20 @@ describe('工具循环集成（S1–S11 场景流，断言对象 = pi 内置工�
       JSON.stringify(history.result?.messages?.map((m) => m.toolCalls?.length))
     )
 
-    // ———— S7 无绑定会话：主目录兜底 ————
-    const s7 = await newSession({})
-    await submitAndDone(s7, '读主目录文件')
+    // ———— S7 无项目新会话：受管 cwd，不回落主目录 ————
+    const created7 = (await engine.send<SessionSummary>('session.create', {})).result!
+    const s7 = created7.id
+    expect(created7.managedWorkspace).toBe(true)
+    expect(created7.cwd).toBeDefined()
+    writeFileSync(join(created7.cwd!, 'homefile.txt'), 'from managed session cwd')
+    await submitAndDone(s7, '读当前目录文件')
     const homeEnd = engine.events.find(
       (e) => e.method === 'tool.completed' && e.params.sessionId === s7 && e.params.callId === 'c7'
     )
-    check('14. 相对路径读覆写主目录成功', homeEnd !== undefined && homeEnd.params.isError === false)
+    check('14. 相对路径读取受管 cwd 成功', homeEnd !== undefined && homeEnd.params.isError === false)
+    const r7 = JSON.stringify(requestBodies.at(-1))
+    expect(r7).toContain('from managed session cwd')
+    expect(r7).not.toContain('from isolated home')
 
     // ———— S8 edit 工具 ————
     // E1 精确替换 + diff：auto 会话（edit 属写类，冒烟不逐次走审批 —— 审批矩阵

@@ -159,6 +159,7 @@ export class FileNavigatorOwner {
     try {
       const result = await this.request('fileViews.openContext', {
         scopeId: this.source.scopeId,
+        ...(this.source.sessionId === undefined && this.source.scopeId.startsWith('draft:') && { draftId: this.source.scopeId.slice('draft:'.length) }),
         ...(this.source.projectId !== undefined && { projectId: this.source.projectId }),
         ...(this.source.sessionId !== undefined && { sessionId: this.source.sessionId }),
         grantIds: this.snapshot.context?.grantIds ?? this.restoredGrants ?? this.source.grantIds ?? [],
@@ -181,7 +182,7 @@ export class FileNavigatorOwner {
       this.lastSearchPage = null
       const nodes = new Map<string, NavigatorItem>()
       const directories = new Map<string, NavigatorDirectory>()
-      const navigationRoots = this.source.projectId === undefined ? [] : projectFileRoots(result.roots)
+      const navigationRoots = projectFileRoots(result.roots)
       for (const root of navigationRoots) {
         nodes.set(root.id, { id: root.id, type: 'root', root })
         if (root.kind === 'directory') directories.set(root.id, emptyDirectory())

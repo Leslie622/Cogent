@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: "创建、编辑、分析、清洗、透视与转换电子表格（.xlsx / .xlsm / .csv / .tsv）。涵盖财务建模（DCF/三表联动/预算）、数据分析与图表、CSV/JSON/PDF表格转换、公式重算与零错误校验（openpyxl / pandas / exceljs / office_recalculate / office_render）。触发词：.xlsx、.xlsm、.csv、Excel、表格、电子表格、数据分析、报表、财务模型、预算表、csv转excel。聊天附件常规提取用 read_attachment；已在协同面板打开的审阅/选区高亮用 xlsx-viewer。"
+description: "创建、编辑、分析、清洗、透视与转换电子表格（.xlsx / .xlsm / .csv）：财务建模、数据分析与图表、公式重算与零错误校验、CSV/JSON/PDF 表格转换。触发词：.xlsx、.xlsm、.csv、Excel、表格、电子表格、数据分析、报表、财务模型、预算表、csv转excel。聊天附件常规文本提取用 read_attachment；已在协同面板打开的选区用 xlsx-viewer。"
 license: Apache-2.0
 metadata:
   author: Z.AI (adapted for Cogent)
@@ -219,7 +219,10 @@ Blueprint → Build & Self-check (per-sheet) → Inspect → Pivot (if needed) �
 ### Recalculation & Visual Inspection
 
 - For model-driven recalculation or visual inspection, call built-in **`office_recalculate`** and **`office_render`** directly (no shell execution approval needed).
-- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (column widths, label overlap, chart placement), fix them all in a single edit, then recalculate and re-render once. Do not loop recalc+render after each small tweak. The number of verification rounds is never capped — keep iterating until the sheets pass.
+- After formula and data checks pass, visually inspect newly created or heavily re-laid-out workbooks with **`office_render`**. Pure content reads and small text tweaks do not need a render loop. If image input is unavailable, state that visual inspection was not performed.
+- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (column widths, label overlap, chart placement), fix them all in a single edit, then recalculate and re-render once. Do not loop recalc+render after each small tweak.
+- **Converge on blocking layout defects**: text overflow, truncation or overlap (`###`), missing glyphs (`□`), columns or charts cut by the page boundary, wrong print area, formula errors. Number formats such as thousands separators, wording preferences and other details that do not affect layout or readability do not trigger another render pass.
+- **Stop when converged**: normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
 - For script-driven QA chains (`recalc`, `audit`, `pivot`, `chart-verify`), `xlsx.py` calls bundled **`cogent-office recalculate`** automatically and keeps source files untouched.
 
 ## Capability Matrix

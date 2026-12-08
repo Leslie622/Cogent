@@ -16,6 +16,7 @@ import type {
 } from '../../../protocol'
 import { type PluginSkillRoot } from '../plugins/manifest'
 import { diagnosticsToErrors, extractExtendedMeta, formatSkillSourceLabel, inspectInvalidSkillFile, translateSkillDiagnostic } from './frontmatter'
+import { combineDescription, MAX_DESCRIPTION_CHARS } from './prompt'
 import type { DiscoveredSkill, InvalidSkillRecord, SkillResourceScan } from './types'
 
 export const MAX_RESOURCE_FILES = 100
@@ -195,6 +196,15 @@ export function discoverSkills(roots: SkillDiscoveryRoots, cwds: readonly string
         }
       }
       const ext = extractExtendedMeta(skill.filePath)
+      // 清单单条描述超限会在 <available_skills> 里被静默截断，尾部的触发词与分流提示直接丢失（2026-12-08 对照：
+      // 四套内置办公技能均超限）。仅模型可调用的技能才进清单，逐枚给出通用告警，让内置/插件/用户技能同一口径可见。
+      if (!skill.disableModelInvocation) {
+        const length = combineDescription({ ...skill, ...ext }).length
+        if (length > MAX_DESCRIPTION_CHARS) {
+          const message = `描述（含 when_to_use）共 ${length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}，清单展示时尾部会被截断；请精简 description / when_to_use`
+          if (!skillDiagnostics.some((item) => item.message === message)) skillDiagnostics.push({ severity: 'warning', message })
+        }
+      }
       const discovered: DiscoveredSkill = {
         ...skill,
         scope,

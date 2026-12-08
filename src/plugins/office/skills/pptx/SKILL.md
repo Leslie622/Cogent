@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: "创建、编辑、深度读取与转换 PowerPoint 演示文稿（.pptx）。适用于从零制作汇报/路演/方案 PPT（pptxgenjs）、基于用户模板继承或原稿修改（python-pptx / OOXML）、提取工作区 .pptx 文本与结构、导出 PDF 或逐页视觉渲染检查（office_convert / office_render）。触发词：.pptx、PPT、幻灯片、演示文稿、slides、deck、presentation、PPT转PDF/图片。聊天附件常规文本提取用 read_attachment；已在协同面板打开的审阅/选区高亮用 pptx-viewer。"
+description: "创建、编辑、深度读取与转换 PowerPoint 演示文稿（.pptx）：从零制作汇报/路演/方案 PPT，基于模板继承或原稿修改，提取文本与结构，转 PDF 或逐页视觉检查。触发词：.pptx、PPT、幻灯片、演示文稿、slides、deck、presentation、PPT转PDF/图片。聊天附件常规文本提取用 read_attachment；已在协同面板打开的选区用 pptx-viewer。"
 license: Apache-2.0
 metadata:
   author: Z.AI (adapted for Cogent)
@@ -168,14 +168,16 @@ Build the palette on the **BACKGROUND → PRIMARY → ACCENT** model, and reuse 
 
 **Code QA:** run a short `python-pptx` script over the finished deck to flag text overflow (estimated text height/width vs. the shape box, plus boxes outside the slide) and overlap (bounding-box intersection between two text-bearing shapes), then fix the real hits and re-run.
 
-**Visual QA** once only, when necessary: render the deck to images and look at the slide images yourself. Do not dispatch a subagent or call an external VLM to check slides for visual QA.
+**Visual QA** when the deck is newly created or heavily changed: render the deck to images and look at the slide images yourself. Pure content reads and small text tweaks do not need a render loop. Do not dispatch a subagent or call an external VLM to check slides for visual QA.
 
 **Output QA (before handing the deck over):** the user's original input file is untouched at its original path (unless the user explicitly asked for in-place editing); any backup you created stays next to it — these are NOT temp/retry artifacts. The deliverable is a new file (`<stem>_updated.pptx`), and intermediate renders (the PDF and per-slide PNGs from the commands below) are cleaned up.
 
 **Visual QA with Cogent built-in tools (one step, zero temp cleanup required):**
 
-- Call **`office_render`** directly on the generated `.pptx` to receive per-slide PNG renders in the Host private temp directory and inspect every slide yourself (if the active model does not support image input, `office_render` omits images — complete the programmatic Content QA and Code QA checks and explicitly state that visual inspection was not performed).
-- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see, fix them all in a single edit, then re-render once. Do not run build+render again after each small tweak. The number of verification rounds is never capped — keep iterating until the slides pass.
+- For a newly created or heavily changed deck, call **`office_render`** directly on the generated `.pptx` to receive per-slide PNG renders in the Host private temp directory and inspect every slide yourself (if the active model does not support image input, `office_render` omits images — complete the programmatic Content QA and Code QA checks and explicitly state that visual inspection was not performed).
+- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see, fix them all in a single edit, then re-render once. Do not run build+render again after each small tweak.
+- **Converge on blocking layout defects**: text overflow, truncation or overlap; missing glyphs (`□`); shapes or charts outside the slide or cut by its edge; blank slides; placeholder text left behind. Wording preferences, punctuation style and other details that do not affect layout or readability do not trigger another render pass.
+- **Stop when converged**: normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
 - For "export deck as PDF" requests, call **`office_convert`** (or in a script: `cogent-office convert deck.pptx --to pdf --output <out.pdf>`).
 - To extract text and structure from an existing workspace `.pptx` for Q&A, inspect it directly with `cogent-python` using `python-pptx` (walking slides, GROUP shapes, tables, charts, and speaker notes) or `office_convert`.
 ---

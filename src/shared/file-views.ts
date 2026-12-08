@@ -17,9 +17,9 @@ export type {
 } from '../protocol'
 
 export const FILE_VIEWS_CHANNEL = 'fileViews:request'
-/** main 的项目事实根不带grantId；原生选择授权只用于预览，不能升级成项目导航根。 */
+/** 项目与受管会话根可导航；原生预览授权及改选项目前的草稿目录不进入树和搜索。 */
 export function projectFileRoots<T extends FileViewRoot>(roots: readonly T[]): T[] {
-  return roots.filter(root => root.kind === 'directory' && root.grantId === undefined)
+  return roots.filter(root => root.kind === 'directory' && root.grantId === undefined && root.navigation !== false)
 }
 export const FILE_VIEW_PREVIEW_BLOCKED_NAMES = new RegExp(`^\\..+|${SENSITIVE_FILE_PART.source}`, 'i')
 export function fileViewPreviewSensitivePath(path: string): boolean { return path.split(/[\\/]/).some(part => FILE_VIEW_PREVIEW_BLOCKED_NAMES.test(part)) }

@@ -112,8 +112,7 @@ describe('文件工作面组合', () => {
     const id = seed(scope, '外部.png', 'D:/用户资料')
     useProjectStore.setState({ projects: [{ id: 'project-a', name: '工程甲', cwds: ['C:/项目'], createdAt: 0 }, { id: 'project-b', name: '工程乙', cwds: ['C:/项目'], createdAt: 0 }] })
     const view = render(<FileWorkspacePane {...props(scope, id)} projectId={undefined} />)
-    await screen.findByText('当前目录为空')
-    expect(screen.queryByRole('treeitem')).toBeNull()
+    await screen.findByRole('treeitem', { name: '项目' })
     const breadcrumb = screen.getByRole('navigation', { name: '文件位置' })
     expect(breadcrumb).toHaveTextContent('D:用户资料外部.png')
     const image = view.container.querySelector(`[data-file-tab-id="${id}"] img`)
@@ -150,12 +149,12 @@ describe('文件工作面组合', () => {
     expect((await screen.findByText('文件操作')).closest('[data-slot="tooltip-content"]')).not.toBeNull()
   })
 
-  it('无项目的打开文件从工具栏进入，选择后通过独立lease预览且保留空文件树', async () => {
+  it('无项目的打开文件从工具栏进入，选择后独立预览且保留受管目录树', async () => {
     const scope = 'draft:toolbar-open'
     useWorkspaceStore.getState().setScope(scope)
     const files = useWorkspaceStore.getState().openFiles(scope)
     const view = render(<FileWorkspacePane {...props(scope, files)} projectId={undefined} />)
-    await screen.findByText('当前目录为空')
+    await screen.findByRole('treeitem', { name: '项目' })
     expect(view.container.querySelector('[data-file-navigator] button[aria-label="打开文件"]')).toBeNull()
     const group = screen.getByRole('group', { name: '文件打开操作' })
     expect(group.querySelectorAll('button')).toHaveLength(2)
@@ -163,8 +162,8 @@ describe('文件工作面组合', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('fileViews.openContext', expect.objectContaining({ scopeId: scope, pick: 'file' })))
     await waitFor(() => expect(Object.values(useFilePreviewStore.getState().byTab).some(file => file.leaseId === 'tree-lease' && !file.loading)).toBe(true))
     expect(useWorkspaceStore.getState().scopes[scope].tabs.map(tab => tab.id)).toEqual([files])
-    expect(screen.queryByRole('treeitem')).toBeNull()
-    expect(request.mock.calls.some(([method]) => method === 'fileViews.listDirectory')).toBe(false)
+    expect(screen.getByRole('treeitem', { name: '项目' })).toBeInTheDocument()
+    expect(request.mock.calls.some(([method]) => method === 'fileViews.listDirectory')).toBe(true)
   })
 
   it('一棵树与单工具行复用文件内容，折叠、跨scope和草稿迁移均不释放lease', async () => {

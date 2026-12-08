@@ -10,6 +10,7 @@ import { fileViewHandlers } from '../../../../src/host/runtime/file-views/handle
 import { FileScanEngine } from '../../../../src/host/runtime/file-views/scan-engine'
 import type { DirectoryScanner } from '../../../../src/host/runtime/file-views/scanner'
 import type { FileContext } from '../../../../src/shared/files'
+import type { FileViewPreviewPolicy } from '../../../../src/shared/file-views'
 
 const fixtures: Array<{ root: string; service: FileViewsService; outputs: OutputsService }> = []
 afterEach(async () => { vi.restoreAllMocks(); for (const f of fixtures.splice(0)) { f.service.dispose(); await f.outputs.drain(); f.outputs.dispose(); await rm(f.root, { recursive: true, force: true }) } })
@@ -27,6 +28,68 @@ async function fixture(scanner?: DirectoryScanner) {
   return { root, files, outputs, service, source, context }
 }
 describe('多标签文件资源', () => {
+  it('受管草稿在私有数据根内可预览，改选项目保留原目录入口但不混入树搜索', async () => {
+    const f = await fixture()
+    const draft = join(f.root, 'workspace', 'draft-a'), project = join(f.root, 'project')
+    await mkdir(draft, { recursive: true }); await mkdir(project)
+    await writeFile(join(draft, 'wanted-draft.txt'), '草稿文件')
+    await writeFile(join(project, 'wanted-project.txt'), '项目文件')
+    const actual = await realpath(draft)
+    const files = new FileService(() => { throw new Error('此场景不创建会话') }, undefined, [join(f.root, 'workspace')])
+    const engine = new FileScanEngine()
+    const service = new FileViewsService(files, f.outputs, { run: (request, signal) => engine.run(request, signal), dispose: () => {} }, undefined, undefined,
+      (scopeId, path) => scopeId === 'draft:a' && path === draft ? actual : undefined,
+      scopeId => scopeId === 'draft:a' ? { path: draft, realPath: actual } : undefined)
+    try {
+      const context = await service.registerContext(1, 'draft:a', [{ id: 'p', path: project, name: '项目', kind: 'directory' }])
+      expect(context.roots).toHaveLength(2)
+      expect(context.roots[1]).toMatchObject({ path: draft, navigation: false })
+      const results = await service.search({ windowId: 1, contextId: context.contextId, query: 'wanted', operationId: 'search' })
+      expect(results.entries.map(entry => entry.name)).toEqual(['wanted-project.txt'])
+      const lease = await service.acquire(1, { kind: 'context', contextId: context.contextId, path: join(draft, 'wanted-draft.txt') }, 'draft-read')
+      expect(await service.readText(1, { leaseId: lease.leaseId, version: lease.descriptor.version, operationId: 'text' })).toMatchObject({ text: '草稿文件' })
+      await expect(service.registerContext(1, 'draft:b', [{ id: 'fake', path: draft, name: '伪造', kind: 'directory' }])).rejects.toThrow('私有目录或敏感')
+    } finally { service.dispose() }
+  })
+
+  it('HTML受管例外绑定父lease的活owner，隐藏祖先可用但根内敏感文件和伪造wire例外不可用', async () => {
+    const f = await fixture(), home = join(f.root, '.cogent')
+    const draft = join(home, 'workspace', 'draft-a'), other = join(home, 'workspace', 'draft-b'), profile = join(draft, 'profile-private')
+    await mkdir(join(draft, 'assets'), { recursive: true }); await mkdir(other); await mkdir(profile); await mkdir(join(draft, '.ssh'))
+    await writeFile(join(draft, 'index.html'), '<script src="assets/app.js"></script>')
+    await writeFile(join(draft, 'assets/app.js'), 'public-script'); await writeFile(join(draft, '.env'), 'secret')
+    await writeFile(join(draft, '.ssh/public.txt'), 'private-ssh'); await writeFile(join(profile, 'public.txt'), 'private-profile')
+    await writeFile(join(other, 'public.txt'), 'private-draft'); await symlink(other, join(draft, 'other-draft'), process.platform === 'win32' ? 'junction' : 'dir')
+    const actual = await realpath(draft)
+    let owned = true
+    const files = new FileService(() => { throw new Error('此场景不创建会话') }, undefined, [home, profile])
+    const engine = new FileScanEngine()
+    const service = new FileViewsService(files, f.outputs, { run: (request, signal) => engine.run(request, signal), dispose: () => {} }, undefined, undefined,
+      (scopeId, path) => owned && scopeId === 'draft:a' && path === draft ? actual : undefined)
+    try {
+      const context = await service.registerContext(1, 'draft:a', [{ id: 'root', path: draft, name: '草稿', kind: 'directory' }])
+      const parent = await service.acquire(1, { kind: 'context', contextId: context.contextId, path: join(draft, 'index.html') }, 'html')
+      const proof = await service.previewResource(1, parent.leaseId, '')
+      expect(proof.managedRoot).toEqual({ path: draft, realPath: actual })
+      const policy: FileViewPreviewPolicy = { root: { path: draft, realPath: actual }, blockedRoots: [profile], managedRoot: proof.managedRoot }
+      const asset = await service.previewResource(1, parent.leaseId, 'assets/app.js', policy)
+      expect(await service.readText(1, { leaseId: asset.leaseId, version: asset.descriptor.version, operationId: 'script' })).toMatchObject({ text: 'public-script' })
+      for (const path of ['.env', '.ssh/public.txt', 'profile-private/public.txt', 'other-draft/public.txt', '../draft-b/public.txt']) {
+        await expect(service.previewResource(1, parent.leaseId, path, policy)).rejects.toThrow()
+      }
+      await expect(service.previewResource(1, parent.leaseId, 'profile-private/public.txt', { ...policy, blockedRoots: [] })).rejects.toThrow('私有目录或敏感')
+      // main-only wire入口也不信任managedRoot本身：改成另一个草稿或整个数据根均不能自授信。
+      const handler = new Map(fileViewHandlers(service)).get('fileViews.previewResource')!
+      for (const root of [other, home]) {
+        await expect(handler({ windowId: 1, leaseId: parent.leaseId, relativePath: '',
+          policy: { ...policy, managedRoot: { path: root, realPath: await realpath(root) } } })).rejects.toThrow('身份不匹配')
+      }
+      await expect(service.previewResource(1, parent.leaseId, '', { ...policy, root: { path: home, realPath: await realpath(home) } })).rejects.toThrow('身份不匹配')
+      owned = false
+      await expect(service.previewResource(1, parent.leaseId, 'assets/app.js', policy)).rejects.toThrow('身份')
+    } finally { service.dispose() }
+  })
+
   it('项目搜索排除文件与外部目录grant，授权仍可独立读取预览', async () => {
     const f = await fixture()
     const project = join(f.root, 'project'), external = join(f.root, 'external')
@@ -185,6 +248,19 @@ describe('多标签文件资源', () => {
     expect(before.ownerId).not.toBe(after.ownerId)
     f.service.release(1, before.leaseId)
     expect(await f.service.readText(1, { leaseId: after.leaseId, version: after.descriptor.version, operationId: 'read' })).toMatchObject({ text: '原件 A' })
+  })
+  it('草稿接管把已打开上下文归入会话，外部删除释放租约并拒绝迟到草稿登记', async () => {
+    const f = await fixture()
+    const root = { id: 'r', path: f.root, name: '根', kind: 'directory' as const }
+    const draft = await f.service.registerContext(1, 'draft:one', [root])
+    const lease = await f.service.acquire(1, { kind: 'context', contextId: draft.contextId, path: join(f.root, 'a.txt') }, 'before-claim')
+    f.service.bindDraft('one', 'session')
+    const pending = f.service.registerContext(1, 'draft:two', [root])
+    f.service.bindDraft('two', 'session')
+    f.service.releaseSession('session')
+    await expect(pending).rejects.toThrow('已删除')
+    await expect(f.service.actionTarget(1, lease.leaseId)).rejects.toThrow('失效')
+    await expect(f.service.registerContext(1, 'draft:one', [root])).rejects.toThrow('已删除')
   })
   it('窗口并发关闭多个context，等待全部清理ACK后才销毁共享worker', async () => {
     const finish: Array<() => void> = []; const dispose = vi.fn()

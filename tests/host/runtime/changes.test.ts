@@ -9,6 +9,8 @@ import { InProcessDiffCalculator } from '../../../src/host/runtime/changes/diff-
 import { changeHandlers } from '../../../src/host/runtime/changes/handlers'
 import { WorkspaceChangesService } from '../../../src/host/runtime/changes/service'
 import { CHANGE_LIMITS, canonicalPath } from '../../../src/host/runtime/changes/types'
+import { DraftWorkspaceService } from '../../../src/host/runtime/workspace/draft-workspace'
+import { JsonStorageDriver } from '../../../src/host/storage'
 import type { TurnChangesSummary } from '../../../src/shared/changes'
 
 const dirs: string[] = []
@@ -51,6 +53,39 @@ describe('changes/diff-core', () => {
 })
 
 describe('WorkspaceChangesService', () => {
+  it('仅 owner 签入的受管根可扫描 Host 数据根内；其他草稿、私有元数据与目录链接仍不遍历', async () => {
+    const { hostRoot } = await setup()
+    const drafts = new DraftWorkspaceService(new JsonStorageDriver(hostRoot), hostRoot)
+    const owned = drafts.prepare('owned'), other = drafts.prepare('other')
+    const privateDir = join(hostRoot, 'sessions')
+    await mkdir(privateDir)
+    await writeFile(join(owned.cwd, 'notes.txt'), 'before\n')
+    await writeFile(join(other.cwd, 'other.txt'), 'other before\n')
+    await writeFile(join(privateDir, 'private.txt'), 'private before\n')
+    await symlink(privateDir, join(owned.cwd, 'private-link'), process.platform === 'win32' ? 'junction' : 'dir')
+    const events: TurnChangesSummary[] = []
+    const service = new WorkspaceChangesService(hostRoot, summary => events.push(summary), new InProcessDiffCalculator(),
+      (sessionId, path) => sessionId === 'owner' && path === owned.cwd ? drafts.assertManagedPath(path) : undefined)
+    services.push(service)
+    const owner = {}
+    service.begin('owner', 'shell', owner, [hostRoot, owned.cwd, other.cwd, privateDir])
+    await service.beforeTool('owner', 'shell', owner, 'bash', { command: 'write files' }, owned.cwd)
+    await writeFile(join(owned.cwd, 'notes.txt'), 'after\n')
+    await writeFile(join(owned.cwd, 'created.txt'), 'created by shell\n')
+    await writeFile(join(other.cwd, 'other.txt'), 'other after\n')
+    await writeFile(join(privateDir, 'private.txt'), 'private after\n')
+    await service.finalize('owner', 'shell', owner, 'completed')
+    expect(events.at(-1)?.items.map(item => item.absolutePath).sort()).toEqual([join(owned.cwd, 'created.txt'), join(owned.cwd, 'notes.txt')].sort())
+
+    // 任意传入 Host/workspace 路径不能自证受管身份，即使目录名恰好符合 draft-* 也不放宽。
+    const outsider = {}
+    service.begin('outsider', 'unowned', outsider, [owned.cwd, other.cwd, privateDir])
+    await service.beforeTool('outsider', 'unowned', outsider, 'bash', { command: 'write files' }, owned.cwd)
+    await writeFile(join(owned.cwd, 'created.txt'), 'later\n')
+    await service.finalize('outsider', 'unowned', outsider, 'completed')
+    expect((await service.get('outsider'))[0].items).toEqual([])
+  })
+
   it('活跃捕获已发布但未登记基线的 blob 不被 changes.get 当孤儿删除', async () => {
     const { ws, service } = await setup(), owner = {}
     await writeFile(join(ws, 'race.txt'), 'before\n')

@@ -29,6 +29,8 @@ export interface NormalizedRoot {
   path: string
   realPath: string
   name: string
+  /** 仅由服务层根据 Host 持久会话 owner 签入；原始 roots 或路径形状不授予私有域例外。 */
+  managed?: true
 }
 
 /** 去重并规范化工作区根；只保留当前存在的目录根，缺失根记入警告。 */
@@ -83,6 +85,13 @@ export async function scanWorkspaceRoots(
   const warnings: string[] = []
   let coverage: Exclude<ChangeCoverage, 'tools-only'> = 'complete'
   const hostCanon = canonicalPath(resolve(hostRoot))
+  const hostRealCanon = canonicalPath(await realpath(hostRoot))
+  const privateEntry = (root: NormalizedRoot, path: string, canon: string): boolean => {
+    const realCanon = canonicalPath(resolve(root.realPath, relative(root.path, path)))
+    if (!isInside(hostCanon, canon) && !isInside(hostRealCanon, realCanon)) return false
+    // 例外仅覆盖本次签入的根；跨根路径、其他草稿与 Host 元数据仍不在此扫描范围。
+    return root.managed !== true || !isInside(canonicalPath(root.path), canon) || !isInside(canonicalPath(root.realPath), realCanon)
+  }
   const seenFiles = new Set<string>()
   const incompleteDirs = new Set<string>()
   const activeDirs = new Map<string, { pending: number; truncated: boolean }>()
@@ -157,7 +166,7 @@ export async function scanWorkspaceRoots(
         break
       }
       const current = queue.shift()!
-      if (isInside(hostCanon, current.dirCanon)) continue
+      if (privateEntry(current.root, current.dir, current.dirCanon)) continue
 
       let dirents: Dirent[]
       try {
@@ -187,7 +196,7 @@ export async function scanWorkspaceRoots(
       for (const dirent of dirents) {
         const childPath = join(current.dir, dirent.name)
         const childCanon = canonicalPath(childPath)
-        if (isInside(hostCanon, childCanon)) continue
+        if (privateEntry(current.root, childPath, childCanon)) continue
 
         if (dirent.isDirectory()) {
           if (EXCLUDED_DIRS.has(dirent.name)) continue

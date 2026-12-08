@@ -22,6 +22,24 @@ afterEach(async () => {
 })
 
 describe('文件导航视图', () => {
+  it('改选项目后原草稿目录保留独立打开入口，不成为项目树根', async () => {
+    const scopeId = 'draft:retained-directory'; scopes.push(scopeId)
+    const retained = { id: 'old-draft', path: 'C:/data/workspace/draft-a', name: 'draft-a', kind: 'directory' as const, navigation: false as const }
+    const request = vi.fn((method: string) => Promise.resolve(method === 'fileViews.openContext'
+      ? { ...context, roots: [root, retained] }
+      : method === 'fileViews.listDirectory' ? page
+        : method === 'fileViews.acquire' ? { leaseId: 'draft-lease' } : { ok: true }))
+    window.cogent = { fileViewsRequest: request, onEngineEvent: () => () => undefined } as unknown as typeof window.cogent
+    render(<FileNavigator scopeId={scopeId} projectId="project" onOpen={vi.fn()} />)
+    await screen.findByRole('treeitem', { name: '项目' })
+    expect(screen.queryByRole('treeitem', { name: 'draft-a' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '打开原草稿目录' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith('fileViews.action', { leaseId: 'draft-lease', action: 'reveal' }))
+    expect(request).toHaveBeenCalledWith('fileViews.acquire', expect.objectContaining({ source: { kind: 'context', contextId: 'context', path: retained.path, relativeTo: undefined } }))
+    expect(request).toHaveBeenCalledWith('fileViews.release', { leaseId: 'draft-lease' })
+  })
+
   it('树保留ARIA语义，点击文件交回真实context与完整路径', async () => {
     const scopeId = 'render-file-tree'
     scopes.push(scopeId)

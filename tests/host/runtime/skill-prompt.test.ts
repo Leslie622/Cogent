@@ -4,7 +4,7 @@
  * 总预算降级纯 names-only、条目截断兜底、manualOnly 过滤、XML 转义。
  */
 import { describe, expect, it } from 'vitest'
-import { buildManualSkillPrompt, formatSkillsSection, type PromptSkillEntry } from '../../../src/host/runtime/skills/prompt'
+import { buildManualSkillPrompt, combineDescription, formatSkillsSection, MAX_DESCRIPTION_CHARS, type PromptSkillEntry } from '../../../src/host/runtime/skills/prompt'
 
 const skill = (name: string, description: string, extra: Partial<PromptSkillEntry> = {}): PromptSkillEntry => ({
   name,
@@ -38,6 +38,26 @@ describe('formatSkillsSection', () => {
     const section = formatSkillsSection([skill('big', long)])
     expect(section).toContain(`<description>${'x'.repeat(249)}…</description>`)
     expect(section).not.toContain('x'.repeat(250))
+  })
+
+  it('MAX_DESCRIPTION_CHARS 单一常量源与边界：恰好 250 不截断，251 截为 249 + 省略号', () => {
+    expect(MAX_DESCRIPTION_CHARS).toBe(250)
+    const exact = formatSkillsSection([skill('edge', 'y'.repeat(MAX_DESCRIPTION_CHARS))])
+    expect(exact).toContain(`<description>${'y'.repeat(250)}</description>`)
+    expect(exact).not.toContain('…')
+    const over = formatSkillsSection([skill('edge', 'y'.repeat(MAX_DESCRIPTION_CHARS + 1))])
+    expect(over).toContain(`<description>${'y'.repeat(249)}…</description>`)
+  })
+
+  it('combineDescription：whenToUse 合并、已包含不重复、空白 whenToUse 不拼（诊断与门禁共用同一口径）', () => {
+    expect(combineDescription(skill('a', '做事甲', { whenToUse: '  遇到甲任务时 ' }))).toBe('做事甲 (When to use: 遇到甲任务时)')
+    expect(combineDescription(skill('b', '做事乙（遇到乙任务时）', { whenToUse: '遇到乙任务时' }))).toBe('做事乙（遇到乙任务时）')
+    expect(combineDescription(skill('c', '做事丙', { whenToUse: '   ' }))).toBe('做事丙')
+    expect(combineDescription(skill('d', '做事丁'))).toBe('做事丁')
+    // 合并后的长度才是截断判定依据：description 与 whenToUse 各自不超限，合起来超限仍会被截
+    const merged = combineDescription(skill('e', 'x'.repeat(230), { whenToUse: 'y'.repeat(30) }))
+    expect(merged.length).toBeGreaterThan(MAX_DESCRIPTION_CHARS)
+    expect(formatSkillsSection([skill('e', 'x'.repeat(230), { whenToUse: 'y'.repeat(30) })])).toContain(`<description>${'x'.repeat(230)} (When to use: ${'y'.repeat(4)}…</description>`)
   })
 
   it('XML 特殊字符转义', () => {

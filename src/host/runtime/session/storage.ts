@@ -15,6 +15,7 @@ export interface StoredSession {
   deleted?: true
   autoTitle?: 'ready' | 'attempted'
   piCwd?: string
+  creationDraftId?: string
   version: 1 | 2
   transcript?: AgentMessage[]
   summary: SessionSummary
@@ -28,6 +29,7 @@ export interface ParsedStoredSession {
   summary: SessionSummary
   autoTitle?: 'ready' | 'attempted'
   piCwd?: string
+  creationDraftId?: string
   todos?: TodoItem[]
   plan?: PlanRecord
   legacyTranscript?: AgentMessage[]
@@ -43,6 +45,7 @@ export function asStoredSession(doc: unknown, id: string): ParsedStoredSession {
     version?: unknown
     autoTitle?: unknown
     piCwd?: unknown
+    creationDraftId?: unknown
     summary?: SessionSummary
     todos?: unknown
     plan?: unknown
@@ -52,11 +55,18 @@ export function asStoredSession(doc: unknown, id: string): ParsedStoredSession {
     throw new Error(`会话文档版本不合法（sessions/${id}.json），请手工处理后重启`)
   }
   if (d.piCwd !== undefined && typeof d.piCwd !== 'string') throw new Error(`会话内核 cwd 损坏（sessions/${id}.json）`)
+  if (d.creationDraftId !== undefined && (typeof d.creationDraftId !== 'string' || !/^[a-z0-9_-]{1,100}$/.test(d.creationDraftId))) {
+    throw new Error(`会话创建草稿身份损坏（sessions/${id}.json）`)
+  }
   if (d.autoTitle !== undefined && d.autoTitle !== 'ready' && d.autoTitle !== 'attempted') {
     throw new Error(`会话标题资格损坏（sessions/${id}.json）`)
   }
   if (typeof d.summary?.id !== 'string') {
     throw new Error(`会话文档形状不合法（sessions/${id}.json），请手工处理后重启`)
+  }
+  if ((d.summary.managedWorkspace !== undefined && typeof d.summary.managedWorkspace !== 'boolean') ||
+    (d.summary.managedWorkspace === true && (typeof d.summary.cwd !== 'string' || d.summary.cwd.length === 0))) {
+    throw new Error(`会话受管目录标记损坏（sessions/${id}.json）`)
   }
   if (d.version === 1 && !Array.isArray(d.transcript)) {
     throw new Error(`会话文档转录形状不合法（sessions/${id}.json），请手工处理后重启`)
@@ -78,6 +88,7 @@ export function asStoredSession(doc: unknown, id: string): ParsedStoredSession {
     summary,
     ...(d.autoTitle !== undefined && { autoTitle: d.autoTitle }),
     ...(d.piCwd !== undefined && { piCwd: d.piCwd }),
+    ...(d.creationDraftId !== undefined && { creationDraftId: d.creationDraftId }),
     ...(d.todos !== undefined && { todos: d.todos as TodoItem[] }),
     ...(d.plan !== undefined && { plan: d.plan as PlanRecord }),
     ...(d.version === 1 && { legacyTranscript: d.transcript as AgentMessage[] })

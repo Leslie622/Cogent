@@ -10,6 +10,11 @@ const repo = resolve(import.meta.dirname, '../..')
 const MAX_SKILL_BYTES = 100_000
 const MAX_DESCRIPTION_LENGTH = 1024
 
+// 技能清单单条描述上限与 when_to_use 合并规则取自运行时 formatter（src/host/runtime/skills/prompt.ts，运行时零依赖）：
+// 经 esbuild 打包后求值，门禁与 <available_skills> 的截断口径恒为同一份实现，不在脚本里另抄常量。
+const promptModule = await build({ entryPoints: [join(repo, 'src/host/runtime/skills/prompt.ts')], bundle: true, write: false, format: 'esm', platform: 'neutral' })
+const { combineDescription, MAX_DESCRIPTION_CHARS } = await import(`data:text/javascript;base64,${Buffer.from(promptModule.outputFiles[0].text).toString('base64')}`)
+
 const formats = [
   { name: 'pdf', skill: 'pdf', extension: 'pdf', title: 'PDF' },
   { name: 'documents', skill: 'docx', extension: 'docx', title: 'Word 文档' },
@@ -106,6 +111,22 @@ function validateMarkdownCodeBlocks(file, text) {
   }
 }
 
+/** 随包发布的内置技能：清单展示口径的描述（含 when_to_use 合并）必须完整落在截断线内，尾部的触发词与工具分流提示不得被静默切掉。 */
+function validateListingDescription(file, text) {
+  const fm = parseFrontmatterSimple(text)
+  if (!fm?.description) return
+  const when = fm.when_to_use ?? fm.whenToUse ?? ''
+  const combined = combineDescription({
+    name: fm.name ?? '',
+    description: fm.description,
+    disableModelInvocation: /^true$/i.test(fm['disable-model-invocation'] ?? ''),
+    ...(when.trim() !== '' && { whenToUse: when })
+  })
+  if (combined.length > MAX_DESCRIPTION_CHARS) {
+    throw new Error(`${file} 的 description（含 when_to_use）共 ${combined.length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}：清单展示会静默截断尾部，请精简描述`)
+  }
+}
+
 function validateSkillFile(file, text, isSkillRoot) {
   if (/\bzcode-(?:python|node|soffice)\b|\bzcode_libreoffice\b|\bZCODE_PREINSTALLED_TOOLS_AVAILABLE\b/.test(text)) {
     throw new Error(`${file} 存在未适配的上游运行时入口或环境变量（zcode-* / zcode_libreoffice）`)
@@ -135,6 +156,7 @@ function validateSkillFile(file, text, isSkillRoot) {
       if (fm.description.length > MAX_DESCRIPTION_LENGTH) {
         throw new Error(`${file} description 长度 ${fm.description.length} 超出上限 ${MAX_DESCRIPTION_LENGTH}`)
       }
+      validateListingDescription(file, text)
       if (/^proprietary\b/i.test(fm.license ?? '')) {
         throw new Error(`${file} frontmatter 仍残留 Proprietary 许可声明`)
       }
@@ -200,6 +222,14 @@ async function thirdPartyNotices(metafiles, skill) {
     sections.push(`${identity}\nDeclared license: ${JSON.stringify(pkg.license ?? 'See license text')}\n${(await Promise.all(files.map(name => readFile(join(directory, name), 'utf8')))).join('\n')}`)
   }
   return sections.join('\n\n') + '\n'
+}
+
+// 随包内置技能层（resources/skills，经 COGENT_BUNDLED_SKILLS_DIR 发现）走与四包办公技能同一条清单门禁
+for (const entry of await readdir(join(repo, 'resources', 'skills'), { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue
+  const file = join(repo, 'resources', 'skills', entry.name, 'SKILL.md')
+  if (!existsSync(file)) continue
+  validateSkillFile(file, await readFile(file, 'utf8'), true)
 }
 
 for (const format of formats) {

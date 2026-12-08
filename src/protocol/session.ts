@@ -24,6 +24,12 @@ export interface SessionSummary {
   updatedAt: number
   /** 工作区目录（第 6 步接线：无项目也可单绑）；缺省 = 无绑定 */
   cwd?: string
+  /**
+   * true = cwd 是 Host 受管的默认会话工作目录（无项目、无显式 cwd 的新会话由 Host 分配的
+   * `<数据根>/workspace/draft-<id>`，docs/模块/工作区与项目.md）；缺省 = 用户显式绑定的目录，
+   * 或 cwd 本身缺省的历史无根会话（两者都不由 Host 管理）。只增不破：旧盘数据与旧宿主按缺省处理。
+   */
+  managedWorkspace?: boolean
   /** 项目归属（继承项目 cwd，两者可并存）；缺省 = 不属于任何项目 */
   projectId?: string
   /** 置顶时间（毫秒）；缺省 = 未置顶。存时间不存布尔：置顶分区按此倒序 */
@@ -219,6 +225,36 @@ export interface AgentSubmitResult {
   turnId?: string
   /** 已受理；执行结果经事件流推送（run.* / message.* / tool.*） */
   accepted: true
+}
+
+/**
+ * 显式创建会话（session.create）。首次创建的工作目录优先级：显式 cwd / projectId（继承项目多根）
+ * ＞ 受管默认目录。draftId 是与目录独立的创建身份；同一 draftId 重复创建返回已接管的会话，
+ * 不重新解释后续请求的 cwd / projectId（幂等回执）。删除会话后该创建身份释放，调用方应轮换新草稿。
+ */
+export interface SessionCreateParams {
+  title?: string
+  cwd?: string
+  projectId?: string
+  /** 稳定创建身份（1–100 位小写字母/数字/下划线/连字符）；目录路径由 Host 推导，调用方不传路径 */
+  draftId?: string
+  permissionMode?: PermissionMode
+  planEnabled?: boolean
+}
+
+/** session.prepareDraft：准备 / 复核一份草稿的受管工作目录，不创建会话。 */
+export interface SessionPrepareDraftParams {
+  /** 工作目录身份仅使用小写字母、数字、下划线和连字符，避免大小写不敏感平台的目录重合。 */
+  draftId: string
+  /** true = 只复核不创建：目录尚未准备或已被移走都报错（不静默重建空目录冒充原目录） */
+  reuse?: boolean
+}
+
+export interface SessionPrepareDraftResult {
+  draftId: string
+  cwd: string
+  /** 本次调用是否新建了目录 */
+  created: boolean
 }
 
 export interface SessionMessagesParams {

@@ -6,10 +6,11 @@ import type { FileViewLease } from '../../../shared/file-views'
 import { createPreviewPolicy } from './preview-policy'
 export async function createFileViewPreviewSource(deps: IpcDeps, leaseId: string, selectedRoot?: string) {
   const windowId = deps.getWindow()!.webContents.id
-  const parent = await deps.host.request('fileViews.cloneLease', { windowId, leaseId })
+  // 同一入口既克隆父 lease，也由 Host 以活 owner 返回精确受管根；main 不按数据根路径猜授权。
+  const parent = await deps.host.request('fileViews.previewResource', { windowId, leaseId, relativePath: '' })
   let current: Awaited<ReturnType<typeof createPreviewPolicy>> | undefined
   try {
-    if (parent.descriptor.delivery === undefined) current = await createPreviewPolicy(parent.descriptor.path, selectedRoot)
+    if (parent.descriptor.delivery === undefined) current = await createPreviewPolicy(parent.descriptor.path, selectedRoot, parent.managedRoot)
     else if (selectedRoot !== undefined) throw new Error('交付版HTML只使用同版冻结资源，不能扩大资源目录')
   } catch (error) { await deps.host.request('fileViews.release', { windowId, leaseId: parent.leaseId }); throw error }
   let released = false

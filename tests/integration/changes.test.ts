@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { TurnChangesSummary, TurnFileDiff } from '../../src/shared/changes'
+import type { SessionSummary } from '../../src/protocol'
 import { closeLoopback, chunk, initEngine, makeTempDir, removeDir, sse, startEngine, type EngineHandle } from './_support/harness'
 
 type Action = { tool: string; args: object; id?: string } | { text: string }
@@ -119,5 +120,25 @@ describe('本轮改动列表集成回归', () => {
       beforeText: 'line1\nline2\n',
       afterText: 'line1\nline2-final\nline3\n'
     })
+  })
+
+  it('无项目新会话的真实 Bash 改动进入列表；Host 私有文件和其他草稿改动不混入', async () => {
+    const created = (await engine.send<SessionSummary>('session.create', { permissionMode: 'auto' })).result!
+    const other = (await engine.send<SessionSummary>('session.create', { permissionMode: 'auto' })).result!
+    expect(created.managedWorkspace).toBe(true)
+    writeFileSync(join(created.cwd!, 'notes.txt'), 'before\n')
+    actions.push({ tool: 'bash', args: { command: "printf 'after\\n' > notes.txt; printf 'new\\n' > shell-created.txt" } }, { text: '已通过 Bash 更新' })
+    await engine.send('agent.submit', { sessionId: created.id, text: '用 Bash 改当前目录文件', model: 'mock' })
+    await engine.waitEvent('run.completed', p => p.sessionId === created.id, 20_000)
+    const summary = (await engine.send<TurnChangesSummary[]>('changes.get', { sessionId: created.id })).result![0]
+    expect(summary).toMatchObject({ state: 'ready', coverage: 'complete' })
+    expect(summary.items.map(item => ({ path: item.path, kind: item.kind })).sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: 'notes.txt', kind: 'modified' }, { path: 'shell-created.txt', kind: 'added' }
+    ])
+    expect(summary.items.every(item => item.absolutePath.startsWith(created.cwd!))).toBe(true)
+    expect(summary.items.some(item => item.absolutePath.startsWith(other.cwd!))).toBe(false)
+    const added = summary.items.find(item => item.path === 'shell-created.txt')!
+    expect((await engine.send<TurnFileDiff>('changes.diff', { sessionId: created.id, turnId: summary.turnId, revision: summary.revision, changeId: added.changeId })).result)
+      .toMatchObject({ status: 'text', afterText: 'new\n' })
   })
 })

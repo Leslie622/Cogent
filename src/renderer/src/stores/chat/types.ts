@@ -226,6 +226,8 @@ export interface ChatState {
   hydrateSession: (sessionId: string, attempt?: number) => Promise<void>
   /** 建会话并设为活动，返回新会话 id（submit 按需物化后直取，不回读状态判空） */
   createSession: (params?: {
+    /** 新聊天的稳定创建身份，重试沿用 Host 的持久回执。 */
+    draftId?: string
     cwd?: string
     projectId?: string
     permissionMode?: PermissionMode

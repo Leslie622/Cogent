@@ -22,7 +22,7 @@ import type { ChatMessage, PermissionMode, SubmittedSkillRef } from '@/env.d'
 import { useHomeStore } from '@/stores/home'
 import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
-import { useAttachmentStore } from '@/stores/attachments'
+import { bindChatDraft, useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
@@ -278,9 +278,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       planEnabled: params?.planEnabled ?? (home.kind === 'new' ? home.planEnabled : undefined)
     })
     set((state) => ({
-      sessions: [{ ...summary }, ...state.sessions],
+      sessions: [{ ...summary }, ...state.sessions.filter(session => session.id !== summary.id)],
       ...(useHomeStore.getState().session === home && { activeSessionId: summary.id }),
-      bySession: { ...state.bySession, [summary.id]: { ...emptyBucket(), historyLoaded: true } }
+      // 幂等 create 也可能返回已经收到运行事件/历史的会话，不能清掉原桶。
+      bySession: { ...state.bySession, [summary.id]: state.bySession[summary.id] ?? emptyBucket() }
     }))
     return summary.id
   },
@@ -387,9 +388,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let sessionId = home.kind === 'new' ? null : home.chatId
     if (sessionId === null) {
       try {
-        sessionId = await get().createSession(home.kind === 'new' && home.projectId !== undefined ? { projectId: home.projectId } : undefined)
+        sessionId = await get().createSession(home.kind === 'new' ? {
+          draftId: home.draftId ?? 'default',
+          ...(home.projectId !== undefined && { projectId: home.projectId })
+        } : undefined)
+        // create 的持久回执可能来自重连前：先只读水合，不能把已有会话当空会话重发首条。
+        await get().hydrateSession(sessionId)
+        const created = get().sessions.find(session => session.id === sessionId)
+        const bucket = get().bySession[sessionId]
+        if (created === undefined || bucket === undefined) return false // 水合期间已删除，不复活旧草稿。
+        if (bucket.messages.some(message => message.type === undefined && message.role === 'user') ||
+          (home.kind === 'new' && created.projectId !== home.projectId)) {
+          bindChatDraft(sessionId, draftId ?? `new-${home.kind === 'new' ? home.draftId ?? 'default' : 'default'}`)
+          if (home.kind === 'new') useHomeStore.getState().finishNewChat(home.draftId ?? 'default', sessionId)
+          const visible = useHomeStore.getState().session
+          if (visible.kind === 'chat' && visible.chatId === sessionId) set({ activeSessionId: sessionId })
+          // 已接纳的旧输入与当前编辑内容未必相同，保留草稿供用户在原聊天中核对。
+          return false
+        }
       } catch (error) {
-        // 会话尚未创建，错误由输入所在的视图交给全局 toast。
+        // 创建或首发对账失败，错误由输入所在的视图交给全局 toast。
         if (useHomeStore.getState().session === home) set({ creationError: { message: unwrapIpcError(error) } })
         throw error
       }
@@ -424,6 +442,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       }))
     )
+    // 同一 inputId 的 run.started 是接纳事实；即使随后断链/终态清理，也不能回滚成未提交。
+    const owner = get().bySession[sessionId]!.owner
+    const receipt = { accepted: false }
+    const stopObserving = useChatStore.subscribe(state => {
+      const bucket = state.bySession[sessionId]
+      if (bucket?.owner === owner && bucket.runtime.turnId === userMessage.id) receipt.accepted = true
+    })
     // provider 随 model 下发：同名模型被多家目录收录（azure 也收录 deepseek-v4-pro），
     // 只传 id 引擎全局查找有歧义（详见 protocol AgentSubmitParams.provider 注释）
     try {
@@ -442,40 +467,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ...(mcpResources.length > 0 && { mcpResources }),
         ...(mcpPrompts.length > 0 && { mcpPrompts })
       })
-      if (directories.length > 0) set(state => {
-        const bucket = state.bySession[sessionId]
-        if (bucket === undefined || !bucket.messages.some(message => message.id === userMessage.id)) return state
-        return patchBucket(state, sessionId, current => ({ ...current,
-          messages: current.messages.map(message => message.id === userMessage.id ? { ...message,
-            directories: directories.map(ref => ({ ...ref, owner: { kind: 'session' as const, sessionId, turnId: userMessage.id } })) } : message)
-        }))
-      })
-      return sessionId
     } catch (error) {
-      // IPC回包晚于终态/新run/删桶时，旧请求没有队列、消息或输入区的回写权。
-      if (get().bySession[sessionId]?.runtime.runRequestId !== runRequestId) return false
-      messageDeltas.discard(sessionId)
-      // renderer→引擎边界（合法设防位）：引擎进程退出/未就绪时 main 拒绝在途请求，
-      // 事件流的终态（run.failed）不会来 —— 必须自己收尾运行态，否则输入框永久
-      // 锁死。乐观上屏的用户消息一并撤回（没提交成功，留着会在重发时出现双条），
-      // 错误落该会话的错误条；rethrow 让调用方（send）回填输入框文本
-      useChatStore.setState((state) =>
-        patchBucket(state, sessionId, (bucket) => ({
-          ...bucket,
-          messages: bucket.messages.filter((message) => message.id !== userMessage.id),
-          runtime: {
-            ...bucket.runtime,
-            running: false,
-            stopping: false,
-            stopRequestId: null,
-            runRequestId: null,
-            lastRunOutcome: 'failed',
-            lastError: unwrapIpcError(error)
-          }
-        }))
-      )
-      throw error
+      if (!receipt.accepted || get().bySession[sessionId]?.owner !== owner) {
+        // IPC回包晚于终态/新run/删桶时，旧请求没有队列、消息或输入区的回写权。
+        if (get().bySession[sessionId]?.runtime.runRequestId !== runRequestId) return false
+        messageDeltas.discard(sessionId)
+        // 未观察到接纳且请求被拒时，自行收尾预约并撤回乐观消息，保留输入供重试。
+        useChatStore.setState((state) =>
+          patchBucket(state, sessionId, (bucket) => ({
+            ...bucket,
+            messages: bucket.messages.filter((message) => message.id !== userMessage.id),
+            runtime: {
+              ...bucket.runtime,
+              running: false,
+              stopping: false,
+              stopRequestId: null,
+              runRequestId: null,
+              lastRunOutcome: 'failed',
+              lastError: unwrapIpcError(error)
+            }
+          }))
+        )
+        throw error
+      }
+    } finally {
+      stopObserving()
     }
+    if (get().bySession[sessionId]?.owner !== owner) return false
+    if (directories.length > 0) set(state => {
+      const bucket = state.bySession[sessionId]
+      if (bucket === undefined || !bucket.messages.some(message => message.id === userMessage.id)) return state
+      return patchBucket(state, sessionId, current => ({ ...current,
+        messages: current.messages.map(message => message.id === userMessage.id ? { ...message,
+          directories: directories.map(ref => ({ ...ref, owner: { kind: 'session' as const, sessionId, turnId: userMessage.id } })) } : message)
+      }))
+    })
+    return sessionId
     } finally { submissionLocks.delete(key) }
   },
 

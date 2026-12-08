@@ -119,6 +119,11 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
     if (root === undefined) {
       const output = ctx.owner.resolveSessionOutput(ctx.sessionId, real)
       if (output !== undefined) return output
+      // 两种原因分开说清，模型不必再拿相对路径首试：历史无根会话（roots 为空，cwd 回落主目录）什么磁盘路径都过不了根校验；
+      // 有根会话则是路径越界。新会话即使没选项目也有受管默认目录作根（docs/模块/工作区与项目.md），不会落到前一种。
+      if (ctx.roots().length === 0) {
+        throw new Error('当前会话未绑定工作区目录（历史无工作区会话），办公工具无法直接访问磁盘路径；请新建会话、绑定项目目录，或在协同面板打开文件后用 grantHandle')
+      }
       throw new Error('输入不在会话工作区根内，也不是当前会话的办公产物（其他工作区外文件请在协同面板打开后用 grantHandle）')
     }
     return { path: real }

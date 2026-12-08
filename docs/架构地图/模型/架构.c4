@@ -154,7 +154,7 @@ model {
     services = system 'Host 服务层' {
       technology '配置真源 · 会话 · 项目 · 凭据'
       description '业务服务负责会话与任务生命周期、项目、凭据桥、观测和能力配置真源。'
-      sessions = component '会话与任务' { technology '受理 · 取消 · 恢复' }
+      sessions = component '会话与任务' { technology '草稿目录 · 受理 · 取消 · 恢复' }
       projects = component '项目管理' { technology '工作区 · 会话归属' }
       credentials = component '凭据桥' { technology '宿主密钥注入' }
       observability = component '执行观测' { technology '事件 · 运行记录' }
@@ -227,8 +227,8 @@ model {
       description 'Host 独占管理的默认权限、自定义模型方言、审批规则与能力配置。'
     }
     sessions = component '会话摘要与项目' {
-      technology 'sessions/ · projects/ · file-roots/'
-      description 'JsonStorageDriver 保存业务摘要、项目与预览根真实位置旁表；单文档 .tmp 原子落盘。'
+      technology 'sessions/ · projects/ · file-roots/ · drafts/ · workspace/'
+      description 'JsonStorageDriver 保存业务摘要、项目、预览根与草稿准备记录；workspace/ 保存默认目录实际文件，删聊天不删文件。'
     }
     outputs = component '交付产物库' {
       technology 'outputs/v1/'

@@ -74,6 +74,8 @@ import type {
   InspectEntrySummary, McpPromptRef, McpResourceRef, ModelSummary,
   PermissionMode,
   ProviderOverrideDef,
+  SessionCreateParams,
+  SessionPrepareDraftParams, SessionPrepareDraftResult,
   SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
 } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
@@ -116,6 +118,8 @@ import { SkillStore } from '../skills/store'
 import { buildContextView, CONTEXT_TEXT_STEP, toWirePiece } from '../context/view'
 import { loadContextSnapshot } from '../context/snapshot'
 import { UsageService } from '../usage/service'
+import { DraftWorkspaceService } from '../workspace/draft-workspace'
+import { sameFilePath } from '../files/authority'
 import { buildSystemPrompt } from './prompt'
 import { toolDeclarations } from '../tool-meta'
 import { asStoredSession, SESSION_COLLECTION } from './storage'
@@ -160,6 +164,8 @@ export class SessionManager implements CogentKernel {
   private get deletionTasks() { return this.repository.deletionTasks }
 
   private readonly artifacts: SessionArtifactRetention
+  /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根；docs/模块/工作区与项目.md） */
+  private readonly drafts: DraftWorkspaceService
   private get streaming() { return this.runs.streaming }
 
   private get compacting() { return this.runs.compacting }
@@ -211,6 +217,7 @@ export class SessionManager implements CogentKernel {
     this.modelRuntime = modelRuntime
     this.hostRoot = hostRoot
     this.artifacts = new SessionArtifactRetention(hostRoot, () => this.streaming.size > 0 || this.shuttingDown)
+    this.drafts = new DraftWorkspaceService(storage, hostRoot)
     this.searchService = new SessionSearchService(hostRoot)
     this.usage = new UsageService(hostRoot)
     this.titleSettings = new SessionTitleConfig(hostRoot)
@@ -218,7 +225,9 @@ export class SessionManager implements CogentKernel {
     this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
     this.fileRoots = new FileRootRegistry(storage)
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
-    this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary))
+    this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary), undefined,
+      (sessionId, path) => this.sessions.get(sessionId)?.summary.managedWorkspace === true
+        ? this.resolveManagedWorkspaceRoot(sessionId, path) : undefined)
     // 子会话座（docs/模块/子会话座.md）：装配器（子会话座里唯一碰 pi 的适配器）与服务。服务经端口回借
     // 本管理器的能力，端口全部以 sessionId 为键——服务不依赖 session/ 的类型。目录与模型目录都是取值时再读：
     // 它们在本构造器里更晚才建好，或由 host-main 稍后赋值
@@ -446,7 +455,9 @@ export class SessionManager implements CogentKernel {
         get attachments() { return owner().attachments },
         get outputs() { return owner().outputs },
         get changes() { return owner().changes },
-        get storage() { return owner().storage }
+        get storage() { return owner().storage },
+        get drafts() { return owner().drafts },
+        rememberFileRoots: (roots) => owner().fileRoots.remember(roots)
       })
     }
     // 启动恢复：只拉摘要（惰性装配，见 Session.pi / Session.inspector 注释）。
@@ -468,6 +479,7 @@ export class SessionManager implements CogentKernel {
           summary: doc.summary,
           autoTitle: doc.autoTitle,
           piCwd: doc.piCwd,
+          creationDraftId: doc.creationDraftId,
           todos: doc.todos ?? [],
           ...(doc.plan !== undefined && { plan: doc.plan }),
           ...(doc.legacyTranscript !== undefined && { legacyTranscript: doc.legacyTranscript })
@@ -509,6 +521,7 @@ export class SessionManager implements CogentKernel {
    * 顺序去重（同目录只声明一次）。
    */
   private workspaceRoots(session: Session): string[] {
+    if (session.summary.managedWorkspace === true && session.summary.cwd !== undefined) this.drafts.assertManagedPath(session.summary.cwd)
     if (session.workspace !== undefined) return session.workspace.roots
     const roots: string[] = []
     if (session.summary.cwd !== undefined) roots.push(session.summary.cwd)
@@ -521,8 +534,8 @@ export class SessionManager implements CogentKernel {
   }
 
   private captureWorkspace(session: Session): WorkspaceSnapshot {
+    const roots = this.workspaceRoots(session)
     if (session.workspace === undefined) {
-      const roots = this.workspaceRoots(session)
       session.workspace = { cwd: roots[0] ?? homedir(), roots: [...roots] }
     }
     return session.workspace
@@ -590,6 +603,7 @@ export class SessionManager implements CogentKernel {
    * undefined（只切当前会话，不落项目默认）。
    */
   private projectIdOf(session: Session): string | undefined {
+    if (session.summary.managedWorkspace === true) return undefined
     return this.projectByIdOrCwd(session.summary.cwd, session.summary.projectId)?.id
   }
 
@@ -638,15 +652,33 @@ export class SessionManager implements CogentKernel {
 
   // ———— 会话 CRUD ————
 
-  create(
-    params: {
-      title?: string
-      cwd?: string
-      projectId?: string
-      permissionMode?: PermissionMode
-      planEnabled?: boolean
-    } = {}
-  ): SessionSummary { return this.repository.create(params) }
+  create(params: SessionCreateParams = {}): SessionSummary { return this.repository.create(params) }
+
+  /**
+   * 准备 / 复核草稿的受管工作目录（session.prepareDraft；打开草稿文件导航时由主进程调用，不创建会话）。
+   * 同一 draftId 幂等；reuse=true 只核对不创建，目录缺失或被移走明确报错。
+   */
+  prepareDraft(params: SessionPrepareDraftParams): SessionPrepareDraftResult { return this.drafts.prepare(params.draftId, { reuse: params.reuse }) }
+
+  /** 文件来源仅豁免当前 owner 的受管目录；路径由 Host 身份推出，每次访问重查链接与真实位置。 */
+  resolveManagedWorkspaceRoot(scopeId: string, path: string): string | undefined {
+    if (scopeId.startsWith('draft:')) {
+      if (!sameFilePath(this.drafts.pathFor(scopeId.slice(6)), path)) return undefined
+    } else {
+      const session = this.sessions.get(scopeId)
+      if (session === undefined) return undefined
+      const current = session.summary.managedWorkspace === true && session.summary.cwd !== undefined && sameFilePath(session.summary.cwd, path)
+      const original = session.creationDraftId !== undefined && sameFilePath(this.drafts.pathFor(session.creationDraftId), path)
+      if (!current && !original) return undefined
+    }
+    return this.drafts.assertManagedPath(path)
+  }
+
+  /** 草稿改选项目后仍可打开原默认目录；只查询，不物化未准备过的目录。 */
+  preparedDraftWorkspaceRoot(scopeId: string): { path: string; realPath: string } | undefined {
+    const draftId = scopeId.startsWith('draft:') ? scopeId.slice(6) : this.sessions.get(scopeId)?.creationDraftId
+    return draftId === undefined ? undefined : this.drafts.preparedPath(draftId)
+  }
 
   /**
    * 会话列表（session.list 响应）。默认滤掉已归档（archivedAt 有值）—— 归档是
@@ -975,7 +1007,16 @@ export class SessionManager implements CogentKernel {
         if (message.toolFileRefs !== undefined) referenceMaps.add(message.toolFileRefs)
       }
       for (const map of referenceMaps) for (const refs of Object.values(map)) references.push(...refs.filter(ref => turnId === undefined || ref.turnId === turnId))
-      const roots = [...origin.roots.map(path => this.fileRoots.root(path)), ...this.directoryGrants.fileRoots(directories)]
+      const roots = [...origin.roots.map(path => {
+        const managed = session.summary.managedWorkspace === true && session.summary.cwd !== undefined && sameFilePath(session.summary.cwd, path)
+        return !managed ? this.fileRoots.root(path) : { path, kind: 'directory' as const, managed: true as const,
+          target: () => {
+            const current = this.resolveManagedWorkspaceRoot(sessionId, path)
+            if (current === undefined) throw new Error('受管工作目录身份已失效')
+            return current
+          }
+        }
+      }), ...this.directoryGrants.fileRoots(directories)]
       const turns = new Set(history.flatMap(message => message.fileContext === undefined ? [] : [message.fileContext.turnId]))
       const reference = async (path: string): Promise<boolean> => {
         const allowed = await this.outputs.hasSourceReference(sessionId, path, turns, turnId)

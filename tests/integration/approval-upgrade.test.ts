@@ -7,7 +7,7 @@
  *  S1 拒绝附言：respond(false, message) → 工具 error 含「用户指示」+ 附言回灌二轮
  *  S2 始终允许：respond(true, always) → 落盘 + approvals.json 落规则 → 同根二次写零审批
  *  S3 规则复原：杀引擎重启（同 COGENT_HOME）→ 规则仍在，同根写零审批
- *  S4 无根拒绝：无绑定根会话 always → InvalidParams；普通拒绝可收尾
+ *  S4 旧无根拒绝：落盘恢复的历史无绑定根会话 always → InvalidParams；普通拒绝可收尾
  *  S5 plan block：permissionMode=plan 物化 → 写工具被拦（零 approval）
  *  S6 通告时效：auto 物化 → 请求 system 含「已授予完全访问」；切 ask 后无残留；
  *              切 plan 后含「plan（只读）」
@@ -17,8 +17,7 @@
  * mock 分流：动作按请求顺序弹队列；重启后 actionIndex 接续。
  */
 import { createServer, type Server } from 'node:http'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { closeLoopback, listenLoopback, check, chunk, type EngineHandle, initEngine, makeTempDir, removeDir, sse, sleep, startEngine } from './_support/harness'
@@ -27,6 +26,11 @@ let port: number
 const home = makeTempDir('cogent-appr-up-home-')
 const ws = makeTempDir('cogent-appr-up-ws-')
 const outside = makeTempDir('cogent-appr-up-outside-')
+// 新无项目会话已有受管根；旧无根审批合同用真实旧盘文档恢复，不能再通过 create({}) 构造。
+const LEGACY_ROOTLESS = 'legacy-rootless-approval'
+mkdirSync(join(home, 'sessions'), { recursive: true })
+writeFileSync(join(home, 'sessions', `${LEGACY_ROOTLESS}.json`), JSON.stringify({ version: 2, piCwd: home,
+  summary: { id: LEGACY_ROOTLESS, title: '历史无根会话', createdAt: 1, updatedAt: 1, permissionMode: 'ask' } }))
 
 // ———— mock 端点：动作队列（write 工具固定；callId 逐次唯一） ————
 
@@ -171,7 +175,7 @@ describe('审批集成（S1–S6 场景流，17 项断言）', () => {
     await engine.waitEvent('run.completed', (p) => p.sessionId === s3)
 
     // ———— S4 无根会话 always 拒绝 ————
-    const s4 = await newSession({})
+    const s4 = LEGACY_ROOTLESS
     await engine.send('agent.submit', { sessionId: s4, text: '无根会话写文件', model: 'mock' })
     const req4 = await engine.waitEvent('approval.request', (p) => p.sessionId === s4)
     const r4 = await engine.send('approval.respond', { requestId: req4.params.requestId, approved: true, always: 'workspace' })
@@ -179,7 +183,7 @@ describe('审批集成（S1–S6 场景流，17 项断言）', () => {
     const r4b = await engine.send('approval.respond', { requestId: req4.params.requestId, approved: false })
     check('11. 报错后未消费，普通拒绝可收尾', r4b.result?.ok === true)
     await engine.waitEvent('run.completed', (p) => p.sessionId === s4)
-    check('12. nonce 文件未落主目录', !existsSync(join(homedir(), `cogent-smoke-nonce-${process.pid}.txt`)))
+    check('12. nonce 文件未落隔离主目录', !existsSync(join(home, `cogent-smoke-nonce-${process.pid}.txt`)))
 
     // ———— S5 plan block（正交开关：planEnabled 物化，permissionMode 不动）———
     const s5 = await engine.send('session.create', { cwd: ws, planEnabled: true })

@@ -2,12 +2,13 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'node:fs'
-import { basename, dirname, isAbsolute, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type { FileDescriptor } from '../../../shared/files'
 import { toUserFileError } from '../../../shared/file-errors'
 import { fileViewPreviewSensitivePath, projectFileRoots, type FileViewContext, type FileViewDirectory, type FileViewHostMethods, type FileViewLease, type FileViewPreviewPolicy, type FileViewRead, type FileViewRoot, type FileViewSearch, type FileViewSource } from '../../../shared/file-views'
 import type { FileService } from '../files/reader'
+import type { FileSourceRoot } from '../files/sources'
 import type { OutputsService } from '../outputs/service'
 import { resolveFileTarget } from '../files/paths'
 import { checkedPath, pathFor, within, type ScanRoot, type ScanRequest } from './scan-engine'
@@ -27,11 +28,12 @@ export class FileViewsService {
   private closedWindows = new Set<number>()
   private windowEpochs = new Map<number, number>()
   private deletedSessions = new Set<string>()
+  private draftScopes = new Map<string, string>()
   private generation = 0
   private pendingCloses = 0
   private disposed = false
   private watchers = new Map<string, { context: Context; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> }>()
-  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void, private projectRoot?: (path: string) => string) {}
+  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void, private projectRoot?: (path: string) => string, private managedRoot?: (scopeId: string, path: string) => string | undefined, private preparedRoot?: (scopeId: string) => { path: string; realPath: string } | undefined) {}
   private window(windowId: number, expected?: number): number {
     if (this.disposed || this.closedWindows.has(windowId)) throw new Error('文件窗口已关闭')
     const epoch = this.windowEpochs.get(windowId) ?? 0
@@ -51,17 +53,32 @@ export class FileViewsService {
     return context
   }
   async registerContext(windowId: number, scopeId: string, roots: FileViewRoot[]): Promise<FileViewContext> {
+    scopeId = this.draftScopes.get(scopeId) ?? scopeId
     const epoch = this.window(windowId)
     if (this.deletedSessions.has(scopeId)) throw new Error('文件所属会话已删除')
     const checked: ScanRoot[] = []
+    const sources: FileSourceRoot[] = []
+    // 选择项目只切换执行/导航根。先前已准备的默认目录保留精确预览与打开入口，不混进新项目树。
+    const previous = this.preparedRoot?.(scopeId)
+    if (previous !== undefined && !roots.some(root => root.path === previous.path)) {
+      roots = [...roots, { id: 'retained-draft', path: previous.path, name: basename(previous.path), kind: 'directory', navigation: false }]
+    }
     for (const root of roots) {
       if (!isAbsolute(root.path)) throw new Error('文件根必须是绝对路径')
       assertLocalPath(root.path)
       const path = resolve(root.path)
       let realPath: string
       let info: Awaited<ReturnType<typeof stat>>
+      const managed = this.managedRoot?.(scopeId, path)
       try {
-        realPath = await localRealpath(path)
+        realPath = await this.files.desktopRoot(path, managed === undefined ? undefined : {
+          path, kind: 'directory', managed: true, target: () => {
+            const current = this.managedRoot!(scopeId, path)
+            if (current === undefined) throw new Error('受管工作目录身份已失效')
+            return current
+          }
+        })
+        if (managed !== undefined && managed !== realPath) throw new Error('受管工作目录的真实位置已变化')
         if (root.grantId === undefined && this.projectRoot !== undefined && this.projectRoot(path) !== realPath) throw new Error('项目文件根的真实位置已变化')
         info = await stat(realPath)
       } catch (error) {
@@ -69,13 +86,23 @@ export class FileViewsService {
       }
       if (!info.isDirectory() && !info.isFile()) throw new Error('文件根必须是普通文件或目录')
       checked.push({ ...root, id: randomUUID(), path, name: root.name || basename(path), kind: info.isDirectory() ? 'directory' : 'file', realPath })
+      sources.push({ path, kind: info.isDirectory() ? 'directory' : 'file',
+        ...(managed !== undefined && { managed: true as const }),
+        target: () => {
+          if (managed === undefined) return realPath
+          const current = this.managedRoot!(scopeId, path)
+          if (current === undefined || current !== realPath) throw new Error('受管工作目录身份已变化')
+          return current
+        }
+      })
     }
+    scopeId = this.draftScopes.get(scopeId) ?? scopeId
     this.window(windowId, epoch)
     if (this.deletedSessions.has(scopeId)) throw new Error('文件所属会话已删除')
     const id = randomUUID(); const ownerId = `desktop:${id}`
     const context: Context = { id, ownerId, scopeId, windowId, epoch, roots: checked, closing: false, pending: 0, leases: 0, scans: 0, generation: ++this.generation }
     this.contexts.set(id, context)
-    this.files.registerDesktopOwner(ownerId, checked.map(root => root.path), checked.map(root => ({ path: root.path, kind: root.kind, target: () => root.realPath })))
+    this.files.registerDesktopOwner(ownerId, checked.map(root => root.path), sources)
     return { contextId: id, generation: context.generation, roots: checked.map(({ realPath: _real, ...root }) => root), grantIds: checked.flatMap((root) => root.grantId === undefined ? [] : [root.grantId]), selectedPaths: [], canceled: false }
   }
   private cleanup(context: Context): void {
@@ -245,20 +272,23 @@ export class FileViewsService {
     try {
       const { ownerId, descriptor } = parent.registration
       if (relativePath === '') {
-        if (policy !== undefined && descriptor.delivery === undefined) await this.checkPreviewPath(policy, (await this.files.previewTarget({ sessionId: ownerId, fileId: descriptor.fileId })).path)
-        return this.cloneLease(windowId, leaseId)
+        const handle = { sessionId: ownerId, fileId: descriptor.fileId }
+        if (policy !== undefined && descriptor.delivery === undefined) await this.checkPreviewPath(policy, (await this.files.previewTarget(handle)).path, handle)
+        const managedRoot = await this.files.managedPreviewRoot(handle)
+        return { ...this.cloneLease(windowId, leaseId), ...(managedRoot === undefined ? {} : { managedRoot }) }
       }
       let child: FileDescriptor
       if (descriptor.delivery !== undefined) child = await this.files.resolve(ownerId, relativePath, descriptor.delivery.target.turnId, descriptor.fileId, true)
       else {
         const base = dirname((await this.files.previewTarget({ sessionId: ownerId, fileId: descriptor.fileId })).path)
         const target = resolve(policy?.root.realPath ?? base, relativePath)
-        const expected = policy === undefined ? await localRealpath(target).catch((error) => { throw toUserFileError(error, 'file') }) : await this.checkPreviewPath(policy, target)
+        const handle = { sessionId: ownerId, fileId: descriptor.fileId }
+        const expected = policy === undefined ? await localRealpath(target).catch((error) => { throw toUserFileError(error, 'file') }) : await this.checkPreviewPath(policy, target, handle)
         if (policy === undefined && (!within(base, target) || !within(base, expected))) throw new Error('网页资源超出 HTML 所在目录')
         child = await this.files.registerDependency(ownerId, target, descriptor.fileId, policy?.root.realPath)
         try {
           const actual = (await this.files.previewTarget({ sessionId: ownerId, fileId: child.fileId })).path
-          if (policy === undefined ? !within(base, actual) : await this.checkPreviewPath(policy, actual) !== expected) throw new Error('网页资源超出授权目录或登记期间发生变化')
+          if (policy === undefined ? !within(base, actual) : await this.checkPreviewPath(policy, actual, handle) !== expected) throw new Error('网页资源超出授权目录或登记期间发生变化')
         }
         catch (error) { this.files.release({ sessionId: ownerId, fileId: child.fileId }); throw error }
       }
@@ -266,13 +296,21 @@ export class FileViewsService {
       return this.makeLease(windowId, parent.source, { ownerId, descriptor: child, references: 0 }, parent.context)
     } finally { parent.holds--; this.finishLease(parent) }
   }
-  private async checkPreviewPath(policy: FileViewPreviewPolicy, target: string): Promise<string> {
+  private async checkPreviewPath(policy: FileViewPreviewPolicy, target: string, parent: { sessionId: string; fileId: string }): Promise<string> {
+    // main 只能转述 Host 先前给出的根；每个资源仍按父 lease 的活 owner 重新核验，不能自报受管例外。
+    let managed: { path: string; realPath: string } | undefined
+    if (policy.managedRoot !== undefined) {
+      managed = await this.files.managedPreviewRoot(parent)
+      if (managed === undefined || managed.path !== policy.managedRoot.path || managed.realPath !== policy.managedRoot.realPath ||
+        !within(managed.realPath, policy.root.realPath)) throw new Error('网页受管目录身份不匹配或已失效')
+    }
     let rootReal: string
     try { rootReal = await localRealpath(policy.root.path) } catch (error) { throw toUserFileError(error, 'directory') }
     if (rootReal !== policy.root.realPath || !within(policy.root.realPath, target)) throw new Error('网页资源根已变化或路径越界')
     let actual: string
     try { actual = await localRealpath(target) } catch (error) { throw toUserFileError(error, 'file') }
-    if (!within(policy.root.realPath, actual) || policy.blockedRoots.some(root => within(root, actual)) || fileViewPreviewSensitivePath(actual) || fileViewPreviewSensitivePath(target)) throw new Error('网页资源位于受保护目录或敏感文件')
+    const sensitive = (path: string): boolean => fileViewPreviewSensitivePath(managed === undefined ? path : relative(managed.realPath, path))
+    if (!within(policy.root.realPath, actual) || policy.blockedRoots.some(root => within(root, actual)) || sensitive(actual) || sensitive(target)) throw new Error('网页资源位于受保护目录或敏感文件')
     return actual
   }
   private clearWindow(windowId: number): void {
@@ -293,6 +331,12 @@ export class FileViewsService {
     this.clearWindow(windowId)
     this.closedWindows.add(windowId)
     return ok
+  }
+  /** 接管已打开的草稿目录；运行期别名同时约束晚于接管到达的上下文登记。 */
+  bindDraft(draftId: string, sessionId: string): void {
+    const scopeId = `draft:${draftId}`
+    this.draftScopes.set(scopeId, sessionId)
+    for (const context of this.contexts.values()) if (context.scopeId === scopeId) context.scopeId = sessionId
   }
   /** 外部客户端也能删除会话，资源真删除不能依赖某个renderer恰好收到导航事件。 */
   releaseSession(sessionId: string): void {

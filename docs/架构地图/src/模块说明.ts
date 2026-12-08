@@ -493,13 +493,20 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'host.services.sessions': {
     name: '会话与任务',
-    kind: '受理 · 取消 · 恢复',
+    kind: '草稿目录 · 受理 · 取消 · 恢复',
     icon: LayersIcon,
     status: 'implemented',
-    summary: '管理会话创建、任务提交、运行取消、审批挂起与恢复摘要。',
-    responsibilities: ['SessionManager 受理提交并实现 CogentKernel 合同，协调 pi 会话驱动与终止。'],
+    summary: '管理草稿目录准备、幂等会话创建、任务提交、运行取消、审批挂起与恢复摘要。',
+    responsibilities: [
+      'SessionManager 受理提交并实现 CogentKernel 合同，协调 pi 会话驱动与终止。',
+      'DraftWorkspaceService 单写受管草稿目录；SessionStore 持久创建身份，重试复用原会话，删除会话保留文件。',
+    ],
     boundary: 'Host 进程内核心服务职责。',
-    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · decideApproval' }],
+    sources: [
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · decideApproval' },
+      { path: 'src/host/runtime/workspace/draft-workspace.ts', symbol: 'DraftWorkspaceService' },
+      { path: 'src/host/runtime/session/store.ts', symbol: 'SessionStore.create' },
+    ],
     relatedFlows: ['flowApproval'],
   },
   'host.services.projects': {
@@ -821,12 +828,12 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'storageRoot.sessions': {
     name: '会话摘要与项目',
-    kind: 'sessions/ · projects/ · file-roots/',
+    kind: 'sessions/ · projects/ · file-roots/ · drafts/ · workspace/',
     icon: DatabaseIcon,
     status: 'implemented',
-    summary: 'JsonStorageDriver 存储会话业务摘要、项目目录与文件预览根的持久真实位置。',
+    summary: 'JsonStorageDriver 存储会话摘要、项目目录、文件根与草稿准备记录；workspace/ 保存受管默认目录的实际文件。',
     responsibilities: ['最小化回合边界写放大；损坏文件改名 .corrupt 旁置保留现场。'],
-    boundary: '预览根旁表不能扩大写信任；聊天正文由 pi JSONL 转录承担。',
+    boundary: '预览根旁表不能扩大写信任；聊天正文由 pi JSONL 转录承担，删会话保留默认目录文件。',
     sources: [{ path: 'src/host/storage/json-driver.ts', symbol: 'JsonStorageDriver' }, { path: 'src/host/runtime/files/roots.ts', symbol: 'FileRootRegistry' }],
   },
   'storageRoot.outputs': {

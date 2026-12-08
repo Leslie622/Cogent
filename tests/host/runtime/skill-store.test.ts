@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
+import { combineDescription, MAX_DESCRIPTION_CHARS } from '../../../src/host/runtime/skills/prompt'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { extractZipFixture } from './archive-fixture'
 
@@ -488,6 +489,32 @@ describe('SkillStore', () => {
     expect(overCap.content).toContain('typesetting/ (12)')
   })
 
+  it('描述超长截断诊断：合并 when_to_use 后超 250 的模型可调用技能告警，合规与 manualOnly 技能零告警', () => {
+    const root = newRoot()
+    mkdirSync(join(root, 'skills'), { recursive: true })
+    const place = (name: string, frontmatter: string): void => {
+      mkdirSync(join(root, 'skills', name), { recursive: true })
+      writeFileSync(join(root, 'skills', name, 'SKILL.md'), `---\n${frontmatter}\n---\n\n正文\n`)
+    }
+    place('too-long', `name: too-long\ndescription: "${'长'.repeat(251)}"`)
+    // description 与 when_to_use 各自都不超限，合并后才超：诊断按合并长度算
+    place('merged-long', `name: merged-long\ndescription: "${'甲'.repeat(230)}"\nwhen_to_use: "${'乙'.repeat(30)}"`)
+    place('exact-fit', `name: exact-fit\ndescription: "${'恰'.repeat(250)}"`)
+    place('manual-long', `name: manual-long\ndescription: "${'手'.repeat(300)}"\ndisable-model-invocation: true`)
+    const store = new SkillStore(root, join(root, 'agents'))
+    const listed = store.list().skills
+    const warning = (name: string) => listed.find((s) => s.name === name)?.diagnostics?.filter((item) => item.message.includes('技能清单单条上限'))
+    expect(warning('too-long')).toMatchObject([{ severity: 'warning' }])
+    expect(warning('too-long')?.[0]?.message).toContain('共 251 字符')
+    expect(warning('merged-long')).toMatchObject([{ severity: 'warning' }])
+    expect(warning('merged-long')?.[0]?.message).toContain('共 276 字符')
+    expect(warning('exact-fit')).toBeUndefined()
+    // manualOnly 技能不进模型清单，截断与它无关
+    expect(warning('manual-long')).toBeUndefined()
+    // 诊断只是可见性，不改变技能可用性与清单截断行为本身
+    expect(listed.find((s) => s.name === 'too-long')?.enabled).toBe(true)
+  })
+
   it('内置四套办公生产技能与四套 viewer 技能完整加载：无截断、无未展开变量、关键脚本齐全', () => {
     const root = newRoot()
     const officeSkillsRoot = join(process.cwd(), 'src', 'plugins', 'office', 'skills')
@@ -503,6 +530,22 @@ describe('SkillStore', () => {
         { pluginId: 'bundled:pdf', scope: 'bundled', dir: join(officeSkillsRoot, 'pdf-viewer') }
       ]
     })
+
+    // 随包内置技能层（skill-creator）与四包办公技能走同一条清单预算：合并描述完整落在截断线内，零截断告警
+    const bundled = new SkillStore(root, join(root, 'agents'), { bundledDir: join(process.cwd(), 'resources', 'skills') })
+    const listed = [...store.list().skills, ...bundled.list().skills]
+    expect(listed.length).toBe(9)
+    for (const summary of listed) {
+      const combined = combineDescription({ name: summary.name, description: summary.description, disableModelInvocation: summary.manualOnly, ...(summary.whenToUse !== undefined && { whenToUse: summary.whenToUse }) })
+      expect(combined.length, summary.name).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS)
+      expect(summary.diagnostics?.some((item) => item.message.includes('技能清单单条上限')) ?? false, summary.name).toBe(false)
+    }
+    // 生产技能尾部的工具分流提示必须在描述里（此前被 250 截断切掉）
+    for (const name of ['docx', 'pdf', 'pptx', 'xlsx']) {
+      const description = listed.find((s) => s.name === name)!.description
+      expect(description, name).toContain('read_attachment')
+      expect(description, name).toContain(`${name}-viewer`)
+    }
 
     const expectedScripts: Record<string, string[]> = {
       docx: ['scripts/postcheck.py', 'scripts/add_toc_placeholders.py', 'scripts/fix_footer_fields.py'],

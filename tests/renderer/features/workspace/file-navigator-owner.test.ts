@@ -32,6 +32,26 @@ afterEach(async () => {
 })
 
 describe('文件导航数据所有者', () => {
+  it.each(['draft:managed-a', 'managed-session'])('%s按Host受管根展示树和搜索，不依赖projectId', async scopeId => {
+    const external = { id: 'external', path: 'D:/外部', name: '外部', kind: 'directory' as const, grantId: 'external-grant' }
+    const retained = { id: 'retained', path: 'C:/旧草稿', name: '旧草稿', kind: 'directory' as const, navigation: false as const }
+    const request = vi.fn((method: string) => Promise.resolve(method === 'fileViews.openContext'
+      ? { ...context(), roots: [root, external, retained] }
+      : method === 'fileViews.listDirectory' ? directory([entry('报告.md')])
+        : method === 'fileViews.search' ? searchResult(1) : { ok: true }))
+    const owner = new FileNavigatorOwner({ scopeId, ...(scopeId.startsWith('draft:') ? {} : { sessionId: scopeId }) }, request as unknown as FileNavigatorRequest)
+    owners.push(owner)
+    await owner.initialize()
+    await owner.loadDirectory('root')
+    expect(owner.getSnapshot().roots).toEqual(['root'])
+    expect(owner.getChildren('root')).toEqual(['报告.md'])
+    expect(request).toHaveBeenCalledWith('fileViews.openContext', expect.objectContaining(scopeId.startsWith('draft:')
+      ? { scopeId, draftId: 'managed-a' } : { scopeId, sessionId: scopeId }))
+    owner.setQuery('报告'); await owner.search()
+    expect(request).toHaveBeenCalledWith('fileViews.search', expect.objectContaining({ query: '报告' }))
+    expect(request.mock.calls.filter(([method]) => method === 'fileViews.listDirectory')).toHaveLength(1)
+  })
+
   it('项目变更立即释放全部会话的导航，包括后台未再次打开的目录', async () => {
     let opened = 0
     const request = vi.fn((method: string) => Promise.resolve(method === 'fileViews.openContext' ? context(`background-${++opened}`) : method === 'fileViews.listDirectory' ? directory([]) : { ok: true }))

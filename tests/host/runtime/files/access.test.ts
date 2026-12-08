@@ -67,3 +67,33 @@ it('私有根本身使用别名时，真实位置仍受保护；缺省根未创�
   await expect(policy.realPath(join(privateRoot, 'ordinary-name.txt'))).rejects.toThrow('私有目录或敏感')
   await expect(policy.realPath(join(workspace, 'readme.md'))).resolves.toBe(realpathSync.native(join(workspace, 'readme.md')))
 })
+
+it('受管根仅为所属 owner 开放精确子目录，读取和原生动作持续复核身份', async () => {
+  const { root, privateRoot } = await fixture()
+  const draft = join(privateRoot, 'workspace', 'draft-a'), other = join(privateRoot, 'workspace', 'draft-b')
+  await mkdir(draft, { recursive: true }); await mkdir(other)
+  await writeFile(join(draft, 'report.txt'), 'managed report')
+  await writeFile(join(draft, '.env'), 'sensitive')
+  await writeFile(join(other, 'report.txt'), 'other draft')
+  const actual = realpathSync.native(draft)
+  let owned = true
+  const source = (owner: string) => ({ context: { cwd: root, roots: [root], platform: process.platform }, saved: true,
+    roots: [{ path: owner === 'managed' ? draft : root, kind: 'directory' as const,
+      ...(owner === 'managed' && { managed: true as const }), target: () => { if (!owned) throw new Error('受管目录身份已撤销'); return actual } }] })
+  const nestedPrivate = join(draft, 'profile-private')
+  await mkdir(nestedPrivate); await writeFile(join(nestedPrivate, 'public.txt'), 'private-profile')
+  const files = new FileService(source, undefined, [privateRoot, nestedPrivate])
+  const file = await files.resolve('managed', join(draft, 'report.txt'))
+  expect(await files.readText({ sessionId: 'managed', fileId: file.fileId, version: file.version, operationId: 'read' })).toMatchObject({ text: 'managed report' })
+  for (const [owner, path] of [['ordinary', join(draft, 'report.txt')], ['managed', join(other, 'report.txt')], ['managed', join(privateRoot, 'ordinary-name.txt')], ['managed', join(draft, '.env')], ['managed', join(nestedPrivate, 'public.txt')]]) {
+    await expect(files.resolve(owner, path)).rejects.toThrow('私有目录或敏感')
+  }
+  const alias = join(draft, 'other')
+  await symlink(other, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  await expect(files.resolve('managed', join(alias, 'report.txt'))).rejects.toThrow('私有目录或敏感')
+  // userData若恰好等于草稿根，仍是独立保护域；例外只豁免严格祖先，不能吞掉同根保护。
+  const protectedRoot = new FileService(source, undefined, [privateRoot, draft])
+  await expect(protectedRoot.resolve('managed', join(draft, 'report.txt'))).rejects.toThrow('私有目录或敏感')
+  owned = false
+  await expect(files.actionTarget({ sessionId: 'managed', fileId: file.fileId })).rejects.toThrow('身份已撤销')
+})

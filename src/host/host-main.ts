@@ -281,7 +281,7 @@ async function main(): Promise<void> {
   )
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
-  const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path))
+  const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path), (scopeId, path) => sessions.resolveManagedWorkspaceRoot(scopeId, path), scopeId => sessions.preparedDraftWorkspaceRoot(scopeId))
   const leaseBridge = new FileLeaseBridge(() => fileViews, () => officeRuntime)
   const mcpApps = new McpAppsOwner({
     runtime: mcpRuntime,

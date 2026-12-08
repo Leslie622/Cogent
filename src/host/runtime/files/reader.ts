@@ -102,6 +102,13 @@ export class FileService {
   }
 
   private origin(owner: string, turnId?: string): Source { return this.desktopSources.get(owner) ?? this.source(owner, turnId) }
+  private managedRoots(owner: string, turnId?: string): FileSourceRoot[] {
+    return this.origin(owner, turnId).roots?.filter(root => root.managed === true) ?? []
+  }
+  /** Host 文件导航注册前复核根；受管例外只能由其持久 owner 解析后传入。 */
+  desktopRoot(path: string, managedRoot?: FileSourceRoot): Promise<string> {
+    return this.access.realPath(path, managedRoot === undefined ? [] : [managedRoot])
+  }
   registerDesktopOwner(owner: string, roots: string[], checkedRoots?: FileSourceRoot[]): void {
     this.desktopSources.set(owner, { context: { cwd: roots[0], roots, platform: process.platform }, saved: false, roots: checkedRoots })
   }
@@ -128,7 +135,7 @@ export class FileService {
     const origin = this.origin(sessionId, turnId)
     const base = parent === undefined ? origin.context : { ...origin.context, cwd: dirname(parent.real) }
     const target = resolveFileTarget(rawTarget, base, homedir())
-    this.access.assertAllowed(target.path)
+    this.access.assertAllowed(target.path, this.managedRoots(sessionId, turnId).map(root => root.path))
     let authorization = await this.authority.select(sessionId, target.path, turnId)
     let anchor: Entry | undefined
     if (authorization === undefined && parent !== undefined) {
@@ -144,7 +151,7 @@ export class FileService {
   /** main/Host 已经解析的原生字面路径仍须过来源授权，不经 Markdown 二次解码。 */
   async registerSourcePath(sessionId: string, path: string, turnId?: string,
     target: { location?: FileDescriptor['location']; locationWarning?: string } = {}, saved = false): Promise<FileDescriptor> {
-    this.access.assertAllowed(path)
+    this.access.assertAllowed(path, this.managedRoots(sessionId, turnId).map(root => root.path))
     const authorization = await this.authority.select(sessionId, path, turnId)
     if (authorization === undefined) throw new Error('文件不在已授权工作区、目录或真实消息引用中')
     return this.registerPath(sessionId, path, turnId, undefined, target, saved, true, authorization)
@@ -161,7 +168,7 @@ export class FileService {
   /** HTML 资源继承父文件的来源；子lease独立存活，不能借父ID扩大目录范围。 */
   async registerDependency(sessionId: string, alias: string, parentId: string, root?: string): Promise<FileDescriptor> {
     const parent = await this.checked({ sessionId, fileId: parentId }), anchor = parent.anchor ?? parent
-    this.access.assertAllowed(alias)
+    this.access.assertAllowed(alias, this.managedRoots(sessionId, parent.turnId).map(root => root.path))
     const authorization = this.dependencyAuthorization(anchor, root ?? dirname(parent.real), alias)
     const descriptor = await this.registerPath(sessionId, alias, parent.turnId, undefined, {}, parent.descriptor.source === 'saved', true, authorization)
     this.entries.get(descriptor.fileId)!.anchor = anchor
@@ -177,7 +184,7 @@ export class FileService {
     let real: string
     let info: Awaited<ReturnType<typeof stat>>
     try {
-      real = delivery === undefined ? await this.access.realPath(alias) : await localRealpath(alias)
+      real = delivery === undefined ? await this.access.realPath(alias, this.managedRoots(sessionId, turnId)) : await localRealpath(alias)
       await authorization?.check(real)
       info = await stat(real)
     } catch (error) {
@@ -237,7 +244,7 @@ export class FileService {
     this.origin(entry.sessionId, entry.turnId)
     let actual: string
     try {
-      actual = entry.delivery === undefined ? await this.access.realPath(entry.alias) : await localRealpath(entry.alias)
+      actual = entry.delivery === undefined ? await this.access.realPath(entry.alias, this.managedRoots(entry.sessionId, entry.turnId)) : await localRealpath(entry.alias)
     } catch (error) {
       throw toUserFileError(error, 'path')
     }
@@ -275,6 +282,19 @@ export class FileService {
     if (version(info) !== entry.descriptor.version) throw new Error('文件已变化，请重新加载')
     await this.checkSource(entry)
     return { path: entry.real, version: entry.descriptor.version }
+  }
+
+  /** 网页预览只豁免当前 lease 所属的受管根；调用方路径或 wire 标记不能证明身份。 */
+  async managedPreviewRoot(handle: FileHandle): Promise<{ path: string; realPath: string } | undefined> {
+    const entry = await this.checked(handle)
+    if (entry.delivery !== undefined) return undefined
+    const root = this.managedRoots(entry.sessionId, entry.turnId).find(root => root.kind === 'directory' && withinFileRoot(root.path, entry.alias))
+    if (root === undefined) return undefined
+    const realPath = await root.target()
+    if (!withinFileRoot(realPath, entry.real)) throw new Error('网页文件不属于当前受管工作目录')
+    await this.checkSource(entry)
+    if (this.entries.get(handle.fileId) !== entry) throw new Error('文件标识已失效，请重新点击文件链接')
+    return { path: root.path, realPath }
   }
 
   private async job<T>(

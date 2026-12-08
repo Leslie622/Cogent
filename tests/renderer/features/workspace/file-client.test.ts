@@ -120,7 +120,7 @@ describe('文件来源恢复与父租约生命周期', () => {
     const source: FileTabSource = { scope: { contextId: 'restore', refs: [], workspaceScopeId: scopeId }, target: 'C:/project/index.html' }
     const restored = await restoreFileSource(source, scopeId)
     await expect(acquireFile(restored.scope, restored.target, 'restore-html')).resolves.toEqual(lease('html'))
-    expect(request).toHaveBeenCalledWith('fileViews.openContext', { scopeId, projectId: 'project-recovery', grantIds: ['saved-grant'] })
+    expect(request).toHaveBeenCalledWith('fileViews.openContext', { scopeId, draftId: 'file-client-recovery', projectId: 'project-recovery', grantIds: ['saved-grant'] })
     expect(request).toHaveBeenCalledWith('fileViews.acquire', { source: { kind: 'context', contextId: 'recovered-context', path: source.target, relativeTo: undefined }, operationId: 'restore-html' })
     expect(source.scope.contextId).toBe('restore')
     expect(request.mock.calls.filter(([method]) => method === 'fileViews.openContext')).toHaveLength(1)

@@ -1,6 +1,6 @@
 ---
 name: docx
-description: "创建、编辑、排版、审阅与深度读取 Word 文档（.docx / .doc）。支持从零生成专业报告/合同/简历/公文/学术论文（docx-js）、原稿修订与批注（OOXML / python-docx）、格式重排、深度内容与表格提取、导出 PDF 与逐页视觉检查（office_convert / office_render）。触发词：.docx、.doc、Word、文档、合同、报告、简历、公文、Word转PDF。聊天附件常规提取用 read_attachment；已在协同面板打开的审阅/选区高亮用 docx-viewer。"
+description: "创建、编辑、排版、审阅 Word 文档（.docx / .doc）：从零生成报告/合同/简历/公文/论文，修订批注、格式重排、深度读取与表格提取、转 PDF 与逐页视觉检查。触发词：.docx、.doc、Word、文档、合同、报告、简历、公文、Word转PDF。聊天附件常规文本提取用 read_attachment；已在协同面板打开的选区用 docx-viewer。"
 license: Apache-2.0
 metadata:
   author: Z.AI (adapted for Cogent)
@@ -220,7 +220,9 @@ All Word authoring, validation, and rendering dependencies are preinstalled in C
 
 ## Visual QA & Deliverable Reporting
 
-- After `postcheck.py` passes with zero errors, call **`office_render`** on the generated `.docx` (or converted PDF) to visually inspect pages yourself (if the active model does not support image input, complete `postcheck.py` and explicitly state that visual inspection was not performed).
-- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (layout, spacing, table breaks, TOC numbers via `scripts/page_map.py`), fix them all in a single edit, then rebuild, re-export and re-render once. Do not run build+convert+render again after each small tweak. The number of verification rounds is never capped — keep iterating until the pages pass.
+- After `postcheck.py` passes with zero errors, call **`office_render`** on the generated `.docx` (or converted PDF) to visually inspect pages yourself when the document is newly created or heavily re-laid-out (if the active model does not support image input, complete `postcheck.py` and explicitly state that visual inspection was not performed). Pure content reads and small text tweaks do not need a render loop.
+- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (layout, spacing, table breaks, TOC numbers via `scripts/page_map.py`), fix them all in a single edit, then rebuild, re-export and re-render once. Do not run build+convert+render again after each small tweak.
+- **Converge on blocking layout defects**: text overflow, truncation or overlap; missing glyphs (`□`); blank or wrongly split pages; tables or charts cut by the page boundary; page numbers or TOC entries that disagree with the rendered pages. Wording preferences, thousands separators, punctuation style and other details that do not affect layout or readability do not trigger another render pass.
+- **Stop when converged**: after the inspection pass, normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
 - **Create / Edit**: report the exact output file path(s) created (keeping user originals untouched unless in-place editing with `<stem>_backup.docx` was explicitly requested) and summarize representative content/layout changes.
 - **Q&A / Inspection**: do not modify or re-export the source file; cite exact inspected headings, table labels, and page numbers verified directly from the document.

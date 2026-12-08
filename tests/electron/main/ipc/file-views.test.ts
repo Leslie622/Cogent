@@ -37,6 +37,37 @@ describe('文件视图IPC边界', () => {
     expect(result).toMatchObject({ roots: [{ path: 'C:/trusted' }] })
     expect(mocks.open).not.toHaveBeenCalled()
   })
+  it('无项目草稿只让 Host 准备稳定目录，不创建会话且忽略自报路径', async () => {
+    request.mockImplementation((method: string, params: unknown) => Promise.resolve(method === 'session.prepareDraft'
+      ? { draftId: 'draft-a', cwd: 'C:/data/workspace/draft-a', created: true }
+      : { contextId: 'ctx', roots: (params as { roots: unknown }).roots }))
+    const result = await mocks.handlers.get('fileViews:request')!(event, { method: 'fileViews.openContext', params: {
+      scopeId: 'draft:draft-a', draftId: 'draft-a', cwd: 'C:/untrusted', roots: ['C:/untrusted']
+    } })
+    expect(result).toMatchObject({ roots: [{ path: 'C:/data/workspace/draft-a' }] })
+    expect(request).toHaveBeenCalledWith('session.prepareDraft', { draftId: 'draft-a' })
+    expect(request.mock.calls.some(([method]) => method === 'session.create')).toBe(false)
+  })
+  it('草稿身份不能跨scope或冒充正式会话；选项目不顺带新建默认目录', async () => {
+    const invoke = mocks.handlers.get('fileViews:request')!
+    for (const params of [{ scopeId: 'draft:other', draftId: 'mine' }, { scopeId: 'draft:mine', draftId: 'mine', sessionId: 'draft:mine' }]) {
+      await expect(invoke(event, { method: 'fileViews.openContext', params })).rejects.toThrow('草稿目录不属于')
+    }
+    expect(request).not.toHaveBeenCalled()
+    request.mockImplementation((method: string, params: unknown) => Promise.resolve(method === 'project.list'
+      ? [{ id: 'p', cwds: ['C:/project'] }] : { roots: (params as { roots: unknown }).roots }))
+    expect(await invoke(event, { method: 'fileViews.openContext', params: { scopeId: 'draft:mine', draftId: 'mine', projectId: 'p' } })).toMatchObject({ roots: [{ path: 'C:/project' }] })
+    expect(request.mock.calls.some(([method]) => method === 'session.prepareDraft')).toBe(false)
+  })
+  it('重载前草稿准备的迟到结果不再登记目录上下文', async () => {
+    let finish!: (value: unknown) => void
+    request.mockImplementation((method: string) => method === 'session.prepareDraft' ? new Promise(resolve => { finish = resolve }) : Promise.resolve({ ok: true }))
+    const pending = mocks.handlers.get('fileViews:request')!(event, { method: 'fileViews.openContext', params: { scopeId: 'draft:a', draftId: 'a' } })
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    sender.emit('render-process-gone'); finish({ cwd: 'C:/data/workspace/draft-a' })
+    await expect(pending).rejects.toThrow('重载')
+    expect(request.mock.calls.some(([method]) => method === 'fileViews.registerContext')).toBe(false)
+  })
   it('显式会话cwd排在项目根前；项目移除后保留显式cwd，不接受其他scope借用', async () => {
     let removed = false
     request.mockImplementation((method: string, params: unknown) => Promise.resolve(method === 'session.list' ? [{ id: 's', cwd: 'C:/explicit' }]

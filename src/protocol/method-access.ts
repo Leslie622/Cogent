@@ -52,6 +52,9 @@ export const METHOD_ACCESS = {
   'session.titleSettings.get': { httpScope: 'readonly', rendererAllowed: true },
   'session.titleSettings.set': { httpScope: 'admin', rendererAllowed: true },
   'session.create': { httpScope: 'write', rendererAllowed: true },
+  // 受管草稿目录的准备会落盘（mkdir），与 session.create 同为写档；renderer 不直接调，
+  // 打开草稿文件导航时由主进程经 fileViews.openContext 代为准备并取回目录。
+  'session.prepareDraft': { httpScope: 'write', rendererAllowed: false },
   'session.delete': { httpScope: 'write', rendererAllowed: true },
   'session.setPinned': { httpScope: 'write', rendererAllowed: true },
   'session.rename': { httpScope: 'write', rendererAllowed: true },

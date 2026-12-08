@@ -87,7 +87,8 @@ export class GuestSessionAccess {
     if (params === null || (params !== undefined && (typeof params !== 'object' || Array.isArray(params)))) return 'Guest 请求参数必须为对象'
     const record = (params ?? {}) as Record<string, unknown>
     if (request.method === 'session.create') {
-      if ((record.permissionMode !== undefined && record.permissionMode !== 'ask') || record.cwd !== undefined || record.projectId !== undefined) return 'Guest 只能新建 ask 会话，不能指定项目或提升权限'
+      // draftId 同样拒绝：它可能指向宿主用户已准备的草稿目录，幂等回执会把别人的会话交到 Guest 手上
+      if ((record.permissionMode !== undefined && record.permissionMode !== 'ask') || record.cwd !== undefined || record.projectId !== undefined || record.draftId !== undefined) return 'Guest 只能新建 ask 会话，不能指定项目或提升权限'
       return { ...request, params: { ...record, permissionMode: 'ask' } }
     }
     if (ROOT_METHODS.has(request.method)) {

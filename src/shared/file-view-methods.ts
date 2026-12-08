@@ -15,7 +15,7 @@ export interface FileApplicationInfo {
 export type FileViewAction = FileAction | 'openWith'
 
 export interface FileViewMethods extends FileViewReadMethods {
-  'fileViews.openContext': { params: { scopeId: string; projectId?: string; sessionId?: string; grantIds?: string[]; pick?: 'file' | 'directory' }; result: FileViewOpenResult }
+  'fileViews.openContext': { params: { scopeId: string; projectId?: string; sessionId?: string; draftId?: string; grantIds?: string[]; pick?: 'file' | 'directory' }; result: FileViewOpenResult }
   'fileViews.openWithApps': { params: { leaseId: string }; result: { apps: FileApplicationInfo[] } }
   'fileViews.action': { params: { leaseId: string; action: FileViewAction; location?: FileLocation; appId?: string }; result: { canceled: boolean } }
 }

@@ -29,6 +29,8 @@ export interface Session {
   autoTitle?: 'ready' | 'attempted'
   /** pi 转录目录锚点独立于可变项目根；不把新项目配置当旧工具 cwd。 */
   piCwd?: string
+  /** 首次创建的幂等身份，独立于工作目录；项目与默认目录首发失败都沿原会话重试。 */
+  creationDraftId?: string
   summary: SessionSummary
   /** 任务清单（交互座 4c）：todo_write 全量替换维护；随会话文档持久化（todo_write 落笔即 persist） */
   todos: TodoItem[]

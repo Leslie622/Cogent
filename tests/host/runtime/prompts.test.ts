@@ -145,9 +145,16 @@ describe('第三层：消息流注入与 <system-reminder> 封装', () => {
     expect(attachments).toContain('<attachments>')
     expect(attachments).toContain('只使用原始文件名 name')
     expect(attachments).toContain('切勿暴露内部 id')
-    // 附件块只陈述发送状态，不把模型引向任何工具。
     expect(attachments).toContain('content 标明附件内容是否已随本条消息发送')
-    expect(attachments).not.toContain('read_attachment')
+    // 附件块陈述事实 + 内置工具职责：常规文字/文档内容提取优先 read_attachment；
+    // 不写品类到外部（MCP）工具的对应，也不点名具体业务或扩展名（决定 38 的边界只收窄到内置工具）。
+    expect(attachments).toContain('常规文字与文档内容提取优先使用 read_attachment')
+    expect(attachments).toContain('涉及版式、图像或结构化深度处理时再结合已列技能与本地路径')
+    expect(attachments).toContain('读不到的内容须明确说明')
+    expect(attachments).not.toMatch(/MCP|mcp__/)
+    // 数据正文仍在块内，嵌套 system-reminder 标签照旧被中和
+    expect(attachments).toContain('{"id":"u1","name":"a.png","path":"/obj/abc","content":"未随消息发送"}')
+    expect(attachments.match(/<\/system-reminder>/g)).toBeNull()
 
     const dirs = formatDirectoryReferencesBlock([{ kind: 'directory', name: 'docs', path: 'C:\\docs', id: '11111111-1111-1111-1111-111111111111', owner: { kind: 'draft', draftId: 'private-draft-identity' } }])
     expect(dirs).toContain('<directory_references>')

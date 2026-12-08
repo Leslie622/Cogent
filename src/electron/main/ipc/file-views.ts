@@ -57,6 +57,15 @@ export function registerFileViewsIpc(deps: IpcDeps): void {
       if (params.grantIds !== undefined && (!Array.isArray(params.grantIds) || params.grantIds.length > 64 || params.grantIds.some((value) => typeof value !== 'string'))) throw new Error('文件授权列表不合法')
       const grantIds = [...(params.grantIds as string[] | undefined ?? [])]
       const roots: FileViewRoot[] = []
+      if (params.draftId !== undefined) {
+        const draftId = fileViewString(params, 'draftId')
+        if (scopeId !== `draft:${draftId}` || params.sessionId !== undefined) throw new Error('草稿目录不属于当前文件工作区')
+        // 目录身份由 Host 准备，renderer 只提交稳定草稿 ID；选择项目时不额外创建默认目录。
+        if (params.projectId === undefined) {
+          const draft = await active(deps.host.request('session.prepareDraft', { draftId }))
+          roots.push({ id: `draft:${draftId}`, path: draft.cwd, name: basename(draft.cwd) || draft.cwd, kind: 'directory' })
+        }
+      }
       if (params.sessionId !== undefined) {
         const sessionId = fileViewString(params, 'sessionId')
         if (sessionId !== scopeId) throw new Error('会话目录不属于当前文件工作区')

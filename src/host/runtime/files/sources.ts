@@ -18,6 +18,8 @@ export interface FileSourceRoot {
   path: string
   kind: 'directory' | 'file'
   target: () => string | Promise<string>
+  /** 仅 Host 持久目录身份签入；受管工作目录可位于应用数据根内，不从 wire 读取此标记。 */
+  managed?: true
 }
 const targetsCache = new Map<string, string[]>()
 export function messageFileTargets(text: string, context: Pick<FileContext, 'cwd' | 'platform'>): string[] {

@@ -100,7 +100,7 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   const preview = useFilePreviewStore(state => file === undefined ? undefined : state.byTab[file.id])
   const descriptor = preview?.descriptor
   const path = descriptor?.delivery?.sourcePath ?? descriptor?.path ?? file?.source.target
-  const roots = projectId === undefined ? [] : projectFileRoots(snapshot?.context?.roots ?? [])
+  const roots = projectFileRoots(snapshot?.context?.roots ?? [])
   const parts = path === undefined
     ? [projectName ?? roots.find(root => root.kind === 'directory')?.name ?? '文件']
     : fileBreadcrumbs(projectName, roots, path, descriptor?.name ?? file!.title)

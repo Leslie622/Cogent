@@ -4,7 +4,7 @@ import type { FileDescriptor, FileMethods, ParsedFile } from './files'
 
 // ———— 文件视图 ————
 
-export interface FileViewRoot { id: string; path: string; name: string; kind: 'file' | 'directory'; grantId?: string }
+export interface FileViewRoot { id: string; path: string; name: string; kind: 'file' | 'directory'; grantId?: string; navigation?: false }
 
 export interface FileViewContext { contextId: string; generation: number; roots: FileViewRoot[]; selectedPaths: string[]; grantIds: string[]; canceled: false }
 
@@ -21,12 +21,13 @@ export type FileViewSource =
   | { kind: 'output'; target: OutputTarget }
   | { kind: 'context'; contextId: string; path: string; relativeTo?: string }
 
-export interface FileViewLease { leaseId: string; descriptor: FileDescriptor; canonicalKey: string; ownerId: string }
+/** managedRoot 只由Host在网页入口克隆时派生；后续传回的同名字段仍须按父lease活owner复核。 */
+export interface FileViewLease { leaseId: string; descriptor: FileDescriptor; canonicalKey: string; ownerId: string; managedRoot?: { path: string; realPath: string } }
 
 export interface FileViewRead { leaseId: string; version: string; operationId: string }
 
 /** 仅main经可信选择生成；renderer不能提交路径来扩大网页资源授权。 */
-export interface FileViewPreviewPolicy { root: { path: string; realPath: string }; blockedRoots: string[] }
+export interface FileViewPreviewPolicy { root: { path: string; realPath: string }; blockedRoots: string[]; managedRoot?: { path: string; realPath: string } }
 
 export interface FileViewReadMethods {
   'fileViews.closeContext': { params: { contextId: string }; result: { ok: true } }

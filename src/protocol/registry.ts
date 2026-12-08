@@ -8,11 +8,11 @@ import type { FileInternalMethods, FileMethods, FileReference } from './files'
 import type { OutputMethods, TurnOutputs } from './outputs'
 import type { ChangeMethods, TurnChangesSummary } from './changes'
 import type { FileViewHostMethods } from './file-views'
-import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
+import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCreateParams, SessionPrepareDraftParams, SessionPrepareDraftResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
 import type { SessionSearchMethods } from './search'
 import type { UsageRebuildResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult } from './usage'
 import type { ModelsDiscoverParams, ModelsDiscoverResult, ModelsListResult, ProvidersCustomSyncParams, ProvidersCustomSyncResult } from './models'
-import type { InitializeParams, InitializeResult, PermissionMode, ToolKind } from './core'
+import type { InitializeParams, InitializeResult, ToolKind } from './core'
 import type { ProjectCreateParams, ProjectCreateResult, ProjectDeleteParams, ProjectDeleteResult, ProjectRenameParams, ProjectRenameResult, ProjectSetPinnedParams, ProjectSetPinnedResult, ProjectSummary, ProjectUpdateParams, ProjectUpdateResult } from './projects'
 import type { ApprovalRespondParams, ApprovalRespondResult, AskQuestionParam, PlanRespondParams, QuestionRespondParams } from './interactions'
 import type { CredentialsListResult, CredentialsRemoveParams, CredentialsRemoveResult, CredentialsSetParams, CredentialsSetResult } from './credentials'
@@ -29,7 +29,9 @@ export interface ProtocolMethods extends McpMethods, PluginMethods, McpAppsMetho
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
   'session.list': { params: Record<string, never>; result: SessionSummary[] }
-  'session.create': { params: { title?: string; permissionMode?: PermissionMode; planEnabled?: boolean; cwd?: string; projectId?: string }; result: SessionSummary }
+  'session.create': { params: SessionCreateParams; result: SessionSummary }
+  /** 准备 / 复核草稿的受管工作目录（不创建会话）；仅壳内调用，renderer 经 fileViews.openContext 间接触发 */
+  'session.prepareDraft': { params: SessionPrepareDraftParams; result: SessionPrepareDraftResult }
   'session.delete': { params: { sessionId: string }; result: { deleted: boolean; cleanupPending?: boolean; cleanupError?: string } }
   'session.messages': { params: SessionMessagesParams; result: SessionMessagesResult }
   /** 上下文窗口摘要（7 类拆分 + 走势 + 缓存）；只读，仅壳内 */

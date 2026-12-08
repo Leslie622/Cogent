@@ -194,8 +194,9 @@ describe('MCP 座集成（协议方法 + 直连工具 + 审批链 + 禁用生效
     const first4 = requestText(requestBodies[before4], 'user')
     const block4 = first4.slice(first4.indexOf('<attachments>'), first4.indexOf('<attachments>') + 420)
     check(
-      '10. 附件块只陈述发送状态并带原件路径，不指向任何工具',
-      first4.includes('"content":"未随消息发送"') && first4.includes(JSON.stringify(objectPath).slice(1, -1)) && !first4.includes('read_attachment'),
+      '10. 附件块陈述发送状态、原件路径与通用工具分工，深度处理仍由模型选 MCP 工具',
+      first4.includes('"content":"未随消息发送"') && first4.includes(JSON.stringify(objectPath).slice(1, -1)) &&
+        first4.includes('常规文字与文档内容提取优先使用 read_attachment') && first4.includes('涉及版式、图像或结构化深度处理'),
       block4
     )
     check('11. 模型直接调用识图工具仍走审批', directApproval.params.toolName === 'mcp__mock__analyse_attachment', JSON.stringify(directApproval.params))

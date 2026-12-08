@@ -102,7 +102,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   /** session.create 入口校验：optional 字段带了就必须合法（permissionMode 限值域）。
       逐字段独立守卫（不用 || 复合）—— TS 的控制流分析只在独立 if 里窄化类型 */
   function handleSessionCreate(params: unknown) {
-    const p = params as Partial<{ title: unknown; cwd: unknown; projectId: unknown; permissionMode: unknown; planEnabled: unknown }>
+    const p = params as Partial<{ title: unknown; cwd: unknown; projectId: unknown; draftId: unknown; permissionMode: unknown; planEnabled: unknown }>
     if (p.title !== undefined && typeof p.title !== 'string') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 title 必须是 string')
     }
@@ -112,20 +112,38 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (p.projectId !== undefined && (typeof p.projectId !== 'string' || p.projectId.length === 0)) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 projectId 必须是非空 string')
     }
+    if (p.draftId !== undefined && (typeof p.draftId !== 'string' || p.draftId.length === 0)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 draftId 必须是非空 string')
+    }
     if (p.permissionMode !== undefined && !isPermissionMode(p.permissionMode)) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 permissionMode 必须是 auto|ask|autonomous 之一')
     }
     if (p.planEnabled !== undefined && typeof p.planEnabled !== 'boolean') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 planEnabled 必须是 boolean')
     }
-    if (p.cwd !== undefined) sessions.fileRoots.remember([p.cwd])
-    return sessions.create({
+    const summary = sessions.create({
       title: p.title,
       cwd: p.cwd,
       projectId: p.projectId,
+      draftId: p.draftId,
       permissionMode: p.permissionMode,
       planEnabled: p.planEnabled
     })
+    if (p.draftId !== undefined) fileViews.bindDraft(p.draftId, summary.id)
+    return summary
+  }
+
+
+  /** session.prepareDraft 入口校验：draftId 形状由服务层再收窄（拼目录名前），这里只定类型与 reuse 布尔。 */
+  function handleSessionPrepareDraft(params: unknown) {
+    const p = params as Partial<{ draftId: unknown; reuse: unknown }>
+    if (typeof p.draftId !== 'string' || p.draftId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.prepareDraft 需要 { draftId: string, reuse?: boolean }')
+    }
+    if (p.reuse !== undefined && typeof p.reuse !== 'boolean') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.prepareDraft 的 reuse 必须是 boolean')
+    }
+    return sessions.prepareDraft({ draftId: p.draftId, ...(p.reuse !== undefined && { reuse: p.reuse }) })
   }
 
 
@@ -484,6 +502,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.search', handleSessionSearch],
     ['session.search.rebuild', () => sessions.searchService.rebuild()],
     ['session.create', handleSessionCreate],
+    ['session.prepareDraft', handleSessionPrepareDraft],
     ['session.delete', handleSessionDelete],
     ['session.messages', handleSessionMessages],
     ['session.context', handleSessionContext],

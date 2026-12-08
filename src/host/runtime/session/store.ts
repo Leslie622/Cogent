@@ -1,10 +1,6 @@
 /** SessionStore拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
 import { rmSync } from 'node:fs'
-import type {
-  PermissionMode,
-  ProjectSummary,
-  SessionSummary
-} from '../../../protocol'
+import type { ProjectSummary, SessionCreateParams, SessionSummary } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { KernelNotifier } from '../../kernel/contract'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
@@ -21,6 +17,8 @@ import type { FileLeaseBridge } from '../file-views/lease-bridge'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
+import type { DraftWorkspaceService } from '../workspace/draft-workspace'
+import { assertDraftId } from '../workspace/draft-workspace'
 import { Session, StreamingState } from './state'
 import { SESSION_COLLECTION, SESSION_FILE_VERSION, type StoredSession } from './storage'
 interface SessionStoreContext {
@@ -48,6 +46,9 @@ interface SessionStoreContext {
   readonly outputs: OutputsService
   readonly changes: WorkspaceChangesService
   readonly storage: StorageDriver
+  /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根） */
+  readonly drafts: DraftWorkspaceService
+  readonly rememberFileRoots: (roots: string[]) => void
 }
 export class SessionStore {
   constructor(private readonly context: SessionStoreContext) { }
@@ -59,24 +60,30 @@ export class SessionStore {
 
   // ———— 会话 CRUD ————
 
-  create(
-    params: {
-      title?: string
-      cwd?: string
-      projectId?: string
-      permissionMode?: PermissionMode
-      planEnabled?: boolean
-    } = {}
-  ): SessionSummary {
+  create(params: SessionCreateParams = {}): SessionSummary {
+    if (params.draftId !== undefined) {
+      assertDraftId(params.draftId)
+      // 创建回执独立于目录：重复请求先返回原会话，后来的 cwd / 项目变化不重新解释首发事实。
+      // cwd 匹配兼容此功能早期只存受管目录标记的文档，接管真源始终是会话文档。
+      const cwd = this.context.drafts.pathFor(params.draftId)
+      const claimed = [...this.sessions.values()].find((session) => session.creationDraftId === params.draftId ||
+        (session.creationDraftId === undefined && session.summary.managedWorkspace === true && session.summary.cwd === cwd))
+      if (claimed !== undefined) return { ...claimed.summary }
+    }
     if (params.projectId !== undefined) this.context.assertProjectAvailable(params.projectId)
+    if (params.cwd !== undefined) this.context.rememberFileRoots([params.cwd])
+    // 仅首次创建解释工作目录优先级：显式 cwd / 项目多根 ＞ 受管默认目录。
+    const managed = params.cwd === undefined && params.projectId === undefined
+    const workspace = managed ? this.context.drafts.prepare(params.draftId ?? crypto.randomUUID()) : undefined
     const now = Date.now()
     // 模式缺省解析（F6）：直驱协议/其他宿主不带 permissionMode 时按项目默认
     // 兜底（renderer 走自己的同规则链，显式值优先两不冲突）。项目也没设 →
-    // 不带字段 = ask（协议缺省语义，旧宿主不破）
+    // 不带字段 = ask（协议缺省语义，旧宿主不破）。受管目录不按路径落进某个项目
+    // （数据根被用户加成项目根时不让草稿继承它的默认档位）。
     const defaultMode =
       params.permissionMode !== undefined
         ? params.permissionMode
-        : this.context.projectByIdOrCwd(params.cwd, params.projectId)?.defaultPermissionMode ?? this.context.businessConfig.defaults.defaultPermissionMode
+        : (managed ? undefined : this.context.projectByIdOrCwd(params.cwd, params.projectId)?.defaultPermissionMode) ?? this.context.businessConfig.defaults.defaultPermissionMode
     // UUID 而非自增序号：自增在持久化后重启必然撞号（旧盘 s-1 vs 新会话 s-1）
     const summary: SessionSummary = {
       id: crypto.randomUUID(),
@@ -84,16 +91,25 @@ export class SessionStore {
       ...(params.title?.trim() && { titleManual: true }),
       createdAt: now,
       updatedAt: now,
-      ...(params.cwd !== undefined && { cwd: params.cwd }),
+      ...(workspace !== undefined
+        ? { cwd: workspace.cwd, managedWorkspace: true }
+        : params.cwd !== undefined && { cwd: params.cwd }),
       ...(params.projectId !== undefined && { projectId: params.projectId }),
       permissionMode: defaultMode,
       ...(params.planEnabled === true && { planEnabled: true })
     }
-    const session: Session = { summary, todos: [], ...(summary.titleManual !== true && { autoTitle: 'ready' }) }
+    const session: Session = { summary, todos: [], ...(params.draftId !== undefined && { creationDraftId: params.draftId }), ...(summary.titleManual !== true && { autoTitle: 'ready' }) }
     session.piCwd = this.context.transcriptCwd(session)
     // 显式创建只有摘要保存后才可被其他调用看见，磁盘失败由 RPC 边界返回。
-    this.writeSession(session)
+    try {
+      this.writeSession(session)
+    } catch (error) {
+      // 本次新建的受管目录没能落成会话：撤回空目录与记录，重试重新准备，不留无主目录
+      if (workspace !== undefined) this.context.drafts.releaseUnclaimed(workspace)
+      throw error
+    }
     this.sessions.set(summary.id, session)
+    if (workspace !== undefined) this.context.drafts.claim(workspace.draftId, summary.id)
     return summary
   }
 
@@ -250,6 +266,7 @@ export class SessionStore {
       summary: session.summary,
       ...(session.autoTitle !== undefined && { autoTitle: session.autoTitle }),
       ...(session.piCwd !== undefined && { piCwd: session.piCwd }),
+      ...(session.creationDraftId !== undefined && { creationDraftId: session.creationDraftId }),
       // 空清单不落字段（旧文档形状不变；清单事件本身就是"清空"的真相源）
       ...(session.todos.length > 0 && { todos: session.todos }),
       ...(session.plan !== undefined && { plan: session.plan })

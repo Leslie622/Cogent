@@ -155,7 +155,7 @@ export function describeToolchain(layout: ToolchainLayout): string | null {
   ]
   if (layout.pythonVersion !== undefined) {
     lines.push(
-      `- cogent-python：随包 Python ${layout.pythonVersion}；预装核心库：${layout.pythonPackages?.join(', ') ?? ''}。常态以只读核心直跑；有网且确需预装集外冷门库时，用 cogent-python -m pip install 按需安装至用户隔离扩展区（受核心版本约束保护，不污染系统 Python）。`
+      `- cogent-python：随包 Python ${layout.pythonVersion}；预装核心库：${layout.pythonPackages?.join(', ') ?? ''}。预装库供技能脚本或确需自定义处理时编写脚本使用；读取用户附件的文字内容用 read_attachment 即可，不必为此手写解析脚本。常态以只读核心直跑；有网且确需预装集外冷门库时，用 cogent-python -m pip install 按需安装至用户隔离扩展区（受核心版本约束保护，不污染系统 Python）。`
     )
   }
   if (layout.officeBin !== undefined) {

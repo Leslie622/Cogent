@@ -72,7 +72,8 @@ export class WorkspaceChangesService {
   constructor(
     private hostRoot: string,
     private updated: (summary: TurnChangesSummary) => void,
-    diffCalc?: DiffCalculator
+    diffCalc?: DiffCalculator,
+    private managedRoot: (sessionId: string, path: string) => string | undefined = () => undefined
   ) {
     this.storage = new ChangeStorage(hostRoot)
     this.diffCalc = diffCalc ?? createDefaultDiffCalculator()
@@ -170,6 +171,16 @@ export class WorkspaceChangesService {
     }
   }
 
+  /** 每次扫描前按持久会话身份复核；不从路径名或调用方给出的 roots 推断受管授权。 */
+  private scanRoots(run: RunState): NormalizedRoot[] {
+    return run.roots!.map(root => {
+      const managed = this.managedRoot(run.sessionId, root.path)
+      if (managed === undefined) return root
+      if (canonicalPath(resolve(managed)) !== canonicalPath(resolve(root.realPath))) throw new Error('受管工作目录的真实位置已变化，改动扫描已停止')
+      return { ...root, managed: true }
+    })
+  }
+
   private async captureInto(run: RunState, absolutePath: string, signal: AbortSignal): Promise<SnapshotSide> {
     const budget = Math.min(run.remainingTurnBudget, run.remainingSessionBudget)
     const { side, bytesWritten } = await this.storage.captureSide(
@@ -219,7 +230,7 @@ export class WorkspaceChangesService {
       if (run.roots!.length === 0) return
 
       const scan = await scanWorkspaceRoots(
-        run.roots!,
+        this.scanRoots(run),
         this.hostRoot,
         (path, scanSignal) => this.captureInto(run, path, scanSignal),
         combined,
@@ -300,7 +311,7 @@ export class WorkspaceChangesService {
         const afterMap = new Map<string, { absolutePath: string; side: SnapshotSide; source: 'workspace' | 'tool' }>()
         if (run.workspaceScanned && run.roots!.length > 0) {
           const scan = await scanWorkspaceRoots(
-            run.roots!,
+            this.scanRoots(run),
             this.hostRoot,
             (path, scanSignal) => this.captureInto(run, path, scanSignal),
             signal,

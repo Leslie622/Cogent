@@ -92,8 +92,12 @@ it('Guest 在全局 auto 下仍建 ask；两个 Guest 对原生与彼此会话�
     expect((await rpc(a, 'session.create', { permissionMode: mode })).status).toBe(403)
     expect((await rpc(a, 'session.setPermission', { sessionId: own.id, mode })).status).toBe(403)
   }
-  for (const params of [{ projectId: 'native' }, { cwd: home }]) expect((await rpc(a, 'session.create', params)).status).toBe(403)
-  for (const method of ['approval.respond', 'question.respond', 'plan.respond', 'session.setPlanMode', 'project.create', 'capability.issue', 'capability.revoke']) {
+  // draftId 可能指向宿主用户已准备的草稿目录，幂等回执会把别人的会话交给 Guest：同样拒绝
+  for (const params of [{ projectId: 'native' }, { cwd: home }, { draftId: native.id }, { draftId: 'prepared-by-owner' }]) {
+    expect((await rpc(a, 'session.create', params)).status).toBe(403)
+    expect(await aw.request('session.create', params)).toMatchObject({ error: { code: -32003 } })
+  }
+  for (const method of ['session.prepareDraft', 'approval.respond', 'question.respond', 'plan.respond', 'session.setPlanMode', 'project.create', 'capability.issue', 'capability.revoke']) {
     expect((await rpc(a, method, { sessionId: own.id })).status, method).toBe(403)
     expect(await aw.request(method, { sessionId: own.id })).toMatchObject({ error: { code: -32003 } })
   }

@@ -42,6 +42,10 @@ export function fileViewHandlers(service: FileViewsService): Array<[string, (raw
         const value = fileViewObject(p.policy), root = fileViewObject(value.root)
         if (!Array.isArray(value.blockedRoots) || value.blockedRoots.length > 16) throw new Error('网页保护目录不合法')
         policy = { root: { path: fileViewString(root, 'path'), realPath: fileViewString(root, 'realPath') }, blockedRoots: value.blockedRoots.map(path => fileViewString({ path }, 'path')) }
+        if (value.managedRoot !== undefined) {
+          const managed = fileViewObject(value.managedRoot)
+          policy.managedRoot = { path: fileViewString(managed, 'path'), realPath: fileViewString(managed, 'realPath') }
+        }
       }
       return service.previewResource(windowId, fileViewString(p, 'leaseId'), fileViewString(p, 'relativePath', true), policy)
     }],

@@ -8,7 +8,7 @@ import {
 } from '@headless-tree/core'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, Copy, Ellipsis, Folder, FolderOpen, FolderX, LoaderCircle, RefreshCw, Search, Square, X } from 'lucide-react'
-import type { FileViewContext, FileViewEntry } from '@shared/file-views'
+import type { FileViewContext, FileViewEntry, FileViewRoot } from '@shared/file-views'
 import { formatFileSystemError } from '@shared/file-errors'
 import { toast } from 'sonner'
 import { showErrorToast } from '@/components/ui/sonner'
@@ -239,15 +239,16 @@ function SearchResults({ owner, snapshot, onOpen }: {
 
 /** 树头根目录菜单：打开走显式 lease + fileViews.action（目录由 main 走 shell.openPath），
     复制路径只在 renderer 写剪贴板。图标用中性前景色，不消费皮肤主色。 */
-function RootMenu({ contextId, root }: {
+function RootMenu({ contextId, root, retainedRoot }: {
   contextId: string
   root: Extract<NavigatorItem, { type: 'root' }>
+  retainedRoot?: FileViewRoot
 }) {
   const [opening, setOpening] = useState(false)
-  const reveal = async (): Promise<void> => {
+  const reveal = async (path = root.root.path): Promise<void> => {
     setOpening(true)
     try {
-      const lease = await acquireFile({ contextId, refs: [] }, root.root.path, crypto.randomUUID())
+      const lease = await acquireFile({ contextId, refs: [] }, path, crypto.randomUUID())
       try { await window.cogent.fileViewsRequest('fileViews.action', { leaseId: lease.leaseId, action: 'reveal' }) }
       finally { await releaseFile(lease.leaseId) }
     } catch (error) {
@@ -271,6 +272,7 @@ function RootMenu({ contextId, root }: {
       </Hint>
       <DropdownMenuContent align="end" className="w-48 max-w-[calc(100vw-1rem)] whitespace-nowrap">
         <DropdownMenuItem disabled={opening} onClick={() => void reveal()}><FolderOpen />在资源管理器中打开</DropdownMenuItem>
+        {retainedRoot !== undefined && <DropdownMenuItem disabled={opening} onClick={() => void reveal(retainedRoot.path)}><FolderOpen />打开原草稿目录</DropdownMenuItem>}
         <DropdownMenuItem onClick={() => void copy()}><Copy />复制路径</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -301,6 +303,7 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
   }), [owner, active])
   const navigationRoots = snapshot.roots.map(id => snapshot.nodes.get(id)!).filter((item): item is Extract<NavigatorItem, { type: 'root' }> => item.type === 'root')
   const primaryRoot = navigationRoots.at(0)
+  const retainedRoot = snapshot.context?.roots.find(root => root.navigation === false)
   const rootLabel = title?.trim() || (primaryRoot === undefined ? '文件' : primaryRoot.root.name)
   const rootHint = navigationRoots.map(item => item.root.path).join('\n') || rootLabel
   return (
@@ -314,7 +317,7 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
       </div>
       <div className="flex items-center gap-1 px-2 pb-2">
         <div className="min-w-0 flex-1"><Hint tip={<span className="whitespace-pre-wrap break-all">{rootHint}</span>}><span className="inline-block max-w-full truncate align-middle text-xs text-muted-foreground" data-file-root-label>{rootLabel}</span></Hint></div>
-        {primaryRoot !== undefined && snapshot.context !== null && <RootMenu contextId={snapshot.context.contextId} root={primaryRoot} />}
+        {primaryRoot !== undefined && snapshot.context !== null && <RootMenu contextId={snapshot.context.contextId} root={primaryRoot} retainedRoot={retainedRoot} />}
         {snapshot.roots.length > 0 && <Hint tip="刷新文件"><Button variant="ghost" size="icon-xs" aria-label="刷新文件" disabled={snapshot.opening} onClick={() => void owner.refresh()}><RefreshCw /></Button></Hint>}
       </div>
       {snapshot.query.trim() !== '' && <label className="flex items-center gap-1.5 px-2 pb-2 text-xs"><Checkbox checked={snapshot.includeIgnored} onCheckedChange={owner.setIncludeIgnored} />包含忽略项</label>}

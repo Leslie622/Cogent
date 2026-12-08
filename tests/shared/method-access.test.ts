@@ -8,6 +8,7 @@ describe('protocol/method-access', () => {
     for (const restricted of [
       'host.shutdown',
       'initialize',
+      'session.prepareDraft',
       'capability.issue',
       'capability.revoke',
       'approval.respond',
@@ -47,6 +48,7 @@ describe('protocol/method-access', () => {
     expect(httpMethodMinScope('capability.issue')).toBe('admin')
     expect(httpMethodMinScope('capability.revoke')).toBeUndefined()
     expect(httpMethodMinScope('session.list')).toBe('readonly')
+    expect(httpMethodMinScope('session.prepareDraft')).toBe('write')
     expect(httpMethodMinScope('agent.abort')).toBe('write')
     expect(httpMethodMinScope('plugins.install')).toBeUndefined()
     expect(httpMethodMinScope('plugins.list')).toBe('readonly')

@@ -92,4 +92,30 @@ describe('网页预览的文件授权', () => {
     await expect(createPreviewPolicy(path, hidden)).rejects.toThrow('敏感目录')
     await expect(checkPreviewResource({ root: { path: nested, realPath: nested }, blockedRoots: [] }, 'index.html')).rejects.toThrow('敏感')
   })
+
+  it('隐藏.cogent祖先下仅Host签入的受管根可预览，根内隐藏/敏感段、其他私有根和草稿均拒绝', async () => {
+    process.env.COGENT_HOME = join(root, '.cogent'); mkdirSync(process.env.COGENT_HOME)
+    const draft = join(process.env.COGENT_HOME, 'workspace', 'draft-a'), other = join(process.env.COGENT_HOME, 'workspace', 'draft-b')
+    mkdirSync(join(draft, 'assets'), { recursive: true }); mkdirSync(other)
+    mock.profile = join(draft, 'profile-private'); mkdirSync(mock.profile)
+    writeFileSync(join(draft, 'index.html'), '<script src="assets/app.js"></script>')
+    writeFileSync(join(draft, 'assets/app.js'), 'public-script')
+    writeFileSync(join(draft, '.env'), 'secret'); mkdirSync(join(draft, '.ssh')); writeFileSync(join(draft, '.ssh', 'public.txt'), 'secret')
+    writeFileSync(join(mock.profile, 'public.txt'), 'private-profile'); writeFileSync(join(other, 'public.txt'), 'private-draft')
+    symlinkSync(other, join(draft, 'other-draft'), 'junction')
+    const managedRoot = { path: draft, realPath: realpathSync.native(draft) }
+    const current = await createPreviewPolicy(join(draft, 'index.html'), undefined, managedRoot)
+    expect(await checkPreviewResource(current.policy, 'assets/app.js')).toBe(realpathSync.native(join(draft, 'assets/app.js')))
+    for (const path of ['.env', '.ssh/public.txt', 'profile-private/public.txt', 'other-draft/public.txt', '../draft-b/public.txt']) {
+      await expect(checkPreviewResource(current.policy, path)).rejects.toThrow()
+    }
+    await expect(createPreviewPolicy(join(draft, 'index.html'))).rejects.toThrow('应用数据')
+    await expect(createPreviewPolicy(join(draft, 'index.html'), join(draft, '..'), managedRoot)).rejects.toThrow('越界')
+    await expect(createPreviewPolicy(join(other, 'public.txt'), undefined, managedRoot)).rejects.toThrow('越界')
+    // 数据根本身可用本地别名；Host签回的path与realPath都指向同一精确根，不误拒.cogent真实祖先。
+    const alias = join(root, 'home-alias'); symlinkSync(process.env.COGENT_HOME, alias, 'junction')
+    process.env.COGENT_HOME = alias
+    const aliasedRoot = { path: join(alias, 'workspace', 'draft-a'), realPath: managedRoot.realPath }
+    expect((await createPreviewPolicy(join(aliasedRoot.path, 'index.html'), undefined, aliasedRoot)).policy.managedRoot).toEqual(aliasedRoot)
+  })
 })

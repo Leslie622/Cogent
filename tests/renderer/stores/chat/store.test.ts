@@ -178,7 +178,8 @@ describe('聊天重命名状态', () => {
     const summary = { id: 'created-late', title: '新会话', createdAt: 1, updatedAt: 1 }
     let finish!: (value: typeof summary) => void
     engineRequest.mockImplementation((method) => method === 'session.create'
-      ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ accepted: true }))
+      ? new Promise((resolve) => { finish = resolve }) : Promise.resolve(method === 'session.messages'
+        ? { messages: [], eventWatermark: 0 } : method === 'agent.submit' ? { accepted: true } : []))
     useHomeStore.setState({ session: { kind: 'new', draftId: 'late' } })
     const pending = useChatStore.getState().submit('提交到新聊天')
     useHomeStore.getState().openChat('already-open')

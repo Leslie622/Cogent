@@ -107,6 +107,10 @@ describe('toolchain environment', () => {
       expect(prompt).toContain('cogent-python')
       expect(prompt).toContain('cogent-office')
       expect(prompt).toContain('COGENT_OFFICE_FONTS_DIR')
+      // 预装库清单是客观环境陈述：说明它的用途，并把读取附件文字指向内置 read_attachment，
+      // 避免模型一看到 pdfplumber/pdf 解析库就绕过专用工具手写脚本
+      expect(prompt).toContain('预装库供技能脚本或确需自定义处理时编写脚本使用')
+      expect(prompt).toContain('读取用户附件的文字内容用 read_attachment 即可')
       expect(prompt).not.toContain('尚未启用')
       expect(prompt).not.toContain('内网镜像')
       expect(prompt).not.toContain('导入离线工具链')

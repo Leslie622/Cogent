@@ -6,13 +6,17 @@
  * 专用 `skill` 工具落地后的清单升级：
  * - 导语明确指引模型调用 `skill` 工具按名加载（不再提示用 read 硬读路径）；
  * - 移除 `<location>` 暴露，省 token 且收敛盘面路径泄露；
- * - 支持可选 `whenToUse` 合并展示，单条描述恒截断 250 chars；
+ * - 支持可选 `whenToUse` 合并展示，单条描述恒截断 MAX_DESCRIPTION_CHARS；
  * - 20k 总预算：超限降级纯 `names-only`（仅 `<name>`），再超截条目 + 省略计数；
  * - 空集返回 null —— 调用方以缺键/空墓碑撤下该段。
+ *
+ * 单一常量源：MAX_DESCRIPTION_CHARS 与合并规则 combineDescription 同时供技能发现诊断
+ * （超长描述告警）和内置技能构建门禁消费，三处口径一致，不再各抄一个魔数。
  */
 import type { Skill } from '@earendil-works/pi-coding-agent'
 
-const MAX_DESCRIPTION_CHARS = 250
+/** 清单单条描述（含 whenToUse 合并后）的展示上限；超出部分在清单里静默截断，故发现期要告警 */
+export const MAX_DESCRIPTION_CHARS = 250
 const DEFAULT_SECTION_BUDGET = 20_000
 
 /** 供清单展示的技能摘要（兼容 pi Skill 与 SkillStore 扩展元信息） */
@@ -40,13 +44,20 @@ function headerLines(): string[] {
   ]
 }
 
-/** 合并 description 与可选 whenToUse 并执行 250 字符截断 */
-function formatDescription(skill: PromptSkillEntry): string {
+/**
+ * 清单展示口径的完整描述：description 与可选 whenToUse 合并（已包含时不重复拼）。
+ * 截断判定与诊断都按它的长度算。
+ */
+export function combineDescription(skill: PromptSkillEntry): string {
   const when = skill.whenToUse?.trim()
-  const combined =
-    when !== undefined && when.length > 0 && !skill.description.includes(when)
-      ? `${skill.description} (When to use: ${when})`
-      : skill.description
+  return when !== undefined && when.length > 0 && !skill.description.includes(when)
+    ? `${skill.description} (When to use: ${when})`
+    : skill.description
+}
+
+/** 合并描述超过 MAX_DESCRIPTION_CHARS 时截断并带省略号（总长不超限） */
+function formatDescription(skill: PromptSkillEntry): string {
+  const combined = combineDescription(skill)
   return combined.length > MAX_DESCRIPTION_CHARS
     ? `${combined.slice(0, MAX_DESCRIPTION_CHARS - 1)}…`
     : combined
