@@ -102,9 +102,10 @@ it('点击打开过程页标签；同键重复打开只聚焦已有标签', () =
     status: 'completed', depth: 1, fork: false, background: true, activations: 1, createdAt: 1
   })
   render(<SubagentRow record={RECORD} sessionId={SESSION} />)
-  fireEvent.click(screen.getByRole('button', { name: /打开子智能体 reviewer/ }))
-  fireEvent.click(screen.getByRole('button', { name: /打开子智能体 reviewer/ }))
+  // 无障碍名称与标签标题都取任务概要，不是模型面的名字 reviewer
+  fireEvent.click(screen.getByRole('button', { name: '打开子智能体 审查改动 的过程页' }))
+  fireEvent.click(screen.getByRole('button', { name: '打开子智能体 审查改动 的过程页' }))
   const scope = useWorkspaceStore.getState().scopes['scope-1']
   expect(scope.tabs).toHaveLength(1)
-  expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c1', title: 'reviewer' })
+  expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c1', title: '审查改动' })
 })

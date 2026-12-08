@@ -12,7 +12,7 @@ import { SubagentFace } from '@/components/agent/subagent-face'
 import { SubagentRow } from '@/components/agent/subagent-row'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { formatDuration } from '@/lib/format-duration'
-import { subagentBadgeLabel, subagentFaceState, subagentStatusText } from '@/lib/subagents'
+import { subagentBadgeLabel, subagentFaceState, subagentStatusText, subagentTitle } from '@/lib/subagents'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useChatStore, type ToolItem } from '@/stores/chat'
 import type { SubagentActivity, SubagentCallRecord, SubagentState, SubagentStatus } from '@/env.d'
@@ -62,11 +62,10 @@ export function SubagentLaunchCard({ calls, sessionId }: { calls: readonly Bound
   let subtitle = ''
   if (resolved.length === 1) {
     const only = resolved[0]
-    const childName = only.state?.name ?? only.tool.subagent.name
     const singleStatus = only.state !== undefined
       ? subagentStatusText(only.state, only.activity, now, precision)
       : subagentBadgeLabel(only.status)
-    subtitle = `${childName} · ${singleStatus}`
+    subtitle = `${subagentTitle(only.state ?? only.tool.subagent)} · ${singleStatus}`
   } else {
     subtitle = SUMMARY_STATUS_ORDER
       .filter((status) => (counts.get(status) ?? 0) > 0)

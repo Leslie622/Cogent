@@ -1,15 +1,15 @@
 /**
  * 输入框上方的活跃子智能体状态条（Phase 2 / T3 Code 对齐）：
  * 当前会话存在 `running` 或 `queued` 的子智能体且底部未切换为审批/提问等交互面板时，
- * 展示主子智能体状态、实时用时与「详情 / 停止」快捷入口。
+ * 以无边框的浅底卡片展示主子智能体的脸谱（运行中左右看、等待裁决时静眼）、任务标题、
+ * 实时用时与「详情 / 停止」快捷入口。
  */
 import { useState } from 'react'
-import { IconCircleDashed } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
-import { WorkingSpinner } from '@/components/WorkingSpinner'
+import { SubagentFace } from '@/components/agent/subagent-face'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { formatDuration } from '@/lib/format-duration'
-import { subagentElapsedMs } from '@/lib/subagents'
+import { subagentElapsedMs, subagentFaceState, subagentTitle } from '@/lib/subagents'
 import { useAppearanceStore } from '@/stores/appearance'
 import { stopSubagent, useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -44,23 +44,19 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
   if (sessionId === undefined || active.length === 0) return null
 
   const primary = active[0]
+  const title = subagentTitle(primary)
   const elapsedMs = subagentElapsedMs(primary, now)
-  const waiting = primary.status === 'queued' || primary.waitingFor !== undefined
   const isStopping = stoppingId === primary.id
 
   return (
     <div
       data-active-subagents-bar
-      className="mb-1.5 flex min-w-0 items-center justify-between gap-2 px-3 text-xs text-muted-foreground select-none"
+      className="mb-1.5 flex min-w-0 items-center justify-between gap-2 rounded-xl bg-muted/60 py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground select-none"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        {waiting ? (
-          <IconCircleDashed className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-        ) : (
-          <WorkingSpinner className="shrink-0" aria-hidden="true" />
-        )}
+        <SubagentFace state={subagentFaceState(primary)} color={primary.color} name={primary.type} className="size-4 shrink-0" />
         <span className="min-w-0 truncate text-foreground/85">
-          {statusWord(primary)} · {primary.name}
+          {statusWord(primary)} · {title}
         </span>
         {active.length > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground">等 {active.length} 个</span>
@@ -77,7 +73,7 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
           variant="ghost"
           size="xs"
           className="h-6 cursor-pointer px-1.5 text-xs text-foreground/80 hover:text-foreground"
-          onClick={() => useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: primary.id, title: primary.name })}
+          onClick={() => useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: primary.id, title })}
         >
           详情
         </Button>
@@ -86,7 +82,7 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
           variant="ghost"
           size="xs"
           disabled={isStopping}
-          aria-label={`停止 ${primary.name}`}
+          aria-label={`停止 ${title}`}
           className="h-6 cursor-pointer px-1.5 text-xs text-foreground/80 hover:text-destructive"
           onClick={() => {
             setStoppingId(primary.id)

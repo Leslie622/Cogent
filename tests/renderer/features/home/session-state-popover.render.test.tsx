@@ -47,7 +47,7 @@ beforeEach(() => {
 describe('会话状态浮窗', () => {
   it('运行中的子智能体在首行，状态跟随回合与当前工具；停止钮走 session.subagentInterrupt', () => {
     seed([
-      subagent({ id: 'c-done', name: 'planner', status: 'completed', endedAt: 8_001, activations: 2 }),
+      subagent({ id: 'c-done', name: 'planner', description: '制定计划', status: 'completed', endedAt: 8_001, activations: 2 }),
       subagent()
     ])
     render(<SessionStatePopover />)
@@ -55,12 +55,14 @@ describe('会话状态浮窗', () => {
     const panel = screen.getByRole('dialog')
     expect(within(panel).getByText('子智能体')).toBeTruthy()
     expect(within(panel).getByText('运行中 1')).toBeTruthy()
-    // 运行中优先：reviewer 在 planner 之前
-    const names = within(panel).getAllByText(/^(reviewer|planner)$/).map((node) => node.textContent)
-    expect(names).toEqual(['reviewer', 'planner'])
+    // 行标题是任务概要（类型名跟在旁边），模型面的名字不上界面；运行中优先：审查改动在制定计划之前
+    const titles = within(panel).getAllByText(/^(审查改动|制定计划)$/).map((node) => node.textContent)
+    expect(titles).toEqual(['审查改动', '制定计划'])
+    expect(within(panel).getAllByText('general', { selector: 'span.truncate + span' })).toHaveLength(2)
+    expect(within(panel).queryByText(/^(reviewer|planner)$/)).toBeNull()
     expect(within(panel).getByText('第 3 轮 · 正在执行 grep')).toBeTruthy()
     expect(within(panel).getByText('已完成 · 用时 8 秒')).toBeTruthy()
-    fireEvent.click(within(panel).getByRole('button', { name: '停止 reviewer' }))
+    fireEvent.click(within(panel).getByRole('button', { name: '停止 审查改动' }))
     expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: 'c1' })
   })
 
@@ -83,15 +85,15 @@ describe('会话状态浮窗', () => {
   })
 
   it('超过 5 行才给展开入口；点击行打开（或聚焦）子会话标签', () => {
-    seed(Array.from({ length: 7 }, (_, index) => subagent({ id: `c${index}`, name: `agent-${index}`, status: index === 0 ? 'running' : 'completed' })))
+    seed(Array.from({ length: 7 }, (_, index) => subagent({ id: `c${index}`, name: `agent-${index}`, description: `任务 ${index}`, status: index === 0 ? 'running' : 'completed' })))
     render(<SessionStatePopover />)
     fireEvent.click(screen.getByRole('button', { name: '会话状态' }))
     const panel = screen.getByRole('dialog')
     expect(within(panel).getByText('展开其余 2 个')).toBeTruthy()
-    fireEvent.click(within(panel).getByText('agent-1'))
+    fireEvent.click(within(panel).getByText('任务 1'))
     const scope = useWorkspaceStore.getState().scopes['scope-1']
     expect(scope.tabs).toHaveLength(1)
-    expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c1' })
+    expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c1', title: '任务 1' })
     expect(scope.activeId).toBe(scope.tabs[0].id)
   })
 
@@ -104,8 +106,9 @@ describe('会话状态浮窗', () => {
     render(<SessionStatePopover />)
     fireEvent.click(screen.getByRole('button', { name: '会话状态' }))
     const panel = screen.getByRole('dialog')
-    const names = within(panel).getAllByText(/^(skill-1|planner|skill-2)$/).map((node) => node.textContent)
-    expect(names).toEqual(['skill-1', 'planner', 'skill-2'])
+    // 行顺序按任务概要看：分叉审查（运行中的技能 fork）→ 审查改动 → 分叉检查
+    const titles = within(panel).getAllByText(/^(分叉审查|审查改动|分叉检查)$/).map((node) => node.textContent)
+    expect(titles).toEqual(['分叉审查', '审查改动', '分叉检查'])
     expect(within(panel).getByText('技能 review')).toBeTruthy()
   })
 })

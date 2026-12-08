@@ -66,7 +66,7 @@ export const SETTING_COPY = {
   },
   'general.duration-precision': {
     title: '耗时显示格式',
-    desc: '耗时自动显示为秒、分秒或小时分；此设置仅控制秒位的小数精度。',
+    desc: '耗时自动显示为秒、分秒或小时分；此设置仅控制不足一分钟时秒位的小数精度。',
   },
   'general.send-shortcut': {
     title: '发送快捷键',

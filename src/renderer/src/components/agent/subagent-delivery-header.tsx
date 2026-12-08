@@ -1,28 +1,28 @@
 /**
  * 合成回合的子智能体交付通知头（Phase 2 / T3 Code 对齐）：
- * 在最淡底色的「子智能体对话块」顶部平铺呈现（不单独框出深色背景盒，也不跟当前时钟）：
- * 来源子智能体脸谱（多合一时叠放各自随机色脸谱）、名称、结果一行预览与状态快照；
- * 目录内仍可定位时点击直达过程页。
+ * 在淡色底的「子智能体对话块」顶部平铺一行（不单独框出背景盒，也不跟当前时钟）：
+ * 来源子智能体脸谱（多合一时叠放各自随机色脸谱）、任务标题与结算状态快照；
+ * 目录内仍可定位时点击直达过程页，悬停与键盘聚焦用身份色深一档的底色（不压中性灰）。
  */
 import { ChevronRightIcon } from 'lucide-react'
 import { cn } from 'cn'
+import { Hint } from '@/components/Hint'
 import { SubagentFace } from '@/components/agent/subagent-face'
-import { resolveTurnSubagent, subagentBadgeLabel, subagentFaceState } from '@/lib/subagents'
+import {
+  SUBAGENT_TURN_HOVER,
+  resolveTurnSubagent,
+  subagentBadgeLabel,
+  subagentFaceState,
+  subagentStatusHint,
+  subagentTitle
+} from '@/lib/subagents'
 import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { SubagentState, SubagentTurnOrigin } from '@/env.d'
 
 const EMPTY_SUBAGENTS: SubagentState[] = []
 
-export function SubagentDeliveryHeader({
-  origin,
-  sessionId,
-  fallbackSummary
-}: {
-  origin: SubagentTurnOrigin
-  sessionId?: string
-  fallbackSummary?: string
-}) {
+export function SubagentDeliveryHeader({ origin, sessionId }: { origin: SubagentTurnOrigin; sessionId?: string }) {
   const subagents = useChatStore((s) => (sessionId === undefined ? EMPTY_SUBAGENTS : s.bySession[sessionId]?.subagents ?? EMPTY_SUBAGENTS))
   const { subagent: primarySubagent, matched, color } = resolveTurnSubagent(origin, subagents)
 
@@ -35,10 +35,12 @@ export function SubagentDeliveryHeader({
           waitingFor: displayStatus === 'running' ? item?.waitingFor : undefined
         })
   const statusLabel = subagentBadgeLabel(displayStatus)
-  const title = origin.names.length <= 1 ? (origin.names[0] ?? '子智能体') : origin.names.join('、')
-  const preview = origin.summary ?? primarySubagent?.description ?? fallbackSummary ?? '已交付执行结果'
-  const clickable = sessionId !== undefined && primarySubagent !== undefined
+  const statusHint = subagentStatusHint(displayStatus)
   const isError = displayStatus === 'failed' || displayStatus === 'lost'
+  const statusTone = isError ? 'text-destructive' : 'text-muted-foreground'
+  // 标题是各子智能体的任务概要；目录里对不上记录时只剩模型面的名字可用
+  const title = matched.length > 0 ? matched.map(subagentTitle).join('、') : origin.names.join('、') || '子智能体'
+  const clickable = sessionId !== undefined && primarySubagent !== undefined
   const faces = matched.length > 1 ? matched.slice(0, 3) : [primarySubagent]
 
   const body = (
@@ -64,18 +66,19 @@ export function SubagentDeliveryHeader({
           className="size-6 shrink-0"
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-        <div className="truncate text-sm font-medium text-foreground">{title}</div>
-        {preview !== '' && (
-          <div className="truncate text-xs text-muted-foreground">{preview}</div>
+      <span className="min-w-0 flex-1 truncate text-left text-sm font-medium text-foreground">{title}</span>
+      <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+        {statusHint === undefined ? (
+          <span className={statusTone}>{statusLabel}</span>
+        ) : (
+          <Hint tip={statusHint} side="bottom">
+            <span className={statusTone}>{statusLabel}</span>
+          </Hint>
         )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
-        <span className={cn(isError ? 'text-destructive' : 'text-muted-foreground')}>{statusLabel}</span>
         {clickable && (
           <ChevronRightIcon className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         )}
-      </div>
+      </span>
     </>
   )
 
@@ -84,9 +87,12 @@ export function SubagentDeliveryHeader({
       <button
         type="button"
         data-subagent-delivery
-        aria-label={`打开子智能体 ${primarySubagent.name} 的过程页`}
-        onClick={() => useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: primarySubagent.id, title: primarySubagent.name })}
-        className="group -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left outline-none transition-colors select-none hover:bg-foreground/[0.03]"
+        aria-label={`打开子智能体 ${title} 的过程页`}
+        onClick={() => useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: primarySubagent.id, title: subagentTitle(primarySubagent) })}
+        className={cn(
+          'group -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left outline-none transition-colors select-none',
+          SUBAGENT_TURN_HOVER[color]
+        )}
       >
         {body}
       </button>

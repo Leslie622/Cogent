@@ -227,11 +227,11 @@ it('页里孙代的行读根会话目录里它自己的状态；点开是孙代�
   render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
   await within(content()).findByText('找入口')
   expect(screen.getByText('第 4 轮 · 正在执行 grep')).toBeTruthy()
-  // 终态回合的过程条目收在折叠体里（与对话流同一配方）：行在 DOM 里，展开后才可见、可点
-  fireEvent.click(within(content()).getByRole('button', { name: /打开子智能体 scout/, hidden: true }))
+  // 终态回合的过程条目收在折叠体里（与对话流同一配方）：行在 DOM 里，展开后才可见、可点；标签标题取任务概要
+  fireEvent.click(within(content()).getByRole('button', { name: /打开子智能体 找入口/, hidden: true }))
   const scope = useWorkspaceStore.getState().scopes['scope-1']
   expect(scope.tabs).toHaveLength(1)
-  expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'g1', title: 'scout' })
+  expect(scope.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'g1', title: '找入口' })
 })
 
 it('卸载时没人看又不在跑的桶回收；在跑的留着', async () => {
@@ -283,7 +283,7 @@ it('页头显示父会话隶属行、同会话多子智能体 < / > 切换（带
   expect((prev as HTMLButtonElement).disabled).toBe(true)
   expect((next as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(next)
-  expect(useWorkspaceStore.getState().scopes['scope-1'].tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c2', title: 'scout' })
+  expect(useWorkspaceStore.getState().scopes['scope-1'].tabs[0]).toMatchObject({ kind: 'subagent', sessionId: SESSION, subagentId: 'c2', title: '找入口' })
 })
 
 it('重载错过 run.started 时半截桶先回查转录并把历史拼在直播片段之前', async () => {

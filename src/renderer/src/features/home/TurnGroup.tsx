@@ -290,15 +290,6 @@ function turnOrigin(turn: ChatTurn): SubagentTurnOrigin | undefined {
   return undefined
 }
 
-function firstNonEmptyLine(text: string | undefined): string | undefined {
-  if (text === undefined) return undefined
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim()
-    if (trimmed !== '') return trimmed.length > 160 ? `${trimmed.slice(0, 160).trimEnd()}…` : trimmed
-  }
-  return undefined
-}
-
 /** 过程项渲染：工具卡 / 审批卡 / 纯思考段（终答思考剥出的伪段）/ 中间正文段
  *  （后者带自己的用量小字 —— 展开过程的逐段透明度） */
 const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { item: MessageItem; approval?: ApprovalItem['status']; sessionId?: string }) {
@@ -421,17 +412,13 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     item.type === undefined && item.role === 'assistant' ? `seg-${segmentSeq++}` : item.id
   )
   const tailKey = `seg-${segmentSeq - 1}`
-  const buildHeaderSlot = (fallbackPreview?: string) =>
+  const buildHeaderSlot = () =>
     visibleUser !== undefined ? (
       <MessageScrollerItem messageId={visibleUser.id}>
         <MessageRow message={visibleUser} />
       </MessageScrollerItem>
     ) : origin !== undefined ? (
-      <SubagentDeliveryHeader
-        origin={origin}
-        sessionId={sessionId}
-        fallbackSummary={fallbackPreview}
-      />
+      <SubagentDeliveryHeader origin={origin} sessionId={sessionId} />
     ) : null
 
   const wrapTurn = (content: ReactNode) =>
@@ -475,7 +462,6 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
       traceProcess.push(item)
     }
   }
-  const fallbackPreview = origin !== undefined ? firstNonEmptyLine((answerOriginal ?? answer)?.content) : undefined
   if (phase === 'done' && traceProcess.length === 0 && launchedCalls.length === 0) {
     // 无过程回合（2026-11-11 修订）：纯文本也恒挂「用时」头条（ZCode
     // 实测对齐：无思考无工具的问候也显示耗时 —— 慢本身是信号，
@@ -484,7 +470,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
     // 时长 —— 此分支没有聚合行，剥过的副本会丢统计，首验即栽过）
     return wrapTurn(
       <>
-        {buildHeaderSlot(fallbackPreview)}
+        {buildHeaderSlot()}
         {/* 与 live 同一个平级容器 + 段 key 对齐 = 终答行跨终态保留旧 DOM；
             RunTrace 显式 key：容器子级在 live 是段/工具 key 数组，隐式位置
             匹配会有歧义 */}
@@ -505,7 +491,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
   // 终态：常规过程收进头条折叠体，本轮启动的子智能体常驻外层摘要卡，终答常驻，用量聚合一行
   return wrapTurn(
     <>
-      {buildHeaderSlot(fallbackPreview)}
+      {buildHeaderSlot()}
       <div className="flex min-w-0 flex-col gap-3">
         {/* 折叠体条目**不套** MessageScrollerItem：见下方说明，保持纯 div 避免收起卡顿 */}
         <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey}>

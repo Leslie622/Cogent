@@ -251,7 +251,8 @@ describe('TurnGroup 工具读取记录', () => {
     }
     const plain: MessageItem = { id: 't-plain', type: 'tool', name: 'skill', toolKind: 'read', summary: 'skill(x)', status: 'ok' }
     render(<TurnGroup turn={{ user: userMsg('u1'), items: [bound, plain] }} phase="live" sessionId="s1" />)
-    expect(screen.getAllByRole('button', { name: '打开子智能体 skill-1 的过程页' })).toHaveLength(1)
+    // 标题取任务概要；目录里没有记录的行退回类型名
+    expect(screen.getAllByRole('button', { name: '打开子智能体 技能 review 的过程页' })).toHaveLength(1)
     expect(screen.getByText('技能 review')).toBeInTheDocument()
   })
 
@@ -267,7 +268,7 @@ describe('TurnGroup 工具读取记录', () => {
     }] } } })
     try {
       render(<TurnGroup turn={{ user: userMsg('u1'), items: [running] }} phase="live" sessionId="s1" />)
-      expect(screen.getByRole('button', { name: '打开子智能体 skill-1 的过程页' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '打开子智能体 分叉审查 的过程页' })).toBeInTheDocument()
       expect(screen.getByText('技能 review')).toBeInTheDocument()
       expect(screen.getByText('分叉审查')).toBeInTheDocument()
       expect(screen.getByText('第 1 轮')).toBeInTheDocument()
@@ -382,24 +383,31 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     const block = document.querySelector<HTMLElement>('[data-subagent-turn]')
     expect(block).not.toBeNull()
     expect(block?.dataset.subagentColor).toBe('purple')
-    expect(block?.className).toContain('bg-purple-500/[0.014]')
+    expect(block?.className).toContain('bg-purple-500/[0.05]')
     expect(block?.className).toContain('-mx-3')
     expect(block?.className).toContain('px-3')
     const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')
     expect(header).not.toBeNull()
     expect(header?.className).not.toContain('border ')
-    expect(header?.className).not.toMatch(/\bbg-\w+-\d+/)
-    expect(header?.textContent).toContain('reviewer')
-    expect(header?.textContent).toContain('已核对改动并确认无异常。')
+    // 常态透明（没有裸的 bg-* 类），悬停与键盘聚焦用身份色深一档，不压中性灰
+    expect(header?.className.split(/\s+/).some((name) => name.startsWith('bg-'))).toBe(false)
+    expect(header?.className).toContain('hover:bg-purple-500/[0.09]')
+    expect(header?.className).toContain('focus-visible:bg-purple-500/[0.09]')
+    expect(header?.className).not.toContain('hover:bg-foreground')
+    // 一行：标题是任务概要，结果预览不再占一行；模型面的名字（reviewer）不上界面
+    expect(header?.textContent).toContain('代码审查')
+    expect(header?.textContent).not.toContain('reviewer')
+    expect(header?.textContent).not.toContain('已核对改动并确认无异常。')
+    expect(header?.querySelectorAll('div.flex-col')).toHaveLength(0)
     // 快照优先：即使子会话后来被重新激活并中止，当年完成交付的头仍保持已完成，且不附带当前时钟 HH:mm
     expect(header?.textContent).toContain('已完成')
     expect(header?.textContent).not.toMatch(/\d{2}:\d{2}/)
     expect(screen.getAllByText(/^用时/)).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: '打开子智能体 reviewer 的过程页' }))
-    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c-rev', title: 'reviewer' })
+    fireEvent.click(screen.getByRole('button', { name: '打开子智能体 代码审查 的过程页' }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c-rev', title: '代码审查' })
   })
 
-  it('合批或途中合流的多个子智能体：通知头叠加展示全部名字与各自颜色脸谱', () => {
+  it('合批或途中合流的多个子智能体：通知头叠加展示全部任务标题与各自颜色脸谱', () => {
     const mergedOrigin: SubagentTurnOrigin = {
       kind: 'subagent',
       names: ['explore-a', 'explore-b'],
@@ -429,18 +437,30 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     })
     render(<TurnGroup turn={{ user: mergedBoundary, items: [{ ...assistantMsg('a-merged', 4_000), origin: mergedOrigin }] }} phase="done" sessionId="s1" />)
     const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')!
-    expect(header.textContent).toContain('explore-a、explore-b')
-    expect(header.textContent).toContain('前端结论；后端结论')
+    expect(header.textContent).toContain('前端、后端')
+    expect(header.textContent).not.toContain('explore-a')
+    expect(header.textContent).not.toContain('前端结论；后端结论')
     expect(header.querySelectorAll('[data-agent-face]')).toHaveLength(2)
   })
 
-  it('直播期：同样呈现交付通知头，回答照常直播', () => {
+  it('达轮数上限的交付：状态短标带「达」字，悬停说明由 lib/subagents 的 subagentStatusHint 给', () => {
+    useChatStore.setState({ bySession: {} })
+    const capped: ChatTurn = {
+      user: { ...boundary, origin: { ...origin, status: 'max_turns', summary: '' } },
+      items: [{ ...assistantMsg('a2', 4_000), origin: { ...origin, status: 'max_turns', summary: '' } }]
+    }
+    render(<TurnGroup turn={capped} phase="done" sessionId="s1" />)
+    const header = document.querySelector<HTMLElement>('[data-subagent-delivery]')!
+    expect(header.textContent).toContain('达轮数上限')
+  })
+
+  it('直播期：同样呈现交付通知头（目录未到时标题退回模型面的名字），回答照常直播', () => {
     const turns = history()
     useChatStore.setState({ bySession: {} })
     render(<TurnGroup turn={turns[1]} phase="live" sessionId="s1" />)
     expect(screen.queryByTestId('msg-turn-s')).toBeNull()
     expect(document.querySelector('[data-subagent-delivery]')?.textContent).toContain('reviewer')
-    expect(document.querySelector('[data-subagent-delivery]')?.textContent).toContain('已核对改动并确认无异常。')
+    expect(document.querySelector('[data-subagent-delivery]')?.textContent).not.toContain('已核对改动并确认无异常。')
     expect(screen.getByTestId('msg-a2')).toBeInTheDocument()
   })
 
@@ -476,11 +496,43 @@ describe('合成回合的边界条目与常驻子智能体卡片（子会话座�
     const trace = document.querySelector<HTMLElement>('[data-slot="trace-collapsible-content"]')
     expect(trace?.textContent).toContain('a.ts')
     expect(within(trace!).queryByRole('button', { name: /打开子智能体/ })).toBeNull()
-    // 展开摘要卡后子行用时精度与卡头一致（15.99 秒，不进位成 16 秒），并可直接点开过程页
+    // 展开摘要卡后子行用时精度与卡头一致（15.99 秒，不进位成 16 秒），并可直接点开过程页（标签标题取任务概要）
     fireEvent.click(within(card!).getByRole('button', { name: /2 个子智能体/ }))
     expect(within(card!).getByText('已完成 · 用时 15.99 秒')).toBeTruthy()
-    fireEvent.click(within(card!).getByRole('button', { name: /打开子智能体 scout-1/ }))
-    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c1', title: 'scout-1' })
+    fireEvent.click(within(card!).getByRole('button', { name: '打开子智能体 找入口 的过程页' }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs[0]).toMatchObject({ kind: 'subagent', sessionId: 's1', subagentId: 'c1', title: '找入口' })
+  })
+
+  it('摘要卡的总用时过一分钟只到整秒（「1 分 10.25 秒」回归），单个子智能体时副标题以任务概要开头', () => {
+    useChatStore.setState({
+      bySession: {
+        s1: {
+          ...emptyBucket(),
+          subagents: [
+            { id: 'c1', parentSessionId: 's1', name: 'env-recon', type: 'explore', description: '环境侦察', status: 'completed', depth: 1, fork: false, background: true, activations: 1, createdAt: 1_000, startedAt: 1_000, endedAt: 20_000 },
+            { id: 'c2', parentSessionId: 's1', name: 'cogent-state', type: 'general', description: '梳理状态', status: 'max_turns', depth: 1, fork: false, background: true, activations: 1, createdAt: 1_000, startedAt: 5_000, endedAt: 71_250 }
+          ]
+        }
+      }
+    })
+    const call = (id: string, childSessionId: string, name: string, type: string): ToolItem => ({
+      id, type: 'tool', name: 'subagent', toolKind: 'read', summary: `subagent(${name})`, status: 'ok', startedAt: 1_500, endedAt: 1_600,
+      subagent: { childSessionId, name, type }
+    })
+    const turn: ChatTurn = {
+      user: userMsg('u-launch', 1_000),
+      items: [call('t-a', 'c1', 'env-recon', 'explore'), call('t-b', 'c2', 'cogent-state', 'general'), assistantMsg('a-final', 72_000)]
+    }
+    const view = render(<TurnGroup turn={turn} phase="done" sessionId="s1" />)
+    const card = view.container.querySelector<HTMLElement>('[data-subagent-launch-card]')!
+    expect(card.textContent).toContain('1 分 10 秒')
+    expect(card.textContent).not.toContain('10.25')
+    expect(card.textContent).toContain('1 个已完成 · 1 个达轮数上限')
+    view.unmount()
+
+    const single: ChatTurn = { user: userMsg('u-launch', 1_000), items: [call('t-a', 'c1', 'env-recon', 'explore')] }
+    const singleView = render(<TurnGroup turn={single} phase="done" sessionId="s1" />)
+    expect(singleView.container.querySelector('[data-subagent-launch-card]')?.textContent).toContain('环境侦察 · 已完成 · 用时 19.00 秒')
   })
 
   it('零产出的合成回合在终态不渲染空壳', () => {

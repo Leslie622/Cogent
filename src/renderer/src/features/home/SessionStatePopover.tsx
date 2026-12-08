@@ -26,7 +26,7 @@ import { useLiveNow } from '@/hooks/use-live-now'
 import { stopSubagent, useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { CHROME_HOVER } from '@/lib/chrome'
-import { subagentFaceState, subagentStatusText, subagentTypeLabel } from '@/lib/subagents'
+import { subagentFaceState, subagentStatusText, subagentTitle, subagentTypeLabel } from '@/lib/subagents'
 import type { SubagentActivity, SubagentState, TodoItem } from '@/env.d'
 
 /** 浮窗默认只列前 5 行子智能体，余下展开 */
@@ -90,7 +90,7 @@ export function SessionStatePopover() {
 
   const openSubagent = (subagent: SubagentState): void => {
     if (sessionId === undefined) return
-    useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: subagent.id, title: subagent.name })
+    useWorkspaceStore.getState().openSubagent({ sessionId, subagentId: subagent.id, title: subagentTitle(subagent) })
   }
 
   return (
@@ -146,12 +146,10 @@ export function SessionStatePopover() {
                           className="size-5"
                         />
                         <span className="flex min-w-0 flex-1 flex-col">
+                          {/* 标题是任务概要（模型面的名字只是收件地址，不上界面），类型名跟在旁边 */}
                           <span className="flex min-w-0 items-baseline gap-1.5">
-                            <span className="truncate text-sm font-medium text-foreground">{subagent.name}</span>
+                            <span className="truncate text-sm font-medium text-foreground">{subagentTitle(subagent)}</span>
                             <span className="shrink-0 text-xs text-muted-foreground">{subagentTypeLabel(subagent.type)}</span>
-                          </span>
-                          <span className="truncate text-xs text-muted-foreground" title={subagent.description}>
-                            {subagent.description}
                           </span>
                           <span className="truncate text-xs text-muted-foreground">
                             {subagentStatusText(subagent, live, now)}
@@ -162,7 +160,7 @@ export function SessionStatePopover() {
                             <Button
                               variant="ghost"
                               size="icon-xs"
-                              aria-label={`停止 ${subagent.name}`}
+                              aria-label={`停止 ${subagentTitle(subagent)}`}
                               className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                               onClick={(event) => {
                                 event.stopPropagation()

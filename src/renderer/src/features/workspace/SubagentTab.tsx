@@ -12,7 +12,7 @@ import { MessageScrollerProvider } from '@/components/agent/message-scroller'
 import { SubagentFace } from '@/components/agent/subagent-face'
 import { ConversationStream } from '@/features/home/ConversationStream'
 import { bindCallRows, flattenSegments, patchBucket, stopSubagent, useChatStore, watchSubagent, type MessageItem } from '@/stores/chat'
-import { subagentFaceState } from '@/lib/subagents'
+import { subagentFaceState, subagentTitle } from '@/lib/subagents'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import type { SubagentState } from '@/env.d'
 
@@ -94,7 +94,7 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
 
   const switchTo = (target: SubagentState | undefined): void => {
     if (target === undefined) return
-    useWorkspaceStore.getState().openSubagent({ sessionId: tab.sessionId, subagentId: target.id, title: target.name }, tab.scopeId)
+    useWorkspaceStore.getState().openSubagent({ sessionId: tab.sessionId, subagentId: target.id, title: subagentTitle(target) }, tab.scopeId)
   }
 
   return (
@@ -113,7 +113,7 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
           <div className="flex shrink-0 items-center gap-1">
             {siblings.length > 1 && (
               <div className="flex items-center gap-0.5">
-                <Hint tip={prevSibling !== undefined ? `上一个子智能体：${prevSibling.name}` : '没有上一个子智能体'} side="bottom">
+                <Hint tip={prevSibling !== undefined ? `上一个子智能体：${subagentTitle(prevSibling)}` : '没有上一个子智能体'} side="bottom">
                   <span className="inline-flex">
                     <Button
                       type="button"
@@ -127,7 +127,7 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
                     </Button>
                   </span>
                 </Hint>
-                <Hint tip={nextSibling !== undefined ? `下一个子智能体：${nextSibling.name}` : '没有下一个子智能体'} side="bottom">
+                <Hint tip={nextSibling !== undefined ? `下一个子智能体：${subagentTitle(nextSibling)}` : '没有下一个子智能体'} side="bottom">
                   <span className="inline-flex">
                     <Button
                       type="button"

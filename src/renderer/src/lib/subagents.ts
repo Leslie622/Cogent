@@ -1,5 +1,5 @@
 /**
- * 子会话的呈现辅助（子会话座）：状态一句话、用时、身份色与脸谱状态。会话状态浮窗与对话里的行
+ * 子会话的呈现辅助（子会话座）：界面标题、状态一句话、用时、身份色与脸谱状态。会话状态浮窗与对话里的行
  * 共用同一套文案与取色，避免两处对「运行到第几轮 / 等待审批」各说各话。
  * 纯函数，无组件、无 store。
  */
@@ -47,18 +47,31 @@ export const SUBAGENT_FACE_INK: Record<AgentColor, string> = {
 }
 
 /**
- * 合成回合块（「子智能体对话块」）整体最淡背景色阶：与脸谱同色系、极低透明度，
- * 仅作微弱环境提示区分各子智能体汇报，不抢主体内容。
+ * 合成回合块（「子智能体对话块」）的底色与交付头的悬停色：与脸谱同色系的两档色阶。
+ * 块用淡档作环境提示；交付头悬停 / 键盘聚焦用深一档的同色，不压中性灰——悬停时仍看得出是哪个子智能体的汇报。
+ * 黄在浅底上存在感弱，比其余色略高。
  */
 export const SUBAGENT_TURN_SURFACE: Record<AgentColor, string> = {
-  red: 'bg-red-500/[0.014] dark:bg-red-400/[0.024]',
-  blue: 'bg-blue-500/[0.014] dark:bg-blue-400/[0.024]',
-  green: 'bg-emerald-500/[0.014] dark:bg-emerald-400/[0.024]',
-  yellow: 'bg-amber-500/[0.018] dark:bg-amber-400/[0.026]',
-  purple: 'bg-purple-500/[0.014] dark:bg-purple-400/[0.024]',
-  orange: 'bg-orange-500/[0.014] dark:bg-orange-400/[0.024]',
-  pink: 'bg-pink-500/[0.014] dark:bg-pink-400/[0.024]',
-  cyan: 'bg-cyan-500/[0.014] dark:bg-cyan-400/[0.024]'
+  red: 'bg-red-500/[0.05] dark:bg-red-400/[0.07]',
+  blue: 'bg-blue-500/[0.05] dark:bg-blue-400/[0.07]',
+  green: 'bg-emerald-500/[0.05] dark:bg-emerald-400/[0.07]',
+  yellow: 'bg-amber-500/[0.06] dark:bg-amber-400/[0.085]',
+  purple: 'bg-purple-500/[0.05] dark:bg-purple-400/[0.07]',
+  orange: 'bg-orange-500/[0.05] dark:bg-orange-400/[0.07]',
+  pink: 'bg-pink-500/[0.05] dark:bg-pink-400/[0.07]',
+  cyan: 'bg-cyan-500/[0.05] dark:bg-cyan-400/[0.07]'
+}
+
+/** 交付头可点时的悬停与键盘聚焦底色（变体写死在类名里，Tailwind 才扫得到） */
+export const SUBAGENT_TURN_HOVER: Record<AgentColor, string> = {
+  red: 'hover:bg-red-500/[0.09] focus-visible:bg-red-500/[0.09] dark:hover:bg-red-400/[0.12] dark:focus-visible:bg-red-400/[0.12]',
+  blue: 'hover:bg-blue-500/[0.09] focus-visible:bg-blue-500/[0.09] dark:hover:bg-blue-400/[0.12] dark:focus-visible:bg-blue-400/[0.12]',
+  green: 'hover:bg-emerald-500/[0.09] focus-visible:bg-emerald-500/[0.09] dark:hover:bg-emerald-400/[0.12] dark:focus-visible:bg-emerald-400/[0.12]',
+  yellow: 'hover:bg-amber-500/[0.11] focus-visible:bg-amber-500/[0.11] dark:hover:bg-amber-400/[0.14] dark:focus-visible:bg-amber-400/[0.14]',
+  purple: 'hover:bg-purple-500/[0.09] focus-visible:bg-purple-500/[0.09] dark:hover:bg-purple-400/[0.12] dark:focus-visible:bg-purple-400/[0.12]',
+  orange: 'hover:bg-orange-500/[0.09] focus-visible:bg-orange-500/[0.09] dark:hover:bg-orange-400/[0.12] dark:focus-visible:bg-orange-400/[0.12]',
+  pink: 'hover:bg-pink-500/[0.09] focus-visible:bg-pink-500/[0.09] dark:hover:bg-pink-400/[0.12] dark:focus-visible:bg-pink-400/[0.12]',
+  cyan: 'hover:bg-cyan-500/[0.09] focus-visible:bg-cyan-500/[0.09] dark:hover:bg-cyan-400/[0.12] dark:focus-visible:bg-cyan-400/[0.12]'
 }
 
 /** 按合成回合来源解析目录中的子智能体序列与主配色（保证头卡与回合块背景同源，多合一时按序全部返回） */
@@ -101,6 +114,18 @@ function elapsed(ms: number): string {
   return `${Math.floor(minutes / 60)} 小时${minutes % 60 > 0 ? ` ${minutes % 60} 分钟` : ''}`
 }
 
+/**
+ * 界面标题：任务概要在前，没有概要时退回类型名。模型面的名字（`env-recon` 这类小写英文标识）只是
+ * send_message / interrupt_agent 的收件地址，不当标题显示——zcode a4b4445141eb 的 Agent 工具入参里没有
+ * name（apps/zcode-cli/packages/contracts/src/tools/agent.ts:20-28），卡片只呈现类型名与 description
+ * （packages/ui/src/ToolCallBlocks/renderers/agent.tsx:235-252,388-400）。
+ * 调用记录（SubagentCallRecord）与目录记录都能传：前者没有 description，落到类型名。
+ */
+export function subagentTitle(subagent: { type: string; description?: string }): string {
+  const description = subagent.description?.trim() ?? ''
+  return description !== '' ? description : subagentTypeLabel(subagent.type)
+}
+
 /** 状态短标（启动摘要卡、交付通知头、底条共用） */
 export function subagentBadgeLabel(status: SubagentStatus): string {
   switch (status) {
@@ -108,9 +133,20 @@ export function subagentBadgeLabel(status: SubagentStatus): string {
     case 'running': return '运行中'
     case 'completed': return '已完成'
     case 'interrupted': return '已停止'
-    case 'max_turns': return '轮数上限'
+    case 'max_turns': return '达轮数上限'
     case 'failed': return '失败'
     case 'lost': return '已失联'
+  }
+}
+
+/** 交付头状态短标的悬停说明：只给一眼看不懂的结束原因，完成与进行中不挂 */
+export function subagentStatusHint(status: SubagentStatus): string | undefined {
+  switch (status) {
+    case 'interrupted': return '被停下，任务没有做完'
+    case 'max_turns': return '跑满了轮数上限被停下，任务没有做完；上限在「设置 · 子智能体 · 运行设置」里调整'
+    case 'failed': return '出错或长时间没有活动，任务没有做完'
+    case 'lost': return '宿主上次没有正常退出，它不会自己继续'
+    default: return undefined
   }
 }
 

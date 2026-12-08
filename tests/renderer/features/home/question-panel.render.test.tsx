@@ -51,6 +51,7 @@ describe('QuestionPanel 向导式（单题视图 + 切换）', () => {
     mount({ ...TWO_QUESTIONS, source: {
       kind: 'subagent', name: 'reviewer', type: 'general', childSessionId: 'c1', parentSessionId: SID, parentCallId: 'call-1', activationSeq: 1
     } })
+    // 目录里没有这个子会话的记录：来源行退回模型面的名字
     expect(screen.getByText('来自子智能体 reviewer（general）')).toBeInTheDocument()
     expect(screen.getByText('界面风格选哪种？')).toBeInTheDocument()
   })

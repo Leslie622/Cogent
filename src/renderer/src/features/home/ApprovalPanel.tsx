@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconFileText, IconInfoCircle, IconPencil } from '@tabler/icons-react'
 import { cn } from 'cn'
+import { SubagentSourceLine } from '@/components/agent/subagent-source'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useChatStore } from '@/stores/chat'
@@ -176,7 +177,7 @@ function PendingApprovalCard({
       {/* 标题行：参考图灰色小字「需要权限」 */}
       <div className="text-sm font-medium text-foreground">需要权限</div>
       {source !== undefined && (
-        <div className="mt-0.5 text-xs text-muted-foreground">来自子智能体 {source.name}（{source.type}）</div>
+        <SubagentSourceLine source={source} className="mt-0.5 text-xs text-muted-foreground" />
       )}
       {/* 参数行：铅笔 + 等待确认状态 + 文件图标 + 文件名（深）+ 路径（灰） */}
       <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-sm">

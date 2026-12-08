@@ -14,6 +14,7 @@
 import { Children, useEffect, useState } from 'react'
 import { WorkingSpinner } from '@/components/WorkingSpinner'
 import { MessageScrollerPinnedRow } from '@/components/agent/message-scroller'
+import { useLiveNow } from '@/hooks/use-live-now'
 import { useAppearanceStore } from '@/stores/appearance'
 import { formatDuration, type DurationPrecision } from '@/lib/format-duration'
 import {
@@ -44,23 +45,8 @@ function headerLabel(phase: RunPhase, durationMs: number | undefined, precision:
  *  数字就是准的 */
 function useElapsed(startTs: number): string {
   const precision = useAppearanceStore((state) => state.durationPrecision)
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | undefined
-    const refresh = (): void => {
-      if (timer !== undefined) clearInterval(timer)
-      timer = undefined
-      if (!document.hidden) { setNow(Date.now()); timer = setInterval(() => setNow(Date.now()), 100) }
-    }
-    refresh()
-    window.addEventListener('focus', refresh)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      if (timer !== undefined) clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [startTs])
+  // 与子智能体的计时共用同一个挂钟钩子（use-live-now.ts）；步长固定 100ms，整秒档也按码表刷新，秒界不迟到
+  const now = useLiveNow(true, 100)
   return formatDuration(Math.max(now - startTs, 0), precision, 'chinese')
 }
 

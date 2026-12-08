@@ -181,7 +181,8 @@ function App() {
         assert(row.style.position === 'fixed', `${width}px 长内容没有进入跟随定位`)
         assertVisible(row, `${width}px 初始`)
         const beforeClock = row.textContent
-        await delay(180)
+        // 分秒档只到整秒：读数至多 1s 才变一次（本页走到这里常已过一分钟），等变化而不是等固定 180ms。
+        for (let waited = 0; waited < 1_500 && row.textContent === beforeClock; waited += 50) await delay(50)
         assert(row.textContent !== beforeClock, '可见工作行的计时器未更新')
         useChatStore.setState((state) => ({ bySession: { ...state.bySession, [sessionId]: {
           ...state.bySession[sessionId]!, messages: state.bySession[sessionId]!.messages.map((message) =>
