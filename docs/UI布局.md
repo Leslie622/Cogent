@@ -249,7 +249,7 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 
 ## 设置页与通用组件
 
-设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽与按需边缘渐隐（`scroll-fade-y scroll-fade-edges`）。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题、圆角和行分隔线的组卡，`SettingsRow` 左文右控件。
+设置内容用 `SettingsHeader` 与 `max-w-3xl px-10 py-8` 居中列，保留稳定滚动槽与按需边缘渐隐（`scroll-fade-y scroll-fade-edges`）。首组间隔 `mt-8`，模型整高卡用 `mt-4`。`SettingsGroup` 是带标题的无描边白底分组块（`bg-card` + `shadow-xs`，行间不画线），组标题降为 `text-sm` 灰字；`SettingsRow` 左文右控件、`px-3 py-2.5`、无悬停底色。
 插件页头只保留标题和作用域工具行；已安装区在上，内置插件在下。三页能力列表无外框、无行间分割线、行内左右零内距，
 图标与分组标题对齐；名称与简短状态／描述两行排列，组头动作与行尾控件在窄窗换行。搜索框右对齐、256px 限宽，
 作用域分隔线两侧各留16px。三页复用 40px 彩色 `CapabilityIcon`，
@@ -260,8 +260,8 @@ UI 默认不可选中；正文容器放开 `select-text`，TraceLine/用量/时�
 收起保留全局时长与 ease-out，关闭过渡或减少动画时立即切换。插件／MCP 详情与行左沿对齐，不按图标预留缩进。
 左栏按「基础设置」「Agent 能力」「数据统计」分组，顶部放搜索；分区项为 `text-sm`。搜索结果整行可点，标记继承文字色。交互和保活见[设置](模块/设置页.md)。
 设置以模态 Dialog 呈现（`features/settings/SettingsDialog.tsx`，`view === 'settings'` 时由 `AppShell` 挂载）：
-`sm:max-w-5xl` 实色 `bg-popover` 本体、高 `min(42rem, 100%-2rem)`、`p-0`，内为
-「左栏 240px（叠 `bg-muted/50` + 右边线）+ 内容列 `max-w-3xl`」两栏各自滚动，与原页面侧栏 240px 时同一套列位；
+`sm:max-w-5xl` 实色 `bg-settings-canvas` 本体（浅色比 `--muted` 深一档、深色沿用 `--background`，避免与 shadcn 组件的 `bg-muted` 底色融成一片）、高 `min(42rem, 100%-2rem)`、`p-0`，内为
+「左栏 240px + 内容列 `max-w-3xl`」两栏各自滚动（左栏与内容列共用同一张灰面，不另铺底色和右边线），与原页面侧栏 240px 时同一套列位；
 右上角原生关闭钮。窗口 <880px 不显示左栏，内容区顶部提供搜索与返回入口。关闭（关闭钮 / Escape / 点遮罩）
 回首页，底层对话与工作区保持可见、保活；嵌套弹窗与取色浮层 portal 在其上，Escape 只关最上层。
 通用 Dialog 与 AlertDialog 遮罩统一用 `bg-black/5` + `backdrop-blur-lg`（16px），轻度压暗并模糊文字，保留底层色彩与界面轮廓；黑色透明度与高斯模糊半径分别控制压暗与细节消除。

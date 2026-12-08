@@ -70,7 +70,7 @@ export function StorageSection() {
   return (
     <SettingsPage title="存储" desc="应用数据占用的磁盘空间与存储位置">
       <SettingsGroup label="空间占用">
-        <SettingsLocateTarget searchId="storage.usage" className="px-5 py-4">
+        <SettingsLocateTarget searchId="storage.usage" className="px-3 py-3">
           {/* 总量行：数值右置，刷新钮贴行尾（参考稿同位 —— 重扫动作就属于这行数据） */}
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm">
@@ -120,7 +120,7 @@ export function StorageSection() {
                 render={
                   <button
                     type="button"
-                    className="flex w-full items-center gap-1.5 px-5 py-3 text-sm text-muted-foreground outline-none hover:bg-muted/50"
+                    className="flex w-full items-center gap-1.5 px-3 py-2.5 text-sm text-muted-foreground outline-none"
                   />
                 }
               >
@@ -134,9 +134,9 @@ export function StorageSection() {
             <CollapsibleContent variant="settings"
               keepMounted
             >
-              <div className="flex flex-col divide-y divide-border border-t border-border">
+              <div className="flex flex-col">
                 {detail.map((row) => (
-                  <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-2.5">
+                  <div key={row.label} className="flex items-center justify-between gap-4 px-3 py-2">
                     <span className="min-w-0 truncate text-sm">{row.label}</span>
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                       {formatBytes(row.bytes)}

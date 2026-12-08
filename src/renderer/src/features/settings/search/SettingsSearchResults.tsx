@@ -57,7 +57,7 @@ export function SettingsSearchResults() {
               {items.map(({ entry, primaryMatch, matchedAlias }) => (
                 <div
                   key={entry.id}
-                  className="flex flex-col items-stretch justify-between gap-3 px-5 py-4 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6"
+                  className="flex flex-col items-stretch justify-between gap-3 px-3 py-2.5 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">
@@ -101,7 +101,7 @@ export function SettingsSearchResults() {
               {pages.map(({ entry, primaryMatch, matchedAlias }) => (
                 <div
                   key={entry.id}
-                  className="flex flex-col items-stretch justify-between gap-3 px-5 py-4 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6"
+                  className="flex flex-col items-stretch justify-between gap-3 px-3 py-2.5 @min-[36rem]/settings:flex-row @min-[36rem]/settings:items-center @min-[36rem]/settings:gap-6"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-medium">

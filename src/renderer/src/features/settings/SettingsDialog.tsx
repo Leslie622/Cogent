@@ -24,14 +24,14 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         if (!next) onClose()
       }}
     >
-      <DialogContent scrollFade={false} className="h-[min(42rem,calc(100%-2rem))] gap-0 overflow-hidden p-0 sm:max-w-5xl">
+      <DialogContent scrollFade={false} className="h-[min(42rem,calc(100%-2rem))] gap-0 overflow-hidden bg-settings-canvas p-0 sm:max-w-5xl">
         <DialogTitle className="sr-only">设置</DialogTitle>
         <DialogDescription className="sr-only">
           调整常规、外观、模型、连接等偏好，关闭后回到对话。
         </DialogDescription>
         <div className="flex h-full min-h-0 w-full">
           {!navHidden && (
-            <div className="flex w-60 shrink-0 flex-col border-r border-border bg-muted/50">
+            <div className="flex w-60 shrink-0 flex-col">
               <SettingsSidebar />
             </div>
           )}
