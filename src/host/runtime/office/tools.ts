@@ -1,8 +1,7 @@
 /**
- * 办公生产三工具（docs/计划/插件座实现.md §6.2 路径 A）：office_convert / office_render / office_recalculate。
- * - 创建会话时只把三工具名并入 tools allowlist（pi-session-factory），**不预注册**；技能加载（模型调 skill 工具或
- *   用户显式携带）后由 SessionManager 调 pi.registerTool 幂等注册 → pi refreshTools() 因 allowlist 已放行立即激活；
- * - 三工具均只读已授权输入：工作区内路径（会话根内 realpath 校验）或当前活实例的 FileLeaseBridge grantHandle；
+ * 办公转换/渲染/重算及候选准备/审阅工具，候选合同见 docs/计划/办公套件重构方案.md §3.3。
+ * - 工具schema默认静态注册，执行仍复核当前实际读入的生产技能；COGENT_OFFICE_STATIC_TOOLS=0可回退懒注册；
+ * - 只读已授权输入：工作区路径或当前 FileLeaseBridge grantHandle；prepare 仅支持授权本地路径；
  *   输出只写 Host 私有临时目录（<hostRoot>/tmp/office/<job>/），不改写工作区文件；
  * - office_render 返回 PNG 受像素/字节上限与决定 38 原生识图模态校验（纯文本模型拒绝返回图片）。
  */
@@ -15,6 +14,9 @@ import type { OfficeInput } from './input'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
 import { MCP_APP_IMAGE_MAX_BYTES, MCP_APP_IMAGE_MAX_PIXELS } from '../../../protocol'
 import { imageDimensions } from '../mcp/apps-owner'
+import { createCandidateTools } from './candidates/tools'
+import type { CandidateRun, OfficeCandidates } from './candidates/service'
+import type { OfficeHtmlPrintBridge } from './print/host-bridge'
 
 export interface OfficeToolContext {
   sessionId: string
@@ -30,10 +32,17 @@ export interface OfficeToolContext {
   modelSupportsImage: () => boolean
   /** 执行前复核：当前会话已激活办公生产技能（否则拒绝执行） */
   officeSkillsActive: () => boolean
+  candidates?: OfficeCandidates
+  candidateRun?: () => CandidateRun
+  canPrepareCandidate?: () => boolean
+  resolveDelegationInput?: (handle: string) => OfficeInput | undefined
+  htmlPrinter?: OfficeHtmlPrintBridge
 }
 
-const OFFICE_INPUT_DESCRIPTION = '输入文档：工作区内路径（绝对路径，或相对会话 cwd 的相对路径）、当前会话先前 office_* 调用返回的产物路径，或当前协同面板签发的 grantHandle（工作区外 / 历史快照只读句柄）'
-const inputSchema = Type.Union([Type.String({ description: OFFICE_INPUT_DESCRIPTION }), Type.Object({ grantHandle: Type.String() })])
+const OFFICE_SKILL_PREREQUISITE = '调用前须先通过 skill 工具或 /skill: 加载 docx / pdf / pptx / xlsx 生产技能。'
+const OFFICE_SKILL_REQUIRED = `办公生产技能未加载：${OFFICE_SKILL_PREREQUISITE}`
+const OFFICE_INPUT_DESCRIPTION = '输入文档：工作区内路径（绝对路径，或相对会话 cwd 的相对路径）、当前会话先前 office_* 调用返回的产物路径，或当前协同面板签发的 grantHandle。用户消息中的附件 path 通常在工作区外，须先将该附件复制到当前会话工作区后传副本路径；其他工作区外文件或历史快照在协同面板打开后使用 grantHandle'
+const inputSchema = Type.Union([Type.String({ description: OFFICE_INPUT_DESCRIPTION }), Type.Object({ grantHandle: Type.String() }), Type.Object({ delegationHandle: Type.String() })])
 
 /** 把连续页码压成区间（1,2,3,7 → "1-3, 7"），回执里列未渲染页用。 */
 function compressPages(pages: number[]): string {
@@ -92,11 +101,16 @@ function describe(result: { outputDir: string; files: Array<{ relPath: string; m
   return lines.join('\n')
 }
 
-/** 创建会话级三工具实例（每个会话各一份闭包；注册幂等由 SessionManager 保证） */
-export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
-  const resolveInput = (input: string | { grantHandle: string }): OfficeInput => {
-    if (!ctx.officeSkillsActive()) throw new Error('办公生产技能未加载：请先通过 skill 工具或 /skill: 加载 xlsx / docx / pptx / pdf 生产技能')
+/** 创建会话级办公工具实例（每会话各一份闭包；注册幂等由 SessionManager 保证） */
+export function officeInputResolver(ctx: OfficeToolContext): (input: string | { grantHandle: string } | { delegationHandle: string }) => OfficeInput {
+  return (input) => {
+    if (!ctx.officeSkillsActive()) throw new Error(OFFICE_SKILL_REQUIRED)
     if (typeof input === 'object') {
+      if ('delegationHandle' in input) {
+        const transferred = ctx.resolveDelegationInput?.(input.delegationHandle)
+        if (transferred === undefined) throw new Error('父会话转授句柄已撤销、换版或不属于本次激活')
+        return transferred
+      }
       const grant = ctx.resolveGrant(input.grantHandle)
       const url = ctx.leaseBridge.endpointUrl
       if (grant === undefined || url === undefined) throw new Error('grantHandle 已失效或不属于当前会话的协同面板')
@@ -107,6 +121,9 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
       input = resolve(ctx.cwd(), input)
     }
     const real = existsSync(input) ? realpathSync.native(input) : input
+    const candidate = ctx.candidateRun === undefined ? undefined : ctx.candidates?.input(ctx.sessionId, ctx.candidateRun(), real)
+    if (candidate !== undefined) return candidate
+    if (ctx.candidates?.isPrivatePath(input)) throw new Error('输入不是当前回合的办公候选，不能通过宽工作区根访问候选私有目录')
     if (ctx.owner.isPrivateOutputPath(input)) {
       const output = ctx.owner.resolveSessionOutput(ctx.sessionId, real)
       if (output !== undefined) return output
@@ -125,19 +142,34 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
       if (ctx.roots().length === 0) {
         throw new Error('当前会话未绑定工作区目录（历史无工作区会话），办公工具无法直接访问磁盘路径；请新建会话、绑定项目目录，或在协同面板打开文件后用 grantHandle')
       }
-      throw new Error('输入不在会话工作区根内，也不是当前会话的办公产物（其他工作区外文件请在协同面板打开后用 grantHandle）')
+      throw new Error('输入不在会话工作区根内，也不是当前会话的办公产物。用户已提供的附件须先复制到当前会话工作区，再传副本路径；其他工作区外文件请在协同面板打开后用 grantHandle')
     }
     return { path: real }
   }
+}
+export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
+  const resolveInput = officeInputResolver(ctx)
   const guard = async <T>(run: () => Promise<T>): Promise<T> => {
-    if (!ctx.officeSkillsActive()) throw new Error('办公生产技能未加载')
+    if (!ctx.officeSkillsActive()) throw new Error(OFFICE_SKILL_REQUIRED)
     return run()
   }
   return [
     defineTool({
+      name: 'office_print_html', label: '静态HTML打印PDF',
+      description: `${OFFICE_SKILL_PREREQUISITE}把授权的静态HTML快照交Electron Chromium打印为PDF；脚本、网络、导航及外部文件均禁用，仅支持内联CSS/data图片与字体。输出为本会话受管PDF，不改原件。仅桌面壳可用。`,
+      parameters: Type.Object({ input: inputSchema, landscape: Type.Optional(Type.Boolean()) }),
+      async execute(_id, params, signal) {
+        return guard(async () => {
+          if (ctx.htmlPrinter === undefined) throw new Error('当前Host没有Electron静态打印通道')
+          const result = await ctx.htmlPrinter.print(ctx.sessionId, resolveInput(params.input), params.landscape, signal)
+          return { content: [{ type: 'text', text: describe(result) }], details: { outputDir: result.outputDir, backend: result.backend, files: result.files.map(file => file.path) } }
+        })
+      }
+    }),
+    defineTool({
       name: 'office_convert',
       label: '办公格式转换',
-      description: '经 Host 托管的办公运行时转换文档（DOCX/PPTX/XLSX→PDF、XLSX→CSV/JSON、PDF→文本等）。产物写入 Host 私有临时目录，不改写工作区文件。',
+      description: `${OFFICE_SKILL_PREREQUISITE}经 Host 托管的办公运行时转换文档（DOCX/PPTX/XLSX→PDF、XLSX→CSV/JSON、PDF→文本等）。产物写入 Host 私有临时目录，不改写工作区文件。`,
       parameters: Type.Object({ input: inputSchema, targetFormat: Type.String({ description: '目标格式：pdf | csv | json | txt | html | docx | pptx | xlsx | odt | ods | odp' }) }),
       async execute(_id, params, signal) {
         return guard(async () => {
@@ -149,15 +181,16 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
     defineTool({
       name: 'office_render',
       label: '办公页面渲染',
-      description: '把文档页面渲染为 PNG 供视觉核对；DOCX/PPTX/XLSX 先经同一原生引擎导出 PDF，再按最终 PDF 页码渲染（XLSX 遵循打印区域）。返回图片给支持识图的模型；纯文本模型会收到说明文本。',
+      description: `${OFFICE_SKILL_PREREQUISITE}把文档页面渲染为 PNG 供视觉核对；DOCX/PPTX/XLSX 先经同一原生引擎导出 PDF，再按最终 PDF 页码渲染（XLSX 遵循打印区域）。返回图片给支持识图的模型；纯文本模型会收到说明文本。`,
       parameters: Type.Object({
         input: inputSchema,
         pages: Type.Optional(Type.Array(Type.Number(), { description: '1-based 页码列表（缺省渲染全部，最多 50 页）' })),
         scale: Type.Optional(Type.Number({ description: '缩放 0.25–2，缺省 1.5' }))
       }),
-      async execute(_id, params, signal) {
+      async execute(callId, params, signal) {
         return guard(async () => {
-          const result = await ctx.owner.render(resolveInput(params.input), { pages: params.pages, scale: params.scale }, signal ?? undefined, ctx.sessionId)
+          const input = resolveInput(params.input)
+          const result = await ctx.owner.render(input, { pages: params.pages, scale: params.scale }, signal ?? undefined, ctx.sessionId)
           const images = result.files.filter((f) => f.mime === 'image/png')
           const pageInfos = (result.details?.pages ?? []) as Array<{ relPath?: string; page?: number; width?: number; height?: number }>
           const totalPages = result.details?.totalPages
@@ -184,14 +217,28 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
             content.push({ type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' })
           }
           content.push({ type: 'text', text: receipt.summary })
-          return { content, details: { ...details, imagesOmitted: false } }
+          const candidateReceipt = input.path === undefined || ctx.candidateRun === undefined ? undefined : await ctx.candidates?.renderReceipt(ctx.sessionId, ctx.candidateRun(), callId, input.path, result, images.map(image => image.path), signal)
+          if (candidateReceipt !== undefined) content.push({ type: 'text', text: `候选审阅凭据：${JSON.stringify(candidateReceipt)}；确认图片内容后，用 office_review 提交本凭据与审阅结论。` })
+          return { content, details: { ...details, imagesOmitted: false, ...candidateReceipt } }
+        })
+      }
+    }),
+    defineTool({
+      name: 'office_update_fields',
+      label: '办公字段更新',
+      description: `${OFFICE_SKILL_PREREQUISITE}通过完整 LibreOffice/PyUNO 更新 DOCX/XLSX/PPTX 的目录、页码等字段及公式，输出同格式新副本和字段收敛证据，不改原件。无需开启通用完整办公转换开关。`,
+      parameters: Type.Object({ input: inputSchema }),
+      async execute(_id, params, signal) {
+        return guard(async () => {
+          const result = await ctx.owner.updateFields(resolveInput(params.input), signal, ctx.sessionId)
+          return { content: [{ type: 'text', text: describe(result) }], details: { outputDir: result.outputDir, backend: result.backend, files: result.files.map(file => file.path), warnings: result.warnings, ...result.details } }
         })
       }
     }),
     defineTool({
       name: 'office_recalculate',
       label: '表格公式重算',
-      description: '对 XLSX 执行跨表公式重算并输出新文件。使用受管 LibreOffice Kit 刷新全部公式缓存并输出新文件，保留原件。',
+      description: `${OFFICE_SKILL_PREREQUISITE}对 XLSX 执行跨表公式重算并输出新文件。使用随包无头 LibreOffice/Calc 引擎刷新全部公式缓存并输出新文件，保留原件。`,
       parameters: Type.Object({ input: inputSchema }),
       async execute(_id, params, signal) {
         return guard(async () => {
@@ -199,6 +246,11 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
           return { content: [{ type: 'text', text: describe(result) }], details: { outputDir: result.outputDir, backend: result.backend, warnings: result.warnings } }
         })
       }
-    })
+    }),
+    ...(ctx.candidates === undefined || ctx.candidateRun === undefined ? [] : createCandidateTools({
+      sessionId: ctx.sessionId, candidates: ctx.candidates, run: ctx.candidateRun,
+      canPrepare: ctx.canPrepareCandidate ?? (() => false), resolveInput,
+      guard: () => { if (!ctx.officeSkillsActive()) throw new Error(OFFICE_SKILL_REQUIRED) }
+    }))
   ]
 }

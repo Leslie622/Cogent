@@ -13,7 +13,8 @@ export type {
   FileViewRead,
   FileViewRoot,
   FileViewSearch,
-  FileViewSource
+  FileViewSource,
+  OfficePdfRenderResult
 } from '../protocol'
 
 export const FILE_VIEWS_CHANNEL = 'fileViews:request'
@@ -23,7 +24,7 @@ export function projectFileRoots<T extends FileViewRoot>(roots: readonly T[]): T
 }
 export const FILE_VIEW_PREVIEW_BLOCKED_NAMES = new RegExp(`^\\..+|${SENSITIVE_FILE_PART.source}`, 'i')
 export function fileViewPreviewSensitivePath(path: string): boolean { return path.split(/[\\/]/).some(part => FILE_VIEW_PREVIEW_BLOCKED_NAMES.test(part)) }
-export const FILE_VIEW_FORWARD_METHODS: FileViewForwardMethod[] = ['fileViews.closeContext', 'fileViews.acquire', 'fileViews.readText', 'fileViews.readChunk', 'fileViews.parseDocument', 'fileViews.release', 'fileViews.listDirectory', 'fileViews.search', 'fileViews.cancel']
+export const FILE_VIEW_FORWARD_METHODS: FileViewForwardMethod[] = ['fileViews.closeContext', 'fileViews.acquire', 'fileViews.readText', 'fileViews.readChunk', 'fileViews.parseDocument', 'fileViews.renderOfficePdf', 'fileViews.release', 'fileViews.listDirectory', 'fileViews.search', 'fileViews.cancel']
 
 export function fileViewObject(raw: unknown): Record<string, unknown> { if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('文件视图参数必须是对象'); return raw as Record<string, unknown> }
 export function fileViewString(p: Record<string, unknown>, key: string, allowEmpty = false): string { const value = p[key]; if (typeof value !== 'string' || (!allowEmpty && value.length === 0) || value.length > 32768 || value.includes('\0')) throw new Error(`文件视图参数 ${key} 不合法`); return value }

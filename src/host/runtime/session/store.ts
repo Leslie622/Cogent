@@ -17,6 +17,7 @@ import type { FileLeaseBridge } from '../file-views/lease-bridge'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
+import type { OfficeCandidates } from '../office/candidates/service'
 import type { DraftWorkspaceService } from '../workspace/draft-workspace'
 import { assertDraftId } from '../workspace/draft-workspace'
 import { Session, StreamingState } from './state'
@@ -44,6 +45,7 @@ interface SessionStoreContext {
   readonly directoryGrants: DirectoryGrants
   readonly attachments: AttachmentService
   readonly outputs: OutputsService
+  readonly officeCandidates?: OfficeCandidates
   readonly changes: WorkspaceChangesService
   readonly storage: StorageDriver
   /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根） */
@@ -171,6 +173,7 @@ export class SessionStore {
     else delete summary.archivedAt
     this.writeSession({ ...session, summary })
     session.summary = summary
+    if (archived) void this.context.officeCandidates?.releaseWaiting(sessionId).catch(error => process.stderr.write(`[office] 归档待认领候选回收失败: ${String(error)}\n`))
     return { ...summary }
   }
 
@@ -221,6 +224,7 @@ export class SessionStore {
     const attachmentConfig = new AttachmentConfig(this.context.hostRoot, this.context.directoryGrants)
     this.context.attachments.releaseSession(sessionId, id => attachmentConfig.references(id))
     this.context.directoryGrants.releaseSession(sessionId)
+    await this.context.officeCandidates?.releaseSession(sessionId)
     await this.context.outputs.releaseSession(sessionId)
     await this.context.changes.releaseSession(sessionId)
     // 标记最后移除；任一清理失败仍有可恢复入口。

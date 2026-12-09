@@ -107,6 +107,8 @@ import { McpRuntimeManager } from '../mcp/runtime'
 import { CustomProviderRegistry } from '../models/custom-providers'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
+import { OfficeCandidates } from '../office/candidates/service'
+import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
@@ -158,6 +160,7 @@ export class SessionManager implements CogentKernel {
   private get titleTasks() { return this.titles.titleTasks }
 
   readonly outputs: OutputsService
+  officeCandidates?: OfficeCandidates
   readonly changes: WorkspaceChangesService
   private get sessions() { return this.repository.sessions }
 
@@ -207,7 +210,7 @@ export class SessionManager implements CogentKernel {
     readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
     private readonly mcpElicitation?: McpElicitationService,
     /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
-    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge },
+    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge },
     /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
     agentRegistry?: AgentRegistry
   ) {
@@ -224,7 +227,10 @@ export class SessionManager implements CogentKernel {
     this.attachments = new AttachmentService(hostRoot)
     this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
     this.fileRoots = new FileRootRegistry(storage)
-    this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc))
+    if (apps !== undefined) this.initializeOfficeCandidates(apps.office)
+    this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc), {
+      resolveOfficeCandidate: (sessionId, turnId, owner, path, signal) => this.officeCandidates?.resolve(sessionId, turnId, owner, path, signal) ?? Promise.resolve(undefined)
+    })
     this.changes = new WorkspaceChangesService(hostRoot, (summary) => this.notify('changes.updated', summary), undefined,
       (sessionId, path) => this.sessions.get(sessionId)?.summary.managedWorkspace === true
         ? this.resolveManagedWorkspaceRoot(sessionId, path) : undefined)
@@ -245,6 +251,7 @@ export class SessionManager implements CogentKernel {
         get hostRoot() { return owner().hostRoot },
         get runtimeSection() { return owner().runtimeSection },
         get skillStore() { return owner().skillStore },
+        get officeServices() { const apps = owner().apps, candidates = owner().officeCandidates; return apps === undefined || candidates === undefined ? undefined : { office: apps.office, leaseBridge: apps.leaseBridge, candidates, htmlPrinter: apps.htmlPrinter } },
         decideApproval: (session, toolName, callId, args, signal, child, onPending) => owner().decideApproval(session, toolName, callId, args, signal, child, onPending),
         askUser: (session, questions, signal, source) => owner().askUser(session, questions, signal, source),
         // 观测：子会话的请求/响应/分片与轮次记进父会话的时间线（来源标在条目键值位）
@@ -299,6 +306,8 @@ export class SessionManager implements CogentKernel {
     {
       const owner = () => this; this.extensions = new SessionExtensionBridge({
         get apps() { return owner().apps },
+        get officeCandidates() { return owner().officeCandidates },
+        get streaming() { return owner().streaming },
         modelSupportsImage: owner().modelSupportsImage.bind(owner()),
         get sessions() { return owner().sessions },
         workspaceRoots: owner().workspaceRoots.bind(owner()),
@@ -328,6 +337,7 @@ export class SessionManager implements CogentKernel {
     }
     {
       const owner = () => this; this.runs = new RunCoordinator({
+        get officeCandidates() { return owner().officeCandidates },
         requireSession: owner().requireSession.bind(owner()),
         assertWorkspaceAvailable: owner().assertWorkspaceAvailable.bind(owner()),
         captureWorkspace: owner().captureWorkspace.bind(owner()),
@@ -374,6 +384,7 @@ export class SessionManager implements CogentKernel {
     }
     {
       const owner = () => this; this.kernel = new SessionKernelBridge({
+        get officeCandidates() { return owner().officeCandidates },
         get sessions() { return owner().sessions },
         captureWorkspace: owner().captureWorkspace.bind(owner()),
         get mcpConfig() { return owner().mcpConfig },
@@ -433,6 +444,7 @@ export class SessionManager implements CogentKernel {
     }
     {
       const owner = () => this; this.repository = new SessionStore({
+        get officeCandidates() { return owner().officeCandidates },
         assertProjectAvailable: owner().assertProjectAvailable.bind(owner()),
         projectByIdOrCwd: owner().projectByIdOrCwd.bind(owner()),
         get businessConfig() { return owner().businessConfig },
@@ -498,9 +510,17 @@ export class SessionManager implements CogentKernel {
    * 记录器惰性建（首用 = submit 或 inspect 读取）：落盘尾部做 seed（重启回看 +
    * seq/run 接续），append 钩子接 InspectStore —— 记录常开，与控制台开不开无关
    */
-  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge }): void {
+  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }): void {
     if (this.apps !== undefined) throw new Error('会话应用服务已装配')
     this.apps = services
+    this.initializeOfficeCandidates(services.office)
+  }
+
+  private initializeOfficeCandidates(office: OfficeRuntimeOwner): void {
+    this.officeCandidates ??= new OfficeCandidates(this.hostRoot, office, (sessionId, run) => {
+      const current = this.streaming.get(sessionId)
+      return current === run.owner && current.turnId === run.turnId && !current.stopRequested && this.sessions.has(sessionId)
+    })
   }
 
   private ensureInspector(session: Session): SessionInspector {
@@ -1222,6 +1242,7 @@ export class SessionManager implements CogentKernel {
       await Promise.all([...this.streaming.values()].flatMap(run => run.finalization ? [run.finalization] : []))
       await Promise.allSettled(this.deletionTasks.values())
       await this.outputs.drain()
+      await this.officeCandidates?.dispose()
       await this.changes.drain()
       await this.artifacts.drain()
     }
@@ -1238,6 +1259,7 @@ export class SessionManager implements CogentKernel {
     this.usage.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
+    void this.officeCandidates?.dispose().catch(error => process.stderr.write(`[office] 候选退出回收失败: ${String(error)}\n`))
     this.changes.dispose()
     for (const run of this.streaming.values()) run.attachmentPreparation?.abort()
     for (const session of this.sessions.values()) session.pi?.dispose()
@@ -1435,7 +1457,7 @@ export class SessionManager implements CogentKernel {
   /** 办公生产技能加载后幂等注册三工具（pi refreshTools 因 allowlist 已放行立即激活） */
   registerOfficeTools(sessionId: string): void { return this.extensions.registerOfficeTools(sessionId) }
 
-  private noteSkillLoaded(sessionId: string, skill: { name: string; pluginId?: string }): void { return this.extensions.noteSkillLoaded(sessionId, skill) }
+  private noteSkillLoaded(sessionId: string, skill: import('../skills/store').LoadedSkillResult): void { return this.extensions.noteSkillLoaded(sessionId, skill) }
 
   /** 用户显式选择的生产技能在首个模型请求前实读并激活；随后 skill 卡沿用现有展示链。 */
   private activateExplicitOfficeSkills(session: Session, refs: readonly string[]): void { return this.extensions.activateExplicitOfficeSkills(session, refs) }

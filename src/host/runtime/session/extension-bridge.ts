@@ -13,16 +13,23 @@ import { SessionInspector } from '../inspector'
 import type { McpAppsOwner, PageToolMeta } from '../mcp/apps-owner'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { createOfficeTools } from '../office/tools'
+import type { OfficeCandidates } from '../office/candidates/service'
+import type { StreamingState } from './state'
 import { SkillStore } from '../skills/store'
 import { OFFICE_TOOL_NAMES } from '../tool-meta'
+import { OfficeSkillGuard, OFFICE_PRODUCTION_SKILLS, officeStaticToolsEnabled } from '../office/skills/guard'
+import type { LoadedSkillResult } from '../skills/store'
+import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import { Session } from './state'
 interface SessionExtensionBridgeContext {
-  readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
+  readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge } | undefined
   readonly modelSupportsImage: (sessionId: string) => boolean
   readonly sessions: Map<string, Session>
   readonly workspaceRoots: (session: Session) => string[]
   readonly skillStore: SkillStore
   readonly ensureInspector: (session: Session) => SessionInspector
+  readonly officeCandidates?: OfficeCandidates
+  readonly streaming?: Map<string, StreamingState>
 }
 export class SessionExtensionBridge {
   constructor(private readonly context: SessionExtensionBridgeContext) { }
@@ -35,6 +42,7 @@ export class SessionExtensionBridge {
 
   /** 会话 → 已注册的办公工具（幂等键） */
   readonly officeToolsRegistered = new Set<string>()
+  private readonly officeGuards = new Map<string, OfficeSkillGuard>()
 
   /** 会话 → 已注册的 app__* 页面工具限定名 */
   readonly pageToolsRegistered = new Map<string, Set<string>>()
@@ -43,21 +51,23 @@ export class SessionExtensionBridge {
   // ———— MCP Apps 页面工具 / 办公生产工具（插件座 §5.4 / §6.2）————
 
   /** 匹配的办公生产技能名（任一来源；viewer 类技能不授予生产工具） */
-  static readonly OFFICE_PRODUCTION_SKILLS = new Set(['pdf', 'pptx', 'xlsx', 'docx'])
+  static readonly OFFICE_PRODUCTION_SKILLS = OFFICE_PRODUCTION_SKILLS
 
 
   attachExtensionApi(sessionId: string, pi: ExtensionAPI): void {
+    if (this.extensionApis.get(sessionId) !== pi) this.officeGuards.get(sessionId)?.clear()
     this.extensionApis.set(sessionId, pi)
     // 会话重建（换根 / 恢复）后把已登记的页面工具与已加载的办公技能重新注册到新 pi 实例
     const tools = this.context.apps?.mcpApps.pageToolsOf(sessionId) ?? []
     if (tools.length > 0) this.syncPageTools(sessionId)
-    if ((this.officeSkillsLoaded.get(sessionId)?.size ?? 0) > 0) this.registerOfficeTools(sessionId)
+    if (officeStaticToolsEnabled() || (this.officeSkillsLoaded.get(sessionId)?.size ?? 0) > 0) this.registerOfficeTools(sessionId)
   }
 
 
   releaseExtensionApi(sessionId: string): void {
     this.extensionApis.delete(sessionId)
     this.officeToolsRegistered.delete(sessionId)
+    this.officeGuards.delete(sessionId)
     this.pageToolsRegistered.delete(sessionId)
   }
 
@@ -108,23 +118,29 @@ export class SessionExtensionBridge {
   }
 
 
-  /** 办公生产技能加载后幂等注册三工具（pi refreshTools 因 allowlist 已放行立即激活） */
+  /** 办公生产技能加载后幂等注册执行/候选工具（pi refreshTools 因 allowlist 已放行立即激活） */
   registerOfficeTools(sessionId: string): void {
     const pi = this.extensionApis.get(sessionId)
     if (pi === undefined || this.context.apps === undefined || this.officeToolsRegistered.has(sessionId)) return
     const session = this.context.sessions.get(sessionId)
     if (session === undefined) return
+    const guard = this.officeGuards.get(sessionId) ?? new OfficeSkillGuard(this.context.skillStore, () => this.context.workspaceRoots(session), () => this.extensionApis.get(sessionId))
+    this.officeGuards.set(sessionId, guard)
     for (const tool of createOfficeTools({
       sessionId,
       roots: () => this.context.workspaceRoots(session),
       cwd: () => session.workspace?.cwd ?? session.summary.cwd ?? homedir(),
       owner: this.context.apps.office,
+      htmlPrinter: this.context.apps.htmlPrinter,
+      candidates: this.context.officeCandidates,
+      ...(this.context.officeCandidates === undefined ? {} : { candidateRun: () => {
+        const run = this.context.streaming?.get(sessionId)
+        if (run?.turnId === undefined || run.stopRequested) throw new Error('当前没有可用的办公候选回合')
+        return { turnId: run.turnId, owner: run }
+      }, canPrepareCandidate: () => session.summary.planEnabled !== true }),
       leaseBridge: this.context.apps.leaseBridge,
       modelSupportsImage: () => this.context.modelSupportsImage(sessionId),
-      officeSkillsActive: () => {
-        const snapshot = this.context.skillStore.snapshotMany(this.context.workspaceRoots(session))
-        return [...(this.officeSkillsLoaded.get(sessionId) ?? [])].some(ref => this.context.skillStore.findSkillByRef(snapshot, ref) !== undefined)
-      },
+      officeSkillsActive: () => guard.active(),
       resolveGrant: (handle) => {
         for (const instance of this.context.apps!.mcpApps.instancesOf(sessionId)) {
           if (instance.grantHandle === handle) {
@@ -140,12 +156,13 @@ export class SessionExtensionBridge {
   }
 
 
-  noteSkillLoaded(sessionId: string, skill: { name: string; pluginId?: string }): void {
+  noteSkillLoaded(sessionId: string, skill: Pick<LoadedSkillResult, 'name' | 'pluginId'> & Partial<LoadedSkillResult>): void {
     if (!SessionExtensionBridge.OFFICE_PRODUCTION_SKILLS.has(skill.name)) return
     const set = this.officeSkillsLoaded.get(sessionId) ?? new Set<string>()
     set.add(skill.pluginId === undefined ? skill.name : `${skill.pluginId}:${skill.name}`)
     this.officeSkillsLoaded.set(sessionId, set)
     this.registerOfficeTools(sessionId)
+    this.officeGuards.get(sessionId)?.record(skill)
   }
 
 

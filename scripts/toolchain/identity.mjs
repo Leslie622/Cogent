@@ -20,6 +20,8 @@ export const IDENTITY_SOURCE_FILES = [
   'scripts/toolchain/entry.cs',
   'scripts/toolchain/python-entry.py',
   'scripts/toolchain/office-entry.mjs',
+  'scripts/toolchain/office-engines.mjs',
+  'scripts/toolchain/office-compliance.mjs',
   'scripts/toolchain/esm-register.mjs',
   'scripts/toolchain/esm-loader.mjs'
 ]
@@ -39,6 +41,9 @@ export async function toolchainIdentity(repo) {
     hash.update(`file:${name}\n`)
     hash.update(await readFile(join(repo, name)))
     hash.update('\n')
+  }
+  for (const name of [...new Set(Object.values(lock.python.packages).flatMap(pkg => (pkg.licenseAssets ?? []).map(asset => asset.file)))].sort()) {
+    hash.update(`file:${name}\n`); hash.update(await readFile(join(repo, name))); hash.update('\n')
   }
   hash.update('node-tools-closure:\n')
   hash.update(JSON.stringify(nodeClosure))

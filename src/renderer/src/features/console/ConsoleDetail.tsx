@@ -37,6 +37,12 @@ export function ConsoleDetail() {
       toast.error('复制失败', { description: error instanceof Error ? error.message : String(error) })
     }
   }
+  const copyDiagnostic = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({ entry, detail }, null, 2))
+      toast.success('已复制诊断记录及二进制引用闭包')
+    } catch (error) { toast.error('复制失败', { description: error instanceof Error ? error.message : String(error) }) }
+  }
 
   return <div key={`${sessionId}-${entry.seq}`} data-console-detail-scroll className="scroll-fade-xy scroll-fade-edges h-full min-h-0 space-y-6 overflow-auto overscroll-contain px-6 py-5 text-sm leading-normal [container-type:size]">
     <header>
@@ -45,6 +51,7 @@ export function ConsoleDetail() {
         {kind.label}
         <span className="font-mono">{entry.kind}</span>
         <Button variant="ghost" size="xs" className="ml-auto" onClick={() => void copyIdentity()}>复制标识</Button>
+        {detail?.binary !== undefined && <Button variant="ghost" size="xs" onClick={() => void copyDiagnostic()}>复制完整诊断</Button>}
       </div>
       <h3 className="mt-2 break-words text-base font-semibold">{entry.title}</h3>
       {/* 只给时刻：完整日期与毫秒时间戳在「记录信息」里，窄栏下这行不换行、块不被挤下去 */}
@@ -91,6 +98,7 @@ export function ConsoleDetail() {
     {!source.hasDetail && detailError === null && <p className="py-4">该条目没有详情数据（概览即全部）。</p>}
     {source.hasDetail && detail === undefined && detailError === null && <p className="py-4">详情拉取中…</p>}
     {detail !== undefined && <div className="space-y-5 pb-4">
+      {detail.binary !== undefined && <p className="text-xs text-muted-foreground">请求观测投影引用 {detail.binary.length} 个二进制对象。“复制完整诊断”包含全部引用字节；单块复制仅含摘要引用。</p>}
       {detail.blocks.map((block) => source.kind === 'turn.completed' && block.name.startsWith('assistant 消息')
         ? <AssistantResult key={block.name} block={block} />
         : <DetailBlock key={block.name} block={block} />)}

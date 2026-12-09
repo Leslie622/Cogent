@@ -80,7 +80,7 @@ export class FileScanEngine {
     for (const [id, value] of this.snapshots) if (value.contextId === contextId) this.snapshots.delete(id)
     for (const [id, value] of this.searches) if (value.contextId === contextId) { this.searches.delete(id); await value.current?.dir.close() }
   }
-  async run(request: ScanRequest, signal = new AbortController().signal): Promise<FileViewDirectory | FileViewSearch | { ok: true }> {
+  async run(request: ScanRequest, signal: AbortSignal = new AbortController().signal): Promise<FileViewDirectory | FileViewSearch | { ok: true }> {
     signal.throwIfAborted(); await this.prune()
     if (request.kind === 'close') { await this.close(request.contextId); return { ok: true } }
     if (request.kind === 'cancel') { for (const [id, state] of this.searches) if (state.contextId === request.contextId && state.operationId === request.operationId) { this.searches.delete(id); await state.current?.dir.close() } return { ok: true } }

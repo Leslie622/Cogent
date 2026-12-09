@@ -117,5 +117,12 @@ export default tseslint.config(
         ]
       }]
     }
+  },
+  // 随技能原样分发的 Node ESM 是运行时代码；不用TS工程服务，仍保留普通JS语法/未用变量检查。
+  {
+    files: ['src/plugins/office/kit/**/*.mjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { parserOptions: { projectService: false } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' }
   }
 )

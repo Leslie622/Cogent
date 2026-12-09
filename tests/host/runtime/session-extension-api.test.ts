@@ -28,6 +28,7 @@ const apps = {
 } as unknown as { mcpApps: McpAppsOwner; office: never; leaseBridge: never }
 
 beforeEach(async () => {
+  vi.stubEnv('COGENT_OFFICE_STATIC_TOOLS', '0')
   root = mkdtempSync(join(tmpdir(), 'cogent-extension-api-'))
   pageTools.clear()
   const storage = new JsonStorageDriver(root)
@@ -39,7 +40,7 @@ beforeEach(async () => {
   manager = new SessionManager(new CredentialRegistry(), storage, () => {}, projects, new ApprovalRegistry(root), new McpConfigStore(root),
     new SkillStore(root, join(root, 'agents')), new InspectStore(root), runtime, root, undefined, undefined, apps)
 })
-afterEach(() => { manager.disposeAll(); rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { manager.disposeAll(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }) })
 
 function fakePi(): { pi: ExtensionAPI; registerTool: Mock<(tool: { name: string }) => void> } {
   const registerTool = vi.fn<(tool: { name: string }) => void>()
@@ -69,4 +70,13 @@ it('换根后旧 ExtensionAPI 与幂等键随旧实例释放，新实例挂接�
   manager.syncPageTools(id)
   expect(second.registerTool).toHaveBeenCalledTimes(2)
   expect(second.registerTool.mock.calls[1]?.[0].name).toBe('app__inst__capture_view')
+})
+
+it('C1 独立开关在新 pi 静态声明工具，未实读生产技能仍拒绝执行', async () => {
+  vi.stubEnv('COGENT_OFFICE_STATIC_TOOLS', '1')
+  const id = manager.create().id, api = fakePi()
+  manager.attachExtensionApi(id, api.pi)
+  expect(api.registerTool.mock.calls.map(([tool]) => tool.name)).toEqual(expect.arrayContaining(['office_convert', 'office_render', 'office_prepare', 'office_review']))
+  const tool = api.registerTool.mock.calls.map(([value]) => value).find(value => value.name === 'office_prepare') as unknown as { execute: (id: string, args: object, signal?: AbortSignal) => Promise<unknown> }
+  await expect(tool.execute('unread', { inputs: [join(root, 'file.docx')] })).rejects.toThrow('未加载')
 })

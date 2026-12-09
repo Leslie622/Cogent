@@ -11,6 +11,31 @@ export interface OutputTarget {
 
 export interface OutputDeclaration { path: string; note?: string }
 
+/** 终审状态由 Host 检查器与受管审阅记录建立，交付 ready 本身不代表质量通过。 */
+export interface OutputOfficeCheck {
+  name: string
+  status: 'pass' | 'fail' | 'unverified' | 'not-applicable'
+  required: boolean
+  reason?: string
+}
+
+export interface OutputOfficeEvidence {
+  evidenceId: string
+  kind: string
+  name: string
+  size: number
+  relativePath: string
+  sha256: string
+}
+
+export interface OutputOfficeCertification {
+  candidateId: string
+  members: string[]
+  checks: OutputOfficeCheck[]
+  engine: { id: string; version: string; fontIdentity?: string }
+  evidence: OutputOfficeEvidence[]
+}
+
 export interface OutputItem {
   outputId: string
   sourcePath: string
@@ -20,6 +45,7 @@ export interface OutputItem {
   size: number
   confirmedAt: number
   copy: { status: 'saved'; relativePath: string; sha256: string } | { status: 'source-only'; reason: string }
+  office?: OutputOfficeCertification
   warning?: string
 }
 

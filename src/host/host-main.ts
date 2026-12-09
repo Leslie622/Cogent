@@ -32,6 +32,7 @@ import { createAgentsRpc } from './rpc/agents'
  * 启动序列，拒绝顶层零散 await。
  */
 import { mkdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { appendRotatingLog } from '../node/rotating-log'
 import { RuntimeToolchainManager, verifyRuntimeCore, verifyRuntimeIntegrityAsync } from '../node/runtime-toolchain'
 import { runShutdownSteps } from '../node/shutdown'
@@ -78,6 +79,7 @@ import { McpRuntimeManager } from './runtime/mcp/runtime'
 import { McpSecretBridge } from './runtime/mcp/secrets'
 import { McpTrustStore } from './runtime/mcp/trust'
 import { OfficeRuntimeOwner } from './runtime/office/runtime-owner'
+import { OfficeHtmlPrintBridge } from './runtime/office/print/host-bridge'
 import { outputHandlers } from './runtime/outputs/handlers'
 import { pluginHandlers } from './runtime/plugins/handlers'
 import { PluginStore } from './runtime/plugins/store'
@@ -228,8 +230,7 @@ async function main(): Promise<void> {
   })
   const officeRuntime = new OfficeRuntimeOwner({
     hostRoot: STORAGE_ROOT,
-    workerPath: process.env.COGENT_OFFICE_WORKER?.trim() || join(import.meta.dirname, 'office-worker.js'),
-    ...(process.env.COGENT_LIBREOFFICE_KIT_ROOT?.trim() ? { kitRoot: process.env.COGENT_LIBREOFFICE_KIT_ROOT.trim() } : {})
+    workerPath: process.env.COGENT_OFFICE_WORKER?.trim() || join(import.meta.dirname, 'office-worker.js')
   })
   // 后台全量校验失败时只降级托管办公工具链，不把整个 Host 拖死。
   let scheduleIntegrityCheck: () => void = () => {}
@@ -262,6 +263,10 @@ async function main(): Promise<void> {
     }
   }
   for (const removed of officeRuntime.cleanup()) process.stderr.write(`[office] 清理过期输出目录：${removed}\n`)
+  const htmlPrinter = new OfficeHtmlPrintBridge(officeRuntime, (method, value) => {
+    if (method === 'office.print.request') notify(method, value as import('../protocol').OfficePrintRequest)
+    else notify(method, value)
+  }, process.env.COGENT_DESKTOP_USER_DATA !== undefined)
   const sessions = new SessionManager(
     credentials,
     storage,
@@ -281,7 +286,22 @@ async function main(): Promise<void> {
   )
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
-  const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path), (scopeId, path) => sessions.resolveManagedWorkspaceRoot(scopeId, path), scopeId => sessions.preparedDraftWorkspaceRoot(scopeId))
+  const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path), (scopeId, path) => sessions.resolveManagedWorkspaceRoot(scopeId, path), scopeId => sessions.preparedDraftWorkspaceRoot(scopeId), async (input, signal) => {
+    try {
+      const converted = await officeRuntime.convert({ path: input.path }, 'pdf', signal, 'foreground', input.sessionId)
+      const pdfFile = converted.files.find(file => file.mime === 'application/pdf')
+      if (pdfFile === undefined || pdfFile.bytes > 32 * 1024 * 1024) return { ok: false, reason: 'PDF 产物缺失或超过 32 MiB 预览上限' }
+      const bytes = await readFile(pdfFile.path)
+      return { ok: true, base64: bytes.toString('base64'), bytes: bytes.length, backend: converted.backend }
+    } catch (error) {
+      signal.throwIfAborted()
+      const code = (error as { code?: unknown } | null)?.code
+      if (code === 'OFFICE_BACKEND_REQUIRED' || code === 'OFFICE_UNAVAILABLE' || code === 'OFFICE_UNSUPPORTED') {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+      }
+      throw error
+    }
+  })
   const leaseBridge = new FileLeaseBridge(() => fileViews, () => officeRuntime)
   const mcpApps = new McpAppsOwner({
     runtime: mcpRuntime,
@@ -306,7 +326,7 @@ async function main(): Promise<void> {
     },
     onPageToolsChanged: (sessionId) => sessions.syncPageTools(sessionId)
   })
-  sessions.attachAppServices({ mcpApps, office: officeRuntime, leaseBridge })
+  sessions.attachAppServices({ mcpApps, office: officeRuntime, leaseBridge, htmlPrinter })
   sessions.runtimeSection = describeToolchain(toolchain)
   // 子会话座启动对账：上次异常退出时残留的 running 子会话标为失联，在各自父会话的下一回合前说明一次
   sessions.reconcileSubagents()
@@ -343,7 +363,7 @@ async function main(): Promise<void> {
     const frame: RpcEvent = { jsonrpc: '2.0', method, params, sequence: ++eventWatermark }
     writeStdout(JSON.stringify(frame) + '\n')
     // OAuth 凭据和浏览器指令只沿宿主管道传递；MCP Apps 实例事件只发向持有实例的主窗口，都不广播到 HTTP/WS。
-    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.')) broadcastEvent?.(frame)
+    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.')) broadcastEvent?.(frame)
   }
 
   /** 响应发送 */
@@ -379,6 +399,7 @@ async function main(): Promise<void> {
         { name: 'MCP 凭据桥', close: () => mcpSecrets.dispose() },
         { name: '文件视图', close: () => fileViews.dispose() },
         { name: '文件租约桥', close: () => leaseBridge.dispose() },
+        { name: '静态打印桥', close: () => htmlPrinter.dispose() },
         { name: '办公运行时', close: () => officeRuntime.dispose() },
         { name: 'HTTP/WS', close: async () => { await httpServer?.close() } },
         { name: '已受理请求', close: async () => { await Promise.allSettled([...requests]) } }
@@ -448,6 +469,7 @@ async function main(): Promise<void> {
    * 由 dispatch 统一转成错误帧 —— 不要在 handler 里自行 try/catch。
    */
   const handlers = new Map<string, (params: unknown) => unknown>([
+    ['office.print.result', (params) => htmlPrinter.accept(params)],
     ...sessionRpc.handlers,
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
@@ -530,7 +552,7 @@ async function main(): Promise<void> {
     }
     // 退出时旋转 token 仍须完成同代 main 的落盘确认，否则 provider.settled 会与关停互等。
     if (stopping && !(transport === 'stdio' && frame.method === 'mcp.oauth.persistResult')) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
-    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond'].includes(frame.method)) {
+    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond', 'office.print.result'].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此 MCP 方法只允许宿主专属通道调用' } }
     }
     if (transport !== 'stdio' && frame.method === 'capability.issue' && (frame.params as Partial<CapabilityIssueParams> | null)?.constraints !== undefined) {

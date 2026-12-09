@@ -1,11 +1,11 @@
 /** 文档解析运行在受限 worker；只返回结构文字，不执行宏、外链或页面脚本。 */
-import { access, readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { dirname, extname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { extname } from 'node:path'
 import { strFromU8 } from 'fflate'
 import { readZipEntries } from '../../../shared/safe-zip'
 import ExcelJS from 'exceljs'
 import { xmlNodes, workbookBytes, relationshipTarget, relationshipsPath, type XmlNode } from './ooxml'
+import { nodePdfjsAssets } from '../files/pdfjs-assets'
 
 export interface ParseRequest { path: string; name: string; cursor: number; sheet?: string; range?: string }
 export interface ParsedAttachment { text: string; source: string; warnings: string[]; nextCursor?: number; total?: number; requiresVisual?: boolean }
@@ -53,12 +53,7 @@ export async function parseAttachment(request: ParseRequest): Promise<ParsedAtta
   const bytes = new Uint8Array(await readFile(request.path))
   if (extension === '.pdf') {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const root = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
-    await Promise.all(['cmaps', 'standard_fonts', 'wasm'].map((directory) => access(join(root, directory))))
-    const resource = (name: string): string => join(root, name).replace(/\\/g, '/') + '/'
-    const task = getDocument({ data: bytes, cMapUrl: resource('cmaps'),
-      standardFontDataUrl: resource('standard_fonts'), wasmUrl: resource('wasm'),
-      useWorkerFetch: false, verbosity: 1 })
+    const task = getDocument({ data: bytes, ...nodePdfjsAssets(), verbosity: 1 })
     const pdf = await task.promise
     try {
       const pageNumber = request.cursor + 1

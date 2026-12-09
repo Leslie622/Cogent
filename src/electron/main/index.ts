@@ -26,6 +26,7 @@ import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
 import { installApplicationPermissionHandlers } from './app-permissions'
 import { installDocumentProtocol, registerDocumentScheme } from './document-protocol'
+import { registerStaticPrintScheme, StaticHtmlPrinter } from './office/static-print'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
 
@@ -66,6 +67,7 @@ registerBrowserScheme()
 // MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
 McpAppsSandbox.registerScheme()
 registerDocumentScheme()
+registerStaticPrintScheme()
 
 let mainWindow: BrowserWindow | null = null
 let host: HostManager | null = null
@@ -222,6 +224,15 @@ if (!app.requestSingleInstanceLock()) {
     })
     // MCP Apps 沙箱：实例登记 + 协议源；资源只经 Main 向 Host 读取
     const engineHost: HostManager = host
+    const staticPrinter = new StaticHtmlPrinter()
+    engineHost.setOfficePrintSink((event, generation) => {
+      if (event.method === 'office.print.cancel') { staticPrinter.cancel(event.params.requestId); return }
+      void staticPrinter.print(event.params).then(
+        pdfBase64 => engineHost.confirmOfficePrint({ requestId: event.params.requestId, pdfBase64 }, generation),
+        error => engineHost.confirmOfficePrint({ requestId: event.params.requestId, error: String(error).slice(0, 2000) }, generation)
+      ).catch(error => console.error('[office] 打印确认失败:', error instanceof Error ? error.message : String(error)))
+    })
+    app.once('before-quit', () => staticPrinter.dispose())
     const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
     mcpAppsSandbox.install()
     installDocumentProtocol()

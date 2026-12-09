@@ -7,12 +7,12 @@ import { spawnSync } from 'node:child_process'
 export function ensureOfficeNativeClosure({ projectRoot, closure, targetPlatformKey, cacheRoot }) {
   if (!['win32-x64', 'linux-x64', 'linux-arm64'].includes(targetPlatformKey)) throw new Error(`办公原生平台未支持：${targetPlatformKey}`)
   const [os, cpu] = targetPlatformKey.split('-')
-  const names = [`@deepseek-ai/libreoffice-kit-${targetPlatformKey}${os === 'linux' ? '-glibc' : ''}`, `@napi-rs/canvas-${os}-${cpu}-${os === 'win32' ? 'msvc' : 'gnu'}`]
+  const names = [`@napi-rs/canvas-${os}-${cpu}-${os === 'win32' ? 'msvc' : 'gnu'}`]
   const lock = JSON.parse(readFileSync(join(projectRoot, 'package-lock.json'), 'utf8'))
   const entries = Object.fromEntries(names.map(name => {
     const entry = lock.packages[`node_modules/${name}`]
     if (!entry?.integrity || !entry.resolved || !entry.version || Object.keys(entry.dependencies ?? {}).length > 0) throw new Error(`原生包缺少完整独立锁记录：${name}`)
-    // optional/dev 是原应用依赖图的标记；在隔离分发工程中这两个目标包都是必需资产。
+    // optional/dev 是原应用依赖图的标记；在隔离分发工程中目标平台原生包是必需资产。
     const required = { ...entry }
     delete required.optional; delete required.dev; delete required.devOptional
     return [`node_modules/${name}`, required]
@@ -41,7 +41,7 @@ export function ensureOfficeNativeClosure({ projectRoot, closure, targetPlatform
     if (result.status !== 0) throw new Error(`目标原生包准备失败：${result.error ?? result.status}`)
     writeFileSync(marker, key)
   }
-  const selected = closure.filter(item => !/^@deepseek-ai\/libreoffice-kit-|^@napi-rs\/canvas-/.test(item.name) || names.includes(item.name) && item.version === entries[`node_modules/${item.name}`].version)
+  const selected = closure.filter(item => !item.name.startsWith('@napi-rs/canvas-') || names.includes(item.name) && item.version === entries[`node_modules/${item.name}`].version)
   for (const name of missing) {
     const sourceDir = join(workspace, 'node_modules', name)
     const pkg = JSON.parse(readFileSync(join(sourceDir, 'package.json'), 'utf8'))

@@ -14,7 +14,6 @@ export function resolveHostToolchainEnv(
     ...(runtimeDir !== null && { COGENT_RUNTIME_RESOURCES_DIR: runtimeDir }),
     ...(officeWorkerPath !== undefined && { COGENT_OFFICE_WORKER: officeWorkerPath }),
     ...(toolchainDir !== undefined && { COGENT_TOOLCHAIN_DIR: toolchainDir }),
-    ...(fontsDir !== undefined && existsSync(fontsDir) && { COGENT_OFFICE_FONTS_DIR: fontsDir }),
-    ...(runtimeDir !== null && existsSync(join(runtimeDir, 'libreoffice-kit/package.json')) && { COGENT_LIBREOFFICE_KIT_ROOT: join(runtimeDir, 'libreoffice-kit') })
+    ...(fontsDir !== undefined && existsSync(fontsDir) && { COGENT_OFFICE_FONTS_DIR: fontsDir })
   }
 }

@@ -41,6 +41,7 @@ export type InspectEntryKind =
   | 'system.prompt'
   | 'turn.started'
   | 'turn.completed'
+  | 'context.edited'
   | 'api.request'
   | 'api.response'
   | 'api.stream'
@@ -84,4 +85,8 @@ export interface InspectEntryDetail {
   seq: number
   /** 块名即渲染标签；json 块引擎侧已 pretty-print，text 块原样文本 */
   blocks: Array<{ name: string; format: 'json' | 'text'; content: string }>
+  /** 请求观测投影引用的完整二进制闭包；复制/导出详情时一并携带，无临时路径。 */
+  binary?: InspectBinaryBlob[]
 }
+
+export interface InspectBinaryBlob { sha256: string; bytes: number; base64: string }

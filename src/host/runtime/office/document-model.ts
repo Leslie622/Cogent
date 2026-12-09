@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs'
 import { readOfficeXml } from './archive'
 import { posix } from 'node:path'
 import { columnName, sheetAnchor, type DocumentBlock, type DocumentModel } from '../../../shared/office-documents'
+import { nodePdfjsAssets } from '../files/pdfjs-assets'
 
 export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['format']): Promise<DocumentModel> {
   const model: DocumentModel = { format, blocks: [], pages: [], sheets: [], warnings: [] }
@@ -16,7 +17,7 @@ export async function parseDocumentModel(bytes: Buffer, format: DocumentModel['f
   }
   if (format === 'pdf') {
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, isEvalSupported: false }).promise
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), ...nodePdfjsAssets(), useSystemFonts: true, isEvalSupported: false }).promise
     try {
       for (let n = 1; n <= doc.numPages; n++) {
         const page = await doc.getPage(n), viewport = page.getViewport({ scale: 1 })

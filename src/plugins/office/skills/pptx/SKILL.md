@@ -10,6 +10,10 @@ metadata:
 
 ## Cogent Bundled Runtime & Tools
 
+**Production compiler:** for a new native deck, read `production-kit.md` and call `lib/index.mjs` → `writeSlideSpec`. It combines Yoga box layout with actual font-byte/Skia measurements, emits editable chart data and notes, and reports visual inspection separately. Template edits keep the original master/theme and use the existing native editing path.
+
+Start office work with the bundled `office-routing` intent rules; keep ordinary deck creation in the current session.
+
 Cogent ships all presentation authoring, conversion, and rendering dependencies offline in the bundled toolchain — **do not run `npm install`, `pip install`, `brew`, `apt`, or download external binaries/fonts**:
 
 - **Node scripts (`pptxgenjs`)**: run with `cogent-node <script.mjs|script.cjs>` (supports both ESM `import pptxgen from "pptxgenjs"` and CJS `require("pptxgenjs")`).
@@ -174,7 +178,8 @@ Build the palette on the **BACKGROUND → PRIMARY → ACCENT** model, and reuse 
 
 **Visual QA with Cogent built-in tools (one step, zero temp cleanup required):**
 
-- For a newly created or heavily changed deck, call **`office_render`** directly on the generated `.pptx` and inspect every slide using an available image input or visual tool. If no visual channel succeeds, complete Content QA and Code QA and state that visual inspection remains unverified.
+- Do NOT truncate command diagnostics with unguarded `| head` or `| tail` without `set -o pipefail`; surface full script errors directly.
+- For a newly created or heavily changed deck, run the single candidate QA chain: **`office_prepare` → `office_render` (inspect every slide visually) → batch fix ONLY real blocking layout defects → `office_review` → `report_outputs`**. If no visual channel succeeds, complete Content QA and Code QA and state that visual inspection remains unverified.
 - **One QA loop**: visual inspection, programmatic geometry checks and rebuilds share the same defect priorities and stopping conditions. Gather independent blocking issues into one edit, then rebuild and check affected output once; do not restart a separate polishing loop after script or visual checks pass.
 - **Converge on blocking layout defects**: text overflow, truncation or overlap; missing glyphs (`□`); shapes or charts outside the slide or cut by its edge; blank slides; placeholder text left behind. Wording preferences, punctuation style and other details that do not affect layout or readability do not trigger another render pass.
 - **Stop when converged**: normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
@@ -673,7 +678,7 @@ All core presentation dependencies are preinstalled in Cogent's bundled runtime:
 - **`pptxgenjs`** (via `cogent-node`): creating new presentations from scratch.
 - **`python-pptx`**, **`defusedxml`**, **`lxml`** (via `cogent-python`): reading/extracting `.pptx` text & structure, template inheritance, in-place copy editing, and programmatic overflow/overlap QA.
 - **`Pillow`**, **`matplotlib`**, **`numpy`** (via `cogent-python`): image sizing/cropping and non-native scientific/statistical charts when PowerPoint has no native chart type.
-- **`office_convert`** / **`office_render`** (built-in Host tools) & **`cogent-office`** CLI: offline LibreOffice Kit PDF export and per-slide PNG rendering with bundled `Noto Sans SC` / `Noto Serif SC` / `Liberation` fonts (no external Poppler, Playwright, Sharp, or system LibreOffice required).
+- **`office_convert`** / **`office_prepare`** / **`office_render`** / **`office_review`** (built-in Host tools) & **`cogent-office`** CLI: offline LibreOffice UNO PDF export and `pdfjs-canvas` per-slide PNG rendering with bundled fonts (`Noto Sans SC` / `Noto Serif SC` / `Carlito` / `Caladea` / `LXGW WenKai` / `JetBrains Mono` / `STIX Two Math` / `Noto Sans Symbols 2` — no external Poppler, Playwright, Sharp, or system LibreOffice required).
 
 ## Deliverable Reporting & Citations
 

@@ -15,6 +15,8 @@ import { toolchainIdentity } from './toolchain/identity.mjs'
 import { readToolchainLock } from './toolchain/lock.mjs'
 import { assembleMsys2Shell, FALLBACK_COMMANDS } from './toolchain/msys2.mjs'
 import { applyPythonPruneRules, rebuildBundledDistRecords, verifyPythonRecords, parseRecordCsv, serializeRecordRows } from './toolchain/prune.mjs'
+import { assembleOfficeEngines } from './toolchain/office-engines.mjs'
+import { writeOfficeCompliance } from './toolchain/office-compliance.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../..')
 const flag = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
@@ -242,6 +244,8 @@ try {
   console.log(JSON.stringify({ prune: prune.ruleBreakdown, prunedBytes: prune.removedBytes, prunedFiles: prune.removedFiles.length, records: { packages: records.packages, entries: records.entries, unverified: records.unverified } }))
 
   const installedFonts = await assembleBundledFonts(staging)
+  const officeEngines = await assembleOfficeEngines({ lock, target, staging, download, tarBin })
+  await writeOfficeCompliance({ repo, lock, target, staging })
 
   const pythonPackageVersions = Object.fromEntries(
     Object.entries(lock.python.packages)
@@ -315,10 +319,12 @@ try {
     nodePackages: nodeVersions,
     pythonPackages: pythonPackageVersions,
     fonts: installedFonts,
+    officeEngines,
     ...(shell ? { shell } : {}),
     files
   }
   await writeFile(join(staging, 'runtime.json'), JSON.stringify(manifest, null, 2) + '\n')
+  let backup
   if (existsSync(destination)) {
     const manifestPath = join(destination, 'runtime.json')
     if (existsSync(manifestPath)) {
@@ -327,10 +333,21 @@ try {
         throw new Error('已有其他版本；重建时请传 --replace')
       }
     }
-    await removeBuildDirectory(destination)
+    // 先整目录改名而非原地递归删除：Windows 上若有进程占用 cogent-node/dll，rename 直接拒绝，避免把原目录删成残缺状态。
+    backup = `${destination}.old-${process.pid}`
+    await rename(destination, backup).catch(error => {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`现有工具链目录被占用，请先关闭 Cogent / npm run dev 或占用进程：${message}`)
+    })
   }
   await mkdir(dirname(destination), { recursive: true })
-  await rename(staging, destination)
+  try {
+    await rename(staging, destination)
+  } catch (error) {
+    if (backup && existsSync(backup) && !existsSync(destination)) await rename(backup, destination).catch(() => {})
+    throw error
+  }
+  if (backup) await removeBuildDirectory(backup)
 
   // 清理历史遗留的轻底座目录（若存在），确保只有一套完整工具链。
   const legacyBootstrap = resolve(join(repo, 'resources/runtime/bootstrap', target))

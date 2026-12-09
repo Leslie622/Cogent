@@ -25,6 +25,7 @@ import { prepareMcpInput } from '../mcp/input'
 import { McpRuntimeManager } from '../mcp/runtime'
 import { mergeSubagentTurnOrigin, toChatMessages } from '../message-projection'
 import { OutputsService } from '../outputs/service'
+import type { OfficeCandidates } from '../office/candidates/service'
 import {
   AUTO_CONTINUE_MESSAGE,
   buildNamedAgentPrompt,
@@ -58,6 +59,7 @@ interface RunCoordinatorContext {
   readonly titleSettings: SessionTitleConfig
   readonly artifacts: SessionArtifactRetention
   readonly outputs: OutputsService
+  readonly officeCandidates?: OfficeCandidates
   readonly changes: WorkspaceChangesService
   readonly ensurePiSession: (session: Session) => Promise<AgentSession>
   readonly activateExplicitOfficeSkills: (session: Session, refs: readonly string[]) => void
@@ -553,7 +555,7 @@ export class RunCoordinator {
     if (!this.ownsRun(session, streaming)) return Promise.resolve()
     const outputsEmpty = streaming.turnId === undefined || this.context.outputs.finishEmpty(session.summary.id, streaming.turnId, streaming)
     const changesEmpty = streaming.turnId === undefined || this.context.changes.finishEmpty(session.summary.id, streaming.turnId, streaming)
-    if (outputsEmpty && changesEmpty) {
+    if (outputsEmpty && changesEmpty && !this.context.officeCandidates?.hasRun(session.summary.id, streaming)) {
       this.streaming.delete(session.summary.id)
       void this.context.artifacts.collect()
       complete()
@@ -580,6 +582,8 @@ export class RunCoordinator {
           }
         }
       }
+      try { await this.context.officeCandidates?.releaseRun(session.summary.id, streaming) }
+      catch (error) { process.stderr.write(`[office] 候选回收失败: ${String(error)}\n`) }
       if (!this.ownsRun(session, streaming)) return
       this.streaming.delete(session.summary.id)
       void this.context.artifacts.collect()

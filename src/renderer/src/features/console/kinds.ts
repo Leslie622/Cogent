@@ -100,7 +100,13 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     icon: IconApi,
     layer: 'api',
     label: '接口 · 请求',
-    explain: 'pi onPayload 在 SDK 发送前提供的厂商请求对象快照，包含该调用的提示词、上下文、工具及参数。POST 是本控制台的展示标签；当前未采集实际 HTTP 方法、URL、请求头、SDK 重试或最终线上字节，不能据此当作完整网络抓包。超过采集上限的 JSON 会带截断标记。',
+    explain: 'pi onPayload 在 SDK 发送前提供的请求观测。较大二进制可投影为 SHA-256 引用，真实请求不变；完整诊断同时包含引用字节。POST 是展示标签；未采集实际 HTTP 方法、URL、请求头、SDK 重试或最终线上字节，不能当作完整网络抓包。超过采集上限的 JSON 会带截断标记。',
+  },
+  'context.edited': {
+    icon: IconFileText,
+    layer: 'engine',
+    label: '引擎 · 上下文替换',
+    explain: '文字裁剪与已被新版本审阅替代的生成页图在同一有效投影上合成替换。前缀变化可能导致冷重算；字节与token估算不是性能收益，须对照后续请求缓存命中及耗时。',
   },
   'api.response': {
     icon: IconArrowsExchange,

@@ -19,6 +19,7 @@ import {
   type AgentSession,
   type AgentSessionEvent,
   type ModelRuntime,
+  type ExtensionAPI,
   type SessionEntry,
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
@@ -59,6 +60,12 @@ import {
 } from '../subagents/types'
 import { summarizeArgs, toolKindOf, toolMeta } from '../tool-meta'
 import { Session, WorkspaceSnapshot } from './state'
+import { createOfficeTools, officeInputResolver } from '../office/tools'
+import type { OfficeRuntimeOwner } from '../office/runtime-owner'
+import type { OfficeCandidates, CandidateRun } from '../office/candidates/service'
+import type { FileLeaseBridge } from '../file-views/lease-bridge'
+import { OfficeSkillGuard, officeStaticToolsEnabled } from '../office/skills/guard'
+import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 
 export interface ChildBridgeContext {
   readonly sessions: Map<string, Session>
@@ -74,6 +81,7 @@ export interface ChildBridgeContext {
   /** 托管工具链摘要段；与父会话同值，null = 不设段 */
   readonly runtimeSection: string | null
   readonly skillStore: SkillStore
+  readonly officeServices?: { office: OfficeRuntimeOwner; candidates: OfficeCandidates; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }
   /**
    * 子会话的工具调用上浮父会话裁决。child 给定时 approval.request 带 source，
    * 档位与计划开关取 child 的生效值（不读父会话的）。onPending 由 broker 在裁决真正
@@ -285,6 +293,34 @@ export class SessionChildBridge {
     const forkSkill = this.context.forkSkill
     /** 工具调用产出的文件引用（factory 经 onFileReferences 交来）：工具结束时随直播事件带走，键可以是 callId 或 callId/子路径 */
     const fileReferences = new Map<string, FileReference[]>()
+    const lifetime = new AbortController()
+    const activationSignal = AbortSignal.any([lifetime.signal, ...(spec.signal === undefined ? [] : [spec.signal])])
+    const childRun: CandidateRun = spec.changeTurn
+    const services = this.context.officeServices
+    const generation: { pi?: ExtensionAPI } = {}
+    const skillGuard = new OfficeSkillGuard(this.context.skillStore, () => this.context.workspaceRoots(parent), () => generation.pi)
+    const alive = () => !activationSignal.aborted && !state.finished && !state.abortRequested && parent.summary.archivedAt === undefined && this.context.sessions.get(spec.parentSessionId) === parent && JSON.stringify(this.context.workspaceRoots(parent)) === JSON.stringify(roots)
+    let transferredInputs: Array<{ delegationHandle: string; name: string }> = []
+    if (services !== undefined) {
+      const parentResolver = officeInputResolver({ sessionId: spec.parentSessionId, owner: services.office, candidates: services.candidates,
+        roots: () => this.context.workspaceRoots(parent), cwd: () => workspace.cwd, leaseBridge: services.leaseBridge,
+        modelSupportsImage: () => model.input.includes('image'), officeSkillsActive: () => true, resolveGrant: () => undefined })
+      transferredInputs = await services.candidates.registerChild(spec.parentSessionId, spec.childId, childRun, (spec.officeInputs ?? []).map(path => parentResolver(path)), alive, activationSignal)
+    }
+    const childOfficeTools = services === undefined ? [] : createOfficeTools({
+      sessionId: spec.childId, roots: () => this.context.workspaceRoots(parent), cwd: () => workspace.cwd,
+      owner: services.office, candidates: services.candidates, candidateRun: () => childRun, leaseBridge: services.leaseBridge,
+      htmlPrinter: services.htmlPrinter,
+      canPrepareCandidate: () => alive() && !permission().planOnly,
+      modelSupportsImage: () => model.input.includes('image'), officeSkillsActive: () => alive() && skillGuard.active(), resolveGrant: () => undefined,
+      resolveDelegationInput: handle => services.candidates.transferredInput(spec.childId, childRun, handle)
+    }).filter(tool => surface.tools.includes(tool.name))
+    let officeRegistered = false
+    const registerOffice = () => {
+      if (officeRegistered || generation.pi === undefined) return
+      for (const tool of childOfficeTools) generation.pi.registerTool(tool)
+      officeRegistered = true
+    }
 
     const fold = (event: AgentSessionEvent): void => {
       switch (event.type) {
@@ -375,7 +411,11 @@ export class SessionChildBridge {
         : []),
       ...(surface.tools.includes('skill')
         ? [createSkillTool({
-            load: (name, args) => this.loadSkill(spec, name, args, roots, allowedSkills),
+            load: (name, args) => {
+              const loaded = this.loadSkill(spec, name, args, roots, allowedSkills)
+              skillGuard.record(loaded); registerOffice()
+              return loaded
+            },
             ...(forkSkill !== undefined && {
               fork: (request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) =>
                 forkSkill(
@@ -390,7 +430,10 @@ export class SessionChildBridge {
       ...spec.tools.filter((tool) => surface.tools.includes(tool.name)).map(toPiTool)
     ]
 
-    const { session } = await createPiSession({
+    let session: AgentSession
+    try {
+      activationSignal.throwIfAborted()
+      ; ({ session } = await createPiSession({
       cwd: workspace.cwd,
       transcriptCwd: spec.transcriptCwd,
       hostRoot: this.context.hostRoot,
@@ -420,6 +463,8 @@ export class SessionChildBridge {
         })
       },
       customTools,
+      onExtensionApi: pi => { generation.pi = pi; if (officeStaticToolsEnabled()) registerOffice() },
+      settleOfficeTool: (callId, _name, successful, content, normalization) => services?.candidates.settle(spec.childId, callId, successful, content, normalization) ?? Promise.resolve(),
       approval: {
         decide: async (toolName, toolCallId, args, signal) => {
           let pending = false
@@ -471,14 +516,19 @@ export class SessionChildBridge {
         model,
         thinkingLevel
       } satisfies PiChildOptions
-    })
+      }))
+    } catch (error) {
+      lifetime.abort(); skillGuard.clear()
+      await services?.candidates.releaseChild(spec.childId, childRun, false)
+      throw error
+    }
 
-    const done = (async (): Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[] }> => {
+    const done = (async (): Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }> => {
       let outcome: { aborted: boolean; error?: string }
       try {
         // 过程直播从这里开始：先于首条消息的任何 pi 事件，服务据此先发 run.started
         sink({ type: 'runStart' })
-        await session.prompt(spec.prompt, { expandPromptTemplates: false })
+        await session.prompt(spec.prompt + (transferredInputs.length === 0 ? '' : `\n\nHost 已转授只读办公输入（输入参数用{delegationHandle}，不预读父表数据）：${JSON.stringify(transferredInputs)}`), { expandPromptTemplates: false })
         // 中止不是失败：pi 中止后 errorMessage 是 "Request aborted"，发起过中止就不把它当错误
         const error = state.abortRequested ? undefined : session.agent.state.errorMessage
         outcome = { aborted: state.aborted || state.abortRequested, ...(error !== undefined && { error }) }
@@ -489,7 +539,12 @@ export class SessionChildBridge {
           : { aborted: false, error: error instanceof Error ? error.message : String(error) }
       }
       // 先落闸拒收新的 steer，等已经在途的 session.steer 完成入队后再读未消费队列——两边合起来不丢不重
+      let accepted: string[] = []
+      try { accepted = await services?.candidates.releaseChild(spec.childId, childRun, !outcome.aborted && outcome.error === undefined) ?? [] }
+      catch (error) { outcome = { ...outcome, error: `办公子候选验收失败：${String(error)}` } }
       state.finished = true
+      lifetime.abort(); skillGuard.clear()
+      if (accepted.length > 0) sink({ type: 'textDelta', delta: `\nHost 已验收候选，交付归父会话申报：${accepted.join('；')}\n` })
       while (inFlightSteers.size > 0) await Promise.allSettled([...inFlightSteers])
       const undelivered = session.agent.peekQueuedMessages().flatMap(queuedText)
       sink({ type: 'settled', aborted: outcome.aborted, ...(outcome.error !== undefined && { error: outcome.error }) })
@@ -497,7 +552,7 @@ export class SessionChildBridge {
       await shutdownPiSession(session).catch((error: unknown) => {
         process.stderr.write(`[host] 子会话 ${spec.childId} 内核清理未正常完成：${error instanceof Error ? error.message : String(error)}\n`)
       })
-      return { ...outcome, delivered: state.delivered, undelivered }
+      return { ...outcome, delivered: state.delivered, undelivered, ...(accepted.length > 0 && { officeCandidates: accepted }) }
     })()
 
     return {
@@ -520,6 +575,7 @@ export class SessionChildBridge {
       abort: async () => {
         if (isFinished()) return
         state.abortRequested = true
+        lifetime.abort()
         await session.abort()
       },
       done

@@ -14,7 +14,7 @@ All commands (resolve `xlsx.py` against `Base directory for this skill`): `cogen
 | `audit <file>` | Deep formula error scan + zero-value + implicit array detection | Builder (self-check) |
 | `scan <file>` | Detect out-of-range, header-included, small-aggregate, inconsistent patterns | Builder (self-check) |
 | `inspect <file> --pretty` | Get sheet structure, data ranges, headers (JSON) | Blueprint Architect |
-| `pivot <in> <out> --source --values [--rows --cols --filters --style --chart]` | Create PivotTable | Builder (final step only) |
+| `pivot <in> <out> --source --values [--rows --cols --filters --style --chart]` | Create static grouped summary + chart (not interactive PivotTable) | Builder (after source data finalized) |
 | `chart-verify <file>` | Verify embedded charts have data | Builder (self-check) |
 | `validate <file>` | Structural validation (release gate) | Inspector |
 
@@ -66,9 +66,9 @@ The Builder writes code and produces the workbook. The Builder operates under a 
 - **No error forwarding**: a sheet with unresolved errors blocks all subsequent work.
 - **No silent delivery**: a file that hasn't passed self-check is not a deliverable — it's a draft.
 
-### Pivot Tables — Special Sequencing
+### Grouped Summaries — Special Sequencing
 
-PivotTables depend on finalized source data. They are always the **last data operation**:
+The legacy `pivot` command writes static grouped values and an optional chart. Finalize source data first and regenerate the summary when inputs change; it does not create Excel PivotTable/pivotCache objects:
 
 ```bash
 cogent-python "xlsx.py" inspect input.xlsx --pretty   # understand structure
@@ -87,7 +87,7 @@ Aggregations: `sum`, `count`, `average`/`avg`, `max`, `min`
 Chart types: `bar` (default), `line`, `pie`
 Styles: `monochrome` (default), `finance`
 
-**Never modify pivot output with openpyxl afterward** — it corrupts the pivotCache.
+Existing real PivotTables/pivotCaches are protected original parts. Inventory them with `lib/sheet_kit.py inspect` and use a separately validated preservation/refresh backend; the static-summary command does not establish that capability.
 
 ---
 

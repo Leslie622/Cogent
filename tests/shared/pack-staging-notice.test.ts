@@ -350,7 +350,7 @@ describe('分项体积账单与声明泄漏门禁', () => {
     }
   })
 
-  it('findDeclarationLeaks 拦截 .d.ts/.d.mts/.d.cts 与 @types，跳过带摘要的 libreoffice-kit-*', () => {
+  it('findDeclarationLeaks 拦截 .d.ts/.d.mts/.d.cts 与 @types', () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-decl-'))
     roots.push(root)
     const modules = join(root, 'node_modules')
@@ -363,13 +363,10 @@ describe('分项体积账单与声明泄漏门禁', () => {
     write('pdfjs-dist/types/src/display/api.d.ts')
     write('@types/node/index.d.ts')
     write('@earendil-works/pi-tui/dist/index.d.mts')
-    write('libreoffice-kit-win32-x64/prebuilds.json')
-    write('libreoffice-kit-win32-x64/dist/kit.d.ts')
     const leaks = findDeclarationLeaks(modules)
     expect(leaks).toHaveLength(1)
     expect(leaks[0]).toContain('泄漏 TypeScript 声明（3 处）')
     expect(leaks[0]).toContain('@types')
-    expect(leaks[0]).not.toContain('libreoffice-kit')
     rmSync(join(modules, '@types'), { recursive: true })
     rmSync(join(modules, 'pdfjs-dist/types'), { recursive: true })
     rmSync(join(modules, '@earendil-works/pi-tui/dist'), { recursive: true })

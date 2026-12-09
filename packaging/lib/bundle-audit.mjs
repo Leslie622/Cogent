@@ -76,13 +76,12 @@ export function verifyUnpackedBundle({
     }
   }
 
-  // TypeScript 声明与 @types 不得进入 unpacked 闭包（libreoffice-kit-* 原生包除外，其目录带完整摘要）
+  // TypeScript 声明与 @types 不得进入 unpacked 闭包
   const declarationLeaks = []
   const walkDeclarations = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name.startsWith('libreoffice-kit-') && existsSync(join(full, 'prebuilds.json'))) continue
         if (entry.name === '@types') { declarationLeaks.push(relative(unpackedNodeModules, full).replaceAll('\\', '/')); continue }
         walkDeclarations(full)
       } else if (/\.(?:d\.[cm]?ts)$/i.test(entry.name)) {

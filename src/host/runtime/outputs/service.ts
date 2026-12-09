@@ -1,16 +1,30 @@
 /** 产物事务 owner：execute 暂存，pi 最终工具结果确认后提交；回合终态复核后才发布。 */
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { posix, win32, dirname, resolve } from 'node:path'
+import { posix, win32, basename, dirname, resolve } from 'node:path'
 import type { FileContext, FileDescriptor } from '../../../shared/files'
-import type { OutputDeclaration, OutputItem, OutputOutcome, OutputTarget, TurnOutputs } from '../../../shared/outputs'
-import { OutputStorage, OUTPUT_LIMITS } from './storage'
+import type { OutputDeclaration, OutputItem, OutputOfficeCheck, OutputOfficeEvidence, OutputOutcome, OutputTarget, TurnOutputs } from '../../../shared/outputs'
+import { OutputStorage, OUTPUT_LIMITS, assertOfficeChecks, officeCheckSchema, officeEngineSchema, outputCopies } from './storage'
 import type { FileService } from '../files/reader'
 import { sameFilePath } from '../files/authority'
 import { outputReminderText } from '../prompts/reminders'
 
 type Run = { owner: object; controller: AbortController; wrote: boolean; reminded: boolean; resume: boolean; declared: boolean; phase: 'running' | 'finalizing' | 'ready' }
-type Pending = { run: Run; doc: TurnOutputs; old: TurnOutputs | undefined; release: () => void; signal: AbortSignal; onAbort: () => void }
+export interface OfficeOutputFile { path: string; snapshotPath?: string; sha256: string; bytes: number }
+export interface OfficeOutputEvidence { path: string; sha256: string; bytes: number; kind: string }
+export interface OfficeOutputCandidate {
+  candidateId: string
+  files: readonly OfficeOutputFile[]
+  evidence: readonly OfficeOutputEvidence[]
+  checks: readonly OutputOfficeCheck[]
+  engine: { id: string; version: string; fontIdentity?: string }
+}
+export interface OutputsServiceOptions {
+  /** 只从当前 Host 候选 owner 解析；已登记但未通过的候选须抛错，不能回落普通申报。 */
+  resolveOfficeCandidate?: (sessionId: string, turnId: string, owner: object, path: string, signal: AbortSignal) => OfficeOutputCandidate | undefined | Promise<OfficeOutputCandidate | undefined>
+}
+type OfficeSource = OfficeOutputFile & { real: string }
+type Pending = { run: Run; doc: TurnOutputs; old: TurnOutputs | undefined; officeSources: OfficeSource[]; release: () => void; signal: AbortSignal; onAbort: () => void }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const key = (sessionId: string, turnId: string) => `${sessionId}/${turnId}`
 const canonical = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path
@@ -35,7 +49,7 @@ export class OutputsService {
   private deletions = new Map<string, Promise<void>>()
   private reads = new Map<string, Promise<void>>()
   private pinned = new Map<string, { item: OutputItem; sessionId: string; count: number }>()
-  constructor(hostRoot: string, private updated: (doc: TurnOutputs) => void) { this.storage = new OutputStorage(hostRoot) }
+  constructor(hostRoot: string, private updated: (doc: TurnOutputs) => void, private options: OutputsServiceOptions = {}) { this.storage = new OutputStorage(hostRoot) }
 
   begin(sessionId: string, turnId: string, owner: object, resume = false): void {
     if (this.deleted.has(sessionId)) throw new Error('产物会话已删除')
@@ -74,27 +88,64 @@ export class OutputsService {
     const run = this.run(sessionId, context.turnId, owner)
     const release = await this.lock(key(sessionId, context.turnId))
     const signal = AbortSignal.any([run.controller.signal, AbortSignal.timeout(OUTPUT_LIMITS.timeout), ...(agentSignal === undefined ? [] : [agentSignal])])
-    let items: OutputItem[] = []
+    let created: OutputItem[] = []
     try {
       signal.throwIfAborted()
       const loaded = await this.storage.load(sessionId, context.turnId)
       const old = this.resumed(loaded, run)
       if (declarations.length > OUTPUT_LIMITS.items) throw new Error('一次最多申报100个产物，不能静默截断')
-      const targets = new Map<string, { path: string; real: string; note?: string }>()
+      const items: OutputItem[] = []
+      const candidates = new Map<string, OfficeOutputCandidate>()
+      const targets = new Map<string, { path: string; real: string; note?: string; candidate?: OfficeOutputCandidate; member?: OfficeOutputFile }>()
       for (const declaration of declarations) {
         if (declaration.note !== undefined && declaration.note.length > OUTPUT_LIMITS.note) throw new Error('产物说明最多200字符')
         const path = outputPath(declaration.path, context)
         try {
-          const { real } = await this.storage.inspect(path)
-          const id = canonical(real)
-          const first = targets.get(id)
-          targets.set(id, { path: first?.path ?? path, real, ...(declaration.note !== undefined && { note: declaration.note }) })
+          const resolved = await this.options.resolveOfficeCandidate?.(sessionId, context.turnId, owner, path, signal)
+          let candidate: OfficeOutputCandidate | undefined
+          if (resolved !== undefined) {
+            candidate = candidates.get(resolved.candidateId)
+            if (candidate === undefined) {
+              candidate = structuredClone(resolved)
+              if (!/^[a-zA-Z0-9_-]{1,160}$/.test(candidate.candidateId) || candidate.files.length === 0 || candidate.files.length > OUTPUT_LIMITS.items || candidate.evidence.length > 128) throw new Error('办公候选组合或证据超出元数据预算')
+              officeEngineSchema.parse(candidate.engine)
+              if (candidate.checks.length > 64) throw new Error('办公候选检查超出元数据预算')
+              candidate.checks.forEach(check => officeCheckSchema.parse(check))
+              assertOfficeChecks({ checks: [...candidate.checks] })
+              if (candidate.evidence.length === 0) throw new Error('办公候选缺少持久检查证据')
+              candidates.set(candidate.candidateId, candidate)
+            }
+          }
+          const members: Array<{ path: string; file?: OfficeOutputFile }> = candidate?.files.map(file => ({ path: file.path, file })) ?? [{ path }]
+          for (const member of members) {
+            const { real } = await this.storage.inspect(member.path)
+            const id = canonical(real)
+            const first = targets.get(id)
+            if (first !== undefined && first.candidate?.candidateId !== candidate?.candidateId) throw new Error('同一文件不能同时属于普通申报与多个办公候选')
+            targets.set(id, { path: first?.path ?? member.path, real, ...(declaration.note !== undefined && { note: declaration.note }), ...(candidate !== undefined && { candidate, member: member.file }) })
+          }
         } catch (error) { throw new Error(`${path}: ${message(error)}`) }
       }
+      if (targets.size > OUTPUT_LIMITS.items) throw new Error('办公组合展开后超过100个产物')
       const all = await this.storage.list(sessionId)
-      const copies = new Map([...all.flatMap((doc) => [...doc.active, ...doc.published]), ...[...this.pinned.values()].filter((pin) => pin.sessionId === sessionId).map((pin) => pin.item)].filter((item) => item.copy.status === 'saved').map((item) => [item.copy.status === 'saved' ? item.copy.relativePath : '', item.size]))
+      const copies = new Map(outputCopies([...all.flatMap((doc) => [...doc.active, ...doc.published]), ...[...this.pinned.values()].filter((pin) => pin.sessionId === sessionId).map((pin) => pin.item)]).map(copy => [copy.relativePath, copy.size]))
       const used = [...copies.values()].reduce((a, b) => a + b, 0)
       let remaining = Math.min(OUTPUT_LIMITS.revision, Math.max(0, OUTPUT_LIMITS.session - used))
+      const officeSources: OfficeSource[] = []
+      const evidence = new Map<string, OutputOfficeEvidence[]>()
+      for (const candidate of candidates.values()) {
+        const saved: OutputOfficeEvidence[] = []
+        for (const [index, source] of candidate.evidence.entries()) {
+          if (source.kind.length === 0 || source.kind.length > 160) throw new Error('办公证据类型超出元数据预算')
+          const evidenceId = createHash('sha256').update(JSON.stringify(['evidence', candidate.candidateId, index])).digest('hex')
+          const item = await this.captureOffice(sessionId, context.turnId, source.path, evidenceId, undefined, remaining, signal, source)
+          created.push(item)
+          if (item.copy.status !== 'saved') throw new Error('办公认证证据超过副本预算，未发布本次组合')
+          saved.push({ evidenceId, kind: source.kind, name: item.name, size: item.size, relativePath: item.copy.relativePath, sha256: item.copy.sha256 })
+          remaining -= item.size
+        }
+        evidence.set(candidate.candidateId, saved)
+      }
       // 串行捕获天然不超过“两路并发”预算；声明整体提交，任一失败都回收本次副本。
       for (const target of targets.values()) {
         signal.throwIfAborted()
@@ -102,24 +153,49 @@ export class OutputsService {
         try {
           // 身份由Host按会话/回合/真实目标派生，撤回后重新申报仍是同一文件；ID本身不授予访问权。
           const outputId = existing?.outputId ?? createHash('sha256').update(JSON.stringify([sessionId, context.turnId, canonical(target.real)])).digest('hex')
-          const item = await this.storage.capture(sessionId, context.turnId, target.path, outputId, target.note, remaining, signal, target.real)
+          let item: OutputItem
+          if (target.candidate !== undefined && target.member !== undefined) {
+            const source = { ...target.member, real: target.real }
+            await this.storage.expectDigest(target.path, source, signal, target.real)
+            item = await this.captureOffice(sessionId, context.turnId, source.snapshotPath ?? target.path, outputId, target.note, remaining, signal, source, basename(target.path))
+            created.push(item)
+            if (item.copy.status !== 'saved') throw new Error('办公认证成品超过副本预算，未发布本次组合')
+            item = { ...item, sourcePath: target.path, realPath: target.real, office: { candidateId: target.candidate.candidateId, members: [], checks: [...target.candidate.checks], engine: target.candidate.engine, evidence: evidence.get(target.candidate.candidateId)! } }
+            officeSources.push(source)
+          } else {
+            item = await this.storage.capture(sessionId, context.turnId, target.path, outputId, target.note, remaining, signal, target.real)
+            created.push(item)
+          }
           items.push(item)
           if (item.copy.status === 'saved') remaining -= item.size
         } catch (error) { throw new Error(`${target.path}: ${message(error)}`) }
       }
+      for (const item of items) if (item.office !== undefined) item.office.members = items.filter(member => member.office?.candidateId === item.office!.candidateId).map(member => member.outputId)
+      for (const source of officeSources) await this.storage.expectDigest(source.path, source, signal, source.real)
       signal.throwIfAborted()
       const doc: TurnOutputs = { version: 1, sessionId, turnId: context.turnId, revision: (old?.revision ?? 0) + 1, state: 'running', declared: true, active: items, published: old?.published ?? [] }
       const pendingId = key(sessionId, callId)
-      const pending: Pending = { run, doc, old, signal, release, onAbort: () => {
+      const pending: Pending = { run, doc, old, officeSources, signal, release, onAbort: () => {
         // 只由一个 owner 收回候选；pi 的迟到 settle 不得重新提交或重复释放。
         if (this.takePending(pendingId) === undefined) return
         void this.discard(doc.active).finally(release)
       } }
       this.pending.set(pendingId, pending)
       signal.addEventListener('abort', pending.onAbort, { once: true })
-      items = []
+      created = []
       return doc
-    } catch (error) { try { await this.discard(items) } finally { release() }; throw error }
+    } catch (error) { try { await this.discard(created) } finally { release() }; throw error }
+  }
+  private async captureOffice(sessionId: string, turnId: string, path: string, outputId: string, note: string | undefined, remaining: number, signal: AbortSignal, expected: { sha256: string; bytes: number }, name?: string): Promise<OutputItem> {
+    if (!/^[a-f0-9]{64}$/.test(expected.sha256) || !Number.isSafeInteger(expected.bytes) || expected.bytes < 0) throw new Error('办公候选摘要或字节预算非法')
+    if (expected.bytes > Math.min(remaining, OUTPUT_LIMITS.file)) throw new Error('办公认证成品与证据超过副本预算，未发布本次组合')
+    await this.storage.expectDigest(path, expected, signal)
+    const item = await this.storage.capture(sessionId, turnId, path, outputId, note, remaining, signal, undefined, name)
+    if (item.copy.status !== 'saved' || item.size !== expected.bytes || item.copy.sha256 !== expected.sha256) {
+      await this.discard([item])
+      throw new Error('办公候选复制字节与终审摘要不符，未发布本次组合')
+    }
+    return item
   }
   /** public afterToolCall 的原扩展链已经给出最终 verdict，此处才能返回真正的成功回执。 */
   async settle(sessionId: string, callId: string, successful: boolean): Promise<TurnOutputs | undefined> {
@@ -135,6 +211,8 @@ export class OutputsService {
       pending.signal.throwIfAborted()
       const { doc } = pending
       if (this.runs.get(key(doc.sessionId, doc.turnId)) !== pending.run) throw new Error('产物回合已失效')
+      for (const item of doc.active) if (item.office !== undefined) await this.storage.verify(item, pending.signal)
+      for (const source of pending.officeSources) await this.storage.expectDigest(source.path, source, pending.signal, source.real)
       await this.storage.commit(doc, pending.signal)
       committed = true
       pending.signal.throwIfAborted()
@@ -166,15 +244,38 @@ export class OutputsService {
     try {
       const old = this.resumed(await this.storage.load(sessionId, turnId), run)
       if (old === undefined) return
+      try {
+        for (const item of old.active) if (item.office !== undefined) await this.storage.verify(item, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        const published: OutputItem[] = []
+        const invalidGroups = new Set<string>()
+        for (const previous of old.published) {
+          try {
+            if (previous.copy.status === 'saved') await this.storage.verify(previous, signal)
+            published.push(previous)
+          } catch {
+            signal.throwIfAborted()
+            if (previous.office !== undefined) invalidGroups.add(previous.office.candidateId)
+          }
+        }
+        const retained = published.filter(item => item.office === undefined || !invalidGroups.has(item.office.candidateId))
+        const failed: TurnOutputs = { ...old, revision: old.revision + 1, state: 'interrupted', active: retained, published: retained, outcome, warning: `办公候选副本或证据未确认，保留完整旧交付：${message(error)}` }
+        await this.storage.commit(failed, signal)
+        this.updated(failed)
+        this.scheduleClean(old, failed)
+        throw new Error(failed.warning)
+      }
       const finalizing: TurnOutputs = { ...old, revision: old.revision + 1, state: 'finalizing' }
       await this.storage.commit(finalizing, signal)
       this.updated(finalizing)
       const all = await this.storage.list(sessionId)
-      const retained = new Map([...all.flatMap((doc) => [...doc.active, ...doc.published]), ...[...this.pinned.values()].filter((pin) => pin.sessionId === sessionId).map((pin) => pin.item)].flatMap((item) => item.copy.status === 'saved' ? [[item.copy.relativePath, item.size] as const] : []))
+      const retained = new Map(outputCopies([...all.flatMap((doc) => [...doc.active, ...doc.published]), ...[...this.pinned.values()].filter((pin) => pin.sessionId === sessionId).map((pin) => pin.item)]).map(copy => [copy.relativePath, copy.size]))
       let remaining = Math.min(OUTPUT_LIMITS.revision, Math.max(0, OUTPUT_LIMITS.session - [...retained.values()].reduce((a, b) => a + b, 0)))
       for (const previous of old.active) {
         try {
           signal.throwIfAborted()
+          if (previous.office !== undefined) { captured.push(previous); continue }
           const item = await this.storage.capture(sessionId, turnId, previous.sourcePath, previous.outputId, previous.note, remaining, signal, previous.realPath)
           captured.push(item.copy.status === 'source-only' && previous.copy.status === 'saved'
             ? { ...previous, warning: '最终版超过副本容量预算，保留最近确认版本；最终版未确认' } : item)
@@ -197,8 +298,8 @@ export class OutputsService {
     } finally {
       try { if (!committed) {
         const old = await this.storage.load(sessionId, turnId)
-        const referenced = new Set([...(old?.active ?? []), ...(old?.published ?? [])].flatMap((item) => item.copy.status === 'saved' ? [item.copy.relativePath] : []))
-        await this.discard(captured.filter((item) => item.copy.status === 'saved' && !referenced.has(item.copy.relativePath)))
+        const referenced = new Set(outputCopies([...(old?.active ?? []), ...(old?.published ?? [])]).map(copy => copy.relativePath))
+        await this.discard(captured, referenced)
       } } finally {
         release()
         if (this.runs.get(key(sessionId, turnId)) === run) this.runs.delete(key(sessionId, turnId))
@@ -247,8 +348,10 @@ export class OutputsService {
       result.push(doc)
     }
     // 重启遗留暂存只按已提交引用清理，正在申报/收尾的回合全部跳过。
+    // Windows 下 collect 与已排队的同会话副本回收不可同时删除同一目录。
+    await this.cleaning.get(sessionId)
     const all = await this.storage.list(sessionId)
-    const retained = new Set([...this.pinned.keys(), ...all.flatMap((doc) => [...doc.active, ...doc.published]).flatMap((item) => item.copy.status === 'saved' ? [item.copy.relativePath] : [])])
+    const retained = new Set(outputCopies([...all.flatMap((doc) => [...doc.active, ...doc.published]), ...[...this.pinned.values()].map(pin => pin.item)]).map(copy => copy.relativePath))
     try { await this.storage.collect(sessionId, retained, (turn) => this.runs.has(key(sessionId, turn))) }
     catch (error) { process.stderr.write(`[outputs] 回收暂存失败: ${message(error)}\n`) }
     return this.deleted.has(sessionId) ? [] : result
@@ -316,8 +419,8 @@ export class OutputsService {
   }
   private async clean(old: TurnOutputs | undefined, current: TurnOutputs): Promise<void> {
     if (old === undefined) return
-    const keep = new Set([...this.pinned.keys(), ...[...current.active, ...current.published].flatMap((item) => item.copy.status === 'saved' ? [item.copy.relativePath] : [])])
-    try { await this.storage.removeCopies([...old.active, ...old.published].filter((item) => item.copy.status === 'saved' && !keep.has(item.copy.relativePath))) }
+    const keep = new Set(outputCopies([...current.active, ...current.published, ...[...this.pinned.values()].map(pin => pin.item)]).map(copy => copy.relativePath))
+    try { await this.storage.removeCopies([...old.active, ...old.published], keep) }
     catch (error) { process.stderr.write(`[outputs] 清理无引用副本失败: ${message(error)}\n`) }
   }
   private scheduleClean(old: TurnOutputs | undefined, current: TurnOutputs): void {
@@ -326,8 +429,8 @@ export class OutputsService {
     void job.then(() => { if (this.cleaning.get(current.sessionId) === job) this.cleaning.delete(current.sessionId) })
   }
   async drain(): Promise<void> { await Promise.all([...this.queues.values(), ...this.reads.values(), ...this.cleaning.values(), ...this.deletions.values()]) }
-  private async discard(items: OutputItem[]): Promise<void> {
-    try { await this.storage.removeCopies(items) }
+  private async discard(items: OutputItem[], retained?: Set<string>): Promise<void> {
+    try { await this.storage.removeCopies(items, retained) }
     catch (error) { process.stderr.write(`[outputs] 回收未提交暂存失败，稍后按manifest引用重试: ${message(error)}\n`) }
   }
   releaseSession(sessionId: string): Promise<void> {

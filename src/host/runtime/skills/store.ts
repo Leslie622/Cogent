@@ -29,6 +29,7 @@ export type * from './types'
  * - `save()` 编辑既有技能时读取原 frontmatter 并无损合并，绝不抹掉 license / compatibility /
  *   metadata / allowed-tools / context / agent 等标准或扩展字段。
  */
+import { createHash } from 'node:crypto'
 import {
   parseFrontmatter,
   stripFrontmatter
@@ -596,6 +597,7 @@ export class SkillStore {
       origin: skill.origin,
       ...(skill.pluginId !== undefined && { pluginId: skill.pluginId }),
       content: lines.join('\n'),
+      sourceSha256: createHash('sha256').update(rawContent).digest('hex'),
       truncated,
       resourceFiles,
       ...(resourceScan.truncated && { resourceFilesTruncated: true }),

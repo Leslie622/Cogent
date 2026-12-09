@@ -23,7 +23,7 @@
       "destination": "src/plugins/office/skills/pptx/SKILL.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance."
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance. Added Cogent-authored production-kit APIs and intent routing; original upstream recipe attribution remains."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/presentations-plugin/skills/pptx/env_setup/libreoffice-unmanaged.md",
@@ -58,7 +58,7 @@
       "destination": "src/plugins/office/skills/docx/SKILL.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added page_map.py TOC back-fill route for restarted/roman numbering and the batch-fixes-not-checks visual QA rule. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance."
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added page_map.py TOC back-fill route for restarted/roman numbering and the batch-fixes-not-checks visual QA rule. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance. Added Cogent-authored production-kit APIs and intent routing; original upstream recipe attribution remains."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/env_setup/env_check.sh",
@@ -317,7 +317,7 @@
       "destination": "src/plugins/office/skills/docx/scripts/add_toc_placeholders.py",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. P3 fix: replace guessed page numbers with explicitly pending dynamic PAGEREF fields; mark TOC fields dirty and preserve existing heading bookmarks on repeated runs. Added --from-pdf destination/outline based page-label resolution and --verify-pdf final-layout drift detection; reject duplicate/missing destinations and unrepresented Word section numbering; parse TOC styles per XML node to avoid cross-style regex errors. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. P3 fix: replace guessed page numbers with explicitly pending dynamic PAGEREF fields; mark TOC fields dirty and preserve existing heading bookmarks on repeated runs. Added --from-pdf destination/outline based page-label resolution and --verify-pdf final-layout drift detection; reject duplicate/missing destinations and unrepresented Word section numbering; parse TOC styles per XML node to avoid cross-style regex errors. Added Cogent standard-library safe ZIP helper integration: validate every member and portable path alias before extraction, bound declared/compressed/actual expanded bytes, reject links/devices/encryption, and preserve existing targets through same-directory temporary ZIP validation and atomic replacement. Standalone exported skills carry their own helper. Removed cached TOC result content after the separate field marker and before its end marker, including result runs sharing boundary paragraphs; preserve field markers and rebuild one entry per heading with docx 9.16 native TOC caches."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/documents-plugin/skills/docx/scripts/document.py",
@@ -417,7 +417,7 @@
       "destination": "src/plugins/office/skills/xlsx/SKILL.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Render tool wording made neutral: office_render inspects the exported pages and its receipt reports total vs rendered pages (no representative-page sampling hint). Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance."
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Render tool wording made neutral: office_render inspects the exported pages and its receipt reports total vs rendered pages (no representative-page sampling hint). Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance. Added Cogent-authored production-kit APIs and intent routing; original upstream recipe attribution remains."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/engines/chart-templates.md",
@@ -512,7 +512,7 @@
       "destination": "src/plugins/office/skills/xlsx/quality/pipeline.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Corrected static grouped-summary versus native PivotTable preservation capability."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/advanced.md",
@@ -538,7 +538,7 @@
       "destination": "src/plugins/office/skills/xlsx/scenes/analyze.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Corrected static grouped-summary versus native PivotTable preservation capability."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/convert.md",
@@ -571,7 +571,7 @@
       "destination": "src/plugins/office/skills/xlsx/scenes/edit.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references."
+      "changes": "Adapted command examples and paths to Cogent bundled offline toolchain (cogent-node/cogent-python/cogent-office) and removed ZCode-only references. Corrected static grouped-summary versus native PivotTable preservation capability."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/spreadsheets-plugin/skills/xlsx/scenes/finance.md",
@@ -647,7 +647,7 @@
       "destination": "src/plugins/office/skills/pdf/SKILL.md",
       "disposition": "adapted",
       "license": "Apache-2.0",
-      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance."
+      "changes": "Adapted frontmatter (license: Apache-2.0, Option A scope), Cogent offline runtime commands (cogent-node/cogent-python/cogent-office/office_convert/office_render/office_recalculate), ${COGENT_SKILL_DIR} path interpolation, and plain Cogent delivery reporting (removed ::zcode-file-citation and online installs). Unified Bash execution on Windows/Linux, retained dedicated bundled interpreter commands, and Python standard-library shadowing guidance; documented applicable P3 script fixes. Added the batch-fixes-not-checks visual QA rule. Shortened catalog descriptions to retain attachment/viewer routing within the shared listing budget; scoped visual QA to newly authored or substantially re-laid-out output, batched blocking-defect repairs with normal 1-2-round convergence and explicit unresolved-defect reporting, and removed unlimited-loop guidance. Added Cogent-authored production-kit APIs and intent routing; original upstream recipe attribution remains."
     },
     {
       "source": "reference/zcode/apps/zcode-cli/packages/pdf-plugin/skills/pdf/briefs/academic.md",
@@ -991,6 +991,118 @@
       "destination": "src/plugins/office/skills/pdf/typesetting/typography.md",
       "disposition": "verbatim",
       "license": "Apache-2.0"
+    },
+    {
+      "source": "src/plugins/office/kit/docx/index.mjs",
+      "sourceSha256": "68ee87e3e1ba8996130c4af96c80a28cf218c84d0299c2e43067ee2044d38437",
+      "destination": "src/plugins/office/kit/docx/index.mjs",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/docx/patch.py",
+      "sourceSha256": "f8020d0278a25861270038f987ca6ed7e3c908f089e44335c8acaa99fd6fc604",
+      "destination": "src/plugins/office/kit/docx/patch.py",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/docx/template.py",
+      "sourceSha256": "f90518107f55e04860e2dd1b87eee0ab75f6ec81c72c59de6c39bec7341e4645",
+      "destination": "src/plugins/office/kit/docx/template.py",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/pptx/index.mjs",
+      "sourceSha256": "a9282aec9c95c3218b40fafffe856b48698d7b6404b53428a4b1f98ec8fd5272",
+      "destination": "src/plugins/office/kit/pptx/index.mjs",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/xlsx/sheet_kit.py",
+      "sourceSha256": "94df62ace600d1c0a2de9cce2979b7afea47e978123c8f0363fe05b568c63de8",
+      "destination": "src/plugins/office/kit/xlsx/sheet_kit.py",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/pdf/typst_kit.py",
+      "sourceSha256": "7667be28fdf239178b7ada1b23257e35f5977b4c556e32e60bdf7a34899d0975",
+      "destination": "src/plugins/office/kit/pdf/typst_kit.py",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/pdf/report.typ",
+      "sourceSha256": "09569ad331d45face9c5c0ab204a8574bd8fd3356c8a23b932780aefac8559b4",
+      "destination": "src/plugins/office/kit/pdf/report.typ",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/skills/docx/references/production-kit.md",
+      "sourceSha256": "425f13cd0bb244f7dfd50792cd1cec0e82330a119262336804779a5b51d7da90",
+      "destination": "src/plugins/office/skills/docx/references/production-kit.md",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/skills/pptx/production-kit.md",
+      "sourceSha256": "7990bfa9141b93b31b6e49febb12a40c59390a97576c1063c191c1d718bb812c",
+      "destination": "src/plugins/office/skills/pptx/production-kit.md",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/skills/xlsx/production-kit.md",
+      "sourceSha256": "5100c7b4f14c7cb989c9f0a7eedda249da3a3110b3548292d89a0ce1bde3aef8",
+      "destination": "src/plugins/office/skills/xlsx/production-kit.md",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/skills/pdf/production-kit.md",
+      "sourceSha256": "b4cd8835570aaa9652f7ecf82e91cdcc6cbb32bd1bdedf5c5e1e4fe0b4077294",
+      "destination": "src/plugins/office/skills/pdf/production-kit.md",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored production API and instructions; uses separately licensed dependencies, does not copy commercial SDK code or prompts."
+    },
+    {
+      "source": "src/plugins/office/kit/shared/font-roles.json",
+      "sourceSha256": "a932e9301537605527ddf559df62008eaebc2000f63abc9a1b12c5a972f879dd",
+      "destination": "src/plugins/office/kit/shared/font-roles.json",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored shared font roles, actual family/glyph/hash validation and embedded data-font CSS; font binaries and external libraries retain their separate licences."
+    },
+    {
+      "source": "src/plugins/office/kit/shared/font-roles.mjs",
+      "sourceSha256": "29b1cb356e42e6b709c43de7afb4eb987c70973d5c9bf8021542d5748ee616df",
+      "destination": "src/plugins/office/kit/shared/font-roles.mjs",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored shared font roles, actual family/glyph/hash validation and embedded data-font CSS; font binaries and external libraries retain their separate licences."
+    },
+    {
+      "source": "src/plugins/office/kit/shared/font_roles.py",
+      "sourceSha256": "bbe92f9b1f9420c8dc845433baad1f1cf31c49acdbc34d5656cab4a537b3fd82",
+      "destination": "src/plugins/office/kit/shared/font_roles.py",
+      "disposition": "original",
+      "license": "MIT",
+      "changes": "Cogent-authored shared font roles, actual family/glyph/hash validation and embedded data-font CSS; font binaries and external libraries retain their separate licences."
     }
   ],
   "notes": "Full per-file provenance ledger for all 4 ZCode production office skills (pptx, docx, xlsx, pdf) pinned at commit a4b4445141eb7d3b3e99eada9292775383bfc44e. Scoped LICENSE.txt, repository LICENSE, and root NOTICE.md confirm Apache-2.0. All Cogent adaptations, UI, MCP server, and *-viewer skills are MIT."

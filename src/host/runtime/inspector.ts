@@ -28,10 +28,11 @@
  * 绝不许炸掉用户的一次对话 —— safeStringify 内部兜底记 stderr，其余逻辑
  * （数组推送 / notify）与既有代码同待遇不再包 try。
  */
-import type { InspectEntryDetail, InspectEntryKind, InspectEntrySummary, SubagentOrigin } from '../../protocol'
+import type { InspectBinaryBlob, InspectEntryDetail, InspectEntryKind, InspectEntrySummary, SubagentOrigin } from '../../protocol'
 import type { InspectRecord } from '../storage'
 import type { ProviderResponse } from '@earendil-works/pi-ai'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
+import { projectInspectPayload } from './inspect-payload'
 
 /** 一轮的终态快照（pi AssistantMessage 的投影口径）：主会话与子会话的 turnCompleted 共用 */
 export interface TurnSnapshot {
@@ -188,6 +189,8 @@ export class SessionInspector {
   private runTurns = 0
   private summaries: InspectEntrySummary[] = []
   private details = new Map<number, InspectEntryDetail>()
+  private readonly binary = new Map<string, { blob: InspectBinaryBlob; refs: number }>()
+  private readonly binaryRefs = new Map<number, string[]>()
   /**
    * 进行中 API 调用的分片聚合态：onPayload 开档，冲刷点（turn 边界 / 下一请求 /
    * run 结束）关档成条。分片高频到达（一秒多拍），逐拍记条目只会淹没时间线，
@@ -212,8 +215,9 @@ export class SessionInspector {
   ) {
     this.summaries = seed.map((r) => r.e)
     for (const r of seed) {
-      if (r.d !== undefined) this.details.set(r.e.seq, r.d)
+      if (r.d !== undefined) this.retainDetail(r.d)
     }
+    while (this.details.size > MAX_DETAILS) this.dropDetail(Math.min(...this.details.keys()))
     this.seq = this.summaries.reduce((max, e) => Math.max(max, e.seq), 0)
     this.run = this.summaries.reduce((max, e) => Math.max(max, e.run), 0)
   }
@@ -336,6 +340,14 @@ export class SessionInspector {
     this.flushStream()
     this.record('turn.started', `turn ${this.runTurns} 开始`)
   }
+  contextGovernance(metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number }): void {
+    this.record('context.edited', `上下文替换 · 折叠 ${metrics.foldedImages} 张旧预览`, [
+      { label: '图片字节节省', value: String(metrics.savedImageBytes) },
+      { label: '估算上下文', value: `${metrics.contextTokensBefore} → ${metrics.contextTokensAfter}` },
+      { label: '规划耗时', value: `${metrics.planningMs.toFixed(2)} ms` },
+      { label: '前缀缓存', value: metrics.rewrittenPrefix ? '历史前缀已改写；需对照后续请求缓存命中与耗时' : '未改写' }
+    ], [{ name: '上下文治理观测（不把token估算当作冷重算收益）', format: 'json', content: safeStringify(metrics) }])
+  }
 
   /**
    * turn 结束：pi 的 AssistantMessage 在此已是终态（usage/stopReason/diagnostics
@@ -370,7 +382,7 @@ export class SessionInspector {
   /** 子会话的厂商请求体（pi onPayload）：标题与来源行标明它来自哪个子会话 */
   subagentApiRequest(origin: SubagentOrigin, payload: unknown, model: { provider: string; id: string; api: string }): void {
     this.flushStream()
-    const body = safeStringify(payload)
+    const projected = this.requestPayload(payload), body = projected.body
     this.childStreams.set(origin.childSessionId, { requestTs: Date.now(), chunks: [], count: 0 })
     this.record(
       'api.request',
@@ -380,7 +392,7 @@ export class SessionInspector {
         { label: 'API 方言', value: model.api },
         { label: '请求体', value: `${body.length.toLocaleString()} 字符` }
       ],
-      [{ name: '请求体（厂商原生 JSON，含 system/messages/tools）', format: 'json', content: body }]
+      [{ name: projected.name, format: 'json', content: body }], this.run, projected.binary
     )
   }
 
@@ -444,7 +456,7 @@ export class SessionInspector {
   /** 厂商请求体（发送前一刻的原生 JSON）：立即序列化存档，SDK 后续动对象也不受影响 */
   apiRequest(payload: unknown, model: { provider: string; id: string; api: string }): void {
     this.flushStream()
-    const body = safeStringify(payload)
+    const projected = this.requestPayload(payload), body = projected.body
     this.streamAgg = { requestTs: Date.now(), chunks: [], count: 0 }
     this.record(
       'api.request',
@@ -455,7 +467,7 @@ export class SessionInspector {
         { label: '模型', value: model.id },
         { label: '请求体', value: `${body.length.toLocaleString()} 字符` }
       ],
-      [{ name: '请求体（厂商原生 JSON，含 system/messages/tools）', format: 'json', content: body }]
+      [{ name: projected.name, format: 'json', content: body }], this.run, projected.binary
     )
   }
 
@@ -644,19 +656,59 @@ export class SessionInspector {
    */
   detail(seq: number): InspectEntryDetail | undefined {
     const stored = this.details.get(seq)
-    if (stored !== undefined) return stored
+    if (stored !== undefined) {
+      const refs = this.binaryRefs.get(seq)
+      return refs === undefined ? stored : { ...stored, binary: refs.map(id => this.binary.get(id)!.blob) }
+    }
     if (this.summaries.some((e) => e.seq === seq && !e.hasDetail)) return { seq, blocks: [] }
     return undefined
   }
 
   // ———— 内部 ————
 
+  private requestPayload(payload: unknown): { body: string; name: string; binary?: InspectBinaryBlob[] } {
+    if (process.env.COGENT_INSPECT_BINARY_PROJECTION !== '0') {
+      try {
+        const projection = projectInspectPayload(payload)
+        if (projection.binary.length > 0) return {
+          body: safeStringify({ observation: '请求观测投影；真实请求未修改', originalBytes: projection.originalBytes, payload: projection.value }),
+          name: '请求观测投影（含原始字节数与SHA-256；二进制随详情闭包导出）', binary: projection.binary
+        }
+      } catch (error) { process.stderr.write(`[host] inspect 二进制投影回退: ${String(error)}\n`) }
+    }
+    return { body: safeStringify(payload), name: '请求体（厂商原生 JSON，含 system/messages/tools）' }
+  }
+
+  private retainDetail(detail: InspectEntryDetail): void {
+    const { binary, ...plain } = detail
+    this.details.set(detail.seq, plain)
+    if (binary === undefined || binary.length === 0) return
+    const refs = [...new Set(binary.map(blob => blob.sha256))]
+    this.binaryRefs.set(detail.seq, refs)
+    for (const blob of binary) {
+      const current = this.binary.get(blob.sha256)
+      if (current === undefined) this.binary.set(blob.sha256, { blob, refs: 1 })
+      else current.refs++
+    }
+    while ([...this.binary.values()].reduce((sum, item) => sum + item.blob.bytes, 0) > 32 * 1024 ** 2 && this.details.size > 1) this.dropDetail(Math.min(...this.details.keys()))
+  }
+
+  private dropDetail(seq: number): void {
+    this.details.delete(seq)
+    for (const id of this.binaryRefs.get(seq) ?? []) {
+      const current = this.binary.get(id)!
+      if (--current.refs === 0) this.binary.delete(id)
+    }
+    this.binaryRefs.delete(seq)
+  }
+
   private record(
     kind: InspectEntryKind,
     title: string,
     overview?: Array<{ label: string; value: string }>,
     blocks?: DetailBlock[],
-    run: number = this.run
+    run: number = this.run,
+    binary?: InspectBinaryBlob[]
   ): void {
     this.seq += 1
     const entry: InspectEntrySummary = {
@@ -672,11 +724,11 @@ export class SessionInspector {
     if (this.summaries.length > MAX_ENTRIES) this.summaries.shift()
     let record: InspectRecord | undefined
     if (blocks !== undefined) {
-      const detail: InspectEntryDetail = { seq: this.seq, blocks }
-      this.details.set(this.seq, detail)
+      const detail: InspectEntryDetail = { seq: this.seq, blocks, ...(binary === undefined ? {} : { binary }) }
+      this.retainDetail(detail)
       // Map 保持插入序，淘汰最老键。Math.min 展开写法比迭代器 next() 直白，
       // 淘汰触发在溢出后（低频），O(n) 可忽略
-      if (this.details.size > MAX_DETAILS) this.details.delete(Math.min(...this.details.keys()))
+      if (this.details.size > MAX_DETAILS) this.dropDetail(Math.min(...this.details.keys()))
       record = { e: entry, d: detail }
     } else {
       record = { e: entry }

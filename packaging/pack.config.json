@@ -24,7 +24,7 @@
     "asar": true,
     "compression": "maximum",
     "electronLanguages": ["en-US", "zh-CN"],
-    "excludeOptionalDeps": ["@deepseek-ai/libreoffice-kit-wasm"],
+    "excludeOptionalDeps": [],
     "extraExternalRoots": [],
     "extraPrunePatterns": []
   },

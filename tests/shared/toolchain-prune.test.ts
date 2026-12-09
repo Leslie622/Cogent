@@ -328,6 +328,7 @@ describe('lockId 敏感性', () => {
       cpSync(join(repo, rel), join(tmpRepo, rel))
     }
     cpSync(join(repo, 'licenses/msys2'), join(tmpRepo, 'licenses/msys2'), { recursive: true })
+    cpSync(join(repo, 'licenses/office-engines'), join(tmpRepo, 'licenses/office-engines'), { recursive: true })
     const before = await identity.toolchainIdentity(tmpRepo)
     const pruneFile = join(tmpRepo, 'scripts/toolchain/prune.mjs')
     writeFileSync(pruneFile, readFileSync(pruneFile, 'utf8').replace("purpose: '无头 Agent 禁用 Tk GUI", 'purpose: changed'))

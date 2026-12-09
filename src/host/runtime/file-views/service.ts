@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type { FileDescriptor } from '../../../shared/files'
 import { toUserFileError } from '../../../shared/file-errors'
-import { fileViewPreviewSensitivePath, projectFileRoots, type FileViewContext, type FileViewDirectory, type FileViewHostMethods, type FileViewLease, type FileViewPreviewPolicy, type FileViewRead, type FileViewRoot, type FileViewSearch, type FileViewSource } from '../../../shared/file-views'
+import { fileViewPreviewSensitivePath, projectFileRoots, type FileViewContext, type FileViewDirectory, type FileViewHostMethods, type FileViewLease, type FileViewPreviewPolicy, type FileViewRead, type FileViewRoot, type FileViewSearch, type FileViewSource, type OfficePdfRenderResult } from '../../../shared/file-views'
 import type { FileService } from '../files/reader'
 import type { FileSourceRoot } from '../files/sources'
 import type { OutputsService } from '../outputs/service'
@@ -33,7 +33,7 @@ export class FileViewsService {
   private pendingCloses = 0
   private disposed = false
   private watchers = new Map<string, { context: Context; watcher: FSWatcher; timer?: ReturnType<typeof setTimeout> }>()
-  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void, private projectRoot?: (path: string) => string, private managedRoot?: (scopeId: string, path: string) => string | undefined, private preparedRoot?: (scopeId: string) => { path: string; realPath: string } | undefined) {}
+  constructor(private files: FileService, private outputs: OutputsService, private scanner: DirectoryScanner = new WorkerDirectoryScanner(), private changed?: (value: { contextId: string; directoryId: string; generation: number; error?: string }) => void, private projectRoot?: (path: string) => string, private managedRoot?: (scopeId: string, path: string) => string | undefined, private preparedRoot?: (scopeId: string) => { path: string; realPath: string } | undefined, private officePdfFn?: (input: { path: string; name: string; sessionId: string }, signal: AbortSignal) => Promise<OfficePdfRenderResult>) {}
   private window(windowId: number, expected?: number): number {
     if (this.disposed || this.closedWindows.has(windowId)) throw new Error('文件窗口已关闭')
     const epoch = this.windowEpochs.get(windowId) ?? 0
@@ -215,6 +215,10 @@ export class FileViewsService {
   readText(windowId: number, value: FileViewRead & { offset?: number }) { return this.withRead(windowId, value, (read) => this.files.readText({ ...read, offset: value.offset })) }
   readChunk(windowId: number, value: FileViewRead & { offset: number; length: number }) { return this.withRead(windowId, value, (read) => this.files.readChunk({ ...read, offset: value.offset, length: value.length })) }
   parseDocument(windowId: number, value: FileViewRead & { cursor: number; sheet?: string; range?: string }) { return this.withRead(windowId, value, (read) => this.files.parseDocument({ ...read, cursor: value.cursor, sheet: value.sheet, range: value.range })) }
+  renderOfficePdf(windowId: number, value: FileViewRead): Promise<OfficePdfRenderResult> {
+    if (this.officePdfFn === undefined) return Promise.resolve({ ok: false, reason: '原生分页引擎未启用' })
+    return this.withRead(windowId, value, (read) => this.files.officePdf(read, (input, signal) => this.officePdfFn!(input, signal)))
+  }
   cancel(windowId: number, operationId: string, contextId?: string): { ok: true } {
     if (contextId !== undefined) this.context(windowId, contextId, true)
     const key = `fileViews:${windowId}:${this.window(windowId)}:${operationId}`; const operation = this.operations.get(key)

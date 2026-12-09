@@ -414,6 +414,25 @@ def check_image_aspect_ratio(docx_path: str, root: ET.Element) -> CheckResult:
     )
 
 
+def _bundled_font_families() -> set[str]:
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parents[2] / "shared" / "font-roles.json",
+        here.parents[3] / "kit" / "shared" / "font-roles.json",
+        here.parents[4] / "shared" / "office-font-roles.json",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            try:
+                spec = json.loads(candidate.read_text(encoding="utf-8"))
+                families = {entry["family"] for entry in spec.get("roles", {}).values() if isinstance(entry, dict) and entry.get("family")}
+                aliases = {name for name in spec.get("aliases", {}).keys()}
+                return families | aliases
+            except Exception:
+                pass
+    return {"Noto Sans SC", "Noto Serif SC", "Carlito", "Caladea", "LXGW WenKai", "JetBrains Mono", "STIX Two Math", "Noto Sans Symbols 2"}
+
+
 def check_font_fallback(root: ET.Element) -> CheckResult:
     """Check whether potentially missing fonts are used"""
     SAFE_FONTS = {
@@ -425,7 +444,7 @@ def check_font_fallback(root: ET.Element) -> CheckResult:
         "Courier New", "Georgia", "Verdana", "Tahoma",
         # Universal
         "Symbol", "Wingdings",
-    }
+    } | _bundled_font_families()
 
     fonts_used = set()
     for rpr in root.findall(".//w:rPr", NS):
@@ -722,6 +741,111 @@ def check_cover_overflow(root: ET.Element) -> CheckResult:
     return CheckResult("cover-overflow", True, "Cover section layout looks OK")
 
 
+def _style_after_defaults(docx_path: str) -> tuple[int, dict[str, int]]:
+    """Read docDefaults and per-style w:after twips from word/styles.xml when available."""
+    default_after = 0
+    style_after: dict[str, int] = {}
+    if not docx_path:
+        return default_after, style_after
+    w_ns = NS["w"]
+    try:
+        with zipfile.ZipFile(docx_path, "r") as zf:
+            if "word/styles.xml" not in zf.namelist():
+                return default_after, style_after
+            styles_root = ET.fromstring(zf.read("word/styles.xml"))
+    except Exception:
+        return default_after, style_after
+
+    doc_def_spacing = styles_root.find(f".//{{{w_ns}}}docDefaults/{{{w_ns}}}pPrDefault/{{{w_ns}}}pPr/{{{w_ns}}}spacing")
+    if doc_def_spacing is not None:
+        raw = doc_def_spacing.get(f"{{{w_ns}}}after")
+        if raw and raw.lstrip("-").isdigit():
+            default_after = int(raw)
+
+    for style_elem in styles_root.findall(f".//{{{w_ns}}}style"):
+        sid = style_elem.get(f"{{{w_ns}}}styleId")
+        if not sid:
+            continue
+        sp = style_elem.find(f"{{{w_ns}}}pPr/{{{w_ns}}}spacing")
+        if sp is not None:
+            raw = sp.get(f"{{{w_ns}}}after")
+            if raw and raw.lstrip("-").isdigit():
+                style_after[sid] = int(raw)
+    return default_after, style_after
+
+
+def check_border_spacing(root: ET.Element, docx_path: str = "") -> CheckResult:
+    """Check whether paragraph bottom border space exceeds spacing.after and risks overlapping next paragraph."""
+    w_ns = NS["w"]
+    default_after, style_after = _style_after_defaults(docx_path)
+    containers = []
+    body = root.find(".//w:body", NS)
+    if body is not None:
+        containers.append(body)
+    containers.extend(root.findall(".//w:tc", NS))
+
+    overlaps = []
+    for container in containers:
+        children = list(container)
+        for idx, elem in enumerate(children):
+            if elem.tag != f"{{{w_ns}}}p":
+                continue
+            ppr = elem.find(f"{{{w_ns}}}pPr")
+            if ppr is None:
+                continue
+            bottom = ppr.find(f"{{{w_ns}}}pBdr/{{{w_ns}}}bottom")
+            if bottom is None:
+                continue
+            val = (bottom.get(f"{{{w_ns}}}val") or "").lower()
+            if val in ("", "none", "nil"):
+                continue
+            space_raw = bottom.get(f"{{{w_ns}}}space")
+            if not space_raw or not space_raw.isdigit():
+                continue
+            space_pt = int(space_raw)
+            if space_pt <= 0:
+                continue
+
+            next_p = None
+            for nxt in children[idx + 1 :]:
+                if nxt.tag in (f"{{{w_ns}}}bookmarkStart", f"{{{w_ns}}}bookmarkEnd"):
+                    continue
+                if nxt.tag == f"{{{w_ns}}}p":
+                    next_p = nxt
+                break
+            if next_p is None:
+                continue
+            next_texts = "".join(t.text or "" for t in next_p.findall(f".//{{{w_ns}}}t")).strip()
+            if not next_texts:
+                continue
+
+            nxt_bdr = next_p.find(f"{{{w_ns}}}pPr/{{{w_ns}}}pBdr/{{{w_ns}}}bottom")
+            if nxt_bdr is not None and ET.tostring(nxt_bdr) == ET.tostring(bottom):
+                continue
+
+            sp = ppr.find(f"{{{w_ns}}}spacing")
+            after_raw = sp.get(f"{{{w_ns}}}after") if sp is not None else None
+            if after_raw is not None and after_raw.lstrip("-").isdigit():
+                after_twips = int(after_raw)
+            else:
+                pstyle = ppr.find(f"{{{w_ns}}}pStyle")
+                sid = pstyle.get(f"{{{w_ns}}}val", "") if pstyle is not None else ""
+                after_twips = style_after.get(sid, default_after)
+
+            needed_twips = space_pt * 20
+            if after_twips < needed_twips:
+                preview = "".join(t.text or "" for t in elem.findall(f".//{{{w_ns}}}t")).strip()[:20]
+                overlaps.append(f"'{preview}'(space={space_pt}pt/{needed_twips}tw > after={after_twips}tw)")
+
+    if overlaps:
+        return CheckResult(
+            "border-spacing", False,
+            f"BORDER_SPACING_OVERLAP: Paragraph bottom border space exceeds spacing.after and may slash the next line in Word/web viewers: {', '.join(overlaps[:3])}; set spacing.after >= space * 20 + 80 or use headerBlock()",
+            "error"
+        )
+    return CheckResult("border-spacing", True, "Paragraph border spacing cleanly clears adjacent paragraphs")
+
+
 def run_all_checks(docx_path: str) -> list[CheckResult]:
     """Run all checks"""
     root = read_document_xml(docx_path)
@@ -753,6 +877,12 @@ def run_all_checks(docx_path: str) -> list[CheckResult]:
         results.append(check_toc(root, docx_path))
     except Exception as e:
         results.append(CheckResult("toc", False, f"Check error: {e}", "error"))
+
+    # Border spacing check uses both root and word/styles.xml when docx_path is passed
+    try:
+        results.append(check_border_spacing(root, docx_path))
+    except Exception as e:
+        results.append(CheckResult("border-spacing", False, f"Check error: {e}", "error"))
 
     # Image aspect ratio check needs both root and docx_path
     try:

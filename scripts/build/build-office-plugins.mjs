@@ -232,6 +232,11 @@ for (const entry of await readdir(join(repo, 'resources', 'skills'), { withFileT
   validateSkillFile(file, await readFile(file, 'utf8'), true)
 }
 
+const copyClean = (src, dst) => cp(src, dst, {
+  recursive: true,
+  filter: source => !/(?:^|[\\/])__pycache__(?:$|[\\/])|\.pyc$/i.test(source)
+})
+
 for (const format of formats) {
   for (const skill of [format.skill, `${format.skill}-viewer`]) {
     const dir = join(repo, 'src/plugins/office/skills', skill)
@@ -253,8 +258,37 @@ for (const format of formats) {
   await writeFile(join(dist, 'ui/panel.html'), html)
   await writeFile(join(dist, 'ui/assets.json'), JSON.stringify({ version: 1, assets: [{ path: 'panel.html', sha256: sha(html), bytes: Buffer.byteLength(html) }], external: [] }, null, 2) + '\n')
   await rm(join(root, 'skills'), { recursive: true, force: true })
-  await cp(join(repo, 'src/plugins/office/skills', format.skill), join(root, 'skills', format.skill), { recursive: true })
-  await cp(join(repo, 'src/plugins/office/skills', `${format.skill}-viewer`), join(root, 'skills', `${format.skill}-viewer`), { recursive: true })
+  await copyClean(join(repo, 'src/plugins/office/skills', format.skill), join(root, 'skills', format.skill))
+  await copyClean(join(repo, 'src/plugins/office/skills', `${format.skill}-viewer`), join(root, 'skills', `${format.skill}-viewer`))
+  const kit = join(repo, 'src/plugins/office/kit', format.skill)
+  if (existsSync(kit)) {
+    for (const entry of await readdir(kit, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.(?:md|py|m?js|sh|ps1)$/i.test(entry.name)) continue
+      const file = join(entry.parentPath, entry.name)
+      validateSkillFile(file, await readFile(file, 'utf8'), false)
+    }
+    const lib = join(root, 'skills', format.skill, 'lib')
+    await copyClean(kit, lib)
+    const shared = join(repo, 'src/plugins/office/kit/shared')
+    if (existsSync(shared)) {
+      for (const entry of await readdir(shared, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile() || !/\.(?:md|py|m?js|sh|ps1)$/i.test(entry.name)) continue
+        const file = join(entry.parentPath, entry.name)
+        validateSkillFile(file, await readFile(file, 'utf8'), false)
+      }
+      await copyClean(shared, join(root, 'skills', format.skill, 'shared'))
+      // 构建插件独立包时由唯一真源 src/shared/office-font-roles.json 注入 shared/font-roles.json，仓库内不重复存两份。
+      await cp(join(repo, 'src/shared/office-font-roles.json'), join(root, 'skills', format.skill, 'shared/font-roles.json'))
+    }
+    if (['docx', 'xlsx'].includes(format.skill)) await cp(join(repo, 'src/plugins/office/python/cogent_archive.py'), join(lib, 'cogent_archive.py'))
+  }
+  if (format.skill === 'xlsx') {
+    const routing = join(repo, 'src/plugins/office/skills/office-routing')
+    validateSkillFile(join(routing, 'SKILL.md'), await readFile(join(routing, 'SKILL.md'), 'utf8'), true)
+    await copyClean(routing, join(root, 'skills/office-routing'))
+    await mkdir(join(root, 'agents'), { recursive: true })
+    await cp(join(repo, 'src/plugins/office/agents/sheet-agent.md'), join(root, 'agents/sheet-agent.md'))
+  }
   // 独立技能导出只带自身目录；安全ZIP助手随实际使用它的技能分发，不依赖仓库父路径。
   if (['docx', 'pdf', 'pptx'].includes(format.skill)) {
     const helpers = join(root, 'skills', format.skill, 'scripts')

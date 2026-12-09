@@ -39,6 +39,7 @@ import { McpRuntimeManager } from '../mcp/runtime'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
 import { createReportOutputsTool, outputReceipt } from '../outputs/tool'
+import type { OfficeCandidates } from '../office/candidates/service'
 import {
   buildDynamicSections,
   isHostInternalMessage
@@ -70,8 +71,9 @@ interface SessionKernelBridgeContext {
   readonly runtimeSection: string | null
   readonly attachments: AttachmentService
   readonly workspaceRoots: (session: Session) => string[]
-  readonly noteSkillLoaded: (sessionId: string, skill: { name: string; pluginId?: string }) => void
+  readonly noteSkillLoaded: (sessionId: string, skill: import('../skills/store').LoadedSkillResult) => void
   readonly outputs: OutputsService
+  readonly officeCandidates?: OfficeCandidates
   readonly notify: KernelNotifier
   readonly setPlanMode: (sessionId: string, enabled: boolean) => SessionSummary
   readonly pendingPlans: Map<string, { sessionId: string; plan: string; resolve: (verdict: { approved: true; switchMode?: string } | { approved: false; message?: string }) => void }>
@@ -166,6 +168,8 @@ export class SessionKernelBridge {
       transcriptCwd: this.context.transcriptCwd(session),
       hostRoot: this.context.hostRoot,
       sessionId,
+      previewReplacements: () => this.context.officeCandidates?.previewReplacements(sessionId) ?? [],
+      onContextGovernance: metrics => session.inspector?.contextGovernance(metrics),
       mcpRuntime: this.context.mcpRuntime,
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),
       projectId: this.context.projectIdOf(session),
@@ -351,6 +355,7 @@ export class SessionKernelBridge {
         const doc = await this.context.outputs.settle(sessionId, callId, successful)
         return doc === undefined ? undefined : outputReceipt(doc)
       },
+      settleOfficeTool: (callId, _name, successful, content, normalization) => this.context.officeCandidates?.settle(sessionId, callId, successful, content, normalization) ?? Promise.resolve(),
       outputReminder: () => {
         const run = this.context.streaming.get(sessionId)
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)

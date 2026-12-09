@@ -26,7 +26,13 @@ import { SkillStore } from '../../../../src/host/runtime/skills/store'
 import { createSkillTool } from '../../../../src/host/runtime/skills/tool'
 import { SessionChildBridge, lastCompleteTurnEntryId, type ChildBridgeContext } from '../../../../src/host/runtime/session/child-bridge'
 import type { Session } from '../../../../src/host/runtime/session/state'
+import type { FileContext } from '../../../../src/shared/files'
 import { Activation } from '../../../../src/host/runtime/subagents/activation'
+import { OfficeRuntimeOwner } from '../../../../src/host/runtime/office/runtime-owner'
+import { OfficeCandidates } from '../../../../src/host/runtime/office/candidates/service'
+import { OutputsService } from '../../../../src/host/runtime/outputs/service'
+import type { FileLeaseBridge } from '../../../../src/host/runtime/file-views/lease-bridge'
+import { OFFICE_TOOL_NAMES } from '../../../../src/host/runtime/tool-meta'
 import { builtinAgentDefinitions } from '../../../../src/host/runtime/subagents/definitions'
 import type { AgentDefinition, ChildEvent, ChildRun, ChildRunSpec } from '../../../../src/host/runtime/subagents/types'
 
@@ -43,7 +49,7 @@ const AGENTS_MARKER = '工作区规则标记-CHILD-BRIDGE'
 const NOTE = 'note.txt'
 
 /** 假模型的一步应答：思考、工具调用或正文；gate 是写响应前的闸门，测试在它后面做投递、中止等动作 */
-interface Step { text?: string; thinking?: string; calls?: Array<{ name: string; args: object }>; gate?: Promise<void> }
+interface Step { text?: string; thinking?: string; calls?: Array<{ name: string; args: object }>; makeCalls?: (request: WireRequest) => Array<{ name: string; args: object }>; gate?: Promise<void> }
 interface WireRequest {
   model: string
   messages: Array<{ role: string; content: unknown; tool_calls?: Array<{ id: string; function: { name: string } }> }>
@@ -75,6 +81,7 @@ let askUser: Mock<ChildBridgeContext['askUser']>
 let bridge: SessionChildBridge
 let general: AgentDefinition
 let explore: AgentDefinition
+let officeCleanup: Array<() => Promise<void>>
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'cogent-child-bridge-'))
@@ -88,6 +95,7 @@ beforeEach(async () => {
   requests = []
   callSeq = 0
   releases = []
+  officeCleanup = []
   server = createServer((request, response) => {
     let body = ''
     request.on('data', (part: Buffer) => { body += part.toString() })
@@ -103,8 +111,9 @@ beforeEach(async () => {
         })
         const usage = { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
         response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-        if (step.calls !== undefined) {
-          const tool_calls = step.calls.map((call, index) => ({
+        const calls = step.makeCalls?.(requests.at(-1)!) ?? step.calls
+        if (calls !== undefined) {
+          const tool_calls = calls.map((call, index) => ({
             index, id: `call-${callSeq++}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) }
           }))
           response.write(`data: ${JSON.stringify(frame({ role: 'assistant', tool_calls }, null))}\n\n`)
@@ -201,6 +210,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const release of releases) release()
   if (parent.pi !== undefined) await shutdownPiSession(parent.pi)
+  for (const cleanup of officeCleanup) await cleanup()
   await mcpRuntime.disposeAll()
   server.closeAllConnections()
   await new Promise<void>((done) => { server.close(() => done()) })
@@ -258,6 +268,32 @@ const contentText = (content: unknown): string => (typeof content === 'string' ?
 const dialog = (request: WireRequest): string[] => request.messages.filter((message) => message.role !== 'system').map((message) => contentText(message.content))
 const eventTypes = (events: ChildEvent[], ...excluded: ChildEvent['type'][]): string[] => events.filter((event) => !excluded.includes(event.type)).map((event) => event.type)
 const textOf = (events: ChildEvent[]): string => events.flatMap((event) => (event.type === 'textDelta' ? [event.delta] : [])).join('')
+
+async function managedOffice() {
+  const worker = join(root, 'office-worker.mjs')
+  writeFileSync(worker, `import {createInterface} from 'node:readline';import {writeFileSync,mkdirSync} from 'node:fs';import {join} from 'node:path';
+createInterface({input:process.stdin}).on('line',line=>{const f=JSON.parse(line),o=f.params.outputDir;mkdirSync(o,{recursive:true});let files=[],details={};
+if(f.op==='inspect'){const inspection={format:'xlsx',checks:[{name:'structure',status:'pass',required:true}]};const text=JSON.stringify(inspection),p=join(o,'check.json');writeFileSync(p,text);files=[{path:p,relPath:'check.json',mime:'application/json',bytes:Buffer.byteLength(text)}];details={inspection};}
+else {const p=join(o,'page.png'),bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZHkAAAAASUVORK5CYII=','base64');writeFileSync(p,bytes);files=[{path:p,relPath:'page.png',mime:'image/png',bytes:bytes.length}];details={totalPages:1,pages:[{relPath:'page.png',page:1,width:1,height:1}]};}
+process.stdout.write(JSON.stringify({id:f.id,ok:true,result:{outputDir:o,files,backend:'javascript',warnings:[],details}})+'\\n');});`)
+  const office = new OfficeRuntimeOwner({ hostRoot, workerPath: worker })
+  const candidates = new OfficeCandidates(hostRoot, office, () => true)
+  const services = { office, candidates, leaseBridge: {} as FileLeaseBridge }
+  Object.assign(context, { officeServices: services })
+  const oldNames = parentPi.getActiveToolNames.bind(parentPi)
+  vi.spyOn(parentPi, 'getActiveToolNames').mockImplementation(() => [...oldNames(), ...OFFICE_TOOL_NAMES])
+  const skill = join(hostRoot, 'skills', 'xlsx'); mkdirSync(skill, { recursive: true })
+  writeFileSync(join(skill, 'SKILL.md'), '---\nname: xlsx\ndescription: 工作簿生产\n---\n先核对数据后生成候选。')
+  await parentPi.setModel({ ...catalog.getModel(PROVIDER, MODEL)!, input: ['text', 'image'] })
+  const source = join(ws, 'book.xlsx'); writeFileSync(source, 'workbook')
+  officeCleanup.push(async () => { await candidates.dispose(); await office.dispose() })
+  return { office, candidates, source }
+}
+
+function lastCandidate(request: WireRequest): { candidateId: string; snapshots: string[] } {
+  const text = request.messages.map(message => contentText(message.content)).findLast(value => /^\{"candidateId"/.test(value))!
+  return JSON.parse(text.split('\n')[0]) as { candidateId: string; snapshots: string[] }
+}
 /**
  * 子转录里的对话消息。不含 pi 的 system 条目（系统提示词与工具声明的快照，fork 来的转录里有两份）；
  * 转录文件还没落盘（一条消息都没追加过）时为空
@@ -301,6 +337,82 @@ describe('lastCompleteTurnEntryId · fork 切点', () => {
       assistant('a3', 2)
     ]
     expect(lastCompleteTurnEntryId(branch)).toBe('a2')
+  })
+})
+
+describe('子会话受管办公能力', () => {
+  it('真实子 pi 实读技能、单文件转授、终审后 Host 验收回父申报，子会话仍无 report_outputs', async () => {
+    const f = await managedOffice()
+    script.push(
+      { calls: [{ name: 'skill', args: { name: 'xlsx' } }] },
+      { makeCalls: request => [{ name: 'office_prepare', args: { inputs: [{ delegationHandle: /"delegationHandle":"([^"]+)"/.exec(dialog(request).join('\n'))![1] }] } }] },
+      { makeCalls: request => [{ name: 'office_render', args: { input: lastCandidate(request).snapshots[0] } }] },
+      { makeCalls: request => {
+        const prepared = lastCandidate(request)
+        const text = request.messages.map(message => contentText(message.content)).findLast(value => value.includes('候选审阅凭据：'))!
+        const receipt = JSON.parse(/候选审阅凭据：(\{[^\n]+\})；/.exec(text)![1]) as { renderReceiptId: string }
+        return [{ name: 'office_review', args: { candidateId: prepared.candidateId, receiptIds: [receipt.renderReceiptId], content: 'pass', visual: 'pass', note: '核对数据与实际送达的全部页面' } }]
+      } },
+      { text: '工作簿已核对，交付归父会话。' }
+    )
+    const spec = makeSpec({ officeInputs: [f.source] })
+    const driven = await drive(spec), result = await driven.run.done
+    expect(result.error).toBeUndefined()
+    expect(result.officeCandidates).toEqual([f.source])
+    expect(toolNames(requests[0])).toContain('office_prepare')
+    expect(toolNames(requests[0])).not.toContain('report_outputs')
+    const firstUser = dialog(requests[0]).join('\n')
+    expect(firstUser).toContain('delegationHandle')
+    expect(firstUser).not.toContain('workbook')
+    expect(driven.events.filter(event => event.type === 'toolEnd').every(event => !event.isError)).toBe(true)
+    const owner = {}, outputs = new OutputsService(hostRoot, () => {}, { resolveOfficeCandidate: (...args) => f.candidates.resolve(...args) })
+    const fileContext: FileContext = { version: 1, turnId: 'parent-delivery', userEntryId: 'parent-user', cwd: ws, roots: [ws], platform: process.platform }
+    outputs.begin(parent.summary.id, 'parent-delivery', owner)
+    await outputs.stage(parent.summary.id, fileContext, owner, 'report', [{ path: f.source }])
+    await outputs.settle(parent.summary.id, 'report', true)
+    await outputs.finalize(parent.summary.id, 'parent-delivery', owner, 'completed')
+    const item = (await outputs.get(parent.summary.id))[0].published[0]
+    expect(item.office?.checks.every(check => !check.required || check.status === 'pass')).toBe(true)
+    expect(readFileSync(await outputs.storage.verify(item), 'utf8')).toBe('workbook')
+    await f.candidates.releaseRun(parent.summary.id, owner); await outputs.drain()
+  })
+
+  it('未实读技能与计划模式准备候选均被拒绝，子结束后转授输入撤销', async () => {
+    const f = await managedOffice()
+    parent.summary.planEnabled = true
+    script.push(
+      { calls: [{ name: 'office_prepare', args: { inputs: [f.source] } }] },
+      { calls: [{ name: 'skill', args: { name: 'xlsx' } }] },
+      { calls: [{ name: 'office_prepare', args: { inputs: [f.source] } }] },
+      { text: '仅分析，未建立候选。' }
+    )
+    const spec = makeSpec({ officeInputs: [f.source] })
+    const driven = await drive(spec); await driven.run.done
+    const errors = driven.events.filter(event => event.type === 'toolEnd' && event.isError)
+    expect(errors).toHaveLength(2)
+    expect(dialog(requests[1]).join('\n')).toContain('未加载')
+    expect(dialog(requests[3]).join('\n')).toContain('计划模式')
+    const token = /"delegationHandle":"([^"]+)"/.exec(dialog(requests[0]).join('\n'))![1]
+    expect(f.candidates.transferredInput(spec.childId, spec.changeTurn, token)).toBeUndefined()
+  })
+
+  it('中止实际子运行撤销转授句柄，技能正文更新后已读凭据失效', async () => {
+    const f = await managedOffice(), waiting = gate()
+    script.push({ calls: [{ name: 'skill', args: { name: 'xlsx' } }] }, { text: '等待', gate: waiting.promise })
+    const spec = makeSpec({ officeInputs: [f.source] }), driven = await drive(spec)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    const token = /"delegationHandle":"([^"]+)"/.exec(dialog(requests[0]).join('\n'))![1]
+    expect(f.candidates.transferredInput(spec.childId, spec.changeTurn, token)).toBeDefined()
+    await driven.run.abort(); await driven.run.done
+    expect(f.candidates.transferredInput(spec.childId, spec.changeTurn, token)).toBeUndefined()
+
+    script.push({ calls: [{ name: 'skill', args: { name: 'xlsx' } }] }, { makeCalls: () => {
+      const path = join(hostRoot, 'skills', 'xlsx', 'SKILL.md')
+      writeFileSync(path, readFileSync(path, 'utf8') + '\n定义已更新')
+      return [{ name: 'office_prepare', args: { inputs: [f.source] } }]
+    } }, { text: '需要重新读取技能' })
+    const updated = await drive(makeSpec()); await updated.run.done
+    expect(updated.events.some(event => event.type === 'toolEnd' && event.name === 'office_prepare' && event.isError)).toBe(true)
   })
 })
 

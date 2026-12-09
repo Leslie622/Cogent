@@ -52,7 +52,7 @@ import {
   buildShadowSessionAssetsSection,
   computeL1PruneTrigger,
   convertToLlmMessages,
-  planStaleToolResultPrunes
+  planContextGovernance
 } from '../runtime/compaction'
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
@@ -63,6 +63,7 @@ import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
 import { toolFileReferences } from '../runtime/files/paths'
+import type { OfficePreviewReplacement } from '../runtime/office/candidates/preview-history'
 
 import { PI_AGENT_DIR_NAME, piSessionDir, type AgentInput, type AttachmentInput, type SkillInput, type SubagentOriginInput } from './transcript'
 export { readPiTranscript, PI_AGENT_DIR_NAME } from './transcript'
@@ -101,6 +102,8 @@ export interface PiChildOptions {
 }
 
 export interface PiSessionOptions {
+  previewReplacements?: () => readonly OfficePreviewReplacement[]
+  onContextGovernance?: (metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number }) => void
   /** appendMessage 返回后才有真实条目 id；公开 message_end 尚早于持久化。 */
   onMessageCommitted?: (message: AgentMessage, entryId: string) => void
   /** message 是刚落盘的用户消息本体：调用方据正文区分宿主内部消息与用户输入。 */
@@ -162,6 +165,8 @@ export interface PiSessionOptions {
   /** MCP Apps 宿主（模型发起的服务工具结果按 _meta.ui.resourceUri 路由到活面板） */
   mcpApps?: McpAppsOwner
   settleOutput?: (callId: string, successful: boolean) => Promise<import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined>
+  /** Office 候选只在完整扩展链最终确认后记录送图/审阅；不从 execute 提前认领。 */
+  settleOfficeTool?: (callId: string, name: string, successful: boolean, content: import('@earendil-works/pi-agent-core').AgentToolResult['content'], normalization?: { autoResizeImages: boolean; resizeOptions?: import('@earendil-works/pi-ai').ModelImageResizeOptions }) => Promise<void>
   outputReminder?: () => Promise<string | undefined>
   approval: ApprovalBridge
   /**
@@ -288,13 +293,17 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     if (!settings.enabled) return
     const l1Trigger = computeL1PruneTrigger(activeModel.contextWindow, settings.reserveTokens)
     if (l1Trigger <= 0) return
-    const projected = piSessionManager.buildSessionProjection().messages
-    const currentTokens = estimateContextTokens(convertToLlmMessages(projected)).tokens
-    if (currentTokens < l1Trigger) return
-    const plan = planStaleToolResultPrunes(piSessionManager.getBranch())
+    const started = performance.now(), projection = piSessionManager.buildSessionProjection()
+    const currentTokens = estimateContextTokens(convertToLlmMessages(projection.messages)).tokens
+    const foldImages = process.env.COGENT_OFFICE_PREVIEW_FOLD === '1'
+    if (currentTokens < l1Trigger && !foldImages) return
+    const plan = planContextGovernance(projection, opts.previewReplacements?.() ?? [], { pruneText: currentTokens >= l1Trigger, foldImages })
     for (const edit of plan.edits) {
       piSessionManager.appendContextEdit(edit.targetId, { content: edit.content })
     }
+    if (plan.edits.length > 0) opts.onContextGovernance?.({ foldedImages: plan.foldedImages, savedImageBytes: plan.savedImageBytes,
+      rewrittenPrefix: plan.rewrittenPrefix, planningMs: performance.now() - started, contextTokensBefore: currentTokens,
+      contextTokensAfter: estimateContextTokens(convertToLlmMessages(piSessionManager.buildSessionProjection().messages)).tokens })
   }
   const resourceLoader = new DefaultResourceLoader({
     cwd: opts.cwd,
@@ -455,7 +464,11 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   session.agent.afterToolCall = async (context, signal) => {
     let result: import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined
     try { result = await afterToolCall?.(context, signal) }
-    catch (error) { if (context.toolCall.name === 'report_outputs') await opts.settleOutput?.(context.toolCall.id, false); throw error }
+    catch (error) {
+      if (context.toolCall.name === 'report_outputs') await opts.settleOutput?.(context.toolCall.id, false)
+      if (context.toolCall.name.startsWith('office_')) await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, false, [])
+      throw error
+    }
     if (context.toolCall.name === 'report_outputs') {
       const successful = !(result?.isError ?? context.isError) && !signal?.aborted
       const receipt = await opts.settleOutput?.(context.toolCall.id, successful)
@@ -463,6 +476,8 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       return receipt === undefined ? result : { ...result, ...receipt }
     }
     const isError = result?.isError ?? context.isError
+    if (context.toolCall.name.startsWith('office_')) await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, !isError && !signal?.aborted, result?.content ?? context.result.content,
+      { autoResizeImages: settingsManager.getImageAutoResize(), resizeOptions: session.model?.inputLimits?.images?.resize })
     if (isMcpResultTool(context.toolCall.name)) {
       const content = result?.content ?? context.result.content
       const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: artifactSessionId })

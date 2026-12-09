@@ -57,8 +57,8 @@ export const COGENT_TOOL_NAMES: string[] = [
  * `mcp__*` 通配放行全部 server 工具；资源三件（pi extensions/mcp/resources
  * 按带资源 server 的 exposure 注册）单独列名 —— 它们不带 mcp__ 前缀。
  */
-/** 办公生产运行时三工具名（Host OfficeRuntimeOwner 唯一调用通道） */
-export const OFFICE_TOOL_NAMES = ['office_convert', 'office_render', 'office_recalculate'] as const
+/** 办公生产工具名；执行归 OfficeRuntimeOwner，候选/证据仍由 Office 领域持有。 */
+export const OFFICE_TOOL_NAMES = ['office_convert', 'office_render', 'office_recalculate', 'office_prepare', 'office_review', 'office_print_html', 'office_update_fields'] as const
 
 export const MCP_TOOL_ALLOWLIST: string[] = [
   'mcp__*',
@@ -69,7 +69,7 @@ export const MCP_TOOL_ALLOWLIST: string[] = [
   // MCP Apps 页面工具（插件座 §5.4）：握手 tools/list 登记后由 SessionManager 延迟 registerTool；
   // 创建会话时只放行白名单，不预注册（未登记即调用会被 pi 工具查找直接拒绝）
   'app__*',
-  // 办公生产三工具（插件座 §6.2 路径 A）：白名单先放行，技能加载后 pi.registerTool 延迟注册
+  // 办公生产工具：白名单先放行，技能加载后 pi.registerTool 延迟注册
   ...OFFICE_TOOL_NAMES
 ]
 
@@ -111,6 +111,10 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   office_convert: { kind: 'read', summarize: (a) => summarizeArgs('office_convert', a) },
   office_render: { kind: 'read', summarize: (a) => summarizeArgs('office_render', a) },
   office_recalculate: { kind: 'read', summarize: (a) => summarizeArgs('office_recalculate', a) },
+  office_update_fields: { kind: 'read', summarize: (a) => summarizeArgs('office_update_fields', a) },
+  office_prepare: { kind: 'read', summarize: (a) => summarizeArgs('office_prepare', a) },
+  office_print_html: { kind: 'read', summarize: (a) => summarizeArgs('office_print_html', a) },
+  office_review: { kind: 'read', summarize: (a) => summarizeArgs('office_review', a) },
   // 交互座（4c）：会话内交互工具，无文件/进程副作用 → read 档（审批链放行，
   // plan 档可用 —— 清单维护/澄清提问/方案提交正是 plan 工作流的组成；挂起
   // 交互的"审批"是工具自身的面板，不走工具执行审批）

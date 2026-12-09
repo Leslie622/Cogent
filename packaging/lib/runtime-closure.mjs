@@ -225,8 +225,6 @@ function pruneStagedTree(rootDir, targetPlatformKey, nodeModulesDir = join(rootD
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        // 原生引擎带完整预构建摘要和源码/许可，不能按普通 JS 包的文档规则裁剪。
-        if (entry.name.startsWith('libreoffice-kit-') && existsSync(join(full, 'prebuilds.json'))) continue
         if (dropDirNames.has(entry.name)) {
           rmSync(full, { recursive: true, force: true })
         } else {
@@ -239,7 +237,7 @@ function pruneStagedTree(rootDir, targetPlatformKey, nodeModulesDir = join(rootD
         entry.name.endsWith('.map') ||
         entry.name.endsWith('.pdb') ||
         entry.name.endsWith('.tsbuildinfo') ||
-        // TypeScript 声明文件仅编译期有用；libreoffice-kit-* 目录已在上方整体跳过。
+        // TypeScript 声明文件仅编译期有用
         /\.(?:d\.[cm]?ts)$/i.test(entry.name) ||
         /^(?:README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(?:\..+)?$/i.test(entry.name)
       ) {

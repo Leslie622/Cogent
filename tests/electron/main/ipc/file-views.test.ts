@@ -30,6 +30,8 @@ describe('文件视图IPC边界', () => {
     await expect(invoke(event, { method: 'fileViews.registerContext', params: { roots: [{ path: 'C:/private' }] } })).rejects.toThrow('白名单')
     await invoke(event, { method: 'fileViews.release', params: { windowId: 999, leaseId: 'lease' } })
     expect(request).toHaveBeenCalledWith('fileViews.release', { windowId: 11, windowEpoch: 0, leaseId: 'lease' })
+    await invoke(event, { method: 'fileViews.renderOfficePdf', params: { leaseId: 'lease', version: 'v1', operationId: 'op1' } })
+    expect(request).toHaveBeenCalledWith('fileViews.renderOfficePdf', { windowId: 11, windowEpoch: 0, leaseId: 'lease', version: 'v1', operationId: 'op1' })
   })
   it('项目根从Host当前项目求值，不采纳renderer传入的roots', async () => {
     request.mockImplementation((method: string, params: unknown) => Promise.resolve(method === 'project.list' ? [{ id: 'p', cwds: ['C:/trusted'] }] : { contextId: 'ctx', roots: (params as { roots: unknown }).roots }))

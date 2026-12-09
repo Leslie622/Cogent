@@ -381,4 +381,23 @@ describe('多标签文件资源', () => {
     await expect(f.service.registerContext(1, 'session', [{ id: 'missing', path: missingDir, name: 'deleted-dir', kind: 'directory' }])).rejects.toThrow('目录不存在或已被移除')
     await expect(f.service.acquire(1, { kind: 'session', sessionId: 'session', rawTarget: './deleted-file.txt' }, 'missing-file')).rejects.toThrow('文件或目录不存在或已被移除')
   })
+  it('renderOfficePdf 受 lease、文件版本与 DOCX 类型约束，未挂引擎时安全回退', async () => {
+    const f = await fixture()
+    await writeFile(join(f.root, 'doc.docx'), 'PK\x03\x04')
+    const docxLease = await f.service.acquire(1, { kind: 'session', sessionId: 'session', rawTarget: './doc.docx' }, 'docx')
+    expect(await f.service.renderOfficePdf(1, { leaseId: docxLease.leaseId, version: docxLease.descriptor.version, operationId: 'unwired' })).toEqual({ ok: false, reason: '原生分页引擎未启用' })
+    const pdfFn = vi.fn(() => Promise.resolve({ ok: true as const, base64: Buffer.from('%PDF-1.4').toString('base64'), bytes: 8, backend: 'libreoffice-uno' }))
+    const wired = new FileViewsService(f.files, f.outputs, undefined, undefined, undefined, undefined, undefined, pdfFn)
+    try {
+      const wiredTxtLease = await wired.acquire(1, { kind: 'session', sessionId: 'session', rawTarget: './a.txt' }, 'wired-txt')
+      const wiredLease = await wired.acquire(1, { kind: 'session', sessionId: 'session', rawTarget: './doc.docx' }, 'wired-docx')
+      await expect(wired.renderOfficePdf(1, { leaseId: wiredLease.leaseId, version: wiredLease.descriptor.version, operationId: 'ok' })).resolves.toMatchObject({ ok: true, backend: 'libreoffice-uno' })
+      expect(pdfFn).toHaveBeenCalledTimes(1)
+      await expect(wired.renderOfficePdf(1, { leaseId: wiredTxtLease.leaseId, version: wiredTxtLease.descriptor.version, operationId: 'wrong-kind' })).rejects.toThrow('DOCX')
+      await writeFile(join(f.root, 'doc.docx'), 'PK\x03\x04changed')
+      await expect(wired.renderOfficePdf(1, { leaseId: wiredLease.leaseId, version: wiredLease.descriptor.version, operationId: 'stale' })).rejects.toThrow('变化')
+    } finally {
+      wired.dispose()
+    }
+  })
 })

@@ -459,4 +459,12 @@ export class FileService {
       )
     })
   }
+  officePdf<T>(read: FileRead, convert: (input: { path: string; name: string; sessionId: string }, signal: AbortSignal) => Promise<T>): Promise<T> {
+    return this.job(read, async (entry, signal) => {
+      if (entry.descriptor.kind !== 'office' || !/\.docx$/i.test(entry.descriptor.name) || entry.descriptor.size > FILE_LIMITS.binary) {
+        throw new Error('仅 DOCX 文档支持保真分页 PDF 预览且大小不能超过 100 MiB')
+      }
+      return convert({ path: entry.real, name: entry.descriptor.name, sessionId: entry.sessionId }, signal)
+    })
+  }
 }

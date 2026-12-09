@@ -691,6 +691,8 @@ def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_m
     # ── Step 2: Find TOC field structure (begin → instrText → separate → end) ──
     toc_separate_para = None
     toc_end_para = None
+    toc_separate_char = None
+    toc_end_char = None
 
     # Track field nesting to handle nested fields correctly
     field_stack = []
@@ -726,10 +728,12 @@ def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_m
         elif fld_type == 'separate':
             if toc_field_depth is not None and len(field_stack) == toc_field_depth:
                 toc_separate_para = run.getparent()
+                toc_separate_char = fld_char
 
         elif fld_type == 'end':
             if toc_field_depth is not None and len(field_stack) == toc_field_depth:
                 toc_end_para = run.getparent()
+                toc_end_char = fld_char
                 break
             if field_stack:
                 field_stack.pop()
@@ -754,6 +758,32 @@ def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_m
             )
 
     # ── Step 3: Remove everything between separate-para and end-para ──
+    # docx 9.16 会在 separate 所在段落内预置首行缓存；段落间清理不能留下这条旧 PAGEREF。
+    # 同段 field 则先把 end 分到独立段，保留外层 TOC begin/instr/separate/end 而仅重建缓存。
+    if toc_separate_para is toc_end_para:
+        end_run = toc_end_char.getparent()
+        end_container = toc_end_para.getparent()
+        new_end_para = etree.Element(f'{{{W}}}p')
+        end_container.insert(list(end_container).index(toc_end_para) + 1, new_end_para)
+        new_end_run = etree.SubElement(new_end_para, f'{{{W}}}r')
+        moving = list(end_run)[list(end_run).index(toc_end_char):]
+        for child in moving:
+            new_end_run.append(child)
+        for sibling in list(toc_end_para)[list(toc_end_para).index(end_run) + 1:]:
+            new_end_para.append(sibling)
+        toc_end_para = new_end_para
+    separate_run = toc_separate_char.getparent()
+    for child in list(separate_run)[list(separate_run).index(toc_separate_char) + 1:]:
+        separate_run.remove(child)
+    for child in list(toc_separate_para)[list(toc_separate_para).index(separate_run) + 1:]:
+        toc_separate_para.remove(child)
+    end_run = toc_end_char.getparent()
+    for child in list(end_run)[:list(end_run).index(toc_end_char)]:
+        if child.tag != f'{{{W}}}rPr':
+            end_run.remove(child)
+    for child in list(toc_end_para)[:list(toc_end_para).index(end_run)]:
+        if child.tag != f'{{{W}}}pPr':
+            toc_end_para.remove(child)
     # The TOC paragraphs may be direct children of <w:body> or wrapped in <w:sdt><w:sdtContent>
     toc_container = toc_separate_para.getparent()  # could be body or sdtContent
     container_children = list(toc_container)

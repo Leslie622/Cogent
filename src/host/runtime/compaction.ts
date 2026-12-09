@@ -19,6 +19,8 @@ import type { CompactionParamsOverride } from '../../protocol'
 import type { AttachmentInput } from '../kernel/transcript'
 import { escapeSystemReminderTags } from './prompts/reminders'
 import { sliceHeadSafe, sliceTailSafe } from './tool-spill'
+import { createHash } from 'node:crypto'
+import type { OfficePreviewReplacement } from './office/candidates/preview-history'
 
 // ———— 转录整形（保留式投影） ————
 
@@ -151,6 +153,43 @@ export interface L1PruneEdit {
 export interface L1PrunePlan {
   edits: L1PruneEdit[]
   estimatedSavedTokens: number
+}
+
+export interface ContextGovernancePlan extends L1PrunePlan {
+  foldedImages: number
+  savedImageBytes: number
+  rewrittenPrefix: boolean
+}
+
+/** 有效 pi 投影已应用最新 context_edit/compaction；文字与 owner 认领的同页旧图合成一次替换。 */
+export function planContextGovernance(
+  projection: { entries: readonly { sourceEntry: SessionEntry; messages: readonly AgentMessage[] }[] },
+  replacements: readonly OfficePreviewReplacement[],
+  options: { pruneText: boolean; foldImages: boolean; text?: L1PruneOptions }
+): ContextGovernancePlan {
+  const effective = projection.entries.flatMap<SessionEntry>(({ sourceEntry, messages }) => sourceEntry.type === 'compaction' && messages.length === 0 ? [] : sourceEntry.type === 'message'
+    ? messages.map(message => ({ ...sourceEntry, message })) : [sourceEntry]).filter(entry => entry.type !== 'context_edit')
+  const text = options.pruneText ? planStaleToolResultPrunes(effective, options.text) : { edits: [], estimatedSavedTokens: 0 }
+  const edits = new Map(text.edits.map(edit => [edit.targetId, edit]))
+  let foldedImages = 0, savedImageBytes = 0
+  const successfulReviews = new Set(effective.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolName === 'office_review' && !entry.message.isError ? [entry.message.toolCallId] : []))
+  if (options.foldImages) for (const entry of effective) {
+    if (entry.type !== 'message' || entry.message.role !== 'toolResult' || entry.message.isError || entry.message.toolName !== 'office_render') continue
+    const message = entry.message, trusted = replacements.filter(item => item.callId === message.toolCallId && successfulReviews.has(item.reviewCallId))
+    if (trusted.length === 0) continue
+    const current = edits.get(entry.id)?.content ?? message.content
+    const content = current.map(block => {
+      if (block.type !== 'image') return block
+      const bytes = Buffer.from(block.data, 'base64'), hash = createHash('sha256').update(bytes).digest('hex')
+      const replacement = trusted.find(item => item.images.some(image => image.sha256 === hash))
+      const image = replacement?.images.find(item => item.sha256 === hash)
+      if (replacement === undefined || image === undefined) return block
+      foldedImages++; savedImageBytes += bytes.length
+      return { type: 'text' as const, text: `[旧生成预览第 ${image.page} 页已由候选 ${replacement.replacementCandidateId} 同物理页的已审阅版本替代；原图仍保留于转录与交付证据]` }
+    })
+    if (content.some((block, index) => block !== current[index])) edits.set(entry.id, { targetId: entry.id, content, savedChars: edits.get(entry.id)?.savedChars ?? 0 })
+  }
+  return { edits: [...edits.values()], estimatedSavedTokens: text.estimatedSavedTokens, foldedImages, savedImageBytes, rewrittenPrefix: edits.size > 0 }
 }
 
 /**

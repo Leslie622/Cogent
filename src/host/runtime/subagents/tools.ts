@@ -43,6 +43,7 @@ export interface SubagentArgs {
   name?: string
   fork?: boolean
   background?: boolean
+  office_inputs?: string[]
 }
 export interface SendMessageArgs {
   to: string
@@ -72,7 +73,8 @@ const SUBAGENT_PARAMS = Type.Object({
   subagent_type: Type.Optional(Type.String({ minLength: 1, description: '子智能体类型名（见 <cogent_agents> 段）；缺省 general' })),
   name: Type.Optional(Type.String({ minLength: 1, maxLength: 32, description: '它的收件名字（界面不显示），之后用这个名字给它发消息或中止它；缺省 agent-N' })),
   fork: Type.Optional(Type.Boolean({ description: 'true 时继承当前对话里已完成的部分作为它的上下文' })),
-  background: Type.Optional(Type.Boolean({ description: '缺省 true：后台运行，结束时通知你；false 时在本回合内等它完成' }))
+  background: Type.Optional(Type.Boolean({ description: '缺省 true：后台运行，结束时通知你；false 时在本回合内等它完成' })),
+  office_inputs: Type.Optional(Type.Array(Type.String(), { maxItems: 4, description: '交给办公子智能体的单文件路径；Host核父授权并固定只读快照，不把表数据预读进父上下文。' }))
 })
 
 const SEND_MESSAGE_PARAMS = Type.Object({

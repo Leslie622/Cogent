@@ -1,6 +1,6 @@
 /** 托管工具链维护 CLI、锁表 v3 离线校验、闭包 identity 与删除保护单测。 */
 import { afterEach, describe, expect, it } from 'vitest'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -30,6 +30,7 @@ interface ToolchainCliModule {
 }
 interface IdentityModule {
   toolchainIdentity: (repo: string) => Promise<string>
+  IDENTITY_SOURCE_FILES: string[]
 }
 interface AuditModule {
   auditOfficeBundle: (resourcesDir: string, targetPlatformKey: string) => void
@@ -102,31 +103,17 @@ describe('toolchain lock v3 & CLI', () => {
 
   it('toolchainIdentity 忽略无关前端依赖变动，但对 node-tools 间接依赖升级敏感', async () => {
     const { collectPackageLockClosure } = await importScript<LockModule>('scripts/toolchain/lock.mjs')
-    const { toolchainIdentity } = await importScript<IdentityModule>('scripts/toolchain/identity.mjs')
+    const { toolchainIdentity, IDENTITY_SOURCE_FILES } = await importScript<IdentityModule>('scripts/toolchain/identity.mjs')
     const tmpRepo = mkdtempSync(join(tmpdir(), 'cogent-id-'))
     roots.push(tmpRepo)
     mkdirSync(join(tmpRepo, 'scripts/toolchain'), { recursive: true })
-    for (const rel of [
-      'scripts/toolchain.lock.json',
-      'scripts/prepare-toolchain.mjs',
-      'scripts/toolchain/lock.mjs',
-      'scripts/toolchain/msys2.mjs',
-      'scripts/toolchain/source-manifest.mjs',
-      'scripts/toolchain/prune.mjs',
-      'licenses/portable-git/NOTICE.txt',
-      'scripts/toolchain/identity.mjs',
-      'scripts/toolchain/entry.cs',
-      'scripts/toolchain/python-entry.py',
-      'scripts/toolchain/office-entry.mjs',
-      'scripts/toolchain/esm-register.mjs',
-      'scripts/toolchain/esm-loader.mjs',
-      'package-lock.json'
-    ]) {
+    for (const rel of [...IDENTITY_SOURCE_FILES, 'package-lock.json']) {
       mkdirSync(join(tmpRepo, rel, '..'), { recursive: true })
       cpSync(join(REPO, rel), join(tmpRepo, rel))
     }
 
     cpSync(join(REPO, 'licenses/msys2'), join(tmpRepo, 'licenses/msys2'), { recursive: true })
+    cpSync(join(REPO, 'licenses/office-engines'), join(tmpRepo, 'licenses/office-engines'), { recursive: true })
     const baseId = await toolchainIdentity(tmpRepo)
     for (const script of ['prune.mjs', 'msys2.mjs']) {
       const file = join(tmpRepo, 'scripts/toolchain', script)
@@ -163,6 +150,22 @@ describe('toolchain lock v3 & CLI', () => {
     expect(check.errors.some(e => e.includes('linux-arm64'))).toBe(true)
   })
 
+  it('完整引擎下载身份、三平台与源码闭包任一缺失都拒绝入锁', async () => {
+    const { validateToolchainLock } = await importScript<LockModule>('scripts/toolchain/lock.mjs')
+    const original = JSON.parse(readFileSync(join(REPO, 'scripts/toolchain.lock.json'), 'utf8')) as { officeEngines?: Record<string, { sources: unknown[]; targets: Record<string, { sha256: string; executable?: string }> }> }
+    const pkgLock: unknown = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'))
+    for (const mutate of [
+      (lock: typeof original) => { delete lock.officeEngines },
+      (lock: typeof original) => { lock.officeEngines!.typst.targets['linux-arm64'].executable = '../outside' },
+      (lock: typeof original) => { lock.officeEngines!.libreoffice.sources = [] },
+      (lock: typeof original) => { lock.officeEngines!.libreoffice.targets['win-x64'].sha256 = 'bad' }
+    ]) {
+      const lock = structuredClone(original); mutate(lock)
+      const result = validateToolchainLock(lock, pkgLock)
+      expect(result.ok).toBe(false); expect(result.errors.join('\n')).toMatch(/officeEngines/)
+    }
+  })
+
   it('why 与 remove 正确解析传递链并拦截被引用包的删除', async () => {
     const { checkRemovalAllowed, explainWhy } = await importScript<ToolchainCliModule>('scripts/toolchain.mjs')
     const lock: unknown = JSON.parse(readFileSync(join(REPO, 'scripts/toolchain.lock.json'), 'utf8'))
@@ -173,7 +176,8 @@ describe('toolchain lock v3 & CLI', () => {
     expect(whyInfo.chains).toContain('pdfplumber -> pypdfium2')
 
     expect(() => checkRemovalAllowed(REPO, lock, 'python:pypdfium2')).toThrow('传递依赖')
-    expect(() => checkRemovalAllowed(REPO, lock, 'python:python-docx')).toThrow('技能引用')
+    expect(() => checkRemovalAllowed(REPO, lock, 'python:python-docx')).toThrow('仍被 docxtpl 依赖')
+    expect(() => checkRemovalAllowed(REPO, lock, 'python:python-pptx')).toThrow('技能引用')
     const excelDecision = checkRemovalAllowed(REPO, lock, 'node:exceljs', { force: true })
     expect(excelDecision.keepInRootPackageJson).toBe(true)
   })
@@ -227,6 +231,38 @@ pypdfium2==5.15.2
     const { auditOfficeBundle } = await importScript<AuditModule>('packaging/lib/office-audit.mjs')
     const fakeRes = mkdtempSync(join(tmpdir(), 'cogent-audit-'))
     roots.push(fakeRes)
-    expect(() => auditOfficeBundle(fakeRes, 'win32-x64')).toThrow(/cogent-python\.exe|fonts|libreoffice-kit/)
+    expect(() => auditOfficeBundle(fakeRes, 'win32-x64')).toThrow(/cogent-python\.exe|fonts|engines/)
+  })
+
+  it('pruneHeadlessLibreOffice 精准裁剪无头无关语言/词典/桌面资产并保留许可与 version 文件', async () => {
+    const { pruneHeadlessLibreOffice } = await importScript<{ pruneHeadlessLibreOffice: (dir: string) => Promise<void> }>('scripts/toolchain/office-engines.mjs')
+    const root = mkdtempSync(join(tmpdir(), 'cogent-lo-prune-'))
+    roots.push(root)
+    const touch = (...parts: string[]) => {
+      const p = join(root, ...parts)
+      mkdirSync(join(p, '..'), { recursive: true })
+      writeFileSync(p, 'x')
+    }
+    touch('license.txt'); touch('LICENSE.html'); touch('NOTICE'); touch('program/version.ini')
+    touch('Fonts/DejaVuSans.ttf'); touch('help/en-US/default.html'); touch('readmes/readme.txt'); touch('CREDITS.fodt')
+    touch('share/extensions/dict-fr/dict.oxt'); touch('share/gallery/arrows.sdg'); touch('share/config/images_colibre.zip')
+    touch('share/config/soffice.cfg/modules/swriter/menubar.xml')
+    touch('program/resource/fr/LC_MESSAGES/sw.mo'); touch('program/resource/zh_CN/LC_MESSAGES/sw.mo'); touch('program/resource/common/foo')
+    touch('share/registry/Langpack-fr.xcd'); touch('share/registry/Langpack-zh-CN.xcd')
+    touch('share/registry/res/registry_de.xcd'); touch('share/registry/res/registry_en-GB.xcd'); touch('share/registry/res/fcfg_langpack_zh-CN.xcd')
+    await pruneHeadlessLibreOffice(root)
+    expect(existsSync(join(root, 'license.txt'))).toBe(true)
+    expect(existsSync(join(root, 'program/version.ini'))).toBe(true)
+    expect(existsSync(join(root, 'share/config/soffice.cfg/modules/swriter/menubar.xml'))).toBe(true)
+    expect(existsSync(join(root, 'program/resource/zh_CN/LC_MESSAGES/sw.mo'))).toBe(true)
+    expect(existsSync(join(root, 'program/resource/common/foo'))).toBe(true)
+    expect(existsSync(join(root, 'share/registry/Langpack-zh-CN.xcd'))).toBe(true)
+    expect(existsSync(join(root, 'share/registry/res/registry_en-GB.xcd'))).toBe(true)
+    expect(existsSync(join(root, 'Fonts'))).toBe(false)
+    expect(existsSync(join(root, 'share/extensions'))).toBe(false)
+    expect(existsSync(join(root, 'share/config/images_colibre.zip'))).toBe(false)
+    expect(existsSync(join(root, 'program/resource/fr'))).toBe(false)
+    expect(existsSync(join(root, 'share/registry/Langpack-fr.xcd'))).toBe(false)
+    expect(existsSync(join(root, 'share/registry/res/registry_de.xcd'))).toBe(false)
   })
 })

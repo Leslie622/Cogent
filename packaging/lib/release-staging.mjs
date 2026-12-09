@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { COMPLIANCE_RETENTION_YEARS, digestBytes, renderNoticeTemplate, resolveComplianceRelease } from '../../scripts/toolchain/source-manifest.mjs'
+import { auditOfficeSourceArtifacts, OFFICE_NOTICE_REL, OFFICE_RELEASE_REL, OFFICE_SOURCES_REL } from '../../scripts/toolchain/office-compliance.mjs'
 
 export const RELEASE_SOURCES_VERSION = 1
 export const TOOLCHAIN_NOTICE_REL = 'bash/COGENT-NOTICE.txt'
@@ -43,7 +44,35 @@ export function stageToolchainForPack({ repo, projectConfig, targetPlatformKey, 
   if (manifest.lockId !== lockId) throw new Error(`仓库工具链 lockId=${manifest.lockId} 与当前 ${lockId} 不一致，请先执行 npm run prepare:toolchain -- --replace`)
   const overlayDir = join(stagingRoot, targetPlatformKey, 'toolchain-overlay')
   rmSync(overlayDir, { recursive: true, force: true })
-  if (!manifest.shell) return { overlayDir: null, release: null, notice: null }
+  if (!manifest.shell && !manifest.officeEngines) return { overlayDir: null, release: null, notice: null }
+  if (manifest.officeEngines) {
+    mkdirSync(join(overlayDir, 'engines'), { recursive: true })
+    const release = resolveComplianceRelease({ baseUrl: resolveComplianceBaseUrl(projectConfig, env), appVersion: projectConfig.version, target, lockId, isRelease: isReleaseBuild(env) })
+    const artifacts = isReleaseBuild(env) || env.COGENT_COMPLIANCE_SOURCES_DIR
+      ? auditOfficeSourceArtifacts({ repo, target, directory: env.COGENT_COMPLIANCE_SOURCES_DIR, lockId, appVersion: projectConfig.version, release }) : undefined
+    const template = readFileSync(join(sourceDir, OFFICE_NOTICE_REL), 'utf8')
+    if (!existsSync(join(sourceDir, OFFICE_SOURCES_REL))) throw new Error('Office工具链缺少来源索引')
+    const notice = renderNoticeTemplate(template, { APP_VERSION: projectConfig.version, PROJECT_NAME: projectConfig.name, LOCK_ID: lockId,
+      ARCHIVE_NAME: release.archive, RELEASE_URL: release.url, CONTACT: `${projectConfig.author.name} (${projectConfig.author.email ?? projectConfig.homepage})`, RETENTION_YEARS: COMPLIANCE_RETENTION_YEARS })
+    const releaseSources = { version: RELEASE_SOURCES_VERSION, appVersion: projectConfig.version, projectName: projectConfig.name, target, lockId,
+      sourcesManifest: OFFICE_SOURCES_REL, release: { ...release, retentionYears: COMPLIANCE_RETENTION_YEARS }, ...(artifacts ? { artifact: artifacts } : {}) }
+    writeFileSync(join(overlayDir, OFFICE_NOTICE_REL), notice); writeFileSync(join(overlayDir, OFFICE_RELEASE_REL), JSON.stringify(releaseSources, null, 2) + '\n')
+    const files = { ...manifest.files, [OFFICE_NOTICE_REL]: fileEntry(join(overlayDir, OFFICE_NOTICE_REL)), [OFFICE_RELEASE_REL]: fileEntry(join(overlayDir, OFFICE_RELEASE_REL)) }
+    const staged = { ...manifest, files, officeEngines: { ...manifest.officeEngines, compliance: releaseSources } }
+    if (manifest.shell) {
+      mkdirSync(join(overlayDir, 'bash'), { recursive: true })
+      // 同一源码归档含Shell+Office；保持旧消费者路径与发布事实一致。
+      const shellTemplate = readFileSync(join(sourceDir, TOOLCHAIN_NOTICE_REL), 'utf8')
+      const shellNotice = renderNoticeTemplate(shellTemplate, { APP_VERSION: projectConfig.version, PROJECT_NAME: projectConfig.name, LOCK_ID: lockId,
+        ARCHIVE_NAME: release.archive, RELEASE_URL: release.url, CONTACT: `${projectConfig.author.name} (${projectConfig.author.email ?? projectConfig.homepage})`, RETENTION_YEARS: COMPLIANCE_RETENTION_YEARS })
+      writeFileSync(join(overlayDir, TOOLCHAIN_NOTICE_REL), shellNotice)
+      writeFileSync(join(overlayDir, RELEASE_SOURCES_REL), JSON.stringify({ ...releaseSources, shellRelease: manifest.shell.release, sourcesManifest: SOURCES_MANIFEST_REL }, null, 2) + '\n')
+      files[TOOLCHAIN_NOTICE_REL] = fileEntry(join(overlayDir, TOOLCHAIN_NOTICE_REL)); files[RELEASE_SOURCES_REL] = fileEntry(join(overlayDir, RELEASE_SOURCES_REL))
+      staged.shell = { ...manifest.shell, compliance: { archive: release.archive, url: release.url, published: release.published } }
+    }
+    writeFileSync(join(overlayDir, 'runtime.json'), JSON.stringify(staged, null, 2) + '\n')
+    return { overlayDir, release, notice }
+  }
   mkdirSync(join(overlayDir, 'bash'), { recursive: true })
   const release = resolveComplianceRelease({
     baseUrl: resolveComplianceBaseUrl(projectConfig, env),

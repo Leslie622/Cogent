@@ -703,7 +703,7 @@ function defaultProject(repo) {
 
 async function cmdFetchSources(repo, args) {
   const target = flagValue(args, '--target') ?? 'win-x64'
-  if (target !== 'win-x64') throw new Error('锁表 v3 仅为 win-x64 登记 Shell 源码闭包')
+  if (!['win-x64', 'linux-x64', 'linux-arm64'].includes(target)) throw new Error('不支持的源码目标平台')
   const out = flagValue(args, '--out')
   if (!out) throw new Error('用法：npm run toolchain -- fetch-sources --out <dir> [--target win-x64] [--version <ver>] [--release-base-url <url>] [--offline] [--no-tar]')
   const project = defaultProject(repo)

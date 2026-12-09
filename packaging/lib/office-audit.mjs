@@ -8,6 +8,8 @@ import { FALLBACK_COMMANDS, MSYS2_REQUIRED_FILES, GIT_REQUIRED_FILES, packageVer
 import { buildBundledSourcesManifest, isPlaceholderUrl, loadShellSourceManifest, sourceClosureProblems, unresolvedNoticeProblems } from '../../scripts/toolchain/source-manifest.mjs'
 import { verifyPythonRecords } from '../../scripts/toolchain/prune.mjs'
 import { isReleaseBuild, RELEASE_SOURCES_REL, SOURCES_MANIFEST_REL, TOOLCHAIN_NOTICE_REL } from './release-staging.mjs'
+import { officeComplianceProblems, OFFICE_NOTICE_REL, OFFICE_RELEASE_REL, OFFICE_SOURCES_REL } from '../../scripts/toolchain/office-compliance.mjs'
+import { HEADLESS_LIBREOFFICE_PRUNED } from '../../scripts/toolchain/office-engines.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../..')
 /** 按实际文件逐项求和（安装器展开后不依赖硬链接去重）。 */
@@ -44,6 +46,21 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
     }
     const source = readFileSync(join(resourcesDir, root, 'dist/server.mjs'), 'utf8')
     if (source.includes('/reference/') || source.includes('\\reference\\')) problems.push(`${root} 依赖只读参照仓`)
+    const skillsDir = join(resourcesDir, root, 'skills')
+    if (existsSync(skillsDir)) {
+      const walkSkills = dir => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) {
+            if (entry.name === '__pycache__') problems.push(`${root} 技能包泄漏 __pycache__：${relative(resourcesDir, full)}`)
+            else walkSkills(full)
+          } else if (/\.pyc$/i.test(entry.name)) {
+            problems.push(`${root} 技能包泄漏 .pyc：${relative(resourcesDir, full)}`)
+          }
+        }
+      }
+      walkSkills(skillsDir)
+    }
   }
 
   const target = targetPlatformKey === 'win32-x64' ? 'win-x64' : targetPlatformKey
@@ -111,6 +128,22 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
   const toolbox = join(resourcesDir, toolchainRel, 'runtime.json')
   if (existsSync(toolbox)) {
     const manifest = JSON.parse(readFileSync(toolbox, 'utf8'))
+    if (expectedLock?.officeEngines) {
+      const root = join(resourcesDir, toolchainRel)
+      problems.push(...officeComplianceProblems({ lock: expectedLock, target, root }))
+      for (const rel of [OFFICE_NOTICE_REL, OFFICE_RELEASE_REL, OFFICE_SOURCES_REL]) requireFile(`${toolchainRel}/${rel}`)
+      for (const name of ['typst', 'libreoffice']) {
+        if (manifest.officeEngines?.[name]?.version !== expectedLock.officeEngines[name].version || manifest.officeEngines?.[name]?.archiveSha256 !== expectedLock.officeEngines[name].targets[target]?.sha256) problems.push(`Office引擎平台/版本/来源摘要不符：${name}`)
+      }
+      const releaseFile = join(root, OFFICE_RELEASE_REL), noticeFile = join(root, OFFICE_NOTICE_REL)
+      if (existsSync(releaseFile) && existsSync(noticeFile)) {
+        const release = JSON.parse(readFileSync(releaseFile, 'utf8'))
+        if (release.lockId !== manifest.lockId || release.target !== target) problems.push('Office源码发行元数据平台/lockId不符')
+        problems.push(...unresolvedNoticeProblems(readFileSync(noticeFile, 'utf8'), { appVersion: release.appVersion, lockId: release.lockId,
+          archiveName: release.release?.archive, releaseUrl: release.release?.published ? release.release.url : undefined }))
+        if (isReleaseBuild() && (!release.release?.published || !release.artifact?.sha256)) problems.push('Office正式发行缺少实际已审计源码归档与长期地址')
+      }
+    }
     const expectedNodeVersion = expectedLock?.node?.version ?? manifest.nodeVersion
     const expectedNodePkgs = expectedLock ? expectedLock.node.packages.map(p => p.name) : ['docx', 'pptxgenjs', 'exceljs', 'pdf-lib']
     for (const name of expectedNodePkgs) {
@@ -166,6 +199,18 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
       const unpackedWorker = join(resourcesDir, 'app.asar.unpacked/out/main/office-worker.js')
       if (existsSync(unpackedWorker)) env.COGENT_OFFICE_WORKER = unpackedWorker
       delete env.ELECTRON_RUN_AS_NODE
+      if (expectedLock?.officeEngines) {
+        const engineRoot = join(resourcesDir, toolchainRel, 'engines')
+        const typst = spawnSync(join(engineRoot, 'typst', `typst${ext}`), ['--version'], { cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 15_000 })
+        if (typst.status !== 0 || !typst.stdout.startsWith(`typst ${expectedLock.officeEngines.typst.version} `)) problems.push(`随包Typst冷启动失败或版本不符：${typst.stderr || typst.stdout || typst.error}`)
+        const loRoot = join(engineRoot, 'libreoffice')
+        for (const prunedRel of HEADLESS_LIBREOFFICE_PRUNED) {
+          if (existsSync(join(loRoot, prunedRel))) problems.push(`随包LibreOffice保留了应裁剪的无头冗余目录：${prunedRel}`)
+        }
+        const privatePython = join(loRoot, 'program', isWin ? 'python.exe' : 'python')
+        const uno = spawnSync(privatePython, ['-c', 'import uno;from com.sun.star.beans import PropertyValue;assert uno.getComponentContext() is not None;print("uno-ready")'], { cwd: resourcesDir, env: { ...env, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+        if (uno.status !== 0 || uno.stdout.trim() !== 'uno-ready') problems.push(`随包LibreOffice私有PyUNO冷启动失败：${uno.stderr || uno.stdout || uno.error}`)
+      }
       if (isWin) {
         const toolchainRoot = join(resourcesDir, toolchainRel)
         const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
@@ -216,12 +261,7 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
     }
   }
 
-  const nativePackage = `@deepseek-ai/libreoffice-kit-${targetPlatformKey === 'win32-x64' ? targetPlatformKey : `${targetPlatformKey}-glibc`}`
   problems.push(...findDeclarationLeaks(join(resourcesDir, 'app.asar.unpacked/node_modules')))
-  const nativeRoot = `app.asar.unpacked/node_modules/${nativePackage}`
-  for (const file of ['prebuilds.json', 'licenses/LibreOffice-MPL-2.0.txt', 'licenses/LibreOffice-third-party.html', 'sources']) requireFile(`${nativeRoot}/${file}`)
-  const prebuilds = join(resourcesDir, nativeRoot, 'prebuilds.json')
-  if (existsSync(prebuilds)) verifyFiles(resourcesDir, nativeRoot, JSON.parse(readFileSync(prebuilds, 'utf8')).files, problems)
   if (process.platform === 'linux' && targetPlatformKey.startsWith('linux-')) auditElfAbi(resourcesDir)
   if (problems.length > 0) throw new Error(problems.join('\n'))
 }
@@ -273,7 +313,7 @@ export function auditElfAbi(root, ceiling = '2.28') {
 
 function digest(bytes) { return createHash('sha256').update(bytes).digest('hex') }
 function safePath(name) { return !name.split('/').includes('..') && !name.includes(':') && !name.startsWith('/') && !name.includes('\\') }
-/** TypeScript 声明与 @types 不得进入 unpacked 闭包；libreoffice-kit-* 原生包目录带完整摘要与源码许可，整体跳过。 */
+/** TypeScript 声明与 @types 不得进入 unpacked 闭包。 */
 export function findDeclarationLeaks(nodeModulesDir) {
   const leaks = []
   if (!existsSync(nodeModulesDir)) return leaks
@@ -281,7 +321,6 @@ export function findDeclarationLeaks(nodeModulesDir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name.startsWith('libreoffice-kit-') && existsSync(join(full, 'prebuilds.json'))) continue
         if (entry.name === '@types') { leaks.push(relative(nodeModulesDir, full).replaceAll('\\', '/')); continue }
         walk(full)
       } else if (/\.(?:d\.[cm]?ts)$/i.test(entry.name)) {

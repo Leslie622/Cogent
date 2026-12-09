@@ -79,6 +79,8 @@ type ActivationPhase = 'queued' | 'starting' | 'running'
 type ChildDelivery = 'started' | 'steered' | 'queued'
 
 interface ActiveActivation {
+  readonly controller: AbortController
+  readonly officeInputs?: readonly string[]
   readonly seq: number
   readonly ledger: Activation
   /** 本次激活的轮数上限（定义覆盖或全局配置；undefined = 不限轮数） */
@@ -161,6 +163,7 @@ interface ParentDirectory {
 }
 
 interface ActivationInput {
+  officeInputs?: readonly string[]
   prompt: string
   background: boolean
   launcher: string
@@ -175,6 +178,7 @@ interface ActivationInput {
 interface RunDone {
   delivered: boolean
   undelivered: string[]
+  officeCandidates?: string[]
 }
 
 /** 手握 resolve 的 Promise（激活的落定信号） */
@@ -452,6 +456,7 @@ export class SubagentService implements DelegationToolContext {
     const record: ChildRecord = { dir, stored, activation: undefined }
     dir.records.push(record)
     const activation = this.activate(dir, record, {
+      officeInputs: args.office_inputs,
       prompt: formatAgentMessage(caller.selfName, args.prompt),
       background,
       launcher: caller.selfName,
@@ -700,6 +705,8 @@ export class SubagentService implements DelegationToolContext {
     stored.inbox = []
     const outcome = deferred<ActivationOutcome>()
     const activation: ActiveActivation = {
+      controller: new AbortController(),
+      officeInputs: input.officeInputs,
       seq,
       ledger: new Activation({ maxTurns, foreground: !input.background, maxDurationMs }, () => this.halt(record, activation)),
       maxTurns,
@@ -855,11 +862,13 @@ export class SubagentService implements DelegationToolContext {
       // 续聊回放自己的转录，不重新分叉
       fork: stored.fork && stored.activations === 1,
       changeTurn: activation.changeTurn,
+      signal: activation.controller.signal,
       limits: {
         ...(activation.maxTurns !== undefined && { maxTurns: activation.maxTurns }),
         foreground: !activation.background,
         maxDurationMs: activation.maxDurationMinutes > 0 ? activation.maxDurationMinutes * 60_000 : 0
-      }
+      },
+      ...(activation.officeInputs === undefined ? {} : { officeInputs: activation.officeInputs })
     }
   }
 
@@ -898,6 +907,7 @@ export class SubagentService implements DelegationToolContext {
 
   /** 中止的发起方（账本的 abort 回调）：按阶段分派，先到先得由账本保证 */
   private halt(record: ChildRecord, activation: ActiveActivation): void {
+    activation.controller.abort()
     if (activation.settled) return
     // 还在排队等闸门：不必为一个立刻要停的运行去装配，从等候队列摘除并直接落定
     if (activation.phase === 'queued') {
@@ -924,6 +934,7 @@ export class SubagentService implements DelegationToolContext {
     for (const wake of activation.waiters) wake()
     activation.waiters.clear()
     const outcome = activation.ledger.finish()
+    if (done?.officeCandidates !== undefined && outcome.stopReason === 'completed') outcome.text += `\n\nHost 已验收办公候选（只转授给父会话，尚未申报交付）：${done.officeCandidates.join('；')}`
     if (activation.phase !== 'queued') {
       const turn = activation.changeTurn
       const result = outcome.stopReason === 'completed' ? 'completed' : outcome.stopReason === 'error' ? 'error' : 'aborted'

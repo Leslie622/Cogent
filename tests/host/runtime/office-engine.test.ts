@@ -1,56 +1,42 @@
-/** 最终 PDF 分页是视觉核对合同，不能回到可编辑文档的节/数据区截图。 */
+/** 最终 PDF 页面光栅与统一引擎调度：校验 UNO 转 PDF + pdfjs-canvas 光栅、重复页拒收与无后端降级。 */
 import { describe, expect, it, vi } from 'vitest'
-import { dirname, join } from 'node:path'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { PDFDocument } from 'pdf-lib'
-import type { Converter, RenderImagesResult } from '@deepseek-ai/libreoffice-kit'
-import { createEngine, renderNativePdfPages, type OfficeFormat } from '../../../src/host/runtime/office/engine'
+import { createEngine } from '../../../src/host/runtime/office/engine'
+import type { ResidentUnoSession } from '../../../src/host/runtime/office/engines/full-office'
+import { Document, Packer, Paragraph } from 'docx'
 
-function fixture() {
-  const calls: string[] = []
-  const convert = vi.fn<Converter['convert']>(() => {
-    calls.push('convert')
-    return Promise.resolve({ backend: 'native', missingFonts: ['ExportFont'], pageCount: 8 })
-  })
-  const renderImages = vi.fn<Converter['renderImages']>(request => {
-    calls.push('render')
-    const pages = Array.isArray(request.pages) ? request.pages as number[] : [1, 2, 3, 4, 5, 6, 7, 8]
-    const result: RenderImagesResult = {
-      schemaVersion: 1, backend: 'native', rasterEngine: 'pdfium', source: 'saved',
-      inputPath: request.inputPath, sourceSha256: 'fixture', dpi: request.dpi!, pageCount: 8,
-      missingFonts: ['RasterFont', 'ExportFont'],
-      images: pages.map((page, index) => ({ index: index + 1, page, path: join(request.outputDir, `page-${String(index + 1).padStart(4, '0')}.png`), width: 595, height: 842, byteLength: 1, rectangle: { x: 0, y: 0, width: 595, height: 842 } }))
-    }
-    return Promise.resolve(result)
-  })
-  return { converter: { convert, renderImages }, calls }
-}
+describe('统一 PDF 光栅化与常驻 UNO 调度', () => {
+  it('未嵌入宋体的 PDF 通过离线 CMap 同时保留文字与中文页面像素', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-cjk-pdf-'))
+    try {
+      const source = resolve('tests/fixtures/附件兼容/中文离线映射.pdf')
+      const engine = createEngine(undefined)
+      const text = await engine.convert({ path: source }, 'txt', join(root, 'text'))
+      const content = readFileSync(text.files[0].path, 'utf8')
+      expect(content).toContain('中文排版测试')
+      expect(content).toContain('宋体离线映射')
 
-describe('最终 PDF 页面渲染', () => {
-  it.each<OfficeFormat>(['docx', 'pptx', 'xlsx'])('%s 先转换再按 PDF 页码渲染，合并缺失字体', async source => {
-    const { converter, calls } = fixture()
-    const input = join(process.cwd(), 'private-input', `input.${source}`), output = join(process.cwd(), 'output')
-    const result = await renderNativePdfPages(converter, input, source, output, { pages: [2, 7], scale: 1.25 })
-    const pdf = join(dirname(input), 'rendered.pdf')
-    expect(calls).toEqual(['convert', 'render'])
-    expect(converter.convert).toHaveBeenCalledWith({ inputPath: input, outputPath: pdf }, undefined)
-    expect(converter.renderImages).toHaveBeenCalledWith(expect.objectContaining({ inputPath: pdf, outputDir: join(output, 'pages'), pages: [2, 7], dpi: 120 }), undefined)
-    expect(result).toMatchObject({ totalPages: 8, pageLayout: 'pdf', rasterEngine: 'pdfium', sourceFormat: source, pages: [{ relPath: 'pages/page-0001.png', page: 2 }, { relPath: 'pages/page-0002.png', page: 7 }], missingFonts: ['ExportFont', 'RasterFont'] })
+      const result = await engine.render({ path: source }, join(root, 'pages'), { scale: 0.75 })
+      const { createCanvas, loadImage } = await import('@napi-rs/canvas')
+      const page = await loadImage(result.files[0].path)
+      const surface = createCanvas(page.width, page.height), context = surface.getContext('2d')
+      context.drawImage(page, 0, 0)
+      // 样本只有两行中文，无边框/图片；不能只断言 PNG 存在、尺寸或文字层可读。
+      for (const top of [30, 58]) {
+        const { data } = context.getImageData(35, top, 115, 25)
+        let ink = 0
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] < 180 && data[i + 1] < 180 && data[i + 2] < 180 && data[i + 3] > 0) ink++
+        }
+        expect(ink).toBeGreaterThan(50)
+      }
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
-  it('PDF 直接栅格化；取消导出后不再启动栅格化', async () => {
-    const { converter } = fixture()
-    await renderNativePdfPages(converter, 'input.pdf', 'pdf', 'output', {})
-    expect(converter.convert).not.toHaveBeenCalled()
-    expect(converter.renderImages).toHaveBeenCalledWith(expect.objectContaining({ inputPath: 'input.pdf', dpi: 144 }), undefined)
-    const canceled = fixture(), controller = new AbortController()
-    canceled.converter.convert.mockImplementation(() => { controller.abort(); return Promise.resolve({ backend: 'native', missingFonts: [] }) })
-    await expect(renderNativePdfPages(canceled.converter, 'input.docx', 'docx', 'output', {}, controller.signal)).rejects.toThrow()
-    expect(canceled.converter.renderImages).not.toHaveBeenCalled()
-  })
-
-  it('JS 后端的倒序页面也携带文件身份，重复页在写同名 PNG 前拒绝', async () => {
+  it('pdfjs-canvas 的倒序页面按实际页身份写 PNG，重复页明确拒绝', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-js-pages-')), source = join(root, 'source.pdf')
     try {
       const pdf = await PDFDocument.create()
@@ -58,12 +44,56 @@ describe('最终 PDF 页面渲染', () => {
       writeFileSync(source, await pdf.save())
       const engine = createEngine(undefined)
       const result = await engine.render({ path: source }, join(root, 'unique'), { pages: [3, 1], scale: 0.5 })
+      // 100x80 pt 在 96 DPI * 0.5 下对应 ceil(100 * (96/72) * 0.5)=67, ceil(80 * (96/72) * 0.5)=54
       expect(result.details?.pages).toEqual([
-        { relPath: 'page-003.png', page: 3, width: 50, height: 40 },
-        { relPath: 'page-001.png', page: 1, width: 50, height: 40 }
+        { relPath: 'page-003.png', page: 3, width: 67, height: 54 },
+        { relPath: 'page-001.png', page: 1, width: 67, height: 54 }
       ])
+      expect(result.details?.rasterEngine).toBe('pdfjs-canvas')
       expect(result.files.map(file => file.relPath)).toEqual(['page-001.png', 'page-003.png'])
       await expect(engine.render({ path: source }, join(root, 'duplicate'), { pages: [2, 2] })).rejects.toThrow('重复页')
     } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('缺少随包 LibreOffice 时报告 OFFICE_BACKEND_REQUIRED；就绪后转 DOCX→PDF→pdfjs-canvas 光栅', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-uno-mock-'))
+    try {
+      const docxPath = join(root, 'sample.docx')
+      writeFileSync(docxPath, await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('Hello')] }] })))
+      vi.stubEnv('COGENT_LIBREOFFICE_ROOT', '')
+      const noNative = createEngine(undefined)
+      expect(noNative.backend).toBe('javascript')
+      await expect(noNative.convert({ path: docxPath }, 'pdf', join(root, 'no-native'))).rejects.toMatchObject({ code: 'OFFICE_BACKEND_REQUIRED' })
+
+      const fakeLo = join(root, 'fake-lo')
+      mkdirSync(join(fakeLo, 'program'), { recursive: true })
+      writeFileSync(join(fakeLo, 'program', process.platform === 'win32' ? 'python.exe' : 'python'), '')
+      writeFileSync(join(fakeLo, 'program', 'uno.py'), '')
+      vi.stubEnv('COGENT_LIBREOFFICE_ROOT', fakeLo)
+
+      const pdfDoc = await PDFDocument.create()
+      pdfDoc.addPage([220, 180]).drawText('Page 1', { x: 20, y: 80, size: 14 })
+      pdfDoc.addPage([220, 180]).drawText('Page 2', { x: 20, y: 80, size: 14 })
+      const pdfBytes = Buffer.from(await pdfDoc.save())
+      const mockUno = {
+        convert: vi.fn((_bytes: unknown, _source: unknown, _target: unknown, outputDir: string) => {
+          mkdirSync(outputDir, { recursive: true })
+          const out = join(outputDir, 'converted.pdf')
+          writeFileSync(out, pdfBytes)
+          return Promise.resolve({ outputDir, files: [{ path: out, relPath: 'converted.pdf', mime: 'application/pdf', bytes: pdfBytes.length }], backend: 'libreoffice-uno' as const, warnings: [], details: { fieldConverged: true } })
+        }),
+        dispose: vi.fn(() => Promise.resolve())
+      } as unknown as ResidentUnoSession
+
+      const withUno = createEngine(mockUno)
+      expect(withUno.backend).toBe('libreoffice-uno')
+      const rendered = await withUno.render({ path: docxPath }, join(root, 'out-pages'), { pages: [2], scale: 0.5 })
+      expect(rendered.backend).toBe('libreoffice-uno')
+      expect(rendered.details).toMatchObject({ totalPages: 2, pageLayout: 'pdf', rasterEngine: 'pdfjs-canvas', sourceFormat: 'docx', fieldConverged: true })
+      expect(rendered.details?.pages).toEqual([{ relPath: 'page-002.png', page: 2, width: 147, height: 120 }])
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

@@ -24,6 +24,9 @@ import {
   type CapabilityIssueResult,
   type CapabilityConstraints,
   type ProtocolMethods,
+  type OfficePrintRequest,
+  type OfficePrintResult,
+  type ProtocolEvents,
   type RpcEvent,
   type RpcRequest,
   type TokenScope
@@ -45,6 +48,7 @@ interface Pending {
   resolve: (value: unknown) => void
   reject: (reason: Error) => void
 }
+type OfficePrintEvent = { [M in 'office.print.request' | 'office.print.cancel']: { jsonrpc: '2.0'; method: M; params: ProtocolEvents[M] } }['office.print.request' | 'office.print.cancel']
 
 export interface HostOptions {
   /** 服务入口（构建产物 out/main/host.js） */
@@ -74,9 +78,8 @@ export interface HostOptions {
   bundledPluginsDir?: string
   /** 随包运行时资源根（注入 COGENT_RUNTIME_RESOURCES_DIR：Node 22 / node-tools / python overlay） */
   runtimeResourcesDir?: string
-  /** 办公引擎子进程入口与原生 Kit 根（注入 COGENT_OFFICE_WORKER / COGENT_LIBREOFFICE_KIT_ROOT） */
+  /** 办公引擎子进程入口（注入 COGENT_OFFICE_WORKER） */
   officeWorkerPath?: string
-  libreofficeKitRoot?: string
   /** stdout 单帧字节上限（缺省 64 MiB）；测试用小值触发超限处置。 */
   maxFrameBytes?: number
   /** 完整工具链首启需要哈希大量离线资产；main显式给更长预算，裸Host保持60秒。 */
@@ -102,6 +105,8 @@ export class HostManager {
   /** 引擎事件出口：registerIpc 时注入（main 收到事件即转发给 renderer） */
   private eventSink: ((event: RpcEvent) => void) | null = null
   private mcpEventSink: ((event: RpcEvent, generation: number) => void) | null = null
+  private officePrintSink: ((event: OfficePrintEvent, generation: number) => void) | null = null
+  private readonly officePrintJobs = new Set<string>()
 
   constructor(options: HostOptions) {
     this.opts = options
@@ -113,9 +118,21 @@ export class HostManager {
   }
 
   setMcpEventSink(sink: (event: RpcEvent, generation: number) => void): void { this.mcpEventSink = sink }
+  setOfficePrintSink(sink: (event: OfficePrintEvent, generation: number) => void): void { this.officePrintSink = sink }
 
   /** 事件出口的触发点（onLine 帧路由调用）；未注册出口时事件丢弃并记日志 */
   private emitEvent(event: RpcEvent): void {
+    if (event.method === 'office.print.request' || event.method === 'office.print.cancel') {
+      const params = event.params as Partial<OfficePrintRequest> | undefined
+      if (typeof params?.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(params.requestId) || (event.method === 'office.print.request' && (typeof params.html !== 'string' || Buffer.byteLength(params.html) > 4 * 1024 ** 2 || (params.landscape !== undefined && typeof params.landscape !== 'boolean')))) {
+        console.error('[main] host sent invalid office print event')
+        return
+      }
+      const print = event as OfficePrintEvent
+      if (print.method === 'office.print.request') this.officePrintJobs.add(print.params.requestId)
+      else this.officePrintJobs.delete(print.params.requestId)
+      this.officePrintSink?.(print, this.generation); return
+    }
     // OAuth 凭据与授权 URL 仅交给壳；即使处理器尚未挂载也绝不广播或打印载荷。
     if (event.method === 'mcp.oauth.persistState' || event.method === 'mcp.oauth.openUrl') {
       this.mcpEventSink?.(event, this.generation)
@@ -193,8 +210,7 @@ export class HostManager {
         ...(this.opts.bundledSkillsDir !== undefined ? { COGENT_BUNDLED_SKILLS_DIR: this.opts.bundledSkillsDir } : {}),
         ...(this.opts.bundledPluginsDir !== undefined ? { COGENT_BUNDLED_PLUGINS_DIR: this.opts.bundledPluginsDir } : {}),
         ...(this.opts.runtimeResourcesDir !== undefined ? { COGENT_RUNTIME_RESOURCES_DIR: this.opts.runtimeResourcesDir } : {}),
-        ...(this.opts.officeWorkerPath !== undefined ? { COGENT_OFFICE_WORKER: this.opts.officeWorkerPath } : {}),
-        ...(this.opts.libreofficeKitRoot !== undefined ? { COGENT_LIBREOFFICE_KIT_ROOT: this.opts.libreofficeKitRoot } : {})
+        ...(this.opts.officeWorkerPath !== undefined ? { COGENT_OFFICE_WORKER: this.opts.officeWorkerPath } : {})
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
@@ -358,6 +374,11 @@ export class HostManager {
     if (generation !== this.generation || this.closed) throw new Error('host closed')
     await this.send('mcp.oauth.persistResult', params)
   }
+  async confirmOfficePrint(params: OfficePrintResult, generation: number): Promise<void> {
+    if (generation !== this.generation || this.closed) throw new Error('host closed')
+    this.officePrintJobs.delete(params.requestId)
+    await this.send('office.print.result', params)
+  }
 
   private send<M extends keyof ProtocolMethods>(
     method: M,
@@ -416,6 +437,8 @@ export class HostManager {
   private close(error: string | null): void {
     if (this.closed) return
     this.closed = true
+    for (const requestId of this.officePrintJobs) this.officePrintSink?.({ jsonrpc: '2.0', method: 'office.print.cancel', params: { requestId } }, this.generation)
+    this.officePrintJobs.clear()
     this.httpPort = undefined
     for (const pending of this.pending.values()) {
       pending.reject(new Error(error ? `host closed: ${error}` : 'host closed'))

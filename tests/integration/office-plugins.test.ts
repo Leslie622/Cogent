@@ -15,6 +15,7 @@ import type { PluginListResult, McpAppsPrepareResult } from '../../src/protocol'
 import type { FileViewContext, FileViewLease } from '../../src/shared/file-views'
 import { OfficeRuntimeOwner } from '../../src/host/runtime/office/runtime-owner'
 import { createOfficeTools } from '../../src/host/runtime/office/tools'
+import { applyToolchainEnvironment, resolveToolchainLayout } from '../../src/host/runtime/toolchain-env'
 import type { FileLeaseBridge } from '../../src/host/runtime/file-views/lease-bridge'
 import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, testEngineNode, type EngineHandle } from './_support/harness'
 
@@ -34,11 +35,15 @@ const llm = createServer((request, response) => {
   })
 })
 const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
-const nativeReady = existsSync(resolve('resources/runtime/toolchain', target, 'runtime.json')) && existsSync(resolve('node_modules', `@deepseek-ai/libreoffice-kit-${process.platform}-${process.arch}${process.platform === 'linux' ? '-glibc' : ''}`, 'prebuilds.json'))
+const loBinary = resolve('resources/runtime/toolchain', target, 'engines/libreoffice/program', process.platform === 'win32' ? 'soffice.exe' : 'soffice')
+const nativeReady = existsSync(resolve('resources/runtime/toolchain', target, 'runtime.json')) && existsSync(loBinary)
 let engine: EngineHandle
 let plugins: PluginListResult['plugins'] = []
+let savedEnv: NodeJS.ProcessEnv | undefined
 beforeAll(async () => {
   if (!nativeReady) return
+  savedEnv = { ...process.env }
+  applyToolchainEnvironment(resolveToolchainLayout(resolve('resources/runtime')), process.env)
   engine = startEngine(home, { COGENT_BUNDLED_PLUGINS_DIR: resolve('resources/plugins'), COGENT_RUNTIME_RESOURCES_DIR: resolve('resources/runtime'), COGENT_OFFICE_WORKER: resolve('out/main/office-worker.js') })
   const port = await listenLoopback(llm)
   // 此套启用随包工具链，握手前必须完成逐文件摘要校验，沿用产品的 60 秒启动预算。
@@ -50,10 +55,16 @@ beforeAll(async () => {
   const deck = new PptxGenJS(); deck.addSlide().addText('幻灯片 Integration', { x: 1, y: 1, w: 8, h: 1 }); await deck.writeFile({ fileName: join(ws, 'sample.pptx') })
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('数据'); sheet.getCell('A1').value = 40; sheet.getCell('A2').value = 2; sheet.getCell('A3').value = { formula: 'A1+A2', result: 0 }; await workbook.xlsx.writeFile(join(ws, 'sample.xlsx'))
 }, 75_000)
-afterAll(async () => { if (nativeReady) { await engine.stop(); await closeLoopback(llm) }; removeDir(home); removeDir(ws) })
+afterAll(async () => {
+  if (savedEnv) {
+    for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key]
+    Object.assign(process.env, savedEnv)
+  }
+  if (nativeReady) { await engine.stop(); await closeLoopback(llm) }; removeDir(home); removeDir(ws)
+})
 
 describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目标平台原生包）', () => {
-  it('真实 PDFium 的序号 PNG 按文件身份对应非连续页码，倒序与重复请求保持实际页面像素', async () => {
+  it('真实 pdfjs-canvas 光栅按文件身份对应非连续页码，倒序与重复请求保持实际页面像素', async () => {
     const source = join(ws, 'page-identity.pdf'), document = await PDFDocument.create()
     for (let page = 1; page <= 12; page++) document.addPage([220, 180]).drawText(`SOURCE PAGE ${page}`, { x: 22, y: 80, size: 18 })
     writeFileSync(source, await document.save())
@@ -81,8 +92,8 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
         const labels = result.content.filter(block => block.type === 'text').slice(0, images.length)
         expect(labels.map(block => block.text)).toEqual(details.pages.map(page => `第 ${page} 页（147×120 px）`))
       }
-      // Kit 的公开合同拒绝重复页；错误不得被回执伪装成成功渲染。
-      await expect(render.execute('duplicates', { input: source, pages: [10, 2, 5, 2], scale: 0.5 }, undefined, undefined, {} as never)).rejects.toThrow('distinct')
+      // 拒绝重复页请求，错误不得被回执伪装成成功渲染。
+      await expect(render.execute('duplicates', { input: source, pages: [10, 2, 5, 2], scale: 0.5 }, undefined, undefined, {} as never)).rejects.toThrow('重复页')
     } finally { await owner.dispose(); removeDir(hostRoot) }
   }, 60_000)
 
@@ -180,7 +191,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
       const rendered = await owner.render({ path: source }, { scale: 0.5 }, undefined, 'pagination')
       const fromPdf = await owner.render(generated, { scale: 0.5 }, undefined, 'pagination')
       expect(converted.details?.pageCount).toBe(6)
-      expect(rendered.details).toMatchObject({ totalPages: 6, pageLayout: 'pdf', rasterEngine: 'pdfium' })
+      expect(rendered.details).toMatchObject({ totalPages: 6, pageLayout: 'pdf', rasterEngine: 'pdfjs-canvas' })
       const hashes = (result: typeof rendered) => result.files.filter(file => file.mime === 'image/png').map(file => createHash('sha256').update(readFileSync(file.path)).digest('hex'))
       expect(hashes(rendered)).toHaveLength(6)
       expect(hashes(rendered)).toEqual(hashes(fromPdf))
@@ -204,7 +215,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
         const pixels = context.getImageData(0, 0, image.width, image.height).data
         for (let n = 0; n < pixels.length; n += 4) if (pixels[n] > 180 && pixels[n + 1] < 100 && pixels[n + 2] < 100) redPixels++
       }
-      expect(result.details).toMatchObject({ pageLayout: 'pdf', rasterEngine: 'pdfium' })
+      expect(result.details).toMatchObject({ pageLayout: 'pdf', rasterEngine: 'pdfjs-canvas' })
       expect(redPixels).toBeGreaterThan(200)
     } finally { await owner.dispose(); removeDir(hostRoot) }
   }, 60_000)
@@ -242,7 +253,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
       await call('report_view', { seq: 9, text: 'late old selection' })
       const view = await call('get_view', { viewId: instance.instanceId })
       expect((view.result!.structuredContent.views as unknown[])[0]).toMatchObject({ viewId: instance.instanceId, report: { seq: 10, text: 'new selection' } })
-      expect(plugin.skills.map(skill => skill.name).sort()).toEqual([extension, `${extension}-viewer`].sort())
+      expect(plugin.skills.map(skill => skill.name).sort()).toEqual([extension, `${extension}-viewer`, ...(extension === 'xlsx' ? ['office-routing'] : [])].sort())
       const closed = await engine.send('mcpApps.close', { instanceId: instance.instanceId, generation: instance.generation })
       expect(closed.error).toBeUndefined()
       const late = await engine.send('mcpApps.readResource', { instanceId: instance.instanceId, token: instance.token, generation: instance.generation, uri: result.pages[0].uri })
@@ -256,7 +267,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
     const viewerOffset = requests.length; actions = ['viewer-only']
     await engine.send('agent.submit', { sessionId: viewer.result!.id, text: 'review only', model: 'mock', skills: [{ name: 'xlsx-viewer', pluginId: 'bundled:spreadsheets', ref: 'bundled:spreadsheets:xlsx-viewer' }] })
     await engine.waitEvent('run.completed', params => params.sessionId === viewer.result!.id, 60_000)
-    expect(requests[viewerOffset]?.tools?.map(tool => tool.function.name)).not.toContain('office_recalculate')
+    expect(requests[viewerOffset]?.tools?.map(tool => tool.function.name)).toContain('office_recalculate')
     const session = await engine.send<{ id: string }>('session.create', { cwd: ws, permissionMode: 'auto' })
     expect(session.error).toBeUndefined(); const id = session.result!.id
     actions = [{ name: 'skill', args: { name: 'bundled:spreadsheets:xlsx' } }, { name: 'office_recalculate', args: { input: join(ws, 'sample.xlsx') } }, 'done']
@@ -264,7 +275,7 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
     await engine.send('agent.submit', { sessionId: id, text: 'load office skill then recalculate', model: 'mock' })
     await engine.waitEvent('run.completed', params => params.sessionId === id, 60_000)
     const names = (index: number) => requests[index]?.tools?.map(tool => tool.function.name) ?? []
-    expect(names(offset)).not.toContain('office_recalculate')
+    expect(names(offset)).toContain('office_recalculate')
     expect(names(offset + 1)).toContain('office_recalculate')
     const officeIds = new Set(engine.events.filter(event => event.method === 'tool.started' && event.params.sessionId === id && event.params.name === 'office_recalculate').map(event => event.params.callId))
     const completed = engine.events.filter(event => event.method === 'tool.completed' && event.params.sessionId === id && officeIds.has(event.params.callId))

@@ -5,8 +5,18 @@ import { Document, Paragraph, Packer, Table, TableRow, TableCell } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import ExcelJS from 'exceljs'
 import { unzipSync, zipSync } from 'fflate'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { parseDocumentModel } from '../../../src/host/runtime/office/document-model'
 import { normalizeDocumentText, selectDocumentBlocks } from '../../../src/shared/office-documents'
+it('PDF 结构解析也加载离线 CMap，未嵌入宋体的文字与坐标完整', async () => {
+  const model = await parseDocumentModel(readFileSync(resolve('tests/fixtures/附件兼容/中文离线映射.pdf')), 'pdf')
+  const blocks = selectDocumentBlocks(model, 'page:1')
+  const text = blocks.map(block => block.text).join('')
+  expect(text).toContain('中文排版测试')
+  expect(text).toContain('宋体离线映射')
+  expect(blocks.every(block => (block.box?.width ?? 0) > 0)).toBe(true)
+})
 it('DOCX 顶层段落和表格单元格稳定映射，并拒绝错拼锚点', async () => {
   const bytes = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph({ text: '标题', heading: 'Heading1' }), new Paragraph('Hello 文档'), new Table({ rows: [new TableRow({ children: [new TableCell({ children: [new Paragraph('Cell 42')] })] })] })] }] }))
   const model = await parseDocumentModel(bytes, 'docx')

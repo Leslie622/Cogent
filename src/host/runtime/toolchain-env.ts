@@ -21,6 +21,8 @@ export interface ToolchainLayout {
   pythonVersion?: string
   officeBin?: string
   fontsDir?: string
+  typstBin?: string
+  libreofficeRoot?: string
   overlayDir?: string
   lockId?: string
   nodePackages: string[]
@@ -95,6 +97,8 @@ export function resolveToolchainLayout(runtimeDir: string | undefined, storageRo
     ...(hasPython && { pythonOverlayBin: binDir, pythonVersion: manifest.pythonVersion }),
     ...(existsSync(officeCandidate) && { officeBin: officeCandidate }),
     ...(existsSync(fontsCandidate) && { fontsDir: fontsCandidate }),
+    ...(existsSync(join(root, 'engines/typst', `typst${ext}`)) && { typstBin: join(root, 'engines/typst', `typst${ext}`) }),
+    ...(existsSync(join(root, 'engines/libreoffice/program', `soffice${ext}`)) && { libreofficeRoot: join(root, 'engines/libreoffice') }),
     ...(overlayDir !== undefined && { overlayDir }),
     lockId: manifest.lockId,
     nodePackages: Object.keys(manifest.nodePackages),
@@ -132,6 +136,9 @@ export function applyToolchainEnvironment(
   const ext = process.platform === 'win32' ? '.exe' : ''
   if (layout.pythonOverlayBin !== undefined) env.COGENT_PYTHON = join(layout.binDir, `cogent-python${ext}`)
   if (layout.officeBin !== undefined) env.COGENT_OFFICE = layout.officeBin
+  if (layout.typstBin !== undefined) env.COGENT_TYPST = layout.typstBin
+  if (layout.libreofficeRoot !== undefined) env.COGENT_LIBREOFFICE_ROOT = layout.libreofficeRoot
+  if (layout.libreofficeRoot !== undefined && env.COGENT_OFFICE_COLD_CALC === undefined) env.COGENT_OFFICE_COLD_CALC = '1'
   if (layout.overlayDir !== undefined) env.COGENT_PYTHON_OVERLAY = layout.overlayDir
   if (layout.fontsDir !== undefined) {
     env.COGENT_OFFICE_FONTS_DIR = layout.fontsDir

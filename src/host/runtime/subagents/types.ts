@@ -213,6 +213,10 @@ export interface ChildRunSpec {
   /** 本次激活的改动回合及其预约身份：子调用的写前快照记入这里（上浮裁决时带给父会话） */
   changeTurn: ChildChangeTurn
   limits: ActivationLimits
+  /** 父模型仅声明路径，实际授权由 Host 装配端口复核并签发激活级单文件能力。 */
+  officeInputs?: readonly string[]
+  /** 含排队/装配的激活取消，不能等拿到子 pi 句柄才回收转授。 */
+  signal?: AbortSignal
 }
 
 /** 一次激活的运行句柄：服务经它投递、中止与等待 */
@@ -230,7 +234,7 @@ export interface ChildRun {
    * undelivered = 已被 steer 接收、却没来得及在本次运行里消费的消息：同样放回收件箱，
    * 下次激活首先送达——发信方得到过的「已接收」不许丢。
    */
-  done: Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[] }>
+  done: Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }>
 }
 
 // ———— 服务端口（由 SessionManager 实现）————

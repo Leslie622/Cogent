@@ -22,12 +22,26 @@
         "name": "pdf-lib",
         "layer": "office-core",
         "purpose": "PDF 轻量编辑与合并"
+      },
+      {
+        "name": "yoga-layout",
+        "layer": "office-core",
+        "purpose": "PPTX Flexbox布局"
+      },
+      {
+        "name": "fontkit",
+        "layer": "office-core",
+        "purpose": "字体字形覆盖校验"
+      },
+      {
+        "name": "@napi-rs/canvas",
+        "layer": "office-core",
+        "purpose": "真实文本测量与PDF渲染"
       }
     ]
   },
   "native": {
     "packages": {
-      "@deepseek-ai/libreoffice-kit": "0.2.4",
       "@napi-rs/canvas": "1.2.1"
     }
   },
@@ -118,6 +132,12 @@
         "layer": "data-plot",
         "purpose": "数值计算与图表坐标运算",
         "importName": "numpy"
+      },
+      {
+        "name": "docxtpl",
+        "layer": "office-core",
+        "purpose": "受限DOCX模板渲染",
+        "importName": "docxtpl"
       }
     ],
     "packages": {
@@ -219,7 +239,8 @@
         "requiredBy": [
           "pikepdf",
           "python-docx",
-          "python-pptx"
+          "python-pptx",
+          "docxtpl"
         ]
       },
       "matplotlib": {
@@ -293,7 +314,13 @@
         "importName": "pikepdf",
         "license": "MPL-2.0",
         "direct": true,
-        "requiredBy": []
+        "requiredBy": [],
+        "source": {
+          "archive": "pikepdf-10.18.3.tar.gz",
+          "url": "https://files.pythonhosted.org/packages/53/72/c24b3ec06ffee46759d35dbcb4e0db1bdf6107cd81d7f19affbaa0c1d0f6/pikepdf-10.18.3.tar.gz",
+          "sha256": "c62ffdbbbfe8739272fe1158e9f13c403acb53e468425a479fc925781c11f63a",
+          "bytes": 10086293
+        }
       },
       "pillow": {
         "name": "Pillow",
@@ -364,7 +391,9 @@
         "importName": "docx",
         "license": "MIT",
         "direct": true,
-        "requiredBy": []
+        "requiredBy": [
+          "docxtpl"
+        ]
       },
       "python-pptx": {
         "name": "python-pptx",
@@ -413,6 +442,61 @@
         "requiredBy": [
           "python-pptx"
         ]
+      },
+      "docxtpl": {
+        "name": "docxtpl",
+        "version": "0.20.2",
+        "importName": "docxtpl",
+        "license": "LGPL-2.1-only",
+        "direct": true,
+        "requiredBy": [],
+        "source": {
+          "archive": "docxtpl-0.20.2.tar.gz",
+          "url": "https://files.pythonhosted.org/packages/b2/b4/4435f3fcb1357ec441079c4af1dda3ea926fad6dcead4aed2d93b369944e/docxtpl-0.20.2.tar.gz",
+          "sha256": "eddf3350d70b4d123208e801d585bcb313d21044a377a14f75a66d0965841de1",
+          "bytes": 17890
+        },
+        "licenseAssets": [
+          {
+            "file": "licenses/office-engines/docxtpl-LGPL-2.1.txt",
+            "path": "engines/licenses/docxtpl-LGPL-2.1.txt",
+            "url": "https://raw.githubusercontent.com/elapouya/python-docx-template/cf5437bdf5d30f9362149ddea508d6d9f008b6cd/LICENSE.txt",
+            "sha256": "9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9",
+            "bytes": 26461
+          }
+        ]
+      },
+      "jinja2": {
+        "name": "Jinja2",
+        "version": "3.1.6",
+        "importName": "jinja2",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "docxtpl"
+        ],
+        "source": {
+          "archive": "jinja2-3.1.6.tar.gz",
+          "url": "https://files.pythonhosted.org/packages/df/bf/f7da0350254c0ed7c72f3e33cef02e048281fec7ecec5f032d4aac52226b/jinja2-3.1.6.tar.gz",
+          "sha256": "0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d",
+          "bytes": 245115
+        }
+      },
+      "markupsafe": {
+        "name": "MarkupSafe",
+        "version": "3.0.3",
+        "importName": "markupsafe",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "requiredBy": [
+          "jinja2"
+        ],
+        "source": {
+          "archive": "markupsafe-3.0.3.tar.gz",
+          "url": "https://files.pythonhosted.org/packages/7e/99/7690b6d4034fffd95959cbe0c02de8deb3098cc577c67bb6a24fe5d7caa7/markupsafe-3.0.3.tar.gz",
+          "sha256": "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698",
+          "bytes": 80313
+        }
       }
     },
     "targets": {
@@ -660,6 +744,30 @@
             "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
             "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
             "size": 192819
+          },
+          {
+            "name": "docxtpl",
+            "version": "0.20.2",
+            "filename": "docxtpl-0.20.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a4/ad/e07939d8e020e513d3860400413ba1e0e06102c469639b440d921337efef/docxtpl-0.20.2-py3-none-any.whl",
+            "sha256": "626d5c570a46a62b2ca73b4d08f1c240fa031a5bc45371e1466a4fe184923d10",
+            "size": 17881
+          },
+          {
+            "name": "jinja2",
+            "version": "3.1.6",
+            "filename": "jinja2-3.1.6-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+            "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+            "size": 134899
+          },
+          {
+            "name": "markupsafe",
+            "version": "3.0.3",
+            "filename": "markupsafe-3.0.3-cp312-cp312-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/aa/5b/bec5aa9bbbb2c946ca2733ef9c4ca91c91b6a24580193e891b5f7dbe8e1e/markupsafe-3.0.3-cp312-cp312-win_amd64.whl",
+            "sha256": "26a5784ded40c9e318cfc2bdb30fe164bdb8665ded9cd64d500a34fb42067b1c",
+            "size": 15105
           }
         ]
       },
@@ -907,6 +1015,30 @@
             "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
             "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
             "size": 192819
+          },
+          {
+            "name": "docxtpl",
+            "version": "0.20.2",
+            "filename": "docxtpl-0.20.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a4/ad/e07939d8e020e513d3860400413ba1e0e06102c469639b440d921337efef/docxtpl-0.20.2-py3-none-any.whl",
+            "sha256": "626d5c570a46a62b2ca73b4d08f1c240fa031a5bc45371e1466a4fe184923d10",
+            "size": 17881
+          },
+          {
+            "name": "jinja2",
+            "version": "3.1.6",
+            "filename": "jinja2-3.1.6-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+            "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+            "size": 134899
+          },
+          {
+            "name": "markupsafe",
+            "version": "3.0.3",
+            "filename": "markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/3c/2e/8d0c2ab90a8c1d9a24f0399058ab8519a3279d1bd4289511d74e909f060e/markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+            "sha256": "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d",
+            "size": 22947
           }
         ]
       },
@@ -1154,6 +1286,30 @@
             "url": "https://files.pythonhosted.org/packages/a8/30/c896baec721610b0c594ff3660387c21227c8fa0ed05610cae036c90447e/xlsxwriter-3.3.5-py3-none-any.whl",
             "sha256": "655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e",
             "size": 192819
+          },
+          {
+            "name": "docxtpl",
+            "version": "0.20.2",
+            "filename": "docxtpl-0.20.2-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/a4/ad/e07939d8e020e513d3860400413ba1e0e06102c469639b440d921337efef/docxtpl-0.20.2-py3-none-any.whl",
+            "sha256": "626d5c570a46a62b2ca73b4d08f1c240fa031a5bc45371e1466a4fe184923d10",
+            "size": 17881
+          },
+          {
+            "name": "jinja2",
+            "version": "3.1.6",
+            "filename": "jinja2-3.1.6-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+            "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+            "size": 134899
+          },
+          {
+            "name": "markupsafe",
+            "version": "3.0.3",
+            "filename": "markupsafe-3.0.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "url": "https://files.pythonhosted.org/packages/1e/2c/799f4742efc39633a1b54a92eec4082e4f815314869865d876824c257c1e/markupsafe-3.0.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+            "sha256": "3a7e8ae81ae39e62a41ec302f972ba6ae23a5c5396c8e60113e9066ef893da0d",
+            "size": 24332
           }
         ]
       }
@@ -1270,6 +1426,201 @@
           "to": "Liberation-LICENSE.txt"
         }
       ]
+    },
+    {
+      "kind": "file",
+      "file": "Carlito-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/carlito/Carlito-Regular.ttf",
+      "sha256": "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595",
+      "bytes": 628032,
+      "license": "OFL-1.1",
+      "licenseFile": "carlito-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Carlito-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/carlito/Carlito-Bold.ttf",
+      "sha256": "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db",
+      "bytes": 682468,
+      "license": "OFL-1.1",
+      "licenseFile": "carlito-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Carlito-Italic.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/carlito/Carlito-Italic.ttf",
+      "sha256": "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c",
+      "bytes": 615236,
+      "license": "OFL-1.1",
+      "licenseFile": "carlito-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Carlito-BoldItalic.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/carlito/Carlito-BoldItalic.ttf",
+      "sha256": "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517",
+      "bytes": 808508,
+      "license": "OFL-1.1",
+      "licenseFile": "carlito-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "carlito-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/carlito/OFL.txt",
+      "sha256": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00",
+      "bytes": 4424,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "Caladea-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caladea/Caladea-Regular.ttf",
+      "sha256": "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd",
+      "bytes": 81600,
+      "license": "OFL-1.1",
+      "licenseFile": "caladea-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Caladea-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caladea/Caladea-Bold.ttf",
+      "sha256": "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742",
+      "bytes": 84492,
+      "license": "OFL-1.1",
+      "licenseFile": "caladea-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Caladea-Italic.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caladea/Caladea-Italic.ttf",
+      "sha256": "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb",
+      "bytes": 83780,
+      "license": "OFL-1.1",
+      "licenseFile": "caladea-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "Caladea-BoldItalic.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caladea/Caladea-BoldItalic.ttf",
+      "sha256": "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0",
+      "bytes": 83356,
+      "license": "OFL-1.1",
+      "licenseFile": "caladea-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "caladea-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caladea/OFL.txt",
+      "sha256": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213",
+      "bytes": 4393,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSansMath-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansmath/NotoSansMath-Regular.ttf",
+      "sha256": "3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d",
+      "bytes": 1015396,
+      "license": "OFL-1.1",
+      "licenseFile": "notosansmath-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "notosansmath-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansmath/OFL.txt",
+      "sha256": "403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21",
+      "bytes": 4380,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSansSymbols2-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf",
+      "sha256": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21",
+      "bytes": 1233128,
+      "license": "OFL-1.1",
+      "licenseFile": "notosanssymbols2-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "notosanssymbols2-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssymbols2/OFL.txt",
+      "sha256": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+      "bytes": 4383,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSansSC-Medium.ttf",
+      "family": "Noto Sans SC",
+      "url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG-3FnYw.ttf",
+      "sha256": "09f17deea660cdd9cc2ba1e8b90adad18eabeca73b62b3c5f76b7ec3b61b33e0",
+      "bytes": 10533840,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "NotoSerifSC-SemiBold.ttf",
+      "family": "Noto Serif SC",
+      "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7RcrCWv.ttf",
+      "sha256": "a296d053443fb478924d9d7ef3b57054ac791acab0b1f48f56e1028478911562",
+      "bytes": 14784836,
+      "license": "OFL-1.1",
+      "licenseFile": "NotoSC-OFL.txt"
+    },
+    {
+      "kind": "file",
+      "file": "LXGWWenKai-Regular.ttf",
+      "family": "LXGW WenKai",
+      "url": "https://github.com/lxgw/LxgwWenKai/releases/download/v1.522/LXGWWenKai-Regular.ttf",
+      "sha256": "39ad71264b588165b469e35e6afb162a378dacd1f95348160240ba9038ac3009",
+      "bytes": 25575676,
+      "license": "OFL-1.1",
+      "licenseFile": "LXGW-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "LXGW-OFL.txt",
+      "family": null,
+      "url": "https://raw.githubusercontent.com/lxgw/LxgwWenKai/master/OFL.txt",
+      "sha256": "1a25e35da1031c6c3436fde545bb9cb5aca954e9873afe510c834b8b79bd21a0",
+      "bytes": 5171,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "STIXTwoMath-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/stixtwomath/STIXTwoMath-Regular.ttf",
+      "sha256": "562551b15b836e6e01d1b7350909baf3c8c8d83260c1190fbf4544333e6936de",
+      "bytes": 1517976,
+      "license": "OFL-1.1",
+      "licenseFile": "stixtwomath-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "stixtwomath-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/stixtwomath/OFL.txt",
+      "sha256": "0c8825913b60d858aacdb33c4ca6660a7d64b0d6464702efbb19313f5765861a",
+      "bytes": 4519,
+      "license": "OFL-1.1"
+    },
+    {
+      "kind": "file",
+      "file": "JetBrainsMono-Variable.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+      "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+      "bytes": 187208,
+      "license": "OFL-1.1",
+      "licenseFile": "jetbrainsmono-OFL.txt"
+    },
+    {
+      "kind": "license",
+      "file": "jetbrainsmono-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/OFL.txt",
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "bytes": 4399,
+      "license": "OFL-1.1"
     }
   ],
   "shell": {
@@ -4577,5 +4928,1244 @@
       }
     },
     "caTrustDate": "2026-12-03T00:00:00.000Z"
+  },
+  "officeEngines": {
+    "typst": {
+      "version": "0.15.1",
+      "targets": {
+        "win-x64": {
+          "archive": "typst-x86_64-pc-windows-msvc.zip",
+          "url": "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-pc-windows-msvc.zip",
+          "sha256": "19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736",
+          "format": "zip",
+          "executable": "typst-x86_64-pc-windows-msvc/typst.exe",
+          "bytes": 22463684
+        },
+        "linux-x64": {
+          "archive": "typst-x86_64-unknown-linux-musl.tar.xz",
+          "url": "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c",
+          "format": "tar.xz",
+          "executable": "typst-x86_64-unknown-linux-musl/typst",
+          "bytes": 17462992
+        },
+        "linux-arm64": {
+          "archive": "typst-aarch64-unknown-linux-musl.tar.xz",
+          "url": "https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee",
+          "format": "tar.xz",
+          "executable": "typst-aarch64-unknown-linux-musl/typst",
+          "bytes": 16216812
+        }
+      },
+      "licenses": [
+        "Apache-2.0",
+        "MIT",
+        "BSD-3-Clause",
+        "Apache-2.0 WITH LLVM-exception",
+        "LPPL-1.3c"
+      ],
+      "licenseFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "bytes": 9723
+        },
+        {
+          "path": "NOTICE",
+          "sha256": "1778244777547c281b6f5fa9fc0c18ab21f8d4491c803f64e09046800f5fcb26",
+          "bytes": 21066
+        }
+      ],
+      "sourceRevision": "9dfd3a08500b7896045f907433cf7b4b02434fad",
+      "sources": [
+        {
+          "role": "upstream",
+          "archive": "typst-0.15.1-9dfd3a08500b.tar.gz",
+          "url": "https://codeload.github.com/typst/typst/tar.gz/9dfd3a08500b7896045f907433cf7b4b02434fad",
+          "sha256": "c096417daadf1286ed135e05f889ccf8bba909a249a7eee2d26a91a7114374d6",
+          "bytes": 4876240
+        }
+      ]
+    },
+    "libreoffice": {
+      "version": "26.8.3",
+      "targets": {
+        "win-x64": {
+          "archive": "LibreOffice_26.8.3_Win_x86-64.msi",
+          "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi",
+          "sha256": "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94",
+          "bytes": 376311808,
+          "mirrors": [
+            "https://download.documentfoundation.org",
+            "https://ftp.osuosl.org/pub/tdf/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi",
+            "https://mirrors.iu13.net/tdf/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi",
+            "https://mirror.fcix.net/tdf/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi"
+          ],
+          "licenseFiles": [
+            {
+              "path": "license.txt",
+              "sha256": "e3752e56328b579e0e3be3039cf1106a4af31ee58db863ffd7624fa9421f6d7f",
+              "bytes": 512187
+            },
+            {
+              "path": "LICENSE.html",
+              "sha256": "b6bab46903cb571ed658514c28eb420aa4b398443d8f64a65a229157f51a0e6b",
+              "bytes": 583943
+            },
+            {
+              "path": "NOTICE",
+              "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b",
+              "bytes": 1859
+            }
+          ]
+        },
+        "linux-x64": {
+          "archive": "LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+          "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+          "sha256": "e7cd3538e85818ff9dd9bb65386769fde927011242aace5a144989f4000dcabf",
+          "bytes": 221377373,
+          "mirrors": [
+            "https://download.documentfoundation.org",
+            "https://mirror.usi.edu/pub/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+            "https://ftp.osuosl.org/pub/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
+            "https://mirror1.cs-georgetown.net/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz"
+          ],
+          "licenseFiles": [
+            {
+              "path": "LICENSE",
+              "sha256": "803f2ee3e854a761b35ae587f43176588deade035f94eedbb5e6830d6c7959f0",
+              "bytes": 488304
+            },
+            {
+              "path": "LICENSE.html",
+              "sha256": "e3d19e7439586cdba88bfeec8cd1a70314026250a7abb14a434fc232d8ecab80",
+              "bytes": 560614
+            },
+            {
+              "path": "NOTICE",
+              "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b",
+              "bytes": 1859
+            }
+          ]
+        },
+        "linux-arm64": {
+          "archive": "LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
+          "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
+          "sha256": "378a0766e4a815a5a96fb7473f346d072e23e3cc28606bdc8cd6f834cfaa14db",
+          "bytes": 209602603,
+          "mirrors": [
+            "https://download.documentfoundation.org",
+            "https://mirror1.cs-georgetown.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
+            "https://mirrors.iu13.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
+            "https://mirror.fcix.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz"
+          ],
+          "licenseFiles": [
+            {
+              "path": "LICENSE",
+              "sha256": "32dd4b73aead978f7b7dd83ac96d0ebcf678a5d94c319ace642d68bf92c41773",
+              "bytes": 490764
+            },
+            {
+              "path": "LICENSE.html",
+              "sha256": "a0d4ab35b09d2fbc2d951c18034cb8d62af7fe1c88ff2ff315c98e952cd2e9cf",
+              "bytes": 563362
+            },
+            {
+              "path": "NOTICE",
+              "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b",
+              "bytes": 1859
+            }
+          ]
+        }
+      },
+      "licenses": [
+        "MPL-2.0",
+        "LGPL-3.0-or-later",
+        "LGPL-2.1-or-later",
+        "GPL-2.0-or-later WITH exceptions",
+        "Apache-2.0",
+        "BSD",
+        "MIT",
+        "OFL-1.1",
+        "LPPL-1.3c"
+      ],
+      "sourceVersion": "26.8.3.1",
+      "buildId": "861effc5289d539f15c4c18d1ba8579ffd78728b",
+      "sources": [
+        {
+          "role": "upstream",
+          "archive": "libreoffice-26.8.3.1.tar.xz",
+          "sha256": "83006a81376988d04a73eaa4dcf44f6f12774a81fd763726406a831905a9de28",
+          "bytes": 303031904,
+          "url": "https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-26.8.3.1.tar.xz"
+        },
+        {
+          "role": "upstream",
+          "archive": "libreoffice-dictionaries-26.8.3.1.tar.xz",
+          "sha256": "62652a9ff21dc04f76042c72034d6920db9b054d56b4fa72151d031daaa92164",
+          "bytes": 62442836,
+          "url": "https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-dictionaries-26.8.3.1.tar.xz"
+        },
+        {
+          "role": "upstream",
+          "archive": "libreoffice-help-26.8.3.1.tar.xz",
+          "sha256": "efb82de9a87daa6bfdc4b3a9bb1c255476f21c6fe5cb8fb7bd6217e6082c72b8",
+          "bytes": 53513212,
+          "url": "https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-help-26.8.3.1.tar.xz"
+        },
+        {
+          "role": "upstream",
+          "archive": "libreoffice-translations-26.8.3.1.tar.xz",
+          "sha256": "22c191a11907d1c449f27aa2ca976e02abdd98eaf59f823ecf8b35609bf838f0",
+          "bytes": 236367940,
+          "url": "https://download.documentfoundation.org/libreoffice/src/26.8.3/libreoffice-translations-26.8.3.1.tar.xz"
+        },
+        {
+          "archive": "17410483b5b5f267aa18b7e00b65e6e0-hsqldb_1_8_0.zip",
+          "sha256": "d30b13f4ba2e3b6a2d4f020c0dee0a9fb9fc6fbcc2d561f36b78da4bf3802370",
+          "url": "https://dev-www.libreoffice.org/src/17410483b5b5f267aa18b7e00b65e6e0-hsqldb_1_8_0.zip",
+          "bytes": 3519470,
+          "role": "upstream"
+        },
+        {
+          "archive": "1f5def51ca0026cd192958ef07228b52-rasqal-0.9.33.tar.gz",
+          "sha256": "6924c9ac6570bd241a9669f83b467c728a322470bf34f4b2da4f69492ccfd97c",
+          "url": "https://dev-www.libreoffice.org/src/1f5def51ca0026cd192958ef07228b52-rasqal-0.9.33.tar.gz",
+          "bytes": 1595647,
+          "role": "upstream"
+        },
+        {
+          "archive": "26b3e95ddf3d9c077c480ea45874b3b8-lp_solve_5.5.tar.gz",
+          "sha256": "171816288f14215c69e730f7a4f1c325739873e21f946ff83884b350574e6695",
+          "url": "https://dev-www.libreoffice.org/src/26b3e95ddf3d9c077c480ea45874b3b8-lp_solve_5.5.tar.gz",
+          "bytes": 769268,
+          "role": "upstream"
+        },
+        {
+          "archive": "33e1e61fab06a547851ed308b4ffef42-dejavu-fonts-ttf-2.37.zip",
+          "sha256": "7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a",
+          "url": "https://dev-www.libreoffice.org/src/33e1e61fab06a547851ed308b4ffef42-dejavu-fonts-ttf-2.37.zip",
+          "bytes": 5522795,
+          "role": "upstream"
+        },
+        {
+          "archive": "3404ab6b1792ae5f16bbd603bd1e1d03-libformula-1.1.7.zip",
+          "sha256": "5826d1551bf599b85742545f6e01a0079b93c1b2c8434bf409eddb3a29e4726b",
+          "url": "https://dev-www.libreoffice.org/src/3404ab6b1792ae5f16bbd603bd1e1d03-libformula-1.1.7.zip",
+          "bytes": 1180582,
+          "role": "upstream"
+        },
+        {
+          "archive": "368f114c078f94214a308a74c7e991bc-crosextrafonts-20130214.tar.gz",
+          "sha256": "c48d1c2fd613c9c06c959c34da7b8388059e2408d2bb19845dc3ed35f76e4d09",
+          "url": "https://dev-www.libreoffice.org/src/368f114c078f94214a308a74c7e991bc-crosextrafonts-20130214.tar.gz",
+          "bytes": 112756,
+          "role": "upstream"
+        },
+        {
+          "archive": "39bb3fcea1514f1369fcfc87542390fd-sacjava-1.3.zip",
+          "sha256": "085f2112c51fa8c1783fac12fbd452650596415121348393bb51f0f7e85a9045",
+          "url": "https://dev-www.libreoffice.org/src/39bb3fcea1514f1369fcfc87542390fd-sacjava-1.3.zip",
+          "bytes": 153157,
+          "role": "upstream"
+        },
+        {
+          "archive": "3ade8cfe7e59ca8e65052644fed9fca4-epm-3.7.tar.gz",
+          "sha256": "b3fc4c5445de6c9a801504a3ea3efb2d4ea9d5a622c9427e716736e7713ddb91",
+          "url": "https://dev-www.libreoffice.org/src/3ade8cfe7e59ca8e65052644fed9fca4-epm-3.7.tar.gz",
+          "bytes": 463264,
+          "role": "upstream"
+        },
+        {
+          "archive": "3bdf40c0d199af31923e900d082ca2dd-libfonts-1.1.6.zip",
+          "sha256": "e0531091787c0f16c83965fdcbc49162c059d7f0c64669e7f119699321549743",
+          "url": "https://dev-www.libreoffice.org/src/3bdf40c0d199af31923e900d082ca2dd-libfonts-1.1.6.zip",
+          "bytes": 5750610,
+          "role": "upstream"
+        },
+        {
+          "archive": "442b985e604f8143a5a0e7bacd6b2e40-hyphen-2.8.9.tar.gz",
+          "sha256": "783743daf477de8c4d16e3c74b4d2827377017718d8e17e2d9440210246f6abe",
+          "url": "https://dev-www.libreoffice.org/src/442b985e604f8143a5a0e7bacd6b2e40-hyphen-2.8.9.tar.gz",
+          "bytes": 692993,
+          "role": "upstream"
+        },
+        {
+          "archive": "48d647fbd8ef8889e5a7f422c1bfda94-clucene-core-2.3.3.4.tar.gz",
+          "sha256": "ddfdc433dd8ad31b5c5819cc4404a8d2127472a3b720d3e744e8c51d79732eab",
+          "url": "https://dev-www.libreoffice.org/src/48d647fbd8ef8889e5a7f422c1bfda94-clucene-core-2.3.3.4.tar.gz",
+          "bytes": 2241498,
+          "role": "upstream"
+        },
+        {
+          "archive": "8ce2fcd72becf06c41f7201d15373ed9-librepository-1.1.6.zip",
+          "sha256": "abe2c57ac12ba45d83563b02e240fa95d973376de2f720aab8fe11f2e621c095",
+          "url": "https://dev-www.libreoffice.org/src/8ce2fcd72becf06c41f7201d15373ed9-librepository-1.1.6.zip",
+          "bytes": 762419,
+          "role": "upstream"
+        },
+        {
+          "archive": "97b2d4dba862397f446b217e2b623e71-libloader-1.1.6.zip",
+          "sha256": "3d853b19b1d94a6efa69e7af90f7f2b09ecf302913bee3da796c15ecfebcfac8",
+          "url": "https://dev-www.libreoffice.org/src/97b2d4dba862397f446b217e2b623e71-libloader-1.1.6.zip",
+          "bytes": 2938721,
+          "role": "upstream"
+        },
+        {
+          "archive": "a7983f859eafb2677d7ff386a023bc40-xsltml_2.1.2.zip",
+          "sha256": "75823776fb51a9c526af904f1503a7afaaab900fba83eda64f8a41073724c870",
+          "url": "https://dev-www.libreoffice.org/src/a7983f859eafb2677d7ff386a023bc40-xsltml_2.1.2.zip",
+          "bytes": 23150,
+          "role": "upstream"
+        },
+        {
+          "archive": "ace6ab49184e329db254e454a010f56d-libxml-1.1.7.zip",
+          "sha256": "7d2797fe9f79a77009721e3f14fa4a1dec17a6d706bdc93f85f1f01d124fab66",
+          "url": "https://dev-www.libreoffice.org/src/ace6ab49184e329db254e454a010f56d-libxml-1.1.7.zip",
+          "bytes": 2929311,
+          "role": "upstream"
+        },
+        {
+          "archive": "afdko-4.0.3.tar.gz",
+          "sha256": "5feed7c2468e25b25fce0479c04af07f4ed2680bc9251bb4c4aef9ec2fba5720",
+          "url": "https://dev-www.libreoffice.org/src/afdko-4.0.3.tar.gz",
+          "bytes": 17922308,
+          "role": "upstream"
+        },
+        {
+          "archive": "Agdasima-2.002.zip",
+          "sha256": "b4c17499f8bc183320ffdcf1f8491c778dd68a237adc056dc08e1fcb2da488f3",
+          "url": "https://dev-www.libreoffice.org/src/Agdasima-2.002.zip",
+          "bytes": 51020,
+          "role": "upstream"
+        },
+        {
+          "archive": "alef-1.001.tar.gz",
+          "sha256": "b98b67602a2c8880a1770f0b9e37c190f29a7e2ade5616784f0b89fbdb75bf52",
+          "url": "https://dev-www.libreoffice.org/src/alef-1.001.tar.gz",
+          "bytes": 93498,
+          "role": "upstream"
+        },
+        {
+          "archive": "Amiri-1.001.zip",
+          "sha256": "cae999a9fc5638cb69cf0812e8bca1437ef1ebbf094f8b3c5b3f0a3ea2ef8c3a",
+          "url": "https://dev-www.libreoffice.org/src/Amiri-1.001.zip",
+          "bytes": 1027892,
+          "role": "upstream"
+        },
+        {
+          "archive": "antlr4-cpp-runtime-4.13.2-source.zip",
+          "sha256": "0ed13668906e86dbc0dcddf30fdee68c10203dea4e83852b4edb810821bee3c4",
+          "url": "https://dev-www.libreoffice.org/src/antlr4-cpp-runtime-4.13.2-source.zip",
+          "bytes": 3182150,
+          "role": "upstream"
+        },
+        {
+          "archive": "ba2930200c9f019c2d93a8c88c651a0f-flow-engine-0.9.4.zip",
+          "sha256": "233f66e8d25c5dd971716d4200203a612a407649686ef3b52075d04b4c9df0dd",
+          "url": "https://dev-www.libreoffice.org/src/ba2930200c9f019c2d93a8c88c651a0f-flow-engine-0.9.4.zip",
+          "bytes": 743031,
+          "role": "upstream"
+        },
+        {
+          "archive": "Bacasime_Antique-2.000.zip",
+          "sha256": "81127cebc97d4ee0b950c2bc2d6be0ed29abfe0d5988435eb9a39e382557250a",
+          "url": "https://dev-www.libreoffice.org/src/Bacasime_Antique-2.000.zip",
+          "bytes": 35088,
+          "role": "upstream"
+        },
+        {
+          "archive": "Belanosima-2.000.zip",
+          "sha256": "9c30e9e7cdb0797b651113a77f6b789659b8d8598a466b2ba92754e9dec30449",
+          "url": "https://dev-www.libreoffice.org/src/Belanosima-2.000.zip",
+          "bytes": 121362,
+          "role": "upstream"
+        },
+        {
+          "archive": "boost_1_91_0.tar.xz",
+          "sha256": "2f975c10da79511c2f218189fc8a12eef1a92e3bd18206e9841d406296d065eb",
+          "url": "https://dev-www.libreoffice.org/src/boost_1_91_0.tar.xz",
+          "bytes": 21664068,
+          "role": "upstream"
+        },
+        {
+          "archive": "box2d-3.1.1.tar.gz",
+          "sha256": "fb6ef914b50f4312d7d921a600eabc12318bb3c55a0b8c0b90608fa4488ef2e4",
+          "url": "https://dev-www.libreoffice.org/src/box2d-3.1.1.tar.gz",
+          "bytes": 780115,
+          "role": "upstream"
+        },
+        {
+          "archive": "breakpad-b324760c7f53667af128a6b77b790323da04fcb9.tar.xz",
+          "sha256": "c44a2e898895cfc13b42d2371ba4b88b0777d7782214d6cdc91c33720f3b0d91",
+          "url": "https://dev-www.libreoffice.org/src/breakpad-b324760c7f53667af128a6b77b790323da04fcb9.tar.xz",
+          "bytes": 5000956,
+          "role": "upstream"
+        },
+        {
+          "archive": "bsh-2.1.1-src.zip",
+          "sha256": "2248387ceaa319840434a3547a8b2fec12f95a8418ee039ce5ff5726053a139c",
+          "url": "https://dev-www.libreoffice.org/src/bsh-2.1.1-src.zip",
+          "bytes": 2208737,
+          "role": "upstream"
+        },
+        {
+          "archive": "bzip2-1.0.8.tar.gz",
+          "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+          "url": "https://dev-www.libreoffice.org/src/bzip2-1.0.8.tar.gz",
+          "bytes": 810029,
+          "role": "upstream"
+        },
+        {
+          "archive": "c74b7223abe75949b4af367942d96c7a-crosextrafonts-carlito-20130920.tar.gz",
+          "sha256": "4bd12b6cbc321c1cf16da76e2c585c925ce956a08067ae6f6c64eff6ccfdaf5a",
+          "url": "https://dev-www.libreoffice.org/src/c74b7223abe75949b4af367942d96c7a-crosextrafonts-carlito-20130920.tar.gz",
+          "bytes": 1169488,
+          "role": "upstream"
+        },
+        {
+          "archive": "cairo-1.18.4.tar.xz",
+          "sha256": "445ed8208a6e4823de1226a74ca319d3600e83f6369f99b14265006599c32ccb",
+          "url": "https://dev-www.libreoffice.org/src/cairo-1.18.4.tar.xz",
+          "bytes": 32578804,
+          "role": "upstream"
+        },
+        {
+          "archive": "Caprasimo-1.001.zip",
+          "sha256": "f066d27cfc99b6601083be102d08b4039da8d2834e2795aabd890f16c6fd1b9b",
+          "url": "https://dev-www.libreoffice.org/src/Caprasimo-1.001.zip",
+          "bytes": 46398,
+          "role": "upstream"
+        },
+        {
+          "archive": "CoinMP-1.8.4.tgz",
+          "sha256": "3459fb0ccbdd39342744684338984ac4cc153fb0434f4cae8cf74bd67490a38d",
+          "url": "https://dev-www.libreoffice.org/src/CoinMP-1.8.4.tgz",
+          "bytes": 10778373,
+          "role": "upstream"
+        },
+        {
+          "archive": "cppunit-1.15.1.tar.gz",
+          "sha256": "89c5c6665337f56fd2db36bc3805a5619709d51fb136e51937072f63fcc717a7",
+          "url": "https://dev-www.libreoffice.org/src/cppunit-1.15.1.tar.gz",
+          "bytes": 814363,
+          "role": "upstream"
+        },
+        {
+          "archive": "culmus-0.140.tar.gz",
+          "sha256": "6daed104481007752a76905000e71c0093c591c8ef3017d1b18222c277fc52e3",
+          "url": "https://dev-www.libreoffice.org/src/culmus-0.140.tar.gz",
+          "bytes": 1958577,
+          "role": "upstream"
+        },
+        {
+          "archive": "curl-8.23.0.tar.xz",
+          "sha256": "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5",
+          "url": "https://dev-www.libreoffice.org/src/curl-8.23.0.tar.xz",
+          "bytes": 2990916,
+          "role": "upstream"
+        },
+        {
+          "archive": "d8bd5eed178db6e2b18eeed243f85aa8-flute-1.1.6.zip",
+          "sha256": "1b5b24f7bc543c0362b667692f78db8bab4ed6dafc6172f104d0bd3757d8a133",
+          "url": "https://dev-www.libreoffice.org/src/d8bd5eed178db6e2b18eeed243f85aa8-flute-1.1.6.zip",
+          "bytes": 207563,
+          "role": "upstream"
+        },
+        {
+          "archive": "db60e4fde8dd6d6807523deb71ee34dc-liblayout-0.2.10.zip",
+          "sha256": "e1fb87f3f7b980d33414473279615c4644027e013012d156efa538bc2b031772",
+          "url": "https://dev-www.libreoffice.org/src/db60e4fde8dd6d6807523deb71ee34dc-liblayout-0.2.10.zip",
+          "bytes": 1396007,
+          "role": "upstream"
+        },
+        {
+          "archive": "dragonbox-1.1.3.tar.gz",
+          "sha256": "09d63b05e9c594ec423778ab59b7a5aa1d76fdd71d25c7048b0258c4ec9c3384",
+          "url": "https://dev-www.libreoffice.org/src/dragonbox-1.1.3.tar.gz",
+          "bytes": 4337233,
+          "role": "upstream"
+        },
+        {
+          "archive": "e5be03eda13ef68aabab6e42aa67715e-redland-1.0.17.tar.gz",
+          "sha256": "de1847f7b59021c16bdc72abb4d8e2d9187cd6124d69156f3326dd34ee043681",
+          "url": "https://dev-www.libreoffice.org/src/e5be03eda13ef68aabab6e42aa67715e-redland-1.0.17.tar.gz",
+          "bytes": 1621566,
+          "role": "upstream"
+        },
+        {
+          "archive": "e7a384790b13c29113e22e596ade9687-LinLibertineG-20120116.zip",
+          "sha256": "54adcb2bc8cac0927a647fbd9362f45eff48130ce6e2379dc3867643019e08c5",
+          "url": "https://dev-www.libreoffice.org/src/e7a384790b13c29113e22e596ade9687-LinLibertineG-20120116.zip",
+          "bytes": 6651982,
+          "role": "upstream"
+        },
+        {
+          "archive": "eeb2c7ddf0d302fba4bfc6e97eac9624-libbase-1.1.6.zip",
+          "sha256": "75c80359c9ce343c20aab8a36a45cb3b9ee7c61cf92c13ae45399d854423a9ba",
+          "url": "https://dev-www.libreoffice.org/src/eeb2c7ddf0d302fba4bfc6e97eac9624-libbase-1.1.6.zip",
+          "bytes": 427800,
+          "role": "upstream"
+        },
+        {
+          "archive": "expat-2.10.0.tar.xz",
+          "sha256": "c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f",
+          "url": "https://dev-www.libreoffice.org/src/expat-2.10.0.tar.xz",
+          "bytes": 543404,
+          "role": "upstream"
+        },
+        {
+          "archive": "f94d9870737518e3b597f9265f4e9803-libserializer-1.1.6.zip",
+          "sha256": "05640a1f6805b2b2d7e2cb9c50db9a5cb084e3c52ab1a71ce015239b4a1d4343",
+          "url": "https://dev-www.libreoffice.org/src/f94d9870737518e3b597f9265f4e9803-libserializer-1.1.6.zip",
+          "bytes": 211919,
+          "role": "upstream"
+        },
+        {
+          "archive": "fast_float-8.2.10.tar.gz",
+          "sha256": "76f958dd97b1cf4d8862d1f0986a47d4bdfa8845252bae15ef0f40de3b95961f",
+          "url": "https://dev-www.libreoffice.org/src/fast_float-8.2.10.tar.gz",
+          "bytes": 140070,
+          "role": "upstream"
+        },
+        {
+          "archive": "Firebird-3.0.14.33856-0.tar.bz2",
+          "sha256": "dce3f26c0f015b3c40f36085f8cc21de58dd568e0f347fdd0fcc7942deda8cff",
+          "url": "https://dev-www.libreoffice.org/src/Firebird-3.0.14.33856-0.tar.bz2",
+          "bytes": 13343169,
+          "role": "upstream"
+        },
+        {
+          "archive": "fontconfig-2.18.3.tar.xz",
+          "sha256": "4f7b554a38cdf78c033f666c8871f3749e14a094f65a07f630c91ed0b43d35e3",
+          "url": "https://dev-www.libreoffice.org/src/fontconfig-2.18.3.tar.xz",
+          "bytes": 1172016,
+          "role": "upstream"
+        },
+        {
+          "archive": "freetype-2.15.0.tar.xz",
+          "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+          "url": "https://dev-www.libreoffice.org/src/freetype-2.15.0.tar.xz",
+          "bytes": 2716928,
+          "role": "upstream"
+        },
+        {
+          "archive": "frozen-1.2.0.tar.gz",
+          "sha256": "ed8339c017d7c5fe019ac2c642477f435278f0dc643c1d69d3f3b1e95915e823",
+          "url": "https://dev-www.libreoffice.org/src/frozen-1.2.0.tar.gz",
+          "bytes": 187169,
+          "role": "upstream"
+        },
+        {
+          "archive": "glm-1.0.3.zip",
+          "sha256": "3aa4347b8f13cba882df1c7b61a6ca910c75a875c56ec3d75d7dc9ae8eac34df",
+          "url": "https://dev-www.libreoffice.org/src/glm-1.0.3.zip",
+          "bytes": 6243522,
+          "role": "upstream"
+        },
+        {
+          "archive": "gpgme-1.24.3.tar.bz2",
+          "sha256": "bfc17f5bd1b178c8649fdd918956d277080f33df006a2dc40acdecdce68c50dd",
+          "url": "https://dev-www.libreoffice.org/src/gpgme-1.24.3.tar.bz2",
+          "bytes": 1892862,
+          "role": "upstream"
+        },
+        {
+          "archive": "graphite2-minimal-1.3.15.tgz",
+          "sha256": "10cfc69a6f859ce875b9708d170b8222eba76cdb89b6dbb4ee1e375bc7242409",
+          "url": "https://dev-www.libreoffice.org/src/graphite2-minimal-1.3.15.tgz",
+          "bytes": 147635,
+          "role": "upstream"
+        },
+        {
+          "archive": "harfbuzz-14.2.1.tar.xz",
+          "sha256": "a54a5d8e9380a41fbb762ce367bcbf7704792dfca0d93f1bbca86c5a57902e0e",
+          "url": "https://dev-www.libreoffice.org/src/harfbuzz-14.2.1.tar.xz",
+          "bytes": 19559952,
+          "role": "upstream"
+        },
+        {
+          "archive": "hunspell-1.7.6.tar.gz",
+          "sha256": "9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467",
+          "url": "https://dev-www.libreoffice.org/src/hunspell-1.7.6.tar.gz",
+          "bytes": 1167432,
+          "role": "upstream"
+        },
+        {
+          "archive": "IAccessible2-1.3+git20231013.3d8c7f0.tar.gz",
+          "sha256": "0e279003f5199f80031c6dcd08f79d6f65a0505139160e7df0d09b226bff4023",
+          "url": "https://dev-www.libreoffice.org/src/IAccessible2-1.3+git20231013.3d8c7f0.tar.gz",
+          "bytes": 58317,
+          "role": "upstream"
+        },
+        {
+          "archive": "icu4c-78.3-data.zip",
+          "sha256": "9d8b3899096aeb83e4e21ef8a40fec9e03b28db18c48452efac882ce25a91e27",
+          "url": "https://dev-www.libreoffice.org/src/icu4c-78.3-data.zip",
+          "bytes": 20187983,
+          "role": "upstream"
+        },
+        {
+          "archive": "icu4c-78.3-sources.tgz",
+          "sha256": "3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0",
+          "url": "https://dev-www.libreoffice.org/src/icu4c-78.3-sources.tgz",
+          "bytes": 27977255,
+          "role": "upstream"
+        },
+        {
+          "archive": "Java-WebSocket-1.6.0.tar.gz",
+          "sha256": "f3ce29efde338707241d47ab4784b19a1e3658bfa0564b5bc5f80c27e5118728",
+          "url": "https://dev-www.libreoffice.org/src/Java-WebSocket-1.6.0.tar.gz",
+          "bytes": 190202,
+          "role": "upstream"
+        },
+        {
+          "archive": "language-subtag-registry-2026-9-17.tar.bz2",
+          "sha256": "10223cc8c219427c86a4c66ce98282a00c7f4d9b0609355146282344783007f2",
+          "url": "https://dev-www.libreoffice.org/src/language-subtag-registry-2026-9-17.tar.bz2",
+          "bytes": 79813,
+          "role": "upstream"
+        },
+        {
+          "archive": "lcms2-2.20.tar.gz",
+          "sha256": "18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9",
+          "url": "https://dev-www.libreoffice.org/src/lcms2-2.20.tar.gz",
+          "bytes": 5477898,
+          "role": "upstream"
+        },
+        {
+          "archive": "libabw-0.1.4.tar.xz",
+          "sha256": "fa2685a3440da6e03a66a778480d93cb95f6064e4541e58e37397680760fd6a0",
+          "url": "https://dev-www.libreoffice.org/src/libabw-0.1.4.tar.xz",
+          "bytes": 333348,
+          "role": "upstream"
+        },
+        {
+          "archive": "libassuan-3.0.2.tar.bz2",
+          "sha256": "d2931cdad266e633510f9970e1a2f346055e351bb19f9b78912475b8074c36f6",
+          "url": "https://dev-www.libreoffice.org/src/libassuan-3.0.2.tar.bz2",
+          "bytes": 593917,
+          "role": "upstream"
+        },
+        {
+          "archive": "libatomic_ops-7.10.0.tar.gz",
+          "sha256": "0db3ebff755db170f65e74a64ec4511812e9ee3185c232eeffeacd274190dfb0",
+          "url": "https://dev-www.libreoffice.org/src/libatomic_ops-7.10.0.tar.gz",
+          "bytes": 543312,
+          "role": "upstream"
+        },
+        {
+          "archive": "libcdr-0.1.9.tar.xz",
+          "sha256": "f7bb6abdd7f226820f288a93dd8d07759833c0250d9e202af90f9b312c4665a3",
+          "url": "https://dev-www.libreoffice.org/src/libcdr-0.1.9.tar.xz",
+          "bytes": 632896,
+          "role": "upstream"
+        },
+        {
+          "archive": "libcmis-0.6.3.tar.xz",
+          "sha256": "5adb3781f374adf491103b2cb2dc290085150c9b7d097baf56d8ac35df84e792",
+          "url": "https://dev-www.libreoffice.org/src/libcmis-0.6.3.tar.xz",
+          "bytes": 504964,
+          "role": "upstream"
+        },
+        {
+          "archive": "libe-book-0.1.4.tar.xz",
+          "sha256": "104b7e791b6632745898e9b6a0037b7540235771a4d8c3bde2c764466ad912f1",
+          "url": "https://dev-www.libreoffice.org/src/libe-book-0.1.4.tar.xz",
+          "bytes": 430872,
+          "role": "upstream"
+        },
+        {
+          "archive": "libeot-0.01.tar.bz2",
+          "sha256": "cf5091fa8e7dcdbe667335eb90a2cfdd0a3fe8f8c7c8d1ece44d9d055736a06a",
+          "url": "https://dev-www.libreoffice.org/src/libeot-0.01.tar.bz2",
+          "bytes": 260288,
+          "role": "upstream"
+        },
+        {
+          "archive": "libepoxy-1.5.10.tar.gz",
+          "sha256": "a7ced37f4102b745ac86d6a70a9da399cc139ff168ba6b8002b4d8d43c900c15",
+          "url": "https://dev-www.libreoffice.org/src/libepoxy-1.5.10.tar.gz",
+          "bytes": 332078,
+          "role": "upstream"
+        },
+        {
+          "archive": "libepubgen-0.1.1.tar.xz",
+          "sha256": "03e084b994cbeffc8c3dd13303b2cb805f44d8f2c3b79f7690d7e3fc7f6215ad",
+          "url": "https://dev-www.libreoffice.org/src/libepubgen-0.1.1.tar.xz",
+          "bytes": 324380,
+          "role": "upstream"
+        },
+        {
+          "archive": "liberation-fonts-ttf-2.1.5.tar.gz",
+          "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+          "url": "https://dev-www.libreoffice.org/src/liberation-fonts-ttf-2.1.5.tar.gz",
+          "bytes": 2385008,
+          "role": "upstream"
+        },
+        {
+          "archive": "liberation-narrow-fonts-ttf-1.07.6.tar.gz",
+          "sha256": "8879d89b5ff7b506c9fc28efc31a5c0b954bbe9333e66e5283d27d20a8519ea3",
+          "url": "https://dev-www.libreoffice.org/src/liberation-narrow-fonts-ttf-1.07.6.tar.gz",
+          "bytes": 300832,
+          "role": "upstream"
+        },
+        {
+          "archive": "libetonyek-0.1.13.tar.xz",
+          "sha256": "032b71cb597edd92a0b270b916188281bc35be55296b263f6817b29adbcb1709",
+          "url": "https://dev-www.libreoffice.org/src/libetonyek-0.1.13.tar.xz",
+          "bytes": 1514256,
+          "role": "upstream"
+        },
+        {
+          "archive": "libexttextcat-3.4.8.tar.xz",
+          "sha256": "93eb89fd4fc8f565806354e100e778b3ac9a24e5fc04c24e6a83fb1e9b6c9d59",
+          "url": "https://dev-www.libreoffice.org/src/libexttextcat-3.4.8.tar.xz",
+          "bytes": 1188808,
+          "role": "upstream"
+        },
+        {
+          "archive": "libffi-3.8.0.tar.gz",
+          "sha256": "7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4",
+          "url": "https://dev-www.libreoffice.org/src/libffi-3.8.0.tar.gz",
+          "bytes": 1581626,
+          "role": "upstream"
+        },
+        {
+          "archive": "libfreehand-0.1.4.tar.xz",
+          "sha256": "350b10d24a76d7e8c8ae98b74c2d432a2c8ddec08935d09856d20b695a35e600",
+          "url": "https://dev-www.libreoffice.org/src/libfreehand-0.1.4.tar.xz",
+          "bytes": 535240,
+          "role": "upstream"
+        },
+        {
+          "archive": "libgpg-error-1.61.tar.bz2",
+          "sha256": "7a85413f2bc354f4f8aa832b718af122e48965e9e0eb9012ee659c13c6385c93",
+          "url": "https://dev-www.libreoffice.org/src/libgpg-error-1.61.tar.bz2",
+          "bytes": 1124751,
+          "role": "upstream"
+        },
+        {
+          "archive": "libjpeg-turbo-3.1.4.1.tar.gz",
+          "sha256": "ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022",
+          "url": "https://dev-www.libreoffice.org/src/libjpeg-turbo-3.1.4.1.tar.gz",
+          "bytes": 2528617,
+          "role": "upstream"
+        },
+        {
+          "archive": "liblangtag-0.6.8.tar.bz2",
+          "sha256": "a96975b79ddd8fef6d9295c083fe3f1afa1a8898a57235d4069255ade44e5cf2",
+          "url": "https://dev-www.libreoffice.org/src/liblangtag-0.6.8.tar.bz2",
+          "bytes": 768482,
+          "role": "upstream"
+        },
+        {
+          "archive": "libmspub-0.1.5.tar.xz",
+          "sha256": "3671095f5a10bee8a755052a30576952c5b16d8b0f2ba9f2fb998338c18cb119",
+          "url": "https://dev-www.libreoffice.org/src/libmspub-0.1.5.tar.xz",
+          "bytes": 393340,
+          "role": "upstream"
+        },
+        {
+          "archive": "libmwaw-0.3.23.tar.xz",
+          "sha256": "ac3590f691a2904eb8c7dc8b757b8a29f125f592449e421459ae8fa928b399eb",
+          "url": "https://dev-www.libreoffice.org/src/libmwaw-0.3.23.tar.xz",
+          "bytes": 1435752,
+          "role": "upstream"
+        },
+        {
+          "archive": "libnumbertext-1.0.11.tar.xz",
+          "sha256": "5dcb4db3b2340f81f601ce86d8d76b69e34d70f84f804192c901e4b7f84d5fb0",
+          "url": "https://dev-www.libreoffice.org/src/libnumbertext-1.0.11.tar.xz",
+          "bytes": 302676,
+          "role": "upstream"
+        },
+        {
+          "archive": "libodfgen-0.1.8.tar.xz",
+          "sha256": "55200027fd46623b9bdddd38d275e7452d1b0ff8aeddcad6f9ae6dc25f610625",
+          "url": "https://dev-www.libreoffice.org/src/libodfgen-0.1.8.tar.xz",
+          "bytes": 386156,
+          "role": "upstream"
+        },
+        {
+          "archive": "liborcus-0.21.0.tar.xz",
+          "sha256": "1c6e473d6b8a63d61d0e6874a1762d6f0e0e78338d763e48ac93126ecde19b37",
+          "url": "https://dev-www.libreoffice.org/src/liborcus-0.21.0.tar.xz",
+          "bytes": 2267752,
+          "role": "upstream"
+        },
+        {
+          "archive": "libpagemaker-0.0.4.tar.xz",
+          "sha256": "66adacd705a7d19895e08eac46d1e851332adf2e736c566bef1164e7a442519d",
+          "url": "https://dev-www.libreoffice.org/src/libpagemaker-0.0.4.tar.xz",
+          "bytes": 306496,
+          "role": "upstream"
+        },
+        {
+          "archive": "libpng-1.6.59.tar.xz",
+          "sha256": "d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389",
+          "url": "https://dev-www.libreoffice.org/src/libpng-1.6.59.tar.xz",
+          "bytes": 1074540,
+          "role": "upstream"
+        },
+        {
+          "archive": "libqxp-0.0.3.tar.xz",
+          "sha256": "4687a9cc96c32d7406e5072c4da150fca696c563e5cde62b024f82fa53d32332",
+          "url": "https://dev-www.libreoffice.org/src/libqxp-0.0.3.tar.xz",
+          "bytes": 356004,
+          "role": "upstream"
+        },
+        {
+          "archive": "libre-hebrew-1.0.tar.gz",
+          "sha256": "f596257c1db706ce35795b18d7f66a4db99d427725f20e9384914b534142579a",
+          "url": "https://dev-www.libreoffice.org/src/libre-hebrew-1.0.tar.gz",
+          "bytes": 531276,
+          "role": "upstream"
+        },
+        {
+          "archive": "librevenge-0.0.6.tar.bz2",
+          "sha256": "52a65e904d255dbdd97a8b7bb28d6574e14f999eb01416aff004502406d0904d",
+          "url": "https://dev-www.libreoffice.org/src/librevenge-0.0.6.tar.bz2",
+          "bytes": 522546,
+          "role": "upstream"
+        },
+        {
+          "archive": "libstaroffice-0.0.8.tar.xz",
+          "sha256": "bbca92882e96c55bd1527670866d6bc7529ccb12786da55a2398b60a063378da",
+          "url": "https://dev-www.libreoffice.org/src/libstaroffice-0.0.8.tar.xz",
+          "bytes": 716420,
+          "role": "upstream"
+        },
+        {
+          "archive": "libvisio-0.1.11.tar.xz",
+          "sha256": "2a6efd40b6d9dbcb70fba3be53112366882ba97b57151df3698dfa478c8d8dd3",
+          "url": "https://dev-www.libreoffice.org/src/libvisio-0.1.11.tar.xz",
+          "bytes": 2051520,
+          "role": "upstream"
+        },
+        {
+          "archive": "libwebp-1.6.0.tar.gz",
+          "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564",
+          "url": "https://dev-www.libreoffice.org/src/libwebp-1.6.0.tar.gz",
+          "bytes": 4296070,
+          "role": "upstream"
+        },
+        {
+          "archive": "libwpd-0.10.3.tar.xz",
+          "sha256": "2465b0b662fdc5d4e3bebcdc9a79027713fb629ca2bff04a3c9251fdec42dd09",
+          "url": "https://dev-www.libreoffice.org/src/libwpd-0.10.3.tar.xz",
+          "bytes": 534712,
+          "role": "upstream"
+        },
+        {
+          "archive": "libwpg-0.3.4.tar.xz",
+          "sha256": "b55fda9440d1e070630eb2487d8b8697cf412c214a27caee9df69cec7c004de3",
+          "url": "https://dev-www.libreoffice.org/src/libwpg-0.3.4.tar.xz",
+          "bytes": 340428,
+          "role": "upstream"
+        },
+        {
+          "archive": "libwps-0.4.14.tar.xz",
+          "sha256": "365b968e270e85a8469c6b160aa6af5619a4e6c995dbb04c1ecc1b4dd13e80de",
+          "url": "https://dev-www.libreoffice.org/src/libwps-0.4.14.tar.xz",
+          "bytes": 719016,
+          "role": "upstream"
+        },
+        {
+          "archive": "libxml2-2.15.4.tar.xz",
+          "sha256": "98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821",
+          "url": "https://dev-www.libreoffice.org/src/libxml2-2.15.4.tar.xz",
+          "bytes": 3177444,
+          "role": "upstream"
+        },
+        {
+          "archive": "libxslt-1.1.45.tar.xz",
+          "sha256": "9acfe68419c4d06a45c550321b3212762d92f41465062ca4ea19e632ee5d216e",
+          "url": "https://dev-www.libreoffice.org/src/libxslt-1.1.45.tar.xz",
+          "bytes": 1519992,
+          "role": "upstream"
+        },
+        {
+          "archive": "libzmf-0.0.2.tar.xz",
+          "sha256": "27051a30cb057fdb5d5de65a1f165c7153dc76e27fe62251cbb86639eb2caf22",
+          "url": "https://dev-www.libreoffice.org/src/libzmf-0.0.2.tar.xz",
+          "bytes": 320952,
+          "role": "upstream"
+        },
+        {
+          "archive": "ltm-1.3.0.tar.xz",
+          "sha256": "296272d93435991308eb73607600c034b558807a07e829e751142e65ccfa9d08",
+          "url": "https://dev-www.libreoffice.org/src/ltm-1.3.0.tar.xz",
+          "bytes": 642776,
+          "role": "upstream"
+        },
+        {
+          "archive": "Lugrasimo-1.001.zip",
+          "sha256": "db24dff31e8ddf6a113556c947a219f9534b072852e9ce2079a08c94854a7503",
+          "url": "https://dev-www.libreoffice.org/src/Lugrasimo-1.001.zip",
+          "bytes": 37242,
+          "role": "upstream"
+        },
+        {
+          "archive": "Lumanosimo-1.010.zip",
+          "sha256": "d4545ad6afded9a55d9a7728cfc7453cf5637861db87aafe0a730676a0cb960f",
+          "url": "https://dev-www.libreoffice.org/src/Lumanosimo-1.010.zip",
+          "bytes": 43490,
+          "role": "upstream"
+        },
+        {
+          "archive": "Lunasima-2.009.zip",
+          "sha256": "4302809cf4b95b481bec53de87484d919b391c90a518d065f6c775fd435a5393",
+          "url": "https://dev-www.libreoffice.org/src/Lunasima-2.009.zip",
+          "bytes": 394416,
+          "role": "upstream"
+        },
+        {
+          "archive": "lxml-6.1.3.tar.gz",
+          "sha256": "45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21",
+          "url": "https://dev-www.libreoffice.org/src/lxml-6.1.3.tar.gz",
+          "bytes": 4211198,
+          "role": "upstream"
+        },
+        {
+          "archive": "mariadb-connector-c-3.4.11-src.tar.gz",
+          "sha256": "521c0712e9291fa96558df9e2ff431376a3a79329f13751896b694cae12765b4",
+          "url": "https://dev-www.libreoffice.org/src/mariadb-connector-c-3.4.11-src.tar.gz",
+          "bytes": 1421044,
+          "role": "upstream"
+        },
+        {
+          "archive": "md4c-0.6.0.tar.gz",
+          "sha256": "4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70",
+          "url": "https://dev-www.libreoffice.org/src/md4c-0.6.0.tar.gz",
+          "bytes": 268862,
+          "role": "upstream"
+        },
+        {
+          "archive": "mdds-3.2.1.tar.xz",
+          "sha256": "673f5bb94612dbba581fc92b99b5e5dd1a53e29496a5dbc936432f6b0687c112",
+          "url": "https://dev-www.libreoffice.org/src/mdds-3.2.1.tar.xz",
+          "bytes": 648256,
+          "role": "upstream"
+        },
+        {
+          "archive": "mDNSResponder-878.200.35.tar.gz",
+          "sha256": "e777b4d7dbf5eb1552cb80090ad1ede319067ab6e45e3990d68aabf6e8b3f5a0",
+          "url": "https://dev-www.libreoffice.org/src/mDNSResponder-878.200.35.tar.gz",
+          "bytes": 2537410,
+          "role": "upstream"
+        },
+        {
+          "archive": "meson-1.8.3.tar.gz",
+          "sha256": "f118aa910fc0a137cc2dd0122232dbf82153d9a12fb5b0f5bb64896f6a157abf",
+          "url": "https://dev-www.libreoffice.org/src/meson-1.8.3.tar.gz",
+          "bytes": 2335924,
+          "role": "upstream"
+        },
+        {
+          "archive": "mythes-1.2.6.tar.xz",
+          "sha256": "97bd2ba5738aebdba1bc31f30f1be42f1404386c94105ad5990d839a1311c8a5",
+          "url": "https://dev-www.libreoffice.org/src/mythes-1.2.6.tar.xz",
+          "bytes": 2883800,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoKufiArabic-v2.110.zip",
+          "sha256": "34390882c196f032811f2a3db8982c1e839f69aae3e4c2c1fdd63203150690df",
+          "url": "https://dev-www.libreoffice.org/src/NotoKufiArabic-v2.110.zip",
+          "bytes": 4810990,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoNaskhArabic-v2.021.zip",
+          "sha256": "6c050ab9bd087d69b733c505a7576e60c528c2f33cd7b91005a5bd7da4514032",
+          "url": "https://dev-www.libreoffice.org/src/NotoNaskhArabic-v2.021.zip",
+          "bytes": 2922060,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSans-v2.015.zip",
+          "sha256": "0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5",
+          "url": "https://dev-www.libreoffice.org/src/NotoSans-v2.015.zip",
+          "bytes": 117491253,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansArabic-v2.010.zip",
+          "sha256": "a5a34ac1ea01d0d71c083f99440ebfb1f64224474a0d88bb7ef0e2f8d9a996d2",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansArabic-v2.010.zip",
+          "bytes": 21788671,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansArmenian-v2.008.zip",
+          "sha256": "eab89b99e134177ca6a3f9f0412a7cb812aafceb13175d686b4c45cb237f64ac",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansArmenian-v2.008.zip",
+          "bytes": 4472441,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansGeorgian-v2.005.zip",
+          "sha256": "10e85011008108308e6feab0408242acb07804da61ede3d3ff236461ae07ab1b",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansGeorgian-v2.005.zip",
+          "bytes": 6705397,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansHebrew-v3.001.zip",
+          "sha256": "df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansHebrew-v3.001.zip",
+          "bytes": 3734185,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansLao-v2.003.zip",
+          "sha256": "5a87c31b1a40ef8147c1e84437e5f0ceba2d4dbbfc0b56a65821ad29870da8c0",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansLao-v2.003.zip",
+          "bytes": 4825278,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSansLisu-v2.102.zip",
+          "sha256": "b12a1ff762680681b7ce4d98dd29a7f54d90f5bcadd10c955afc640a27b3a268",
+          "url": "https://dev-www.libreoffice.org/src/NotoSansLisu-v2.102.zip",
+          "bytes": 513379,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSerif-v2.015.zip",
+          "sha256": "0e9a43c8a4b94ac76f55069ed1d7385bbcaf6b99527a94deb5619e032b7e76c1",
+          "url": "https://dev-www.libreoffice.org/src/NotoSerif-v2.015.zip",
+          "bytes": 70637713,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSerifArmenian-v2.008.zip",
+          "sha256": "b21c198a4c76ae598a304decefb3b5c2a4c2d4c3ae226728eff359185f291c6f",
+          "url": "https://dev-www.libreoffice.org/src/NotoSerifArmenian-v2.008.zip",
+          "bytes": 4889280,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSerifGeorgian-v2.003.zip",
+          "sha256": "cfb41a264b97d463bab6807a5be937ba4a6ddcfa93d519a21b98b0ba73ca27d4",
+          "url": "https://dev-www.libreoffice.org/src/NotoSerifGeorgian-v2.003.zip",
+          "bytes": 8400489,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSerifHebrew-v2.004.zip",
+          "sha256": "99523f4f21051495f18cbd5169ed0d1e9b395eefe770fece1844a4a7a00c46da",
+          "url": "https://dev-www.libreoffice.org/src/NotoSerifHebrew-v2.004.zip",
+          "bytes": 4622961,
+          "role": "upstream"
+        },
+        {
+          "archive": "NotoSerifLao-v2.003.zip",
+          "sha256": "e96a303d3347790b0ef3db274971a989a736ce766ec9ea1bea0e1458568a80b2",
+          "url": "https://dev-www.libreoffice.org/src/NotoSerifLao-v2.003.zip",
+          "bytes": 5587972,
+          "role": "upstream"
+        },
+        {
+          "archive": "nss-3.133-with-nspr-4.39.tar.gz",
+          "sha256": "21a9fa95043631db5331ad9202d8c7e7475f7d8d94fdf92c01624563c88502b4",
+          "url": "https://dev-www.libreoffice.org/src/nss-3.133-with-nspr-4.39.tar.gz",
+          "bytes": 89290417,
+          "role": "upstream"
+        },
+        {
+          "archive": "onlineupdate-c003be8b9727672e7d30972983b375f4c200233f-2.tar.xz",
+          "sha256": "37206cf981e8409d048b59ac5839621ea107ff49af72beb9d7769a2f41da8d90",
+          "url": "https://dev-www.libreoffice.org/src/onlineupdate-c003be8b9727672e7d30972983b375f4c200233f-2.tar.xz",
+          "bytes": 358092,
+          "role": "upstream"
+        },
+        {
+          "archive": "openldap-2.7.2.tgz",
+          "sha256": "aad731aa22118ff327b9b4ddfc4b6f18ef9476586205da88a532e90940b523d2",
+          "url": "https://dev-www.libreoffice.org/src/openldap-2.7.2.tgz",
+          "bytes": 6513229,
+          "role": "upstream"
+        },
+        {
+          "archive": "openssl-3.5.9.tar.gz",
+          "sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
+          "url": "https://dev-www.libreoffice.org/src/openssl-3.5.9.tar.gz",
+          "bytes": 53279637,
+          "role": "upstream"
+        },
+        {
+          "archive": "pdfium-8073.tar.bz2",
+          "sha256": "a3624f6f0ac46a7e190969d405aa7a07dbc342baf69f81192487575bf64055a5",
+          "url": "https://dev-www.libreoffice.org/src/pdfium-8073.tar.bz2",
+          "bytes": 16575038,
+          "role": "upstream"
+        },
+        {
+          "archive": "phc-winner-argon2-20190702.tar.gz",
+          "sha256": "daf972a89577f8772602bf2eb38b6a3dd3d922bf5724d45e7f9589b5e830442c",
+          "url": "https://dev-www.libreoffice.org/src/phc-winner-argon2-20190702.tar.gz",
+          "bytes": 1505307,
+          "role": "upstream"
+        },
+        {
+          "archive": "pixman-0.46.4.tar.xz",
+          "sha256": "a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239",
+          "url": "https://dev-www.libreoffice.org/src/pixman-0.46.4.tar.xz",
+          "bytes": 660536,
+          "role": "upstream"
+        },
+        {
+          "archive": "poppler-26.11.0.tar.xz",
+          "sha256": "41c32680160addf5a8dd7a830e4869c01e9f6bee1abb91e44fabd1ba9d7828fb",
+          "url": "https://dev-www.libreoffice.org/src/poppler-26.11.0.tar.xz",
+          "bytes": 2059960,
+          "role": "upstream"
+        },
+        {
+          "archive": "poppler-data-0.4.12.tar.gz",
+          "sha256": "c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74",
+          "url": "https://dev-www.libreoffice.org/src/poppler-data-0.4.12.tar.gz",
+          "bytes": 4504754,
+          "role": "upstream"
+        },
+        {
+          "archive": "postgresql-15.19.tar.bz2",
+          "sha256": "e1a64a87a46b825b88c082e4518161a47aab53c45694964f8ba1df28f7859f89",
+          "url": "https://dev-www.libreoffice.org/src/postgresql-15.19.tar.bz2",
+          "bytes": 23452545,
+          "role": "upstream"
+        },
+        {
+          "archive": "Python-3.13.18.tar.xz",
+          "sha256": "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+          "url": "https://dev-www.libreoffice.org/src/Python-3.13.18.tar.xz",
+          "bytes": 23243936,
+          "role": "upstream"
+        },
+        {
+          "archive": "python.3.12.8.nupkg",
+          "sha256": "406856be971d957e0bee7a5cefe20a5ec78d70a495e9e33cd0e53d31faec049d",
+          "url": "https://dev-www.libreoffice.org/src/python.3.12.8.nupkg",
+          "bytes": 14465481,
+          "role": "upstream"
+        },
+        {
+          "archive": "quickjs-0.18.0-amalgam.zip",
+          "sha256": "6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e",
+          "url": "https://dev-www.libreoffice.org/src/quickjs-0.18.0-amalgam.zip",
+          "bytes": 571908,
+          "role": "upstream"
+        },
+        {
+          "archive": "raptor2-2.0.16.tar.gz",
+          "sha256": "089db78d7ac982354bdbf39d973baf09581e6904ac4c92a98c5caadb3de44680",
+          "url": "https://dev-www.libreoffice.org/src/raptor2-2.0.16.tar.gz",
+          "bytes": 1750726,
+          "role": "upstream"
+        },
+        {
+          "archive": "ReemKufi-2.0.zip",
+          "sha256": "94ae468fd88f37011607f03466bfc3a03fb617682b7bac6419b70de94cac22f0",
+          "url": "https://dev-www.libreoffice.org/src/ReemKufi-2.0.zip",
+          "bytes": 226574,
+          "role": "upstream"
+        },
+        {
+          "archive": "rhino-1.7.15.1.zip",
+          "sha256": "65599965d82c0e60332601d511dacb0241e796cabfa5550c72bb80c4bf89e8ad",
+          "url": "https://dev-www.libreoffice.org/src/rhino-1.7.15.1.zip",
+          "bytes": 5878840,
+          "role": "upstream"
+        },
+        {
+          "archive": "Scheherazade-2.100.zip",
+          "sha256": "251c8817ceb87d9b661ce1d5b49e732a0116add10abc046be4b8ba5196e149b5",
+          "url": "https://dev-www.libreoffice.org/src/Scheherazade-2.100.zip",
+          "bytes": 1114645,
+          "role": "upstream"
+        },
+        {
+          "archive": "skia-m147-ad8ecedbfdef9f4ae4b1e73347b6dd56e6637d38.tar.xz",
+          "sha256": "92f613b60126f9068af02c5eb29abef6931e343888f027d87da100ddf2a003a1",
+          "url": "https://dev-www.libreoffice.org/src/skia-m147-ad8ecedbfdef9f4ae4b1e73347b6dd56e6637d38.tar.xz",
+          "bytes": 12137628,
+          "role": "upstream"
+        },
+        {
+          "archive": "sqlite-amalgamation-3540100.zip",
+          "sha256": "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9",
+          "url": "https://dev-www.libreoffice.org/src/sqlite-amalgamation-3540100.zip",
+          "bytes": 2990966,
+          "role": "upstream"
+        },
+        {
+          "archive": "tiff-4.7.2.tar.xz",
+          "sha256": "4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88",
+          "url": "https://dev-www.libreoffice.org/src/tiff-4.7.2.tar.xz",
+          "bytes": 2409652,
+          "role": "upstream"
+        },
+        {
+          "archive": "twaindsm_2.4.1.orig.tar.gz",
+          "sha256": "82c818be771f242388457aa8c807e4b52aa84dc22b21c6c56184a6b4cbb085e6",
+          "url": "https://dev-www.libreoffice.org/src/twaindsm_2.4.1.orig.tar.gz",
+          "bytes": 690151,
+          "role": "upstream"
+        },
+        {
+          "archive": "xmlsec1-1.3.12.tar.gz",
+          "sha256": "24045199af12d93fe5fdbbbf7e386e823e4842071e9432e2b90ac108b889a923",
+          "url": "https://dev-www.libreoffice.org/src/xmlsec1-1.3.12.tar.gz",
+          "bytes": 3090747,
+          "role": "upstream"
+        },
+        {
+          "archive": "xz-5.8.4.tar.gz",
+          "sha256": "0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9",
+          "url": "https://dev-www.libreoffice.org/src/xz-5.8.4.tar.gz",
+          "bytes": 2799797,
+          "role": "upstream"
+        },
+        {
+          "archive": "y-crdt-0.23.5.tar.gz",
+          "sha256": "67c02f1b74fda33bcc824a310028c100ce2a84b6e63ade46ae1a3258e867a225",
+          "url": "https://dev-www.libreoffice.org/src/y-crdt-0.23.5.tar.gz",
+          "bytes": 12355140,
+          "role": "upstream"
+        },
+        {
+          "archive": "zlib-1.4.tar.xz",
+          "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c",
+          "url": "https://dev-www.libreoffice.org/src/zlib-1.4.tar.xz",
+          "bytes": 1320316,
+          "role": "upstream"
+        },
+        {
+          "archive": "zstd-1.5.7.tar.gz",
+          "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+          "url": "https://dev-www.libreoffice.org/src/zstd-1.5.7.tar.gz",
+          "bytes": 2434947,
+          "role": "upstream"
+        },
+        {
+          "archive": "zxcvbn-c-2.6.tar.gz",
+          "sha256": "11e39f6776f9c82c68b2acb94336e32697d4ab6cdb4ac16f9583ccbdd735113a",
+          "url": "https://dev-www.libreoffice.org/src/zxcvbn-c-2.6.tar.gz",
+          "bytes": 1405136,
+          "role": "upstream"
+        },
+        {
+          "archive": "zxing-cpp-3.1.1.tar.gz",
+          "sha256": "c3c02c29c0b519de7bd4e25b376e606e87f0761befd1282815642a2246613d14",
+          "url": "https://dev-www.libreoffice.org/src/zxing-cpp-3.1.1.tar.gz",
+          "bytes": 1628322,
+          "role": "upstream"
+        }
+      ],
+      "sourceNote": "官方26.8.3.1核心/字典/帮助/翻译及buildid对应download.lst的149个外部构建输入；包含不同平台可选输入。核心源码含构建配方与补丁；安装器内保留各平台原始第三方许可全文。"
+    }
   }
 }

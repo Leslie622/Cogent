@@ -2,6 +2,9 @@
 export type {
   OutputDeclaration,
   OutputItem,
+  OutputOfficeCheck,
+  OutputOfficeEvidence,
+  OutputOfficeCertification,
   OutputMethods,
   OutputOutcome,
   OutputTarget,

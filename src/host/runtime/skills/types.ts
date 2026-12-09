@@ -66,6 +66,8 @@ export interface LoadedSkillResult {
   pluginId?: string
   /** 渲染完成的 `<skill_content>` 完整文本（已完成变量替换） */
   content: string
+  /** 本次实读源文件的摘要；消费方据此防止定义更新后沿用旧激活。 */
+  sourceSha256?: string
   truncated: boolean
   resourceFiles: string[]
   /** 附属文件清单是否因超出 MAX_RESOURCE_FILES 发生截断 */

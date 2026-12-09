@@ -17,6 +17,7 @@ export interface MethodAccessSpec {
 export const METHOD_ACCESS = {
   // ———— 生命周期与握手 ————
   'host.shutdown': { rendererAllowed: false },
+  'office.print.result': { rendererAllowed: false },
   initialize: { httpScope: 'readonly', rendererAllowed: false },
   'capability.issue': { httpScope: 'admin', rendererAllowed: false },
   'capability.revoke': { rendererAllowed: false },
@@ -183,6 +184,7 @@ export const METHOD_ACCESS = {
   'fileViews.readText': { rendererAllowed: false },
   'fileViews.readChunk': { rendererAllowed: false },
   'fileViews.parseDocument': { rendererAllowed: false },
+  'fileViews.renderOfficePdf': { rendererAllowed: false },
   'fileViews.release': { rendererAllowed: false },
   'fileViews.listDirectory': { rendererAllowed: false },
   'fileViews.search': { rendererAllowed: false },

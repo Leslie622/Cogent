@@ -1,6 +1,6 @@
 /**
  * 极薄随包办公 CLI（bin/cogent-office(.exe) → office-entry.mjs）。
- * 复用 app.asar.unpacked/out/main/office-worker.js 与同一份 @deepseek-ai/libreoffice-kit，零双份打包。
+ * 复用 app.asar.unpacked/out/main/office-worker.js 与随包精简无头 LibreOffice/PyUNO + Typst。
  * 专供技能内部脚本（如 xlsx.py recalc、pdf.py convert.office）调用；内置超时、进程树清理与禁止覆写原件守卫。
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -58,7 +58,9 @@ function callWorker(op, params, timeoutMs) {
   const fontsDir = process.env.COGENT_OFFICE_FONTS_DIR ?? join(TOOLCHAIN_ROOT, 'fonts')
   const env = {
     ...process.env,
-    ...(existsSync(fontsDir) ? { COGENT_OFFICE_FONTS_DIR: fontsDir } : {})
+    ...(existsSync(fontsDir) ? { COGENT_OFFICE_FONTS_DIR: fontsDir } : {}),
+    COGENT_TYPST: join(TOOLCHAIN_ROOT, 'engines/typst', process.platform === 'win32' ? 'typst.exe' : 'typst'),
+    COGENT_LIBREOFFICE_ROOT: join(TOOLCHAIN_ROOT, 'engines/libreoffice')
   }
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(process.execPath, [workerPath], {
@@ -146,7 +148,9 @@ async function main() {
 
   if (!command || command === '--help' || command === '-h') {
     console.log([
-      'Usage: cogent-office <capabilities|convert|render|recalculate> [options]',
+      'Usage: cogent-office <capabilities|compile|convert|render|recalculate> [options]',
+      '  cogent-office compile <input.typ> --output <output.pdf> [--timeout <ms>]',
+      '  cogent-office update-fields <input.docx|xlsx|pptx> --output <new-file> [--timeout <ms>]',
       '  cogent-office capabilities | --version',
       '  cogent-office convert <input> --to <format> --output <outputPath> [--timeout <ms>]',
       '  cogent-office render <input> --output-dir <dir> [--pages 1,2-4] [--sheet <name>] [--range <A1:D20>] [--dpi <num>] [--timeout <ms>]',
@@ -161,9 +165,9 @@ async function main() {
     return
   }
 
-  if (command === 'convert') {
+  if (command === 'convert' || command === 'compile') {
     const input = parseInputFile(rest[0])
-    const targetFormat = (readFlag(rest, '--to') ?? readFlag(rest, '-f') ?? '').toLowerCase()
+    const targetFormat = command === 'compile' ? 'pdf' : (readFlag(rest, '--to') ?? readFlag(rest, '-f') ?? '').toLowerCase()
     const output = readFlag(rest, '--output') ?? readFlag(rest, '-o')
     if (!targetFormat) throw new Error('convert 需要 --to <format>')
     if (!output) throw new Error('convert 需要 --output <outputPath>（禁止原地覆写原件）')
@@ -183,14 +187,14 @@ async function main() {
     return
   }
 
-  if (command === 'recalculate') {
+  if (command === 'recalculate' || command === 'update-fields') {
     const input = parseInputFile(rest[0])
     const output = readFlag(rest, '--output') ?? readFlag(rest, '-o')
     if (!output) throw new Error('recalculate 需要 --output <outputPath>（禁止原地覆写原件）')
     if (samePhysicalPath(input.path, output)) throw new Error('禁止原地覆写输入原件，请指定新的 --output 路径')
     const workDir = mkdtempSync(join(tmpdir(), 'cogent-office-recalc-'))
     try {
-      const result = await callWorker('recalculate', { input, outputDir: workDir }, timeoutMs)
+      const result = await callWorker(command === 'update-fields' ? 'update_fields' : 'recalculate', { input, outputDir: workDir }, timeoutMs)
       const produced = result.files?.[0]?.path
       if (!produced) throw new Error('office-worker recalculate 未返回输出文件')
       const dest = resolve(output)

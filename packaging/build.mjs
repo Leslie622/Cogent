@@ -410,7 +410,7 @@ async function buildDebViaWsl({
   // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
   mkdirSync(join(wslStageDir, 'packaging/lib'), { recursive: true })
   mkdirSync(join(wslStageDir, 'scripts/toolchain'), { recursive: true })
-  for (const rel of ['packaging/lib/office-audit.mjs', 'packaging/lib/release-staging.mjs', 'packaging/lib/audit-unpacked.mjs', 'packaging/lib/bundle-audit.mjs', 'scripts/toolchain/msys2.mjs', 'scripts/toolchain/source-manifest.mjs', 'scripts/toolchain/prune.mjs', 'scripts/toolchain.lock.json']) {
+  for (const rel of ['packaging/lib/office-audit.mjs', 'packaging/lib/release-staging.mjs', 'packaging/lib/audit-unpacked.mjs', 'packaging/lib/bundle-audit.mjs', 'scripts/toolchain/msys2.mjs', 'scripts/toolchain/source-manifest.mjs', 'scripts/toolchain/office-compliance.mjs', 'scripts/toolchain/office-engines.mjs', 'scripts/toolchain/prune.mjs', 'scripts/toolchain.lock.json']) {
     cpSync(join(REPO_ROOT, rel), join(wslStageDir, rel))
   }
   const bundledSkillsSrc = join(REPO_ROOT, 'resources', 'skills')
@@ -466,7 +466,7 @@ async function buildDebViaWsl({
       `mkdir -p ${ws} ${cacheDir} ${shellQuote(outWsl)}`,
       `rsync -a --delete ${shellQuote(wslSrc + '/')} ${ws}/`,
       `chmod 755 ${ws}/resources/runtime/${runtimeDirKey}/bin/node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-node ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/bin/cogent-office ${ws}/resources/runtime/toolchain/${runtimeDirKey}/fallback-bin/* ${ws}/resources/runtime/toolchain/${runtimeDirKey}/python/bin/python3* ${ws}/linux/*.sh`,
-      `chmod 755 ${ws}/runtime-node_modules/@deepseek-ai/libreoffice-kit-${targetPlatformKey}-glibc/bin/dsoffice`,
+      `chmod 755 ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/typst/typst ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/libreoffice/program/python ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/libreoffice/program/python.bin ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/libreoffice/program/soffice ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/libreoffice/program/soffice.bin ${ws}/resources/runtime/toolchain/${runtimeDirKey}/engines/libreoffice/program/oosplash`,
       // ELF 魔数与可执行校验（借鉴 im-2.0/pack 9p 完整性门禁）
       `m=$(head -c 4 ${ws}/resources/runtime/${runtimeDirKey}/bin/node | od -An -tx1 | tr -d ' \\n')`,
       `test "$m" = "7f454c46" || { echo "WSL 同步后的 node ELF 魔数校验失败"; exit 1; }`,
@@ -534,7 +534,7 @@ async function main() {
     const sizeReports = []
 
     const detectedExternal = scanMainExternalImports(join(REPO_ROOT, 'out', 'main'))
-    const requiredRoots = [...new Set([...detectedExternal, '@deepseek-ai/libreoffice-kit', ...config.packaging.extraExternalRoots])].sort()
+    const requiredRoots = [...new Set([...detectedExternal, '@napi-rs/canvas', ...config.packaging.extraExternalRoots])].sort()
     log(`主/引擎 external 根依赖 (${requiredRoots.length}): ${requiredRoots.join(', ')}`)
 
     const closure = collectRuntimeClosure({

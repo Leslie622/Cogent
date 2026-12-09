@@ -94,7 +94,7 @@ export function resolveExistingBundledPluginsDir(): string | null {
   return existsSync(candidate) ? candidate : null
 }
 
-/** 随包运行时资源根（Node 22 / node-tools / python overlay / libreoffice-kit 的共同父目录；插件座 §6.3） */
+/** 随包运行时资源根（Node 22 / node-tools / python overlay / office engines 的共同父目录；插件座 §6.3） */
 export function resolveExistingRuntimeResourcesDir(): string | null {
   const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'runtime')
   return existsSync(candidate) ? candidate : null

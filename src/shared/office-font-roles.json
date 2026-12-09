@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "roles": {
+    "bodySans": { "family": "Noto Sans SC", "regular": "NotoSansSC-Regular.ttf", "bold": "NotoSansSC-Bold.ttf" },
+    "bodySerif": { "family": "Noto Serif SC", "regular": "NotoSerifSC-Regular.ttf", "bold": "NotoSerifSC-Bold.ttf" },
+    "officeSans": { "family": "Carlito", "regular": "Carlito-Regular.ttf", "bold": "Carlito-Bold.ttf", "italic": "Carlito-Italic.ttf" },
+    "officeSerif": { "family": "Caladea", "regular": "Caladea-Regular.ttf", "bold": "Caladea-Bold.ttf", "italic": "Caladea-Italic.ttf" },
+    "handwriting": { "family": "LXGW WenKai", "regular": "LXGWWenKai-Regular.ttf" },
+    "mono": { "family": "JetBrains Mono", "regular": "JetBrainsMono-Variable.ttf" },
+    "math": { "family": "STIX Two Math", "regular": "STIXTwoMath-Regular.ttf" },
+    "symbols": { "family": "Noto Sans Symbols 2", "regular": "NotoSansSymbols2-Regular.ttf" }
+  },
+  "aliases": { "Calibri": "officeSans", "Cambria": "officeSerif", "宋体": "bodySerif", "SimSun": "bodySerif", "黑体": "bodySans", "SimHei": "bodySans", "微软雅黑": "bodySans", "Microsoft YaHei": "bodySans", "等线": "bodySans", "DengXian": "bodySans", "楷体": "handwriting", "KaiTi": "handwriting" },
+  "limits": "Role substitutions express an explicit visual/metric target; they do not claim GB/T exact FangSong typography or identical pagination in all Office viewers."
+}

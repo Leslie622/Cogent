@@ -4,18 +4,12 @@
 
 ```
 0. Check if user provided a reference template (PDF/docx) → if yes, use Template-Following Mode below
-1. Use the quick index in `references/design-system.md` → read only relevant color tokens, shared helpers and the selected recipe (if a cover is needed)
-2. Load `references/common-rules.md` → shared layout, font, placeholder rules
-3. Check user keywords → load scene file if applicable
-4. Load `references/docx-js-core.md`
-5. If complex → also load `references/docx-js-advanced.md`
-6. Plan document structure (outline)
-7. Write JS/TS using docx library
-   ⚠️ **BEFORE writing any string**: scan ALL Chinese text for curly quotes `""''` and replace with `\u201c \u201d \u2018 \u2019` — bare curly quotes break JS syntax (see docx-js-advanced.md § Quotes Escaping)
-8. Run with `cogent-node generate.cjs` (the `docx` package is preinstalled; never `npm install`)
-9. If TOC → `add_toc_placeholders.py output.docx --auto`. Once layout is stable, export PDF and run `add_toc_placeholders.py output.docx --from-pdf exported.pdf` for continuous or restarted/roman numbering. It locates headings by PDF navigation, using explicit labels or actual footer numbers when numbering restarts. Missing/ambiguous evidence fails; never substitute guessed physical pages.
-   Re-export once and run `add_toc_placeholders.py output.docx --verify-pdf final.pdf`. Repeat only for an actual mismatch or later layout change. `page_map.py --json` is available for diagnosis; `--entries` shares the same strict resolver. Do not recreate the heading/page resolver in ad hoc scripts.
-10. Run post-generation checklist (see SKILL.md); visual and programmatic checks share one QA loop. Batch blocking issues before rebuilding; normal wrapping, repeated-header table continuation and reasonable whitespace do not alone trigger another build.
+1. Default New Document → import `${COGENT_SKILL_DIR}/lib/index.mjs` (read `references/production-kit.md`) and build a clean single-section document
+2. Load `references/common-rules.md` / `scenes/*.md` / `references/design-system.md` ONLY if specialized design (formal R1–R7 cover, exam, red-header official doc, math formulas, custom theme) applies
+3. Write ONE self-contained Node script (`cogent-node generate.mjs`); avoid silent `| head` / `| tail` pipes
+4. Check Chinese strings/quotes cleanly (use standard JSON/template strings or escaped quotes; never break JS syntax)
+5. Only if TOC fields exist → call `office_update_fields` (LibreOffice UNO refreshes TOC/page fields) or `add_toc_placeholders.py` if custom roman restart is required
+6. Single QA chain: `cogent-python "${COGENT_SKILL_DIR}/scripts/postcheck.py" output.docx` → batch fix errors → `office_prepare` → `office_render` → inspect pages → fix only blocking defects → `office_review` → `report_outputs`
 ```
 
 ## Template-Following Mode
@@ -37,12 +31,8 @@ When the user provides a reference document (PDF/docx) as a **formatting templat
 ## Decision Tree
 
 ### Cover Page?
-- **YES**: Reports, theses, proposals, plans, or 3+ page docs with clear title/author
-- **NO**: Resumes, contracts, official documents, exam papers, short memos
-
-### Cover Style Selector — Recipe Router
-
-Covers use **7 validated layout recipes (R1–R7)**, auto-selected by `selectCoverRecipe()` in `references/design-system.md` (the **authoritative source** — do NOT duplicate the function).
+- **NO (Default)**: concise summaries, data tables, memos, resumes, contracts, official docs, exam papers, 1–3 page deliverables (start directly with clean title header + body content!).
+- **YES (Optional)**: formal long multi-chapter reports/theses (4+ H1 chapters / >= 4 pages) or explicitly requested by the user — use concise `coverSection()` from `lib/index.mjs`, or R1–R7 recipes in `references/design-system.md` when bespoke visual cover design is required.
 
 **Quick Reference:**
 
@@ -150,52 +140,34 @@ Key rules:
 3. No more than 3 consecutive empty paragraphs
 4. Cover section: ≤2 trailing empty paragraphs, no trailing PageBreak
 
-### Builder Pattern Example
+### Builder Pattern Example (Production Kit Default)
 
 ```js
-const { Document, Packer, Paragraph, TextRun, Header, Footer,
-        AlignmentType, HeadingLevel, PageNumber } = require("docx");
-const fs = require("fs");
+import { pathToFileURL } from "node:url";
 
-// 1. Palette
-const P = { primary: "#101820", body: "#182030", secondary: "#506070", accent: "#8090A0" };
-const c = (hex) => hex.replace("#", "");
+const {
+  docx, DOCX_PRESETS, sectionGeometry, nativeTable, callout, newDocument, saveDocument,
+} = await import(pathToFileURL(process.env.COGENT_SKILL_DIR + "/lib/index.mjs"));
 
-// 2. Component builders
-function heading(text, level = HeadingLevel.HEADING_1) {
-  return new Paragraph({
-    heading: level,
-    spacing: { before: level === HeadingLevel.HEADING_1 ? 360 : 240, after: 120 },
-    children: [new TextRun({ text, bold: true, color: c(P.primary), font: { ascii: "Calibri", eastAsia: "SimHei" } })]
-  });
-}
+const { Paragraph, TextRun, HeadingLevel } = docx;
+const geometry = sectionGeometry();
+const preset = DOCX_PRESETS.modern;
 
-function body(text) {
-  return new Paragraph({
-    alignment: AlignmentType.JUSTIFIED,
-    indent: { firstLine: 480 },
-    spacing: { line: 312 },
-    children: [new TextRun({ text, size: 24, color: c(P.body) })],
-  });
-}
+const doc = newDocument([
+  new Paragraph({
+    spacing: { before: 0, after: 160 },
+    children: [new TextRun({ text: "Document Title", font: preset.headingFont, bold: true, size: 36, color: preset.accent })],
+  }),
+  callout("Executive takeaway summarized concisely.", { title: "Summary", width: geometry.contentWidth }),
+  new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun("Section 1")] }),
+  new Paragraph("Body content in bundled Noto Sans SC with unified spacing and outline semantics."),
+  nativeTable([
+    ["Item", "Detail", "Amount"],
+    ["Alpha", "Standard service", "¥1,200.00"],
+  ], { width: geometry.contentWidth, zebra: true }),
+], { geometry, preset: "modern" });
 
-// 3. Assembly — cover + body in separate sections
-const doc = new Document({
-  styles: { default: { document: {
-    run: { font: { ascii: "Calibri", eastAsia: "Microsoft YaHei" }, size: 24, color: c(P.body) },
-    paragraph: { spacing: { line: 312 } },
-  }}},
-  sections: [
-    { properties: { page: { margin: { top: 0, bottom: 0, left: 0, right: 0 } } },
-      children: buildCoverR1(config) },  // ← use recipe from design-system.md
-    { properties: { page: { margin: { top: 1440, bottom: 1440, left: 1701, right: 1417 } } },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER,
-        children: [new TextRun({ children: [PageNumber.CURRENT], size: 18 })] })] }) },
-      children: [heading("Chapter 1"), body("Content...")] },
-  ],
-});
-
-Packer.toBuffer(doc).then(buf => { fs.writeFileSync("output.docx", buf); });
+await saveDocument(doc, "output.docx");
 ```
 
 ## Post-Generation

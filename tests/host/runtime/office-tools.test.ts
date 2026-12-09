@@ -56,9 +56,9 @@ function fixture(wideRoot = false, withCwd = false, supportsImage = false, metad
 
 describe('办公产物受控回流', () => {
   it('渲染回执陈述总页数与未渲染页，每张图前带页码标签；不替模型决定看哪些页', async () => {
-    const receipt = renderReceipt({ images: [{ page: 2, width: 1650, height: 930 }, { page: 3, width: 1650, height: 930 }], total: 8, backend: 'libreoffice-kit', warnings: ['缺失字体：X'], outputDir: '/tmp/out', sourceFormat: 'xlsx', pageLayout: 'pdf' })
+    const receipt = renderReceipt({ images: [{ page: 2, width: 1650, height: 930 }, { page: 3, width: 1650, height: 930 }], total: 8, backend: 'libreoffice-uno', warnings: ['缺失字体：X'], outputDir: '/tmp/out', sourceFormat: 'xlsx', pageLayout: 'pdf' })
     expect(receipt.labels).toEqual(['第 2 页（1650×930 px）', '第 3 页（1650×930 px）'])
-    expect(receipt.summary).toBe('xlsx 按最终 PDF 分页。文档共 8 页。本次渲染第 [2, 3] 页（2 张图）。未渲染 6 页：1, 4-8。后端 libreoffice-kit；缺失字体：X。产物：/tmp/out')
+    expect(receipt.summary).toBe('xlsx 按最终 PDF 分页。文档共 8 页。本次渲染第 [2, 3] 页（2 张图）。未渲染 6 页：1, 4-8。后端 libreoffice-uno；缺失字体：X。产物：/tmp/out')
     expect(receipt.unrendered).toEqual([1, 4, 5, 6, 7, 8])
     expect(renderReceipt({ images: [{ page: 1 }], total: 1, backend: 'b', warnings: [], outputDir: 'o' }).summary).toBe('文档共 1 页。本次渲染第 [1] 页（1 张图）。全部页面已渲染。后端 b。产物：o')
     expect(renderReceipt({ images: [{ page: 4 }], backend: 'b', warnings: [], outputDir: 'o' }).summary).toContain('文档总页数未知')
@@ -116,6 +116,7 @@ describe('办公产物受控回流', () => {
     expect(owner.resolveSessionOutput('b', path)).toBeUndefined()
     await expect(execute(a, 'office_render', { input: path })).resolves.toBeDefined()
     await expect(execute(a, 'office_recalculate', { input: path })).resolves.toBeDefined()
+    await expect(execute(a, 'office_update_fields', { input: path })).resolves.toBeDefined()
     await expect(execute(b, 'office_render', { input: path })).rejects.toThrow('不是当前会话的办公产物')
     const unregistered = join(details.outputDir, 'not-registered.pdf'); writeFileSync(unregistered, 'private')
     await expect(execute(a, 'office_render', { input: unregistered })).rejects.toThrow('不是当前会话的办公产物')
@@ -134,8 +135,10 @@ describe('办公产物受控回流', () => {
     await expect(execute(b, 'office_render', { input: repeated.files[0].path })).rejects.toThrow('不是当前会话的办公产物')
     const own = await execute(b, 'office_convert', { input: source, targetFormat: 'pdf' })
     const ownDetails = own.details as { outputDir: string; files: string[] }
-    expect(join(ownDetails.outputDir, ownDetails.files[0])).toBe(repeated.files[0].path)
-    await expect(execute(b, 'office_render', { input: repeated.files[0].path })).resolves.toBeDefined()
+    const ownPath = join(ownDetails.outputDir, ownDetails.files[0])
+    expect(ownPath).not.toBe(repeated.files[0].path)
+    await expect(execute(b, 'office_render', { input: repeated.files[0].path })).rejects.toThrow('不是当前会话的办公产物')
+    await expect(execute(b, 'office_render', { input: ownPath })).resolves.toBeDefined()
     await owner.dispose()
     expect(existsSync(path)).toBe(false)
     expect(owner.resolveSessionOutput('a', path)).toBeUndefined()

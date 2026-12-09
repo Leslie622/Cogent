@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDepend, satisfies } from './msys2.mjs'
+import { normalizeOfficeSourceManifest } from './source-manifest.mjs'
 
 export const TARGETS = ['win-x64', 'linux-x64', 'linux-arm64']
 export const LOCK_VERSION = 3
@@ -223,6 +224,20 @@ export function validateToolchainLock(lock, packageLock) {
     errors.push(`node.version 非法：${String(lock.node?.version)}`)
   }
   errors.push(...validateShellLockV3(lock.shell))
+  for (const name of ['typst', 'libreoffice']) {
+    const engine = lock.officeEngines?.[name]
+    if (!engine?.version) { errors.push(`officeEngines 缺少 ${name}`); continue }
+    for (const target of TARGETS) {
+      const spec = engine.targets?.[target]
+      const safe = path => typeof path === 'string' && path.length > 0 && !path.startsWith('/') && !path.includes('\\') && !path.includes(':') && !path.split('/').some(part => part === '..' || part === '')
+      if (!spec || !/^https:\/\//.test(String(spec.url ?? '')) || !SHA256_RE.test(String(spec.sha256 ?? '')) || !Number.isSafeInteger(spec.bytes) || spec.bytes < 1 || !safe(spec.archive) || spec.archive.includes('/')) errors.push(`officeEngines ${name}/${target} 下载身份非法`)
+      if (name === 'typst' && (!safe(spec?.executable) || !['zip', 'tar.xz'].includes(spec?.format))) errors.push(`officeEngines ${name}/${target} 解包入口非法`)
+    }
+  }
+  for (const target of TARGETS) {
+    try { normalizeOfficeSourceManifest(lock, target) }
+    catch (error) { errors.push(`officeEngines ${target}：${error instanceof Error ? error.message : String(error)}`) }
+  }
   const nodePkgs = Array.isArray(lock.node?.packages) ? lock.node.packages : []
   if (nodePkgs.length === 0) {
     errors.push('node.packages 不能为空')
@@ -404,7 +419,7 @@ export function validateShellLockV3(shell) {
 /**
  * 将 v1 格式 toolchain.lock.json 无损转换为 v2 结构骨架（便于 migrate 命令与单测）。
  */
-export function migrateV1ToV2(v1, { nodeVersion = '22.23.5', nodePackages = ['docx', 'pptxgenjs', 'exceljs', 'pdf-lib'], nativePackages = { '@deepseek-ai/libreoffice-kit': '0.2.4', '@napi-rs/canvas': '1.2.1' }, fonts = [] } = {}) {
+export function migrateV1ToV2(v1, { nodeVersion = '22.23.5', nodePackages = ['docx', 'pptxgenjs', 'exceljs', 'pdf-lib'], nativePackages = { '@napi-rs/canvas': '1.2.1' }, fonts = [] } = {}) {
   if (v1?.version === 2) return v1
   if (v1?.version !== 1) throw new Error(`仅支持从 v1 迁移，当前 version=${String(v1?.version)}`)
   const pkgMap = {}

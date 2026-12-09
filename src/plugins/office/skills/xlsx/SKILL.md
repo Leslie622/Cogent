@@ -131,10 +131,14 @@ User Request
 
 ## Design Principles
 
+**Production helpers:** read `production-kit.md` and import `lib/sheet_kit.py` for reusable column/formula/preservation checks and real recalculation probes. Preserve `pass / fail / unverified` in the report. Complex original files are not safe merely because an openpyxl save or Calc export succeeds.
+
+Start with `office-routing`. For data-dependent exploration of an existing complex workbook, the parent uses `subagent(agent: "sheet-agent", office_inputs: [path], fork: false, background: false)` without first reading its rows. The child reads this xlsx skill, supplies Host-derived handles to `office_*`, and returns controlled candidates to the parent; only the parent calls `report_outputs`.
+
 ### 1. Live Formula Guarantee
 Every derived value SHOULD be an Excel formula so the spreadsheet stays dynamic.
 
-**Exception — Programmatic Verification**: When the output file will be verified by Python (not opened in Excel), TOTAL/SUM rows should write **computed values** instead of formulas, because openpyxl cannot evaluate formulas and `data_only=True` returns `None` for newly-written formulas. Optionally add the formula as a cell comment for reference.
+**Programmatic Verification**: Keep TOTAL/SUM cells as formulas. Use the bundled calculation engine to populate cached results before reading `data_only=True`; missing caches are `unverified`, never a reason to replace live formulas with static answers.
 
 ### 2. Zero Error Tolerance
 Deliverables must have zero formula errors. All divisions wrapped with `IFERROR` or `IF(denom=0,...)`. Absolute references (`$C$42`) for shared denominators.
@@ -218,8 +222,8 @@ Blueprint → Build & Self-check (per-sheet) → Inspect → Pivot (if needed) �
 
 ### Recalculation & Visual Inspection
 
-- For model-driven recalculation or visual inspection, call built-in **`office_recalculate`** and **`office_render`** directly (no shell execution approval needed).
-- After formula and data checks pass, visually inspect newly created or heavily re-laid-out workbooks with **`office_render`**. Pure content reads and small text tweaks do not need a render loop. If image input is unavailable, state that visual inspection was not performed.
+- For model-driven recalculation or visual inspection, call built-in **`office_recalculate`** and **`office_prepare` → `office_render` → `office_review` → `report_outputs`** directly (no shell execution approval needed). Never truncate diagnostic output with unguarded `| head` / `| tail` without `set -o pipefail`.
+- After formula and data checks pass, inspect newly created or heavily re-laid-out workbooks visually via the candidate chain (**`office_prepare` → `office_render` → `office_review` → `report_outputs`**). Pure content reads and small text tweaks do not need a render loop. If image input is unavailable, state that visual inspection was not performed.
 - **One QA loop**: visual inspection, programmatic layout/formula checks and rebuilds share the same defect priorities and stopping conditions. Gather independent blocking issues into one edit, then recalculate and check affected output once; do not restart a separate polishing loop after script or visual checks pass. Use an available image input or visual tool; if no visual channel succeeds, report that visual inspection remains unverified.
 - **Converge on blocking layout defects**: text overflow, truncation or overlap (`###`), missing glyphs (`□`), columns or charts cut by the page boundary, wrong print area, formula errors. Number formats such as thousands separators, wording preferences and other details that do not affect layout or readability do not trigger another render pass.
 - **Stop when converged**: normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
@@ -240,7 +244,7 @@ Blueprint → Build & Self-check (per-sheet) → Inspect → Pivot (if needed) �
 | Embedded charts | ✅ | engines/chart |
 | Smart chart recommendation | ✅ | engines/chart |
 | Design system & styling | ✅ | engines/design |
-| PivotTable creation | ✅ | quality/pipeline (pivot cmd) |
+| Grouped summary + chart | ✅ | `xlsx.py pivot` creates static cells; interactive PivotTable creation/refresh requires a validated native backend |
 | Formula validation | ✅ | quality/pipeline |
 | Structural validation | ✅ | quality/pipeline |
 | Data provenance tracking | ✅ | scenes/analyze |

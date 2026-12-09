@@ -1,11 +1,21 @@
 /** M0 可重跑实测：10 份自生成中英文样本，真实随包 Node + 构建后 worker，无模型或 mock。 */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import ExcelJS from 'exceljs'
+
+const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
+const toolchainRoot = resolve('resources/runtime/toolchain', target)
+const loCandidate = join(toolchainRoot, 'engines/libreoffice')
+const fontsCandidate = join(toolchainRoot, 'fonts')
+const typstCandidate = join(toolchainRoot, 'engines/typst', process.platform === 'win32' ? 'typst.exe' : 'typst')
+if (!process.env.COGENT_LIBREOFFICE_ROOT && existsSync(join(loCandidate, 'program'))) process.env.COGENT_LIBREOFFICE_ROOT = loCandidate
+if (!process.env.COGENT_OFFICE_FONTS_DIR && existsSync(fontsCandidate)) process.env.COGENT_OFFICE_FONTS_DIR = fontsCandidate
+if (!process.env.COGENT_TYPST && existsSync(typstCandidate)) process.env.COGENT_TYPST = typstCandidate
 
 const root = resolve('tmp/office-m0', `run-${Date.now()}`)
 await mkdir(root, { recursive: true })

@@ -2,27 +2,32 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { createCogentBashTool, resolveCogentBash } from '../../../src/host/runtime/bash-execution'
 import { COGENT_TOOL_NAMES, toolDeclarations, toolMeta } from '../../../src/host/runtime/tool-meta'
 
 const roots: string[] = []
+const osTemporary = tmpdir()
+let suiteTemporary: string | undefined
 const padding = '# ' + 'padding '.repeat(1200) + '\n'
 const context = undefined as unknown as ExtensionToolContext
 const toolText = (result: Awaited<ReturnType<ToolDefinition['execute']>>): string => result.content.map(block => block.type === 'text' ? block.text : '').join('\n')
 function workspaceAndTemp(): { cwd: string; temporary: string } {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "cogent Bash 长命令 ' ")))
+  suiteTemporary ??= realpathSync.native(mkdtempSync(join(osTemporary, "cogent Bash 长命令 ' ")))
+  const root = realpathSync.native(mkdtempSync(join(suiteTemporary, 'workspace-')))
   roots.push(root)
-  // 同一隔离目录同时作工作区和 OS 临时根，覆盖中文、空格与单引号；命令传输目录必须在收口时回收。
-  for (const key of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(key, root)
-  return { cwd: root, temporary: root }
+  // MSYS /tmp映射的临时根保持到整套结束；只清理逐项cwd，避免并行启动仍引用刚删的临时根。
+  // 临时根保留中文、空格、单引号，仍覆盖长命令传输路径与收尾清理。
+  for (const key of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(key, suiteTemporary)
+  return { cwd: root, temporary: suiteTemporary }
 }
 const transportFiles = (temporary: string): string[] => readdirSync(temporary).filter(name => name.startsWith('cogent-bash-command-'))
 afterEach(() => {
   vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
+afterAll(() => { if (suiteTemporary !== undefined) rmSync(suiteTemporary, { recursive: true, force: true }) })
 
 it('只声明 Bash，旧 PowerShell 历史仍按 exec 投影', () => {
   expect(COGENT_TOOL_NAMES).toContain('bash')

@@ -91,6 +91,31 @@ describe('HostManager 启动诊断', () => {
     expect(child.kill).not.toHaveBeenCalled()
   })
 
+  it('打印事件仅送私有壳出口，确认绑定Host代次；断开撤销所有未完打印', async () => {
+    const privateSink = vi.fn(), publicSink = vi.fn()
+    const frames: Array<{ id: number; method: string; params: unknown }> = []
+    child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
+    host = new HostManager({ entryPath: '/app/host.js', nodeBin: '/runtime/node', beforeSend: () => { throw new Error('renderer未授权') } })
+    host.setOfficePrintSink(privateSink); host.setEventSink(publicSink)
+    const started = host.start()
+    child.stdout.write(JSON.stringify({ id: 1, result: { node: 'v22.23.5' } }) + '\n'); await started
+    const generation = host.getGeneration(), requestId = crypto.randomUUID(), unfinished = crypto.randomUUID()
+    const emit = (method: string, params: unknown) => child.stdout.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
+    emit('office.print.request', { requestId, html: '<h1>private</h1>' })
+    expect(privateSink).toHaveBeenCalledWith(expect.objectContaining({ method: 'office.print.request', params: { requestId, html: '<h1>private</h1>' } }), generation)
+    expect(publicSink).not.toHaveBeenCalled()
+    emit('office.print.request', null)
+    expect(privateSink).toHaveBeenCalledTimes(1)
+    await expect(host.confirmOfficePrint({ requestId }, generation - 1)).rejects.toThrow('host closed')
+    const confirmation = host.confirmOfficePrint({ requestId, pdfBase64: 'JVBERi0=' }, generation)
+    expect(frames[1]).toMatchObject({ method: 'office.print.result', params: { requestId } })
+    child.stdout.write(JSON.stringify({ id: frames[1].id, result: { accepted: true } }) + '\n'); await confirmation
+    emit('office.print.request', { requestId: unfinished, html: '<h1>unfinished</h1>' })
+    child.emit('exit', 1)
+    expect(privateSink).toHaveBeenLastCalledWith({ jsonrpc: '2.0', method: 'office.print.cancel', params: { requestId: unfinished } }, generation)
+    await expect(host.confirmOfficePrint({ requestId: unfinished }, generation)).rejects.toThrow('host closed')
+  })
+
   it('冷依赖加载超过旧的 15 秒窗口仍能就绪，并保留排队请求', async () => {
     const started = host.start()
     const listed = host.request('session.list', {})
