@@ -96,6 +96,22 @@ describe('轨迹图数据模型', () => {
     expect(from(turn3.id)).toEqual(['reply'])
   })
 
+  it('逐轮工具波压缩：轮次与工具、工具与工具之间不重叠，后续轮次排在本轮工具之后', () => {
+    const doc = buildTraceGraph(sampleRun(), 1)
+    const main = doc.nodes.filter((node) => node.kind !== 'lane' && node.lane === 'main')
+    const overlaps = (a: typeof main[number], b: typeof main[number]): boolean =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    for (let i = 0; i < main.length; i += 1) {
+      for (let j = i + 1; j < main.length; j += 1) {
+        expect(overlaps(main[i], main[j]), `${main[i].id} 与 ${main[j].id} 重叠`).toBe(false)
+      }
+    }
+    const turn2 = doc.nodes.find((node) => node.title === 'turn 2')!
+    const turn1Tools = doc.nodes.filter((node) => node.kind === 'tool' && node.y < turn2.y)
+    expect(turn1Tools.map((node) => node.title)).toEqual(['read', 'bash', 'read'])
+    expect(turn1Tools.every((node) => node.y + node.height <= turn2.y)).toBe(true)
+  })
+
   it('审批不单独成节点，挂到当下工具上', () => {
     const doc = buildTraceGraph(sampleRun(), 1)
     const edit = doc.nodes.find((node) => node.title === 'edit')

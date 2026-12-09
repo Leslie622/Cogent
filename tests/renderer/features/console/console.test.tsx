@@ -117,6 +117,21 @@ describe('控制台阅读与真实状态', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('复制失败', { description: 'denied' }))
   })
 
+  it('会话行尾给已加载条目数，落盘目录按钮经 inspect 目标打开且失败就地呈现', async () => {
+    const openPath = vi.fn().mockResolvedValue('无法打开目录')
+    vi.stubGlobal('cogent', { openPath })
+    useConsoleStore.setState({
+      sessions: [{ id: 'one', title: '会话一', createdAt: 1, updatedAt: 1 }],
+      sessionId: 'one',
+      entries: [entry(1), entry(2)],
+    })
+    render(<ConsoleSidebar />)
+    expect(screen.getByTitle('本会话已加载 2 条观测记录（每个会话保留尾部 500 条）')).toHaveTextContent('2 条')
+    fireEvent.click(screen.getByRole('button', { name: '在资源管理器中打开记录目录' }))
+    await waitFor(() => expect(openPath).toHaveBeenCalledWith({ kind: 'inspect' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法打开目录')
+  })
+
   it('初载快照晚于实时条目时合并历史并去重，顺序仍按 seq', async () => {
     let resolve!: (value: { entries: InspectEntrySummary[] }) => void
     const pending = new Promise<{ entries: InspectEntrySummary[] }>((done) => { resolve = done })
@@ -229,6 +244,12 @@ describe('控制台悬停滑动装配', () => {
     expect(container.textContent).toContain('Run #1')
     expect(container.textContent).toContain('第 1 轮')
     expect(container.textContent).toContain('612 ms')
+  })
+
+  it('头部提供信息栏折叠钮；窄窗不显示会话栏折叠钮（收放行为由 Electron 自查面覆盖）', () => {
+    mountApp()
+    expect(screen.getByRole('button', { name: '折叠信息栏' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('button', { name: '折叠会话栏' })).not.toBeInTheDocument()
   })
 
   it('窗口控制三钮一组，关闭钮保留红色 hover 类；外观关闭时不渲染胶囊、容器类不变', () => {

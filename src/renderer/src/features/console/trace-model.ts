@@ -172,6 +172,12 @@ export function buildTraceGraph(entries: InspectEntrySummary[], run: number): Tr
   let openTurn: TraceGraphNode | undefined
   /** 本轮已经起跑、尚未被下一轮汇合的工具 */
   let pendingTools: TraceGraphNode[] = []
+  /**
+   * 消费顺序里的工具波（一轮一批）：布局阶段按波压缩。不能把整跑工具合成
+   * 一波 —— 中间轮次会被整体上移后与工具行重叠；没有轮次的游离工具自成一批。
+   */
+  const toolWaves: TraceGraphNode[][] = []
+  let currentWave: TraceGraphNode[] | undefined
   /** 上一次闭合的主泳道节点（用户输入 / 轮次 / 收尾），没有打开中的轮次时作为起点 */
   let lastSettled: TraceGraphNode | undefined
   const openTools = new Map<string, TraceGraphNode>()
@@ -236,6 +242,8 @@ export function buildTraceGraph(entries: InspectEntrySummary[], run: number): Tr
         connectInto(node, 'running')
         openTurn = node
         lastSettled = undefined
+        currentWave = []
+        toolWaves.push(currentWave)
         break
       }
       case 'turn.completed': {
@@ -314,6 +322,11 @@ export function buildTraceGraph(entries: InspectEntrySummary[], run: number): Tr
           seq: entry.seq
         }
         addNode(node)
+        if (currentWave === undefined) {
+          currentWave = []
+          toolWaves.push(currentWave)
+        }
+        currentWave.push(node)
         if (callId !== undefined) openTools.set(callId, node)
         const sameName = openByName.get(name)
         if (sameName === undefined) openByName.set(name, [node])
@@ -396,19 +409,22 @@ export function buildTraceGraph(entries: InspectEntrySummary[], run: number): Tr
   // 尾部截断：首条既是工具/轮次终态（没有 run.started）说明前面的历史被环形丢弃
   if (list.length > 0 && list[0].kind !== 'run.started' && list[0].kind !== 'system.prompt') truncated = true
 
-  // ———— 布局阶段：主泳道原地成波，工具按最多 3 列居中扇出 ————
-  const mainNodes = nodes.filter((node) => node.kind !== 'lane' && node.lane === 'main')
-  const tools = mainNodes.filter((node) => node.kind === 'tool')
-  const toolRows = Math.ceil(tools.length / M.MAX_TOOL_COLS)
-  if (tools.length > 0) {
-    // 工具节点在消费阶段按顺序纵排，这里把整段收成成波的行，再把后续节点整体上移
-    const firstTool = tools[0]
-    const flowNodes = mainNodes.filter((node) => node.kind !== 'tool')
-    const bandTop = firstTool.y
+  // ———— 布局阶段：逐轮工具波按最多 3 列居中压缩，轮次随后方的节点跟着上移 ————
+  for (const tools of toolWaves) {
+    if (tools.length === 0) continue
+    // 消费阶段工具按顺序纵排；这一波压成 rows 行后，后续节点按压缩差整体上移
+    const bandTop = tools[0].y
     const bandBottom = tools.reduce((max, node) => Math.max(max, node.y + node.height), bandTop)
+    const toolRows = Math.ceil(tools.length / M.MAX_TOOL_COLS)
     const rowsHeight = toolRows * M.TOOL_H + (toolRows - 1) * M.TOOL_GAP
     const shift = bandBottom - bandTop - rowsHeight
-    for (const node of flowNodes) if (node.y > bandTop) node.y -= shift
+    if (shift > 0) {
+      const waveTools = new Set(tools)
+      for (const node of nodes) {
+        if (node.lane === 'child' || waveTools.has(node)) continue
+        if (node.y > bandTop) node.y -= shift
+      }
+    }
     tools.forEach((node, index) => {
       const row = Math.floor(index / M.MAX_TOOL_COLS)
       const inRow = Math.min(M.MAX_TOOL_COLS, tools.length - row * M.MAX_TOOL_COLS)

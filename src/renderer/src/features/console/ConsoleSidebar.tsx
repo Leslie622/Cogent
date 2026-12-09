@@ -4,7 +4,10 @@
  * 层过滤不在这里 —— 它是时间线的读法，留在中栏工具条（ConsoleTimeline）。
  */
 import { useMemo, useState } from 'react'
+import { IconFolderOpen, IconSearch } from '@tabler/icons-react'
 import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/Hint'
 import { useConsoleStore } from '@/stores/console'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
@@ -18,11 +21,19 @@ export function ConsoleSidebar() {
   const runningBySession = useConsoleStore((s) => s.runningBySession)
   const selectSession = useConsoleStore((s) => s.selectSession)
   const [keyword, setKeyword] = useState('')
+  /** 打开落盘目录失败的错误串（就地呈现；控制台窗口没有 Toaster） */
+  const [openError, setOpenError] = useState<string | null>(null)
 
   const visible = useMemo(() => {
     const text = keyword.trim()
     return text === '' ? sessions : sessions.filter((session) => session.title.includes(text))
   }, [sessions, keyword])
+
+  async function openInspectDir(): Promise<void> {
+    setOpenError(null)
+    const failure = await window.cogent.openPath({ kind: 'inspect' })
+    if (failure !== null) setOpenError(failure)
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -31,14 +42,20 @@ export function ConsoleSidebar() {
         <span className="tabular-nums text-sidebar-foreground/45">{sessions.length}</span>
       </div>
 
+      {/* 搜索框与设置侧栏同配方：5% 前景软叠底 + 前置图标；不使用悬停层的白色柔光，
+          否则静态控件看起来像一直悬停着的行 */}
       <div className="px-3 pb-2">
-        <Input
-          value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
-          placeholder="搜索会话"
-          aria-label="搜索会话"
-          className="border-0 bg-[color:var(--chrome-hover)] text-sm placeholder:text-sidebar-foreground/45"
-        />
+        <div className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-foreground/5 px-3">
+          <IconSearch className="size-4 shrink-0 text-sidebar-foreground/45" aria-hidden="true" />
+          <Input
+            variant="embedded"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder="搜索会话"
+            aria-label="搜索会话"
+            className="h-full text-sm"
+          />
+        </div>
       </div>
 
       <div className="scroll-fade-y scroll-fade-edges min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -66,8 +83,12 @@ export function ConsoleSidebar() {
                   />
                   <span className="min-w-0 flex-1 truncate">{session.title}</span>
                   {session.id === sessionId && (
-                    <span aria-hidden="true" className="shrink-0 text-xs tabular-nums text-sidebar-foreground/50">
-                      {entries.length}
+                    <span
+                      aria-hidden="true"
+                      title={`本会话已加载 ${entries.length} 条观测记录（每个会话保留尾部 500 条）`}
+                      className="shrink-0 text-xs tabular-nums text-sidebar-foreground/50"
+                    >
+                      {entries.length} 条
                     </span>
                   )}
                 </button>
@@ -77,11 +98,28 @@ export function ConsoleSidebar() {
         )}
       </div>
 
-      <p className="px-4 pt-2 pb-3.5 text-xs leading-relaxed text-sidebar-foreground/45">
-        记录落盘 ~/.cogent/inspect
-        <br />
-        每个会话保留尾部 500 条
-      </p>
+      <div className="px-4 pt-2 pb-3.5 text-xs leading-relaxed text-sidebar-foreground/45">
+        <div className="flex items-center justify-between gap-2">
+          <p>记录落盘 ~/.cogent/inspect</p>
+          <Hint tip="在资源管理器中打开记录目录" side="top">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="在资源管理器中打开记录目录"
+              className="shrink-0 text-sidebar-foreground/55 hover:bg-[color:var(--chrome-hover)] hover:text-sidebar-foreground"
+              onClick={() => void openInspectDir()}
+            >
+              <IconFolderOpen />
+            </Button>
+          </Hint>
+        </div>
+        <p>每个会话保留尾部 500 条</p>
+        {openError !== null && (
+          <p role="alert" className="mt-1 text-destructive">
+            {openError}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

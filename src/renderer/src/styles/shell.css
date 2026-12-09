@@ -89,13 +89,26 @@ html[data-backdrop] [data-sidebar-clip] {
 
 /* ── 控制台外壳上的两块圆角卡（ConsoleApp）── 会话块沿用外壳渐变（按视口定位，与外壳
    逐点对齐）再叠一层轻雾保住面层区分；内容块垫实色阅读面。两块卡之间与四周露出外壳，
-   层次靠面色与间距，不画分栏线。 */
+   层次靠面色与间距，不画分栏线。
+   圆角裁剪必须由 ConsoleApp 经 Panel style 传入：RRP v4 的内层包装自带内联
+   overflow:auto，写在 class 上的 overflow 会被它压过（内容卡曾因此整卡可滚）。 */
 .console-sessions-card,
 .console-content-card {
   border-radius: calc(var(--radius) + 4px);
   border: 1px solid var(--shell-main-border);
   box-shadow: var(--shell-main-shadow);
-  overflow: hidden;
+}
+
+/* 控制台内容块内部两栏的分屏线：4px 透明热区中央一条 1px 线，中央把手压在线中央；
+   卡片之间仍按上面的配方不画线 */
+.console-pane-divider {
+  background-image: linear-gradient(
+    to right,
+    transparent calc(50% - 0.5px),
+    var(--border) calc(50% - 0.5px),
+    var(--border) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
 }
 
 .console-sessions-card {
