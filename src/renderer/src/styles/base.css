@@ -149,6 +149,20 @@
   opacity: 1;
 }
 
+/* 卡片上沿的收边：停靠态下消息从卡片后面滚过，原先由视口 overflow 硬切，
+   末屏正文会被卡顶齐腰截断。这里用与顶部同款的同色叠层，只在还有内容可往下滚
+   （管理器写 data-scroll-bottom）时出现 —— 滚到底后卡片回到内容末位，
+   叠层不参与，免得把末条消息的呼吸垫吃掉。叠层在卡片之外，不进卡面的
+   backdrop-filter 采样范围。 */
+.chat-scroller:has(> .chat-viewport[data-chat-dock][data-scroll-bottom]) [data-slot='chat-dock']::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100% 0;
+  height: 32px;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--app-canvas), transparent);
+}
+
 /* 刻度保留固定内宽，由外壳裁切到零；先播完收拢，再从焦点导航中隐藏。 */
 .conversation-index {
   width: 0;
