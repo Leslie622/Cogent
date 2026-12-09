@@ -14,12 +14,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TrendChart, type TrendSeries } from '@/components/charts/TrendChart'
+import { placeSideHover, SideHoverPortal, type SideHoverState } from '@/components/charts/hover-portal'
 import { ContextDialog } from '@/components/context/ContextDialog'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { providerDisplayName, usableModels, useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
 import { CalendarDays, RotateCw } from 'lucide-react'
-import { HeatLegend, placeSideHover, SideHoverPortal, type SideHoverState } from './HeatTooltip'
+import { HeatLegend } from './HeatLegend'
 import { UsageSessionsView } from './UsageSessionsView'
 import {
   bucketLabel, bucketTimeline, formatCost, formatPercent, formatTokens, HEAT_WEEKDAYS, heatCellColor, heatLevels, heatmapMonths, heatmapWeeks,

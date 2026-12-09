@@ -18,10 +18,11 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { placeSideHover, SideHoverPortal, type SideHoverState } from '@/components/charts/hover-portal'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { providerDisplayName } from '@/stores/engine'
 import { ChevronRight, MessageSquare, Search } from 'lucide-react'
-import { HeatLegend, placeSideHover, SideHoverPortal, type SideHoverState } from './HeatTooltip'
+import { HeatLegend } from './HeatLegend'
 import {
   calendarWeeksOf,
   dayShortLabel,
