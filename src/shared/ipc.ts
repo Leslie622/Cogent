@@ -119,7 +119,11 @@ export const IPC = {
   windowState: 'window:state-changed'
 } as const
 
-export type DirectoryOpenTarget = { kind: 'storage' } | { kind: 'project'; projectId: string; rootIndex: number }
+/** shell:open-path 的领域身份：存储根 / 观测落盘目录 / 已登记项目根（路径只由 main 求值） */
+export type DirectoryOpenTarget =
+  | { kind: 'storage' }
+  | { kind: 'inspect' }
+  | { kind: 'project'; projectId: string; rootIndex: number }
 
 /** MCP Apps 面板实例（renderer 侧只拿这些；token/generation 留在 Main） */
 export interface McpAppsOpenPanel {
