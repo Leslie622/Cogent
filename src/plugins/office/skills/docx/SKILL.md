@@ -38,7 +38,7 @@ asks — and then copy it to `<stem>_backup.docx` next to it (never `/tmp`) firs
 
 **Step 1**: Determine task type → load the corresponding route file
 **Step 2**: Determine business scene → load the corresponding scene file (if applicable)
-**Step 3**: Load `references/design-system.md` for cover recipes, palettes, and chart colors
+**Step 3**: Use the quick index in `references/design-system.md`; read only shared helpers and the selected cover/table/chart recipe. Add a cover or TOC only when the document needs one.
 **Step 4**: Load `references/common-rules.md` for shared layout, font, and quality rules
 **Step 5**: Execute per route instructions
 **Step 6**: Run the post-generation checklist
@@ -55,8 +55,8 @@ All CLI tools live under `scripts/` inside this skill's base directory (`${COGEN
 ```text
 cogent-python "${COGENT_SKILL_DIR}/scripts/postcheck.py" output.docx
 cogent-python "${COGENT_SKILL_DIR}/scripts/add_toc_placeholders.py" output.docx --auto
-# then office_convert → PDF; continuous numbering: --from-pdf exported.pdf; restarted numbering:
-# cogent-python "${COGENT_SKILL_DIR}/scripts/page_map.py" exported.pdf --docx output.docx --entries > entries.json → --entries "$(cat entries.json)"
+# once layout is stable: office_convert → PDF → --from-pdf exported.pdf (continuous or restarted numbering)
+# re-export → --verify-pdf final.pdf; page_map.py --json is optional for layout diagnosis
 cogent-python "${COGENT_SKILL_DIR}/scripts/fix_footer_fields.py" output.docx
 ```
 
@@ -220,9 +220,10 @@ All Word authoring, validation, and rendering dependencies are preinstalled in C
 
 ## Visual QA & Deliverable Reporting
 
-- After `postcheck.py` passes with zero errors, call **`office_render`** on the generated `.docx` (or converted PDF) to visually inspect pages yourself when the document is newly created or heavily re-laid-out (if the active model does not support image input, complete `postcheck.py` and explicitly state that visual inspection was not performed). Pure content reads and small text tweaks do not need a render loop.
-- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see (layout, spacing, table breaks, TOC numbers via `scripts/page_map.py`), fix them all in a single edit, then rebuild, re-export and re-render once. Do not run build+convert+render again after each small tweak.
+- After `postcheck.py` passes with zero errors, call **`office_render`** on the generated `.docx` (or converted PDF) to inspect newly created or heavily re-laid-out pages using an available image input or visual tool. If no visual channel succeeds, complete programmatic checks and state that visual inspection remains unverified. Pure content reads and small text tweaks do not need a render loop.
+- **One QA loop**: visual inspection, programmatic layout checks and rebuilds share the same defect priorities and stopping conditions. Gather independent blocking issues into one edit, then rebuild and check affected output once; do not restart a separate polishing loop after script or visual checks pass.
 - **Converge on blocking layout defects**: text overflow, truncation or overlap; missing glyphs (`□`); blank or wrongly split pages; tables or charts cut by the page boundary; page numbers or TOC entries that disagree with the rendered pages. Wording preferences, thousands separators, punctuation style and other details that do not affect layout or readability do not trigger another render pass.
 - **Stop when converged**: after the inspection pass, normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
+- Natural cell wrapping, a table flowing across pages with repeated headers, and reasonable last-page whitespace are not defects by themselves. Finalize TOC page numbers after layout stabilizes: export, back-fill, re-export and verify. Repeat that cycle only if a real pagination mismatch remains or a later edit changes layout; never skip final verification to meet a round count.
 - **Create / Edit**: report the exact output file path(s) created (keeping user originals untouched unless in-place editing with `<stem>_backup.docx` was explicitly requested) and summarize representative content/layout changes.
 - **Q&A / Inspection**: do not modify or re-export the source file; cite exact inspected headings, table labels, and page numbers verified directly from the document.

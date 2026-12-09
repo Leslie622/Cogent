@@ -213,21 +213,25 @@ Add to quality self-check:
 - [ ] **No text-character decorative lines** (`───`, `━━━`, `═══`, `——————`) — use paragraph borders instead
 - [ ] `characterSpacing` values ≤ 80 throughout
 - [ ] TOC: follow `references/toc.md` checklist (heading style, TableOfContents element, PageBreak, post-processing script)
-- [ ] All tables use `WidthType.PERCENTAGE` for column widths (WPS tblGrid bug; if DXA is unavoidable, set `columnWidths` explicitly)
+- [ ] Table width, explicit `columnWidths` grid and each cell width agree in DXA (twips). Column widths sum to the table width; merged cells use the sum of the spanned columns. Derive available width from the actual section or parent cell, not a fixed full-page width.
 
 ```js
-// ✅ Correct — percentage widths, WPS-safe
-new Table({
-  width: { size: 100, type: WidthType.PERCENTAGE },
+// Table geometry — default A4 body; use the actual section/parent-cell dimensions.
+const tableWidth = 11906 - 1701 - 1417;
+const columnWidths = [Math.round(tableWidth * 0.3), 0];
+columnWidths[1] = tableWidth - columnWidths[0];
+const table = new Table({
+  width: { size: tableWidth, type: WidthType.DXA },
+  columnWidths,
+  layout: TableLayoutType.FIXED,
   rows: [new TableRow({ children: [
-    new TableCell({ width: { size: 30, type: WidthType.PERCENTAGE }, children: [...] }),
-    new TableCell({ width: { size: 70, type: WidthType.PERCENTAGE }, children: [...] }),
+    new TableCell({ width: { size: columnWidths[0], type: WidthType.DXA }, children: [new Paragraph('Label')] }),
+    new TableCell({ width: { size: columnWidths[1], type: WidthType.DXA }, children: [new Paragraph('Value')] }),
   ]})],
 });
-
-// ❌ WRONG — DXA widths cause WPS tblGrid mismatch (all gridCol=100)
-new TableCell({ width: { size: 3000, type: WidthType.DXA }, ... })
 ```
+
+Import `TableLayoutType` with the other `docx` types. Without `columnWidths`, docx-js 9.5.1 emits an equal-width default `tblGrid`; percentage cell widths alone do not define unequal columns. Percentage table widths may be used for fluid layouts only with an explicit DXA grid and final-engine validation. Word/WPS compatibility still needs target-app verification; a width type alone is no guarantee.
 
 ---
 
@@ -326,12 +330,12 @@ Before generating, verify that total content height stays within 15638 twips (16
 
 ### Rule 7: R5 meta info table (academic covers)
 
-Academic cover meta info must use a 2-column table with **percentage widths only** (NOT DXA — WPS breaks with DXA widths):
-- **Table width:** adaptive 55–75% of page, calculated by `calcR5MetaLayout()` in `design-system.md`. Table is centered via `alignment: CENTER`.
+Academic cover meta info uses a 2-column table with matching **DXA table, grid and cell widths**:
+- **Table width:** adaptive 55–75% of the available parent content width, calculated by `calcR5MetaLayout()` in `design-system.md`. Table is centered via `alignment: CENTER`.
 - **Label column:** adaptive 25–45% of table width, **LEFT aligned**, plain text label + "：". NO full-width space padding, NO right-alignment, NO distributed alignment.
 - **Value column:** remaining percentage, **LEFT aligned**, `bottom border single sz=4` = fixed-length underline (same length for all rows regardless of value text length).
 - **Label column borders:** none (NO bottom border on label cells).
-- ⚠️ Do NOT use DXA widths, full-width space padding (`\u3000`), spacer columns, or tab stops — these render inconsistently between MS Office and WPS.
+- Do not use full-width space padding (`\u3000`), spacer columns or tab stops to align metadata. Set `columnWidths` explicitly; do not rely on default `tblGrid` geometry.
 
 ### Rule 8: Large font paragraphs must set explicit line spacing
 

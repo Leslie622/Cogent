@@ -8,7 +8,7 @@
  * 每次返回所用后端、缺失字体列表与已知限制；不承诺无损。
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, posix, win32 } from 'node:path'
+import { basename, dirname, extname, join, posix, relative, win32 } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -221,7 +221,8 @@ export async function renderNativePdfPages(
   }, signal)
   return {
     missingFonts: [...new Set([...exportFonts, ...result.missingFonts])],
-    pages: result.images.map(image => ({ page: image.page, width: image.width, height: image.height })),
+    // 文件清单随后独立排序；用实际输出身份关联页码，不能靠数组下标或序号文件名。
+    pages: result.images.map(image => ({ relPath: relative(outputDir, image.path).split('\\').join('/'), page: image.page, width: image.width, height: image.height })),
     totalPages: result.pageCount,
     sourceFormat: source,
     pageLayout: 'pdf',
@@ -355,13 +356,15 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
         throw new OfficeEngineError('OFFICE_BACKEND_REQUIRED', `${source} 页面渲染需要原生引擎（当前仅支持 PDF→PNG）`)
       }
       const pages = (options.pages ?? []).filter((n) => Number.isInteger(n) && n >= 1).slice(0, OFFICE_LIMITS.renderPages)
+      // 与原生 Kit 一致拒绝重复页，避免同名 PNG 被覆盖后产生多条冲突身份。
+      if (new Set(pages).size !== pages.length) throw new OfficeEngineError('OFFICE_INVALID_INPUT', '页码列表不能包含重复页')
       const scale = Math.min(Math.max(options.scale ?? 1.5, 0.25), OFFICE_LIMITS.renderScale)
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
       const canvas = await import('@napi-rs/canvas')
       const document = await pdfjs.getDocument({ data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), useSystemFonts: true, isEvalSupported: false }).promise
       mkdirSync(outputDir, { recursive: true })
       const targets = pages.length > 0 ? pages : Array.from({ length: Math.min(document.numPages, OFFICE_LIMITS.renderPages) }, (_v, i) => i + 1)
-      const rendered: number[] = []
+      const rendered: Array<{ relPath: string; page: number; width: number; height: number }> = []
       const warnings: string[] = []
       try { for (const n of targets) {
         signal?.throwIfAborted()
@@ -371,8 +374,9 @@ export function createEngine(native: OfficeNativeBackend | undefined): OfficeEng
         if (viewport.width * viewport.height > OFFICE_LIMITS.renderMaxPixels) throw new OfficeEngineError('OFFICE_LIMIT', `第 ${n} 页渲染像素超过上限`)
         const surface = canvas.createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
         await page.render({ canvasContext: surface.getContext('2d'), viewport } as unknown as Parameters<typeof page.render>[0]).promise
-        writeFileSync(join(outputDir, `page-${String(n).padStart(3, '0')}.png`), surface.toBuffer('image/png'))
-        rendered.push(n)
+        const relPath = `page-${String(n).padStart(3, '0')}.png`
+        writeFileSync(join(outputDir, relPath), surface.toBuffer('image/png'))
+        rendered.push({ relPath, page: n, width: surface.width, height: surface.height })
       } } finally { await document.destroy() }
       if (rendered.length === 0) throw new OfficeEngineError('OFFICE_INVALID_INPUT', '没有可渲染的页面')
       return { outputDir, files: collect(outputDir), backend, warnings, details: { pages: rendered, scale, totalPages: document.numPages } }

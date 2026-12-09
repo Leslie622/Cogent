@@ -35,6 +35,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 # 独立导出的技能携带同目录helper；源码运行只回到固定office/python，不从用户cwd找实现。
 _archive_dir = Path(__file__).resolve().parent
 if not (_archive_dir / 'cogent_archive.py').is_file():
@@ -99,6 +101,7 @@ def _entries_from_pdf(docx_path: str, pdf_path: str, entries: list) -> list:
     reader = PdfReader(pdf_path)
     labels = reader.page_labels
     explicit_labels = "/PageLabels" in reader.trailer["/Root"]
+    needs_printed_labels = False
     if not explicit_labels:
         # 无显式 PDF 标签时默认 labels 只是物理页，不能冒充 Word 分节重置后的逻辑页。
         sections = document.sections
@@ -108,7 +111,13 @@ def _entries_from_pdf(docx_path: str, pdf_path: str, entries: list) -> list:
                 continue
             fmt, start = numbering.get(qn("w:fmt"), "decimal"), numbering.get(qn("w:start"))
             if fmt != "decimal" or (start is not None and (len(sections) > 1 or start != "1")):
-                raise ValueError("PDF has no explicit PageLabels but DOCX uses restarted/non-decimal section numbering; supply --entries with page numbers verified against the final PDF layout")
+                needs_printed_labels = True
+                break
+
+    if needs_printed_labels:
+        from page_map import printed_page_numbers
+
+        labels = printed_page_numbers(pdf_path)
 
     def normalize(value):
         return " ".join(str(value).split())
@@ -156,6 +165,8 @@ def _entries_from_pdf(docx_path: str, pdf_path: str, entries: list) -> list:
             index = pages[0]
         if not 0 <= index < len(reader.pages):
             raise ValueError(f"PDF heading destination is outside the document: {entry['text']}")
+        if labels[index] is None:
+            raise ValueError(f"PDF has no explicit PageLabels and the printed footer page number is missing or ambiguous for heading: {entry['text']} (physical page {index + 1}); cannot verify restarted/non-decimal numbering")
         resolved.append({**entry, "page": labels[index]})
     return resolved
 
@@ -196,9 +207,14 @@ def add_toc_placeholders(docx_path: str, entries: list = None) -> None:
         # Extract DOCX
         safe_extract_zip(docx_path, extracted_dir)
 
+        # TOC 属于由后续 sectPr 结束的节；不能取封面或文末节的宽度。
+        document_xml = extracted_dir / "word" / "document.xml"
+        content = document_xml.read_text(encoding='utf-8')
+        toc_width = _toc_content_width(content)
+
         # Ensure TOC styles exist in styles.xml
         styles_xml_path = extracted_dir / "word" / "styles.xml"
-        toc_style_mapping = _ensure_toc_styles(styles_xml_path)
+        toc_style_mapping = _ensure_toc_styles(styles_xml_path, toc_width)
         print(f"TOC style mapping: {toc_style_mapping}")
 
         # Fix settings.xml: ensure updateFields has val="true"
@@ -220,7 +236,7 @@ def add_toc_placeholders(docx_path: str, entries: list = None) -> None:
         content = _fix_fld_char_structure(content)
 
         # Find TOC structure and add placeholders (uses lxml for robust XML parsing)
-        modified_content = _insert_toc_placeholders(content, entries, toc_style_mapping)
+        modified_content = _insert_toc_placeholders(content, entries, toc_style_mapping, toc_width)
 
         # Write back
         document_xml.write_text(modified_content, encoding='utf-8')
@@ -400,7 +416,44 @@ def _detect_toc_styles(styles_xml_path: Path) -> dict:
     return result
 
 
-def _ensure_toc_styles(styles_xml_path: Path) -> dict:
+def _toc_content_width(xml_content: str) -> int:
+    """读取 TOC 所属节的版芯，保留前节继承的页面属性，拒绝无有效几何信息。"""
+    from lxml import etree
+
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    root = etree.fromstring(xml_content.encode('utf-8'))
+    body = root.find('w:body', ns)
+    toc = root.xpath('//w:instrText[contains(text(), "TOC ")]', namespaces=ns)
+    if not toc or body is None:
+        raise ValueError("TOC field not found; cannot determine its section width")
+    owner = toc[0]
+    while owner.getparent() is not body:
+        owner = owner.getparent()
+    position = list(body).index(owner)
+    geometry = {}
+    for index, child in enumerate(body):
+        sections = [child] if child.tag == f'{{{ns["w"]}}}sectPr' else child.xpath('.//w:pPr/w:sectPr', namespaces=ns)
+        for section in sections:
+            for name in ('pgSz', 'pgMar'):
+                element = section.find(f'w:{name}', ns)
+                if element is not None:
+                    geometry[name] = element
+            if index < position:
+                continue
+            try:
+                width = int(geometry['pgSz'].get(f'{{{ns["w"]}}}w'))
+                margins = geometry['pgMar']
+                for attr in ('left', 'right', 'gutter'):
+                    width -= int(margins.get(f'{{{ns["w"]}}}{attr}', '0'))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("TOC section has no valid page width/margins") from exc
+            if width <= 0:
+                raise ValueError("TOC section has no usable content width")
+            return width
+    raise ValueError("TOC section properties not found")
+
+
+def _ensure_toc_styles(styles_xml_path: Path, toc_width: int) -> dict:
     """Ensure TOC styles exist in styles.xml, adding them if necessary.
 
     Returns:
@@ -425,7 +478,7 @@ def _ensure_toc_styles(styles_xml_path: Path) -> dict:
   <w:basedOn w:val="Normal"/>
   <w:uiPriority w:val="39"/>
   <w:pPr>
-    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9026"/></w:tabs>
+    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{toc_width}"/></w:tabs>
     <w:spacing w:before="120" w:after="60"/>
   </w:pPr>
   <w:rPr><w:b/><w:bCs/></w:rPr>
@@ -439,7 +492,7 @@ def _ensure_toc_styles(styles_xml_path: Path) -> dict:
   <w:basedOn w:val="Normal"/>
   <w:uiPriority w:val="39"/>
   <w:pPr>
-    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9026"/></w:tabs>
+    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{toc_width}"/></w:tabs>
     <w:ind w:left="360"/>
     <w:spacing w:before="60" w:after="40"/>
   </w:pPr>
@@ -453,7 +506,7 @@ def _ensure_toc_styles(styles_xml_path: Path) -> dict:
   <w:basedOn w:val="Normal"/>
   <w:uiPriority w:val="39"/>
   <w:pPr>
-    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9026"/></w:tabs>
+    <w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{toc_width}"/></w:tabs>
     <w:ind w:left="720"/>
     <w:spacing w:before="40" w:after="20"/>
   </w:pPr>
@@ -477,6 +530,32 @@ def _ensure_toc_styles(styles_xml_path: Path) -> dict:
 
     if modified:
         styles_xml_path.write_text(content, encoding='utf-8')
+
+    # Word 更新目录会重新取样式；旧文档或节宽变化时不能留下过期页码 tab。
+    from lxml import etree
+
+    root = etree.fromstring(styles_xml_path.read_bytes())
+    for style in root.findall(f'{{{W_NS}}}style'):
+        if style.get(f'{{{W_NS}}}styleId') not in result.values():
+            continue
+        ppr = style.find(f'{{{W_NS}}}pPr')
+        if ppr is None:
+            ppr = etree.Element(f'{{{W_NS}}}pPr')
+            rpr = style.find(f'{{{W_NS}}}rPr')
+            style.insert(list(style).index(rpr) if rpr is not None else len(style), ppr)
+        tabs = ppr.find(f'{{{W_NS}}}tabs')
+        if tabs is None:
+            tabs = etree.Element(f'{{{W_NS}}}tabs')
+            ppr.insert(0, tabs)
+        right_tabs = [tab for tab in tabs if tab.get(f'{{{W_NS}}}val') == 'right']
+        if not right_tabs:
+            tab = etree.SubElement(tabs, f'{{{W_NS}}}tab')
+            tab.set(f'{{{W_NS}}}val', 'right')
+            tab.set(f'{{{W_NS}}}leader', 'dot')
+            right_tabs = [tab]
+        for tab in right_tabs:
+            tab.set(f'{{{W_NS}}}pos', str(toc_width))
+    styles_xml_path.write_bytes(etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True))
 
     # Ensure Hyperlink style exists
     _ensure_hyperlink_style(styles_xml_path)
@@ -510,7 +589,7 @@ def _ensure_hyperlink_style(styles_xml_path: Path) -> None:
         print("Added Hyperlink character style")
 
 
-def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_mapping: dict = None) -> str:
+def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_mapping: dict = None, toc_width: int = None) -> str:
     """Insert placeholder TOC entries and heading bookmarks into XML content.
 
     Uses lxml ElementTree for robust XML manipulation instead of fragile regex.
@@ -724,7 +803,7 @@ def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_m
         tab = etree.SubElement(tabs, f'{{{W}}}tab')
         tab.set(f'{{{W}}}val', 'right')
         tab.set(f'{{{W}}}leader', 'dot')
-        tab.set(f'{{{W}}}pos', '9026')
+        tab.set(f'{{{W}}}pos', str(toc_width if toc_width is not None else _toc_content_width(xml_content)))
         spacing = etree.SubElement(ppr, f'{{{W}}}spacing')
         spacing.set(f'{{{W}}}before', '120')
         spacing.set(f'{{{W}}}after', '60')
@@ -801,7 +880,7 @@ def main():
     )
     modes.add_argument(
         '--from-pdf', metavar='PDF',
-        help='Resolve actual page labels from a matching office_convert PDF using named destinations or unique outline titles; never guess from page text'
+        help='Resolve actual page labels or verified printed footers from a matching PDF using named destinations or unique outline titles; never guess from page text'
     )
     modes.add_argument(
         '--verify-pdf', metavar='PDF',
@@ -832,7 +911,7 @@ def main():
             except (ValueError, OSError) as exc:
                 print(f"ERROR: {exc}", file=sys.stderr)
                 sys.exit(1)
-            print("TOC page references match the final PDF navigation destinations and page labels")
+            print("TOC page references match the final PDF navigation destinations and logical page numbers")
             return
         if args.from_pdf:
             try:

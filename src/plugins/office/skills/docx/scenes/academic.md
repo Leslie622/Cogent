@@ -259,6 +259,8 @@ Cover must include (use placeholders for missing info):
 
 Use Recipe R5 (Clean White) or academic-specific `buildAcademicCover()` — never use commercial-style covers.
 
+The builders below reuse `calcR5MetaLayout()` from `references/design-system.md`. Pass the actual section or parent-cell content width; for example, `buildAcademicCover(info, 11906)` in the zero-margin A4 cover section, or the parent cell's width after padding for a nested cover.
+
 ### Cover Layout Order (Mandatory)
 
 The visual order on academic covers must follow this hierarchy from top to bottom:
@@ -275,7 +277,7 @@ The visual order on academic covers must follow this hierarchy from top to botto
 ⚠️ **Layout must be vertically balanced** — use dynamic spacing to distribute whitespace evenly. Do not cram all elements into the top half or let large gaps appear between elements.
 
 ```js
-function buildAcademicCover(info) {
+function buildAcademicCover(info, contentWidth) {
   const { school, title, titleEN, college, major, author, studentId, advisor, date } = info;
 
   // ⚠️ Use safeText() for all values — never output "undefined"
@@ -287,15 +289,20 @@ function buildAcademicCover(info) {
     ["Advisor", safeText(advisor, "【Advisor】")],
   ];
 
+  const { tableWidth, columnWidths } = calcR5MetaLayout(
+    infoRows.map(([label, value]) => ({ label, value })), contentWidth
+  );
   const infoTable = new Table({
-    width: { size: 60, type: WidthType.PERCENTAGE },
+    width: { size: tableWidth, type: WidthType.DXA },
+    columnWidths,
+    layout: TableLayoutType.FIXED,
     alignment: AlignmentType.CENTER,
     borders: { top: NB, bottom: NB, left: NB, right: NB, insideHorizontal: NB, insideVertical: NB },
     rows: infoRows.map(([label, value]) => new TableRow({
       cantSplit: true,
       children: [
         new TableCell({
-          width: { size: 35, type: WidthType.PERCENTAGE },
+          width: { size: columnWidths[0], type: WidthType.DXA },
           borders: { bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" }, top: NB, left: NB, right: NB },
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
           children: [new Paragraph({
@@ -304,6 +311,7 @@ function buildAcademicCover(info) {
           })],
         }),
         new TableCell({
+          width: { size: columnWidths[1], type: WidthType.DXA },
           borders: { bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" }, top: NB, left: NB, right: NB },
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
           children: [new Paragraph({
@@ -346,7 +354,7 @@ The proposal cover MUST be placed in its **own section** (with margin: 0 and a 1
 sections: [
   {
     properties: { page: { margin: { top: 0, bottom: 0, left: 0, right: 0 } } },
-    children: buildProposalCover(info),  // standalone cover section
+    children: buildProposalCover(info, 11906),  // zero-margin A4 section; nested covers use the parent content width
   },
   {
     properties: { page: { margin: { top: 1440, bottom: 1440, left: 1701, right: 1417 } } },
@@ -363,7 +371,7 @@ sections: [
 ```
 
 ```js
-function buildProposalCover(info) {
+function buildProposalCover(info, contentWidth) {
   const { school, year, title, subtitle, college, major, author, studentId, advisor, date } = info;
 
   // ⚠️ Use safeText() for all values
@@ -373,14 +381,19 @@ function buildProposalCover(info) {
     ["入学时间 (Enrollment)", safeText(info.enrollment, "XXX")],
   ];
 
+  const { tableWidth, columnWidths } = calcR5MetaLayout(
+    infoRows.map(([label, value]) => ({ label, value })), contentWidth
+  );
   const infoTable = new Table({
-    width: { size: 60, type: WidthType.PERCENTAGE },
+    width: { size: tableWidth, type: WidthType.DXA },
+    columnWidths,
+    layout: TableLayoutType.FIXED,
     alignment: AlignmentType.CENTER,
     borders: { top: NB, bottom: NB, left: NB, right: NB, insideHorizontal: NB, insideVertical: NB },
     rows: infoRows.map(([label, value]) => new TableRow({
       children: [
         new TableCell({
-          width: { size: 35, type: WidthType.PERCENTAGE },
+          width: { size: columnWidths[0], type: WidthType.DXA },
           borders: { bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" }, top: NB, left: NB, right: NB },
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
           children: [new Paragraph({
@@ -389,6 +402,7 @@ function buildProposalCover(info) {
           })],
         }),
         new TableCell({
+          width: { size: columnWidths[1], type: WidthType.DXA },
           borders: { bottom: { style: BorderStyle.SINGLE, size: 1, color: "000000" }, top: NB, left: NB, right: NB },
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
           children: [new Paragraph({
@@ -424,14 +438,14 @@ function buildProposalCover(info) {
 
 ### ⚠️ WPS Compatibility Notes for Academic Covers
 
-Both thesis cover and proposal cover use info tables. These MUST follow the cross-engine rules:
-- Table uses **percentage widths** (`WidthType.PERCENTAGE`), NOT DXA — WPS renders DXA widths differently in nested contexts
-- Table width: adaptive 55–75%, centered via `alignment: CENTER` (calculated by `calcR5MetaLayout()`)
+Both thesis cover and proposal cover use info tables. Follow the shared geometry rules in `references/common-rules.md`; target-app compatibility still needs verification:
+- Table width, explicit `columnWidths` and each cell width agree in DXA; column widths sum to the table width
+- Table width: adaptive 55–75% of actual available content width, centered via `alignment: CENTER` (calculated by `calcR5MetaLayout()`)
 - Label column: **LEFT aligned**, plain text + "：", NO full-width space padding, NO borders
 - Value column: **LEFT aligned**, `bottom: single sz=4` border = fixed-length underline
 - Cell `margins.top/bottom: 60` is acceptable (small values) but avoid larger values
 - All paragraphs with font size > 12pt (body) must set `spacing: { line: Math.ceil(fontPt * 23), lineRule: "atLeast" }` to prevent top clipping (Rule 8)
-- ⚠️ Do NOT use DXA widths, full-width space padding (`\u3000`), tab stops, or right-alignment for meta info
+- ⚠️ Do NOT use full-width space padding (`\u3000`) or tab stops to compensate for inconsistent table geometry
 
 ⚠️ **Proposal cover must fit on one page.** Use the same height-budget approach as commercial covers — total content height must stay within 15638 twips (1200 twips safety margin). If the title is very long, reduce font size (minimum 24pt).
 ```
@@ -667,8 +681,11 @@ If user specifies APA, MLA, Chicago, or school-specific format, follow that inst
 All tables in academic papers **must use three-line tables** — no full-border tables.
 
 ```js
+// Calculate tableWidth and columnWidths from actual available width as in common-rules.md.
 const threeLineTable = new Table({
-  width: { size: 100, type: WidthType.PERCENTAGE },
+  width: { size: tableWidth, type: WidthType.DXA },
+  columnWidths,
+  layout: TableLayoutType.FIXED,
   borders: {
     top: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
     bottom: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
@@ -678,7 +695,8 @@ const threeLineTable = new Table({
   rows: [
     new TableRow({
       tableHeader: true, cantSplit: true,
-      children: headerCells.map(text => new TableCell({
+      children: headerCells.map((text, index) => new TableCell({
+        width: { size: columnWidths[index], type: WidthType.DXA },
         borders: { bottom: { style: BorderStyle.SINGLE, size: 2, color: "000000" },
           top: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE } },
         margins: { top: 60, bottom: 60, left: 120, right: 120 },
@@ -686,7 +704,7 @@ const threeLineTable = new Table({
           children: [new TextRun({ text, bold: true, size: 21, font: { eastAsia: "SimSun", ascii: "Times New Roman" } })] })],
       })),
     }),
-    ...dataRows, // All borders NONE
+    ...dataRows, // All borders NONE; each cell uses its matching columnWidths entry in DXA
   ],
 });
 ```

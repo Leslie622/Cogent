@@ -168,14 +168,14 @@ Build the palette on the **BACKGROUND → PRIMARY → ACCENT** model, and reuse 
 
 **Code QA:** run a short `python-pptx` script over the finished deck to flag text overflow (estimated text height/width vs. the shape box, plus boxes outside the slide) and overlap (bounding-box intersection between two text-bearing shapes), then fix the real hits and re-run.
 
-**Visual QA** when the deck is newly created or heavily changed: render the deck to images and look at the slide images yourself. Pure content reads and small text tweaks do not need a render loop. Do not dispatch a subagent or call an external VLM to check slides for visual QA.
+**Visual QA** when the deck is newly created or heavily changed: render the deck to images and inspect them using an available image input or visual tool. Pure content reads and small text tweaks do not need a render loop.
 
 **Output QA (before handing the deck over):** the user's original input file is untouched at its original path (unless the user explicitly asked for in-place editing); any backup you created stays next to it — these are NOT temp/retry artifacts. The deliverable is a new file (`<stem>_updated.pptx`), and intermediate renders (the PDF and per-slide PNGs from the commands below) are cleaned up.
 
 **Visual QA with Cogent built-in tools (one step, zero temp cleanup required):**
 
-- For a newly created or heavily changed deck, call **`office_render`** directly on the generated `.pptx` to receive per-slide PNG renders in the Host private temp directory and inspect every slide yourself (if the active model does not support image input, `office_render` omits images — complete the programmatic Content QA and Code QA checks and explicitly state that visual inspection was not performed).
-- **Batch the fixes, not the checks**: from one render pass list every independent issue you can see, fix them all in a single edit, then re-render once. Do not run build+render again after each small tweak.
+- For a newly created or heavily changed deck, call **`office_render`** directly on the generated `.pptx` and inspect every slide using an available image input or visual tool. If no visual channel succeeds, complete Content QA and Code QA and state that visual inspection remains unverified.
+- **One QA loop**: visual inspection, programmatic geometry checks and rebuilds share the same defect priorities and stopping conditions. Gather independent blocking issues into one edit, then rebuild and check affected output once; do not restart a separate polishing loop after script or visual checks pass.
 - **Converge on blocking layout defects**: text overflow, truncation or overlap; missing glyphs (`□`); shapes or charts outside the slide or cut by its edge; blank slides; placeholder text left behind. Wording preferences, punctuation style and other details that do not affect layout or readability do not trigger another render pass.
 - **Stop when converged**: normally converge within 1–2 batched repair rounds. If only non-blocking details remain, or a residual deviation cannot be removed because of format or engine constraints, stop iterating and state the current state honestly in the final reply instead of looping. Do not mark an unresolved blocking defect as passed.
 - For "export deck as PDF" requests, call **`office_convert`** (or in a script: `cogent-office convert deck.pptx --to pdf --output <out.pdf>`).

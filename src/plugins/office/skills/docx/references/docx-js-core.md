@@ -10,7 +10,7 @@ const {
   ImageRun, PageBreak, Header, Footer, PageNumber, NumberFormat,
   AlignmentType, HeadingLevel, WidthType, BorderStyle, ShadingType,
   PageOrientation, TabStopType, TabStopPosition, ExternalHyperlink,
-  InternalHyperlink, Bookmark, LevelFormat, TableOfContents,
+  InternalHyperlink, Bookmark, LevelFormat, TableOfContents, TableLayoutType,
 } = require("docx");
 const fs = require("fs");
 ```
@@ -79,6 +79,8 @@ new SymbolRun({ char: "2022", font: "Symbol" }) // Bullet •
 - Title paragraph before table MUST set `keepNext: true` (keep title with table)
 
 ```js
+const tableWidth = 11906 - 1701 - 1417; // actual section content width
+const columnWidths = [Math.round(tableWidth * 0.3), tableWidth - Math.round(tableWidth * 0.3)];
 // ⚠️ Title before table — keepNext keeps title with table
 new Paragraph({
   keepNext: true,  // ← critical
@@ -86,7 +88,9 @@ new Paragraph({
 }),
 
 new Table({
-  width: { size: 100, type: WidthType.PERCENTAGE },
+  width: { size: tableWidth, type: WidthType.DXA },
+  columnWidths,
+  layout: TableLayoutType.FIXED,
   borders: {
     top: { style: BorderStyle.SINGLE, size: 2, color: "9AA6B2" },
     bottom: { style: BorderStyle.SINGLE, size: 2, color: "9AA6B2" },
@@ -100,23 +104,23 @@ new Table({
     new TableRow({
       tableHeader: true,   // auto-repeat on page break
       cantSplit: true,      // prevent row split
-      children: ["Header 1", "Header 2"].map(text =>
+      children: ["Header 1", "Header 2"].map((text, index) =>
         new TableCell({
           children: [new Paragraph({ children: [new TextRun({ text, bold: true, size: 21 })] })],
           shading: { type: ShadingType.CLEAR, fill: "F1F5F9" },
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
-          width: { size: 50, type: WidthType.PERCENTAGE },
+          width: { size: columnWidths[index], type: WidthType.DXA },
         })
       ),
     }),
     // ⚠️ Data rows — cantSplit
     new TableRow({
       cantSplit: true,      // prevent row split
-      children: ["Data 1", "Data 2"].map(text =>
+      children: ["Data 1", "Data 2"].map((text, index) =>
         new TableCell({
           children: [new Paragraph({ children: [new TextRun({ text, size: 21 })] })],
           margins: { top: 60, bottom: 60, left: 120, right: 120 },
-          width: { size: 50, type: WidthType.PERCENTAGE },
+          width: { size: columnWidths[index], type: WidthType.DXA },
         })
       ),
     }),
@@ -126,12 +130,7 @@ new Table({
 
 ### Column Widths
 
-```js
-// Fixed widths (twips)
-width: { size: 3000, type: WidthType.DXA }
-// Percentage
-width: { size: 50, type: WidthType.PERCENTAGE }
-```
+Use explicit `columnWidths` and matching DXA cell widths as above; the grid does not inherit percentages from cells. See `common-rules.md` → Mandatory Compatibility Checks for the geometry contract, including merged and nested cells.
 
 ## ImageRun
 

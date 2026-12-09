@@ -121,7 +121,7 @@ cogent-python "scripts/add_toc_placeholders.py" output.docx --from-pdf exported.
 # After re-exporting, fail if updated TOC pagination shifted heading destinations
 cogent-python "scripts/add_toc_placeholders.py" output.docx --verify-pdf final.pdf
 
-# Restarted / roman section numbering (PDF has no page labels): read printed footer numbers + heading pages in one step
+# Optional JSON back-fill through the SAME strict navigation / logical-page resolver
 cogent-python "scripts/page_map.py" exported.pdf --docx output.docx --entries > entries.json
 cogent-python "scripts/add_toc_placeholders.py" output.docx --entries "$(cat entries.json)"
 # Without --entries the same command prints a human-readable page map (page count, TOC pages, footers, heading pages)
@@ -132,9 +132,11 @@ cogent-python "scripts/add_toc_placeholders.py" output.docx --entries "$(cat ent
 - **Word**: Detects `updateFields=true` → prompts "Update field?" → click Yes → real page numbers
 - **WPS**: May NOT auto-prompt. User must: right-click TOC → "Update Field" → "Update entire table"
 
-The placeholder entries ensure TOC is **not blank** without inventing page numbers: auto mode shows heading titles and `待更新` until real page references are supplied. Cogent's bundled Kit may export a PDF without refreshing Word fields. Use `--from-pdf` to resolve headings through PDF named destinations or unique bookmark titles, then re-export and compare pagination. It never guesses a heading's location from extracted page text (which could match the TOC itself). Duplicate/missing destinations fail; named destinations can disambiguate duplicate titles. Explicit PDF page labels preserve Roman or restarted numbering. If the DOCX uses those section modes but the PDF omits page labels, the script refuses to substitute physical pages: provide `--entries` verified against final page footers instead.
+The placeholder entries ensure TOC is **not blank** without inventing page numbers: auto mode shows heading titles and `待更新` until real page references are supplied. Cogent's bundled Kit may export a PDF without refreshing Word fields. Once layout is stable, use `--from-pdf`, re-export and run `--verify-pdf`. All back-fill and verification paths use PDF named destinations or unique outline titles; page-text matches are diagnostic only. Duplicate/missing destinations fail; named destinations can disambiguate duplicate titles. Explicit PDF labels preserve Roman or restarted numbering; without labels, those modes require one unambiguous printed footer number on each heading page. Missing or ambiguous footers fail rather than substitute physical pages. Ordinary `page_map.py` reports retain `printed: null` for missing numbers. A TOC naturally spanning multiple pages is not itself a defect; repeat final back-fill only for real pagination drift or later layout edits.
 
 ## Multi-Section Page Numbering
+
+Footer fallback accepts a whole footer containing just a page number, or explicit forms such as `Page 2`, `2 / 20`, and `第 2 页` in a separate footer element. A bare number mixed with other footer text is left unresolved because it could be a year or reference number. Keep the error visible and verify that case independently; do not relabel a diagnostic text match as a verified TOC page.
 
 When a document has a TOC, the TOC MUST be in its own section so that body page numbering starts from 1. This applies to **all document types with a TOC** (reports, whitepapers, PRDs, academic papers, etc.) — not just academic papers.
 

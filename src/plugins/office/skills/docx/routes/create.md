@@ -4,7 +4,7 @@
 
 ```
 0. Check if user provided a reference template (PDF/docx) → if yes, use Template-Following Mode below
-1. Load `references/design-system.md` → select palette and cover recipe
+1. Use the quick index in `references/design-system.md` → read only relevant color tokens, shared helpers and the selected recipe (if a cover is needed)
 2. Load `references/common-rules.md` → shared layout, font, placeholder rules
 3. Check user keywords → load scene file if applicable
 4. Load `references/docx-js-core.md`
@@ -13,11 +13,9 @@
 7. Write JS/TS using docx library
    ⚠️ **BEFORE writing any string**: scan ALL Chinese text for curly quotes `""''` and replace with `\u201c \u201d \u2018 \u2019` — bare curly quotes break JS syntax (see docx-js-advanced.md § Quotes Escaping)
 8. Run with `cogent-node generate.cjs` (the `docx` package is preinstalled; never `npm install`)
-9. If TOC → `add_toc_placeholders.py output.docx --auto`, then `office_convert` to PDF and resolve page numbers in **one** observation step:
-   - continuous page numbering → `add_toc_placeholders.py output.docx --from-pdf exported.pdf`
-   - restarted / roman section numbering (cover + roman TOC + body from 1) → `scripts/page_map.py exported.pdf --docx output.docx --entries > entries.json`, then `add_toc_placeholders.py output.docx --entries "$(cat entries.json)"`
-   Re-export once and run `--verify-pdf final.pdf`. Never hand-write pdfplumber snippets to locate headings — `page_map.py` is that step.
-10. Run post-generation checklist (see SKILL.md); batch every visual issue from one render pass into a single edit before rebuilding
+9. If TOC → `add_toc_placeholders.py output.docx --auto`. Once layout is stable, export PDF and run `add_toc_placeholders.py output.docx --from-pdf exported.pdf` for continuous or restarted/roman numbering. It locates headings by PDF navigation, using explicit labels or actual footer numbers when numbering restarts. Missing/ambiguous evidence fails; never substitute guessed physical pages.
+   Re-export once and run `add_toc_placeholders.py output.docx --verify-pdf final.pdf`. Repeat only for an actual mismatch or later layout change. `page_map.py --json` is available for diagnosis; `--entries` shares the same strict resolver. Do not recreate the heading/page resolver in ad hoc scripts.
+10. Run post-generation checklist (see SKILL.md); visual and programmatic checks share one QA loop. Batch blocking issues before rebuilding; normal wrapping, repeated-header table continuation and reasonable whitespace do not alone trigger another build.
 ```
 
 ## Template-Following Mode
@@ -30,7 +28,7 @@ When the user provides a reference document (PDF/docx) as a **formatting templat
 4. **Preserve template-specific elements** — school-specific forms, signature areas, stamp placeholders, advisor comment blocks → reproduce as-is with placeholder text (e.g., "Advisor (signature):")
 5. **Maintain formatting fidelity** — font choices, table layouts, spacing, and alignment should match the template, not the standard design-system palettes
 
-⚠️ **Do NOT apply standard cover recipes (R1–R7) when a user-provided template defines its own cover format.** Follow the template's cover layout instead. Standard `common-rules.md` constraints (e.g., `WidthType.PERCENTAGE`, `allNoBorders` for cover wrapper, `Rule 8` line spacing) still apply for cross-engine compatibility.
+⚠️ **Do NOT apply standard cover recipes (R1–R7) when a user-provided template defines its own cover format.** Follow the template's cover layout instead. Standard `common-rules.md` constraints (matching table/grid/cell widths, `allNoBorders` for cover wrapper, `Rule 8` line spacing) still apply for cross-engine compatibility.
 
 ⚠️ **Each distinct page type = separate section.** Cover section (margin: 0), body section (standard margins), appendix/form pages (may need different margins or orientation). Never place cover + body + appendix in a single section.
 

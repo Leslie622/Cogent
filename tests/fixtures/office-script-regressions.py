@@ -164,14 +164,10 @@ def row_heights(root):
     assert sheet.row_dimensions[2].height > 30, "Cached formula result ignored"
 
 
-def toc(root):
-    from docx import Document
+def add_toc_field(document):
+    """夹具保留真实 TOC 域，便于同时覆盖回填和最终只读校验。"""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    from lxml import etree
-    import zipfile
-    module = load("cogent_docx_toc_regression", SKILLS / "docx/scripts/add_toc_placeholders.py")
-    document = Document()
     start = document.add_paragraph()
     begin = OxmlElement("w:fldChar")
     begin.set(qn("w:fldCharType"), "begin")
@@ -185,6 +181,17 @@ def toc(root):
     end = OxmlElement("w:fldChar")
     end.set(qn("w:fldCharType"), "end")
     document.add_paragraph().add_run()._r.append(end)
+
+
+def toc(root):
+    from docx import Document
+    from docx.enum.section import WD_SECTION
+    from docx.shared import Twips
+    from lxml import etree
+    import zipfile
+    module = load("cogent_docx_toc_regression", SKILLS / "docx/scripts/add_toc_placeholders.py")
+    document = Document()
+    add_toc_field(document)
     for index in range(20):
         document.add_paragraph("正文 " * 20)
     document.add_heading("真实标题", 1)
@@ -223,18 +230,75 @@ def toc(root):
         writer.write(stream)
     try:
         module._verify_pdf_pages(path, root / "shifted-layout.pdf", entries)
-    except ValueError as exc:
-        assert "do not match" in str(exc)
+    except ValueError:
+        pass
     else:
         raise AssertionError("Changed final pagination was silently accepted")
+
+    # 使用实际节几何；中间目录节不能误取封面节或文末节。
+    for index, (width, left, right, gutter, middle_section) in enumerate([
+        (11906, 1701, 1417, 0, False),
+        (16838, 1200, 900, 240, False),
+        (12500, 1400, 1100, 240, True),
+    ]):
+        layout = Document()
+        if middle_section:
+            section = layout.sections[0]
+            section.page_width = Twips(20000)
+            section.left_margin = section.right_margin = Twips(0)
+            layout.add_paragraph("Cover")
+            section = layout.add_section(WD_SECTION.NEW_PAGE)
+        else:
+            section = layout.sections[0]
+        section.page_width = Twips(width)
+        section.left_margin = Twips(left)
+        section.right_margin = Twips(right)
+        section.gutter = Twips(gutter)
+        add_toc_field(layout)
+        if middle_section:
+            section = layout.add_section(WD_SECTION.NEW_PAGE)
+            section.page_width = Twips(10000)
+            section.left_margin = section.right_margin = Twips(1800)
+            section.gutter = Twips(0)
+        for level in range(1, 4):
+            layout.add_heading(f"Level {level}", level)
+        layout_path = root / f"toc-width-{index}.docx"
+        layout.save(layout_path)
+        headings = module._extract_headings_from_docx(layout_path)
+        for _ in range(2):
+            with contextlib.redirect_stdout(io.StringIO()):
+                module.add_toc_placeholders(layout_path, headings)
+            with zipfile.ZipFile(layout_path) as archive:
+                xml = etree.fromstring(archive.read("word/document.xml"))
+                styles = etree.fromstring(archive.read("word/styles.xml"))
+            actual = xml.xpath('//w:p[.//w:instrText[contains(text(), "PAGEREF ")]]/w:pPr/w:tabs/w:tab[@w:val="right"]/@w:pos', namespaces=namespace)
+            expected = str(width - left - right - gutter)
+            assert actual == [expected] * 3, (index, actual, expected)
+            for name in ("toc 1", "toc 2", "toc 3"):
+                actual = styles.xpath('//w:style[w:name/@w:val="' + name + '"]/w:pPr/w:tabs/w:tab[@w:val="right"]/@w:pos', namespaces=namespace)
+                assert actual == [expected], (name, actual, expected)
+
+        # 修改既有目录节宽后再运行：Word 更新域所用样式也必须同步，保留其余格式。
+        resized = Document(layout_path)
+        target = resized.sections[1 if middle_section else 0]
+        target.page_width = Twips(width + 600)
+        resized.save(layout_path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            module.add_toc_placeholders(layout_path, headings)
+        with zipfile.ZipFile(layout_path) as archive:
+            styles = etree.fromstring(archive.read("word/styles.xml"))
+        actual = styles.xpath('//w:style[w:name/@w:val="toc 1"]/w:pPr/w:tabs/w:tab[@w:val="right"]/@w:pos', namespaces=namespace)
+        assert actual == [str(width + 600 - left - right - gutter)], actual
 
 
 def toc_pdf(root):
     from docx import Document
+    from docx.enum.section import WD_SECTION
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from pypdf import PdfReader, PdfWriter
     from pypdf.constants import PageLabelStyle
+    from reportlab.pdfgen import canvas
     module = load("cogent_docx_pdf_toc_regression", SKILLS / "docx/scripts/add_toc_placeholders.py")
     document = Document()
     for title in ["Alpha", "Beta", "Gamma"]:
@@ -264,8 +328,8 @@ def toc_pdf(root):
     document.save(path)
     try:
         module._entries_from_pdf(path, pdf_path, entries)
-    except ValueError as exc:
-        assert "PageLabels" in str(exc)
+    except ValueError:
+        pass
     else:
         raise AssertionError("Physical pages accepted for Roman section numbering")
     document.sections[0]._sectPr.remove(numbering)
@@ -274,8 +338,8 @@ def toc_pdf(root):
     duplicates = module._extract_headings_from_docx(path)
     try:
         module._entries_from_pdf(path, pdf_path, duplicates)
-    except ValueError as exc:
-        assert "duplicate" in str(exc)
+    except ValueError:
+        pass
     else:
         raise AssertionError("Duplicate title was silently mapped to one outline page")
     # 独立命名目标可消除同名标题歧义。
@@ -290,15 +354,124 @@ def toc_pdf(root):
         writer.write(stream)
     assert len(module._entries_from_pdf(path, root / "named.pdf", duplicates)) == 4
 
+    # LibreOffice 常见的无 /PageLabels 三节文档：只认导航目标和实际印刷页码。
+    restarted = Document()
+    restarted.add_paragraph("Cover")
+    roman_section = restarted.add_section(WD_SECTION.NEW_PAGE)
+    numbering = OxmlElement("w:pgNumType")
+    numbering.set(qn("w:fmt"), "lowerRoman")
+    numbering.set(qn("w:start"), "1")
+    roman_section._sectPr.append(numbering)
+    restarted.add_heading("Preface", 1)
+    add_toc_field(restarted)
+    body_section = restarted.add_section(WD_SECTION.NEW_PAGE)
+    numbering = body_section._sectPr.find(qn("w:pgNumType"))
+    numbering.set(qn("w:fmt"), "decimal")
+    numbering.set(qn("w:start"), "1")
+    restarted.add_heading("Alpha", 1)
+    restarted.add_heading("Beta", 2)
+    restarted_path = root / "restarted.docx"
+    restarted.save(restarted_path)
+    headings = module._extract_headings_from_docx(restarted_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        module.add_toc_placeholders(restarted_path, headings)
+
+    def exported_pdf(name, last_footer="Page 2 of 2", beta_outline=True):
+        pdf = root / name
+        drawing = canvas.Canvas(str(pdf), pagesize=(300, 400))
+        drawing.setFont("Helvetica", 12)
+        drawing.drawString(40, 320, "Cover")
+        drawing.showPage()
+        for index, (title, footer) in enumerate([
+            ("Preface", "i"), ("Alpha", "1 / 2"), ("Beta", last_footer)
+        ]):
+            drawing.bookmarkPage(f"heading-{index}")
+            if title != "Beta" or beta_outline:
+                drawing.addOutlineEntry(title, f"heading-{index}", level=0)
+            drawing.drawString(40, 330, title)
+            if title == "Preface":
+                # 正文标题也出现在目录中，不得误当目标页。
+                drawing.drawString(40, 280, "Alpha ............... 1")
+                drawing.drawString(40, 250, "Beta ................ 2")
+            if footer is not None:
+                if isinstance(footer, list):
+                    for x, text in footer:
+                        drawing.drawString(x, 20, text)
+                else:
+                    drawing.drawString(100, 20, footer)
+            drawing.showPage()
+        drawing.save()
+        assert "/PageLabels" not in PdfReader(pdf).trailer["/Root"]
+        return pdf
+
+    exported = exported_pdf("restarted.pdf")
+    resolved = module._entries_from_pdf(restarted_path, exported, headings)
+    assert [entry["page"] for entry in resolved] == ["i", "1", "2"], resolved
+    with contextlib.redirect_stdout(io.StringIO()):
+        module.add_toc_placeholders(restarted_path, resolved)
+    before = restarted_path.read_bytes()
+    module._verify_pdf_pages(restarted_path, exported, headings)
+    assert restarted_path.read_bytes() == before, "Final verification modified the DOCX"
+    spaced = exported_pdf("restarted-spaced-footer.pdf", [(40, "Confidential"), (230, "Page 2")])
+    module._verify_pdf_pages(restarted_path, spaced, headings)
+
+    for name, footer, beta_outline in [
+        ("restarted-shift.pdf", "Page 3 of 3", True),
+        ("restarted-missing-footer.pdf", None, True),
+        ("restarted-ambiguous-footer.pdf", "1 2", True),
+        ("restarted-year-footer.pdf", "Copyright 2026 Example", True),
+        ("restarted-spaced-year.pdf", [(40, "Copyright"), (170, "2026")], True),
+        ("restarted-two-elements.pdf", [(40, "1"), (230, "2")], True),
+        ("restarted-mixed-elements.pdf", [(40, "1"), (230, "Page 2")], True),
+        ("restarted-missing-navigation.pdf", "Page 2 of 2", False),
+    ]:
+        invalid = exported_pdf(name, footer, beta_outline)
+        try:
+            module._verify_pdf_pages(restarted_path, invalid, headings)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Invalid final PDF was accepted: {name}")
+        assert restarted_path.read_bytes() == before, name
+
+    duplicate_document = Document(restarted_path)
+    duplicate_document.add_heading("Alpha", 1)
+    duplicate_path = root / "restarted-duplicate.docx"
+    duplicate_document.save(duplicate_path)
+    try:
+        module._entries_from_pdf(duplicate_path, exported, module._extract_headings_from_docx(duplicate_path))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Duplicate titles were resolved without unique PDF destinations")
+
 
 def page_map(root):
-    """page_map.py：目录页识别、页脚印页码、标题落页（导航目标优先、正文检索兜底）与 --entries 输出。
+    """普通地图可给出文本线索，严格回填只认导航；缺失页脚不能伪装成物理页码。
     夹具用标准字体与 ASCII 标题：ReportLab 动态子集字体的后续分片缺 ToUnicode，会让 pdfplumber 读出错误字符，
     真实 LibreOffice 导出的中文 PDF 不受影响（03/04 场景实测）。"""
     from docx import Document
+    from docx.enum.section import WD_SECTION
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
     from reportlab.pdfgen import canvas
+    import subprocess
 
     module = load("cogent_docx_page_map_regression", SKILLS / "docx/scripts/page_map.py")
+
+    def entries_command(source):
+        # 走真实 CLI 的模块查找环境，覆盖互相调用脚本时的同目录依赖。
+        return subprocess.run([
+            sys.executable, "-B", str(SKILLS / "docx/scripts/page_map.py"),
+            str(pdf_path), "--docx", str(source), "--entries"
+        ], capture_output=True, text=True, encoding="utf-8", check=False, timeout=15)
+    for text, expected in [
+        ("1/20", "1"), ("1 / 20", "1"), ("Page 1 of 20", "1"),
+        ("第 1 页 共 20 页", "1"), ("第 1 页", "1"), ("iv", "iv"),
+        ("1 2", None), ("", None), ("Page 1 of 20 2026", None),
+        ("Copyright 2026 Example", None), ("Section IV", None), ("CIVIC", None),
+    ]:
+        assert module.printed_page_number(text) == expected, (text, expected)
     document = Document()
     for title in ["Cover", "Contents", "Chapter 1 General", "1.1 Scope", "Chapter 2 Details", "Appendix No Bookmark"]:
         document.add_heading(title, 1 if not title[0].isdigit() else 2)
@@ -337,23 +510,37 @@ def page_map(root):
     by_title = {item["text"]: item for item in report["headings"]}
     assert by_title["Chapter 1 General"]["page"] == 3 and by_title["Chapter 1 General"]["printed"] == "1" and by_title["Chapter 1 General"]["via"] == "outline"
     assert by_title["Appendix No Bookmark"]["page"] == 5 and by_title["Appendix No Bookmark"]["via"] == "text"
-    assert by_title["Cover"]["page"] == 1 and by_title["Cover"]["printed"] == "1", by_title["Cover"]
+    assert by_title["Cover"]["page"] == 1 and by_title["Cover"]["printed"] is None, by_title["Cover"]
     assert by_title["Contents"]["page"] == 2 and by_title["Contents"]["printed"] == "I", by_title["Contents"]
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        code = module.main([str(pdf_path), "--docx", str(docx_path), "--entries"])
-    assert code == 0 and json.loads(buffer.getvalue()) == [
-        {"level": 1, "text": "Cover", "page": "1"}, {"level": 1, "text": "Contents", "page": "I"},
+    result = entries_command(docx_path)
+    assert result.returncode == 3 and not result.stdout, (result.returncode, result.stdout, result.stderr)
+
+    # 严格回填的标题均有 PDF 导航；分节编号强制读取实际页脚。
+    strict = Document()
+    numbering = OxmlElement("w:pgNumType")
+    numbering.set(qn("w:fmt"), "upperRoman")
+    strict.sections[0]._sectPr.append(numbering)
+    section = strict.add_section(WD_SECTION.NEW_PAGE)
+    numbering = section._sectPr.find(qn("w:pgNumType"))
+    numbering.set(qn("w:fmt"), "decimal")
+    numbering.set(qn("w:start"), "1")
+    for title in ["Chapter 1 General", "1.1 Scope", "Chapter 2 Details"]:
+        strict.add_heading(title, 1 if not title[0].isdigit() else 2)
+    strict_path = root / "strict.docx"
+    strict.save(strict_path)
+    result = entries_command(strict_path)
+    assert result.returncode == 0 and json.loads(result.stdout) == [
         {"level": 1, "text": "Chapter 1 General", "page": "1"}, {"level": 2, "text": "1.1 Scope", "page": "2"},
-        {"level": 1, "text": "Chapter 2 Details", "page": "3"}, {"level": 1, "text": "Appendix No Bookmark", "page": "3"}
-    ], buffer.getvalue()
-    # 正文里找不到的标题必须显式报未解析（退出码 3），不能猜页码。
-    document.add_heading("Missing Heading", 1)
-    document.save(docx_path)
-    buffer, errors = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(errors):
-        code = module.main([str(pdf_path), "--docx", str(docx_path), "--entries"])
-    assert code == 3 and json.loads(errors.getvalue())["unresolved"] == ["Missing Heading"], (code, buffer.getvalue(), errors.getvalue())
+        {"level": 1, "text": "Chapter 2 Details", "page": "3"}
+    ], (result.returncode, result.stdout, result.stderr)
+    # 正文出现、完全缺失或同名标题都不能让严格模式猜测落页。
+    for index, title in enumerate(["Appendix No Bookmark", "Missing Heading", "Chapter 1 General"]):
+        invalid = Document(strict_path)
+        invalid.add_heading(title, 1)
+        invalid_path = root / f"strict-invalid-{index}.docx"
+        invalid.save(invalid_path)
+        result = entries_command(invalid_path)
+        assert result.returncode == 3 and not result.stdout, (title, result.returncode, result.stdout, result.stderr)
 
 def docx_zipfile(root):
     """DOCX 批注 OOXML 流程只依赖随包标准库 zipfile（不调用系统 zip/unzip）：

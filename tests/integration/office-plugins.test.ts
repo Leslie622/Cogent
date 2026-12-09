@@ -3,15 +3,19 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import { runInNewContext } from 'node:vm'
 import { PDFDocument } from 'pdf-lib'
-import { Document, Packer, Paragraph } from 'docx'
+import { Document, Packer, Paragraph, Table, TableRow, TableCell, WidthType, TableLayoutType, TableOfContents, Footer, TextRun, PageNumber, NumberFormat, HeadingLevel, AlignmentType } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import ExcelJS from 'exceljs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import type { PluginListResult, McpAppsPrepareResult } from '../../src/protocol'
 import type { FileViewContext, FileViewLease } from '../../src/shared/file-views'
 import { OfficeRuntimeOwner } from '../../src/host/runtime/office/runtime-owner'
+import { createOfficeTools } from '../../src/host/runtime/office/tools'
+import type { FileLeaseBridge } from '../../src/host/runtime/file-views/lease-bridge'
 import { initEngine, startEngine, makeTempDir, removeDir, listenLoopback, closeLoopback, sse, chunk, testEngineNode, type EngineHandle } from './_support/harness'
 
 const home = makeTempDir('cogent-office-home-'), ws = makeTempDir('cogent-office-ws-')
@@ -49,6 +53,117 @@ beforeAll(async () => {
 afterAll(async () => { if (nativeReady) { await engine.stop(); await closeLoopback(llm) }; removeDir(home); removeDir(ws) })
 
 describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目标平台原生包）', () => {
+  it('真实 PDFium 的序号 PNG 按文件身份对应非连续页码，倒序与重复请求保持实际页面像素', async () => {
+    const source = join(ws, 'page-identity.pdf'), document = await PDFDocument.create()
+    for (let page = 1; page <= 12; page++) document.addPage([220, 180]).drawText(`SOURCE PAGE ${page}`, { x: 22, y: 80, size: 18 })
+    writeFileSync(source, await document.save())
+    const hostRoot = makeTempDir('cogent-office-page-identity-')
+    const owner = new OfficeRuntimeOwner({ hostRoot, workerPath: resolve('out/main/office-worker.js'), nodeBin: testEngineNode() })
+    const tools = createOfficeTools({ sessionId: 'page-identity', roots: () => [ws], owner, resolveGrant: () => undefined, leaseBridge: {} as FileLeaseBridge, modelSupportsImage: () => true, officeSkillsActive: () => true })
+    const render = tools.find(tool => tool.name === 'office_render')!
+    try {
+      const expected = new Map<number, string>()
+      for (const page of [2, 5, 10]) {
+        const result = await render.execute('reference', { input: source, pages: [page], scale: 0.5 }, undefined, undefined, {} as never)
+        const image = result.content.find(block => block.type === 'image')!
+        expect(image.type).toBe('image')
+        expected.set(page, image.data)
+      }
+      for (const pages of [[2, 5, 10], [10, 2, 5]]) {
+        const result = await render.execute('selected', { input: source, pages, scale: 0.5 }, undefined, undefined, {} as never)
+        const details = result.details as { pages: number[]; totalPages: number; unrenderedPages: number[] }
+        expect(details.totalPages).toBe(12)
+        expect([...new Set(details.pages)].sort((a, b) => a - b)).toEqual([2, 5, 10])
+        expect(details.unrenderedPages).toEqual([1, 3, 4, 6, 7, 8, 9, 11, 12])
+        const images = result.content.filter(block => block.type === 'image')
+        expect(images).toHaveLength(details.pages.length)
+        images.forEach((image, index) => expect(image.data).toBe(expected.get(details.pages[index])))
+        const labels = result.content.filter(block => block.type === 'text').slice(0, images.length)
+        expect(labels.map(block => block.text)).toEqual(details.pages.map(page => `第 ${page} 页（147×120 px）`))
+      }
+      // Kit 的公开合同拒绝重复页；错误不得被回执伪装成成功渲染。
+      await expect(render.execute('duplicates', { input: source, pages: [10, 2, 5, 2], scale: 0.5 }, undefined, undefined, {} as never)).rejects.toThrow('distinct')
+    } finally { await owner.dispose(); removeDir(hostRoot) }
+  }, 60_000)
+
+  it('分节重启页码经真实导出、随包目录回填及再次导出后通过最终复验', async () => {
+    const source = join(ws, 'restarted-toc.docx')
+    const footer = () => new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT] })] })] })
+    writeFileSync(source, await Packer.toBuffer(new Document({ sections: [
+      { children: [new Paragraph('Cover')] },
+      { properties: { page: { pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } } }, footers: { default: footer() }, children: [
+        new TableOfContents('Contents', { hyperlink: true, headingStyleRange: '1-3' }), new Paragraph({ text: 'Preface', heading: HeadingLevel.HEADING_1 })
+      ] },
+      { properties: { page: { pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } }, footers: { default: footer() }, children: [
+        new Paragraph({ text: 'Alpha', heading: HeadingLevel.HEADING_1 }), new Paragraph({ text: 'Beta', heading: HeadingLevel.HEADING_2, pageBreakBefore: true })
+      ] }
+    ] })))
+    const python = resolve('resources/runtime/toolchain', target, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+    const script = resolve('resources/plugins/documents/skills/docx/scripts/add_toc_placeholders.py')
+    const runScript = (...args: string[]) => {
+      const result = spawnSync(python, ['-B', script, source, ...args], { encoding: 'utf8', windowsHide: true, timeout: 15_000, env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' } })
+      expect(result.error, `${result.stdout}\n${result.stderr}`).toBeUndefined()
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    }
+    const hostRoot = makeTempDir('cogent-office-toc-')
+    const owner = new OfficeRuntimeOwner({ hostRoot, workerPath: resolve('out/main/office-worker.js'), nodeBin: testEngineNode() })
+    try {
+      runScript('--auto')
+      const draft = await owner.convert({ path: source }, 'pdf')
+      runScript('--from-pdf', draft.files.find(file => file.path.endsWith('.pdf'))!.path)
+      const final = await owner.convert({ path: source }, 'pdf')
+      runScript('--verify-pdf', final.files.find(file => file.path.endsWith('.pdf'))!.path)
+      // 同时检查实际目录缓存，避免一次空校验或错误采用物理页码也能通过。
+      const cached = spawnSync(python, ['-B', '-c', [
+        'import json, sys, zipfile',
+        'from lxml import etree',
+        'with zipfile.ZipFile(sys.argv[1]) as z: root = etree.fromstring(z.read("word/document.xml"))',
+        'ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}',
+        'print(json.dumps([p.xpath(".//w:t/text()", namespaces=ns)[-1] for p in root.xpath(\'//w:p[.//w:instrText[contains(text(), "PAGEREF ")]]\', namespaces=ns)]))'
+      ].join('\n'), source], { encoding: 'utf8', windowsHide: true, timeout: 15_000 })
+      expect(cached.status, cached.stderr).toBe(0)
+      expect(JSON.parse(cached.stdout)).toEqual(['i', '1', '2'])
+    } finally { await owner.dispose(); removeDir(hostRoot) }
+  }, 60_000)
+
+  it('技能表格示例经真实 PDF 导出后保留 30/70 列宽和正文版芯宽度', async () => {
+    // 执行实际发布的规范示例，避免测试手写正确表格、技能仍引导生成错误 tblGrid。
+    const rules = readFileSync(resolve('src/plugins/office/skills/docx/references/common-rules.md'), 'utf8')
+    const example = /```js\r?\n(\/\/ Table geometry[\s\S]*?)```/.exec(rules)
+    expect(example, 'common-rules.md 必须保留可执行的 Table geometry 示例').not.toBeNull()
+    const table = runInNewContext(`${example![1]}\ntable`, { Table, TableRow, TableCell, Paragraph, WidthType, TableLayoutType }, { timeout: 1_000 }) as Table
+    expect(table).toBeInstanceOf(Table)
+    const source = join(ws, 'unequal-columns.docx')
+    writeFileSync(source, await Packer.toBuffer(new Document({ sections: [{
+      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1417, bottom: 1417, left: 1701, right: 1417 } } },
+      children: [table]
+    }] })))
+    const hostRoot = makeTempDir('cogent-office-columns-')
+    const owner = new OfficeRuntimeOwner({ hostRoot, workerPath: resolve('out/main/office-worker.js'), nodeBin: testEngineNode() })
+    try {
+      const converted = await owner.convert({ path: source }, 'pdf')
+      const pdf = converted.files.find(file => file.path.endsWith('.pdf'))!
+      const python = resolve('resources/runtime/toolchain', target, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+      // 读导出 PDF 的真实边框坐标：仅校验 OOXML、文字或页数无法发现渲染引擎把列宽重置成等宽。
+      const measured = spawnSync(python, ['-c', [
+        'import json, sys, pdfplumber',
+        'with pdfplumber.open(sys.argv[1]) as pdf:',
+        '    assert len(pdf.pages) == 1, "table unexpectedly split across pages"',
+        '    tables = pdf.pages[0].find_tables()',
+        '    assert len(tables) == 1, f"expected one bordered table, got {len(tables)}"',
+        '    cells = tables[0].rows[0].cells',
+        '    assert len(cells) == 2 and all(cells), f"expected two complete cells, got {cells}"',
+        '    print(json.dumps({"left": cells[0][0], "split": cells[0][2], "right": cells[1][2]}))'
+      ].join('\n'), pdf.path], { encoding: 'utf8', windowsHide: true, timeout: 15_000, env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' } })
+      expect(measured.error, `${measured.stdout}\n${measured.stderr}`).toBeUndefined()
+      expect(measured.status, `${measured.stdout}\n${measured.stderr}`).toBe(0)
+      const geometry = JSON.parse(measured.stdout.trim()) as { left: number; split: number; right: number }
+      const width = geometry.right - geometry.left
+      expect(Math.abs(width - 8788 / 20)).toBeLessThan(1)
+      expect(Math.abs((geometry.split - geometry.left) / width - 0.3)).toBeLessThan(0.005)
+    } finally { await owner.dispose(); removeDir(hostRoot) }
+  }, 60_000)
+
   it('多节 DOCX 渲染与最终 PDF 分页及像素一致，产物可在同会话回流', async () => {
     const source = join(ws, 'three-sections.docx')
     writeFileSync(source, await Packer.toBuffer(new Document({ sections: Array.from({ length: 3 }, (_v, index) => ({

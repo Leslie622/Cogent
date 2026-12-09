@@ -13,12 +13,38 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(
 // 1×1 PNG：渲染回执只关心图片能否被解析与计数，不关心内容。
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
-function fixture(wideRoot = false, withCwd = false, supportsImage = false) {
+function fixture(wideRoot = false, withCwd = false, supportsImage = false, metadata: 'complete' | 'missing' | 'conflict' = 'complete') {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'cogent-office-artifacts-')))
   const workspace = join(root, 'workspace'), worker = join(root, 'worker.mjs')
   mkdirSync(workspace)
-  // convert / recalculate 回原文；render 按请求页码（缺省 1、2）产出 PNG，并声称文档共 8 页（模拟分页溢出的工作簿）。
-  writeFileSync(worker, `import {createInterface} from 'node:readline';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';import {join} from 'node:path';const png=Buffer.from('${PNG_1X1}','base64');const pad=p=>String(p).padStart(4,'0');createInterface({input:process.stdin}).on('line',line=>{const frame=JSON.parse(line),outputDir=frame.params.outputDir;let files,details;if(frame.params.options){mkdirSync(join(outputDir,'pages'),{recursive:true});const pages=frame.params.options.pages?.length?frame.params.options.pages:[1,2];files=pages.map(p=>{const path=join(outputDir,'pages','page-'+pad(p)+'.png');writeFileSync(path,png);return {path,relPath:'pages/page-'+pad(p)+'.png',mime:'image/png',bytes:png.length}});details={pages:pages.map(page=>({page,width:1,height:1})),totalPages:8,sourceFormat:frame.params.input.path.split('.').pop(),pageLayout:'pdf'}}else{const path=join(outputDir,'result.'+(frame.params.targetFormat??'txt')),bytes=readFileSync(frame.params.input.path);writeFileSync(path,bytes);files=[{path,relPath:path.split(/[\\\\/]/).pop(),mime:'text/plain',bytes:bytes.length}]}process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{outputDir,files,backend:'javascript',warnings:[],details}})+'\\n')})`)
+  // 模拟真实 Kit：文件名是渲染序号，元数据故意逆序，缺失/冲突不能回退猜页。
+  writeFileSync(worker, `
+    import {createInterface} from 'node:readline';
+    import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+    import {join,basename} from 'node:path';
+    const png=Buffer.from('${PNG_1X1}','base64');
+    createInterface({input:process.stdin}).on('line',line=>{
+      const frame=JSON.parse(line),outputDir=frame.params.outputDir;
+      let files,details;
+      if(frame.params.options){
+        mkdirSync(join(outputDir,'pages'),{recursive:true});
+        const pages=frame.params.options.pages?.length?frame.params.options.pages:[1,2];
+        files=pages.map((page,index)=>{
+          const relPath='pages/page-'+String(index+1).padStart(4,'0')+'.png',path=join(outputDir,relPath);
+          writeFileSync(path,png);
+          return {path,relPath,mime:'image/png',bytes:png.length};
+        });
+        let infos=pages.map((page,index)=>({relPath:files[index].relPath,page,width:1,height:1}));
+        if('${metadata}'==='missing') infos=[];
+        if('${metadata}'==='conflict') infos.push({...infos[0],page:8});
+        details={pages:infos.reverse(),totalPages:8,sourceFormat:frame.params.input.path.split('.').pop(),pageLayout:'pdf'};
+      }else{
+        const path=join(outputDir,'result.'+(frame.params.targetFormat??'txt')),bytes=readFileSync(frame.params.input.path);
+        writeFileSync(path,bytes);files=[{path,relPath:basename(path),mime:'text/plain',bytes:bytes.length}];
+      }
+      process.stdout.write(JSON.stringify({id:frame.id,ok:true,result:{outputDir,files,backend:'javascript',warnings:[],details}})+'\\n');
+    });
+  `)
   const owner = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker })
   cleanups.push(async () => { await owner.dispose(); rmSync(root, { recursive: true, force: true }) })
   const source = join(workspace, 'input.txt'); writeFileSync(source, 'original')
@@ -56,6 +82,22 @@ describe('办公产物受控回流', () => {
     await expect(execute(a, 'office_convert', { input: 'input.txt', targetFormat: 'pdf' })).resolves.toBeDefined()
     await expect(execute(a, 'office_convert', { input: join('..', 'outside.txt'), targetFormat: 'pdf' })).rejects.toThrow('不在会话工作区根内')
     expect(workspace).toBeTruthy()
+  })
+
+  it('非连续、倒序与重复页只按文件身份认领实际页码，忽略文件序号和元数据数组次序', async () => {
+    const { a, execute } = fixture(false, true, true)
+    const result = await execute(a, 'office_render', { input: 'input.txt', pages: [7, 2, 7] }) as { content: Array<{ type: string; text?: string }>; details: Record<string, unknown> }
+    expect(result.content.filter(item => item.type === 'text').slice(0, 3).map(item => item.text)).toEqual(['第 7 页（1×1 px）', '第 2 页（1×1 px）', '第 7 页（1×1 px）'])
+    expect(result.details).toMatchObject({ pages: [7, 2, 7], unrenderedPages: [1, 3, 4, 5, 6, 8] })
+  })
+
+  it.each(['missing', 'conflict'] as const)('页元数据 %s 时保留图片并明确页码未知，不把请求或文件序号当实际页码', async metadata => {
+    const { a, execute } = fixture(false, true, true, metadata)
+    const result = await execute(a, 'office_render', { input: 'input.txt', pages: [5] }) as { content: Array<{ type: string; text?: string }>; details: Record<string, unknown> }
+    expect(result.content.some(item => item.type === 'image')).toBe(true)
+    expect(result.content[0].text).toContain('页码未知')
+    expect(result.content.at(-1)?.text).toContain('尚未确认渲染 8 页')
+    expect(result.details).toMatchObject({ pages: [], unrenderedPages: [1, 2, 3, 4, 5, 6, 7, 8] })
   })
   it('宽工作区包含 Host 根时也不能绕过私有产物会话与摘要授权', async () => {
     const { owner, source, a, b, execute } = fixture(true)

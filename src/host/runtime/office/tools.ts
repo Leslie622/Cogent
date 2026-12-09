@@ -70,14 +70,15 @@ export function renderReceipt(input: RenderReceiptInput): { labels: string[]; su
   const total = input.total !== undefined && Number.isInteger(input.total) && input.total > 0 ? input.total : undefined
   const unrendered = total === undefined ? [] : Array.from({ length: total }, (_v, i) => i + 1).filter(page => !rendered.includes(page))
   const labels = input.images.map((image, index) => {
-    const page = typeof image.page === 'number' ? `第 ${image.page} 页` : `第 ${index + 1} 张`
+    const page = typeof image.page === 'number' ? `第 ${image.page} 页` : `第 ${index + 1} 张（页码未知）`
     return typeof image.width === 'number' && typeof image.height === 'number' ? `${page}（${image.width}×${image.height} px）` : page
   })
   const lines: string[] = []
   if (input.sourceFormat !== undefined && input.pageLayout !== undefined) lines.push(`${input.sourceFormat} 按${input.pageLayout === 'pdf' ? '最终 PDF ' : input.pageLayout}分页`)
   lines.push(total !== undefined ? `文档共 ${total} 页` : '文档总页数未知')
   lines.push(rendered.length > 0 ? `本次渲染第 [${rendered.join(', ')}] 页（${input.images.length} 张图）` : `本次渲染 ${input.images.length} 张图`)
-  if (total !== undefined) lines.push(unrendered.length === 0 ? '全部页面已渲染' : `未渲染 ${unrendered.length} 页：${compressPages(unrendered)}`)
+  if (rendered.length < input.images.length) lines.push(`${input.images.length - rendered.length} 张图页码未知`)
+  if (total !== undefined) lines.push(unrendered.length === 0 ? '全部页面已渲染' : `${rendered.length < input.images.length ? '尚未确认渲染' : '未渲染'} ${unrendered.length} 页：${compressPages(unrendered)}`)
   lines.push(`后端 ${input.backend}${input.warnings.length > 0 ? `；${input.warnings.join('；')}` : ''}`)
   lines.push(`产物：${input.outputDir}`)
   return { labels, summary: lines.join('。'), rendered, unrendered }
@@ -158,15 +159,15 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
         return guard(async () => {
           const result = await ctx.owner.render(resolveInput(params.input), { pages: params.pages, scale: params.scale }, signal ?? undefined, ctx.sessionId)
           const images = result.files.filter((f) => f.mime === 'image/png')
-          const pageInfos = (result.details?.pages ?? []) as Array<{ page?: number; width?: number; height?: number }>
-          // 图与页信息按页码对齐：优先 relPath 里的 page-NNNN，其次引擎 pages 数组同序，最后退回请求参数。
-          const aligned = images.map((file, index) => {
-            const fromName = /page-(\d+)/i.exec(file.relPath)?.[1]
-            const page = fromName !== undefined ? Number(fromName) : pageInfos[index]?.page ?? params.pages?.[index]
-            const info = pageInfos.find(entry => entry.page === page) ?? (index < pageInfos.length ? pageInfos[index] : undefined)
+          const pageInfos = (result.details?.pages ?? []) as Array<{ relPath?: string; page?: number; width?: number; height?: number }>
+          const totalPages = result.details?.totalPages
+          // 同一文件身份才可认领元数据；缺失或冲突时诚实报未知，不拿请求页冒充实际结果。
+          const aligned = images.map(file => {
+            const matches = pageInfos.filter(entry => entry.relPath === file.relPath)
+            const info = matches.length === 1 ? matches[0] : undefined
+            const page = typeof info?.page === 'number' && Number.isInteger(info.page) && info.page >= 1 && (typeof totalPages !== 'number' || info.page <= totalPages) ? info.page : undefined
             return { page, width: info?.width, height: info?.height }
           })
-          const totalPages = result.details?.totalPages
           const receipt = renderReceipt({ images: aligned, total: typeof totalPages === 'number' ? totalPages : undefined, backend: result.backend, warnings: result.warnings, outputDir: result.outputDir, sourceFormat: typeof result.details?.sourceFormat === 'string' ? result.details.sourceFormat : undefined, pageLayout: typeof result.details?.pageLayout === 'string' ? result.details.pageLayout : undefined })
           const details = { outputDir: result.outputDir, pages: receipt.rendered, totalPages: typeof totalPages === 'number' ? totalPages : null, unrenderedPages: receipt.unrendered, backend: result.backend }
           if (!ctx.modelSupportsImage() || images.length === 0) {

@@ -1,8 +1,28 @@
 # Design System — DOCX Skill
 
+## Quick Index — Read Selected Sections
+
+Read this index first; search for the exact heading or function below, then read that section only. Recipes are optional document design choices, not a requirement to expand a short document into a report. Preserve user templates.
+
+| Need | Search terms / section |
+| --- | --- |
+| Body colors, chart colors | `Color Token System`, `Mood Recipes`, `Chart Color Palette` |
+| Fonts, default page geometry | `Font Specifications`, `Page Layout — A4 Standard` |
+| Data tables | `Table Styles`; use the width contract in `common-rules.md` |
+| Cover selection | `selectCoverRecipe`, `applyLongTitleOverride`, `Scene Cover Routing` |
+| Shared cover helpers | `Cover Content Overflow Prevention`, `calcTitleLayout`, `calcCoverSpacing`, `Cover Section Non-Negotiables` |
+| Left-aligned cover | `Recipe R1`, `buildCoverR1` |
+| Double-rule cover | `Recipe R2`, `buildCoverR2` |
+| Card frame cover | `Recipe R3`, `buildCoverR3` |
+| Color block cover | `Recipe R4`, `buildCoverR4` |
+| Academic white cover | `Recipe R5`, `calcR5MetaLayout`, `buildCoverR5`; academic scene builders remain in `scenes/academic.md` |
+| Charts / typography | `Chinese Plot PNG Method`, `Chart Quality Rules`, `Typography Rules` |
+
+For a cover, read the routing and shared helpers plus the selected recipe and its called utilities. Other recipes need not enter context. Table styling examples below assume `tableWidth` and `columnWidths` calculated from actual available width as in `common-rules.md`; cell widths use the matching grid column, including data rows.
+
 ## Color Philosophy
 
-GLM uses a **mood-driven dynamic color system** instead of fixed named palettes. Colors are constructed from three dimensions:
+Use a **mood-driven dynamic color system**. Colors are constructed from three dimensions:
 
 ### Three Dimensions of Document Color
 
@@ -262,7 +282,9 @@ Only three horizontal lines: top of table, bottom of header, bottom of table.
 
 ```js
 const threeLineTable = new Table({
-  width: { size: 100, type: WidthType.PERCENTAGE },
+  width: { size: tableWidth, type: WidthType.DXA },
+  columnWidths,
+  layout: TableLayoutType.FIXED,
   borders: {
     top: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
     bottom: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
@@ -273,7 +295,8 @@ const threeLineTable = new Table({
   },
   rows: [
     new TableRow({
-      children: headerCells.map(text => new TableCell({
+      children: headerCells.map((text, index) => new TableCell({
+        width: { size: columnWidths[index], type: WidthType.DXA },
         children: [new Paragraph({ children: [new TextRun({ text, bold: true, size: 21 })] })],
         borders: {
           bottom: { style: BorderStyle.SINGLE, size: 2, color: "000000" },
@@ -292,9 +315,10 @@ const threeLineTable = new Table({
 ### 2. Zebra Stripe — Data Reports
 
 ```js
-function zebraRow(cells, index, palette) {
+function zebraRow(cells, index, palette, columnWidths) {
   return new TableRow({
-    children: cells.map(text => new TableCell({
+    children: cells.map((text, column) => new TableCell({
+      width: { size: columnWidths[column], type: WidthType.DXA },
       children: [new Paragraph({ children: [new TextRun({ text, size: 21 })] })],
       shading: index % 2 === 0
         ? { type: ShadingType.CLEAR, fill: palette.surface }
@@ -309,7 +333,9 @@ function zebraRow(cells, index, palette) {
 
 ```js
 const horizontalTable = new Table({
-  width: { size: 100, type: WidthType.PERCENTAGE },
+  width: { size: tableWidth, type: WidthType.DXA },
+  columnWidths,
+  layout: TableLayoutType.FIXED,
   borders: {
     top: { style: BorderStyle.SINGLE, size: 2, color: palette.accent.replace("#","") },
     bottom: { style: BorderStyle.SINGLE, size: 2, color: palette.accent.replace("#","") },
@@ -1448,14 +1474,14 @@ function buildCoverR4(config) {
 **Use case:** academic thesis, standards documents
 **Architecture:** 16838 outer wrapper (white fill, invisible) + cell margins for page margin simulation. No top/bottom decorative lines.
 
-**Meta info table rules (cross-engine safe):**
-- 2-column table: label + value, **percentage widths only** (`WidthType.PERCENTAGE`)
-- **Table width is adaptive:** 55–75% of page, calculated by `calcR5MetaLayout()`. Table centered via `alignment: CENTER`.
+**Meta info table geometry:**
+- 2-column table: label + value, matching DXA table/grid/cell widths.
+- **Table width is adaptive:** 55–75% of available parent content width, calculated by `calcR5MetaLayout()`. Table centered via `alignment: CENTER`.
 - **Label column:** adaptive 25–45% of table, **LEFT aligned**, plain text with "：" appended. NO full-width space padding, NO right-alignment.
 - **Label column borders:** none (no bottom border on label cells).
 - **Value column:** remaining %, **LEFT aligned**, `bottom: single sz=4` border = fixed-length underline (consistent length for all rows regardless of text).
 - No left/right/top borders on either column.
-- ⚠️ Do NOT use DXA widths, full-width space padding (`\u3000`), spacer columns, or tab stops — WPS renders them inconsistently.
+- Set explicit `columnWidths`. Do not use full-width space padding (`\u3000`), spacer columns or tab stops for alignment. Validate target apps separately; matching geometry does not prove Word/WPS compatibility.
 - ⚠️ Do NOT use `margins.top` on the wrapper cell — use `spacing.before` on first paragraph instead.
 
 **Known limitation:** When meta lines ≥ 6 AND title has 3 lines, MS Office may render content slightly taller than WPS, potentially clipping the footer line. Mitigate by reducing `midSpacing` or using a smaller title font.
@@ -1478,41 +1504,39 @@ function estimateTextWidth(text, pt) {
 
 // ── Meta info table ──
 
-// Calculate adaptive table and label column percentage based on longest label.
-// Returns { tablePct, labelPct } — both as percentages.
-// Uses ONLY WidthType.PERCENTAGE for cross-engine compatibility (MS Office + WPS).
-function calcR5MetaLayout(metaEntries, fontPt = 12) {
-  const maxLabelLen = Math.max(...metaEntries.map(e => [...e.label].length));
+// Resolve adaptive proportions into one DXA grid within the actual parent content width.
+function calcR5MetaLayout(metaEntries, contentWidth, fontPt = 12) {
+  const maxLabelLen = Math.max(0, ...metaEntries.map(e => [...e.label].length));
   // Label needs: maxLabelLen chars + "：" + 1 char padding
   const labelNeedTw = (maxLabelLen + 2) * fontPt * 20;
   // Value column: fixed ~5000tw for consistent underline length
   const valueNeedTw = 5000;
   const totalNeedTw = labelNeedTw + valueNeedTw;
-  // Table width as % of page (11906tw), clamped to 55–75%
-  const tablePct = Math.min(75, Math.max(55, Math.ceil(totalNeedTw / 11906 * 100)));
+  // Parent cell excludes simulated left/right cover margins; it is not the full page.
+  const tablePct = Math.min(75, Math.max(55, Math.ceil(totalNeedTw / contentWidth * 100)));
+  const tableWidth = Math.round(contentWidth * tablePct / 100);
   // Label % within the table, clamped to 25–45%
-  const rawLabelPct = Math.ceil(labelNeedTw / (tablePct / 100 * 11906) * 100);
-  return { tablePct, labelPct: Math.max(25, Math.min(45, rawLabelPct)) };
+  const rawLabelPct = Math.ceil(labelNeedTw / tableWidth * 100);
+  const labelWidth = Math.round(tableWidth * Math.max(25, Math.min(45, rawLabelPct)) / 100);
+  return { tableWidth, columnWidths: [labelWidth, tableWidth - labelWidth] };
 }
 
 // Build R5 academic cover meta info table.
 // ⚠️ CRITICAL cross-engine rules:
-//   - Table width: WidthType.PERCENTAGE (NOT DXA — WPS breaks with DXA)
-//   - Column widths: WidthType.PERCENTAGE
+//   - Table, explicit grid and cell widths: matching DXA
 //   - Label column: LEFT aligned, plain text (NO full-width space padding)
 //   - Value column: LEFT aligned, bottom border = fixed-length underline
 //   - Table alignment: CENTER (visually centered on page)
-function buildR5MetaTable(metaEntries) {
+function buildR5MetaTable(metaEntries, contentWidth) {
   // metaEntries: [{ label: "学院", value: "计算机科学与技术学院" }, ...]
-  const { tablePct, labelPct } = calcR5MetaLayout(metaEntries);
-  const valuePct = 100 - labelPct;
+  const { tableWidth, columnWidths } = calcR5MetaLayout(metaEntries, contentWidth);
   const bottomBorder = { style: BorderStyle.SINGLE, size: 4, color: "000000" };
 
   const rows = metaEntries.map(entry => new TableRow({
     children: [
       // Label cell: left-aligned, no bottom border
       new TableCell({
-        width: { size: labelPct, type: WidthType.PERCENTAGE },
+        width: { size: columnWidths[0], type: WidthType.DXA },
         borders: noBorders,
         margins: { top: 60, bottom: 60, left: 0, right: 0 },
         children: [new Paragraph({
@@ -1526,7 +1550,7 @@ function buildR5MetaTable(metaEntries) {
       }),
       // Value cell: left-aligned, bottom border = fixed-length underline
       new TableCell({
-        width: { size: valuePct, type: WidthType.PERCENTAGE },
+        width: { size: columnWidths[1], type: WidthType.DXA },
         borders: { top: NB, left: NB, right: NB, bottom: bottomBorder },
         margins: { top: 60, bottom: 60, left: 80, right: 0 },
         children: [new Paragraph({
@@ -1542,7 +1566,8 @@ function buildR5MetaTable(metaEntries) {
   }));
 
   return new Table({
-    width: { size: tablePct, type: WidthType.PERCENTAGE },
+    width: { size: tableWidth, type: WidthType.DXA },
+    columnWidths,
     alignment: AlignmentType.CENTER,
     layout: TableLayoutType.FIXED,
     borders: allNoBorders,
@@ -1618,7 +1643,7 @@ function buildCoverR5(config) {
   children.push(new Paragraph({ spacing: { before: midSpacing } }));
 
   // Meta info table
-  if (metaEntries.length > 0) children.push(buildR5MetaTable(metaEntries));
+  if (metaEntries.length > 0) children.push(buildR5MetaTable(metaEntries, contentW));
 
   children.push(new Paragraph({ spacing: { before: bottomSpacing } }));
 
