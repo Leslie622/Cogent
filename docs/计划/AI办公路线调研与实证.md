@@ -54,7 +54,7 @@
 | [腾讯 WorkBuddy 四格式技能](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/WorkBuddy-Zero-Cost-Skill-Top-10/Office-Document-Suite) | 授权目录读写、格式技能、模板套版、引用平移/公式试算；该页 PDF 技能条目明确只读，OCR 要本机引擎 | 能力合同要逐格式读；不能由产品“办公”宣传推所有功能或内部后端。**本轮 provider 中的 `workbuddy/...` 模型标签不是腾讯 WorkBuddy 产品实测** |
 | [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent/tree/31a4d36d123688581a9e9744427272b33ce940e0) / [夸克 PPT](https://www.quark.cn/documents/help/ai-ppt) | 前者有解析/分块、Docker 执行与本地模型端点；后者为大纲→模板→元素编辑→导出 | Apache-2.0 框架代码可研究，镜像/字体须预装；开源框架不是千问全部商业实现。夸克网盘 Skill 是云存储连接，不是本地 Office 核 |
 | [百度文库](https://wenku.baidu.com/) / [秒哒](https://www.miaoda.cn/) | 可核上传/新建入口；秒哒公开为应用搭建平台 | 本轮未取得可读的 Office 生成/导出/QA/离线内核细节；用户案例不作官方后端证据 |
-| [豆包](https://www.doubao.com/) / [扣子](https://www.coze.cn/) / [VeADK](https://github.com/volcengine/veadk-python/tree/0f942eabc3b4d55b1f72fe2fc84a478bc1a8c04e) | 前两者 HTTP 多为 SPA 壳；VeADK 有 Apache-2.0 编排与工具代码，默认示例接远端方舟 | 保留资料缺口；VeADK 不等于豆包/扣子办公后端，也不是已验证本地排版器 |
+| [豆包](https://www.doubao.com/) / [扣子](https://www.coze.cn/) / [VeADK](https://github.com/volcengine/veadk-python/tree/0f942eabc3b4d55b1f72fe2fc84a478bc1a8c04e) | 桌面端实读：本地内置 Lark/Feishu office 运行时（docx/doc/xlsx/csv/pptx），原生导出 DLL + Go 编辑服务 + Slide 渲染器；VeADK 另有 Apache-2.0 编排代码 | 只读安装包静态证据，未启动或出产物；云端生成链、完整格式覆盖与质量未验证；VeADK 不等于豆包/扣子后端 |
 | [OpenHands](https://github.com/OpenHands/OpenHands/tree/866c20e347267c5b05ecd728d549fd99e799a716) / [OpenClaw](https://github.com/openclaw/openclaw/tree/f7262e105bcf27fca9de780dbb422afd0e3f2f25) | 本地/隔离会话与状态，技能发现、依赖筛选及模型配置 | MIT 控制面/技能层可参考；能本地执行 shell 和本地保存状态不证明 Office 产物质量或整个请求不联网 |
 
 补充资料进一步支持“按格式/意图分路、模板复用、局部编辑、同版本验收”。没有新证据支持照抄某家技能后免做本地端到端回归，也没有依据据此降低视觉或高级编辑要求。
@@ -94,6 +94,29 @@
 | Markdown/HTML→Office | Pandoc/native OOXML 或可编辑 HTML 转换，检查降级 | 任意 CSS/交互/复杂对象无损变为 Office |
 
 [MinerU](https://github.com/opendatalab/MinerU) 当前许可是 Apache-2.0 加额外条件，不能简化成纯 Apache；模型/遥测/商业规模条件另核。[pdf2docx](https://github.com/ArtifexSoftware/pdf2docx) 的包装许可也不消除 PyMuPDF 的 AGPL/商业边界。Docling 等需预取模型，轻量入口 wheel 大小不代表 OCR 安装闭包。本轮调研了提取器，尚未拿扫描件做其准确率排名。
+
+### 5.3 桌面端私有引擎实读：WorkBuddy 与豆包（2026-12-09）
+
+范围：本机 Windows x64 安装，只读解包与静态字符串/源码阅读；**未启动产品、未调用其工具、未出产物**，因此以下只作为架构与依赖证据，不是质量或速度排名。
+
+**实读事实**
+
+- WorkBuddy 5.8.3 的 `editor_sdk` 是 209 MB MSVC C++ 原生进程，由 `@tencent/tencent-docs-ai-engine` 启动，默认 `:39099`；单端口同时提供 `POST /mcp`（doc 68 / sheet 60 / slide 83 工具）、`/static/{doc,sheet,slide,pdf}/pc.html` 编辑器前端、`/localapi/editor/{status,save,close,open}` 文件池与 `/health`。二进制含 `docs::tencent::ooxml` 符号、OOXML 模型与内嵌字体；`save_file` 明说内核只写 OOXML，对真实 OLE 97-2003 `.doc/.xls` 拒绝保存。安装时从腾讯私有镜像的 `docx-online/tools/latest/editor` 下载，平台清单含 Windows/Linux/macOS/鸿蒙。
+- WorkBuddy 的 `@tencent/slidep` 6.6.1（约 50 MB Node bundle，装在用户 binaries 目录）负责 PPT 的 DSL 编译：`start/stop/upsert-dsl/validate/lint/screenshot/export-images/template search/script`；后端固定 `TENCENT_DOCS_LOCAL_MCP`（默认 `:39099`，即 editor_sdk）。本地布局用 yoga-wasm、栅格化用 skia-canvas；包内含 OpenAI 兼容视觉调用路径与 `visual-vlm` 错误类型，`lint --visual` 失败时降级为 `visual-unavailable`。
+- 依赖矩阵：DOCX 美化 = `create_doc`→`doc_insert_html_content`→`save_file`；PPT 全链 = slidep→editor_sdk；本地编辑 = 68/60/83 工具；既有 XLSX 的 SpreadsheetApp 运行时默认也代理到 editor_sdk；只有「新建 XLSX」用 openpyxl + 三层重算，不依赖该引擎。
+- `present_files` 在 WorkBuddy 主进程，不在 editor_sdk；它触发前端 `/api/open`，与后台 `open_file` 的池实例是两套身份，孤儿实例问题由此而来。
+- 豆包 2.38.20 内置 `doubao-office`：119 MB `doubao_office.pak`（Lark office web bundle，清单 12,055 项、226 个字体、CanvasKit 0.41.1 与 `ai-editor-sdk.js`，模块路径含 `lark/ccm/office/{docx,sheet}`、`module/ee/slide`、`module/ee/bear_web/sheet`）、52 MB `lark_export.dll`（导出 `LarkDocToDocx` / `LarkSheetToXlsx` / `LarkSlideToPptx` / `CsvToFile` / `TTOfficeExportPdf`，含 Skia PDF 与公式表模型）、`office-runtime-worker`（Go `editor-server.exe` + 5.9 MB Slide 渲染器）。版本表 `office_word 1.0.0.2544 / sheet 1.0.0.1494 / slide 1.0.0.966 / ttoffice 0.15.4`，清单支持 `.docx/.doc/.xlsx/.csv/.pptx`。
+- 豆包运行时以 `executeTool`（suites `docs/sheets/slides`）暴露文档操作，并用本地副本 + `ai.patch_received` 的补丁/修订校验处理模型修改；同样没有统一 JSON IR。
+
+**推断（未运行验证）**
+
+- WorkBuddy 的 HTML→DOCX 成立，是因为编辑器内核原生解析 HTML 再写 OOXML；Cogent 用 LibreOffice 粘贴 HTML 不能等价复刻，这与 25 次实测中 HTML 路线落后一致。
+- 豆包是「本地 Lark 编辑器 + 云端模型/工具调用」，不是纯云预览；导出与 PDF 渲染仍依赖私有 `lark_export.dll`。
+
+**边界**
+
+- 两家都未做运行期验证；豆包只覆盖 Windows x64。两套引擎均闭源，未发现可再分发的开源许可（WorkBuddy 外层 wrapper 的 MIT 不覆盖二进制），不能复用。
+- 该证据加强「每格式原生 IR + 专用校验/导出」的判断；不能据此宣称任一产品优于本轮基线，也不改变当前离线与授权约束。
 
 ## 6. 公开基准能说明什么
 
