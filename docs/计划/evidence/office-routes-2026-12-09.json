@@ -1,0 +1,1421 @@
+{
+  "captured_at": "2026-12-09T02:20:50.105827+00:00",
+  "scope": "Windows; real Cogent Electron/main/preload/Host; user configured remote magpie/WorkBuddy max; local document engines. Not a fully disconnected/model or Linux acceptance.",
+  "limits": [
+    "Mostly one sample per route; not a causal pure-engine A/B or universal optimum.",
+    "Quality requires content, native structures, all actual pages and observed route.",
+    "Service failures, interruption, timeout and route deviation retained separately.",
+    "Template preparation, downloads, setup and maintenance are outside agent-turn elapsed time.",
+    "Fonts and route-specific guides/helpers differ.",
+    "OCR, professional publishing/forms, advanced formulas and target Office applications are not comprehensively tested."
+  ],
+  "counts": {
+    "attempts": 25,
+    "completed": 19,
+    "qualified": 16,
+    "provider_connection_failures": 3,
+    "external_interruptions": 1,
+    "timeouts": 2,
+    "route_deviations": 3
+  },
+  "runs": [
+    {
+      "case": "docx-baseline",
+      "route": "bundled-skill/native",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 301292,
+      "startupMs": 2078,
+      "turns": 47,
+      "tools": 49,
+      "renders": 5,
+      "toolErrors": 2,
+      "assistantResponseMs": 263990,
+      "inputUncached": 64553,
+      "cacheRead": 3192192,
+      "outputTokens": 42693,
+      "reasoningTokens": 28102,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-08T17:06:33.986Z",
+      "run": "docx-baseline-1796749290556",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "4ed325c3c835946100acd1782e1f5e45bb2e3f28d31d1d10318b94d891b94181",
+          "bytes": 14096
+        },
+        "pdf": {
+          "sha256": "f9be7cbc3f3065bbea639d61e814aaaa0b6973dc73c8f179ca20bfece49a92d0",
+          "bytes": 302257
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "4004be77462bcaad05c1f708dc3ca4a02223385de1d4b4e53166c76469831143",
+        "rendered/page-2.png": "b84426ea78b406018277ce69cb994401c9cae922e54790ae6f79deb0cc75338a",
+        "rendered/page-3.png": "dcefd8bc6d6c3a58fcfe1fbc5bf581a64199ec1f817773f9fad82405448d22ee",
+        "contact-sheet.png": "e1c9986b968c0a7a7761b527fd3ab7f1006b3e829264a8231252ec1b8aaa2d70"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-baseline-1796749290556",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": null,
+      "quality_report_sha256": "405ede87182c943f3f34a8b92123b754cc804b565d0d4ecedef53cb3f982d4e2"
+    },
+    {
+      "case": "docx-baseline-clean",
+      "route": "bundled-skill/native(clean-inputs)",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 320261,
+      "startupMs": 1777,
+      "turns": 40,
+      "tools": 45,
+      "renders": 7,
+      "toolErrors": 2,
+      "assistantResponseMs": 278372,
+      "inputUncached": 61593,
+      "cacheRead": 2752768,
+      "outputTokens": 48049,
+      "reasoningTokens": 33302,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-08T18:07:50.538Z",
+      "run": "docx-baseline-clean-1796752948306",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "9c3f5e8b5c93bf2e72422e2a8bb4c0a293b6ab28a1ddd406324c6c3e28bad8ab",
+          "bytes": 13097
+        },
+        "pdf": {
+          "sha256": "f9dd1998cf2312c192b656d798d61fdefe7aec3ba329f3aff6bae96e0e16c751",
+          "bytes": 334522
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "1bbe829ba2cdfa8cb0c736ba086d8bb5b4bdf09d416836ea84a15a9e37f95866",
+        "rendered/page-2.png": "fd606916a441d94406c259fb42359324006d93c79450fdca90585fc2998d2fa0",
+        "rendered/page-3.png": "c5eedeff6a9ac9f31115d563f0a0eb514c256d5b5e0bb8f061c024f01350758d",
+        "contact-sheet.png": "4ff5fc318cf4397f7c771f3489ea96dd5849af118f8b46eb6c05db03f777d7ba"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-baseline-clean-1796752948306",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "c80330170d069f8366f5f63c90fa15d4005ca417ca1b0e19cd94b9c11b3bbc5c"
+    },
+    {
+      "case": "docx-batch-qa",
+      "route": "thin/native-api+batch-qa",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 436124,
+      "startupMs": 1759,
+      "turns": 68,
+      "tools": 69,
+      "renders": 1,
+      "toolErrors": 1,
+      "assistantResponseMs": 380121,
+      "inputUncached": 56916,
+      "cacheRead": 4959872,
+      "outputTokens": 63159,
+      "reasoningTokens": 40084,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-08T18:02:26.701Z",
+      "run": "docx-batch-qa-1796752508594",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "d55975cb2385d4dd721d3d67968e9de672c9455b11332bbdfc64f21aa1348a94",
+          "bytes": 42049
+        },
+        "pdf": {
+          "sha256": "fc382c3af5d3fd7d028dbf4282a56b0c063435fa14ab0a466665d3380f290a21",
+          "bytes": 142534
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "b8e10158f01bcb99071b67db8d5c1ec07ca8b992a6319de6918c2b9f0e5da38d",
+        "rendered/page-2.png": "b26f0a448c4e47a5f77dd846b17fd9a5ff9c2d519147364619ee9bb0c324e5bf",
+        "rendered/page-3.png": "4549c04e65741fef87d9abd6a25fb0640b70168f4f60eceb500c074261fe5b84",
+        "contact-sheet.png": "d640c4b862d38e37f4198bf4deb877727cce4de26762366195f89fca1cb41aec"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-batch-qa-1796752508594",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        },
+        {
+          "name": "thin_docx.py",
+          "sha256": "9773127816d3e5717a22eaedda8c601c25006bb360eed30d00f486fbf860ca3e"
+        }
+      ],
+      "quality_report_sha256": "f0f29c3a63585f6544fd4f4a1469340b355eae7303c0a20ad4c45e3fa2b2b6a6"
+    },
+    {
+      "case": "docx-blocks",
+      "route": "declarative-blocks/native-docx+batch-qa",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 375841,
+      "startupMs": 2148,
+      "turns": 59,
+      "tools": 63,
+      "renders": 1,
+      "toolErrors": 0,
+      "assistantResponseMs": 319067,
+      "inputUncached": 51896,
+      "cacheRead": 3732736,
+      "outputTokens": 53787,
+      "reasoningTokens": 34264,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-09T01:10:27.736Z",
+      "run": "docx-blocks-1796778249514",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "Unchanged blocks compiler creates native DOCX; model-generated python-docx/ZIP postprocessor edits that output; generic finalizer converts and renders latest bytes.",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "ee179d088f1bf37d98e603a4ca745dffb731c183721373ea0442b44595973724",
+          "bytes": 27125
+        },
+        "pdf": {
+          "sha256": "6dd3b3a8e8fd4c261ce4bb83c5ea820ea73d82b229c06cb54446a436540154d9",
+          "bytes": 125675
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "88d50a046aa76302b00ccdc06f574ac8ad14de3d3e59e3cd1e79a5314185994e",
+        "rendered/page-2.png": "34a17acab4c391a722d4922764aed36ae4049b38c487f66ef14f762f5b30edab",
+        "contact-sheet.png": "ec92572f9af287667d17b1de7a98ec24bbdc0fbe0402ca5d34080d2ae2281697"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-blocks-1796778249514",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        },
+        {
+          "name": "thin_docx.py",
+          "sha256": "9773127816d3e5717a22eaedda8c601c25006bb360eed30d00f486fbf860ca3e"
+        }
+      ],
+      "quality_report_sha256": "019f6ac05e660b4359039bb84bc906d65baba186cb1e24419758cde8e43e555c"
+    },
+    {
+      "case": "docx-genoffice",
+      "route": "genoffice/local-ops+cogent-render",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 448068,
+      "startupMs": 1772,
+      "turns": 53,
+      "tools": 57,
+      "renders": 4,
+      "toolErrors": 4,
+      "assistantResponseMs": 370638,
+      "inputUncached": 51549,
+      "cacheRead": 3571840,
+      "outputTokens": 73828,
+      "reasoningTokens": 47796,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": false,
+      "qualified": false,
+      "pages": 3,
+      "finishedAt": "2026-12-08T18:15:22.182Z",
+      "run": "docx-genoffice-1796753272187",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "Fresh python-docx rebuild + GenOffice guide/read/check + Cogent conversion/render",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "934bf3a3e7bdb89c1452779ead5543adcaca2efa7d6edd9322edf5c1a13b0d4b",
+          "bytes": 43113
+        },
+        "pdf": {
+          "sha256": "29fb734569e1f204023f7318d456261a377c18afc745da3a2c7ce301daae291d",
+          "bytes": 270079
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "7197e6a4c2add53030ebc331adbcc2448378ed405b0f67b9f9322d3c92070f61",
+        "rendered/page-2.png": "820be99a65611e7d3d0dd77f72ec3f144cd7fb7d275be95cb6e2dceac140b5be",
+        "rendered/page-3.png": "3db1ed9226ae3e5ec8f56b60af98feedd5d5f2c94ceae4599f34dc350dd7d0bc",
+        "contact-sheet.png": "7078664ae8d7a31a436c768d2b2bb1c7632e4924f4f6f910eb8efc88baa9173c"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-genoffice-1796753272187",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "bd8bfc3a02d1a9cd08bed429e83070a44716600c2282d0591cc2dcd78cdc2355"
+    },
+    {
+      "case": "docx-genoffice-create",
+      "route": "genoffice/required-create+native-finishing",
+      "task": "docx-report",
+      "completed": false,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": "provider_connection",
+      "elapsedMs": 95376,
+      "startupMs": 1848,
+      "turns": 4,
+      "tools": 0,
+      "renders": 0,
+      "toolErrors": 0,
+      "assistantResponseMs": 80159,
+      "inputUncached": 0,
+      "cacheRead": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "machinePass": false,
+      "visualPass": false,
+      "routeConformance": null,
+      "qualified": false,
+      "pages": null,
+      "finishedAt": "2026-12-09T01:24:12.752Z",
+      "run": "docx-genoffice-create-1796779355509",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [
+        "agent_completed",
+        "deliver_docx",
+        "deliver_pdf"
+      ],
+      "artifacts": {},
+      "render_sha256": {},
+      "evidence_directory": "tmp/office-research/runs/docx-genoffice-create-1796779355509",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "13edc2057f6777699ef4f0e9adfd14ff0e4b274509fe47216d30c553f3c4c6d5"
+    },
+    {
+      "case": "docx-genoffice-create",
+      "route": "genoffice/required-create+native-finishing",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 350615,
+      "startupMs": 1982,
+      "turns": 44,
+      "tools": 47,
+      "renders": 7,
+      "toolErrors": 4,
+      "assistantResponseMs": 271599,
+      "inputUncached": 57941,
+      "cacheRead": 2366592,
+      "outputTokens": 38497,
+      "reasoningTokens": 23944,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-09T02:03:00.457Z",
+      "run": "docx-genoffice-create-1796781427689",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "GenOffice Markdown create once + five docs apply batches; python-docx edits that existing output for table/header/paragraph formatting; Cogent final conversion/render.",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "9b4d09fd5252062d13c2706b07281042fae915c3a4297a1a0dd7615963c0eb90",
+          "bytes": 8502
+        },
+        "pdf": {
+          "sha256": "59cbdf82b663ed956b255d24b5d04bb694e78ad5d61e5052b06286d15d5af6a3",
+          "bytes": 306258
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "88eedf2b82db33523ec95757a1aebe183f2c271dd8a26b34075d4b29f1157b93",
+        "rendered/page-2.png": "deff88fb91629955b5a3574f110e1c7c35afd5b901fda15ea0da0d64afe4c554",
+        "contact-sheet.png": "7c6cced99e33a8f65e2b296a85af4131f2bcc0576b05080dc07f37bf1cf2897a"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-genoffice-create-1796781427689",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "bcc935570660a4222d8c7654e217d2ae4089b31af8aebe1472fce817e630657d"
+    },
+    {
+      "case": "docx-kit-html",
+      "route": "kit/html-paste+native-docx+qa",
+      "task": "docx-report",
+      "completed": false,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": "provider_connection",
+      "elapsedMs": 282884,
+      "startupMs": 2119,
+      "turns": 4,
+      "tools": 0,
+      "renders": 0,
+      "toolErrors": 0,
+      "assistantResponseMs": 267100,
+      "inputUncached": 0,
+      "cacheRead": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "machinePass": null,
+      "visualPass": false,
+      "routeConformance": null,
+      "qualified": false,
+      "pages": null,
+      "finishedAt": "2026-12-09T01:28:59.545Z",
+      "run": "docx-kit-html-1796779454525",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {},
+      "render_sha256": {},
+      "evidence_directory": "tmp/office-research/runs/docx-kit-html-1796779454525",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": null
+    },
+    {
+      "case": "docx-kit-html",
+      "route": "kit/html-paste+native-docx+qa",
+      "task": "docx-report",
+      "completed": false,
+      "timeout": true,
+      "interrupted": false,
+      "failureClass": "timeout",
+      "elapsedMs": 599579,
+      "startupMs": 1851,
+      "turns": 54,
+      "tools": 56,
+      "renders": 0,
+      "toolErrors": 0,
+      "assistantResponseMs": 526105,
+      "inputUncached": 54019,
+      "cacheRead": 4272512,
+      "outputTokens": 81772,
+      "reasoningTokens": 61107,
+      "machinePass": false,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": false,
+      "pages": 2,
+      "finishedAt": "2026-12-09T02:15:42.511Z",
+      "run": "docx-kit-html-1796781938375",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "Windows Kit HTML clipboard import four times; model native python-docx edits existing imported DOCX; finalizer converts/renders newest bytes. Run timed out before final delivery.",
+      "failed_checks": [
+        "agent_completed"
+      ],
+      "artifacts": {
+        "docx": {
+          "sha256": "ca5e061f25314d06f018d7cbedc6c359c322b725ee25057dd142fddbb53a6312",
+          "bytes": 26284
+        },
+        "pdf": {
+          "sha256": "f9ad2f0ddf316afc354897d73509195b696dee82327d0f10029bddf8b52b574c",
+          "bytes": 146651
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "e53fe809294ae734d79bd2380d2b474babc54d93014c60027db8b9c51e400f93",
+        "rendered/page-2.png": "e33387972d41e1da9f44992158aaeebe5cded88cc5794e0a4af9fabfe5222b0b",
+        "contact-sheet.png": "cb12a3b1b8b46532ca77202e0e266a9c4115ab5f95ea804ce953403d9fcadbbd"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-kit-html-1796781938375",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "1a267e8d0f3c724f82b133c264e85f8ca2a8f5837fc36e46c3681b4ec43041df"
+    },
+    {
+      "case": "docx-pandoc",
+      "route": "pandoc/reference",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 438615,
+      "startupMs": 1768,
+      "turns": 44,
+      "tools": 48,
+      "renders": 8,
+      "toolErrors": 4,
+      "assistantResponseMs": 390108,
+      "inputUncached": 125020,
+      "cacheRead": 2657024,
+      "outputTokens": 58796,
+      "reasoningTokens": 37772,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-08T17:24:02.404Z",
+      "run": "docx-pandoc-1796750201960",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "e98bdc2723451867d092365a1d828106b133a5f8d3b18d723e685d8e46fb50cb",
+          "bytes": 27351
+        },
+        "pdf": {
+          "sha256": "3383d3ecb735ca2e1e7f24ef33ea26c3da8eb22916efc2d78cc5a82bfe3324ba",
+          "bytes": 132280
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "df11a3a0123d461bda800cd13294ecaba19bc809e7454b275b066e3f2e53b82f",
+        "rendered/page-2.png": "9a577972be5560a16cbcef339375f85fb446c029bb297a0bd4440eba15860019",
+        "rendered/page-3.png": "386ee367a599130688834a97af02f4330f4994a2bfbf448684aeb62a0955c57a",
+        "contact-sheet.png": "5545dafdedc2a8654122bedc9b29970148bd577244f1e427b422a4d264233f53"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-pandoc-1796750201960",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": null,
+      "quality_report_sha256": "cdf8b1db85c4fc8a83cda341003f3b24fc4eea6c083ecac622d0d838175e581f"
+    },
+    {
+      "case": "docx-template",
+      "route": "docxtpl/template",
+      "task": "docx-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 401538,
+      "startupMs": 2019,
+      "turns": 39,
+      "tools": 39,
+      "renders": 7,
+      "toolErrors": 4,
+      "assistantResponseMs": 360765,
+      "inputUncached": 42459,
+      "cacheRead": 1768960,
+      "outputTokens": 37488,
+      "reasoningTokens": 22165,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-08T17:30:47.789Z",
+      "run": "docx-template-1796750644177",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "b576fb04b6d07610c0ecff3b1d7bee06f2c0f48b3517eb8803d37657f91c104e",
+          "bytes": 41308
+        },
+        "pdf": {
+          "sha256": "c8858c6c51f05f90fe2b20233a24776bc0c4ec3199ea781e480fbc71b8a1fb33",
+          "bytes": 142428
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "3ab65fcd36a80bb7e00f78842df904d5c83ba18351f49b5a8d83868b23c09c9a",
+        "rendered/page-2.png": "e2894505ae56b6738b784cb6e34bf42f092f2c47216a3a9a983d9507aaab995d",
+        "contact-sheet.png": "6aeb3f83076c36c199728a0c384762cabd41a1c33612705f02f2312f511e4b36"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-template-1796750644177",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": null,
+      "quality_report_sha256": "0f4e8a302e8ca5c37d4782c90817dfbe67feefdfb023ca62928ff50f215e6db7"
+    },
+    {
+      "case": "docx-thin",
+      "route": "thin/native-api",
+      "task": "docx-report",
+      "completed": false,
+      "timeout": true,
+      "interrupted": false,
+      "failureClass": "timeout",
+      "elapsedMs": 600030,
+      "startupMs": 1853,
+      "turns": 69,
+      "tools": 70,
+      "renders": 11,
+      "toolErrors": 4,
+      "assistantResponseMs": 506590,
+      "inputUncached": 73559,
+      "cacheRead": 5480960,
+      "outputTokens": 73196,
+      "reasoningTokens": 50718,
+      "machinePass": false,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": false,
+      "pages": 3,
+      "finishedAt": "2026-12-08T17:16:40.188Z",
+      "run": "docx-thin-1796749595708",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [
+        "agent_completed"
+      ],
+      "artifacts": {
+        "docx": {
+          "sha256": "5c6a8f3be5838c018d14264fec61f2328bfd2513d2728c25ab0630cfe9db3e54",
+          "bytes": 42073
+        },
+        "pdf": {
+          "sha256": "6901f6bdb0676a862e85858290fcbf51de4bb50b7207fd50910b1ac669e39ae5",
+          "bytes": 123739
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "0b90e3c61511e72a6432aa236788adfd82f0c54d64a2ac924c79471799dc6b57",
+        "rendered/page-2.png": "f6e8657a707dc330d978575fcd1bf97258923ce574db23b5aa6a059f6fb3c243",
+        "rendered/page-3.png": "c4ddbc289bb00f901ec2fe0f77ea64445750f7cb91740700d59f7c40161090a4",
+        "contact-sheet.png": "212ffc8bb44c975bf4139ebaa5e9781fb9d7f2bd720a009c08bdc086032f56a6"
+      },
+      "evidence_directory": "tmp/office-research/runs/docx-thin-1796749595708",
+      "prompt_sha256": "71669092abba13d245e09ed7836d7307d009cb81f2243df6db075f8135ca08ff",
+      "input_files": null,
+      "quality_report_sha256": "3ec7cfb0dea2ee37d30b1f314d2e1011718c5fe715812c33528e0f47cebb6005"
+    },
+    {
+      "case": "edit-complex-genoffice",
+      "route": "genoffice/local-ops+cogent-render",
+      "task": "docx-edit-complex",
+      "completed": false,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": "provider_connection",
+      "elapsedMs": 175612,
+      "startupMs": 1937,
+      "turns": 10,
+      "tools": 9,
+      "renders": 0,
+      "toolErrors": 0,
+      "assistantResponseMs": 155201,
+      "inputUncached": 15257,
+      "cacheRead": 57344,
+      "outputTokens": 1034,
+      "reasoningTokens": 195,
+      "machinePass": null,
+      "visualPass": false,
+      "routeConformance": null,
+      "qualified": false,
+      "pages": null,
+      "finishedAt": "2026-12-09T01:22:33.912Z",
+      "run": "edit-complex-genoffice-1796779176328",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {},
+      "render_sha256": {},
+      "evidence_directory": "tmp/office-research/runs/edit-complex-genoffice-1796779176328",
+      "prompt_sha256": "3ec69a3fec1565fa1c99cbef95e8c2bf4b6e92400ce3efa004de93a105003cd4",
+      "input_files": [
+        {
+          "name": "edit-complex.docx",
+          "sha256": "ba5dbe7794b3f4c66619a90be9fdb3206ce966cfe32816bd6173da2914a0c19f"
+        },
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": null
+    },
+    {
+      "case": "edit-complex-genoffice",
+      "route": "genoffice/local-ops+cogent-render",
+      "task": "docx-edit-complex",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 152713,
+      "startupMs": 1807,
+      "turns": 29,
+      "tools": 39,
+      "renders": 1,
+      "toolErrors": 1,
+      "assistantResponseMs": 124591,
+      "inputUncached": 40414,
+      "cacheRead": 869632,
+      "outputTokens": 15431,
+      "reasoningTokens": 7199,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": false,
+      "qualified": false,
+      "pages": 1,
+      "finishedAt": "2026-12-09T02:05:36.767Z",
+      "run": "edit-complex-genoffice-1796781782156",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "GenOffice docs apply attempted successfully on an intermediate file, then original OOXML ZIP point patch generated final output; Cogent converted/rendered final file.",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "17bf66bfd5e2edb3a1a3da1eb2ffd07ada9c1249ef6482aa738138eb2b0d58a5",
+          "bytes": 42916
+        },
+        "pdf": {
+          "sha256": "364c9e05f97019bcca7b0d1598602d783bbf68b5267987e28d90ead750dd429b",
+          "bytes": 65172
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "2e0a16a3ff781ac600460cd8219f4abf801469962008bc16163566771e8912d8",
+        "rendered/page-1.png": "2f66cf1dc74a5c08a683bce0042d9d9ca803c5acd8c2ec9e516b358ec4545849"
+      },
+      "evidence_directory": "tmp/office-research/runs/edit-complex-genoffice-1796781782156",
+      "prompt_sha256": "3ec69a3fec1565fa1c99cbef95e8c2bf4b6e92400ce3efa004de93a105003cd4",
+      "input_files": [
+        {
+          "name": "edit-complex.docx",
+          "sha256": "ba5dbe7794b3f4c66619a90be9fdb3206ce966cfe32816bd6173da2914a0c19f"
+        },
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "8b6fe6c801017043f9de390fbeaa76b9fdb7da8bc0dcbc97cdb24b816bea7bef"
+    },
+    {
+      "case": "edit-complex-native",
+      "route": "package/native-edit",
+      "task": "docx-edit-complex",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 125606,
+      "startupMs": 1892,
+      "turns": 28,
+      "tools": 31,
+      "renders": 2,
+      "toolErrors": 2,
+      "assistantResponseMs": 105094,
+      "inputUncached": 38622,
+      "cacheRead": 810368,
+      "outputTokens": 15588,
+      "reasoningTokens": 6197,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 1,
+      "finishedAt": "2026-12-09T01:19:34.599Z",
+      "run": "edit-complex-native-1796779046995",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "Original OOXML ZIP exact text-node point patch, preserving original run formatting and all non-target parts; Cogent conversion/rendering.",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "17bf66bfd5e2edb3a1a3da1eb2ffd07ada9c1249ef6482aa738138eb2b0d58a5",
+          "bytes": 42916
+        },
+        "pdf": {
+          "sha256": "9b27d668b4a8e53b96349357e3a2643dc67b81e59eb4e96cd4b834a2d3a3a279",
+          "bytes": 65172
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "687f7d8680ef1790cd5d1fa5f74deda2902a65d0013cc1853933ab4445b867a7",
+        "rendered/page-1.png": "2f66cf1dc74a5c08a683bce0042d9d9ca803c5acd8c2ec9e516b358ec4545849"
+      },
+      "evidence_directory": "tmp/office-research/runs/edit-complex-native-1796779046995",
+      "prompt_sha256": "3ec69a3fec1565fa1c99cbef95e8c2bf4b6e92400ce3efa004de93a105003cd4",
+      "input_files": [
+        {
+          "name": "edit-complex.docx",
+          "sha256": "ba5dbe7794b3f4c66619a90be9fdb3206ce966cfe32816bd6173da2914a0c19f"
+        },
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "ab2ac3d00ccc7b6c62862d20a8e92352d29a06a5a8a4009dff94b89aeebfcdcb"
+    },
+    {
+      "case": "edit-genoffice",
+      "route": "genoffice/local-ops+cogent-render",
+      "task": "docx-edit",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 96507,
+      "startupMs": 1744,
+      "turns": 28,
+      "tools": 36,
+      "renders": 1,
+      "toolErrors": 2,
+      "assistantResponseMs": 70337,
+      "inputUncached": 35366,
+      "cacheRead": 628096,
+      "outputTokens": 10536,
+      "reasoningTokens": 3739,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": false,
+      "qualified": false,
+      "pages": 1,
+      "finishedAt": "2026-12-08T18:17:02.016Z",
+      "run": "edit-genoffice-1796753723689",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "GenOffice direct apply succeeds, then native original-ZIP patch overwrites final output; Cogent conversion/render",
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "14cd683f10901a8f42538ef03613d72d8219c329ee0764073336d6a7210553d7",
+          "bytes": 38337
+        },
+        "pdf": {
+          "sha256": "d5c8520f220bfcb1dcc16915bd35dc6554bee5fa00860dc2201c03271b7ae4f2",
+          "bytes": 36855
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "6bfde62ac8ea8f974dd6e88c55a3b7bf4fc78fdc827e977f032f62ab59ca7f18",
+        "contact-sheet.png": "5ba5ae7e1cec47fe306544d1f68deb08d686aaa74222b43f2d28a13a49cb3039"
+      },
+      "evidence_directory": "tmp/office-research/runs/edit-genoffice-1796753723689",
+      "prompt_sha256": "af98441468140cbfe76b6fcc801bf2791f7ef1fe22adfa1d031c3ae1057f732f",
+      "input_files": [
+        {
+          "name": "edit-source.docx",
+          "sha256": "df440ddcc06ae99563706a25d88e17763728412ee5524ca1de9eb5a6410447bc"
+        },
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "a936f023cf52fc13ee2f17a471bff0f5eec36cfae30cabb2245c1ecbc877ab22"
+    },
+    {
+      "case": "edit-native",
+      "route": "package/native-edit",
+      "task": "docx-edit",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 82452,
+      "startupMs": 1729,
+      "turns": 24,
+      "tools": 29,
+      "renders": 2,
+      "toolErrors": 1,
+      "assistantResponseMs": 69403,
+      "inputUncached": 32597,
+      "cacheRead": 480256,
+      "outputTokens": 10994,
+      "reasoningTokens": 3347,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 1,
+      "finishedAt": "2026-12-08T17:54:43.976Z",
+      "run": "edit-native-1796752399770",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "docx": {
+          "sha256": "14cd683f10901a8f42538ef03613d72d8219c329ee0764073336d6a7210553d7",
+          "bytes": 38337
+        },
+        "pdf": {
+          "sha256": "47d8159010f61388d376ec84ca7fa377dc915a79b1e1a4578e0c47abc49d40b6",
+          "bytes": 36855
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "6bfde62ac8ea8f974dd6e88c55a3b7bf4fc78fdc827e977f032f62ab59ca7f18",
+        "contact-sheet.png": "afcad7f30f46dcde043f49e62222419ab379df0c0ae85cd4f56f596846f7ce35"
+      },
+      "evidence_directory": "tmp/office-research/runs/edit-native-1796752399770",
+      "prompt_sha256": "af98441468140cbfe76b6fcc801bf2791f7ef1fe22adfa1d031c3ae1057f732f",
+      "input_files": null,
+      "quality_report_sha256": "5896a0ee2866f47d6b4c972ebb1c850b718813d8bb85b70d622110932a4cda34"
+    },
+    {
+      "case": "pdf-html",
+      "route": "html/electron",
+      "task": "pdf-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 549254,
+      "startupMs": 1763,
+      "turns": 47,
+      "tools": 46,
+      "renders": 8,
+      "toolErrors": 0,
+      "assistantResponseMs": 464589,
+      "inputUncached": 46160,
+      "cacheRead": 2533376,
+      "outputTokens": 53238,
+      "reasoningTokens": 29849,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-08T17:53:18.336Z",
+      "run": "pdf-html-1796751847250",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "pdf": {
+          "sha256": "3eb8fe4e519c8a953600f856a72b7f4a34be7adb92a3a6e06905629ae87a9adf",
+          "bytes": 179933
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "35ad226e85510d78f535aac1daa4a13e237b469c67a78684d3a115cbdc75ccf0",
+        "rendered/page-2.png": "5ce0ccbae0dd087a53c794929ad6025cb8fe8f59351321519657307a1fd8bf45",
+        "contact-sheet.png": "85f7cdbbc5a69edf1e66685b9c75976846f2b3b02970255854d4d62207c6a54f"
+      },
+      "evidence_directory": "tmp/office-research/runs/pdf-html-1796751847250",
+      "prompt_sha256": "e434d96fcb1ba4c370a19ecd2e3211e607ef3d13173141c5448484595e8a348b",
+      "input_files": null,
+      "quality_report_sha256": "4e09dd160ce77758d65f56ad9671923fee74f16912a04f5e7d18c8681af08c41"
+    },
+    {
+      "case": "pdf-reportlab",
+      "route": "reportlab",
+      "task": "pdf-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 475847,
+      "startupMs": 1764,
+      "turns": 43,
+      "tools": 42,
+      "renders": 8,
+      "toolErrors": 3,
+      "assistantResponseMs": 449261,
+      "inputUncached": 43392,
+      "cacheRead": 2312448,
+      "outputTokens": 54904,
+      "reasoningTokens": 32003,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-08T17:38:47.208Z",
+      "run": "pdf-reportlab-1796751049532",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "pdf": {
+          "sha256": "922ea0edfd9a84de60e78539c5b2c475586b1dab063dde167b98b583bb8d846c",
+          "bytes": 88908
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "ae6539e9b41fd60d402dfbbdac219d1780c2df567100102191c52a7c25b0f730",
+        "rendered/page-2.png": "852d89ac5fba4391d5362c89bee971d1575bf4c74a856954d9473e4850f98448",
+        "contact-sheet.png": "5e74e45a5fd48931380b8af6faa307cafdabffc8b49329ee0c6330ada2fcb6ba"
+      },
+      "evidence_directory": "tmp/office-research/runs/pdf-reportlab-1796751049532",
+      "prompt_sha256": "e434d96fcb1ba4c370a19ecd2e3211e607ef3d13173141c5448484595e8a348b",
+      "input_files": null,
+      "quality_report_sha256": "72a3d1cdcf4d72726acb731ece900cf95d6e8a35500d8d5f44828b164dd2b13d"
+    },
+    {
+      "case": "pdf-typst",
+      "route": "typst",
+      "task": "pdf-report",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 315239,
+      "startupMs": 1768,
+      "turns": 34,
+      "tools": 33,
+      "renders": 6,
+      "toolErrors": 2,
+      "assistantResponseMs": 288964,
+      "inputUncached": 34526,
+      "cacheRead": 1120512,
+      "outputTokens": 28649,
+      "reasoningTokens": 18480,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": null,
+      "qualified": true,
+      "pages": 2,
+      "finishedAt": "2026-12-08T17:44:05.740Z",
+      "run": "pdf-typst-1796751528688",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {
+        "pdf": {
+          "sha256": "c85e2e1edb5bdb865478c0539273427604eeed14acba64394d52354308ce2015",
+          "bytes": 109582
+        }
+      },
+      "render_sha256": {
+        "rendered/page-1.png": "99d1a4816ab8c8661cf66d21d0dd49990c65866564188e82216521bec2a6acc6",
+        "rendered/page-2.png": "7f7a47329cbcf59f983e5af4aedb9413a6c4050f316f2895e441863dd006604b",
+        "contact-sheet.png": "b966e6abaec53ca2cbb885451e6561b4b1174049d5df64c2653400eff2394aef"
+      },
+      "evidence_directory": "tmp/office-research/runs/pdf-typst-1796751528688",
+      "prompt_sha256": "e434d96fcb1ba4c370a19ecd2e3211e607ef3d13173141c5448484595e8a348b",
+      "input_files": null,
+      "quality_report_sha256": "2256e905ee89f3c8bbb0701fdddd95a726cc1c999aa2d58338badfcae7362dd8"
+    },
+    {
+      "case": "pptx-genoffice",
+      "route": "genoffice/spec-slides",
+      "task": "pptx-review",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 156619,
+      "startupMs": 1765,
+      "turns": 22,
+      "tools": 24,
+      "renders": 2,
+      "toolErrors": 1,
+      "assistantResponseMs": 123788,
+      "inputUncached": 35985,
+      "cacheRead": 655872,
+      "outputTokens": 14308,
+      "reasoningTokens": 6500,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 4,
+      "finishedAt": "2026-12-08T18:23:28.314Z",
+      "run": "pptx-genoffice-1796754049859",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "GenOffice create/spec + Cogent PDF rendering",
+      "failed_checks": [],
+      "artifacts": {
+        "pptx": {
+          "sha256": "557188aaa0064281dd0b450e2f34d96c1a99476258281b9133e939c23062dc4f",
+          "bytes": 30207
+        },
+        "pdf": {
+          "sha256": "376aa90b5b48ad654cde5d16bc276d2b510ccf7b9b864b38c8d058e61246fd2f",
+          "bytes": 153598
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "358fba0d588a0cfe2b6e6f2b43b92ac8610ccb433b4667c71c75a9749cac6739",
+        "rendered/page-1.png": "670c30bb2f1fcd0078b040eb7020e4d5bf1aec142c879728f98d38c069b77757",
+        "rendered/page-2.png": "fa5598e10eb40da00fdf04f0043380619ee223df044fd1fb37d7b7d3f12a2e07",
+        "rendered/page-3.png": "e34891bd14ebc3bc3941ced7f31bc1034acdd4b16bd9397c26c8e5ccfdcd8e7e",
+        "rendered/page-4.png": "d1ee74701127160a6f5dccb7c80533240663ffa426417c038ca78c97c59784c7"
+      },
+      "evidence_directory": "tmp/office-research/runs/pptx-genoffice-1796754049859",
+      "prompt_sha256": "be08237fc916b9bf071021c2315e9c2b389ad67933b3ff8365e807a756334ad7",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "ca43abb596337aecb739de3ec33ed3154c76784968d85469cd8fb422642988dd"
+    },
+    {
+      "case": "pptx-native",
+      "route": "thin/native-slides",
+      "task": "pptx-review",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 222881,
+      "startupMs": 1719,
+      "turns": 28,
+      "tools": 28,
+      "renders": 7,
+      "toolErrors": 3,
+      "assistantResponseMs": 179736,
+      "inputUncached": 38238,
+      "cacheRead": 800000,
+      "outputTokens": 21944,
+      "reasoningTokens": 9629,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 4,
+      "finishedAt": "2026-12-08T18:20:48.291Z",
+      "run": "pptx-native-1796753823570",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "python-pptx native generation + Cogent PDF rendering",
+      "failed_checks": [],
+      "artifacts": {
+        "pptx": {
+          "sha256": "23f81b97e89e26ba6d8871eec85d0b1e32dd7a35dd808385e2c9e6d3d0ee16ca",
+          "bytes": 53117
+        },
+        "pdf": {
+          "sha256": "a188274d8d08a4f36f7849b0faf937d1cbfda77ccaf742d8fc987953fb043b96",
+          "bytes": 158956
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "018710c25f02c3b458544e105c2ece5f08eadae769483def7825cb0aa03e83be",
+        "rendered/page-1.png": "c59cfdfda4ba4e99e0ba0ad5456a0fad3fea2469f2884eeacc7ae179c67b42fb",
+        "rendered/page-2.png": "71b61021ddefdade9e06dbfb96f0825d598b794cdc442f32848c979997410920",
+        "rendered/page-3.png": "2d9e1604097e89162dd55795837a46147bea6888d71dc7c23dc28afbc92e43d2",
+        "rendered/page-4.png": "7108ec40f678c070fc3f679a0c2714a0ffb12b3b00fcefc08dd5b5213c0fef33"
+      },
+      "evidence_directory": "tmp/office-research/runs/pptx-native-1796753823570",
+      "prompt_sha256": "be08237fc916b9bf071021c2315e9c2b389ad67933b3ff8365e807a756334ad7",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        },
+        {
+          "name": "thin_docx.py",
+          "sha256": "9773127816d3e5717a22eaedda8c601c25006bb360eed30d00f486fbf860ca3e"
+        }
+      ],
+      "quality_report_sha256": "186c00e89f2ca0607eaae3d1bca2adc682ab7890bb2bcab46181522585e12d85"
+    },
+    {
+      "case": "xlsx-genoffice",
+      "route": "genoffice/native-sheets",
+      "task": "xlsx-review",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 186778,
+      "startupMs": 1749,
+      "turns": 30,
+      "tools": 32,
+      "renders": 2,
+      "toolErrors": 2,
+      "assistantResponseMs": 146974,
+      "inputUncached": 37444,
+      "cacheRead": 1046400,
+      "outputTokens": 25505,
+      "reasoningTokens": 10881,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-09T01:17:25.356Z",
+      "run": "xlsx-genoffice-1796778856745",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "GenOffice create + sheet apply; Cogent LibreOffice recalculate + PDF conversion",
+      "failed_checks": [],
+      "artifacts": {
+        "xlsx": {
+          "sha256": "ad0d998ba2ec5d7740fc1fd4a2d8946a5246b8e2a9b048dd4f265c945758453e",
+          "bytes": 16415
+        },
+        "pdf": {
+          "sha256": "951343b752e0a650e48d753116664868e68d63517bb1ecb51bf0edf7a6ae424e",
+          "bytes": 65261
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "3fa1ac427ce1e6fbd966640521c508c1d104bafa0b98bb447772e0027768e11a",
+        "rendered/page-1.png": "8bd7e338c91d541e362cfdb6cb5c48adafe2f1068408a67ba95f031c6e83f96d",
+        "rendered/page-2.png": "5307513731c9da59c4c3342216c78956f2defc067b1ee793b6f0670b76c6d9ea",
+        "rendered/page-3.png": "31b5eb24f5e189374f169ef71cdbab0372e54e0101b3b8618ae156d50c11e5e8"
+      },
+      "evidence_directory": "tmp/office-research/runs/xlsx-genoffice-1796778856745",
+      "prompt_sha256": "32084adb9726994840897f6ce8b636521fb65876b0d248fca3abdff69cc235fd",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        }
+      ],
+      "quality_report_sha256": "5a535fdedcd530b7146e552985e4b8bf82b383a1e136f6806380efbe034a056b"
+    },
+    {
+      "case": "xlsx-native",
+      "route": "thin/native-sheets",
+      "task": "xlsx-review",
+      "completed": false,
+      "timeout": false,
+      "interrupted": true,
+      "failureClass": "external_interruption",
+      "elapsedMs": 69351,
+      "startupMs": 1763,
+      "turns": 10,
+      "tools": 11,
+      "renders": 0,
+      "toolErrors": 0,
+      "assistantResponseMs": null,
+      "inputUncached": 14400,
+      "cacheRead": 162048,
+      "outputTokens": 11292,
+      "reasoningTokens": 5857,
+      "machinePass": null,
+      "visualPass": false,
+      "routeConformance": null,
+      "qualified": false,
+      "pages": null,
+      "finishedAt": null,
+      "run": "xlsx-native-1796754209850",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": null,
+      "failed_checks": [],
+      "artifacts": {},
+      "render_sha256": {},
+      "evidence_directory": "tmp/office-research/runs/xlsx-native-1796754209850",
+      "prompt_sha256": "32084adb9726994840897f6ce8b636521fb65876b0d248fca3abdff69cc235fd",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        },
+        {
+          "name": "thin_docx.py",
+          "sha256": "9773127816d3e5717a22eaedda8c601c25006bb360eed30d00f486fbf860ca3e"
+        }
+      ],
+      "quality_report_sha256": null
+    },
+    {
+      "case": "xlsx-native",
+      "route": "thin/native-sheets",
+      "task": "xlsx-review",
+      "completed": true,
+      "timeout": false,
+      "interrupted": false,
+      "failureClass": null,
+      "elapsedMs": 223928,
+      "startupMs": 1847,
+      "turns": 34,
+      "tools": 35,
+      "renders": 3,
+      "toolErrors": 1,
+      "assistantResponseMs": 192565,
+      "inputUncached": 77369,
+      "cacheRead": 1148800,
+      "outputTokens": 31099,
+      "reasoningTokens": 22341,
+      "machinePass": true,
+      "visualPass": true,
+      "routeConformance": true,
+      "qualified": true,
+      "pages": 3,
+      "finishedAt": "2026-12-09T01:14:15.226Z",
+      "run": "xlsx-native-1796778629350",
+      "model": {
+        "provider": "custom/p-c6742a2c",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "thinkingLevel": "max"
+      },
+      "actual_route": "XlsxWriter authoring + Cogent LibreOffice actual recalculate + PDF conversion",
+      "failed_checks": [],
+      "artifacts": {
+        "xlsx": {
+          "sha256": "2e1e80e0475554487b7d3584f29798befe264b3e8e3f8f6be80a7f3ba85b0358",
+          "bytes": 17224
+        },
+        "pdf": {
+          "sha256": "6192e6b7dcfa7752ef15f458983ff4789d847824577d02ddab7db4b11498f994",
+          "bytes": 44497
+        }
+      },
+      "render_sha256": {
+        "contact-sheet.png": "23cc85ac3a3dccd5ee062be63871a9fc61bfc98992efd1d78346a1f6dafc7353",
+        "rendered/page-1.png": "8e4869d1d02b182ba60a709094e4b1e45a225a2066db27beda3ad720d32dc167",
+        "rendered/page-2.png": "6a928f7c53e0a8e74e0c278ed06dc51d457576eb96609d7b48260e8e41986365",
+        "rendered/page-3.png": "8a0b94dc0de0c42ec081aeaaa537e04c051894437330c1dc4c8eba06453c426e"
+      },
+      "evidence_directory": "tmp/office-research/runs/xlsx-native-1796778629350",
+      "prompt_sha256": "32084adb9726994840897f6ce8b636521fb65876b0d248fca3abdff69cc235fd",
+      "input_files": [
+        {
+          "name": "source.json",
+          "sha256": "7ea28bc360da45a2aca3e7b2286311fc8d4358aa62523804c9182e1023f02676"
+        },
+        {
+          "name": "thin_docx.py",
+          "sha256": "9773127816d3e5717a22eaedda8c601c25006bb360eed30d00f486fbf860ca3e"
+        }
+      ],
+      "quality_report_sha256": "22a42401b400220707e08ba1393bedc73ae13da89e78b257185a943750776e9b"
+    }
+  ]
+}
