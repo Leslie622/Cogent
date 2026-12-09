@@ -212,7 +212,7 @@ export const SETTING_COPY = {
   },
   'storage.detail': {
     title: '占用明细',
-    desc: '展开查看会话转录与其他数据的空间占用明细',
+    desc: '展开查看各分类的空间占用明细',
   },
   'storage.data-folder': {
     title: '应用数据文件夹',

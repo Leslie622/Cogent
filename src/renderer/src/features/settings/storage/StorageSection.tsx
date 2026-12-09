@@ -1,7 +1,7 @@
 /**
  * 设置 · 存储分区：存储根（~/.cogent）的占用统计 + 数据文件夹位置。
  * 数据源 = main 的 storage:usage 只读扫描（只回顶层条目字节数事实），
- * 归类 / 明细两档聚合 / 字节格式化在 storage-view.ts 纯函数（单测钉行为）。
+ * 归类 / 明细行 / 字节格式化在 storage-view.ts 纯函数（单测钉行为）。
  * 快照缓存 stale-while-revalidate（MCP 页同款）：切分区回来先渲染旧值，
  * 后台照常刷新，不闪加载卡；总量行右端的刷新钮显式重扫。
  * 「浏览」经 shell:open-path 开资源管理器（失败错误串就地呈现）。
@@ -111,7 +111,8 @@ export function StorageSection() {
           </div>
           {error !== null && <div className="mt-3 text-xs text-destructive">{error}</div>}
         </SettingsLocateTarget>
-        {/* 明细折叠：不铺内部条目清单 —— 会话转录单列 + 「其他」聚合（用户定调） */}
+        {/* 明细折叠：逐分类报数（含分类说明），敏感配置只在「其他」里聚合，
+            不铺内部文件名 */}
         {detail.length > 0 && (
           <Collapsible open={detailOpen} onOpenChange={setDetailOpen}>
             {/* 裸 button 触发（组卡行内无库形态可套，归档组头同款基础档） */}
@@ -136,9 +137,12 @@ export function StorageSection() {
             >
               <div className="flex flex-col divide-y divide-border border-t border-border">
                 {detail.map((row) => (
-                  <div key={row.label} className="flex items-center justify-between gap-4 px-5 py-2.5">
-                    <span className="min-w-0 truncate text-sm">{row.label}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <div key={row.id} className="flex items-start justify-between gap-4 px-5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-sm">{row.label}</div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">{row.hint}</div>
+                    </div>
+                    <span className="shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
                       {formatBytes(row.bytes)}
                     </span>
                   </div>
