@@ -390,10 +390,39 @@ describe('useHoverSlide', () => {
     expect(first).not.toHaveAttribute('data-pill-over')
     expect(second).toHaveAttribute('data-pill-over', '')
 
-    // relatedTarget 为 null 的失焦（窗口失焦）不动；焦点离开容器才隐藏
+    // relatedTarget 为 null 的失焦（窗口失焦）不动；焦点离开容器先宽限，过后才隐藏
     fireEvent.focusOut(second)
     expect(pill).toHaveAttribute('data-visible', 'true')
     fireEvent.focusOut(second, { relatedTarget: document.body })
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    vi.advanceTimersByTime(110)
+    expect(pill).toHaveAttribute('data-visible', 'false')
+    expect(second).not.toHaveAttribute('data-pill-over')
+  })
+
+  it('焦点跨行时短暂停回浮层本体：宽限期内下一行接手仍从原行滑过去，不当成首次进入', () => {
+    stubHoverBackground()
+    render(<FocusHarness />)
+    const list = screen.getByTestId('list')
+    const pill = pillOf(list)
+    const first = screen.getByRole('button', { name: '甲' })
+    const second = screen.getByRole('button', { name: '乙' })
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    expect(pill.style.getPropertyValue('--pill-y')).toBe('32px')
+
+    // Base UI 在指针跨行时可能先清高亮、把焦点停回弹层（弹层在行容器外）：
+    // 此时不能立即熄胶囊，否则下一行接手时只能“首次进入”直接出现。
+    fireEvent.focusOut(first, { relatedTarget: document.body })
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    fireEvent.focusIn(second)
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    expect(pill.style.getPropertyValue('--pill-y')).toBe('60px')
+    expect(first).not.toHaveAttribute('data-pill-over')
+    expect(second).toHaveAttribute('data-pill-over', '')
+
+    // 真的移出菜单：宽限期后仍然淡出
+    fireEvent.focusOut(second, { relatedTarget: document.body })
+    vi.advanceTimersByTime(110)
     expect(pill).toHaveAttribute('data-visible', 'false')
     expect(second).not.toHaveAttribute('data-pill-over')
   })

@@ -355,13 +355,18 @@ export function useHoverSlide({
       const onFocusIn = (event: FocusEvent) => {
         const row = resolveRow(event.target)
         if (row) moveToRow(row)
-        else hideImmediate()
+        // 浮层本体（弹层）接手焦点时先宽限，不立刻熄胶囊：Base UI 在指针跨行时可能先清高亮、
+        // 把焦点停回弹层，随后同一批指针事件里下一行再接手。立即隐藏会让下一行成为“首次进入”，
+        // 胶囊凭空出现在新行而不是从上一行滑过去（2026-12-09 用户报「有时候丢滑动」）。
+        else scheduleHide()
       }
       // relatedTarget 为 null = 窗口失焦或焦点去向未知：不动（回来时行仍持有焦点，
       // 却不会再派发 focusin，藏了就找不回）
       const onFocusOut = (event: FocusEvent) => {
         const next = event.relatedTarget
-        if (next instanceof Node && !container.contains(next)) hideImmediate()
+        // 焦点短暂停到弹层或离开容器时也走宽限期：下一行在 100ms 内接手则继续滑行，
+        // 真的移出菜单才在宽限期后淡出。
+        if (next instanceof Node && !container.contains(next)) scheduleHide()
       }
       container.addEventListener('focusin', onFocusIn)
       container.addEventListener('focusout', onFocusOut)
