@@ -27,7 +27,7 @@ import TextPreview from './TextPreview'
 import PdfPreview from './PdfPreview'
 import OfficePreview from './visual/OfficePreview'
 import DocumentMarkdown from './visual/DocumentMarkdown'
-import { hasViewMode, readViewMode, writeViewMode, type FileViewMode } from './view-mode'
+import { hasViewMode, isDocxFile, readDocxViewMode, readViewMode, writeDocxViewMode, writeViewMode, type DocxViewMode, type FileViewMode } from './view-mode'
 const ICONS = { text: FileText, markdown: FileText, image: Image, office: FileSpreadsheet, audio: Music, video: Video, directory: Folder, pdf: FileText, other: File } satisfies Record<FileKind, typeof File>
 
 function useFileScroll(tabId: string, active: boolean, renderedMarkdown = false) {
@@ -116,7 +116,7 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
     if (file.kind === 'image') return <ImagePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} onSave={saveImage} />
     if (file.kind === 'pdf') return <PdfPreview url={preview.url} tabId={preview.tabId} active={active} />
     if (file.kind === 'audio' || file.kind === 'video') return <MediaPreview preview={preview} active={active} />
-    if (file.kind === 'office') return <OfficePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} onOpenUrl={openDocumentUrl} />
+    if (file.kind === 'office') return <OfficePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} leaseId={preview.leaseId ?? undefined} version={file.version} onOpenUrl={openDocumentUrl} />
   }
   return <p className="p-4 text-sm text-muted-foreground">{file.kind === 'directory' ? '目录可在文件管理器中打开。' : '此类型没有内嵌预览，请使用系统打开。'}</p>
 }
@@ -132,6 +132,19 @@ function ViewModeToggle({ tabId, mode }: { tabId: string; mode: FileViewMode }) 
   return <div role="group" aria-label="查看模式" className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5">
     {button('render', '预览', <Eye />)}
     {button('source', '源码', <Code />)}
+  </div>
+}
+
+/** DOCX 双模预览切换：默认 LibreOffice 同源保真分页 PDF，可切回网页流式沙箱。 */
+function DocxModeToggle({ tabId, mode }: { tabId: string; mode: DocxViewMode }) {
+  const button = (value: DocxViewMode, label: string, tip: string): ReactNode => <Hint tip={tip}>
+    <Button variant="ghost" size="xs" aria-label={label} aria-pressed={mode === value}
+      className="h-6 px-2 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-background"
+      onClick={() => writeDocxViewMode(tabId, value)}>{label}</Button>
+  </Hint>
+  return <div role="group" aria-label="DOCX预览模式" className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5">
+    {button('pdf', '保真分页', '使用随包 LibreOffice 同源 PDF 分页预览')}
+    {button('web', '网页流式', '使用隔离网页流式视图预览')}
   </div>
 }
 
@@ -155,8 +168,11 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   const openWith = useFileApplications(active && preview?.leaseId != null ? preview.leaseId : null)
   // 阅读模式存本标签的阅读槽，工具行与正文读同一份；没有源码页的文件不出现切换钮。
   const savedMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.markdownMode)
+  const savedDocxMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.docxMode)
   const mode = readViewMode(savedMode, file?.location !== undefined)
+  const docxMode = readDocxViewMode(savedDocxMode)
   const showMode = tabId !== null && file !== null && hasViewMode(file, preview?.text ?? null)
+  const showDocxMode = tabId !== null && file !== null && isDocxFile(file)
   const Icon = ICONS[file?.kind ?? 'other']
   // 工具行动作的结果统一走全局 toast；阅读面只留文件自身的加载/解码状态。
   const action = async (action: FileAction): Promise<void> => {
@@ -193,6 +209,7 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
       <div className="min-w-0 flex-1">{label ?? <span className="flex min-w-0 items-center gap-2 text-sm"><Icon className="size-4 shrink-0" /><Hint tip={<span className="break-all">{file?.path ?? preview?.rawTarget ?? '文件'}</span>}><span className="truncate">{file?.name ?? preview?.rawTarget ?? '文件'}</span></Hint></span>}</div>
       {html && <Hint tip="网页预览"><Button variant="ghost" size="icon-sm" aria-label="网页预览" onClick={openHtml}><Globe /></Button></Hint>}
       {showMode && <ViewModeToggle tabId={tabId} mode={mode} />}
+      {showDocxMode && <DocxModeToggle tabId={tabId} mode={docxMode} />}
       {(tabId !== null || onChooseFile !== undefined) && <ButtonGroup ref={openSlide.containerRef} aria-label="文件打开操作" className={cn(openSlide.containerClassName, 'shrink-0')}>
         {openSlide.pill}
         {tabId === null

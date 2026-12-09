@@ -4,5 +4,7 @@ export interface VisualPreviewProps {
   name: string
   tabId: string
   active: boolean
+  leaseId?: string
+  version?: string
   onOpenUrl: (url: string) => void
 }

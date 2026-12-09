@@ -130,6 +130,12 @@ describe('TurnChangesBar & DiffPreview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^src\/app\.ts/ }))
     expect(useWorkspaceStore.getState().scopes.s1.tabs).toHaveLength(1)
+
+    // 新增二进制文件无文本差异可看，点击条目直接打开右侧原文件预览标签
+    fireEvent.click(screen.getByRole('button', { name: /^assets\/logo\.png\s*新增/ }))
+    const updatedScope = useWorkspaceStore.getState().scopes.s1
+    expect(updatedScope.tabs).toHaveLength(2)
+    expect(updatedScope.tabs[1]).toMatchObject({ kind: 'file', source: { target: 'C:/ws/assets/logo.png' } })
   })
 
   it('TurnChangesBar 在无净改动且非 partial 时隐藏，partial 或有告警时保留', () => {
@@ -257,6 +263,44 @@ describe('TurnChangesBar & DiffPreview', () => {
     expect(screen.queryByRole('group', { name: '差异视图模式' })).toBeNull()
     expect(screen.getByText('不存在')).toBeInTheDocument()
     expect(screen.getByText('21.0 MiB')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '打开文件预览' }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs.some((t) => t.kind === 'file' && t.source.target === 'C:/ws/assets/big.bin')).toBe(true)
+  })
+
+  it('DiffPreview 二进制文件无可用 diff 时提供居中「打开文件预览」按钮', async () => {
+    const binaryDiff: TurnFileDiff = {
+      sessionId: 's1',
+      turnId: 't1',
+      revision: 1,
+      changeId: 'dddddddddddddddddddddddd',
+      path: 'output/report.docx',
+      absolutePath: 'C:/ws/output/report.docx',
+      kind: 'modified',
+      added: null,
+      deleted: null,
+      status: 'binary',
+      beforeExists: true,
+      afterExists: true,
+      beforeSize: 10_240,
+      afterSize: 20_480
+    }
+    engineRequestMock.mockResolvedValueOnce(binaryDiff)
+
+    useWorkspaceStore.getState().openDiff({
+      sessionId: 's1',
+      turnId: 't1',
+      changeId: 'dddddddddddddddddddddddd',
+      path: 'output/report.docx',
+      absolutePath: 'C:/ws/output/report.docx',
+      revision: 1
+    })
+    const tab = useWorkspaceStore.getState().scopes.s1.tabs[0]
+    if (tab.kind !== 'diff') throw new Error('expected diff tab')
+
+    render(<DiffPreview tab={tab} active />)
+    await waitFor(() => expect(screen.getByText('二进制文件')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '打开文件预览' }))
+    expect(useWorkspaceStore.getState().scopes.s1.tabs.some((t) => t.kind === 'file' && t.source.target === 'C:/ws/output/report.docx')).toBe(true)
   })
 
   it('events.ts 按 revision 单调合并 changes.updated 并记录 changes.error', () => {

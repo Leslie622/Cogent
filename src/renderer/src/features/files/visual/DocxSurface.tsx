@@ -4,6 +4,7 @@ import { renderAsync, type Options } from 'docx-preview'
 import { Button } from '@/components/ui/button'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
+import { randomVisualId } from './opaque-id'
 import { sanitizeDocxStyles } from './docx-style-guard'
 import { useVisualScroll } from './use-visual-scroll'
 import LegacyDocPreview from './LegacyDocPreview'
@@ -19,6 +20,106 @@ const DOCX_OPTIONS = {
 } satisfies Partial<Options>
 interface RenderedDocument { buffer: ArrayBuffer; pages: HTMLElement[] }
 interface NaturalSize { width: number; height: number; available: number }
+
+const BASE_SHADOW_CSS = [
+  ':where(a[href]) { color: inherit; text-decoration: none; }',
+  ':where(a[href]:not([href^="#"]):not([href=""])) { text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.14em; }',
+  'span[class$="-tab-stop"] { white-space: nowrap; }'
+].join('\n')
+
+function reconcileDocxTabStops(shadow: ShadowRoot, paper: HTMLElement | null): void {
+  if (paper === null) return
+  const tabs = [...shadow.querySelectorAll<HTMLElement>('span[class$="-tab-stop"]')]
+  if (tabs.length === 0) return
+
+  const prevTransform = paper.style.transform
+  paper.style.transform = 'none'
+  try {
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:100pt;height:0'
+    shadow.append(probe)
+    const probePx = probe.getBoundingClientRect().width
+    probe.remove()
+    // JSDOM 无真实布局盒时跳过宽度重算，避免写入无效的 0pt。
+    if (!(probePx > 0)) return
+    const ptPerPx = 100 / probePx
+
+    const paragraphs = new Set<HTMLElement>()
+    for (const tab of tabs) {
+      const p = tab.closest('p')
+      if (p !== null) paragraphs.add(p)
+      if (!tab.dataset.cogentLeader) {
+        if (tab.style.textDecorationStyle === 'dotted') tab.dataset.cogentLeader = 'dotted'
+        else if (tab.style.textDecoration.includes('underline')) tab.dataset.cogentLeader = 'solid'
+      }
+      if (!tab.dataset.cogentTabSeen && tab.style.wordSpacing && tab.style.wordSpacing !== 'normal') {
+        tab.dataset.cogentTabSeen = '1'
+      }
+    }
+
+    for (const p of paragraphs) {
+      const pRect = p.getBoundingClientRect()
+      if (!(pRect.width > 0)) continue
+      const pTabs = [...p.querySelectorAll<HTMLElement>('span[class$="-tab-stop"]')]
+      if (pTabs.length === 0) continue
+
+      const pCs = getComputedStyle(p)
+      const contentRight = pRect.right - parseFloat(pCs.paddingRight || '0') - parseFloat(pCs.borderRightWidth || '0')
+      const last = pTabs[pTabs.length - 1]
+      const isToc = p.querySelector('a[href^="#_Toc"], a[href^="#"]') !== null && /^\s*(?:\d+|[ivxlcdm]+)\s*$/i.test((last.nextSibling?.textContent ?? p.lastChild?.textContent ?? '').trim())
+
+      for (const tab of pTabs) {
+        tab.style.wordSpacing = 'normal'
+        tab.style.display = 'inline-block'
+        tab.style.width = '0px'
+        tab.textContent = '\u00a0'
+      }
+
+      for (let i = 0; i < pTabs.length; i++) {
+        const tab = pTabs[i]
+        const tabRect = tab.getBoundingClientRect()
+        if (i < pTabs.length - 1) {
+          tab.style.width = '12pt'
+          tab.style.borderBottom = ''
+          continue
+        }
+        const range = document.createRange()
+        if (p.lastChild !== null) {
+          range.setStartAfter(tab)
+          range.setEndAfter(p.lastChild)
+        }
+        const trailRect = p.lastChild !== null ? range.getBoundingClientRect() : tabRect
+        range.detach()
+        const trailText = (p.lastChild !== null ? (tab.parentElement === p ? (tab.nextSibling?.textContent ?? '') : (tab.nextSibling?.textContent ?? p.lastChild.textContent ?? '')) : '').trim()
+        const looksRightAligned = isToc || Boolean(tab.dataset.cogentLeader) || /TOC/i.test(p.className) || (pTabs.length === 1 && trailText.length > 0 && trailText.length <= 10)
+        const availPx = Math.floor(contentRight - tabRect.left - trailRect.width - 3)
+        if (looksRightAligned) {
+          const widthPx = Math.max(4, availPx)
+          tab.style.width = `${(widthPx * ptPerPx).toFixed(2)}pt`
+          tab.style.verticalAlign = 'baseline'
+          const leader = tab.dataset.cogentLeader || (isToc ? 'dotted' : '')
+          if (leader === 'dotted') {
+            tab.style.textDecoration = 'none'
+            tab.style.borderBottom = '1px dotted currentColor'
+            tab.style.height = '0.85em'
+          } else if (leader === 'solid') {
+            tab.style.textDecoration = 'none'
+            tab.style.borderBottom = '1px solid currentColor'
+            tab.style.height = '0.85em'
+          } else {
+            tab.style.borderBottom = ''
+          }
+        } else {
+          const cappedPx = Math.max(4, Math.min(24, availPx))
+          tab.style.width = `${(cappedPx * ptPerPx).toFixed(2)}pt`
+          tab.style.borderBottom = ''
+        }
+      }
+    }
+  } finally {
+    paper.style.transform = prevTransform
+  }
+}
 
 export default function DocxPreview(props: VisualPreviewProps) {
   return /\.doc$/i.test(props.name)
@@ -51,7 +152,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
     const container = host.current!
     const root = document.createElement('div')
     const styles = document.createElement('div'), body = document.createElement('div')
-    const className = 'cogent-docx-' + crypto.randomUUID()
+    const className = 'cogent-docx-' + randomVisualId()
     root.dataset.docxDocument = className
     // 文档样式只作用于本树：docx-preview 把文档属性原样拼进 CSS，`}` 能逃出选择器；Shadow DOM 让逃逸出的
     // body/:root 等规则匹配不到任何节点。用 open 模式：CSS 隔离与 closed 等价，closed 只是藏起 element.shadowRoot，
@@ -65,6 +166,10 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       if (!current || latest.current.buffer !== requested) { clear(); return }
       // Shadow DOM 拦不住 CSS 自己发起的请求：去掉 @import 与非 data: 的 url()，图片与嵌入字体均为 data:。
       sanitizeDocxStyles(shadow)
+      const baseStyle = document.createElement('style')
+      baseStyle.dataset.cogentDocxBase = '1'
+      baseStyle.textContent = BASE_SHADOW_CSS
+      styles.prepend(baseStyle)
       const wrapper = body.querySelector<HTMLElement>('.' + className + '-wrapper')
       if (wrapper !== null) {
         wrapper.style.padding = '0'
@@ -73,6 +178,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       }
       removeLinks = installDocumentLinks(shadow, url => latest.current.onOpenUrl(url))
       container.replaceChildren(root)
+      reconcileDocxTabStops(shadow, content.current)
       setRendered({ buffer: requested, pages: [...body.querySelectorAll<HTMLElement>('section.' + className)] })
     }).catch((error: unknown) => {
       clear()
@@ -91,18 +197,31 @@ function ModernDocxPreview(props: VisualPreviewProps) {
     if (!active || !ready) return
     let current = true
     const viewport = scroll.ref.current!, paper = content.current!
+    const shadow = host.current?.firstElementChild?.shadowRoot ?? null
+    let syncingTabs = false
+    const syncTabs = (): void => {
+      if (!current || syncingTabs || shadow === null) return
+      syncingTabs = true
+      try { reconcileDocxTabStops(shadow, paper) }
+      finally { observerTabs?.takeRecords(); syncingTabs = false }
+    }
     const measure = (): void => {
+      syncTabs()
       if (!current || viewport.clientWidth === 0 || paper.offsetWidth === 0 || paper.offsetHeight === 0) return
       const next = { width: paper.offsetWidth, height: paper.offsetHeight, available: viewport.clientWidth - 24 }
       setNatural(previous => previous.width === next.width && previous.height === next.height && previous.available === next.available ? previous : next)
     }
+    const observerTabs = shadow === null ? null : new MutationObserver(() => {
+      if (!syncingTabs) syncTabs()
+    })
+    if (observerTabs !== null && shadow !== null) observerTabs.observe(shadow, { subtree: true, attributes: true, attributeFilter: ['style'] })
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(viewport); observer.observe(paper)
     // 嵌入字体被样式加入后才会开始加载；字体就绪须按真实尺寸重新适配，而非沿用占位字体宽度。
     const fonts = (document as Partial<Pick<Document, 'fonts'>>).fonts
     if (fonts !== undefined) void fonts.ready.then(measure, measure)
-    return () => { current = false; observer.disconnect() }
+    return () => { current = false; observer.disconnect(); observerTabs?.disconnect() }
   }, [active, ready, rendered, scroll.ref])
 
   useLayoutEffect(() => {

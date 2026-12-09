@@ -234,7 +234,6 @@ async function driver(config) {
   }
   const colorMode = async label => {
     await click('[aria-label=设置]')
-    await clickText('设置', '[role=menuitem]')
     await clickText('外观', '[data-slot=dialog-content] button')
     await click('[aria-label=深色浅色]')
     await clickText(label, '[role=option]')
@@ -280,11 +279,17 @@ async function driver(config) {
 
     stage = 'DOCX分页与版式'
     await openFile('visual.docx')
+    await wait(() => evaluate(panel => {
+      const root = document.querySelector(panel + ' [data-pdf-viewport]')
+      return root?.querySelector('canvas')?.width > 0 && root.querySelector('.react-pdf__Page__textContent')?.textContent.includes('DOCX Visual Renderer')
+    }, panel), 'DOCX默认保真分页经Host LibreOffice转PDF并绘制Canvas与文字层')
+    await snapshot('docx-faithful-pdf-light')
+    await click('[data-file-toolbar] [aria-label="网页流式"]')
     await wait(() => officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-docx-document]')
       // 正文与文档样式都在 open Shadow DOM 内；宿主光 DOM 不得出现任何文档 <style>。
       return !!root?.shadowRoot && root.shadowRoot.querySelectorAll('section').length === 2 && [...root.shadowRoot.querySelectorAll('img')].every(image => image.naturalWidth > 0) && root.querySelectorAll('style').length === 0
-    }, panel), 'DOCX真实生成双section页面且包内图片完成解码')
+    }, panel), 'DOCX切换网页流式后真实生成双section页面且包内图片完成解码')
     measurements.docx = await officeEvaluate(panel => {
       const root = document.querySelector(panel + ' [data-docx-document]').shadowRoot, pages = [...root.querySelectorAll('section')]
       return { pages: pages.map(page => ({ padding: page.style.paddingLeft, width: page.style.width, height: page.style.minHeight, rect: { width: page.getBoundingClientRect().width, height: page.getBoundingClientRect().height } })), headers: root.querySelectorAll('header').length, footers: root.querySelectorAll('footer').length, tables: root.querySelectorAll('table').length, images: root.querySelectorAll('img').length, text: root.textContent }

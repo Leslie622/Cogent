@@ -235,6 +235,11 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
               <span aria-hidden="true">→</span>
               <span className="text-foreground">{diff.afterExists ? formatByteSize(diff.afterSize ?? 0) : '不存在'}</span>
             </div>
+            {diff.afterExists && (
+              <Button size="sm" variant="outline" onClick={openCurrentFile}>
+                <ExternalLink />打开文件预览
+              </Button>
+            )}
           </div>
         </div>
       )}

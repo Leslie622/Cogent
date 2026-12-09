@@ -1,4 +1,4 @@
-/** 回合尾部本轮改动列表：汇总净变化文件与行数，点击条目在右侧工作区打开冻结 Diff。 */
+/** 回合尾部本轮改动列表：汇总净变化文件与行数；新增二进制文件直接预览，其余条目在右侧工作区打开冻结 Diff。 */
 import { useContext, useState } from 'react'
 import { ChevronRight, ExternalLink, FileDiff, FolderOpen } from 'lucide-react'
 import type { TurnChangeItem } from '@shared/changes'
@@ -103,7 +103,7 @@ export function TurnChangesBar() {
                   <button
                     type="button"
                     className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-                    onClick={() => openDiff(item)}
+                    onClick={() => (item.kind === 'added' && item.binary === true ? openOriginal(item) : openDiff(item))}
                   >
                     <FileIcon path={item.path} className="size-4 shrink-0" />
                     <Hint tip={<span className="break-all">{item.oldPath !== undefined ? `${item.oldPath} → ${item.absolutePath}` : item.absolutePath}</span>}>

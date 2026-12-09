@@ -5,6 +5,7 @@ import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url'
 import { Button } from '@/components/ui/button'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
+import { randomVisualId } from './opaque-id'
 import { useVisualScroll } from './use-visual-scroll'
 import type { VisualPreviewProps } from './types'
 
@@ -19,7 +20,7 @@ function ensureWasmSource(): void {
 
 export default function LegacyDocPreview(props: VisualPreviewProps) {
   // useDocxModel 自己取消旧 worker；新 buffer 仍须换掉只读取初始 starterModel 的 editor controller。
-  const sourceKey = useMemo(() => crypto.randomUUID(), [props.buffer])
+  const sourceKey = useMemo(() => randomVisualId(), [props.buffer])
   return <LegacyParser key={sourceKey} {...props} />
 }
 

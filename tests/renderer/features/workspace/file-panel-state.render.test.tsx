@@ -191,4 +191,31 @@ describe('每标签查看状态', () => {
     expect(useFilePreviewStore.getState().views[id].mediaTime).toBe(33)
   })
 
+  it('DOCX工具行显示保真分页与网页流式双模切换，非DOCX文件不显示且各自保状态', () => {
+    URL.createObjectURL = vi.fn(() => 'blob:docx-pdf')
+    const archiveBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(archiveBytes)))
+    const req = vi.fn((method: string) => method === 'fileViews.renderOfficePdf'
+      ? Promise.resolve({ ok: true, base64: btoa('%PDF-1.4\n'), bytes: 9, backend: 'libreoffice-uno' })
+      : Promise.resolve({ ok: true }))
+    window.cogent = { fileViewsRequest: req } as unknown as typeof window.cogent
+    const docxTab = seed('office', 'report.docx')
+    const view = render(<FilePanel tabId={docxTab} active />)
+    const group = screen.getByRole('group', { name: 'DOCX预览模式' })
+    const pdfBtn = within(group).getByRole('button', { name: '保真分页' })
+    const webBtn = within(group).getByRole('button', { name: '网页流式' })
+    expect(pdfBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(webBtn).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(webBtn)
+    expect(useFilePreviewStore.getState().views[docxTab].docxMode).toBe('web')
+    expect(webBtn).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(pdfBtn)
+    expect(useFilePreviewStore.getState().views[docxTab].docxMode).toBe('pdf')
+    // .xlsx / .doc / .md 不出现 DOCX 预览模式开关
+    for (const [kind, name] of [['office', 'sheet.xlsx'], ['office', 'legacy.doc'], ['markdown', 'readme.md']] as const) {
+      view.rerender(<FilePanel tabId={seed(kind, name, kind === 'markdown' ? '# Hi' : null)} active />)
+      expect(screen.queryByRole('group', { name: 'DOCX预览模式' })).toBeNull()
+    }
+  })
+
 })

@@ -101,5 +101,8 @@ describe('DOCX 真实内容渲染', () => {
     await waitFor(() => expect(localScroll).toHaveBeenCalled())
     expect(foreignScroll).not.toHaveBeenCalled()
     foreign.remove()
+    const baseStyle = shadow.querySelector('style[data-cogent-docx-base]')?.textContent ?? ''
+    expect(baseStyle).toContain('color: inherit')
+    expect(baseStyle).toContain('text-decoration: none')
   })
 })

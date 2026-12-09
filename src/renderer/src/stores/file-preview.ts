@@ -24,7 +24,7 @@ export interface FileViewState {
   searchQuery?: { search: string; caseSensitive: boolean; regexp: boolean; wholeWord: boolean }
   scrollTop?: number; scrollLeft?: number; selection?: { anchor: number; head: number }
   renderScrollTop?: number; renderScrollLeft?: number
-  markdownMode?: string; zoom?: number | null; page?: number
+  markdownMode?: string; docxMode?: 'pdf' | 'web'; zoom?: number | null; page?: number
   sheet?: string; range?: string; cursors?: number[]; mediaTime?: number
 }
 interface PreviewState {
