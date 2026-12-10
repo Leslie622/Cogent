@@ -4,7 +4,7 @@
  *   由 CSS 带出）且无「执行中」尾词；ok 无状态词；
  * - 失败：行尾「执行失败」+ 整行不变红（TraceLine 无 data-status=error），
  *   hover 出 Tooltip 看原因（zcode 图 2 形态）；
- * - bash 运行中进度尾行定高两行槽；审批以图标呈现，授权与执行结果相互独立。
+ * - bash 运行中默认单行；尾部快照收在折叠体里，主动展开才看输出；审批以图标呈现，授权与执行结果相互独立。
  * 折叠体 keepMounted 收起常驻（trace.render.test.tsx 钉）；简洁模式移除详情，
  * 切回详细可继续查看原来的展开内容。
  */
@@ -95,9 +95,10 @@ describe('ToolCard 失败态（§3.3：不红整行，行尾状态词 + hover To
   })
 })
 
-describe('ToolCard bash 进度尾行（§3.4 定高两行槽）', () => {
-  it('运行中且有 progress：尾部快照恒两行（不足补空 —— 行数翻动不推挤下方）', () => {
-    const { rerender } = render(
+describe('ToolCard 运行中终端保持单行', () => {
+  it('有 progress 也默认只显示头行；展开后才看尾部快照，且不挂进度细条', async () => {
+    const user = userEvent.setup()
+    const { container, rerender } = render(
       <ToolCard
         name="powershell"
         summary="powershell(npm test)"
@@ -105,12 +106,14 @@ describe('ToolCard bash 进度尾行（§3.4 定高两行槽）', () => {
         progress={'只有一行输出'}
       />
     )
-    const tail = screen.getByText('只有一行输出').parentElement
-    expect(tail).not.toBeNull()
-    expect(tail?.children).toHaveLength(2)
-    rerender(<ToolCard name="powershell" summary="powershell(npm test)" status="running" progress={'旧行\n倒数第二行\n最后一行'} />)
-    expect(screen.queryByText('旧行')).not.toBeInTheDocument()
-    expect(screen.getByText('最后一行').parentElement?.children).toHaveLength(2)
+    expect(screen.getByText('终端')).toBeVisible()
+    expect(container.querySelector('.progress-sweep')).toBeNull()
+    // 折叠体 keepMounted：内容常驻 DOM 但不可见，展开前不占行高
+    expect(screen.getByText('只有一行输出')).not.toBeVisible()
+    await user.click(screen.getByRole('button', { name: /终端/ }))
+    expect(screen.getByText('只有一行输出')).toBeVisible()
+    rerender(<ToolCard name="powershell" summary="powershell(npm test)" status="running" progress={'旧行\n最后一行'} />)
+    expect(screen.getByText(/最后一行/)).toBeVisible()
   })
 })
 

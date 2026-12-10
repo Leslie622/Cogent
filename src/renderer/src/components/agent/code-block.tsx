@@ -17,7 +17,7 @@ const codeBlockVariants = cva(
   {
     variants: {
       variant: {
-        // 工具输出与命令摘要、直播尾行共用次级文字色，避免展开后突然变黑。
+        // 工具输出与命令摘要、运行中展开的尾部快照共用次级文字色，避免展开后突然变黑。
         // CodeBlock 仅 tool.tsx 消费；在本体统一配色，暗色保留轻微底色。
         default: "text-muted-foreground dark:bg-input/30",
         destructive:

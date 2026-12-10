@@ -7,8 +7,9 @@
  * + diff 计数尾标 + 状态词 —— 状态语义全在词上，不再整行变色。
  * 失败 = 行尾「执行失败」点状下划线，hover 出 Tooltip 看原因（含复制），
  * 折叠体仍是全量输出（手动展开，default 变体）。
- * 运行中：图标静态 + 类别词扫光（zcode 定调：旋转图标长期占用渲染资源），
- * bash 流式尾部快照挂定高直播窗 + indeterminate 扫光细条。
+ * 运行中：图标静态 + 类别词扫光（zcode 定调：旋转图标长期占用渲染资源）。
+ * bash 的流式尾部快照收进折叠体：运行中默认仍是单行头行，用户主动展开才看输出，
+ * 不再在头行下挂持续变化的进度行 / 扫光细条（避免行高跟着输出跳动）。
  */
 import { useState } from 'react'
 import type { McpToolPresentation } from '@shared/mcp'
@@ -112,30 +113,6 @@ function DiffBlock({ diff }: { diff: string }) {
         ))}
       </CodeBlockContent>
     </CodeBlock>
-  )
-}
-
-/** bash 运行中的直播尾行：定高两行槽（不足补空 —— 行数翻动不推挤下方），
- *  上方挂 indeterminate 扫光细条（活着」的信号替 spinner） */
-function ProgressTail({ progress }: { progress: string }) {
-  const lines = progress.split('\n').filter((l) => l.trim() !== '')
-  const tail = lines.slice(-2)
-  return (
-    <div className="ml-7 mt-1 flex flex-col gap-1">
-      <span
-        className="relative block h-1 w-16 overflow-hidden rounded-full bg-muted"
-        aria-hidden="true"
-      >
-        <span className="progress-sweep absolute inset-y-0 w-1/3 rounded-full bg-foreground/50" />
-      </span>
-      <div className="code-typography font-mono text-muted-foreground">
-        {[tail[0] ?? '', tail[1] ?? ''].map((line, i) => (
-          <div key={i} className="truncate">
-            {line === '' ? '\u00A0' : line}
-          </div>
-        ))}
-      </div>
-    </div>
   )
 }
 
@@ -251,14 +228,24 @@ export function ToolCard({
   const appButton = app === undefined || status !== 'ok' ? null : <Button variant="outline" size="xs" onClick={() => useWorkspaceStore.getState().openMcpApp({ sessionId: app.sessionId, serverName: app.serverName, resourceUri: app.resourceUri, title: name, launchMode: 'tool-result' }, app.sessionId)}>打开交互面板</Button>
   if (!showDetails) return <div>{line}{appButton}</div>
 
-  if (status === 'running' || status === 'blocked') {
-    // 运行中：类别词扫光、图标静态（zcode 定调）；拒绝：置灰单行。
-    // 运行中且有流式进度（bash）：单行下挂定高直播尾行 + 扫光细条
+  if (status === 'blocked') {
+    // 拒绝：置灰单行，不提供展开体
+    return <div>{line}</div>
+  }
+
+  if (status === 'running') {
+    // 运行中终端只保留头行；流式尾部快照收进默认关闭的折叠体，用户主动展开才看输出。
+    // 不挂定高直播窗/扫光细条 —— 输出每 100ms 变化，行高跟着跳会带着下方内容来回抖。
+    if (progress === undefined || progress === '') return <div>{line}</div>
     return (
-      <div>
-        {line}
-        {status === 'running' && progress !== undefined && progress !== '' && <ProgressTail progress={progress} />}
-      </div>
+      <TraceCollapsible open={open} onOpenChange={setOpen}>
+        <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+        <TraceCollapsibleContent>
+          <CodeBlock size="sm">
+            <CodeBlockContent wrap className="max-h-64">{progress}</CodeBlockContent>
+          </CodeBlock>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
     )
   }
 
