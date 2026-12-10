@@ -348,7 +348,7 @@ function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTu
   )
 }
 
-function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string }) {
+function TurnGroupBody({ turn, phase, stopping = false, sessionId, error }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string; error?: string | null }) {
   const revealKey = useSearchStore((state) => state.target !== null && turn.items.some((item) =>
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
   // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，
@@ -494,7 +494,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
       {buildHeaderSlot()}
       <div className="flex min-w-0 flex-col gap-3">
         {/* 折叠体条目**不套** MessageScrollerItem：见下方说明，保持纯 div 避免收起卡顿 */}
-        <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey}>
+        <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey} error={phase === 'failed' ? error : undefined}>
           {traceProcess.length > 0
             ? traceProcess.map((item) => (
                 <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
@@ -523,7 +523,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
 
 /** 比较按项引用：groupTurns 每次渲染重建数组/回合对象，但历史回合的项引用
  *  稳定 —— 流式 delta 只让活动回合比较失败重渲染，历史回合全部短路 */
-function TurnGroupImpl(props: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string }) {
+function TurnGroupImpl(props: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string; error?: string | null }) {
   const source = props.turn.items.find((item): item is ChatMessage => item.type === undefined && item.turnId !== undefined)
   const turnId = props.turn.user?.turnId ?? source?.turnId
   const outputs = useChatStore((state) => props.sessionId === undefined || turnId === undefined ? undefined : state.bySession[props.sessionId]?.outputs[turnId])
@@ -542,6 +542,7 @@ export const TurnGroup = memo(
     prev.phase === next.phase &&
     prev.sessionId === next.sessionId &&
     prev.stopping === next.stopping &&
+    prev.error === next.error &&
     prev.turn.user === next.turn.user &&
     prev.turn.items.length === next.turn.items.length &&
     prev.turn.items.every((item, i) => item === next.turn.items[i])

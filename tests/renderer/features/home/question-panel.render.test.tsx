@@ -7,7 +7,7 @@
  * （Tab/上下高亮，回车或空格选中）。respondQuestion 以 mock 覆写：
  * 真实现会调 window.cogent（jsdom 无此面）。
  */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBucket, useChatStore, type PendingQuestion } from '@/stores/chat'
 import { QuestionPanel } from '@/features/home/QuestionPanel'
@@ -62,6 +62,21 @@ describe('QuestionPanel 向导式（单题视图 + 切换）', () => {
     const text = screen.getByText(long)
     expect(text).toHaveClass('break-words')
     expect(text).not.toHaveClass('truncate')
+  })
+
+  it('选项省略后悬停气泡给完整 label 与 description，说明文字用气泡前景色', async () => {
+    mount()
+    fireEvent.focus(screen.getByRole('button', { name: /亮色/ }))
+    const tip = await waitFor(() => {
+      const content = document.querySelector<HTMLElement>('[data-slot=tooltip-content]')
+      if (content === null) throw new Error('tooltip 尚未打开')
+      return content
+    })
+    expect(tip).toHaveTextContent('亮色')
+    expect(tip).toHaveTextContent('浅色主题')
+    const description = [...tip.querySelectorAll('span')].find((element) => element.textContent === '浅色主题')!
+    expect(description).toHaveClass('text-background/80')
+    expect(description).not.toHaveClass('text-muted-foreground')
   })
 
   it('多问题只显示当前题：头部问题正文 + 1/2 切换器，‹ 禁用 › 可点', () => {

@@ -55,6 +55,7 @@ import {
   selectRunning,
   selectStopping,
   selectLastRunOutcome,
+  selectLastError,
   selectCompacting,
   selectTruncated,
   useChatStore,
@@ -96,6 +97,7 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
+  const lastError = useChatStore(selectLastError)
   const truncated = useChatStore(selectTruncated)
   // 压缩进行中：started→completed 窗口，消息流内状态条
   const compacting = useChatStore(selectCompacting)
@@ -104,7 +106,7 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const bannerSlide = useHoverSlide()
 
   return (
-    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} dock={dock}>
+    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} lastError={lastError} dock={dock}>
       {/* 压缩中状态条（Codex 两态的前态）：started→completed 窗口
           常驻行；摘要是一次秒级 LLM 调用，期间本条与流式占位/工具卡并存 */}
       {compacting && (

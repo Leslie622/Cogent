@@ -26,7 +26,9 @@
  * ⑤ codeBlockMaxHeight=0：代码块不限高（Streamdown 默认 400px 内滚）。同步 zcode
  *    聊天代码块（reference/zcode message.tsx → CodeBlock 不传 contentClassName，
  *    正文全展开，仅对话框/通知行自行限高）；长块随消息流滚动，横向 overflow-x-auto
- *    保留。工具卡输出（tool.tsx max-h-64，折叠卡内）与表格不在此列。
+ *    保留。工具卡输出（tool.tsx max-h-64，折叠卡内）不在此列。
+ *    tableMaxHeight=0 同理：表格默认 300px 纵向内滚（2026-12-10 用户反馈
+ *    不要垂直滚动条），长表格随消息流展开，只保横向滚动。
  * md-body 作用域隔离主题；Themd 基准和用户最高优先层见 docs/技术笔记/对话内容主题.md。
  */
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
@@ -253,6 +255,7 @@ function MarkdownContent({ content, streaming = false, documentPlugins }: Markdo
           lineNumbers={showLineNumbers}
           shikiTheme={shikiTheme}
           codeBlockMaxHeight={0}
+          tableMaxHeight={0}
           linkSafety={linkSafety}
           className="md-body space-y-0 text-foreground"
         >

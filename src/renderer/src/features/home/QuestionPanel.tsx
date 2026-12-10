@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react'
 import { IconChevronLeft, IconChevronRight, IconCircleCheckFilled, IconInfoCircle } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { SubagentSourceLine } from '@/components/agent/subagent-source'
+import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useChatStore, type PendingQuestion } from '@/stores/chat'
@@ -201,30 +202,43 @@ function PendingQuestionCard({ pending, autoFocus }: { pending: PendingQuestion;
         {question.options.map((option, i) => {
           const isSelected = selected.includes(option.label)
           return (
-            <button
+            <Hint
               key={option.label}
-              type="button"
-              data-hover-slide
-              className={cn(
-                'flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm transition-colors duration-(--hover-transition-duration)',
-                isSelected ? 'bg-muted' : i === highlighted ? 'bg-muted/75' : 'hover:bg-muted/75'
-              )}
-              onClick={() => chooseOption(option.label)}
-              onMouseEnter={() => setHighlighted(i)}
-              onMouseLeave={() => setHighlighted(-1)}
+              tip={
+                <span className="block max-w-72 whitespace-pre-wrap break-words">
+                  <span className="block font-medium">{option.label}</span>
+                  {option.description !== undefined && (
+                    <span className="mt-1 block text-background/80">{option.description}</span>
+                  )}
+                </span>
+              }
             >
-              <IndexMark index={i + 1} active={isSelected} />
-              {question.multiSelect === true && (
-                <IconCircleCheckFilled
-                  className={cn('size-4 shrink-0', isSelected ? 'text-foreground' : 'text-muted-foreground/40')}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="shrink-0 text-foreground">{option.label}</span>
-              {option.description !== undefined && (
-                <span className="truncate text-xs text-muted-foreground">{option.description}</span>
-              )}
-            </button>
+              <button
+                type="button"
+                data-hover-slide
+                className={cn(
+                  'flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm transition-colors duration-(--hover-transition-duration)',
+                  isSelected ? 'bg-muted' : i === highlighted ? 'bg-muted/75' : 'hover:bg-muted/75'
+                )}
+                onClick={() => chooseOption(option.label)}
+                onMouseEnter={() => setHighlighted(i)}
+                onMouseLeave={() => setHighlighted(-1)}
+              >
+                <IndexMark index={i + 1} active={isSelected} />
+                {question.multiSelect === true && (
+                  <IconCircleCheckFilled
+                    className={cn('size-4 shrink-0', isSelected ? 'text-foreground' : 'text-muted-foreground/40')}
+                    aria-hidden="true"
+                  />
+                )}
+                {/* 长选项在行内省略，完整内容由悬停气泡给（2026-12-10 用户反馈：
+                    省略后悬停看不到全文）；shrink-0 会让长标签撑出卡片而不省略 */}
+                <span className="min-w-0 truncate text-foreground">{option.label}</span>
+                {option.description !== undefined && (
+                  <span className="min-w-0 shrink truncate text-xs text-muted-foreground">{option.description}</span>
+                )}
+              </button>
+            </Hint>
           )
         })}
         {/* 「其他」自由输入：面板自带（模型侧禁止自带 Other 选项）；序号与

@@ -87,14 +87,12 @@
   opacity: 1;
   visibility: visible;
 }
-/* 图标随隐身态缩一档：14 → 12、钮内距 p-1 → 2px（原语内联 Tailwind 无定制口，
-   作用域选择器压过单一 utility 的特异性即可） */
-.md-body [data-streamdown='code-block-actions'] button {
-  padding: 2px;
-}
+/* 图标尺寸统一到 16px（与 Streamdown 原语的自然尺寸一致）：12px/14px
+   在长对话里偏小（2026-12-10 用户两轮定调）；钮内距回到原语 p-1，
+   表格操作钮同步同一配方。 */
 .md-body [data-streamdown='code-block-actions'] button svg {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
 }
 .md-body [data-streamdown='code-block'] pre {
   background: transparent !important;
@@ -126,40 +124,56 @@ html[data-code-wrap] .md-body [data-streamdown='code-block'] pre {
   border-radius: var(--t-table-radius, 0);
   padding: 0;
   background: transparent;
+  /* 上边留一行工具条的位置（悬停才现身、出流）、下边保持原块距；
+     上边距与前面的块边距折叠后为 32px，工具条浮在离上一段 6px 处，
+     不会压到上一段正文或表头/首行。 */
+  margin-top: 2rem;
   /* 操作行改为绝对定位浮层的锚点（见下一段） */
   position: relative;
 }
-/* 表格操作钮（复制/下载/全屏）与代码块操作钮同款（2026-11-19 用户定调，
-   配方同步自上面 code-block-actions 段，改一处记得同步另一处）：
-   浮到表格右上角、悬停才现身、图标缩一档。行原是表格上方常驻条 ——
-   绝对定位出流后不再占位，未悬停时表格上方无空白条；
-   :has(> button) 只命中操作行（其子是 button），不误中滚动容器（其子是 table）。 */
-.md-body [data-streamdown='table-wrapper'] > div:has(> button) {
+/* 表格操作钮（复制/下载/全屏）与代码块操作钮同配方：16px 图标 + 原语
+   p-1 内距、悬停才现身。行在原位时为表格上方常驻条，绝对定位后出流、
+   不再占位，未悬停时表格上方无空白条。
+   行选择器必须按位置取「wrapper 的直接子 div 里非末位那个」：Streamdown
+   把复制/下载各自包进 div.relative（下拉菜单锚点），只有全屏钮是直接
+   button，旧的 :has(> button) 因此命中的是那两枚包裹 div（各自浮到同一
+   坐标叠在一起），操作行反而留在流内撑出空白条（2026-12-10 用户报
+   「表格 hover 后的按钮位置有问题」）。
+   现在浮到表格上边框之外的间距里（实底 + 细边 + 微影），不再压住
+   表头/首行数据；上边距已为工具条留出位置（2026-12-10 第二轮定调）。 */
+.md-body [data-streamdown='table-wrapper'] > div:not(:last-child) {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -26px;
+  right: 2px;
   z-index: 10;
+  padding: 1px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  background: var(--background);
+  box-shadow: 0 2px 6px color-mix(in oklab, var(--foreground) 8%, transparent);
   opacity: 0;
   visibility: hidden;
   transition:
     opacity 120ms ease,
     visibility 120ms ease;
 }
-.md-body [data-streamdown='table-wrapper']:is(:hover, :focus-within) > div:has(> button) {
+.md-body [data-streamdown='table-wrapper']:is(:hover, :focus-within) > div:not(:last-child) {
   opacity: 1;
   visibility: visible;
 }
-.md-body [data-streamdown='table-wrapper'] > div:has(> button) button {
-  padding: 2px;
-}
-.md-body [data-streamdown='table-wrapper'] > div:has(> button) button svg {
-  width: 12px;
-  height: 12px;
+/* 只改图标钮自身，不下钻到下拉菜单项（其 padding 由原语自己管） */
+.md-body [data-streamdown='table-wrapper'] > div:not(:last-child) > button svg,
+.md-body [data-streamdown='table-wrapper'] > div:not(:last-child) > div > button svg {
+  width: 16px;
+  height: 16px;
 }
 .md-body [data-streamdown='table-wrapper'] > div:last-child {
   border: none;
   border-radius: 0;
   background: transparent;
+  /* 表格不限高（Markdown 传 tableMaxHeight=0）：是否出现纵向滚动条由内容高度
+     （无 max-height 即不滚）决定，不靠隐掉滚动条伪装。 */
+  max-height: none;
 }
 .md-body [data-streamdown='table'] {
   margin-bottom: 0;

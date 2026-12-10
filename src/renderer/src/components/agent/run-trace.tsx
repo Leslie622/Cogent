@@ -58,11 +58,14 @@ export function RunTrace({
   durationMs,
   children,
   revealKey,
+  error,
 }: {
   revealKey?: number
   phase: RunPhase
   durationMs?: number
   children?: React.ReactNode
+  /** 失败详情（会话最近一次 lastError）：进折叠体，默认展开，可收起 */
+  error?: string | null
 }) {
   // undefined = 未被用户动过，交出控制权跟随默认
   const [open, setOpen] = useState<boolean | undefined>(undefined)
@@ -76,15 +79,22 @@ export function RunTrace({
       <TraceTitle>{headerLabel(phase, durationMs, precision)}</TraceTitle>
     </TraceLine>
   )
-  // 无过程体（纯文本回合）：头条单行直出，不挂折叠机构（空折叠体 + 箭头是噪音）
-  if (Children.count(children) === 0) return header
+  const detail = error !== undefined && error !== null && error.trim() !== '' ? (
+    <pre
+      data-slot="run-error"
+      role="alert"
+      className="max-h-64 overflow-auto rounded-md border border-destructive/20 bg-destructive/5 px-2.5 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-destructive select-text"
+    >{error}</pre>
+  ) : null
+  // 无过程体且无错误详情：单行直出，不挂折叠机构（空折叠体 + 箭头是噪音）
+  if (Children.count(children) === 0 && detail === null) return header
   return (
-    <TraceCollapsible open={open ?? false} onOpenChange={setOpen}>
+    <TraceCollapsible open={open ?? (detail !== null)} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger>{header}</TraceCollapsibleTrigger>
       {/* 头条下分割线已取消（2026-11-20 用户定调，推翻 11-16 的常驻线）：
           收起态即单行头条。折叠体展开后的纵向分隔由内层 pt 承担 */}
       <TraceCollapsibleContent>
-        <div className="flex flex-col gap-3">{children}</div>
+        <div className="flex flex-col gap-3">{detail}{children}</div>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )

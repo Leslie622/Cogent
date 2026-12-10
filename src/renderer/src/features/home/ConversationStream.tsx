@@ -40,6 +40,7 @@ export function ConversationStream({
   running,
   stopping,
   lastRunOutcome,
+  lastError = null,
   empty,
   dock,
   children
@@ -51,6 +52,8 @@ export function ConversationStream({
   running: boolean
   stopping: boolean
   lastRunOutcome: SessionBucket['runtime']['lastRunOutcome']
+  /** 最近一次失败/操作拒绕的错误文案；只给末回合的 failed 头条折叠体 */
+  lastError?: string | null
   /** 没有任何回合时渲染的占位 */
   empty?: ReactNode
   /** 停靠在滚动流末尾的输入卡（HomeChat 传入）；面板占位或只读流时不传 */
@@ -123,6 +126,7 @@ export function ConversationStream({
                   : terminalPhase(turn.user !== undefined
                     ? turnOutcomes[turn.user.id]
                     : turn === turns.at(-1) ? lastRunOutcome : undefined)}
+                error={turn === turns.at(-1) ? lastError : undefined}
                 stopping={turn === turns.at(-1) && stopping}
               />
             </div>

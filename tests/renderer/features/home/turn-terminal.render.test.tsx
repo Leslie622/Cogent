@@ -141,6 +141,17 @@ describe('尾回答终态保留与即时业务交接', () => {
     expect(screen.queryByText('工作中')).not.toBeInTheDocument()
   })
 
+  it('失败回合的头条可展开看完整错误详情（默认展开）', () => {
+    const view = render(<TurnGroup turn={turn(final, true)} phase="failed" error={'HTTP 401: invalid api key\n详情第二行'} />)
+    const trigger = screen.getByRole('button', { name: /出错了/ })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const detail = view.container.querySelector('[data-slot="run-error"]')!
+    expect(detail).toHaveTextContent('HTTP 401: invalid api key')
+    expect(detail).toHaveTextContent('详情第二行')
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('失败路径权威消息已删除时立即卸载正文，不保留幽灵尾巴', () => {
     const view = render(<TurnGroup turn={turn(live, false)} phase="live" />)
     const before = captureTail(view.container)

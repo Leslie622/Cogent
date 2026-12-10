@@ -350,14 +350,15 @@ describe('HomeChat 的真实停止终态接线', () => {
     expect(el1.isConnected).toBe(true)
   })
 
-  it('点过停止但收到真实 error，头条显示出错了，详情走 toast 不进对话区', async () => {
+  it('点过停止但收到真实 error，头条显示出错了并展开错误详情', async () => {
     render(<HomeChat />)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '停止' })); await Promise.resolve() })
     act(() => { emit({ method: 'run.failed', params: {
       sessionId: SID, reason: 'error', message: '真实连接故障', messages: [completed]
     } }) })
     expect(screen.getByText('出错了')).toBeInTheDocument()
-    expect(screen.queryByText('真实连接故障')).not.toBeInTheDocument()
+    // 失败详情进回合头条折叠体（默认展开），不再只靠 toast
+    expect(screen.getByText('真实连接故障')).toBeInTheDocument()
     expect(screen.queryByText('已停止')).not.toBeInTheDocument()
   })
 
@@ -519,7 +520,7 @@ describe('HomeChat 回合结果跨后续消息保留', () => {
     await act(async () => { await useChatStore.getState().continueGeneration() })
     expect(screen.queryByText('已停止')).not.toBeInTheDocument()
     expect(screen.getByText('出错了')).toBeInTheDocument()
-    expect(screen.queryByText('本次续写被拒绝')).not.toBeInTheDocument()
+    expect(screen.getByText('本次续写被拒绝')).toBeInTheDocument()
     expect(screen.getByText('保留的旧前缀')).toBeInTheDocument()
   })
 
