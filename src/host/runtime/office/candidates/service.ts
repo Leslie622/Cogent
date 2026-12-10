@@ -11,11 +11,15 @@ import { snapshotInput, type OfficeInput } from '../input'
 import type { OfficeRuntimeOwner } from '../runtime-owner'
 import type { OfficeJobResult } from '../engine'
 import type { CandidateCheck, CandidateInspection } from '../candidate-checks'
-import { OfficePreviewHistory } from './preview-history'
+import { OfficePreviewHistory, type OfficePreviewEvent } from './preview-history'
 
 export interface CandidateRun { turnId: string; owner: object }
 interface CandidateFile { path: string; snapshotPath: string; sha256: string; bytes: number; previewChain?: string }
-interface Receipt { id: string; callId: string; file: CandidateFile; total: number; pages: number[]; images: OfficeOutputEvidence[]; delivered: boolean }
+interface Receipt { id: string; callId: string; file: CandidateFile; total: number; pages: number[]; images: OfficeOutputEvidence[]; toolSettled: boolean; modelDelivered: boolean }
+export interface OfficeCandidateReceipt {
+  receiptId: string; candidateId: string; callId: string; fileSha256: string; total: number; pages: number[]
+  images: Array<{ page: number; sha256: string; base64Bytes: number }>
+}
 interface Candidate {
   id: string; directory: string; files: CandidateFile[]; checks: CandidateCheck[]; evidence: OfficeOutputEvidence[]
   receipts: Map<string, Receipt>; releases: Array<() => void>; reviewed: boolean
@@ -341,7 +345,7 @@ export class OfficeCandidates {
         if (matching.length !== 1 || !Number.isInteger(matching[0].page) || matching[0].page < 1 || matching[0].page > Number(total)) throw new Error('候选页图身份缺失或冲突')
         pages.push(matching[0].page); images.push(await this.addEvidence(scope, candidate, path, 'page-image', signal))
       }
-      const receipt: Receipt = { id: randomUUID(), callId, file, total: Number(total), pages, images, delivered: false }
+      const receipt: Receipt = { id: randomUUID(), callId, file, total: Number(total), pages, images, toolSettled: false, modelDelivered: false }
       candidate.receipts.set(receipt.id, receipt)
       this.pending.set(`${sessionId}/${callId}`, { scope, candidate, receipt })
       return { candidateId: candidate.id, renderReceiptId: receipt.id }
@@ -352,21 +356,22 @@ export class OfficeCandidates {
     if (candidate.reviewed) throw new Error('候选已提交审阅结论；修改或重新审阅请建立新候选')
     if (note.trim().length < 1 || note.length > 2000 || receiptIds.length > 200) throw new Error('审阅需给出有界的内容/视觉依据和页图凭据')
     if (visual === 'pass') for (const file of candidate.files) {
-      const receipts = receiptIds.map(id => candidate.receipts.get(id)).filter((item): item is Receipt => item !== undefined && item.file === file && item.delivered)
+      const receipts = receiptIds.map(id => candidate.receipts.get(id)).filter((item): item is Receipt => item !== undefined && item.file === file && item.toolSettled && item.modelDelivered)
       const totals = new Set(receipts.map(receipt => receipt.total)), pages = new Set(receipts.flatMap(receipt => receipt.pages))
       const total = receipts.at(0)?.total
-      if (totals.size !== 1 || total === undefined || pages.size !== total) throw new Error('视觉通过需要当前候选每个文件的全部页图已实际送达；缺页、旧凭据或文本省图不能通过')
+      if (totals.size !== 1 || total === undefined || pages.size !== total || Array.from({ length: total }, (_, index) => index + 1).some(page => !pages.has(page))) throw new Error('视觉通过需要当前候选每个文件的全部页图已实际送达；缺页、旧凭据或文本省图不能通过')
     }
     const checks = candidate.checks.map(check => check.name === 'content-review' || check.name === 'visual-review'
       ? { ...check, status: check.name === 'content-review' ? content : visual, reason: `模型审阅声明：${note}` } : check)
     this.pending.set(`${sessionId}/${callId}`, { scope, candidate, checks, note })
     return checks
   }
-  async settle(sessionId: string, callId: string, successful: boolean, content: readonly Block[], normalization?: { autoResizeImages: boolean; resizeOptions?: ModelImageResizeOptions }): Promise<void> {
+  async settle(sessionId: string, callId: string, successful: boolean, content: readonly Block[], normalization?: { autoResizeImages: boolean; resizeOptions?: ModelImageResizeOptions }): Promise<OfficePreviewEvent[]> {
     const key = `${sessionId}/${callId}`, pending = this.pending.get(key)
     this.pending.delete(key)
-    if (pending === undefined || !successful) return
+    if (pending === undefined || !successful) return []
     const { scope, candidate, receipt } = pending
+    const events: OfficePreviewEvent[] = []
     this.assert(scope)
     if (receipt !== undefined) {
       await this.job(scope, async () => {
@@ -389,24 +394,67 @@ export class OfficeCandidates {
           const evidence = { path, sha256, bytes: bytes.length, kind: 'delivered-page-image' }
           candidate.evidence.push(evidence); scope.bytes += bytes.length; delivered.push(evidence)
         }
-        receipt.images = delivered; receipt.delivered = true
-        if (receipt.file.previewChain !== undefined) this.previewHistory.delivered({ sessionId, candidateId: candidate.id,
-          chain: receipt.file.previewChain, fileSha256: receipt.file.sha256, callId: receipt.callId,
-          images: delivered.map((image, index) => ({ sha256: image.sha256, page: receipt.pages[index] })) })
+        receipt.images = delivered; receipt.toolSettled = true
+        if (receipt.file.previewChain !== undefined) {
+          const event: OfficePreviewEvent = { version: 1, kind: 'delivered', candidateId: candidate.id,
+            chain: receipt.file.previewChain, fileSha256: receipt.file.sha256, callId: receipt.callId, receiptId: receipt.id, total: receipt.total,
+            images: delivered.map((image, index) => ({ sha256: image.sha256, page: receipt.pages[index] })) }
+          this.previewHistory.applyEvent(sessionId, event); events.push(event)
+        }
       })
-      return
+      return events
     }
-    if (pending.checks === undefined) return
+    if (pending.checks === undefined) return []
     await this.job(scope, async () => {
       const path = join(candidate.directory, 'review.json'), tmp = `${path}.tmp`
-      const data = JSON.stringify({ candidateId: candidate.id, source: 'model-review', note: pending.note, checks: pending.checks, executionIdentities: candidate.identities, receipts: [...candidate.receipts.values()].filter(item => item.delivered).map(item => ({ id: item.id, pages: item.pages, fileSha256: item.file.sha256, total: item.total, images: item.images.map(image => ({ sha256: image.sha256, bytes: image.bytes })) })) })
+      const data = JSON.stringify({ candidateId: candidate.id, source: 'model-review', note: pending.note, checks: pending.checks, executionIdentities: candidate.identities, receipts: [...candidate.receipts.values()].filter(item => item.toolSettled && item.modelDelivered).map(item => ({ id: item.id, pages: item.pages, fileSha256: item.file.sha256, total: item.total, images: item.images.map(image => ({ sha256: image.sha256, bytes: image.bytes })) })) })
       await writeFile(tmp, data, { flag: 'wx' }); this.assert(scope); await rename(tmp, path)
       const sha256 = createHash('sha256').update(data).digest('hex'), bytes = Buffer.byteLength(data)
       if (candidate.evidence.reduce((n, file) => n + file.bytes, 0) + bytes > LIMITS.evidence || scope.bytes + bytes > LIMITS.perRunBytes || this.allScopes().reduce((n, item) => n + item.bytes, 0) + bytes > LIMITS.totalBytes) throw new Error('审阅证据超出容量预算')
       candidate.evidence.push({ path, sha256, bytes, kind: 'model-review' }); scope.bytes += bytes
       candidate.checks = pending.checks!; candidate.reviewed = true
-      if (candidate.checks.find(check => check.name === 'visual-review')?.status === 'pass') this.previewHistory.reviewed(sessionId, candidate.id, callId)
+      if (candidate.checks.find(check => check.name === 'visual-review')?.status === 'pass') {
+        const event: OfficePreviewEvent = { version: 1, kind: 'reviewed', candidateId: candidate.id, reviewCallId: callId }
+        this.previewHistory.applyEvent(sessionId, event); events.push(event)
+      }
     })
+    return events
+  }
+  /** 只提供当前活跃候选的冻结回执；新且已送达的同稿页并集可替代旧的过大未送达回执。 */
+  undeliveredReceipts(sessionId: string): OfficeCandidateReceipt[] {
+    const output: OfficeCandidateReceipt[] = []
+    for (const scope of this.scopes) {
+      if (scope.sessionId !== sessionId || scope.controller.signal.aborted || !this.isActive(scope.sessionId, scope.run)) continue
+      for (const candidate of scope.candidates.values()) {
+        if (candidate.reviewed) continue
+        const receipts = [...candidate.receipts.values()]
+        for (const [index, receipt] of receipts.entries()) {
+          if (!receipt.toolSettled || receipt.modelDelivered) continue
+          const covered = new Set(receipts.slice(index + 1).filter(newer => newer.toolSettled && newer.modelDelivered && newer.file === receipt.file && newer.file.sha256 === receipt.file.sha256 && newer.total === receipt.total).flatMap(newer => newer.pages))
+          if (receipt.pages.every(page => covered.has(page))) continue
+          output.push({ receiptId: receipt.id, candidateId: candidate.id, callId: receipt.callId, fileSha256: receipt.file.sha256,
+            total: receipt.total, pages: [...receipt.pages], images: receipt.images.map((image, imageIndex) => ({ page: receipt.pages[imageIndex], sha256: image.sha256, base64Bytes: Math.ceil(image.bytes / 3) * 4 })) })
+        }
+      }
+    }
+    return output
+  }
+  /** 最终载荷核验与成功 assistant 落盘后调用；同步发布状态，保证首轮 office_review 即可读取。 */
+  confirmModelDelivered(sessionId: string, receiptIds: readonly string[], assistantEntryId: string): OfficePreviewEvent[] {
+    const wanted = new Set(receiptIds), events: OfficePreviewEvent[] = []
+    for (const scope of this.scopes) {
+      if (scope.sessionId !== sessionId || scope.controller.signal.aborted || !this.isActive(scope.sessionId, scope.run)) continue
+      for (const candidate of scope.candidates.values()) {
+        if (candidate.reviewed) continue
+        for (const receipt of candidate.receipts.values()) {
+          if (!wanted.has(receipt.id) || !receipt.toolSettled || receipt.modelDelivered) continue
+          receipt.modelDelivered = true
+          const event: OfficePreviewEvent = { version: 1, kind: 'model_delivered', candidateId: candidate.id, callId: receipt.callId, receiptId: receipt.id, assistantEntryId }
+          this.previewHistory.applyEvent(sessionId, event); events.push(event)
+        }
+      }
+    }
+    return events
   }
   async resolve(sessionId: string, turnId: string, owner: object, path: string, signal: AbortSignal): Promise<OfficeOutputCandidate | undefined> {
     this.claimChildren(sessionId, { turnId, owner })

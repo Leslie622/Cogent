@@ -312,7 +312,8 @@ export class SessionChildBridge {
       owner: services.office, candidates: services.candidates, candidateRun: () => childRun, leaseBridge: services.leaseBridge,
       htmlPrinter: services.htmlPrinter,
       canPrepareCandidate: () => alive() && !permission().planOnly,
-      modelSupportsImage: () => model.input.includes('image'), officeSkillsActive: () => alive() && skillGuard.active(), resolveGrant: () => undefined,
+      modelSupportsImage: () => model.input.includes('image'), modelImageLimits: () => model.inputLimits?.images,
+      officeSkillsActive: () => alive() && skillGuard.active(), resolveGrant: () => undefined,
       resolveDelegationInput: handle => services.candidates.transferredInput(spec.childId, childRun, handle)
     }).filter(tool => surface.tools.includes(tool.name))
     let officeRegistered = false
@@ -465,6 +466,11 @@ export class SessionChildBridge {
       customTools,
       onExtensionApi: pi => { generation.pi = pi; if (officeStaticToolsEnabled()) registerOffice() },
       settleOfficeTool: (callId, _name, successful, content, normalization) => services?.candidates.settle(spec.childId, callId, successful, content, normalization) ?? Promise.resolve(),
+      requestMedia: {
+        receipts: () => services?.candidates.undeliveredReceipts(spec.childId) ?? [],
+        confirm: (ids, assistantEntryId) => services?.candidates.confirmModelDelivered(spec.childId, ids, assistantEntryId) ?? [],
+        projected: metrics => parent.inspector?.mediaProjected({ ...metrics, childSessionId: spec.childId })
+      },
       approval: {
         decide: async (toolName, toolCallId, args, signal) => {
           let pending = false

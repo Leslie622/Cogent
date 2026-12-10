@@ -11,7 +11,7 @@ import type {
 } from '../../../protocol'
 import type { OutputOutcome } from '../../../shared/outputs'
 import type { KernelNotifier } from '../../kernel/contract'
-import { assertAttachmentRequest } from '../attachments/request-limits'
+import { guardAttachmentPayload } from '../attachments/request-limits'
 import { SessionInspector } from '../inspector'
 import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
@@ -48,12 +48,9 @@ export class SessionEventProjector {
    */
   attachSubagentInspector(agent: Agent, session: Session, origin: SubagentOrigin): void {
     const inspector = (): SessionInspector => this.context.ensureInspector(session)
-    const prevPayload = agent.onPayload
-    agent.onPayload = async (payload, model) => {
-      const transformed = await prevPayload?.(payload, model)
-      inspector().subagentApiRequest(origin, transformed === undefined ? payload : transformed, model)
-      return transformed
-    }
+    agent.onPayload = guardAttachmentPayload(agent.onPayload, (payload, model) => {
+      inspector().subagentApiRequest(origin, payload, model)
+    })
     const prevResponse = agent.onResponse
     agent.onResponse = (response, model) => {
       inspector().subagentApiResponse(origin, response)
@@ -79,14 +76,9 @@ export class SessionEventProjector {
    */
   attachInspector(agent: Agent, session: Session): void {
     const inspector = (): SessionInspector => this.context.ensureInspector(session)
-    const prevPayload = agent.onPayload
-    agent.onPayload = async (payload, model) => {
-      const transformed = await prevPayload?.(payload, model)
-      const effective = transformed === undefined ? payload : transformed
-      assertAttachmentRequest(effective, model)
-      inspector().apiRequest(effective, model)
-      return transformed
-    }
+    agent.onPayload = guardAttachmentPayload(agent.onPayload, (payload, model) => {
+      inspector().apiRequest(payload, model)
+    })
     const prevResponse = agent.onResponse
     agent.onResponse = (response, model) => {
       inspector().apiResponse(response)

@@ -4,11 +4,24 @@ import { join, resolve } from 'node:path'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { PDFDocument } from 'pdf-lib'
-import { createEngine } from '../../../src/host/runtime/office/engine'
+import { createEngine, OFFICE_LIMITS } from '../../../src/host/runtime/office/engine'
 import type { ResidentUnoSession } from '../../../src/host/runtime/office/engines/full-office'
 import { Document, Packer, Paragraph } from 'docx'
 
 describe('统一 PDF 光栅化与常驻 UNO 调度', () => {
+  it('缺省渲染保持已验证的1.5档，显式默认值与局部放大使用同一像素公式', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-default-pages-')), source = join(root, 'source.pdf')
+    try {
+      const pdf = await PDFDocument.create(); pdf.addPage([595.28, 841.89]); writeFileSync(source, await pdf.save())
+      const engine = createEngine(undefined), implicit = await engine.render({ path: source }, join(root, 'implicit'), {})
+      const explicit = await engine.render({ path: source }, join(root, 'explicit'), { scale: OFFICE_LIMITS.defaultRenderScale })
+      expect(OFFICE_LIMITS.defaultRenderScale).toBe(1.5)
+      expect(implicit.details).toMatchObject({ scale: 1.5, pages: [{ width: 1191, height: 1684 }] })
+      expect(explicit.details?.pages).toEqual(implicit.details?.pages)
+      const enlarged = await engine.render({ path: source }, join(root, 'enlarged'), { pages: [1], scale: 2 })
+      expect(enlarged.details).toMatchObject({ scale: 2, pages: [{ width: 1588, height: 2246 }] })
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
   it('未嵌入宋体的 PDF 通过离线 CMap 同时保留文字与中文页面像素', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-cjk-pdf-'))
     try {

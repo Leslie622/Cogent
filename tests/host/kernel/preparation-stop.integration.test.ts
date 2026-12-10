@@ -4,7 +4,7 @@
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -264,7 +264,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
     expect(manager.fileContext(sessionId, 'file-turn').saved).toBe(true)
     expect(() => manager.fileContext(sessionId, 'made-up')).toThrow('回合不存在')
   })
-  it('历史图片请求超额时零新增HTTP，异步原回调变换后的有效载荷才被记录', async () => {
+  it('历史超额只临时省图，异步扩展最终加图超额才拒发HTTP，观测记录有效载荷', async () => {
     manager.syncCustomProviders([{ id: PROVIDER, name: '请求额度', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, models: [],
       modelDefs: [{ id: MODEL, input: ['text','image'], contextWindow: 128000, maxTokens: 4096 }] }], [])
     hooks.beforeStart = () => {
@@ -281,13 +281,30 @@ describe('真实 pi 准备期取消与终态内容', () => {
     const recorded = new InspectStore(root).load(sessionId).find((entry) => entry.e.kind === 'api.request')!
     expect(recorded.d?.blocks[0].content).toContain('async-original-payload')
     manager.submit(sessionId,'第二次',MODEL,'off',PROVIDER,[ref.id]); await waitTerminals(2)
-    expect(terminals[1].method).toBe('run.failed')
-    if (terminals[1].method !== 'run.failed') throw new Error('应拒绝超额请求')
-    expect(terminals[1].params.message).toContain('含历史共 2')
-    expect(requests).toHaveLength(1)
+    expect(terminals[1].method).toBe('run.completed')
+    expect(requests).toHaveLength(2)
+    const pi = hooks.sessions[0], branch = pi.sessionManager.getBranch()
+    const originalImages = branch.flatMap(entry => entry.type === 'message' && entry.message.role === 'user'
+      && Array.isArray(entry.message.content) ? entry.message.content.filter(block => block.type === 'image') : [])
+    expect(originalImages).toHaveLength(2)
+    expect(branch.filter(entry => entry.type === 'context_edit')).toEqual([])
+    expect(branch.some(entry => entry.type === 'custom' && entry.customType === 'cogent.media-projection.v1')).toBe(true)
+    expect((requests[1].match(/data:image\/png;base64,/g) ?? [])).toHaveLength(1)
+    hooks.payload = async payload => {
+      await Promise.resolve()
+      const body = payload as { messages: unknown[] }
+      return { ...body, messages: [...body.messages, { role: 'user', content: [{ type: 'image_url',
+        image_url: { url: `data:image/png;base64,${readFileSync(imageFixture).toString('base64')}` } }] }] }
+    }
+    manager.submit(sessionId,'扩展末段新增一张图',MODEL,'off',PROVIDER); await waitTerminals(3)
+    expect(terminals[2].method).toBe('run.failed')
+    if (terminals[2].method !== 'run.failed') throw new Error('最终载荷应拒绝超额请求')
+    expect(terminals[2].params.message).toContain('含历史共 2')
+    expect(requests).toHaveLength(2)
+    hooks.payload = () => Promise.resolve(undefined)
     const fresh = manager.create({ cwd: root }).id
-    manager.submit(fresh,'新聊天',MODEL,'off',PROVIDER,[ref.id]); await waitTerminals(3)
-    expect(terminals[2]).toMatchObject({ method: 'run.completed' }); expect(requests).toHaveLength(2)
+    manager.submit(fresh,'新聊天',MODEL,'off',PROVIDER,[ref.id]); await waitTerminals(4)
+    expect(terminals[3]).toMatchObject({ method: 'run.completed' }); expect(requests).toHaveLength(3)
   })
   it('附件按实际用户条目 id 绑定，历史恢复原始正文且保留原件', async () => {
     const original = join(sourceRoot, '原件.txt'); writeFileSync(original, '附件正文')

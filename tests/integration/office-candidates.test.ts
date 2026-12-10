@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createServer } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { createCanvas } from '@napi-rs/canvas'
@@ -85,6 +85,21 @@ function completed(sessionId: string, callId: string) {
   return engine.events.find(event => event.method === 'tool.completed' && event.params.sessionId === sessionId && event.params.callId === callId)?.params
 }
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+function requestImages(request: RequestBody): string[] {
+  return request.messages.flatMap(message => !Array.isArray(message.content) ? [] : message.content.flatMap((block: { type?: string; image_url?: { url: string } }) => {
+    const match = block.type === 'image_url' ? /^data:[^;]+;base64,(.*)$/.exec(block.image_url?.url ?? '') : null
+    return match === null ? [] : [digest(Buffer.from(match[1], 'base64'))]
+  }))
+}
+interface TranscriptEntry {
+  type: string; id: string; customType?: string; data?: { kind?: string; receiptId?: string; assistantEntryId?: string }
+  message?: { role: string; toolCallId?: string; content?: string | Array<{ type: string; data?: string }> }
+}
+function transcript(sessionId: string): TranscriptEntry[] {
+  const sessions = join(home, 'pi', 'sessions'), files = readdirSync(sessions).flatMap(directory => readdirSync(join(sessions, directory))
+    .filter(name => name.endsWith(`_${sessionId}.jsonl`)).map(name => join(sessions, directory, name)))[0]
+  return readFileSync(files, 'utf8').trim().split('\n').map(line => JSON.parse(line) as TranscriptEntry)
+}
 
 beforeAll(async () => {
   if (!nativeReady) return
@@ -124,6 +139,8 @@ describe.skipIf(!nativeReady)('办公候选真实产品接线', () => {
     }, report(source), () => { writeFileSync(source, 'source changed after confirmed declaration'); return 'done' }]
     await submit(sessionId)
     expect(actions).toEqual([])
+    // 首次携带页图的请求直接返回review，下一请求已是report：不允许先误拒再多跑一轮。
+    expect(requests.length - offset).toBe(6)
     for (const id of ['prepare', 'render', 'review', 'report']) expect(completed(sessionId, id)?.isError, id).toBe(false)
     expect(requests[offset].tools?.map(tool => tool.function.name)).toContain('office_prepare')
     expect(requests[offset + 1].tools?.map(tool => tool.function.name)).toEqual(expect.arrayContaining(['office_prepare', 'office_review', 'office_render']))
@@ -154,7 +171,50 @@ describe.skipIf(!nativeReady)('办公候选真实产品接线', () => {
     }
     expect(item.copy.status === 'saved' && readFileSync(join(home, 'outputs/v1', item.copy.relativePath))).toEqual(original)
     expect(existsSync(snapshot)).toBe(false)
+    const entries = transcript(sessionId), delivered = entries.find(entry => entry.customType === 'cogent.office-preview.v1' && entry.data?.kind === 'model_delivered')
+    expect(delivered?.data?.receiptId).toBe(receiptId)
+    const assistant = entries.find(entry => entry.id === delivered?.data?.assistantEntryId)
+    expect(assistant?.message?.role).toBe('assistant')
+    expect(entries.indexOf(assistant!)).toBeLessThan(entries.indexOf(delivered!))
   }, 90_000)
+
+  it('同会话image→text→image保留同一批页图SHA，原始JSONL不产生永久媒体编辑且重启仍恢复', async () => {
+    serverErrors.length = 0
+    const sessionId = await createSession(), source = join(workspace, 'text.pdf')
+    let original: string[] = []
+    actions = [skill, { tool: 'office_render', args: { input: source, scale: 0.5 }, id: 'switch-render' }, request => {
+      original = requestImages(request)
+      expect(original).toHaveLength(2)
+      return '保存本轮视觉上下文'
+    }]
+    await submit(sessionId)
+    expect(completed(sessionId, 'switch-render')?.isError).toBe(false)
+    actions = [request => { expect(requestImages(request)).toEqual([]); return '本轮文本模型继续' }]
+    await submit(sessionId, 'text')
+    actions = [request => { expect(requestImages(request)).toEqual(original); return '切回识图模型看到相同原图' }]
+    await submit(sessionId)
+    const beforeRestart = transcript(sessionId)
+    expect(beforeRestart.filter(entry => entry.type === 'context_edit')).toEqual([])
+    const stored = beforeRestart.flatMap(entry => {
+      const content = entry.message?.content
+      return Array.isArray(content) ? content.filter(block => block.type === 'image').map(block => digest(Buffer.from(block.data!, 'base64'))) : []
+    })
+    expect(stored).toEqual(original)
+    const projected = beforeRestart.find(entry => entry.customType === 'cogent.media-projection.v1')
+    expect(projected).toBeDefined()
+
+    await engine.stop()
+    engine = startEngine(home, { COGENT_BUNDLED_PLUGINS_DIR: resolve('resources/plugins'), COGENT_RUNTIME_RESOURCES_DIR: resolve('resources/runtime'), COGENT_OFFICE_WORKER: resolve('out/main/office-worker.js') })
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw new Error('mock provider 未监听回环端口')
+    await initEngine(engine, { client: 'office-media-restart', initializeTimeoutMs: 60_000, providers: [{ id: 'custom/mock', name: 'Mock', baseUrl: `http://127.0.0.1:${address.port}/v1`, models: [], modelDefs: [
+      { id: 'image', input: ['text', 'image'], reasoning: false, contextWindow: 128000, maxTokens: 4096 },
+      { id: 'text', input: ['text'], reasoning: false, contextWindow: 128000, maxTokens: 4096 }
+    ] }] })
+    actions = [request => { expect(requestImages(request)).toEqual(original); return '重启后仍看到同一原图' }]
+    await submit(sessionId)
+    expect(transcript(sessionId).filter(entry => entry.type === 'context_edit')).toEqual([])
+  }, 120_000)
 
   it('上回合凭据与文本模型省图均不能建立认证或沿用视觉通过', async () => {
     serverErrors.length = 0

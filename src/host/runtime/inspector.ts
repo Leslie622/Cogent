@@ -33,6 +33,7 @@ import type { InspectRecord } from '../storage'
 import type { ProviderResponse } from '@earendil-works/pi-ai'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { projectInspectPayload } from './inspect-payload'
+import type { RequestMediaObservation } from './attachments/request-media-seat'
 
 /** 一轮的终态快照（pi AssistantMessage 的投影口径）：主会话与子会话的 turnCompleted 共用 */
 export interface TurnSnapshot {
@@ -202,6 +203,7 @@ export class SessionInspector {
    * 共用一份 buffer 会把两边的分片混进同一条 SSE 条目 —— 各自的档在自己的轮次收尾时冲刷。
    */
   private readonly childStreams = new Map<string, { requestTs: number; firstChunkAt?: number; chunks: unknown[]; count: number }>()
+  private readonly mediaProjections = new Map<string, RequestMediaObservation>()
 
   constructor(
     private emit: InspectEmit,
@@ -340,7 +342,26 @@ export class SessionInspector {
     this.flushStream()
     this.record('turn.started', `turn ${this.runTurns} 开始`)
   }
-  contextGovernance(metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number }): void {
+  mediaProjected(metrics: RequestMediaObservation & { childSessionId?: string }): void {
+    // 临时请求副本没有编辑历史；归入本次轮终详情，避免时间线虚报context.edited。
+    this.mediaProjections.set(metrics.childSessionId ?? '', metrics)
+  }
+
+  private takeMediaProjection(key = ''): { overview: Array<{ label: string; value: string }>; blocks: DetailBlock[] } {
+    const metrics = this.mediaProjections.get(key)
+    this.mediaProjections.delete(key)
+    if (metrics === undefined) return { overview: [], blocks: [] }
+    return { overview: [
+      { label: '会话保留图片', value: String(metrics.sessionRetainedImages) },
+      { label: '请求投影图片', value: String(metrics.requestSentImages) },
+      { label: '最终载荷图片', value: metrics.finalPayloadImages === undefined ? '未观测' : String(metrics.finalPayloadImages) },
+      { label: '临时省略', value: String(metrics.temporarilyOmittedImages) },
+      { label: '原因', value: metrics.omittedReasons.join(' / ') || '无（完整发送）' },
+      { label: '持久编辑', value: '无；原始会话图片保留' }
+    ], blocks: [{ name: '本次请求媒体投影（区别于完整会话上下文）', format: 'json', content: safeStringify(metrics) }] }
+  }
+
+  contextGovernance(metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number; estimateSource?: string; visionTokensUncertain?: boolean }): void {
     this.record('context.edited', `上下文替换 · 折叠 ${metrics.foldedImages} 张旧预览`, [
       { label: '图片字节节省', value: String(metrics.savedImageBytes) },
       { label: '估算上下文', value: `${metrics.contextTokensBefore} → ${metrics.contextTokensAfter}` },
@@ -356,11 +377,12 @@ export class SessionInspector {
    */
   turnCompleted(message: TurnSnapshot): void {
     this.flushStream()
+    const media = this.takeMediaProjection()
     this.record(
       'turn.completed',
       `turn ${this.runTurns} · ${message.stopReason}`,
-      turnOverview(message),
-      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }]
+      [...turnOverview(message), ...media.overview],
+      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }, ...media.blocks]
     )
   }
 
@@ -421,17 +443,19 @@ export class SessionInspector {
   /** 子会话的一轮收尾（child-bridge 的 turn_end）：冲刷该子会话的分片档，记本轮的模型与用量 */
   subagentTurn(origin: SubagentOrigin, message: TurnSnapshot): void {
     this.flushChildStream(origin)
+    const media = this.takeMediaProjection(origin.childSessionId)
     this.record(
       'turn.completed',
       `子会话 ${origin.name} · ${message.stopReason}`,
-      [...subagentSource(origin), ...turnOverview(message)],
-      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }]
+      [...subagentSource(origin), ...turnOverview(message), ...media.overview],
+      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }, ...media.blocks]
     )
   }
 
   /** 一次子会话激活的收尾（服务在落定后调）：flush 残留分片，状态与用量各一行 */
   subagentSettled(origin: SubagentOrigin, info: { status: string; turns: number; durationMs: number; totalTokens?: number }): void {
     this.flushChildStream(origin)
+    this.mediaProjections.delete(origin.childSessionId)
     this.record(
       'turn.completed',
       `子会话 ${origin.name} · 激活 #${origin.activationSeq} 结束`,

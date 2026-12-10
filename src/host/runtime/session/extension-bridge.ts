@@ -140,6 +140,7 @@ export class SessionExtensionBridge {
       }, canPrepareCandidate: () => session.summary.planEnabled !== true }),
       leaseBridge: this.context.apps.leaseBridge,
       modelSupportsImage: () => this.context.modelSupportsImage(sessionId),
+      modelImageLimits: () => session.pi?.routedModel?.model.inputLimits?.images ?? session.pi?.model?.inputLimits?.images,
       officeSkillsActive: () => guard.active(),
       resolveGrant: (handle) => {
         for (const instance of this.context.apps!.mcpApps.instancesOf(sessionId)) {

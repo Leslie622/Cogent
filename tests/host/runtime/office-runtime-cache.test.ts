@@ -47,6 +47,16 @@ it('同会话命中前核真实产物摘要，异会话相同输入重新执行�
   expect(calls()).toBe(3)
 })
 
+it('render缺省倍率与显式默认值命中同一缓存，其他倍率不复用旧页图', async () => {
+  const { owner, source, calls } = fixture('javascript', false, true)
+  const implicit = await owner.render({ path: source }, {}, undefined, 'a')
+  const explicit = await owner.render({ path: source }, { scale: 1.5 }, undefined, 'a')
+  expect(explicit.outputDir).toBe(implicit.outputDir)
+  expect(calls()).toBe(1)
+  expect((await owner.render({ path: source }, { scale: 1 }, undefined, 'a')).outputDir).not.toBe(implicit.outputDir)
+  expect(calls()).toBe(2)
+})
+
 it('常驻槽位在同配置下跨会话复用同一 worker 进程，脚本变更后自动淘汰旧槽位', async () => {
   const { owner, source, worker, pidLog } = fixture('libreoffice-uno', false, true)
   await owner.convert({ path: source }, 'pdf', undefined, undefined, 'a')

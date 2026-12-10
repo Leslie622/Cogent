@@ -11,7 +11,8 @@ import type {
   UserMessage,
   Usage
 } from '@earendil-works/pi-ai'
-import type { SessionEntry } from '@earendil-works/pi-coding-agent'
+import { buildSessionProjection, estimateTokens, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   adaptCompactionToWindow,
@@ -20,8 +21,10 @@ import {
   COMPACTION_SUMMARY_PREFIX,
   COMPACTION_SUMMARY_SUFFIX,
   computeL1PruneTrigger,
+  estimateEffectiveContextTokens,
   convertToLlmMessages,
   piTriggerRatio,
+  planContextGovernance,
   planStaleToolResultPrunes
 } from '../../../src/host/runtime/compaction'
 
@@ -52,6 +55,94 @@ const assistantMsg = (text: string): AssistantMessage => ({
   usage: usage(),
   stopReason: 'stop',
   timestamp: tick()
+})
+
+describe('完整会话usage锚点', () => {
+  const model = { provider: 'custom/mock', id: 'mock' }
+  function projected(entries: SessionEntry[]) {
+    const items = entries.filter((entry): entry is Extract<SessionEntry, { type: 'message' }> => entry.type === 'message')
+    return { messages: items.map(entry => entry.message), entries: items.map(entry => ({ sourceEntry: entry, messages: [entry.message] })) }
+  }
+  it('同模型无变换沿用实报；编辑与跨模型后退回结构估算', () => {
+    const message = assistantMsg('reply'); message.usage.input = 99_000; message.usage.totalTokens = 99_001
+    const entry: SessionEntry = { type: 'message', id: 'reply', parentId: null, timestamp: new Date().toISOString(), message }
+    const projection = projected([entry])
+    expect(estimateEffectiveContextTokens(projection, [entry], model)).toMatchObject({ source: 'provider_usage', tokens: 99_001 })
+    const edit: SessionEntry = { type: 'context_edit', id: 'edit', parentId: entry.id, timestamp: entry.timestamp, targetId: entry.id, replacement: { content: [{ type: 'text', text: 'small' }] } }
+    expect(estimateEffectiveContextTokens(projection, [entry, edit], model)).toMatchObject({ source: 'projected_heuristic' })
+    expect(estimateEffectiveContextTokens(projection, [entry], { ...model, id: 'new-model' })).toMatchObject({ source: 'projected_heuristic' })
+  })
+  it('省略标记按entryId绑定，相同时间戳不会串消息，离开分支的标记不生效', () => {
+    const message = assistantMsg('reply')
+    const entry: SessionEntry = { type: 'message', id: 'reply', parentId: null, timestamp: new Date().toISOString(), message }
+    const mark: SessionEntry = { type: 'custom', customType: 'cogent.media-projection.v1', id: 'mark', parentId: entry.id, timestamp: entry.timestamp,
+      data: { version: 1, assistantEntryId: entry.id, modelKey: 'custom/mock/mock', omittedImages: 1, retainedSignature: 'hash' } }
+    expect(estimateEffectiveContextTokens(projected([entry]), [entry, mark], model).source).toBe('projected_heuristic')
+    expect(estimateEffectiveContextTokens(projected([entry]), [entry], model).source).toBe('provider_usage')
+    const other = { ...entry, id: 'same-time-other-reply' }
+    expect(estimateEffectiveContextTokens(projected([other]), [entry, mark, other], model).source).toBe('provider_usage')
+  })
+  it('custom文本/图片及usage之后的custom输入使用Pi真实角色转换，不崩溃', () => {
+    const custom: AgentMessage = { role: 'custom', customType: 'next-turn', content: 'context reminder', display: false, timestamp: tick() }
+    const images: AgentMessage = { ...custom, content: [{ type: 'image', data: 'AQID', mimeType: 'image/png' }], timestamp: tick() }
+    const plain = { messages: [custom, images], entries: [] }
+    expect(estimateEffectiveContextTokens(plain, [], model)).toMatchObject({ source: 'projected_heuristic', visionTokensUncertain: true })
+    const message = assistantMsg('reply')
+    const entry: SessionEntry = { type: 'message', id: 'reply', parentId: null, timestamp: new Date().toISOString(), message }
+    expect(estimateEffectiveContextTokens({ messages: [message, images], entries: [{ sourceEntry: entry, messages: [message] }] }, [entry], model).source).toBe('provider_usage')
+  })
+  it('usage失效后重放system增量，基础提示、sections覆盖和工具增删按当前状态计量', () => {
+    const tools: NonNullable<SystemMessage['toolsAdded']> = [
+      { name: 'read', description: '原始读取说明'.repeat(200), parameters: { type: 'object', properties: {} } },
+      { name: 'removed', description: '已删除工具'.repeat(200), parameters: { type: 'object', properties: {} } }
+    ]
+    const updatedTool = { ...tools[0], description: '新的读取工具说明' }
+    const base: SystemMessage = { ...sysMsg('BASE'.repeat(1000)), sections: { skills: '旧技能'.repeat(1000), mode: '现行模式', obsolete: '需移除段落'.repeat(1000) }, toolsAdded: tools }
+    const delta: SystemMessage = { ...sysMsg('附加规则'), sections: { skills: '当前技能', obsolete: null }, toolsRemoved: [{ name: 'removed' }], toolsAdded: [updatedTool] }
+    const prompt = userMsg('继续任务')
+    const messages = [base, delta, prompt]
+    const current: SystemMessage = { role: 'system', content: `${'BASE'.repeat(1000)}\n\n附加规则`, sections: { skills: '当前技能', mode: '现行模式' }, toolsAdded: [updatedTool], timestamp: base.timestamp }
+    const actual = estimateEffectiveContextTokens({ messages, entries: [] }, [], model)
+    expect(actual).toEqual({ tokens: estimateTokens(current) + estimateTokens(prompt), source: 'projected_heuristic', visionTokensUncertain: false })
+    expect(actual.tokens).toBeGreaterThan(estimateTokens(delta) + estimateTokens(prompt))
+    expect(actual.tokens).toBeLessThan(estimateTokens(base) + estimateTokens(delta) + estimateTokens(prompt))
+  })
+})
+
+describe('C2替代页的出现次数证明', () => {
+  const oldData = Buffer.from('old page').toString('base64'), newData = Buffer.from('duplicate new page').toString('base64')
+  const oldSha = createHash('sha256').update(Buffer.from(oldData, 'base64')).digest('hex')
+  const newSha = createHash('sha256').update(Buffer.from(newData, 'base64')).digest('hex')
+  const image = (data: string) => ({ type: 'image' as const, data, mimeType: 'image/png' })
+  const result = (id: string, callId: string, data: string[]): SessionEntry => ({
+    type: 'message', id, parentId: null, timestamp: new Date(1).toISOString(), message: {
+      role: 'toolResult', toolName: 'office_render', toolCallId: callId, content: data.map(image), isError: false, timestamp: 1
+    }
+  })
+  const review: SessionEntry = { type: 'message', id: 'review', parentId: null, timestamp: new Date(2).toISOString(), message: {
+    role: 'toolResult', toolName: 'office_review', toolCallId: 'review-new', content: [{ type: 'text', text: 'pass' }], isError: false, timestamp: 2
+  } }
+  const replacement = {
+    callId: 'old', images: [{ page: 1, sha256: oldSha }], replacementCandidateId: 'new', reviewCallId: 'review-new',
+    replacementImages: [{ callId: 'new', page: 1, sha256: newSha }, { callId: 'new', page: 2, sha256: newSha }]
+  }
+  it('新版两张相同页被context_edit删一份时，不借剩余同图或其他callId折掉旧版', () => {
+    const old = result('old', 'old', [oldData]), newer = result('new', 'new', [newData, newData])
+    const foreign = result('other', 'other', [newData])
+    const edit: SessionEntry = { type: 'context_edit', id: 'edit', parentId: null, timestamp: new Date(3).toISOString(), targetId: newer.id, replacement: { content: [image(newData)] } }
+    const branch = [old, newer, foreign, review, edit].map((entry, index, all) => ({ ...entry, parentId: index === 0 ? null : all[index - 1].id }))
+    const projection = buildSessionProjection(branch, edit.id)
+    expect(planContextGovernance(projection, [replacement], { pruneText: false, foldImages: true }).edits).toEqual([])
+    expect(projection.messages.filter(message => message.role === 'toolResult' && message.toolCallId === 'old')).toHaveLength(1)
+  })
+  it('同一回执重复页全部仍在时可折旧版，同一新版可分别替代多版旧稿', () => {
+    const old = result('old', 'old', [oldData]), another = result('old2', 'old2', [oldData]), newer = result('new', 'new', [newData, newData])
+    const branch = [old, another, newer, review].map((entry, index, all) => ({ ...entry, parentId: index === 0 ? null : all[index - 1].id }))
+    const replacements = [replacement, { ...replacement, callId: 'old2' }]
+    const plan = planContextGovernance(buildSessionProjection(branch, review.id), replacements, { pruneText: false, foldImages: true })
+    expect(plan.edits.map(edit => edit.targetId)).toEqual(['old', 'old2'])
+    expect(plan.foldedImages).toBe(2)
+  })
 })
 
 /** 压缩条（pi 原生形状：summary / tokensBefore / timestamp） */

@@ -13,8 +13,9 @@
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, ImageContent, Message, TextContent } from '@earendil-works/pi-ai'
-import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
-import type { SessionEntry } from '@earendil-works/pi-coding-agent'
+import { estimateContextTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import { getCurrentSystemMessage } from '@earendil-works/pi-ai/utils/transcript'
+import { convertToLlm, estimateTokens, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { CompactionParamsOverride } from '../../protocol'
 import type { AttachmentInput } from '../kernel/transcript'
 import { escapeSystemReminderTags } from './prompts/reminders'
@@ -161,6 +162,47 @@ export interface ContextGovernancePlan extends L1PrunePlan {
   rewrittenPrefix: boolean
 }
 
+export const MEDIA_PROJECTION_ENTRY = 'cogent.media-projection.v1'
+export interface MediaProjectionEntry {
+  version: 1
+  assistantEntryId: string
+  modelKey: string
+  omittedImages: number
+  retainedSignature: string
+}
+export interface EffectiveContextEstimate {
+  tokens: number
+  source: 'provider_usage' | 'projected_heuristic'
+  visionTokensUncertain: boolean
+}
+
+/** 只负责 Cogent L1/观测；编辑、跨模型或请求省图后的 usage 不能描述完整活跃会话。Pi L2 合同不变。 */
+export function estimateEffectiveContextTokens(
+  projection: { messages: readonly AgentMessage[]; entries: readonly { sourceEntry: SessionEntry; messages: readonly AgentMessage[] }[] },
+  branch: readonly SessionEntry[],
+  activeModel: { provider: string; id: string }
+): EffectiveContextEstimate {
+  const estimateMessages = convertToLlm([...projection.messages])
+  const estimate = estimateContextTokens(estimateMessages)
+  const assistant = estimate.lastUsageIndex === null ? undefined : estimateMessages[estimate.lastUsageIndex]
+  const usageEntryId = projection.entries.find(entry => entry.messages.some(message => message === assistant))?.sourceEntry.id
+  const usageEntryIndex = branch.findIndex(entry => entry.id === usageEntryId)
+  const edited = branch.some((entry, index) => index > usageEntryIndex && (entry.type === 'context_edit' || entry.type === 'compaction'))
+  const omitted = branch.some(entry => {
+    if (entry.type !== 'custom' || entry.customType !== MEDIA_PROJECTION_ENTRY || typeof entry.data !== 'object' || entry.data === null) return false
+    const data = entry.data as Partial<MediaProjectionEntry>
+    return data.version === 1 && data.assistantEntryId === usageEntryId && typeof data.omittedImages === 'number' && data.omittedImages > 0
+  })
+  if (assistant?.role === 'assistant' && usageEntryIndex >= 0 && !edited && !omitted && assistant.provider === activeModel.provider && assistant.model === activeModel.id) {
+    return { tokens: estimate.tokens, source: 'provider_usage', visionTokensUncertain: false }
+  }
+  // system 是增量账而非最后一条即完整状态：用 Pi 原生重放保留基础提示、当前 sections 与工具集合。
+  const currentSystem = getCurrentSystemMessage(projection.messages)
+  const tokens = projection.messages.reduce((sum, message) => sum + (message.role === 'system' ? 0 : estimateTokens(message)), currentSystem === undefined ? 0 : estimateTokens(currentSystem))
+  const images = projection.messages.some(message => 'content' in message && Array.isArray(message.content) && message.content.some(block => block.type === 'image'))
+  return { tokens, source: 'projected_heuristic', visionTokensUncertain: images }
+}
+
 /** 有效 pi 投影已应用最新 context_edit/compaction；文字与 owner 认领的同页旧图合成一次替换。 */
 export function planContextGovernance(
   projection: { entries: readonly { sourceEntry: SessionEntry; messages: readonly AgentMessage[] }[] },
@@ -173,9 +215,29 @@ export function planContextGovernance(
   const edits = new Map(text.edits.map(edit => [edit.targetId, edit]))
   let foldedImages = 0, savedImageBytes = 0
   const successfulReviews = new Set(effective.flatMap(entry => entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolName === 'office_review' && !entry.message.isError ? [entry.message.toolCallId] : []))
+  const currentPreviewImages = new Map<string, Map<string, number>>()
+  if (options.foldImages) for (const entry of effective) {
+    if (entry.type !== 'message' || entry.message.role !== 'toolResult' || entry.message.toolName !== 'office_render' || entry.message.isError) continue
+    const counts = currentPreviewImages.get(entry.message.toolCallId) ?? new Map<string, number>()
+    for (const block of entry.message.content) if (block.type === 'image') {
+      const hash = createHash('sha256').update(Buffer.from(block.data, 'base64')).digest('hex')
+      counts.set(hash, (counts.get(hash) ?? 0) + 1)
+    }
+    currentPreviewImages.set(entry.message.toolCallId, counts)
+  }
+  const replacementImagesRemain = (replacement: OfficePreviewReplacement): boolean => {
+    // 同一新页可以替代多版旧稿；但一份重复图不能在同一次替代中证明多张物理页仍在场。
+    const required = new Map<string, Map<string, number>>()
+    for (const image of replacement.replacementImages ?? []) {
+      const counts = required.get(image.callId) ?? new Map<string, number>()
+      counts.set(image.sha256, (counts.get(image.sha256) ?? 0) + 1)
+      required.set(image.callId, counts)
+    }
+    return [...required].every(([callId, counts]) => [...counts].every(([hash, count]) => (currentPreviewImages.get(callId)?.get(hash) ?? 0) >= count))
+  }
   if (options.foldImages) for (const entry of effective) {
     if (entry.type !== 'message' || entry.message.role !== 'toolResult' || entry.message.isError || entry.message.toolName !== 'office_render') continue
-    const message = entry.message, trusted = replacements.filter(item => item.callId === message.toolCallId && successfulReviews.has(item.reviewCallId))
+    const message = entry.message, trusted = replacements.filter(item => item.callId === message.toolCallId && successfulReviews.has(item.reviewCallId) && replacementImagesRemain(item))
     if (trusted.length === 0) continue
     const current = edits.get(entry.id)?.content ?? message.content
     const content = current.map(block => {

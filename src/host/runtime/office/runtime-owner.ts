@@ -487,7 +487,7 @@ export class OfficeRuntimeOwner {
   convert(input: OfficeInput, targetFormat: string, signal?: AbortSignal, priority?: Waiter['priority'], sessionId?: string): Promise<OfficeJobResult> { return this.documentJob('convert', input, { targetFormat }, signal, priority, sessionId) }
   render(input: OfficeInput, options: { pages?: number[]; scale?: number }, signal?: AbortSignal, sessionId?: string): Promise<OfficeJobResult> {
     if ((options.pages?.length ?? 0) > OFFICE_LIMITS.renderPages || options.pages?.some(page => !Number.isSafeInteger(page) || page < 1)) return Promise.reject(new Error('渲染页码非法或超过页数上限'))
-    return this.documentJob('render', input, { options }, signal, undefined, sessionId)
+    return this.documentJob('render', input, { options: { ...options, scale: options.scale ?? OFFICE_LIMITS.defaultRenderScale } }, signal, undefined, sessionId)
   }
   recalculate(input: OfficeInput, signal?: AbortSignal, sessionId?: string): Promise<OfficeJobResult> { return this.documentJob('recalculate', input, {}, signal, undefined, sessionId) }
   updateFields(input: OfficeInput, signal?: AbortSignal, sessionId?: string): Promise<OfficeJobResult> { return this.documentJob('update_fields', input, {}, signal, undefined, sessionId) }

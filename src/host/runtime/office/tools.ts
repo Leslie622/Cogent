@@ -10,7 +10,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { Type } from 'typebox'
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { OfficeRuntimeOwner } from './runtime-owner'
-import type { OfficeInput } from './input'
+import { OFFICE_LIMITS, type OfficeInput } from './input'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
 import { MCP_APP_IMAGE_MAX_BYTES, MCP_APP_IMAGE_MAX_PIXELS } from '../../../protocol'
 import { imageDimensions } from '../mcp/apps-owner'
@@ -30,6 +30,8 @@ export interface OfficeToolContext {
   leaseBridge: FileLeaseBridge
   /** 当前模型是否原生支持图片输入（决定 38） */
   modelSupportsImage: () => boolean
+  /** 当前模型明确声明的图片额度；不为未声明模型制造额外张数限制。 */
+  modelImageLimits?: () => { maxPerMessage?: number; maxPerRequest?: number } | undefined
   /** 执行前复核：当前会话已激活办公生产技能（否则拒绝执行） */
   officeSkillsActive: () => boolean
   candidates?: OfficeCandidates
@@ -185,7 +187,7 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
       parameters: Type.Object({
         input: inputSchema,
         pages: Type.Optional(Type.Array(Type.Number(), { description: '1-based 页码列表（缺省渲染全部，最多 50 页）' })),
-        scale: Type.Optional(Type.Number({ description: '缩放 0.25–2，缺省 1.5' }))
+        scale: Type.Optional(Type.Number({ description: `缩放 0.25–2，缺省 ${OFFICE_LIMITS.defaultRenderScale}` }))
       }),
       async execute(callId, params, signal) {
         return guard(async () => {
@@ -205,6 +207,10 @@ export function createOfficeTools(ctx: OfficeToolContext): ToolDefinition[] {
           const details = { outputDir: result.outputDir, pages: receipt.rendered, totalPages: typeof totalPages === 'number' ? totalPages : null, unrenderedPages: receipt.unrendered, backend: result.backend }
           if (!ctx.modelSupportsImage() || images.length === 0) {
             return { content: [{ type: 'text', text: `${receipt.summary}${images.length === 0 ? '' : '\n（当前模型不支持图片输入，已省略图像内容；请改用支持识图的模型或读取文本）'}` }], details: { ...details, imagesOmitted: images.length > 0 } }
+          }
+          const limits = ctx.modelImageLimits?.(), cap = Math.min(limits?.maxPerMessage ?? Infinity, limits?.maxPerRequest ?? Infinity)
+          if (images.length > cap) {
+            return { content: [{ type: 'text', text: `${receipt.summary}\n本次渲染 ${images.length} 页，超过当前模型静态图片上限 ${cap} 张，尚未发送任何页图或创建候选审阅凭据。静态上限不等于本次剩余额度；实际还须扣除最新用户硬保护图片及其他占用，并满足宿主媒体字节预算。仅在剩余额度可容纳时，按每批不超过 ${cap} 页调用 office_render(pages: [...])；余量未知时不能保证该批可发送，余量为零时请调整本轮输入或选择可容纳模型，勿重复同一超限渲染。` }], details: { ...details, imagesOmitted: true } }
           }
           const { readFileSync } = await import('node:fs')
           const content: Array<{ type: 'image'; data: string; mimeType: string } | { type: 'text'; text: string }> = []

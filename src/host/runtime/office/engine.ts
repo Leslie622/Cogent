@@ -222,7 +222,7 @@ export function createEngine(unoSession?: ResidentUnoSession): OfficeEngine {
     const pages = (options.pages ?? []).filter((n) => Number.isInteger(n) && n >= 1).slice(0, OFFICE_LIMITS.renderPages)
     // 严格拒绝重复页请求，避免同名 PNG 被覆盖后错认页面身份。
     if (new Set(pages).size !== pages.length) throw new OfficeEngineError('OFFICE_INVALID_INPUT', '页码列表不能包含重复页')
-    const scale = Math.min(Math.max(options.scale ?? 1.5, 0.25), OFFICE_LIMITS.renderScale)
+    const scale = Math.min(Math.max(options.scale ?? OFFICE_LIMITS.defaultRenderScale, 0.25), OFFICE_LIMITS.renderScale)
     const cssScale = scale * (96 / 72)
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
     const canvas = await import('@napi-rs/canvas')

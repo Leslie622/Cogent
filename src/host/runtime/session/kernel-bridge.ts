@@ -168,7 +168,11 @@ export class SessionKernelBridge {
       transcriptCwd: this.context.transcriptCwd(session),
       hostRoot: this.context.hostRoot,
       sessionId,
-      previewReplacements: () => this.context.officeCandidates?.previewReplacements(sessionId) ?? [],
+      requestMedia: {
+        receipts: () => this.context.officeCandidates?.undeliveredReceipts(sessionId) ?? [],
+        confirm: (ids, assistantEntryId) => this.context.officeCandidates?.confirmModelDelivered(sessionId, ids, assistantEntryId) ?? [],
+        projected: metrics => session.inspector?.mediaProjected(metrics)
+      },
       onContextGovernance: metrics => session.inspector?.contextGovernance(metrics),
       mcpRuntime: this.context.mcpRuntime,
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),

@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { SessionInspector } from '../../../src/host/runtime/inspector'
+import type { SubagentOrigin } from '../../../src/protocol'
 
 const newInspector = (): SessionInspector => new SessionInspector(() => {})
 
@@ -21,6 +22,52 @@ const asked = (over?: Partial<Parameters<SessionInspector['approvalAsked']>[0]>)
 })
 
 describe('SessionInspector 审批审计对', () => {
+  it('请求媒体观测附在对应轮终，原始投影和最终载荷分开且不虚报历史编辑', () => {
+    const insp = newInspector()
+    const metrics = { sessionRetainedImages: 7, sessionRetainedMediaBase64Bytes: 700,
+      requestSentImages: 2, requestSentMediaBase64Bytes: 200, temporarilyOmittedImages: 5,
+      omittedReasons: ['max-per-request' as const], firstOmittedMessageIndex: 0, imageEligible: true,
+      receiptOmissions: [], verifiedReceiptIds: [], unverifiablePayloadImages: 0,
+      finalPayloadImages: 1, finalPayloadMatchesProjection: false }
+    const message = { model: 'image', provider: 'mock', api: 'openai-completions', stopReason: 'stop',
+      usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 11, cost: { total: 0 } } }
+    insp.mediaProjected(metrics)
+    expect(insp.entries()).toEqual([])
+    insp.turnCompleted(message)
+    const turn = insp.entries().at(-1)!
+    expect(turn.kind).toBe('turn.completed')
+    expect(turn.overview).toEqual(expect.arrayContaining([
+      { label: '会话保留图片', value: '7' }, { label: '请求投影图片', value: '2' }, { label: '最终载荷图片', value: '1' }
+    ]))
+    expect(JSON.parse(insp.detail(turn.seq)!.blocks[1].content)).toEqual(metrics)
+    insp.turnCompleted(message)
+    expect(insp.detail(insp.entries().at(-1)!.seq)!.blocks).toHaveLength(1)
+    expect(insp.entries().some(entry => entry.kind === 'context.edited')).toBe(false)
+  })
+
+  it('主会话与两个子会话交错收尾不串媒体观测，已结束子会话清理残留', () => {
+    const insp = newInspector()
+    const origin = (id: string): SubagentOrigin => ({ kind: 'subagent', name: id, type: 'test', childSessionId: id,
+      parentSessionId: 'parent', parentCallId: `spawn-${id}`, activationSeq: 1 })
+    const metrics = (count: number) => ({ sessionRetainedImages: count, sessionRetainedMediaBase64Bytes: count * 10,
+      requestSentImages: count, requestSentMediaBase64Bytes: count * 10, temporarilyOmittedImages: 0,
+      omittedReasons: [], firstOmittedMessageIndex: undefined, imageEligible: true, receiptOmissions: [],
+      verifiedReceiptIds: [], unverifiablePayloadImages: 0, finalPayloadImages: count, finalPayloadMatchesProjection: true })
+    const message = { model: 'image', provider: 'mock', api: 'openai-completions', stopReason: 'stop',
+      usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 11, cost: { total: 0 } } }
+    insp.mediaProjected(metrics(1))
+    insp.mediaProjected({ ...metrics(2), childSessionId: 'a' })
+    insp.mediaProjected({ ...metrics(3), childSessionId: 'b' })
+    insp.subagentTurn(origin('b'), message)
+    insp.turnCompleted(message)
+    insp.subagentTurn(origin('a'), message)
+    expect(insp.entries().map(entry => (JSON.parse(insp.detail(entry.seq)!.blocks[1].content) as { finalPayloadImages: number }).finalPayloadImages)).toEqual([3, 1, 2])
+    insp.mediaProjected({ ...metrics(9), childSessionId: 'a' })
+    insp.subagentSettled(origin('a'), { status: 'completed', turns: 1, durationMs: 1 })
+    insp.subagentTurn(origin('a'), message)
+    expect(insp.detail(insp.entries().at(-1)!.seq)!.blocks).toHaveLength(1)
+  })
+
   it('标题记录不冲刷或混入主请求分片，迟到结果保持触发 run', () => {
     const insp = newInspector()
     insp.runStarted('首句', '系统', 'off')

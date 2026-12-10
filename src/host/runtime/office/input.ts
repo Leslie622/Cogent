@@ -18,7 +18,7 @@ export interface OfficeInput {
 export class OfficeEngineError extends Error {
   constructor(readonly code: 'OFFICE_BACKEND_REQUIRED' | 'OFFICE_INVALID_INPUT' | 'OFFICE_UNSUPPORTED' | 'OFFICE_CORRUPT' | 'OFFICE_LIMIT' | 'pagination_unresolved', message: string) { super(message) }
 }
-export const OFFICE_LIMITS = { inputBytes: 200 * 1024 * 1024, renderPages: 50, renderScale: 2, renderMaxPixels: 40_000_000, textChars: 2_000_000 }
+export const OFFICE_LIMITS = { inputBytes: 200 * 1024 * 1024, renderPages: 50, defaultRenderScale: 1.5, renderScale: 2, renderMaxPixels: 40_000_000, textChars: 2_000_000 }
 
 async function* grantChunks(input: NonNullable<OfficeInput['grant']>, signal?: AbortSignal, maxBytes = OFFICE_LIMITS.inputBytes): AsyncGenerator<Buffer> {
   if (!Number.isSafeInteger(input.size) || input.size < 0 || input.size > maxBytes) throw new OfficeEngineError('OFFICE_LIMIT', '输入超限')
