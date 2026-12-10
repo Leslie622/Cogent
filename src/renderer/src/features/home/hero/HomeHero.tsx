@@ -58,7 +58,7 @@ export function HomeHero() {
           initialDelay={400}
           cursorStyle="bar"
           cursorBlinkDuration={0.6}
-          className={`text-4xl font-medium tracking-tight ${isDark ? 'text-white' : 'text-black'}`}
+          className={`text-2xl font-medium tracking-tight ${isDark ? 'text-white' : 'text-black'}`}
         />
       </div>
     </div>
