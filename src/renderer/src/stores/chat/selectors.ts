@@ -41,3 +41,8 @@ export function selectTruncated(state: ChatState): boolean {
 export function selectCompacting(state: ChatState): boolean {
   return state.bySession[state.activeSessionId ?? '']?.runtime.compacting === true
 }
+
+/** 活动会话是否正在回退对话（输入区 inert + 发送禁用） */
+export function selectRewinding(state: ChatState): boolean {
+  return state.bySession[state.activeSessionId ?? '']?.runtime.rewinding === true
+}

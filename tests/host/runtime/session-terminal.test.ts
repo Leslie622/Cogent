@@ -218,7 +218,7 @@ describe('Host run 终态原因与分段快照', () => {
       await new Promise<void>((done) => setImmediate(done))
       expect(prompt).toHaveBeenCalledTimes(2)
       expect(terminals).toHaveLength(1)
-      expect(() => manager.submit(sessionId, '不可并发')).toThrow('会话正在回复中')
+      expect(() => manager.submit(sessionId, '不可并发')).toThrow('会话正在回复、压缩或回退中')
       seal('新回答')
       emit({ type: 'agent_settled', aborted: false })
       expect(terminals).toHaveLength(2)

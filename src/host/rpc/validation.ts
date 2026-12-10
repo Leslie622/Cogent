@@ -18,6 +18,7 @@ const schemas: Record<string, z.ZodType> = {
   'session.setPlanMode': z.object({ ...session, enabled: z.boolean() }),
   'session.setPermission': z.object({ ...session, mode: z.enum(['ask', 'auto', 'autonomous']) }),
   'session.continue': z.object(session),
+  'session.rewind': z.object({ ...session, entryId: id }),
   'session.compact': z.object({ ...session, instructions: z.string().optional() }),
   'agent.abort': z.object(session),
   'agent.submit': z.object({ ...session, text: z.string() }).passthrough(),

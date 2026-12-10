@@ -200,6 +200,19 @@ export function bindEngineEvents(): () => void {
         releaseChildBuckets()
         return
       }
+      case 'session.rewound': {
+        const { sessionId } = event.params
+        const bucket = useChatStore.getState().bySession[sessionId]
+        // 发起方由 RPC 返回快照直接替换（rewinding 窗口内收到自己的广播时跳过）。
+        if (bucket === undefined || bucket.runtime.rewinding) return
+        useChatStore.setState((state) => patchBucket(state, sessionId, (b) => ({ ...b, historyLoaded: false })))
+        if (useChatStore.getState().activeSessionId === sessionId) {
+          void useChatStore.getState().selectSession(sessionId).catch((error: unknown) => {
+            console.error('对话回退后历史重拉失败', error)
+          })
+        }
+        return
+      }
       case 'session.defaultsChanged': useEngineStore.setState({ defaultPermissionMode: event.params.defaultPermissionMode }); return
       case 'providers.custom.changed': void useEngineStore.getState().load(); return
       case 'tool.started': {

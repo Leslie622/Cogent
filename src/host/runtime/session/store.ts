@@ -1,10 +1,11 @@
 /** SessionStore拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
 import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ProjectSummary, SessionCreateParams, SessionSummary } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { KernelNotifier } from '../../kernel/contract'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
-import { findPiTranscriptFile } from '../../kernel/transcript'
+import { findPiTranscriptFile, PI_AGENT_DIR_NAME, piSessionDir } from '../../kernel/transcript'
 import type { InspectStore, StorageDriver } from '../../storage'
 import type { ApprovalRegistry } from '../approvals'
 import { SessionArtifactRetention } from '../artifact-retention'
@@ -223,6 +224,8 @@ export class SessionStore {
   async cleanupDeleted(sessionId: string, cwd: string): Promise<void> {
     const piFile = findPiTranscriptFile(cwd, this.context.hostRoot, sessionId)
     if (piFile !== undefined) rmSync(piFile, { force: true })
+    // 回退诊断备份随会话删除：.rewinds/<sessionId> 只属于该会话，不留在共享的会话目录里。
+    rmSync(join(piSessionDir(cwd, join(this.context.hostRoot, PI_AGENT_DIR_NAME)), '.rewinds', sessionId), { recursive: true, force: true })
     this.context.inspectStore.delete(sessionId)
     const attachmentConfig = new AttachmentConfig(this.context.hostRoot, this.context.directoryGrants)
     this.context.attachments.releaseSession(sessionId, id => attachmentConfig.references(id))

@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, MessageUsage, PermissionMode, RewindComposerInput, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -165,6 +165,8 @@ export interface SessionRuntime {
   truncated: boolean
   /** 运行或操作错误文案（会话尾部错误条），操作失败不改变 lastRunOutcome；null = 无 */
   lastError: string | null
+  /** 对话回退在途（输入区 inert + 禁发；成功/失败后清除） */
+  rewinding: boolean
   /** 最近一次 L1 prune 账目：completed 折叠条配对呈现「已裁剪 N 处」，取后即清 */
   pruned: PrunedEntry[] | null
   /** run 进行中的轮终实报（context.updated）：指示器实时分子 —— run 终态随
@@ -250,6 +252,11 @@ export interface ChatState {
   setPinned: (sessionId: string, pinned: boolean) => Promise<void>
   rename: (sessionId: string, title: string) => Promise<void>
   archive: (sessionId: string, archived: boolean) => Promise<void>
+  /**
+   * 对话回退（session.rewind）：成功返回回填材料，由调用方写入草稿并聚焦。
+   * 失败只清回退位并抛出；消息、草稿、运行结果都不动。
+   */
+  rewind: (sessionId: string, entryId: string) => Promise<RewindComposerInput>
   /** true = 引擎受理；false = 旧调用已失效，输入区不执行成功后续；当次拒绝仍抛错 */
   submit: (
     text: string,

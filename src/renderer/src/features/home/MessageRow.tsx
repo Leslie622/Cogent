@@ -7,9 +7,10 @@
  * HomeChat 再导出使用），定义在此、经 props 单向下发。
  */
 import { memo } from 'react'
-import { IconCopy } from '@tabler/icons-react'
+import { IconCopy, IconPencil } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/Hint'
 import { Message, MessageContent, MessageFooter } from '@/components/agent/message'
 import { Bubble, BubbleContent } from '@/components/agent/bubble'
 import { Markdown } from '@/components/agent/markdown'
@@ -109,7 +110,12 @@ export function UsageLine({
  *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制。
  *  整行是 chrome：静息透明、悬停消息（或键盘焦点进入）才显形（主流形态，2026-11-29 回归）——
  *  opacity 而非条件挂载，占位不变、显隐不推挤气泡；焦点路径靠 focus-within 兜住。 */
-function UserMessageFooter({ message }: { message: { content: string; timestamp: number } }) {
+function UserMessageFooter({ message, onRewind, rewindDisabled }: {
+  message: { content: string; timestamp: number }
+  /** 回退入口：只在主页活动会话传；子会话过程页不传 = 不出现 */
+  onRewind?: () => void
+  rewindDisabled?: boolean
+}) {
   const slide = useHoverSlide({ lazy: true })
   return (
     <MessageFooter
@@ -132,6 +138,21 @@ function UserMessageFooter({ message }: { message: { content: string; timestamp:
       >
         <IconCopy className="size-3.5" />
       </Button>
+      {onRewind !== undefined && (
+        <Hint tip="从这里重新开始">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="size-6"
+            data-hover-slide
+            aria-label="从这里重新开始"
+            disabled={rewindDisabled === true}
+            onClick={onRewind}
+          >
+            <IconPencil className="size-3.5" />
+          </Button>
+        </Hint>
+      )}
     </MessageFooter>
   )
 }
@@ -140,7 +161,12 @@ function UserMessageFooter({ message }: { message: { content: string; timestamp:
  *  平铺 Markdown 正文（Streamdown）+ 用量统计行。memo：chat store 每 delta 全量
  *  setState 换数组，但历史消息对象引用稳定 —— memo 后逐 token 的重解析只落在
  *  流式占位这一条上（那条由 Streamdown 块级 memo 兜底），历史消息零重渲染 */
-export const MessageRow = memo(function MessageRow({ message }: { message: MessageLike }) {
+export const MessageRow = memo(function MessageRow({ message, onRewind, rewindDisabled }: {
+  message: MessageLike
+  /** 从这里重新开始：仅用户消息消费；入口的资格（pi 条目锚点、旧数据合成 id）在本件判定 */
+  onRewind?: (message: MessageLike) => void
+  rewindDisabled?: boolean
+}) {
   // 压缩折叠条（类型完备分支，常态走 TurnGroup 独立行快路）
   if (message.role === 'compaction') {
     return <CompactionBar message={message} />
@@ -148,6 +174,10 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Messa
   if (message.role === 'user') {
     const hasEntities =
       message.command !== undefined || (message.skills !== undefined && message.skills.length > 0)
+    // 旧数据的合成锚点（legacy:/legacy-pi:）不是真实 pi 条目，Host 定位不到；不给入口。
+    const entryId = message.sources?.[0]?.id
+    const rewindable = onRewind !== undefined && entryId !== undefined &&
+      !entryId.startsWith('legacy:') && !entryId.startsWith('legacy-pi:')
     return (
       <Message align="end" data-search-message={message.id}
         className={cn((message.attachments !== undefined || message.directories !== undefined) && 'mt-3')}>
@@ -165,7 +195,11 @@ export const MessageRow = memo(function MessageRow({ message }: { message: Messa
               {message.content !== '' && <span className="whitespace-pre-wrap">{message.content}</span>}
             </BubbleContent>
           </Bubble>}
-          <UserMessageFooter message={message} />
+          <UserMessageFooter
+            message={message}
+            {...(rewindable && { onRewind: () => onRewind(message) })}
+            rewindDisabled={rewindDisabled}
+          />
         </MessageContent>
       </Message>
     )

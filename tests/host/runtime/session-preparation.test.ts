@@ -279,9 +279,9 @@ describe('Host 准备阶段停止与运行预约', () => {
     seedPrefix()
     const continuation = manager.continueSession(sid)
     expect(started).toBe(1)
-    expect(() => manager.submit(sid, '不可并发')).toThrow('会话正在回复中')
-    await expect(manager.continueSession(sid)).rejects.toThrow('会话正在回复中')
-    await expect(manager.compactSession(sid)).rejects.toThrow('会话正在回复中')
+    expect(() => manager.submit(sid, '不可并发')).toThrow('会话正在回复、压缩或回退中')
+    await expect(manager.continueSession(sid)).rejects.toThrow('会话正在回复、压缩或回退中，无法续写')
+    await expect(manager.compactSession(sid)).rejects.toThrow('会话正在回复、压缩或回退中，请等待完成后再压缩')
     expect(manager.abort(sid)).toBe(true)
     build.resolve(); await continuation
     expect(prompt).not.toHaveBeenCalled()

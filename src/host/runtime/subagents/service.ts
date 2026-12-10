@@ -294,6 +294,53 @@ export class SubagentService implements DelegationToolContext {
     return (this.context.persistence.read(parentSessionId)?.subagents ?? []).map((stored) => project(parentSessionId, stored, undefined))
   }
 
+  /**
+   * 父会话回退预检：首次启动调用落在被丢弃片段里的子会话。status=active 含运行/排队/装配中
+   * （调用方必须拒绝回退，等它们收口）；一次性技能 fork 与普通子会话同等处理。
+   */
+  discardedChildren(parentSessionId: string, removedCallIds: ReadonlySet<string>): Array<{ id: string; name: string; active: boolean }> {
+    if (removedCallIds.size === 0) return []
+    const dir = this.directory(parentSessionId)
+    if (dir === undefined) return []
+    return dir.records
+      .filter((record) => removedCallIds.has(record.stored.parentCallId))
+      .map((record) => ({ id: record.stored.id, name: record.stored.name, active: this.recordActive(record) }))
+  }
+
+  /**
+   * 父会话回退：移除首次启动调用落在被丢弃片段里的子会话记录（父目录索引 + 未送达队列）。
+   * 只认显式传入的 removedCallIds —— 父调用 id 缺失/未知的记录保留，不扩大删除面。
+   * 子转录文件保留在盘上（不可达），随父会话删除时按现有回收清理；不在回退事务里做级联删除。
+   * 运行/排队中的记录一律拒绝（调用方预检已拦；这里再防一次并发启动）。
+   */
+  onParentRewound(parentSessionId: string, removedCallIds: ReadonlySet<string>): string[] {
+    const dir = this.directory(parentSessionId)
+    if (dir === undefined || removedCallIds.size === 0) return []
+    const removed = dir.records.filter((record) => removedCallIds.has(record.stored.parentCallId))
+    if (removed.length === 0) return []
+    if (removed.some((record) => this.recordActive(record))) throw new Error('子会话仍在运行或排队，无法回退')
+    const previousRecords = dir.records
+    const previousIndex = dir.index.subagents
+    const names = new Set(removed.map((record) => record.stored.name))
+    dir.records = previousRecords.filter((record) => !names.has(record.stored.name))
+    dir.index.subagents = dir.records.map((record) => record.stored)
+    try {
+      this.context.persistence.write(parentSessionId, dir.index)
+    } catch (error) {
+      dir.records = previousRecords
+      dir.index.subagents = previousIndex
+      throw error
+    }
+    dir.queue.dropFor(names)
+    this.publish(dir)
+    return [...names]
+  }
+
+  /** 有运行/排队/装配中的激活，或落盘状态仍是 running/queued（重启对账之前），都算占着父会话的历史。 */
+  private recordActive(record: ChildRecord): boolean {
+    return record.activation !== undefined || record.stored.status === 'running' || record.stored.status === 'queued'
+  }
+
   /** 子会话转录的呈现投影；子会话不属于该父会话（或父会话不存在）返回 undefined */
   messages(parentSessionId: string, childId: string): ChatMessage[] | undefined {
     const record = this.recordById(parentSessionId, childId)

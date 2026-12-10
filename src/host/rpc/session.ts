@@ -17,6 +17,7 @@ import {
   type UsageSessionsParams,
   type UsageSummaryParams,
   type SessionRenameParams,
+  type SessionRewindParams,
   type SessionSetPermissionParams,
   type SessionSetPinnedParams,
   type SessionSetPlanModeParams,
@@ -46,26 +47,41 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
 
+  /** 会话快照（session.messages 与 session.rewind 的返回体共用一次组装） */
+  function sessionSnapshot(sessionId: string) {
+    const todos = sessions.todos(sessionId)
+    const selection = sessions.selectionSnapshot(sessionId)
+    // 子会话座：会话状态浮窗与对话里的行打开会话的种子（运行中增量走 subagents.updated 事件）
+    const subagents = sessions.subagentStates(sessionId)
+    return {
+      ...selection,
+      messages: sessions.snapshotMessages(sessionId),
+      interactions: sessions.interactionSnapshot(sessionId),
+      runtime: sessions.runtimeSnapshot(sessionId),
+      eventWatermark: getEventWatermark(),
+      // 交互座 4c：会话状态浮窗打开会话的种子数据（运行中增量走 todos.updated 事件）
+      ...(todos.length > 0 && { todos }),
+      ...(subagents.length > 0 && { subagents })
+    }
+  }
+
   /** session.messages 入口校验：sessionId 非空 string */
   function handleSessionMessages(params: unknown) {
     const p = params as Partial<SessionMessagesParams>
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.messages 需要 { sessionId: string }')
     }
-    const todos = sessions.todos(p.sessionId)
-    const selection = sessions.selectionSnapshot(p.sessionId)
-    // 子会话座：会话状态浮窗与对话里的行打开会话的种子（运行中增量走 subagents.updated 事件）
-    const subagents = sessions.subagentStates(p.sessionId)
-    return {
-      ...selection,
-      messages: sessions.snapshotMessages(p.sessionId),
-      interactions: sessions.interactionSnapshot(p.sessionId),
-      runtime: sessions.runtimeSnapshot(p.sessionId),
-      eventWatermark: getEventWatermark(),
-      // 交互座 4c：会话状态浮窗打开会话的种子数据（运行中增量走 todos.updated 事件）
-      ...(todos.length > 0 && { todos }),
-      ...(subagents.length > 0 && { subagents })
+    return sessionSnapshot(p.sessionId)
+  }
+
+  /** session.rewind：回退后与快照同一事务返回；回填材料由 Host 从转录读出，客户端不猜。 */
+  async function handleSessionRewind(params: unknown) {
+    const p = params as Partial<SessionRewindParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.entryId !== 'string' || p.entryId.length === 0) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.rewind 需要 { sessionId: string, entryId: string }')
     }
+    const result = await sessions.rewind(p.sessionId, p.entryId)
+    return { ...sessionSnapshot(p.sessionId), restore: result.restore }
   }
 
 
@@ -517,6 +533,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.prepareDraft', handleSessionPrepareDraft],
     ['session.delete', handleSessionDelete],
     ['session.messages', handleSessionMessages],
+    ['session.rewind', handleSessionRewind],
     ['session.context', handleSessionContext],
     ['session.contextItem', handleSessionContextItem],
     ['session.contextText', handleSessionContextText],

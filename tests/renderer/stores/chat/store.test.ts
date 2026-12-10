@@ -71,6 +71,30 @@ const assistantMsg = (content: string, at: number): ChatMessage => ({ id: `a-${c
 
 bindEngineEvents()
 
+describe('session.rewound 历史失效', () => {
+  it('活动会话立即重拉；发起方（rewinding）跳过自己的广播', async () => {
+    seedMessages([userMsg('问题', 100)])
+    engineRequest.mockImplementation((method) => Promise.resolve(method === 'session.messages'
+      ? { messages: [], runtime: { running: false } }
+      : []))
+    // 发起方在回退在途时收到自己的广播：不重复拉取，由 RPC 返回快照接管。
+    useChatStore.setState((state) => patchBucket(state, SID, (bucket) => ({ ...bucket, runtime: { ...bucket.runtime, rewinding: true } })))
+    emit({ method: 'session.rewound', params: { sessionId: SID } })
+    expect(engineRequest).not.toHaveBeenCalledWith('session.messages', expect.anything())
+    useChatStore.setState((state) => patchBucket(state, SID, (bucket) => ({ ...bucket, runtime: { ...bucket.runtime, rewinding: false } })))
+    emit({ method: 'session.rewound', params: { sessionId: SID } })
+    await vi.waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.messages', { sessionId: SID }))
+  })
+
+  it('非活动会话只标脏，下次进入再拉', () => {
+    seedMessages([userMsg('问题', 100)])
+    useChatStore.setState({ activeSessionId: 'other' })
+    emit({ method: 'session.rewound', params: { sessionId: SID } })
+    expect(useChatStore.getState().bySession[SID]?.historyLoaded).toBe(false)
+    expect(engineRequest).not.toHaveBeenCalledWith('session.messages', { sessionId: SID })
+  })
+})
+
 describe('回合终态释放全部挂起交互', () => {
   it.each(['completed', 'aborted', 'error'] as const)('%s 清理当前回合四类面板，保留其他会话', (outcome) => {
     seedMessages([userMsg('问题', 100)])

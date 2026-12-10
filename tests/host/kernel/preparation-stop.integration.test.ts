@@ -411,7 +411,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
     submit()
     await gate.entered
     expect(manager.abort(sessionId)).toBe(true)
-    expect(() => submit('不能抢入')).toThrow('会话正在回复中')
+    expect(() => submit('不能抢入')).toThrow('会话正在回复、压缩或回退中')
     gate.release()
     await waitTerminals(1)
     expect(terminals[0]).toMatchObject({ method: 'run.failed', params: { reason: 'aborted' } })

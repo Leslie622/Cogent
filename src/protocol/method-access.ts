@@ -59,6 +59,8 @@ export const METHOD_ACCESS = {
   'session.delete': { httpScope: 'write', rendererAllowed: true },
   'session.setPinned': { httpScope: 'write', rendererAllowed: true },
   'session.rename': { httpScope: 'write', rendererAllowed: true },
+  // 对话回退会重写 pi 转录：只允许主窗口壳内调用，远程/只读票据一律拒绝。
+  'session.rewind': { rendererAllowed: true },
   'session.archive': { httpScope: 'write', rendererAllowed: true },
   'session.setPermission': { httpScope: 'write', rendererAllowed: true },
   'session.setSelection': { httpScope: 'write', rendererAllowed: true },

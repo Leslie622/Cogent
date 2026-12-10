@@ -28,7 +28,7 @@ import { SubagentDeliveryHeader } from '@/components/agent/subagent-delivery-hea
 import { SUBAGENT_TURN_SURFACE, resolveTurnSubagent } from '@/lib/subagents'
 import type { ChatMessage, MessageUsage, SubagentState, SubagentTurnOrigin } from '@/env.d'
 import type { ApprovalItem, MessageItem } from '@/stores/chat'
-import { MessageRow, UsageLine } from './MessageRow'
+import { MessageRow, UsageLine, type MessageLike } from './MessageRow'
 import { ApprovalCard } from './ApprovalCard'
 import { CompactionBar, PrunedBar } from './CompactionBar'
 import { OutputCards } from './files/OutputCards'
@@ -348,7 +348,16 @@ function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTu
   )
 }
 
-function TurnGroupBody({ turn, phase, stopping = false, sessionId, error }: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string; error?: string | null }) {
+function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewind, rewindDisabled }: {
+  turn: ChatTurn
+  phase: TurnPhase
+  stopping?: boolean
+  sessionId?: string
+  error?: string | null
+  /** 对话回退入口：主页活动会话传，子会话过程页不传 */
+  onRewind?: (message: MessageLike) => void
+  rewindDisabled?: boolean
+}) {
   const revealKey = useSearchStore((state) => state.target !== null && turn.items.some((item) =>
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
   // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，
@@ -396,7 +405,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error }: { tu
   if (items.length === 0 && phase === 'done') {
     return visibleUser !== undefined ? (
       <><MessageScrollerItem messageId={visibleUser.id}>
-        <MessageRow message={visibleUser} />
+        <MessageRow message={visibleUser} onRewind={onRewind} rewindDisabled={rewindDisabled} />
       </MessageScrollerItem><OutputCards /><TurnChangesBar /></>
     ) : null
   }
@@ -415,7 +424,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error }: { tu
   const buildHeaderSlot = () =>
     visibleUser !== undefined ? (
       <MessageScrollerItem messageId={visibleUser.id}>
-        <MessageRow message={visibleUser} />
+        <MessageRow message={visibleUser} onRewind={onRewind} rewindDisabled={rewindDisabled} />
       </MessageScrollerItem>
     ) : origin !== undefined ? (
       <SubagentDeliveryHeader origin={origin} sessionId={sessionId} />
@@ -523,7 +532,15 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error }: { tu
 
 /** 比较按项引用：groupTurns 每次渲染重建数组/回合对象，但历史回合的项引用
  *  稳定 —— 流式 delta 只让活动回合比较失败重渲染，历史回合全部短路 */
-function TurnGroupImpl(props: { turn: ChatTurn; phase: TurnPhase; stopping?: boolean; sessionId?: string; error?: string | null }) {
+function TurnGroupImpl(props: {
+  turn: ChatTurn
+  phase: TurnPhase
+  stopping?: boolean
+  sessionId?: string
+  error?: string | null
+  onRewind?: (message: MessageLike) => void
+  rewindDisabled?: boolean
+}) {
   const source = props.turn.items.find((item): item is ChatMessage => item.type === undefined && item.turnId !== undefined)
   const turnId = props.turn.user?.turnId ?? source?.turnId
   const outputs = useChatStore((state) => props.sessionId === undefined || turnId === undefined ? undefined : state.bySession[props.sessionId]?.outputs[turnId])
@@ -543,6 +560,8 @@ export const TurnGroup = memo(
     prev.sessionId === next.sessionId &&
     prev.stopping === next.stopping &&
     prev.error === next.error &&
+    prev.onRewind === next.onRewind &&
+    prev.rewindDisabled === next.rewindDisabled &&
     prev.turn.user === next.turn.user &&
     prev.turn.items.length === next.turn.items.length &&
     prev.turn.items.every((item, i) => item === next.turn.items[i])

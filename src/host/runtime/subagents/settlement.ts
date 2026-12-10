@@ -93,6 +93,12 @@ export class SettlementQueue {
     this.items = []
   }
 
+  /** 父会话回退：丢弃被移除子会话仍挂着的结算/消息/提醒（按来源名字精确匹配，不碰保留子会话） */
+  dropFor(names: ReadonlySet<string>): void {
+    if (names.size === 0) return
+    this.items = this.items.filter((item) => !item.names.some((name) => names.has(name)))
+  }
+
   /** 等新的输入入队；有入队返回 true，等到超时仍没有返回 false。等待不消费输入 */
   waitForInput(timeoutMs: number, signal: AbortSignal | undefined): Promise<boolean> {
     return new Promise<boolean>((resolve) => {

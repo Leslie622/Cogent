@@ -23,6 +23,7 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'run.failed': 'session',
   'context.updated': 'session',
   'session.selectionApplied': 'session',
+  'session.rewound': 'session',
   'message.delta': 'session',
   'tool.started': 'session',
   'tool.completed': 'session',

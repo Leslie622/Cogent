@@ -69,6 +69,8 @@ interface RunCoordinatorContext {
   readonly titleTasks: Map<string, { controller: AbortController; trace: TitleTrace; inspector: SessionInspector; owner: StreamingState; response?: AssistantMessage }>
   readonly cancelTitle: (sessionId: string, reason: string) => void
   readonly messages: (sessionId: string) => ChatMessage[]
+  /** 回退预约（与 streaming/compacting 同一忙账本）：回退在途时提交/续写/压缩/投递全部拒绝 */
+  readonly rewinding: ReadonlySet<string>
   /** 会话所属项目正在切换目录（宿主消息投递期间的并发护栏，与 submit 的同步拒绝同源） */
   readonly projectBusy: (session: Session) => boolean
   /** 合成回合在没有任何一段回答时失败：宿主消息交还子会话座，由它在下一回合首次模型请求前再送 */
@@ -97,6 +99,11 @@ export class RunCoordinator {
    * 终态(续写还会接着跑),后者据此决定是否注入续写消息并扣减
    */
   continuationBudget = new Map<string, number>()
+
+  /** 单一忙账本：运行窗口、手动压缩、对话回退三者任一在途都不允许新的受理 */
+  private busy(sessionId: string): boolean {
+    return this.streaming.has(sessionId) || this.compacting.has(sessionId) || this.context.rewinding.has(sessionId)
+  }
 
 
   // ———— Agent 主链路 ————
@@ -127,7 +134,7 @@ export class RunCoordinator {
    * 只包住 handler 的同步段，异步拒绝会变成 unhandledRejection 直接崩掉引擎
    * 进程（全部会话随之丢失）——此前 `void sessions.submit(...)` 正是踩了这一坑。
    *
-   * busy 判定（单一账本 = streaming map + 手动压缩集）：streaming 窗口覆盖
+   * busy 判定（单一账本 = streaming map + 手动压缩集 + 回退预约）：streaming 窗口覆盖
    * "受理→agent_settled 终态"全程，比 pi 的 isStreaming 更宽（后者在 pi 内聚
    * 恢复/续写链的 run 间隙会瞬时为 false，查它会放双 prompt 进同一个链）。
    */
@@ -157,9 +164,9 @@ export class RunCoordinator {
         throw new ProtocolError(RpcErrorCode.InvalidRequest, `工作区目录不存在或已被移动: ${root}`)
       }
     }
-    if (this.streaming.has(sessionId) || this.compacting.has(sessionId)) {
+    if (this.busy(sessionId)) {
       // 文案不带 sessionId（渲染层 lastError 直出给用户看；定位信息走日志）
-      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复中，请先停止或等待完成')
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复、压缩或回退中，请先停止或等待完成')
     }
     if (command?.name === 'init' && workspace.roots.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '/init 需要先绑定项目或工作区目录')
@@ -311,7 +318,7 @@ export class RunCoordinator {
     const session = this.context.sessions.get(sessionId)
     if (session === undefined) return 'dropped'
     if (session.summary.archivedAt !== undefined) return 'held'
-    if (this.streaming.has(sessionId) || this.compacting.has(sessionId) || this.context.projectBusy(session)) return 'busy'
+    if (this.busy(sessionId) || this.context.projectBusy(session)) return 'busy'
     const workspace = this.context.captureWorkspace(session)
     // 工作区根被删/移（多根复查，同 submit）：合成回合没有用户在场修正，挂起等调用方稍后重试
     const missingRoot = this.context.workspaceRoots(session).find((root) => !existsSync(root))
@@ -668,8 +675,8 @@ export class RunCoordinator {
   async continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }> {
     const session = this.context.requireSession(sessionId)
     this.context.assertWorkspaceAvailable(session)
-    if (this.streaming.has(sessionId) || this.compacting.has(sessionId)) {
-      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复中，无法续写')
+    if (this.busy(sessionId)) {
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复、压缩或回退中，无法续写')
     }
     // 历史可能存在迁移冲突；读取失败须发生在预约之前，不能留下没有终态的运行。
     const previousUser = this.context.messages(sessionId).findLast(message => message.role === 'user')
@@ -760,8 +767,8 @@ export class RunCoordinator {
   async compactSession(sessionId: string, instructions?: string): Promise<{ tokensBefore: number; tokensAfter: number }> {
     const session = this.context.requireSession(sessionId)
     this.context.assertWorkspaceAvailable(session)
-    if (this.streaming.has(sessionId) || this.compacting.has(sessionId)) {
-      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复中，请等待完成后再压缩')
+    if (this.busy(sessionId)) {
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复、压缩或回退中，请等待完成后再压缩')
     }
     const selection = this.context.selections.resolve(session)
     this.context.selections.accept(session, selection)

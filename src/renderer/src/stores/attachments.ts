@@ -67,11 +67,50 @@ function readJournal(id: string): { text: string; entities: ComposerEntity[]; it
   return { text: journal.text, entities, items }
 }
 
+/** 附件/目录引用在草稿恢复后逐项核对 Host：原件被删/目录授权失效改错误卡，不删条目。 */
+async function verifyDraftItems(items: DraftAttachment[], directories: readonly DirectoryRef[] | undefined): Promise<void> {
+  await Promise.all(items.map(async (item) => {
+    if (item.directory !== undefined) {
+      try {
+        const registered = directories?.find(ref => item.directory!.id === undefined ? ref.path === item.directory!.path : ref.id === item.directory!.id)
+        if (registered?.id === undefined || registered.owner === undefined) {
+          item.directory = { kind: 'directory', name: item.directory.name, path: item.directory.path }
+          throw new Error('该引用未登记在 Host 草稿中，请重新选择文件夹')
+        }
+        item.directory = registered
+        await window.cogent.engineRequest('attachments.directory', { id: registered.id, owner: registered.owner })
+      } catch (cause) { item.status = 'error'; item.error = `文件夹不可用：${unwrapIpcError(cause)}` }
+      return
+    }
+    if (item.ref === undefined) return
+    try { await window.cogent.engineRequest('attachments.resolve', { id: item.ref.id }) }
+    catch (cause) { item.status = 'error'; item.error = `附件不可用：${unwrapIpcError(cause)}` }
+  }))
+}
+
+/** 回填引用的核对：不再回查 Host 草稿，直接按记录自带的 owner 复核目录授权。 */
+async function verifyRestoredItems(items: DraftAttachment[]): Promise<void> {
+  await Promise.all(items.map(async (item) => {
+    if (item.directory !== undefined) {
+      try {
+        if (item.directory.id === undefined || item.directory.owner === undefined) throw new Error('该文件夹引用缺少 Host 登记信息')
+        await window.cogent.engineRequest('attachments.directory', { id: item.directory.id, owner: item.directory.owner })
+      } catch (cause) { item.status = 'error'; item.error = `文件夹不可用：${unwrapIpcError(cause)}` }
+      return
+    }
+    if (item.ref === undefined) return
+    try { await window.cogent.engineRequest('attachments.resolve', { id: item.ref.id }) }
+    catch (cause) { item.status = 'error'; item.error = `附件不可用：${unwrapIpcError(cause)}` }
+  }))
+}
+
 interface DraftState {
   drafts: Partial<Record<string, Draft>>
   load: (id: string) => Promise<void>
   setText: (id: string, text: string) => void
   setContent: (id: string, text: string, entities: ComposerEntity[]) => void
+  /** 回退回填：正文接在已有草稿后，附件/目录按受管 id 去重，命令实体重建；返回时已校验引用。 */
+  restoreInput: (id: string, input: import('@shared/renderer-contracts').RewindComposerInput) => Promise<void>
   clearContent: (id: string) => void
   add: (id: string, files: AttachmentSource[]) => void
   remove: (id: string, key: string) => void
@@ -251,23 +290,7 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
             items.push({ key: crypto.randomUUID(), name: directory.name, size: 0, directory, status: 'ready' })
           }
         }
-        await Promise.all(items.map(async (item) => {
-          if (item.directory !== undefined) {
-            try {
-              const registered = draft.directories?.find(ref => item.directory!.id === undefined ? ref.path === item.directory!.path : ref.id === item.directory!.id)
-              if (registered?.id === undefined || registered.owner === undefined) {
-                item.directory = { kind: 'directory', name: item.directory.name, path: item.directory.path }
-                throw new Error('该引用未登记在 Host 草稿中，请重新选择文件夹')
-              }
-              item.directory = registered
-              await window.cogent.engineRequest('attachments.directory', { id: registered.id, owner: registered.owner })
-            } catch (cause) { item.status = 'error'; item.error = `文件夹不可用：${unwrapIpcError(cause)}` }
-            return
-          }
-          if (item.ref === undefined) return
-          try { await window.cogent.engineRequest('attachments.resolve', { id: item.ref.id }) }
-          catch (cause) { item.status = 'error'; item.error = `附件不可用：${unwrapIpcError(cause)}` }
-        }))
+        await verifyDraftItems(items, draft.directories)
         if (!ownsLoad()) return
         patch(id, () => ({ text: journal?.text ?? draft.text, entities: journal?.entities ?? [], items, loaded: true, error: null, edit: 0 }))
         if (journal !== undefined) save(id)
@@ -281,6 +304,39 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
   },
   setText: (id, text) => { patch(id, (d) => ({ ...d, text, edit: d.edit + 1 })); save(id) },
   setContent: (id, text, entities) => { patch(id, (d) => ({ ...d, text, entities, edit: d.edit + 1 })); save(id) },
+  restoreInput: async (id, input) => {
+    // 未载入时先走完整恢复（journal + Host 草稿），不能拿空草稿覆盖已有内容。
+    if (!get().drafts[id]?.loaded) await get().load(id)
+    const current = get().drafts[id] ?? EMPTY_DRAFT
+    const text = current.text.length === 0 ? input.text : input.text.length === 0 ? current.text : `${current.text}\n\n${input.text}`
+    const seenRefs = new Set(current.items.flatMap((item) => item.ref === undefined ? [] : [item.ref.id]))
+    const seenDirectories = new Set(current.items.flatMap((item) => item.directory === undefined ? [] : [item.directory.id ?? item.directory.path]))
+    const added: DraftAttachment[] = []
+    for (const ref of input.attachments ?? []) {
+      if (seenRefs.has(ref.id)) continue
+      seenRefs.add(ref.id)
+      added.push({ key: ref.id, name: ref.name, size: ref.size, mime: ref.mime, ref: { ...ref }, status: 'ready' })
+    }
+    for (const directory of input.directories ?? []) {
+      const key = directory.id ?? directory.path
+      if (seenDirectories.has(key)) continue
+      seenDirectories.add(key)
+      added.push({ key: directory.id ?? crypto.randomUUID(), name: directory.name, size: 0, directory: { ...directory }, status: 'ready' })
+    }
+    const entities = [...current.entities]
+    if (input.command !== undefined && !entities.some((entity) => entity.kind === 'command' && entity.name === input.command!.name)) {
+      entities.push({ id: crypto.randomUUID(), kind: 'command', name: input.command.name, mode: 'prompt' })
+    }
+    patch(id, (draft) => ({ ...draft, text, entities, items: [...draft.items, ...added], edit: draft.edit + 1, error: null }))
+    save(id)
+    if (added.length === 0) return
+    await verifyRestoredItems(added)
+    if (added.some((item) => item.status === 'error')) {
+      const byKey = new Map(added.map((item) => [item.key, item]))
+      patch(id, (draft) => ({ ...draft, items: draft.items.map((item) => byKey.get(item.key) ?? item) }))
+      save(id)
+    }
+  },
   clearContent: (id) => { patch(id, (d) => ({ ...d, text: '', entities: [], edit: d.edit + 1 })); save(id) },
   add: (id, files) => {
     const draft = get().drafts[id]!

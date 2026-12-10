@@ -33,6 +33,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
+import { bindComposerFocus } from '../../../lib/composer/focus-bus'
 import { bindComposerInserter } from '../../../lib/composer/insert-bus'
 import {
   ENTITY_SENTINEL,
@@ -116,6 +117,9 @@ export function EditorControllerPlugin({
   useEffect(() => {
     editor.setEditable(!disabled)
   }, [editor, disabled])
+
+  // 外部回填（对话回退）后把焦点交回编辑器；草稿切换由挂载身份兜底，不抢别的会话焦点。
+  useEffect(() => bindComposerFocus(draftId, () => editor.focus()), [editor, draftId])
 
   useEffect(() => bindComposerInserter((entity) => {
     if (!editor.isEditable()) return false

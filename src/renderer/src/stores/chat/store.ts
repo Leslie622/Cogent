@@ -78,6 +78,7 @@ export function emptyBucket(): SessionBucket {
       compacting: false,
       truncated: false,
       lastError: null,
+      rewinding: false,
       pruned: null,
       contextLive: null
     },
@@ -164,6 +165,14 @@ export function isChatSubmissionPending(): boolean {
 export function invalidateHistories(): void {
   for (const id of historyLoads.keys()) cancelHistory(id)
   historyLoads.clear()
+}
+
+/** 回退前取消该会话在途的历史水合：旧快照晚到也不能覆盖回退后的桶。 */
+function cancelHistoryLoad(sessionId: string): void {
+  const owner = historyLoads.get(sessionId)
+  if (owner === undefined) return
+  cancelHistory(sessionId, owner)
+  historyLoads.delete(sessionId)
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -558,6 +567,50 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!aborted) settleRequest(null)
     } catch (error) {
       settleRequest(unwrapIpcError(error))
+    }
+  },
+
+  rewind: async (sessionId, entryId) => {
+    const bucket = get().bySession[sessionId]
+    if (bucket === undefined || bucket.runtime.rewinding) throw new Error('会话正在回退对话，请稍后重试')
+    cancelHistoryLoad(sessionId)
+    messageDeltas.flush(sessionId)
+    set((state) => patchBucket(state, sessionId, (b) => ({ ...b, runtime: { ...b.runtime, rewinding: true } })))
+    try {
+      const result = await window.cogent.engineRequest('session.rewind', { sessionId, entryId })
+      messageDeltas.discard(sessionId)
+      set((state) => {
+        const current = state.bySession[sessionId]
+        if (current === undefined) return state
+        // 新快照与 hydrateSession 同一条投影手术；历史桶的 owner 不变，迟到历史查询仍作废。
+        const messages = bindCallRows(flattenSegments(result.messages), result.subagents ?? [])
+        const runtime = { ...emptyBucket().runtime, ...result.runtime, rewinding: false,
+          ...(result.appliedSelection !== undefined && { appliedSelection: result.appliedSelection }) }
+        return {
+          ...patchBucket(state, sessionId, () => ({
+            ...current,
+            historyLoaded: true,
+            messages,
+            todos: result.todos ?? [],
+            subagents: result.subagents ?? [],
+            subagentActivity: {},
+            turnOutcomes: {},
+            runtime,
+            pendingApprovals: result.interactions?.approvals.map((p) => ({ ...p, toolKind: p.kind })) ?? [],
+            pendingQuestions: result.interactions?.questions ?? [],
+            pendingPlans: result.interactions?.plans ?? [],
+            pendingElicitations: result.interactions?.elicitations ?? []
+          })),
+          ...(result.summary !== undefined && {
+            sessions: state.sessions.map((item) => item.id === sessionId ? mergeSelection(result.summary!, item) : item)
+          })
+        }
+      })
+      return result.restore
+    } catch (error) {
+      set((state) => state.bySession[sessionId] === undefined ? state
+        : patchBucket(state, sessionId, (b) => ({ ...b, runtime: { ...b.runtime, rewinding: false } })))
+      throw error
     }
   },
 

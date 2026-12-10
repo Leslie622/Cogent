@@ -9,7 +9,7 @@ import type { OutputMethods, TurnOutputs } from './outputs'
 import type { OfficePrintEvents, OfficePrintMethods } from './office-print'
 import type { ChangeMethods, TurnChangesSummary } from './changes'
 import type { FileViewHostMethods } from './file-views'
-import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCreateParams, SessionPrepareDraftParams, SessionPrepareDraftResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
+import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCreateParams, SessionPrepareDraftParams, SessionPrepareDraftResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionRewindParams, SessionRewindResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
 import type { SessionSearchMethods } from './search'
 import type { UsageRebuildResult, UsageSessionsParams, UsageSessionsResult, UsageSummaryParams, UsageSummaryResult } from './usage'
 import type { ModelsDiscoverParams, ModelsDiscoverResult, ModelsListResult, ProvidersCustomSyncParams, ProvidersCustomSyncResult } from './models'
@@ -49,6 +49,8 @@ export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginM
   'session.contextReply': { params: SessionContextReplyParams; result: SessionContextReplyResult }
   'session.setPinned': { params: SessionSetPinnedParams; result: SessionSetPinnedResult }
   'session.rename': { params: SessionRenameParams; result: SessionRenameResult }
+  /** 对话回退（从历史消息重新开始）：只回退对话，不动工作区文件；壳内写操作，不开 HTTP/WS */
+  'session.rewind': { params: SessionRewindParams; result: SessionRewindResult }
   'session.listArchived': { params: Record<string, never>; result: SessionSummary[] }
   'session.archive': { params: SessionArchiveParams; result: SessionArchiveResult }
   'session.setPermission': { params: SessionSetPermissionParams; result: SessionSetPermissionResult }
@@ -254,6 +256,11 @@ export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEven
    * enter_plan 开关 UI 无从得知）。
    */
   'session.summaryChanged': { summary: SessionSummary }
+  /**
+   * 对话已回退（additive）：其他订阅方据此把该会话标脏并按需重拉 session.messages。
+   * 发起方以 session.rewind 的返回快照为准；本事件不携带消息体。
+   */
+  'session.rewound': { sessionId: string }
   /**
    * 观测条目实时推送（控制台时间线增量）：每产生一条观测记录即推一条摘要，
    * 详情不随流走（按需 inspect.entry）。宿主的控制台没打开也应照常接收/丢弃 ——

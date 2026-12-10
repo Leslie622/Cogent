@@ -50,6 +50,8 @@ import { AttachmentMenu } from './AttachmentMenu'
 import { ATTACHMENT_LIMITS, formatAttachmentBytes } from '@shared/attachments'
 import { AttachmentCards, isReferenceOnlyAttachment } from './AttachmentCards'
 import { unwrapIpcError } from '@/lib/ipc'
+import { showErrorToast } from '@/components/ui/sonner'
+import { focusComposer } from '@/lib/composer/focus-bus'
 import {
   isChatSubmissionPending,
   selectRunning,
@@ -57,6 +59,7 @@ import {
   selectLastRunOutcome,
   selectLastError,
   selectCompacting,
+  selectRewinding,
   selectTruncated,
   useChatStore,
 } from '@/stores/chat'
@@ -72,6 +75,8 @@ import { useEngineStore, type SendShortcut } from '@/stores/engine'
 import { useSessionSelection } from '@/stores/chat/selection/useSelection'
 import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationStream } from './ConversationStream'
+import { RewindDialog } from './RewindDialog'
+import type { MessageLike } from './MessageRow'
 import { ActiveSubagentsBar } from './ActiveSubagentsBar'
 import { ModelMenu } from './ModelMenu'
 import { ContextIndicator } from './ContextIndicator'
@@ -101,12 +106,46 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const truncated = useChatStore(selectTruncated)
   // 压缩进行中：started→completed 窗口，消息流内状态条
   const compacting = useChatStore(selectCompacting)
+  const rewinding = useChatStore(selectRewinding)
   const outputHistoryError = useChatStore((state) => activeSessionId === null ? undefined : state.bySession[activeSessionId]?.outputErrors.history)
   // 截断动作条两个按钮之间的悬停滑动（2026-11-28）；由外观「开启滑动动画」全局控制
   const bannerSlide = useHoverSlide()
+  // 回退入口与确认框由本件持有：消息流、草稿身份与滚动 API 都在这一层。
+  const [rewindTarget, setRewindTarget] = useState<MessageLike | null>(null)
+  const { scrollToEnd } = useMessageScroller()
+  const onRewind = useCallback((message: MessageLike) => setRewindTarget(message), [])
+  const confirmRewind = (message: MessageLike): void => {
+    const sessionId = activeSessionId
+    const entryId = message.sources?.[0]?.id
+    if (sessionId === null || entryId === undefined) return
+    setRewindTarget(null)
+    const draftId = chatDraftId(sessionId)
+    void (async () => {
+      try {
+        const restore = await useChatStore.getState().rewind(sessionId, entryId)
+        // 回填写回原会话草稿：即使回退期间切走了会话，也不把原文丢进当前输入区。
+        await useAttachmentStore.getState().restoreInput(draftId, restore)
+        if (useChatStore.getState().activeSessionId === sessionId) {
+          focusComposer(draftId)
+          scrollToEnd()
+        }
+      } catch (error) {
+        showErrorToast(unwrapIpcError(error))
+      }
+    })()
+  }
+  // 只在确认框打开时读一次当前桶，不订阅消息流（避免逐 token 重渲染外层）。
+  const discardedTurns = rewindTarget === null || activeSessionId === null ? 0 : (() => {
+    const messages = useChatStore.getState().bySession[activeSessionId]?.messages ?? []
+    const index = messages.findIndex((item) => item.type === undefined && item.id === rewindTarget.id)
+    return index < 0 ? 1 : messages.slice(index).filter((item) =>
+      item.type === undefined && item.role === 'user' && item.hidden !== true).length
+  })()
 
   return (
-    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} lastError={lastError} dock={dock}>
+    <>
+    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} lastError={lastError} dock={dock}
+      onRewind={onRewind} rewindDisabled={running || stopping || compacting || rewinding}>
       {/* 压缩中状态条（Codex 两态的前态）：started→completed 窗口
           常驻行；摘要是一次秒级 LLM 调用，期间本条与流式占位/工具卡并存 */}
       {compacting && (
@@ -149,6 +188,10 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
       )}
       {outputHistoryError !== undefined && <p role="alert" className="text-sm">产物记录读取失败：{outputHistoryError}</p>}
     </ConversationStream>
+    {rewindTarget !== null && (
+      <RewindDialog discardedTurns={discardedTurns} onCancel={() => setRewindTarget(null)} onConfirm={() => confirmRewind(rewindTarget)} />
+    )}
+    </>
   )
 })
 
@@ -202,6 +245,7 @@ function ChatComposer({
   // 草稿仓持有提交身份与编辑代次；输入区因审批卸载也不丢提交后的新编辑。
   const running = useChatStore(selectRunning)
   const compacting = useChatStore(selectCompacting)
+  const rewinding = useChatStore(selectRewinding)
   const truncated = useChatStore(selectTruncated)
   const hasMessages = useChatStore((s) => {
     if (session.kind !== 'chat') return false
@@ -293,7 +337,7 @@ function ChatComposer({
     value.replaceAll(ENTITY_SENTINEL, '').trim().length > 0 || entities.length > 0 || items.length > 0
 
   const send = () => {
-    if (running || blocked) return
+    if (running || rewinding || blocked) return
     // 同一事件批次的连按可能尚未重绘；先核对store的同步预约，避免替换首个提交身份。
     if (isChatSubmissionPending()) return
     const prepared = prepareComposerSubmission(value, entities, items.length)
@@ -388,6 +432,10 @@ function ChatComposer({
 
       {/* 有运行中或排队中的子智能体时，输入框上方显出轻量状态条 */}
       <ActiveSubagentsBar sessionId={session.kind === 'chat' ? session.chatId : undefined} />
+      {rewinding && <div role="status" className="mx-4 mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" aria-hidden="true" />
+        正在回退对话…
+      </div>}
 
       {/* 信息条与输入卡上沿相接，不再向卡内伸入 12px：卡片透光后，原先被不透明
           卡面盖住的灰条会从卡顶透出来。圆角与阴影由原语的 composer 档统一维护。 */}
@@ -395,7 +443,7 @@ function ChatComposer({
           backdrop-filter，成了模糊的采样边界，卡内的面板采不到卡片外面的消息、只剩透明
           底色。面板改 portal 到卡片外侧的停靠槽：零高、贴卡片上沿、与卡片同宽，面板自己的
           bottom-full 仍落在卡片上方。 */}
-      <div className="relative">
+      <div className="relative" inert={rewinding}>
         <div ref={setSuggestionSlot} data-slot="composer-suggestion-slot" className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0" />
         <InputGroup variant="composer" className="relative">
           {items.length > 0 && <InputGroupAddon align="block-start" className="w-full px-4 pt-3">
@@ -464,7 +512,7 @@ function ChatComposer({
                     data-hover-slide
                     className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-foreground/85"
                     aria-label={sendLabel}
-                    disabled={blocked || !hasSubmittableContent}
+                    disabled={blocked || rewinding || !hasSubmittableContent}
                     onClick={send}
                   >
                     <IconArrowUp className="size-3.5" />

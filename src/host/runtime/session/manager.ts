@@ -128,6 +128,7 @@ import { buildSystemPrompt } from './prompt'
 import { toolDeclarations } from '../tool-meta'
 import { asStoredSession, SESSION_COLLECTION } from './storage'
 import { SessionTitleConfig } from './title-config'
+import { RewindCoordinator, type RewindOutcome } from './rewind-coordinator'
 
 /** 文件来源缓存的键：父会话自己一条；它名下每个子会话的改动回合另有一条（子转录是另一份文件，见 fileContext），
  *  挂在「<会话 id>\n<子会话 id>」下——删除父会话时以 fileSourceHistoryKey(会话 id, '') 为前缀一并清掉 */
@@ -153,6 +154,9 @@ export class SessionManager implements CogentKernel {
 
   private changingProjects = new Set<string>()
   private shuttingDown = false
+  /** 回退预约：与 streaming/compacting 同一忙账本；submit/continue/compact/换根/删除都查它 */
+  private readonly rewinding = new Set<string>()
+  private readonly rewinds: RewindCoordinator
   readonly searchService: SessionSearchService
   readonly usage: UsageService
   private get messageSources() { return this.events.messageSources }
@@ -274,7 +278,7 @@ export class SessionManager implements CogentKernel {
           // 过程直播（过程页逐字直播）：与实时镜像同一出口，只发给订阅者
           notifyStream: (params) => owner().notify('subagents.stream', params),
           parentState: (sessionId) => owner().subagentParentState(sessionId),
-          parentBusy: (sessionId) => owner().streaming.has(sessionId) || owner().compacting.has(sessionId),
+          parentBusy: (sessionId) => owner().streaming.has(sessionId) || owner().compacting.has(sessionId) || owner().rewinding.has(sessionId),
           parentRun: (sessionId) => owner().streaming.get(sessionId),
           steerParent: (sessionId, text, origin) => owner().steerParent(sessionId, text, origin),
           pendingInput: (sessionId) => owner().pendingHostInput(sessionId),
@@ -287,6 +291,30 @@ export class SessionManager implements CogentKernel {
           noteStarted: (sessionId, origin, info) => owner().noteSubagentStarted(sessionId, origin, info),
           noteSettled: (sessionId, origin, info) => owner().noteSubagentSettled(sessionId, origin, info)
         }
+      })
+    }
+    {
+      const owner = () => this
+      const subagents = this.subagentService
+      this.rewinds = new RewindCoordinator({
+        get sessions() { return owner().sessions },
+        requireSession: owner().requireSession.bind(owner()),
+        get streaming() { return owner().streaming },
+        get compacting() { return owner().compacting },
+        rewinding: this.rewinding,
+        projectBusy: (session) => session.summary.projectId !== undefined && owner().changingProjects.has(session.summary.projectId),
+        shuttingDown: () => owner().shuttingDown,
+        transcriptCwd: owner().transcriptCwd.bind(owner()),
+        get hostRoot() { return owner().hostRoot },
+        releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
+        writeSession: owner().writeSession.bind(owner()),
+        get notify() { return owner().notify },
+        ...(subagents !== undefined && {
+          subagents: {
+            discardedChildren: (sessionId, removedCallIds) => subagents.discardedChildren(sessionId, removedCallIds),
+            onParentRewound: (sessionId, removedCallIds) => subagents.onParentRewound(sessionId, removedCallIds)
+          }
+        })
       })
     }
     // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
@@ -353,6 +381,7 @@ export class SessionManager implements CogentKernel {
         get selections() { return owner().selections },
         get officeCandidates() { return owner().officeCandidates },
         requireSession: owner().requireSession.bind(owner()),
+        rewinding: this.rewinding,
         assertWorkspaceAvailable: owner().assertWorkspaceAvailable.bind(owner()),
         captureWorkspace: owner().captureWorkspace.bind(owner()),
         workspaceRoots: owner().workspaceRoots.bind(owner()),
@@ -601,7 +630,7 @@ export class SessionManager implements CogentKernel {
   private async replaceProjectRoots<T>(projectId: string, commit: () => T): Promise<T> {
     this.assertProjectAvailable(projectId)
     const affected = [...this.sessions.values()].filter(session => session.summary.projectId === projectId)
-    if (affected.some(session => this.streaming.has(session.summary.id) || this.compacting.has(session.summary.id) || session.piBuilding !== undefined))
+    if (affected.some(session => this.streaming.has(session.summary.id) || this.compacting.has(session.summary.id) || this.rewinding.has(session.summary.id) || session.piBuilding !== undefined))
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话正在工作，请先停止或等待完成后再修改目录')
     this.changingProjects.add(projectId)
     try {
@@ -766,8 +795,9 @@ export class SessionManager implements CogentKernel {
     return summary
   }
 
-  /** 彻底删除：子会话目录与待送达的通知一并级联清理 */
+  /** 彻底删除：子会话目录与待送达的通知一并级联清理。回退在途拒绝删除（清理会删转录） */
   delete(sessionId: string): boolean {
+    if (this.rewinding.has(sessionId)) throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回退对话，请稍后再删除')
     const deleted = this.repository.delete(sessionId)
     if (deleted) this.subagentService?.onParentDeleted(sessionId)
     return deleted
@@ -1257,6 +1287,9 @@ export class SessionManager implements CogentKernel {
    */
   async continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId) }
 
+  /** 对话回退（session.rewind）：只回退对话与派生状态，不动工作区文件（Phase 1 边界）。 */
+  async rewind(sessionId: string, entryId: string): Promise<RewindOutcome> { return this.rewinds.rewind(sessionId, entryId) }
+
   /**
    * 手动压缩入口（session.compact）→ pi AgentSession.compact()。
    * 无可压缩/刚压过以协议错误显式反馈（手动动作要明确结果；pi 的抛错文案
@@ -1319,6 +1352,7 @@ export class SessionManager implements CogentKernel {
     this.fileSourceHistories.clear()
     this.streaming.clear()
     this.compacting.clear()
+    this.rewinding.clear()
   }
 
   // ———— 审批（docs/模块/审批与权限.mdD5）————

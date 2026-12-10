@@ -323,6 +323,30 @@ export interface SessionRenameResult {
   summary: SessionSummary
 }
 
+/**
+ * 对话回退（从历史消息重新开始）：把会话切到目标用户条目之前。
+ * entryId 是 chat 投影里 sources[0].id 的 pi 条目 id（与搜索锚点同一个值）；
+ * Host 只接受当前活动分支上真实存在的 user 条目。
+ */
+export interface SessionRewindParams {
+  sessionId: string
+  entryId: string
+}
+
+/** 回退后回填到输入区的原始输入；正文与实体分开，附件/目录仍是会话受管引用。 */
+export interface RewindComposerInput {
+  text: string
+  attachments?: AttachmentRef[]
+  directories?: DirectoryRef[]
+  /** 仅内置 /init：其余命令/技能/MCP 实体本批不重建 */
+  command?: { name: 'init' }
+}
+
+/** 回退结果 = 回退后的会话快照 + 输入区回填材料（同一事务返回，不伪造成功） */
+export interface SessionRewindResult extends SessionMessagesResult {
+  restore: RewindComposerInput
+}
+
 /** 置顶/取消置顶（同一入口，pinned 二值切换）；返回更新后的完整摘要 */
 export interface SessionSetPinnedParams {
   sessionId: string

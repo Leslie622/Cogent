@@ -199,4 +199,18 @@ describe('代送与等待', () => {
     queue.dropAll()
     expect(queue.pending).toBe(0)
   })
+
+  it('父会话回退：只丢被移除子会话的待发，保留其他来源', () => {
+    const { queue, state, deliver } = setup()
+    state.parent = 'archived'
+    queue.enqueue(item('被移除', { names: ['agent-1'] }))
+    queue.enqueue(item('保留', { names: ['agent-2'] }))
+    queue.enqueue(item('混合来源', { names: ['agent-1', 'agent-3'] }))
+    queue.dropFor(new Set(['agent-1']))
+    expect(queue.pending).toBe(1)
+    state.parent = 'active'
+    queue.flush()
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(deliver.mock.calls[0][1]).toBe('保留')
+  })
 })

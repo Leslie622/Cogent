@@ -43,7 +43,9 @@ export function ConversationStream({
   lastError = null,
   empty,
   dock,
-  children
+  children,
+  onRewind,
+  rewindDisabled
 }: {
   /** 读哪个会话桶的消息：主页是活动会话；过程页是子会话自己的桶 */
   sessionId: string | null
@@ -60,6 +62,9 @@ export function ConversationStream({
   dock?: ReactNode
   /** 挂在回合之后的主会话专属内容 */
   children?: ReactNode
+  /** 从这里重新开始：主页活动会话传，子会话过程页不传（只读） */
+  onRewind?: (message: MessageLike) => void
+  rewindDisabled?: boolean
 }) {
   const messages = useChatStore(
     (s) => s.bySession[sessionId ?? '']?.messages ?? EMPTY_MESSAGES
@@ -128,6 +133,8 @@ export function ConversationStream({
                     : turn === turns.at(-1) ? lastRunOutcome : undefined)}
                 error={turn === turns.at(-1) ? lastError : undefined}
                 stopping={turn === turns.at(-1) && stopping}
+                onRewind={onRewind}
+                rewindDisabled={rewindDisabled}
               />
             </div>
           ))}
