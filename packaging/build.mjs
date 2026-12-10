@@ -210,7 +210,12 @@ function createBuilderConfig({
     extraResources.push({
       from: toolchainSrc,
       to: `runtime/toolchain/${runtimeDirKey}`,
-      filter: overlayActive ? ['**/*', '!runtime.json', '!bash/COGENT-NOTICE.txt'] : ['**/*']
+      // 发布层在暂存目录渲染，源目录里与之同名的模板/旧清单必须排除：
+      // extraResources 同名相对路径由后一项（overlay）覆盖，但源里存在的同名文件要先让位，
+      // 否则仍是模板（engines/COGENT-NOTICE.txt 未解析占位符）。
+      filter: overlayActive
+        ? ['**/*', '!runtime.json', '!bash/COGENT-NOTICE.txt', '!engines/COGENT-NOTICE.txt', '!engines/release-sources.json']
+        : ['**/*']
     })
     if (overlayActive) {
       extraResources.push({ from: toolchainOverlayDir, to: `runtime/toolchain/${runtimeDirKey}`, filter: ['**/*'] })
