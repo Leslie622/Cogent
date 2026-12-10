@@ -2,7 +2,7 @@
  * 会话状态浮窗（子会话座）：子智能体与待办两组、运行中优先的排序、停止钮与来源。
  * 数据直接来自活动会话桶；浮窗经 portal 渲染，查询走 screen。
  */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import { emptyBucket, useChatStore } from '@/stores/chat'
@@ -66,7 +66,7 @@ describe('会话状态浮窗', () => {
     expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: 'c1' })
   })
 
-  it('待办组沿用清单配方；空状态按草稿与会话两种文案', () => {
+  it('待办组沿用清单配方；两组都空时不渲染触发钮', async () => {
     seed([], [
       { content: '读实现', status: 'completed' },
       { content: '写测试', status: 'in_progress' }
@@ -79,9 +79,12 @@ describe('会话状态浮窗', () => {
     expect(within(panel).getByText('写测试')).toBeTruthy()
 
     useChatStore.setState({ activeSessionId: 'other', bySession: {} })
-    fireEvent.pointerDown(document.body)
-    fireEvent.click(screen.getByRole('button', { name: '会话状态' }))
-    expect(screen.getByText('这个会话还没有子智能体或待办。')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '会话状态' })).toBeNull())
+  })
+
+  it('新聊天（无会话）不渲染触发钮', () => {
+    render(<SessionStatePopover />)
+    expect(screen.queryByRole('button', { name: '会话状态' })).toBeNull()
   })
 
   it('超过 5 行才给展开入口；点击行打开（或聚焦）子会话标签', () => {

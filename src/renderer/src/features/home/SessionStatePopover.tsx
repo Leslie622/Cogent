@@ -2,13 +2,15 @@
  * 会话状态浮窗（子会话座，2026-12-05 用户定调）：对话头右侧的「会话状态」钮取代原来的
  * 「更多」占位钮，点开浮窗看两组会话状态——子智能体与待办。两者都属「会话状态」而非
  * 消息流，收在一处（原先右上角的待办浮卡 `TodoStrip` 随之撤下）。
+ * 两组都为空（新聊天，或这个会话还没有子智能体与待办）时整个触发钮不渲染，
+ * 不留一个点开只有空态文案的入口。
  *
  * 数据：读活动会话桶的 subagents / subagentActivity / todos（子会话快照随
  * `subagents.updated` 整段替换，实时活动经 `subagents.activity` 节流下发）。
  * 动作：点子会话行打开（或聚焦）它的过程页；运行中的行有停止钮；其余纯展示。
  * 排版沿 `ContextIndicator` 浮卡配方：主文案 + 次行 muted + `border-t` 分组。
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   IconCircleCheckFilled,
   IconCircleDashed,
@@ -88,6 +90,18 @@ export function SessionStatePopover() {
   const todoDone = todos.filter((todo) => todo.status === 'completed').length
   const activeTodos = todos.some((todo) => todo.status !== 'completed')
   const somethingLive = running.length > 0 || activeTodos || todos.some((todo) => todo.status === 'in_progress')
+  const hasInfo = subagents.length > 0 || todos.length > 0
+
+  // 数据清空时收起浮窗并复位展开态：组件仍在（只返回 null），不复位会在下一次
+  // 出现会话状态时带着旧 open 自动弹开
+  useEffect(() => {
+    if (hasInfo) return
+    setOpen(false)
+    setExpanded(false)
+  }, [hasInfo])
+
+  // 没有可看的会话状态就不摆按钮（空态文案随之退场）
+  if (!hasInfo) return null
 
   const openSubagent = (subagent: SubagentState): void => {
     if (sessionId === undefined) return
@@ -109,96 +123,88 @@ export function SessionStatePopover() {
         )}
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" sideOffset={8} className="w-80 gap-0 p-0">
-        {subagents.length === 0 && todos.length === 0 ? (
-          <div className="px-3.5 py-3 text-sm text-muted-foreground">
-            {sessionId === undefined ? '新聊天还没有会话状态。' : '这个会话还没有子智能体或待办。'}
+        {subagents.length > 0 && (
+          <div className="px-2.5 py-3">
+            <GroupTitle
+              icon={<IconUsersGroup className="size-4 text-muted-foreground" />}
+              label="子智能体"
+              count={running.length > 0 ? `运行中 ${running.length}` : undefined}
+            />
+            <div className="mt-1.5 flex flex-col">
+              {visible.map((subagent) => {
+                const live = activity[subagent.id] ?? (subagent.status === 'running' ? subagent.activity : undefined)
+                const isRunning = subagent.status === 'running' || subagent.status === 'queued'
+                return (
+                  <div
+                    key={subagent.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openSubagent(subagent)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        openSubagent(subagent)
+                      }
+                    }}
+                    className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-hidden transition-colors duration-(--hover-transition-duration) hover:bg-accent focus-visible:bg-accent"
+                  >
+                    <SubagentFace
+                      state={subagentFaceState(subagent)}
+                      color={subagent.color}
+                      name={subagent.type}
+                      className="size-5"
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      {/* 标题是任务概要（模型面的名字只是收件地址，不上界面），类型名跟在旁边 */}
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="truncate text-sm font-medium text-foreground">{subagentTitle(subagent)}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{subagentTypeLabel(subagent.type)}</span>
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {subagentStatusText(subagent, live, now)}
+                      </span>
+                    </span>
+                    {isRunning && sessionId !== undefined && (
+                      <Hint tip="停止" side="left">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`停止 ${subagentTitle(subagent)}`}
+                          className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent focus-visible:bg-accent focus-visible:opacity-100"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            // 与过程页的停止钮同一入口：先乐观置停止位，终态消费；拒绝的原因落子会话桶的错误条
+                            void stopSubagent(sessionId, subagent.id)
+                          }}
+                        >
+                          <IconPlayerStop className="size-4" />
+                        </Button>
+                      </Hint>
+                    )}
+                  </div>
+                )
+              })}
+              {ordered.length > SUBAGENT_PREVIEW && (
+                <Button variant="ghost" size="sm" className="mt-0.5 justify-start text-xs text-muted-foreground hover:bg-accent" onClick={() => setExpanded((value) => !value)}>
+                  {expanded ? '收起' : `展开其余 ${ordered.length - SUBAGENT_PREVIEW} 个`}
+                </Button>
+              )}
+            </div>
           </div>
-        ) : (
-          <>
-            {subagents.length > 0 && (
-              <div className="px-2.5 py-3">
-                <GroupTitle
-                  icon={<IconUsersGroup className="size-4 text-muted-foreground" />}
-                  label="子智能体"
-                  count={running.length > 0 ? `运行中 ${running.length}` : undefined}
-                />
-                <div className="mt-1.5 flex flex-col">
-                  {visible.map((subagent) => {
-                    const live = activity[subagent.id] ?? (subagent.status === 'running' ? subagent.activity : undefined)
-                    const isRunning = subagent.status === 'running' || subagent.status === 'queued'
-                    return (
-                      <div
-                        key={subagent.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => openSubagent(subagent)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            openSubagent(subagent)
-                          }
-                        }}
-                        className="group flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-hidden transition-colors duration-(--hover-transition-duration) hover:bg-accent focus-visible:bg-accent"
-                      >
-                        <SubagentFace
-                          state={subagentFaceState(subagent)}
-                          color={subagent.color}
-                          name={subagent.type}
-                          className="size-5"
-                        />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          {/* 标题是任务概要（模型面的名字只是收件地址，不上界面），类型名跟在旁边 */}
-                          <span className="flex min-w-0 items-baseline gap-1.5">
-                            <span className="truncate text-sm font-medium text-foreground">{subagentTitle(subagent)}</span>
-                            <span className="shrink-0 text-xs text-muted-foreground">{subagentTypeLabel(subagent.type)}</span>
-                          </span>
-                          <span className="truncate text-xs text-muted-foreground">
-                            {subagentStatusText(subagent, live, now)}
-                          </span>
-                        </span>
-                        {isRunning && sessionId !== undefined && (
-                          <Hint tip="停止" side="left">
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`停止 ${subagentTitle(subagent)}`}
-                              className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent focus-visible:bg-accent focus-visible:opacity-100"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                // 与过程页的停止钮同一入口：先乐观置停止位，终态消费；拒绝的原因落子会话桶的错误条
-                                void stopSubagent(sessionId, subagent.id)
-                              }}
-                            >
-                              <IconPlayerStop className="size-4" />
-                            </Button>
-                          </Hint>
-                        )}
-                      </div>
-                    )
-                  })}
-                  {ordered.length > SUBAGENT_PREVIEW && (
-                    <Button variant="ghost" size="sm" className="mt-0.5 justify-start text-xs text-muted-foreground hover:bg-accent" onClick={() => setExpanded((value) => !value)}>
-                      {expanded ? '收起' : `展开其余 ${ordered.length - SUBAGENT_PREVIEW} 个`}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-            {todos.length > 0 && (
-              <div className={cn('px-2.5 py-3', subagents.length > 0 && 'border-t')}>
-                <GroupTitle
-                  icon={<IconListCheck className="size-4 text-muted-foreground" />}
-                  label="待办"
-                  count={`${todoDone}/${todos.length}`}
-                />
-                <div className="mt-1.5 max-h-56 overflow-y-auto">
-                  {todos.map((todo, index) => (
-                    <TodoRow key={`${index}-${todo.content}`} item={todo} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
+        )}
+        {todos.length > 0 && (
+          <div className={cn('px-2.5 py-3', subagents.length > 0 && 'border-t')}>
+            <GroupTitle
+              icon={<IconListCheck className="size-4 text-muted-foreground" />}
+              label="待办"
+              count={`${todoDone}/${todos.length}`}
+            />
+            <div className="mt-1.5 max-h-56 overflow-y-auto">
+              {todos.map((todo, index) => (
+                <TodoRow key={`${index}-${todo.content}`} item={todo} />
+              ))}
+            </div>
+          </div>
         )}
       </PopoverContent>
     </Popover>
