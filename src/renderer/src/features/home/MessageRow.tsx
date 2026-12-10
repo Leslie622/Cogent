@@ -1,13 +1,13 @@
 /**
  * 单条消息渲染件（自 HomeChat 拆出，2026-11-10 回合分组改造）：
- * 用户 = 灰气泡右挂 + 时间戳/复制/编辑（纯文本，主流一致）；助手 = 平铺
+ * 用户 = 灰气泡右挂 + 时间戳/复制（纯文本，主流一致）；助手 = 平铺
  * Markdown 正文（Streamdown）+ 思考流（Reasoning，先思考后正文）+ 用量统计行。
  * 与回合容器（TurnGroup）分工：容器管层级（过程体/终答/聚合行），本件管单条。
  * MessageLike 是这组会话视图件共享的消息渲染形状（ConversationIndex 等经
  * HomeChat 再导出使用），定义在此、经 props 单向下发。
  */
-import { createContext, memo, useContext } from 'react'
-import { IconCopy, IconPencil } from '@tabler/icons-react'
+import { memo } from 'react'
+import { IconCopy } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Message, MessageContent, MessageFooter } from '@/components/agent/message'
@@ -48,12 +48,6 @@ export type MessageLike = {
   durationMs?: number
   timestamp: number
 }
-
-/**
- * 只读的对话流（子会话过程页）：用户气泡不出编辑入口——那里没有可重发的回合，对照 zcode 的只读
- * 子会话面板（编辑与重试禁用，a4b4445141eb SessionPane.tsx:5520-5556）。主页不提供，缺省可编辑。
- */
-export const ReadOnlyStreamContext = createContext(false)
 
 /** 消息时间戳：HH:MM（气泡下小字） */
 function formatTime(timestamp: number): string {
@@ -111,13 +105,12 @@ export function UsageLine({
   return <div className="text-xs text-muted-foreground tabular-nums select-none">{parts.join(' · ')}</div>
 }
 
-/** 用户消息行尾：时间戳 + 复制 / 编辑两个并列图标钮，钮之间接悬停滑动（2026-11-28）；
+/** 用户消息行尾：时间戳 + 复制图标钮，钮之间接悬停滑动（2026-11-28）；
  *  时间戳不是行。胶囊读钮自己的 ghost 悬停底色，由外观「开启滑动动画」全局控制。
  *  整行是 chrome：静息透明、悬停消息（或键盘焦点进入）才显形（主流形态，2026-11-29 回归）——
  *  opacity 而非条件挂载，占位不变、显隐不推挤气泡；焦点路径靠 focus-within 兜住。 */
 function UserMessageFooter({ message }: { message: { content: string; timestamp: number } }) {
   const slide = useHoverSlide({ lazy: true })
-  const readOnly = useContext(ReadOnlyStreamContext)
   return (
     <MessageFooter
       ref={slide.containerRef}
@@ -139,23 +132,11 @@ function UserMessageFooter({ message }: { message: { content: string; timestamp:
       >
         <IconCopy className="size-3.5" />
       </Button>
-      {/* 编辑：重发用户消息属后续件（依赖消息级编辑协议），先占位；只读的对话流不出这个入口 */}
-      {readOnly ? null : (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="size-6"
-          data-hover-slide
-          aria-label="编辑"
-        >
-          <IconPencil className="size-3.5" />
-        </Button>
-      )}
     </MessageFooter>
   )
 }
 
-/** 单条消息：用户 = 灰气泡右挂 + 时间戳/复制/编辑（纯文本，主流一致）；助手 =
+/** 单条消息：用户 = 灰气泡右挂 + 时间戳/复制（纯文本，主流一致）；助手 =
  *  平铺 Markdown 正文（Streamdown）+ 用量统计行。memo：chat store 每 delta 全量
  *  setState 换数组，但历史消息对象引用稳定 —— memo 后逐 token 的重解析只落在
  *  流式占位这一条上（那条由 Streamdown 块级 memo 兜底），历史消息零重渲染 */

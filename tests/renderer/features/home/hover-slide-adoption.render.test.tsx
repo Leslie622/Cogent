@@ -160,7 +160,7 @@ describe('悬停滑动装配（命令建议 / 项目类型 / 改动列表 / 消�
     expect(container.querySelector('[data-change-item] [data-hover-slide]')).toBeNull()
   })
 
-  it('MessageRow（用户消息）：复制 / 编辑两钮一组，时间戳不是行', () => {
+  it('MessageRow（用户消息）：复制钮一组，时间戳不是行', () => {
     const { container } = render(
       <MessageRow message={{ id: 'm1', role: 'user', content: '你好', timestamp: 0 }} />
     )
@@ -170,7 +170,7 @@ describe('悬停滑动装配（命令建议 / 项目类型 / 改动列表 / 消�
     expect(footer).toHaveClass('relative', 'isolate')
     expect(footer.firstElementChild).toHaveClass('hover-slide-pill')
     const rows = [...footer.querySelectorAll<HTMLElement>('[data-hover-slide]')]
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['复制', '编辑'])
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['复制'])
     expect(rows[0].parentElement).toBe(footer)
   })
 })

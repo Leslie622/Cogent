@@ -162,7 +162,6 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
           running={running}
           stopping={bucket?.runtime.stopping === true}
           lastRunOutcome={bucket?.runtime.lastRunOutcome ?? null}
-          readOnly
           empty={active ? <p className="text-sm text-muted-foreground">还没有消息。</p> : undefined}
         />
       </MessageScrollerProvider>

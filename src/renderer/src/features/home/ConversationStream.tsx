@@ -26,7 +26,7 @@ import { EMPTY_MESSAGES, useChatStore, type SessionBucket } from '@/stores/chat'
 import { useContentTheme } from '@/lib/theme/content-theme'
 import { ConversationIndex } from './ConversationIndex'
 import { groupTurns, TurnGroup, type TurnPhase } from './TurnGroup'
-import { ReadOnlyStreamContext, type MessageLike } from './MessageRow'
+import type { MessageLike } from './MessageRow'
 
 const EMPTY_TURN_OUTCOMES: SessionBucket['turnOutcomes'] = {}
 
@@ -41,7 +41,6 @@ export function ConversationStream({
   stopping,
   lastRunOutcome,
   empty,
-  readOnly = false,
   dock,
   children
 }: {
@@ -54,8 +53,6 @@ export function ConversationStream({
   lastRunOutcome: SessionBucket['runtime']['lastRunOutcome']
   /** 没有任何回合时渲染的占位 */
   empty?: ReactNode
-  /** 只读的对话流（过程页）：用户气泡不出编辑入口 */
-  readOnly?: boolean
   /** 停靠在滚动流末尾的输入卡（HomeChat 传入）；面板占位或只读流时不传 */
   dock?: ReactNode
   /** 挂在回合之后的主会话专属内容 */
@@ -89,7 +86,6 @@ export function ConversationStream({
   const revealPacing = useMemo(() => createStreamingRevealPacing(), [sessionId])
 
   return (
-    <ReadOnlyStreamContext.Provider value={readOnly}>
     <RevealPacingContext.Provider value={revealPacing}>
     <MessageScroller className="chat-scroller min-h-0 flex-1">
       <MessageScrollerViewport className="chat-viewport" data-chat-dock={dock !== undefined ? '' : undefined}>
@@ -150,6 +146,5 @@ export function ConversationStream({
       {dock === undefined && <MessageScrollerButton />}
     </MessageScroller>
     </RevealPacingContext.Provider>
-    </ReadOnlyStreamContext.Provider>
   )
 }

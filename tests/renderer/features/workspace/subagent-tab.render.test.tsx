@@ -101,7 +101,7 @@ it('页头：极简无下边框、显示脸谱与隶属于行，不堆砌类型/
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
   expect(screen.getByRole('button', { name: '停止' })).toBeTruthy()
-  // 只读流：用户气泡留复制，不出编辑入口（主页照旧有）
+  // 用户气泡只留复制
   expect(await within(content()).findByRole('button', { name: '复制' })).toBeTruthy()
   expect(within(content()).queryByRole('button', { name: '编辑' })).toBeNull()
 })
