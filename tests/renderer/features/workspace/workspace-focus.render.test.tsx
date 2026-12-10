@@ -10,6 +10,8 @@ import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 vi.mock('@/features/workspace/legacy-cache', () => ({ clearLegacyWorkspaceCache: () => Promise.resolve() }))
 vi.mock('@/features/workspace/FileWorkspacePane', () => ({ FileWorkspacePane: () => null }))
 vi.mock('@/features/workspace/BrowserPane', () => ({ BrowserPane: () => null }))
+// 附件页引用 PDF/Office 查看器（模块期依赖 pdf.js），本件只验工作区开合与焦点
+vi.mock('@/features/workspace/AttachmentPane', () => ({ AttachmentPane: () => null }))
 
 let tabsHeader: RefObject<HTMLDivElement | null>
 let chat: RefObject<HTMLDivElement | null>

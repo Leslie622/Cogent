@@ -4,13 +4,13 @@ import { clipboard, dialog, nativeImage, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { copyFile, readFile } from 'node:fs/promises'
+import { copyFile, open, readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './context'
 import { AttachmentSelections, attachmentDraftId } from './attachment-selections'
-import { attachmentMime, isDirectoryOwner, type NativeAttachmentSelection } from '../../../shared/attachments'
+import { ATTACHMENT_LIMITS, attachmentMime, isDirectoryOwner, type NativeAttachmentSelection } from '../../../shared/attachments'
 import { localRealpath } from '../../../node/local-path'
 
 export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
@@ -108,14 +108,33 @@ export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
     }
     return `data:${ref.mime};base64,${(await readFile(path)).toString('base64')}`
   })
+  /** 附件预览页读取原件：只按受管 id + 块偏移，不接收路径；每块不超过导入分片上限。 */
+  handleTrusted(IPC.attachmentsRead, async (_event, raw: unknown) => {
+    const p = raw as { id?: unknown; offset?: unknown; length?: unknown } | null
+    if (p === null || typeof p !== 'object' || typeof p.id !== 'string' || !/^[a-f0-9-]{36}$/.test(p.id) ||
+      typeof p.offset !== 'number' || !Number.isSafeInteger(p.offset) || p.offset < 0 ||
+      typeof p.length !== 'number' || !Number.isSafeInteger(p.length) || p.length < 1 || p.length > ATTACHMENT_LIMITS.chunkBytes) throw new Error('附件读取参数不合法')
+    const { ref, path } = await host.request('attachments.resolve', { id: p.id })
+    const start = Math.min(p.offset, ref.size)
+    const length = Math.min(p.length, ref.size - start)
+    if (length <= 0) return { base64: '', nextOffset: start, done: true }
+    const file = await open(path, 'r')
+    try {
+      const buffer = Buffer.alloc(length)
+      const { bytesRead } = await file.read(buffer, 0, length, start)
+      const nextOffset = start + bytesRead
+      return { base64: buffer.subarray(0, bytesRead).toString('base64'), nextOffset, done: nextOffset >= ref.size }
+    } finally { await file.close() }
+  })
   handleTrusted(IPC.attachmentsAction, async (_event, raw: unknown) => {
     const p = idFrom(raw)
     if (p.action === undefined) throw new Error('缺少附件操作')
     const { ref, path } = await host.request('attachments.resolve', { id: p.id })
     checkCurrentCaller()
-    if (p.action === 'reveal') { shell.showItemInFolder(path); return }
+    if (p.action === 'reveal') { shell.showItemInFolder(path); return { canceled: false } }
     const result = await dialog.showSaveDialog({ title: '另存附件', defaultPath: ref.name })
     checkCurrentCaller()
     if (!result.canceled) await copyFile(path, result.filePath)
+    return { canceled: result.canceled }
   })
 }

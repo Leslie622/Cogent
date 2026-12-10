@@ -1,6 +1,6 @@
 /** 主窗/控制台preload能力的唯一类型合同；实际IPC仍由main逐项准入。 */
 import type { EngineMethod, EngineMethodParams, EngineMethodResult, EngineEvent, SkillScope, PluginDiagnostic, SessionSummary, CustomProvidersPayload, AppSettingsFile } from './renderer-contracts'
-import type { AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from './attachments'
+import type { AttachmentChunk, AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from './attachments'
 import type { FileActionRequest } from './files'
 import type { FileViewMethods } from './file-views'
 import type { BrowserMethods, BrowserEvent } from './browser'
@@ -21,7 +21,9 @@ export interface CogentApi {
   releaseAttachmentSelection: (draftId: string, selectionId: string) => Promise<void>
   openAttachmentDirectory: (id: string, owner: DirectoryOwner) => Promise<string | null>
   attachmentPreview: (id: string, thumbnail: boolean) => Promise<string>
-  attachmentAction: (id: string, action: 'reveal' | 'save') => Promise<void>
+  /** 附件预览页按受管 id 分块读原件（256 KiB/次），不传路径。 */
+  attachmentRead: (id: string, offset: number, length: number) => Promise<AttachmentChunk>
+  attachmentAction: (id: string, action: 'reveal' | 'save') => Promise<{ canceled: boolean }>
   importSkills: (params: {
     scope: 'user' | 'project'
     cwd?: string

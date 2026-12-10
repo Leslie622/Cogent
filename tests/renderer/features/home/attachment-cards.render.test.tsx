@@ -5,6 +5,7 @@ import { AttachmentCards, isReferenceOnlyAttachment } from '@/features/home/Atta
 import { AttachmentRejections } from '@/features/home/AttachmentRejections'
 import { MessageRow } from '@/features/home/MessageRow'
 import type { DraftAttachment } from '@/stores/attachments'
+import { useWorkspaceStore } from '@/stores/workspace'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 
 const previous = window.cogent
@@ -76,7 +77,18 @@ describe('附件图片布局', () => {
     } else {
       expect(card).toHaveClass('border')
       expect(media).toHaveClass('bg-muted')
+      // 输入区也消费同一类型图标表（2026-12-10 用户反馈：之前只有通用文件图标）
+      expect(media.querySelector('svg')).toHaveClass('size-5')
     }
+  })
+
+  it('输入区的文件卡显示类型图标（OFD 同族图标同样适用）', () => {
+    const ofd: AttachmentRef = { ...image, id: '55555555-5555-5555-5555-555555555555', name: '发票.ofd', mime: 'application/octet-stream' }
+    const { container } = render(<AttachmentCards items={[item(ofd)]} />)
+    const media = container.querySelector('[data-slot=attachment-media]')!
+    expect(media.querySelector('svg')).toHaveTextContent('OFD')
+    expect(media.querySelector('svg')).toHaveClass('size-5')
+    expect(media).toHaveClass('text-rose-500')
   })
   it('输入图片只显示方形缩略图和移除操作，不显示文件详情', async () => {
     const remove = vi.fn()
@@ -94,6 +106,26 @@ describe('附件图片布局', () => {
     const locate = screen.getByRole('button', { name: `定位 ${file.name}` })
     fireEvent.focus(locate)
     expect(await screen.findByText('定位')).toBeInTheDocument()
+  })
+
+  it('无专属字形的类型（OFD）有同族图标，预览钮打开右侧附件页', async () => {
+    useWorkspaceStore.getState().reset()
+    const ofd: AttachmentRef = { ...image, id: '44444444-4444-4444-4444-444444444444', name: '113034559969689.ofd', mime: 'application/octet-stream' }
+    const { container } = render(<AttachmentCards items={[item(ofd)]} history />)
+    await waitFor(() => expect(container.querySelector('[data-slot=attachment-description]')).not.toBeNull())
+    // 类型由图标本身表达（文件轮廓 + OFD 字样），描述行回到只写大小
+    const media = container.querySelector('[data-slot=attachment-media]')!
+    expect(media.querySelector('svg')).toHaveTextContent('OFD')
+    expect(media).toHaveClass('text-rose-500')
+    expect(container.querySelector('[data-slot=attachment-description]')).toHaveTextContent(/^4\.0 KiB$/)
+    const previewButton = screen.getByRole('button', { name: `预览 ${ofd.name}` })
+    expect(previewButton).toHaveClass('size-7')
+    fireEvent.click(previewButton)
+    const tabs = Object.values(useWorkspaceStore.getState().scopes).flatMap(scope => scope.tabs)
+    expect(tabs.find(tab => tab.kind === 'attachment')).toMatchObject({
+      kind: 'attachment', attachmentId: ofd.id, mime: ofd.mime, size: ofd.size, title: ofd.name
+    })
+    useWorkspaceStore.getState().reset()
   })
 
   it('历史图片和普通文件分行靠右，正文仍在附件下方', async () => {

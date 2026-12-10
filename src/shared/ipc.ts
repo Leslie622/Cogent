@@ -17,6 +17,7 @@ export const IPC = {
   attachmentsReleaseSelection: 'attachments:release-selection',
   attachmentsOpenDirectory: 'attachments:open-directory',
   attachmentsPreview: 'attachments:preview',
+  attachmentsRead: 'attachments:read',
   attachmentsAction: 'attachments:action',
   /** renderer → main：选择目录或 .zip 导入技能（路径不经 renderer，main 弹窗后直调 Host） */
   skillsImport: 'skills:import',

@@ -3,7 +3,7 @@ import type { CogentApi } from '../../shared/cogent-api'
 import type { EngineEvent, EngineMethod, EngineMethodParams, EngineMethodResult } from '../../shared/renderer-contracts'
 import { MCP_IPC, type McpShellApi } from '../../shared/mcp-ipc'
 import type { FileActionRequest } from '../../shared/files'
-import type { AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from '../../shared/attachments'
+import type { AttachmentChunk, AttachmentRef, DirectoryOwner, NativeAttachmentSelection } from '../../shared/attachments'
 import { FILE_VIEWS_CHANNEL, type FileViewMethods } from '../../shared/file-views'
 import { BROWSER_CHANNEL, type BrowserMethods, type BrowserEvent } from '../../shared/browser'
 import {
@@ -64,7 +64,8 @@ const api = {
   releaseAttachmentSelection: (draftId: string, selectionId: string): Promise<void> => ipcRenderer.invoke(IPC.attachmentsReleaseSelection, { draftId, selectionId }),
   openAttachmentDirectory: (id: string, owner: DirectoryOwner): Promise<string | null> => ipcRenderer.invoke(IPC.attachmentsOpenDirectory, { id, owner }),
   attachmentPreview: (id: string, thumbnail: boolean): Promise<string> => ipcRenderer.invoke(IPC.attachmentsPreview, { id, thumbnail }),
-  attachmentAction: (id: string, action: 'reveal' | 'save'): Promise<void> => ipcRenderer.invoke(IPC.attachmentsAction, { id, action }),
+  attachmentRead: (id: string, offset: number, length: number): Promise<AttachmentChunk> => ipcRenderer.invoke(IPC.attachmentsRead, { id, offset, length }),
+  attachmentAction: (id: string, action: 'reveal' | 'save'): Promise<{ canceled: boolean }> => ipcRenderer.invoke(IPC.attachmentsAction, { id, action }),
   /** 选择本地目录或 .zip 导入技能（主进程弹窗选源后直调 Host） */
   importSkills: (params: {
     scope: 'user' | 'project'

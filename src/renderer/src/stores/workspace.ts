@@ -16,6 +16,8 @@ export type WorkspaceTab =
   | (TabBase & { kind: 'files' })
   | (TabBase & { kind: 'file'; source: FileTabSource; resourceKey: string; aliasKeys?: string[]; navigation: number; navigationMode?: 'current' })
   | (TabBase & { kind: 'diff'; sessionId: string; turnId: string; changeId: string; path: string; absolutePath: string; revision: number })
+  /** 用户消息附件卡片的预览页：只存受管 id 与展示元信息，字节由 main 分块提供 */
+  | (TabBase & { kind: 'attachment'; attachmentId: string; mime: string; size: number })
   /** 子会话过程页（子会话座）：父会话 + 子会话 id；消息在子会话自己的会话桶里（过程直播，stores/chat/subagent-stream.ts），没有桶时经 session.subagentMessages 回查 */
   | (TabBase & { kind: 'subagent'; sessionId: string; subagentId: string })
   | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean })
@@ -56,6 +58,8 @@ export interface WorkspaceState {
   openBrowser: (url?: string, privateGroupId?: string, scopeId?: string, background?: boolean) => string
   openPreview: (source: FileTabSource) => string
   openFile: (source: FileTabSource, scopeId: string) => string
+  /** 打开（或聚焦）附件预览页：按受管 id 读字节，不走文件工作区的路径租约 */
+  openAttachment: (ref: { id: string; name: string; mime: string; size: number }) => string
   /** 打开（或聚焦）协同面板标签；同 (sessionId, serverName, resourceUri, resourceKey) 去重 */
   openMcpApp: (params: { sessionId: string; launchMode: 'tool-result' | 'surface' | 'file-route'; serverName: string; resourceUri: string; title: string; pluginId?: string; surfaceId?: string; fileSource?: FileTabSource }, scopeId?: string, background?: boolean) => string
   /** 模型定向定位：viewId 为 Host instanceId；标签 id 仅用于旧调用兼容。 */
@@ -163,6 +167,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const existing = scope.tabs.find(t => t.kind === 'file' && (t.resourceKey === resourceKey || t.aliasKeys?.includes(resourceKey) === true))
       if (existing !== undefined) { get().activate(existing.id); return existing.id }
       const tab: WorkspaceTab = { id: crypto.randomUUID(), scopeId, createdAt: Date.now(), kind: 'file', source, resourceKey, navigation: 0, title: titleFor(source.target) }
+      set(state => ({ activeScopeId: scopeId, autoCollapsed: false, scopes: { ...state.scopes, [scopeId]: insert(scope, tab) } }))
+      return tab.id
+    },
+    openAttachment: (ref, scopeId = get().activeScopeId) => {
+      const scope = get().scopes[scopeId] ?? initialScope()
+      const existing = scope.tabs.find(t => t.kind === 'attachment' && t.attachmentId === ref.id)
+      if (existing !== undefined) { get().activate(existing.id); return existing.id }
+      const tab: WorkspaceTab = { id: crypto.randomUUID(), scopeId, createdAt: Date.now(), kind: 'attachment', attachmentId: ref.id, mime: ref.mime, size: ref.size, title: ref.name }
       set(state => ({ activeScopeId: scopeId, autoCollapsed: false, scopes: { ...state.scopes, [scopeId]: insert(scope, tab) } }))
       return tab.id
     },

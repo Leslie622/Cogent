@@ -27,6 +27,7 @@ import type { BrowserState } from '@shared/browser'
 import DiffPreview from '@/features/files/DiffPreview'
 import { McpAppTab } from './McpAppTab'
 import { SubagentTab } from './SubagentTab'
+import { AttachmentPane } from './AttachmentPane'
 
 function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'browser' }>; active: boolean }) {
   const [previewLeaseId, setPreviewLeaseId] = useState<string | undefined>()
@@ -71,7 +72,7 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
     onReleased={() => releaseHeldTab(tab.id)} /></div>
   </div>
 }
-function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' }>; active: boolean }) {
+function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'attachment' }>; active: boolean }) {
   const [visited, setVisited] = useState(active)
   useEffect(() => { if (active) setVisited(true) }, [active])
   return <section id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!active} inert={!active} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0" style={{ display: active ? 'block' : 'none' }}>
@@ -85,6 +86,8 @@ function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 's
           ? <SubagentTab tab={tab} active={active} />
         : tab.kind === 'diff'
           ? <DiffPreview tab={tab} active={active} />
+        : tab.kind === 'attachment'
+          ? <AttachmentPane tab={tab} active={active} />
           : <BrowserOwnedPane tab={tab} active={active} />
     )}
     </RenderErrorBoundary>
@@ -257,7 +260,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
           onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
         </RenderErrorBoundary>
       </WorkspaceAnimatingContext.Provider>
-      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app' || tab.kind === 'subagent').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && indexed(held, tab.id) === undefined} />)}
+      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app' || tab.kind === 'subagent' || tab.kind === 'attachment').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && indexed(held, tab.id) === undefined} />)}
     </div>
     </div></div>
   </aside>, workspaceHost)}

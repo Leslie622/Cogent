@@ -62,6 +62,38 @@ export function formatAttachmentBytes(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`
 }
 
+/** 附件预览页可内嵌渲染的类型；OFD/压缩包等走 other（只展示元信息与定位/另存）。 */
+export type AttachmentPreviewKind = 'image' | 'pdf' | 'office' | 'text' | 'audio' | 'video' | 'other'
+
+/** Office 只收 OOXML：旧 doc/xls/ppt 是二进制格式，现有解包校验会拒。 */
+const OFFICE_EXTENSIONS = new Set(['docx', 'xlsx', 'xlsm', 'pptx'])
+/** 文本家族按扩展名补判：附件 mime 只登记了 txt/csv/json/md，源码类都落到 octet-stream。 */
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'text', 'log', 'md', 'markdown', 'mdx', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'jsonl',
+  'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'xml', 'svg',
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'vue', 'svelte', 'html', 'htm', 'xhtml',
+  'css', 'scss', 'sass', 'less', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'c', 'h', 'cpp', 'cc',
+  'cxx', 'hpp', 'cs', 'php', 'swift', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd', 'sql',
+  'graphql', 'gql', 'proto', 'lua', 'pl', 'r', 'dart', 'ex', 'exs', 'erl', 'hs', 'clj', 'scala',
+  'groovy', 'gradle', 'dockerfile', 'makefile', 'cmake'
+])
+/** 附件预览页与服务端分块读取共用：只按受管 id 取字节，不暴露任意路径。 */
+export interface AttachmentChunk { base64: string; nextOffset: number; done: boolean }
+
+export function attachmentPreviewKind(name: string, mime: string): AttachmentPreviewKind {
+  const dot = name.lastIndexOf('.')
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+  // SVG 是文本，按源码展示；不把它当 image 走图片解码。
+  if (ext === 'svg' || mime === 'image/svg+xml') return 'text'
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('audio/')) return 'audio'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf'
+  if (OFFICE_EXTENSIONS.has(ext)) return 'office'
+  if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || TEXT_EXTENSIONS.has(ext)) return 'text'
+  return 'other'
+}
+
 /** 草稿和Host共同消费同一数量/容量策略；普通文件没有按项数封顶。 */
 export function attachmentAdmissionIssue(item: AttachmentMetadata, existing: readonly AttachmentMetadata[]): string | undefined {
   if (item.size > ATTACHMENT_LIMITS.fileBytes) return `单文件上限为 ${formatAttachmentBytes(ATTACHMENT_LIMITS.fileBytes)}`

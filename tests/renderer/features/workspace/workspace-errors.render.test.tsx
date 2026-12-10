@@ -32,6 +32,8 @@ vi.mock('@/features/workspace/FileNavigator', () => ({ FileNavigator: () => {
   if (mocks.failures.has('directory')) throw new Error('目录显示失败')
   return <div>文件目录</div>
 } }))
+// 附件页引用 PDF/Office 查看器（模块期依赖 pdf.js）；本件只验局部故障边界
+vi.mock('@/features/workspace/AttachmentPane', () => ({ AttachmentPane: () => null }))
 
 const primary = 'error-scope-a', other = 'error-scope-b'
 
