@@ -144,6 +144,9 @@ export type RunOutcome = 'completed' | 'stopped' | 'failed'
  * 2026-11-17 桶化并入 —— 删会话 = 删桶一键，编译器保证不再漏清某一项。
  */
 export interface SessionRuntime {
+  appliedSelection?: import('@shared/renderer-contracts').AppliedSessionSelection
+  /** 已换实际模型但尚无匹配用量，禁止拿旧实报伪装新配置占用。 */
+  contextPending?: boolean
   runId?: string
   turnId?: string
   /** 流式中（发送/停止钮切换；分桶防跨会话互踩） */
@@ -227,6 +230,7 @@ export interface ChatState {
   hydrateSession: (sessionId: string, attempt?: number) => Promise<void>
   /** 建会话并设为活动，返回新会话 id（submit 按需物化后直取，不回读状态判空） */
   createSession: (params?: {
+    selection?: import('@shared/models/selection').SessionSelection
     /** 新聊天的稳定创建身份，重试沿用 Host 的持久回执。 */
     draftId?: string
     cwd?: string
@@ -258,7 +262,8 @@ export interface ChatState {
     command?: { name: 'init' },
     mcpResources?: McpResourceRef[],
     mcpPrompts?: McpPromptRef[],
-    draftId?: string
+    draftId?: string,
+    target?: import('@/stores/home').HomeSession
   ) => Promise<string | false>
   abort: () => Promise<void>
   /** 审批裁决（专属 IPC 通道）：先收面板/落痕迹行（乐观），引擎侧竞态失败不回滚；

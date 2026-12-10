@@ -144,6 +144,7 @@ describe('renderer 30ms 发布', () => {
   })
 
   it('submit先排空旧批再追加user；卸载重订阅等价StrictMode清理，无重复监听和timer', async () => {
+    useChatStore.setState(state => ({ bySession: { ...state.bySession, a: { ...state.bySession.a!, historyLoaded: true } } }))
     delta('旧尾')
     await useChatStore.getState().submit('新问题', 'model')
     expect(bucket().messages).toEqual([expect.objectContaining({ content: '旧尾' }), expect.objectContaining({ role: 'user' })])

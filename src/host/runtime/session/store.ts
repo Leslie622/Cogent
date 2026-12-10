@@ -51,6 +51,7 @@ interface SessionStoreContext {
   /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根） */
   readonly drafts: DraftWorkspaceService
   readonly rememberFileRoots: (roots: string[]) => void
+  readonly validateSelection: (selection: NonNullable<SessionCreateParams['selection']>) => void
 }
 export class SessionStore {
   constructor(private readonly context: SessionStoreContext) { }
@@ -73,6 +74,7 @@ export class SessionStore {
       if (claimed !== undefined) return { ...claimed.summary }
     }
     if (params.projectId !== undefined) this.context.assertProjectAvailable(params.projectId)
+    if (params.selection !== undefined) this.context.validateSelection(params.selection)
     if (params.cwd !== undefined) this.context.rememberFileRoots([params.cwd])
     // 仅首次创建解释工作目录优先级：显式 cwd / 项目多根 ＞ 受管默认目录。
     const managed = params.cwd === undefined && params.projectId === undefined
@@ -98,6 +100,7 @@ export class SessionStore {
         : params.cwd !== undefined && { cwd: params.cwd }),
       ...(params.projectId !== undefined && { projectId: params.projectId }),
       permissionMode: defaultMode,
+      ...(params.selection !== undefined && { selection: { model: { ...params.selection.model }, thinkingLevel: params.selection.thinkingLevel }, selectionRevision: 1 }),
       ...(params.planEnabled === true && { planEnabled: true })
     }
     const session: Session = { summary, todos: [], ...(params.draftId !== undefined && { creationDraftId: params.draftId }), ...(summary.titleManual !== true && { autoTitle: 'ready' }) }

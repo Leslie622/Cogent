@@ -67,7 +67,8 @@ import { PlanToggle } from './PlanToggle'
 import { QuestionPanel } from './QuestionPanel'
 import { PlanPanel } from './PlanPanel'
 import { ElicitationPanel } from './ElicitationPanel'
-import { findActiveModel, useEngineStore, type SendShortcut } from '@/stores/engine'
+import { useEngineStore, type SendShortcut } from '@/stores/engine'
+import { useSessionSelection } from '@/stores/chat/selection/useSelection'
 import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationStream } from './ConversationStream'
 import { ActiveSubagentsBar } from './ActiveSubagentsBar'
@@ -91,6 +92,7 @@ export type { MessageLike } from './MessageRow'
 // dock：停在滚动流末尾的输入卡（HomeChat 传入）；面板占位时不传。
 const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) {
   const activeSessionId = useChatStore((s) => s.activeSessionId)
+  const selectionState = useSessionSelection(activeSessionId === null ? { kind: 'new' } : { kind: 'chat', chatId: activeSessionId })
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
@@ -125,6 +127,7 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
             data-hover-slide
             className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
             onClick={() => void useChatStore.getState().continueGeneration()}
+            disabled={selectionState.issue !== undefined || selectionState.saving}
           >
             <IconPlayerPlayFilled className="size-3" aria-hidden="true" />
             继续生成
@@ -135,6 +138,7 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
             data-hover-slide
             className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
             onClick={() => void useChatStore.getState().compactNow()}
+            disabled={selectionState.issue !== undefined || selectionState.saving}
           >
             <IconStack2Filled className="size-3" aria-hidden="true" />
             立即压缩
@@ -204,8 +208,7 @@ function ChatComposer({
   const submit = useChatStore((s) => s.submit)
   const abort = useChatStore((s) => s.abort)
   const sendShortcut = useEngineStore((s) => s.sendShortcut)
-  const activeModelId = useEngineStore((s) => s.activeModelId)
-  const thinkingLevel = useEngineStore((s) => s.thinkingLevel)
+  const selected = useSessionSelection(session)
   const [commandError, setCommandError] = useState<string | null>(null)
   // 命令候选面板的停靠槽（输入卡外侧、与卡片同宽），见下方 JSX 注释
   const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null)
@@ -214,18 +217,12 @@ function ChatComposer({
   // 触发钮自己的悬停类不动，由外观「开启滑动动画」全局控制
   const toolSlide = useHoverSlide()
   const actionSlide = useHoverSlide()
-  // 活动模型的 provider：双键查找（findActiveModel）。id 单键两处撞车 —— 全集里
-  // 撞未配 key 的收录家（azure 也收录 deepseek-v4-pro），可用集里撞同名可用家
-  // （zai 目录与自定义网关都有 glm-5.3，都配了 key 时永远命中目录在前那份，
-  // 自定义厂商"选不上"即此，2026-11-10）
-  const activeProvider = useEngineStore((s) =>
-    findActiveModel(s.models, s.keyConfigured, s.activeModelId, s.activeProviderId)?.provider
-  )
-  const imageInput = useEngineStore((s) => findActiveModel(s.models, s.keyConfigured, s.activeModelId, s.activeProviderId)?.input?.includes('image') === true)
+  // 图片能力与本会话下次选择同源；实际请求仍由 Host 校验。
+  const imageInput = selected.model?.input?.includes('image') === true
   const items = draft.items
   const referenceOnly = items.some((item) => item.ref !== undefined && isReferenceOnlyAttachment(item.ref, imageInput))
   const overCapacity = items.reduce((n, item) => n + item.size, 0) > ATTACHMENT_LIMITS.messageBytes
-  const blocked = !draft.loaded || items.some((item) => item.status !== 'ready') || overCapacity
+  const blocked = !draft.loaded || items.some((item) => item.status !== 'ready') || overCapacity || selected.issue !== undefined || selected.saving
   const sendLabel = referenceOnly ? '作为文件发送' : '发送'
   const reportError = (error: unknown): void => {
     useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, error: unwrapIpcError(error) } } }))
@@ -323,16 +320,17 @@ function ChatComposer({
       try {
         const acceptedSessionId = await submit(
           prepared.text,
-          activeModelId,
-          thinkingLevel,
-          activeProvider,
+          undefined,
+          undefined,
+          undefined,
           items.flatMap((item) => (item.ref === undefined ? [] : [item.ref])),
           items.flatMap((item) => (item.directory === undefined ? [] : [item.directory])),
           prepared.skills,
           prepared.command,
           prepared.mcpResources,
           prepared.mcpPrompts,
-          draftId
+          draftId,
+          session
         )
         if (acceptedSessionId === false) return
         const consumed = useAttachmentStore.getState().consume(draftId, draft, token)
@@ -436,7 +434,7 @@ function ChatComposer({
               {actionSlide.pill}
               {/* 上下文指示器紧邻模型下拉：分母（contextWindow）跟着模型走 */}
               <ContextIndicator session={session} />
-              <ModelMenu />
+              <ModelMenu session={session} />
               {/* 发送/停止双态：流式中变方块停止钮（abort 后 store 由 run.* 事件复位）。
                   图标按钮沿用 icon-sm 圆角档；空输入置灰；cursor-pointer（2026-11-16 用户定调，
                   Button 原语默认 cursor-default）；Hint 文案按双态切换 */}

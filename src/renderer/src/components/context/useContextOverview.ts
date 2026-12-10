@@ -58,7 +58,7 @@ export function useContextOverview(sessionId: string | null, enabled: boolean, a
   useEffect(() => {
     if (!enabled || sessionId === null || at !== null) return
     return onEngineEvent((event) => {
-      if (event.method !== 'context.updated' && event.method !== 'compaction.completed' && event.method !== 'run.completed') return
+      if (event.method !== 'context.updated' && event.method !== 'compaction.completed' && event.method !== 'run.completed' && event.method !== 'session.selectionApplied') return
       if ('sessionId' in event.params && event.params.sessionId !== sessionId) return
       if (timer.current !== null) clearTimeout(timer.current)
       timer.current = setTimeout(() => {

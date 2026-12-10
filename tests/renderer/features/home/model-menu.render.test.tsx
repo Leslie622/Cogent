@@ -2,14 +2,18 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ProviderModelRow } from '@/features/settings/models/ProviderModelRow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ModelSummary } from '@/env.d'
+import type { ModelSummary, SessionSelection, SessionSummary } from '@/env.d'
 import { ModelMenu } from '@/features/home/ModelMenu'
 import { useEngineStore } from '@/stores/engine'
+import { useChatStore } from '@/stores/chat'
+import { emptyBucket } from '@/stores/chat/store'
+import { chooseSelection, resetSelectionActions } from '@/stores/chat/selection/actions'
 
 // 品牌图形与菜单上下文无关；保留真实菜单原语，隔离图标库的全量加载。
 vi.mock('@/components/ProviderLogo', () => ({ ProviderLogo: () => null }))
 
 const initialEngine = { ...useEngineStore.getState() }
+const initialChat = useChatStore.getState()
 const previousCogent = window.cogent
 const model: ModelSummary = {
   id: 'test-model', name: '测试模型', provider: 'custom/test',
@@ -18,20 +22,73 @@ const model: ModelSummary = {
 }
 
 beforeEach(() => {
+  resetSelectionActions()
   useEngineStore.setState(initialEngine, true)
   useEngineStore.setState({
-    models: [model], keyConfigured: { [model.provider]: true },
-    activeModelId: model.id, activeProviderId: model.provider, thinkingLevel: 'off'
+    loaded: true, models: [model], keyConfigured: { [model.provider]: true },
+    defaultModelId: model.id, defaultProviderId: model.provider, defaultThinkingLevel: 'off'
   })
   window.cogent = { ...previousCogent, saveSettings: vi.fn().mockResolvedValue({ ok: true }) }
 })
 
 afterEach(() => {
+  resetSelectionActions()
   useEngineStore.setState(initialEngine, true)
+  useChatStore.setState(initialChat, true)
   window.cogent = previousCogent
 })
 
 describe('输入框模型菜单', () => {
+  it.each([
+    { kind: 'model', running: false }, { kind: 'thinking', running: false },
+    { kind: 'model', running: true }, { kind: 'thinking', running: true }
+  ])('修改 $kind 时只显示模型按钮，保存与运行结束后均不追加状态文案（running=$running）', async ({ kind, running }) => {
+    const other = { ...model, id: 'other-model' }
+    const previous: SessionSelection = { model: { provider: model.provider, id: model.id }, thinkingLevel: 'off' }
+    const next: SessionSelection = kind === 'model'
+      ? { ...previous, model: { ...previous.model, id: other.id } }
+      : { ...previous, thinkingLevel: 'high' }
+    const summary: SessionSummary = { id: 'one', title: '会话', createdAt: 0, updatedAt: 0, selection: previous, selectionRevision: 1 }
+    let confirmSession!: (value: { summary: SessionSummary }) => void
+    let confirmDefault!: (value: { ok: true }) => void
+    const sessionSaved = new Promise<{ summary: SessionSummary }>(resolve => { confirmSession = resolve })
+    const defaultSaved = new Promise<{ ok: true }>(resolve => { confirmDefault = resolve })
+    window.cogent = { ...window.cogent,
+      engineRequest: vi.fn().mockReturnValue(sessionSaved), saveSettings: vi.fn().mockReturnValue(defaultSaved) }
+    useEngineStore.setState({ models: [model, other] })
+    const bucket = emptyBucket()
+    useChatStore.setState({ sessions: [summary], bySession: { one: { ...bucket, runtime: { ...bucket.runtime, running,
+      appliedSelection: { selection: previous, contextWindow: model.contextWindow, compactionThresholdRatio: 0.8 } } } } })
+    const view = render(<ModelMenu session={{ kind: 'chat', chatId: 'one' }} />)
+    const button = screen.getByRole('button', { name: `选择模型：${model.id}` })
+    let saving!: Promise<void>
+    await act(async () => { saving = chooseSelection({ kind: 'chat', chatId: 'one' }, () => next); await Promise.resolve() })
+    expect(screen.getByRole('button', { name: `选择模型：${next.model.id}` })).toBe(button)
+    expect(view.container.textContent).toBe(next.model.id)
+    await act(async () => { confirmSession({ summary: { ...summary, selection: next, selectionRevision: 2 } }); await sessionSaved })
+    expect(view.container.textContent).toBe(next.model.id)
+    await act(async () => { confirmDefault({ ok: true }); await saving })
+    expect(screen.getByRole('button', { name: `选择模型：${next.model.id}` })).toBe(button)
+    expect(view.container.textContent).toBe(next.model.id)
+    act(() => { useChatStore.setState(state => ({ bySession: { ...state.bySession, one: { ...state.bySession.one!,
+      runtime: { ...state.bySession.one!.runtime, running: false } } } })) })
+    expect(view.container.textContent).toBe(next.model.id)
+    expect(useChatStore.getState().bySession.one?.runtime.appliedSelection?.selection).toEqual(previous)
+  })
+
+  it('切换会话恢复各自模型，不把新会话默认写进老会话', () => {
+    const other = { ...model, id: 'other-model' }
+    useEngineStore.setState({ models: [model, other] })
+    useChatStore.setState({ sessions: [
+      { id: 'one', title: '一', createdAt: 0, updatedAt: 0, selectionRevision: 1, selection: { model: { provider: model.provider, id: model.id }, thinkingLevel: 'high' } },
+      { id: 'two', title: '二', createdAt: 0, updatedAt: 0, selectionRevision: 1, selection: { model: { provider: model.provider, id: other.id }, thinkingLevel: 'off' } }
+    ] })
+    const view = render(<ModelMenu session={{ kind: 'chat', chatId: 'one' }} />)
+    expect(screen.getByRole('button', { name: `选择模型：${model.id}` })).toBeVisible()
+    view.rerender(<ModelMenu session={{ kind: 'chat', chatId: 'two' }} />)
+    expect(screen.getByRole('button', { name: '选择模型：other-model' })).toBeVisible()
+    expect(window.cogent.saveSettings).not.toHaveBeenCalled()
+  })
   it.each([
     { input: ['text'] as ModelSummary['input'] },
     { input: ['text', 'image'] as ModelSummary['input'] }
@@ -57,7 +114,7 @@ describe('输入框模型菜单', () => {
   })
 
   it('未配置模型时仍能正常展开菜单', () => {
-    useEngineStore.setState({ models: [], keyConfigured: {}, activeModelId: '', activeProviderId: null })
+    useEngineStore.setState({ models: [], keyConfigured: {}, defaultModelId: '', defaultProviderId: null })
     render(<ModelMenu />)
     fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
 
@@ -65,7 +122,7 @@ describe('输入框模型菜单', () => {
     expect(screen.queryByText(/输入：|模型声明/)).not.toBeInTheDocument()
   })
 
-  it('禁 Off 模型在滑杆与标签中绝不展示 Off', () => {
+  it('已存档位失效时保留原档位并提示重选', () => {
     const mandatory: ModelSummary = {
       id: 'o3-strict',
       name: 'o3',
@@ -79,14 +136,15 @@ describe('输入框模型菜单', () => {
     useEngineStore.setState({
       models: [mandatory],
       keyConfigured: { [mandatory.provider]: true },
-      activeModelId: mandatory.id,
-      activeProviderId: mandatory.provider,
-      thinkingLevel: 'off'
+      defaultModelId: mandatory.id,
+      defaultProviderId: mandatory.provider,
+      defaultThinkingLevel: 'off'
     })
     render(<ModelMenu />)
     fireEvent.click(screen.getByRole('button', { name: `选择模型：${mandatory.id}` }))
 
-    expect(screen.getByRole('group', { name: '思考力度Low' })).toBeInTheDocument()
-    expect(screen.queryByText('Off')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '思考力度Off' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `选择模型：${mandatory.id}` })).toHaveAccessibleDescription('思考档 off 已不可用，请重新选择')
+    expect(screen.queryByText(/思考档 off 已不可用/)).not.toBeInTheDocument()
   })
 })

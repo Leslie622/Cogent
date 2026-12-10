@@ -24,11 +24,17 @@ import {
   type ThinkingLevelWithOff
 } from '../../protocol'
 import { isDirectoryRef } from '../../shared/attachments'
+import { isSessionSelection } from '../../shared/models/selection'
 import { defaultsSchema } from '../runtime/business-config'
 import { parseMcpReferences } from '../runtime/mcp/handlers'
 import { validateSearchQuery } from '../runtime/search/validation'
 import { validateTitleSettings } from '../runtime/session/title-config'
 import type { RuntimeRpcContext } from './context'
+function assertSelectionRevision(value: unknown): asserts value is number | undefined {
+  if (value !== undefined && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)) {
+    throw new ProtocolError(RpcErrorCode.InvalidParams, 'expectedSelectionRevision 必须是非负整数')
+  }
+}
 export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">) {
   const { sessions, fileViews, files, notify, getEventWatermark } = context
 
@@ -47,9 +53,11 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.messages 需要 { sessionId: string }')
     }
     const todos = sessions.todos(p.sessionId)
+    const selection = sessions.selectionSnapshot(p.sessionId)
     // 子会话座：会话状态浮窗与对话里的行打开会话的种子（运行中增量走 subagents.updated 事件）
     const subagents = sessions.subagentStates(p.sessionId)
     return {
+      ...selection,
       messages: sessions.snapshotMessages(p.sessionId),
       interactions: sessions.interactionSnapshot(p.sessionId),
       runtime: sessions.runtimeSnapshot(p.sessionId),
@@ -102,7 +110,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   /** session.create 入口校验：optional 字段带了就必须合法（permissionMode 限值域）。
       逐字段独立守卫（不用 || 复合）—— TS 的控制流分析只在独立 if 里窄化类型 */
   function handleSessionCreate(params: unknown) {
-    const p = params as Partial<{ title: unknown; cwd: unknown; projectId: unknown; draftId: unknown; permissionMode: unknown; planEnabled: unknown }>
+    const p = params as Partial<{ title: unknown; cwd: unknown; projectId: unknown; draftId: unknown; permissionMode: unknown; planEnabled: unknown; selection: unknown }>
     if (p.title !== undefined && typeof p.title !== 'string') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 title 必须是 string')
     }
@@ -121,13 +129,15 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (p.planEnabled !== undefined && typeof p.planEnabled !== 'boolean') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.create 的 planEnabled 必须是 boolean')
     }
+    if (p.selection !== undefined && !isSessionSelection(p.selection)) throw new ProtocolError(RpcErrorCode.InvalidParams, '会话模型选择格式不合法')
     const summary = sessions.create({
       title: p.title,
       cwd: p.cwd,
       projectId: p.projectId,
       draftId: p.draftId,
       permissionMode: p.permissionMode,
-      planEnabled: p.planEnabled
+      planEnabled: p.planEnabled,
+      selection: p.selection
     })
     if (p.draftId !== undefined) fileViews.bindDraft(p.draftId, summary.id)
     return summary
@@ -178,8 +188,10 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       draftId: unknown
       skills: unknown
       command: unknown
+      expectedSelectionRevision: unknown
     }>
     const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ThinkingLevelWithOff[]
+    assertSelectionRevision(p.expectedSelectionRevision)
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.text !== 'string') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 需要 { sessionId: string, text: string }')
     }
@@ -246,7 +258,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
     }
-    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts, p.draftId)
+    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts, p.draftId, p.expectedSelectionRevision)
     return { accepted: true as const, ...run }
   }
 
@@ -524,6 +536,15 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.archive', handleSessionArchive],
     ['session.listArchived', () => sessions.listArchived()],
     ['session.setPermission', handleSessionSetPermission],
+    ['session.setSelection', (params) => {
+      if (typeof params !== 'object' || params === null) throw new ProtocolError(RpcErrorCode.InvalidParams, '会话模型选择格式不合法')
+      const p = params as Partial<import('../../protocol').SessionSetSelectionParams>
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || !isSessionSelection(p.selection)) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.setSelection 需要合法的 sessionId 和完整模型选择')
+      }
+      assertSelectionRevision(p.expectedSelectionRevision)
+      return { summary: sessions.setSelection(p.sessionId, p.selection, p.expectedSelectionRevision) }
+    }],
     ['session.setPlanMode', handleSessionSetPlanMode],
     ['session.compact', handleSessionCompact],
     ['session.continue', handleSessionContinue],

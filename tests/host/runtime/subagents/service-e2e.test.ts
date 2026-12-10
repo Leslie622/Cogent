@@ -225,6 +225,22 @@ it('后台：父回合先结束，子会话结算后起一个带 origin 的合�
   const call = parentTurn?.toolCalls?.find((tool) => tool.name === 'subagent')
   expect(call?.subagent).toMatchObject({ childSessionId: states[0].id, name: 'worker', type: 'general' })
 })
+it('父会话已装配时改选择，后台结算新起的合成回合使用新模型及力度', async () => {
+  parentScript.push(
+    { calls: [{ name: 'subagent', args: { description: '后台查询', prompt: '查询实现', name: 'worker' } }] },
+    { text: '等待后台查询。' },
+    { text: '按新模型汇总报告。' }
+  )
+  childScript.push({ text: '查询完成。', gate })
+  manager.submit(sessionId, '开始', MODEL, 'off', PROVIDER)
+  await until(() => expect(terminals()).toHaveLength(1))
+  manager.setSelection(sessionId, { model: { provider: PROVIDER, id: 'child-reasoner' }, thinkingLevel: 'high' })
+  release()
+  await until(() => expect(terminals()).toHaveLength(2))
+  expect(requests.at(-1)).toMatchObject({ model: 'child-reasoner', reasoning_effort: 'high' })
+  expect(manager.selectionSnapshot(sessionId).summary.selection).toEqual({ model: { provider: PROVIDER, id: 'child-reasoner' }, thinkingLevel: 'high' })
+})
+
 it('前台：报告作为工具结果交回父回合，不起合成回合；用量归到工具调用所在的父回合', async () => {
 
   parentScript.push(

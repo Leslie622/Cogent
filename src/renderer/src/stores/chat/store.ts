@@ -26,6 +26,7 @@ import { bindChatDraft, useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
+import { defaultSelection, mergeSelection, waitForSelection } from './selection/actions'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
 
 /**
@@ -185,7 +186,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   load: async () => {
     try {
       const sessions = await window.cogent.engineRequest('session.list', {})
-      set({ sessions, loadError: null })
+      set(state => ({ sessions: sessions.map(summary => {
+        const current = state.sessions.find(item => item.id === summary.id)
+        return current === undefined ? summary : mergeSelection(summary, current)
+      }), loadError: null }))
     } catch (error) {
       set({ loadError: error instanceof Error ? error.message : String(error) })
     }
@@ -209,7 +213,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const owner = Symbol(sessionId)
       historyLoads.set(sessionId, owner)
       beginHistory(sessionId, owner)
-      const { messages, todos, subagents, runtime, interactions, eventWatermark } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
+      const { messages, todos, subagents, runtime, interactions, eventWatermark, summary, appliedSelection } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
         cancelHistory(sessionId, owner)
         if (historyLoads.get(sessionId) === owner) historyLoads.delete(sessionId)
         throw error
@@ -218,12 +222,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       historyLoads.delete(sessionId)
       messageDeltas.discard(sessionId)
       set((state) => ({
+        ...(summary !== undefined && { sessions: state.sessions.map(item => item.id === sessionId ? mergeSelection(item, summary) : item) }),
         bySession: {
           ...state.bySession,
           [sessionId]: { ...(state.bySession[sessionId] ?? emptyBucket()), historyLoaded: true,
             // 发起调用行按目录种子先绑到子会话（与 subagents.updated 同一手术；运行中的调用在快照里还没有绑定记录）
             messages: bindCallRows(flattenSegments(messages), subagents ?? []).map(item => item.type === undefined && item.role === 'assistant' && item.id === runtime?.activeMessageId ? { ...item, placeholder: true } : item), ...(todos !== undefined && { todos }), ...(subagents !== undefined && { subagents }),
-            ...(runtime && { runtime: { ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime), ...runtime } }),
+            runtime: { ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime), ...runtime, ...(appliedSelection !== undefined && { appliedSelection }) },
             ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
         }
       }))
@@ -278,7 +283,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       planEnabled: params?.planEnabled ?? (home.kind === 'new' ? home.planEnabled : undefined)
     })
     set((state) => ({
-      sessions: [{ ...summary }, ...state.sessions.filter(session => session.id !== summary.id)],
+      sessions: [mergeSelection(summary, state.sessions.find(session => session.id === summary.id) ?? summary),
+        ...state.sessions.filter(session => session.id !== summary.id)],
       ...(useHomeStore.getState().session === home && { activeSessionId: summary.id }),
       // 幂等 create 也可能返回已经收到运行事件/历史的会话，不能清掉原桶。
       bySession: { ...state.bySession, [summary.id]: state.bySession[summary.id] ?? emptyBucket() }
@@ -291,7 +297,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setPermission: async (sessionId, mode) => {
     const { summary } = await window.cogent.engineRequest('session.setPermission', { sessionId, mode })
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? summary : s))
+      sessions: state.sessions.map((s) => (s.id === sessionId ? mergeSelection(summary, s) : s))
     }))
   },
 
@@ -308,7 +314,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setPinned: async (sessionId, pinned) => {
     const { summary } = await window.cogent.engineRequest('session.setPinned', { sessionId, pinned })
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? summary : s))
+      sessions: state.sessions.map((s) => (s.id === sessionId ? mergeSelection(summary, s) : s))
     }))
   },
 
@@ -324,7 +330,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!archived) {
       archivedBuckets.delete(sessionId)
       const sessions = await window.cogent.engineRequest('session.list', {})
-      set({ sessions })
+      set(state => ({ sessions: sessions.map(summary => mergeSelection(summary,
+        state.sessions.find(item => item.id === summary.id) ?? summary)) }))
       return
     }
     set((state) => ({
@@ -372,23 +379,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
   },
 
-  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = [], draftId) => {
+  submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = [], draftId, target) => {
     // 会话物化条件：**新聊天视图态优先于 activeSessionId**。
     // startNewChat 只翻视图态不清 activeSessionId —— 只看 id 会把"新聊天"里的
     // 首条消息落进残留的旧会话（权限暂存位随之被绕过：新聊天切自主，发消息后
     // 菜单跳回旧会话的 ask）。kind:'new' 强制物化（createSession 消费视图态的
     // projectId 与 permissionMode）；chat 态下 activeSessionId 为 null（空列表
     // 着陆页直发，此前是静默 return 丢消息）才兜底建。
-    const home = useHomeStore.getState().session
+    const home = target ?? useHomeStore.getState().session
     const key = home.kind === 'chat' ? `chat:${home.chatId}` : `new:${home.draftId ?? 'default'}`
-    if ((home.kind === 'new' && submissionLocks.has(key)) || (home.kind === 'chat' && get().bySession[home.chatId]?.runtime.running === true)) return false
-    if (home.kind === 'new') submissionLocks.add(key)
+    if (submissionLocks.has(key) || (home.kind === 'chat' && get().bySession[home.chatId]?.runtime.running === true)) return false
+    submissionLocks.add(key)
     try {
+    const savingSelection = waitForSelection(home)
+    if (savingSelection !== undefined) await savingSelection
+    const initialSelection = home.kind === 'new' ? defaultSelection() : undefined
     let sessionId = home.kind === 'new' ? null : home.chatId
     if (sessionId === null) {
       try {
         sessionId = await get().createSession(home.kind === 'new' ? {
+          selection: initialSelection,
           draftId: home.draftId ?? 'default',
+          permissionMode: home.permissionMode,
+          planEnabled: home.planEnabled,
           ...(home.projectId !== undefined && { projectId: home.projectId })
         } : undefined)
         // create 的持久回执可能来自重连前：先只读水合，不能把已有会话当空会话重发首条。
@@ -411,6 +424,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw error
       }
     }
+    if (home.kind === 'chat' && !get().bySession[sessionId]?.historyLoaded) await get().hydrateSession(sessionId)
+    const expectedSelectionRevision = get().sessions.find(item => item.id === sessionId)?.selectionRevision
     messageDeltas.flush(sessionId)
     const runRequestId = Symbol('submit')
     // 乐观上屏用户消息；assistant 回复由引擎事件流驱动
@@ -444,6 +459,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 同一 inputId 的 run.started 是接纳事实；即使随后断链/终态清理，也不能回滚成未提交。
     const owner = get().bySession[sessionId]!.owner
     const receipt = { accepted: false }
+    // 已由桶的运行预约接管；旧 IPC 尚未返回也不能挡住已终态后的新一轮。
+    if (home.kind === 'chat') submissionLocks.delete(key)
     const stopObserving = useChatStore.subscribe(state => {
       const bucket = state.bySession[sessionId]
       if (bucket?.owner === owner && bucket.runtime.turnId === userMessage.id) receipt.accepted = true
@@ -452,6 +469,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 只传 id 引擎全局查找有歧义（详见 protocol AgentSubmitParams.provider 注释）
     try {
       await window.cogent.engineRequest('agent.submit', {
+        ...(model === undefined && { expectedSelectionRevision }),
         sessionId,
         text,
         model,
@@ -546,6 +564,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   continueGeneration: async () => {
     const sessionId = get().activeSessionId
     if (sessionId === null) return
+    try {
+      const savingSelection = waitForSelection({ kind: 'chat', chatId: sessionId })
+      if (savingSelection !== undefined) await savingSelection
+    }
+    catch { return }
     messageDeltas.flush(sessionId)
     const runRequestId = Symbol('continue')
     // 运行位由本地动作持有（chat 不处理 run.started）；无用户泡 —— 续写
@@ -594,6 +617,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (sessionId === null) return
     const trimmed = instructions?.trim()
     try {
+      await waitForSelection({ kind: 'chat', chatId: sessionId })
       await window.cogent.engineRequest('session.compact', {
         sessionId,
         ...(trimmed !== undefined && trimmed.length > 0 && { instructions: trimmed })
@@ -665,7 +689,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (result?.summary !== undefined) {
       const summary = result.summary
       useChatStore.setState((state) => ({
-        sessions: state.sessions.map((s) => (s.id === summary.id ? summary : s))
+        sessions: state.sessions.map((s) => (s.id === summary.id ? mergeSelection(summary, s) : s))
       }))
     }
   },
@@ -692,7 +716,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setPlanMode: async (sessionId, enabled) => {
     const { summary } = await window.cogent.engineRequest('session.setPlanMode', { sessionId, enabled })
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? summary : s))
+      sessions: state.sessions.map((s) => (s.id === sessionId ? mergeSelection(summary, s) : s))
     }))
   },
 
@@ -715,7 +739,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (result?.summary !== undefined) {
       const summary = result.summary
       useChatStore.setState((state) => ({
-        sessions: state.sessions.map((s) => (s.id === summary.id ? summary : s))
+        sessions: state.sessions.map((s) => (s.id === summary.id ? mergeSelection(summary, s) : s))
       }))
     }
   }

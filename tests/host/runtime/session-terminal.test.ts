@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
-import { ModelRuntime, type AgentSession, type AgentSessionEvent } from '@earendil-works/pi-coding-agent'
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { ModelRuntime, SessionManager as PiSessionManager, type AgentSession, type AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 import type { ProtocolEvents } from '../../../src/protocol'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
 import { createPiSession, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
@@ -63,7 +64,9 @@ beforeEach(async () => {
   release = deferred()
   prompt = vi.fn<AgentSession['prompt']>(async () => { entered.resolve(); await release.promise })
   abort = vi.fn<AgentSession['abort']>().mockResolvedValue(undefined)
-  const pi = { agent: { state, subscribe: vi.fn(() => () => {}) }, systemPrompt: 'test', prompt, abort, dispose: vi.fn(), extensionRunner: { emit: vi.fn().mockResolvedValue(undefined) } }
+  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-5'), thinkingLevel: 'off',
+    sessionManager: PiSessionManager.inMemory(root),
+    agent: { state, subscribe: vi.fn(() => () => {}) }, systemPrompt: 'test', prompt, abort, dispose: vi.fn(), extensionRunner: { emit: vi.fn().mockResolvedValue(undefined) } }
   vi.mocked(createPiSession).mockImplementation((value) => {
     options = value
     return Promise.resolve({ session: pi as unknown as AgentSession, createdNew: false,
@@ -74,7 +77,8 @@ beforeEach(async () => {
     read: () => Promise.resolve(undefined), list: () => Promise.resolve([]),
     modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined)
   } })
-  manager = new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+  const credentials = new CredentialRegistry(); credentials.set('anthropic', 'test-key')
+  manager = new SessionManager(credentials, storage, (method, params) => {
     if (method === 'run.completed') terminals.push({ method, params: params as ProtocolEvents['run.completed'] })
     if (method === 'run.failed') terminals.push({ method, params: params as ProtocolEvents['run.failed'] })
   }, new ProjectRegistry(storage), new ApprovalRegistry(root), new McpConfigStore(root),

@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type {
   SessionSummary,
+  SessionSelection,
   SubagentOrigin
 } from '../../../protocol'
 import type { FileContext } from '../../../shared/files'
@@ -115,10 +116,10 @@ export class SessionKernelBridge {
    * piBuilding 去重：并发首用（双 submit）共享同一次装配 —— 各建一个会话树
    * 会让 pi 的 appendMessage 双写分叉。
    */
-  ensurePiSession(session: Session): Promise<AgentSession> {
+  ensurePiSession(session: Session, selection?: SessionSelection): Promise<AgentSession> {
     if (session.pi !== undefined) return Promise.resolve(session.pi)
     if (session.piBuilding !== undefined) return session.piBuilding
-    const building = this.buildPiSession(session).then(async (pi) => {
+    const building = this.buildPiSession(session, selection).then(async (pi) => {
       // 装配本身不一定支持取消；删除/退出后归还的实例只能回收，不得挂回旧会话。
       if (this.context.sessions.get(session.summary.id) !== session) {
         await shutdownPiSession(pi)
@@ -137,7 +138,7 @@ export class SessionKernelBridge {
   }
 
 
-  async buildPiSession(session: Session): Promise<AgentSession> {
+  async buildPiSession(session: Session, selection?: SessionSelection): Promise<AgentSession> {
     const sessionId = session.summary.id
     const workspace = this.context.captureWorkspace(session)
     const boundRoots = workspace.roots
@@ -161,6 +162,7 @@ export class SessionKernelBridge {
     }
     const forkSkill = this.context.forkSkill
     const { session: pi } = await createPiSession({
+      selection: selection ?? session.summary.selection,
       // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
       // 项目发现（.gitignore/AGENTS.md）与会话目录编码都锚在它上；
       // 工具集 = pi 内置（tool-meta 的 COGENT_TOOL_NAMES，shell 按平台）

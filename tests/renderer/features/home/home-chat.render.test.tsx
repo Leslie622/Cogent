@@ -66,10 +66,14 @@ beforeEach(() => {
   useHomeStore.setState(initialHome, true)
   useProjectStore.setState(initialProject, true)
   useEngineStore.setState(initialEngine, true)
+  useEngineStore.setState({ loaded: true, defaultModelId: 'test', defaultProviderId: 'custom/test',
+    models: [{ id: 'test', provider: 'custom/test', name: 'test', reasoning: false, thinkingLevels: ['off'], contextWindow: 128000, maxTokens: 4096 }],
+    keyConfigured: { 'custom/test': true } })
   useHomeStore.setState({ session: { kind: 'chat', chatId: SID } })
   useChatStore.setState({
     activeSessionId: SID,
-    sessions: [{ id: SID, title: '工作槽', createdAt: 1_000, updatedAt: 1_100 }],
+    sessions: [{ id: SID, title: '工作槽', createdAt: 1_000, updatedAt: 1_100, selectionRevision: 1,
+      selection: { model: { id: 'test', provider: 'custom/test' }, thinkingLevel: 'off' } }],
     bySession: {
       [SID]: {
         ...emptyBucket(), historyLoaded: true,

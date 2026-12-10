@@ -1,8 +1,10 @@
 /**
- * 引擎资源状态：模型目录、provider key 配置、自定义 provider 定义、当前选中模型/推理力度。
+ * 引擎资源状态：模型目录、provider key 配置、自定义 provider 定义与新会话默认选择。
  * 挂载时拉取一次 + 把落盘的自定义 provider 定义推给引擎（覆盖引擎重启后定义丢失的窗口）；
  * key/定义保存后经 refresh 同步（模型下拉随之解锁）。
  */
+import type { SessionSelection } from '@shared/models/selection'
+import { THINKING_ORDER } from '@shared/model-presets'
 import { create } from 'zustand'
 import { NOTIFY_SOUND_FILE_FIELDS, type NotifyKind, type SoundFileField } from '@shared/ipc'
 import type {
@@ -11,8 +13,7 @@ import type {
   EngineMethodParams,
   EngineMethodResult,
   ModelSummary,
-  ProviderOverrideDef,
-  ThinkingLevelWithOff
+  ProviderOverrideDef
 } from '@/env.d'
 
 // 失焦保存先于测试点击发生，但 IPC 回包可能更晚。保留最近保存的 Promise，
@@ -20,8 +21,8 @@ import type {
 let providersSaved: Promise<void> = Promise.resolve()
 const keysSaved = new Map<string, Promise<void>>()
 
-/** 思考档位全序（off + 六档）：偏好回填的值域校验与"就近取整"共用 */
-const THINKING_ORDER: readonly ThinkingLevelWithOff[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+/** 防止较慢的初始化回包覆盖已确认的新默认选择。 */
+let defaultSelectionRevision = 0
 
 /** 发送组合键三档（与 settings.json 的 SettingsFile.sendShortcut 同域） */
 export type SendShortcut = 'enter' | 'shift+enter' | 'ctrl+enter'
@@ -123,14 +124,14 @@ interface EngineState {
   customProviders: CustomProviderDef[]
   /** 内置 provider 的本地调整（baseUrl 覆盖 + 模型增删），providerId → 完整定义 */
   overrides: Record<string, ProviderOverrideDef>
-  /** 当前选中模型 id（session 提交时随 agent.submit 下发） */
-  activeModelId: string
+  /** 新会话默认模型 id；已有会话使用自己的摘要选择。 */
+  defaultModelId: string
   /** 选中模型的 provider（同名模型跨 provider 收录时 id 单键有歧义，双键才能
       区分"zai 的 glm-5.3"与"自定义网关的 glm-5.3"；null = 旧偏好回填无此字段，
-      按 id 退化查找，用户点一次选择后即补全） */
-  activeProviderId: string | null
-  /** 推理力度（pi ThinkingLevel；随 agent.submit 下发） */
-  thinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+      仅唯一匹配时补全，多家同名要求重选） */
+  defaultProviderId: string | null
+  /** 新会话默认力度；与 provider/id 整组保存。 */
+  defaultThinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** 新会话默认权限（设置页「默认权限」开关两态，开 = auto /
    *  关/缺省 = ask；chat store createSession 在显式选择缺席时消费） */
   defaultPermissionMode: 'ask' | 'auto'
@@ -160,8 +161,7 @@ interface EngineState {
   saveApiKey: (providerId: string, apiKey: string | null) => Promise<void>
   testModel: (providerId: string, modelId: string) => Promise<EngineMethodResult['models.test']>
   discoverModels: (params: EngineMethodParams['models.discover']) => Promise<EngineMethodResult['models.discover']>
-  setActiveModel: (modelId: string, providerId?: string | null) => void
-  setThinkingLevel: (level: EngineState['thinkingLevel']) => void
+  saveDefaultSelection: (selection: SessionSelection, owns?: () => boolean) => Promise<void>
   /** 设置页「默认权限」开关：落盘 + 内存态（新会话物化缺省随动） */
   setDefaultPermissionMode: (mode: 'ask' | 'auto') => Promise<void>
   /** 设置页「发送快捷键」下拉：落盘 + 内存态（输入框 keydown 即时随动） */
@@ -192,15 +192,15 @@ function toOverrideMap(payload: CustomProvidersPayload): Record<string, Provider
 }
 
 /**
- * 会话级偏好（选中模型/思考力度）的宿主侧持久化：落 ~/.cogent/settings.json
+ * 新会话默认选择的宿主侧持久化：落 ~/.cogent/settings.json
  * （main 写，单写者分工——壳配置归 main）。引擎重启/应用重启都从这里
  * 回填；无文件/损坏由 main 归一为默认值返回，这里不再包 catch —— 真实故障
  * （IPC 未注册等）应炸给 load → engineError 横幅（约定.md 1.2-1 吞错反模式）。
  */
 interface AppSettings {
-  activeModelId?: string
-  activeProviderId?: string
-  thinkingLevel?: string
+  defaultModelId?: string
+  defaultProviderId?: string
+  defaultThinkingLevel?: string
   defaultPermissionMode?: 'ask' | 'auto'
   sendShortcut?: 'enter' | 'shift+enter' | 'ctrl+enter'
   closeBehavior?: 'minimize' | 'quit' | 'ask'
@@ -217,13 +217,13 @@ interface AppSettings {
   questionSoundFile?: string
 }
 
-/** 载入落盘偏好；thinkingLevel 做值域归一（未来版本的档位/手改文件按缺省处理，偏好可再生） */
+/** 载入落盘偏好；defaultThinkingLevel 做值域归一（未来版本的档位/手改文件按缺省处理，偏好可再生） */
 async function loadSettings(): Promise<AppSettings> {
   const file = await window.cogent.getSettings()
   return {
-    activeModelId: file.activeModelId,
-    activeProviderId: file.activeProviderId,
-    thinkingLevel: file.thinkingLevel,
+    defaultModelId: file.activeModelId,
+    defaultProviderId: file.activeProviderId,
+    defaultThinkingLevel: file.thinkingLevel,
     defaultPermissionMode: file.defaultPermissionMode,
     sendShortcut: file.sendShortcut,
     closeBehavior: file.closeBehavior,
@@ -273,10 +273,10 @@ function normalizeNotify(file: AppSettings): NotifySettings {
   }
 }
 
-function normalizeThinkingLevel(value: string | undefined): EngineState['thinkingLevel'] {
+function normalizeThinkingLevel(value: string | undefined): EngineState['defaultThinkingLevel'] {
   if (value === undefined) return 'off'
   return (THINKING_ORDER as readonly string[]).includes(value)
-    ? (value as EngineState['thinkingLevel'])
+    ? (value as EngineState['defaultThinkingLevel'])
     : 'off'
 }
 
@@ -285,9 +285,9 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   keyConfigured: {},
   customProviders: [],
   overrides: {},
-  activeModelId: '',
-  activeProviderId: null,
-  thinkingLevel: 'off',
+  defaultModelId: '',
+  defaultProviderId: null,
+  defaultThinkingLevel: 'off',
   defaultPermissionMode: 'ask',
   sendShortcut: 'enter',
   closeBehavior: 'ask',
@@ -298,6 +298,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
 
   // 失败落 engineError（App 横幅 + 重试），不再裸抛成 unhandled rejection
   load: async () => {
+    const selectionRevision = defaultSelectionRevision
     try {
       const [modelsResult, keyStatus, customPayload, settings, defaults] = await Promise.all([
         window.cogent.engineRequest('models.list', {}),
@@ -311,25 +312,21 @@ export const useEngineStore = create<EngineState>((set, get) => ({
       // DEFAULT_MODEL 常量 —— 无机制保证一致，漂移后回填偏好指向不可用模型
       const defaultModel = modelsResult.defaultModel ?? {
         provider: null as string | null,
-        id: modelsResult.models[0]?.id ?? ''
+        id: ''
       }
-      const resolvedModelId = settings.activeModelId ?? defaultModel.id
-      const resolvedProviderId = settings.activeProviderId ?? defaultModel.provider
-      const rawThinkingLevel = normalizeThinkingLevel(settings.thinkingLevel)
-      const activeTarget = findActiveModel(modelsResult.models, keys, resolvedModelId, resolvedProviderId)
-      const resolvedThinkingLevel =
-        activeTarget && activeTarget.thinkingLevels.length > 0 && !activeTarget.thinkingLevels.includes(rawThinkingLevel)
-          ? nearestThinkingLevel(rawThinkingLevel, activeTarget.thinkingLevels)
-          : rawThinkingLevel
+      const resolvedModelId = settings.defaultModelId ?? defaultModel.id
+      const resolvedProviderId = settings.defaultProviderId ?? (settings.defaultModelId === undefined ? defaultModel.provider
+        : findActiveModel(modelsResult.models, keys, resolvedModelId, null)?.provider ?? null)
+      const rawThinkingLevel = normalizeThinkingLevel(settings.defaultThinkingLevel)
+      const resolvedThinkingLevel = rawThinkingLevel
       set({
         models: modelsResult.models,
         keyConfigured: keys,
         customProviders: customPayload.providers,
         overrides: toOverrideMap(customPayload),
-        // 偏好回填：落盘的模型可能已不在目录（改名/删除）→ 校验一次再落
-        activeModelId: resolvedModelId,
-        activeProviderId: resolvedProviderId,
-        thinkingLevel: resolvedThinkingLevel,
+        // 原样回填身份；模型改名、删除或失去凭据时留给菜单解释并重选。
+        ...(selectionRevision === defaultSelectionRevision && { defaultModelId: resolvedModelId,
+          defaultProviderId: resolvedProviderId, defaultThinkingLevel: resolvedThinkingLevel }),
         defaultPermissionMode: defaults.defaultPermissionMode,
         sendShortcut: settings.sendShortcut ?? 'enter',
         closeBehavior: settings.closeBehavior ?? 'ask',
@@ -345,32 +342,12 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   },
 
   refreshKeys: async () => {
-    const keyStatus = await window.cogent.listApiKeys()
-    const keyConfigured = toKeyMap(keyStatus)
-    const state = get()
-    const active = findActiveModel(state.models, keyConfigured, state.activeModelId, state.activeProviderId)
-    const patch: Partial<EngineState> = { keyConfigured }
-    if (active && active.thinkingLevels.length > 0 && !active.thinkingLevels.includes(state.thinkingLevel)) {
-      const clamped = nearestThinkingLevel(state.thinkingLevel, active.thinkingLevels)
-      patch.thinkingLevel = clamped
-      void window.cogent.saveSettings({ thinkingLevel: clamped })
-    }
-    set(patch)
+    set({ keyConfigured: toKeyMap(await window.cogent.listApiKeys()) })
   },
 
   refreshModels: async () => {
     const { models } = await window.cogent.engineRequest('models.list', {})
-    const state = get()
-    const target = models.find(
-      (m) => m.id === state.activeModelId && (state.activeProviderId == null || m.provider === state.activeProviderId)
-    )
-    const patch: Partial<EngineState> = { models }
-    if (target && target.thinkingLevels.length > 0 && !target.thinkingLevels.includes(state.thinkingLevel)) {
-      const clamped = nearestThinkingLevel(state.thinkingLevel, target.thinkingLevels)
-      patch.thinkingLevel = clamped
-      void window.cogent.saveSettings({ thinkingLevel: clamped })
-    }
-    set(patch)
+    set({ models })
   },
 
   saveProviders: (providers, overrides) => {
@@ -402,39 +379,13 @@ export const useEngineStore = create<EngineState>((set, get) => ({
     return window.cogent.engineRequest('models.discover', params)
   },
 
-  // 选中模型/思考力度的 setter 都同步落盘（fire-and-forget：写失败不回滚内存态，
-  // 下次改动会重写；getSettings 读失败走默认——首启无文件是常态不是错误）。
-  // 切模型时校验当前力度是否被新模型支持：不支持则 clamp 到最近可用档
-  // （避免"滑杆显示 medium、实际下发 high"的静默降级，见 getSupportedThinkingLevels）。
-  // providerId 成对落：思考档 clamp 的查靶同样按双键限定，否则同名模型会拿
-  // 别家的 thinkingLevels 来 clamp
-  setActiveModel: (activeModelId, activeProviderId) => {
-    const state = get()
-    const target = state.models.find(
-      (m) => m.id === activeModelId && (activeProviderId == null || m.provider === activeProviderId)
-    )
-    const supported = target?.thinkingLevels
-    const patch: Partial<EngineState> = { activeModelId, activeProviderId: activeProviderId ?? null }
-    if (supported && supported.length > 0 && !supported.includes(state.thinkingLevel)) {
-      patch.thinkingLevel = nearestThinkingLevel(state.thinkingLevel, supported)
-    }
-    set(patch)
-    void window.cogent.saveSettings({
-      activeModelId,
-      ...(activeProviderId != null && { activeProviderId }),
-      ...(patch.thinkingLevel !== undefined && { thinkingLevel: patch.thinkingLevel })
-    })
-  },
-  setThinkingLevel: (thinkingLevel) => {
-    const state = get()
-    const active = findActiveModel(state.models, state.keyConfigured, state.activeModelId, state.activeProviderId)
-    const supported = active?.thinkingLevels
-    const effective =
-      supported && supported.length > 0 && !supported.includes(thinkingLevel)
-        ? nearestThinkingLevel(thinkingLevel, supported)
-        : thinkingLevel
-    set({ thinkingLevel: effective })
-    void window.cogent.saveSettings({ thinkingLevel: effective })
+  // 只保存新会话默认；完整元组成功落盘后才发布，不影响已有会话。
+  saveDefaultSelection: async (selection, owns = () => true) => {
+    defaultSelectionRevision++
+    await window.cogent.saveSettings({ activeModelId: selection.model.id,
+      activeProviderId: selection.model.provider, thinkingLevel: selection.thinkingLevel })
+    if (owns()) set({ defaultModelId: selection.model.id, defaultProviderId: selection.model.provider,
+      defaultThinkingLevel: selection.thinkingLevel })
   },
   setDefaultPermissionMode: async (defaultPermissionMode) => {
     try {
@@ -467,23 +418,6 @@ export const useEngineStore = create<EngineState>((set, get) => ({
 }))
 
 /**
- * 力度就近取整：目标档不被支持时，先向更高档找、再向低档找（宁多想不少想，
- * 与 pi clampThinkingLevel 的"就近可用"语义一致）。调用点保证 supported 非空，
- * 全序遍历必命中 —— 不可达出口直接 throw（兜底返回 'off' 会掩盖非法状态，约定 1.2-6）。
- */
-function nearestThinkingLevel(level: ThinkingLevelWithOff, supported: ThinkingLevelWithOff[]): ThinkingLevelWithOff {
-  if (supported.includes(level)) return level
-  const from = THINKING_ORDER.indexOf(level)
-  for (let d = 1; d < THINKING_ORDER.length; d++) {
-    const higher = THINKING_ORDER.at(from + d)
-    if (higher !== undefined && supported.includes(higher)) return higher
-    const lower = THINKING_ORDER.at(from - d)
-    if (lower !== undefined && supported.includes(lower)) return lower
-  }
-  throw new Error('unreachable: supported 档位为空或不含任何已知档位')
-}
-
-/**
  * 可用模型过滤：只保留 provider 已配 key 的（用户拍板：下拉不展示无 key 的，
  * 而非置灰）。顺序保持目录原序（内置在前、自定义在后）。
  */
@@ -500,12 +434,13 @@ export function usableModels(models: ModelSummary[], keyConfigured: Record<strin
 export function findActiveModel(
   models: ModelSummary[],
   keyConfigured: Record<string, boolean>,
-  activeModelId: string,
-  activeProviderId: string | null
+  defaultModelId: string,
+  defaultProviderId: string | null
 ): ModelSummary | undefined {
   const usable = usableModels(models, keyConfigured)
-  if (activeProviderId !== null) {
-    return usable.find((m) => m.id === activeModelId && m.provider === activeProviderId)
+  if (defaultProviderId !== null) {
+    return usable.find((m) => m.id === defaultModelId && m.provider === defaultProviderId)
   }
-  return usable.find((m) => m.id === activeModelId)
+  const matches = usable.filter((m) => m.id === defaultModelId)
+  return matches.length === 1 ? matches[0] : undefined
 }

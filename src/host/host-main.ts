@@ -455,7 +455,7 @@ async function main(): Promise<void> {
   }
   const sessionRpc = createSessionRpc({ sessions, fileViews, files, notify, getEventWatermark: () => eventWatermark })
   const projectRpc = createProjectRpc({ sessions, projects, notify })
-  const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey })
+  const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey, onConfigured: providerId => sessions.retryPendingSelections(providerId) })
   const modelsRpc = createModelsRpc({ sessions, notify })
   const skillsRpc = createSkillsRpc({ skillStore })
   const agentsRpc = createAgentsRpc({ agentRegistry, sessions })

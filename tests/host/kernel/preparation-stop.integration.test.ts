@@ -207,6 +207,20 @@ function submit(text = '准备期停止的问题') {
 }
 
 describe('真实 pi 准备期取消与终态内容', () => {
+  it('装配等待期间原模型被删除时明确失败，不用默认模型创建实例', async () => {
+    const gate = blockNext('build')
+    submit('装配期间模型失效')
+    await gate.entered
+    manager.syncCustomProviders([], [])
+    gate.release()
+    await waitTerminals(1)
+    const terminal = terminals[0]
+    if (terminal.method !== 'run.failed') throw new Error('失效模型必须使本轮失败')
+    expect(terminal.params.message).toContain(`${PROVIDER}/${MODEL}`)
+    expect(hooks.sessions).toHaveLength(0)
+    expect(requests).toHaveLength(0)
+  })
+
   it('L1 context_edit缩减实际onPayload与HTTP旧工具结果，保留原JSONL、最近五轮和请求配对', async () => {
     submit('装配压力回归'); await waitTerminals(1)
     const pi = hooks.sessions[0], contextWindow = pi.model!.contextWindow
@@ -454,6 +468,7 @@ describe('真实 pi 准备期取消与终态内容', () => {
   })
 
   it('手动压缩装配期间停止，不启动摘要HTTP且预约释放', async () => {
+    manager.setSelection(sessionId, { model: { provider: PROVIDER, id: MODEL }, thinkingLevel: 'off' })
     const gate = blockNext('build')
     const compacting = manager.compactSession(sessionId)
     const rejected = expect(compacting).rejects.toThrow('压缩已中止')

@@ -6,6 +6,8 @@ import { InteractionBroker } from './interaction-broker'
 import { SessionKernelBridge } from './kernel-bridge'
 import { ModelCatalogService } from './model-catalog'
 import { RunCoordinator } from './run-coordinator'
+import { SessionSelectionService } from './selection/service'
+import type { SessionSelection } from '../../../protocol'
 import { displaySegments } from './segments'
 import { Notify, noteHostOrigin, Session, StreamingState, unnoteHostOrigin, WorkspaceSnapshot } from './state'
 import { SessionStore } from './store'
@@ -141,6 +143,7 @@ export class SessionManager implements CogentKernel {
   private readonly catalog: ModelCatalogService
 
   private readonly runs: RunCoordinator
+  private readonly selections: SessionSelectionService
 
   private readonly interactions: InteractionBroker
 
@@ -295,6 +298,16 @@ export class SessionManager implements CogentKernel {
     this.businessConfig = new BusinessConfig(hostRoot)
     this.customProviders.sync(this.businessConfig.providers.providers, this.businessConfig.providers.overrides)
     {
+      const owner = () => this
+      this.selections = new SessionSelectionService({
+        get models() { return owner().models },
+        get modelRuntime() { return owner().modelRuntime },
+        get credentials() { return owner().credentials },
+        transcriptCwd: session => owner().transcriptCwd(session),
+        hostRoot, writeSession: session => owner().writeSession(session), notify
+      })
+    }
+    {
       const owner = () => this; this.titles = new SessionTitleCoordinator({
         ensureInspector: owner().ensureInspector.bind(owner()),
         get modelRuntime() { return owner().modelRuntime },
@@ -337,13 +350,13 @@ export class SessionManager implements CogentKernel {
     }
     {
       const owner = () => this; this.runs = new RunCoordinator({
+        get selections() { return owner().selections },
         get officeCandidates() { return owner().officeCandidates },
         requireSession: owner().requireSession.bind(owner()),
         assertWorkspaceAvailable: owner().assertWorkspaceAvailable.bind(owner()),
         captureWorkspace: owner().captureWorkspace.bind(owner()),
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         get skillStore() { return owner().skillStore },
-        get models() { return owner().models },
         get directoryGrants() { return owner().directoryGrants },
         get attachments() { return owner().attachments },
         transcriptCwd: owner().transcriptCwd.bind(owner()),
@@ -469,7 +482,8 @@ export class SessionManager implements CogentKernel {
         get changes() { return owner().changes },
         get storage() { return owner().storage },
         get drafts() { return owner().drafts },
-        rememberFileRoots: (roots) => owner().fileRoots.remember(roots)
+        rememberFileRoots: (roots) => owner().fileRoots.remember(roots),
+        validateSelection: selection => { owner().selections.validate(selection) }
       })
     }
     // 启动恢复：只拉摘要（惰性装配，见 Session.pi / Session.inspector 注释）。
@@ -668,11 +682,37 @@ export class SessionManager implements CogentKernel {
   }
 
   /** 自定义 provider / 内置 baseUrl 覆盖的全量同步（providers.custom.sync 委托） */
-  syncCustomProviders(defs: CustomProviderDef[], overrides: ProviderOverrideDef[]): number { return this.catalog.syncCustomProviders(defs, overrides) }
+  syncCustomProviders(defs: CustomProviderDef[], overrides: ProviderOverrideDef[]): number {
+    const count = this.catalog.syncCustomProviders(defs, overrides)
+    this.retryPendingSelections()
+    return count
+  }
+
+  /** 配置修复后重试已挂起的宿主通知；不重发失败的用户输入，也不改选择。 */
+  retryPendingSelections(providerId?: string): void {
+    if (this.shuttingDown || this.subagentService === undefined) return
+    for (const session of this.sessions.values()) {
+      if (providerId !== undefined && session.summary.selection?.model.provider !== providerId) continue
+      try { this.subagentService.onParentRunEnded(session.summary.id) }
+      catch (error) { process.stderr.write(`[host] 模型配置已保存，宿主消息重试失败：${String(error)}\n`) }
+    }
+  }
 
   // ———— 会话 CRUD ————
 
   create(params: SessionCreateParams = {}): SessionSummary { return this.repository.create(params) }
+
+  setSelection(sessionId: string, selection: SessionSelection, expectedRevision?: number): SessionSummary {
+    const summary = this.selections.set(this.requireSession(sessionId), selection, expectedRevision)
+    try { this.subagentService?.onParentRunEnded(sessionId) }
+    catch (error) { process.stderr.write(`[host] 模型选择已保存，宿主消息重试失败：${String(error)}\n`) }
+    return summary
+  }
+
+  selectionSnapshot(sessionId: string) {
+    const session = this.requireSession(sessionId)
+    return { summary: this.selections.ensure(session), appliedSelection: this.selections.applied(session) }
+  }
 
   /**
    * 准备 / 复核草稿的受管工作目录（session.prepareDraft；打开草稿文件导航时由主进程调用，不创建会话）。
@@ -790,10 +830,15 @@ export class SessionManager implements CogentKernel {
     return [...prefix, ...segments]
   }
 
-  runtimeSnapshot(sessionId: string): { running: boolean; runId?: string; turnId?: string; activeMessageId?: string } {
-    this.requireSession(sessionId)
+  runtimeSnapshot(sessionId: string): { running: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending: boolean } {
+    const session = this.requireSession(sessionId)
     const run = this.streaming.get(sessionId)
-    return { running: run !== undefined, ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }) }
+    const applied = session.appliedSelection?.selection.model
+    const lastUsage = session.pi?.messages.findLast(message => message.role === 'assistant')
+    // 水合不能用上一模型的实报计算当前模型占比；首份新用量到达前保留待更新态。
+    const contextPending = applied !== undefined && lastUsage?.role === 'assistant' &&
+      (lastUsage.provider !== applied.provider || lastUsage.model !== applied.id)
+    return { running: run !== undefined, contextPending, ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }) }
   }
 
   /** 系统提示词：活会话取 pi 当前渲染（含 pi 追加节），惰性会话回落自拼提示词（≈ 粗估）。 */
@@ -1180,8 +1225,9 @@ export class SessionManager implements CogentKernel {
     command?: { name: 'init' },
     mcpResources: McpResourceRef[] = [],
     mcpPrompts: McpPromptRef[] = [],
-    draftId?: string
-  ): { runId: string; turnId: string } { return this.runs.submit(sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId) }
+    draftId?: string,
+    expectedSelectionRevision?: number
+  ): { runId: string; turnId: string } { return this.runs.submit(sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision) }
 
   /** 产物保存与模型结果分开记错；预约直到文件终态落定才释放。所有收口共用此门。 */
   private finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> {
@@ -1603,7 +1649,7 @@ export class SessionManager implements CogentKernel {
    * piBuilding 去重：并发首用（双 submit）共享同一次装配 —— 各建一个会话树
    * 会让 pi 的 appendMessage 双写分叉。
    */
-  private ensurePiSession(session: Session): Promise<AgentSession> { return this.kernel.ensurePiSession(session) }
+  private ensurePiSession(session: Session, selection?: SessionSelection): Promise<AgentSession> { return this.kernel.ensurePiSession(session, selection) }
 
   /**
    * 观测三钩挂载（factory 的 observe 回调）：**链式包裹**而非直赋 —— sdk.ts

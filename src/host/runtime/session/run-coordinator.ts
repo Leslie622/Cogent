@@ -1,13 +1,12 @@
 /** RunCoordinator拥有本域状态与顺序；跨域能力由明确端口注入，不依赖会话管理器实现。 */
-import type { Agent, ThinkingLevel } from '@earendil-works/pi-agent-core'
-import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import type { Agent } from '@earendil-works/pi-agent-core'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type {
   AgentSession
 } from '@earendil-works/pi-coding-agent'
 import { formatDimensionNote, resizeImage } from '@earendil-works/pi-coding-agent'
 import { existsSync, readFileSync } from 'node:fs'
-import type { ChatMessage, McpPromptRef, McpResourceRef, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef } from '../../../protocol'
+import type { ChatMessage, McpPromptRef, McpResourceRef, SessionSelection, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { DirectoryRef } from '../../../shared/attachments'
 import type { OutputOutcome } from '../../../shared/outputs'
@@ -38,15 +37,16 @@ import { SkillStore } from '../skills/store'
 import type { AgentTypeResolution } from '../subagents/policy'
 import type { Delivery, HostPrefixMessage } from '../subagents/types'
 import { displaySegments } from './segments'
-import { AUTO_CONTINUE_LIMIT, DEFAULT_PROVIDER, INIT_COMMAND_PROMPT, noteHostOrigin, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
+import { AUTO_CONTINUE_LIMIT, INIT_COMMAND_PROMPT, noteHostOrigin, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
+import type { SessionSelectionService } from './selection/service'
 import { SessionTitleConfig } from './title-config'
 interface RunCoordinatorContext {
+  readonly selections: SessionSelectionService
   readonly requireSession: (sessionId: string) => Session
   readonly assertWorkspaceAvailable: (session: Session) => void
   readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
   readonly workspaceRoots: (session: Session) => string[]
   readonly skillStore: SkillStore
-  readonly models: MutableModels
   readonly directoryGrants: DirectoryGrants
   readonly attachments: AttachmentService
   readonly transcriptCwd: (session: Session) => string
@@ -61,7 +61,7 @@ interface RunCoordinatorContext {
   readonly outputs: OutputsService
   readonly officeCandidates?: OfficeCandidates
   readonly changes: WorkspaceChangesService
-  readonly ensurePiSession: (session: Session) => Promise<AgentSession>
+  readonly ensurePiSession: (session: Session, selection?: SessionSelection) => Promise<AgentSession>
   readonly activateExplicitOfficeSkills: (session: Session, refs: readonly string[]) => void
   readonly mcpRuntime: McpRuntimeManager
   readonly projectIdOf: (session: Session) => string | undefined
@@ -144,7 +144,8 @@ export class RunCoordinator {
     command?: { name: 'init' },
     mcpResources: McpResourceRef[] = [],
     mcpPrompts: McpPromptRef[] = [],
-    draftId?: string
+    draftId?: string,
+    expectedSelectionRevision?: number
   ): { runId: string; turnId: string } {
     const session = this.context.requireSession(sessionId)
     this.context.assertWorkspaceAvailable(session)
@@ -167,26 +168,16 @@ export class RunCoordinator {
     // 键入式点名 /agent:<类型> <任务>：类型在受理段解析、解析不出同步驳回（用户消息尚未落盘）。
     // 带结构化技能/命令实体时正文是它们的任务文本，不按点名解释
     const namedAgent = skills.length === 0 && command === undefined ? this.namedAgent(session, text) : undefined
-    let target: Model<Api> | undefined
-    if (model) {
-      // provider 双键限定优先：同名模型会被多家目录收录（azure 目录也有
-      // deepseek-v4-pro），id 单键全局查找按注册序撞 azure 那份 → "Provider
-      // is not configured: azure"。UI 选择时的 provider 原样下发即可消歧；
-      // 未带 provider 的老宿主保持旧解析序（默认 provider 优先 → 全局 id）
-      target = provider !== undefined
-        ? this.context.models.getModel(provider, model)
-        : this.context.models.getModel(DEFAULT_PROVIDER, model) ?? this.context.models.getModels().find((m) => m.id === model)
-      if (!target) throw new Error(`未知模型: ${model}`)
-    }
-    if (target !== undefined && thinkingLevel !== undefined && !getSupportedThinkingLevels(target).includes(thinkingLevel as ThinkingLevel)) {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${target.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(target).join(', ')}`)
-    }
+    this.context.selections.assertRevision(session, expectedSelectionRevision)
 
+    // 目录能力先于模型解析：配置失效时也必须明确拒绝未经选择授权的目录。
     if (directories.length > 0) {
       if (draftId === undefined) throw new Error('目录提交需要草稿身份')
       directories = this.context.directoryGrants.prepare(draftId, directories)
       directories.forEach(ref => this.context.directoryGrants.resolve(ref.id!, ref.owner!))
     }
+    const selection = this.context.selections.resolve(session, model, thinkingLevel, provider)
+    this.context.selections.accept(session, selection)
     const attachments = this.context.attachments.claim(attachmentIds, sessionId)
     const firstInput = session.autoTitle === 'ready'
     // 恢复的 ready 若已落过真实 user，则只消费资格，不能把下一条错当首条。
@@ -212,8 +203,9 @@ export class RunCoordinator {
     if (firstInput && !previousInput) this.context.notify('session.summaryChanged', { summary: { ...session.summary } })
 
     const runId = crypto.randomUUID()
-    this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session), thinkingLevel)
+    this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session), selection.thinkingLevel)
     const streaming: StreamingState = {
+      selection,
       workspace,
       runId,
       turnId: inputId,
@@ -264,7 +256,7 @@ export class RunCoordinator {
     this.context.outputs.begin(sessionId, inputId, streaming)
     this.context.changes.begin(sessionId, inputId, streaming, workspace.roots)
     this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
-    void this.driveRun(session, text, target, thinkingLevel, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
+    void this.driveRun(session, text, selection, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
     return { runId, turnId: inputId }
   }
 
@@ -327,10 +319,19 @@ export class RunCoordinator {
       process.stderr.write(`[host] 宿主消息未投递（${sessionId}）：工作区目录不存在或已被移动: ${missingRoot}\n`)
       return 'held'
     }
+    let selection: SessionSelection
+    try {
+      selection = this.context.selections.resolve(session)
+      this.context.selections.accept(session, selection)
+    } catch (error) {
+      process.stderr.write(`[host] 宿主消息等待模型配置（${sessionId}）：${String(error)}\n`)
+      return 'held'
+    }
     const runId = crypto.randomUUID()
     const turnId = crypto.randomUUID()
     this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session))
     const streaming: StreamingState = {
+      selection,
       workspace,
       runId,
       turnId,
@@ -355,7 +356,7 @@ export class RunCoordinator {
     this.context.outputs.begin(sessionId, turnId, streaming)
     this.context.changes.begin(sessionId, turnId, streaming, workspace.roots)
     this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
-    void this.driveRun(session, text, undefined, undefined, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
+    void this.driveRun(session, text, selection, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
     return 'started'
   }
 
@@ -364,41 +365,14 @@ export class RunCoordinator {
   async driveRun(
     session: Session,
     text: string,
-    model: Model<Api> | undefined,
-    thinkingLevel: string | undefined,
+    selection: SessionSelection,
     streaming: StreamingState
   ): Promise<void> {
     await this.context.artifacts.beforeWrite()
-    const pi = await this.context.ensurePiSession(session)
+    const pi = await this.context.ensurePiSession(session, selection)
     if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
-    if (model !== undefined) {
-      // setModel 判等：pi 为每次调用落 model_change 条目（空消息），重复 set
-      // 同一模型会在树里堆空条目 —— 压缩切点的「空条目回退」（findProjected-
-      // CutPoint 末段把切点从 user 边界挪过空条目）会让 startsTurn 误判为
-      // false → 本应整回合摘要的压缩被拆成 split-turn（实测：每回合 setModel
-      // → 全部压缩走 turn-prefix 路径）。只在模型真变时调用
-      // pi.model 是 getter（首回合前可能 undefined —— factory 的默认模型在
-      // 目录查不到时 createAgentSession 不带 model）；显式收窄后判等
-      const current = pi.model
-      if (current === undefined || current.id !== model.id || current.provider !== model.provider) {
-        await pi.setModel(model)
-        if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
-      } else {
-        // 同名模型的本地能力/端点定义也可更新；只刷新公开 Agent 状态，不追加虚假的模型切换条目。
-        pi.agent.state.model = model
-      }
-      // 思考预算跟随模型：预算是模型属性，切模型换预算。
-      // pi 的预算消费在请求选项层（Agent.thinkingBudgets 逐 prompt 带进
-      // streamFn 选项），setModel 不动它，此处直赋（字段公开，官方同款手法）
-      pi.agent.thinkingBudgets = model.thinkingBudgets
-    }
-    if (thinkingLevel !== undefined && pi.model !== undefined && !getSupportedThinkingLevels(pi.model).includes(thinkingLevel as ThinkingLevel)) {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, `模型 ${pi.model.id} 不支持思考档 ${thinkingLevel}；可用档位：${getSupportedThinkingLevels(pi.model).join(', ')}`)
-    }
-    if (thinkingLevel !== undefined && pi.thinkingLevel !== thinkingLevel) {
-      // 已按当前模型能力拒绝不支持的档位，不能让 pi 静默钳制后仍展示请求值。
-      pi.setThinkingLevel(thinkingLevel as ThinkingLevel)
-    }
+    await this.context.selections.apply(session, pi, selection, () => this.ownsRun(session, streaming) && !streaming.stopRequested, streaming.runId)
+    if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
     this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
@@ -704,6 +678,8 @@ export class RunCoordinator {
     if (previousContext !== undefined && (previousContext.cwd !== workspace.cwd || JSON.stringify(previousContext.roots) !== JSON.stringify(workspace.roots)))
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目目录已变化，请发送新消息开始新的回合')
     const turnId = previousUser?.turnId
+    const selection = this.context.selections.resolve(session)
+    this.context.selections.accept(session, selection)
     this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
     session.summary.updatedAt = Date.now()
     this.context.persist(sessionId)
@@ -711,6 +687,7 @@ export class RunCoordinator {
     const streaming: StreamingState = {
       workspace,
       runId: crypto.randomUUID(),
+      selection,
       turnId,
       fileReferences: new Map(),
       messageId: `m-${crypto.randomUUID()}`,
@@ -729,7 +706,7 @@ export class RunCoordinator {
     this.context.notify('run.started', { sessionId, runId: streaming.runId, turnId: streaming.turnId })
     try {
       await this.context.artifacts.beforeWrite()
-      const pi = await this.context.ensurePiSession(session)
+      const pi = await this.context.ensurePiSession(session, selection)
       if (!this.ownsRun(session, streaming)) return { ok: true, runId: streaming.runId, turnId: streaming.turnId }
       // 显示转录保留压缩影子区，不能只用模型上下文裁剪后的旧回答做替换。
       const source = readPiTranscript(this.context.transcriptCwd(session), this.context.hostRoot, sessionId) ?? pi.agent.state.messages
@@ -750,6 +727,8 @@ export class RunCoordinator {
       if (!last.content.some((block) => block.type === 'text' && block.text.trim() !== '')) {
         throw new ProtocolError(RpcErrorCode.InvalidRequest, '回复为空截断（输出预算已耗尽），续写无意义 —— 请先压缩上下文腾出空间')
       }
+      await this.context.selections.apply(session, pi, selection, () => this.ownsRun(session, streaming) && !streaming.stopRequested, streaming.runId)
+      if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return { ok: true, runId: streaming.runId, turnId: streaming.turnId } }
       await this.promptRun(session, pi, streaming, AUTO_CONTINUE_MESSAGE)
       await this.settleRun(session, pi, streaming)
     } catch (error) {
@@ -784,14 +763,19 @@ export class RunCoordinator {
     if (this.streaming.has(sessionId) || this.compacting.has(sessionId)) {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回复中，请等待完成后再压缩')
     }
+    const selection = this.context.selections.resolve(session)
+    this.context.selections.accept(session, selection)
     const operation = { stopRequested: false }
     this.compacting.set(sessionId, operation)
     try {
-      const pi = await this.context.ensurePiSession(session)
+      const pi = await this.context.ensurePiSession(session, selection)
       if (this.context.sessions.get(sessionId) !== session || this.compacting.get(sessionId) !== operation) {
         throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话已结束，压缩未启动')
       }
       if (operation.stopRequested) throw new ProtocolError(RpcErrorCode.InvalidRequest, '压缩已中止')
+      const owns = () => this.context.sessions.get(sessionId) === session && this.compacting.get(sessionId) === operation && !operation.stopRequested
+      await this.context.selections.apply(session, pi, selection, owns)
+      if (!owns()) throw new ProtocolError(RpcErrorCode.InvalidRequest, '压缩已中止或会话已结束')
       const result = await pi.compact(instructions)
       return {
         tokensBefore: result.tokensBefore,

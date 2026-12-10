@@ -82,7 +82,7 @@ it('无界面首句即生成并广播，主回复仍挂起；标题与主用量�
   const created = await engine.send<SessionSummary>('session.create', { cwd: home })
   const id = created.result!.id
   await engine.send('agent.submit', { sessionId: id, text: '你好', model: 'same', provider: 'custom/chat' })
-  const temporary = await engine.waitEvent('session.summaryChanged', (params) => summaryOf(params).id === id)
+  const temporary = await engine.waitEvent('session.summaryChanged', (params) => summaryOf(params).id === id && summaryOf(params).title === '你好')
   expect(summaryOf(temporary.params).title).toBe('你好')
   const generated = await engine.waitEvent('session.summaryChanged', (params) => summaryOf(params).id === id && summaryOf(params).title === '问候交流')
   expect(engine.events.some((event) => event.method === 'run.completed' && event.params.sessionId === id)).toBe(false)

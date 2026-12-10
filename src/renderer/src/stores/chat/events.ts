@@ -19,6 +19,8 @@ import { useProjectStore } from '@/stores/project'
 import { invalidateProjectNavigators } from '@/lib/files/navigator-owner'
 import type { ChatMessage } from '@/env.d'
 import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime } from './types'
+import { mergeSelection, resetSelectionActions } from './selection/actions'
+import { sameSelection } from '@shared/models/selection'
 
 export function bindEngineEvents(): () => void {
   const consume = (event: EngineEvent, replaying = false): void => {
@@ -187,7 +189,8 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'host.disconnected': {
-        useEngineStore.setState({ engineError: event.params.message })
+        resetSelectionActions()
+        useEngineStore.setState({ engineError: event.params.message, loaded: false })
         invalidateHistories()
         messageDeltas.flushAll()
         useChatStore.setState(state => ({ bySession: Object.fromEntries(Object.entries(state.bySession).map(([id, bucket]) => [id, bucket && { ...bucket, historyLoaded: false,
@@ -275,8 +278,20 @@ export function bindEngineEvents(): () => void {
         // RPC 返回值更新是同款形状的另一条路（用户主动路径），两路幂等
         const { summary } = event.params
         useChatStore.setState((state) => ({
-          sessions: state.sessions.map((s) => (s.id === summary.id ? summary : s))
+          sessions: state.sessions.map((s) => s.id === summary.id ? mergeSelection(summary, s) : s)
         }))
+        return
+      }
+      case 'session.selectionApplied': {
+        const { sessionId, runId, appliedSelection } = event.params
+        useChatStore.setState(state => {
+          const bucket = state.bySession[sessionId]
+          if (bucket === undefined || (runId !== undefined && bucket.runtime.runId !== runId)) return state
+          const changed = bucket.runtime.appliedSelection !== undefined &&
+            (!sameSelection(bucket.runtime.appliedSelection.selection, appliedSelection.selection) || bucket.runtime.appliedSelection.contextWindow !== appliedSelection.contextWindow)
+          return patchBucket(state, sessionId, current => ({ ...current,
+            runtime: { ...current.runtime, appliedSelection, ...(changed && { contextLive: null, contextPending: true }) } }))
+        })
         return
       }
       case 'compaction.started': {
@@ -331,7 +346,7 @@ export function bindEngineEvents(): () => void {
               ...state.bySession,
               [sessionId]: {
                 ...bucket,
-                runtime: { ...bucket.runtime, compacting: false, contextLive: null }
+                runtime: { ...bucket.runtime, compacting: false, contextLive: null, contextPending: false }
               }
             }
           }
@@ -420,7 +435,7 @@ export function bindEngineEvents(): () => void {
         useChatStore.setState((state) =>
           patchBucket(state, sessionId, (bucket) => ({
             ...bucket,
-            runtime: { ...bucket.runtime, contextLive: usage }
+            runtime: { ...bucket.runtime, contextLive: usage, contextPending: false }
           }))
         )
         return

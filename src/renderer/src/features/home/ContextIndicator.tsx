@@ -11,7 +11,7 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { EMPTY_MESSAGES, useChatStore } from '@/stores/chat'
-import { findActiveModel, useEngineStore } from '@/stores/engine'
+import { useSessionSelection } from '@/stores/chat/selection/useSelection'
 import type { HomeSession } from '@/stores/home'
 import type { MessageUsage } from '@/env.d'
 import { ContextDialog } from '@/components/context/ContextDialog'
@@ -32,11 +32,10 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
   const running = useChatStore((s) => (session.kind === 'chat' ? s.bySession[session.chatId]?.runtime.running === true : false))
   const compacting = useChatStore((s) => (session.kind === 'chat' ? s.bySession[session.chatId]?.runtime.compacting === true : false))
   const compactNow = useChatStore((s) => s.compactNow)
-  const activeModel = useEngineStore((s) =>
-    findActiveModel(s.models, s.keyConfigured, s.activeModelId, s.activeProviderId)
-  )
-  const contextWindow = activeModel?.contextWindow ?? 0
-  const compactThreshold = activeModel?.compactionThresholdRatio ?? COMPACT_THRESHOLD_FALLBACK
+  const { applied, issue, saving } = useSessionSelection(session)
+  const awaitingContext = useChatStore(state => session.kind === 'chat' && state.bySession[session.chatId]?.runtime.contextPending === true)
+  const contextWindow = applied?.contextWindow ?? 0
+  const compactThreshold = applied?.compactionThresholdRatio ?? COMPACT_THRESHOLD_FALLBACK
 
   const [open, setOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -87,7 +86,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
 
   const pct = contextWindow > 0 ? Math.min(used / contextWindow, 1) : 0
   const pctNum = pct * 100
-  const pctLabel = `${approximate ? '≈' : ''}${pctNum < 0.005 ? '<0.01' : pctNum.toFixed(2)}`
+  const pctLabel = awaitingContext || contextWindow <= 0 ? undefined : `${approximate ? '≈' : ''}${pctNum < 0.005 ? '<0.01' : pctNum.toFixed(2)}`
   const band = contextUsageBand(pct, compactThreshold)
 
   return (
@@ -98,7 +97,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
           closeDelay={100}
           openOnHover
           render={
-            <Button variant="ghost" size="xs" data-hover-slide className="composer-context-trigger h-7 w-7 justify-center p-0" aria-label={`上下文窗口用量：${pctLabel}%`} />
+            <Button variant="ghost" size="xs" data-hover-slide className="composer-context-trigger h-7 w-7 justify-center p-0" aria-label={pctLabel === undefined ? '上下文窗口用量：待更新' : `上下文窗口用量：${pctLabel}%`} />
           }
         >
           <svg
@@ -111,7 +110,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
             aria-hidden="true"
           >
             <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="2" opacity="0.15" />
-            <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - pct * 100} />
+            <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray="100" strokeDashoffset={pctLabel === undefined ? 100 : 100 - pct * 100} />
           </svg>
         </PopoverTrigger>
         <PopoverContent align="end" sideOffset={8} className="w-[264px] gap-0 rounded-2xl p-3.5">
@@ -121,6 +120,7 @@ export function ContextIndicator({ session }: { session: HomeSession }) {
             error={context.error}
             running={running}
             compacting={compacting}
+            compactDisabled={issue !== undefined || saving}
             subagents={subagents}
             onCompact={() => void compactNow()}
             onReload={() => void context.reload()}

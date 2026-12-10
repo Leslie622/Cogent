@@ -45,7 +45,9 @@ let requests: Array<{ result: ReturnType<typeof deferred<AssistantMessage>>; mod
 let main: Map<string, ReturnType<typeof deferred<void>>>
 
 function makeManager() {
-  return new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+  const credentials = new CredentialRegistry()
+  for (const provider of ['anthropic', 'custom/a', 'custom/b']) credentials.set(provider, 'test-key')
+  return new SessionManager(credentials, storage, (method, params) => {
     if (method === 'session.summaryChanged') summaries.push((params as ProtocolEvents['session.summaryChanged']).summary)
     if (method === 'run.completed' || method === 'run.failed') terminals.push({ method, params })
   }, new ProjectRegistry(storage), new ApprovalRegistry(root), new McpConfigStore(root),
@@ -89,7 +91,7 @@ beforeEach(async () => {
   manager = makeManager()
   manager.syncCustomProviders(['a', 'b'].map((name) => ({ id: `custom/${name}`, name,
     baseUrl: 'http://localhost/v1', models: ['same'] })), [])
-  sid = manager.create({ cwd: root }).id
+  sid = manager.create({ cwd: root, selection: { model: { provider: model.provider, id: model.id }, thinkingLevel: 'off' } }).id
 })
 afterEach(async () => {
   manager.disposeAll()

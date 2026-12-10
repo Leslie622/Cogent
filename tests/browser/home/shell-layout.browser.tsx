@@ -23,15 +23,18 @@ async function run() {
     useWorkspaceStore.getState().setLayout({ width: 380, collapsed: true })
     useHomeStore.setState({ session: { kind: 'chat', chatId: 'shell-fixture' } })
     useAttachmentStore.setState({ drafts: { [chatDraftId('shell-fixture')]: { ...EMPTY_DRAFT, loaded: true } } })
-    useChatStore.setState({ activeSessionId: 'shell-fixture', sessions: [{ id: 'shell-fixture', title: '缩窗后保留对话', createdAt: 0, updatedAt: 0, planEnabled: true }], bySession: {
-      'shell-fixture': { ...emptyBucket(), messages: [
+    useChatStore.setState({ activeSessionId: 'shell-fixture', sessions: [{ id: 'shell-fixture', title: '缩窗后保留对话', createdAt: 0, updatedAt: 0, planEnabled: true,
+      selectionRevision: 1, selection: { model: { provider: 'deepseek', id: 'deepseek-flash' }, thinkingLevel: 'off' } }], bySession: {
+      'shell-fixture': { ...emptyBucket(), runtime: { ...emptyBucket().runtime, appliedSelection: {
+        selection: { model: { provider: 'deepseek', id: 'deepseek-flash' }, thinkingLevel: 'off' }, contextWindow: 128000, compactionThresholdRatio: 0.872 } }, messages: [
         { id: 'u1', role: 'user', content: '你好', timestamp: 0 },
         { id: 'a1', role: 'assistant', content: '窗口缩小到 400px 后，对话和输入区仍然可用。', timestamp: 1, usage: { input: 40_000, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 40_100 } },
       ] },
     } })
     useEngineStore.setState({
+      loaded: true,
       models: [{ id: 'deepseek-flash', name: 'DeepSeek', provider: 'deepseek', reasoning: false, thinkingLevels: ['off'], contextWindow: 128_000, maxTokens: 8192 }],
-      keyConfigured: { deepseek: true }, activeProviderId: 'deepseek', activeModelId: 'deepseek-flash',
+      keyConfigured: { deepseek: true }, defaultProviderId: 'deepseek', defaultModelId: 'deepseek-flash',
     })
     createRoot(document.getElementById('root')!).render(<AppShell />)
     return

@@ -13,13 +13,14 @@ interface Props {
   error: string | null
   running: boolean
   compacting: boolean
+  compactDisabled?: boolean
   subagents?: { calls: number; tokens: number }
   onCompact: () => void
   onOpenDetail: () => void
   onReload: () => void
 }
 
-export function ContextHoverCard({ data, loading, error, running, compacting, subagents, onCompact, onOpenDetail, onReload }: Props) {
+export function ContextHoverCard({ data, loading, error, running, compacting, compactDisabled = false, subagents, onCompact, onOpenDetail, onReload }: Props) {
   if (error !== null) {
     return (
       <div className="flex flex-col gap-2 p-1">
@@ -126,7 +127,7 @@ export function ContextHoverCard({ data, loading, error, running, compacting, su
           variant={band === 'critical' ? 'destructive' : 'outline'}
           size="sm"
           className="self-start"
-          disabled={running || compacting}
+          disabled={running || compacting || compactDisabled}
           onClick={onCompact}
         >
           {compacting ? '正在压缩上下文…' : '压缩上下文'}

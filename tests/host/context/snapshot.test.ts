@@ -31,6 +31,29 @@ const load = (session: Session, at?: string) =>
 const replyContent = (snapshot: ReturnType<typeof load>) => (snapshot.reply?.role === 'assistant' ? snapshot.reply.content : null)
 
 describe('loadContextSnapshot', () => {
+  it('实际模型改变后，旧模型实报不能当成新配置的精确占用', () => {
+    const messages = [user('问题'), assistant('原模型回答', 10000, 100)]
+    const session = sessionOf(PiSessionManager.inMemory(cwd), messages)
+    Object.defineProperty(session.pi!, 'model', { value: { provider: 'other', id: 'next', contextWindow: 1000000 } })
+    const snapshot = load(session)
+    expect(snapshot.model).toEqual({ provider: 'other', id: 'next' })
+    expect(snapshot.counted).toBe(false)
+    expect(snapshot.approximate).toBe(true)
+    expect(snapshot.tokens).not.toBe(10100)
+  })
+
+  it('历史请求仍使用当时模型和窗口，不被活内核当前模型替换', () => {
+    const tree = PiSessionManager.inMemory(cwd)
+    tree.appendMessage(user('问题'))
+    const at = tree.appendMessage(assistant('历史回答', 100, 10))
+    const session = sessionOf(tree)
+    Object.defineProperty(session.pi!, 'model', { value: { provider: 'other', id: 'next', contextWindow: 1000000 } })
+    const snapshot = loadContextSnapshot({ session, cwd, hostRoot: cwd, at, systemPromptOf: () => '', toolDeclarations: () => [],
+      windowOf: model => model.id === 'm' ? 200000 : null })
+    expect(snapshot.model).toEqual({ provider: 'demo', id: 'm' })
+    expect(snapshot.window).toBe(200000)
+    expect(snapshot.counted).toBe(true)
+  })
   it('当前上下文：消息取活投影，已用是末条实报，不带请求回复', () => {
     const tree = PiSessionManager.inMemory(cwd)
     tree.appendMessage(user('问一'))

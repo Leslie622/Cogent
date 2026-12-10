@@ -21,6 +21,7 @@ import type { SkillDeleteParams, SkillExportParams, SkillImportParams, SkillImpo
 import type { InspectEntriesParams, InspectEntriesResult, InspectEntryDetail, InspectEntryParams, InspectEntrySummary } from './inspect'
 import type { CapabilityIssueParams, CapabilityIssueResult, CapabilityRevokeParams } from './auth'
 import type { AgentEvents, AgentMethods, SubagentOrigin, SubagentTurnOrigin } from './agents'
+import type { AppliedSessionSelection, SessionSetSelectionParams } from './session'
 
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
@@ -30,6 +31,7 @@ export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginM
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
   'session.list': { params: Record<string, never>; result: SessionSummary[] }
+  'session.setSelection': { params: SessionSetSelectionParams; result: { summary: SessionSummary } }
   'session.create': { params: SessionCreateParams; result: SessionSummary }
   /** 准备 / 复核草稿的受管工作目录（不创建会话）；仅壳内调用，renderer 经 fileViews.openContext 间接触发 */
   'session.prepareDraft': { params: SessionPrepareDraftParams; result: SessionPrepareDraftResult }
@@ -112,6 +114,7 @@ export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginM
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
 export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, AgentEvents {
+  'session.selectionApplied': { sessionId: string; runId?: string; appliedSelection: AppliedSessionSelection }
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
   'providers.custom.changed': Record<string, never>

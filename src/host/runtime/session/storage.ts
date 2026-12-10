@@ -4,6 +4,7 @@
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { SessionSummary, TodoItem } from '../../../protocol'
+import { isSessionSelection } from '../../../shared/models/selection'
 import type { PlanRecord } from '../interact-tools'
 
 /** 盘上文档格式版本（v2 = summary-only；v1 兼容读取，见 asStoredSession） */
@@ -80,6 +81,14 @@ export function asStoredSession(doc: unknown, id: string): ParsedStoredSession {
   // v2 盘 plan 档迁移（正交开关 v3）：plan 曾是档位联合值，原档已被覆盖无从
   // 考据 → 回 ask 缺省 + 开关开（行为保真：只读约束不丢）。
   const summary = { ...d.summary }
+  if (summary.selection !== undefined && !isSessionSelection(summary.selection)) {
+    process.stderr.write(`[host] 会话模型选择损坏，尝试从转录恢复（${id}）\n`)
+    delete summary.selection
+    delete summary.selectionRevision
+  } else if (summary.selectionRevision !== undefined && (!Number.isSafeInteger(summary.selectionRevision) || summary.selectionRevision < 0)) {
+    process.stderr.write(`[host] 会话选择修订号损坏，已归一（${id}）\n`)
+    summary.selectionRevision = summary.selection === undefined ? 0 : 1
+  }
   if ((d.summary.permissionMode as string) === 'plan') {
     summary.permissionMode = 'ask'
     summary.planEnabled = true

@@ -46,7 +46,8 @@ export interface CogentKernel {
     command?: { name: 'init' },
     mcpResources?: McpResourceRef[],
     mcpPrompts?: McpPromptRef[],
-    draftId?: string
+    draftId?: string,
+    expectedSelectionRevision?: number
   ): { runId: string; turnId: string }
   /** 手动续写（末条 length 截断时） */
   continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }>

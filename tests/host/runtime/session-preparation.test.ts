@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { ModelRuntime, SessionManager as PiSessionManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { ProtocolEvents } from '../../../src/protocol'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
@@ -86,7 +87,12 @@ beforeEach(async () => {
   setModel = vi.fn<AgentSession['setModel']>().mockResolvedValue(undefined)
   coreListeners = new Set()
   shutdownExtension = vi.fn().mockResolvedValue(undefined)
-  const pi = { agent: { state, subscribe: (listener: Parameters<Agent['subscribe']>[0]) => {
+  let currentModel = builtinModels().getModel('anthropic', 'claude-sonnet-4-5')!
+  let currentThinking: import('@earendil-works/pi-agent-core').ThinkingLevel = 'off'
+  setModel.mockImplementation(model => { currentModel = model as typeof currentModel; return Promise.resolve() })
+  const pi = { get model() { return currentModel }, get thinkingLevel() { return currentThinking },
+    setThinkingLevel: (level: typeof currentThinking) => { currentThinking = level },
+    agent: { state, subscribe: (listener: Parameters<Agent['subscribe']>[0]) => {
     coreListeners.add(listener)
     return () => { coreListeners.delete(listener) }
   } }, systemPrompt: 'test', sessionManager: tree,
@@ -103,7 +109,9 @@ beforeEach(async () => {
     read: () => Promise.resolve(undefined), list: () => Promise.resolve([]),
     modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined)
   } })
-  manager = new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+  const credentials = new CredentialRegistry()
+  credentials.set('anthropic', 'test-key')
+  manager = new SessionManager(credentials, storage, (method, params) => {
     if (method === 'run.started') started++
     if (method === 'run.completed') terminal.push({ method, params: params as ProtocolEvents['run.completed'] })
     if (method === 'run.failed') terminal.push({ method, params: params as ProtocolEvents['run.failed'] })
@@ -350,9 +358,10 @@ describe('Host 准备阶段停止与运行预约', () => {
   })
 
   it('setModel等待时停止：配置返回后保存user并停止，不继续prompt', async () => {
+    // 与当前装配模型不同，确保经过真实模型切换的 await。
     const changed = deferred<void>()
     setModel.mockReturnValueOnce(changed.promise)
-    manager.submit(sid, '切模型期间停止', 'claude-sonnet-4-5', undefined, 'anthropic')
+    manager.submit(sid, '切模型期间停止', 'claude-sonnet-4-6', undefined, 'anthropic')
     build.resolve(); await tick()
     expect(setModel).toHaveBeenCalledOnce()
     manager.abort(sid)

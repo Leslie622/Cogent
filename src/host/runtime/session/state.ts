@@ -23,6 +23,7 @@ export type Notify = KernelNotifier
 export interface WorkspaceSnapshot { cwd: string; roots: string[] }
 
 export interface Session {
+  appliedSelection?: import('../../../protocol').AppliedSessionSelection
   /** 装配/运行共享的根快照，只有空闲项目交接会使其失效。 */
   workspace?: WorkspaceSnapshot
   /** 缺省为历史会话，不补发；消费标记在辅助 API 前落盘，崩溃恢复也不重复计费。 */
@@ -75,6 +76,7 @@ export const AUTO_CONTINUE_LIMIT = 3
  * 续写链的全窗口，也是 submit 忙判定的单一账本（见 submit）。
  */
 export interface StreamingState {
+  selection?: import('../../../protocol').SessionSelection
   workspace: WorkspaceSnapshot
   runId: string
   titleInput?: { text: string }

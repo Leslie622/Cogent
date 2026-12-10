@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWriteTool, ModelRuntime, type AgentSession } from '@earendil-works/pi-coding-agent'
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import type { PermissionMode, ProtocolEvents } from '../../../src/protocol'
 import { createPiSession, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
@@ -33,7 +34,8 @@ beforeEach(async () => {
   mkdirSync(workspace); mkdirSync(outside)
   requests = []; events = {}
   const waiting = new Promise<void>(resolve => { release = resolve })
-  const pi = { agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
+  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-5'), thinkingLevel: 'off',
+    agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
     prompt: () => waiting, abort: () => Promise.resolve(), dispose: () => {},
     extensionRunner: { emit: () => Promise.resolve() } }
   vi.mocked(createPiSession).mockImplementation(value => {
@@ -47,7 +49,8 @@ beforeEach(async () => {
     read: () => Promise.resolve(undefined), list: () => Promise.resolve([]),
     modify: () => Promise.resolve(undefined), delete: () => Promise.resolve(undefined)
   } })
-  manager = new SessionManager(new CredentialRegistry(), storage, (method, params) => {
+  const credentials = new CredentialRegistry(); credentials.set('anthropic', 'test-key')
+  manager = new SessionManager(credentials, storage, (method, params) => {
     (events[method] ??= []).push(params)
     if (method === 'approval.request') requests.push(params as ProtocolEvents['approval.request'])
   }, new ProjectRegistry(storage), registry, new McpConfigStore(root),

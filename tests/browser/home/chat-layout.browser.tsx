@@ -41,14 +41,18 @@ const sessionId = 'layout-fixture'
 useHomeStore.setState({ session: { kind: 'chat', chatId: sessionId } })
 useChatStore.setState({
   activeSessionId: sessionId,
-  sessions: [{ id: sessionId, title: '窄面板回归', createdAt: 0, updatedAt: 0, planEnabled: true }],
-  bySession: { [sessionId]: { ...emptyBucket(), messages: messages.map((message) => message.id === 'a2'
+  sessions: [{ id: sessionId, title: '窄面板回归', createdAt: 0, updatedAt: 0, planEnabled: true, selectionRevision: 1,
+    selection: { model: { provider: 'deepseek', id: 'deepseek-model-with-a-long-name-for-layout-testing' }, thinkingLevel: 'off' } }],
+  bySession: { [sessionId]: { ...emptyBucket(), runtime: { ...emptyBucket().runtime, appliedSelection: {
+    selection: { model: { provider: 'deepseek', id: 'deepseek-model-with-a-long-name-for-layout-testing' }, thinkingLevel: 'off' },
+    contextWindow: 128000, compactionThresholdRatio: 0.872 } }, messages: messages.map((message) => message.id === 'a2'
     ? { ...message, usage: { input: 40_000, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 40_100 } }
     : message) } },
 })
 useEngineStore.setState({
+  loaded: true,
   models: [{ id: 'deepseek-model-with-a-long-name-for-layout-testing', name: '测试模型', provider: 'deepseek', reasoning: false, thinkingLevels: ['off'], contextWindow: 128_000, maxTokens: 8192 }],
-  keyConfigured: { deepseek: true }, activeProviderId: 'deepseek', activeModelId: 'deepseek-model-with-a-long-name-for-layout-testing',
+  keyConfigured: { deepseek: true }, defaultProviderId: 'deepseek', defaultModelId: 'deepseek-model-with-a-long-name-for-layout-testing',
 })
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

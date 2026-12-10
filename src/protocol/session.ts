@@ -6,6 +6,23 @@ import type { AttachmentRef, DirectoryRef } from './attachments'
 import type { McpPromptRef, McpResourceRef } from './mcp'
 import type { ThinkingLevelWithOff } from './models'
 import type { ProtocolEvents } from './registry'
+export interface SessionSelection {
+  model: { provider: string; id: string }
+  thinkingLevel: ThinkingLevelWithOff
+}
+
+/** 实际已应用的配置；与摘要中的下次选择分开。 */
+export interface AppliedSessionSelection {
+  selection: SessionSelection
+  contextWindow: number | null
+  compactionThresholdRatio: number
+}
+
+export interface SessionSetSelectionParams {
+  sessionId: string
+  selection: SessionSelection
+  expectedSelectionRevision?: number
+}
 
 // ———— 领域类型 ————
 
@@ -16,6 +33,9 @@ import type { ProtocolEvents } from './registry'
  * 旧宿主/旧盘数据缺字段即走缺省行为。
  */
 export interface SessionSummary {
+  selection?: SessionSelection
+  /** 0/缺省 = 尚未检查历史；正值也可表示已检查但没有可恢复选择。 */
+  selectionRevision?: number
   id: string
   title: string
   /** 用户手动命名后不再由首条消息覆盖；缺省沿用自动命名规则。 */
@@ -190,6 +210,7 @@ export interface ChatMessage {
 }
 
 export interface AgentSubmitParams {
+  expectedSelectionRevision?: number
   attachmentIds?: string[]
   mcpResources?: McpResourceRef[]
   mcpPrompts?: McpPromptRef[]
@@ -233,6 +254,7 @@ export interface AgentSubmitResult {
  * 不重新解释后续请求的 cwd / projectId（幂等回执）。删除会话后该创建身份释放，调用方应轮换新草稿。
  */
 export interface SessionCreateParams {
+  selection?: SessionSelection
   title?: string
   cwd?: string
   projectId?: string
@@ -262,9 +284,11 @@ export interface SessionMessagesParams {
 }
 
 export interface SessionMessagesResult {
+  summary?: SessionSummary
+  appliedSelection?: AppliedSessionSelection
   interactions?: { approvals: ProtocolEvents['approval.request'][]; questions: ProtocolEvents['question.asked'][]; plans: ProtocolEvents['plan.requested'][]; elicitations?: ProtocolEvents['mcp.elicitation.request'][] }
   eventWatermark?: number
-  runtime?: { running: boolean; runId?: string; turnId?: string; activeMessageId?: string }
+  runtime?: { running: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending?: boolean }
   messages: ChatMessage[]
   /**
    * 当前任务清单（交互座 4c，additive）：todo_write 维护的活清单 —— 打开

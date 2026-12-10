@@ -222,7 +222,7 @@ export interface SettingsFile {
   fileEditor?: string
   version: 1
   activeModelId?: string
-  /** 选中模型的 provider（同名模型跨 provider 消歧，与 activeModelId 成对；旧文件缺省 = 单键语义） */
+  /** 新会话默认的 provider；与 activeModelId / thinkingLevel 整组保存，已有会话另存摘要。 */
   activeProviderId?: string
   thinkingLevel?: string
   /** 新会话默认权限（开关两态 —— 开 = auto、关/缺省 = ask；

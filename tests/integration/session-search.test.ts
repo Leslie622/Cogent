@@ -55,16 +55,19 @@ it('真实坏索引隔离后从原文恢复，显式重建的旧副本在成功�
   } finally { await restored?.stop(); removeDir(home) }
 })
 
-it('未打开的 v1 历史可搜，来源与历史接口一致，源文件不变', async () => {
+it('未打开的 v1 历史可搜，首开只迁移选择摘要、不改转录与搜索来源', async () => {
   for (const query of ['你好', '登录报错', '100%_literal']) {
     const result = await engine.send<SearchPage>('session.search', { query })
     expect(result.error).toBeUndefined()
     expect(result.result!.issues).toEqual([])
     expect(result.result!.items[0].session.id).toBe(id)
+    if (query === '你好') expect(readFileSync(file, 'utf8')).toBe(original)
     const history = await engine.send<{ messages: Array<{ sources: Array<{ id: string }> }> }>('session.messages', { sessionId: id })
     expect(result.result!.items[0].hits[0].anchor.sourceId).toBe(history.result!.messages[0].sources[0].id)
   }
-  expect(readFileSync(file, 'utf8')).toBe(original)
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { transcript: unknown; summary: { selectionRevision?: number } }
+  expect(saved.transcript).toEqual((JSON.parse(original) as { transcript: unknown }).transcript)
+  expect(saved.summary.selectionRevision).toBeGreaterThan(0)
 })
 
 it('重命名立即参与搜索，归档需显式包含，删除后不可复活', async () => {

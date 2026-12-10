@@ -6,7 +6,7 @@ import {
   type CredentialsSetParams
 } from '../../protocol'
 import type { RuntimeRpcContext } from './context'
-export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentials" | "applyRuntimeKey">) {
+export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentials" | "applyRuntimeKey"> & { onConfigured?: (providerId: string) => void }) {
   const { credentials, applyRuntimeKey } = context
 
 
@@ -21,6 +21,7 @@ export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentia
     }
     credentials.set(p.providerId, p.apiKey)
     await applyRuntimeKey(p.providerId, p.apiKey)
+    context.onConfigured?.(p.providerId)
     return { ok: true }
   }
 

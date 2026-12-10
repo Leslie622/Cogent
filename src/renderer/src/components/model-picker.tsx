@@ -46,8 +46,10 @@ export interface ModelPickerProps {
   placeholder?: ReactNode
   ariaLabel: string
   disabled?: boolean
-  /** 当前选择不可用：触发钮标 aria-invalid，原因由调用方在菜单外说明 */
+  /** 当前选择不可用：触发钮标 aria-invalid，不额外占用工具行。 */
   invalid?: boolean
+  /** 辅助技术读取的原因；保存错误由调用方已有的 toast 报告。 */
+  description?: string
   /** 触发钮沿用 Button 原生 variant / size，调用处只加布局类 */
   trigger?: {
     variant?: ComponentProps<typeof Button>['variant']
@@ -68,7 +70,7 @@ export interface ModelPickerProps {
   thinking: { value: string; stops: ThinkingStop[]; onChange: (id: string) => void }
 }
 
-export function ModelPicker({ active, fallback, placeholder, ariaLabel, disabled = false, invalid = false, trigger, align = 'end', actions, onManage, onProviderPick, onModelPick, thinking }: ModelPickerProps) {
+export function ModelPicker({ active, fallback, placeholder, ariaLabel, disabled = false, invalid = false, description, trigger, align = 'end', actions, onManage, onProviderPick, onModelPick, thinking }: ModelPickerProps) {
   const customProviders = useEngineStore((s) => s.customProviders)
   return (
     <DropdownMenu>
@@ -83,6 +85,7 @@ export function ModelPicker({ active, fallback, placeholder, ariaLabel, disabled
             className={cn('gap-1.5', trigger?.className)}
             aria-label={ariaLabel}
             aria-invalid={invalid || undefined}
+            aria-description={description}
           />
         }
       >

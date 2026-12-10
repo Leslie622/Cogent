@@ -61,6 +61,7 @@ import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
+import type { SessionSelection } from '../../protocol'
 import { toolFileReferences } from '../runtime/files/paths'
 import { buildPreviewHistoryFromBranch, type OfficePreviewEvent } from '../runtime/office/candidates/preview-history'
 import { installRequestMediaSeat, type RequestMediaSeatOptions } from '../runtime/attachments/request-media-seat'
@@ -102,6 +103,7 @@ export interface PiChildOptions {
 }
 
 export interface PiSessionOptions {
+  selection?: SessionSelection
   requestMedia?: RequestMediaSeatOptions
   onContextGovernance?: (metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number; estimateSource: 'provider_usage' | 'projected_heuristic'; visionTokensUncertain: boolean }) => void
   /** appendMessage 返回后才有真实条目 id；公开 message_end 尚早于持久化。 */
@@ -411,8 +413,12 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   // 显式传模型会让 pi 跳过它自己的还原（sdk.ts:214-250）——Host 重启后还没经过用户回合的会话要起子会话
   // 或合成回合（都不带模型参数），用的必须是这个会话上次的模型，不能是工厂缺省
   const saved = child === undefined && !createdNew ? lastModelSelection(piSessionManager.getBranch()) : undefined
-  const model = (saved !== undefined ? opts.modelRuntime.getModel(saved.provider, saved.modelId) : undefined)
-    ?? opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-5')
+  const selected = opts.selection?.model
+  const model = selected !== undefined
+    ? opts.modelRuntime.getModel(selected.provider, selected.id)
+    : (saved !== undefined ? opts.modelRuntime.getModel(saved.provider, saved.modelId) : undefined)
+      ?? opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-5')
+  if (selected !== undefined && model === undefined) throw new Error(`模型不存在或已禁用：${selected.provider}/${selected.id}`)
   const { session } = await createAgentSession({
     cwd: opts.cwd,
     agentDir,
@@ -421,7 +427,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     resourceLoader,
     settingsManager,
     ...(child === undefined
-      ? { ...(model !== undefined && { model }), thinkingLevel: 'off' as const }
+      ? { ...(model !== undefined && { model }), thinkingLevel: opts.selection?.thinkingLevel ?? 'off' as const }
       // 子会话：模型与思考档继承父会话当前选择（或定义指定）
       : { model: child.model, thinkingLevel: child.thinkingLevel }),
     // 工具集：pi 内置 8 选 7，shell 全平台统一 Bash（见

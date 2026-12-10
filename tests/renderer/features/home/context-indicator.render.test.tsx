@@ -19,9 +19,10 @@ let compactNow: ReturnType<typeof vi.fn<() => Promise<void>>>
 beforeEach(() => {
   tokens = 40_000
   compactNow = vi.fn<() => Promise<void>>()
-  useEngineStore.setState({ models: [{ id: 'model', name: '模型', provider: 'deepseek', reasoning: false, thinkingLevels: ['off'], contextWindow, maxTokens: 8192 }], keyConfigured: { deepseek: true }, activeModelId: 'model', activeProviderId: 'deepseek' })
-  useChatStore.setState({ activeSessionId: session.chatId, compactNow, bySession: { [session.chatId]: {
-    ...emptyBucket(), messages: [{ id: 'answer', role: 'assistant', timestamp: 0, content: '回答', usage: { input: 39_000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 40_000 } }],
+  useEngineStore.setState({ loaded: true, models: [{ id: 'model', name: '模型', provider: 'deepseek', reasoning: false, thinkingLevels: ['off'], contextWindow, maxTokens: 8192 }], keyConfigured: { deepseek: true }, defaultModelId: 'model', defaultProviderId: 'deepseek' })
+  useChatStore.setState({ activeSessionId: session.chatId, compactNow,
+    sessions: [{ id: session.chatId, title: '上下文', createdAt: 0, updatedAt: 0, selectionRevision: 1, selection: { model: { provider: 'deepseek', id: 'model' }, thinkingLevel: 'off' } }], bySession: { [session.chatId]: {
+    ...emptyBucket(), runtime: { ...emptyBucket().runtime, appliedSelection: { selection: { model: { provider: 'deepseek', id: 'model' }, thinkingLevel: 'off' }, contextWindow, compactionThresholdRatio: threshold } }, messages: [{ id: 'answer', role: 'assistant', timestamp: 0, content: '回答', usage: { input: 39_000, output: 1000, cacheRead: 0, cacheWrite: 0, totalTokens: 40_000 } }],
   } } })
   const context = () => ({
     sessionId: session.chatId, at: null, model: { provider: 'deepseek', id: 'model' }, contextWindow,
@@ -50,6 +51,18 @@ const openCard = async () => {
 }
 
 describe('上下文用量入口', () => {
+  it('菜单的下次模型或全局默认改变，圆环仍按本会话实际窗口计算', () => {
+    useEngineStore.setState({ defaultModelId: 'other', models: [] })
+    render(<ContextIndicator session={session} />)
+    expect(screen.getByRole('button', { name: '上下文窗口用量：31.25%' })).toBeVisible()
+  })
+
+  it('实际模型已切换但还没有对应实报时显示待更新', () => {
+    useChatStore.setState(state => ({ bySession: { [session.chatId]: { ...state.bySession[session.chatId]!,
+      runtime: { ...state.bySession[session.chatId]!.runtime, contextPending: true } } } }))
+    render(<ContextIndicator session={session} />)
+    expect(screen.getByRole('button', { name: '上下文窗口用量：待更新' })).toBeVisible()
+  })
   it('显示末轮占用比例，点击仍打开原用量详情', async () => {
     const { container } = render(<ContextIndicator session={session} />)
     expect(container.querySelector('.context-ring circle[pathLength]')).toHaveAttribute('stroke-dashoffset', '68.75')
@@ -63,7 +76,7 @@ describe('上下文用量入口', () => {
 
   it('超过容量时用量比例止于100%', () => {
     useChatStore.setState((state) => ({ bySession: { ...state.bySession, [session.chatId]: {
-      ...state.bySession[session.chatId]!, runtime: { ...emptyBucket().runtime, contextLive: { input: 160_000, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 160_000 } },
+      ...state.bySession[session.chatId]!, runtime: { ...state.bySession[session.chatId]!.runtime, contextLive: { input: 160_000, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 160_000 } },
     } } }))
     render(<ContextIndicator session={session} />)
     expect(screen.getByRole('button', { name: '上下文窗口用量：100.00%' })).toBeVisible()

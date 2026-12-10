@@ -5,7 +5,7 @@ import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/
 import { CallToolResultSchema, ReadResourceResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Button } from '@/components/ui/button'
 import { useChatStore } from '@/stores/chat'
-import { findActiveModel, useEngineStore } from '@/stores/engine'
+import { useHomeStore, type HomeSession } from '@/stores/home'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { unwrapIpcError } from '@/lib/ipc'
 import { acquireFile, releaseFile } from '../../lib/files/client'
@@ -107,10 +107,15 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
       if (content.some(block => block.type !== 'text')) throw new Error('当前面板消息仅支持文本')
       const text = content.map(block => block.type === 'text' ? block.text : '').join('\n')
       if (text.trim().length === 0 || text.length > 100_000) throw new Error('面板消息为空或过长')
-      const engine = useEngineStore.getState()
-      // 与输入框同一双键解析：同名模型跨 provider 收录时不能取到另一家的 provider。
-      const provider = findActiveModel(engine.models, engine.keyConfigured, engine.activeModelId, engine.activeProviderId)?.provider
-      await useChatStore.getState().submit(text, engine.activeModelId, engine.thinkingLevel, provider)
+      const current = live.current.tab
+      let target: HomeSession = { kind: 'chat', chatId: current.sessionId }
+      if (current.scopeId.startsWith('draft:')) {
+        const draft = useHomeStore.getState().newDraft
+        if (draft.draftId !== current.scopeId.slice('draft:'.length)) throw new Error('面板所属草稿已结束，请重新打开面板')
+        target = draft
+      }
+      const accepted = await useChatStore.getState().submit(text, undefined, undefined, undefined, [], [], [], undefined, [], [], undefined, target)
+      if (accepted === false) throw new Error('会话正在执行或提交已失效，请稍后重试')
       return {}
     }
     bridge.onupdatemodelcontext = ({ content, structuredContent }) => {

@@ -61,6 +61,7 @@ export const METHOD_ACCESS = {
   'session.rename': { httpScope: 'write', rendererAllowed: true },
   'session.archive': { httpScope: 'write', rendererAllowed: true },
   'session.setPermission': { httpScope: 'write', rendererAllowed: true },
+  'session.setSelection': { httpScope: 'write', rendererAllowed: true },
   'session.setPlanMode': { httpScope: 'write', rendererAllowed: true },
   'session.compact': { httpScope: 'write', rendererAllowed: true },
   'session.continue': { httpScope: 'write', rendererAllowed: true },

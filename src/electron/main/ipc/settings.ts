@@ -1,5 +1,5 @@
 /**
- * settings 域 IPC：会话级偏好（选中模型/思考力度）的宿主持久化。
+ * settings 域 IPC：壳偏好与新会话默认选择的宿主持久化。
  * 文件：<storageRoot>/settings.json（~/.cogent，壳配置归 main 写）。
  *
  * 写语义 = **字段合并**：saveSettings 载荷是部分字段，与盘上文件浅合并后

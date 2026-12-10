@@ -8,7 +8,7 @@
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { SessionManager as PiSessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
-import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import { estimateContextTokens, estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
 import type { ContextPoint } from '../../../protocol'
 import { convertToLlmMessages } from '../compaction'
 import { piTriggerRatio } from '../compaction'
@@ -71,21 +71,21 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
   const systemPrompt = input.systemPromptOf(session)
   const tools = live ? (session.pi!.agent.state.tools as unknown as readonly ToolDeclLike[]) : input.toolDeclarations()
   const model =
-    session.pi?.model !== undefined
+    live && session.pi?.model !== undefined
       ? { provider: session.pi.model.provider, id: session.pi.model.id }
       : modelOf(messages)
   const window =
-    session.pi?.model?.contextWindow ??
+    (live ? session.pi?.model?.contextWindow : undefined) ??
     (model !== null && input.windowOf !== undefined ? input.windowOf(model) : null)
 
   // 已用：末条 assistant 实报；压缩条更新时回落 tokensAfter（≈）
-  let lastUsage: { timestamp: number; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } } | undefined
+  let lastUsage: { timestamp: number; model: string; provider: string; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } } | undefined
   let lastCompaction: { timestamp: number; tokensAfter?: number } | undefined
   let cacheRead = 0
   let cacheDen = 0
   for (const message of messages) {
     if (message.role === 'assistant') {
-      lastUsage = { timestamp: message.timestamp, usage: message.usage }
+      lastUsage = { timestamp: message.timestamp, model: message.model, provider: message.provider, usage: message.usage }
       cacheRead += message.usage.cacheRead
       cacheDen += message.usage.input + message.usage.cacheRead + message.usage.cacheWrite
     }
@@ -93,13 +93,17 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
       lastCompaction = message
     }
   }
-  const approximate = lastCompaction !== undefined && lastCompaction.tokensAfter !== undefined && (lastUsage === undefined || lastCompaction.timestamp > lastUsage.timestamp)
-  const tokens = approximate
+  const compactedEstimate = lastCompaction !== undefined && lastCompaction.tokensAfter !== undefined && (lastUsage === undefined || lastCompaction.timestamp > lastUsage.timestamp)
+  const usageMatchesModel = lastUsage !== undefined && (model === null || (lastUsage.provider === model.provider && lastUsage.model === model.id))
+  const approximate = compactedEstimate || (lastUsage !== undefined && !usageMatchesModel)
+  const tokens = compactedEstimate
     ? lastCompaction!.tokensAfter!
-    : lastUsage !== undefined
+    : usageMatchesModel && lastUsage !== undefined
       ? usageTokens(lastUsage.usage)
-      : estimateContextTokens(convertToLlmMessages(messages)).tokens
-  const counted = !approximate && lastUsage !== undefined
+      : lastUsage !== undefined && !usageMatchesModel
+        ? convertToLlmMessages(messages).reduce((total, message) => total + estimateMessageTokens(message), 0)
+        : estimateContextTokens(convertToLlmMessages(messages)).tokens
+  const counted = !approximate && usageMatchesModel
 
   const series = buildSeries(entries, messages, window)
   // 回放锚点是一次 assistant 请求时，回复就是这条消息自己（不从投影里取末条，避免带上下文编辑时错位）。
