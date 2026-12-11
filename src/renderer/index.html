@@ -52,12 +52,12 @@
           transform: rotate(360deg);
         }
       }
+      /* 淡出过渡随系统「减少动画」即时完成；spinner 不随之停转：它是加载期的必要反馈，
+         而 Windows 关闭动画效果（虚拟机、远程桌面常见）时 Chromium 会报告 reduce，
+         引擎就绪又可能要十几秒，静止的图标会被当成卡死。 */
       @media (prefers-reduced-motion: reduce) {
         #startup-shell {
           transition: none;
-        }
-        #startup-shell .cogent-startup-spinner {
-          animation: none;
         }
       }
     </style>

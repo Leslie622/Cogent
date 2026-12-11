@@ -6,7 +6,7 @@ import { popoverGlassVariables } from '@/lib/popover-glass'
 export function bindAppearanceDom(): () => void {
   const root = document.documentElement
   const media = window.matchMedia('(prefers-color-scheme: dark)')
-  // 只有浅色模式的主窗口且宿主实际启用了系统材质（Win11 22H2+ 且开硬件加速）才启用透明底；
+  // 只有浅色模式的主窗口且宿主实际启用了系统材质（Win11 22H2+、开硬件加速且 GPU 合成启用）才启用透明底；
   // 深色模式下系统 Acrylic 会透出浅色亮度导致外壳发灰发白，因此与其他平台及子窗口一并保持实色渐变。
   const backdrop = window.location.hash === '' && 'cogent' in window && Boolean(window.cogent.backdropSupported)
   const apply = () => {
