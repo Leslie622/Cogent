@@ -96,7 +96,8 @@ it.skipIf(!assets)('Writer实际刷新目录和PAGE/NUMPAGES，收敛证据与�
   const result = await fullOfficeConvert(bytes, 'docx', 'pdf', join(directory, 'writer'))
   expect(result.details).toMatchObject({ fieldConverged: true, pageCount: 3, calculation: 'not-applicable' })
   const python = join(root, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-  const extracted = spawnSync(python, ['-c', 'import json,sys;from pypdf import PdfReader;print(json.dumps([p.extract_text() for p in PdfReader(sys.argv[1]).pages]))', result.files[0].path], { windowsHide: true, encoding: 'utf8', timeout: 30_000 })
+  // 带 -B：pypdf 会连带导入 PIL、fontTools 与 cryptography，不禁止就在工作树的随包 Python 里留下字节码，随后的 npm run pack 被发行审计拦下
+  const extracted = spawnSync(python, ['-B', '-c', 'import json,sys;from pypdf import PdfReader;print(json.dumps([p.extract_text() for p in PdfReader(sys.argv[1]).pages]))', result.files[0].path], { windowsHide: true, encoding: 'utf8', timeout: 30_000 })
   expect(extracted.status, extracted.stderr).toBe(0)
   const pages = JSON.parse(extracted.stdout) as string[]
   expect(pages).toHaveLength(3)
