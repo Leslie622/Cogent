@@ -1,0 +1,152 @@
+/** 实际 main 入口与窗口恢复链回归：隔离外部依赖，在 GPU 等待边界触发第二实例和退出。 */
+import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
+import * as path from 'node:path'
+import { runInNewContext } from 'node:vm'
+import type { BrowserWindowConstructorOptions } from 'electron'
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
+import { expect, it, vi } from 'vitest'
+import { runShutdownSteps } from '../../../src/node/shutdown'
+import { IPC } from '../../../src/shared/ipc'
+
+function startup() {
+  const noop = () => {}
+  const app = Object.assign(new EventEmitter(), {
+    commandLine: { appendSwitch: noop },
+    requestSingleInstanceLock: () => true,
+    whenReady: () => Promise.resolve(),
+    getPath: () => '/isolated-profile',
+    quit: vi.fn(), exit: vi.fn()
+  })
+  const windows: TestWindow[] = []
+  class TestWindow extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      session: {}, setWindowOpenHandler: noop, isCrashed: () => false, send: noop
+    })
+    constructor(readonly options: BrowserWindowConstructorOptions) {
+      super()
+      windows.push(this)
+    }
+    static getAllWindows() { return windows }
+    isDestroyed() { return false }
+    isMinimized() { return false }
+    isFocused() { return true }
+    show = vi.fn()
+    moveTop = noop
+    loadFile = noop
+    loadURL = noop
+  }
+  const host = {
+    start: vi.fn(() => Promise.resolve()), stop: vi.fn(() => Promise.resolve()),
+    setOfficePrintSink: noop, getStatus: () => ({ nodeVersion: 'test' })
+  }
+  class Credentials {
+    assertAvailable = noop
+  }
+  class Sandbox {
+    static registerScheme = noop
+    install = noop
+  }
+  let releaseGpu!: (status: string) => void
+  const gpu = new Promise<string>(resolve => { releaseGpu = resolve })
+  const closeLease = vi.fn()
+  const consoleError = vi.fn()
+  const modules: Record<string, unknown> = {
+    'electron': { app, BrowserWindow: TestWindow, shell: {} },
+    'node:os': { release: () => '10.0.22631' },
+    'node:path': path,
+    '../../node/storage-lease': { acquireStorageLease: () => Promise.resolve({}), closeStorageLease: closeLease },
+    '../../node/shutdown': { runShutdownSteps },
+    '../../shared/brand': { getAppDisplayName: () => 'Cogent' },
+    '../../shared/ipc': { IPC },
+    './storage-root': { storageRoot: () => '/isolated-home', migrateFromUserData: noop },
+    './ipc/trusted': { registerTrustedContents: noop, checkCurrentCaller: noop, handleTrusted: noop },
+    './app-paths': {
+      resolveExistingBundledSkillsDir: () => null, resolveExistingBundledPluginsDir: () => null,
+      resolveExistingRuntimeResourcesDir: () => null, resolveExistingIconPath: () => null,
+      resolveUnpackedMainEntry: (entry: string) => entry
+    },
+    './sandbox-protocol': { McpAppsSandbox: Sandbox },
+    './toolchain-manager': { RuntimeToolchainManager: class {}, resolveHostToolchainEnv: () => ({}) },
+    './host/manager': { HostManager: class { constructor() { return host } } },
+    './host/mcp-access': { clearMcpAccessFile: noop, refreshMcpAccessFile: noop, watchMcpAccessSettings: noop },
+    './host/runtime': { resolveEngineNode: () => process.execPath },
+    './credentials/store': { CredentialStore: Credentials },
+    './credentials/mcp-store': { McpCredentialStore: Credentials },
+    './ipc/mcp': { registerMcpIpc: noop },
+    './ipc': { registerIpc: noop },
+    './ipc/settings': { readSettingsFile: () => ({ hardwareAcceleration: true }) },
+    './notifications': { registerNotifyIpc: noop, registerSoundScheme: noop },
+    './webview-policy': { hardenWebviewAttachment: noop },
+    './browser/local-preview': { registerBrowserScheme: noop },
+    './app-permissions': { installApplicationPermissionHandlers: noop },
+    './document-protocol': { installDocumentProtocol: noop, registerDocumentScheme: noop },
+    './office/static-print': { registerStaticPrintScheme: noop, StaticHtmlPrinter: class { dispose = noop } }
+  }
+  // 独立 VM 固定 Win11 与隔离环境，不改测试进程的 process.platform，也不启动真实 Host/窗口。
+  // 只转译入口语法；启动顺序、材质判定和 restoreMainWindow 都执行产品源码。
+  function load<T>(name: string): T {
+    const filename = path.resolve('src/electron/main', `${name}.ts`)
+    const source = readFileSync(filename, 'utf8').replaceAll('import.meta.dirname', '__mainDir')
+    const compiled = transpileModule(source, {
+      compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 }
+    }).outputText
+    const module = { exports: {} }
+    runInNewContext(compiled, {
+      module, exports: module.exports, __mainDir: path.dirname(filename),
+      require: (specifier: string) => {
+        if (!(specifier in modules)) throw new Error(`未隔离的启动依赖：${specifier}`)
+        return modules[specifier]
+      },
+      process: { platform: 'win32', env: {}, execPath: process.execPath },
+      console: { log: noop, error: consoleError }, setTimeout, clearTimeout
+    }, { filename })
+    return module.exports as T
+  }
+  modules['./window-backdrop'] = {
+    ...load<typeof import('../../../src/electron/main/window-backdrop')>('window-backdrop'),
+    appGpuCompositingSource: noop, awaitGpuCompositing: () => gpu
+  }
+  modules['./window-close'] = {
+    ...load<typeof import('../../../src/electron/main/window-close')>('window-close'),
+    ensureTray: noop
+  }
+  load('index')
+  return { app, windows, host, releaseGpu, closeLease, consoleError }
+}
+
+const flush = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例，始终只建一扇使用最终材质的主窗', async status => {
+  const context = startup()
+  await flush()
+  expect(context.host.start).toHaveBeenCalledOnce()
+  context.app.emit('second-instance')
+  context.app.emit('second-instance')
+  expect(context.windows).toHaveLength(0)
+
+  context.releaseGpu(status)
+  await flush()
+  expect(context.windows).toHaveLength(1)
+  const win = context.windows[0]
+  expect(win.options.backgroundMaterial).toBe(status === 'enabled' ? 'acrylic' : undefined)
+  expect(win.options.webPreferences?.additionalArguments).toEqual(status === 'enabled' ? ['--cogent-backdrop=1'] : [])
+  context.app.emit('second-instance')
+  expect(context.windows).toHaveLength(1)
+  expect(win.show).toHaveBeenCalledOnce()
+  expect(context.consoleError).not.toHaveBeenCalled()
+})
+
+it('GPU 等待期间退出，迟到状态和第二实例不能复活窗口，Host 与存储锁照常收尾', async () => {
+  const context = startup()
+  await flush()
+  context.app.emit('before-quit', { preventDefault: vi.fn() })
+  context.app.emit('second-instance')
+  context.releaseGpu('enabled')
+  await flush()
+  expect(context.windows).toHaveLength(0)
+  expect(context.host.stop).toHaveBeenCalledOnce()
+  expect(context.closeLease).toHaveBeenCalledOnce()
+  expect(context.app.quit).toHaveBeenCalledOnce()
+  expect(context.consoleError).not.toHaveBeenCalled()
+})

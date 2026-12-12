@@ -239,7 +239,6 @@ if (!app.requestSingleInstanceLock()) {
     mcpAppsSandbox.install()
     installDocumentProtocol()
     registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
-    registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     registerMcpIpc(host, mcpCredentialStore)
   // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）
   registerNotifyIpc({ getWindow: () => mainWindow })
@@ -270,6 +269,9 @@ if (!app.requestSingleInstanceLock()) {
     // 等待期间已开始退出则不再建窗，Host 与存储锁由 before-quit 收尾
     backdropSupported = supportsAcrylicBackdrop({ ...acrylicEnvironment, gpuCompositing: await gpuCompositing })
     if (isQuitting()) return
+    // 材质判定结束后才开放恢复建窗，且登记与首窗创建之间不再 await；
+    // 否则 GPU 等待期间的 second-instance 会提前建窗，启动链随后又创建第二扇主窗。
+    registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     createWindow()
 
     // 打包产物隔离冒烟钩子：验证 Host 就绪、renderer 挂载且 preload IPC 可通后触发标准关窗退出
