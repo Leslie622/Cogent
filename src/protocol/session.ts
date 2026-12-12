@@ -136,6 +136,12 @@ export interface ToolCallRecord {
    * 对话里的行据此跟随子会话状态，而不是工具调用自身的执行态。非 subagent 调用缺省。
    */
   subagent?: import('./agents').SubagentCallRecord
+  /**
+   * `html_render` 发布的页面引用（additive；引擎只从本工具的成功结果提取，且转录落盘后才投影）：
+   * 对话据此常驻显示可视化块。引用不是读取能力，展示时另经 Host 核验、Main 签临时授权。
+   * 非发布调用、失败与旧转录缺省，UI 不渲染块。
+   */
+  htmlRender?: import('./html-render').HtmlRenderReference
 }
 
 /**

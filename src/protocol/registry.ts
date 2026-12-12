@@ -2,6 +2,7 @@
 import type { McpEvents, McpMethods } from './mcp'
 import type { PluginEvents, PluginMethods } from './plugins'
 import type { McpAppsEvents, McpAppsMethods } from './mcp-apps'
+import type { HtmlRenderEvents, HtmlRenderMethods } from './html-render'
 import type { DefaultsMethods, SessionDefaults } from './config'
 import type { AttachmentMethods } from './attachments'
 import type { FileInternalMethods, FileMethods, FileReference } from './files'
@@ -26,7 +27,7 @@ import type { AppliedSessionSelection, SessionSetSelectionParams } from './sessi
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
+export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
@@ -113,7 +114,7 @@ export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginM
 
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
-export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, AgentEvents {
+export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents {
   'session.selectionApplied': { sessionId: string; runId?: string; appliedSelection: AppliedSessionSelection }
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
@@ -198,8 +199,10 @@ export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEven
    * 2026-11-11 additive）。
    * subagent = subagent 调用绑定的子会话（子会话座，additive；与 ToolCallRecord.subagent 同源）：
    * 对话里的行据此在工具调用返回后改跟随子会话状态——后台形态下工具调用立即返回，子会话还在跑。
+   * htmlRender = `html_render` 的持久引用（与 ToolCallRecord.htmlRender 同源）：本工具的 tool.completed
+   * 在转录落盘之后才发，带引用即表示页面已持久提交；非桌面查看器只显示占位。
    */
-  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation; subagent?: import('./agents').SubagentCallRecord }
+  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation; subagent?: import('./agents').SubagentCallRecord; htmlRender?: import('./html-render').HtmlRenderReference }
   /**
    * 工具执行中的流式进度（已定稿，additive）：长时工具
    *（当前 = bash）的尾部输出快照，引擎侧 100ms 节流。text = 滚动快照全文

@@ -731,6 +731,8 @@ function chooseSides(
   if (key === 'nativeClients>access.network') return { sSide: 'right', tSide: 'top' }
   if (key === 'host.adapter>host.policy') return { sSide: 'right', tSide: 'bottom' }
   if (key === 'customClients>host.adapter') return { sSide: 'bottom', tSide: 'bottom' }
+  // 同列下方还有别的卡片：从左侧走廊下去，不走会穿过它们的底边直达
+  if (key === 'desktop.main.hostManager>desktop.main.htmlRender') return { sSide: 'left', tSide: 'left' }
 
   const sSlot = slotOf(spec, s.id)
   const tSlot = slotOf(spec, t.id)

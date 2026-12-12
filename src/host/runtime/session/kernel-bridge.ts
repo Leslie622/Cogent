@@ -24,6 +24,8 @@ import { migrateLegacyTranscript } from '../../kernel/transcript-authority'
 import { createReadAttachmentTool } from '../attachments/read-tool'
 import { AttachmentService } from '../attachments/service'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
+import type { HtmlRenderService } from '../html-render/service'
+import { createHtmlRenderTools } from '../html-render/tools'
 import {
   createAskTool,
   createEnterPlanTool,
@@ -75,6 +77,8 @@ interface SessionKernelBridgeContext {
   readonly noteSkillLoaded: (sessionId: string, skill: import('../skills/store').LoadedSkillResult) => void
   readonly outputs: OutputsService
   readonly officeCandidates?: OfficeCandidates
+  /** 对话内 HTML 可视化 owner；缺省或无桌面执行器时不注册两个工具 */
+  readonly htmlRenders?: HtmlRenderService
   readonly notify: KernelNotifier
   readonly setPlanMode: (sessionId: string, enabled: boolean) => SessionSummary
   readonly pendingPlans: Map<string, { sessionId: string; plan: string; resolve: (verdict: { approved: true; switchMode?: string } | { approved: false; message?: string }) => void }>
@@ -101,6 +105,8 @@ interface SessionKernelBridgeContext {
   readonly forkSkill?: (session: Session, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
   readonly messageSources: WeakMap<AgentMessage, string>
   readonly translateEvent: (session: Session, event: AgentSessionEvent) => void
+  /** 工具结果写入转录后的回调（事件投影据此放出暂存的 HTML 完成投影） */
+  readonly onToolResultCommitted?: (sessionId: string, message: AgentMessage) => void
   readonly attachInspector: (agent: Agent, session: Session) => void
   readonly onContinuingTurnEnd?: (sessionId: string) => Promise<void> | void
 }
@@ -161,6 +167,8 @@ export class SessionKernelBridge {
       session.legacyTranscript = undefined
     }
     const forkSkill = this.context.forkSkill
+    // 对话内 HTML 可视化：owner 缺省或没有桌面执行器时两个工具都不注册
+    const htmlRenders = this.context.htmlRenders?.available === true ? this.context.htmlRenders : undefined
     const { session: pi } = await createPiSession({
       selection: selection ?? session.summary.selection,
       // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
@@ -318,6 +326,22 @@ export class SessionKernelBridge {
           const context = run.fileContext!
           return this.context.outputs.stage(sessionId, { ...context, cwd }, run, callId, declarations, signal)
         }),
+        // 对话内 HTML 可视化：主会话的自己就是根会话；回合身份与文件来源取当轮运行，cwd 取工具上下文
+        ...(htmlRenders !== undefined ? createHtmlRenderTools({
+          service: htmlRenders,
+          caller: (cwd) => {
+            const run = this.context.streaming.get(sessionId)
+            const turnId = run?.turnId
+            if (run === undefined || turnId === undefined) throw new Error('当轮运行已结束，无法生成可视化')
+            return {
+              sessionId,
+              rootSessionId: sessionId,
+              files: { sessionId, turnId },
+              cwd,
+              seesImages: session.pi?.model?.input.includes('image') === true
+            }
+          }
+        }, htmlRenders.libraries) : []),
         createReadAttachmentTool({ service: this.context.attachments, sessionId, hostRoot: this.context.hostRoot }),
         createTodoTool({
           updateTodos: (todos) => {
@@ -361,6 +385,7 @@ export class SessionKernelBridge {
         const doc = await this.context.outputs.settle(sessionId, callId, successful)
         return doc === undefined ? undefined : outputReceipt(doc)
       },
+      ...(htmlRenders !== undefined && { settleHtmlRender: (callId: string, successful: boolean, signal: AbortSignal | undefined) => htmlRenders.settle(sessionId, callId, successful, signal) }),
       settleOfficeTool: (callId, _name, successful, content, normalization) => this.context.officeCandidates?.settle(sessionId, callId, successful, content, normalization) ?? Promise.resolve(),
       outputReminder: () => {
         const run = this.context.streaming.get(sessionId)
@@ -374,6 +399,8 @@ export class SessionKernelBridge {
       onMessageCommitted: (message, sourceId) => {
         if (session.pi === undefined) return
         this.context.messageSources.set(message, sourceId)
+        // 工具结果真正进了转录：html_render 的引用从这里才放开投影（此前 tool_execution_end 暂存了这次完成）
+        if (message.role === 'toolResult') this.context.onToolResultCommitted?.(sessionId, message)
         // 宿主内部消息（续写指令、子会话座的宿主消息）没有可见气泡，不能覆盖上一条可见消息的来源；
         // 纯工具/思考消息没有正文节点，同理
         if (message.role === 'user' && isHostInternalMessage(userMessageText(message.content))) return

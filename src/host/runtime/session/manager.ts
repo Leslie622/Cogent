@@ -111,6 +111,8 @@ import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
 import { OfficeCandidates } from '../office/candidates/service'
 import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
+import type { HtmlRenderService } from '../html-render/service'
+import { htmlRenderToolDeclarations } from '../html-render/tools'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
@@ -212,8 +214,8 @@ export class SessionManager implements CogentKernel {
     hostRoot: string,
     readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
     private readonly mcpElicitation?: McpElicitationService,
-    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
-    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge },
+    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册）；对话内 HTML 可视化 owner 同批装配 */
+    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge; htmlRenders?: HtmlRenderService },
     /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
     agentRegistry?: AgentRegistry
   ) {
@@ -255,6 +257,7 @@ export class SessionManager implements CogentKernel {
         get runtimeSection() { return owner().runtimeSection },
         get skillStore() { return owner().skillStore },
         get officeServices() { const apps = owner().apps, candidates = owner().officeCandidates; return apps === undefined || candidates === undefined ? undefined : { office: apps.office, leaseBridge: apps.leaseBridge, candidates, htmlPrinter: apps.htmlPrinter } },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         decideApproval: (session, toolName, callId, args, signal, child, onPending) => owner().decideApproval(session, toolName, callId, args, signal, child, onPending),
         askUser: (session, questions, signal, source) => owner().askUser(session, questions, signal, source),
         // 观测：子会话的请求/响应/分片与轮次记进父会话的时间线（来源标在条目键值位）
@@ -419,6 +422,7 @@ export class SessionManager implements CogentKernel {
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         noteSkillLoaded: owner().noteSkillLoaded.bind(owner()),
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get notify() { return owner().notify },
         askUser: owner().askUser.bind(owner()),
         setPlanMode: owner().setPlanMode.bind(owner()),
@@ -433,6 +437,7 @@ export class SessionManager implements CogentKernel {
             ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
         get messageSources() { return owner().messageSources },
         translateEvent: owner().translateEvent.bind(owner()),
+        onToolResultCommitted: (sessionId, message) => owner().events.committed(sessionId, message),
         attachInspector: owner().attachInspector.bind(owner()),
         onContinuingTurnEnd: (sessionId) => owner().subagentService?.onParentToolBatchEnd(sessionId)
       })
@@ -446,6 +451,7 @@ export class SessionManager implements CogentKernel {
         get mcpRuntime() { return owner().mcpRuntime },
         projectIdOf: owner().projectIdOf.bind(owner()),
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get compacting() { return owner().compacting },
         finishRun: owner().finishRun.bind(owner()),
         lengthContinuable: owner().lengthContinuable.bind(owner()),
@@ -479,6 +485,7 @@ export class SessionManager implements CogentKernel {
         get directoryGrants() { return owner().directoryGrants },
         get attachments() { return owner().attachments },
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get changes() { return owner().changes },
         get storage() { return owner().storage },
         get drafts() { return owner().drafts },
@@ -524,10 +531,12 @@ export class SessionManager implements CogentKernel {
    * 记录器惰性建（首用 = submit 或 inspect 读取）：落盘尾部做 seed（重启回看 +
    * seq/run 接续），append 钩子接 InspectStore —— 记录常开，与控制台开不开无关
    */
-  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }): void {
+  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge; htmlRenders?: HtmlRenderService }): void {
     if (this.apps !== undefined) throw new Error('会话应用服务已装配')
     this.apps = services
     this.initializeOfficeCandidates(services.office)
+    // 启动对账：没有持久转录引用的可视化快照在空闲时回收
+    void services.htmlRenders?.collect()
   }
 
   private initializeOfficeCandidates(office: OfficeRuntimeOwner): void {
@@ -867,7 +876,11 @@ export class SessionManager implements CogentKernel {
       hostRoot: this.hostRoot,
       ...(at !== undefined ? { at } : {}),
       systemPromptOf: (target) => this.systemPromptOf(target),
-      toolDeclarations,
+      // 可视化两个工具只在桌面执行器在位时注册，上下文明细按同一条件估算它们的声明
+      toolDeclarations: () => {
+        const htmlRenders = this.apps?.htmlRenders
+        return htmlRenders?.available === true ? toolDeclarations(htmlRenderToolDeclarations(htmlRenders.libraries)) : toolDeclarations()
+      },
       windowOf: (model) => {
         const found = this.models
           .getModels()
@@ -1111,6 +1124,19 @@ export class SessionManager implements CogentKernel {
     for (const key of this.fileSourceHistories.keys()) if (key === sessionId || key.startsWith(fileSourceHistoryKey(sessionId, ''))) this.fileSourceHistories.delete(key)
   }
 
+  // ———— 对话内 HTML 可视化向本管理器借的三项能力（owner 在 host-main 装配，经端口回借） ————
+
+  /** 会话仍在才接受新工作与读取：删除后不可复活。 */
+  htmlRenderRequireSession(sessionId: string): void { this.requireSession(sessionId) }
+
+  /** 查看会话当前的转录文件：分叉继承的页面以它实际含有的引用条目为准。 */
+  htmlRenderTranscriptFile(sessionId: string): string | undefined {
+    return findPiTranscriptFile(this.transcriptCwd(this.requireSession(sessionId)), this.hostRoot, sessionId)
+  }
+
+  /** 没有回合在跑、也不在退出中：只有这时才回收无引用快照。 */
+  htmlRenderIdle(): boolean { return this.streaming.size === 0 && !this.shuttingDown }
+
   /**
    * 当前任务清单（session.messages 的 todos 字段 / 会话状态浮窗打开会话的种子）。
    * 惰性会话零成本：清单在会话文档里（todo_write 落笔即 persist），不依赖 pi 装配。
@@ -1290,6 +1316,7 @@ export class SessionManager implements CogentKernel {
       await this.outputs.drain()
       await this.officeCandidates?.dispose()
       await this.changes.drain()
+      await this.apps?.htmlRenders?.drain()
       await this.artifacts.drain()
     }
     try {
@@ -1305,6 +1332,7 @@ export class SessionManager implements CogentKernel {
     this.usage.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
+    this.apps?.htmlRenders?.dispose()
     void this.officeCandidates?.dispose().catch(error => process.stderr.write(`[office] 候选退出回收失败: ${String(error)}\n`))
     this.changes.dispose()
     for (const run of this.streaming.values()) run.attachmentPreparation?.abort()

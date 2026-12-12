@@ -34,6 +34,10 @@ import { OutputsService } from '../../../../src/host/runtime/outputs/service'
 import type { FileLeaseBridge } from '../../../../src/host/runtime/file-views/lease-bridge'
 import { OFFICE_TOOL_NAMES } from '../../../../src/host/runtime/tool-meta'
 import { builtinAgentDefinitions } from '../../../../src/host/runtime/subagents/definitions'
+import { HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME } from '../../../../src/protocol'
+import { HtmlRenderLibraryCatalog } from '../../../../src/host/runtime/html-render/libraries'
+import { HtmlRenderBridge } from '../../../../src/host/runtime/html-render/host-bridge'
+import { HtmlRenderService } from '../../../../src/host/runtime/html-render/service'
 import type { AgentDefinition, ChildEvent, ChildRun, ChildRunSpec } from '../../../../src/host/runtime/subagents/types'
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -249,12 +253,12 @@ function makeSpec(overrides: Partial<ChildRunSpec> = {}): ChildRunSpec {
 }
 
 /** 启动一次激活，并把折叠事件喂给真实的 Activation（与服务层的接法一致） */
-async function drive(spec: ChildRunSpec): Promise<{ run: ChildRun; events: ChildEvent[]; activation: Activation }> {
+async function drive(spec: ChildRunSpec, observe?: (event: ChildEvent) => void): Promise<{ run: ChildRun; events: ChildEvent[]; activation: Activation }> {
   const events: ChildEvent[] = []
   // start 返回句柄之前事件就已开始到达：中止回调经 holder 拿句柄，不在句柄存在前调用
   const holder: { run?: ChildRun } = {}
   const activation = new Activation(spec.limits, () => { void holder.run?.abort() })
-  const run = await bridge.start(spec, (event) => { events.push(event); activation.handle(event) })
+  const run = await bridge.start(spec, (event) => { events.push(event); observe?.(event); activation.handle(event) })
   holder.run = run
   return { run, events, activation }
 }
@@ -722,6 +726,132 @@ describe('SessionChildBridge · 审批与提问上浮', () => {
     expect(askUser.mock.calls[0][3]).toEqual(spec.origin)
     expect(JSON.stringify(requests[1])).toContain('用方案 A')
     expect(eventTypes(events, 'textDelta', 'toolStart', 'toolEnd', 'turnStart', 'turnEnd')).toEqual(['runStart', 'inputDelivered', 'interactionStart', 'interactionEnd', 'settled'])
+  })
+})
+
+describe('SessionChildBridge · 对话内 HTML 可视化', () => {
+  const PAGE = '<!doctype html><html lang="zh-CN"><body><h1>子会话的图</h1></body></html>'
+  const publish = (): { name: string; args: object } => ({ name: HTML_RENDER_TOOL_NAME, args: { html: PAGE, title: '子会话的图' } })
+  const toolEnd = (events: ChildEvent[]): Extract<ChildEvent, { type: 'toolEnd' }> => {
+    const event = events.find((item) => item.type === 'toolEnd')
+    if (event?.type !== 'toolEnd') throw new Error('缺少 toolEnd 事件')
+    return event
+  }
+  /** hostRoot 下已发布的快照（以元数据文件计） */
+  const snapshots = (): string[] => {
+    const dir = join(hostRoot, 'html-renders')
+    return existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('metadata.json')) : []
+  }
+  /** 父会话的工具面里有两个可视化工具（产品里由桌面壳在位时的装配给出）：子会话的工具面据此求交 */
+  const parentHtmlFace = (): void => {
+    const names = parentPi.getActiveToolNames.bind(parentPi)
+    vi.spyOn(parentPi, 'getActiveToolNames').mockImplementation(() => [...names(), HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME])
+  }
+  /** owner 的存储是真实的，只有桌面执行器是替身；holdMeasures 把测量请求扣住，等测试放行。 */
+  const attachHtmlRenders = (options: { enabled?: boolean; holdMeasures?: boolean } = {}): { service: HtmlRenderService; pendingMeasures: () => number; releaseMeasures: () => void } => {
+    const held: Array<() => void> = []
+    const wired = new HtmlRenderBridge((method, value) => {
+      if (method !== 'html.measure.request') return
+      const { requestId } = value as { requestId: string }
+      const answer = (): void => { wired.acceptMeasure({ requestId, heights: [[728, 430]] }) }
+      if (options.holdMeasures === true) held.push(answer)
+      else answer()
+    }, options.enabled ?? true)
+    const unused = (): Promise<never> => Promise.reject(new Error('本册不走文件来源'))
+    const service = new HtmlRenderService({
+      hostRoot, libraries: HtmlRenderLibraryCatalog.empty, bridge: wired,
+      files: { registerSourcePath: unused, registerDependency: unused, readChunk: unused, release: () => {} },
+      requireSession: () => {}, transcriptFileOf: () => undefined, idle: () => true
+    })
+    Object.assign(context, { htmlRenders: service })
+    parentHtmlFace()
+    return { service, pendingMeasures: () => held.length, releaseMeasures: () => { for (const answer of held.splice(0)) answer() } }
+  }
+
+  it('子会话用自己的工具实例发布：快照归父会话的树、生产者是子会话；引用在子转录提交之后才随 toolEnd 放出', async () => {
+    const { service } = attachHtmlRenders()
+    script.push({ calls: [publish()] }, { text: '图已发布' })
+    const spec = makeSpec()
+    // toolEnd 到达的那一刻，引用必须已经在子转录文件里
+    const holder: { file?: string } = {}
+    const committedBeforeToolEnd: boolean[] = []
+    const { run, events } = await drive(spec, (event) => {
+      if (event.type === 'toolEnd' && event.htmlRender !== undefined) {
+        committedBeforeToolEnd.push(holder.file !== undefined && existsSync(holder.file) && readFileSync(holder.file, 'utf8').includes(event.htmlRender.renderId))
+      }
+    })
+    holder.file = run.transcriptFile
+    expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
+    const transcript = readFileSync(run.transcriptFile!, 'utf8')
+    // 父会话有的，通用子会话才有（html_preview 随之）
+    expect(toolNames(requests[0])).toEqual(expect.arrayContaining([HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME]))
+    expect(eventTypes(events, 'textDelta')).toEqual(['runStart', 'turnStart', 'inputDelivered', 'toolStart', 'toolEnd', 'turnEnd', 'turnStart', 'turnEnd', 'settled'])
+    const end = toolEnd(events)
+    expect(end).toMatchObject({ name: HTML_RENDER_TOOL_NAME, isError: false, htmlRender: { version: 1, title: '子会话的图', height: 430 } })
+    expect(committedBeforeToolEnd).toEqual([true])
+    // 快照归父会话的树，生产者是子会话；文件来源的身份是父会话加本次激活的改动回合
+    const dir = join(hostRoot, 'html-renders', 'v1', 'sessions', parent.summary.id, spec.childId, end.htmlRender!.renderId)
+    expect(snapshots()).toHaveLength(1)
+    expect(JSON.parse(readFileSync(join(dir, 'metadata.json'), 'utf8'))).toMatchObject({
+      rootSessionId: parent.summary.id, producerSessionId: spec.childId, turnId: spec.changeTurn.turnId, title: '子会话的图', height: 430
+    })
+    expect(transcript).toContain(end.htmlRender!.renderId)
+    // 提交已确认：按根会话身份可查看，页面对得上
+    expect((await service.acquire({ windowId: 1, docGen: 0, sessionId: parent.summary.id, renderId: end.htmlRender!.renderId })).html).toContain('子会话的图')
+  })
+
+  it('工具面求交：只读的探索子智能体拿不到这两个工具，父会话有也不行', async () => {
+    attachHtmlRenders()
+    script.push({ text: '找到两处' })
+    await drive(makeSpec({ definition: explore }))
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(toolNames(requests[0])).toEqual(['find', 'grep', 'ls', 'read'])
+  })
+
+  it('没有桌面执行器：父工具面里有名字也不给子会话——不让调用等待不存在的执行器', async () => {
+    attachHtmlRenders({ enabled: false })
+    script.push({ text: '收到' })
+    await drive(makeSpec())
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(toolNames(requests[0])).not.toContain(HTML_RENDER_TOOL_NAME)
+    expect(toolNames(requests[0])).not.toContain(HTML_PREVIEW_TOOL_NAME)
+  })
+
+  it('提交确认没过（子转录里的结果与发布内容不一致）：toolEnd 按未发布收口，不带引用', async () => {
+    const reference = { version: 1 as const, renderId: randomUUID(), title: '对不上的图', sha256: 'a'.repeat(64), height: 480 }
+    // owner 的替身：发布成功，但提交确认不过
+    const fake = {
+      available: true, libraries: HtmlRenderLibraryCatalog.empty,
+      stage: () => Promise.resolve(), preview: () => Promise.reject(new Error('本例不预览')),
+      settle: () => Promise.resolve({ content: [{ type: 'text' as const, text: '已发布' }], details: { htmlRender: reference } }),
+      committed: () => false, finishRun: vi.fn(() => [])
+    }
+    Object.assign(context, { htmlRenders: fake })
+    parentHtmlFace()
+    script.push({ calls: [{ name: HTML_RENDER_TOOL_NAME, args: { html: PAGE, title: '对不上的图' } }] }, { text: '结束' })
+    const spec = makeSpec()
+    const { events, run } = await drive(spec)
+    expect(await run.done).toEqual({ aborted: false, delivered: true, undelivered: [] })
+    expect(toolEnd(events)).toMatchObject({ name: HTML_RENDER_TOOL_NAME, isError: true, summary: '可视化未发布：转录里的结果与发布内容不一致' })
+    expect(toolEnd(events)).not.toHaveProperty('htmlRender')
+    // 回合收尾仍按生产者身份清点一遍等提交的引用
+    expect(fake.finishRun).toHaveBeenCalledWith(spec.childId)
+  })
+
+  it('发布途中被中止：不发布、字节回收，toolEnd 是真实的未发布原因', async () => {
+    const { service, pendingMeasures, releaseMeasures } = attachHtmlRenders({ holdMeasures: true })
+    script.push({ calls: [publish()] }, { text: '不该出现' })
+    const { run, events } = await drive(makeSpec())
+    await vi.waitFor(() => expect(pendingMeasures()).toBe(1))
+    await run.abort()
+    releaseMeasures()
+    expect(await run.done).toEqual({ aborted: true, delivered: true, undelivered: [] })
+    const end = toolEnd(events)
+    expect(end).toMatchObject({ name: HTML_RENDER_TOOL_NAME, isError: true })
+    expect(end.summary).toMatch(/^可视化未发布：/)
+    expect(end).not.toHaveProperty('htmlRender')
+    expect(snapshots()).toEqual([])
+    await expect(service.acquire({ windowId: 1, docGen: 0, sessionId: parent.summary.id, renderId: randomUUID() })).rejects.toThrow()
   })
 })
 

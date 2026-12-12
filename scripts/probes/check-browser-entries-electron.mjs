@@ -1,4 +1,4 @@
-/** 目录迁移后的13个浏览器入口实载矩阵；验证模块、桥桩和自检出口，不替代各专项像素验收。 */
+/** 浏览器入口实载矩阵（tests/browser 下全部 *.browser.html）；验证模块、桥桩和自检出口，不替代各专项像素验收。 */
 import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve, relative, isAbsolute } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -58,7 +58,7 @@ async function driver(config) {
         await win.webContents.executeJavaScript('window.verifyInputGroup()')
         row.check = await wait(win, '(()=>{const text=document.querySelector("#report")?.textContent;return text&&text!=="运行中"?{passed:text.startsWith("通过"),report:text}:null})()')
       } else {
-        const ready = page.includes('menu-separators') ? 'window.menuSeparatorHarness' : page.includes('capabilities') ? 'window.capabilityHarness' : page.includes('interface-skins') ? 'window.interfaceSkinHarness' : page.includes('sidebar-animation') ? 'window.sidebarPixelHarness' : page.includes('dialog-backdrop') ? 'window.dialogBackdropHarness' : page.includes('console') ? 'window.verifyConsoleReading' : 'document.querySelector("#root")?.childElementCount'
+        const ready = page.includes('menu-separators') ? 'window.menuSeparatorHarness' : page.includes('capabilities') ? 'window.capabilityHarness' : page.includes('interface-skins') ? 'window.interfaceSkinHarness' : page.includes('sidebar-animation') ? 'window.sidebarPixelHarness' : page.includes('dialog-backdrop') ? 'window.dialogBackdropHarness' : page.includes('console') ? 'window.verifyConsoleReading' : page.includes('html-render-reading') ? 'window.htmlRenderReading' : 'document.querySelector("#root")?.childElementCount'
         await wait(win, 'Boolean(' + ready + ')')
         if (page.includes('menu-separators')) await win.webContents.executeJavaScript('window.menuSeparatorHarness.show(14,false,0)')
         if (page.includes('capabilities')) await win.webContents.executeJavaScript('window.capabilityHarness.show("plugins",false,false)')

@@ -19,14 +19,18 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { STDERR_MAX_LINE_BYTES, splitLines } from './line-splitter'
 import { endProcess } from './process-lifecycle'
 import {
+  HTML_RENDER_LIMITS,
   PROTOCOL_VERSION,
   isRpcEvent,
   type CapabilityIssueResult,
   type CapabilityConstraints,
+  type HtmlMeasureResult,
+  type HtmlPreviewResult,
+  type HtmlRenderControlEvent,
+  type ProtocolEvents,
   type ProtocolMethods,
   type OfficePrintRequest,
   type OfficePrintResult,
-  type ProtocolEvents,
   type RpcEvent,
   type RpcRequest,
   type TokenScope
@@ -49,6 +53,27 @@ interface Pending {
   reject: (reason: Error) => void
 }
 type OfficePrintEvent = { [M in 'office.print.request' | 'office.print.cancel']: { jsonrpc: '2.0'; method: M; params: ProtocolEvents[M] } }['office.print.request' | 'office.print.cancel']
+/** 引擎送来的控制事件带 jsonrpc 字段；方法与参数的对应关系取协议层的关联联合。 */
+type HtmlRenderEvent = HtmlRenderControlEvent & { jsonrpc: '2.0' }
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
+
+/** 引擎送来的预览/测量事件是不可信字节：形状与预算在此收窄一次，执行器只吃核过的请求。 */
+function validHtmlRenderEvent(event: RpcEvent): event is HtmlRenderEvent {
+  const params = event.params as Record<string, unknown> | undefined
+  const requestId = params?.requestId
+  if (typeof requestId !== 'string' || !UUID.test(requestId)) return false
+  if (event.method === 'html.preview.cancel' || event.method === 'html.measure.cancel') return true
+  if (typeof params?.html !== 'string' || Buffer.byteLength(params.html) > HTML_RENDER_LIMITS.pageBytes) return false
+  const theme = params.theme
+  if (typeof theme !== 'object' || theme === null) return false
+  const { appearance, variables } = theme as { appearance?: unknown; variables?: unknown }
+  if (appearance !== 'light' && appearance !== 'dark') return false
+  if (typeof variables !== 'object' || variables === null || Object.values(variables).some(value => typeof value !== 'string')) return false
+  const width = (value: unknown): boolean => typeof value === 'number' && Number.isInteger(value) && value >= HTML_RENDER_LIMITS.minWidth && value <= HTML_RENDER_LIMITS.maxWidth
+  if (event.method === 'html.preview.request') return width(params.width) && typeof params.offsetY === 'number' && Number.isInteger(params.offsetY) && params.offsetY >= 0
+  const widths = params.widths
+  return Array.isArray(widths) && widths.length > 0 && widths.length <= 24 && widths.every(width)
+}
 
 export interface HostOptions {
   /** 服务入口（构建产物 out/main/host.js） */
@@ -80,6 +105,8 @@ export interface HostOptions {
   runtimeResourcesDir?: string
   /** 办公引擎子进程入口（注入 COGENT_OFFICE_WORKER） */
   officeWorkerPath?: string
+  /** 随包图表库目录（对话内 HTML 可视化；注入 COGENT_HTML_RENDER_DIR，Host 按清单核验后内联） */
+  htmlRenderDir?: string
   /** stdout 单帧字节上限（缺省 64 MiB）；测试用小值触发超限处置。 */
   maxFrameBytes?: number
   /** 完整工具链首启需要哈希大量离线资产；main显式给更长预算，裸Host保持60秒。 */
@@ -107,6 +134,9 @@ export class HostManager {
   private mcpEventSink: ((event: RpcEvent, generation: number) => void) | null = null
   private officePrintSink: ((event: OfficePrintEvent, generation: number) => void) | null = null
   private readonly officePrintJobs = new Set<string>()
+  private htmlRenderSink: ((event: HtmlRenderEvent, generation: number) => void) | null = null
+  /** 在途的预览/测量请求：Host 断开时逐个撤销，执行器不留窗口 */
+  private readonly htmlRenderJobs = new Map<string, 'preview' | 'measure'>()
 
   constructor(options: HostOptions) {
     this.opts = options
@@ -119,9 +149,21 @@ export class HostManager {
 
   setMcpEventSink(sink: (event: RpcEvent, generation: number) => void): void { this.mcpEventSink = sink }
   setOfficePrintSink(sink: (event: OfficePrintEvent, generation: number) => void): void { this.officePrintSink = sink }
+  setHtmlRenderSink(sink: (event: HtmlRenderEvent, generation: number) => void): void { this.htmlRenderSink = sink }
 
   /** 事件出口的触发点（onLine 帧路由调用）；未注册出口时事件丢弃并记日志 */
   private emitEvent(event: RpcEvent): void {
+    // 可视化页面的预览与测量带着整页字节：只交隐藏执行器，不进引擎事件出口（不转发、不打印）
+    if (event.method === 'html.preview.request' || event.method === 'html.preview.cancel' || event.method === 'html.measure.request' || event.method === 'html.measure.cancel') {
+      if (!validHtmlRenderEvent(event)) {
+        console.error('[main] host sent invalid html render event')
+        return
+      }
+      const kind = event.method.startsWith('html.preview.') ? 'preview' : 'measure'
+      if (event.method === 'html.preview.cancel' || event.method === 'html.measure.cancel') this.htmlRenderJobs.delete(event.params.requestId)
+      else this.htmlRenderJobs.set(event.params.requestId, kind)
+      this.htmlRenderSink?.(event, this.generation); return
+    }
     if (event.method === 'office.print.request' || event.method === 'office.print.cancel') {
       const params = event.params as Partial<OfficePrintRequest> | undefined
       if (typeof params?.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(params.requestId) || (event.method === 'office.print.request' && (typeof params.html !== 'string' || Buffer.byteLength(params.html) > 4 * 1024 ** 2 || (params.landscape !== undefined && typeof params.landscape !== 'boolean')))) {
@@ -210,7 +252,8 @@ export class HostManager {
         ...(this.opts.bundledSkillsDir !== undefined ? { COGENT_BUNDLED_SKILLS_DIR: this.opts.bundledSkillsDir } : {}),
         ...(this.opts.bundledPluginsDir !== undefined ? { COGENT_BUNDLED_PLUGINS_DIR: this.opts.bundledPluginsDir } : {}),
         ...(this.opts.runtimeResourcesDir !== undefined ? { COGENT_RUNTIME_RESOURCES_DIR: this.opts.runtimeResourcesDir } : {}),
-        ...(this.opts.officeWorkerPath !== undefined ? { COGENT_OFFICE_WORKER: this.opts.officeWorkerPath } : {})
+        ...(this.opts.officeWorkerPath !== undefined ? { COGENT_OFFICE_WORKER: this.opts.officeWorkerPath } : {}),
+        ...(this.opts.htmlRenderDir !== undefined ? { COGENT_HTML_RENDER_DIR: this.opts.htmlRenderDir } : {})
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
@@ -379,6 +422,17 @@ export class HostManager {
     this.officePrintJobs.delete(params.requestId)
     await this.send('office.print.result', params)
   }
+  /** 预览/测量回执绑定发起时的 Host：执行期间重启不能把旧结果交给新进程。 */
+  async confirmHtmlPreview(params: HtmlPreviewResult, generation: number): Promise<void> {
+    if (generation !== this.generation || this.closed) throw new Error('host closed')
+    this.htmlRenderJobs.delete(params.requestId)
+    await this.send('html.preview.result', params)
+  }
+  async confirmHtmlMeasure(params: HtmlMeasureResult, generation: number): Promise<void> {
+    if (generation !== this.generation || this.closed) throw new Error('host closed')
+    this.htmlRenderJobs.delete(params.requestId)
+    await this.send('html.measure.result', params)
+  }
 
   private send<M extends keyof ProtocolMethods>(
     method: M,
@@ -439,6 +493,12 @@ export class HostManager {
     this.closed = true
     for (const requestId of this.officePrintJobs) this.officePrintSink?.({ jsonrpc: '2.0', method: 'office.print.cancel', params: { requestId } }, this.generation)
     this.officePrintJobs.clear()
+    for (const [requestId, kind] of this.htmlRenderJobs) {
+      this.htmlRenderSink?.(kind === 'preview'
+        ? { jsonrpc: '2.0', method: 'html.preview.cancel', params: { requestId } }
+        : { jsonrpc: '2.0', method: 'html.measure.cancel', params: { requestId } }, this.generation)
+    }
+    this.htmlRenderJobs.clear()
     this.httpPort = undefined
     for (const pending of this.pending.values()) {
       pending.reject(new Error(error ? `host closed: ${error}` : 'host closed'))

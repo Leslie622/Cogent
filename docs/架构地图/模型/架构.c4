@@ -82,6 +82,7 @@ model {
         description '定位自带 Node 22 并拉起 Host，维护 stdio 管道与重启恢复。'
       }
       sandbox = component 'MCP Apps 沙箱' { technology '双 iframe · CSP · 专属协议' }
+      htmlRender = component '可视化展示与预览执行器' { technology 'cogent-html: · 离屏窗口 · 响应头 CSP' }
       toolchains = component '托管工具链' { technology '固定哈希 · 随包只读 · 身份校验' }
     }
   }
@@ -162,6 +163,7 @@ model {
       plugins = component '插件分发' { technology '标准包 · 技能/MCP 投影' }
       mcpApps = component '协同面板实例' { technology '会话归属 · 页面工具 · 取消' }
       office = component '办公作业进程' { technology '原生引擎 · 有界队列 · 只读输入' }
+      htmlRenders = component '对话内可视化' { technology '冻结快照 · 持久引用 · 查看租约' }
     }
 
     runtime = system 'KernelRunner' {
@@ -206,6 +208,7 @@ model {
     services.plugins -[configuration]-> services.configuration '技能根与 MCP 定义'
     services.sessions -[call]<-> services.mcpApps '登记页面工具与审批'
     services.mcpApps -[call]-> services.office '受控文件渲染'
+    services.sessions -[call]-> services.htmlRenders '工具发布与提交确认'
     runtime.capabilities -[assembly]-> runtime.kernel '装配工具 · 段 · 钩子'
     runtime -[call]<-> provider '方言适配 ⇄ SSE 流'
   }
@@ -233,6 +236,10 @@ model {
     outputs = component '交付产物库' {
       technology 'outputs/v1/'
       description '先保存字节副本与 sha256，再原子替换 manifest，与转录和附件分域。'
+    }
+    htmlRenders = component '可视化快照库' {
+      technology 'html-renders/v1/'
+      description '按根会话树保存冻结页面与不可变元数据；引用只认转录里实际存在的 ID，无引用才回收。'
     }
     inspect = component '执行观测日志' {
       technology 'inspect/*.jsonl'
@@ -272,6 +279,7 @@ model {
   desktop.main.ipc -[call]<-> desktop.main.credentials '凭据读写'
   desktop.main.ipc -[call]<-> desktop.main.hostManager '引擎代理与审批'
   desktop.main.ipc -[call]<-> desktop.main.sandbox '注册资源与撤销实例'
+  desktop.main.hostManager -[call]-> desktop.main.htmlRender '预览与测量控制帧'
   desktop.main.toolchains -[configuration]-> desktop.main.hostManager '固定随包入口'
   desktop.main.hostManager -[call]<-> access.stdio 'IPC 转管道'
   desktop.preload.guest -[call]<-> access.network 'HTTP/WS + token'
@@ -283,6 +291,7 @@ model {
   host.services -[call]-> storageRoot.business '业务配置写'
   host.services -[call]-> storageRoot.sessions '单文档写'
   host.services -[call]-> storageRoot.outputs '字节与清单写'
+  host.services -[call]-> storageRoot.htmlRenders '快照与元数据写'
   host.services -[call]-> storageRoot.inspect '追加落盘'
   host.services -[call]-> storageRoot.attachments '对象与引用写'
   host.services -[call]-> storageRoot.searchIndex 'worker 派生写'

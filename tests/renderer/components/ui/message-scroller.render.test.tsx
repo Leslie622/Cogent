@@ -2,7 +2,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerItem, MessageScrollerPinnedRow, useMessageScroller, useMessageScrollerFollowing } from '@/components/agent/message-scroller'
+import { MessageScrollerProvider, MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerItem, MessageScrollerPinnedRow, useMessageScroller, useMessageScrollerFollowing, useMessageScrollerInput } from '@/components/agent/message-scroller'
 import { WorkingLine } from '@/components/agent/run-trace'
 
 const observers: Array<{ callback: ResizeObserverCallback; disconnected: boolean; targets: Element[] }> = []
@@ -497,6 +497,65 @@ describe('MessageScroller 跟随状态', () => {
     view.rerender(<Fixture live={false} clock />)
     expect(screen.queryByText('工作中')).toBeNull()
     expect(interval.mock.calls.length).toBe(clearInterval.mock.calls.length)
+    view.unmount()
+  })
+})
+
+/** 嵌入文档（对话内的可视化页面这类帧）里的滚轮与翻页键不经过视口：经 useMessageScrollerInput 交回同一个跟随意图 */
+function Embedded({ probe }: { probe?: (value: unknown) => void }) {
+  const input = useMessageScrollerInput()
+  probe?.(input)
+  return <><button onClick={() => input?.wheelIntent(-1)}>帧内向上</button><button onClick={() => input?.wheelIntent(1)}>帧内向下</button><button onClick={() => input?.release()}>读者操作后长高</button></>
+}
+function EmbeddedFixture() {
+  return <MessageScrollerProvider><Controls /><Embedded /><MessageScroller><MessageScrollerViewport><MessageScrollerContent><MessageScrollerItem messageId="a">正文</MessageScrollerItem><Source /></MessageScrollerContent></MessageScrollerViewport></MessageScroller></MessageScrollerProvider>
+}
+
+describe('MessageScroller 嵌入文档的输入', () => {
+  it('不在滚动壳内时没有跟随意图可交', () => {
+    let seen: unknown = 'unset'
+    render(<Embedded probe={(value) => { seen = value }} />)
+    expect(seen).toBeUndefined()
+  })
+
+  it('帧内向上滚与视口上的滚轮同一规则：放开吸底，之后内容长高不再拉回', () => {
+    const view = render(<EmbeddedFixture />)
+    const g = geometry(); g.resize()
+    expect(screen.getByTestId('following')).toHaveTextContent('following')
+    fireEvent.click(screen.getByRole('button', { name: '帧内向上' }))
+    expect(screen.getByTestId('following')).toHaveTextContent('reading')
+    const writes = g.writes()
+    g.grow(); g.resize()
+    expect(g.writes()).toBe(writes)
+    view.unmount()
+  })
+
+  it('帧内向下滚：已在末尾就恢复跟随', () => {
+    const view = render(<EmbeddedFixture />)
+    const g = geometry(); g.resize()
+    fireEvent.click(screen.getByRole('button', { name: '帧内向上' }))
+    expect(screen.getByTestId('following')).toHaveTextContent('reading')
+    fireEvent.click(screen.getByRole('button', { name: '帧内向下' }))
+    expect(screen.getByTestId('following')).toHaveTextContent('following')
+    g.grow(); g.resize()
+    expect(g.viewport.scrollTop).toBe(461.5)
+    view.unmount()
+  })
+
+  it('读者在嵌入文档里操作后它长高：放开吸底，阅读位置交给滚动锚定；回到底部恢复跟随', () => {
+    const view = render(<EmbeddedFixture />)
+    const g = geometry(); g.resize()
+    fireEvent.click(screen.getByRole('button', { name: '读者操作后长高' }))
+    expect(screen.getByTestId('following')).toHaveTextContent('reading')
+    const writes = g.writes()
+    g.grow(); g.resize()
+    expect(g.writes()).toBe(writes)
+    // 长高后不在末尾了：向下滚回去、真正到底才恢复跟随
+    fireEvent.wheel(g.viewport, { deltaY: 12 })
+    g.viewport.scrollTop = 461.5; fireEvent.scroll(g.viewport)
+    expect(screen.getByTestId('following')).toHaveTextContent('following')
+    g.grow(); g.resize()
+    expect(g.viewport.scrollTop).toBe(523)
     view.unmount()
   })
 })

@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -20,6 +20,8 @@ export type { SessionSummary }
 export interface ToolItem {
   mcpResult?: import('../../../../protocol').McpToolPresentation
   fileRefs?: FileReference[]
+  /** html_render 成功发布的页面引用；流式事件（转录提交后才发布）与历史回查双来源同形，对话内的可视化块据此派生 */
+  htmlRender?: HtmlRenderReference
   /** = 引擎 callId（事件流与终态配对键，跨 run 唯一） */
   id: string
   /** 判别字段：消息列表元素联合（ChatMessage 无此字段） */

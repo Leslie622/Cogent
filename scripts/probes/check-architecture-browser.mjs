@@ -6,15 +6,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(new URL('../../docs/架构地图/package.json', import.meta.url))
 const { chromium } = require('playwright')
-const output = new URL('../tmp/架构地图验收/', import.meta.url)
-const distUrl = new URL('../docs/架构地图/dist/index.html', import.meta.url)
+const output = new URL('../../tmp/架构地图验收/', import.meta.url)
+const distUrl = new URL('../../docs/架构地图/dist/index.html', import.meta.url)
 
 const views = [
   { name: '架构总览', id: 'overview', nodes: 21, edges: 17 },
-  { name: '桌面壳内部', id: 'desktopShell', nodes: 17, edges: 11 },
-  { name: 'Host 服务层', id: 'services', nodes: 12, edges: 6 },
+  { name: '桌面壳内部', id: 'desktopShell', nodes: 18, edges: 11 },
+  { name: 'Host 服务层', id: 'services', nodes: 13, edges: 7 },
   { name: '执行能力', id: 'capabilities', nodes: 11, edges: 2 },
-  { name: '数据与存储', id: 'storage', nodes: 17, edges: 11 },
+  { name: '数据与存储', id: 'storage', nodes: 18, edges: 12 },
   { name: '身份验证与权限', id: 'flowAuth', nodes: 12, edges: 12 },
   { name: '消息与审批闭环', id: 'flowApproval', nodes: 11, edges: 12 },
   { name: 'MCP 双轨机制', id: 'flowMcp', nodes: 12, edges: 9 },
@@ -196,7 +196,7 @@ try {
   // 6. 开发服务入口自检
   const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
   devServer = await createServer({
-    root: fileURLToPath(new URL('../docs/架构地图/', import.meta.url)),
+    root: fileURLToPath(new URL('../../docs/架构地图/', import.meta.url)),
     configFile: fileURLToPath(new URL('../../docs/架构地图/vite.config.ts', import.meta.url)),
     server: { host: '127.0.0.1', port: 0 },
     logLevel: 'warn',

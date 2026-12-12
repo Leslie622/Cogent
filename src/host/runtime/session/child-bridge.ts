@@ -23,8 +23,10 @@ import {
   type SessionEntry,
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
-import type { MessageUsage, SubagentOrigin } from '../../../protocol'
+import { HTML_RENDER_TOOL_NAME, htmlRenderOf, type HtmlRenderReference, type MessageUsage, type SubagentOrigin } from '../../../protocol'
 import type { FileContext, FileReference } from '../../../shared/files'
+import type { HtmlRenderService } from '../html-render/service'
+import { createHtmlRenderTools } from '../html-render/tools'
 import { buildMcpCatalog } from '../../kernel/cogent-mcp-extension'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { createPiSession, type PiChildOptions } from '../../kernel/pi-session-factory'
@@ -82,6 +84,8 @@ export interface ChildBridgeContext {
   readonly runtimeSection: string | null
   readonly skillStore: SkillStore
   readonly officeServices?: { office: OfficeRuntimeOwner; candidates: OfficeCandidates; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }
+  /** 对话内 HTML 可视化 owner：子会话用自己的工具实例，快照归父会话的树；缺省或无桌面执行器时不注册 */
+  readonly htmlRenders?: HtmlRenderService
   /**
    * 子会话的工具调用上浮父会话裁决。child 给定时 approval.request 带 source，
    * 档位与计划开关取 child 的生效值（不读父会话的）。onPending 由 broker 在裁决真正
@@ -297,6 +301,9 @@ export class SessionChildBridge {
     const activationSignal = AbortSignal.any([lifetime.signal, ...(spec.signal === undefined ? [] : [spec.signal])])
     const childRun: CandidateRun = spec.changeTurn
     const services = this.context.officeServices
+    const htmlRenders = this.context.htmlRenders?.available === true ? this.context.htmlRenders : undefined
+    /** html_render 已完成、还在等子转录提交的完成投影（一次激活一份，落定即散） */
+    const heldHtmlRenders = new Map<string, { summary: string; htmlRender: HtmlRenderReference }>()
     const generation: { pi?: ExtensionAPI } = {}
     const skillGuard = new OfficeSkillGuard(this.context.skillStore, () => this.context.workspaceRoots(parent), () => generation.pi)
     const alive = () => !activationSignal.aborted && !state.finished && !state.abortRequested && parent.summary.archivedAt === undefined && this.context.sessions.get(spec.parentSessionId) === parent && JSON.stringify(this.context.workspaceRoots(parent)) === JSON.stringify(roots)
@@ -367,6 +374,13 @@ export class SessionChildBridge {
         case 'tool_execution_end': {
           // 直播字段与主会话的 tool.completed 同一组；嵌套的子会话调用（subagent、技能 fork）同样带绑定记录，
           // 过程页里孙代的行据此跟随它自己的状态
+          const summary = summarizeToolResult(event.result, event.toolName)
+          const htmlRender = event.isError ? undefined : htmlRenderOf(event.toolName, (event.result as { details?: unknown }).details)
+          // 引用要等子转录真正写入（onMessageCommitted）才发布：这次完成先暂存
+          if (htmlRender !== undefined && htmlRenders !== undefined) {
+            heldHtmlRenders.set(event.toolCallId, { summary, htmlRender })
+            return
+          }
           const fileRefs = [...fileReferences]
             .filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/'))
             .flatMap(([, refs]) => refs)
@@ -376,11 +390,12 @@ export class SessionChildBridge {
             callId: event.toolCallId,
             name: event.toolName,
             isError: event.isError,
-            summary: summarizeToolResult(event.result, event.toolName),
+            summary,
             diff: extractResultDiff(event.result),
             fileRefs,
             mcpResult: extractMcpResult(event.result, event.toolName),
-            subagent: nested === undefined ? undefined : { childSessionId: nested.childSessionId, name: nested.name, type: nested.type }
+            subagent: nested === undefined ? undefined : { childSessionId: nested.childSessionId, name: nested.name, type: nested.type },
+            ...(htmlRender !== undefined && { htmlRender })
           })
           return
         }
@@ -395,6 +410,23 @@ export class SessionChildBridge {
           return
         default:
       }
+    }
+
+    /** 暂存的 HTML 完成投影收口：子转录提交确认后带引用放出，否则按未发布收口（不带引用）。 */
+    const releaseHeldHtmlRender = (callId: string, name: string, summary: string, htmlRender?: HtmlRenderReference): void => {
+      heldHtmlRenders.delete(callId)
+      sink({
+        type: 'toolEnd',
+        callId,
+        name,
+        isError: htmlRender === undefined,
+        summary,
+        diff: undefined,
+        fileRefs: [],
+        mcpResult: undefined,
+        subagent: undefined,
+        ...(htmlRender !== undefined && { htmlRender })
+      })
     }
 
     const customTools: ToolDefinition[] = [
@@ -428,7 +460,13 @@ export class SessionChildBridge {
             })
           })]
         : []),
-      ...spec.tools.filter((tool) => surface.tools.includes(tool.name)).map(toPiTool)
+      ...spec.tools.filter((tool) => surface.tools.includes(tool.name)).map(toPiTool),
+      // 对话内 HTML 可视化：子会话有自己的工具实例（不依赖自动继承），快照归父会话的树；
+      // 文件来源按父会话加本次激活的改动回合，不借根会话 owner 放大读取能力
+      ...(htmlRenders === undefined ? [] : createHtmlRenderTools({
+        service: htmlRenders,
+        caller: (cwd) => ({ sessionId: spec.childId, rootSessionId: spec.parentSessionId, files: { sessionId: spec.parentSessionId, turnId: spec.changeTurn.turnId }, cwd, seesImages: model.input.includes('image') })
+      }, htmlRenders.libraries).filter((tool) => surface.tools.includes(tool.name)))
     ]
 
     let session: AgentSession
@@ -466,6 +504,15 @@ export class SessionChildBridge {
       customTools,
       onExtensionApi: pi => { generation.pi = pi; if (officeStaticToolsEnabled()) registerOffice() },
       settleOfficeTool: (callId, _name, successful, content, normalization) => services?.candidates.settle(spec.childId, callId, successful, content, normalization) ?? Promise.resolve(),
+      ...(htmlRenders !== undefined && { settleHtmlRender: (callId: string, successful: boolean, signal: AbortSignal | undefined) => htmlRenders.settle(spec.childId, callId, successful, signal) }),
+      // 子转录真正写入工具结果后才发布可视化引用（主会话同一规则，不靠主会话代等）
+      onMessageCommitted: (message) => {
+        if (message.role !== 'toolResult') return
+        const held = heldHtmlRenders.get(message.toolCallId)
+        if (held === undefined) return
+        const committed = htmlRenders?.committed(spec.childId, message.toolCallId, htmlRenderOf(message.toolName, message.details)) === true
+        releaseHeldHtmlRender(message.toolCallId, message.toolName, committed ? held.summary : '可视化未发布：转录里的结果与发布内容不一致', committed ? held.htmlRender : undefined)
+      },
       requestMedia: {
         receipts: () => services?.candidates.undeliveredReceipts(spec.childId) ?? [],
         confirm: (ids, assistantEntryId) => services?.candidates.confirmModelDelivered(spec.childId, ids, assistantEntryId) ?? [],
@@ -553,6 +600,9 @@ export class SessionChildBridge {
       if (accepted.length > 0) sink({ type: 'textDelta', delta: `\nHost 已验收候选，交付归父会话申报：${accepted.join('；')}\n` })
       while (inFlightSteers.size > 0) await Promise.allSettled([...inFlightSteers])
       const undelivered = session.agent.peekQueuedMessages().flatMap(queuedText)
+      // 还在等子转录提交的 HTML 引用没有被持久化：按未发布收口后再报落定
+      htmlRenders?.finishRun(spec.childId)
+      for (const [callId] of heldHtmlRenders) releaseHeldHtmlRender(callId, HTML_RENDER_TOOL_NAME, '可视化未发布：转录没有保存这次结果')
       sink({ type: 'settled', aborted: outcome.aborted, ...(outcome.error !== undefined && { error: outcome.error }) })
       // 清理超时不改运行结论：settled 已发出，实例在 pi-lifecycle 的 finally 里总会 dispose
       await shutdownPiSession(session).catch((error: unknown) => {

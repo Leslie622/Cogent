@@ -94,10 +94,31 @@ export function resolveExistingBundledPluginsDir(): string | null {
   return existsSync(candidate) ? candidate : null
 }
 
+/** 随包图表库目录（对话内 HTML 可视化：resources/html-render；由 Host 以 COGENT_HTML_RENDER_DIR 按清单核验后内联） */
+export function resolveExistingHtmlRenderDir(): string | null {
+  const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'html-render')
+  return existsSync(candidate) ? candidate : null
+}
+
 /** 随包运行时资源根（Node 22 / node-tools / python overlay / office engines 的共同父目录；插件座 §6.3） */
 export function resolveExistingRuntimeResourcesDir(): string | null {
   const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'runtime')
   return existsSync(candidate) ? candidate : null
+}
+
+/**
+ * 渲染端字体目录候选（对话内 HTML 可视化的受控字体与渲染端同源）。
+ * 打包态只有一份：应用根目录（app.asar）里的渲染层构建产物，文件名带构建哈希，Electron 的 fs 可直接读。
+ * 主进程代码在打包时整个放进 app.asar.unpacked（Host 由官方 Node 启动，读不了 asar），所以不能从主进程目录往上找。
+ * 开发态渲染端由开发服务器提供、产物可能没有或过期，先看源字体目录。
+ */
+export function resolveRendererFontDirs(options: { isPackaged: boolean; mainDir: string; appPath: string }): string[] {
+  const built = options.isPackaged ? join(options.appPath, 'out', 'renderer', 'assets') : join(options.mainDir, '..', 'renderer', 'assets')
+  return options.isPackaged ? [built] : [join(options.mainDir, '..', '..', 'src', 'renderer', 'src', 'assets', 'fonts'), built]
+}
+
+export function rendererFontDirs(): string[] {
+  return resolveRendererFontDirs({ isPackaged: app.isPackaged, mainDir: import.meta.dirname, appPath: app.getAppPath() })
 }
 
 export function resolveExistingBundledSkillsDir(): string | null {

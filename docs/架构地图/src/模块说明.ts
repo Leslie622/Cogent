@@ -27,10 +27,12 @@ import { capabilitiesHooksEdges, capabilitiesHooksModules, capabilitiesHooksView
 import { outputsModelsEdges, outputsModelsModules, outputsModelsViews } from './流程说明/产物与模型'
 import { promptsEdges, promptsModules, promptsViews } from './流程说明/提示词工程'
 import { officeEdges, officeModules } from './办公插件说明'
+import { htmlRenderEdges, htmlRenderModules } from './对话内可视化说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
 
 export const moduleDetails: Record<string, ModuleDetail> = {
   ...officeModules,
+  ...htmlRenderModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -477,7 +479,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     showStatus: false,
     navigateTo: 'services',
     navigateOnClick: true,
-    summary: '承载 Host 业务编排与配置治理，并独占管理业务磁盘存储；点击卡片可下钻查看八项服务职责。',
+    summary: '承载 Host 业务编排与配置治理，并独占管理业务磁盘存储；点击卡片可下钻查看九项服务职责。',
     responsibilities: [
       '管理会话生命周期、项目工作区归属、凭据内存桥、执行观测与能力配置。',
       '当前直接由 SessionManager 实现 CogentKernel 合同并持有一个 pi 会话实例。',
@@ -1556,6 +1558,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
 
 export const edgeDetails: Record<string, EdgeDetail> = {
   ...officeEdges,
+  ...htmlRenderEdges,
   // ———— 架构总览主链与边界 ————
   'desktop>access.stdio': {
     title: '主 UI 桌面壳 ⇄ stdio JSON-RPC',
@@ -2183,7 +2186,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   services: {
     ...moduleDetails['host.services'],
     name: 'Host 服务层',
-    kind: '5 项进程内业务服务',
+    kind: '9 项进程内业务服务',
     navigateTo: undefined,
     verifiedAt: '2026-11-25',
   },

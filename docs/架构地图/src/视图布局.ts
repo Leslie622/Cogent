@@ -75,6 +75,7 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'desktop.main.hostManager': { col: 3, lane: 0 },
       'desktop.main.toolchains': { col: 3, lane: 1 },
       'desktop.main.sandbox': { col: 3, lane: 2 },
+      'desktop.main.htmlRender': { col: 3, lane: 3 },
       'access.stdio': { col: 4, lane: 0 },
       'access.network': { col: 4, lane: 3 },
     },
@@ -95,6 +96,7 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'host.services.plugins': { col: 1, lane: 3 },
       'host.services.mcpApps': { col: 2, lane: 3 },
       'host.services.office': { col: 3, lane: 3 },
+      'host.services.htmlRenders': { col: 3, lane: 0 },
       'host.runtime.capabilities': { col: 3, lane: 2 },
     },
   },
@@ -129,6 +131,7 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'storageRoot.attachments': { col: 2, lane: 8 },
       'storageRoot.searchIndex': { col: 2, lane: 9 },
       'storageRoot.transcript': { col: 2, lane: 10 },
+      'storageRoot.htmlRenders': { col: 2, lane: 11 },
     },
     notes: {
       storageRoot: '单写者纪律：同文件禁止跨进程双写；原子写入先写 .tmp 再 rename 替换',

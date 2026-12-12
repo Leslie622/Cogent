@@ -25,9 +25,10 @@ import { ToolCard } from '@/components/agent/tool'
 import { SubagentRow } from '@/components/agent/subagent-row'
 import { SubagentLaunchCard, type BoundSubagentTool } from '@/components/agent/subagent-launch-card'
 import { SubagentDeliveryHeader } from '@/components/agent/subagent-delivery-header'
+import { HtmlRenderBlocks } from '@/components/agent/html-render/HtmlRenderBlocks'
 import { SUBAGENT_TURN_SURFACE, resolveTurnSubagent } from '@/lib/subagents'
 import type { ChatMessage, MessageUsage, SubagentState, SubagentTurnOrigin } from '@/env.d'
-import type { ApprovalItem, MessageItem } from '@/stores/chat'
+import type { ApprovalItem, MessageItem, ToolItem } from '@/stores/chat'
 import { MessageRow, UsageLine } from './MessageRow'
 import { ApprovalCard } from './ApprovalCard'
 import { CompactionBar, PrunedBar } from './CompactionBar'
@@ -363,6 +364,13 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
   const items = turn.items.filter((item) =>
     item.type !== 'approval' || item.callId === undefined || approvals.get(item.callId) !== item
   )
+  // 可视化块由 html_render 的成功结果派生（写入转录后才带引用），按调用顺序排列、排在最终答复之前。
+  // 常驻外层、不进过程折叠，挂在回合的列里（下面每个分支都是）：直播到终态它是同一个实例，页面不重载。
+  // 直播态末尾正在流式的那段正文排在块之后 —— 与终态「块在终答之前」同一个次序，换相时块和它都不动
+  const renders = items.filter((item): item is ToolItem => item.type === 'tool' && item.htmlRender !== undefined)
+  const renderBlocks = renders.length > 0 && <HtmlRenderBlocks key="html-renders" items={renders} sessionId={sessionId} />
+  const streamingTail = items.at(-1)
+  const tail = streamingTail !== undefined && streamingTail.type === undefined && streamingTail.role === 'assistant' ? streamingTail : undefined
   // 合成回合的边界条目（子会话座的宿主消息，hidden）不出用户泡，由 SubagentDeliveryHeader
   // 呈现后台交付摘要头并支持点击跳转过程页
   const visibleUser = turn.user !== undefined && turn.user.hidden !== true ? turn.user : undefined
@@ -385,6 +393,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
             )}
           </MessageScrollerItem>
         ))}
+        {renderBlocks}
       </div>
     )
   }
@@ -426,23 +435,32 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
       <SubagentTurnShell origin={origin} sessionId={sessionId}>{content}</SubagentTurnShell>
     ) : content
 
+  // 直播态的列：过程项 → 可视化块 → 正在流式的末段正文。三者放进同一个数组按 key 对位：末段后来
+  // 又跟了工具、挪回过程时，或换相到终态（块在终答之前）时，它们的 DOM 都不重挂
+  const liveColumn: ReactNode[] = [
+    ...items.map((item, index) => (item === tail ? null : (
+      <MessageScrollerItem key={itemKeys[index]} messageId={item.id}>
+        {item.type === undefined && item.role === 'assistant' ? (
+          <MessageRow message={item} />
+        ) : (
+          <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
+        )}
+      </MessageScrollerItem>
+    ))),
+    renderBlocks,
+    tail !== undefined && (
+      <MessageScrollerItem key={itemKeys[items.length - 1]} messageId={tail.id}>
+        <MessageRow message={tail} />
+      </MessageScrollerItem>
+    )
+  ]
   if (phase === 'live') {
     return wrapTurn(
       <>
         {/* 保持 Slot 1 与终态分支对齐：普通回合是用户泡，合成回合是交付通知头，不改变后续段容器位置 */}
         {buildHeaderSlot()}
         {items.length > 0 && (
-          <div className="flex min-w-0 flex-col gap-3">
-            {items.map((item, index) => (
-              <MessageScrollerItem key={itemKeys[index]} messageId={item.id}>
-                {item.type === undefined && item.role === 'assistant' ? (
-                  <MessageRow message={item} />
-                ) : (
-                  <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
-                )}
-              </MessageScrollerItem>
-            ))}
-          </div>
+          <div className="flex min-w-0 flex-col gap-3">{liveColumn}</div>
         )}
         <OutputCards />
         <TurnChangesBar />
@@ -476,6 +494,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
             匹配会有歧义 */}
         <div className="flex min-w-0 flex-col gap-3">
           <RunTrace key="trace" phase="done" durationMs={turnDurationMs(turn)} />
+          {renderBlocks}
           {answerOriginal !== undefined && (
             <MessageScrollerItem key={tailKey} messageId={answerOriginal.id}>
               <MessageRow message={{ ...answerOriginal, usage: undefined, durationMs: undefined }} />
@@ -504,6 +523,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId }: { turn: Cha
         {launchedCalls.length > 0 && (
           <SubagentLaunchCard key="subagent-launch-card" calls={launchedCalls} sessionId={sessionId} />
         )}
+        {renderBlocks}
         {answer !== undefined && (
           <MessageScrollerItem key={tailKey} messageId={answer.id}>
             <MessageRow message={answer} />

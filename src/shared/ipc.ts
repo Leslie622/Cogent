@@ -43,6 +43,20 @@ export const IPC = {
   mcpAppsBindDraft: 'mcp-apps:bind-draft',
   /** main → renderer：引擎 mcpApps.* 事件按实例归属窗口定向转发（载荷 = protocol RpcEvent） */
   mcpAppsEvent: 'mcp-apps:event',
+  /** 对话内 HTML 可视化专属通道：全部经 handleTrusted 校验窗口角色与文档代次。renderer 只拿临时展示授权 URL；
+   * 页面字节由 Main 向 Host 核持久引用后经私有 stdio 取得，不经 renderer（docs/模块/对话内HTML可视化.md） */
+  htmlRenderAcquire: 'html-render:acquire',
+  htmlRenderRelease: 'html-render:release',
+  /** 查看成品源码 / 复制：按原字节回传冻结页面 */
+  htmlRenderSource: 'html-render:source',
+  /** 另存 HTML：原生保存对话框选目标，按原字节导出 */
+  htmlRenderExport: 'html-render:export',
+  /** 页面经消息桥请求打开的外链：只收 http(s)，走系统浏览器 */
+  htmlRenderOpenLink: 'html-render:open-link',
+  /** 查看器登记当前主题：预览与测量按同一主题出图 */
+  htmlRenderTheme: 'html-render:theme',
+  /** main → renderer：某份展示文档的 frame 被页面自己导到了外部地址、已落成错误页（展示块需要重新装载） */
+  htmlRenderLost: 'html-render:lost',
   /** renderer → main：查询 Agent 引擎服务连接状态 */
   appStatus: 'app:status',
   appRestart: 'app:restart',
@@ -141,6 +155,25 @@ export interface McpAppsOpenPanel {
 }
 
 export type { McpAppsPageTool } from '../protocol'
+
+/** 可视化展示授权（renderer 侧只拿这些；grant 留在 Main，URL 是临时能力，不进转录） */
+export interface HtmlRenderView {
+  leaseId: string
+  /** cogent-html://<grant>/page.html */
+  url: string
+  title: string
+  sha256: string
+  height: number
+  heights?: Array<[number, number]>
+  /** Host 登记的内嵌图片数；放大查看用 `${imageUrlBase}${index}` */
+  imageUrlBase: string
+}
+
+/** frame 丢失通知：该租约的页面文档已不在 frame 里（页面把自己导到了父文档策略拒绝的地址，那里落了一页错误页）。
+ * 授权本身没有失效，渲染端据此重挂或提示重新装载。 */
+export interface HtmlRenderLost { leaseId: string }
+
+export type { HtmlRenderThemeWire } from '../protocol'
 
 /** 存储根顶层条目（storage:usage 响荷）：目录条目的 bytes = 递归累计 */
 export interface StorageUsageEntry {

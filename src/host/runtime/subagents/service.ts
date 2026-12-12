@@ -1216,7 +1216,8 @@ export class SubagentService implements DelegationToolContext {
             ...(event.diff !== undefined && { diff: event.diff }),
             ...(event.fileRefs.length > 0 && { fileRefs: event.fileRefs }),
             ...(event.mcpResult !== undefined && { mcpResult: event.mcpResult }),
-            ...(event.subagent !== undefined && { subagent: event.subagent })
+            ...(event.subagent !== undefined && { subagent: event.subagent }),
+            ...(event.htmlRender !== undefined && { htmlRender: event.htmlRender })
           }
         }
       case 'runStart':

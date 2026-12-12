@@ -14,6 +14,7 @@ import { AttachmentService } from '../attachments/service'
 import { BusinessConfig } from '../business-config'
 import { WorkspaceChangesService } from '../changes/service'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
+import type { HtmlRenderService } from '../html-render/service'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
@@ -46,6 +47,8 @@ interface SessionStoreContext {
   readonly attachments: AttachmentService
   readonly outputs: OutputsService
   readonly officeCandidates?: OfficeCandidates
+  /** 对话内 HTML 可视化 owner：删会话先封闭这棵树的新工作，再清理受管字节 */
+  readonly htmlRenders?: HtmlRenderService
   readonly changes: WorkspaceChangesService
   readonly storage: StorageDriver
   /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根） */
@@ -229,6 +232,8 @@ export class SessionStore {
     this.context.directoryGrants.releaseSession(sessionId)
     await this.context.officeCandidates?.releaseSession(sessionId)
     await this.context.outputs.releaseSession(sessionId)
+    // 在源转录（含子会话转录）移除之后：仍被其他存活会话引用的快照据此保留
+    await this.context.htmlRenders?.releaseSession(sessionId)
     await this.context.changes.releaseSession(sessionId)
     // 标记最后移除；任一清理失败仍有可恢复入口。
     this.context.storage.delete(SESSION_COLLECTION, sessionId)

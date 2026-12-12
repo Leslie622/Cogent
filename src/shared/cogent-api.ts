@@ -5,7 +5,7 @@ import type { FileActionRequest } from './files'
 import type { FileViewMethods } from './file-views'
 import type { BrowserMethods, BrowserEvent } from './browser'
 import type { McpShellApi } from './mcp-ipc'
-import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload } from './ipc'
+import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
 export interface CogentApi {
   mcp: McpShellApi
   fileViewsRequest: <M extends keyof FileViewMethods>(method: M, params: FileViewMethods[M]['params']) => Promise<FileViewMethods[M]['result']>
@@ -54,6 +54,17 @@ export interface CogentApi {
     pageToolsSync: (params: { instanceId: string; tools: McpAppsPageTool[] }) => Promise<{ ok: true }>
     pageToolRespond: (params: { instanceId: string; requestId: string; result?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }; error?: string }) => Promise<{ ok: true }>
     onEvent: (callback: (event: { method: string; params: Record<string, unknown>; sequence?: number }) => void) => () => void
+  }
+  /** 对话内 HTML 可视化：renderer 只持引用与查看状态，页面字节与展示授权留在 Main 与 Host */
+  htmlRender: {
+    acquire: (params: { sessionId: string; renderId: string; theme: HtmlRenderThemeWire }) => Promise<HtmlRenderView>
+    release: (params: { leaseId: string }) => Promise<{ ok: true }>
+    source: (params: { leaseId: string }) => Promise<{ html: string; sha256: string }>
+    exportHtml: (params: { leaseId: string }) => Promise<{ canceled: boolean; path?: string }>
+    openLink: (params: { leaseId: string; url: string }) => Promise<{ ok: true }>
+    setTheme: (params: HtmlRenderThemeWire) => Promise<{ ok: true }>
+    /** 展示文档的 frame 已不在原页面上（外部地址自导航被拦后落成错误页），返回取消订阅函数 */
+    onLost: (callback: (event: HtmlRenderLost) => void) => () => void
   }
   restartHost: () => Promise<AppStatus>
   getStatus: () => Promise<{

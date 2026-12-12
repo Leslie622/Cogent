@@ -43,14 +43,47 @@ export function isTrustedContents(contents: WebContents, roles: readonly Role[] 
       (!identity.owner || isTrustedContents(identity.owner, ['main', 'embedded']))
   } catch { return false }
 }
+/** 一次子 frame 导航的事实：目标地址与发起 frame 的当前地址（拿不到时缺省）。 */
+export interface SubframeNavigation { url: string; frameUrl?: string }
+const subframeGuards = new Map<string, (navigation: SubframeNavigation) => boolean>()
+
+/**
+ * 按 scheme 登记子 frame 的导航守卫。主窗的守卫只管主 frame；受控展示协议（如 cogent-html:）的子 frame
+ * 导航与重定向必须被它的 owner 接受。未登记的 scheme 维持现状。
+ */
+export function guardSubframeNavigation(scheme: string, guard: (navigation: SubframeNavigation) => boolean): void {
+  subframeGuards.set(`${scheme}:`, guard)
+}
+
+const frameUrl = (frame: { url?: string } | null | undefined): string | undefined => {
+  if (frame === undefined || frame === null) return undefined
+  try { return frame.url } catch { return undefined }
+}
+const subframeAllowed = (url: string, current?: { url?: string } | null): boolean => {
+  let target: string
+  try { target = new URL(url).protocol } catch { return true }
+  const from = frameUrl(current)
+  let source: string | undefined
+  if (from !== undefined) { try { source = new URL(from).protocol } catch { source = undefined } }
+  // 目标 scheme 的守卫优先；目标不受控时，正在展示受控协议内容的 frame 仍由该协议的 owner 决定能否离开
+  const guard = subframeGuards.get(target) ?? subframeGuards.get(source ?? '')
+  return guard === undefined || guard({ url, frameUrl: from })
+}
 export function registerTrustedContents(contents: WebContents, role: Role, document = appDocument(), owner?: WebContents): void {
   const identity: Identity = { role, document: documentKey(document), generation: 0, owner }
   identities.set(contents, identity)
   const allow = (url: string): boolean => {
     try { return documentKey(url) === identity.document } catch { return false }
   }
-  contents.on('will-frame-navigate', event => { if (event.isMainFrame && !allow(event.url)) event.preventDefault() })
-  contents.on('will-redirect', (event, url, _inPlace, mainFrame) => { if (mainFrame && !allow(url)) event.preventDefault() })
+  contents.on('will-frame-navigate', event => {
+    if (event.isMainFrame) { if (!allow(event.url)) event.preventDefault(); return }
+    // 子 frame：受控展示协议（按 scheme 登记）另由它的 owner 按当前展示授权校验，页面不能借自导航换成别的文档
+    if (!subframeAllowed(event.url, event.frame)) event.preventDefault()
+  })
+  contents.on('will-redirect', (event, url, _inPlace, mainFrame) => {
+    if (mainFrame) { if (!allow(url)) event.preventDefault(); return }
+    if (!subframeAllowed(url)) event.preventDefault()
+  })
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) identity.generation++ })
   contents.on('render-process-gone', () => { identity.generation++ })
   contents.once('destroyed', () => identities.delete(contents))

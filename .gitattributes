@@ -1,3 +1,6 @@
 # 补充许可按上游原始字节锁定 SHA-256，检出时不得因 autocrlf 改写正文。
 /licenses/msys2/*.txt -text
 /licenses/office-engines/*.txt -text
+# 对话内 HTML 可视化：随包图表库按清单里的 SHA-256 核对，许可正文同上，都不因 autocrlf 改写。
+/resources/html-render/*.js -text
+/licenses/html-render/*.txt -text

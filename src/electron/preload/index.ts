@@ -111,6 +111,22 @@ const api = {
       return () => ipcRenderer.removeListener(IPC.mcpAppsEvent, listener)
     }
   },
+  /** 对话内 HTML 可视化：全部经 Main 校验窗口/文档代次；renderer 只拿临时展示授权 URL，页面字节不经过这里 */
+  htmlRender: {
+    acquire: (params: { sessionId: string; renderId: string; theme: import('../../shared/ipc').HtmlRenderThemeWire }): Promise<import('../../shared/ipc').HtmlRenderView> =>
+      ipcRenderer.invoke(IPC.htmlRenderAcquire, params),
+    release: (params: { leaseId: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.htmlRenderRelease, params),
+    source: (params: { leaseId: string }): Promise<{ html: string; sha256: string }> => ipcRenderer.invoke(IPC.htmlRenderSource, params),
+    exportHtml: (params: { leaseId: string }): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke(IPC.htmlRenderExport, params),
+    openLink: (params: { leaseId: string; url: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.htmlRenderOpenLink, params),
+    setTheme: (params: import('../../shared/ipc').HtmlRenderThemeWire): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.htmlRenderTheme, params),
+    /** Main → renderer：某份展示文档的 frame 已不在原页面上，展示块据此重新装载 */
+    onLost: (callback: (event: import('../../shared/ipc').HtmlRenderLost) => void): (() => void) => {
+      const listener = (_event: unknown, frame: import('../../shared/ipc').HtmlRenderLost): void => callback(frame)
+      ipcRenderer.on(IPC.htmlRenderLost, listener)
+      return () => ipcRenderer.removeListener(IPC.htmlRenderLost, listener)
+    }
+  },
   /** 查询 Agent 引擎服务连接状态（诊断） */
   restartHost: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.appRestart),
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke(IPC.appStatus),

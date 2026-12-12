@@ -7,7 +7,7 @@
  */
 import type { ChatMessage, SubagentCallRecord, SubagentState, ToolCallRecord } from '@/env.d'
 import { describe, expect, it } from 'vitest'
-import { bindCallRows, flatWithApprovals, flatWithCompaction, flattenSegments, replaceSubagentTranscript } from '@/stores/chat/flatten'
+import { appendToolStart, bindCallRows, completeTool, flatWithApprovals, flatWithCompaction, flattenSegments, replaceSubagentTranscript } from '@/stores/chat/flatten'
 import type { ApprovalItem, MessageItem, PrunedItem, ToolItem } from '@/stores/chat/types'
 
 // ———— fixture 工厂 ————
@@ -241,5 +241,27 @@ describe('replaceSubagentTranscript（子会话直播的终态替换，子会话
 
   it('没有本次运行的输入气泡（刚起就失败）：就是一次整段替换', () => {
     expect(replaceSubagentTranscript([user('u1', '旧任务'), streaming('半截')], [user('u1', '旧任务')], RUN).map((item) => item.id)).toEqual(['u1'])
+  })
+})
+
+describe('flatten：可视化引用随工具结果同形投影', () => {
+  const htmlRender = { version: 1 as const, renderId: '0f0e0d0c-0b0a-0908-0706-050403020100', title: '销量', sha256: 'a'.repeat(64), height: 480 }
+
+  it('历史回查：ToolCallRecord 上的引用落到工具卡', () => {
+    const items = flattenSegments([segment('100', '', [{ ...call('c1'), name: 'html_render', htmlRender }])])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ id: 'c1', type: 'tool', htmlRender })
+  })
+
+  it('流式事件：tool.completed 把引用落到运行中的卡', () => {
+    const list = completeTool(appendToolStart([], { callId: 'c1', name: 'html_render', kind: 'read', summary: 'html_render()' }), { callId: 'c1', isError: false, summary: '已发布', htmlRender })
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ status: 'ok', resultSummary: '已发布', htmlRender })
+  })
+
+  it('失败的结果、旧转录都没有引用', () => {
+    const failed = completeTool(appendToolStart([], { callId: 'c1', name: 'html_render', kind: 'read', summary: 'html_render()' }), { callId: 'c1', isError: true, summary: '未发布' })
+    expect(failed[0]).not.toHaveProperty('htmlRender')
+    expect(flattenSegments([segment('100', '', [call('c2', 'read')])])[0]).not.toHaveProperty('htmlRender')
   })
 })

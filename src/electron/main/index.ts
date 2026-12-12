@@ -3,13 +3,17 @@ import { acquireStorageLease, closeStorageLease } from '../../node/storage-lease
 import { runShutdownSteps } from '../../node/shutdown'
 import type { Server } from 'node:net'
 import { storageRoot, migrateFromUserData } from './storage-root'
-import { registerTrustedContents, checkCurrentCaller } from './ipc/trusted'
+import { registerTrustedContents, checkCurrentCaller, guardSubframeNavigation } from './ipc/trusted'
 import { release } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
-import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
+import { rendererFontDirs, resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingHtmlRenderDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
 import { McpAppsSandbox } from './sandbox-protocol'
+import { HtmlRenderDisplay } from './html-render/display-protocol'
+import { HtmlRenderExecutor } from './html-render/executor'
+import { HtmlRenderFonts } from './html-render/fonts'
+import { createHtmlRenderDisplay } from './ipc/html-render'
 import { RuntimeToolchainManager, resolveHostToolchainEnv } from './toolchain-manager'
 import { HostManager } from './host/manager'
 import { clearMcpAccessFile, refreshMcpAccessFile, watchMcpAccessSettings } from './host/mcp-access'
@@ -23,6 +27,7 @@ import { registerNotifyIpc, registerSoundScheme } from './notifications'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
+import { HTML_RENDER_SCHEME } from '../../protocol'
 import { registerBrowserScheme } from './browser/local-preview'
 import { installApplicationPermissionHandlers } from './app-permissions'
 import { installDocumentProtocol, registerDocumentScheme } from './document-protocol'
@@ -66,6 +71,8 @@ registerSoundScheme()
 registerBrowserScheme()
 // MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
 McpAppsSandbox.registerScheme()
+// 对话内 HTML 可视化的展示协议源（cogent-html:）：同为 app ready 前声明特权
+HtmlRenderDisplay.registerScheme()
 registerDocumentScheme()
 registerStaticPrintScheme()
 
@@ -202,6 +209,8 @@ if (!app.requestSingleInstanceLock()) {
     const engineNodeBin = resolveEngineNode()
     const bundledSkillsDir = resolveExistingBundledSkillsDir() ?? undefined
     const bundledPluginsDir = resolveExistingBundledPluginsDir() ?? undefined
+    // 随包图表库（对话内 HTML 可视化）：目录交给 Host，按清单核验后内联进页面
+    const htmlRenderDir = resolveExistingHtmlRenderDir() ?? undefined
     // 托管工具链（插件座 §6.3）：随包资源根交给 Host 投影；清单损坏只记诊断不阻塞启动
     const runtimeResourcesDir = resolveExistingRuntimeResourcesDir()
     const runtimeToolchain = new RuntimeToolchainManager(storageRoot(), runtimeResourcesDir)
@@ -219,6 +228,7 @@ if (!app.requestSingleInstanceLock()) {
       readMcpCredentials: () => mcpCredentialStore.readAll(),
       ...(bundledSkillsDir !== undefined && { bundledSkillsDir }),
       ...(bundledPluginsDir !== undefined && { bundledPluginsDir }),
+      ...(htmlRenderDir !== undefined && { htmlRenderDir }),
       // HTTP 门默认开（阶段 3a 起：webview 页面消费者需要；loopback + 恒鉴权）
       enableHttpRpc: true
     })
@@ -235,8 +245,18 @@ if (!app.requestSingleInstanceLock()) {
     app.once('before-quit', () => staticPrinter.dispose())
     const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
     mcpAppsSandbox.install()
+    // 对话内 HTML 可视化：受控字体与渲染端同源，展示与隐藏预览执行器共用这一份字节
+    const htmlRenderFonts = new HtmlRenderFonts(rendererFontDirs())
+    // 展示授权 + cogent-html: 协议源；子 frame 只能装载仍然有效的授权页面
+    const htmlRenderDisplay = createHtmlRenderDisplay(engineHost, htmlRenderFonts)
+    htmlRenderDisplay.install()
+    guardSubframeNavigation(HTML_RENDER_SCHEME, (navigation) => htmlRenderDisplay.allows(navigation.url) && htmlRenderDisplay.navigationAllowed(navigation))
+    // 隐藏预览执行器：Host 的预览与多宽测量请求都交它；Host 断开时 HostManager 逐个撤销，退出时整体收回
+    const htmlRenderExecutor = new HtmlRenderExecutor(engineHost, htmlRenderFonts)
+    engineHost.setHtmlRenderSink((event, generation) => htmlRenderExecutor.handle(event, generation))
+    app.once('before-quit', () => { htmlRenderExecutor.dispose(); htmlRenderDisplay.dispose() })
     installDocumentProtocol()
-    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
+    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox, htmlRender: htmlRenderDisplay }, credentialStore)
     registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     registerMcpIpc(host, mcpCredentialStore)
   // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）

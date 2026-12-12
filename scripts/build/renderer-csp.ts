@@ -6,7 +6,8 @@
  *
  * 来源约定：脚本/样式/字体/Worker 只来自应用自身（`'self'`，对 `file://` 文档即同方案资源）；
  * 用户文件经 Host 租约桥 `http://127.0.0.1:<随机端口>`、`blob:` 与 `data:` 到达，提示音走 `cogent-sound:`，
- * MCP Apps 固定 `cogent-sandbox:`。任何第三方网页内容都在 webview/iframe 里，不进入主文档。
+ * MCP Apps 固定 `cogent-sandbox:`，对话内 HTML 可视化固定 `cogent-html:`（iframe 与放大查看的已登记图片）。
+ * 任何第三方网页内容都在 webview/iframe 里，不进入主文档。
  */
 import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
@@ -36,11 +37,11 @@ export function contentSecurityPolicy({ inlineScripts, dev = false }: ContentSec
   }
   directives.push(
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: http://127.0.0.1:*",
+    "img-src 'self' data: blob: http://127.0.0.1:* cogent-html:",
     "font-src 'self' data: blob:",
     "media-src 'self' data: blob: http://127.0.0.1:* cogent-sound:",
     "worker-src 'self' blob:",
-    `frame-src cogent-sandbox: cogent-document:${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
+    `frame-src cogent-sandbox: cogent-html: cogent-document:${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
     "object-src 'none'",
     "base-uri 'self'"
   )

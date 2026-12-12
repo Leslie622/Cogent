@@ -21,6 +21,7 @@ import { registerSkillsIpc } from './skills'
 import { registerAgentsIpc } from './agents'
 import { registerPluginsIpc } from './plugins'
 import { registerMcpAppsIpc } from './mcp-apps'
+import { registerHtmlRenderIpc } from './html-render'
 import { registerFileIpc } from './files'
 import { registerFileViewsIpc } from './file-views'
 import { registerBrowserIpc } from './browser'
@@ -47,6 +48,7 @@ export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
   registerAgentsIpc(deps)
   registerPluginsIpc(deps)
   if (deps.mcpApps !== undefined) registerMcpAppsIpc(deps, deps.mcpApps)
+  if (deps.htmlRender !== undefined) registerHtmlRenderIpc(deps, deps.htmlRender)
   registerFileIpc(deps)
   registerFileViewsIpc(deps)
   registerBrowserIpc({ ...deps, resolveBrowserPreview: (source, selectedRoot) => createFileViewPreviewSource(deps, source.leaseId, selectedRoot) })

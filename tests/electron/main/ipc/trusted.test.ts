@@ -5,7 +5,7 @@ import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import { IPC } from '../../../../src/shared/ipc'
 const { handlers } = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>() }))
 vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(channel, handler) } }))
-import { captureCaller, checkCurrentCaller, handleTrusted, isAppDocument, registerTrustedContents } from '../../../../src/electron/main/ipc/trusted'
+import { captureCaller, checkCurrentCaller, guardSubframeNavigation, handleTrusted, isAppDocument, registerTrustedContents } from '../../../../src/electron/main/ipc/trusted'
 
 const url = 'https://cogent.test/index.html'
 function page(role: 'main' | 'console' | 'guest' = 'main') {
@@ -66,4 +66,41 @@ it('不允许外来导航与重定向，demo 精确匹配具体页面', () => {
   expect(isAppDocument('https://cogent.test/demo.html', 'demo.html')).toBe(true)
   for (const target of ['https://cogent.test/sub/demo.html', 'https://foreign.test/demo.html', 'file:///tmp/demo.html', 'https://cogent.test/demo.html?other'])
     expect(isAppDocument(target, 'demo.html')).toBe(false)
+})
+
+it('子 frame 的导航与重定向按 scheme 交给受控展示协议的 owner；正在展示它的 frame 要去别处也由它决定', () => {
+  const main = page()
+  const decisions: Array<{ url: string; frameUrl?: string }> = []
+  guardSubframeNavigation('cogent-guarded', (navigation) => { decisions.push(navigation); return navigation.url.startsWith('cogent-guarded://ok/') })
+  const preventDefault = vi.fn()
+  const subframe = (url: string, frame: { url: string } | null, isMainFrame = false) => main.emitter.emit('will-frame-navigate', { url, isMainFrame, frame, preventDefault })
+  // 未登记的 scheme 维持现状：守卫不被请教，也不拦
+  subframe('https://other.test/frame.html', { url: 'https://cogent.test/' })
+  expect(preventDefault).not.toHaveBeenCalled()
+  expect(decisions).toEqual([])
+  // 目标是受控协议：首次装载时 frame 还没有地址
+  subframe('cogent-guarded://ok/a/page.html', { url: '' })
+  expect(preventDefault).not.toHaveBeenCalled()
+  expect(decisions.at(-1)).toEqual({ url: 'cogent-guarded://ok/a/page.html', frameUrl: '' })
+  subframe('cogent-guarded://no/a/page.html', { url: 'cogent-guarded://ok/a/page.html' })
+  expect(preventDefault).toHaveBeenCalledOnce()
+  expect(decisions.at(-1)).toEqual({ url: 'cogent-guarded://no/a/page.html', frameUrl: 'cogent-guarded://ok/a/page.html' })
+  // 受控协议里的 frame 要去别的 scheme：目标 scheme 没有守卫，仍按发起 frame 的 scheme 找它的 owner
+  subframe('https://evil.test/', { url: 'cogent-guarded://ok/a/page.html' })
+  expect(preventDefault).toHaveBeenCalledTimes(2)
+  expect(decisions.at(-1)).toEqual({ url: 'https://evil.test/', frameUrl: 'cogent-guarded://ok/a/page.html' })
+  // 拿不到 frame 事实时照常判定
+  subframe('cogent-guarded://no/a/page.html', null)
+  expect(preventDefault).toHaveBeenCalledTimes(3)
+  expect(decisions.at(-1)).toEqual({ url: 'cogent-guarded://no/a/page.html', frameUrl: undefined })
+  // 子 frame 的重定向只看目标 scheme
+  main.emitter.emit('will-redirect', { preventDefault }, 'cogent-guarded://no/a/page.html', false, false)
+  expect(preventDefault).toHaveBeenCalledTimes(4)
+  main.emitter.emit('will-redirect', { preventDefault }, 'https://other.test/', false, false)
+  expect(preventDefault).toHaveBeenCalledTimes(4)
+  expect(decisions.at(-1)).toEqual({ url: 'cogent-guarded://no/a/page.html', frameUrl: undefined })
+  // 主 frame 仍只按受信文档判定，不请教子 frame 的守卫
+  subframe('cogent-guarded://ok/a/page.html', { url }, true)
+  expect(preventDefault).toHaveBeenCalledTimes(5)
+  expect(decisions).toHaveLength(5)
 })

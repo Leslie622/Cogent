@@ -149,6 +149,15 @@ export const METHOD_ACCESS = {
   'mcpApps.pageTools.sync': { rendererAllowed: false },
   'mcpApps.pageTool.respond': { rendererAllowed: false },
 
+  // ———— 对话内 HTML 可视化（docs/计划/对话内HTML可视化实现.md）：全部仅壳内 ————
+  // 展示租约与预览回执只经 Main 的专属 IPC 与私有 stdio；主窗口经 htmlRenders 专属通道申请，不走通用代理
+  'htmlRenders.acquire': { rendererAllowed: false },
+  'htmlRenders.release': { rendererAllowed: false },
+  'htmlRenders.releaseDocument': { rendererAllowed: false },
+  'htmlRenders.setTheme': { rendererAllowed: false },
+  'html.preview.result': { rendererAllowed: false },
+  'html.measure.result': { rendererAllowed: false },
+
   // ———— 附件（仅壳内） ————
   'attachments.describe': { rendererAllowed: false },
   'attachments.importPath': { rendererAllowed: false },

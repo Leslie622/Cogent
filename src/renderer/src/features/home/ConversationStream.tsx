@@ -21,6 +21,7 @@ import {
   MessageScrollerViewport,
 } from '@/components/agent/message-scroller'
 import { RevealPacingContext } from '@/components/agent/markdown'
+import { HtmlRenderPreviewTheme } from '@/components/agent/html-render/HtmlRenderPreviewTheme'
 import { createStreamingRevealPacing } from '@/lib/stream-reveal'
 import { EMPTY_MESSAGES, useChatStore, type SessionBucket } from '@/stores/chat'
 import { useContentTheme } from '@/lib/theme/content-theme'
@@ -109,6 +110,8 @@ export function ConversationStream({
               {...themeProps}
               className="chat-column flex flex-1 flex-col gap-6 py-6 select-text"
             >
+            {/* 可视化预览器按正文此刻的主题截图；挂在列内才读得到内容主题的变量 */}
+            <HtmlRenderPreviewTheme />
           {turns.length === 0 && empty}
           {turns.map((turn) => (
             // key：user 有则用 user；无 user 头组取首项 id（保留式下压缩条

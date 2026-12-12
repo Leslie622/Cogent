@@ -8,6 +8,10 @@ type EventAccess = 'session' | 'summary' | 'global' | 'desktop'
 export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'office.print.request': 'desktop',
   'office.print.cancel': 'desktop',
+  'html.preview.request': 'desktop',
+  'html.preview.cancel': 'desktop',
+  'html.measure.request': 'desktop',
+  'html.measure.cancel': 'desktop',
   'project.changed': 'global',
   'session.defaultsChanged': 'global',
   'providers.custom.changed': 'global',

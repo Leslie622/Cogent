@@ -21,6 +21,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs } from './interact-tools'
 import type { ToolKind } from '../../protocol'
+import { HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME } from '../../protocol'
 import { attachmentToolDeclaration } from './attachments/read-tool'
 import { outputToolDeclaration } from './outputs/tool'
 import {
@@ -83,6 +84,13 @@ export function summarizeArgs(name: string, args: unknown): string {
   return `${name}(${parts.join(', ')})`
 }
 
+/** 可视化工具的参数里是整页 HTML，不进摘要；只留输入方式、宽度与标题。 */
+function htmlRenderSummary(name: string, args: unknown, detail: (args: Record<string, unknown>) => string): string {
+  const record = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
+  const extra = detail(record)
+  return `${name}(${[typeof record.path === 'string' ? '文件' : '内联', ...(extra === '' ? [] : [extra])].join(', ')})`
+}
+
 /**
  * 静态元数据表：工具名 → { kind, 摘要 }。kind 与摘要不随会话变化。
  * 历史条目（glob）只为旧转录投影服务，不在 COGENT_TOOL_NAMES 里。
@@ -90,6 +98,10 @@ export function summarizeArgs(name: string, args: unknown): string {
 const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) => string }> = {
   tool_search: { kind: 'read', summarize: (a) => summarizeArgs('tool_search', a) },
   report_outputs: { kind: 'read', summarize: () => 'report_outputs(交付清单)' },
+  // 对话内 HTML 可视化：不改用户源文件，文件读取仍走既有来源授权 → read 档（计划模式可用）；
+  // 两工具都是 model-only，发布都要经过公开 afterToolCall 的最终确认
+  [HTML_PREVIEW_TOOL_NAME]: { kind: 'read', summarize: (a) => htmlRenderSummary('html_preview', a, (args) => typeof args.width === 'number' ? `${args.width}px` : '') },
+  [HTML_RENDER_TOOL_NAME]: { kind: 'read', summarize: (a) => htmlRenderSummary('html_render', a, (args) => typeof args.title === 'string' && args.title.trim() !== '' ? args.title : '') },
   read_attachment: { kind: 'read', summarize: (a) => summarizeArgs('read_attachment', a) },
   skill: { kind: 'read', summarize: summarizeSkillArgs },
   read: { kind: 'read', summarize: (a) => summarizeArgs('read', a) },
@@ -172,13 +184,15 @@ export function toolKindOf(name: string, mcp: ToolAnnotationKind | undefined): T
  * 的 toolDefs 段估算：pi 的工具 schema 不进会话树，估算时按同一构造
  * 函数现建（确定性：同版本同 schema），与请求里 toolsAdded 的形状同源。
  * 声明对象不嵌 cwd（cwd 只进执行闭包），无需传根。
+ * extra 是按运行环境才有的工具声明（如仅桌面壳注册的可视化工具），由调用方按装配情况给出。
  */
-export function toolDeclarations(): Array<{ name: string; description: string; parameters: unknown }> {
+export function toolDeclarations(extra: ReadonlyArray<{ name: string; description: string; parameters: unknown }> = []): Array<{ name: string; description: string; parameters: unknown }> {
   const tools = [createReadTool(''), createBashTool(''), createEditTool(''), createWriteTool(''), createGrepTool(''), createFindTool(''), createLsTool('')]
   return [
     ...tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
     ...interactToolDeclarations(),
     ...delegationToolDeclarations(),
-    attachmentToolDeclaration(), outputToolDeclaration(), skillToolDeclaration()
+    attachmentToolDeclaration(), outputToolDeclaration(), skillToolDeclaration(),
+    ...extra
   ]
 }
