@@ -133,7 +133,9 @@
    120° 精确映射回自身，分相三叶永久重合。
    动效座：换新动效 = 替换本块 + WorkingSpinner.tsx，接线不动；历史候选
    （ClockIcon/双弧/blur 光环/zcode 粒子球·变C/blob + 呼吸系实验）留档
-   tmp/spinner-preview/gen.mjs。 */
+   tmp/spinner-preview/gen.mjs。
+   不随系统「减少动画」停转：工作状态是必要反馈，小尺寸原地旋转不属位移动效；
+   Windows 关闭动画效果（虚拟机、远程桌面常见）时静止的三叶会被当成卡死。 */
 .working-spinner {
   display: grid;
   width: 1.154em;
@@ -177,12 +179,5 @@
   }
   50% {
     opacity: 0.25;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .working-spinner,
-  .working-spinner::before,
-  .working-spinner::after {
-    animation: none;
   }
 }

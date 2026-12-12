@@ -159,11 +159,11 @@ export function SettingsGroup({
   )
 }
 
-/** 首载占位：不用描边卡片，spinner 与文案在内容区居中（min-h 对齐空态高度） */
+/** 首载占位：不用描边卡片，spinner 与文案在内容区居中（min-h 对齐空态高度）；加载 spinner 不随系统「减少动画」停转 */
 export function SettingsLoading({ label = '加载中…' }: { label?: string }) {
   return (
     <div role="status" aria-live="polite" className="flex min-h-48 flex-col items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
-      <IconLoader2 className="size-5 animate-spin text-muted-foreground/70 motion-reduce:animate-none" aria-hidden />
+      <IconLoader2 className="size-5 animate-spin text-muted-foreground/70" aria-hidden />
       <span>{label}</span>
     </div>
   )

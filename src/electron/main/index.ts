@@ -21,6 +21,7 @@ import { registerIpc } from './ipc'
 import { readSettingsFile } from './ipc/settings'
 import { registerNotifyIpc, registerSoundScheme } from './notifications'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
+import { GPU_COMPOSITING_TIMING, appGpuCompositingSource, awaitGpuCompositing, isAcrylicCandidate, supportsAcrylicBackdrop } from './window-backdrop'
 import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
@@ -51,15 +52,13 @@ if (!hardwareAcceleration) {
   app.disableHardwareAcceleration()
 }
 
-/** 仅 Windows 11 22H2+（build ≥ 22621）且开启硬件加速时启用系统 Acrylic 材质；
-    Win10、macOS、Linux/国产信创及关闭硬件加速的环境自动降级为不透明实色渐变，避免底板透灰或合成异常。 */
-function supportsAcrylicBackdrop(platform: NodeJS.Platform, osRelease: string, hwAccel: boolean): boolean {
-  if (!hwAccel || platform !== 'win32') return false
-  const [major = 0, , build = 0] = osRelease.split('.').map((part) => Number.parseInt(part, 10))
-  return major > 10 || (major === 10 && build >= 22621)
-}
-
-const backdropSupported = supportsAcrylicBackdrop(process.platform, release(), hardwareAcceleration)
+/** 仅 Windows 11 22H2+（build ≥ 22621）且开启硬件加速时具备垫系统 Acrylic 材质的前置条件；
+    Win10、macOS、Linux/国产信创及关闭硬件加速的环境自动降级为不透明实色渐变，避免底板透灰或合成异常。
+    是否真的垫材质还看 GPU 合成是否启用：无显卡的虚拟机上开关虽开、Chromium 仍是软件合成，
+    该状态 ready 后才可信，建主窗前才定（见 window-backdrop.ts）。 */
+const acrylicEnvironment = { platform: process.platform, osRelease: release(), hardwareAcceleration }
+const acrylicCandidate = isAcrylicCandidate(acrylicEnvironment)
+let backdropSupported = false
 
 // cogent-sound:// 特权协议声明（registerSchemesAsPrivileged 只准 ready 前调）
 registerSoundScheme()
@@ -181,6 +180,9 @@ if (!app.requestSingleInstanceLock()) {
   // 入口 fire-and-forget（void 标记）：whenReady 之后的失败都在各自边界内处理
   void app.whenReady().then(async () => {
     if (quitting) return
+    // GPU 合成状态要等 GPU 进程就绪才可信：ready 后立刻开始等，与存储锁、凭据和 Host 启动并行，
+    // 到建主窗前才取结果；前置条件已不满足的环境不发起等待
+    const gpuCompositing = acrylicCandidate ? awaitGpuCompositing(appGpuCompositingSource(app), GPU_COMPOSITING_TIMING) : undefined
     shellLease = await acquireStorageLease(storageRoot(), 'shell')
     if (isQuitting()) { await closeStorageLease(shellLease); return }
     // 凭据存取（safeStorage）：可用性探测失败不再只落 console —— 记入 store 的
@@ -264,6 +266,10 @@ if (!app.requestSingleInstanceLock()) {
       (error: unknown) => console.error('[main] host start failed:', error)
     )
 
+    // 系统材质在窗口创建时定死，等可信的 GPU 合成状态后再建主窗（Host 已在启动，不被此等待阻塞）；
+    // 等待期间已开始退出则不再建窗，Host 与存储锁由 before-quit 收尾
+    backdropSupported = supportsAcrylicBackdrop({ ...acrylicEnvironment, gpuCompositing: await gpuCompositing })
+    if (isQuitting()) return
     createWindow()
 
     // 打包产物隔离冒烟钩子：验证 Host 就绪、renderer 挂载且 preload IPC 可通后触发标准关窗退出

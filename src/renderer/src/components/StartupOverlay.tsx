@@ -58,6 +58,7 @@ export function StartupOverlay({ loading, children }: { loading: boolean; childr
           data-state={fading ? 'fading' : 'loading'}
           className="fixed inset-0 z-100 flex items-center justify-center bg-background text-foreground [contain:strict] will-change-[opacity] transition-opacity duration-300 ease-out data-[state=fading]:opacity-0"
         >
+          {/* 与 index.html 静态壳同款：系统「减少动画」下照样旋转，加载指示不静止 */}
           <div className="size-4 animate-spin will-change-transform">
             <Spinner aria-label="正在初始化引擎" className="animate-none" />
           </div>
