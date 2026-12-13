@@ -37,7 +37,11 @@
     "prepare:toolchain": "node scripts/prepare-toolchain.mjs",
     "toolchain": "node scripts/toolchain.mjs",
     "test:office-runtime": "node scripts/probes/check-office-runtime.mjs",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "git config core.hooksPath .githooks",
+    "build:plugin": "node scripts/plugin/build.mjs",
+    "dev:plugin": "node scripts/plugin/dev.mjs",
+    "plugin:archive": "node scripts/plugin/archive.mjs",
+    "plugin:verify": "node scripts/plugin/verify.mjs"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.2.4",
@@ -117,6 +121,7 @@
   },
   "devDependencies": {
     "@electron/asar": "^4.3.4",
+    "@im3/plugin-sdk": "file:vendor/im3-plugin-sdk-1.2.0.tgz",
     "@tailwindcss/vite": "^4.3.4",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -127,6 +132,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.2.1",
     "@vitest/coverage-v8": "^5.1.0",
+    "archiver": "5.3.2",
     "electron": "40.9.3",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",

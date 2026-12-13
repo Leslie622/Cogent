@@ -1,6 +1,7 @@
+import { showOpenDialog, showSaveDialog } from '../application/dialogs'
 /** 用户手势触发的文件选择/剪贴板/预览；只允许按附件 id 读取受管原件。 */
 import { handleTrusted, checkCurrentCaller } from './trusted'
-import { clipboard, dialog, nativeImage, shell } from 'electron'
+import { clipboard, nativeImage, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -9,11 +10,13 @@ import { basename } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
 import { AttachmentSelections, attachmentDraftId } from './attachment-selections'
 import { ATTACHMENT_LIMITS, attachmentMime, isDirectoryOwner, type NativeAttachmentSelection } from '../../../shared/attachments'
 import { localRealpath } from '../../../node/local-path'
 
-export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
+export function registerAttachmentIpc(deps: IpcDeps): void {
+  const { host } = deps
   const selections = new AttachmentSelections(host)
   const selected = async (event: IpcMainInvokeEvent, draftId: string, paths: string[], generation: number): Promise<NativeAttachmentSelection[]> => {
     const result: NativeAttachmentSelection[] = []
@@ -32,15 +35,15 @@ export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
   }
   handleTrusted(IPC.attachmentsPick, async (event, raw: unknown) => {
     const draftId = attachmentDraftId(raw), generation = host.getGeneration()
-    const parent = getWindow()
+    const parent = nativeWindow(deps)
     const options = { title: '添加图片或文件', properties: ['openFile' as const, 'multiSelections' as const] }
-    const result = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options)
+    const result = parent === null ? await showOpenDialog(options) : await showOpenDialog(parent, options)
     return selected(event, draftId, result.canceled ? [] : result.filePaths, generation)
   })
   handleTrusted(IPC.attachmentsPickDirectory, async (event, raw: unknown) => {
     const draftId = attachmentDraftId(raw), generation = host.getGeneration()
-    const parent = getWindow(), options = { title: '引用文件夹', properties: ['openDirectory' as const] }
-    const result = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options)
+    const parent = nativeWindow(deps), options = { title: '引用文件夹', properties: ['openDirectory' as const] }
+    const result = parent === null ? await showOpenDialog(options) : await showOpenDialog(parent, options)
     return selected(event, draftId, result.canceled ? [] : result.filePaths, generation)
   })
   handleTrusted(IPC.attachmentsClipboard, async (event, raw: unknown) => {
@@ -132,7 +135,7 @@ export function registerAttachmentIpc({ host, getWindow }: IpcDeps): void {
     const { ref, path } = await host.request('attachments.resolve', { id: p.id })
     checkCurrentCaller()
     if (p.action === 'reveal') { shell.showItemInFolder(path); return { canceled: false } }
-    const result = await dialog.showSaveDialog({ title: '另存附件', defaultPath: ref.name })
+    const result = await showSaveDialog({ title: '另存附件', defaultPath: ref.name })
     checkCurrentCaller()
     if (!result.canceled) await copyFile(path, result.filePath)
     return { canceled: result.canceled }

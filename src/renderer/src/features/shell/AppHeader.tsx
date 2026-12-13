@@ -31,6 +31,8 @@ import {
   IconSquare,
   IconTerminal2,
   IconWorld,
+  IconExternalLink,
+  IconArrowBack,
   IconX,
 } from '@tabler/icons-react'
 import { cn } from 'cn'
@@ -49,12 +51,15 @@ import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import type { AppView } from '@/stores/ui'
 import { CHROME_HOVER, NO_DRAG } from '../../lib/chrome'
 import { SIDEBAR_PANE, WORKSPACE_PANE, useShellPane } from '../../lib/shell-panes'
+import { usePresentation } from '@/hooks/use-presentation'
+import { showErrorToast } from '@/components/ui/sonner'
 
 type HeaderMenuItem = {
   label: string
   icon: ComponentType<{ className?: string }>
   /** 行为空位 = 尚未接线（当前仅「关于」） */
   onSelect?: () => void
+  disabled?: boolean
 }
 
 /** 头部菜单（文件、编辑已删）：视图放窗口级入口，帮助放关于；侧栏收起时同一组项平铺进应用菜单 */
@@ -74,9 +79,9 @@ const MENUS: ReadonlyArray<{ label: string; items: ReadonlyArray<HeaderMenuItem>
   },
 ]
 
-function HeaderMenuRow({ label, icon: Icon, onSelect }: HeaderMenuItem) {
+function HeaderMenuRow({ label, icon: Icon, onSelect, disabled }: HeaderMenuItem) {
   return (
-    <DropdownMenuItem onClick={onSelect}>
+    <DropdownMenuItem onClick={onSelect} disabled={disabled}>
       <Icon className="size-[17px]" />
       {label}
     </DropdownMenuItem>
@@ -103,6 +108,22 @@ export function AppHeader({
   tabsHeaderRef: RefObject<HTMLDivElement | null>
 }) {
   const [maximized, setMaximized] = useState(false)
+  const presentation = usePresentation()
+  const embedded = presentation.mode === 'embedded'
+  const showHostAction = presentation.mode !== 'standalone'
+  const menus = MENUS.map(menu => menu.label !== '视图' || !showHostAction ? menu : {
+    ...menu,
+    items: [...menu.items, {
+      label: embedded ? '弹出到独立窗口' : '收回 IM3',
+      icon: embedded ? IconExternalLink : IconArrowBack,
+      disabled: presentation.migrating,
+      onSelect: () => {
+        const host = window.cogent.host
+        if (host === undefined || presentation.migrating) return
+        void (embedded ? host.detach() : host.attach()).catch(error => showErrorToast(error instanceof Error ? error.message : String(error)))
+      }
+    }]
+  })
   // 左块是会话侧栏的消费端，中块与右块是工作区的消费端：挂载后照当前宽度补写
   useShellPane(SIDEBAR_PANE)
   useShellPane(WORKSPACE_PANE)
@@ -124,7 +145,8 @@ export function AppHeader({
   return (
     <header
       className="app-header relative flex h-12 shrink-0 items-stretch text-muted-foreground"
-      style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+      data-presentation={presentation.mode}
+      style={{ WebkitAppRegion: embedded ? 'no-drag' : 'drag' } as CSSProperties}
     >
       {/* 左块：图标栏 + 会话侧栏。宽度 = 分栏宽 + 52（图标栏、内容卡左边框、把手各计在内，
           见 data-shell-pane-offset），折叠时停在下限，折叠开关留在原位 */}
@@ -154,7 +176,7 @@ export function AppHeader({
               （globals.css .app-header-sidebar）—— 看的是块的实际宽度：拖拽把侧栏拖过折叠阈值时宽度
               当帧落 0、松手才提交状态，开合过渡还有中间帧，按状态切换会露出一个只剩「视图」的菜单 */}
           <nav className="app-header-menus flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden" style={NO_DRAG}>
-            {MENUS.map(({ label, items }) => (
+            {menus.map(({ label, items }) => (
               <DropdownMenu key={label}>
                 <DropdownMenuTrigger
                   render={<Button variant="ghost" size="header" className={CHROME_HOVER} data-hover-slide />}
@@ -175,7 +197,7 @@ export function AppHeader({
                 <IconMenu2 />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-auto min-w-40" align="start">
-                {MENUS.map((menu, index) => (
+                {menus.map((menu, index) => (
                   <Fragment key={menu.label}>
                     {index > 0 && <DropdownMenuSeparator />}
                     {menu.items.map((item) => <HeaderMenuRow key={item.label} {...item} />)}
@@ -221,7 +243,7 @@ export function AppHeader({
       {/* 窗口控制三钮：绝对定位钉在行右端。gap-1.5（2026-11-16 用户定调两轮拉开：0.5→1→1.5）+ Hint。
           no-drag 只落在三钮这一组上，不落在外层定位容器：外层铺满整个槽位（104px），整块标了
           no-drag 后槽位里钮外的空隙都拖不动窗口（2026-11-30 用户反馈，Windows WM_NCHITTEST 探针实测） */}
-      <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-2">
+      {!embedded && <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-2">
         <div ref={rightSlide.containerRef} className={cn(rightSlide.containerClassName, 'flex items-center gap-1.5')} style={NO_DRAG}>
           {rightSlide.pill}
           <Hint tip="最小化" side="bottom">
@@ -262,7 +284,7 @@ export function AppHeader({
             </Button>
           </Hint>
         </div>
-      </div>
+      </div>}
     </header>
   )
 }

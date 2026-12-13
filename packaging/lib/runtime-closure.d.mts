@@ -30,10 +30,12 @@ export function stagePackagedAppDir(options: {
   }
   closure: ClosureEntry[]
   targetPlatformKey: string
+  buildOutputRoot?: string
 }): void
 export function verifyUnpackedBundle(options: {
   resourcesDir: string
   requiredExternalPackages: string[]
   targetPlatformKey: string
   runtimePlatformDir?: string
+  pluginRoot?: string
 }): void

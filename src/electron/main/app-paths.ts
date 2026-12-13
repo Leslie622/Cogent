@@ -11,6 +11,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { desktopInstance } from './application/context'
 
 export interface MainEntryResolveOptions {
   isPackaged: boolean
@@ -52,6 +53,8 @@ export function resolveIconFilePath(options: IconResolveOptions): string {
 }
 
 export function resolveUnpackedMainEntry(entryName: string): string {
+  const instance = desktopInstance()
+  if (instance) return join(instance.mainRoot, entryName)
   return resolveMainEntryPath({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -61,6 +64,11 @@ export function resolveUnpackedMainEntry(entryName: string): string {
 }
 
 export function resolveExistingIconPath(kind: 'window' | 'tray'): string | null {
+  const instance = desktopInstance()
+  if (instance) {
+    const candidate = join(instance.resourcesRoot, 'icons', process.platform === 'win32' ? kind === 'tray' ? 'tray.ico' : 'icon.ico' : kind === 'tray' ? 'tray.png' : 'icon.png')
+    return existsSync(candidate) ? candidate : null
+  }
   const candidate = resolveIconFilePath({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -90,17 +98,23 @@ export function resolveResourcesDir(options: { isPackaged: boolean; resourcesPat
 
 /** 随包内置插件目录（插件座 M1：resources/plugins；由 Host 以 COGENT_BUNDLED_PLUGINS_DIR 发现 bundled 层） */
 export function resolveExistingBundledPluginsDir(): string | null {
+  const instance = desktopInstance()
+  if (instance) { const root = join(instance.resourcesRoot, 'plugins'); return existsSync(root) ? root : null }
   const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'plugins')
   return existsSync(candidate) ? candidate : null
 }
 
 /** 随包运行时资源根（Node 22 / node-tools / python overlay / office engines 的共同父目录；插件座 §6.3） */
 export function resolveExistingRuntimeResourcesDir(): string | null {
+  const instance = desktopInstance()
+  if (instance) { const root = join(instance.resourcesRoot, 'runtime'); return existsSync(root) ? root : null }
   const candidate = join(resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname }), 'runtime')
   return existsSync(candidate) ? candidate : null
 }
 
 export function resolveExistingBundledSkillsDir(): string | null {
+  const instance = desktopInstance()
+  if (instance) { const root = join(instance.resourcesRoot, 'skills'); return existsSync(root) ? root : null }
   const candidate = resolveBundledSkillsPath({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,

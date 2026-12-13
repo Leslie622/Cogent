@@ -14,6 +14,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { desktopInstance } from '../application/context'
 
 /** resources/runtime 下的平台子目录名 —— 与 fetch-runtime.mjs 的归档布局一一对应 */
 export type BundledPlatformDir = 'win-x64' | 'linux-x64' | 'linux-arm64'
@@ -59,13 +60,15 @@ export function devResourcesRoot(mainDir: string): string {
 
 /** electron 薄壳：资源根 = 打包态 process.resourcesPath / 开发态上溯两级 */
 export function resolveEngineNode(): string {
-  const resourcesRoot = app.isPackaged
+  const instance = desktopInstance()
+  const resourcesRoot = instance?.resourcesRoot ?? (app.isPackaged
     ? process.resourcesPath
-    : devResourcesRoot(import.meta.dirname)
+    : devResourcesRoot(import.meta.dirname))
   const candidate = bundledNodeBin(resourcesRoot, process.platform, process.arch)
+  if (instance && (candidate === null || !existsSync(candidate))) throw new Error('插件缺少匹配当前平台的随包 Node 运行时')
   return resolveEngineNodeBin(
-    process.env,
+    instance ? {} : process.env,
     candidate !== null && existsSync(candidate) ? candidate : null,
-    process.execPath
+    instance ? '' : process.execPath
   )
 }

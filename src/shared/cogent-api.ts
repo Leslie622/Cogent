@@ -5,8 +5,11 @@ import type { FileActionRequest } from './files'
 import type { FileViewMethods } from './file-views'
 import type { BrowserMethods, BrowserEvent } from './browser'
 import type { McpShellApi } from './mcp-ipc'
+import type { CogentHostApi } from './presentation'
 import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload } from './ipc'
 export interface CogentApi {
+  /** 新版壳提供；旧版独立壳与外部只读桥可以没有此扩展。 */
+  host?: CogentHostApi
   mcp: McpShellApi
   fileViewsRequest: <M extends keyof FileViewMethods>(method: M, params: FileViewMethods[M]['params']) => Promise<FileViewMethods[M]['result']>
   browserRequest: <M extends keyof BrowserMethods>(method: M, params: BrowserMethods[M]['params']) => Promise<BrowserMethods[M]['result']>

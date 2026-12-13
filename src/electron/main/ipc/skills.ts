@@ -1,15 +1,17 @@
+import { showOpenDialog, showSaveDialog } from '../application/dialogs'
 /**
  * 技能座桌面特权 IPC（docs/模块/技能座.md）：
  * - skills:import：主进程弹出目录/.zip 选择框后直调 Host `skills.import`（不让 renderer 传任意本机路径）；
  * - skills:export：主进程弹出保存框后直调 Host `skills.export`；
  * - skills:reveal：先经 Host `skills.revealTarget` 核验技能真实目录，再 `shell.openPath` 打开系统文件管理器。
  */
-import { dialog, shell } from 'electron'
+import { shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { SkillScope } from '../../../protocol'
 import { checkCurrentCaller, handleTrusted } from './trusted'
 import { requireFileWindow } from './files'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
 
 interface ImportRequest {
   scope: 'user' | 'project'
@@ -64,8 +66,8 @@ export function registerSkillsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.skillsImport, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseImportRequest(raw)
-    const win = deps.getWindow()!
-    const picked = await dialog.showOpenDialog(win, {
+    const win = nativeWindow(deps)!
+    const picked = await showOpenDialog(win, {
       title: req.kind === 'zip' ? '选择技能压缩包（.zip）' : '选择技能目录',
       properties: req.kind === 'zip' ? ['openFile'] : ['openDirectory'],
       ...(req.kind === 'zip' && { filters: [{ name: '技能压缩包', extensions: ['zip'] }] })
@@ -87,8 +89,8 @@ export function registerSkillsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.skillsExport, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseTargetRequest(raw)
-    const win = deps.getWindow()!
-    const picked = await dialog.showSaveDialog(win, {
+    const win = nativeWindow(deps)!
+    const picked = await showSaveDialog(win, {
       title: '导出技能压缩包',
       defaultPath: `${req.name}.zip`,
       filters: [{ name: '技能压缩包', extensions: ['zip'] }]

@@ -1,12 +1,14 @@
+import { showOpenDialog } from '../application/dialogs'
 /**
  * workspace 域 IPC：系统目录选择框（创建项目/工作区绑定的入口）+ 系统打开。
  * renderer 不碰文件系统（contextIsolation 纪律）——目录浏览这类必须进
  * OS 的能力由 main 用 dialog/shell 提供，选择登记绑定当前文档与 Host。
  */
 import { captureCaller, checkCurrentCaller, handleTrusted } from './trusted'
-import { dialog, shell } from 'electron'
+import { shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
 import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { localRealpath } from '../../../node/local-path'
@@ -14,18 +16,19 @@ import { toUserFileError } from '../../../shared/file-errors'
 import { storageRoot } from '../storage-root'
 import { workspaceSelections } from './workspace-selections'
 
-export function registerWorkspaceIpc({ getWindow, host }: IpcDeps): void {
+export function registerWorkspaceIpc(deps: IpcDeps): void {
+  const { host } = deps
   handleTrusted(IPC.workspacePickDirectory, async event => {
     const check = captureCaller(event, ['main']), generation = host.getGeneration()
     // parent 可缺省（窗口尚未创建时也能选目录）：无窗即独立弹窗（两个重载口径）
-    const window = getWindow()
+    const window = nativeWindow(deps)
     const options = {
       title: '选择项目文件夹',
       properties: ['openDirectory' as const]
     }
     const result = window && !window.isDestroyed()
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options)
+      ? await showOpenDialog(window, options)
+      : await showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return null
     check()
     if (generation !== host.getGeneration()) throw new Error('Host 已重启，请重新选择项目目录')

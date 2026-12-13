@@ -3,14 +3,17 @@ import { net, protocol } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { officePreviewCsp } from '../../shared/office-preview-csp'
+import { desktopInstance, instanceDisposer } from './application/context'
 
 export const DOCUMENT_SCHEME = 'cogent-document'
 export function registerDocumentScheme(): void {
   protocol.registerSchemesAsPrivileged([{ scheme: DOCUMENT_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }])
 }
 export function installDocumentProtocol(): void {
-  const root = resolve(import.meta.dirname, '../renderer')
-  protocol.handle(DOCUMENT_SCHEME, async request => {
+  const instance = desktopInstance()
+  const root = instance?.rendererRoot ?? resolve(import.meta.dirname, '../renderer')
+  const target = instance?.uiSession.protocol ?? protocol
+  target.handle(DOCUMENT_SCHEME, async request => {
     let url: URL
     let path: string
     try { url = new URL(request.url); path = decodeURIComponent(url.pathname) } catch { return new Response(null, { status: 400 }) }
@@ -32,4 +35,5 @@ export function installDocumentProtocol(): void {
       return new Response(request.method === 'HEAD' ? null : source.body, { status: source.status, headers })
     } catch { return new Response(null, { status: 404 }) }
   })
+  instanceDisposer(() => target.unhandle(DOCUMENT_SCHEME))
 }

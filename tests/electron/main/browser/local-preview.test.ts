@@ -119,3 +119,18 @@ describe('网页预览的文件授权', () => {
     expect((await createPreviewPolicy(join(aliasedRoot.path, 'index.html'), undefined, aliasedRoot)).policy.managedRoot).toEqual(aliasedRoot)
   })
 })
+
+it('临时预览释放失败后可重试，已撤销的授权和已成功释放的来源不复活', async () => {
+  const preview = new BrowserLocalPreview()
+  const fail = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined)
+  const success = vi.fn().mockResolvedValue(undefined)
+  const source = { kind: 'delivery' as const, path: 'index.html', readResource: vi.fn(), release: fail }
+  await preview.authorizeSource('one', source)
+  await preview.authorizeSource('two', { ...source, release: success })
+  await expect(preview.dispose()).rejects.toThrow('网页资源授权释放失败')
+  expect(preview.hosts.size).toBe(0)
+  await expect(preview.authorizeSource('late', source)).rejects.toThrow('已关闭')
+  await preview.dispose()
+  expect(fail).toHaveBeenCalledTimes(2)
+  expect(success).toHaveBeenCalledOnce()
+})

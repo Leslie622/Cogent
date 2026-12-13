@@ -47,7 +47,7 @@ it('手编配置关闭运行期撤销主体，停止监听后不再创建新凭�
     writeFileSync(join(root, 'home', 'settings.json'), '{}')
     await expect.poll(() => existsSync(accessFile()), { timeout: 4000 }).toBe(false)
     expect(manager.spies.revoke).toHaveBeenCalledWith(EXTERNAL_MCP_SUBJECT, 1)
-  } finally { stop(); settings.externalMcp = { enabled: true, allowWrites: false } }
+  } finally { await stop(); settings.externalMcp = { enabled: true, allowWrites: false } }
 })
 
 it('Host 不应答时 exchange 在超时处中止，不写文件且留下诊断', async () => {
@@ -60,6 +60,30 @@ it('Host 不应答时 exchange 在超时处中止，不写文件且留下诊断'
     expect(existsSync(accessFile())).toBe(false)
     expect(error).toHaveBeenCalledWith(expect.stringContaining('凭据写入失败'), expect.stringContaining('abort'))
   } finally { server.close() }
+})
+
+it('实例撤销取消在途 exchange，设置监听的停止 Promise 等刷新结算，迟到回复不能重写凭据', async () => {
+  let received!: () => void
+  const entered = new Promise<void>(done => { received = done })
+  let reply!: () => void
+  const server = await listen((_request, response) => {
+    reply = () => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ token: 'late-token' })) }
+    received()
+  })
+  const lifetime = new AbortController()
+  const manager = host((server.address() as { port: number }).port)
+  const stop = watchMcpAccessSettings(manager, lifetime.signal)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const refreshing = refreshMcpAccessFile(manager, lifetime.signal)
+    await entered
+    lifetime.abort()
+    await stop()
+    clearMcpAccessFile()
+    reply()
+    await refreshing
+    expect(existsSync(accessFile())).toBe(false)
+  } finally { await stop(); server.close() }
 })
 
 it('关闭态与退出态都清掉遗留文件；不存在时静默', async () => {

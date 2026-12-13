@@ -6,6 +6,7 @@ import { useMemo } from 'react'
 import { useIsDarkMode } from '@/stores/appearance'
 import { useSettingsStore } from '@/stores/settings'
 import { searchSettings, type SettingsSearchOutput } from './match'
+import { usePresentation } from '@/hooks/use-presentation'
 
 export function readSearchEnvironment() {
   const cogent = 'cogent' in window ? window.cogent : undefined
@@ -18,11 +19,12 @@ export function readSearchEnvironment() {
 export function useSettingsSearch(): SettingsSearchOutput & { query: string; hasQuery: boolean } {
   const query = useSettingsStore((s) => s.query)
   const dark = useIsDarkMode()
+  const { mode: presentationMode } = usePresentation()
   const { platform, backdropSupported } = readSearchEnvironment()
 
   const output = useMemo(
-    () => searchSettings(query, { platform, backdropSupported, dark }),
-    [query, platform, backdropSupported, dark],
+    () => searchSettings(query, { platform, backdropSupported, dark, presentationMode }),
+    [query, platform, backdropSupported, dark, presentationMode],
   )
 
   return {

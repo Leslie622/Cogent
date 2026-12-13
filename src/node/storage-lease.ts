@@ -114,6 +114,7 @@ export function closeStorageLease(lease: Server): Promise<void> {
       })
     })
     closing.set(lease, pending)
+    void pending.catch(() => { if (closing.get(lease) === pending) closing.delete(lease) })
   }
   return pending
 }

@@ -7,8 +7,16 @@
 import { handleTrusted } from './trusted'
 import { BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/ipc'
+import { desktopInstance } from '../application/context'
 
 export function registerWindowIpc(): void {
+  const instance = desktopInstance()
+  if (instance) {
+    handleTrusted(IPC.windowMinimize, event => instance.controlWindow(event.sender, 'minimize'))
+    handleTrusted(IPC.windowMaximizeToggle, event => instance.controlWindow(event.sender, 'maximize'))
+    handleTrusted(IPC.windowClose, event => instance.controlWindow(event.sender, 'close'))
+    return
+  }
   const senderWindow = (event: { sender: Electron.WebContents }): BrowserWindow | null =>
     BrowserWindow.fromWebContents(event.sender)
 

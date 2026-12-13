@@ -1,11 +1,14 @@
+import { showMessageBox } from '../application/dialogs'
 /** ProfileManager 拥有本域资源与顺序，通过窄端口消费标签和窗口能力。 */
-import { BrowserWindow, dialog, session, type DownloadItem, type WebContents } from 'electron'
+import { BrowserWindow, session, type DownloadItem, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { type BrowserSitePermission } from '../../../shared/browser'
 import { BrowserLocalPreview } from './local-preview'
 import { permissionKey, PROMPT_BROWSER_PERMISSIONS } from './policy'
 import { BrowserSettings } from './settings'
 import type { Profile, Tab } from './state'
+import { desktopInstance, inDesktopInstance } from '../application/context'
+import { createShutdownTask } from '../../../node/shutdown'
 interface Context {
   readonly preview: BrowserLocalPreview
   readonly allowed: (url: string) => boolean
@@ -17,6 +20,10 @@ interface Context {
   readonly tab: (owner: WebContents, lease: string) => Tab
 }
 export class ProfileManager {
+  private readonly instance = desktopInstance()
+  private readonly handlers = new Map<Profile, { preview: () => Promise<void>; download: (event: Electron.Event, item: DownloadItem, guest: WebContents) => void }>()
+  // 退役中的私密分区可与同一逻辑 ID 的新分区并存，重试必须认原 Session。
+  private readonly closing = new Map<Profile, () => Promise<void>>()
   constructor(private readonly context: Context) { }
 
   readonly profiles = new Map<string, Profile>()
@@ -27,10 +34,11 @@ export class ProfileManager {
   profile(id: string): Profile {
     const existing = this.profiles.get(id)
     if (existing) return existing
-    const partition = id === 'normal' ? 'persist:cogent-workspace-browser-v1' : `cogent-browser-${randomUUID()}`
+    const prefix = this.instance?.partitionPrefix ?? 'cogent-workspace'
+    const partition = id === 'normal' ? `persist:${prefix}-browser-v1` : `${prefix}-browser-${randomUUID()}`
     const profile: Profile = { id, partition, session: session.fromPartition(partition), private: id !== 'normal', grants: new Map(), decisions: new Map(), certificates: new Set(), inflight: new Map(), lifetime: new AbortController() }
+    const preview = this.context.preview.install(profile.session, profile.partition)
     this.profiles.set(id, profile)
-    this.context.preview.install(profile.session, profile.partition)
     profile.session.webRequest.onBeforeRequest((details, callback) => {
       try {
         const url = new URL(details.url)
@@ -38,7 +46,8 @@ export class ProfileManager {
         callback({ cancel: !allowed })
       } catch { callback({ cancel: true }) }
     })
-    profile.session.setPermissionRequestHandler((guest, permission, callback, details) => {
+    profile.session.setPermissionRequestHandler((guest, permission, callback, details) => inDesktopInstance(this.instance, () => {
+      if (profile.lifetime.signal.aborted) { callback(false); return }
       const mediaTypes = ('mediaTypes' in details ? details.mediaTypes : undefined) ?? []
       const origin = this.origin('requestingUrl' in details ? details.requestingUrl : guest.getURL())
       const tab = this.context.ownerForGuest(guest)
@@ -54,7 +63,7 @@ export class ProfileManager {
       if (profile.grants.get(guestId)?.has(key)) { callback(true); return }
       let flight = profile.inflight.get(grantKey)
       if (!flight) {
-        flight = dialog.showMessageBox(this.context.window(tab), { type: 'question', title: '网站权限', message: `${origin}\n请求${this.permissionLabel(permission)}${mediaTypes.length ? `（${mediaTypes.join('、')}）` : ''}`, buttons: profile.private ? ['本次允许', '拒绝'] : ['本次允许', '始终允许', '拒绝'], defaultId: profile.private ? 1 : 2, cancelId: profile.private ? 1 : 2 }).then(result => result.response).finally(() => profile.inflight.delete(grantKey))
+        flight = showMessageBox(this.context.window(tab), { type: 'question', title: '网站权限', message: `${origin}\n请求${this.permissionLabel(permission)}${mediaTypes.length ? `（${mediaTypes.join('、')}）` : ''}`, buttons: profile.private ? ['本次允许', '拒绝'] : ['本次允许', '始终允许', '拒绝'], defaultId: profile.private ? 1 : 2, cancelId: profile.private ? 1 : 2 }).then(result => result.response).finally(() => profile.inflight.delete(grantKey))
         profile.inflight.set(grantKey, flight)
       }
       void flight.then(choice => {
@@ -68,8 +77,9 @@ export class ProfileManager {
         }
         callback(always || choice === 0)
       }).catch(() => callback(false))
-    })
+    }))
     profile.session.setPermissionCheckHandler((guest, permission, requestingOrigin, details) => {
+      if (profile.lifetime.signal.aborted) return false
       const origin = this.origin(requestingOrigin)
       if (permission === 'clipboard-sanitized-write') return true
       if (!guest || !origin || !this.context.ownerForGuest(guest)?.state.active || !PROMPT_BROWSER_PERMISSIONS.has(permission)) return false
@@ -81,8 +91,51 @@ export class ProfileManager {
     })
     profile.session.setDevicePermissionHandler(() => false)
     profile.session.setDisplayMediaRequestHandler((_request, callback) => callback({}))
-    profile.session.on('will-download', (_event, item, guest) => this.context.trackDownload(profile, item, guest))
+    const download = (_event: Electron.Event, item: DownloadItem, guest: WebContents): void => inDesktopInstance(this.instance, () => {
+      if (profile.lifetime.signal.aborted) item.cancel()
+      else this.context.trackDownload(profile, item, guest)
+    })
+    profile.session.on('will-download', download)
+    this.handlers.set(profile, { preview, download })
     return profile
+  }
+
+  /** Session 随 partition 保活，但插件运行代次必须归还全部处理器，才能在同账号重新激活。 */
+  release(profile: Profile): Promise<void> {
+    const previous = this.closing.get(profile)
+    if (previous) return previous()
+    if (this.profiles.get(profile.id) !== profile) return Promise.resolve()
+    this.profiles.delete(profile.id)
+    profile.lifetime.abort()
+    profile.grants.clear(); profile.decisions.clear(); profile.certificates.clear(); profile.inflight.clear()
+    const handlers = this.handlers.get(profile)!
+    this.handlers.delete(profile)
+    const close = createShutdownTask([
+      { name: '下载监听', close: () => { profile.session.removeListener('will-download', handlers.download) } },
+      { name: '网络过滤', close: () => profile.session.webRequest.onBeforeRequest(null) },
+      { name: '权限请求', close: () => profile.session.setPermissionRequestHandler(null) },
+      { name: '权限检查', close: () => profile.session.setPermissionCheckHandler(null) },
+      { name: '设备权限', close: () => profile.session.setDevicePermissionHandler(null) },
+      { name: '共享屏幕权限', close: () => profile.session.setDisplayMediaRequestHandler(null) },
+      { name: '网页预览协议', close: handlers.preview },
+      { name: '浏览连接', close: () => profile.session.closeAllConnections() },
+      ...(profile.private ? [
+        { name: '临时站点存储', close: () => profile.session.clearStorageData() },
+        { name: '临时身份缓存', close: () => profile.session.clearAuthCache() },
+        { name: '临时网页缓存', close: () => profile.session.clearCache() }
+      ] : [])
+    ])
+    const release = () => close().then(() => { this.closing.delete(profile) })
+    this.closing.set(profile, release)
+    return release()
+  }
+
+  async dispose(): Promise<void> {
+    const profiles = [...this.profiles.values(), ...this.closing.keys()]
+    const results = await Promise.allSettled(profiles.map(profile => this.release(profile)))
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason as unknown)
+    this.documents.clear()
+    if (failures.length) throw new AggregateError(failures, '浏览 Profile 清理失败')
   }
 
   origin(value: string): string | null { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.origin : null } catch { return null } }

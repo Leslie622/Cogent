@@ -1,5 +1,8 @@
 node_modules/
 out/
+out-plugin/
+out-plugin-dev/
+out-plugin-*/
 dist/
 # 架构地图的 LikeC4 布局快照由 layout 脚本生成，构建与测试前自动刷新。
 docs/架构地图/模型/.likec4/

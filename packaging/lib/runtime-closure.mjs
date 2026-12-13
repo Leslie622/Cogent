@@ -260,7 +260,8 @@ export function stagePackagedAppDir({
   rootPackageJson,
   projectConfig,
   closure,
-  targetPlatformKey
+  targetPlatformKey,
+  buildOutputRoot = join(projectRoot, 'out')
 }) {
   rmSync(stagingAppDir, { recursive: true, force: true })
   mkdirSync(stagingAppDir, { recursive: true })
@@ -269,7 +270,7 @@ export function stagePackagedAppDir({
   mkdirSync(nodeModulesTarget, { recursive: true })
 
   // 复制 out/ 并清理 sourcemap
-  const outSrc = join(projectRoot, 'out')
+  const outSrc = buildOutputRoot
   const outDest = join(stagingAppDir, 'out')
   cpSync(outSrc, outDest, { recursive: true })
 

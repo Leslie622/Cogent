@@ -1,3 +1,4 @@
+import { showOpenDialog } from './application/dialogs'
 /**
  * 通知域 main 侧设施（设置「通知」分区的呈现端，条件判定在 renderer）：
  *
@@ -24,11 +25,12 @@ import { constants, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { dialog, net, protocol, shell, Notification, type BrowserWindow } from 'electron'
+import { net, protocol, shell, Notification, type BrowserWindow } from 'electron'
 import { IPC, NOTIFY_SOUND_FILE_FIELDS, type NotifyKind, type NotifyToastPayload } from '../../shared/ipc'
 import { storageRoot } from './storage-root'
 import { readSettingsFile, writeSettingsFile } from './ipc/settings'
 import { managedSoundFileName } from './sound-files'
+import { desktopInstance, inDesktopInstance, instanceDisposer } from './application/context'
 
 /** 「正在展示」的 toast 持有表（防 GC；进程退出自然清空） */
 const liveToasts = new Set<Notification>()
@@ -80,6 +82,7 @@ export function registerSoundScheme(): void {
 }
 
 export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null }): void {
+  const instance = desktopInstance()
   // ———— toast：只展示，不判条件（单一判定源在 renderer）————
   handleTrusted(IPC.notifyToast, (_event, raw: unknown) => {
     // 信任边界：载荷收窄（约定 §1.1）
@@ -90,15 +93,18 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
     if (!Notification.isSupported()) return { ok: false as const, reason: 'unsupported' as const }
     const toast = new Notification({ title: payload.title, body: payload.body, silent: true })
     liveToasts.add(toast)
-    toast.on('close', () => liveToasts.delete(toast))
+    const unregister = instanceDisposer(() => { toast.close(); liveToasts.delete(toast) })
+    const release = (): void => { unregister(); liveToasts.delete(toast) }
+    toast.on('close', release)
     // 点击：恢复主窗口（minimize 档窗口藏在托盘也要能呼回）
     toast.on('click', () => {
+      if (instance) { if (!instance.signal.aborted) void instance.focus(); return }
       const win = deps.getWindow()
       if (!win || win.isDestroyed()) return
       win.show()
       win.focus()
     })
-    toast.show()
+    try { toast.show() } catch (error) { release(); throw error }
     return { ok: true as const }
   })
 
@@ -117,8 +123,8 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
     const parent = deps.getWindow()
     const picked =
       parent !== null
-        ? await dialog.showOpenDialog(parent, options)
-        : await dialog.showOpenDialog(options)
+        ? await showOpenDialog(parent, options)
+        : await showOpenDialog(options)
     if (picked.canceled || picked.filePaths.length === 0) return null // 用户取消是常态不是错误
     checkCurrentCaller()
     const source = picked.filePaths[0]
@@ -184,10 +190,12 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
   })
 
   // cogent-sound:// 代理读（协议声明在 ready 前，handle 在 ready 后都合法）
-  protocol.handle('cogent-sound', (request) => {
+  const target = instance?.uiSession.protocol ?? protocol
+  target.handle('cogent-sound', (request) => inDesktopInstance(instance, () => {
     const file = resolveSoundPath(request.url)
     if (file === null) return new Response('forbidden', { status: 403 })
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return new Response('not found', { status: 404 })
     return net.fetch(pathToFileURL(file).toString())
-  })
+  }))
+  instanceDisposer(() => target.unhandle('cogent-sound'))
 }

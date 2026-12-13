@@ -27,10 +27,11 @@ import { registerBrowserIpc } from './browser'
 import { createFileViewPreviewSource } from '../file-views/preview'
 
 import type { IpcDeps } from './context'
+import type { AppStatus } from '../../../shared/ipc'
 export type { IpcDeps } from './context'
 
-export function registerIpc(deps: IpcDeps, store: CredentialStore): void {
-  registerAppIpc(deps.host)
+export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () => Promise<AppStatus>): void {
+  registerAppIpc(deps.host, restart)
   registerWindowIpc()
   registerConsoleIpc()
   registerEmbeddedIpc()

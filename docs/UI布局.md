@@ -18,6 +18,8 @@
 
 ## 布局结构
 
+IM3 插件的内嵌页沿用完整业务头和工作区标签，`AppHeader[data-presentation='embedded']` 把窗控槽位设为 0、头部改为 no-drag，不显示三钮；“视图”菜单提供“弹出到独立窗口”。弹出后恢复窗控/拖拽并提供“收回 IM3”，工作区不重挂。关闭行为、硬件加速由 IM3 控制，插件常规设置不显示独立版的这两个开关。此呈现模式与只读 `#embedded` 演示角色不同。
+
 主窗口由 Electron 限制最小尺寸为 400×600px；初始尺寸为 1120×730px。
 
 启动时由 `index.html` 首帧静态绘制并由 `StartupOverlay` 接管的全窗不透明 `bg-background` 遮罩覆盖外壳，居中放原生 shadcn `Spinner` 同款图标，

@@ -7,8 +7,10 @@
  */
 import type { SettingsSectionId } from '@/stores/settings'
 import { SETTINGS_GROUPS } from '../data'
+import type { PresentationMode } from '@shared/presentation'
 
 export interface SearchEnvironment {
+  presentationMode?: PresentationMode
   platform?: string
   backdropSupported?: boolean
   dark?: boolean
@@ -311,8 +313,8 @@ export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
   item('general.process-usage', 'general', '对话', ['token', '成本', '耗时', '过程统计', 'usage'], 4),
   item('general.duration-precision', 'general', '对话', ['小数精度', '时间格式', 'duration'], 5),
   item('general.send-shortcut', 'general', '常规', ['Enter', 'Shift+Enter', 'Ctrl+Enter', '换行'], 6),
-  item('general.close-behavior', 'general', '常规', ['最小化到托盘', '退出', '每次询问'], 7),
-  item('general.hardware-acceleration', 'general', '常规', ['GPU', '显卡', '白屏', '硬件加速'], 8),
+  item('general.close-behavior', 'general', '常规', ['最小化到托盘', '退出', '每次询问'], 7, { isVisible: env => env.presentationMode === undefined || env.presentationMode === 'standalone' }),
+  item('general.hardware-acceleration', 'general', '常规', ['GPU', '显卡', '白屏', '硬件加速'], 8, { isVisible: env => env.presentationMode === undefined || env.presentationMode === 'standalone' }),
 
   // 外观
   item('appearance.color-mode', 'appearance', '界面样式', ['夜间模式', '暗色模式', '日间模式', '跟随系统', 'theme'], 1),

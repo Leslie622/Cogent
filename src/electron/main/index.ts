@@ -1,33 +1,25 @@
+import { createApplicationRuntime } from './application/runtime'
+import { registerTrustedContents } from './ipc/trusted'
+import { resolveExistingIconPath } from './app-paths'
+import { registerSoundScheme } from './notifications'
+import { registerDocumentScheme } from './document-protocol'
+import { registerStaticPrintScheme } from './office/static-print'
 /** 桌面主入口：应用持有 Host 与存储锁，窗口可恢复/重建，真正退出统一等待资源收尾。 */
 import { acquireStorageLease, closeStorageLease } from '../../node/storage-lease'
 import { runShutdownSteps } from '../../node/shutdown'
 import type { Server } from 'node:net'
 import { storageRoot, migrateFromUserData } from './storage-root'
-import { registerTrustedContents, checkCurrentCaller } from './ipc/trusted'
 import { release } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
-import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveExistingIconPath, resolveUnpackedMainEntry } from './app-paths'
 import { McpAppsSandbox } from './sandbox-protocol'
-import { RuntimeToolchainManager, resolveHostToolchainEnv } from './toolchain-manager'
-import { HostManager } from './host/manager'
-import { clearMcpAccessFile, refreshMcpAccessFile, watchMcpAccessSettings } from './host/mcp-access'
-import { resolveEngineNode } from './host/runtime'
-import { CredentialStore } from './credentials/store'
-import { McpCredentialStore } from './credentials/mcp-store'
-import { registerMcpIpc } from './ipc/mcp'
-import { registerIpc } from './ipc'
 import { readSettingsFile } from './ipc/settings'
-import { registerNotifyIpc, registerSoundScheme } from './notifications'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { GPU_COMPOSITING_TIMING, appGpuCompositingSource, awaitGpuCompositing, isAcrylicCandidate, supportsAcrylicBackdrop } from './window-backdrop'
-import { hardenWebviewAttachment } from './webview-policy'
 import { IPC } from '../../shared/ipc'
 import { registerBrowserScheme } from './browser/local-preview'
 import { installApplicationPermissionHandlers } from './app-permissions'
-import { installDocumentProtocol, registerDocumentScheme } from './document-protocol'
-import { registerStaticPrintScheme, StaticHtmlPrinter } from './office/static-print'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
 
@@ -69,8 +61,7 @@ registerDocumentScheme()
 registerStaticPrintScheme()
 
 let mainWindow: BrowserWindow | null = null
-let host: HostManager | null = null
-let stopMcpSettingsWatch: (() => void) | undefined
+let applicationRuntime: ReturnType<typeof createApplicationRuntime> | undefined
 
 function createWindow(): void {
   const windowIcon = resolveExistingIconPath('window')
@@ -188,82 +179,10 @@ if (!app.requestSingleInstanceLock()) {
     // 凭据存取（safeStorage）：可用性探测失败不再只落 console —— 记入 store 的
     // startupError，经 credentials:status 暴露给设置页呈现（同损坏降级一条通道）。
     // 降级链路细节见 credentials/store.ts 文件头：损坏/DPAPI 不匹配都不炸启动。
-    const credentialStore = new CredentialStore()
-    const mcpCredentialStore = new McpCredentialStore()
-    try {
-      credentialStore.assertAvailable()
-    } catch (error) {
-      credentialStore.noteStartupError((error as Error).message)
-      console.error('[main] credential store unavailable:', error)
-    }
     migrateFromUserData('custom-providers.json', app.getPath('userData'))
     migrateFromUserData('settings.json', app.getPath('userData'))
-
-    // 引擎代理：握手时把宿主持久化的 key 灌进引擎内存表（凭据降级时这里是空表，
-    // 引擎按"无 key"启动 —— 用户重输 key 后经 credentials:set 即时推送）
-    const engineNodeBin = resolveEngineNode()
-    const bundledSkillsDir = resolveExistingBundledSkillsDir() ?? undefined
-    const bundledPluginsDir = resolveExistingBundledPluginsDir() ?? undefined
-    // 托管工具链（插件座 §6.3）：随包资源根交给 Host 投影；清单损坏只记诊断不阻塞启动
-    const runtimeResourcesDir = resolveExistingRuntimeResourcesDir()
-    const runtimeToolchain = new RuntimeToolchainManager(storageRoot(), runtimeResourcesDir)
-    // Host完成真实字节校验后才回收旧区；仅manifest可读不能证明新工具链可用。
-    const officeWorkerPath = resolveUnpackedMainEntry('office-worker.js')
-    const toolchainEnv = resolveHostToolchainEnv(runtimeResourcesDir, officeWorkerPath, runtimeToolchain.activeRoot)
-    host = new HostManager({
-      entryPath: resolveUnpackedMainEntry('host.js'),
-      handshakeTimeoutMs: 60_000,
-      nodeBin: engineNodeBin,
-      // 壳侧进程环境追加工具链定位（HostManager 的 env 展开在 process.env 之上）
-      env: { ...toolchainEnv, COGENT_DESKTOP_USER_DATA: app.getPath('userData') },
-      beforeSend: checkCurrentCaller,
-      readCredentials: () => credentialStore.readAll(),
-      readMcpCredentials: () => mcpCredentialStore.readAll(),
-      ...(bundledSkillsDir !== undefined && { bundledSkillsDir }),
-      ...(bundledPluginsDir !== undefined && { bundledPluginsDir }),
-      // HTTP 门默认开（阶段 3a 起：webview 页面消费者需要；loopback + 恒鉴权）
-      enableHttpRpc: true
-    })
-    // MCP Apps 沙箱：实例登记 + 协议源；资源只经 Main 向 Host 读取
-    const engineHost: HostManager = host
-    const staticPrinter = new StaticHtmlPrinter()
-    engineHost.setOfficePrintSink((event, generation) => {
-      if (event.method === 'office.print.cancel') { staticPrinter.cancel(event.params.requestId); return }
-      void staticPrinter.print(event.params).then(
-        pdfBase64 => engineHost.confirmOfficePrint({ requestId: event.params.requestId, pdfBase64 }, generation),
-        error => engineHost.confirmOfficePrint({ requestId: event.params.requestId, error: String(error).slice(0, 2000) }, generation)
-      ).catch(error => console.error('[office] 打印确认失败:', error instanceof Error ? error.message : String(error)))
-    })
-    app.once('before-quit', () => staticPrinter.dispose())
-    const mcpAppsSandbox = new McpAppsSandbox((params) => engineHost.request('mcpApps.readResource', params))
-    mcpAppsSandbox.install()
-    installDocumentProtocol()
-    registerIpc({ host, getWindow: () => mainWindow, mcpApps: mcpAppsSandbox }, credentialStore)
-    registerMcpIpc(host, mcpCredentialStore)
-  // 通知域（toast 展示 / 声音文件管理 / cogent-sound 协议 handle）
-  registerNotifyIpc({ getWindow: () => mainWindow })
-
-    // webview 附加硬化（决定 30）：在任何窗口创建前挂上（will-attach-webview 按事件
-    // 拦截，createWindow 之后才挂就有绕过窗口期）
-    hardenWebviewAttachment()
-
-    // 壳与引擎解耦：引擎起不来（缺 Node / 版本不符）不阻塞窗口，状态经 app:status
-    // 暴露给 UI 呈现（preload.getStatus）。fire-and-forget 是刻意为之（void 标记）。
-    const startedHost = host
-    const hostStartPromise = startedHost.start().then(
-      // bin 来源一并打出：三级链是否吃到自带 node，dev 一眼可判（不再靠版本号倒推）
-      () => {
-        console.log(
-          `[main] host ready (node ${startedHost.getStatus().nodeVersion}, bin ${engineNodeBin})`
-        )
-        // 对外 MCP 凭据刷新（阶段 5a）：Host 起来才知道端口；内部再判
-        // settings.externalMcp.enabled，未启用时只做遗留文件清除
-        stopMcpSettingsWatch?.()
-        stopMcpSettingsWatch = watchMcpAccessSettings(startedHost)
-        void refreshMcpAccessFile(startedHost)
-      },
-      (error: unknown) => console.error('[main] host start failed:', error)
-    )
+    applicationRuntime = createApplicationRuntime({ getWindow: () => mainWindow })
+    const hostStartPromise = applicationRuntime.start().catch((error: unknown) => console.error('[main] host start failed:', error))
 
     // 系统材质在窗口创建时定死，等可信的 GPU 合成状态后再建主窗（Host 已在启动，不被此等待阻塞）；
     // 等待期间已开始退出则不再建窗，Host 与存储锁由 before-quit 收尾
@@ -313,8 +232,7 @@ if (!app.requestSingleInstanceLock()) {
     quitTask = (async () => {
       try {
         await runShutdownSteps([
-          { name: 'Host', close: async () => { await host?.stop() } },
-          { name: '对外 MCP 凭据', close: () => { stopMcpSettingsWatch?.(); clearMcpAccessFile() } }
+          { name: '桌面业务', close: async () => { await applicationRuntime?.dispose() } }
         ])
         if (shellLease !== undefined) await closeStorageLease(shellLease)
       } catch (error) { console.error('[main] 退出清理失败:', error) }

@@ -27,7 +27,7 @@ function readExpectedLock() {
   }
 }
 
-export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
+export function auditOfficeBundle(resourcesDir, targetPlatformKey, { pluginRoot } = {}) {
   resourcesDir = resolve(resourcesDir)
   const problems = []
   const expectedLock = readExpectedLock()
@@ -196,7 +196,7 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
         COGENT_NODE: node,
         COGENT_OFFICE_FONTS_DIR: fontsDir
       }
-      const unpackedWorker = join(resourcesDir, 'app.asar.unpacked/out/main/office-worker.js')
+      const unpackedWorker = pluginRoot ? join(pluginRoot, 'out/main/office-worker.js') : join(resourcesDir, 'app.asar.unpacked/out/main/office-worker.js')
       if (existsSync(unpackedWorker)) env.COGENT_OFFICE_WORKER = unpackedWorker
       delete env.ELECTRON_RUN_AS_NODE
       if (expectedLock?.officeEngines) {
@@ -256,12 +256,12 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey) {
         }
       }
 
-      const canvas = spawnSync(node, ['-e', 'const c=require(process.argv[1]);if(c.createCanvas(1,1).toBuffer("image/png").length<8)process.exit(1)', join(resourcesDir, 'app.asar.unpacked/node_modules/@napi-rs/canvas')], { cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+      const canvas = spawnSync(node, ['-e', 'const c=require(process.argv[1]);if(c.createCanvas(1,1).toBuffer("image/png").length<8)process.exit(1)', pluginRoot ? join(pluginRoot, 'node_modules/@napi-rs/canvas') : join(resourcesDir, 'app.asar.unpacked/node_modules/@napi-rs/canvas')], { cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
       if (canvas.status !== 0) problems.push(`随包 canvas 原生入口失败：${canvas.stderr || canvas.error}`)
     }
   }
 
-  problems.push(...findDeclarationLeaks(join(resourcesDir, 'app.asar.unpacked/node_modules')))
+  problems.push(...findDeclarationLeaks(pluginRoot ? join(pluginRoot, 'node_modules') : join(resourcesDir, 'app.asar.unpacked/node_modules')))
   if (process.platform === 'linux' && targetPlatformKey.startsWith('linux-')) auditElfAbi(resourcesDir)
   if (problems.length > 0) throw new Error(problems.join('\n'))
 }

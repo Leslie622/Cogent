@@ -53,7 +53,8 @@ function hasHiddenSegment(dir) {
   return typeof dir === 'string' && dir.split(/[\\/]+/).some((seg) => seg.startsWith('.') && seg !== '.' && seg !== '..')
 }
 
-const env = { ...process.env }
+// 测试会真实调用随包 Python；冻结工具链不允许 import 原地重写标准库或生成 RECORD 孤儿缓存。
+const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
 const currentTemp = env.TEMP || env.TMP || env.TMPDIR || tmpdir()
 if (hasHiddenSegment(currentTemp)) {
   const safeTemp = join(process.cwd(), 'tmp', 'test-temp')

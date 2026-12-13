@@ -1,11 +1,14 @@
+import { showOpenDialog } from '../application/dialogs'
 /** 主窗口顶层的浏览器白名单；网页和子 frame 无权请求 lease 或桌面文件资源。 */
 import { handleTrusted, checkCurrentCaller } from './trusted'
-import { dialog, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import { z } from 'zod'
 import { BROWSER_CHANNEL, type BrowserMethod } from '../../../shared/browser'
 import { installBrowserRuntime } from '../browser/runtime'
 import type { BrowserPreviewSource } from '../browser/local-preview'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
+import { desktopInstance, inDesktopInstance, instanceDisposer } from '../application/context'
 
 const id = z.string().min(1).max(4096)
 const lease = z.object({ lease: id })
@@ -36,11 +39,15 @@ export interface BrowserIpcDeps extends IpcDeps {
 }
 export function registerBrowserIpc(deps: BrowserIpcDeps): void {
   const runtime = installBrowserRuntime({ getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] } })
-  ipcMain.on('cogent:browser:prompt', (event, raw: unknown) => {
+  const instance = desktopInstance()
+  const promptListener = (event: Electron.IpcMainEvent, raw: unknown): void => inDesktopInstance(instance, () => {
+    if (!runtime.ownsGuest(event.sender)) return
     const parsed = z.object({ kind: z.enum(['prompt', 'alert', 'confirm']).default('prompt'), message: z.string().max(10000), defaultValue: z.string().max(10000) }).safeParse(raw)
     if (!parsed.success) { event.returnValue = null; return }
     runtime.prompt(event, parsed.data.message, parsed.data.defaultValue, parsed.data.kind)
   })
+  ipcMain.on('cogent:browser:prompt', promptListener)
+  instanceDisposer(() => { ipcMain.removeListener('cogent:browser:prompt', promptListener) })
   handleTrusted(BROWSER_CHANNEL.request, async (event, raw: unknown) => {
     const window = deps.getWindow()
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('浏览器操作仅允许主窗口顶层页面')
@@ -73,7 +80,7 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
         runtime.state(owner, p.lease)
         let selectedRoot: string | undefined
         if (p.pickRoot) {
-          const selected = await dialog.showOpenDialog(window, { title: '选择HTML资源目录', properties: ['openDirectory'] })
+          const selected = await showOpenDialog(nativeWindow(deps)!, { title: '选择HTML资源目录', properties: ['openDirectory'] })
           checkCurrentCaller()
           runtime.state(owner, p.lease) // 原生选择框可跨重载/关页存活；迟到结果不重新授权。
           if (selected.canceled) return runtime.state(owner, p.lease)

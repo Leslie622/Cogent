@@ -59,7 +59,7 @@ export const officeEdges: Record<string, EdgeDetail> = {
   },
   'desktop.main.toolchains>desktop.main.hostManager': {
     title: '固定随包入口', kind: '启动配置', contract: 'Host 启动环境取得随包 activeRoot、办公 worker 与字体位置。',
-    rules: ['不改写运行中的 Host 解释器路径。'], sources: [{ path: 'src/electron/main/index.ts', symbol: 'resolveHostToolchainEnv' }],
+    rules: ['不改写运行中的 Host 解释器路径。'], sources: [{ path: 'src/electron/main/application/runtime.ts', symbol: 'resolveHostToolchainEnv' }],
   },
   'host.services.plugins>host.services.configuration': {
     title: '技能根与 MCP 定义', kind: '组件投影', contract: '按用户/项目启用和来源信任提供技能根与 MCP 定义，不回写用户 MCP。',

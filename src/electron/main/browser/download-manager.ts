@@ -3,6 +3,7 @@ import { shell, type DownloadItem, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { type BrowserDownload, type BrowserEvent } from '../../../shared/browser'
 import type { Download, Profile, Tab } from './state'
+import { desktopInstance } from '../application/context'
 interface Context {
   readonly ownerForGuest: (guest: WebContents) => Tab | undefined
   readonly send: (tab: Tab, event: BrowserEvent) => void
@@ -21,6 +22,20 @@ export class DownloadManager {
     // 原生对话框支持仅传文件名；系统下载目录可能被删除或在隔离用户资料下不可用。
     // 让对话框选择初始目录，避免路径查询异常从 Session 事件逃逸到主进程。
     item.setSaveDialogOptions({ title: '保存下载文件', defaultPath: item.getFilename(), properties: ['showOverwriteConfirmation', 'createDirectory'] })
+    const instance = desktopInstance()
+    if (instance) {
+      // Electron owns this native save dialog. Its first progress/done event is
+      // the observable end of choosing a path; do not hold the modal guard for
+      // the whole network transfer.
+      void instance.withModal(tab.owner, () => new Promise<void>(resolve => {
+        const release = (): void => {
+          item.removeListener('updated', release); item.removeListener('done', release)
+          instance.signal.removeEventListener('abort', release); resolve()
+        }
+        item.once('updated', release); item.once('done', release)
+        instance.signal.addEventListener('abort', release, { once: true })
+      })).catch(error => console.error('下载保存交互已失效:', error))
+    }
     const state: BrowserDownload = { id: randomUUID(), tabId: tab.state.tabId, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: 'progressing', paused: false, path: '' }
     const download: Download = { profile, tab, item, state, done: false }
     this.downloads.set(state.id, download)

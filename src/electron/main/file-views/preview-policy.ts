@@ -4,6 +4,7 @@ import { dirname, isAbsolute, parse, relative, resolve, sep } from 'node:path'
 import { app } from 'electron'
 import { fileViewPreviewSensitivePath, type FileViewPreviewPolicy } from '../../../shared/file-views'
 import { storageRoot } from '../storage-root'
+import { desktopInstance } from '../application/context'
 function within(root: string, target: string): boolean {
   const part = relative(root, target)
   return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep))
@@ -14,7 +15,7 @@ export async function createPreviewPolicy(htmlPath: string, selectedRoot?: strin
   const rootPath = selectedRoot === undefined ? dirname(path) : resolve(selectedRoot)
   const realPath = await realpath(rootPath)
   if (!(await stat(realPath)).isDirectory() || realPath === parse(realPath).root) throw new Error('网页资源目录必须是普通目录，不能选择文件系统根目录')
-  const [hostRoot, userData] = await Promise.all([storageRoot(), app.getPath('userData')].map(root => realpath(root)))
+  const [hostRoot, userData] = await Promise.all([storageRoot(), desktopInstance()?.desktopUserData ?? app.getPath('userData')].map(root => realpath(root)))
   // 只豁免 Host 从父 lease 签入的精确根；根内隐藏/敏感段与其他私有根仍拒绝，所选目录不能向父级扩大。
   if (managedRoot !== undefined && (await realpath(managedRoot.path) !== managedRoot.realPath ||
     !within(hostRoot, managedRoot.realPath) || !within(managedRoot.realPath, path) || !within(managedRoot.realPath, realPath))) {

@@ -6,6 +6,7 @@ import { EmbeddedDemo } from './features/embedded/EmbeddedDemo'
 import { bindAppearanceDom } from './lib/appearance-dom'
 import { startScrollFadeEdges } from './lib/scroll-fade'
 import { RootErrorBoundary } from './components/RenderErrorBoundary'
+import { scheduleStartupMount } from './lib/startup-mount'
 import './globals.css'
 
 // 窗口分流：控制台/内嵌 demo 是独立 BrowserWindow（ipc/console.ts、ipc/embedded.ts），
@@ -31,7 +32,14 @@ const mount = () => {
 
 // 主窗口先让出首帧合成提交，避免 React 初次挂载与 #startup-shell 的 GPU 动画抢同一帧。
 if (hash === '' && document.getElementById('startup-shell') !== null) {
-  requestAnimationFrame(() => requestAnimationFrame(mount))
+  const cancelMount = scheduleStartupMount(mount, {
+    hidden: document.hidden,
+    requestFrame: callback => window.requestAnimationFrame(callback),
+    cancelFrame: id => window.cancelAnimationFrame(id),
+    setTimer: (callback, delay) => window.setTimeout(callback, delay),
+    clearTimer: id => window.clearTimeout(id)
+  })
+  if (import.meta.hot) import.meta.hot.dispose(cancelMount)
 } else {
   mount()
 }

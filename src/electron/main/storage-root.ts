@@ -16,9 +16,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getStorageDirName } from '../../shared/brand'
 import { writeAtomicFileSync } from '../../node/atomic-file'
+import { desktopInstance } from './application/context'
 
 export function storageRoot(): string {
-  return process.env.COGENT_HOME || join(homedir(), getStorageDirName())
+  return desktopInstance()?.dataRoot ?? (process.env.COGENT_HOME || join(homedir(), getStorageDirName()))
 }
 
 /**
@@ -49,6 +50,7 @@ export function ensureRoot(): void {
  * 幂等：新根已有同名文件时不搬（以新根为准），旧文件仍删（迁移完成态）。
  */
 export function migrateFromUserData(fileName: string, userDataDir: string): void {
+  if (desktopInstance() !== undefined) return
   const legacy = join(userDataDir, fileName)
   if (!existsSync(legacy)) return
   ensureRoot()

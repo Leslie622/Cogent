@@ -1,14 +1,16 @@
+import { showOpenDialog } from '../application/dialogs'
 /**
  * 插件座桌面特权 IPC（docs/计划/插件座实现.md §4.5；机制见 docs/模块/插件座.md）：
  * - plugins:install：主进程弹出目录/.zip 选择框后直调 Host `plugins.install`（不让 renderer 传任意本机路径）；
  * - plugins:reveal：先经 Host `plugins.revealTarget` 核验插件真实根，再 `shell.openPath` 打开系统文件管理器。
  * 两条都经 handleTrusted 注册（角色 + 当前文档 + 顶层 frame 校验），与 skills:import 纪律一致。
  */
-import { dialog, shell } from 'electron'
+import { shell } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import { checkCurrentCaller, handleTrusted } from './trusted'
 import { requireFileWindow } from './files'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
 
 interface InstallRequest {
   kind: 'directory' | 'zip'
@@ -38,8 +40,8 @@ export function registerPluginsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.pluginsInstall, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseInstallRequest(raw)
-    const win = deps.getWindow()!
-    const picked = await dialog.showOpenDialog(win, {
+    const win = nativeWindow(deps)!
+    const picked = await showOpenDialog(win, {
       title: req.kind === 'zip' ? '选择插件压缩包（.zip）' : '选择插件目录',
       properties: req.kind === 'zip' ? ['openFile'] : ['openDirectory'],
       ...(req.kind === 'zip' && { filters: [{ name: '插件压缩包', extensions: ['zip'] }] })

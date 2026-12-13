@@ -163,6 +163,11 @@ html[data-backdrop] [data-sidebar-clip] {
   --window-controls-slot: 104px;
 }
 
+/* 内嵌页保留业务标题/工作区标签，但不为宿主之外的窗控预留空白。 */
+.app-header[data-presentation='embedded'] {
+  --window-controls-slot: 0px;
+}
+
 .app-header-sidebar {
   /* 宽度内联写入 = 图标栏 + 内容卡左边框 1px + 会话侧栏 + 分屏把手 1px（偏移 52 见
      data-shell-pane-offset）：右缘与下方对话列左缘重合，块尾短竖线正落在把手上。侧栏收起后

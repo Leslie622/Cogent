@@ -10,20 +10,22 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useEngineStore } from '@/stores/engine'
 import { getAppDisplayName } from '@shared/brand'
+import { usePresentation } from '@/hooks/use-presentation'
 
 export function CloseAskDialog() {
+  const presentation = usePresentation()
   const [open, setOpen] = useState(false)
   const [remember, setRemember] = useState(false)
 
   useEffect(
-    () =>
+    () => presentation.mode === 'standalone' ?
       // main → renderer：close 拦截器要求询问（连点重入由 main 侧 asking 挡住，
       // 这里只管开窗；remember 每次重开都复位）
       window.cogent.onAskClose(() => {
         setRemember(false)
         setOpen(true)
-      }),
-    []
+      }) : undefined,
+    [presentation.mode]
   )
 
   const answer = (action: 'minimize' | 'quit' | 'cancel'): void => {
@@ -34,6 +36,8 @@ export function CloseAskDialog() {
     setOpen(false)
     void window.cogent.confirmClose({ action, remember })
   }
+
+  if (presentation.mode !== 'standalone') return null
 
   return (
     <Dialog

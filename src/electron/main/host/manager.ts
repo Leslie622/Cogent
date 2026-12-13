@@ -51,6 +51,8 @@ interface Pending {
 type OfficePrintEvent = { [M in 'office.print.request' | 'office.print.cancel']: { jsonrpc: '2.0'; method: M; params: ProtocolEvents[M] } }['office.print.request' | 'office.print.cancel']
 
 export interface HostOptions {
+  /** 实例永久撤销信号。普通 stop/restart 不撤销；切号、停用和应用退出后不能再 spawn。 */
+  signal?: AbortSignal
   /** 服务入口（构建产物 out/main/host.js） */
   entryPath: string
   /** 引擎宿主 Node 二进制（runtime.ts resolveEngineNode 的结果；见文件头「决策」） */
@@ -95,6 +97,7 @@ export class HostManager {
   private initialized: Promise<unknown> = Promise.resolve()
   private generation = 0
   private starting: Promise<void> | null = null
+  private replacingEntry: Promise<void> | null = null
   private credentialsTail: Promise<void> = Promise.resolve()
   private shutdownPromise: Promise<void> | null = null
   private termination: Promise<void> | null = null
@@ -104,6 +107,7 @@ export class HostManager {
   private httpPort: number | undefined
   /** 引擎事件出口：registerIpc 时注入（main 收到事件即转发给 renderer） */
   private eventSink: ((event: RpcEvent) => void) | null = null
+  private readonly eventSubscribers = new Set<(event: RpcEvent) => void>()
   private mcpEventSink: ((event: RpcEvent, generation: number) => void) | null = null
   private officePrintSink: ((event: OfficePrintEvent, generation: number) => void) | null = null
   private readonly officePrintJobs = new Set<string>()
@@ -115,6 +119,10 @@ export class HostManager {
   /** 注册引擎事件出口（ipc/engine.ts 在 IPC 挂载阶段调用） */
   setEventSink(sink: (event: RpcEvent) => void): void {
     this.eventSink = sink
+  }
+  subscribeEvents(listener: (event: RpcEvent) => void): () => void {
+    this.eventSubscribers.add(listener)
+    return () => { this.eventSubscribers.delete(listener) }
   }
 
   setMcpEventSink(sink: (event: RpcEvent, generation: number) => void): void { this.mcpEventSink = sink }
@@ -138,6 +146,9 @@ export class HostManager {
       this.mcpEventSink?.(event, this.generation)
       return
     }
+    for (const listener of this.eventSubscribers) {
+      try { listener(event) } catch (error) { console.error('[main] 引擎事件订阅失败:', error instanceof Error ? error.message : String(error)) }
+    }
     if (!this.eventSink) {
       console.error('[main] engine event arrived before sink registered:', event.method)
       return
@@ -151,6 +162,36 @@ export class HostManager {
 
   /** HTTP 门端口（未开门/引擎停止时 undefined；消费者侧由阶段 3 webview 接） */
   getGeneration(): number { return this.generation }
+  private isReplacingEntry(): boolean { return this.replacingEntry !== null }
+
+  /** 仅供显式联调更新：先收完旧进程，再切换不可变产物；失败恢复旧入口。 */
+  replaceDevelopmentEntry(entryPath: string, officeWorkerPath: string, signal?: AbortSignal): Promise<void> {
+    if (this.replacingEntry) return this.replacingEntry
+    const previous = this.opts
+    const replacement = (async () => {
+      // 让字段先发布，异步请求在退出与换代间不能穿入新任务。
+      await Promise.resolve()
+      await this.starting?.catch(() => {})
+      await this.stop()
+      if (signal?.aborted) throw new Error('插件已停止，取消联调更新')
+      this.opts = { ...previous, entryPath, officeWorkerPath,
+        env: { ...previous.env, COGENT_OFFICE_WORKER: officeWorkerPath } }
+      try {
+        await this.start()
+        if (signal?.aborted) { await this.stop(); throw new Error('插件已停止，取消联调更新') }
+      }
+      catch (error) {
+        await this.stop()
+        this.opts = previous
+        if (signal?.aborted) throw error
+        await this.start()
+        throw error
+      }
+    })()
+    this.replacingEntry = replacement
+    void replacement.finally(() => { if (this.replacingEntry === replacement) this.replacingEntry = null }).catch(() => {})
+    return replacement
+  }
 
   getHttpPort(): number | undefined {
     return this.httpPort
@@ -176,6 +217,7 @@ export class HostManager {
    * 握手超时）都收敛为这一个 Promise 的 rejection，由调用方决定如何呈现。
    */
   start(): Promise<void> {
+    if (this.opts.signal?.aborted) return Promise.reject(new Error('应用实例已停止'))
     if (this.starting) return this.starting
     if (!this.closed && !this.shutdownPromise) return Promise.resolve()
     const promise = this.startGeneration()
@@ -185,10 +227,14 @@ export class HostManager {
   }
 
   private async startGeneration(): Promise<void> {
+    this.assertActive()
     if (this.shutdownPromise) await this.shutdownPromise.catch(() => {})
+    this.assertActive()
     if (this.termination) await this.termination.catch(() => {})
+    this.assertActive()
     // 终止未确认退出时仍保留句柄；重试必须先结束旧进程，不能生成第二个 Host。
     if (this.closed && this.child !== null) await this.terminate(this.status.error)
+    this.assertActive()
     if (!this.closed) return // start 是一次性语义，进行中/已启动时静默幂等
     const generation = ++this.generation
     this.credentialsTail = Promise.resolve()
@@ -302,6 +348,10 @@ export class HostManager {
     this.httpPort = info.httpPort
   }
 
+  private assertActive(): void {
+    if (this.opts.signal?.aborted) throw new Error('应用实例已停止')
+  }
+
   /** await 之后重新读取进程与关闭状态，不能沿用 await 之前的局部收窄。 */
   private ownsProcess(child: ChildProcess, generation: number): boolean {
     return this.child === child && this.generation === generation && !this.closed
@@ -313,12 +363,15 @@ export class HostManager {
    * 以分钟计，超时会把慢变快错。
    */
   async request<M extends keyof ProtocolMethods>(method: M, params: ProtocolMethods[M]['params']): Promise<ProtocolMethods[M]['result']> {
+    this.assertActive()
+    if (this.replacingEntry) throw new Error('Host 正在应用联调更新，请完成后重试')
     const generation = this.generation
     const startup = this.starting
     const changes = this.credentialsTail
     if (startup) await startup
     await changes
-    if (generation !== this.generation || this.closed || this.shutdownPromise) throw new Error('host closed')
+    this.assertActive()
+    if (generation !== this.generation || this.closed || this.shutdownPromise || this.isReplacingEntry()) throw new Error('host closed')
     this.opts.beforeSend?.()
     return this.send(method, params)
   }
@@ -409,10 +462,19 @@ export class HostManager {
     const child = this.child, generation = this.generation
     this.shutdownPromise = (async () => {
       this.manualStop = true
+      let shutdownError: unknown
       try { await withTimeout(this.send('host.shutdown', {}), 8_000, () => '引擎退出超时') }
-      catch (error) { console.error('[main] graceful shutdown:', (error as Error).message) }
-      if (this.child === child && this.generation === generation) await this.terminate(null)
-    })()
+      catch (error) {
+        // 正常进程退出会拒绝尚未返回的 RPC；仍存活时的清理错误/超时必须交给退出与更新 owner。
+        if (this.child === child && this.generation === generation) shutdownError = error
+      }
+      const failures: unknown[] = []
+      if (shutdownError !== undefined) failures.push(shutdownError)
+      try { if (this.child === child && this.generation === generation) await this.terminate(null) }
+      catch (error) { failures.push(error) }
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) throw new AggregateError(failures, 'Host 业务清理和进程终止失败')
+    })().catch(error => { this.shutdownPromise = null; throw error })
     return this.shutdownPromise
   }
 

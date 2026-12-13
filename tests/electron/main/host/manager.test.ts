@@ -91,6 +91,54 @@ describe('HostManager 启动诊断', () => {
     expect(child.kill).not.toHaveBeenCalled()
   })
 
+  it('联调换入口等待旧Host退出，阻止过渡期请求，保留事件订阅和现读凭据', async () => {
+    const next = makeChild(), sink = vi.fn(), subscriber = vi.fn()
+    host = new HostManager({ entryPath: '/app/old/host.js', nodeBin: '/runtime/node', readCredentials: () => ({ mock: { apiKey: 'latest' } }) })
+    host.setEventSink(sink); host.subscribeEvents(subscriber)
+    const frames: Array<{ id: number; method: string; params: unknown }> = []
+    child.stdin.on('data', (line: Buffer) => frames.push(JSON.parse(line.toString()) as typeof frames[number]))
+    const started = host.start()
+    child.stdout.write(JSON.stringify({ id: 1, result: { node: 'v22.23.5' } }) + '\n'); await started
+    const initialGeneration = host.getGeneration()
+    const changing = host.replaceDevelopmentEntry('/app/new/host.js', '/app/new/office-worker.js')
+    expect(host.replaceDevelopmentEntry('/app/new/host.js', '/app/new/office-worker.js')).toBe(changing)
+    await expect(host.request('session.list', {})).rejects.toThrow('联调更新')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(frames.at(-1)?.method).toBe('host.shutdown')
+    const nextFrames: Array<{ id: number; method: string; params: unknown }> = []
+    next.stdin.on('data', (line: Buffer) => {
+      const frame = JSON.parse(line.toString()) as typeof nextFrames[number]; nextFrames.push(frame)
+      if (frame.method === 'initialize') queueMicrotask(() => next.stdout.write(JSON.stringify({ id: frame.id, result: { node: 'v22.23.5' } }) + '\n'))
+    })
+    spawn.mockReturnValue(next)
+    child.exitCode = 0; child.emit('exit', 0)
+    await changing
+    const launch = spawn.mock.lastCall as unknown[]
+    expect(launch.slice(0, 2)).toEqual(['/runtime/node', ['/app/new/host.js']])
+    expect(launch[2]).toMatchObject({ env: { COGENT_OFFICE_WORKER: '/app/new/office-worker.js' } })
+    expect(nextFrames[0].params).toMatchObject({ credentials: { mock: { apiKey: 'latest' } } })
+    expect(host.getGeneration()).toBe(initialGeneration + 1)
+    const event = { jsonrpc: '2.0', method: 'files.invalidated', params: {} }
+    next.stdout.write(JSON.stringify(event) + '\n')
+    expect(subscriber).toHaveBeenLastCalledWith(event); expect(sink).toHaveBeenLastCalledWith(event)
+    next.exitCode = 0; next.emit('exit', 0)
+    next.stdin.destroy(); next.stdout.destroy(); next.stderr.destroy()
+  })
+
+  it('切号在联调排空期间撤销后，不再启动新Host或回退写者', async () => {
+    const started = host.start()
+    child.stdout.write(JSON.stringify({ id: 1, result: { node: 'v22.23.5' } }) + '\n'); await started
+    const abort = new AbortController()
+    const replacement = host.replaceDevelopmentEntry('/app/new/host.js', '/app/new/office-worker.js', abort.signal)
+    const rejected = expect(replacement).rejects.toThrow('插件已停止')
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort(); child.exitCode = 0; child.emit('exit', 0)
+    await rejected
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(host.getStatus().state).toBe('stopped')
+  })
+
   it('打印事件仅送私有壳出口，确认绑定Host代次；断开撤销所有未完打印', async () => {
     const privateSink = vi.fn(), publicSink = vi.fn()
     const frames: Array<{ id: number; method: string; params: unknown }> = []
@@ -299,6 +347,40 @@ describe('HostManager 启动诊断', () => {
     await stopping
     expectTreeTermination()
     expect(host.getStatus().state).toBe('stopped')
+  })
+
+  it('Host 明确报告清理失败仍继续确认退出，但向关停与更新 owner 保留失败', async () => {
+    const starting = host.start()
+    child.stdout.write(JSON.stringify({ id: 1, result: { node: 'v22.23.5' } }) + '\n')
+    await starting
+    const stopping = host.stop()
+    const rejected = expect(stopping).rejects.toThrow('mock shutdown failure')
+    child.stdout.write(JSON.stringify({ id: 2, error: { message: 'mock shutdown failure' } }) + '\n')
+    await vi.advanceTimersByTimeAsync(0)
+    expectTreeTermination()
+    child.exitCode = 0; child.emit('exit', 0)
+    await rejected
+    await expect(host.stop()).resolves.toBeUndefined()
+  })
+
+  it('启动等待旧进程退出时撤销实例，迟到退出不能拉起新写者', async () => {
+    const lifetime = new AbortController()
+    host = new HostManager({ entryPath: '/app/host.js', nodeBin: '/runtime/node', signal: lifetime.signal })
+    const starting = host.start()
+    child.stdout.write(JSON.stringify({ id: 1, result: { node: 'v22.23.5' } }) + '\n')
+    await starting
+    const stopping = host.stop()
+    child.stdout.write(JSON.stringify({ id: 2, result: { ok: true } }) + '\n')
+    await vi.advanceTimersByTimeAsync(0)
+    const restarting = host.start()
+    const rejected = expect(restarting).rejects.toThrow('实例已停止')
+    lifetime.abort()
+    child.exitCode = 0; child.emit('exit', 0)
+    await stopping
+    await rejected
+    expect(spawn).toHaveBeenCalledOnce()
+    await expect(host.start()).rejects.toThrow('实例已停止')
+    await expect(host.request('session.list', {})).rejects.toThrow('实例已停止')
   })
 
   it('绑定 Host 代次的请求在发出前拒绝旧授权，Guest 签发与撤销带上主体', async () => {

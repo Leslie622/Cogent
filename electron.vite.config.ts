@@ -31,6 +31,8 @@ function preservePiModuleUrls(): Plugin {
 }
 
 const brandAppName = process.env.COGENT_APP_NAME?.trim() || 'Cogent'
+const pluginBuild = process.env.COGENT_PLUGIN_BUILD === '1'
+const pluginOutput = process.env.COGENT_PLUGIN_OUTPUT || 'out-plugin'
 const brandStorageDir = process.env.COGENT_STORAGE_DIR?.trim() || '.cogent'
 const brandDefine = {
   __COGENT_APP_NAME__: JSON.stringify(brandAppName),
@@ -61,6 +63,7 @@ export default defineConfig({
     define: brandDefine,
     plugins: [preservePiModuleUrls()],
     build: {
+      ...(pluginBuild ? { outDir: resolve(pluginOutput, 'main') } : {}),
       externalizeDeps: {
         exclude: [
           '@earendil-works/pi-coding-agent',
@@ -88,7 +91,7 @@ export default defineConfig({
       },
       rollupOptions: {
         input: {
-          index: resolve('src/electron/main/index.ts'),
+          ...(pluginBuild ? { 'plugin-entry': resolve('src/electron/main/plugin/plugin-entry.ts') } : { index: resolve('src/electron/main/index.ts') }),
           host: resolve('src/host/index.ts'),
           mcp: resolve('src/host/mcp-server/main.ts'),
           'search-worker': resolve('src/host/runtime/search/worker.ts'),
@@ -105,6 +108,7 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin()],
     build: {
+      ...(pluginBuild ? { outDir: resolve(pluginOutput, 'preload') } : {}),
       rollupOptions: {
         // 双入口：index = 主 UI/console 宿主（sandbox:false）；guest = webview
         // 第三方页面桥（sandbox:true —— 沙箱 preload 不支持 ESM，故全段
@@ -122,9 +126,10 @@ export default defineConfig({
     }
   },
   renderer: {
+    cacheDir: pluginBuild ? 'node_modules/.vite-plugin-renderer' : 'node_modules/.vite-renderer',
     // opaque Office iframe的模块请求Origin为null；仅开发服务器放行，生产由只读scheme提供CORS。
     server: { host: '127.0.0.1', cors: { origin: ['null', /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/] } },
-    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'office-preview': resolve('src/renderer/office-preview.html') } } },
+    build: { ...(pluginBuild ? { outDir: resolve(pluginOutput, 'renderer') } : {}), rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'office-preview': resolve('src/renderer/office-preview.html') } } },
     define: brandDefine,
     resolve: {
       alias: {

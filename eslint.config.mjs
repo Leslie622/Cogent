@@ -21,6 +21,7 @@ export default tseslint.config(
   {
     ignores: [
       'out/**',
+      'out-plugin*/**',
       'coverage/**',
       'dist/**',
       'resources/plugins/**',

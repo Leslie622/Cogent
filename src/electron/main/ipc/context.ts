@@ -5,7 +5,13 @@ import type { McpAppsSandbox } from '../sandbox-protocol'
 export interface IpcDeps {
   host: HostManager
   /** 主窗口引用（窗口域外的零星转发用；事件转发已广播化，见 ipc/engine.ts） */
-  getWindow: () => BrowserWindow | null
+  getWindow: () => Pick<BrowserWindow, 'webContents' | 'getContentSize' | 'isDestroyed'> | null
+  /** 原生模态操作在动作发生时解析当前容器；View 的身份窗口与容器分开。 */
+  getNativeWindow?: () => BrowserWindow | null
   /** MCP Apps 沙箱（协议源 + 实例登记；缺省 = 未装配，相关 IPC 不注册） */
   mcpApps?: McpAppsSandbox
+}
+export function nativeWindow(deps: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'>): BrowserWindow | null {
+  // Standalone supplies a real BrowserWindow; plugins supply the distinct port.
+  return deps.getNativeWindow ? deps.getNativeWindow() : deps.getWindow() as BrowserWindow | null
 }

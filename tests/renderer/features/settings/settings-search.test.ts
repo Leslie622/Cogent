@@ -4,6 +4,13 @@ import { searchSettings, splitHighlightSegments } from '@/features/settings/sear
 import { useSettingsStore } from '@/stores/settings'
 
 describe('searchSettings', () => {
+  it('宿主模式不索引由 IM3 管理的关闭行为与 GPU 设置', () => {
+    for (const presentationMode of ['embedded', 'detached'] as const) {
+      expect(searchSettings('关闭窗口时', { presentationMode }).items.some(result => result.entry.id === 'general.close-behavior')).toBe(false)
+      expect(searchSettings('硬件加速', { presentationMode }).items.some(result => result.entry.id === 'general.hardware-acceleration')).toBe(false)
+    }
+    expect(searchSettings('关闭窗口时', { presentationMode: 'standalone' }).items.some(result => result.entry.id === 'general.close-behavior')).toBe(true)
+  })
   it('支持中文单字/短词、英文大小写、全角 NFKC、多余空白与字面特殊字符', () => {
     expect(searchSettings('   ').items).toEqual([])
     expect(searchSettings('字').items.length).toBeGreaterThan(1)

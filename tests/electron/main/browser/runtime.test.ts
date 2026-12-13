@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(), fromPartition: vi.fn<(partition: string) => unknown>(),
   fromId: vi.fn<(id: number) => unknown>(), question: vi.fn<() => Promise<{ response: number }>>(), questionSync: vi.fn<() => number>(),
   openExternal: vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined),
-  app: { on: vi.fn(), getPath: vi.fn<(key: string) => string>(), getApplicationNameForProtocol: vi.fn<(url: string) => string>() },
+  app: { on: vi.fn(), removeListener: vi.fn(), getPath: vi.fn<(key: string) => string>(), getApplicationNameForProtocol: vi.fn<(url: string) => string>() },
 }))
 vi.mock('electron', () => ({
   app: mocks.app, session: { fromPartition: mocks.fromPartition }, webContents: { fromId: mocks.fromId },
@@ -22,7 +22,7 @@ import { BrowserTabRuntime } from '../../../../src/electron/main/browser/runtime
 import { BrowserSettings } from '../../../../src/electron/main/browser/settings'
 
 class ProfileSession extends EventEmitter {
-  protocol = { handle: vi.fn() }
+  protocol = { handle: vi.fn(), unhandle: vi.fn() }
   webRequest = { onBeforeRequest: vi.fn() }
   setPermissionRequestHandler = vi.fn()
   setPermissionCheckHandler = vi.fn()
@@ -206,8 +206,7 @@ describe('浏览器资源身份与生命周期', () => {
     expect(reservation.partition.startsWith('persist:')).toBe(false)
     expect(runtime.history(owner, reservation.lease)).toEqual({ entries: [], index: -1 })
     runtime.release(owner, reservation.lease)
-    await Promise.resolve()
-    expect(profile.clearStorageData).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(profile.clearStorageData).toHaveBeenCalledOnce())
   })
   it('新查找必须开启原生session，继续查找才复用上次请求', () => {
     const { runtime, owner, reservation, guest } = ready()
@@ -388,4 +387,37 @@ describe('浏览器资源身份与生命周期', () => {
     writeFileSync(join(root, 'browser-settings.json'), '{broken')
     expect(() => new BrowserSettings(root)).toThrow()
   })
+})
+
+it.each([undefined, 'private-test'])('退出重试只重新执行失败的分区步骤，分区 %s', async privateGroupId => {
+  const { runtime, profile, owner } = ready(privateGroupId)
+  profile.closeAllConnections.mockRejectedValueOnce(new Error('busy')).mockRejectedValueOnce(new Error('busy again'))
+  profile.protocol.unhandle.mockImplementationOnce(() => { throw new Error('busy protocol') })
+  const first = runtime.dispose()
+  expect(runtime.dispose()).toBe(first)
+  await expect(first).rejects.toThrow('浏览 Profile')
+  expect(profile.listenerCount('will-download')).toBe(0)
+  expect(profile.protocol.unhandle.mock.calls).toEqual([['cogent-preview'], ['file']])
+  expect(profile.clearStorageData).toHaveBeenCalledTimes(privateGroupId ? 1 : 0)
+  expect(() => runtime.reserve(owner, { scopeId: 'closed', tabId: 'late' })).toThrow('已关闭')
+  await expect(runtime.dispose()).rejects.toThrow('浏览 Profile')
+  await runtime.dispose()
+  await runtime.dispose()
+  expect(profile.closeAllConnections).toHaveBeenCalledTimes(3)
+  expect(profile.protocol.unhandle.mock.calls).toEqual([['cogent-preview'], ['file'], ['cogent-preview']])
+  expect(profile.clearStorageData).toHaveBeenCalledTimes(privateGroupId ? 1 : 0)
+  expect(profile.clearCache).toHaveBeenCalledTimes(privateGroupId ? 1 : 0)
+  expect(profile.clearAuthCache).toHaveBeenCalledTimes(privateGroupId ? 1 : 0)
+})
+
+it('下载取消失败仍清理其余资源，重试实际取消且不重置成功的分区', async () => {
+  const { runtime, profile, guest } = ready()
+  const download = new Download()
+  profile.emit('will-download', {}, download, guest)
+  download.cancel.mockImplementationOnce(() => { throw new Error('busy download') })
+  await expect(runtime.dispose()).rejects.toThrow('busy download')
+  expect(profile.closeAllConnections).toHaveBeenCalledOnce()
+  await runtime.dispose()
+  expect(download.cancel).toHaveBeenCalledTimes(2)
+  expect(profile.closeAllConnections).toHaveBeenCalledOnce()
 })

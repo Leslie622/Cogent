@@ -1,6 +1,7 @@
+import { showOpenDialog, showSaveDialog } from '../application/dialogs'
 /** 桌面文件动作只接受可信主窗口顶层帧；fileId 在 Host 复核，路径不进入 shell 插值。 */
 import { handleTrusted, checkCurrentCaller } from './trusted'
-import { dialog, shell, type IpcMainInvokeEvent } from 'electron'
+import { shell, type IpcMainInvokeEvent } from 'electron'
 import { copyFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { isAbsolute } from 'node:path'
@@ -8,6 +9,7 @@ import { IPC } from '../../../shared/ipc'
 import type { FileActionRequest } from '../../../shared/files'
 import { readSettingsFile, writeSettingsFile } from './settings'
 import type { IpcDeps } from './context'
+import { nativeWindow } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
 
 export function requireFileWindow(
@@ -46,7 +48,7 @@ export function fileActionRequest(raw: unknown): FileActionRequest {
 }
 export function registerFileIpc(deps: IpcDeps): void {
   const configure = async () => {
-    const result = await dialog.showOpenDialog(deps.getWindow()!, {
+    const result = await showOpenDialog(nativeWindow(deps)!, {
       title: '选择 VS Code 或 Cursor 的可执行文件',
       properties: ['openFile'],
       ...(process.platform === 'win32' && {
@@ -85,7 +87,7 @@ export function registerFileIpc(deps: IpcDeps): void {
     }
     if (request.action === 'save') {
       if (target.kind === 'directory') throw new Error('目录不支持另存为文件')
-      const result = await dialog.showSaveDialog(deps.getWindow()!, {
+      const result = await showSaveDialog(nativeWindow(deps)!, {
         title: '另存文件',
         defaultPath: target.name
       })

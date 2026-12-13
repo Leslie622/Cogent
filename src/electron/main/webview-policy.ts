@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { appDocument, documentGeneration, isAppDocument, isTrustedContents, registerTrustedContents } from './ipc/trusted'
 import { configureBrowserAttachment } from './browser/runtime'
+import { desktopInstance, inDesktopInstance, instanceDisposer } from './application/context'
 
 /** guest preload 唯一允许的路径（构建产物 out/preload/guest.cjs） */
 export function guestPreloadPath(): string {
@@ -22,14 +23,16 @@ const trustedGuests = new WeakSet<WebContents>()
 export function isTrustedAppGuest(guest: WebContents): boolean { return trustedGuests.has(guest) && isTrustedContents(guest, ['guest']) }
 
 export function hardenWebviewAttachment(): void {
-  app.on('web-contents-created', (_event, contents) => {
+  const instance = desktopInstance()
+  const attach = (_event: Electron.Event, contents: WebContents): void => {
+    if (instance && contents.session !== instance.uiSession) return
     const pending = new Map<Session, { generation: number; timer: NodeJS.Timeout }>()
     contents.once('destroyed', () => { for (const binding of pending.values()) clearTimeout(binding.timer); pending.clear() })
     contents.on('will-attach-webview', (event, webPreferences, params) => {
       if (!isTrustedContents(contents, ['main', 'embedded'])) { event.preventDefault(); return }
-      const browser = configureBrowserAttachment(contents, webPreferences, params)
+      const browser = inDesktopInstance(instance, () => configureBrowserAttachment(contents, webPreferences, params))
       if (browser !== undefined) { if (!browser) event.preventDefault(); return }
-      if (!isAppDocument(params.src, 'demo.html')) { event.preventDefault(); return }
+      if (!inDesktopInstance(instance, () => isAppDocument(params.src, 'demo.html'))) { event.preventDefault(); return }
       if (pending.size >= 16) { event.preventDefault(); return }
       // webPreferences 推倒重建：只留硬化的最小集 + 我们的 guest preload
       delete webPreferences.nodeIntegration
@@ -64,8 +67,11 @@ export function hardenWebviewAttachment(): void {
       if (isTrustedContents(contents, ['main', 'embedded']) && guest.hostWebContents === contents &&
           binding.generation === documentGeneration(contents)) {
         trustedGuests.add(guest)
-        registerTrustedContents(guest, 'guest', appDocument('demo.html'), contents)
+        inDesktopInstance(instance, () => registerTrustedContents(guest, 'guest', appDocument('demo.html'), contents))
       }
     })
-  })
+  }
+  app.on('web-contents-created', attach)
+  if (instance) for (const contents of instance.contents) attach({} as Electron.Event, contents)
+  instanceDisposer(() => { app.removeListener('web-contents-created', attach) })
 }

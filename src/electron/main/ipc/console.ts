@@ -17,6 +17,7 @@ import { BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../../shared/brand'
 import { IPC } from '../../../shared/ipc'
 import { resolveExistingIconPath } from '../app-paths'
+import { desktopInstance } from '../application/context'
 
 /** 控制台窗口引用；null = 未开（单例，见文件头） */
 let consoleWindow: BrowserWindow | null = null
@@ -78,6 +79,8 @@ function createConsoleWindow(): void {
 }
 
 export function registerConsoleIpc(): void {
+  const instance = desktopInstance()
+  if (instance) { handleTrusted(IPC.consoleOpen, () => instance.openWindow('console')); return }
   // 无参数：动作语义由 channel 表达（同 window 域）
   handleTrusted(IPC.consoleOpen, () => {
     if (consoleWindow && !consoleWindow.isDestroyed()) {

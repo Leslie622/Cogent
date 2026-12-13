@@ -5,9 +5,10 @@ import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { IPC } from '../../../shared/ipc'
+import { desktopInstance, inDesktopInstance, instanceDisposer, type DesktopInstance } from '../application/context'
 
 type Role = 'main' | 'console' | 'embedded' | 'guest'
-interface Identity { role: Role; document: string; generation: number; owner?: WebContents }
+interface Identity { role: Role; document: string; generation: number; owner?: WebContents; instance?: DesktopInstance }
 const callers = new AsyncLocalStorage<() => void>()
 export function checkCurrentCaller(): void { callers.getStore()?.() }
 const identities = new WeakMap<WebContents, Identity>()
@@ -28,6 +29,10 @@ function documentKey(raw: string): string {
   return url.href
 }
 export function appDocument(page = 'index.html'): string {
+  const instance = desktopInstance()
+  if (instance) return instance.rendererUrl
+    ? new URL(page === 'index.html' ? instance.rendererUrl : page, instance.rendererUrl).href
+    : pathToFileURL(join(instance.rendererRoot, page)).href
   return process.env.ELECTRON_RENDERER_URL
     ? new URL(page === 'index.html' ? process.env.ELECTRON_RENDERER_URL : page, process.env.ELECTRON_RENDERER_URL).href
     : pathToFileURL(join(import.meta.dirname, '../renderer', page)).href
@@ -37,14 +42,15 @@ export function isAppDocument(raw: string, page = 'index.html'): boolean {
 }
 export function isTrustedContents(contents: WebContents, roles: readonly Role[] = ['main', 'console', 'embedded']): boolean {
   const identity = identities.get(contents)
-  if (!identity || contents.isDestroyed() || !roles.includes(identity.role)) return false
+  if (!identity || identity.instance?.signal.aborted || contents.isDestroyed() || !roles.includes(identity.role)) return false
   try {
     return documentKey(contents.getURL()) === identity.document &&
       (!identity.owner || isTrustedContents(identity.owner, ['main', 'embedded']))
   } catch { return false }
 }
 export function registerTrustedContents(contents: WebContents, role: Role, document = appDocument(), owner?: WebContents): void {
-  const identity: Identity = { role, document: documentKey(document), generation: 0, owner }
+  const instance = desktopInstance()
+  const identity: Identity = { role, document: documentKey(document), generation: 0, owner, instance }
   identities.set(contents, identity)
   const allow = (url: string): boolean => {
     try { return documentKey(url) === identity.document } catch { return false }
@@ -53,7 +59,16 @@ export function registerTrustedContents(contents: WebContents, role: Role, docum
   contents.on('will-redirect', (event, url, _inPlace, mainFrame) => { if (mainFrame && !allow(url)) event.preventDefault() })
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) identity.generation++ })
   contents.on('render-process-gone', () => { identity.generation++ })
-  contents.once('destroyed', () => identities.delete(contents))
+  const release = (): void => {
+    if (identities.get(contents) === identity) identities.delete(contents)
+    instance?.contents.delete(contents)
+  }
+  const unregister = instanceDisposer(release)
+  contents.once('destroyed', () => { unregister(); release() })
+  if (instance) {
+    instance.contents.add(contents)
+    bindTrustedIpc(contents, instance)
+  }
 }
 /** 当前文档代次（IPC 载荷携带的 docGen 必须与此一致才代表活文档；MCP Apps 实例绑定用它） */
 export function documentGeneration(contents: WebContents): number {
@@ -72,10 +87,11 @@ export function captureCaller(event: IpcMainInvokeEvent, roles: readonly Role[])
   check()
   return check
 }
-const common = new Set<string>([IPC.appStatus, IPC.windowClose, IPC.windowMinimize, IPC.windowMaximizeToggle, IPC.settingsGet])
+const common = new Set<string>([IPC.appStatus, IPC.windowClose, IPC.windowMinimize, IPC.windowMaximizeToggle, IPC.settingsGet, 'im3:presentation:get'])
 /** 所有特权 invoke 都经此入口，拒绝 iframe；异步结果也不交给后来的文档。 */
 export function handleTrusted(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
-  ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+  const instance = desktopInstance()
+  const handler = async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<unknown> => inDesktopInstance(instance, async () => {
     const roles: Role[] = channel === IPC.guestCredentials ? ['guest'] :
       channel === IPC.engineRequest || common.has(channel) ? ['main', 'console', 'embedded'] : ['main']
     const check = captureCaller(event, roles)
@@ -91,4 +107,17 @@ export function handleTrusted(channel: string, listener: Parameters<typeof ipcMa
     check()
     return result
   })
+  if (instance) {
+    if (instance.handlers.has(channel)) throw new Error(`重复实例 IPC: ${channel}`)
+    instance.handlers.set(channel, handler)
+    for (const contents of instance.contents) if (!contents.isDestroyed()) contents.ipc.handle(channel, handler)
+    instance.disposers.push(() => {
+      instance.handlers.delete(channel)
+      for (const contents of instance.contents) if (!contents.isDestroyed()) contents.ipc.removeHandler(channel)
+    })
+  } else ipcMain.handle(channel, handler)
+}
+
+function bindTrustedIpc(contents: WebContents, instance: DesktopInstance): void {
+  for (const [channel, handler] of instance.handlers) contents.ipc.handle(channel, handler)
 }

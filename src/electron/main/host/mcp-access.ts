@@ -20,33 +20,40 @@ export const EXTERNAL_MCP_SUBJECT = 'external-mcp'
 const refreshes = new WeakMap<HostManager, Promise<void>>()
 
 /** 手编配置同样支持运行期降权/关闭；只比较此配置，普通偏好写入不轮换token。 */
-export function watchMcpAccessSettings(host: HostManager): () => void {
+export function watchMcpAccessSettings(host: HostManager, signal?: AbortSignal): () => Promise<void> {
   let previous = JSON.stringify(readSettingsFile().externalMcp)
+  let stopped = false
   const changed = (): void => {
+    if (stopped || signal?.aborted) return
     const current = JSON.stringify(readSettingsFile().externalMcp)
     if (current === previous) return
     previous = current
-    void refreshMcpAccessFile(host)
+    void refreshMcpAccessFile(host, signal).catch(error => console.error('[main] 对外 MCP 设置刷新失败:', error))
   }
   // 手编 settings.json 是低频操作；轮询同时覆盖“文件尚不存在→首次创建”和 Linux 上
   // watchFile 对不存在路径不触发的问题，1 秒成本可忽略，且 unref 不阻止退出。
   const timer = setInterval(changed, 1000)
   timer.unref()
-  return () => clearInterval(timer)
+  const stop = (): Promise<void> => {
+    stopped = true
+    clearInterval(timer)
+    signal?.removeEventListener('abort', onAbort)
+    return refreshes.get(host) ?? Promise.resolve()
+  }
+  const onAbort = (): void => { void stop() }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  if (signal?.aborted) void stop()
+  return stop
 }
 
 function accessFilePath(): string {
   return join(storageRoot(), 'mcp-access.json')
 }
 
-/** 退出卫生：token 随 Host 生死，退出时不把明文 Bearer 留在磁盘上；best-effort，不阻断退出。 */
+/** 退出卫生：由生命周期 owner 等刷新结束后调用；删除失败必须汇入清理结果。 */
 export function clearMcpAccessFile(): void {
   if (!existsSync(accessFilePath())) return
-  try {
-    unlinkSync(accessFilePath())
-  } catch (error) {
-    console.error('[main] 对外 MCP 凭据文件退出清理失败:', (error as Error).message)
-  }
+  unlinkSync(accessFilePath())
 }
 
 /**
@@ -54,18 +61,20 @@ export function clearMcpAccessFile(): void {
  * —— 凭据写不进去不该影响引擎链路，失败留 console 痕迹（外部世界边界，
  * 约定.md §1.1）。
  */
-export function refreshMcpAccessFile(host: HostManager): Promise<void> {
-  const operation = (refreshes.get(host) ?? Promise.resolve()).then(() => refreshNow(host))
+export function refreshMcpAccessFile(host: HostManager, signal?: AbortSignal): Promise<void> {
+  const operation = (refreshes.get(host) ?? Promise.resolve()).then(() => refreshNow(host, signal))
   refreshes.set(host, operation.catch(() => {}))
   return operation
 }
 
-async function refreshNow(host: HostManager): Promise<void> {
+async function refreshNow(host: HostManager, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return
   const generation = host.getGeneration()
   const settings = readSettingsFile()
   // 先撤销旧主体：删access文件不足以使已复制token、未兑换票据和已有WS失效。
   try { await host.revokeCapability(EXTERNAL_MCP_SUBJECT, generation) }
   catch (error) { clearMcpAccessFile(); console.error('[main] 对外 MCP 委托撤销失败:', (error as Error).message); return }
+  if (signal?.aborted) return
   if (settings.externalMcp?.enabled !== true) {
     if (existsSync(accessFilePath())) {
       try {
@@ -91,11 +100,11 @@ async function refreshNow(host: HostManager): Promise<void> {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ticket: issued.ticket }),
-      signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS)
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(EXCHANGE_TIMEOUT_MS)]) : AbortSignal.timeout(EXCHANGE_TIMEOUT_MS)
     })
     if (!response.ok) throw new Error(`exchange HTTP ${response.status}`)
     const exchanged = (await response.json()) as { token: string }
-    if (host.getGeneration() !== generation || host.getStatus().state !== 'running') return
+    if (signal?.aborted || host.getGeneration() !== generation || host.getStatus().state !== 'running') return
     if (JSON.stringify(readSettingsFile().externalMcp) !== JSON.stringify(settings.externalMcp)) {
       await host.revokeCapability(EXTERNAL_MCP_SUBJECT, generation)
       clearMcpAccessFile()

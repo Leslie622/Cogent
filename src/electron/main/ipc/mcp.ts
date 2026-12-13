@@ -1,13 +1,15 @@
+import { showMessageBox } from '../application/dialogs'
 /** MCP 壳桥：主窗口专属交互 IPC，以及只在同代 stdio 消费的 OAuth 事件。 */
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { BrowserWindow, dialog, shell } from 'electron'
+import { BrowserWindow, shell } from 'electron'
 import { MCP_IPC, type McpExternalConfig } from '../../../shared/mcp-ipc'
 import { parseMcpProbeRequest } from '../../../shared/mcp-probe'
 import type { McpCredentialStore } from '../credentials/mcp-store'
 import type { HostManager } from '../host/manager'
 import { checkCurrentCaller, handleTrusted } from './trusted'
+import { desktopInstance, inDesktopInstance } from '../application/context'
 
 export function validateMcpExternalUrl(raw: string): string {
   const url = new URL(raw)
@@ -31,10 +33,11 @@ function externalConfigs(): McpExternalConfig[] {
 }
 
 export function registerMcpIpc(host: HostManager, store: McpCredentialStore): void {
+  const instance = desktopInstance()
   handleTrusted(MCP_IPC.probe, async (event, raw: unknown) => {
     const candidate = structuredClone(parseMcpProbeRequest(raw))
     const generation = host.getGeneration()
-    const owner = BrowserWindow.fromWebContents(event.sender)
+    const owner = desktopInstance()?.getContainer(event.sender) ?? BrowserWindow.fromWebContents(event.sender)
     if (owner === null) throw new Error('MCP 测试需要当前主窗口')
     const def = candidate.def
     const detail = [
@@ -50,7 +53,7 @@ export function registerMcpIpc(host: HostManager, store: McpCredentialStore): vo
       ]),
       '此操作会启动本机程序或连接远程服务。测试不会保存配置；宿主敏感环境变量始终隔离。'
     ].join('\n')
-    const { response } = await dialog.showMessageBox(owner, {
+    const { response } = await showMessageBox(owner, {
       type: 'warning', title: '确认测试 MCP 服务', message: '是否允许执行这份 MCP 配置？',
       detail, buttons: ['取消', '允许本次测试'], defaultId: 0, cancelId: 0, noLink: true
     })
@@ -86,7 +89,7 @@ export function registerMcpIpc(host: HostManager, store: McpCredentialStore): vo
     })
   })
 
-  host.setMcpEventSink((event, generation) => {
+  host.setMcpEventSink((event, generation) => inDesktopInstance(instance, () => {
     if (generation !== host.getGeneration()) return
     const params = event.params
     if (typeof params !== 'object' || params === null) {
@@ -115,5 +118,5 @@ export function registerMcpIpc(host: HostManager, store: McpCredentialStore): vo
       void host.confirmMcpPersistence({ requestId: params.requestId, ...(failure !== undefined && { error: failure }) }, generation)
         .catch(() => console.error('[main] MCP OAuth 保存确认未送达原 Host'))
     }
-  })
+  }))
 }

@@ -14,6 +14,7 @@ import { BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../../shared/brand'
 import { IPC } from '../../../shared/ipc'
 import { resolveExistingIconPath } from '../app-paths'
+import { desktopInstance } from '../application/context'
 
 let embeddedWindow: BrowserWindow | null = null
 
@@ -65,6 +66,8 @@ function createEmbeddedWindow(): void {
 }
 
 export function registerEmbeddedIpc(): void {
+  const instance = desktopInstance()
+  if (instance) { handleTrusted(IPC.embeddedOpen, () => { throw new Error('插件模式不提供开发演示窗口') }); return }
   handleTrusted(IPC.embeddedOpen, () => {
     if (!process.env.ELECTRON_RENDERER_URL) throw new Error('内嵌调试页仅在开发环境可用')
     if (embeddedWindow && !embeddedWindow.isDestroyed()) embeddedWindow.focus()

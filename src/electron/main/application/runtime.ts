@@ -1,0 +1,101 @@
+/** 可复用业务装配：不持有 app、托盘、单实例锁和宿主退出权。 */
+import { app } from 'electron'
+import { storageRoot } from '../storage-root'
+import { checkCurrentCaller } from '../ipc/trusted'
+import { resolveEngineNode } from '../host/runtime'
+import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveUnpackedMainEntry } from '../app-paths'
+import { RuntimeToolchainManager, resolveHostToolchainEnv } from '../toolchain-manager'
+import { HostManager } from '../host/manager'
+import { CredentialStore } from '../credentials/store'
+import { McpCredentialStore } from '../credentials/mcp-store'
+import { McpAppsSandbox } from '../sandbox-protocol'
+import { StaticHtmlPrinter } from '../office/static-print'
+import { installDocumentProtocol } from '../document-protocol'
+import { registerIpc } from '../ipc'
+import { registerMcpIpc } from '../ipc/mcp'
+import { registerNotifyIpc } from '../notifications'
+import { hardenWebviewAttachment } from '../webview-policy'
+import { clearMcpAccessFile, refreshMcpAccessFile, watchMcpAccessSettings } from '../host/mcp-access'
+import { desktopInstance, inDesktopInstance } from './context'
+import { runShutdownSteps } from '../../../node/shutdown'
+import { nativeWindow, type IpcDeps } from '../ipc/context'
+import { ApplicationHostLifecycle } from './host-lifecycle'
+
+export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'>): {
+  host: HostManager
+  start(): Promise<void>
+  restart(): Promise<ReturnType<HostManager['getStatus']>>
+  replaceDevelopmentEntry(entry: string, worker: string): Promise<void>
+  revoke(): void
+  dispose(): Promise<void>
+} {
+  const instance = desktopInstance()
+  const lifetime = new AbortController()
+  const revoked = (): void => lifetime.abort()
+  instance?.signal.addEventListener('abort', revoked, { once: true })
+  if (instance?.signal.aborted) lifetime.abort()
+  const credentials = new CredentialStore()
+  const mcpCredentials = new McpCredentialStore()
+  try { credentials.assertAvailable() } catch (error) { credentials.noteStartupError((error as Error).message); console.error('[main] credential store unavailable:', error) }
+  const runtimeResources = resolveExistingRuntimeResourcesDir()
+  const toolchain = new RuntimeToolchainManager(storageRoot(), runtimeResources)
+  const host = new HostManager({
+    signal: lifetime.signal,
+    entryPath: resolveUnpackedMainEntry('host.js'), nodeBin: resolveEngineNode(), handshakeTimeoutMs: 60000,
+    beforeSend: checkCurrentCaller,
+    env: { ...resolveHostToolchainEnv(runtimeResources, resolveUnpackedMainEntry('office-worker.js'), toolchain.activeRoot),
+      COGENT_DESKTOP_USER_DATA: instance?.desktopUserData ?? app.getPath('userData'),
+      ...(instance ? { COGENT_HOME: instance.dataRoot } : {}) },
+    readCredentials: () => inDesktopInstance(instance, () => credentials.readAll()),
+    readMcpCredentials: () => inDesktopInstance(instance, () => mcpCredentials.readAll()),
+    bundledSkillsDir: resolveExistingBundledSkillsDir() ?? undefined,
+    bundledPluginsDir: resolveExistingBundledPluginsDir() ?? undefined,
+    enableHttpRpc: true,
+  })
+  const printer = new StaticHtmlPrinter()
+  host.setOfficePrintSink((event, generation) => {
+    if (event.method === 'office.print.cancel') { printer.cancel(event.params.requestId); return }
+    void printer.print(event.params).then(
+      pdfBase64 => host.confirmOfficePrint({ requestId: event.params.requestId, pdfBase64 }, generation),
+      error => host.confirmOfficePrint({ requestId: event.params.requestId, error: String(error).slice(0, 2000) }, generation)
+    ).catch(error => console.error('[office] 打印确认失败:', error))
+  })
+  const sandbox = new McpAppsSandbox(params => inDesktopInstance(instance, () => host.request('mcpApps.readResource', params)))
+  sandbox.install()
+  installDocumentProtocol()
+  let stopWatch: (() => void | Promise<void>) | undefined
+  const lifecycle = new ApplicationHostLifecycle(host, lifetime, async () => {
+    await stopWatch?.()
+    if (lifetime.signal.aborted) return
+    stopWatch = watchMcpAccessSettings(host, lifetime.signal)
+    await refreshMcpAccessFile(host, lifetime.signal)
+  })
+  const restart = async (): Promise<ReturnType<HostManager['getStatus']>> => {
+    await lifecycle.restart()
+    return host.getStatus()
+  }
+  registerIpc({ ...options, host, mcpApps: sandbox }, credentials, restart)
+  registerMcpIpc(host, mcpCredentials)
+  registerNotifyIpc({ getWindow: () => nativeWindow(options) })
+  hardenWebviewAttachment()
+  let stopping: Promise<void> | undefined
+  return {
+    host,
+    start: () => inDesktopInstance(instance, () => lifecycle.start()),
+    restart: () => inDesktopInstance(instance, restart),
+    replaceDevelopmentEntry: (entry, worker) => inDesktopInstance(instance, () => lifecycle.replaceDevelopmentEntry(entry, worker)),
+    revoke: () => lifecycle.revoke(),
+    dispose() {
+      lifecycle.revoke()
+      stopping ??= inDesktopInstance(instance, () => runShutdownSteps([
+        // 先排空/终止 Host，使握手、凭据和设置刷新中的 RPC 必然结算，再等它们的 owner。
+        { name: 'Host', close: () => lifecycle.dispose() },
+        { name: 'MCP 设置监听', close: async () => { await stopWatch?.() } },
+        { name: '静态打印', close: () => printer.dispose() },
+        { name: 'MCP 入口', close: clearMcpAccessFile },
+        { name: '实例撤销监听', close: () => { instance?.signal.removeEventListener('abort', revoked) } }
+      ])).catch(error => { stopping = undefined; throw error })
+      return stopping
+    },
+  }
+}

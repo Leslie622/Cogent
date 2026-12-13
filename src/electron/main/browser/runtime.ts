@@ -1,3 +1,4 @@
+import { showMessageBox } from '../application/dialogs'
 import { DownloadManager } from './download-manager'
 import { HistoryController } from './history-controller'
 import { ProfileManager } from './profile-manager'
@@ -12,6 +13,8 @@ import { edgeExternalUrl } from './external-url'
 import { BrowserLocalPreview, type BrowserPreviewSource } from './local-preview'
 import { allowedBrowserUrl } from './policy'
 import { BrowserSettings } from './settings'
+import { desktopInstance, inDesktopInstance, instanceDisposer, type DesktopInstance } from '../application/context'
+import { createShutdownTask } from '../../../node/shutdown'
 
 export class BrowserTabRuntime {
   private readonly historyController: HistoryController
@@ -20,17 +23,20 @@ export class BrowserTabRuntime {
   private readonly profileManager: ProfileManager
 
   private readonly tabs = new Map<string, Tab>()
-  private get profiles() { return this.profileManager.profiles }
 
   private get downloads() { return this.downloadManager.downloads }
 
 
-  private readonly owners = new Set<number>()
+  private readonly owners = new Map<number, () => void>()
   private get documents() { return this.profileManager.documents }
 
   private settings: BrowserSettings | Error
   private readonly preview = new BrowserLocalPreview()
   private generation = 0
+  private readonly instance = desktopInstance()
+  private disposed = false
+  private stop: (() => Promise<void>) | undefined
+  private readonly onQuit = (): void => { void this.dispose().catch(error => console.error('浏览器退出清理失败', error)) }
 
   constructor(private readonly deps: BrowserRuntimeDeps) {
     const owner = () => this
@@ -66,13 +72,27 @@ export class BrowserTabRuntime {
     })
 
     try { this.settings = new BrowserSettings() } catch (error) { this.settings = error instanceof Error ? error : new Error(String(error)) }
-    app.on('will-quit', () => {
-      for (const download of this.downloads.values()) if (!download.done) download.item.cancel()
-      for (const tab of [...this.tabs.values()]) this.destroy(tab)
-    })
+    app.on('will-quit', this.onQuit)
+    instanceDisposer(() => this.dispose())
+  }
+
+  dispose(): Promise<void> {
+    if (this.stop) return this.stop()
+    this.disposed = true
+    app.removeListener('will-quit', this.onQuit)
+    this.stop = createShutdownTask([
+      ...[...this.downloads.values()].filter(download => !download.done).map(download => ({ name: '网页下载', close: () => { if (!download.done) download.item.cancel() } })),
+      ...[...this.tabs.values()].map(tab => ({ name: '网页标签', close: () => this.destroy(tab) })),
+      ...[...this.owners.values()].map(close => ({ name: '网页所属窗口监听', close })),
+      { name: '浏览 Profile', close: () => this.profileManager.dispose() },
+      { name: '网页资源授权', close: () => this.preview.dispose() },
+      { name: '网页下载索引', close: () => this.downloads.clear() }
+    ])
+    return this.stop()
   }
 
   reserve(owner: WebContents, params: { scopeId: string; tabId: string; privateGroupId?: string }): BrowserReservation {
+    if (this.disposed) throw new Error('浏览器实例已关闭')
     this.browserSettings()
     // lease属于本次初始化而非逻辑tab。StrictMode重挂或重试的旧回调仍要释放自己的lease，
     // 若按tab复用授权，旧effect的迟到release会撤销新webview，后者永远等不到dom-ready。
@@ -82,13 +102,21 @@ export class BrowserTabRuntime {
     const tab: Tab = { owner, profile, state, attaching: false, document: 0, cleanup: [], popups: new Set() }
     this.tabs.set(lease, tab)
     if (!this.owners.has(owner.id)) {
-      this.owners.add(owner.id)
       const release = () => {
         for (const item of this.tabs.values()) if (item.owner === owner) this.destroy(item)
       }
+      const navigate = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => { if (mainFrame && !inPlace) release() }
+      const cleanup = (): void => {
+        owner.removeListener('render-process-gone', release)
+        owner.removeListener('did-start-navigation', navigate)
+        owner.removeListener('destroyed', destroyed)
+        this.owners.delete(owner.id)
+      }
+      const destroyed = (): void => { release(); cleanup() }
+      this.owners.set(owner.id, cleanup)
       owner.on('render-process-gone', release)
-      owner.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) release() })
-      owner.once('destroyed', () => { release(); this.owners.delete(owner.id) })
+      owner.on('did-start-navigation', navigate)
+      owner.once('destroyed', destroyed)
     }
     return this.reservation(tab)
   }
@@ -342,7 +370,7 @@ export class BrowserTabRuntime {
       const key = `${url.origin}|${createHash('sha256').update(certificate.data).digest('hex')}`
       if (tab.profile.certificates.has(key)) { callback(true); return }
       const document = this.documents.get(guest.id)
-      void dialog.showMessageBox(this.window(tab), { type: 'warning', title: '本地开发站点证书', message: `${url.origin}\n${error}\n仅对此地址和当前证书继续？`, buttons: ['继续访问', '取消'], defaultId: 1, cancelId: 1 }).then(result => {
+      void inDesktopInstance(this.instance, () => showMessageBox(this.window(tab), { type: 'warning', title: '本地开发站点证书', message: `${url.origin}\n${error}\n仅对此地址和当前证书继续？`, buttons: ['继续访问', '取消'], defaultId: 1, cancelId: 1 })).then(result => {
         const allow = result.response === 0 && this.documents.get(guest.id) === document && !guest.isDestroyed()
         if (allow) tab.profile.certificates.add(key)
         callback(allow)
@@ -360,6 +388,7 @@ export class BrowserTabRuntime {
     })
     guest.on('did-create-window', popup => {
       tab.popups.add(popup)
+      this.instance?.trackChild(popup, tab.owner)
       const contents = popup.webContents
       const contentsId = contents.id
       this.documents.set(contentsId, 0)
@@ -373,7 +402,7 @@ export class BrowserTabRuntime {
       popup.once('closed', () => { this.forgetDocument(tab.profile, contentsId); tab.popups.delete(popup) })
     })
   }
-  private window(tab: Tab): BrowserWindow { const win = BrowserWindow.fromWebContents(tab.owner); if (!win) throw new Error('浏览器所属窗口已关闭'); return win }
+  private window(tab: Tab): BrowserWindow { const win = this.instance ? this.instance.getContainer(tab.owner) : BrowserWindow.fromWebContents(tab.owner); if (!win) throw new Error('浏览器所属窗口已关闭'); return win }
   private open(tab: Tab, url: string, background: boolean): void {
     if (!this.allowed(url)) return
     this.send(tab, { type: 'open', scopeId: tab.state.scopeId, tabId: tab.state.tabId, url, background, ...(tab.state.privateGroupId !== undefined && { privateGroupId: tab.state.privateGroupId }) })
@@ -408,6 +437,8 @@ export class BrowserTabRuntime {
 
 
   private ownerForGuest(guest: WebContents): Tab | undefined { return [...this.tabs.values()].find(tab => tab.guest === guest || [...tab.popups].some(popup => !popup.isDestroyed() && popup.webContents === guest)) }
+  /** 全局同步消息先按 guest 归属分派，外来实例不得答复并覆盖真正 owner 的结果。 */
+  ownsGuest(contents: WebContents): boolean { return !this.disposed && this.ownerForGuest(contents) !== undefined }
   permissions(owner: WebContents, lease: string): BrowserSitePermission[] { return this.profileManager.permissions(owner, lease) }
 
   permission(owner: WebContents, lease: string, value: BrowserSitePermission): void { return this.profileManager.permission(owner, lease, value) }
@@ -435,7 +466,7 @@ export class BrowserTabRuntime {
     const downloads = this.activeDownloads(tab)
     if (downloads.length) {
       const document = tab.document
-      const { response: choice } = await dialog.showMessageBox(this.window(tab), { type: 'question', title: '关闭下载中的标签', message: '未保存的网页内容将关闭，是否继续下载？', buttons: ['关闭标签并继续下载', '取消下载并关闭', '返回网页'], defaultId: 2, cancelId: 2 })
+      const { response: choice } = await showMessageBox(this.window(tab), { type: 'question', title: '关闭下载中的标签', message: '未保存的网页内容将关闭，是否继续下载？', buttons: ['关闭标签并继续下载', '取消下载并关闭', '返回网页'], defaultId: 2, cancelId: 2 })
       if (!this.tabs.has(tab.state.lease) || tab.document !== document) return { closed: false, keepMounted: false }
       if (choice === 2) return Promise.resolve({ closed: false, keepMounted: false })
       if (choice === 0) { tab.state.held = true; tab.state.active = false; this.guest(tab).setAudioMuted(true); this.publish(tab); return Promise.resolve({ closed: true, keepMounted: true }) }
@@ -475,7 +506,7 @@ export class BrowserTabRuntime {
 
   private destroy(tab: Tab): void {
     this.cancelPrompts(tab)
-    for (const item of this.activeDownloads(tab)) item.item.cancel()
+    if (!this.disposed) for (const item of this.activeDownloads(tab)) item.item.cancel()
     for (const popup of tab.popups) if (!popup.isDestroyed()) popup.destroy()
     if (tab.guest && !tab.guest.isDestroyed()) tab.guest.close({ waitForBeforeUnload: false })
     this.finish(tab)
@@ -492,17 +523,22 @@ export class BrowserTabRuntime {
     this.preview.revoke(tab.state.lease)
     for (const release of tab.cleanup) release()
     this.send(tab, { type: 'released', scopeId: tab.state.scopeId, tabId: tab.state.tabId, lease: tab.state.lease })
-    if (tab.profile.private && ![...this.tabs.values()].some(peer => peer.profile === tab.profile)) {
-      this.profiles.delete(tab.profile.id)
-      tab.profile.lifetime.abort()
+    if (!this.disposed && tab.profile.private && ![...this.tabs.values()].some(peer => peer.profile === tab.profile)) {
       for (const [id, download] of this.downloads) if (download.profile === tab.profile) this.downloads.delete(id)
-      void tab.profile.session.closeAllConnections().then(() => tab.profile.session.clearStorageData()).then(() => tab.profile.session.clearAuthCache()).then(() => tab.profile.session.clearCache()).catch(error => console.error('临时浏览数据清理失败', error))
+      void this.profileManager.release(tab.profile).catch(error => console.error('临时浏览数据清理失败', error))
     }
   }
 }
 
 let runtime: BrowserTabRuntime | undefined
-export function installBrowserRuntime(deps: BrowserRuntimeDeps): BrowserTabRuntime { runtime = new BrowserTabRuntime(deps); return runtime }
-export function configureBrowserAttachment(owner: WebContents, preferences: WebPreferences, params: Record<string, string>): boolean | undefined { return runtime?.configureAttachment(owner, preferences, params) }
+const instanceRuntimes = new WeakMap<DesktopInstance, BrowserTabRuntime>()
+export function installBrowserRuntime(deps: BrowserRuntimeDeps): BrowserTabRuntime {
+  const created = new BrowserTabRuntime(deps)
+  const instance = desktopInstance()
+  if (instance) { instanceRuntimes.set(instance, created); instanceDisposer(() => { instanceRuntimes.delete(instance) }) }
+  else runtime = created
+  return created
+}
+export function configureBrowserAttachment(owner: WebContents, preferences: WebPreferences, params: Record<string, string>): boolean | undefined { const instance = desktopInstance(); return (instance ? instanceRuntimes.get(instance) : runtime)?.configureAttachment(owner, preferences, params) }
 
 export type { BrowserRuntimeDeps } from "./state"

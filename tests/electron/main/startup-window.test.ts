@@ -40,6 +40,7 @@ function startup() {
     start: vi.fn(() => Promise.resolve()), stop: vi.fn(() => Promise.resolve()),
     setOfficePrintSink: noop, getStatus: () => ({ nodeVersion: 'test' })
   }
+  const createRuntime = vi.fn(() => ({ host, start: host.start, dispose: host.stop }))
   class Credentials {
     assertAvailable = noop
   }
@@ -60,6 +61,7 @@ function startup() {
     '../../shared/brand': { getAppDisplayName: () => 'Cogent' },
     '../../shared/ipc': { IPC },
     './storage-root': { storageRoot: () => '/isolated-home', migrateFromUserData: noop },
+    './application/runtime': { createApplicationRuntime: createRuntime },
     './ipc/trusted': { registerTrustedContents: noop, checkCurrentCaller: noop, handleTrusted: noop },
     './app-paths': {
       resolveExistingBundledSkillsDir: () => null, resolveExistingBundledPluginsDir: () => null,
@@ -112,7 +114,7 @@ function startup() {
     ensureTray: noop
   }
   load('index')
-  return { app, windows, host, releaseGpu, closeLease, consoleError }
+  return { app, windows, host, releaseGpu, closeLease, consoleError, createRuntime }
 }
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
@@ -121,6 +123,7 @@ it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例
   const context = startup()
   await flush()
   expect(context.host.start).toHaveBeenCalledOnce()
+  expect(context.createRuntime).toHaveBeenCalledOnce()
   context.app.emit('second-instance')
   context.app.emit('second-instance')
   expect(context.windows).toHaveLength(0)

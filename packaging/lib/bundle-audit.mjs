@@ -37,15 +37,16 @@ export function verifyUnpackedBundle({
   resourcesDir,
   requiredExternalPackages,
   targetPlatformKey,
-  runtimePlatformDir
+  runtimePlatformDir,
+  pluginRoot
 }) {
-  const unpackedDir = join(resourcesDir, 'app.asar.unpacked')
+  const unpackedDir = pluginRoot || join(resourcesDir, 'app.asar.unpacked')
   const unpackedMainDir = join(unpackedDir, 'out', 'main')
   const unpackedNodeModules = join(unpackedDir, 'node_modules')
 
   const problems = []
 
-  for (const entry of REQUIRED_MAIN_ENTRIES) {
+  for (const entry of REQUIRED_MAIN_ENTRIES.map(entry => pluginRoot && entry === 'index.js' ? 'plugin-entry.js' : entry)) {
     if (!existsSync(join(unpackedMainDir, entry))) {
       problems.push(`app.asar.unpacked/out/main 缺少入口: ${entry}`)
     }

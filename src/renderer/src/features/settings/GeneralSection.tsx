@@ -20,6 +20,7 @@ import type { DurationPrecision } from '@/lib/format-duration'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsParts'
 import { SessionTitleSettings } from './SessionTitleSettings'
 import { SETTING_COPY } from './search/catalog'
+import { usePresentation } from '@/hooks/use-presentation'
 
 /** 发送组合键三档（keys 供 kbd 键帽渲染；label 是兜底文案） */
 const SEND_SHORTCUTS: Array<{ value: SendShortcut; label: string; keys: string[] }> = [
@@ -61,6 +62,7 @@ function ShortcutKbd({ keys }: { keys: string[] }) {
 }
 
 export function GeneralSection() {
+  const presentation = usePresentation()
   const outputVerbosity = useAppearanceStore((s) => s.outputVerbosity)
   const setOutputVerbosity = useAppearanceStore((s) => s.setOutputVerbosity)
   const showProcessUsage = useAppearanceStore((s) => s.showProcessUsage)
@@ -201,7 +203,7 @@ export function GeneralSection() {
             </SelectContent>
           </Select>
         </SettingsRow>
-        <SettingsRow
+        {presentation.mode === 'standalone' && <SettingsRow
           searchId="general.close-behavior"
           title={SETTING_COPY['general.close-behavior'].title}
           desc={SETTING_COPY['general.close-behavior'].desc}
@@ -227,8 +229,8 @@ export function GeneralSection() {
               </SelectGroup>
             </SelectContent>
           </Select>
-        </SettingsRow>
-        <SettingsRow
+        </SettingsRow>}
+        {presentation.mode === 'standalone' && <SettingsRow
           searchId="general.hardware-acceleration"
           title={SETTING_COPY['general.hardware-acceleration'].title}
           desc={SETTING_COPY['general.hardware-acceleration'].desc}
@@ -238,7 +240,7 @@ export function GeneralSection() {
             onCheckedChange={setHardwareAcceleration}
             aria-label="Chrome 硬件加速"
           />
-        </SettingsRow>
+        </SettingsRow>}
       </SettingsGroup>
     </SettingsPage>
   )

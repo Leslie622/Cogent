@@ -1,10 +1,10 @@
 # IM3 插件化接入方案 — S1 第一步验证报告
 
-> 定位：对[IM3 插件化接入方案](IM3插件化接入方案.md) **S1（IM3 升 Electron 40 + 进程级开关 / WebSQL 审计 + 最小 `WebContentsView` 迁移验证）** 的实机验证记录。
+> 历史 S1 报告。记录当时 IM3 升级及最小移窗实验。后文保留当时判断，不能据此跳过兼容验证。当前从 [v3.0 实施总纲](IM3插件化接入方案.md) 进入，旧判断的修正见 [v2.1 复审](IM3插件化接入方案-v2.1复审.md)。
 > 验证分支：`D:\Desktop\im3-plugin`，`s1-electron40-probe`（取自 im3 `feature/agent-deepagents` 6eb85af）。
 > 验证环境：Windows 10.0.26200 x64、Electron **40.9.3**（Chromium **144.0.7559.236** / Node **24.14.1** / V8 14.4.258.32）、Node 24.23.0。
 > 结论时间：2026-12-11。**本报告只代表 S1 局部技术验证，不等于完整产品验收。**
-> 源码复核补注（2026-12-11，已全部合入 [实施方案 v2.1](IM3插件化接入方案.md)）：
+> 2026-12-11 复核补注，原 v2.1 对应提交 `d4b9d6347`。
 > 1. **探针盲点**：`tmp/e40-probe/probe-scope.js:20` 误返回了 `Access-Control-Allow-Origin: *`，因此 `<webview webpreferences="webSecurity=false">` 在无 CORS 头下的放行效果须在 S2 前补一次独立复验（窗口级已由 `probe-http-cors.js` / `probe-global-websecurity.js` 证实；`probe-file-cors.js:38` 的 `http-localhost` 用例亦误写为 `data:` URL，由 `probe-http-cors.js` 补证）。
 > 2. **因果纠偏**：`registerSchemesAsPrivileged` 的 `bypassCSP: true` 真实语义是“允许受 CSP 限制的其他页面将 `http:` 子资源绕过 CSP 加载”，而非关闭 `http:` 页面自身 CSP——这反而会对 Cogent 沙箱构成绕过隐患，因此合并进程禁止全局注册 `http` 特权 scheme；另因 Cogent 全部四类 Session 均在独立分区、不落 `defaultSession`，IM3 在 `defaultSession` 挂 `setCertificateVerifyProc` 不会波及 Cogent 主 UI。
 > 3. **补充遗漏**：Cogent 侧 `sandbox-protocol.ts:128`（`session.defaultSession`）与 `document-protocol.ts:13` / `notifications.ts:187`（顶层 `protocol.handle`）均隐式挂在 `defaultSession`，迁 `uiSession` 时必改；`app-globals.js:37` 的 `PrivateNetworkAccess*` 未做正反对照，纳入内网验收矩阵；IM3 侧 `resources/chat/js/tabs.js:331` 已显式 `webSecurity=false`。
@@ -111,7 +111,7 @@
 - 裸 `electron-builder --dir` 未应用自定义 `pack/build` 的 `asarUnpack: ["**/*.node"]`；真实管线有该行，正式包需以 `npm run pack` 为准；
 - `electron/tests/*` 基座套件（IPC/preload 契约、runtime 冒烟、插件框架、登录项、深链、上传 mock、闭包、缺陷回归）全部通过；
 - `plugins/agent/tests` **222 个用例全过**；
-- `pack/verify-render.js` 有 **3 项失败**，均为 `plugins/agent/.sidecar-runtime` / `plugins/automation/.sidecar-runtime` 未准备（fresh clone 前置，与 Electron 40 无关）；因此严格意义上的 `npm run test:base` 当前不是全绿，需先跑 sidecar 准备步骤。
+- `pack/verify-render.js` 当时有 **3 项失败**。2026-12-12 复验更正，准备两套 sidecar 后只消除一项。余下两项为 IM3 根依赖清单与客户模板中的 Electron、键鼠依赖不一致。见 [复审证据](IM3插件化接入方案-v2.1复审.md#p1-1--开发基线和客户包模板已分叉)。
 
 ### 3.8 Cogent 已构建产物直接放进 View
 
@@ -331,7 +331,7 @@ node tmp/e40-probe/probe-cdp.js
 
 ---
 
-## 8. 下一步建议
+## 8. 当时的下一步建议（已由 v3.0 取代）
 
 1. **先确认范围**：S1 运行时核心已通过；是否按本报告修订 v2 方案（尤其是 §4.1/§4.8/§5.2 三条红线），确认后再进入 S2。
 2. **S1 补完（不阻塞 S2 启动，但必须在 S3 前完成）**：内网真实登录/远程页/PDF cookie/automation/截图选区/NSIS/Linux；`nut-js` 供应链处理；`runtime-registry` semver 修复。

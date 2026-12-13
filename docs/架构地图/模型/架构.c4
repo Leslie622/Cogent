@@ -31,7 +31,7 @@ specification {
 model {
   desktop = system '主 UI 桌面壳' {
     technology 'Electron · IPC'
-    description '桌面前端、Preload 白名单桥与 Electron 主进程，通过 stdio 驱动 Host。'
+    description '独立桌面壳或 IM3 插件承载相同前端、白名单桥与业务装配，通过 stdio 驱动实例独有 Host。'
 
     renderer = system 'Renderer 界面层' {
       technology 'React · Zustand'
@@ -63,7 +63,7 @@ model {
 
     main = system 'Electron 主进程' {
       technology 'Electron 40 · Node 24'
-      description '窗口生命周期、分域 IPC 校验、凭据加密与 Host 子进程托管。'
+      description '独立入口持有应用生命周期；IM3 适配使用宿主窗口、私有 IPC 和实例数据根，复用凭据与 Host 子进程托管。'
 
       ipc = component '分域 IPC 路由' {
         technology 'handleTrusted · engineRequest'

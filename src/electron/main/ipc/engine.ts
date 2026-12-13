@@ -13,6 +13,7 @@ import { rendererAllowedMethods, type ProtocolMethods } from '../../../protocol'
 import type { IpcDeps } from './context'
 import { requireFileWindow } from './files'
 import { workspaceSelections } from './workspace-selections'
+import { desktopInstance } from '../application/context'
 
 /**
  * renderer 可触达的引擎方法白名单：从 protocol/method-access.ts 单源派生
@@ -21,6 +22,7 @@ import { workspaceSelections } from './workspace-selections'
 const ALLOWED_METHODS = rendererAllowedMethods()
 
 export function registerEngineIpc(deps: IpcDeps): void {
+  const instance = desktopInstance()
   const { host } = deps
   // 信任边界：renderer 不可信 —— method 白名单 + params 形状在此收窄，业务校验在引擎 dispatch
   handleTrusted(IPC.engineRequest, async (event, raw: unknown) => {
@@ -54,14 +56,15 @@ export function registerEngineIpc(deps: IpcDeps): void {
     }
     // MCP Apps 实例事件只发向持有对应活实例的主窗口（按 instanceId 查沙箱登记），不向其他窗口广播
     const mcpAppsTarget = rpcEvent.method.startsWith('mcpApps.') ? deps.mcpApps?.get((rpcEvent.params as { instanceId?: string }).instanceId ?? '')?.windowId : undefined
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (window.isDestroyed() || !isTrustedContents(window.webContents)) continue
+    const targets = instance ? [...instance.contents] : BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => window.webContents)
+    for (const contents of targets) {
+      if (contents.isDestroyed() || !isTrustedContents(contents)) continue
       if (rpcEvent.method.startsWith('mcpApps.')) {
-        if (window.webContents.id === mcpAppsTarget) window.webContents.send(IPC.mcpAppsEvent, rpcEvent)
+        if (contents.id === mcpAppsTarget) contents.send(IPC.mcpAppsEvent, rpcEvent)
         continue
       }
-      if (isTrustedContents(window.webContents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(window.webContents, ['console']))) window.webContents.send(IPC.engineEvent, rpcEvent)
-      if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(window.webContents.id)
+      if (isTrustedContents(contents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(contents, ['console']))) contents.send(IPC.engineEvent, rpcEvent)
+      if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(contents.id)
     }
     if (rpcEvent.method === 'mcpApps.closed') deps.mcpApps?.revoke((rpcEvent.params as { instanceId: string }).instanceId)
   })

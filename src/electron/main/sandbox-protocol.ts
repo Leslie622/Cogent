@@ -14,6 +14,7 @@
  * 相对资源引用：代理壳注入 `<base href=".../ui/">`，`/ui/<path>` 按实例资源 host 映射回 `ui://<host>/<path>`。
  */
 import { protocol, session } from 'electron'
+import { desktopInstance, instanceDisposer } from './application/context'
 import { MCP_APP_HTML_MAX_BYTES, MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
 import type { McpAppsPrepareResult, McpAppResourceCsp } from '../../protocol'
 
@@ -125,8 +126,9 @@ export class McpAppsSandbox {
   install(): void {
     if (this.installed) return
     this.installed = true
-    const partition = session.defaultSession
+    const partition = desktopInstance()?.uiSession ?? session.defaultSession
     partition.protocol.handle(SANDBOX_SCHEME, (request) => this.respond(request))
+    instanceDisposer(() => { partition.protocol.unhandle(SANDBOX_SCHEME); this.instances.clear() })
   }
 
   /** 登记实例（IPC mcpApps:prepare 成功后）：Main 独占 token；renderer 只拿 sandboxUrl */
