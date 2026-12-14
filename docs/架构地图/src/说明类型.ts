@@ -19,9 +19,13 @@ export interface PeerComparison {
   diff: string
 }
 
+export type NodeTone = 'shell' | 'host' | 'services' | 'runtime' | 'storage' | 'flow' | 'planned' | 'external'
+
 export interface ModuleDetail {
   name: string
   kind: string
+  /** 可选语义色域（显式突出架构分层：壳/服务/执行隔离/存储/外部退役）；缺省按节点前缀自动推导。 */
+  tone?: NodeTone
   /** 逻辑版卡片与详情上的执行归属标签（明确在哪做：如 pi 内核托管 / Cogent Host / 桌面前端）。 */
   runtimeOwner?: string
   /** 源码版卡片副标题（展示核心函数、钩子与模块符号）。 */

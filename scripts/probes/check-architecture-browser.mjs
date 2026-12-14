@@ -1,4 +1,4 @@
-/** 用真实 Chrome 验证离线项目地图；检查 10 个视图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
+/** 用真实 Chrome 验证离线项目地图；检查 18 个左侧视图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
 import assert from 'node:assert/strict'
 import { mkdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -6,12 +6,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(new URL('../../docs/架构地图/package.json', import.meta.url))
 const { chromium } = require('playwright')
-const output = new URL('../tmp/架构地图验收/', import.meta.url)
-const distUrl = new URL('../docs/架构地图/dist/index.html', import.meta.url)
+const output = new URL('../../tmp/架构地图验收/', import.meta.url)
+const distUrl = new URL('../../docs/架构地图/dist/index.html', import.meta.url)
 
 const views = [
   { name: '架构总览', id: 'overview', nodes: 21, edges: 17 },
-  { name: '桌面壳内部', id: 'desktopShell', nodes: 17, edges: 11 },
+  { name: '桌面壳内部', id: 'desktopShell', nodes: 17, edges: 10 },
   { name: 'Host 服务层', id: 'services', nodes: 12, edges: 6 },
   { name: '执行能力', id: 'capabilities', nodes: 11, edges: 2 },
   { name: '数据与存储', id: 'storage', nodes: 17, edges: 11 },
@@ -24,6 +24,10 @@ const views = [
   { name: '文件边界与产物交付', id: 'flowOutputs', nodes: 11, edges: 7 },
   { name: '凭据与模型出站', id: 'flowModels', nodes: 11, edges: 11 },
   { name: '提示词工程与装配', id: 'flowPrompts', nodes: 13, edges: 9 },
+  { name: '插件座与扩展分发', id: 'pluginSeat', nodes: 12, edges: 11 },
+  { name: 'IM3 宿主插件平台', id: 'pluginPlatform', nodes: 13, edges: 9 },
+  { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3Bridge', nodes: 13, edges: 12 },
+  { name: 'IM3 ⇄ Cogent 交互闭环', id: 'pluginIm3Interaction', nodes: 12, edges: 9 },
 ]
 
 await mkdir(output, { recursive: true })
@@ -100,8 +104,8 @@ try {
     await reset()
   }
 
-  // 1. 验证三栏基础布局与左侧双分组导航（5 架构视图 + 9 专题流程 = 14 项）
-  assert.equal(await nav.getByRole('button').count(), 14)
+  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 10 专题流程 + 3 IM3 插件系统 = 18 项）
+  assert.equal(await nav.getByRole('button').count(), 18)
   const left = await page.getByRole('complementary', { name: '架构目录' }).boundingBox()
   const center = await page.locator('.architecture-canvas').boundingBox()
   const right = await panel.boundingBox()
@@ -127,6 +131,25 @@ try {
     assert.deepEqual(clippedLabels, [], `${current.name} 标签遮罩应容纳实际字体`)
     assert.equal(await page.locator('.react-flow__minimap').count(), 0, `${current.name} 全图可见时应收起小地图`)
     await screenshot(`视图-${current.id}.png`)
+  }
+
+  // 2b. 切换插件座与 IM3 插件系统四张图的「源码版」并截图检查无裁切与布局异常
+  for (const current of [
+    { name: '插件座与扩展分发', id: 'pluginSeatCode', nodes: 10, edges: 9 },
+    { name: 'IM3 宿主插件平台', id: 'pluginPlatformCode', nodes: 12, edges: 11 },
+    { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3BridgeCode', nodes: 10, edges: 11 },
+    { name: 'IM3 ⇄ Cogent 交互闭环', id: 'pluginIm3InteractionCode', nodes: 8, edges: 10 },
+  ]) {
+    await switchView(current.name)
+    await page.getByRole('group', { name: '逻辑版与源码版切换', exact: true }).getByRole('button', { name: '源码版', exact: true }).click()
+    await page.locator('.react-flow__node').first().waitFor()
+    await reset()
+    assert.equal(await page.locator('.react-flow__node').count(), current.nodes, `${current.id} 节点数`)
+    assert.equal(await page.locator('.react-flow__edge').count(), current.edges, `${current.id} 连线数`)
+    await noOverflow()
+    await fitDiagram()
+    await screenshot(`视图-${current.id}.png`)
+    await page.getByRole('group', { name: '逻辑版与源码版切换', exact: true }).getByRole('button', { name: '逻辑版', exact: true }).click()
   }
 
   // 3. 总览：阶段标题、KernelRunner、下钻桌面壳与返回、连线契约、状态筛选
@@ -174,6 +197,10 @@ try {
 
   await page.getByRole('button', { name: '切换深色', exact: true }).click()
   await neutral('.architecture-sidebar')
+  await switchView('Cogent 接入 IM3 架构')
+  await fitDiagram()
+  await screenshot('视图-pluginIm3Bridge-dark.png')
+  await switchView('架构总览')
   await page.reload()
   await page.getByRole('button', { name: '切换浅色', exact: true }).waitFor()
   await page.getByRole('button', { name: '切换浅色', exact: true }).click()
@@ -196,7 +223,7 @@ try {
   // 6. 开发服务入口自检
   const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
   devServer = await createServer({
-    root: fileURLToPath(new URL('../docs/架构地图/', import.meta.url)),
+    root: fileURLToPath(new URL('../../docs/架构地图/', import.meta.url)),
     configFile: fileURLToPath(new URL('../../docs/架构地图/vite.config.ts', import.meta.url)),
     server: { host: '127.0.0.1', port: 0 },
     logLevel: 'warn',

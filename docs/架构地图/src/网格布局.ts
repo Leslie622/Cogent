@@ -7,9 +7,11 @@ import { moduleDetails } from './模块说明'
 import type { ViewId } from './视图'
 import { viewLayouts, type GridSlot, type ViewLayoutSpec } from './视图布局'
 
+import type { NodeTone } from './说明类型'
+export type { NodeTone } from './说明类型'
+
 export type ViewFilterMode = 'all' | 'implemented' | 'gaps'
 export type DetailMode = 'logic' | 'code'
-export type NodeTone = 'shell' | 'host' | 'services' | 'runtime' | 'storage' | 'flow' | 'planned' | 'external'
 
 export type ArchitectureNode = Node<{
   title: string
@@ -78,6 +80,8 @@ function minBoundaryWidth(title: string, technology: string | null): number {
 }
 
 function nodeTone(id: string, status: ImplementationStatus, compound: boolean): NodeTone {
+  const explicit = moduleDetails[id].tone
+  if (explicit !== undefined) return explicit
   if (!compound && status === 'planned') return 'planned'
   if (!compound && status === 'external') return 'external'
   if (id === 'desktop' || id.startsWith('desktop.')) return 'shell'

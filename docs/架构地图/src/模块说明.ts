@@ -26,11 +26,13 @@ import { authApprovalEdges, authApprovalModules, authApprovalViews } from './流
 import { capabilitiesHooksEdges, capabilitiesHooksModules, capabilitiesHooksViews } from './流程说明/能力与扩展'
 import { outputsModelsEdges, outputsModelsModules, outputsModelsViews } from './流程说明/产物与模型'
 import { promptsEdges, promptsModules, promptsViews } from './流程说明/提示词工程'
+import { pluginEdges, pluginModules, pluginViews } from './流程说明/插件系统'
 import { officeEdges, officeModules } from './办公插件说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
 
 export const moduleDetails: Record<string, ModuleDetail> = {
   ...officeModules,
+  ...pluginModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -40,18 +42,19 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     showStatus: false,
     navigateTo: 'desktopShell',
     navigateOnClick: true,
-    summary: '桌面 UI 经 preload 与 IPC 交给 Electron 主进程，再通过 stdio 调用 Host；点击卡片可下钻查看桌面壳内部分层。',
+    summary: '桌面 UI 经 preload 与 IPC 交给 Electron 主进程，再通过 stdio 调用 Host；既可独立运行，也可作为 IM3 原生工作区插件嵌入宿主壳。点击卡片可下钻查看桌面壳内部分层。',
     responsibilities: [
-      '主进程托管 Host 子进程与 stdio 管道通信。',
+      '独立入口持有托盘与退出权，IM3 插件入口复用同一业务装配与实例异步上下文。',
       '主界面通过 window.cogent 白名单桥调用主进程，审批与凭据写走专属通道。',
     ],
     boundary: 'renderer 无 Node 权限，不直接访问 Host 的 stdin/stdout 或磁盘凭据。',
     sources: [
       { path: 'src/electron/main/host/manager.ts', symbol: 'HostManager' },
+      { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' },
       { path: 'src/electron/preload/index.ts', symbol: 'engineRequest · respondApproval' },
       { path: 'docs/架构.md', symbol: '进程与依赖边界' },
     ],
-    relatedFlows: ['flowApproval', 'flowAuth'],
+    relatedFlows: ['flowApproval', 'flowAuth', 'pluginIm3Bridge'],
   },
   nativeClients: {
     name: 'Cogent 原生调用',
@@ -426,11 +429,11 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       '入站将外部路由、字段与取消语义映射为 Cogent 标准方法。',
       '出站将结果、错误与流式事件转换回调用方约定的 JSON / SSE / WS 格式。',
     ],
-    boundary: '通用网络旧协议适配仍为目标；IM3 已由 Main 插件服务对接 stdio-only imAssistant 纯对话域，不能据此开放网络路由或本机工具。MCP Server 在 Host 入口外完成专用转换。',
+    boundary: '通用网络旧协议适配仍为目标；IM3 已改用 Cogent 完整工作区插件接入（见「IM3 插件系统」），旧 imAssistant 对话适配已退役，IM3 本地对旧 native.chat 仅返回 AGENT_RETIRED。MCP Server 在 Host 入口外完成专用转换。',
     sources: [
       { path: 'docs/决定.md', symbol: 'HTTP chat 门面' },
-      { path: 'src/electron/main/plugin/assistant-service.ts', symbol: 'registerAssistantService' },
-      { path: 'src/protocol/im-assistant.ts', symbol: 'ImAssistantMethods' },
+      { path: 'docs/模块/IM3插件接入.md', symbol: '旧 Agent 退役' },
+      { path: 'docs/计划/IM3插件化/G6-旧Agent替代与退役.md', symbol: '当前产品合同' },
       { path: 'docs/计划/全项目架构审查与修复方案.md', symbol: '自定义协议适配' },
     ],
   },
@@ -493,7 +496,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       { path: 'src/host/runtime/credentials.ts', symbol: 'CredentialRegistry' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'SessionInspector' },
     ],
-    relatedFlows: ['flowApproval', 'flowMcp', 'flowSkills'],
+    relatedFlows: ['flowApproval', 'flowMcp', 'flowSkills', 'pluginSeat'],
   },
   'host.services.sessions': {
     name: '会话与任务',
@@ -1915,6 +1918,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   ...capabilitiesHooksEdges,
   ...outputsModelsEdges,
   ...promptsEdges,
+  ...pluginEdges,
 
   // 6a. 上下文工程与压缩转录（逻辑版）
   'flow.compaction.entering>flow.compaction.check': {
@@ -2165,7 +2169,7 @@ const baseOverview: ModuleDetail = {
   responsibilities: [
     '点击「主 UI 桌面壳」「Host 服务层」「执行能力」卡片可直接下钻内部细图，再一键返回原位置。',
     '点击任意连线可查看边界契约；顶部支持「全部 / 仅已实现 / 高亮缺口」切换，且在「仅已实现」下真正隐藏未实现规划项。',
-    '左侧栏「专题流程」提供认证、审批、MCP、技能、钩子、压缩转录、产物交付、凭据模型与提示词工程 9 张独立流程图。',
+    '左侧栏「专题流程」提供 10 张 Cogent 核心机制流程图（含内部插件座）；「IM3 插件系统」单独梳理 IM3 宿主平台、Cogent 接入架构与 IM3 ⇄ Cogent 交互闭环 3 张架构图（均支持逻辑版/源码版切换）。',
   ],
   boundary: '本图只同步稳定架构边界与收口交付状态；过渡性内部调整不驱动改图。真实调用与进程细节见《当前架构》。',
   sources: [
@@ -2187,7 +2191,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   services: {
     ...moduleDetails['host.services'],
     name: 'Host 服务层',
-    kind: '5 项进程内业务服务',
+    kind: '8 项进程内业务服务',
     navigateTo: undefined,
     verifiedAt: '2026-11-25',
   },
@@ -2209,6 +2213,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   ...capabilitiesHooksViews,
   ...outputsModelsViews,
   ...promptsViews,
+  ...pluginViews,
   flowCompaction: {
     name: '上下文工程与压缩转录',
     kind: '逻辑版 · 看图即懂全流程（顶部可切换「源码版」调用图）',

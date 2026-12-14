@@ -1,4 +1,4 @@
-/** 三栏阅读界面：左侧为「架构地图 + 专题流程」导航，中栏画布，右栏职责/契约/来源说明。 */
+/** 三栏阅读界面：左侧为「架构地图 + 专题流程 + IM3 插件系统」导航，中栏画布，右栏职责/契约/来源说明。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { DetailMode, ViewFilterMode } from './网格布局'
@@ -9,6 +9,7 @@ import { IconButton } from './components/图标按钮'
 import { ModulePanel } from './components/模块面板'
 import {
   ArrowLeftIcon,
+  BlocksIcon,
   LayersIcon,
   MoonIcon,
   PanelLeftCloseIcon,
@@ -237,7 +238,11 @@ export function App() {
                 <section key={group.title} className="space-y-1">
                   <h2 className="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">{group.title}</h2>
                   {group.ids.map((id) => {
-                    const Icon = group.title === '专题流程' ? WorkflowIcon : LayersIcon
+                    const Icon = group.title === '专题流程'
+                      ? WorkflowIcon
+                      : group.title === 'IM3 插件系统'
+                        ? BlocksIcon
+                        : LayersIcon
                     const active = viewId === id
                     return (
                       <Button

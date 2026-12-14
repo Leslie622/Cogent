@@ -506,4 +506,176 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       2: '消息流提醒源与独立辅助调用（PROMPT_INVENTORY）',
     },
   },
+
+  // 10a. IM3 宿主插件平台（逻辑版）
+  pluginPlatform: {
+    slots: {
+      'plugin.platform.entries.standard': { col: 0, lane: 0 },
+      'plugin.platform.entries.native': { col: 0, lane: 1 },
+      'plugin.platform.entries.retired': { col: 0, lane: 2 },
+      'plugin.platform.gate': { col: 1, lane: 1 },
+      'plugin.platform.ui.menu': { col: 2, lane: 0 },
+      'plugin.platform.ui.workspaceView': { col: 2, lane: 1 },
+      'plugin.platform.ui.overlay': { col: 2, lane: 2 },
+      'plugin.platform.runtime.account': { col: 3, lane: 0 },
+      'plugin.platform.runtime.caps': { col: 3, lane: 1 },
+      'plugin.platform.runtime.shutdown': { col: 3, lane: 2 },
+    },
+    notes: {
+      'plugin.platform.entries': '三类入口分流；旧对话绝不激活工作区',
+      'plugin.platform.ui': '菜单视图解耦；同窗浮层不遮底层绘制',
+      'plugin.platform.runtime': '账号分域隔离；逆序排空再交还写锁',
+    },
+  },
+
+  // 10b. IM3 宿主插件平台（源码调用图）
+  pluginPlatformCode: {
+    slots: {
+      'plugin.platCode.schemes': { col: 0, lane: 0 },
+      'plugin.platCode.discover': { col: 1, lane: 0 },
+      'plugin.platCode.verify': { col: 2, lane: 0 },
+      'plugin.platCode.runtime': { col: 3, lane: 0 },
+      'plugin.platCode.overlay': { col: 4, lane: 0 },
+
+      'plugin.platCode.platform': { col: 0, lane: 1 },
+      'plugin.platCode.sidebar': { col: 1, lane: 1 },
+      'plugin.platCode.viewMgr': { col: 3, lane: 1 },
+      'plugin.platCode.caps': { col: 4, lane: 1 },
+
+      'plugin.platCode.retired': { col: 0, lane: 2 },
+      'plugin.platCode.sidecar': { col: 2, lane: 2 },
+      'plugin.platCode.shutdown': { col: 4, lane: 2 },
+    },
+    laneLabels: {
+      0: 'ready 前协议注册 → SDK 清单发现 → 摘要核验 → 本地授权 → 同窗共享浮层',
+      1: '账号发布 → 侧栏菜单目录 → View 无损迁移 → 宿主能力分发',
+      2: '旧入口本地退役拦截 · sidecar 服务进程 · 统一逆序排空退出',
+    },
+  },
+
+  // 11a. Cogent 接入 IM3 架构（逻辑版）
+  pluginIm3Bridge: {
+    slots: {
+      'plugin.im3.entries.standalone': { col: 0, lane: 0 },
+      'plugin.im3.entries.core': { col: 0, lane: 1 },
+      'plugin.im3.entries.plugin': { col: 0, lane: 2 },
+      'plugin.im3.isolation': { col: 1, lane: 1 },
+      'plugin.im3.uiBridge.ipc': { col: 2, lane: 0 },
+      'plugin.im3.uiBridge.bridge': { col: 2, lane: 1 },
+      'plugin.im3.engine': { col: 2, lane: 2 },
+      'plugin.im3.delivery.dev': { col: 3, lane: 0 },
+      'plugin.im3.delivery.sdk': { col: 3, lane: 1 },
+      'plugin.im3.delivery.release': { col: 3, lane: 2 },
+    },
+    notes: {
+      'plugin.im3.entries': '共用装配核心，绝不启第二个托盘与退出',
+      'plugin.im3.uiBridge': '按文档代次绑定；绝不注入 IM 全量桥',
+      'plugin.im3.delivery': '同版契约锁定；热更与正式出包严格分流',
+    },
+  },
+
+  // 11b. Cogent 接入 IM3 架构（源码调用图）
+  pluginIm3BridgeCode: {
+    slots: {
+      'plugin.im3Code.entry': { col: 0, lane: 0 },
+      'plugin.im3Code.context': { col: 1, lane: 0 },
+      'plugin.im3Code.runtime': { col: 2, lane: 0 },
+      'plugin.im3Code.host': { col: 3, lane: 0 },
+
+      'plugin.im3Code.trusted': { col: 2, lane: 1 },
+      'plugin.im3Code.bridge': { col: 3, lane: 1 },
+
+      'plugin.im3Code.sdk': { col: 0, lane: 2 },
+      'plugin.im3Code.dev': { col: 1, lane: 2 },
+      'plugin.im3Code.build': { col: 2, lane: 2 },
+      'plugin.im3Code.verify': { col: 3, lane: 2 },
+    },
+    laneLabels: {
+      0: '双入口 → AsyncLocalStorage 实例与写锁 → createApplicationRuntime → 自带 Node Host',
+      1: 'webContents.ipc 页面身份代次门禁 ⇄ window.cogent.host 宿主桥',
+      2: '@im3/plugin-sdk 归档 → dev:plugin 预热 → build:plugin 索引 → 宿主离线事务安装',
+    },
+  },
+
+  // 12a. Cogent 插件座（扩展分发）（逻辑版）
+  pluginSeat: {
+    slots: {
+      'plugin.seat.discover.sources': { col: 0, lane: 0 },
+      'plugin.seat.discover.manifest': { col: 0, lane: 1 },
+      'plugin.seat.tx': { col: 1, lane: 1 },
+      'plugin.seat.project.skills': { col: 2, lane: 0 },
+      'plugin.seat.project.subagents': { col: 2, lane: 1 },
+      'plugin.seat.project.mcp': { col: 2, lane: 2 },
+      'plugin.seat.project.surfaces': { col: 2, lane: 3 },
+      'plugin.seat.exec.sandbox': { col: 3, lane: 2 },
+      'plugin.seat.exec.office': { col: 3, lane: 3 },
+    },
+    notes: {
+      'plugin.seat.discover': '三源分域；四格式不降级、坏组件隔离',
+      'plugin.seat.project': '不自研代码运行时，只产出四路静态投影',
+      'plugin.seat.exec': '沙箱默认断网；办公仅收只读文件租约',
+    },
+  },
+
+  // 12b. Cogent 插件座（扩展分发）（源码调用图）
+  pluginSeatCode: {
+    slots: {
+      'plugin.seatCode.ipc': { col: 0, lane: 0 },
+      'plugin.seatCode.archive': { col: 1, lane: 0 },
+      'plugin.seatCode.store': { col: 2, lane: 0 },
+      'plugin.seatCode.skills': { col: 3, lane: 0 },
+
+      'plugin.seatCode.manifest': { col: 0, lane: 1 },
+      'plugin.seatCode.mcp': { col: 2, lane: 1 },
+      'plugin.seatCode.subagents': { col: 3, lane: 1 },
+
+      'plugin.seatCode.appsOwner': { col: 2, lane: 2 },
+      'plugin.seatCode.sandbox': { col: 3, lane: 2 },
+      'plugin.seatCode.office': { col: 4, lane: 2 },
+    },
+    laneLabels: {
+      0: '特权安装入口 → 归档线程有界解压 → PluginStore 单提交点 → 技能第 2 级投影',
+      1: '四格式适配 · MCP 合并与开发摘要信任 · 子智能体定义注入',
+      2: 'McpAppsOwner 协同实例 → 双 iframe 沙箱 → OfficeRuntimeOwner 与托管工具链',
+    },
+  },
+
+  // 13a. IM3 ⇄ Cogent 交互闭环（逻辑版）
+  pluginIm3Interaction: {
+    slots: {
+      'plugin.interact.boot.click': { col: 0, lane: 0 },
+      'plugin.interact.boot.activate': { col: 0, lane: 1 },
+      'plugin.interact.window.move': { col: 1, lane: 0 },
+      'plugin.interact.window.overlay': { col: 1, lane: 1 },
+      'plugin.interact.caps.request': { col: 2, lane: 0 },
+      'plugin.interact.caps.exec': { col: 2, lane: 1 },
+      'plugin.interact.drain.freeze': { col: 3, lane: 0 },
+      'plugin.interact.drain.release': { col: 3, lane: 1 },
+    },
+    notes: {
+      'plugin.interact.boot': '展示入口不预启；首次点击才抢锁起引擎',
+      'plugin.interact.window': '同文档换容器不断流；浮层不遮底层绘制',
+      'plugin.interact.caps': '按页代次核权；选人走专用窗回包防串台',
+      'plugin.interact.drain': '先冻结再停引擎与文档，最后交还写锁',
+    },
+  },
+
+  // 13b. IM3 ⇄ Cogent 交互闭环（源码调用图）
+  pluginIm3InteractionCode: {
+    slots: {
+      'plugin.interactCode.imBoot': { col: 0, lane: 0 },
+      'plugin.interactCode.imView': { col: 1, lane: 0 },
+      'plugin.interactCode.imCaps': { col: 2, lane: 0 },
+      'plugin.interactCode.imDrain': { col: 3, lane: 0 },
+
+      'plugin.interactCode.cgBoot': { col: 0, lane: 1 },
+      'plugin.interactCode.cgBridge': { col: 1, lane: 1 },
+      'plugin.interactCode.cgIpc': { col: 2, lane: 1 },
+      'plugin.interactCode.cgDispose': { col: 3, lane: 1 },
+    },
+    laneLabels: {
+      0: 'IM3 宿主侧（im3-plugin）',
+      1: 'Cogent 插件侧（src/electron）',
+    },
+  },
 }

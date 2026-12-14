@@ -1,0 +1,285 @@
+// 插件系统视图模型：IM3 宿主插件平台、Cogent 接入 IM3 架构、Cogent 插件座（扩展分发），全部提供逻辑版与源码调用图。
+model {
+  plugin = system '插件系统' {
+    // 1a. IM3 宿主插件平台（逻辑版）
+    platform = system 'IM3 宿主插件平台' {
+      entries = system '1. 插件入口与历史退役' {
+        technology '三类入口在宿主分流'
+        standard = component '普通网页与服务插件' { technology '独立视图或按需后台服务' }
+        native = component '受信原生工作区（Cogent）' { technology '受审第一方原生入口与协议' }
+        retired = component '旧版智能体退役拦截' { technology '旧对话入口本地即返已退役' }
+      }
+      gate = component '2. 静态发现与三重准入' { technology '清单校验 · 安装摘要 · 本地三道审批' }
+      ui = system '3. 宿主容器、菜单与浮层' {
+        technology '入口解耦 · 移窗 · 同窗浮层'
+        menu = component '侧栏菜单与入口目录' { technology '插槽与视图解耦 · 展示不预启' }
+        workspaceView = component '工作区无损移窗与副窗' { technology '内嵌 ⇄ 独立窗共用实例' }
+        overlay = component '同窗共享浮层' { technology '菜单气泡抽屉同窗顶层渲染' }
+      }
+      runtime = system '4. 账号、能力桥与排空' {
+        technology '分域根 · 窄能力 · 逆序回收'
+        account = component '账号快照与独立数据根' { technology '不可逆代号 · 切号先排空' }
+        caps = component '受控宿主能力桥' { technology '挑文件 · 截图 · 选人 · 跳会话' }
+        shutdown = component '统一排空与故障隔离' { technology '冻结激活 → 逆序销毁 → 交锁' }
+      }
+
+      entries.standard -[configuration]-> gate '规范清单声明'
+      entries.native -[configuration]-> gate '原生协议审定'
+      gate -[configuration]-> ui.menu '注册菜单入口'
+      gate -[call]-> ui.workspaceView '按需激活挂载'
+      ui.menu -[call]-> ui.workspaceView '打开或聚焦'
+      ui.workspaceView -[call]<-> ui.overlay '置顶浮层协调'
+      ui.workspaceView -[configuration]-> runtime.account '绑定账号数据根'
+      ui.workspaceView -[call]-> runtime.caps '鉴权调宿主能力'
+      ui.workspaceView -[call]-> runtime.shutdown '切号退出回收'
+    }
+
+    // 1b. IM3 宿主插件平台（源码调用图）
+    platCode = system 'IM3 宿主插件平台（源码调用图）' {
+      schemes = component 'registerPrivilegedSchemes' { technology 'app.ready 前 · 固定白名单' }
+      discover = component 'PluginManager.discoverPlugins' { technology '@im3/plugin-sdk · normalizeManifest' }
+      verify = component 'verifyArtifact · installationApproval' { technology 'plugin-installation.json · SHA-256' }
+      runtime = component 'PluginRuntime · pluginGrants' { technology 'localConfig · pluginNativeApprovals' }
+      platform = component 'platform.js · scopeFor' { technology 'accountGeneration · IM3-plugin-data' }
+      sidebar = component 'PluginMenuCatalog · plugin-sidebar' { technology 'contributes.menus · cogent/open' }
+      viewMgr = component 'PluginViewManager · WindowManager' { technology 'WebContentsView · setBorderRadius' }
+      overlay = component 'ShellOverlayManager · contentsPolicy' { technology 'shell-overlay.html · window-readable' }
+      caps = component 'host-capabilities.js · dispatch' { technology 'screenshots · routeOwnedDialogReturn' }
+      sidecar = component 'PluginHost · NDJSON sidecar' { technology '8MiB / 128 并发 · 逆序停止' }
+      shutdown = component 'exit-flow · shutdown 排空' { technology '冻结激活 → 等销毁 → 退出/切号' }
+      retired = component 'retired-agent · AGENT_RETIRED' { technology 'native.chat 本地停用响应' }
+
+      schemes -[configuration]-> discover '登记协议白名单'
+      discover -[call]-> verify '核验安装摘要'
+      verify -[configuration]-> runtime '校验本地授权'
+      platform -[configuration]-> sidebar '刷新账号目录'
+      sidebar -[call]-> viewMgr '激活挂载视图'
+      runtime -[configuration]-> viewMgr '注入原生审批'
+      viewMgr -[call]<-> overlay '重排浮层置顶'
+      viewMgr -[call]-> caps '分发宿主动作'
+      viewMgr -[call]-> shutdown '等待视图销毁'
+      platform -[call]-> sidecar '按需拉起服务'
+      sidecar -[call]-> shutdown '排空服务进程'
+    }
+
+    // 2a. Cogent 接入 IM3 架构（逻辑版）
+    im3 = system 'Cogent 接入 IM3 架构' {
+      entries = system '1. 双入口共用业务核心' {
+        technology '共用同一业务装配核心'
+        standalone = component '独立桌面壳入口' { technology '持有应用、托盘、单实例锁与退出权' }
+        core = component '公共业务装配核心' { technology '复用宿主管理、凭据、沙箱与硬化' }
+        plugin = component 'IM3 原生插件入口' { technology '消费宿主端口 · 先取数据写锁' }
+      }
+      isolation = component '2. 同进程实例与写锁隔离' { technology '异步实例上下文 · 壳存储写锁防双写' }
+      uiBridge = system '3. 页面身份与私有桥' {
+        technology '按页绑定 · 隔离 IM 全量桥'
+        ipc = component '分域可信通道绑定' { technology '校验角色、顶层文档与导航代次' }
+        bridge = component '私有桥与宿主能力代理' { technology '仅暴露私有桥与窄宿主子桥' }
+      }
+      engine = component '4. 自带运行时与引擎隔离' { technology '随包自带引擎与办公进程 · 分区隔离' }
+      delivery = system '5. 开发联调与离线出包' {
+        technology '契约归档 · 热更与出包分离'
+        dev = component '双仓开发联调与分层更新' { technology '预热发链接 · 分层重载或重启引擎' }
+        sdk = component '跨仓契约归档与清单同源' { technology '版本化归档锁定 · 零跨仓源码依赖' }
+        release = component '自包含出包与事务安装' { technology '全树摘要核验 · 日志事务支持回退' }
+      }
+
+      entries.standalone -[assembly]-> entries.core '本机壳装配'
+      entries.plugin -[assembly]-> entries.core '宿主端口装配'
+      entries.core -[configuration]-> isolation '绑定实例写锁'
+      isolation -[configuration]-> uiBridge.ipc '登记页面通道'
+      isolation -[configuration]-> uiBridge.bridge '传入呈现状态'
+      isolation -[configuration]-> engine '注入数据根'
+      uiBridge.ipc -[call]<-> uiBridge.bridge '私有桥交互'
+      uiBridge.ipc -[call]-> delivery.dev '开发文档重载'
+      uiBridge.bridge -[dependency]-> delivery.sdk '同版契约端口'
+      engine -[dependency]-> delivery.release '自带运行时包'
+      delivery.sdk -[configuration]-> delivery.dev '校验开发清单'
+      delivery.sdk -[configuration]-> delivery.release '生成正式清单'
+    }
+
+    // 2b. Cogent 接入 IM3 架构（源码调用图）
+    im3Code = system 'Cogent 接入 IM3（源码调用图）' {
+      entry = component 'main/index.ts · plugin-entry.ts' { technology 'activate(ctx) · NativeWorkspaceContext' }
+      context = component 'inDesktopInstance · storage-lease' { technology 'AsyncLocalStorage · acquireStorageLease' }
+      runtime = component 'createApplicationRuntime' { technology 'CredentialStore · McpAppsSandbox' }
+      host = component 'HostManager · RuntimeToolchainManager' { technology 'resolveEngineNode · COGENT_HOME' }
+      trusted = component 'registerTrustedContents · handleTrusted' { technology 'webContents.ipc · documentGeneration' }
+      bridge = component 'createHostBridge · IM3_HOST_IPC' { technology 'window.cogent.host · detach/has/invoke' }
+      sdk = component '@im3/plugin-sdk · 1.3.0' { technology 'vendor 归档 · normalizeManifest' }
+      dev = component 'scripts/plugin/dev.mjs' { technology 'preparePluginRenderer · link.json' }
+      build = component 'scripts/plugin/build.mjs · artifact.mjs' { technology 'pluginManifest · writeArtifactIndex' }
+      verify = component 'verifyArtifactIndex · pack/transaction' { technology 'SHA-256 核验 · journal 安装回退' }
+
+      entry -[call]-> context '取写锁建实例'
+      context -[assembly]-> runtime '复用业务装配'
+      runtime -[call]-> host '拉起自带引擎'
+      context -[configuration]-> trusted '绑定页面通道'
+      runtime -[configuration]-> trusted '注册分域路由'
+      trusted -[call]<-> bridge '呈现与能力桥'
+      sdk -[dependency]-> entry '消费公共类型'
+      sdk -[configuration]-> dev '校验开发清单'
+      dev -[configuration]-> trusted '核对开发地址'
+      dev -[configuration]-> build '共用清单定义'
+      build -[call]-> verify '全树摘要核验'
+    }
+
+    // 3a. Cogent 插件座（扩展分发）（逻辑版）
+    seat = system 'Cogent 插件座（扩展分发）' {
+      discover = system '1. 三源发现与四格式' {
+        technology '分域隔离 · 固定序不降级'
+        sources = component '三类来源身份分域' { technology '随包内置只读 · 本地导入 · 开发目录' }
+        manifest = component '四格式清单固定顺序识别' { technology '标准包优先 · 兼容三类主流格式' }
+      }
+      tx = component '2. 后台解压与单提交点事务' { technology '归档线程有界解压 · 索引原子提交' }
+      project = system '3. 四路组件纯投影' {
+        technology '不跑插件代码 · 纯投影'
+        skills = component '技能目录第 2 级投影' { technology '并入第 2 级 · 限定名精确命中' }
+        subagents = component '子智能体第 2 级投影' { technology '共用定义解析 · 权限只收紧' }
+        mcp = component 'MCP 定义投影与摘要信任' { technology '让位用户配置 · 开发来源核摘要' }
+        surfaces = component '协同面板路由投影' { technology '仅显式打开 · 读文件不自动触发' }
+      }
+      exec = system '4. 协同沙箱与办公隔离' {
+        technology '双层沙箱 · 独立办公进程'
+        sandbox = component 'MCP Apps 双层隔离沙箱' { technology '无特权桥 · 默认断网 · 专属协议' }
+        office = component '原生办公作业与托管工具链' { technology '并发 2 排队 8 · 只读快照与扩展区' }
+      }
+
+      discover.sources -[configuration]-> discover.manifest '分域识别格式'
+      discover.sources -[call]-> tx '安装请求入队'
+      discover.manifest -[call]-> tx '暂存预解析'
+      tx -[configuration]-> project.skills '投影技能目录'
+      tx -[configuration]-> project.subagents '投影子智能体'
+      tx -[configuration]-> project.mcp '投影服务定义'
+      tx -[configuration]-> project.surfaces '投影面板路由'
+      project.mcp -[call]-> exec.sandbox '协同工具通信'
+      project.surfaces -[call]-> exec.sandbox '显式打开面板'
+      project.surfaces -[call]-> exec.office '受控文档渲染'
+      exec.sandbox -[call]-> exec.office '文件租约只读'
+    }
+
+    // 3b. Cogent 插件座（扩展分发）（源码调用图）
+    seatCode = system 'Cogent 插件座（源码调用图）' {
+      ipc = component 'registerPluginsIpc · pluginHandlers' { technology 'plugins:install · plugins.*' }
+      manifest = component 'parsePluginManifest' { technology 'manifest.ts · 四格式固定序' }
+      archive = component 'ArchiveExtractor · visitZip' { technology 'archive/client.ts · safe-zip.ts' }
+      store = component 'PluginStore · installed.json' { technology 'reconcile · drainPlugin' }
+      skills = component 'SkillStore.pluginRoots' { technology '第 2 级发现 · qualifiedSkillRef' }
+      subagents = component 'SubagentService · agentRoots' { technology 'parseAgent · 权限只收紧' }
+      mcp = component 'McpConfigStore · McpTrustStore' { technology 'setPluginProvider · env.ts' }
+      appsOwner = component 'McpAppsOwner · syncPageTools' { technology 'apps-owner.ts · session/manager.ts' }
+      sandbox = component 'McpAppsSandbox · AppBridge' { technology 'sandbox-protocol.ts · McpAppTab.tsx' }
+      office = component 'OfficeRuntimeOwner · FileLeaseBridge' { technology 'runtime-owner · lease-bridge' }
+
+      ipc -[call]-> archive '安装目录入队'
+      manifest -[configuration]-> archive '预检四格式'
+      archive -[call]-> store '原子提交索引'
+      store -[configuration]-> skills '注入技能目录'
+      store -[configuration]-> subagents '注入子智能体'
+      store -[configuration]-> mcp '合并外部服务'
+      mcp -[call]-> appsOwner '登记面板实例'
+      appsOwner -[call]<-> sandbox '双层沙箱通信'
+      sandbox -[call]-> office '文件租约渲染'
+    }
+
+    // 4a. IM3 ⇄ Cogent 交互闭环（逻辑版）
+    interact = system 'IM3 ⇄ Cogent 交互闭环' {
+      boot = system '1. 侧栏首开与冷启动' {
+        technology '首次点击才激活 · 抢锁起引擎'
+        click = component 'IM3 侧栏点击与核验' { technology '校验文档与账号代次 · 聚焦已有页' }
+        activate = component 'Cogent 激活抢锁与起引擎' { technology '取账号写锁 · 绑定页身份 · 起引擎' }
+      }
+      window = system '2. 移窗迁移与同窗浮层' {
+        technology '同文档换容器 · 浮层不遮底层绘制'
+        move = component '内嵌 ⇄ 弹出无损移窗' { technology '保草稿租约 · 清圆角 · 模态拒迁' }
+        overlay = component 'IM 共享浮层协同绘制' { technology '菜单气泡顶层叠放 · 仅可见区命中' }
+      }
+      caps = system '3. 受控宿主能力交互' {
+        technology '私有子桥鉴权 · 专用回包防串台'
+        request = component 'Cogent 窄能力发起与鉴权' { technology '校验角色顶层与代次 · 跨异步复核' }
+        exec = component 'IM3 原生能力执行与回包' { technology '文件 · 截图 · 选人 · 跳会话四项' }
+      }
+      drain = system '4. 切号与退出逆序排空' {
+        technology '冻结新激活 · 排空后才交还写锁'
+        freeze = component 'IM3 冻结激活与发停用信号' { technology '中止在途请求 · 等待全部文档销毁' }
+        release = component 'Cogent 排空引擎并交还写锁' { technology '停引擎打印与分区 · 最后还写锁' }
+      }
+
+      boot.click -[call]-> boot.activate '按需激活装配'
+      boot.click -[call]-> window.move '挂载聚焦视图'
+      boot.activate -[call]-> window.overlay '就绪层序协调'
+      window.move -[call]<-> window.overlay '移窗浮层同步'
+      window.move -[call]-> caps.request '工作区发请求'
+      caps.request -[call]<-> caps.exec '鉴权转发回包'
+      caps.request -[call]-> drain.freeze '切号取消请求'
+      caps.exec -[call]-> drain.release '撤销模态回包'
+      drain.freeze -[call]-> drain.release '下发中止排空'
+    }
+
+    // 4b. IM3 ⇄ Cogent 交互闭环（源码调用图）
+    interactCode = system 'IM3 ⇄ Cogent 交互闭环（源码调用图）' {
+      imBoot = component 'plugin-sidebar · openView' { technology 'PluginMenuCatalog · ViewManager' }
+      imView = component 'detach / attach · ShellOverlay' { technology 'setBorderRadius · restack' }
+      imCaps = component 'host-capabilities.dispatch' { technology 'screenshots · OwnedDialogReturn' }
+      imDrain = component 'exit-flow · accountGeneration' { technology '冻结激活 · wait destroyed' }
+
+      cgBoot = component 'plugin-entry.activate' { technology 'acquireStorageLease · HostManager' }
+      cgBridge = component 'createHostBridge · IM3_HOST_IPC' { technology 'window.cogent.host · migrating' }
+      cgIpc = component 'handleTrusted · captureCaller' { technology 'ctx.imHost.status / invoke' }
+      cgDispose = component 'dispose · runShutdownSteps' { technology '排空 Host · closeStorageLease' }
+
+      imBoot -[call]-> cgBoot 'activate(ctx)'
+      imBoot -[call]-> imView '挂载原生视图'
+      cgBoot -[configuration]-> cgBridge '注入初始呈现'
+      cgBridge -[call]<-> imView '移窗状态推送'
+      cgBridge -[call]-> cgIpc 'host.has/invoke'
+      cgIpc -[call]<-> imCaps 'imHost 鉴权'
+      imView -[configuration]-> imCaps 'modalCount'
+      imCaps -[call]-> imDrain '切号退出中止'
+      imDrain -[call]-> cgDispose 'signal 排空'
+      cgIpc -[call]-> cgDispose '撤销页处理器'
+    }
+  }
+}
+
+views {
+  view pluginPlatform {
+    title 'IM3 宿主插件平台'
+    include plugin.platform.*, plugin.platform.entries.*, plugin.platform.ui.*, plugin.platform.runtime.*
+  }
+
+  view pluginPlatformCode {
+    title 'IM3 宿主插件平台（源码调用图）'
+    include plugin.platCode.*
+  }
+
+  view pluginIm3Bridge {
+    title 'Cogent 接入 IM3 架构'
+    include plugin.im3.*, plugin.im3.entries.*, plugin.im3.uiBridge.*, plugin.im3.delivery.*
+  }
+
+  view pluginIm3BridgeCode {
+    title 'Cogent 接入 IM3（源码调用图）'
+    include plugin.im3Code.*
+  }
+
+  view pluginSeat {
+    title '插件座与扩展分发'
+    include plugin.seat.*, plugin.seat.discover.*, plugin.seat.project.*, plugin.seat.exec.*
+  }
+
+  view pluginSeatCode {
+    title '插件座与扩展分发（源码调用图）'
+    include plugin.seatCode.*
+  }
+
+  view pluginIm3Interaction {
+    title 'IM3 ⇄ Cogent 交互闭环'
+    include plugin.interact.*, plugin.interact.boot.*, plugin.interact.window.*, plugin.interact.caps.*, plugin.interact.drain.*
+  }
+
+  view pluginIm3InteractionCode {
+    title 'IM3 ⇄ Cogent 交互闭环（源码调用图）'
+    include plugin.interactCode.*
+  }
+}

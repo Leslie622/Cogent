@@ -1,4 +1,4 @@
-/** 地图视图注册表：左侧栏分为「架构地图」与「专题流程」两组，支持总览下钻与全量专题流程逻辑/源码双视图。 */
+/** 地图视图注册表：左侧栏分为「架构地图」「专题流程」「IM3 插件系统」三组，支持总览下钻与全量逻辑/源码双视图。 */
 export const architectureViewIds = ['overview', 'desktopShell', 'services', 'capabilities', 'storage'] as const
 export const flowViewIds = [
   'flowAuth',
@@ -10,6 +10,7 @@ export const flowViewIds = [
   'flowOutputs',
   'flowModels',
   'flowPrompts',
+  'pluginSeat',
 ] as const
 /** 专题流程对应的源码级详细视图（不重复列入左侧栏，通过顶部「逻辑版 / 源码版」切换）。 */
 export const flowCodeViewIds = [
@@ -22,8 +23,18 @@ export const flowCodeViewIds = [
   'flowOutputsCode',
   'flowModelsCode',
   'flowPromptsCode',
+  'pluginSeatCode',
 ] as const
-export const viewIds = [...architectureViewIds, ...flowViewIds, ...flowCodeViewIds] as const
+export const pluginViewIds = ['pluginPlatform', 'pluginIm3Bridge', 'pluginIm3Interaction'] as const
+/** IM3 插件系统对应的源码级详细视图（通过顶部「逻辑版 / 源码版」切换）。 */
+export const pluginCodeViewIds = ['pluginPlatformCode', 'pluginIm3BridgeCode', 'pluginIm3InteractionCode'] as const
+export const viewIds = [
+  ...architectureViewIds,
+  ...flowViewIds,
+  ...flowCodeViewIds,
+  ...pluginViewIds,
+  ...pluginCodeViewIds,
+] as const
 
 export type ViewId = typeof viewIds[number]
 
@@ -51,6 +62,14 @@ export const viewNames: Record<ViewId, string> = {
   flowModelsCode: '凭据与模型出站（源码调用图）',
   flowPrompts: '提示词工程与装配',
   flowPromptsCode: '提示词工程（源码调用图）',
+  pluginSeat: '插件座与扩展分发',
+  pluginSeatCode: '插件座与扩展分发（源码调用图）',
+  pluginPlatform: 'IM3 宿主插件平台',
+  pluginPlatformCode: 'IM3 宿主插件平台（源码调用图）',
+  pluginIm3Bridge: 'Cogent 接入 IM3 架构',
+  pluginIm3BridgeCode: 'Cogent 接入 IM3（源码调用图）',
+  pluginIm3Interaction: 'IM3 ⇄ Cogent 交互闭环',
+  pluginIm3InteractionCode: 'IM3 ⇄ Cogent 交互闭环（源码调用图）',
 }
 
 export const flowCodeViewMap: Partial<Record<ViewId, ViewId>> = {
@@ -63,11 +82,16 @@ export const flowCodeViewMap: Partial<Record<ViewId, ViewId>> = {
   flowOutputs: 'flowOutputsCode',
   flowModels: 'flowModelsCode',
   flowPrompts: 'flowPromptsCode',
+  pluginSeat: 'pluginSeatCode',
+  pluginPlatform: 'pluginPlatformCode',
+  pluginIm3Bridge: 'pluginIm3BridgeCode',
+  pluginIm3Interaction: 'pluginIm3InteractionCode',
 }
 
 export const viewGroups: readonly { title: string; ids: readonly ViewId[] }[] = [
   { title: '架构地图', ids: architectureViewIds },
   { title: '专题流程', ids: flowViewIds },
+  { title: 'IM3 插件系统', ids: pluginViewIds },
 ]
 
 export const drilldownViewIds = new Set<ViewId>(['desktopShell', 'services', 'capabilities'])
