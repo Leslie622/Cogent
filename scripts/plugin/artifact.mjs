@@ -9,9 +9,10 @@ export const PLUGIN_SCHEMES = ['cogent-sandbox', 'cogent-document', 'cogent-soun
 export function pluginManifest(version, target) {
   const value = {
     schemaVersion: 1, id: 'cogent', name: 'Cogent', version,
-    engines: { im3HostApi: '^1.2.0', electron: '40.9.3' }, targets: [target],
+    engines: { im3HostApi: '^1.3.0', electron: '40.9.3' }, targets: [target],
     contributes: {
-      views: [{ id: 'workspace', title: 'Cogent', placement: 'sidebar', page: 'out/renderer/index.html', detachable: true, preload: 'ui' }],
+      views: [{ id: 'workspace', title: 'Cogent', page: 'out/renderer/index.html', detachable: true, preload: 'ui' }],
+      menus: [{ id: 'open', slot: 'sidebar', title: 'Cogent', icon: 'resources/icons/icon.png', action: { type: 'openView', id: 'workspace' } }],
       windows: [
         { id: 'console', role: 'console', page: 'out/renderer/index.html', hash: 'console', preload: 'ui', singleton: true },
         { id: 'embedded-demo', role: 'embedded', page: 'out/renderer/index.html', hash: 'embedded', preload: 'ui', singleton: true }

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 import { hashFile, pluginManifest, verifyArtifactIndex, writeArtifactIndex } from '../../scripts/plugin/artifact.mjs'
+import { getMenuContributions, normalizeManifest } from '@im3/plugin-sdk'
+import { fileURLToPath } from 'node:url'
 
 const roots: string[] = []
 async function fixture(): Promise<string> {
@@ -12,15 +14,20 @@ async function fixture(): Promise<string> {
   await mkdir(join(root, 'out'))
   await writeFile(join(root, 'out', 'main.js'), 'export const value = 1')
   await writeFile(join(root, 'manifest.json'), JSON.stringify(pluginManifest('0.1.0', 'win-x64')))
+  await mkdir(join(root, 'resources/icons'), { recursive: true })
+  await writeFile(join(root, 'resources/icons/icon.png'), await readFile(new URL('../../packaging/icons/cogent/icon.png', import.meta.url)))
   return root
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 test('真实文件清单可复核，增文件和同长替换均拒绝', async () => {
   const root = await fixture()
   const manifest = pluginManifest('0.1.0', 'win-x64')
-  expect(manifest.engines.im3HostApi).toBe('^1.2.0')
+  expect(manifest.engines.im3HostApi).toBe('^1.3.0')
   expect(manifest.contributes?.services).toBeUndefined()
   expect(manifest.activation).toEqual(['onView:workspace'])
+  const normalized = normalizeManifest(manifest)
+  expect(getMenuContributions(normalized)).toEqual([{ id: 'open', slot: 'sidebar', title: 'Cogent', icon: 'resources/icons/icon.png', action: { type: 'openView', id: 'workspace' } }])
+  expect(normalized.contributes.views[0].placement).toBeUndefined()
   await writeArtifactIndex(root, { id: 'cogent', version: '0.1.0', target: 'win-x64' })
   const hash = await hashFile(join(root, 'artifact-index.json'))
   expect((await verifyArtifactIndex(root, hash)).files['out/main.js'].bytes).toBe(22)
@@ -29,6 +36,20 @@ test('真实文件清单可复核，增文件和同长替换均拒绝', async ()
   await rm(join(root, 'extra.txt'))
   await writeFile(join(root, 'out/main.js'), 'export const value = 2')
   await expect(verifyArtifactIndex(root, hash)).rejects.toThrow('摘要')
+})
+test('品牌PNG与源文件同字节，索引同时约束清单和图标', async () => {
+  const root = await fixture()
+  const index = await writeArtifactIndex(root, { id: 'cogent', version: '0.1.0', target: 'win-x64' })
+  expect(index.files['manifest.json']).toBeDefined()
+  const icon = join(root, 'resources/icons/icon.png')
+  expect(index.files['resources/icons/icon.png'].sha256).toBe(await hashFile(fileURLToPath(new URL('../../packaging/icons/cogent/icon.png', import.meta.url))))
+  const trusted = await hashFile(join(root, 'artifact-index.json'))
+  const bytes = await readFile(icon)
+  bytes[bytes.length - 1] ^= 1
+  await writeFile(icon, bytes)
+  await expect(verifyArtifactIndex(root, trusted)).rejects.toThrow('摘要')
+  await rm(icon)
+  await expect(verifyArtifactIndex(root, trusted)).rejects.toThrow('集合')
 })
 test('篡改包内索引不能替代受信外部摘要', async () => {
   const root = await fixture()

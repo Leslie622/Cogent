@@ -41,7 +41,7 @@ await fs.writeFile(path.join(work, 'contract.test.mjs'), `import { test, expect 
 import { createRequire } from 'node:module';
 import { normalizeManifest, validateManifest, validateRequest, HOST_API_VERSION } from '@im3/plugin-sdk';
 const require = createRequire(import.meta.url); const cjs = require('@im3/plugin-sdk'); const fixtures = require('@im3/plugin-sdk/fixtures');
-test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.2.0'); for(const fixture of Object.values(fixtures)) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
+test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.3.0'); for(const fixture of Object.values(fixtures)) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
 test('invalid manifests and requests fail in the installed package', () => { const bad=structuredClone(fixtures.manual); bad.contributes.views[0].page='../outside'; expect(validateManifest(bad)).toBeTypeOf('string'); expect(validateRequest({requestId:'1',method:'summary',target:{pluginId:'../outside'}})).toBeTypeOf('string'); });
 `)
 await fs.writeFile(path.join(work, 'vitest.config.mjs'), `export default { test: { include: ['contract.test.mjs'], environment: 'node', maxWorkers: 1 } }`)

@@ -21,11 +21,13 @@ IM3 用自己的页面容器管理 Cogent 主页面，Cogent renderer 继续消�
 主页面内嵌与独立呈现沿同一页面身份迁移，`shared/presentation.ts` 和 `preload/host-bridge.ts` 提供状态、订阅与 attach/detach。
 renderer 根据状态显示标题栏及关闭行为；Main 同时拒绝内嵌主页面对 IM3 宿主窗的关闭、最小化和最大化操作。
 
-当前消费 `@im3/plugin-sdk@1.2.0` / Host API `1.2.0`，主适配使用 SDK 的 `NativeWorkspaceContext`，
+内嵌工作区外沿由 IM3 通用 View 层使用原生圆角裁剪，跟随 IM 内容卡的 6 CSS px、主题底色与缩放；弹出取消该卡片裁剪，收回恢复。Cogent 不维护另一套宿主圆角 CSS，页面、草稿和租约在移窗时保留。
+
+当前消费 `@im3/plugin-sdk@1.3.0` / Host API `1.3.0`，主适配使用 SDK 的 `NativeWorkspaceContext`，
 不再在 Cogent 复制公共 Main 端口类型。宿主给私有 preload 传入通用的
 `--im3-plugin-presentation=embedded|detached`；参数不包含插件业务名。
 迁移开始发布 `migrating=true`，成功、失败恢复以及主窗暂缺的收尾均先清标志，再发布最终事件与返回值。
-React 菜单在迁移中禁用，完成后可再次操作；最大化与还原由当前容器事件同步现有窗控渠道。
+内嵌头部右端的弹出按钮与“视图”菜单共用移窗动作，独立窗从菜单收回。迁移中两处都禁用，完成后恢复。最大化与还原由当前容器事件同步现有窗控渠道。
 弹出后宿主恢复 IM 内容与原业务导航，不把已搬走的 View 继续当作右侧选中内容；收回再恢复插件选中。
 
 控制台、内嵌 demo 经插件的声明窗口入口创建；各自绑定角色与 Cogent preload。
@@ -35,6 +37,12 @@ React 菜单在迁移中禁用，完成后可再次操作；最大化与还原�
 `cogent.host.has/invoke` 沿受信 Cogent IPC → 插件 `ctx.imHost` → IM3 能力服务调用。
 清单、宿主支持、用户授权和当前生命周期决定能否使用；不提供任意 native 方法名转发。
 纯网页插件、独立服务插件与受信原生应用的通用合同由 IM3 工程维护；旧 Agent 入口不再选择或激活提供者。
+
+## 宿主菜单与实时浮层
+
+插件清单的 `views` 只声明工作区，`menus` 声明入口。Cogent 提供 `cogent/open`，默认位于 `sidebar`，打开同一个 `cogent/workspace`；图标来自包内 `resources/icons/icon.png`。IM3 的本地项目组可覆盖插槽、排序、标题和显隐。视觉置顶不会改变 IM 的默认消息页，也不会提前启动 Cogent。公开合同仍由同版 SDK 校验。
+
+IM 用户菜单、业务 popup、更多、企业菜单和抽屉由 IM3 的一个同窗共享 `WebContentsView` 承载。它与 Cogent 工作区是不同的文档；浮层打开时工作区保持绘制，不截图、不暂停，也不给 Cogent 注入 IM `native`。没有工作区或本地 `pluginPlatform.workspaceMode="off"` 时，IM 使用原 DOM 菜单路径。详细步骤与本轮证据见[菜单与共享浮层接入单](../计划/IM3插件化/插件菜单与共享浮层接入单.md)。
 
 ## 存储、运行时与生命周期
 
@@ -68,6 +76,9 @@ Cogent 资料由原存储实现单写，壳和 Host 的存储租约防重复占�
 ## 联调与验收
 
 `npm run dev:plugin` 只构建插件并启动专属 renderer 服务，生成带 nonce/代次的开发链接，不启动第二个 Electron。
+首次发布链接前，会显式预转换 renderer 入口及已发现的模块依赖；并发限制为 16，CSS 内部导入沿入口合并。
+准备期间终端显示 `Renderer preparing`，完成才显示 `READY`；超时或转换失败保留旧链接并发布失败状态。
+此过程不执行页面或启动 Host，只减少开发服务冷图在用户点击后才转换的等待。正式包不走 Vite，不能套用该性能结论。
 用户启动命令、开发授权、调试、A/C/D 对照和候选资料隔离见
 [R1–R7 用户真机测试手册](../计划/IM3插件化/实施记录/R1-R7-用户真机测试手册.md)。
 IM3 使用显式 `--plugin-dev <link.json>` 接入；renderer HMR、preload 页面重载、Host 重启和原生模块重启分层处理。
@@ -83,3 +94,12 @@ R2 回归另外覆盖两轮真实 React 菜单输入、相同 WebContents/timeOr
 主窗缺失、并发迁移、原生 modal 拒迁移。IM3 的 View 清理按实例去重，等待所有已登记文档的 destroyed；
 失败保留原 owner 和重试入口，禁止在旧资源尚未清完时重新创建同键 View。账号清理失败会阻断插件访问，
 后续账号发布必须实际重试并排空失败 owner，原 IM 页面继续可用。
+
+2026-12-14 补充真实切号回归：原 `changeUserInfo` 用例不替代用户菜单“切换账号”的 Login/Main 更替。
+IM3 共享浮层需保留绑定时的 WebContents 身份，不能在旧 BrowserWindow 的 `closed` 回调或下一次绑定时重新读取其 getter。
+本次修复在宿主侧；Cogent 开发插件已完成两轮完整登录窗切换、可见输入、会话隔离、实际 Host PID 和写锁复验。
+
+开发重启还须区分进程与开发服务会话：IM3 启动器等待 link、准备状态和服务 nonce 一致，运行中的 IM3 则始终绑定原 nonce。
+Cogent 开发服务换代需等待新的 READY 后重启 IM3，不通过切号或取消 preload 身份校验来恢复。
+开发资料独立按 link 路径与插件 ID 绑定稳定 profile，nonce 换代不再改变模型、密钥和会话存储根；首次沿用当前旧 profile，历史其他目录不自动合并。账号与部署作用域仍隔离。
+切号的登录名按原存储字节恢复，登录窗在旧 Main 销毁后显式显示并取得焦点；操作步骤见上述真机测试手册。

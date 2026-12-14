@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { MainConfigFactory, PreloadConfigFactory, RendererConfigFactory, resolveConfig } from 'electron-vite'
 import { build as viteBuild, createServer } from 'vite'
 import { pluginManifest, writeJsonAtomic } from './artifact.mjs'
+import { preparePluginRenderer } from './renderer-warmup.mjs'
 
 const root = resolve(fileURLToPath(import.meta.url), '../../..')
 const args = process.argv.slice(2)
@@ -62,6 +63,8 @@ try {
 } catch (error) { if (error.code !== 'ENOENT') { await server.close(); throw error } }
 const lock = await open(lockFile, 'wx')
 await lock.writeFile(JSON.stringify({ pid: process.pid, sessionNonce }))
+// Retain old build evidence, but never advertise its descriptor as this new session's ready source.
+await writeJsonAtomic(join(output, 'status.json'), { sessionNonce, ready: false, changeAction: 'preparing', publishedAt: new Date().toISOString() })
 let generation = Date.now()
 let stopping = false
 let rebuilding = false
@@ -71,6 +74,7 @@ let timer
 let previousMainGraph
 let publishedLayers = {}
 const publishedChanges = []
+let rendererPrepared = false
 async function mainGraph(mainRoot) {
   const visited = new Set()
   const files = {}
@@ -135,6 +139,10 @@ async function compile(changedLayers = ['main', 'preload', 'host', 'shared', 'co
     await writeFile(join(artifactRoot, 'out/renderer/index.html'), '<!doctype html><title>Development document served by explicit rendererUrl</title>')
     await writeFile(join(artifactRoot, 'package.json'), JSON.stringify({ name: 'cogent-im3-plugin-development', type: 'module', version }))
     await writeFile(join(artifactRoot, 'manifest.json'), JSON.stringify(pluginManifest(version, target), null, 2))
+    // Menus resolve from the immutable artifact, including in development.
+    // Publish the same brand asset before making this generation discoverable.
+    await mkdir(join(artifactRoot, 'resources/icons'), { recursive: true })
+    await cp(join(root, 'packaging/icons/cogent/icon.png'), join(artifactRoot, 'resources/icons/icon.png'))
     // External modules resolve within this immutable build; a link to the source
     // node_modules is never written to the descriptor or a release artifact.
     const { scanMainExternalImports, collectRuntimeClosure } = await import('../../packaging/lib/runtime-closure.mjs')
@@ -164,6 +172,12 @@ async function compile(changedLayers = ['main', 'preload', 'host', 'shared', 'co
     const descriptor = { formatVersion: 1, id: 'cogent', version, generation: current, sessionNonce, artifactRoot: relative(output, artifactRoot).split('\\').join('/'),
       manifest: relative(output, join(artifactRoot, 'manifest.json')).split('\\').join('/'), rendererUrl, resourceRoot: relative(output, join(root, 'resources')).split('\\').join('/'),
       preloadRoot: relative(output, preloadRoot).split('\\').join('/'), preloadHashes, approvedCapabilities }
+    if (!rendererPrepared) {
+      const prepared = await preparePluginRenderer(server, { onProgress: stage => console.log(`[Cogent plugin] Renderer preparing: ${stage}`) })
+      if (stopping) throw new Error('Development renderer preparation canceled during shutdown')
+      rendererPrepared = true
+      console.log(`[Cogent plugin] Renderer prepared ${prepared.modules} modules in ${prepared.elapsedMs}ms; no workspace or Host started`)
+    }
     await writeJsonAtomic(join(output, 'link.json'), descriptor)
     const changeAction = !hadPreviousLink ? 'initial' : changedLayers.some(layer => ['main', 'shared', 'config'].includes(layer)) ? 'restart-im3' : changedLayers.includes('host') ? 'restart-engine' : 'reload-plugin-documents'
     const change = { generation: current, previousGeneration: publishedChanges.at(-1)?.generation ?? null, changedLayers }
@@ -181,7 +195,7 @@ async function compile(changedLayers = ['main', 'preload', 'host', 'shared', 'co
     else if (changeAction !== 'initial') console.log(`[Cogent plugin] Pending ${changeAction}; apply explicitly after saving drafts and waiting for active work.`)
   } catch (error) {
     console.error('[Cogent plugin] compile failed; previous link retained:', error)
-    await writeJsonAtomic(join(output, 'status.json'), { generation, ready: false, error: String(error.message), changeAction: 'fix-and-rebuild' })
+    await writeJsonAtomic(join(output, 'status.json'), { generation, sessionNonce, ready: false, error: String(error.message), changeAction: 'fix-and-rebuild' })
     if (args.includes('--once')) process.exitCode = 1
   } finally {
     rebuilding = false

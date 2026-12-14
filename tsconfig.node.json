@@ -27,6 +27,7 @@
   "include": [
     "scripts/build/pdf-assets.ts",
     "scripts/plugin/artifact.d.mts",
+    "scripts/plugin/renderer-warmup.d.mts",
     "scripts/build/preview-licenses.ts",
     "scripts/build/renderer-csp.ts",
     "vitest.config.ts",
