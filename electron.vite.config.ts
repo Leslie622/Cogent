@@ -129,7 +129,15 @@ export default defineConfig({
     cacheDir: pluginBuild ? 'node_modules/.vite-plugin-renderer' : 'node_modules/.vite-renderer',
     // opaque Office iframe的模块请求Origin为null；仅开发服务器放行，生产由只读scheme提供CORS。
     server: { host: '127.0.0.1', cors: { origin: ['null', /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/] } },
-    build: { ...(pluginBuild ? { outDir: resolve(pluginOutput, 'renderer') } : {}), rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'office-preview': resolve('src/renderer/office-preview.html') } } },
+    build: {
+      ...(pluginBuild ? { outDir: resolve(pluginOutput, 'renderer') } : {}),
+      // electron-vite 默认不压缩；压缩生产资源，保留许可注释与功能静态加载。
+      minify: true,
+      rollupOptions: {
+        input: { index: resolve('src/renderer/index.html'), 'office-preview': resolve('src/renderer/office-preview.html') },
+        output: { comments: { legal: true } }
+      }
+    },
     define: brandDefine,
     resolve: {
       alias: {

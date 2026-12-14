@@ -1,9 +1,18 @@
 /** 名称匹配与实际资源表：区分类型、完整文件名优先、长扩展名及主题变体。 */
 import { describe, expect, it } from 'vitest'
 import { generateManifest } from 'material-icon-theme'
+import materialIcons from 'material-icon-theme/dist/material-icons.json'
 import { getFileIcon } from '@/lib/file-icons'
 
 describe('Material 文件图标', () => {
+  const manifest = generateManifest()
+
+  it('上游预生成清单与默认生成器的全部消费字段等价', () => {
+    for (const field of ['file', 'fileNames', 'fileExtensions', 'light', 'iconDefinitions'] as const) {
+      expect(materialIcons[field], field).toEqual(manifest[field])
+    }
+  })
+
   it.each([
     ['报告 A #%.txt', 'document'],
     ['数据.CSV', 'table'],
@@ -30,12 +39,28 @@ describe('Material 文件图标', () => {
     expect(icon.src).toContain('/toml.svg')
     expect(icon.lightSrc).toContain('/toml_light.svg')
   })
-  it('整套上游名称和扩展名关联都能找到本地资源，避免未验证的图标名导致破图', () => {
-    const manifest = generateManifest()
+  it('整套关联保留默认生成器的匹配结果及具体深浅资源', () => {
+    const expectedNames = new Map(Object.entries(manifest.fileNames!))
+    const expectedExtensions = new Map(Object.entries(manifest.fileExtensions!))
+    const expectedLightNames = new Map(Object.entries(manifest.light!.fileNames!))
+    const expectedLightExtensions = new Map(Object.entries(manifest.light!.fileExtensions!))
     for (const path of [...Object.keys(manifest.fileNames!), ...Object.keys(manifest.fileExtensions!).map((extension) => `文件.${extension}`)]) {
+      // 参考原匹配语义：按 basename 小写匹配，完整名称优先，再从最长扩展名逐项寻找。
+      const file = path.split('/').at(-1)!.toLowerCase()
+      const parts = file.split('.').slice(1)
+      const extension = parts.map((_, index) => parts.slice(index).join('.'))
+        .find((candidate) => expectedExtensions.has(candidate))
+      const exactName = expectedNames.get(file)
+      const expectedName = exactName ?? (extension === undefined ? manifest.file! : expectedExtensions.get(extension)!)
+      const expectedLight = (exactName === undefined
+        ? (extension === undefined ? undefined : expectedLightExtensions.get(extension))
+        : expectedLightNames.get(file)) ?? expectedName
       const icon = getFileIcon(path)
-      expect(icon.src, path).toMatch(/\.svg(?:\?|$)/)
-      expect(icon.lightSrc, path).toMatch(/\.svg(?:\?|$)/)
+      expect(icon.name, path).toBe(expectedName)
+      const darkFile = manifest.iconDefinitions![expectedName].iconPath.split('/').at(-1)!
+      const lightFile = manifest.iconDefinitions![expectedLight].iconPath.split('/').at(-1)!
+      expect(icon.src, path).toContain(`/${darkFile}`)
+      expect(icon.lightSrc, path).toContain(`/${lightFile}`)
     }
   })
 })

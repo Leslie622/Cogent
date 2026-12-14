@@ -7,10 +7,23 @@ import { join } from 'node:path'
 import { RuntimeToolchainManager, currentToolchainTarget, verifyRuntimeCore, verifyRuntimeIntegrity, verifyRuntimeIntegrityAsync } from '../../src/node/runtime-toolchain'
 
 const removalFailures = vi.hoisted(() => new Map<string, string>())
+const integrityIo = vi.hoisted(() => ({ observe: false, syncReads: 0, syncStats: 0, parentChecks: 0, contentReads: 0 }))
 vi.mock('node:fs', async (original) => {
   const actual = await original<typeof import('node:fs')>()
   return {
     ...actual,
+    readFileSync: (...args: Parameters<typeof actual.readFileSync>): ReturnType<typeof actual.readFileSync> => {
+      if (integrityIo.observe) integrityIo.syncReads++
+      return actual.readFileSync(...args)
+    },
+    lstatSync: (...args: Parameters<typeof actual.lstatSync>): ReturnType<typeof actual.lstatSync> => {
+      if (integrityIo.observe) integrityIo.syncStats++
+      return actual.lstatSync(...args)
+    },
+    createReadStream: (...args: Parameters<typeof actual.createReadStream>): ReturnType<typeof actual.createReadStream> => {
+      if (integrityIo.observe) integrityIo.contentReads++
+      return actual.createReadStream(...args)
+    },
     rmSync: (path: PathLike, options?: RmOptions): void => {
       const code = typeof path === 'string' ? removalFailures.get(path) : undefined
       if (code !== undefined) throw Object.assign(new Error(`模拟文件占用：${code}`), { code })
@@ -18,9 +31,21 @@ vi.mock('node:fs', async (original) => {
     }
   }
 })
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    lstat: async (...args: Parameters<typeof actual.lstat>): Promise<Awaited<ReturnType<typeof actual.lstat>>> => {
+      const info = await actual.lstat(...args)
+      if (integrityIo.observe && info.isDirectory()) integrityIo.parentChecks++
+      return info
+    }
+  }
+})
 
 const roots: string[] = []
 afterEach(() => {
+  integrityIo.observe = false
   removalFailures.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -121,6 +146,35 @@ describe('启动关键路径的核心校验', () => {
 })
 
 describe('RuntimeToolchainManager (bundled-only)', () => {
+  it('后台完整性校验使用真实异步I/O，目录扫描期间事件循环仍能处理普通回调', async () => {
+    const { toolchainDir } = createBundledRuntime()
+    const manifestFile = join(toolchainDir, 'runtime.json')
+    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as { files: Record<string, { bytes: number; sha256: string }> }
+    const body = Buffer.from('real-payload'), sha256 = createHash('sha256').update(body).digest('hex')
+    // 多个真实目录使扫描跨越 I/O 回合，不用固定毫秒或 mock 完成顺序证明响应性。
+    for (let i = 0; i < 128; i++) {
+      const name = `packages/entry-${i}/index.txt`
+      mkdirSync(join(toolchainDir, 'packages', `entry-${i}`), { recursive: true })
+      writeFileSync(join(toolchainDir, name), body)
+      manifest.files[name] = { bytes: body.length, sha256 }
+    }
+    writeFileSync(manifestFile, JSON.stringify(manifest))
+    integrityIo.observe = true
+    integrityIo.syncReads = integrityIo.syncStats = integrityIo.parentChecks = integrityIo.contentReads = 0
+    let scanningPulse = false
+    const checked = verifyRuntimeIntegrityAsync(toolchainDir)
+    const pulse = async (): Promise<void> => {
+      while (integrityIo.parentChecks === 0) await new Promise<void>(resolve => setImmediate(resolve))
+      // 已开始核对真实父目录时，内容读取必须尚未开始；回调不是在扫描全部结束后补跑。
+      scanningPulse = integrityIo.contentReads === 0
+    }
+    const [result] = await Promise.all([checked, pulse()])
+    expect(result.ok).toBe(true)
+    expect(scanningPulse).toBe(true)
+    expect(integrityIo.parentChecks).toBeGreaterThan(128)
+    expect(integrityIo.syncReads).toBe(0)
+    expect(integrityIo.syncStats).toBe(0)
+  })
   it('异步流式完整性与同步结果一致，同长篡改也拒绝', async () => {
     const { toolchainDir } = createBundledRuntime()
     expect((await verifyRuntimeIntegrityAsync(toolchainDir)).ok).toBe(true)

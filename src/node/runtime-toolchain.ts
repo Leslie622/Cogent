@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createReadStream } from 'node:fs'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 
@@ -35,7 +35,11 @@ function safeName(name: string): boolean {
 }
 
 export function readRuntimeManifest(root: string): ToolchainManifest {
-  const result = manifestSchema.parse(JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')))
+  return parseRuntimeManifest(readFileSync(join(root, 'runtime.json'), 'utf8'))
+}
+
+function parseRuntimeManifest(source: string): ToolchainManifest {
+  const result = manifestSchema.parse(JSON.parse(source))
   for (const name of Object.keys(result.files)) {
     if (!safeName(name)) throw new Error(`运行时清单路径非法：${name}`)
   }
@@ -84,15 +88,39 @@ export function coreRuntimeEntries(manifest: ToolchainManifest): string[] {
  */
 /** 只检查清单路径的中间目录：根目录本身允许由调用方定位，根内的软链会把“随包”变成任意本机路径。 */
 function symlinkedParents(root: string, names: Iterable<string>): string[] {
-  const dirs = new Set<string>()
-  for (const name of names) {
-    let dir = name.split('/').slice(0, -1).join('/')
-    while (dir !== '') { dirs.add(dir); dir = dir.split('/').slice(0, -1).join('/') }
-  }
+  const dirs = parentDirectories(names)
   const linked: string[] = []
   for (const dir of dirs) {
     try { if (lstatSync(join(root, dir)).isSymbolicLink()) linked.push(dir) } catch { /* 缺失目录由文件读取报错 */ }
   }
+  return linked
+}
+
+function parentDirectories(names: Iterable<string>): string[] {
+  const dirs = new Set<string>()
+  for (const name of names) {
+    let end = name.lastIndexOf('/')
+    while (end > 0) {
+      const dir = name.slice(0, end)
+      // 已遇到的目录及其祖先都已收集，不为每个文件重复拆解整条路径。
+      if (dirs.has(dir)) break
+      dirs.add(dir)
+      end = dir.lastIndexOf('/')
+    }
+  }
+  return [...dirs]
+}
+
+/** 后台路径也须让出 Host 事件循环；setImmediate 只能推迟同步扫描，不能让扫描本身非阻塞。 */
+async function symlinkedParentsAsync(root: string, names: Iterable<string>): Promise<string[]> {
+  const dirs = parentDirectories(names), linked: string[] = []
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(16, dirs.length) }, async () => {
+    while (next < dirs.length) {
+      const dir = dirs[next++]
+      try { if ((await lstat(join(root, dir))).isSymbolicLink()) linked.push(dir) } catch { /* 缺失目录由文件读取报错 */ }
+    }
+  }))
   return linked
 }
 
@@ -117,13 +145,13 @@ export function verifyRuntimeCore(root: string): { ok: boolean; manifest?: Toolc
   return errors.length === 0 ? { ok: true, manifest, errors } : { ok: false, manifest, errors }
 }
 
-/** 启动在Host异步核验：固定并发、流式哈希，不在Electron UI线程读450MB或按mtime缓存信任。 */
+/** Host 后台核验：清单读取、父目录检查与内容哈希均异步；全部通过前办公作业继续等待。 */
 export async function verifyRuntimeIntegrityAsync(root: string): Promise<{ ok: boolean; manifest: ToolchainManifest; errors: string[] }> {
-  const manifest = readRuntimeManifest(root), errors: string[] = []
+  const manifest = parseRuntimeManifest(await readFile(join(root, 'runtime.json'), 'utf8')), errors: string[] = []
   if (manifest.target !== currentToolchainTarget()) errors.push('随包工具链平台与当前系统不符')
   const entries = integrityEntries(manifest)
   if (entries.length === 0) errors.push('随包工具链清单没有文件')
-  const linked = symlinkedParents(root, entries.map(([name]) => name))
+  const linked = await symlinkedParentsAsync(root, entries.map(([name]) => name))
   if (linked.length > 0) return { ok: false, manifest, errors: [...errors, `随包文件路径包含符号链接：${linked.slice(0, 3).join('、')}`] }
   let next = 0
   await Promise.all(Array.from({ length: Math.min(16, entries.length) }, async () => {

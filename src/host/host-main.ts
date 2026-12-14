@@ -80,6 +80,7 @@ import { McpSecretBridge } from './runtime/mcp/secrets'
 import { McpTrustStore } from './runtime/mcp/trust'
 import { OfficeRuntimeOwner } from './runtime/office/runtime-owner'
 import { OfficeHtmlPrintBridge } from './runtime/office/print/host-bridge'
+import { createProviderPrewarmer } from './runtime/models/provider-prewarm'
 import { outputHandlers } from './runtime/outputs/handlers'
 import { pluginHandlers } from './runtime/plugins/handlers'
 import { PluginStore } from './runtime/plugins/store'
@@ -117,17 +118,8 @@ const BUNDLED_PLUGINS_DIR = process.env.COGENT_BUNDLED_PLUGINS_DIR?.trim() || un
 // 方言模块预热：pi-ai 的 API 方言是**首次请求时**才动态 import（lazyApi），
 // 冷启动会拉起整个厂商 SDK，首次文件访问可占数秒；文件打开慢已由探针确认，
 // 但不能仅凭等待就断言是 Defender 扫描。预热复用同一模块缓存，降低首句延迟。
-// 首次握手响应后后台预加载 Cogent 支持的全部三个方言 ——
-// 与懒加载命中同一模块缓存（exports 子路径与 lazy 相对 import 解析到同一
-// 文件 URL），首请求直接热。预热失败不炸启动（allSettled + 不 await）：
-// 退回懒加载语义，不比没预热差。
-function prewarmProviderApis(): void {
-  void Promise.allSettled([
-    import('@earendil-works/pi-ai/api/anthropic-messages'),
-    import('@earendil-works/pi-ai/api/openai-completions'),
-    import('@earendil-works/pi-ai/api/openai-responses')
-  ])
-}
+// 首次握手后仍预加载全部三个方言，命中真实请求的同一模块缓存；
+// 由下方实例 owner 逐个调度，避免并发模块求值集中占用首屏请求的事件循环。
 
 async function main(): Promise<void> {
   // 只记录阶段与进程启动后的累计耗时，凭据、请求参数和会话内容不进启动日志。
@@ -241,8 +233,8 @@ async function main(): Promise<void> {
       if (started) return
       started = true
       // 全量哈希未完成前办公作业必须等待；旧 overlay 也只在核验通过后回收，避免把唯一可用副本删掉。
-      // 注意：verifyRuntimeIntegrityAsync 在首个 await 前会同步读清单/扫目录，不能在这里直接调用，
-      // 否则 initialize 仍会被阻塞；Promise 先登记，真正启动放到 setImmediate。
+      // 先登记完整性 Promise，再开始异步读取；握手帧和普通 RPC 不等待工具链后台核验。
+      // 保留 setImmediate 交接，让 initialize 的响应先进入传输层。
       const check = new Promise<void>(resolve => {
         setImmediate(() => {
           void verifyRuntimeIntegrityAsync(checkedDir).then(result => {
@@ -382,6 +374,12 @@ async function main(): Promise<void> {
   let httpServer: Awaited<ReturnType<typeof startHttpRpc>> | undefined
   let stopping = false
   let shutdownPromise: Promise<void> | undefined
+  const warmProviderApis = createProviderPrewarmer([
+    () => import('@earendil-works/pi-ai/api/anthropic-messages'),
+    () => import('@earendil-works/pi-ai/api/openai-completions'),
+    () => import('@earendil-works/pi-ai/api/openai-responses')
+  ], () => !stopping)
+  function prewarmProviderApis(): void { void warmProviderApis() }
   const requests = new Set<Promise<unknown>>()
   function shutdown(): Promise<void> {
     if (shutdownPromise) return shutdownPromise

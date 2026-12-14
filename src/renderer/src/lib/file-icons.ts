@@ -1,7 +1,9 @@
 /** 文件图标只看名称，不探测磁盘；沿用 Material Icon Theme 的完整关联与浅色变体。 */
-import { generateManifest } from 'material-icon-theme'
+import type { Manifest } from 'material-icon-theme'
+import materialIcons from 'material-icon-theme/dist/material-icons.json'
 
-const manifest = generateManifest()
+// 上游发布的默认清单与 generateManifest() 等价，避免启动时重复生成、深合并整套关联。
+const manifest: Manifest = materialIcons
 const names = new Map(Object.entries(manifest.fileNames!))
 const extensions = new Map(Object.entries(manifest.fileExtensions!))
 const lightNames = new Map(Object.entries(manifest.light!.fileNames!))
