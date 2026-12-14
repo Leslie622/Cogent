@@ -56,6 +56,20 @@ const pressEscape = (el: HTMLElement) => {
   act(() => { fireEvent.keyDown(el, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }) })
 }
 
+it.each(['embedded', 'detached', 'standalone'] as const)('设置遮罩只在宿主窗口使用轻量绘制，当前为 %s', async mode => {
+  window.cogent.host = {
+    getPresentation: () => ({ mode, migrating: false }),
+    onPresentationChanged: () => () => {},
+    detach: vi.fn(), attach: vi.fn(), has: vi.fn(), invoke: vi.fn(),
+  }
+  render(<Harness />)
+  const dialog = screen.getByRole('dialog', { name: '设置' })
+  expect(dialog.hasAttribute('data-hosted-settings')).toBe(mode !== 'standalone')
+  pressEscape(dialog)
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(document.querySelector('[data-hosted-settings]')).toBeNull()
+})
+
 it('打开时以模态弹窗呈现左栏导航与当前分区，点关闭钮后收起', async () => {
   render(<Harness />)
   const dialog = screen.getByRole('dialog', { name: '设置' })

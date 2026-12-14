@@ -1,12 +1,13 @@
 /**
  * Soft Aurora 极光背景（React Bits，MIT + Commons Clause，© 2026 David Haz）。
  * 上游：https://github.com/DavidHDev/react-bits/blob/main/src/ts-tailwind/Backgrounds/SoftAurora/SoftAurora.tsx（2026-12-08 取）
- * 本项目只去掉 Next 专用的 use client 指令，另把 getProgramParameter 的返回值标注为 number
- * （本工程类型感知 lint 禁 any 赋值）；其余保持上游原样便于后续同步；许可全文见 licenses/react-bits/。
+ * 本项目去掉 Next 专用的 use client 指令，把 getProgramParameter 的返回值标注为 number
+ * （本工程类型感知 lint 禁 any 赋值），增加遮挡时的暂停入口。许可全文见 licenses/react-bits/。
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 export interface SoftAuroraProps {
+  paused?: boolean;
   speed?: number;
   scale?: number;
   brightness?: number;
@@ -32,6 +33,7 @@ export interface SoftAuroraProps {
 }
 
 interface Settings {
+  paused: boolean;
   speed: number;
   scale: number;
   brightness: number;
@@ -303,6 +305,7 @@ const smoother = (t: number) => {
 };
 
 const SoftAurora = ({
+  paused = false,
   speed = 0.6,
   scale = 1.5,
   brightness = 1.0,
@@ -332,6 +335,7 @@ const SoftAurora = ({
   const [generation, setGeneration] = useState(0);
 
   const settings: Settings = {
+    paused,
     speed: Math.max(0, speed),
     scale: Math.max(0.01, scale),
     brightness: Math.max(0, brightness),
@@ -416,6 +420,8 @@ const SoftAurora = ({
 
     const frame = (now: number) => {
       raf = 0;
+      // 保留最后一帧和 WebGL 上下文。恢复时由 wake 重置时钟，再应用积压的 resize。
+      if (settingsRef.current.paused) return;
       if (resizePending) {
         resizePending = false;
         applyResize();
@@ -493,7 +499,7 @@ const SoftAurora = ({
     };
 
     const wake = () => {
-      if (raf || lost || !visible || !pageVisible) return;
+      if (raf || lost || !visible || !pageVisible || settingsRef.current.paused) return;
       last = performance.now();
       raf = requestAnimationFrame(frame);
     };
@@ -516,6 +522,7 @@ const SoftAurora = ({
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      if (settingsRef.current.paused) return;
       const spot = locate(event);
       pointer.x = spot.x;
       pointer.y = spot.y;
@@ -524,6 +531,7 @@ const SoftAurora = ({
     };
     const onPointerDown = (event: PointerEvent) => {
       const s = settingsRef.current;
+      if (s.paused) return;
       const spot = locate(event);
       if (!spot.inside || !s.clickPulse || reduced) return;
       pulses.push({ x: spot.x * (size.width / size.height), y: spot.y, age: 0 });

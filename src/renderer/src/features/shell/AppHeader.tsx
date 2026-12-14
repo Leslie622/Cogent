@@ -111,17 +111,18 @@ export function AppHeader({
   const presentation = usePresentation()
   const embedded = presentation.mode === 'embedded'
   const showHostAction = presentation.mode !== 'standalone'
+  const moveWorkspace = () => {
+    const host = window.cogent.host
+    if (!host || presentation.migrating || !showHostAction) return
+    void (embedded ? host.detach() : host.attach()).catch(error => showErrorToast(error instanceof Error ? error.message : String(error)))
+  }
   const menus = MENUS.map(menu => menu.label !== '视图' || !showHostAction ? menu : {
     ...menu,
     items: [...menu.items, {
       label: embedded ? '弹出到独立窗口' : '收回 IM3',
       icon: embedded ? IconExternalLink : IconArrowBack,
       disabled: presentation.migrating,
-      onSelect: () => {
-        const host = window.cogent.host
-        if (host === undefined || presentation.migrating) return
-        void (embedded ? host.detach() : host.attach()).catch(error => showErrorToast(error instanceof Error ? error.message : String(error)))
-      }
+      onSelect: moveWorkspace
     }]
   })
   // 左块是会话侧栏的消费端，中块与右块是工作区的消费端：挂载后照当前宽度补写
@@ -240,6 +241,16 @@ export function AppHeader({
         <div ref={tabsHeaderRef} data-shell-pane={WORKSPACE_PANE} data-shell-pane-offset={-1} data-shell-pane-preserve className="app-header-tabs-clip h-full shrink-0" />
       </div>
 
+      {embedded && (
+        <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-2" style={NO_DRAG}>
+          <Hint tip="弹出到独立窗口" side="bottom">
+            <Button variant="ghost" size="icon-sm" className={CHROME_HOVER} aria-label="弹出到独立窗口"
+              disabled={presentation.migrating} onClick={moveWorkspace}>
+              <IconExternalLink />
+            </Button>
+          </Hint>
+        </div>
+      )}
       {/* 窗口控制三钮：绝对定位钉在行右端。gap-1.5（2026-11-16 用户定调两轮拉开：0.5→1→1.5）+ Hint。
           no-drag 只落在三钮这一组上，不落在外层定位容器：外层铺满整个槽位（104px），整块标了
           no-drag 后槽位里钮外的空隙都拖不动窗口（2026-11-30 用户反馈，Windows WM_NCHITTEST 探针实测） */}

@@ -303,6 +303,58 @@ describe('useHoverSlide', () => {
     fireEvent.pointerLeave(list)
     expect(pill).toHaveAttribute('data-visible', 'false')
     expect(second).not.toHaveAttribute('data-pill-over')
+    // 淡出完成后自动清掉残留几何，不让透明胶囊留在原地撑出溢出
+    vi.advanceTimersByTime(160)
+    for (const axis of ['x', 'y', 'w', 'h']) expect(pill.style.getPropertyValue(`--pill-${axis}`)).toBe('')
+  })
+
+  it('容器或行缩放时：隐藏态立刻清理残留几何，显示态同步收拢到新尺寸，变零宽则隐藏', () => {
+    const callbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { callbacks.push(callback) }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    stubHoverBackground()
+    render(<Harness />)
+    const list = screen.getByTestId('list')
+    const second = screen.getByRole('button', { name: '乙' })
+    mockRect(list, { left: 0, top: 0, width: 260, height: 32 })
+    mockRect(second, { left: 100, top: 0, width: 160, height: 32 })
+
+    fireEvent.pointerOver(second, { clientX: 120, clientY: 16 })
+    const pill = pillOf(list)
+    expect(pill.style.getPropertyValue('--pill-x')).toBe('100px')
+    expect(pill.style.getPropertyValue('--pill-w')).toBe('160px')
+
+    // 显示态下容器与行缩窄（例如 <=640px 断点隐藏按钮文案）：同步更新到新尺寸
+    mockRect(list, { left: 0, top: 0, width: 72, height: 32 })
+    mockRect(second, { left: 0, top: 0, width: 32, height: 32 })
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    expect(pill.style.getPropertyValue('--pill-x')).toBe('0px')
+    expect(pill.style.getPropertyValue('--pill-w')).toBe('32px')
+
+    // 离开后未满淡出延时即发生缩放：立即清理残留几何，不等定时器
+    mockRect(list, { left: 0, top: 0, width: 260, height: 32 })
+    mockRect(second, { left: 100, top: 0, width: 160, height: 32 })
+    fireEvent.pointerOver(second, { clientX: 120, clientY: 16 })
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    expect(pill.style.getPropertyValue('--pill-w')).toBe('160px')
+    fireEvent.pointerLeave(list)
+    expect(pill).toHaveAttribute('data-visible', 'false')
+    mockRect(list, { left: 0, top: 0, width: 72, height: 32 })
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    for (const axis of ['x', 'y', 'w', 'h']) expect(pill.style.getPropertyValue(`--pill-${axis}`)).toBe('')
+
+    // 显示态下目标行变为零宽（如响应式隐藏）：隐藏并清掉几何
+    fireEvent.pointerOver(second, { clientX: 10, clientY: 16 })
+    expect(pill).toHaveAttribute('data-visible', 'true')
+    mockRect(second, { left: 0, top: 0, width: 0, height: 32 })
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    expect(pill).toHaveAttribute('data-visible', 'false')
+    for (const axis of ['x', 'y', 'w', 'h']) expect(pill.style.getPropertyValue(`--pill-${axis}`)).toBe('')
   })
 
   it('滚动容器自身发生横向或纵向滚动时，胶囊仍对齐内容坐标', () => {

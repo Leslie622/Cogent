@@ -32,6 +32,8 @@ const ROW_SELECTOR = '[data-hover-slide]'
  *  左簇的胶囊不得把右簇的行当成自己的） */
 const OWNER_ATTR = 'data-hover-slide-container'
 const LEAVE_DELAY_MS = 100
+/** 淡出动画（shell.css background-color 120ms）结束后再清几何，避免透明胶囊残留撑出溢出 */
+const FADE_CLEAR_DELAY_MS = 150
 
 export type HoverSlideMode = 'pointer' | 'focus' | 'highlight'
 
@@ -156,9 +158,12 @@ export function useHoverSlide({
     let rejectedRow: HTMLElement | null = null
     let visible = false
     let hideTimer: number | undefined
+    let clearTimer: number | undefined
     let scrollRaf: number | undefined
     const pointer = { x: 0, y: 0, inside: false }
     let lastBox: { row: HTMLElement; x: number; y: number; w: number; h: number } | null = null
+    let observedRow: HTMLElement | null = null
+    let resizeObserver: ResizeObserver | null = null
 
     const clearHideTimer = () => {
       if (hideTimer !== undefined) {
@@ -167,15 +172,50 @@ export function useHoverSlide({
       }
     }
 
+    const clearFadeTimer = () => {
+      if (clearTimer !== undefined) {
+        window.clearTimeout(clearTimer)
+        clearTimer = undefined
+      }
+    }
+
+    const syncObservedRow = (row: HTMLElement | null) => {
+      if (resizeObserver === null || observedRow === row) return
+      if (observedRow !== null) resizeObserver.unobserve(observedRow)
+      observedRow = row
+      if (row !== null) resizeObserver.observe(row)
+    }
+
+    const clearGeometry = () => {
+      clearFadeTimer()
+      syncObservedRow(null)
+      if (lastBox === null) return
+      lastBox = null
+      pill.style.transition = 'none'
+      pill.style.removeProperty('--pill-x')
+      pill.style.removeProperty('--pill-y')
+      pill.style.removeProperty('--pill-w')
+      pill.style.removeProperty('--pill-h')
+      void pill.offsetWidth
+      pill.style.transition = ''
+    }
+
     const hideImmediate = () => {
       clearHideTimer()
       visible = false
-      // 保留 lastBox，行稍后移除时仍能识别并清理已透明的胶囊几何。
+      // 保留 lastBox 供淡出期间对位（行移除 / 容器缩放时由观察器同步清理）。
       currentRow = null
       rejectedRow = null
       pill.dataset.visible = 'false'
       activeRow?.removeAttribute('data-pill-over')
       activeRow = null
+      clearFadeTimer()
+      if (lastBox !== null) {
+        clearTimer = window.setTimeout(() => {
+          clearTimer = undefined
+          if (!visible) clearGeometry()
+        }, FADE_CLEAR_DELAY_MS)
+      }
     }
 
     const scheduleHide = () => {
@@ -226,14 +266,7 @@ export function useHoverSlide({
       // 否则只剩一枚标签时，旧胶囊仍在第二枚的位置把标签条撑出一段空白滚动区。
       if (lastBox !== null && !container.contains(lastBox.row)) {
         hideImmediate()
-        lastBox = null
-        pill.style.transition = 'none'
-        pill.style.removeProperty('--pill-x')
-        pill.style.removeProperty('--pill-y')
-        pill.style.removeProperty('--pill-w')
-        pill.style.removeProperty('--pill-h')
-        void pill.offsetWidth
-        pill.style.transition = ''
+        clearGeometry()
       }
       if (activeRow !== null && records.some((record) => record.target === activeRow)) repaintRow()
     }
@@ -260,6 +293,53 @@ export function useHoverSlide({
       }
     }
 
+    // 容差 0.02px：行在展开动画尾巴 / 字体就绪后会挪零点几像素，宽容差会让胶囊停在旧位置上
+    const sameBox = (
+      a: { x: number; y: number; w: number; h: number },
+      b: { x: number; y: number; w: number; h: number }
+    ) =>
+      Math.abs(a.x - b.x) < 0.02 &&
+      Math.abs(a.y - b.y) < 0.02 &&
+      Math.abs(a.w - b.w) < 0.02 &&
+      Math.abs(a.h - b.h) < 0.02
+
+    const place = (row: HTMLElement, box: { x: number; y: number; w: number; h: number }) => {
+      clearFadeTimer()
+      syncObservedRow(row)
+      pill.style.setProperty('--pill-x', `${box.x}px`)
+      pill.style.setProperty('--pill-y', `${box.y}px`)
+      pill.style.setProperty('--pill-w', `${box.w}px`)
+      pill.style.setProperty('--pill-h', `${box.h}px`)
+      lastBox = { row, ...box }
+    }
+
+    // 容器或行因断点/面板缩放改尺寸时，隐藏态清掉残留几何、显示态同步重测，
+    // 防止 .composer-label 等收起后透明或滞后胶囊撑出滚动条。
+    const syncOnResize = () => {
+      if (!visible) {
+        clearGeometry()
+        return
+      }
+      if (currentRow === null || !container.contains(currentRow)) {
+        hideImmediate()
+        clearGeometry()
+        return
+      }
+      const box = measure(currentRow)
+      if (box === null) {
+        hideImmediate()
+        clearGeometry()
+        return
+      }
+      if (lastBox !== null && lastBox.row === currentRow && sameBox(lastBox, box)) return
+      pill.style.transition = 'none'
+      place(currentRow, box)
+      void pill.offsetWidth
+      pill.style.transition = ''
+    }
+    resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncOnResize)
+    resizeObserver?.observe(container)
+
     const moveToRow = (row: HTMLElement) => {
       clearHideTimer()
       // 已判为缝隙的行：指针在其内移动时不再重复判定
@@ -274,21 +354,7 @@ export function useHoverSlide({
       const box = measure(row)
       if (box === null) return
       const last = lastBox
-      // 容差 0.02px：行在展开动画尾巴 / 字体就绪后会挪零点几像素，宽容差会让胶囊停在旧位置上
-      const unchanged =
-        last !== null &&
-        last.row === row &&
-        Math.abs(last.x - box.x) < 0.02 &&
-        Math.abs(last.y - box.y) < 0.02 &&
-        Math.abs(last.w - box.w) < 0.02 &&
-        Math.abs(last.h - box.h) < 0.02
-      const place = () => {
-        pill.style.setProperty('--pill-x', `${box.x}px`)
-        pill.style.setProperty('--pill-y', `${box.y}px`)
-        pill.style.setProperty('--pill-w', `${box.w}px`)
-        pill.style.setProperty('--pill-h', `${box.h}px`)
-        lastBox = { row, ...box }
-      }
+      const unchanged = last !== null && last.row === row && sameBox(last, box)
 
       if (row !== currentRow) {
         // 首次进入：先跳过位置 / 尺寸 / 圆角过渡落位（否则从容器左上角飞入），再淡入
@@ -310,7 +376,7 @@ export function useHoverSlide({
         currentRow = row
         if (firstEntry) {
           visible = true
-          place()
+          place(row, box)
           void pill.offsetWidth
           pill.style.transition = ''
           pill.dataset.visible = 'true'
@@ -319,7 +385,15 @@ export function useHoverSlide({
       }
 
       if (!visible) return
-      if (!unchanged) place()
+      if (!unchanged) place(row, box)
+    }
+
+    const cleanupCommon = () => {
+      resizeObserver?.disconnect()
+      classObserver.disconnect()
+      hideImmediate()
+      clearGeometry()
+      container.removeAttribute(OWNER_ATTR)
     }
 
     const resolveRow = (target: EventTarget | null): HTMLElement | null => {
@@ -345,9 +419,7 @@ export function useHoverSlide({
       sync()
       return () => {
         observer.disconnect()
-        classObserver.disconnect()
-        hideImmediate()
-        container.removeAttribute(OWNER_ATTR)
+        cleanupCommon()
       }
     }
 
@@ -374,9 +446,7 @@ export function useHoverSlide({
       const focused = resolveRow(document.activeElement)
       if (focused) moveToRow(focused)
       return () => {
-        classObserver.disconnect()
-        hideImmediate()
-        container.removeAttribute(OWNER_ATTR)
+        cleanupCommon()
         container.removeEventListener('focusin', onFocusIn)
         container.removeEventListener('focusout', onFocusOut)
       }
@@ -427,11 +497,8 @@ export function useHoverSlide({
     scroller?.addEventListener('scroll', onScroll, { passive: true })
 
     return () => {
-      clearHideTimer()
       if (scrollRaf !== undefined) window.cancelAnimationFrame(scrollRaf)
-      classObserver.disconnect()
-      hideImmediate()
-      container.removeAttribute(OWNER_ATTR)
+      cleanupCommon()
       container.removeEventListener('pointerover', onPointerOver)
       container.removeEventListener('pointermove', onPointerMove)
       container.removeEventListener('pointerleave', onPointerLeave)

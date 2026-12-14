@@ -17,6 +17,9 @@ export function ModelMenu({ session }: { session?: HomeSession }) {
   const target = session ?? home
   const { selection, model, loading, issue, error } = useSessionSelection(target)
   const models = useEngineStore(state => state.models)
+  // 新资料已有内置默认模型，但没有任何可用凭据。保留配置提示，不在首次打开时标红。
+  const hasConfiguredModel = useEngineStore(state => state.models.some(item => state.keyConfigured[item.provider] === true))
+  const needsSetup = target.kind === 'new' && !hasConfiguredModel
   const stops = thinkingStops(model?.thinkingLevels)
   if (selection !== undefined && model !== undefined && !model.thinkingLevels.includes(selection.thinkingLevel)) {
     const saved = thinkingStops().find(stop => stop.id === selection.thinkingLevel)!
@@ -39,8 +42,8 @@ export function ModelMenu({ session }: { session?: HomeSession }) {
       ariaLabel={selection ? `选择模型：${selection.model.id}` : '选择模型'}
       active={model}
       disabled={loading}
-      invalid={!loading && issue !== undefined}
-      description={error ?? issue}
+      invalid={!loading && !needsSetup && selection !== undefined && issue !== undefined}
+      description={error ?? (needsSetup && !loading && selection ? '请到模型设置中配置凭据' : issue)}
       fallback={selection?.model.id ?? '选择模型'}
       placeholder={<>{models.length > 0 ? <IconCube className="size-[17px]" /> : <IconSettingsAi className="size-[17px]" />}
         <span className="composer-label">{selection?.model.id ?? (loading ? '读取中' : '选择模型')}</span></>}

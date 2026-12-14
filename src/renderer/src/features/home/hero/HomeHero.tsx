@@ -4,6 +4,8 @@
  */
 import { useMemo } from 'react'
 import { useAppearanceStore, useIsDarkMode } from '@/stores/appearance'
+import { useUiStore } from '@/stores/ui'
+import { usePresentation } from '@/hooks/use-presentation'
 import { INTERFACE_SKINS } from '@/lib/interface-skins'
 import SoftAurora from './SoftAurora'
 import TextType from './TextType'
@@ -17,6 +19,8 @@ function greeting(hour: number): string {
 }
 
 export function HomeHero() {
+  const settingsOpen = useUiStore(state => state.view === 'settings')
+  const hosted = usePresentation().mode !== 'standalone'
   // 浅色画布上极光要有墨色渲染才看得见（组件自带的 lightMode）
   const isDark = useIsDarkMode()
   // 配色取界面主题色（皮肤色板），随主题与明暗成对切换；不跟强调色。
@@ -31,6 +35,7 @@ export function HomeHero() {
         style={{ maskImage: 'radial-gradient(ellipse closest-side at center, black 62%, transparent 100%)' }}
       >
         <SoftAurora
+          paused={hosted && settingsOpen}
           lightMode={!isDark}
           color1={palette.start}
           color2={palette.detail}

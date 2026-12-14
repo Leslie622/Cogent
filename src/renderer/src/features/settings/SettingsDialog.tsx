@@ -9,6 +9,7 @@
  * Dialog 栈保证 Escape 只关最上层。布局见 docs/UI布局.md「设置页与通用组件」。
  */
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { usePresentation } from '@/hooks/use-presentation'
 import { useWindowMediaQuery } from '@/hooks/use-window-media-query'
 import { SettingsSidebar } from './SettingsSidebar'
 import { SettingsMain } from './SettingsMain'
@@ -17,6 +18,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   // 弹窗宽 = 窗口 − 2rem，窗口断点即弹窗断点：弹窗已占去边距与 240px 左栏，
   // 窗口不足 880px 时内容列会窄于 480px，此时左栏让位给内容列
   const navHidden = useWindowMediaQuery('(max-width: 879px)')
+  const hosted = usePresentation().mode !== 'standalone'
   return (
     <Dialog
       open={open}
@@ -24,7 +26,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         if (!next) onClose()
       }}
     >
-      <DialogContent scrollFade={false} className="h-[min(42rem,calc(100%-2rem))] gap-0 overflow-hidden p-0 sm:max-w-5xl">
+      <DialogContent
+        data-hosted-settings={hosted || undefined}
+        scrollFade={false}
+        className="h-[min(42rem,calc(100%-2rem))] gap-0 overflow-hidden p-0 sm:max-w-5xl"
+      >
         <DialogTitle className="sr-only">设置</DialogTitle>
         <DialogDescription className="sr-only">
           调整常规、外观、模型、连接等偏好，关闭后回到对话。

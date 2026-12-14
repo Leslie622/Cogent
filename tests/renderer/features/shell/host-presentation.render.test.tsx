@@ -29,6 +29,18 @@ beforeEach(() => {
 })
 afterEach(() => { window.cogent = previous })
 function update(next: PresentationState) { act(() => { state = next; for (const listener of listeners) listener(state) }) }
+it('内嵌头部提供弹出按钮，移窗期间禁用，独立窗和独立版不显示', () => {
+  render(<AppHeader view="home" sidebarCollapsed onToggleSidebar={() => {}} tabsHeaderRef={{ current: null }} />)
+  const detach = screen.getByRole('button', { name: '弹出到独立窗口' })
+  fireEvent.click(detach)
+  expect(window.cogent.host!.detach).toHaveBeenCalledOnce()
+  update({ mode: 'embedded', migrating: true })
+  expect(detach).toBeDisabled()
+  update({ mode: 'detached', migrating: false })
+  expect(detach).not.toBeInTheDocument()
+  update({ mode: 'standalone', migrating: false })
+  expect(screen.queryByRole('button', { name: '弹出到独立窗口' })).not.toBeInTheDocument()
+})
 it('内嵌首帧无原生窗控或drag，移窗不重建业务标题和标签宿主', () => {
   const { container } = render(<AppHeader view="home" sidebarCollapsed={false} onToggleSidebar={() => {}} tabsHeaderRef={{ current: null }} />)
   const header = container.querySelector('header')!

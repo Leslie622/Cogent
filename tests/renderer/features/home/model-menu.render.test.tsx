@@ -113,10 +113,24 @@ describe('输入框模型菜单', () => {
     expect(screen.queryByText('视觉')).not.toBeInTheDocument()
   })
 
+  it('首次预选了内置模型但未配置凭据时只提示设置，已有其他可用模型时提示失效', () => {
+    useEngineStore.setState({ keyConfigured: {} })
+    render(<ModelMenu />)
+    const trigger = screen.getByRole('button', { name: `选择模型：${model.id}` })
+    expect(trigger).not.toHaveAttribute('aria-invalid')
+    expect(trigger).toHaveAccessibleDescription('请到模型设置中配置凭据')
+    act(() => useEngineStore.setState({ models: [model, { ...model, provider: 'other' }], keyConfigured: { other: true } }))
+    expect(trigger).toHaveAttribute('aria-invalid', 'true')
+    expect(trigger).toHaveAccessibleDescription('原模型未配置凭据，请到模型设置中配置')
+  })
+
   it('未配置模型时仍能正常展开菜单', () => {
     useEngineStore.setState({ models: [], keyConfigured: {}, defaultModelId: '', defaultProviderId: null })
     render(<ModelMenu />)
-    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+    const trigger = screen.getByRole('button', { name: '选择模型' })
+    expect(trigger).not.toHaveAttribute('aria-invalid')
+    expect(trigger).toHaveAccessibleDescription('请选择模型')
+    fireEvent.click(trigger)
 
     expect(screen.getByRole('menu')).toBeInTheDocument()
     expect(screen.queryByText(/输入：|模型声明/)).not.toBeInTheDocument()
@@ -144,6 +158,7 @@ describe('输入框模型菜单', () => {
     fireEvent.click(screen.getByRole('button', { name: `选择模型：${mandatory.id}` }))
 
     expect(screen.getByRole('group', { name: '思考力度Off' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `选择模型：${mandatory.id}` })).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: `选择模型：${mandatory.id}` })).toHaveAccessibleDescription('思考档 off 已不可用，请重新选择')
     expect(screen.queryByText(/思考档 off 已不可用/)).not.toBeInTheDocument()
   })

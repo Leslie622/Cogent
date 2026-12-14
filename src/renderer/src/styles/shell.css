@@ -163,9 +163,9 @@ html[data-backdrop] [data-sidebar-clip] {
   --window-controls-slot: 104px;
 }
 
-/* 内嵌页保留业务标题/工作区标签，但不为宿主之外的窗控预留空白。 */
+/* 内嵌页只给弹出按钮留位，独立窗仍使用完整窗控槽。 */
 .app-header[data-presentation='embedded'] {
-  --window-controls-slot: 0px;
+  --window-controls-slot: 40px;
 }
 
 .app-header-sidebar {
