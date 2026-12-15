@@ -264,6 +264,7 @@ export class OfficeCandidates {
     })
     return this.job(scope, async () => {
       let counted = 0
+      let visualRequired = true
       try {
         await (this.prepared ??= this.prepareRoot())
         this.assert(scope); combined.throwIfAborted()
@@ -284,11 +285,19 @@ export class OfficeCandidates {
           if (result.executionIdentity !== undefined) candidate.identities.push(result.executionIdentity)
           const inspection = result.details?.inspection as CandidateInspection | undefined
           if (inspection === undefined || !Array.isArray(inspection.checks)) throw new Error('检查器未返回候选检查结果')
+          if (inspection.visualSupported === false) visualRequired = false
           candidate.checks.push(...inspection.checks.map(check => ({ ...check, name: `${index + 1}:${check.name}` })))
           for (const output of result.files) await this.addEvidence(scope, candidate, output.path, 'inspection', combined)
         }
         candidate.checks.push({ name: 'content-review', status: 'unverified', required: true, reason: '待模型对照用户需求核对内容与数值' },
-          { name: 'visual-review', status: 'unverified', required: true, reason: '待当前候选全部页图实际送达及模型审阅' })
+          {
+            name: 'visual-review',
+            status: 'unverified',
+            required: visualRequired,
+            reason: visualRequired
+              ? '待当前候选全部页图实际送达及模型审阅'
+              : '当前平台无 LibreOffice 视觉渲染引擎，已降级为非视觉交付（仍须完成内容与结构检查）'
+          })
         this.assert(scope)
         for (const file of candidate.files) scope.reclaimedUnverifiedPaths.delete(canonical(file.path))
         return { candidateId: id, files: candidate.files.map(file => file.path), snapshots: candidate.files.map(file => file.snapshotPath), checks: candidate.checks }

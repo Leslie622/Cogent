@@ -39,6 +39,7 @@
     "test:office-runtime": "node scripts/probes/check-office-runtime.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "build:plugin": "node scripts/plugin/build.mjs",
+    "build:plugin:all": "node scripts/plugin/build.mjs --target all --auto-runtime",
     "dev:plugin": "node scripts/plugin/dev.mjs",
     "plugin:archive": "node scripts/plugin/archive.mjs",
     "plugin:verify": "node scripts/plugin/verify.mjs"

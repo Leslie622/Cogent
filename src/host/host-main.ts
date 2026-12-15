@@ -224,7 +224,7 @@ async function main(): Promise<void> {
     hostRoot: STORAGE_ROOT,
     workerPath: process.env.COGENT_OFFICE_WORKER?.trim() || join(import.meta.dirname, 'office-worker.js')
   })
-  // 后台全量校验失败时只降级托管办公工具链，不把整个 Host 拖死。
+  // 默认仅做核心入口 stat 校验（毫秒级）；设置 COGENT_STRICT_TOOLCHAIN_VERIFY=1 时启用后台全量哈希并在失败时降级办公工具链。
   let scheduleIntegrityCheck: () => void = () => {}
   if (toolchain.toolchainDir !== undefined && runtimeManager !== undefined) {
     const checkedDir = toolchain.toolchainDir, manager = runtimeManager
@@ -232,6 +232,12 @@ async function main(): Promise<void> {
     scheduleIntegrityCheck = () => {
       if (started) return
       started = true
+      if (process.env.COGENT_STRICT_TOOLCHAIN_VERIFY !== '1') {
+        setImmediate(() => {
+          try { manager.pruneInactive() } catch (error) { process.stderr.write(`[toolchain] 旧运行时回收失败（不影响本次完整性结论）：${error instanceof Error ? error.message : String(error)}\n`) }
+        })
+        return
+      }
       // 全量哈希未完成前办公作业必须等待；旧 overlay 也只在核验通过后回收，避免把唯一可用副本删掉。
       // 先登记完整性 Promise，再开始异步读取；握手帧和普通 RPC 不等待工具链后台核验。
       // 保留 setImmediate 交接，让 initialize 的响应先进入传输层。

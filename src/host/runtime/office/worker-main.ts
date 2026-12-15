@@ -19,7 +19,8 @@ async function handle(frame: Frame): Promise<unknown> {
     const skipColdCalc = frame.params.skipColdCalc === true
     return inspectCandidate(frame.params.input as never, String(frame.params.outputDir), undefined, {
       skipColdCalc,
-      recalculate: (input, dir, signal) => engine.recalculate(input, dir, signal)
+      recalculate: (input, dir, signal) => engine.recalculate(input, dir, signal),
+      visualSupported: format => engine.capabilities().render.includes(format)
     })
   }
   switch (frame.op) {

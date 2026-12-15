@@ -11,6 +11,7 @@ import { dirname, resolve, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { unzipSync } from 'fflate'
 import { collectRuntimeClosure } from '../packaging/runtime-closure.mjs'
+import { ensureOfficeNativeClosure } from '../packaging/lib/office-native.mjs'
 import { toolchainIdentity } from './toolchain/identity.mjs'
 import { readToolchainLock } from './toolchain/lock.mjs'
 import { assembleMsys2Shell, FALLBACK_COMMANDS } from './toolchain/msys2.mjs'
@@ -41,23 +42,38 @@ async function removeBuildDirectory(directory) {
 await mkdir(cache, { recursive: true })
 await mkdir(staging, { recursive: true })
 
-async function download(url, sha256, fileName) {
+async function download(url, sha256, fileName, fallbackUrls = []) {
   const file = join(cache, fileName)
   if (existsSync(file) && digest(await readFile(file)) === sha256) return file
   const pacmanFile = join(cache, 'pacman', fileName)
   if (existsSync(pacmanFile) && digest(await readFile(pacmanFile)) === sha256) return pacmanFile
   if (process.argv.includes('--offline')) throw new Error(`离线缓存缺少 ${fileName}`)
   const mirror = process.env.COGENT_RUNTIME_MIRROR
-  const response = await fetch(mirror ? `${mirror.replace(/\/$/, '')}/${fileName}` : url, {
-    redirect: 'follow',
-    signal: AbortSignal.timeout(300_000)
-  })
-  if (!response.ok) throw new Error(`下载 ${fileName}: HTTP ${response.status}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (digest(bytes) !== sha256) throw new Error(`SHA-256 不符：${fileName}`)
-  await writeFile(`${file}.tmp`, bytes)
-  await rename(`${file}.tmp`, file)
-  return file
+  const candidates = mirror
+    ? [`${mirror.replace(/\/$/, '')}/${fileName}`]
+    : [url, ...fallbackUrls.filter(u => u && u !== url)]
+  let lastError
+  for (const resolvedUrl of candidates) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const response = await fetch(resolvedUrl, {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(300_000)
+        })
+        if (!response.ok) throw new Error(`下载 ${fileName}: HTTP ${response.status}`)
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (digest(bytes) !== sha256) throw new Error(`SHA-256 不符：${fileName}`)
+        await writeFile(`${file}.tmp`, bytes)
+        await rename(`${file}.tmp`, file)
+        return file
+      } catch (error) {
+        lastError = error
+        console.warn(`[toolchain] 下载 ${fileName} 失败 (${resolvedUrl} 第 ${attempt}/2 次)：${error instanceof Error ? error.message : String(error)}`)
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500))
+      }
+    }
+  }
+  throw lastError
 }
 
 async function walk(dir, fn) {
@@ -207,7 +223,15 @@ try {
   const tools = join(staging, 'node-tools')
   await mkdir(tools, { recursive: true })
   const nodeVersions = {}
-  for (const item of collectRuntimeClosure({ rootPackages: rootNodePackages, projectRoot: repo })) {
+  const nativeTarget = target === 'win-x64' ? 'win32-x64' : target
+  const rawNodeClosure = collectRuntimeClosure({ rootPackages: rootNodePackages, projectRoot: repo })
+  const nodeClosure = ensureOfficeNativeClosure({
+    projectRoot: repo,
+    closure: rawNodeClosure,
+    targetPlatformKey: nativeTarget,
+    cacheRoot: join(repo, 'tmp', 'toolchain-downloads', 'native-cache')
+  })
+  for (const item of nodeClosure) {
     await cp(item.sourceDir, join(tools, item.relativeDir), { recursive: true, dereference: true })
     if (rootNodePackages.includes(item.name)) nodeVersions[item.name] = item.version
   }

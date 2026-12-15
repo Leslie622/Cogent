@@ -220,7 +220,7 @@ function pruneStagedTree(rootDir, targetPlatformKey, nodeModulesDir = join(rootD
     }
   }
 
-  const dropDirNames = new Set(['__tests__', 'test', 'tests', 'example', 'examples', '@types'])
+  const dropDirNames = new Set(['__tests__', 'test', 'tests', 'example', 'examples', '@types', '.bin'])
   const walkAndPrune = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)

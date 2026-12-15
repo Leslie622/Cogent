@@ -99,7 +99,12 @@ export async function assembleOfficeEngines({ lock, target, staging, download, t
     for (const name of ['typst', 'libreoffice']) {
       const item = engines[name], spec = item?.targets?.[target]
       if (!spec) throw new Error(`办公引擎 ${name} 缺少平台 ${target}`)
-      const archive = await download(spec.url, spec.sha256, spec.archive)
+      if (name === 'libreoffice' && spec.omitted === true) {
+        manifest[name] = { omitted: true, reason: spec.omittedReason }
+        continue
+      }
+      const mirrors = Array.isArray(spec.mirrors) ? spec.mirrors.filter(u => /^https:\/\//.test(u) && u.includes(spec.archive)) : []
+      const archive = await download(spec.url, spec.sha256, spec.archive, mirrors)
       const directory = join(scratch, name)
       await mkdir(directory, { recursive: true })
       const destination = join(staging, 'engines', name)
@@ -136,11 +141,13 @@ export async function assembleOfficeEngines({ lock, target, staging, download, t
         await cp(join(opt, root), destination, { recursive: true, dereference: false })
       }
       if (name === 'libreoffice') await pruneHeadlessLibreOffice(destination)
-      manifest[name] = { version: item.version, archiveSha256: spec.sha256, directory: `engines/${name}` }
+      manifest[name] = { version: spec.version ?? item.version, archiveSha256: spec.sha256, directory: `engines/${name}` }
     }
-    const program = join(staging, 'engines', 'libreoffice', 'program')
-    for (const file of [target.startsWith('win') ? 'soffice.exe' : 'soffice', target.startsWith('win') ? 'python.exe' : 'python', 'uno.py']) {
-      if (!existsSync(join(program, file))) throw new Error(`完整 LibreOffice 缺少 ${file}`)
+    if (!manifest.libreoffice?.omitted) {
+      const program = join(staging, 'engines', 'libreoffice', 'program')
+      for (const file of [target.startsWith('win') ? 'soffice.exe' : 'soffice', target.startsWith('win') ? 'python.exe' : 'python', 'uno.py']) {
+        if (!existsSync(join(program, file))) throw new Error(`完整 LibreOffice 缺少 ${file}`)
+      }
     }
     return manifest
   } finally {

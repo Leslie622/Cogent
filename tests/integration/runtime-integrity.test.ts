@@ -40,7 +40,18 @@ it('核心入口篡改拒启；非核心同长篡改启动后后台降级办公�
 
     writeFileSync(join(toolchain, `bin/cogent-node${ext}`), core[`bin/cogent-node${ext}`])
     writeFileSync(file, 'changed!')
+    // 默认极速模式：非核心文件跳过后台全量哈希，不触发办公降级且立即回收旧区。
     engine = startEngine(home, { COGENT_RUNTIME_RESOURCES_DIR: runtime })
+    await initEngine(engine, { client: 'integrity-fast', providers: [] })
+    await new Promise(done => setTimeout(done, 100))
+    expect((await engine.send('session.list')).error).toBeUndefined()
+    expect(engine.stderrLines.join('\n')).not.toContain('托管办公工具链已降级')
+    expect(existsSync(old)).toBe(false)
+    await engine.stop()
+
+    // 显式开启 COGENT_STRICT_TOOLCHAIN_VERIFY=1：非核心同长篡改在后台降级办公工具链，恢复后全量通过并回收旧区。
+    mkdirSync(join(old, '..'), { recursive: true }); writeFileSync(old, 'valuable user overlay')
+    engine = startEngine(home, { COGENT_RUNTIME_RESOURCES_DIR: runtime, COGENT_STRICT_TOOLCHAIN_VERIFY: '1' })
     await initEngine(engine, { client: 'integrity-degraded', providers: [] })
     await waitForLine(engine, '托管办公工具链已降级')
     expect((await engine.send('session.list')).error).toBeUndefined()
@@ -49,7 +60,7 @@ it('核心入口篡改拒启；非核心同长篡改启动后后台降级办公�
     writeFileSync(file, contents)
     rmSync(join(home, 'runtime-overlay', 'b'.repeat(64)), { recursive: true, force: true })
     mkdirSync(join(old, '..'), { recursive: true }); writeFileSync(old, 'valuable user overlay')
-    engine = startEngine(home, { COGENT_RUNTIME_RESOURCES_DIR: runtime })
+    engine = startEngine(home, { COGENT_RUNTIME_RESOURCES_DIR: runtime, COGENT_STRICT_TOOLCHAIN_VERIFY: '1' })
     await initEngine(engine, { client: 'integrity-good', providers: [] })
     await waitForLine(engine, '全量完整性校验通过')
     expect(existsSync(old)).toBe(false)

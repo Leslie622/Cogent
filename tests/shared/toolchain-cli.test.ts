@@ -265,4 +265,53 @@ pypdfium2==5.15.2
     expect(existsSync(join(root, 'share/registry/Langpack-fr.xcd'))).toBe(false)
     expect(existsSync(join(root, 'share/registry/res/registry_de.xcd'))).toBe(false)
   })
+
+  it('linux-x64 锁定 25.8.7 且 linux-arm64 显式 omitted LibreOffice 时锁表与合规校验均通过（缺 reason 则拒绝）', async () => {
+    const { validateToolchainLock } = await importScript<LockModule>('scripts/toolchain/lock.mjs')
+    const { officeComplianceProblems } = await importScript<{ officeComplianceProblems: (args: object) => string[] }>('scripts/toolchain/office-compliance.mjs')
+    const lock = JSON.parse(readFileSync(join(REPO, 'scripts/toolchain.lock.json'), 'utf8')) as {
+      officeEngines: {
+        typst: { licenses: string[]; licenseFiles: Array<{ path: string; sha256: string; bytes: number }> }
+        libreoffice: { targets: Record<string, Record<string, unknown>> }
+      }
+    }
+    const packageLock: unknown = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'))
+    expect(lock.officeEngines.libreoffice.targets['linux-x64'].version).toBe('25.8.7')
+    expect(lock.officeEngines.libreoffice.targets['linux-arm64'].omitted).toBe(true)
+    expect(validateToolchainLock(lock, packageLock).ok).toBe(true)
+
+    const missingReason = structuredClone(lock)
+    delete missingReason.officeEngines.libreoffice.targets['linux-arm64'].omittedReason
+    const invalid = validateToolchainLock(missingReason, packageLock)
+    expect(invalid.ok).toBe(false)
+    expect(invalid.errors.some((entry) => entry.includes('linux-arm64') && entry.includes('省略必须说明原因'))).toBe(true)
+
+    const root = mkdtempSync(join(tmpdir(), 'cogent-lo-omitted-'))
+    roots.push(root)
+    const staging = join(root, 'staging')
+    mkdirSync(join(staging, 'engines/typst'), { recursive: true })
+    // 使用 officeComplianceProblems 检查真实锁表，构造匹配的 LICENSE 摘要与空 python 包段以聚焦 LibreOffice 省略分支
+    const customLock = structuredClone(lock) as Record<string, unknown> & {
+      python: { packages: Record<string, unknown> }
+      officeEngines: {
+        typst: { licenses: string[]; licenseFiles: Array<{ path: string; sha256: string; bytes: number }> }
+        libreoffice: { targets: Record<string, Record<string, unknown>> }
+      }
+    }
+    customLock.python = { packages: {} }
+    const typstLicense = 'typst-license\n'
+    const { createHash } = await import('node:crypto')
+    customLock.officeEngines.typst.licenseFiles = [{
+      path: 'LICENSE',
+      sha256: createHash('sha256').update(typstLicense).digest('hex'),
+      bytes: Buffer.byteLength(typstLicense)
+    }]
+    writeFileSync(join(staging, 'engines/typst/LICENSE'), typstLicense)
+    const { writeOfficeCompliance } = await importScript<{ writeOfficeCompliance: (args: object) => void }>('scripts/toolchain/office-compliance.mjs')
+    writeOfficeCompliance({ repo: root, lock: customLock, target: 'linux-arm64', staging })
+    expect(officeComplianceProblems({ lock: customLock, target: 'linux-arm64', root: staging })).toEqual([])
+
+    delete customLock.officeEngines.libreoffice.targets['linux-arm64'].omitted
+    expect(officeComplianceProblems({ lock: customLock, target: 'linux-arm64', root: staging }).length).toBeGreaterThan(0)
+  })
 })

@@ -15,13 +15,17 @@ export interface CandidateCheck {
   required: boolean
   reason?: string
 }
-export interface CandidateInspection { format: 'pdf' | 'docx' | 'pptx' | 'xlsx'; checks: CandidateCheck[] }
+export interface CandidateInspection { format: 'pdf' | 'docx' | 'pptx' | 'xlsx'; checks: CandidateCheck[]; visualSupported?: boolean }
 
 export async function inspectCandidate(
   input: OfficeInput,
   outputDir: string,
   signal?: AbortSignal,
-  options: { skipColdCalc?: boolean; recalculate?: (input: OfficeInput, dir: string, signal?: AbortSignal) => Promise<OfficeJobResult> } = {}
+  options: {
+    skipColdCalc?: boolean
+    recalculate?: (input: OfficeInput, dir: string, signal?: AbortSignal) => Promise<OfficeJobResult>
+    visualSupported?: (format: CandidateInspection['format']) => boolean
+  } = {}
 ): Promise<OfficeJobResult> {
   const { bytes, name } = await readInput(input, signal)
   const format = /\.(pdf|docx|pptx|xlsx)$/i.exec(name)?.[1].toLowerCase() as CandidateInspection['format'] | undefined
@@ -62,7 +66,8 @@ export async function inspectCandidate(
   signal?.throwIfAborted()
   await parseDocumentModel(bytes, format)
   checks.push({ name: 'readable-structure', status: 'pass', required: true, reason: '受支持结构可解析；不证明高级格式、逻辑页码或原稿保真' })
-  const inspection = { format, checks, ...(calculationEvidence === undefined ? {} : { calculationEvidence }) } satisfies CandidateInspection & { calculationEvidence?: Record<string, unknown> }
+  const visualSupported = options.visualSupported?.(format) ?? true
+  const inspection = { format, checks, visualSupported, ...(calculationEvidence === undefined ? {} : { calculationEvidence }) } satisfies CandidateInspection & { calculationEvidence?: Record<string, unknown> }
   mkdirSync(outputDir, { recursive: true })
   const path = join(outputDir, 'inspection.json'), text = JSON.stringify(inspection)
   writeFileSync(path, text)

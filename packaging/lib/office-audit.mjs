@@ -133,7 +133,13 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey, { pluginRoot 
       problems.push(...officeComplianceProblems({ lock: expectedLock, target, root }))
       for (const rel of [OFFICE_NOTICE_REL, OFFICE_RELEASE_REL, OFFICE_SOURCES_REL]) requireFile(`${toolchainRel}/${rel}`)
       for (const name of ['typst', 'libreoffice']) {
-        if (manifest.officeEngines?.[name]?.version !== expectedLock.officeEngines[name].version || manifest.officeEngines?.[name]?.archiveSha256 !== expectedLock.officeEngines[name].targets[target]?.sha256) problems.push(`Office引擎平台/版本/来源摘要不符：${name}`)
+        const expectedSpec = expectedLock.officeEngines[name].targets[target]
+        if (name === 'libreoffice' && expectedSpec?.omitted === true) {
+          if (manifest.officeEngines?.libreoffice?.omitted !== true) problems.push('Office引擎省略标记与锁表不符：libreoffice')
+          continue
+        }
+        const expectedVersion = expectedSpec?.version ?? expectedLock.officeEngines[name].version
+        if (manifest.officeEngines?.[name]?.version !== expectedVersion || manifest.officeEngines?.[name]?.archiveSha256 !== expectedSpec?.sha256) problems.push(`Office引擎平台/版本/来源摘要不符：${name}`)
       }
       const releaseFile = join(root, OFFICE_RELEASE_REL), noticeFile = join(root, OFFICE_NOTICE_REL)
       if (existsSync(releaseFile) && existsSync(noticeFile)) {
@@ -204,12 +210,16 @@ export function auditOfficeBundle(resourcesDir, targetPlatformKey, { pluginRoot 
         const typst = spawnSync(join(engineRoot, 'typst', `typst${ext}`), ['--version'], { cwd: resourcesDir, env, encoding: 'utf8', windowsHide: true, timeout: 15_000 })
         if (typst.status !== 0 || !typst.stdout.startsWith(`typst ${expectedLock.officeEngines.typst.version} `)) problems.push(`随包Typst冷启动失败或版本不符：${typst.stderr || typst.stdout || typst.error}`)
         const loRoot = join(engineRoot, 'libreoffice')
-        for (const prunedRel of HEADLESS_LIBREOFFICE_PRUNED) {
-          if (existsSync(join(loRoot, prunedRel))) problems.push(`随包LibreOffice保留了应裁剪的无头冗余目录：${prunedRel}`)
+        if (expectedLock.officeEngines.libreoffice.targets[target]?.omitted === true) {
+          if (existsSync(loRoot)) problems.push('按锁表省略 LibreOffice 的平台不得随包携带 engines/libreoffice')
+        } else {
+          for (const prunedRel of HEADLESS_LIBREOFFICE_PRUNED) {
+            if (existsSync(join(loRoot, prunedRel))) problems.push(`随包LibreOffice保留了应裁剪的无头冗余目录：${prunedRel}`)
+          }
+          const privatePython = join(loRoot, 'program', isWin ? 'python.exe' : 'python')
+          const uno = spawnSync(privatePython, ['-c', 'import uno;from com.sun.star.beans import PropertyValue;assert uno.getComponentContext() is not None;print("uno-ready")'], { cwd: resourcesDir, env: { ...env, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+          if (uno.status !== 0 || uno.stdout.trim() !== 'uno-ready') problems.push(`随包LibreOffice私有PyUNO冷启动失败：${uno.stderr || uno.stdout || uno.error}`)
         }
-        const privatePython = join(loRoot, 'program', isWin ? 'python.exe' : 'python')
-        const uno = spawnSync(privatePython, ['-c', 'import uno;from com.sun.star.beans import PropertyValue;assert uno.getComponentContext() is not None;print("uno-ready")'], { cwd: resourcesDir, env: { ...env, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8', windowsHide: true, timeout: 30_000 })
-        if (uno.status !== 0 || uno.stdout.trim() !== 'uno-ready') problems.push(`随包LibreOffice私有PyUNO冷启动失败：${uno.stderr || uno.stdout || uno.error}`)
       }
       if (isWin) {
         const toolchainRoot = join(resourcesDir, toolchainRel)

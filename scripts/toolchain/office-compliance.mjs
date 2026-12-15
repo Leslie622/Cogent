@@ -59,6 +59,7 @@ export function officeComplianceProblems({ lock, target, root }) {
   catch (error) { return [String(error)] }
   for (const [name, engine] of Object.entries(lock.officeEngines)) {
     const spec = engine.targets[target]
+    if (name === 'libreoffice' && spec?.omitted === true) continue
     for (const license of spec.licenseFiles ?? engine.licenseFiles) {
       const file = join(root, 'engines', name, license.path)
       if (!existsSync(file)) { problems.push(`Office许可缺失：${name}/${license.path}`); continue }
@@ -66,8 +67,9 @@ export function officeComplianceProblems({ lock, target, root }) {
       if (bytes.length !== license.bytes || sha(bytes) !== license.sha256) problems.push(`Office许可正文摘要不符：${name}/${license.path}`)
     }
     if (name === 'libreoffice') {
+      const buildId = spec.buildId ?? engine.buildId
       const versionFile = join(root, 'engines/libreoffice/program', target.startsWith('win') ? 'version.ini' : 'versionrc')
-      if (!existsSync(versionFile) || !readFileSync(versionFile, 'utf8').includes(`buildid=${engine.buildId}`)) problems.push('LibreOffice二进制buildid与对应源码不一致')
+      if (!existsSync(versionFile) || !readFileSync(versionFile, 'utf8').includes(`buildid=${buildId}`)) problems.push('LibreOffice二进制buildid与对应源码不一致')
     }
   }
   for (const item of Object.values(lock.python?.packages ?? {})) for (const asset of item.licenseAssets ?? []) {

@@ -56,12 +56,15 @@ export function normalizeOfficeSourceManifest(lock, target) {
   for (const name of ['typst', 'libreoffice']) {
     const item = lock.officeEngines?.[name], platform = item?.targets?.[target]
     if (!item?.version || !platform) throw new Error(`办公源码缺少 ${name}/${target} 对应二进制`)
-    if (!Array.isArray(item.sources) || item.sources.length === 0) throw new Error(`${name} 缺少已钉板对应源码闭包`)
+    if (name === 'libreoffice' && platform.omitted === true) continue
+    const version = platform.version ?? item.version
+    const rawSources = platform.sources ?? item.sources
+    if (!Array.isArray(rawSources) || rawSources.length === 0) throw new Error(`${name} 缺少已钉板对应源码闭包`)
     const licenseFiles = platform.licenseFiles ?? item.licenseFiles
     if (!Array.isArray(licenseFiles) || licenseFiles.length === 0 || !Array.isArray(item.licenses) || item.licenses.length === 0) throw new Error(`${name} 缺少许可正文摘要`)
-    const sources = item.sources.map(source => { assertSource(source, name); return { role: source.role ?? 'upstream', archive: source.archive, url: source.url, sha256: source.sha256, bytes: source.bytes } })
+    const sources = rawSources.map(source => { assertSource(source, name); return { role: source.role ?? 'upstream', archive: source.archive, url: source.url, sha256: source.sha256, bytes: source.bytes } })
     for (const file of licenseFiles) if (!ARCHIVE_NAME_RE.test(file.path?.replaceAll('/', '_') ?? '') || file.path.startsWith('/') || file.path.split('/').includes('..') || !SHA256_RE.test(file.sha256 ?? '') || !Number.isInteger(file.bytes) || file.bytes < 1) throw new Error(`${name} 许可文件非法`)
-    packages.push({ name, version: item.version, licenses: [...item.licenses], licenseFiles: licenseFiles.map(file => `engines/${name}/${file.path}`), sources,
+    packages.push({ name, version, licenses: [...item.licenses], licenseFiles: licenseFiles.map(file => `engines/${name}/${file.path}`), sources,
       note: `对应二进制 ${platform.archive} sha256=${platform.sha256}；许可与构建来源逐组件保留` })
   }
   for (const item of Object.values(lock.python?.packages ?? {})) if (/LGPL|GPL|MPL/.test(item.license ?? '')) {

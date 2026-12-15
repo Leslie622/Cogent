@@ -229,6 +229,12 @@ export function validateToolchainLock(lock, packageLock) {
     if (!engine?.version) { errors.push(`officeEngines 缺少 ${name}`); continue }
     for (const target of TARGETS) {
       const spec = engine.targets?.[target]
+      if (name === 'libreoffice' && spec?.omitted === true) {
+        if (typeof spec.omittedReason !== 'string' || !spec.omittedReason.trim()) {
+          errors.push(`officeEngines ${name}/${target} 省略必须说明原因`)
+        }
+        continue
+      }
       const safe = path => typeof path === 'string' && path.length > 0 && !path.startsWith('/') && !path.includes('\\') && !path.includes(':') && !path.split('/').some(part => part === '..' || part === '')
       if (!spec || !/^https:\/\//.test(String(spec.url ?? '')) || !SHA256_RE.test(String(spec.sha256 ?? '')) || !Number.isSafeInteger(spec.bytes) || spec.bytes < 1 || !safe(spec.archive) || spec.archive.includes('/')) errors.push(`officeEngines ${name}/${target} 下载身份非法`)
       if (name === 'typst' && (!safe(spec?.executable) || !['zip', 'tar.xz'].includes(spec?.format))) errors.push(`officeEngines ${name}/${target} 解包入口非法`)

@@ -20,13 +20,13 @@ import type { FileLeaseBridge } from '../../../src/host/runtime/file-views/lease
 const cleanup: Array<() => Promise<void>> = []
 afterEach(async () => { for (const clean of cleanup.splice(0)) await clean() })
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-function fixture(supportsImage = true, totalPages = 2) {
+function fixture(supportsImage = true, totalPages = 2, visualSupported = true) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'cogent-candidates-'))), workspace = join(root, 'ws'), worker = join(root, 'worker.mjs')
   mkdirSync(workspace)
   writeFileSync(worker, `import{createInterface}from'node:readline';import{readFileSync,writeFileSync,mkdirSync}from'node:fs';import{join}from'node:path';
     createInterface({input:process.stdin}).on('line',line=>{const f=JSON.parse(line),dir=f.params.outputDir;mkdirSync(dir,{recursive:true});let files=[],details={};
     if(f.op==='inspect'){const checks=[{name:'structure',status:'pass',required:true}];if(readFileSync(f.params.input.path,'utf8').includes('FORMULA'))checks.push({name:'calculation',status:'unverified',required:true});
-    details={inspection:{format:'docx',checks}};const path=join(dir,'inspection.json'),data=JSON.stringify(details.inspection);writeFileSync(path,data);files=[{path,relPath:'inspection.json',mime:'application/json',bytes:Buffer.byteLength(data)}];}
+    details={inspection:{format:'docx',checks,visualSupported:${visualSupported}}};const path=join(dir,'inspection.json'),data=JSON.stringify(details.inspection);writeFileSync(path,data);files=[{path,relPath:'inspection.json',mime:'application/json',bytes:Buffer.byteLength(data)}];}
     else{const pages=f.params.options?.pages??Array.from({length:${totalPages}},(_,i)=>i+1);files=pages.map(n=>{const relPath='page-'+n+'.png',path=join(dir,relPath),data=Buffer.from('${PNG}','base64');writeFileSync(path,data);return{path,relPath,mime:'image/png',bytes:data.length}});details={totalPages:${totalPages},pages:files.map((file,i)=>({relPath:file.relPath,page:pages[i],width:1,height:1}))};}
     process.stdout.write(JSON.stringify({id:f.id,ok:true,result:{outputDir:dir,files,backend:'javascript',warnings:[],details}})+'\\n');});`)
   const office = new OfficeRuntimeOwner({ hostRoot: root, workerPath: worker, concurrency: 1 })
@@ -290,5 +290,27 @@ describe('办公候选到交付', () => {
     const missing = join(g.root, 'ws', 'missing.docx')
     await expect(g.execute('office_prepare', { inputs: [missing] })).rejects.toThrow()
     await expect(g.candidates.resolve('s', 'turn', g.run.owner, g.source, new AbortController().signal)).rejects.toThrow('未验证')
+  })
+
+  it('无可用 LibreOffice 视觉渲染时 visualSupported=false 降级 visual-review 为可选，允许 visual=unverified 交付且拒绝无图强标 pass', async () => {
+    const f = fixture(true, 2, false)
+    const prepared = await f.prepare()
+    await expect(f.execute('office_review', {
+      candidateId: prepared.candidateId,
+      receiptIds: [],
+      content: 'pass',
+      visual: 'pass',
+      note: '无截图强行声称视觉通过'
+    })).rejects.toThrow()
+
+    await f.execute('office_review', {
+      candidateId: prepared.candidateId,
+      receiptIds: [],
+      content: 'pass',
+      visual: 'unverified',
+      note: '当前环境未配置 LibreOffice 视觉渲染，仅完成正文与结构审阅'
+    })
+    const candidate = await f.candidates.resolve('s', 'turn', f.run.owner, f.source, new AbortController().signal)
+    expect(candidate).toBeDefined()
   })
 })

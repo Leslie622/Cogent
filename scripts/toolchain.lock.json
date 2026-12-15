@@ -5021,62 +5021,70 @@
           ]
         },
         "linux-x64": {
-          "archive": "LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
-          "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
-          "sha256": "e7cd3538e85818ff9dd9bb65386769fde927011242aace5a144989f4000dcabf",
-          "bytes": 221377373,
+          "version": "25.8.7",
+          "sourceVersion": "25.8.7.3",
+          "buildId": "30742500f2d3eb4366ac312fa33d3dcabdb3eba5",
+          "archive": "LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
+          "url": "https://download.documentfoundation.org/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
+          "sha256": "7f4d7b2e36921eec5122c655249a24cc88935ee357e8261fd3bccd15aa1f7b9f",
+          "bytes": 212886122,
           "mirrors": [
             "https://download.documentfoundation.org",
-            "https://mirror.usi.edu/pub/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
-            "https://ftp.osuosl.org/pub/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz",
-            "https://mirror1.cs-georgetown.net/tdf/libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz"
+            "https://mirrors.ustc.edu.cn/tdf/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
+            "https://ftp.osuosl.org/pub/tdf/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
+            "https://mirrors.iu13.net/tdf/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz"
           ],
           "licenseFiles": [
             {
               "path": "LICENSE",
-              "sha256": "803f2ee3e854a761b35ae587f43176588deade035f94eedbb5e6830d6c7959f0",
-              "bytes": 488304
+              "sha256": "c1d68e540d896455e31a6061688be62c6bd151a648f132e46cacedbefe63d0b6",
+              "bytes": 482225
             },
             {
               "path": "LICENSE.html",
-              "sha256": "e3d19e7439586cdba88bfeec8cd1a70314026250a7abb14a434fc232d8ecab80",
-              "bytes": 560614
+              "sha256": "74d5d890946762711a74b519e217cec41f711ee39e15d2055bb1058e62dd1efb",
+              "bytes": 553905
             },
             {
               "path": "NOTICE",
               "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b",
               "bytes": 1859
+            }
+          ],
+          "sources": [
+            {
+              "role": "upstream",
+              "archive": "libreoffice-25.8.7.3.tar.xz",
+              "sha256": "aff5817dabecab65c16eb641ef2799339df29d75d15544ebd8f8c57605fca02d",
+              "bytes": 287579304,
+              "url": "https://download.documentfoundation.org/libreoffice/src/25.8.7/libreoffice-25.8.7.3.tar.xz"
+            },
+            {
+              "role": "upstream",
+              "archive": "libreoffice-dictionaries-25.8.7.3.tar.xz",
+              "sha256": "3402fbd31aa121cb498e2c9aedfbcfcfc24fcbf885916f925e7060692cd2a290",
+              "bytes": 62077640,
+              "url": "https://download.documentfoundation.org/libreoffice/src/25.8.7/libreoffice-dictionaries-25.8.7.3.tar.xz"
+            },
+            {
+              "role": "upstream",
+              "archive": "libreoffice-help-25.8.7.3.tar.xz",
+              "sha256": "26aafc8ae7a283b146ec2b9fedb9afc0728dfbcddf233c007562c222f0be15a6",
+              "bytes": 60168876,
+              "url": "https://download.documentfoundation.org/libreoffice/src/25.8.7/libreoffice-help-25.8.7.3.tar.xz"
+            },
+            {
+              "role": "upstream",
+              "archive": "libreoffice-translations-25.8.7.3.tar.xz",
+              "sha256": "92eefdb667a7d0227b37e1254abbee0de64e05d23616682d0b57817d50ecb22d",
+              "bytes": 234383952,
+              "url": "https://download.documentfoundation.org/libreoffice/src/25.8.7/libreoffice-translations-25.8.7.3.tar.xz"
             }
           ]
         },
         "linux-arm64": {
-          "archive": "LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
-          "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
-          "sha256": "378a0766e4a815a5a96fb7473f346d072e23e3cc28606bdc8cd6f834cfaa14db",
-          "bytes": 209602603,
-          "mirrors": [
-            "https://download.documentfoundation.org",
-            "https://mirror1.cs-georgetown.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
-            "https://mirrors.iu13.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz",
-            "https://mirror.fcix.net/tdf/libreoffice/stable/26.8.3/deb/aarch64/LibreOffice_26.8.3_Linux_aarch64_deb.tar.gz"
-          ],
-          "licenseFiles": [
-            {
-              "path": "LICENSE",
-              "sha256": "32dd4b73aead978f7b7dd83ac96d0ebcf678a5d94c319ace642d68bf92c41773",
-              "bytes": 490764
-            },
-            {
-              "path": "LICENSE.html",
-              "sha256": "a0d4ab35b09d2fbc2d951c18034cb8d62af7fe1c88ff2ff315c98e952cd2e9cf",
-              "bytes": 563362
-            },
-            {
-              "path": "NOTICE",
-              "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b",
-              "bytes": 1859
-            }
-          ]
+          "omitted": true,
+          "omittedReason": "Document Foundation 官方自 25.8 起提供的 aarch64 归档均依赖 GLIBC_2.34，无法在统信 UOS 20 (glibc 2.28) / 麒麟 V10 SP1 (glibc 2.31) 上运行；linux-arm64 不随包携带官方 LibreOffice 以保证全包严格满足 GLIBC <= 2.28，运行时按需探测系统 LibreOffice 或降级为非视觉交付。"
         }
       },
       "licenses": [

@@ -1,5 +1,5 @@
 /** 完整无头 LibreOffice/PyUNO 统一后端：从唯一真源字体表注入替换、托管常驻守护实例与失败自恢复。 */
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -13,11 +13,36 @@ import { readOfficeXml } from '../archive'
 import { subprocessEnvironment } from '../../../../node/subprocess-environment'
 import { UNO_SCRIPT } from './uno-script'
 
-export function fullOfficeProgram(): string | undefined {
+let cachedSystemInstallation: { program: string; python: string; pythonPath?: string } | null | undefined
+
+export function resolveFullOfficeInstallation(): { program: string; python: string; pythonPath?: string } | undefined {
   const root = process.env.COGENT_LIBREOFFICE_ROOT
-  if (!root) return undefined
-  const program = join(root, 'program')
-  return existsSync(join(program, process.platform === 'win32' ? 'python.exe' : 'python')) && existsSync(join(program, 'uno.py')) ? program : undefined
+  if (root !== undefined) {
+    if (!root) return undefined
+    const program = join(root, 'program')
+    const python = join(program, process.platform === 'win32' ? 'python.exe' : 'python')
+    return existsSync(python) && existsSync(join(program, 'uno.py')) ? { program, python } : undefined
+  }
+  if (process.platform !== 'linux') return undefined
+  if (cachedSystemInstallation !== undefined) return cachedSystemInstallation ?? undefined
+  const systemPython = '/usr/bin/python3'
+  if (existsSync(systemPython)) {
+    for (const program of ['/usr/lib/libreoffice/program', '/usr/lib64/libreoffice/program']) {
+      if (!existsSync(join(program, 'soffice'))) continue
+      const env = { ...subprocessEnvironment(process.env), PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: program }
+      const probe = spawnSync(systemPython, ['-c', 'import uno'], { env, encoding: 'utf8', timeout: 5000 })
+      if (probe.status === 0) {
+        cachedSystemInstallation = { program, python: systemPython, pythonPath: program }
+        return cachedSystemInstallation
+      }
+    }
+  }
+  cachedSystemInstallation = null
+  return undefined
+}
+
+export function fullOfficeProgram(): string | undefined {
+  return resolveFullOfficeInstallation()?.program
 }
 
 /** 唯一真源：从 src/shared/office-font-roles.json 投影 LibreOffice 字体替换表。 */
@@ -117,9 +142,11 @@ export class ResidentUnoSession {
     }
     await this.killAndReset('配置变更或旧实例退出')
     this.stderr = ''
-    const python = join(program, process.platform === 'win32' ? 'python.exe' : 'python')
+    const installation = resolveFullOfficeInstallation()
+    const python = installation?.python ?? join(program, process.platform === 'win32' ? 'python.exe' : 'python')
     const env = {
       ...subprocessEnvironment(process.env),
+      ...(installation?.pythonPath !== undefined ? { PYTHONPATH: installation.pythonPath } : {}),
       PYTHONDONTWRITEBYTECODE: '1',
       PYTHONNOUSERSITE: '1',
       PYTHONUTF8: '1',
