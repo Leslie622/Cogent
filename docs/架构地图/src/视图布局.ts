@@ -653,7 +653,7 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'plugin.interact.drain.release': { col: 3, lane: 1 },
     },
     notes: {
-      'plugin.interact.boot': '展示入口不预启；首次点击才抢锁起引擎',
+      'plugin.interact.boot': '登录后 Host 常驻，打开时挂载工作区',
       'plugin.interact.window': '同文档换容器不断流；浮层不遮底层绘制',
       'plugin.interact.caps': '按页代次核权；选人走专用窗回包防串台',
       'plugin.interact.drain': '先冻结再停引擎与文档，最后交还写锁',

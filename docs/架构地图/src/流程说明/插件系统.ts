@@ -70,7 +70,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     kind: '第一方原生入口 · 私有预加载 · 专属协议',
     tone: 'runtime',
     runtimeOwner: 'IM3 主进程 + Cogent 适配',
-    codeKind: 'NativeWorkspaceContext · plugin-entry.ts',
+    codeKind: 'NativeDelayedWorkspaceContext · plugin-entry.ts',
     cardPoints: [
       '受审第一方入口与私有预加载',
       '应用就绪前统一登记专属协议',
@@ -78,7 +78,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     icon: BlocksIcon,
     status: 'implemented',
-    summary: 'Cogent 以第一方受信原生工作区形态接入 IM3，只声明工作区视图、侧栏菜单与两个受控副窗。',
+    summary: 'Cogent 以第一方受信原生工作区形态接入 IM3，登录后启动引擎，打开时挂载工作区。',
     responsibilities: [
       '原生入口消费宿主工作区端口，在主进程内托管 Cogent 业务装配并拉起自有引擎子进程。',
       '五个原生协议名在应用就绪前合并审查并固定权限，重名或越权即拒载该包。',
@@ -181,7 +181,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     icon: LayersIcon,
     status: 'implemented',
-    summary: '插件通过菜单插槽声明入口（默认侧栏），本地项目配置可调整顺序、标题与置顶位置，点击才触发实际激活。',
+    summary: '插件通过菜单插槽声明入口（默认侧栏）。本地项目配置可调整顺序、标题与置顶位置，点击打开或聚焦对应视图。',
     responsibilities: [
       '多个入口指向同一工作区时共用同一主页面实例，视觉置顶不改变默认消息首页。',
     ],
@@ -414,7 +414,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     icon: MonitorIcon,
     status: 'implemented',
     summary: '管理主工作区 WebContentsView 的内嵌/弹出迁移、原生圆角裁剪、副窗跟踪（trackChild）与模态拦截（withModal）。',
-    responsibilities: ['为每个插件分配专属持久 Session、登记文档 owner 并驱动 NativeWorkspaceContext。'],
+    responsibilities: ['由插件实例与工作区共用账号分区 Session，登记文档 owner 并在导航前通知内容订阅者。'],
     boundary: '迁移时保持文档与租约不断；弹出崩溃在下一轮事件循环安全重建。',
     sources: [
       { path: 'docs/计划/IM3插件化/G3-本地侧栏与宿主窗口.md', symbol: '呈现与迁移' },
@@ -574,7 +574,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     icon: PlugIcon,
     status: 'implemented',
-    summary: '面向 IM3 通用插件平台的原生激活入口，在激活期把宿主视图、容器、对话与生命周期端口适配给 Cogent。',
+    summary: '原生入口在登录后装配 Cogent 业务、启动引擎，并订阅随后挂载的宿主视图。',
     responsibilities: [
       '先登记回滚释放器并取得账号数据根排他写锁，再启动业务装配并转发呈现状态变更。',
       '内嵌模式下禁止主页面对宿主窗执行关闭、最小化或最大化操作。',
@@ -753,7 +753,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     kind: '版本化归档锁定 · 零跨仓源码依赖',
     tone: 'storage',
     runtimeOwner: '双仓共享契约包',
-    codeKind: '@im3/plugin-sdk@1.3.0 · normalizeManifest',
+    codeKind: '@im3/plugin-sdk@1.4.0 · normalizeManifest',
     cardPoints: [
       '两仓锁定同版归档与外部摘要',
       '开发与打包共用唯一清单定义',
@@ -802,13 +802,13 @@ export const pluginModules: Record<string, ModuleDetail> = {
   // ———— 11b. Cogent 接入 IM3（源码调用图） ————
   'plugin.im3Code.entry': {
     name: 'main/index.ts · plugin-entry.ts',
-    kind: 'activate(ctx) · NativeWorkspaceContext',
+    kind: 'activate(ctx) · NativeDelayedWorkspaceContext',
     tone: 'shell',
     runtimeOwner: 'Cogent 双入口',
     icon: PlugIcon,
     status: 'implemented',
     summary: '独立壳 index.ts 与 IM3 原生入口 plugin-entry.ts 各自适配宿主外壳，然后共同委托 createApplicationRuntime。',
-    responsibilities: ['plugin-entry 消费 @im3/plugin-sdk 1.3.0 的 NativeWorkspaceContext，注册 IM3_HOST_IPC 并拦截内嵌关窗。'],
+    responsibilities: ['plugin-entry 消费 @im3/plugin-sdk 1.4.0 的延迟工作区合同，按视图身份绑定 IM3_HOST_IPC 并拦截内嵌关窗。'],
     boundary: 'plugin-entry 绝不调用 app.quit()、单实例锁或系统托盘。',
     sources: [
       { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' },
@@ -886,18 +886,18 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
   },
   'plugin.im3Code.sdk': {
-    name: '@im3/plugin-sdk · 1.3.0',
+    name: '@im3/plugin-sdk · 1.4.0',
     kind: 'vendor 归档 · normalizeManifest',
     tone: 'storage',
     runtimeOwner: '跨仓契约归档',
     icon: ShieldCheckIcon,
     status: 'implemented',
-    summary: 'Cogent 通过 vendor/im3-plugin-sdk-1.3.0.tgz 与锁文件消费同版 NativeWorkspaceContext 类型和 normalizeManifest 校验器。',
+    summary: 'Cogent 锁定 vendor/im3-plugin-sdk-1.4.0.tgz，使用 NativeDelayedWorkspaceContext 类型和 normalizeManifest 校验器。',
     responsibilities: ['同时向 plugin-entry.ts 提供 Main 端口类型，向 artifact.mjs / dev.mjs 提供清单校验。'],
     boundary: '禁止以跨仓 file: 路径、软链接或复制公共接口的方式消费。',
     sources: [
       { path: 'scripts/plugin/artifact.mjs', symbol: 'normalizeManifest · pluginManifest' },
-      { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'NativeWorkspaceContext' },
+      { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'NativeDelayedWorkspaceContext' },
       { path: 'docs/计划/IM3插件化/插件菜单与共享浮层接入单.md', symbol: 'C1 消费 SDK' },
     ],
   },
@@ -923,7 +923,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     runtimeOwner: '插件制品构建',
     icon: BlocksIcon,
     status: 'implemented',
-    summary: '生成统一 pluginManifest（SDK 1.3.0）、复制独立运行时与图标许可、运行依赖闭包审计并写出 artifact-index.json。',
+    summary: '用统一清单声明 Host API ^1.4.0 与 onAuthenticated，复制独立运行时与图标许可并写出 artifact-index.json。',
     responsibilities: ['严格拒绝符号链接与特殊文件，确保 out-plugin/ 与独立版 out/ 互不干扰。'],
     boundary: '仅凭外部提供的清单与摘要交付打包方。',
     sources: [
@@ -1370,37 +1370,37 @@ export const pluginModules: Record<string, ModuleDetail> = {
 
   // ———— 13a. IM3 ⇄ Cogent 交互闭环（逻辑版） ————
   'plugin.interact.boot': {
-    name: '1. 侧栏首开与冷启动',
-    kind: '首次点击才激活 · 抢锁起引擎',
+    name: '1. 登录常驻与工作区首开',
+    kind: '登录后启动 Host · 打开时挂载',
     tone: 'shell',
     runtimeOwner: 'IM3 本地壳 ⇄ Cogent 插件入口',
     icon: LayersIcon,
     status: 'implemented',
     showStatus: false,
-    summary: '侧栏展示图标绝不提前激活引擎；用户首次点击时由宿主完成文档与账号代次核验，再调用 Cogent 原生入口抢占账号写锁并拉起随包引擎。',
+    summary: 'IM3 完成账号交接后调度已启用且通过审核的 Cogent。打开工作区时核验壳文档和账号代次，挂载到同一插件实例。',
     responsibilities: [
       '重复点击已打开或已弹出的入口直接聚焦原工作区，绝不启动第二份实例或第二个引擎。',
     ],
     boundary: '旧版聊天探测入口在宿主侧直接返回已退役，绝不会沿此路径隐式预热 Cogent。',
     sources: [
-      { path: 'docs/模块/IM3插件接入.md', symbol: '宿主菜单与实时浮层' },
+      { path: 'docs/计划/IM3插件化/无头常驻与视图延迟挂载方案.md', symbol: '登录、点击与撤销的交接' },
       { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' },
     ],
   },
   'plugin.interact.boot.click': {
-    name: 'IM3 侧栏点击与核验',
-    kind: '校验文档与账号代次 · 聚焦已有页',
+    name: 'IM3 登录与打开请求',
+    kind: '账号交接 · 工作区按需挂载',
     tone: 'shell',
     runtimeOwner: 'IM3 本地壳 + 平台',
-    codeKind: 'plugin-sidebar · PluginMenuCatalog · openView',
+    codeKind: 'publishAccount · openView · PluginManager',
     cardPoints: [
-      '点击入口核对文档与账号代次',
-      '仅首次点击才触发插件激活',
-      '再次点击直接聚焦已有工作区',
+      '登录后调度账号实例',
+      '首开与登录共享激活任务',
+      '再次点击聚焦已有工作区',
     ],
     icon: MonitorIcon,
     status: 'implemented',
-    summary: '用户点击本地侧栏或用户菜单中的 Cogent 入口后，宿主重新解析稳定菜单标识并核对当前账号代次与安装摘要。',
+    summary: '登录后核验账号与制品并调度后台激活。打开请求还须核验壳文档、菜单和浮层，并准备工作区。',
     responsibilities: [
       '若工作区已激活并处于弹出态，直接置前对应独立窗而不抢走当前 IM 右侧页面。',
     ],
@@ -1412,14 +1412,14 @@ export const pluginModules: Record<string, ModuleDetail> = {
   },
   'plugin.interact.boot.activate': {
     name: 'Cogent 激活抢锁与起引擎',
-    kind: '取账号写锁 · 绑定页身份 · 起引擎',
+    kind: '取账号写锁 · 起引擎 · 等待挂载',
     tone: 'runtime',
     runtimeOwner: 'Cogent 插件入口',
     codeKind: 'activate · acquireStorageLease · createApplicationRuntime',
     cardPoints: [
       '先取账号写锁再创建业务装配',
-      '绑定页面身份并拉起自带引擎',
-      '就绪后向工作区解除加载遮罩',
+      '启动 Host 并订阅主工作区创建',
+      '首次导航前绑定可信页面',
     ],
     icon: CpuIcon,
     status: 'implemented',
@@ -1631,16 +1631,16 @@ export const pluginModules: Record<string, ModuleDetail> = {
 
   // ———— 13b. IM3 ⇄ Cogent 交互闭环（源码调用图） ————
   'plugin.interactCode.imBoot': {
-    name: 'plugin-sidebar · openView',
-    kind: 'PluginMenuCatalog · ViewManager',
+    name: 'publishAccount · openView',
+    kind: 'PluginManager · ViewManager',
     tone: 'shell',
     runtimeOwner: 'IM3 本地壳 + 主进程',
     icon: MonitorIcon,
     status: 'implemented',
-    summary: '本地侧栏点击 cogent/open 后经 PluginMenuCatalog 核对账号与目录修订，由 PluginViewManager 触发首次激活与挂载。',
-    responsibilities: ['已弹出时只聚焦原窗，未激活前零进程启动。'],
+    summary: 'publishAccount 在账号交接完成后调度后台激活。openView 经过菜单核验，由 ViewManager 准备文档并接入同一实例。',
+    responsibilities: ['挂载完成前绑定内容身份。已弹出的工作区复用原窗。'],
     boundary: '仅本地主壳顶层文档可调用 native.plugins。',
-    sources: [{ path: 'docs/计划/IM3插件化/插件菜单与共享浮层接入单.md', symbol: 'C2 修改唯一清单源' }],
+    sources: [{ path: 'docs/计划/IM3插件化/无头常驻与视图延迟挂载方案.md', symbol: '视图可晚到，也可先到' }],
   },
   'plugin.interactCode.imView': {
     name: 'detach / attach · ShellOverlay',
@@ -1766,8 +1766,8 @@ export const pluginEdges: Record<string, EdgeDetail> = {
   },
   'plugin.platform.gate>plugin.platform.ui.workspaceView': {
     title: '静态发现 → 工作区无损移窗与副窗',
-    kind: '首次点击触发按需激活与视图创建',
-    contract: '仅当用户实际打开工作区视图时，才按并发去重激活原生入口或服务并创建视图实例。',
+    kind: '账号准入 · 视图按需创建',
+    contract: '选用 onAuthenticated 的原生插件在账号通过准入后启动。用户打开时创建工作区，导航前绑定可信文档。',
     rules: ['重复点击同一入口只聚焦已打开或已弹出的视图，绝不创建第二个实例。'],
     sources: [{ path: 'docs/计划/IM3插件化/G3-本地侧栏与宿主窗口.md', symbol: '呈现与迁移' }],
   },
@@ -1838,8 +1838,8 @@ export const pluginEdges: Record<string, EdgeDetail> = {
   },
   'plugin.platCode.sidebar>plugin.platCode.viewMgr': {
     title: 'PluginMenuCatalog → PluginViewManager',
-    kind: 'openView 动作激活并挂载工作区视图',
-    contract: '点击侧栏入口后由平台按账号与文档代次核验并委托 PluginViewManager 激活插件与挂载 WebContentsView。',
+    kind: 'openView 动作挂载工作区视图',
+    contract: '平台按账号与文档代次核验后打开 WebContentsView，复用现有实例或等待同一激活任务。',
     rules: ['同一插件主工作区固定为首个声明的 view。'],
     sources: [{ path: 'docs/计划/IM3插件化/插件菜单与共享浮层接入单.md', symbol: 'C2 修改唯一清单源' }],
   },
@@ -1896,8 +1896,8 @@ export const pluginEdges: Record<string, EdgeDetail> = {
   },
   'plugin.im3.entries.plugin>plugin.im3.entries.core': {
     title: 'IM3 原生插件入口 → 公共业务装配核心',
-    kind: '注入宿主视图容器与生命周期端口',
-    contract: '由原生入口先取得账号数据写锁与宿主容器端口，再驱动同一套业务核心完成装配。',
+    kind: '注入生命周期与按需视图端口',
+    contract: '原生入口取得账号数据写锁，再驱动公共业务装配。页面和容器端口随挂载状态动态解析。',
     rules: ['主页面容器与原生对话框父窗口分别通过不同端口取得，互不混淆。'],
     sources: [{ path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' }],
   },
@@ -2006,8 +2006,8 @@ export const pluginEdges: Record<string, EdgeDetail> = {
   'plugin.im3Code.context>plugin.im3Code.trusted': {
     title: 'inDesktopInstance → registerTrustedContents',
     kind: 'subscribeContents 登记主页面与副窗身份',
-    contract: '宿主视图或副窗创建时经 ctx.views.subscribeContents 调用 registerTrustedContents 绑定角色与实例。',
-    rules: ['instance.contents 在页面销毁时自动解除登记。'],
+    contract: '主工作区到达时，订阅者在导航前调用 registerTrustedContents 绑定页面角色与实例。已创建的内容在订阅时立即回放。',
+    rules: ['页面销毁解除对应登记，插件实例持续订阅后续挂载。'],
     sources: [{ path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' }],
   },
   'plugin.im3Code.runtime>plugin.im3Code.trusted': {
@@ -2026,11 +2026,11 @@ export const pluginEdges: Record<string, EdgeDetail> = {
   },
   'plugin.im3Code.sdk>plugin.im3Code.entry': {
     title: '@im3/plugin-sdk → plugin-entry.ts',
-    kind: '静态消费 NativeWorkspaceContext 公共端口类型',
-    contract: 'plugin-entry.ts 从 vendor 锁定的 @im3/plugin-sdk 归档导入 NativeWorkspaceContext，不自行复制宿主端口定义。',
+    kind: '静态消费 NativeDelayedWorkspaceContext',
+    contract: 'plugin-entry.ts 从 vendor 锁定的 @im3/plugin-sdk 归档导入延迟工作区端口类型。',
     rules: ['归档版本与 SHA-256 由双仓锁文件一致核验。'],
     sources: [
-      { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'NativeWorkspaceContext' },
+      { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'NativeDelayedWorkspaceContext' },
       { path: 'docs/计划/IM3插件化/插件菜单与共享浮层接入单.md', symbol: 'C1 消费 SDK' },
     ],
   },
@@ -2221,10 +2221,10 @@ export const pluginEdges: Record<string, EdgeDetail> = {
 
   // 13a. IM3 ⇄ Cogent 交互闭环（逻辑版）
   'plugin.interact.boot.click>plugin.interact.boot.activate': {
-    title: 'IM3 侧栏点击 → Cogent 激活抢锁与起引擎',
-    kind: '首次打开触发按需激活与账号写锁',
-    contract: 'IM3 核验文档与账号代次后调用 Cogent 原生激活入口，Cogent 抢占账号数据写锁并启动自带引擎。',
-    rules: ['并发点击共享同一激活任务，绝不拉起两份引擎。'],
+    title: 'IM3 登录与打开请求 → Cogent 激活及启动',
+    kind: '登录后激活 · 首开复用实例',
+    contract: 'IM3 完成账号交接和准入后调用 Cogent 原生入口，Cogent 取得账号写锁并启动 Host。',
+    rules: ['登录调度与首开共享同一激活任务。'],
     sources: [{ path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' }],
   },
   'plugin.interact.boot.click>plugin.interact.window.move': {
@@ -2235,7 +2235,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     sources: [{ path: 'docs/计划/IM3插件化/G3-本地侧栏与宿主窗口.md', symbol: '呈现与迁移' }],
   },
   'plugin.interact.boot.activate>plugin.interact.window.overlay': {
-    title: 'Cogent 激活就绪 → IM 共享浮层协同绘制',
+    title: 'Cogent 工作区挂载 → IM 共享浮层协同绘制',
     kind: '工作区挂载后维持同窗浮层置顶',
     contract: '工作区就绪挂载后宿主重排层序，保证 IM 菜单与气泡始终显示在工作区上方且不遮断底层绘制。',
     rules: ['不截图、不隐藏工作区，不向 Cogent 注入 IM 桥。'],
@@ -2286,9 +2286,9 @@ export const pluginEdges: Record<string, EdgeDetail> = {
 
   // 13b. IM3 ⇄ Cogent 交互闭环（源码调用图）
   'plugin.interactCode.imBoot>plugin.interactCode.cgBoot': {
-    title: 'openView → plugin-entry.activate',
-    kind: '按需导入原生入口并传入 NativeWorkspaceContext',
-    contract: '首次打开视图时动态加载 plugin-entry.js 并调用 activate(ctx)，并发点击共享同一激活 Promise。',
+    title: 'publishAccount / openView → plugin-entry.activate',
+    kind: '共用激活 Promise · 延迟工作区端口',
+    contract: '已认证且交接完成后由 PluginManager 调用 activate(ctx)。首开复用已就绪或正在激活的实例。',
     rules: ['激活失败或中止立即执行 rollback 释放壳写锁。'],
     sources: [{ path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' }],
   },
@@ -2370,7 +2370,7 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     verifiedAt: '2026-12-14',
     summary: '呈现 IM3 通用插件平台全链路：普通/原生插件分流与旧智能体退役 → 三重静态准入 → 菜单视图解耦与同窗共享浮层 → 账号隔离、受控能力桥与逆序排空退出。',
     responsibilities: [
-      '菜单入口与工作区视图彻底解耦，项目组只调整视觉槽位与置顶，绝不预先激活插件后台进程。',
+      '账号就绪后调度声明 onAuthenticated 的插件，菜单和浮层在用户打开工作区时参与挂载。',
       'IM 用户菜单与气泡走同窗最顶层共享浮层，底层插件工作区持续绘制；内嵌与独立弹窗无损移窗。',
       '点击顶部「源码版」可查看 IM3 侧与跨仓契约对应的真实模块调用图。',
     ],
@@ -2405,7 +2405,7 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     verifiedAt: '2026-12-14',
     summary: '呈现 IM3 宿主插件平台的源码模块关系：registerPrivilegedSchemes → PluginManager.discoverPlugins → verifyArtifact → PluginRuntime → PluginMenuCatalog / PluginViewManager / ShellOverlayManager → host-capabilities / exit-flow。',
     responsibilities: [
-      '两仓通过同版本 @im3/plugin-sdk 归档校验清单与 NativeWorkspaceContext 端口，绝不以跨仓源码路径引用。',
+      '两仓使用 @im3/plugin-sdk 1.4.0 校验清单并共享延迟工作区端口类型。',
       '通用服务走 PluginHost NDJSON sidecar，受信第一方工作区（Cogent）走 native.entry 自己托管独立引擎。',
     ],
     boundary: '本仓库只引用 Cogent 仓内契约文档与源码证据；IM3 模块符号核对自相邻 im3-plugin 工作区源码。',
@@ -2532,15 +2532,15 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
   },
   pluginIm3Interaction: {
     name: 'IM3 ⇄ Cogent 交互闭环',
-    kind: '逻辑版 · 首开冷启动、无损移窗、共享浮层、窄能力与排空退出（可切「源码版」）',
+    kind: '逻辑版 · 登录常驻、无损移窗、共享浮层、窄能力与排空退出（可切「源码版」）',
     runtimeOwner: 'IM3 宿主 ⇄ Cogent 插件',
     icon: WorkflowIcon,
     status: 'implemented',
     showStatus: false,
     verifiedAt: '2026-12-14',
-    summary: '串联 Cogent 作为插件在 IM3 内的四条完整运行时交互链路：侧栏首开冷启动 → 内嵌/弹出移窗与同窗浮层 → 窄能力鉴权与专用回包 → 切号与退出逆序排空。',
+    summary: '串联 IM3 登录后启动 Cogent、首次打开工作区、无损移窗、受控宿主能力以及切号和退出。',
     responsibilities: [
-      '展示插件菜单绝不预启后端，首次点击才激活抢锁起引擎；再次点击直接聚焦。',
+      'IM3 登录后启动一个 Host，工作区按需挂载并读取已有会话状态。',
       '移窗保持同一文档、草稿与租约不断；IM 菜单走同窗共享浮层不截帧、不隐藏工作区。',
       '点击顶部「源码版」可按“IM3 宿主泳道 ⇄ Cogent 插件泳道”对照查看跨仓函数调用链。',
     ],
@@ -2574,9 +2574,9 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     status: 'implemented',
     showStatus: false,
     verifiedAt: '2026-12-14',
-    summary: '以上下双泳道（上轨 IM3 宿主、下轨 Cogent 插件）对照展示跨仓运行时交互：openView ↔ activate → detach/attach & ShellOverlay ↔ createHostBridge → host-capabilities ↔ handleTrusted → exit-flow ↔ dispose。',
+    summary: '上下双泳道对照 publishAccount / openView 与 activate、移窗与共享浮层、宿主能力鉴权和退出排空。',
     responsibilities: [
-      '全部垂直连线即为 IM3 与 Cogent 的跨仓契约边界，均由 @im3/plugin-sdk 1.3.0 与页面专属 IPC 约束。',
+      '跨仓交互由 @im3/plugin-sdk 1.4.0 的公共端口与页面专属 IPC 约束。',
     ],
     boundary: 'Cogent 仓源码路径与符号由保真测试自动校验；IM3 侧符号核对自相邻 im3-plugin 工作区源码。',
     sources: [

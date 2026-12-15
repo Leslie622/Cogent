@@ -27,12 +27,19 @@ function run(script, args) {
 }
 run(npmCli, ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'])
 run(npmCli, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
-await fs.writeFile(path.join(work, 'contract.ts'), `import { normalizeManifest, validateRequest, type NativeContext, type NativeWorkspaceContext, type PluginManifest, type PluginRequest, type AccountSnapshot, type HostCapabilityStatus } from '@im3/plugin-sdk'
+await fs.writeFile(path.join(work, 'contract.ts'), `import { normalizeManifest, validateRequest, type NativeContext, type NativeDelayedWorkspaceContext, type NativeWorkspaceContext, type PluginManifest, type PluginRequest, type AccountSnapshot, type HostCapabilityStatus } from '@im3/plugin-sdk'
 const manifest: PluginManifest = { schemaVersion: 1, id: 'cogent', name: 'Cogent', version: '1.0.0', engines: { im3HostApi: '^1.0.0' }, targets: ['win-x64'], contributes: { views: [{ id: 'workspace', title: 'Cogent', placement: 'sidebar', page: 'out/renderer/index.html' }] } }
 export const normalized = normalizeManifest(manifest)
 export function activate(ctx: NativeContext): () => void { const snapshot: AccountSnapshot = ctx.lifecycle.getSnapshot(); const request: PluginRequest = { requestId: '1', method: 'summary', params: { scope: snapshot.scope } }; validateRequest(request); const contents=ctx.views?.primaryContents; if(contents) { ctx.webContents?.getOwner(contents); ctx.ipc?.handle(contents, 'cogent:example', (_event, ...args) => args); } ctx.views?.subscribePresentation(state => { if(state) console.log(state.mode) }); ctx.imHost?.has('files.pick@1'); const status: HostCapabilityStatus | undefined = ctx.imHost?.status('files.pick@1'); if(status) console.log(status.declared, status.supported, status.granted, status.available); return ctx.lifecycle.subscribe(() => {}); }
 // An unrelated workspace compiles against the same native ports; no Cogent types.
 export async function activateInventory(ctx: NativeWorkspaceContext<object, object, object>): Promise<void> { const contents = ctx.views.primaryContents; const parent = ctx.getContainer(contents); const size: [number, number] = ctx.views.getSize(); const mode = ctx.views.getPresentation().mode; const root: string = ctx.desktopUserData; ctx.views.setWindowChrome('client'); ctx.views.subscribeContents((page, role, url) => console.log(page, role, url)); if (parent) ctx.trackChild(parent, contents); await ctx.withModal(contents, async () => ({ root, size, mode })); await ctx.views.focus(); await ctx.views.detach(); await ctx.views.attach(); console.log(ctx.sessions.ui(), ctx.imHost.status('files.pick@1')); }
+export function activateAfterLogin(ctx: NativeDelayedWorkspaceContext<object, object, object>): () => void {
+  const session: object = ctx.sessions.ui()
+  // @ts-expect-error A delayed workspace can activate without a page.
+  const primary: object = ctx.views.primaryContents
+  console.log(session, primary, ctx.views.getPresentation()?.mode)
+  return ctx.views.subscribeContents((page, role, url) => console.log(page, role, url))
+}
 `)
 await fs.writeFile(path.join(work, 'tsconfig.json'), JSON.stringify({ compilerOptions: { noEmit: true, strict: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'], types: [] }, files: ['contract.ts'] }))
 run(path.join(root, 'node_modules/typescript/bin/tsc'), ['-p', 'tsconfig.json'])
@@ -41,7 +48,12 @@ await fs.writeFile(path.join(work, 'contract.test.mjs'), `import { test, expect 
 import { createRequire } from 'node:module';
 import { normalizeManifest, validateManifest, validateRequest, HOST_API_VERSION } from '@im3/plugin-sdk';
 const require = createRequire(import.meta.url); const cjs = require('@im3/plugin-sdk'); const fixtures = require('@im3/plugin-sdk/fixtures');
-test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.3.0'); for(const fixture of Object.values(fixtures)) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
+test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.4.0'); for(const fixture of Object.values(fixtures)) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
+test('authenticated activation requires compatible host support', () => {
+  const manifest = normalizeManifest(fixtures.authenticated);
+  expect(manifest.activation).toContain('onAuthenticated');
+  expect(validateManifest({ ...fixtures.authenticated, engines: { ...manifest.engines, im3HostApi: '^1.3.0' } })).toMatch(/Host API/);
+});
 test('invalid manifests and requests fail in the installed package', () => { const bad=structuredClone(fixtures.manual); bad.contributes.views[0].page='../outside'; expect(validateManifest(bad)).toBeTypeOf('string'); expect(validateRequest({requestId:'1',method:'summary',target:{pluginId:'../outside'}})).toBeTypeOf('string'); });
 `)
 await fs.writeFile(path.join(work, 'vitest.config.mjs'), `export default { test: { include: ['contract.test.mjs'], environment: 'node', maxWorkers: 1 } }`)

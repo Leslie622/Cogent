@@ -26,7 +26,7 @@ model {
       entries.standard -[configuration]-> gate '规范清单声明'
       entries.native -[configuration]-> gate '原生协议审定'
       gate -[configuration]-> ui.menu '注册菜单入口'
-      gate -[call]-> ui.workspaceView '按需激活挂载'
+      gate -[call]-> ui.workspaceView '按需挂载'
       ui.menu -[call]-> ui.workspaceView '打开或聚焦'
       ui.workspaceView -[call]<-> ui.overlay '置顶浮层协调'
       ui.workspaceView -[configuration]-> runtime.account '绑定账号数据根'
@@ -53,7 +53,7 @@ model {
       discover -[call]-> verify '核验安装摘要'
       verify -[configuration]-> runtime '校验本地授权'
       platform -[configuration]-> sidebar '刷新账号目录'
-      sidebar -[call]-> viewMgr '激活挂载视图'
+      sidebar -[call]-> viewMgr '打开工作区视图'
       runtime -[configuration]-> viewMgr '注入原生审批'
       viewMgr -[call]<-> overlay '重排浮层置顶'
       viewMgr -[call]-> caps '分发宿主动作'
@@ -100,13 +100,13 @@ model {
 
     // 2b. Cogent 接入 IM3 架构（源码调用图）
     im3Code = system 'Cogent 接入 IM3（源码调用图）' {
-      entry = component 'main/index.ts · plugin-entry.ts' { technology 'activate(ctx) · NativeWorkspaceContext' }
+      entry = component 'main/index.ts · plugin-entry.ts' { technology 'activate(ctx) · NativeDelayedWorkspaceContext' }
       context = component 'inDesktopInstance · storage-lease' { technology 'AsyncLocalStorage · acquireStorageLease' }
       runtime = component 'createApplicationRuntime' { technology 'CredentialStore · McpAppsSandbox' }
       host = component 'HostManager · RuntimeToolchainManager' { technology 'resolveEngineNode · COGENT_HOME' }
       trusted = component 'registerTrustedContents · handleTrusted' { technology 'webContents.ipc · documentGeneration' }
       bridge = component 'createHostBridge · IM3_HOST_IPC' { technology 'window.cogent.host · detach/has/invoke' }
-      sdk = component '@im3/plugin-sdk · 1.3.0' { technology 'vendor 归档 · normalizeManifest' }
+      sdk = component '@im3/plugin-sdk · 1.4.0' { technology 'vendor 归档 · normalizeManifest' }
       dev = component 'scripts/plugin/dev.mjs' { technology 'preparePluginRenderer · link.json' }
       build = component 'scripts/plugin/build.mjs · artifact.mjs' { technology 'pluginManifest · writeArtifactIndex' }
       verify = component 'verifyArtifactIndex · pack/transaction' { technology 'SHA-256 核验 · journal 安装回退' }
@@ -184,10 +184,10 @@ model {
 
     // 4a. IM3 ⇄ Cogent 交互闭环（逻辑版）
     interact = system 'IM3 ⇄ Cogent 交互闭环' {
-      boot = system '1. 侧栏首开与冷启动' {
-        technology '首次点击才激活 · 抢锁起引擎'
-        click = component 'IM3 侧栏点击与核验' { technology '校验文档与账号代次 · 聚焦已有页' }
-        activate = component 'Cogent 激活抢锁与起引擎' { technology '取账号写锁 · 绑定页身份 · 起引擎' }
+      boot = system '1. 登录常驻与工作区首开' {
+        technology '登录后启动 Host · 打开时挂载'
+        click = component 'IM3 登录与打开请求' { technology '账号交接 · 工作区按需挂载' }
+        activate = component 'Cogent 激活抢锁与起引擎' { technology '取账号写锁 · 起引擎 · 等待挂载' }
       }
       window = system '2. 移窗迁移与同窗浮层' {
         technology '同文档换容器 · 浮层不遮底层绘制'
@@ -205,7 +205,7 @@ model {
         release = component 'Cogent 排空引擎并交还写锁' { technology '停引擎打印与分区 · 最后还写锁' }
       }
 
-      boot.click -[call]-> boot.activate '按需激活装配'
+      boot.click -[call]-> boot.activate '复用激活任务'
       boot.click -[call]-> window.move '挂载聚焦视图'
       boot.activate -[call]-> window.overlay '就绪层序协调'
       window.move -[call]<-> window.overlay '移窗浮层同步'
@@ -218,7 +218,7 @@ model {
 
     // 4b. IM3 ⇄ Cogent 交互闭环（源码调用图）
     interactCode = system 'IM3 ⇄ Cogent 交互闭环（源码调用图）' {
-      imBoot = component 'plugin-sidebar · openView' { technology 'PluginMenuCatalog · ViewManager' }
+      imBoot = component 'publishAccount · openView' { technology 'PluginManager · ViewManager' }
       imView = component 'detach / attach · ShellOverlay' { technology 'setBorderRadius · restack' }
       imCaps = component 'host-capabilities.dispatch' { technology 'screenshots · OwnedDialogReturn' }
       imDrain = component 'exit-flow · accountGeneration' { technology '冻结激活 · wait destroyed' }

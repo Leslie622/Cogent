@@ -23,8 +23,8 @@ renderer 根据状态显示标题栏及关闭行为；Main 同时拒绝内嵌主
 
 内嵌工作区外沿由 IM3 通用 View 层使用原生圆角裁剪，跟随 IM 内容卡的 6 CSS px、主题底色与缩放；弹出取消该卡片裁剪，收回恢复。Cogent 不维护另一套宿主圆角 CSS，页面、草稿和租约在移窗时保留。
 
-当前消费 `@im3/plugin-sdk@1.3.0` / Host API `1.3.0`，主适配使用 SDK 的 `NativeWorkspaceContext`，
-不再在 Cogent 复制公共 Main 端口类型。宿主给私有 preload 传入通用的
+当前消费 `@im3/plugin-sdk@1.4.0`，主适配使用 `NativeDelayedWorkspaceContext`。IM3 在创建页面前提供专属 Session，
+Cogent 在首个可信文档导航前绑定 IPC、角色和窗控。宿主给私有 preload 传入通用的
 `--im3-plugin-presentation=embedded|detached`；参数不包含插件业务名。
 迁移开始发布 `migrating=true`，成功、失败恢复以及主窗暂缺的收尾均先清标志，再发布最终事件与返回值。
 内嵌头部右端的弹出按钮与“视图”菜单共用移窗动作，独立窗从菜单收回。迁移中两处都禁用，完成后恢复。最大化与还原由当前容器事件同步现有窗控渠道。
@@ -40,7 +40,7 @@ renderer 根据状态显示标题栏及关闭行为；Main 同时拒绝内嵌主
 
 ## 宿主菜单与实时浮层
 
-插件清单的 `views` 只声明工作区，`menus` 声明入口。Cogent 提供 `cogent/open`，默认位于 `sidebar`，打开同一个 `cogent/workspace`；图标来自包内 `resources/icons/icon.png`。IM3 的本地项目组可覆盖插槽、排序、标题和显隐。视觉置顶不会改变 IM 的默认消息页，也不会提前启动 Cogent。公开合同仍由同版 SDK 校验。
+插件清单的 `views` 声明工作区，`menus` 声明入口。Cogent 提供 `cogent/open`，默认位于 `sidebar`，按需打开 `cogent/workspace`。图标来自包内 `resources/icons/icon.png`。IM3 的本地项目组可覆盖插槽、排序、标题和显隐。
 
 IM 用户菜单、业务 popup、更多、企业菜单和抽屉由 IM3 的一个同窗共享 `WebContentsView` 承载。它与 Cogent 工作区是不同的文档；浮层打开时工作区保持绘制，不截图、不暂停，也不给 Cogent 注入 IM `native`。没有工作区或本地 `pluginPlatform.workspaceMode="off"` 时，IM 使用原 DOM 菜单路径。详细步骤与本轮证据见[菜单与共享浮层接入单](../计划/IM3插件化/插件菜单与共享浮层接入单.md)。
 
@@ -51,6 +51,10 @@ IM 用户菜单、业务 popup、更多、企业菜单和抽屉由 IM3 的一个
 插件不改 IM3 的 `app.setPath`、环境变量或默认 session。独立版现有资料不被自动迁入插件业务根。
 
 Cogent 资料由原存储实现单写，壳和 Host 的存储租约防重复占用；配置持久化与就绪语义仍由各业务 owner 负责。
+已启用且受信的 Cogent 声明 `onAuthenticated`。IM3 在登录和旧账号排空后异步激活后台，首次打开工作区与后台调度共享同一激活任务。
+插件激活后，Host 独立完成握手并发布 `running`。视图崩溃、重载或销毁只清理视图和文档，重新打开从当前 Host 拉取会话状态。
+验收入口和平台状态见[无头常驻方案](../计划/IM3插件化/无头常驻与视图延迟挂载方案.md#7-实施与验收)。
+
 宿主负责安装、启停及账号生命周期；插件负责停止服务、释放页面 IPC/协议/worker、排空 Host，再释放业务根租约。
 退出任一资源失败需保留诊断；没有完成资源排空时不能提前把写锁交给下一实例。
 

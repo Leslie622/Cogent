@@ -63,6 +63,17 @@ SDK 1.3.0 把 `menus` 与 `views` 分开；省略菜单时按旧 `placement` 合
 
 同主题参考仍为下表的 pi 命令注册和 zcode 静态贡献：定义身份、执行归属与视觉位置分开。IM3 特有的原生合成层级不能直接由参考实现推出；本轮使用正式主壳、真实 WebContentsView、系统窗口像素与输入证明，结果以[接入单](../计划/IM3插件化/插件菜单与共享浮层接入单.md)链接的实施记录为准。
 
+## 登录后激活与视图挂载
+
+`onAuthenticated` 将插件运行期限绑定账号代次。账号排空完成后调度后台激活，点击工作区也进入同一激活队列。
+`PluginManager` 按现有策略核对原生审批、已发现的清单与安装摘要，程序就绪由 `HostManager` 在本代握手后发布。
+首个文档可以先于或晚于实例订阅到达，IM3 统一在导航前完成绑定。视图回收保留实例订阅，重新打开连接在运行的 Host。
+
+pi `b4afdddf44e0` 在 `packages/coding-agent/src/modes/rpc/rpc-mode.ts:469-484,693-694` 提供无界面状态与消息查询。
+deepseek-harness `841f76d3c519` 在 `apps/desktop/src/host-process.ts:308-338,411-434` 分别确认进程就绪和退出。
+zcode `a4b4445141eb` 在 `packages/desktop/src/host/windowHostAttachmentRegistry.ts:58-104` 按句柄分配和回收窗口连接。
+本地采用现有 stdio 协议和文档代次校验，实施记录见[无头常驻方案](../计划/IM3插件化/无头常驻与视图延迟挂载方案.md)。
+
 ## 设置页绘制开销
 
 在 Windows x64、Electron 40.9.3、设备像素比 1.3125 上复现。IM3 启动时禁用 GPU 合成，实际 `gpu_compositing=disabled_software`，移动到另一个窗口仍共用该进程配置。设置弹窗覆盖在活跃对话之上，侧栏悬停或右侧滚动会使合成器重新采样全窗 `blur(16px)`。同一窗口仅撤下这层模糊，滚动追踪的 `DirectRenderer::DrawFrame` 平均用时由 68.6 ms 降到 18.2 ms。换成对底层内容做实时 `filter:blur` 仍慢。进一步分别控制底层输入卡滤镜和极光绘制，两者都会增加软件合成开销。
