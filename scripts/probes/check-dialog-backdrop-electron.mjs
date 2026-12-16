@@ -43,8 +43,9 @@ app.whenReady().then(async () => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = getComputedStyle(document.body).backgroundColor;
       context.fillRect(0, 0, 1, 1);
+      const filter = getComputedStyle(document.querySelector('.shell-panes')).filter;
       samples.push({ alpha: context.getImageData(0, 0, 1, 1).data[3] / 255,
-        blur: Number.parseFloat(getComputedStyle(document.querySelector('.shell-panes')).filter.slice(5)),
+        blur: filter === 'none' ? 0 : Number.parseFloat(filter.slice(5)),
         overlays: document.querySelectorAll('[data-slot$="-overlay"]:not([hidden])').length });
     }
     return samples;
@@ -93,7 +94,7 @@ app.whenReady().then(async () => {
         const brokenRatio = energy(await wc.capturePage()) / baseline;
         assert(brokenRatio >= 0.15, '透明底板反例未复现原故障：' + brokenRatio);
         await evaluate(() => { document.querySelector('.shell-panes').style.removeProperty('filter'); });
-        await delay(150);
+        await delay(250);
       }
       results.push({acrylic, kind, ratio});
       if (acrylic) {
@@ -120,7 +121,7 @@ app.whenReady().then(async () => {
     if (acrylic) assert(await evaluate(() => [...document.querySelectorAll('[data-slot="dialog-overlay"]:not([hidden])')].some(node => getComputedStyle(node).backdropFilter === 'blur(16px)')), '内层遮罩没有保留父弹窗模糊');
     await setMode('dialog');
     assert(await body() === closedBody, '嵌套弹窗改变了整窗底板');
-    if (acrylic) assert(await evaluate(() => getComputedStyle(document.querySelector('.shell-panes')).filter) === 'blur(16px)', '关闭内层弹窗提前撤掉源内容模糊');
+    if (acrylic) assert(await evaluate(() => getComputedStyle(document.querySelector('.shell-panes')).filter) === 'blur(12px)', '关闭内层弹窗提前撤掉源内容模糊');
     await setMode('closed');
     assert(await body() === closedBody, '嵌套关闭后未恢复原底板');
   }

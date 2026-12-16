@@ -78,6 +78,7 @@ async function driver(config) {
   const originalExternal = shell.openExternal
   shell.openExternal = async value => { externalOpened.push(value) }
   dialog.showOpenDialog = async (_window, options) => {
+    if (options.title === '选择项目文件夹' && options.properties.includes('openDirectory')) return { canceled: false, filePaths: [config.workspace] }
     if (options.title !== '选择HTML资源目录' || !options.properties.includes('openDirectory')) throw new Error('非预期原生选择器：' + JSON.stringify(options))
     nativePickers.push({ title: options.title, properties: options.properties, selected: config.resourceRoot })
     return { canceled: false, filePaths: [config.resourceRoot] }
@@ -94,8 +95,11 @@ async function driver(config) {
   }
   const settle = () => evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
   const click = async (selector, button = 'left') => {
-    await wait(() => evaluate('(()=>{const el=document.querySelector(' + JSON.stringify(selector) + ');return !!el&&!el.disabled&&el.getAttribute("aria-disabled")!=="true"&&el.getBoundingClientRect().width>0})()'), '控件可点击 ' + selector)
-    const point = await evaluate('(()=>{const el=document.querySelector(' + JSON.stringify(selector) + ');el.scrollIntoView({block:"center",inline:"nearest"});const r=el.getBoundingClientRect();const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);const hit=document.elementFromPoint(x,y);if(hit!==el&&!el.contains(hit))throw new Error("点击被遮挡："+' + JSON.stringify(selector) + ');return {x,y}})()')
+    let point
+    await wait(async () => {
+      point = await evaluate('(()=>{const el=document.querySelector(' + JSON.stringify(selector) + ');if(!el||el.disabled||el.getAttribute("aria-disabled")==="true"||el.closest("[inert]"))return null;el.scrollIntoView({block:"center",inline:"nearest"});const r=el.getBoundingClientRect();if(r.width<=0||r.height<=0)return null;const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);const hit=document.elementFromPoint(x,y);if(hit!==el&&!el.contains(hit)){window.__lastOccluded=' + JSON.stringify(selector) + '+" hit="+(hit?.outerHTML?.slice(0,240)??"null");return null}return {x,y}})()')
+      return point !== null
+    }, '控件可点击 ' + selector)
     win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
     win.webContents.sendInputEvent({ type: 'mouseDown', button, clickCount: 1, ...point })
     win.webContents.sendInputEvent({ type: 'mouseUp', button, clickCount: 1, ...point })
@@ -136,11 +140,13 @@ async function driver(config) {
     win.setSize(1500, 900); win.show()
     win.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push(message) })
     await wait(() => evaluate('!!document.querySelector("[data-home-split]")&&typeof window.cogent==="object"'), '产品首页与preload就绪')
-    await evaluate('(async()=>{await window.cogent.setCustomProviders([{id:"custom/workspace-links-test",name:"工作区链接验收模型",baseUrl:' + JSON.stringify(config.endpoint + '/v1') + ',models:[],modelDefs:[{id:"workspace-links-test",reasoning:false,input:["text"],contextWindow:128000,maxTokens:4096}]}],[]);await window.cogent.setApiKey("custom/workspace-links-test","isolated-links-key");await window.cogent.saveSettings({activeProviderId:"custom/workspace-links-test",activeModelId:"workspace-links-test",thinkingLevel:"off",closeBehavior:"quit"});await window.cogent.engineRequest("session.create",{title:"工作区链接验收",cwd:' + JSON.stringify(config.workspace) + ',permissionMode:"auto"})})()')
+    await evaluate('(async()=>{await window.cogent.setCustomProviders([{id:"custom/workspace-links-test",name:"工作区链接验收模型",baseUrl:' + JSON.stringify(config.endpoint + '/v1') + ',models:[],modelDefs:[{id:"workspace-links-test",reasoning:false,input:["text"],contextWindow:128000,maxTokens:4096}]}],[]);await window.cogent.setApiKey("custom/workspace-links-test","isolated-links-key");await window.cogent.saveSettings({activeProviderId:"custom/workspace-links-test",activeModelId:"workspace-links-test",thinkingLevel:"off",closeBehavior:"quit"});await window.cogent.pickDirectory();await window.cogent.engineRequest("session.create",{title:"工作区链接验收",cwd:' + JSON.stringify(config.workspace) + ',permissionMode:"auto",selection:{model:{provider:"custom/workspace-links-test",id:"workspace-links-test"},thinkingLevel:"off"}})})()')
     const loaded = new Promise(done => win.webContents.once('did-finish-load', done))
     win.reload(); await loaded
-    await wait(() => evaluate('Array.from(document.querySelectorAll("header")).some(el=>el.innerText.includes("工作区链接验收"))&&document.querySelector("[data-chat-session] textarea")?.disabled===false&&document.body.innerText.includes("workspace-links-test")'), '真实聊天与模型偏好水合')
-    await click('[data-chat-session] textarea')
+    await wait(() => evaluate('Array.from(document.querySelectorAll("button")).some(button=>button.textContent==="工作区链接验收")'), '侧栏显示目标会话')
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==="工作区链接验收").click()')
+    await wait(() => evaluate('Array.from(document.querySelectorAll("header")).some(el=>el.innerText.includes("工作区链接验收"))&&document.querySelector("[data-chat-session] [contenteditable=true][aria-label=聊天输入框]")?.getAttribute("contenteditable")==="true"&&document.body.innerText.includes("workspace-links-test")'), '真实聊天与模型偏好水合')
+    await click('[data-chat-session] [contenteditable=true][aria-label=聊天输入框]')
     await win.webContents.insertText('展示网页、本地Markdown与HTML，并交付HTML文件')
     await wait(() => evaluate('document.querySelector("[aria-label=发送]")?.disabled===false'), '实际发送按钮就绪')
     await click('[aria-label=发送]')
@@ -192,10 +198,9 @@ async function driver(config) {
     await click('[data-output-card] [aria-label="打开 delivery.html"]')
     await wait(() => evaluate('document.querySelector(' + JSON.stringify(activePanel + ' [data-file-preview]') + ')?.dataset.fileDelivery==="saved"&&document.querySelector("[data-file-toolbar] [aria-label=文件位置] [aria-current=page]")?.textContent==="delivery.html"'), '正式卡读取冻结HTML交付副本')
     await click('[data-file-toolbar] [aria-label=文件操作]')
-    await clickText('文件信息', '[role=menuitem]')
-    await wait(() => evaluate('(()=>{const dialog=document.querySelector("[role=dialog]");return !!dialog&&!!dialog.querySelector("p.break-all")?.textContent&&dialog.textContent.includes("文件信息")&&dialog.textContent.includes("delivery.html")&&dialog.textContent.includes("交付副本")})()'), '交付HTML文件信息显示路径和冻结版本')
-    await click('[role=dialog] [data-slot=dialog-close]')
-    await wait(() => evaluate('!document.querySelector("[role=dialog]")'), '关闭文件信息返回原文件')
+    await wait(() => evaluate('(()=>{const labels=Array.from(document.querySelectorAll("[role=menuitem]")).map(el=>el.textContent);return ["在资源管理器中打开","另存为…","复制绝对路径","复制相对路径"].every(text=>labels.includes(text))})()'), '交付HTML文件操作菜单显示动作入口')
+    await escape()
+    await wait(() => evaluate('!document.querySelector("[role=menu]")'), '关闭菜单返回原文件')
     await click('[data-file-toolbar] [aria-label=网页预览]')
     await guestWith('#delivery-ready', '交付HTML通过受管预览加载冻结字节')
     await click(activePanel + ' [aria-label=浏览器菜单]')

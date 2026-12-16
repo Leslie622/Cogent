@@ -50,6 +50,7 @@ const phase=process.env.OUTPUT_PHASE, checks=[],errors=[],opened=[];
 const saved=join(spec.root,'另存结果.txt');
 shell.openPath=async path=>{opened.push(path);return ''};
 dialog.showSaveDialog=async()=>({canceled:false,filePath:saved});
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:[spec.workspace]});
 const created=new Promise(done=>app.once('browser-window-created',(_event,win)=>{win.webContents.once('did-finish-load',()=>done(win));win.webContents.on('did-fail-load',(_event,code,text)=>console.error('[load]',code,text));win.webContents.on('render-process-gone',(_event,details)=>console.error('[driver] renderer gone',details))}));
 let win;
 const evaluate=source=>win.webContents.executeJavaScript(source,true);
@@ -71,9 +72,11 @@ void(async()=>{try{
  win=await created;win.setSize(1500,900);win.webContents.on('console-message',(_event,level,message)=>{if(level>=3)errors.push(message)});
  await wait(()=>evaluate('typeof window.cogent==="object"'),'产品preload就绪');
  if(phase==='first'){
-  await evaluate('(async()=>{await window.cogent.setCustomProviders([{id:"custom/outputs-test",name:"产物验收模型",baseUrl:'+JSON.stringify(spec.endpoint+'/v1')+',models:[],modelDefs:[{id:"outputs-test",reasoning:false,input:["text"],contextWindow:128000,maxTokens:4096}]}],[]);await window.cogent.setApiKey("custom/outputs-test","isolated-key");await window.cogent.saveSettings({activeProviderId:"custom/outputs-test",activeModelId:"outputs-test",thinkingLevel:"off"});await window.cogent.engineRequest("session.create",{title:"产物卡片验收",cwd:'+JSON.stringify(spec.workspace)+',permissionMode:"auto"})})()');
+  await evaluate('(async()=>{await window.cogent.setCustomProviders([{id:"custom/outputs-test",name:"产物验收模型",baseUrl:'+JSON.stringify(spec.endpoint+'/v1')+',models:[],modelDefs:[{id:"outputs-test",reasoning:false,input:["text"],contextWindow:128000,maxTokens:4096}]}],[]);await window.cogent.setApiKey("custom/outputs-test","isolated-key");await window.cogent.saveSettings({activeProviderId:"custom/outputs-test",activeModelId:"outputs-test",thinkingLevel:"off"});await window.cogent.pickDirectory();await window.cogent.engineRequest("session.create",{title:"产物卡片验收",cwd:'+JSON.stringify(spec.workspace)+',permissionMode:"auto",selection:{model:{provider:"custom/outputs-test",id:"outputs-test"},thinkingLevel:"off"}})})()');
   await reload();
  }
+ await wait(()=>evaluate('Array.from(document.querySelectorAll("button")).some(button=>button.textContent==="产物卡片验收")'),'侧栏显示目标会话');
+ await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==="产物卡片验收").click()');
  await wait(()=>evaluate('Array.from(document.querySelectorAll("header")).some(el=>el.innerText.includes("产物卡片验收"))'),'目标聊天主体恢复');
  if(phase==='first'){
   await wait(()=>evaluate('document.body.innerText.includes("outputs-test")'),'模型设置水合');await send('生成并交付测试文件');
@@ -100,11 +103,9 @@ void(async()=>{try{
  await clickPreview('报告 #%.txt');await wait(async()=>(await content()).includes('最终交付B'),'默认预览交付最终字节B');
  await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview]")?.dataset.fileDelivery==="saved"'),'预览持有已保存交付版本');
  await evaluate('document.querySelector("[data-file-toolbar] [aria-label=文件操作]").click()');
- await wait(()=>evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).some(el=>el.textContent==="文件信息")'),'文件工具菜单提供信息入口');
- await evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(el=>el.textContent==="文件信息").click()');
- await wait(()=>evaluate('(()=>{const info=document.querySelector("[role=dialog]");return !!info&&!!info.querySelector("p.break-all")?.textContent&&info.textContent.includes("文件信息")&&info.textContent.includes("报告 #%.txt")&&info.textContent.includes("交付副本")&&info.textContent.includes("确认时间")})()'),'文件信息明确标交付版本、文件路径与确认时间');
- await evaluate('document.querySelector("[role=dialog] [data-slot=dialog-close]").click()');
- await wait(()=>evaluate('document.querySelector("[role=dialog]")===null'),'文件信息可以关闭');
+ await wait(()=>evaluate('(()=>{const labels=Array.from(document.querySelectorAll("[role=menuitem]")).map(el=>el.textContent);return ["在资源管理器中打开","另存为…","复制绝对路径"].every(text=>labels.includes(text))&&!labels.includes("文件信息")})()'),'文件工具菜单提供动作入口');
+ win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+ await wait(()=>evaluate('document.querySelector("[role=menu]")===null'),'文件工具菜单可以关闭');
  if(phase==='first'){
   writeFileSync(join(spec.workspace,'报告 #%.txt'),'当前原件C');rmSync(join(spec.workspace,'picture.png'));
   await clickPreview('说明.md');await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'删除原图后Markdown仍使用同清单副本');
@@ -113,10 +114,7 @@ void(async()=>{try{
   await clickPreview('说明.md');await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'重新打开交付Markdown');
   await evaluate('Array.from(document.querySelectorAll("[data-workspace-panel]:not([hidden]) [data-file-preview] [data-file-link]")).find(el=>el.textContent==="交付报告").click()');
   await wait(async()=>(await content()).includes('最终交付B'),'交付Markdown内链打开同清单字节');
-  await evaluate('document.querySelector("[data-file-toolbar] [aria-label=文件操作]").click()');
-  await wait(()=>evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).some(el=>el.textContent==="重新加载")'),'重新加载收入文件操作菜单');
-  await evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(el=>el.textContent==="重新加载").click()');
-  await wait(async()=>(await content()).includes('最终交付B'),'交付内链子预览可以重新加载');
+  await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview]")?.dataset.fileDelivery==="saved"'),'交付内链子预览持已保存交付版本');
   await clickPreview('报告 #%.txt');await wait(async()=>(await content()).includes('最终交付B'),'原件改为C后交付仍为B');
   const lease=await evaluate('(async()=>{const sessions=await window.cogent.engineRequest("session.list",{});const [doc]=await window.cogent.engineRequest("outputs.get",{sessionId:sessions[0].id});const item=doc.published.find(item=>item.name==="报告 #%.txt");return window.cogent.fileViewsRequest("fileViews.acquire",{source:{kind:"output",target:{sessionId:doc.sessionId,turnId:doc.turnId,revision:doc.revision,outputId:item.outputId,version:"delivery"}},operationId:crypto.randomUUID()})})()');
   const handle={leaseId:lease.leaseId};
@@ -128,7 +126,7 @@ void(async()=>{try{
   rmSync(join(spec.workspace,'报告 #%.txt'));
   await clickOutputMenu('报告 #%.txt');await wait(()=>evaluate('document.querySelector("[role=menu]")!==null'),'原件删除后仍能打开文件菜单');
   await evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(el=>el.textContent==="编辑当前原文件").click()');
-  await wait(()=>evaluate('document.querySelector("[role=alertdialog]")?.innerText.includes("ENOENT")'),'编辑已删除原件使用错误弹窗');
+  await wait(()=>evaluate('(()=>{const text=document.querySelector("[role=alertdialog]")?.innerText??"";return text.includes("报告 #%.txt")&&(text.includes("不存在或已被移除")||text.includes("ENOENT"))})()'),'编辑已删除原件使用错误弹窗');
   if(await evaluate('Array.from(document.querySelectorAll("[data-output-card]")).some(card=>card.innerText.includes("ENOENT"))'))throw new Error('操作错误仍插进文件行');
   checks.push('操作错误不插进文件行');
   await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))');
@@ -137,6 +135,7 @@ void(async()=>{try{
   await clickPreview('报告 #%.txt');await wait(async()=>(await content()).includes('最终交付B'),'关闭原件错误弹窗后交付副本仍可预览');
  }else{
   checks.push('产品进程重启后交付副本恢复，原件已删除');
+  await clickPreview('说明.md');await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'重启后可另开交付Markdown对照标签');
   const closing=await evaluate('(()=>{const id=document.querySelector("[data-workspace-panel]:not([hidden])").dataset.workspacePanel;document.getElementById("workspace-tab-"+id).nextElementSibling.click();return id})()');
   await wait(()=>evaluate('document.getElementById("workspace-panel-"+'+JSON.stringify(closing)+')===null'),'重启后通过标签关闭仅释放目标文件');
   await fetch(spec.endpoint+'/clear');await send('替换清空交付文件');await evaluate('window.outputTerminal');

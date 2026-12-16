@@ -1,5 +1,6 @@
 /** 四格式真 Electron UI：真实 worker 结构/像素 → 官方 AppBridge → 沙箱；校验定位、选区与截图。 */
 import { build } from 'esbuild'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -10,7 +11,15 @@ import { Document, Packer, Paragraph, Table, TableRow, TableCell } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import ExcelJS from 'exceljs'
 const root = resolve('tmp/office-ui-review'); await mkdir(root, { recursive: true })
-const node = resolve('resources/runtime', process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
+const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
+const toolchainRoot = resolve('resources/runtime/toolchain', target)
+const loCandidate = join(toolchainRoot, 'engines/libreoffice')
+const fontsCandidate = join(toolchainRoot, 'fonts')
+const typstCandidate = join(toolchainRoot, 'engines/typst', process.platform === 'win32' ? 'typst.exe' : 'typst')
+if (!process.env.COGENT_LIBREOFFICE_ROOT && existsSync(join(loCandidate, 'program'))) process.env.COGENT_LIBREOFFICE_ROOT = loCandidate
+if (!process.env.COGENT_OFFICE_FONTS_DIR && existsSync(fontsCandidate)) process.env.COGENT_OFFICE_FONTS_DIR = fontsCandidate
+if (!process.env.COGENT_TYPST && existsSync(typstCandidate)) process.env.COGENT_TYPST = typstCandidate
+const node = resolve('resources/runtime', target, 'bin', process.platform === 'win32' ? 'node.exe' : 'node')
 async function job(input, op, extra = {}) {
   const outputDir = join(root, randomUUID()); await mkdir(outputDir)
   const child = spawn(node, [resolve('out/main/office-worker.js')], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] })

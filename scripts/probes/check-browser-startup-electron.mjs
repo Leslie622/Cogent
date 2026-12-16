@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import electron from 'electron'
 
-const workspace = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const workspace = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 process.chdir(workspace)
 const modes = process.argv.includes('--both') ? ['development', 'production'] : [process.argv.includes('--production') ? 'production' : 'development']
 const evidence = resolve(process.env.BROWSER_STARTUP_EVIDENCE ?? 'tmp/browser-startup-electron')
@@ -114,18 +114,20 @@ async function driver(config) {
   }
   const settle = () => evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   const click = async selector => {
-    await wait(() => evaluate(selector => {
-      const element = document.querySelector(selector)
-      return !!element && !element.disabled && element.getAttribute('aria-disabled') !== 'true' && !element.closest('[inert]') && element.getBoundingClientRect().width > 0
-    }, selector), '控件就绪 ' + selector)
-    const point = await evaluate(selector => {
-      const element = document.querySelector(selector)
-      element.scrollIntoView({ block: 'center', inline: 'nearest' })
-      const rect = element.getBoundingClientRect(), x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2)
-      const hit = document.elementFromPoint(x, y)
-      if (hit !== element && !element.contains(hit)) throw new Error('点击被遮挡：' + selector)
-      return { x, y }
-    }, selector)
+    let point
+    await wait(async () => {
+      point = await evaluate(selector => {
+        const element = document.querySelector(selector)
+        if (!element || element.disabled || element.getAttribute('aria-disabled') === 'true' || element.closest('[inert]')) return null
+        element.scrollIntoView({ block: 'center', inline: 'nearest' })
+        const rect = element.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0 || rect.top >= innerHeight) return null
+        const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2)
+        const hit = document.elementFromPoint(x, y)
+        return hit === element || element.contains(hit) ? { x, y } : null
+      }, selector)
+      return point !== null
+    }, '控件就绪 ' + selector)
     win.focus(); win.webContents.focus()
     win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
     win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })

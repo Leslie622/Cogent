@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import electron from 'electron'
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 process.chdir(repository)
 for (const entry of ['out/main/index.js', 'out/main/host.js', 'out/preload/index.cjs', 'out/renderer/index.html']) {
   assert.ok(existsSync(resolve(entry)), '缺少产品构建：' + entry + '；本脚本不自动build')
@@ -160,7 +160,7 @@ async function driver(config) {
     await wait(() => evaluate(() => !!document.querySelector('[data-chat-header]') && !!document.querySelector('[data-workspace]') && typeof window.cogent.fileViewsRequest === 'function'), '真实main/preload/renderer首页就绪')
     await evaluate(() => {
       window.__workspaceMemoryKeys = []
-      window.addEventListener('keydown', event => window.__workspaceMemoryKeys.push({ key: event.key, trusted: event.isTrusted, control: event.ctrlKey, shift: event.shiftKey, workspace: !!event.target.closest('[data-workspace]') }), true)
+      window.addEventListener('keydown', event => window.__workspaceMemoryKeys.push({ key: event.key, trusted: event.isTrusted, control: event.ctrlKey, shift: event.shiftKey, workspace: !!event.target.closest('[data-workspace], [data-app-header-tabs]') }), true)
     })
     await settle()
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })

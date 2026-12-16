@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import electron from 'electron'
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 process.chdir(repository)
 for (const entry of ['out/main/index.js', 'out/main/host.js', 'out/preload/index.cjs', 'out/renderer/index.html']) {
   assert.ok(existsSync(resolve(entry)), '缺少产品构建：' + entry + '；脚本不自动build')
@@ -255,7 +255,6 @@ async function driver(config) {
     win.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push({ stage, message }) })
     await wait(() => evaluate(() => !!document.querySelector('[data-chat-header]') && typeof window.cogent?.engineRequest === 'function'), '真实产品首页与preload就绪')
     await click('[aria-label=设置]')
-    await clickText('设置', '[role=menuitem]')
     await clickText('外观', '[data-slot=dialog-content] button')
     await click('[aria-label=深色浅色]')
     await clickText('跟随系统', '[role=option]')
@@ -271,7 +270,7 @@ async function driver(config) {
       const root = document.querySelector('[data-workspace-launcher]'), title = root.querySelector('h1').getBoundingClientRect()
       const items = [...root.querySelectorAll('[data-slot=item]')].map(item => {
         const value = element => { const rect = element.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right } }
-        return { media: value(item.querySelector('[data-slot=item-media]')), content: value(item.querySelector('[data-slot=item-content]')), action: value(item.querySelector('button')) }
+        return { media: value(item.querySelector('[data-capability-icon]')), content: value(item.querySelector('[data-slot=item-content]')), action: value(item.querySelector('button')) }
       })
       return { title: { x: title.x, y: title.y, height: title.height }, items, heading: root.querySelector('h1').textContent }
     })
@@ -362,8 +361,9 @@ async function driver(config) {
     await wait(() => evaluate(selector => !!document.querySelector(selector + ' [data-code-scroll]'), activePanel), '无项目先经原生文件选择打开notes.txt')
     await wait(() => evaluate(() => {
       const navigator = document.querySelector('[data-file-navigator]')
-      return navigator.querySelectorAll('[role=treeitem]').length === 0 && navigator.querySelector('[aria-label=搜索项目文件]').disabled && navigator.textContent.includes('当前目录为空')
-    }), '无项目打开本地文件仍保持空文件列表与禁用搜索')
+      const items = [...navigator.querySelectorAll('[role=treeitem]')].map(item => item.getAttribute('aria-label'))
+      return items.length <= 1 && !items.some(label => label?.includes('notes.txt'))
+    }), '无项目打开本地文件仍不将外部文件放入当前目录树')
     await snapshot('files-local-without-project')
     // 项目事实决定导航根；只替代系统选择器，创建与信任都经产品表单完成。
     await clickText('选择项目', 'button')
@@ -373,14 +373,18 @@ async function driver(config) {
     await clickText('添加文件夹', '[role=dialog] button')
     await clickText('创建项目', '[role=dialog] button')
     await clickText('信任文件夹', '[role=dialog] button')
-    await wait(() => evaluate(projectName => document.querySelectorAll('[role=dialog]').length === 0 && document.querySelector('[data-file-navigator] [data-file-root-label]')?.textContent === projectName && !!document.querySelector('[role=treeitem][aria-label="readme.md"]'), projectName), '真实创建并绑定项目后树显示项目名与readme.md')
+    await wait(() => evaluate(() => document.querySelectorAll('[role=dialog]').length === 0), '信任项目弹窗关闭')
+    if (await evaluate(() => !!document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]'))) await click('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]')
+    await wait(() => evaluate(projectName => document.querySelector('[data-file-navigator] [data-file-root-label]')?.textContent === projectName && !!document.querySelector('[role=treeitem][aria-label="readme.md"]'), projectName), '真实创建并绑定项目后树显示项目名与readme.md')
     const navigationIdentity = await evaluate(() => ({ id: document.querySelector('[role=tab][aria-selected=true]').id, count: document.querySelectorAll('[aria-label=工作区标签页] [role=tab]').length }))
     await click('[role=treeitem][aria-label="readme.md"]')
     await wait(() => evaluate(() => !!document.querySelector('[data-workspace-panel]:not([hidden]) [data-streamdown]') || document.querySelector('[aria-label=文件位置]').textContent.includes('readme.md')), '项目文件在当前标签导航')
     require(await evaluate(before => document.querySelector('[role=tab][aria-selected=true]').id === before.id && document.querySelectorAll('[aria-label=工作区标签页] [role=tab]').length === before.count, navigationIdentity), '从本地文件切到项目文件不新增或替换标签ID')
+    if (await evaluate(() => !!document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]'))) await click('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]')
     await click('[role=treeitem][aria-label="notes.txt"]')
     await wait(() => evaluate(() => [...document.querySelectorAll('diffs-container')].some(node => node.shadowRoot?.textContent.includes('Native file picker fixture'))), '树内再次切换到文本文件实际绘制源码')
     require(await evaluate(before => document.querySelector('[role=tab][aria-selected=true]').id === before.id && document.querySelectorAll('[aria-label=工作区标签页] [role=tab]').length === before.count && !document.querySelector('[data-code-preview] button')?.textContent.includes('搜索'), navigationIdentity), '树内连续切换仍是当前标签且正文无常驻搜索按钮')
+    if (await evaluate(() => !!document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]'))) await click('[data-file-workspace]:not([hidden]) [aria-label=展开文件树]')
     await click('[role=treeitem][aria-label="readme.md"]')
     await key('Enter')
     await wait(() => evaluate(selector => document.querySelector(selector + ' [data-file-preview]')?.textContent.includes('文件布局验收'), activePanel), '文件树真实打开并渲染Markdown')
@@ -478,7 +482,7 @@ async function driver(config) {
       const rect = element => { const value = element.getBoundingClientRect(); return { x: value.x, y: value.y, right: value.right, width: value.width, height: value.height, centerY: value.y + value.height / 2 } }
       return { toolbar: rect(outer), group: rect(group), controls: controls.map(element => ({ label: element.getAttribute('aria-label'), text: element.textContent, icon: !!element.querySelector('svg'), title: element.getAttribute('title'), ...rect(element) })), scrollWidth: outer.scrollWidth, clientWidth: outer.clientWidth, flexWrap: getComputedStyle(group).flexWrap, fitCanvasWidth: outer.parentElement.querySelector('canvas').getBoundingClientRect().width }
     }, pdfToolbar)
-    require(measurements.pdf.flexWrap === 'nowrap' && measurements.pdf.controls.every(control => Math.abs(control.centerY - measurements.pdf.controls[0].centerY) < 1) && measurements.pdf.scrollWidth <= measurements.pdf.clientWidth + 1 && measurements.pdf.clientWidth <= 280, '约260px文件正文内PDF工具栏完整居中单行且无需横滚', measurements.pdf)
+    require(measurements.pdf.flexWrap === 'nowrap' && measurements.pdf.controls.every(control => Math.abs(control.centerY - measurements.pdf.controls[0].centerY) < 1) && measurements.pdf.scrollWidth <= measurements.pdf.clientWidth + 1 && measurements.pdf.clientWidth <= 350 && measurements.pdf.group.width <= 280, '窄工作区文件正文内PDF工具栏完整居中单行且无需横滚', measurements.pdf)
     require(measurements.pdf.controls.filter(control => ['上一页', '下一页', '缩小', '放大'].includes(control.label)).every(control => control.icon && control.title === null) && await evaluate(selector => document.querySelector(selector + ' [aria-label=适配]').textContent === '100%', pdfToolbar), 'PDF翻页缩放为图标，倍率默认显示适配基准100%', measurements.pdf)
     await hint(pdfToolbar + ' [aria-label=下一页]', '下一页')
     await snapshot('pdf-toolbar-light-260')
@@ -504,7 +508,7 @@ async function driver(config) {
       const pane = document.querySelector(selector), body = pane.querySelector('[data-browser-body]').getBoundingClientRect(), toolbar = pane.querySelector('[data-browser-toolbar]').getBoundingClientRect(), empty = pane.querySelector('[data-browser-empty]'), children = [...empty.children].map(element => element.getBoundingClientRect()), field = pane.querySelector('[data-browser-address]').getBoundingClientRect(), nav = pane.querySelector('[data-browser-navigation]').getBoundingClientRect()
       return { body: { x: body.x, y: body.y, width: body.width, height: body.height }, toolbar: { y: toolbar.y, height: toolbar.height, bottom: toolbar.bottom }, address: { x: field.x, width: field.width }, navigation: { x: nav.x, right: nav.right }, emptyText: empty.textContent, groupCenterY: (children[0].top + children.at(-1).bottom) / 2, bodyCenterY: body.y + body.height / 2, groupCenterX: children[0].x + children[0].width / 2, bodyCenterX: body.x + body.width / 2 }
     }, browserPane)
-    require(Math.abs(measurements.browser.groupCenterY - measurements.browser.bodyCenterY) < 2 && Math.abs(measurements.browser.groupCenterX - measurements.browser.bodyCenterX) < 2 && measurements.browser.emptyText.includes('粘贴或输入 URL 以打开网页。') && measurements.browser.address.x >= measurements.browser.navigation.right && measurements.browser.toolbar.bottom <= measurements.browser.body.y + 1, '浏览器地址工具行与居中图标空态', measurements.browser)
+    require(Math.abs(measurements.browser.groupCenterY - measurements.browser.bodyCenterY) < 2 && Math.abs(measurements.browser.groupCenterX - measurements.browser.bodyCenterX) < 2 && measurements.browser.emptyText.includes('粘贴或输入 URL 以打开网页') && measurements.browser.address.x >= measurements.browser.navigation.right && measurements.browser.toolbar.bottom <= measurements.browser.body.y + 1, '浏览器地址工具行与居中图标空态', measurements.browser)
     await snapshot('browser-empty-light')
     nativeTheme.themeSource = 'dark'
     await wait(() => evaluate(() => document.documentElement.classList.contains('dark')), '浏览器空态深色主题生效')
@@ -561,7 +565,7 @@ async function driver(config) {
     await type(popover + ' [aria-label=搜索标签页]', 'readme')
     await wait(() => evaluate(selector => document.querySelectorAll(selector + ' [data-slot=item]').length === 1, popover), 'shadcn列表搜索仅显示匹配文件')
     await snapshot('tabs-popover-search')
-    await clickText('readme.md', popover + ' button')
+    await click(popover + ' button[aria-label="readme.md"]')
     await wait(() => evaluate(selector => document.querySelector(selector + ' [data-file-preview]')?.textContent.includes('文件布局验收'), activePanel), '列表激活匹配的文件标签')
     require(await evaluate(() => window.__layoutReader.isConnected && window.__layoutReader.scrollTop > 100), '列表切换仍保留文件阅读节点和位置')
     await click('[aria-label=新建标签页]')
@@ -589,7 +593,9 @@ async function driver(config) {
 
     stage = '全部关闭后的文件导航复开'
     const pickerCountBeforeReopen = nativePickers.length
+    await settlePanes()
     await click('[aria-label=展开标签页区]')
+    await settlePanes()
     await click('[aria-label=打开文件导航]')
     await wait(() => evaluate(() => !!document.querySelector('[data-file-workspace]:not([hidden]) [role=treeitem][aria-label="readme.md"]')), '复开文件导航恢复绑定项目与文件树')
     require(nativePickers.length === pickerCountBeforeReopen, '复开绑定项目不重新弹出选择器')

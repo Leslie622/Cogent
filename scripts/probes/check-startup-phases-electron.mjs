@@ -48,9 +48,10 @@ function driver(config) {
   const t0 = Date.now()
   const marks = {}
   const origLog = console.log
-  console.log = (...args) => {
-    if (String(args[0] ?? '').includes('[main] host ready')) marks.hostReady = Date.now() - t0
-    origLog(...args)
+  const origInfo = console.info
+  console.info = (...args) => {
+    if (String(args[0] ?? '').startsWith('[main] host ready ')) marks.hostReady = Date.now() - t0
+    origInfo(...args)
   }
   const origError = console.error
   console.error = (...args) => {
@@ -178,14 +179,20 @@ for (let i = 1; i <= runs; i++) {
   }, 60000)
   const code = await new Promise((done) => child.once('exit', done))
   clearTimeout(timeout)
+  rmSync(runRoot, { recursive: true, force: true })
   const line = stdout.split('\n').find((l) => l.startsWith('RESULT '))
   if (code !== 0 || !line) {
     console.error(`[startup-probe] 第 ${i}/${runs} 轮失败（exit ${code}）`)
     process.exitCode = 1
     break
   }
-  results.push(JSON.parse(line.slice('RESULT '.length)))
-  rmSync(runRoot, { recursive: true, force: true })
+  const result = JSON.parse(line.slice('RESULT '.length))
+  if (result.reason !== 'fading' || result.hostReady === null || result.hostFailed !== null) {
+    console.error(`[startup-probe] 第 ${i}/${runs} 轮缺少成功的 Host 握手或遮罩退场记录`)
+    process.exitCode = 1
+    break
+  }
+  results.push(result)
 }
 
 if (results.length > 0) {

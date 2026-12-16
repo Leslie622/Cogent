@@ -48,7 +48,9 @@ void app.whenReady().then(async()=>{try{
 `)
 const syntax = spawnSync(process.execPath, ['--check', driver], { encoding: 'utf8', windowsHide: true })
 if (syntax.status) throw new Error(syntax.stderr)
-const child = spawn(electron, [driver], { env: { ...process.env, COGENT_HOME: home }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+const childEnv = { ...process.env, COGENT_HOME: home }
+delete childEnv.ELECTRON_RUN_AS_NODE; delete childEnv.ELECTRON_RENDERER_URL
+const child = spawn(electron, [driver], { env: childEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
 child.stdout.on('data', data => process.stdout.write(data)); child.stderr.on('data', data => process.stderr.write(data))
 const timer = setTimeout(() => child.kill(), 35000)
 const code = await new Promise(done => child.once('exit', done)); clearTimeout(timer)

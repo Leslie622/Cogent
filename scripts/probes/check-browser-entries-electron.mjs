@@ -17,6 +17,7 @@ let child
 
 async function driver(config) {
   app.setPath('userData', config.profile)
+  app.commandLine.appendSwitch('force-device-scale-factor', '1')
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
   app.on('window-all-closed', () => {})
   const report = { electron: process.versions.electron, pages: [], passed: true }
@@ -58,7 +59,7 @@ async function driver(config) {
         await win.webContents.executeJavaScript('window.verifyInputGroup()')
         row.check = await wait(win, '(()=>{const text=document.querySelector("#report")?.textContent;return text&&text!=="运行中"?{passed:text.startsWith("通过"),report:text}:null})()')
       } else {
-        const ready = page.includes('menu-separators') ? 'window.menuSeparatorHarness' : page.includes('capabilities') ? 'window.capabilityHarness' : page.includes('interface-skins') ? 'window.interfaceSkinHarness' : page.includes('sidebar-animation') ? 'window.sidebarPixelHarness' : page.includes('dialog-backdrop') ? 'window.dialogBackdropHarness' : page.includes('console') ? 'window.verifyConsoleReading' : 'document.querySelector("#root")?.childElementCount'
+        const ready = page.includes('menu-separators') ? 'window.menuSeparatorHarness' : page.includes('capabilities') ? 'window.capabilityHarness' : page.includes('interface-skins') ? 'window.interfaceSkinHarness' : page.includes('sidebar-animation') ? 'window.sidebarPixelHarness' : page.includes('dialog-backdrop') ? 'window.dialogBackdropHarness' : page.includes('console') ? 'window.verifyConsoleReading' : page.includes('agents.browser') ? 'window.agentSettingsHarness' : page.includes('subagent-tab.browser') ? 'window.subagentTabHarness' : 'document.querySelector("#root")?.childElementCount'
         await wait(win, 'Boolean(' + ready + ')')
         if (page.includes('menu-separators')) await win.webContents.executeJavaScript('window.menuSeparatorHarness.show(14,false,0)')
         if (page.includes('capabilities')) await win.webContents.executeJavaScript('window.capabilityHarness.show("plugins",false,false)')

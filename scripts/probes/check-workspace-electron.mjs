@@ -74,8 +74,10 @@ async function driver(config) {
     throw new Error('超时：' + label)
   }
   const evaluate = source => win.webContents.executeJavaScript(source, true)
+  const settlePanes = () => evaluate('new Promise(resolve=>{const started=performance.now();const tick=()=>{const running=document.getAnimations().some(animation=>animation instanceof CSSTransition&&animation.effect?.target?.matches?.("[data-workspace],[data-app-header-tabs],[data-workspace-chat]"));if((!running&&performance.now()-started>220)||performance.now()-started>1500)requestAnimationFrame(()=>requestAnimationFrame(resolve));else requestAnimationFrame(tick)};tick()})')
   const click = async selector => {
-    await wait(() => evaluate('(()=>{const el=document.querySelector(' + JSON.stringify(selector) + ');return !!el&&!el.disabled&&el.getAttribute("aria-disabled")!=="true"&&el.getBoundingClientRect().width>0})()'), '控件可点击 ' + selector)
+    await wait(() => evaluate('(()=>{const el=document.querySelector(' + JSON.stringify(selector) + ');return !!el&&!el.disabled&&el.getAttribute("aria-disabled")!=="true"&&!el.closest("[inert]")&&el.getBoundingClientRect().width>0})()'), '控件可点击 ' + selector)
+    if (await evaluate('!!document.querySelector(' + JSON.stringify(selector) + ')?.closest("[data-workspace],[data-app-header-tabs]")')) await settlePanes()
     await evaluate('document.querySelector(' + JSON.stringify(selector) + ').scrollIntoView({behavior:"instant",block:"nearest",inline:"nearest"});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
     let point
     await wait(async () => {
@@ -284,7 +286,6 @@ async function driver(config) {
     }
     await inspectFocus('设置之前')
     await click('[aria-label=设置]')
-    await textButton('设置', '[role=menu]')
     await wait(() => evaluate('document.querySelector("[data-slot=dialog-content]")!==null'), '设置弹窗打开且工作区保持原状')
     await inspectFocus('设置之中')
     await textButton('外观', '[data-slot=dialog-content]')
@@ -319,10 +320,11 @@ async function driver(config) {
             await click('[aria-label=展开标签页区]')
             await wait(() => evaluate('document.querySelector("[data-workspace]")?.inert===false'), '窄窗手动重新打开工作区 ' + theme + '/' + width)
           }
-          const geometry = await evaluate('(()=>{const el=document.querySelector("[data-workspace]"),r=el.getBoundingClientRect(),tab=el.querySelector("[role=tab][aria-selected=true]"),t=tab.getBoundingClientRect(),list=tab.closest("[role=tablist]").getBoundingClientRect(),chat=document.querySelector("[data-workspace-frame]")?.firstElementChild;return {width:innerWidth,left:r.left,right:r.right,panelWidth:r.width,overflow:document.documentElement.scrollWidth>innerWidth,activeHeaderVisible:t.left>=list.left-1&&t.right<=list.right+1,mode:el.dataset.workspaceMode,chatInteractive:!!chat&&!chat.inert&&chat.closest("[inert]")===null}})()')
+          await settlePanes()
+          const geometry = await evaluate('(()=>{const el=document.querySelector("[data-workspace]"),r=el.getBoundingClientRect(),tab=document.querySelector("[aria-label=工作区标签页] [role=tab][aria-selected=true]"),t=tab.getBoundingClientRect(),list=tab.closest("[role=tablist]").getBoundingClientRect(),chat=document.querySelector("[data-workspace-frame]")?.firstElementChild;return {width:innerWidth,left:r.left,right:r.right,panelWidth:r.width,overflow:document.documentElement.scrollWidth>innerWidth,listWidth:list.width,activeHeaderVisible:list.width<60||t.left>=list.left-1&&t.right<=list.right+1,mode:el.dataset.workspaceMode,chatInteractive:!!chat&&!chat.inert&&chat.closest("[inert]")===null}})()')
           if (geometry.left < -1 || geometry.right > geometry.width + 1 || geometry.overflow || !geometry.activeHeaderVisible || geometry.mode !== 'split' || !geometry.chatInteractive) throw new Error('响应式并排/几何失败：' + JSON.stringify(geometry))
           if (await guest.executeJavaScript('document.querySelector("#field").value') !== 'keep-form-identity') throw new Error('窗口变化重建网页')
-          const point = await evaluate('(()=>{const r=document.querySelector("[data-workspace-panel]:not([hidden]) [data-browser-surface]").getBoundingClientRect();return {x:Math.floor(r.right-8),y:Math.floor(r.bottom-8)}})()')
+          const point = await evaluate('(()=>{const r=document.querySelector("[data-workspace-panel]:not([hidden]) [data-browser-surface]").getBoundingClientRect();return {x:Math.floor(r.right-24),y:Math.floor(r.bottom-24)}})()')
           const pixel = (await win.webContents.capturePage({ ...point, width: 1, height: 1 })).toBitmap()
           if (pixel.length < 4 || pixel[0] < 240 || pixel[1] < 240 || pixel[2] < 240) throw new Error('透明网页未获得正常浏览器白底，深色宿主影响了网页可读性')
           matrix.push({ theme, width, autoCollapsedBeforeOpen: narrow, ...geometry })

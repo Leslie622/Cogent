@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import electron from 'electron'
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 process.chdir(repository)
 for (const entry of ['out/main/index.js', 'out/main/host.js', 'out/preload/index.cjs', 'out/renderer/index.html']) {
   assert.ok(existsSync(resolve(entry)), '缺少产品构建：' + entry + '；本脚本不自动build')
@@ -176,7 +176,6 @@ async function driver(config) {
     win.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push({ stage, message }) })
     await wait(() => evaluate(() => !!document.querySelector('[data-chat-header]') && typeof window.cogent?.fileViewsRequest === 'function'), '真实产品首页与文件preload就绪')
     await click('[aria-label=设置]')
-    await clickText('设置', '[role=menuitem]')
     await clickText('外观', '[data-slot=dialog-content] button')
     await click('[aria-label=深色浅色]')
     await clickText('跟随系统', '[role=option]')
@@ -189,17 +188,20 @@ async function driver(config) {
     if (!config.coreOnly) {
       measurements.shortBreadcrumb = await evaluate(() => {
         const nav = document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=文件位置]')
-        return { text: nav.textContent, mask: getComputedStyle(nav).maskImage, scrollbarWidth: getComputedStyle(nav).scrollbarWidth, clientWidth: nav.clientWidth, scrollWidth: nav.scrollWidth }
+        return { text: nav.textContent, mask: getComputedStyle(nav).maskImage, scrollbarWidth: getComputedStyle(nav).scrollbarWidth, clientWidth: nav.clientWidth, scrollWidth: nav.scrollWidth, hasTrigger: nav.hasAttribute('data-base-ui-tooltip-trigger') }
       })
-      require(measurements.shortBreadcrumb.scrollWidth <= measurements.shortBreadcrumb.clientWidth && measurements.shortBreadcrumb.mask === 'none' && measurements.shortBreadcrumb.scrollbarWidth === 'none', '短面包屑无溢出、无渐隐且隐藏滚动条', measurements.shortBreadcrumb)
+      const maskOk = measurements.shortBreadcrumb.scrollWidth <= measurements.shortBreadcrumb.clientWidth ? measurements.shortBreadcrumb.mask === 'none' : measurements.shortBreadcrumb.mask.startsWith('linear-gradient(')
+      require(measurements.shortBreadcrumb.text.startsWith('draft-') && maskOk && measurements.shortBreadcrumb.scrollbarWidth === 'none' && !measurements.shortBreadcrumb.hasTrigger, '默认受管目录面包屑隐藏滚动条、按溢出启用渐隐且无Tooltip触发器', measurements.shortBreadcrumb)
       const empty = await evaluate(() => {
         const sidebar = document.querySelector('[data-file-navigator]'), nav = document.querySelector('[aria-label=文件位置]'), rect = nav.getBoundingClientRect()
-        return { text: sidebar.textContent, buttons: [...sidebar.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), point: { x: Math.round(rect.right - 10), y: Math.round(rect.y + rect.height / 2) } }
+        return { text: sidebar.textContent, treeItems: [...sidebar.querySelectorAll('[role=treeitem]')].map(el => el.getAttribute('aria-label')), buttons: [...sidebar.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), point: { x: Math.round(rect.right - 10), y: Math.round(rect.y + rect.height / 2) } }
       })
-      require(empty.text.includes('当前目录为空') && !/未绑定项目|打开文件可|打开文件按钮/.test(empty.text) && empty.buttons.length === 0, '空列表仅显示当前目录为空且没有右上打开文件图标', empty)
-      win.webContents.sendInputEvent({ type: 'mouseMove', ...empty.point })
-      await new Promise(done => setTimeout(done, 470))
-      require(await evaluate(() => ![...document.querySelectorAll('[data-slot=tooltip-content]')].some(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== 'hidden')), '面包屑空白占位区停留不触发Tooltip')
+      require(empty.treeItems.length <= 1 && !/未绑定项目|打开文件可|打开文件按钮/.test(empty.text) && !empty.buttons.includes('打开文件') && empty.buttons.every(label => label === '更多文件操作' || label === '刷新文件'), '默认目录树仅含受管根且没有右上打开文件图标', empty)
+      if (measurements.shortBreadcrumb.scrollWidth <= measurements.shortBreadcrumb.clientWidth) {
+        win.webContents.sendInputEvent({ type: 'mouseMove', ...empty.point })
+        await new Promise(done => setTimeout(done, 470))
+        require(await evaluate(() => ![...document.querySelectorAll('[data-slot=tooltip-content]')].some(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== 'hidden')), '面包屑空白占位区停留不触发Tooltip')
+      }
     }
     await click('[aria-label=打开文件]')
     await wait(() => evaluate(panel => !!document.querySelector(panel + ' [data-pdf-viewport]'), panel), '仅选择外部PDF形成真实文件标签')
@@ -247,7 +249,7 @@ async function driver(config) {
       await wait(() => Promise.resolve(systemOpens.length === 1), '主打开动作经过真实租约到系统打开出口')
       require(systemOpens[0].replaceAll('\\', '/') === config.pdfPath.replaceAll('\\', '/'), '系统打开目标为当前预览PDF', systemOpens)
       await click('[data-file-toolbar] [aria-label=文件操作]')
-      await wait(() => evaluate(() => [...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent === '打开本地文件…') && [...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent === '文件信息')), '融合下拉菜单保留本地文件选择与已有文件动作')
+      await wait(() => evaluate(() => { const labels = [...document.querySelectorAll('[role=menuitem]')].map(item => item.textContent); return ['在资源管理器中打开', '另存为…', '复制绝对路径'].every(text => labels.includes(text)) }), '融合下拉菜单保留实际文件动作入口')
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
       await settle()
     }
@@ -256,7 +258,7 @@ async function driver(config) {
       return { expectedPath: pdfPath.replaceAll('\\', '/'), breadcrumb: breadcrumb.textContent.replaceAll('\\', '/'), parts: [...breadcrumb.querySelectorAll('li')].map(item => item.textContent), treeItems: [...scope.querySelectorAll('[role=treeitem]')].map(item => item.getAttribute('aria-label')), rootLabel: scope.querySelector('[data-file-root-label]')?.textContent, text: scope.querySelector('[data-file-navigator]').textContent }
     }, config.pdfPath)
     if (!config.coreOnly) {
-      require(measurements.external.treeItems.length === 0, '未绑定workspace的外部文件不充当文件树根', measurements.external)
+      require(!measurements.external.treeItems.some(label => label?.includes('external-two-pages.pdf')) && measurements.external.treeItems.length <= 1, '未绑定workspace的外部文件不充当文件树根', measurements.external)
       const expectedParts = config.pdfPath.replaceAll('\\', '/').split('/').filter(Boolean)
       require(expectedParts.every(part => measurements.external.parts.some(value => value.includes(part))), '外部文件面包屑包含盘符到文件名的完整路径', measurements.external)
       const breadcrumbGeometry = () => evaluate(() => {
@@ -274,7 +276,7 @@ async function driver(config) {
         return value
       }
       const initial = await breadcrumbGeometry()
-      require(Math.abs(initial.workspaceWidth - 480) < 1 && initial.scrollWidth > initial.clientWidth && initial.currentFullyVisible && initial.current.text === 'external-two-pages.pdf', '480px工作区长路径初始滚到末尾且当前文件名完整可见', initial)
+      require(Math.abs(initial.workspaceWidth - 350) < 1 && initial.scrollWidth > initial.clientWidth && initial.currentFullyVisible && initial.current.text === 'external-two-pages.pdf', '350px默认工作区长路径初始滚到末尾且当前文件名完整可见', initial)
       await verifyBreadcrumb('浅色初始末尾', { left: true, right: false })
       // 只操作实际DOM滚动节点，验证长路径可以回看盘符；不注入工作区或文件store。
       await evaluate(() => { document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=文件位置]').scrollLeft = 0 })

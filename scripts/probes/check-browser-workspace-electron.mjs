@@ -121,7 +121,9 @@ void(async()=>{try{
 `)
 const syntax = spawnSync(process.execPath, ['--check', driver], { encoding: 'utf8', windowsHide: true })
 if (syntax.status !== 0) throw new Error(syntax.stderr)
-const child = spawn(electron, [driver], { env: { ...process.env, COGENT_HOME: home, USERPROFILE: home, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+const childEnv = { ...process.env, COGENT_HOME: home, USERPROFILE: home, HOME: home }
+delete childEnv.ELECTRON_RUN_AS_NODE; delete childEnv.ELECTRON_RENDERER_URL
+const child = spawn(electron, [driver], { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
 child.stdout.on('data', data => process.stdout.write(data))
 child.stderr.on('data', data => process.stderr.write(data))
 const timeout = setTimeout(() => child.kill(), 135000)

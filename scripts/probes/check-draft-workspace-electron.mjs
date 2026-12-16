@@ -65,12 +65,36 @@ async function driver(config) {
     await evaluate(() => document.querySelector('[aria-label="打开文件导航"]').click())
     await wait(() => evaluate(() => !!document.querySelector('[data-file-navigator] [data-file-root-label]')), '真实文件导航挂载')
   }
-  const previewContains = text => evaluate(value => {
-    const panel = document.querySelector('[data-file-preview]')
+  const visibleFilePane = '[data-file-workspace]:not([hidden])'
+  const visibleTree = `${visibleFilePane} [data-file-workspace-sidebar]:not([hidden])`
+  const revealTree = () => evaluate(selector => {
+    const expand = document.querySelector(`${selector} [aria-label="展开文件树"]`)
+    expand?.click()
+    return expand !== null
+  }, visibleFilePane)
+  const refreshTree = async () => {
+    await revealTree()
+    await wait(() => evaluate(selector => {
+      const refresh = document.querySelector(`${selector} [aria-label="刷新文件"]`)
+      refresh?.click()
+      return refresh !== null
+    }, visibleTree), '可见文件导航发起刷新')
+  }
+  const openTreeFile = async (name, label) => {
+    const rows = `${visibleTree} [role="treeitem"]`
+    await wait(() => evaluate((selector, value) => {
+      const row = Array.from(document.querySelectorAll(selector)).find(item => item.textContent.includes(value))
+      row?.click()
+      return row !== undefined
+    }, rows, name), label)
+  }
+  const previewContains = text => evaluate((selector, value) => {
+    const pane = document.querySelector(selector)
+    const panel = pane?.querySelector('[data-file-workspace-preview]:not([hidden]) [role="tabpanel"]:not([hidden]) [data-file-preview]')
     const lines = Array.from(panel?.querySelectorAll('diffs-container') ?? []).flatMap(node =>
       Array.from(node.shadowRoot?.querySelectorAll('[data-line]') ?? [], line => line.textContent ?? ''))
     return ((panel?.textContent ?? '') + lines.join('')).includes(value)
-  }, text)
+  }, visibleFilePane, text)
   const expectDenied = async (method, params, label) => {
     const result = await evaluate(async (name, value) => {
       try { await window.cogent.fileViewsRequest(name, value); return { denied: false } }
@@ -114,18 +138,16 @@ async function driver(config) {
         contextId: id, query: '产品验收', operationId: crypto.randomUUID()
       }), context.contextId)
       check(search.entries.some(entry => entry.path === file), '真实 Host 搜索默认目录内本地文件', search)
-      await evaluate(() => document.querySelector('[aria-label="刷新文件"]').click())
-      await wait(() => evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).some(row => row.textContent.includes(name)), fileName), '真实 renderer 文件树显示默认目录产物')
-      await evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).find(row => row.textContent.includes(name)).click(), fileName)
+      await refreshTree()
+      await openTreeFile(fileName, '真实 renderer 文件树显示默认目录产物')
       await wait(() => previewContains(marker), '树中文件经真实 lease 在 renderer 预览')
       // 隐藏 .cogent 祖先不能阻断受管 HTML，但例外只属于已授权的这份目录。
       const htmlName = '默认目录 网页验收.html', htmlTitle = '受管目录 HTML 产品验收'
       writeFileSync(join(cwd, htmlName), '<!doctype html><meta charset="utf-8"><title>' + htmlTitle + '</title><link rel="stylesheet" href="draft-preview.css"><h1 id="draft-html-ready">等待同目录资源</h1><script src="draft-preview.js"></script>')
       writeFileSync(join(cwd, 'draft-preview.js'), 'document.querySelector("#draft-html-ready").textContent="MANAGED_HTML_SCRIPT_READY";document.documentElement.dataset.managedScript="loaded";')
       writeFileSync(join(cwd, 'draft-preview.css'), '#draft-html-ready { color: rgb(12, 34, 56); }')
-      await evaluate(() => document.querySelector('[aria-label="刷新文件"]').click())
-      await wait(() => evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).some(row => row.textContent.includes(name)), htmlName), '受管 HTML 出现在真实文件树')
-      await evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).find(row => row.textContent.includes(name)).click(), htmlName)
+      await refreshTree()
+      await openTreeFile(htmlName, '受管 HTML 出现在真实文件树')
       await wait(() => evaluate(() => !!document.querySelector('[data-file-toolbar] [aria-label="网页预览"]')), '真实 HTML 文件工具栏提供网页预览')
       await evaluate(() => document.querySelector('[data-file-toolbar] [aria-label="网页预览"]').click())
       let htmlGuest
@@ -142,8 +164,9 @@ async function driver(config) {
       await wait(() => evaluate(title => !!document.querySelector('[aria-label="关闭 ' + title + '"]'), htmlTitle), 'HTML 网页标签标题就绪')
       await evaluate(title => document.querySelector('[aria-label="关闭 ' + title + '"]').click(), htmlTitle)
       await wait(() => Promise.resolve(htmlGuest.isDestroyed()), '关闭受管 HTML 网页标签回收 guest')
-      await wait(() => evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).some(row => row.textContent.includes(name)), fileName), '关闭网页后文件导航重新可用')
-      await evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).find(row => row.textContent.includes(name)).click(), fileName)
+      await wait(() => evaluate(selector => !!document.querySelector(`${selector} [data-file-toolbar]`), visibleFilePane), '关闭网页后回到原文件页')
+      report.reopenedFileTree = await revealTree()
+      await openTreeFile(fileName, '关闭网页后可从文件导航打开原文件')
       await wait(() => previewContains(marker), '关闭网页后原默认目录文件仍可预览')
       const index = join(config.home, 'drafts', draftId + '.json')
       check(existsSync(index), '准备记录与目录内容分开存储')
@@ -175,8 +198,7 @@ async function driver(config) {
       await wait(() => evaluate(id => document.querySelector('[data-chat-session]')?.dataset.chatSession === id, state.sessionId), '打开重启后的正式会话')
       check(await evaluate(() => document.querySelectorAll('[aria-label="工作区标签页"] [role="tab"]').length === 0), '正式会话目录恢复但旧标签仍为空')
       await openFiles()
-      await wait(() => evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).some(row => row.textContent.includes(name)), state.fileName), '重启后正式会话文件树读取原目录')
-      await evaluate(name => Array.from(document.querySelectorAll('[role="treeitem"]')).find(row => row.textContent.includes(name)).click(), state.fileName)
+      await openTreeFile(state.fileName, '重启后正式会话文件树读取原目录')
       await wait(() => previewContains(state.marker), '重启后原文件经真实链路再次预览')
       check(await evaluate(name => document.querySelector('[aria-label="文件位置"]')?.textContent.includes(name), basename(state.cwd)), '面包屑显示受管实际目录名')
     }
