@@ -60,7 +60,8 @@ const bootstrap = `(async()=>{
   await window.cogent.setCustomProviders([{id:'custom/file-test',name:'验收模型',baseUrl:${JSON.stringify(endpoint)},models:[],modelDefs:[{id:'file-test',reasoning:false,input:['text'],contextWindow:128000,maxTokens:4096}]}],[]);
   await window.cogent.setApiKey('custom/file-test','isolated-file-test');
   await window.cogent.saveSettings({activeProviderId:'custom/file-test',activeModelId:'file-test',thinkingLevel:'off'});
-  const summary=await window.cogent.engineRequest('session.create',{title:'文件链接验收',cwd:${JSON.stringify(workspace)}});
+  await window.cogent.pickDirectory();
+  const summary=await window.cogent.engineRequest('session.create',{title:'文件链接验收',cwd:${JSON.stringify(workspace)},selection:{model:{provider:'custom/file-test',id:'file-test'},thinkingLevel:'off'}});
   return summary.id;
 })()`
 const submit = sessionId => `(async()=>{
@@ -113,11 +114,31 @@ function fileFailureSnapshot() {
     }) }
   }
 }
+function fileLinkTooltipGeometry() {
+  const tooltip = document.querySelector('[role="tooltip"][data-open]')
+  const copyButton = tooltip?.querySelector('[aria-label="复制完整路径"]:enabled')
+  const pathText = tooltip?.querySelector('p')
+  const icon = copyButton?.querySelector('svg')
+  if (!copyButton || !pathText || !icon) return null
+
+  const buttonBounds = copyButton.getBoundingClientRect()
+  const textBounds = pathText.getBoundingClientRect()
+  const buttonCenterY = buttonBounds.top + buttonBounds.height / 2
+  const textCenterY = textBounds.top + textBounds.height / 2
+  const baseFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  return {
+    point: { x: Math.round(buttonBounds.left + buttonBounds.width / 2), y: Math.round(buttonCenterY) },
+    aligned: Math.abs(buttonCenterY - textCenterY) < 1,
+    fullSizeIcon: icon.getBoundingClientRect().width >= baseFontSize - 0.1
+  }
+}
+
 const driver = join(root, 'driver.mjs')
 writeFileSync(driver, `
-import { app, BrowserWindow, webContents, ipcMain } from 'electron';
+import { app, BrowserWindow, webContents, ipcMain, dialog } from 'electron';
 import { writeFileSync } from 'node:fs';
 app.setPath('userData', ${JSON.stringify(join(root, 'profile'))});
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(workspace)}] });
 app.commandLine.appendSwitch('disable-gpu');
 BrowserWindow.prototype.show = function() {};
 const created = new Promise(resolve => app.once('browser-window-created', (_event,win) => resolve(win)));
@@ -156,8 +177,10 @@ void (async()=>{try {
  win.webContents.debugger.attach('1.3');
  await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
  await wait(()=>evaluate('typeof window.cogent === "object"'),'产品 preload 就绪');
+ const openCreatedSession=async label=>{await wait(()=>evaluate('Array.from(document.querySelectorAll("button")).some(button=>button.textContent==="文件链接验收")'),label+' 侧栏可见');await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==="文件链接验收").click()')};
  const sessionId=await evaluate(${JSON.stringify(bootstrap)});
  let loaded = new Promise(done=>win.webContents.once('did-finish-load',done));win.reload();await loaded;
+ await openCreatedSession('创建后重载');
  await wait(()=>evaluate('Array.from(document.querySelectorAll("header")).some(el=>el.innerText.includes("文件链接验收"))'),'目标聊天主体与历史水合');
  await wait(()=>evaluate('document.querySelector("[data-chat-session] [contenteditable=true][aria-label=聊天输入框]")')!==null,'目标聊天输入与草稿就绪');
  await wait(()=>evaluate('document.body.innerText.includes("file-test")'),'测试模型偏好水合');
@@ -196,34 +219,32 @@ void (async()=>{try {
  // 隐藏窗口不保证推进合成器时钟；显式完成已创建的有限渐显过渡，核对真正 static 管线。
  await wait(()=>evaluate('(()=>{for(const root of document.querySelectorAll("[data-slot=markdown-root]"))for(const animation of root.getAnimations({subtree:true}))if(animation instanceof CSSTransition&&(animation.transitionProperty==="opacity"||animation.transitionProperty==="color"))animation.finish();return !document.querySelector("[data-md-streaming=true]")})()'),'终态静态解析完成');
  await wait(()=>evaluate('Array.from(document.querySelectorAll("[data-chat-session] [data-file-link]")).some(el=>el.textContent==="sample.ts:2:3")'),'反引号终态仍可点击');
- await new Promise((resolve,reject)=>{
-   const requestId='file-regression-reload';
-   const timer=setTimeout(()=>{ipcMain.removeListener('workspace:flushed',listener);reject(new Error('重载前保存超时'))},5000);
-   const listener=(event,payload)=>{if(event.sender!==win.webContents||payload.requestId!==requestId)return;clearTimeout(timer);ipcMain.removeListener('workspace:flushed',listener);if(payload.error)reject(new Error(payload.error));else resolve()};
-   ipcMain.on('workspace:flushed',listener);win.webContents.send('workspace:flush',{requestId});
- });
- checks.push('测试主动重载前等待真实工作区事务提交');
  loaded = new Promise(done=>win.webContents.once('did-finish-load',done));win.reload();await loaded;
+ await openCreatedSession('重载后正文与记忆态校验');
  await wait(()=>evaluate('document.querySelectorAll("[data-chat-session] [data-file-link]").length>=9'),'重载后正文文件链接水合');
  await wait(()=>evaluate('Array.from(document.querySelectorAll("[data-chat-session] [data-file-link]")).some(el=>el.textContent==="sample.ts:2:3")'),'重载后真实工具词表仍生效');
- await wait(()=>Promise.resolve(webContents.getAllWebContents().some(w=>w.getType()==='webview'&&w.getURL()===browserFixture)),'重载后浏览器和工作区宽度水合完成');
- await evaluate('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
- await evaluate('document.querySelector("[aria-label=收起工作区]").click()');
- await wait(()=>evaluate('document.querySelector("[data-workspace]")?.inert===true'),'真实工作区收起后释放正文空间');
+ await wait(()=>evaluate('document.querySelectorAll("[aria-label=工作区标签页] [role=tab]").length===0&&document.querySelector("[data-workspace]")?.inert===true'),'纯内存工作区重载后不恢复旧标签并释放正文空间');
+ await wait(()=>Promise.resolve(webContents.getAllWebContents().every(w=>w.getType()!=='webview')),'重载后不残留旧网页容器');
  win.setSize(1500,900);
+ await evaluate('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
  await evaluate('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async value=>{window.fileTestCopiedPath=value}}});undefined');
  await evaluate('window.filePointerEvents=[];for(const type of ["mousedown","mouseup","contextmenu"]){document.addEventListener(type,event=>window.filePointerEvents.push({type,target:event.target.outerHTML?.slice(0,250),x:event.clientX,y:event.clientY}),true)};undefined');
- const linkPoint=await evaluate('(()=>{const link=Array.from(document.querySelectorAll("[data-chat-session] [data-file-link]")).find(el=>el.textContent==="sample.ts:2:3");link.scrollIntoView({block:"center"});const r=link.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');
+ const linkPoint=await evaluate('(async()=>{const link=Array.from(document.querySelectorAll("[data-chat-session] [data-file-link]")).find(el=>el.textContent==="sample.ts:2:3");link.scrollIntoView({block:"center",behavior:"instant"});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=link.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');
  const move=point=>win.webContents.sendInputEvent({type:'mouseMove',...point});
  // 隐藏窗口显式推进浮层布局与有限入场动画，避免在旧浮层坐标上派发下一次点击。
  const settleTooltip=()=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{for(const tooltip of document.querySelectorAll("[role=tooltip]"))for(const animation of tooltip.getAnimations({subtree:true}))if(animation.effect.getTiming().iterations!==Infinity)animation.finish();resolve()})))');
  const press=async(point,button='left')=>{move(point);await settleTooltip();win.webContents.sendInputEvent({type:'mouseDown',...point,button,clickCount:1});win.webContents.sendInputEvent({type:'mouseUp',...point,button,clickCount:1})};
  move(linkPoint);
  await wait(()=>evaluate('document.querySelector("[role=tooltip]")?.textContent.includes('+${JSON.stringify(JSON.stringify(join(workspace, 'sample.ts')))}+')'),'真实hover的Tooltip显示完整绝对路径');
- await settleTooltip();
- if(!await evaluate('(()=>{const tooltip=document.querySelector("[role=tooltip]");const button=tooltip.querySelector("button").getBoundingClientRect();const text=tooltip.querySelector("p").getBoundingClientRect();const icon=tooltip.querySelector("button svg").getBoundingClientRect();return Math.abs(button.top+button.height/2-text.top-text.height/2)<1&&icon.width>=parseFloat(getComputedStyle(document.documentElement).fontSize)-0.1})()'))throw new Error('Tooltip复制图标未放大或未垂直居中');
- checks.push('Tooltip复制图标放大并垂直居中');
- const copyPoint=await evaluate('(()=>{const r=document.querySelector("[role=tooltip] [aria-label=复制完整路径]").getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()');
+ let copyPoint;
+ await wait(async()=>{
+  await settleTooltip();
+  const geometry=await evaluate(${JSON.stringify('(' + fileLinkTooltipGeometry.toString() + ')()')});
+  if(!geometry)return false;
+  if(!geometry.aligned||!geometry.fullSizeIcon)throw new Error('Tooltip复制图标未放大或未垂直居中');
+  copyPoint=geometry.point;
+  return true;
+ },'Tooltip复制图标放大并垂直居中');
  await press(copyPoint);
  await wait(()=>evaluate('window.fileTestCopiedPath==='+${JSON.stringify(JSON.stringify(join(workspace, 'sample.ts')))}),'实际指针可点击Tooltip复制路径');
  if(await evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview]")!==null'))throw new Error('复制Tooltip误打开文件预览');
@@ -236,20 +257,27 @@ void (async()=>{try {
  await click('源码样本'); await wait(async()=> (await body()).includes('const second = 2'),'源码按真实文件读取');
  await wait(()=>evaluate('(()=>{const root=document.querySelector("[data-workspace-panel]:not([hidden]) [data-code-preview] diffs-container")?.shadowRoot;return !!root?.querySelector("[data-line]")&&!root.querySelector("[contenteditable=true],textarea")})()'),'Pierre实际源码只读');
  await evaluate('document.querySelector("[data-file-toolbar] [aria-label=文件操作]").click()');
- await wait(()=>evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).some(el=>el.textContent==="文件信息")'),'全局文件工具行提供信息入口');
- await evaluate('Array.from(document.querySelectorAll("[role=menuitem]")).find(el=>el.textContent==="文件信息").click()');
- await wait(()=>evaluate('(()=>{const info=document.querySelector("[role=dialog]");return !!info&&info.querySelector("p.break-all")?.textContent.endsWith("sample.ts")&&info.textContent.includes("当前文件")})()'),'文件信息显示源码绝对路径和当前文件版本');
- await evaluate('document.querySelector("[role=dialog] [data-slot=dialog-close]").click()');
- await wait(()=>evaluate('!document.querySelector("[role=dialog]")'),'文件信息关闭后继续真实定位');
+ await wait(()=>evaluate('(()=>{const labels=Array.from(document.querySelectorAll("[role=menuitem]")).map(el=>el.textContent);return ["在资源管理器中打开","另存为…","复制绝对路径","复制相对路径"].every(text=>labels.includes(text))})()'),'全局文件工具行提供动作菜单');
+ win.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});win.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+ await wait(()=>evaluate('!document.querySelector("[role=menu]")'),'文件操作菜单关闭后继续真实定位');
  for(const label of ['源码样本','片段行列样本','冒号片段样本','数字片段样本','sample.ts:2:3']){await click(label);await wait(async()=> (await body()).includes('已定位：第 2 行，第 3 列'),'实际预览行列：'+label);}
  await click('Markdown样本'); await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'Markdown 本地图片依赖');
  await wait(async()=> (await body()).includes('外部资源未自动加载'),'外部资源隔离');
  await click('图片样本'); await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] img")?.naturalWidth>0'),'图片 Blob 预览');
  await click('PDF样本');
  await wait(()=>evaluate('(()=>{const c=document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] canvas");if(!c||!c.width)return false;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=32)if(d[i+3]>0&&d[i]<230)return true;return false})()'),'PDF.js 真实页面绘制');
- await click('Word样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-docx-document]")?.shadowRoot?.querySelector("section")'),'Word真实纸张预览');
- await click('表格样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-xlsx-preview] canvas")'),'XLSX实际网格画布');
- await click('幻灯片样本');await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-pptx-ready=true]")'),'PPTX实际幻灯片');
+ const officeEval = async source => {
+   const frameName = await evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-office-sandbox] iframe")?.name ?? ""');
+   if (!frameName) return false;
+   const frame = win.webContents.mainFrame.frames.find(item => item.name === frameName);
+   return frame ? await frame.executeJavaScript(source, true) : false;
+ };
+ await click('Word样本');
+ await wait(()=>evaluate('!!document.querySelector("[data-workspace-panel]:not([hidden]) [data-pdf-viewport] canvas")&&!!document.querySelector("[data-file-workspace]:not([hidden]) [data-file-toolbar] [aria-label=网页流式]")'),'Word默认保真PDF与双模切换入口就绪');
+ await evaluate('document.querySelector("[data-file-workspace]:not([hidden]) [data-file-toolbar] [aria-label=网页流式]").click()');
+ await wait(()=>officeEval('!!document.querySelector("[data-docx-document]")?.shadowRoot?.querySelector("section")'),'Word真实纸张预览');
+ await click('表格样本');await wait(()=>officeEval('!!document.querySelector("[data-xlsx-preview] canvas")'),'XLSX实际网格画布');
+ await click('幻灯片样本');await wait(()=>officeEval('!!document.querySelector("[data-pptx-ready=true]")'),'PPTX实际幻灯片');
  await click('音频样本');await wait(()=>evaluate('document.querySelector("[data-workspace-panel]:not([hidden]) [data-file-preview] audio")?.readyState>=1'),'WAV 音频加载');
  await click('目录样本');await wait(async()=> (await body()).includes('目录可在文件管理器中打开'),'目录动作入口');
  await click('源码样本');await wait(async()=> (await body()).includes('const second = 2'),'重新打开源码');
