@@ -36,7 +36,9 @@ Cogent 主页面使用 `window.cogent.im.native`，Main 通过生命周期约束
 运行时随 Cogent 包分发，Host、MCP 和工具子进程取得投影后的环境；不通过全局 PATH 或宿主 userData 寻找隐式依赖。
 这样把共享限制在必要的窗口容器、Electron API 和明示能力上。
 
-IM3 在账号和配置生效时发布只读投影。Token 按请求读取，变更通知只含可用性。Cogent 在 Node Host 选择请求路径、校验响应并处理结果。续期和配置换址时取消旧请求。库存夹具使用同一工厂，审批只开放显示名和选人。[设计对照](../计划/IM3插件化/IM宿主能力统一接入方案.md#5-设计对照)
+IM3 在账号和配置生效时发布只读投影。Token 按请求读取，变更通知只含可用性和修订号。Cogent 在 Node Host 选择请求路径、校验响应并处理结果。续期和配置换址时取消旧请求。库存夹具使用同一工厂，审批只开放显示名和选人。[设计对照](../计划/IM3插件化/IM宿主能力统一接入方案.md#5-设计对照)
+
+独立入口把会话留在应用 Main，窗口重建和 Host 重启期间继续持有。每次更新成对替换地址和 Token，旧修订随即失效。逐请求读取参考 deepseek-harness `841f76d3c` 的凭据解析。退出时清除会话和订阅，采用 pi `b4afdddf4` 与 zcode `a4b444514` 的订阅随所有者释放原则。[独立入口装配](../../src/electron/main/index.ts#L165) · [deepseek-harness](../../reference/deepseek-harness/packages/credentials/credentials/src/index.ts#L210) · [pi](../../reference/pi/packages/coding-agent/src/core/extensions/loader.ts#L200) · [zcode](../../reference/zcode/packages/desktop/src/extension-host/extensionContext.ts#L232)
 
 ## 呈现事务与公共端口的修订
 

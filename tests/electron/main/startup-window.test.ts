@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm'
 import type { BrowserWindowConstructorOptions } from 'electron'
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { expect, it, vi } from 'vitest'
+import { StandaloneImSession } from '../../../src/electron/main/application/im-session'
+import type { createApplicationRuntime } from '../../../src/electron/main/application/runtime'
 import { runShutdownSteps } from '../../../src/node/shutdown'
 import { IPC } from '../../../src/shared/ipc'
 
@@ -40,7 +42,9 @@ function startup() {
     start: vi.fn(() => Promise.resolve()), stop: vi.fn(() => Promise.resolve()),
     setOfficePrintSink: noop, getStatus: () => ({ nodeVersion: 'test' })
   }
-  const createRuntime = vi.fn(() => ({ host, start: host.start, dispose: host.stop }))
+  const revoke = vi.fn()
+  const runtime = { host, start: host.start, revoke, dispose: host.stop }
+  const createRuntime = vi.fn<(options: Parameters<typeof createApplicationRuntime>[0]) => typeof runtime>(() => runtime)
   class Credentials {
     assertAvailable = noop
   }
@@ -62,6 +66,7 @@ function startup() {
     '../../shared/ipc': { IPC },
     './storage-root': { storageRoot: () => '/isolated-home', migrateFromUserData: noop },
     './application/runtime': { createApplicationRuntime: createRuntime },
+    './application/im-session': { StandaloneImSession },
     './ipc/trusted': { registerTrustedContents: noop, checkCurrentCaller: noop, handleTrusted: noop },
     './app-paths': {
       resolveExistingBundledSkillsDir: () => null, resolveExistingBundledPluginsDir: () => null,
@@ -114,7 +119,7 @@ function startup() {
     ensureTray: noop
   }
   load('index')
-  return { app, windows, host, releaseGpu, closeLease, consoleError, createRuntime }
+  return { app, windows, host, releaseGpu, closeLease, consoleError, createRuntime, revoke }
 }
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
@@ -124,6 +129,7 @@ it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例
   await flush()
   expect(context.host.start).toHaveBeenCalledOnce()
   expect(context.createRuntime).toHaveBeenCalledOnce()
+  expect(context.createRuntime.mock.calls[0][0].imSession?.state()).toEqual({ revision: 0, available: false })
   context.app.emit('second-instance')
   context.app.emit('second-instance')
   expect(context.windows).toHaveLength(0)
@@ -145,7 +151,14 @@ it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例
 it('GPU 等待期间退出，迟到状态和第二实例不能复活窗口，Host 与存储锁照常收尾', async () => {
   const context = startup()
   await flush()
+  const source = context.createRuntime.mock.calls[0][0].imSession
+  if (!(source instanceof StandaloneImSession)) throw new Error('独立入口未装配会话来源')
+  source.replace({ baseUrl: 'https://example.test/deployment', accessToken: 'synthetic-token' })
+
   context.app.emit('before-quit', { preventDefault: vi.fn() })
+  expect(source.state()).toEqual({ revision: 2, available: false })
+  expect(source.read(1)).toBeNull()
+  expect(context.revoke).toHaveBeenCalledOnce()
   context.app.emit('second-instance')
   context.releaseGpu('enabled')
   await flush()

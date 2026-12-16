@@ -1,4 +1,5 @@
 import { createApplicationRuntime } from './application/runtime'
+import { StandaloneImSession } from './application/im-session'
 import { registerTrustedContents } from './ipc/trusted'
 import { resolveExistingIconPath } from './app-paths'
 import { registerSoundScheme } from './notifications'
@@ -161,10 +162,12 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  const imSession = new StandaloneImSession()
   let shellLease: Server | undefined
   let quitting = false
   const isQuitting = (): boolean => quitting
   let quitReady = false
+  let smokeFailed = false
   let quitTask: Promise<void> | undefined
   app.on('second-instance', restoreMainWindow)
 
@@ -181,8 +184,9 @@ if (!app.requestSingleInstanceLock()) {
     // 降级链路细节见 credentials/store.ts 文件头：损坏/DPAPI 不匹配都不炸启动。
     migrateFromUserData('custom-providers.json', app.getPath('userData'))
     migrateFromUserData('settings.json', app.getPath('userData'))
-    applicationRuntime = createApplicationRuntime({ getWindow: () => mainWindow })
-    const hostStartPromise = applicationRuntime.start().catch((error: unknown) => console.error('[main] host start failed:', error))
+    applicationRuntime = createApplicationRuntime({ getWindow: () => mainWindow, imSession })
+    const hostStartPromise = applicationRuntime.start()
+    void hostStartPromise.catch((error: unknown) => console.error('[main] host start failed:', error))
 
     // 系统材质在窗口创建时定死，等可信的 GPU 合成状态后再建主窗（Host 已在启动，不被此等待阻塞）；
     // 等待期间已开始退出则不再建窗，Host 与存储锁由 before-quit 收尾
@@ -193,7 +197,7 @@ if (!app.requestSingleInstanceLock()) {
     registerCloseBehavior({ getWindow: () => mainWindow, createWindow })
     createWindow()
 
-    // 打包产物隔离冒烟钩子：验证 Host 就绪、renderer 挂载且 preload IPC 可通后触发标准关窗退出
+    // 隔离冒烟等待 renderer 完成首轮加载，避免关窗撤销 Host 时仍有初始化请求发出。
     if (process.env.COGENT_SMOKE_EXIT_ON_READY === '1' && mainWindow !== null) {
       const smokeWin = mainWindow
       void Promise.all([
@@ -204,16 +208,28 @@ if (!app.requestSingleInstanceLock()) {
         })
       ])
         .then(async () => {
-          const sessions: unknown = await smokeWin.webContents.executeJavaScript(
-            'window.cogent.engineRequest("session.list", {})'
-          )
+          const sessions: unknown = await smokeWin.webContents.executeJavaScript(`(async () => {
+            await new Promise(resolve => {
+              const check = () => {
+                const home = document.querySelector('[data-home-split]')
+                if (!home || home.closest('[inert]')) return
+                observer.disconnect()
+                resolve()
+              }
+              const observer = new MutationObserver(check)
+              observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['inert'] })
+              check()
+            })
+            return window.cogent.engineRequest('session.list', {})
+          })()`)
           if (!Array.isArray(sessions)) throw new Error('preload session.list 未返回数组')
           console.log(`[smoke] preload ok (sessions=${sessions.length})`)
           smokeWin.close()
         })
         .catch((error: unknown) => {
           console.error('[smoke] failed:', error)
-          app.exit(1)
+          smokeFailed = true
+          app.quit()
         })
     }
 
@@ -229,14 +245,20 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault()
     if (quitTask !== undefined) return
     quitting = true
+    applicationRuntime?.revoke()
     quitTask = (async () => {
       try {
         await runShutdownSteps([
+          { name: '独立 IM 会话', close: () => imSession.dispose() },
           { name: '桌面业务', close: async () => { await applicationRuntime?.dispose() } }
         ])
         if (shellLease !== undefined) await closeStorageLease(shellLease)
       } catch (error) { console.error('[main] 退出清理失败:', error) }
-      finally { quitReady = true; app.quit() }
+      finally {
+        quitReady = true
+        if (smokeFailed) app.exit(1)
+        else app.quit()
+      }
     })()
   })
   app.on('window-all-closed', () => {

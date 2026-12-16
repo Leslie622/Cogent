@@ -40,10 +40,11 @@ IM3 把审批限定到具体制品和实例，调用时再次核对文档和账�
 
 ## Cogent 后台请求
 
-Cogent 的 [Main 适配器](../../src/electron/main/plugin/im-adapter.ts) 监听 IM 授权和服务地址变化。启动时只给 Host 传可用性和修订号。每次请求的实际令牌和 `chatServer` 通过同代私有 stdio 按需交接。
-Cogent 的 [HTTP 客户端](../../src/host/runtime/im/chat-client.ts) 保留服务部署路径，按本次身份发送请求，授权变化时撤销当代任务。技能目录目前用合成服务验证分页，生产接口合同待确定。
+两个入口向共享运行时提供同一种会话来源。插件适配器跟随 IM3 授权和 `chatServer`。独立入口默认以空会话启动，本地功能照常运行。独立 Main 可以成对更新服务地址和 Token、撤销会话，并在应用退出时清除内存值。[插件适配器](../../src/electron/main/plugin/im-adapter.ts) · [独立入口装配](../../src/electron/main/index.ts#L165)
 
-验收：[无头服务集成](../../tests/integration/im-session.test.ts) 检查每页现取凭据、前缀保留、更新期间取消和重启后现读。[HTTP/WS 鉴权](../../tests/integration/http-auth.test.ts) 同时验证网络通道拒绝私有方法。
+Host 启动和会话更新只接收可用性与修订号。实际请求才经同代私有 stdio 读取当前地址和 Token。HTTP 客户端保留部署路径，随修订变化取消旧任务，Host 重启后继续向同一来源取值。[HTTP 客户端](../../src/host/runtime/im/chat-client.ts)
+
+验收：两种来源经过共享运行时和真实 Host 请求本地合成服务，覆盖无视图、按需取值、分页、换代取消、撤销恢复和重启。HTTP/WS 鉴权测试覆盖网络入口拒绝私有方法。[会话集成](../../tests/integration/im-session.test.ts) · [HTTP/WS 鉴权](../../tests/integration/http-auth.test.ts)
 
 ## 宿主菜单与实时浮层
 

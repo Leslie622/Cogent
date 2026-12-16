@@ -83,11 +83,14 @@ describe('HostManager 启动诊断', () => {
   it('正常握手清除计时器，stderr 阶段日志不干扰响应', async () => {
     const started = host.start()
     child.stderr.write('[startup] +100ms initialize 完成\n')
+    const readyLine = '[main] host ready (node v22.23.5, bin /runtime/node)'
+    expect(console.info).not.toHaveBeenCalledWith(readyLine)
     child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { node: 'v22.23.5', httpPort: 12345 } }) + '\n')
     await started
     await vi.advanceTimersByTimeAsync(15_000)
     expect(host.getStatus()).toEqual({ state: 'running', nodeVersion: 'v22.23.5', error: null })
     expect(host.getHttpPort()).toBe(12345)
+    expect(console.info).toHaveBeenCalledWith(readyLine)
     expect(child.kill).not.toHaveBeenCalled()
   })
 

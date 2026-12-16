@@ -30,13 +30,13 @@ import type { IpcDeps } from './context'
 import type { AppStatus } from '../../../shared/ipc'
 export type { IpcDeps } from './context'
 
-export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () => Promise<AppStatus>): void {
+export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () => Promise<AppStatus>, signal: AbortSignal): void {
   registerAppIpc(deps.host, restart)
   registerWindowIpc()
   registerConsoleIpc()
   registerEmbeddedIpc()
   registerGuestIpc(deps)
-  registerEngineIpc(deps)
+  registerEngineIpc(deps, signal)
   registerApprovalIpc(deps)
   registerCredentialsIpc(deps.host, store)
   registerCustomProvidersIpc(deps.host)
@@ -49,6 +49,6 @@ export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () =
   registerPluginsIpc(deps)
   if (deps.mcpApps !== undefined) registerMcpAppsIpc(deps, deps.mcpApps)
   registerFileIpc(deps)
-  registerFileViewsIpc(deps)
+  registerFileViewsIpc(deps, signal)
   registerBrowserIpc({ ...deps, resolveBrowserPreview: (source, selectedRoot) => createFileViewPreviewSource(deps, source.leaseId, selectedRoot) })
 }

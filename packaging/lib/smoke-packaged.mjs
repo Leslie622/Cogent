@@ -3,7 +3,7 @@
  * 打包产物隔离冷启动冒烟：
  * - 在独立临时 COGENT_HOME + --user-data-dir 中拉起实际打包后的应用可执行文件；
  * - 校验主进程日志出现 Host ready，且使用随包自带的 resources/runtime Node（而非兜底 execPath）；
- * - 校验日志无 ERR_MODULE_NOT_FOUND / host start failed；
+ * - 校验 preload IPC 可通，启动和退出没有运行时错误；
  * - 触发窗口优雅关闭并校验进程正常退出（code 0）且无残留。
  *
  * 用法：node packaging/lib/smoke-packaged.mjs <可执行文件路径>
@@ -11,7 +11,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 
 const exePath = process.argv[2] ? resolve(process.argv[2]) : ''
 if (!exePath || !existsSync(exePath)) {
@@ -65,17 +66,14 @@ try {
   ]
   child = spawn(exePath, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
 
-  const collect = (chunk) => {
-    const text = chunk.toString('utf8')
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue
+  for (const output of [child.stdout, child.stderr]) {
+    createInterface({ input: output, crlfDelay: Infinity }).on('line', line => {
+      if (!line.trim()) return
       logs.push(line)
-      if (line.includes('[main] host ready')) hostReadyLine = line
-      if (line.includes('[smoke] preload ok')) preloadOkLine = line
-    }
+      if (line.startsWith('[main] host ready ')) hostReadyLine = line
+      if (line.startsWith('[smoke] preload ok ')) preloadOkLine = line
+    })
   }
-  child.stdout.on('data', collect)
-  child.stderr.on('data', collect)
 
   const exitCode = await new Promise((resolveExit, rejectExit) => {
     const timer = setTimeout(
@@ -96,13 +94,15 @@ try {
   if (!hostReadyLine) {
     throw new Error(`未检测到 [main] host ready\n日志:\n${fullLog}`)
   }
-  if (!/[\\/]runtime[\\/]/i.test(hostReadyLine)) {
+  const nodeBin = /, bin (.+)\)$/.exec(hostReadyLine)?.[1]
+  const runtimePath = nodeBin && relative(join(dirname(exePath), 'resources', 'runtime'), nodeBin)
+  if (!runtimePath || !/^[\w-]+[\\/]bin[\\/]node(?:\.exe)?$/i.test(runtimePath)) {
     throw new Error(`Host 未使用随包自带 Node 运行时: ${hostReadyLine}`)
   }
   if (!preloadOkLine) {
     throw new Error(`未检测到 [smoke] preload ok\n日志:\n${fullLog}`)
   }
-  if (/ERR_MODULE_NOT_FOUND|host start failed|Cannot find module|\[smoke\] failed/i.test(fullLog)) {
+  if (/ERR_MODULE_NOT_FOUND|host start failed|Cannot find module|\[smoke\] failed|应用实例已停止|退出清理失败/i.test(fullLog)) {
     throw new Error(`日志中出现运行时错误:\n${fullLog}`)
   }
   if (exitCode !== 0) {

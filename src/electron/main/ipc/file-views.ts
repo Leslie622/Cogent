@@ -17,14 +17,17 @@ import { nativeWindow } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
 import { createFileOpenWithService } from '../file-open-with'
 
-export function registerFileViewsIpc(deps: IpcDeps): void {
+export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
   const grants = new FileViewGrants(storageRoot())
   // 一次注册共享一份服务：非 Windows 的图标缓存随之复用，不跨窗口持久化。
   const openWith = createFileOpenWithService()
   const registeredWindows = new Map<number, { epoch: number; closed: boolean; ready: Promise<void> }>()
   handleTrusted(FILE_VIEWS_CHANNEL, async (event, raw: unknown) => {
-    requireFileWindow(event, deps)
     const payload = fileViewObject(raw); const method = fileViewString(payload, 'method'); const params = fileViewObject(payload.params)
+    if (signal.aborted && registeredWindows.has(event.sender.id) &&
+      ['fileViews.closeContext', 'fileViews.release', 'fileViews.cancel'].includes(method)) return { ok: true }
+    if (signal.aborted && registeredWindows.has(event.sender.id) && method === 'fileViews.openWithApps') return { apps: [] }
+    requireFileWindow(event, deps)
     const win = deps.getWindow()!; const windowId = win.webContents.id
     let document = registeredWindows.get(windowId)
     if (document === undefined) {
@@ -99,11 +102,17 @@ export function registerFileViewsIpc(deps: IpcDeps): void {
     }
     if (method === 'fileViews.openWithApps') {
       const leaseId = fileViewString(params, 'leaseId')
-      const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId }))
-      // 目录与被禁止的可执行类后缀不列应用；拒绝属于策略结果，不当成系统查询失败报错。
-      if (target.kind === 'directory') return { apps: [] }
-      try { assertSystemOpenAllowed(target.path, target.kind) } catch { return { apps: [] } }
-      return { apps: await active(openWith.query(target.path)) }
+      try {
+        const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId }))
+        // 目录与被禁止的可执行类后缀不列应用；拒绝属于策略结果，不当成系统查询失败报错。
+        if (target.kind === 'directory') return { apps: [] }
+        try { assertSystemOpenAllowed(target.path, target.kind) } catch { return { apps: [] } }
+        return { apps: await active(openWith.query(target.path)) }
+      } catch (error) {
+        // Host 退出期间，工具栏读取可用应用只是展示辅助，不再阻断窗口收尾。
+        if (signal.aborted) return { apps: [] }
+        throw error
+      }
     }
     if (method === 'fileViews.action') {
       const leaseId = fileViewString(params, 'leaseId'); const action = fileViewString(params, 'action')

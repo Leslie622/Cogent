@@ -78,7 +78,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     await lifecycle.restart()
     return host.getStatus()
   }
-  registerIpc({ ...options, host, mcpApps: sandbox }, credentials, restart)
+  registerIpc({ ...options, host, mcpApps: sandbox }, credentials, restart, lifetime.signal)
   registerMcpIpc(host, mcpCredentials)
   registerNotifyIpc({ getWindow: () => nativeWindow(options) })
   hardenWebviewAttachment()

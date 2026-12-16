@@ -26,14 +26,16 @@ import { registerFileViewsIpc } from '../../../../src/electron/main/ipc/file-vie
 const frame = {}; const sender = Object.assign(new EventEmitter(), { id: 11, mainFrame: frame })
 const event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 const request = vi.fn()
+let lifetime: AbortController
 const invoke = (payload: unknown): Promise<unknown> => mocks.handlers.get('fileViews:request')!(event, payload)
 
 beforeEach(() => {
   vi.clearAllMocks()
   sender.removeAllListeners()
   mocks.handlers.clear()
+  lifetime = new AbortController()
   request.mockResolvedValue({ path: 'C:/docs/sample.md', name: 'sample.md', kind: 'text' })
-  registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps)
+  registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps, lifetime.signal)
 })
 
 describe('打开方式 IPC', () => {

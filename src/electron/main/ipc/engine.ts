@@ -21,7 +21,7 @@ import { desktopInstance } from '../application/context'
  */
 const ALLOWED_METHODS = rendererAllowedMethods()
 
-export function registerEngineIpc(deps: IpcDeps): void {
+export function registerEngineIpc(deps: IpcDeps, signal: AbortSignal): void {
   const instance = desktopInstance()
   const { host } = deps
   // 信任边界：renderer 不可信 —— method 白名单 + params 形状在此收窄，业务校验在引擎 dispatch
@@ -57,14 +57,16 @@ export function registerEngineIpc(deps: IpcDeps): void {
     // MCP Apps 实例事件只发向持有对应活实例的主窗口（按 instanceId 查沙箱登记），不向其他窗口广播
     const mcpAppsTarget = rpcEvent.method.startsWith('mcpApps.') ? deps.mcpApps?.get((rpcEvent.params as { instanceId?: string }).instanceId ?? '')?.windowId : undefined
     const targets = instance ? [...instance.contents] : BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => window.webContents)
+    // 实例退出时仍清理 main 持有的资源，避免给已撤销的页面发送会触发重拉的事件。
+    const forward = !signal.aborted
     for (const contents of targets) {
+      if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(contents.id)
       if (contents.isDestroyed() || !isTrustedContents(contents)) continue
       if (rpcEvent.method.startsWith('mcpApps.')) {
-        if (contents.id === mcpAppsTarget) contents.send(IPC.mcpAppsEvent, rpcEvent)
+        if (forward && contents.id === mcpAppsTarget) contents.send(IPC.mcpAppsEvent, rpcEvent)
         continue
       }
-      if (isTrustedContents(contents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(contents, ['console']))) contents.send(IPC.engineEvent, rpcEvent)
-      if (rpcEvent.method === 'files.invalidated') deps.mcpApps?.revokeWindow(contents.id)
+      if (forward && (isTrustedContents(contents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(contents, ['console'])))) contents.send(IPC.engineEvent, rpcEvent)
     }
     if (rpcEvent.method === 'mcpApps.closed') deps.mcpApps?.revoke((rpcEvent.params as { instanceId: string }).instanceId)
   })

@@ -12,7 +12,8 @@ import { FileViewGrants } from '../../../../src/electron/main/file-views/grants'
 const frame = {}; const sender = Object.assign(new EventEmitter(), { id: 11, mainFrame: frame })
 const event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 const request = vi.fn()
-beforeEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); sender.removeAllListeners(); mocks.handlers.clear(); request.mockResolvedValue({ ok: true }); registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps) })
+let lifetime: AbortController
+beforeEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); sender.removeAllListeners(); mocks.handlers.clear(); request.mockResolvedValue({ ok: true }); lifetime = new AbortController(); registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps, lifetime.signal) })
 describe('文件视图IPC边界', () => {
   it('Host 已复核的 lease 仍不能用系统打开执行脚本或快捷方式', async () => {
     const invoke = mocks.handlers.get('fileViews:request')!
@@ -116,6 +117,29 @@ describe('文件视图IPC边界', () => {
     expect(() => sender.emit('render-process-gone')).not.toThrow()
     await expect(invoke(event, release)).rejects.toThrow('host not running')
     expect(() => sender.emit('destroyed')).not.toThrow()
+  })
+  it('应用退出期间已登记主窗口的 renderer 清理在 Host 收尾后安全结算', async () => {
+    const invoke = mocks.handlers.get('fileViews:request')!
+    await invoke(event, { method: 'fileViews.release', params: { leaseId: 'active' } })
+    request.mockClear()
+    lifetime.abort()
+
+    for (const method of ['fileViews.closeContext', 'fileViews.release', 'fileViews.cancel']) {
+      await expect(invoke(event, { method, params: { contextId: 'old', leaseId: 'old', operationId: 'old' } })).resolves.toEqual({ ok: true })
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+  it('Host 退出期间迟到的打开方式查询返回空列表', async () => {
+    const invoke = mocks.handlers.get('fileViews:request')!
+    await invoke(event, { method: 'fileViews.release', params: { leaseId: 'active' } })
+    let rejectTarget!: (error: Error) => void
+    request.mockImplementation(() => new Promise((_resolve, reject) => { rejectTarget = reject }))
+    const pending = invoke(event, { method: 'fileViews.openWithApps', params: { leaseId: 'active' } })
+    await vi.waitFor(() => expect(rejectTarget).toBeTypeOf('function'))
+    lifetime.abort()
+    rejectTarget(new Error('应用实例已停止'))
+
+    await expect(pending).resolves.toEqual({ apps: [] })
   })
   it('重载前项目查询的迟到结果不再登记context', async () => {
     let finish!: (value: unknown) => void

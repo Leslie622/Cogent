@@ -365,6 +365,7 @@ export class HostManager {
     if (!this.ownsProcess(child, generation)) throw new Error('Host 启动已取消')
     this.status = { state: 'running', nodeVersion: info.node, error: null }
     this.httpPort = info.httpPort
+    console.info(`[main] host ready (node ${info.node}, bin ${this.opts.nodeBin})`)
   }
 
   private assertActive(): void {
