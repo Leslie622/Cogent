@@ -21,6 +21,11 @@ import { endProcess } from './process-lifecycle'
 import {
   PROTOCOL_VERSION,
   isRpcEvent,
+  isImSessionRequest,
+  isImChatSession,
+  type ImChatSession,
+  type ImSessionRequest,
+  type ImSessionState,
   type CapabilityIssueResult,
   type CapabilityConstraints,
   type ProtocolMethods,
@@ -65,6 +70,7 @@ export interface HostOptions {
   readCredentials?: () => Record<string, { apiKey: string }>
   /** MCP 凭据由壳侧加密存储，重启时现读，明文仅经同代 stdio 交接。 */
   readMcpCredentials?: () => McpCredentialSnapshot
+  imSession?: Pick<ImSessionSource, 'state' | 'read'>
   /**
    * 开引擎 HTTP 门（阶段 3a 起默认开：webview 页面消费者需要；loopback +
    * 恒鉴权，见 模块/HTTP通道.md）。注入 COGENT_HTTP_RPC=1，随机端口经
@@ -86,6 +92,12 @@ export interface HostOptions {
   maxFrameBytes?: number
   /** 完整工具链首启需要哈希大量离线资产；main显式给更长预算，裸Host保持60秒。 */
   handshakeTimeoutMs?: number
+}
+
+export interface ImSessionSource {
+  state(): ImSessionState
+  read(revision: number): ImChatSession | null
+  subscribe(listener: (snapshot: ImSessionState) => void): () => void
 }
 
 export class HostManager {
@@ -130,6 +142,12 @@ export class HostManager {
 
   /** 事件出口的触发点（onLine 帧路由调用）；未注册出口时事件丢弃并记日志 */
   private emitEvent(event: RpcEvent): void {
+    if (event.method === 'im.session.request') {
+      if (isImSessionRequest(event.params)) {
+        this.deliverImSession(event.params, this.generation)
+      }
+      return
+    }
     if (event.method === 'office.print.request' || event.method === 'office.print.cancel') {
       const params = event.params as Partial<OfficePrintRequest> | undefined
       if (typeof params?.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(params.requestId) || (event.method === 'office.print.request' && (typeof params.html !== 'string' || Buffer.byteLength(params.html) > 4 * 1024 ** 2 || (params.landscape !== undefined && typeof params.landscape !== 'boolean')))) {
@@ -304,7 +322,8 @@ export class HostManager {
         client: 'cogent-main',
         protocolVersion: PROTOCOL_VERSION,
         ...(snapshot ? { credentials: snapshot } : {}),
-        ...(mcpSnapshot !== undefined && { mcpOAuthStates: mcpSnapshot.oauthStates })
+        ...(mcpSnapshot !== undefined && { mcpOAuthStates: mcpSnapshot.oauthStates }),
+        ...(this.opts.imSession && { imSession: this.opts.imSession.state() })
       }),
       this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS,
       () => `引擎握手超时（${this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS}ms）；最后阶段：${startupStage}`
@@ -431,6 +450,25 @@ export class HostManager {
     if (generation !== this.generation || this.closed) throw new Error('host closed')
     this.officePrintJobs.delete(params.requestId)
     await this.send('office.print.result', params)
+  }
+
+  updateImSession(snapshot: ImSessionState): void {
+    if (!this.child || this.closed || this.shutdownPromise) return
+    void this.send('im.session.state', snapshot).catch(() => console.error('[main] IM 会话状态交接失败'))
+  }
+
+  private deliverImSession({ requestId, revision }: ImSessionRequest, generation: number): void {
+    const child = this.child
+    if (!child) return
+    const canReply = (): boolean => this.ownsProcess(child, generation) && !this.shutdownPromise && !this.opts.signal?.aborted
+    if (!canReply()) return
+    let session: ImChatSession | null = null
+    try {
+      const value = this.opts.imSession?.read(revision)
+      if (isImChatSession(value)) session = { baseUrl: value.baseUrl, accessToken: value.accessToken }
+    } catch { console.error('[main] IM 会话读取失败') }
+    if (!canReply()) return
+    void this.send('im.session.result', { requestId, revision, session }).catch(() => console.error('[main] IM 会话交接失败'))
   }
 
   private send<M extends keyof ProtocolMethods>(

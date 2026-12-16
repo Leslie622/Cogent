@@ -28,13 +28,15 @@ Cogent 的高负载 Agent 引擎已在独立 Node Host，UI 只是私有 preload
 
 ## 能力与数据为何分开
 
-Cogent 页面不继承 IM3 的 `window.native`，而以命名能力调用宿主已授权的窄服务。
+Cogent 主页面使用 `window.cogent.im.native`，Main 通过生命周期约束下的 `ctx.im` 转到 IM3 原有服务。
 弹新网页窗口与打开系统文件选择框分别受窗口声明和原生能力约束；parent 容器不决定 preload 身份。
 主页面移入独立窗后仍保有同一 WebContents，工具、草稿和浏览器租约的 owner 不随窗口装饰变化。
 
 共享一个 Electron 安装不意味着资料应写到同一目录。IM3 注入专属账号业务根，Cogent 自己拥有业务存储与写锁。
 运行时随 Cogent 包分发，Host、MCP 和工具子进程取得投影后的环境；不通过全局 PATH 或宿主 userData 寻找隐式依赖。
 这样把共享限制在必要的窗口容器、Electron API 和明示能力上。
+
+IM3 在账号和配置生效时发布只读投影。Token 按请求读取，变更通知只含可用性。Cogent 在 Node Host 选择请求路径、校验响应并处理结果。续期和配置换址时取消旧请求。库存夹具使用同一工厂，审批只开放显示名和选人。[设计对照](../计划/IM3插件化/IM宿主能力统一接入方案.md#5-设计对照)
 
 ## 呈现事务与公共端口的修订
 

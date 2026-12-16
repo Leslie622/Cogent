@@ -22,7 +22,9 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 test('真实文件清单可复核，增文件和同长替换均拒绝', async () => {
   const root = await fixture()
   const manifest = pluginManifest('0.1.0', 'win-x64')
-  expect(manifest.engines.im3HostApi).toBe('^1.4.0')
+  expect(manifest.engines.im3HostApi).toBe('^1.5.0')
+  expect(manifest.native?.entry).toBe('out/main/plugin-entry.js')
+  expect(manifest).not.toHaveProperty('optional')
   expect(manifest.contributes?.services).toBeUndefined()
   expect(manifest.activation).toEqual(['onAuthenticated', 'onView:workspace'])
   const normalized = normalizeManifest(manifest)

@@ -23,7 +23,6 @@ beforeEach(() => {
       onPresentationChanged: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
       detach: vi.fn().mockResolvedValue({ mode: 'detached', migrating: false }),
       attach: vi.fn().mockResolvedValue({ mode: 'embedded', migrating: false }),
-      has: vi.fn(), invoke: vi.fn()
     }
   } as typeof window.cogent
 })

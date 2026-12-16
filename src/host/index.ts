@@ -12,6 +12,7 @@
  * host-main.ts 头注。
  */
 import { homedir } from 'node:os'
+import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { getStorageDirName } from '../shared/brand'
 
@@ -27,6 +28,17 @@ process.env.COGENT_ATTACHMENT_WORKER ??= join(import.meta.dirname, 'attachment-w
 process.env.COGENT_CHANGE_DIFF_WORKER ??= join(import.meta.dirname, 'change-diff-worker.js')
 process.env.COGENT_ARCHIVE_WORKER ??= join(import.meta.dirname, 'archive-worker.js')
 
-// 必须在动态 import 前留痕：依赖模块求值卡住时，host-main 的任何日志都还执行不到。
-process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms 加载 Host 模块（node ${process.version}）\n`)
-await import('./host-main')
+/** 受信 Node 装配可注册内置 IM 业务；网络门、CLI 与模型工具不接触此对象。 */
+export async function startHost() {
+  // 依赖模块求值前写出启动阶段。
+  process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms 加载 Host 模块（node ${process.version}）\n`)
+  const { startHost: run } = await import('./host-main')
+  return run()
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  await startHost().catch((error: unknown) => {
+    process.stderr.write(`[host] 启动失败: ${error instanceof Error ? error.stack : String(error)}\n`)
+    process.exit(1)
+  })
+}

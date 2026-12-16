@@ -9,7 +9,7 @@ export const PLUGIN_SCHEMES = ['cogent-sandbox', 'cogent-document', 'cogent-soun
 export function pluginManifest(version, target) {
   const value = {
     schemaVersion: 1, id: 'cogent', name: 'Cogent', version,
-    engines: { im3HostApi: '^1.4.0', electron: '40.9.3' }, targets: [target],
+    engines: { im3HostApi: '^1.5.0', electron: '40.9.3' }, targets: [target],
     contributes: {
       views: [{ id: 'workspace', title: 'Cogent', page: 'out/renderer/index.html', detachable: true, preload: 'ui' }],
       menus: [{ id: 'open', slot: 'sidebar', title: 'Cogent', icon: 'resources/icons/icon.png', action: { type: 'openView', id: 'workspace' } }],
@@ -19,7 +19,7 @@ export function pluginManifest(version, target) {
       ]
     },
     native: { entry: 'out/main/plugin-entry.js', preloads: { ui: 'out/preload/index.cjs', guest: 'out/preload/guest.cjs', browser: 'out/preload/browser-dialog.cjs' }, schemes: PLUGIN_SCHEMES },
-    activation: ['onAuthenticated', 'onView:workspace'], requires: [], optional: ['files.pick@1', 'capture.screen@1', 'contacts.select@1', 'chat.open@1']
+    activation: ['onAuthenticated', 'onView:workspace']
   }
   normalizeManifest(value)
   return value

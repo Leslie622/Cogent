@@ -92,7 +92,7 @@ function createWindow(): void {
       // 挂载值不动，而 spinner 是合成器动画照转，观感即"计时器卡死"。VS Code
       // 同款做法；桌面 Agent 客户端的流式 UI（计时/自动吸底）必须常活。
       backgroundThrottling: false,
-      additionalArguments: backdropSupported ? ['--cogent-backdrop=1'] : [],
+      additionalArguments: ['--cogent-main-document', ...(backdropSupported ? ['--cogent-backdrop=1'] : [])],
       preload: join(import.meta.dirname, '../preload/index.cjs')
     }
   })

@@ -7,6 +7,7 @@ import type { AttachmentMethods } from './attachments'
 import type { FileInternalMethods, FileMethods, FileReference } from './files'
 import type { OutputMethods, TurnOutputs } from './outputs'
 import type { OfficePrintEvents, OfficePrintMethods } from './office-print'
+import type { ImSessionMethods } from './im-session'
 import type { ChangeMethods, TurnChangesSummary } from './changes'
 import type { FileViewHostMethods } from './file-views'
 import type { AgentSubmitParams, AgentSubmitResult, ChatMessage, MessageUsage, SessionArchiveParams, SessionArchiveResult, SessionCreateParams, SessionPrepareDraftParams, SessionPrepareDraftResult, SessionCompactParams, SessionCompactResult, SessionContextImageParams, SessionContextImageResult, SessionContextItemParams, SessionContextItemResult, SessionContextParams, SessionContextReplyParams, SessionContextReplyResult, SessionContextResult, SessionContextTextParams, SessionContextTextResult, SessionContinueParams, SessionContinueResult, SessionMessagesParams, SessionMessagesResult, SessionRenameParams, SessionRenameResult, SessionRewindParams, SessionRewindResult, SessionSetPermissionParams, SessionSetPermissionResult, SessionSetPinnedParams, SessionSetPinnedResult, SessionSetPlanModeParams, SessionSetPlanModeResult, SessionSummary, SessionTitleMethods, TodoItem } from './session'
@@ -26,7 +27,7 @@ import type { AppliedSessionSelection, SessionSetSelectionParams } from './sessi
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends OfficePrintMethods, McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
+export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }

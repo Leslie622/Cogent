@@ -2,7 +2,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { NativeWorkspaceContext } from '@im3/plugin-sdk'
+import type { NativeDelayedWorkspaceContext } from '@im3/plugin-sdk'
+import { createImFixture } from '@im3/plugin-sdk/fixtures'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { expect, it, vi } from 'vitest'
 
@@ -24,6 +25,7 @@ it('失败销毁可重试并交还实际 shell 锁，成功订阅释放器不会
   const primary = { isDestroyed: () => false } as WebContents
   const controller = new AbortController()
   const ctx = {
+    im: createImFixture().im,
     identity: { id: 'cogent', version: '1.0.0', generation: 1, accountScope: 'A' },
     paths: { install: root, data: root, cache: join(root, 'cache'), temp: join(root, 'temp') },
     desktopUserData: root, lifecycle: { signal: controller.signal, onDispose: vi.fn() }, getContainer: () => null,
@@ -34,7 +36,7 @@ it('失败销毁可重试并交还实际 shell 锁，成功订阅释放器不会
       getPresentation: () => ({ mode: 'embedded' }),
     },
     sessions: { ui: () => ({}) },
-  } as unknown as NativeWorkspaceContext<WebContents, BrowserWindow, Session>
+  } as unknown as NativeDelayedWorkspaceContext<WebContents, BrowserWindow, Session>
   mocks.disposed.mockRejectedValueOnce(new Error('host still alive'))
   try {
     const stop = await activate(ctx)
@@ -55,12 +57,13 @@ it('装配抛错且首次清理失败时，宿主仍能重试并交还真实 she
   const root = mkdtempSync(join(tmpdir(), 'cogent-failed-activation-'))
   const onDispose = vi.fn<(close: () => Promise<void>) => void>()
   const ctx = {
+    im: createImFixture().im,
     identity: { id: 'cogent', accountScope: 'A' }, paths: { install: root, data: root },
     desktopUserData: root, lifecycle: { signal: new AbortController().signal, onDispose },
     views: { primaryContents: { isDestroyed: () => false }, setWindowChrome: vi.fn(),
       subscribeContents: () => vi.fn(), subscribePresentation: () => { throw new Error('view revoked') } },
     sessions: { ui: () => ({}) }
-  } as unknown as NativeWorkspaceContext<WebContents, BrowserWindow, Session>
+  } as unknown as NativeDelayedWorkspaceContext<WebContents, BrowserWindow, Session>
   mocks.disposed.mockRejectedValueOnce(new Error('one-time dispose error'))
   try {
     await expect(activate(ctx)).rejects.toThrow('装配与回收失败')

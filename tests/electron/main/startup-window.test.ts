@@ -133,7 +133,9 @@ it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例
   expect(context.windows).toHaveLength(1)
   const win = context.windows[0]
   expect(win.options.backgroundMaterial).toBe(status === 'enabled' ? 'acrylic' : undefined)
-  expect(win.options.webPreferences?.additionalArguments).toEqual(status === 'enabled' ? ['--cogent-backdrop=1'] : [])
+  expect(win.options.webPreferences?.additionalArguments).toEqual([
+    '--cogent-main-document', ...(status === 'enabled' ? ['--cogent-backdrop=1'] : [])
+  ])
   context.app.emit('second-instance')
   expect(context.windows).toHaveLength(1)
   expect(win.show).toHaveBeenCalledOnce()

@@ -8,6 +8,8 @@ describe('protocol/method-access', () => {
     for (const restricted of [
       'host.shutdown',
       'initialize',
+      'im.session.state',
+      'im.session.result',
       'session.prepareDraft',
       'capability.issue',
       'capability.revoke',

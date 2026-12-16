@@ -94,6 +94,7 @@ function rpc(token: string, method: string, params: Record<string, unknown> = {}
 it('配置管理与任意端点探测在 HTTP 和 WS 的所有档位均拒绝，Host 凭据保持不变', async () => {
   const methods = [
     'credentials.set', 'credentials.remove', 'providers.custom.sync', 'models.discover',
+    'im.session.state', 'im.session.result',
     'mcp.sync', 'mcp.override', 'mcp.probe', 'mcp.probeConfirmed', 'mcp.reconnect', 'mcp.trust.decide',
     'mcp.oauth.login', 'mcp.oauth.completeManual', 'mcp.oauth.cancel', 'mcp.oauth.logout',
     'skills.save', 'skills.delete', 'skills.setEnabled',

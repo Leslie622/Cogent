@@ -5,7 +5,7 @@ import { checkCurrentCaller } from '../ipc/trusted'
 import { resolveEngineNode } from '../host/runtime'
 import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveUnpackedMainEntry } from '../app-paths'
 import { RuntimeToolchainManager, resolveHostToolchainEnv } from '../toolchain-manager'
-import { HostManager } from '../host/manager'
+import { HostManager, type ImSessionSource } from '../host/manager'
 import { CredentialStore } from '../credentials/store'
 import { McpCredentialStore } from '../credentials/mcp-store'
 import { McpAppsSandbox } from '../sandbox-protocol'
@@ -21,7 +21,9 @@ import { runShutdownSteps } from '../../../node/shutdown'
 import { nativeWindow, type IpcDeps } from '../ipc/context'
 import { ApplicationHostLifecycle } from './host-lifecycle'
 
-export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'>): {
+export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'> & {
+  imSession?: ImSessionSource
+}): {
   host: HostManager
   start(): Promise<void>
   restart(): Promise<ReturnType<HostManager['getStatus']>>
@@ -51,7 +53,9 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     bundledSkillsDir: resolveExistingBundledSkillsDir() ?? undefined,
     bundledPluginsDir: resolveExistingBundledPluginsDir() ?? undefined,
     enableHttpRpc: true,
+    imSession: options.imSession,
   })
+  const unsubscribeIm = options.imSession?.subscribe(snapshot => host.updateImSession(snapshot))
   const printer = new StaticHtmlPrinter()
   host.setOfficePrintSink((event, generation) => {
     if (event.method === 'office.print.cancel') { printer.cancel(event.params.requestId); return }
@@ -92,6 +96,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
         { name: 'Host', close: () => lifecycle.dispose() },
         { name: 'MCP 设置监听', close: async () => { await stopWatch?.() } },
         { name: '静态打印', close: () => printer.dispose() },
+        { name: 'IM 会话订阅', close: () => { unsubscribeIm?.() } },
         { name: 'MCP 入口', close: clearMcpAccessFile },
         { name: '实例撤销监听', close: () => { instance?.signal.removeEventListener('abort', revoked) } }
       ])).catch(error => { stopping = undefined; throw error })

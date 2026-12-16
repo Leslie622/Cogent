@@ -60,7 +60,7 @@ it.each(['embedded', 'detached', 'standalone'] as const)('设置遮罩只在宿�
   window.cogent.host = {
     getPresentation: () => ({ mode, migrating: false }),
     onPresentationChanged: () => () => {},
-    detach: vi.fn(), attach: vi.fn(), has: vi.fn(), invoke: vi.fn(),
+    detach: vi.fn(), attach: vi.fn(),
   }
   render(<Harness />)
   const dialog = screen.getByRole('dialog', { name: '设置' })

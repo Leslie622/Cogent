@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { initialPresentation } from '../../shared/presentation'
 import { createHostBridge } from './host-bridge'
+import { createImBridge } from './im-bridge'
 import type { CogentApi } from '../../shared/cogent-api'
 import type { EngineEvent, EngineMethod, EngineMethodParams, EngineMethodResult } from '../../shared/renderer-contracts'
 import { MCP_IPC, type McpShellApi } from '../../shared/mcp-ipc'
@@ -38,13 +39,19 @@ type CustomProvidersPayload = { providers: CustomProviderDef[]; overrides: Provi
  * 规则（docs/约定.md）：只暴露显式白名单方法，禁止转发任意 channel；
  * 暴露的 API 形状即 CogentApi，renderer 侧类型由此导出。
  */
-const hostBridge = createHostBridge(ipcRenderer, initialPresentation(process.argv))
+const presentation = initialPresentation(process.argv)
+const hostBridge = createHostBridge(ipcRenderer, presentation)
+const mainImDocument = process.isMainFrame && process.argv.some(arg => arg === '--im3-plugin-view-role=main')
+const mainStandalone = process.isMainFrame && process.argv.includes('--cogent-main-document') && presentation.mode === 'standalone'
+const imBridge = mainImDocument || mainStandalone ? createImBridge(ipcRenderer, mainImDocument) : undefined
+void imBridge?.synchronize().catch(() => console.error('[preload] IM 账号状态读取失败'))
 void hostBridge.synchronize().catch(error => console.error('[preload] 宿主呈现状态读取失败:', error))
 // preload 由 node tsconfig 检查；Electron 的隔离世界在运行时提供 DOM 事件入口。
 const preloadWindow = globalThis as unknown as { addEventListener(type: 'unload', listener: () => void, options: { once: boolean }): void }
-preloadWindow.addEventListener('unload', () => hostBridge.dispose(), { once: true })
+preloadWindow.addEventListener('unload', () => { hostBridge.dispose(); imBridge?.dispose() }, { once: true })
 const api = {
   host: hostBridge.api,
+  ...(imBridge && { im: imBridge.api }),
   mcp: {
     probe: params => ipcRenderer.invoke(MCP_IPC.probe, params),
     elicitationRespond: params => ipcRenderer.invoke(MCP_IPC.elicitationRespond, params),

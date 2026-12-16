@@ -27,12 +27,28 @@ function run(script, args) {
 }
 run(npmCli, ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'])
 run(npmCli, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
-await fs.writeFile(path.join(work, 'contract.ts'), `import { normalizeManifest, validateRequest, type NativeContext, type NativeDelayedWorkspaceContext, type NativeWorkspaceContext, type PluginManifest, type PluginRequest, type AccountSnapshot, type HostCapabilityStatus } from '@im3/plugin-sdk'
+await fs.writeFile(path.join(work, 'contract.ts'), `import { normalizeManifest, validateRequest, type NativeContext, type NativeDelayedWorkspaceContext, type NativeWorkspaceContext, type PluginManifest, type PluginRequest, type AccountSnapshot } from '@im3/plugin-sdk'
+import { createImFixture } from '@im3/plugin-sdk/fixtures'
 const manifest: PluginManifest = { schemaVersion: 1, id: 'cogent', name: 'Cogent', version: '1.0.0', engines: { im3HostApi: '^1.0.0' }, targets: ['win-x64'], contributes: { views: [{ id: 'workspace', title: 'Cogent', placement: 'sidebar', page: 'out/renderer/index.html' }] } }
 export const normalized = normalizeManifest(manifest)
-export function activate(ctx: NativeContext): () => void { const snapshot: AccountSnapshot = ctx.lifecycle.getSnapshot(); const request: PluginRequest = { requestId: '1', method: 'summary', params: { scope: snapshot.scope } }; validateRequest(request); const contents=ctx.views?.primaryContents; if(contents) { ctx.webContents?.getOwner(contents); ctx.ipc?.handle(contents, 'cogent:example', (_event, ...args) => args); } ctx.views?.subscribePresentation(state => { if(state) console.log(state.mode) }); ctx.imHost?.has('files.pick@1'); const status: HostCapabilityStatus | undefined = ctx.imHost?.status('files.pick@1'); if(status) console.log(status.declared, status.supported, status.granted, status.available); return ctx.lifecycle.subscribe(() => {}); }
+export function activate(ctx: NativeContext): () => void {
+  const snapshot: AccountSnapshot = ctx.lifecycle.getSnapshot()
+  const request: PluginRequest = { requestId: '1', method: 'summary', params: { scope: snapshot.scope } }
+  validateRequest(request)
+  return ctx.im.on('authChanged', status => console.log(status))
+}
 // An unrelated workspace compiles against the same native ports; no Cogent types.
-export async function activateInventory(ctx: NativeWorkspaceContext<object, object, object>): Promise<void> { const contents = ctx.views.primaryContents; const parent = ctx.getContainer(contents); const size: [number, number] = ctx.views.getSize(); const mode = ctx.views.getPresentation().mode; const root: string = ctx.desktopUserData; ctx.views.setWindowChrome('client'); ctx.views.subscribeContents((page, role, url) => console.log(page, role, url)); if (parent) ctx.trackChild(parent, contents); await ctx.withModal(contents, async () => ({ root, size, mode })); await ctx.views.focus(); await ctx.views.detach(); await ctx.views.attach(); console.log(ctx.sessions.ui(), ctx.imHost.status('files.pick@1')); }
+export async function activateInventory(ctx: NativeWorkspaceContext<object, object, object>): Promise<void> {
+  const { im } = ctx
+  const [contact] = await im.native.selectContacts({ limit: 1 }) ?? []
+  if (contact) await im.native.openChat(contact.id)
+  // @ts-expect-error The SDK rejects unknown events.
+  im.on('token', () => {})
+  // @ts-expect-error Contact limits are numbers.
+  await im.native.selectContacts({ limit: 'one' })
+  const fixture = createImFixture({ user: { id: null, name: 'Inventory', tenantId: null } })
+  fixture.update({ user: null })
+}
 export function activateAfterLogin(ctx: NativeDelayedWorkspaceContext<object, object, object>): () => void {
   const session: object = ctx.sessions.ui()
   // @ts-expect-error A delayed workspace can activate without a page.
@@ -48,7 +64,7 @@ await fs.writeFile(path.join(work, 'contract.test.mjs'), `import { test, expect 
 import { createRequire } from 'node:module';
 import { normalizeManifest, validateManifest, validateRequest, HOST_API_VERSION } from '@im3/plugin-sdk';
 const require = createRequire(import.meta.url); const cjs = require('@im3/plugin-sdk'); const fixtures = require('@im3/plugin-sdk/fixtures');
-test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.4.0'); for(const fixture of Object.values(fixtures)) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
+test('released CJS and ESM share runtime fixtures', () => { expect(HOST_API_VERSION).toBe('1.5.0'); for(const fixture of Object.values(fixtures).filter(value => typeof value === 'object')) { expect(validateManifest(fixture)).toBe(null); expect(normalizeManifest(fixture)).toEqual(cjs.normalizeManifest(fixture)); }});
 test('authenticated activation requires compatible host support', () => {
   const manifest = normalizeManifest(fixtures.authenticated);
   expect(manifest.activation).toContain('onAuthenticated');

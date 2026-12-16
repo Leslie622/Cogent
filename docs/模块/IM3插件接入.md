@@ -23,9 +23,9 @@ renderer 根据状态显示标题栏及关闭行为；Main 同时拒绝内嵌主
 
 内嵌工作区外沿由 IM3 通用 View 层使用原生圆角裁剪，跟随 IM 内容卡的 6 CSS px、主题底色与缩放；弹出取消该卡片裁剪，收回恢复。Cogent 不维护另一套宿主圆角 CSS，页面、草稿和租约在移窗时保留。
 
-当前消费 `@im3/plugin-sdk@1.4.0`，主适配使用 `NativeDelayedWorkspaceContext`。IM3 在创建页面前提供专属 Session，
+当前消费开发归档 `@im3/plugin-sdk@1.5.0`，主适配使用 `NativeDelayedWorkspaceContext`。IM3 在创建页面前提供专属 Session，
 Cogent 在首个可信文档导航前绑定 IPC、角色和窗控。宿主给私有 preload 传入通用的
-`--im3-plugin-presentation=embedded|detached`；参数不包含插件业务名。
+`--im3-plugin-presentation=embedded|detached` 和 `--im3-plugin-view-role=<role>`。
 迁移开始发布 `migrating=true`，成功、失败恢复以及主窗暂缺的收尾均先清标志，再发布最终事件与返回值。
 内嵌头部右端的弹出按钮与“视图”菜单共用移窗动作，独立窗从菜单收回。迁移中两处都禁用，完成后恢复。最大化与还原由当前容器事件同步现有窗控渠道。
 弹出后宿主恢复 IM 内容与原业务导航，不把已搬走的 View 继续当作右侧选中内容；收回再恢复插件选中。
@@ -34,9 +34,16 @@ Cogent 在首个可信文档导航前绑定 IPC、角色和窗控。宿主给私
 文件选择等 Electron 原生对话框直接使用当前容器为 parent，不因 parent 是 IM3 主窗而注入 IM3 preload。
 业务子窗须由实例追踪，模态操作经宿主端口协调；不能按任意 `BrowserWindow` 认领主页面。
 
-`cogent.host.has/invoke` 沿受信 Cogent IPC → 插件 `ctx.imHost` → IM3 能力服务调用。
-清单、宿主支持、用户授权和当前生命周期决定能否使用；不提供任意 native 方法名转发。
+`window.cogent.im.native` 的选文件、截图、选人和开聊沿主文档专属 IPC 调用 `ctx.im.native`。设置页显示当前可访问的 IM 显示名和账号状态。
+IM3 把审批限定到具体制品和实例，调用时再次核对文档和账号。客户配置用 `plugin` 数组选择插件。
 纯网页插件、独立服务插件与受信原生应用的通用合同由 IM3 工程维护；旧 Agent 入口不再选择或激活提供者。
+
+## Cogent 后台请求
+
+Cogent 的 [Main 适配器](../../src/electron/main/plugin/im-adapter.ts) 监听 IM 授权和服务地址变化。启动时只给 Host 传可用性和修订号。每次请求的实际令牌和 `chatServer` 通过同代私有 stdio 按需交接。
+Cogent 的 [HTTP 客户端](../../src/host/runtime/im/chat-client.ts) 保留服务部署路径，按本次身份发送请求，授权变化时撤销当代任务。技能目录目前用合成服务验证分页，生产接口合同待确定。
+
+验收：[无头服务集成](../../tests/integration/im-session.test.ts) 检查每页现取凭据、前缀保留、更新期间取消和重启后现读。[HTTP/WS 鉴权](../../tests/integration/http-auth.test.ts) 同时验证网络通道拒绝私有方法。
 
 ## 宿主菜单与实时浮层
 
@@ -83,9 +90,8 @@ Cogent 资料由原存储实现单写，壳和 Host 的存储租约防重复占�
 首次发布链接前，会显式预转换 renderer 入口及已发现的模块依赖；并发限制为 16，CSS 内部导入沿入口合并。
 准备期间终端显示 `Renderer preparing`，完成才显示 `READY`；超时或转换失败保留旧链接并发布失败状态。
 此过程不执行页面或启动 Host，只减少开发服务冷图在用户点击后才转换的等待。正式包不走 Vite，不能套用该性能结论。
-用户启动命令、开发授权、调试、A/C/D 对照和候选资料隔离见
-[R1–R7 用户真机测试手册](../计划/IM3插件化/实施记录/R1-R7-用户真机测试手册.md)。
-IM3 使用显式 `--plugin-dev <link.json>` 接入；renderer HMR、preload 页面重载、Host 重启和原生模块重启分层处理。
+IM3 使用 `--plugin-dev <link.json> --plugin-dev-im=cogent` 联调当前账号、Token、服务配置和窗口动作。Windows 候选另外用合成身份验证按需取值与续期。renderer HMR、preload 页面重载、Host 重启和原生模块重启分层处理。[开发命令](../计划/IM3插件化/G5-双仓联调与完整工作区.md)
+早期 A/C/D 对照和候选资料隔离见[R1–R7 用户真机测试手册](../计划/IM3插件化/实施记录/R1-R7-用户真机测试手册.md)。
 涉及任务或输入状态的更新须确认 checkpoint，正式更新器不接管开发实例。
 
 验收：实例上下文、私有 IPC、presentation、Host 代次、打包完整性均有对应

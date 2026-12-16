@@ -13,7 +13,7 @@ import { preparePluginRenderer } from './renderer-warmup.mjs'
 const root = resolve(fileURLToPath(import.meta.url), '../../..')
 const args = process.argv.slice(2)
 if (args.includes('--help')) {
-  console.log('Usage: node scripts/plugin/dev.mjs [--output <isolated-directory>] [--grant <declared-capability,...>] [--once]')
+  console.log('Usage: node scripts/plugin/dev.mjs [--output <isolated-directory>] [--once]')
   process.exit(0)
 }
 const outputIndex = args.indexOf('--output')
@@ -21,12 +21,6 @@ const output = resolve(outputIndex < 0 ? join(root, 'out-plugin-dev') : args[out
 const sessionNonce = randomBytes(16).toString('hex')
 const target = process.platform === 'win32' ? 'win-x64' : `linux-${process.arch}`
 const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
-const grantIndex = args.indexOf('--grant')
-if (grantIndex >= 0 && (!args[grantIndex + 1] || args[grantIndex + 1].startsWith('--'))) throw new Error('--grant requires a comma-separated list of declared capabilities')
-const approvedCapabilities = grantIndex < 0 ? [] : args[grantIndex + 1].split(',').map(value => value.trim())
-const developmentManifest = pluginManifest(version, target)
-const declaredCapabilities = new Set([...developmentManifest.requires, ...developmentManifest.optional])
-if (new Set(approvedCapabilities).size !== approvedCapabilities.length || approvedCapabilities.some(value => !declaredCapabilities.has(value))) throw new Error('--grant may only include unique capabilities already declared by the plugin manifest')
 process.env.COGENT_PLUGIN_BUILD = '1'
 process.env.COGENT_PLUGIN_OUTPUT = join(output, 'compile')
 const inline = { configFile: join(root, 'electron.vite.config.ts'), mode: 'development' }
@@ -171,7 +165,7 @@ async function compile(changedLayers = ['main', 'preload', 'host', 'shared', 'co
     }
     const descriptor = { formatVersion: 1, id: 'cogent', version, generation: current, sessionNonce, artifactRoot: relative(output, artifactRoot).split('\\').join('/'),
       manifest: relative(output, join(artifactRoot, 'manifest.json')).split('\\').join('/'), rendererUrl, resourceRoot: relative(output, join(root, 'resources')).split('\\').join('/'),
-      preloadRoot: relative(output, preloadRoot).split('\\').join('/'), preloadHashes, approvedCapabilities }
+      preloadRoot: relative(output, preloadRoot).split('\\').join('/'), preloadHashes }
     if (!rendererPrepared) {
       const prepared = await preparePluginRenderer(server, { onProgress: stage => console.log(`[Cogent plugin] Renderer preparing: ${stage}`) })
       if (stopping) throw new Error('Development renderer preparation canceled during shutdown')

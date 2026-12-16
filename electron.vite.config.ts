@@ -90,6 +90,7 @@ export default defineConfig({
         ]
       },
       rollupOptions: {
+        preserveEntrySignatures: 'exports-only',
         input: {
           ...(pluginBuild ? { 'plugin-entry': resolve('src/electron/main/plugin/plugin-entry.ts') } : { index: resolve('src/electron/main/index.ts') }),
           host: resolve('src/host/index.ts'),

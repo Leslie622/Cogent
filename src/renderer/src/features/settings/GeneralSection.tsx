@@ -21,6 +21,7 @@ import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsParts'
 import { SessionTitleSettings } from './SessionTitleSettings'
 import { SETTING_COPY } from './search/catalog'
 import { usePresentation } from '@/hooks/use-presentation'
+import { ImAccountSetting } from './ImAccountSetting'
 
 /** 发送组合键三档（keys 供 kbd 键帽渲染；label 是兜底文案） */
 const SEND_SHORTCUTS: Array<{ value: SendShortcut; label: string; keys: string[] }> = [
@@ -89,6 +90,7 @@ export function GeneralSection() {
 
   return (
     <SettingsPage title="常规">
+      {presentation.mode !== 'standalone' && <ImAccountSetting />}
       {/* 权限组：默认权限开关，完整访问带风险说明的行属后续件 */}
       <SettingsGroup label="权限">
         <SettingsRow

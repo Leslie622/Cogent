@@ -63,6 +63,7 @@ import { startHttpRpc } from './http/server'
 import { ApprovalRegistry } from './runtime/approvals'
 import { createArchiveExtractor } from './runtime/archive/client'
 import { AttachmentConfig, attachmentHandlers } from './runtime/attachments/config'
+import { ImChatClient } from './runtime/im/chat-client'
 import { changeHandlers } from './runtime/changes/handlers'
 import { CredentialRegistry } from './runtime/credentials'
 import { fileViewHandlers } from './runtime/file-views/handlers'
@@ -121,7 +122,7 @@ const BUNDLED_PLUGINS_DIR = process.env.COGENT_BUNDLED_PLUGINS_DIR?.trim() || un
 // 首次握手后仍预加载全部三个方言，命中真实请求的同一模块缓存；
 // 由下方实例 owner 逐个调度，避免并发模块求值集中占用首屏请求的事件循环。
 
-async function main(): Promise<void> {
+export async function startHost(): Promise<ImChatClient> {
   // 只记录阶段与进程启动后的累计耗时，凭据、请求参数和会话内容不进启动日志。
   const startup = (stage: string): void => {
     process.stderr.write(`[startup] +${Math.round(process.uptime() * 1000)}ms ${stage}\n`)
@@ -368,6 +369,9 @@ async function main(): Promise<void> {
   function reply(response: RpcResponse): void {
     writeStdout(JSON.stringify(response) + '\n')
   }
+  const im = new ImChatClient(params => {
+    writeStdout(JSON.stringify({ jsonrpc: '2.0', method: 'im.session.request', params }) + '\n')
+  })
 
   // HTTP 门票据 store（决定 23）：一次性短 TTL，消费即焚 —— 与 rootSecret 同属
   // Host 进程内存态，重启全失效（token 生命周期 = Host 进程生命周期）
@@ -392,6 +396,7 @@ async function main(): Promise<void> {
     stopping = true
     shutdownPromise = (async () => {
       await runShutdownSteps([
+        { name: 'IM 后台请求', close: () => im.dispose() },
         { name: '归档 Worker', close: () => archiveExtractor.dispose() },
         { name: '插件在途写入', close: () => pluginStore.drain() },
         { name: '会话与工具', close: () => sessions.shutdown() },
@@ -428,6 +433,9 @@ async function main(): Promise<void> {
         'initialize 需要 { client: string, protocolVersion: number }'
       )
     }
+    if (p.imSession !== undefined && transport !== 'stdio') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'IM 会话只接受宿主管道')
+    }
     // optional 凭据注入：宿主持久化的 key 灌进引擎内存表（老宿主可不带）。
     // 同步 runtime overlay 后再回握手响应 —— 全部 key 已在 pi 运行时生效
     if (p.credentials !== undefined) {
@@ -444,6 +452,7 @@ async function main(): Promise<void> {
       mcpSecrets.sync(parseMcpSecretSnapshot({ oauthStates: p.mcpOAuthStates }))
     }
     if (transport === 'stdio') {
+      if (p.imSession !== undefined) im.update(p.imSession)
       startup('initialize 完成')
       // 等握手帧发出再预热 SDK；全量校验对 stdio 与 HTTP 都要跑，且办公作业会等待它。
       setImmediate(prewarmProviderApis)
@@ -474,6 +483,8 @@ async function main(): Promise<void> {
    */
   const handlers = new Map<string, (params: unknown) => unknown>([
     ['office.print.result', (params) => htmlPrinter.accept(params)],
+    ['im.session.state', (params) => im.update(params)],
+    ['im.session.result', (params) => im.accept(params)],
     ...sessionRpc.handlers,
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
@@ -545,7 +556,7 @@ async function main(): Promise<void> {
       return null
     }
     if (!isRpcRequest(frame)) {
-      process.stderr.write(`[host] dropped malformed frame: ${raw.slice(0, 120)}\n`)
+      process.stderr.write('[host] dropped malformed frame\n')
       return null
     }
 
@@ -556,8 +567,8 @@ async function main(): Promise<void> {
     }
     // 退出时旋转 token 仍须完成同代 main 的落盘确认，否则 provider.settled 会与关停互等。
     if (stopping && !(transport === 'stdio' && frame.method === 'mcp.oauth.persistResult')) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
-    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond', 'office.print.result'].includes(frame.method)) {
-      return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此 MCP 方法只允许宿主专属通道调用' } }
+    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond', 'office.print.result', 'im.session.state', 'im.session.result'].includes(frame.method)) {
+      return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }
     if (transport !== 'stdio' && frame.method === 'capability.issue' && (frame.params as Partial<CapabilityIssueParams> | null)?.constraints !== undefined) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Guest 主体只允许受信宿主管道签发' } }
@@ -635,11 +646,5 @@ async function main(): Promise<void> {
   stdin.on('close', exit)
   process.on('SIGTERM', exit)
   startup('stdio 就绪，等待 initialize')
+  return im
 }
-
-// 启动失败（ModelRuntime 建不起来等）让进程显式死掉并留诊断 —— 引擎进程
-// 拒启好过带病运行（约定.md §1.1：报错而非静默降级）
-main().catch((error) => {
-  process.stderr.write(`[host] 启动失败: ${error instanceof Error ? error.stack : String(error)}\n`)
-  process.exit(1)
-})

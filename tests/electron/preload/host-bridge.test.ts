@@ -1,6 +1,8 @@
 /** 宿主呈现桥：独立版零请求、初始读与事件竞态、移窗及销毁撤销。 */
 import { expect, it, vi } from 'vitest'
 import { createHostBridge, type HostBridgeTransport } from '../../../src/electron/preload/host-bridge'
+import { createImBridge } from '../../../src/electron/preload/im-bridge'
+import { IM_IPC } from '../../../src/shared/im'
 import { IM3_HOST_IPC, initialPresentation, STANDALONE_PRESENTATION } from '../../../src/shared/presentation'
 
 function fixture() {
@@ -17,10 +19,26 @@ it('独立壳不订阅或请求 IM3，呈现快照稳定且宿主能力明确不
   const bridge = createHostBridge(transport, STANDALONE_PRESENTATION)
   await bridge.synchronize()
   expect(bridge.api.getPresentation()).toBe(STANDALONE_PRESENTATION)
-  expect(await bridge.api.has('files.pick@1')).toMatchObject({ available: false, reason: 'standalone' })
   await expect(bridge.api.detach()).rejects.toThrow('宿主能力不可用')
   expect(transport.invoke).not.toHaveBeenCalled()
   expect(listeners.size).toBe(0)
+})
+it('IM 名称变更优先于迟到的初始值，页面关闭后释放监听', async () => {
+  const { transport, listeners } = fixture()
+  transport.invoke.mockResolvedValue({ status: 'ready', name: '初始值' })
+  const bridge = createImBridge(transport, true)
+  const updated = vi.fn()
+  bridge.api.onAccountChanged(updated)
+  const initial = bridge.synchronize()
+  const next = { status: 'ready', name: '新名字' }
+  listeners.get(IM_IPC.changed)!({}, next)
+  await initial
+  expect(bridge.api.getAccount()).toEqual(next)
+  expect(updated).toHaveBeenCalledExactlyOnceWith(next)
+  expect(transport.invoke).toHaveBeenCalledExactlyOnceWith(IM_IPC.account)
+  bridge.dispose()
+  expect(listeners.size).toBe(0)
+  expect(bridge.api.getAccount().name).toBeNull()
 })
 it('首次同步的迟到结果不能覆盖较新的呈现事件', async () => {
   const { transport, listeners } = fixture()

@@ -1,5 +1,5 @@
 /** 宿主扩展只消费窄渠道；独立版不向不存在的 IM3 发起任何请求。 */
-import { IM3_HOST_IPC, type CogentHostApi, type HostCapabilityStatus, type PresentationState } from '../../shared/presentation'
+import { IM3_HOST_IPC, type CogentHostApi, type PresentationState } from '../../shared/presentation'
 
 export interface HostBridgeTransport {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
@@ -52,13 +52,7 @@ export function createHostBridge(transport: HostBridgeTransport, initial: Presen
       return () => { listeners.delete(listener) }
     },
     detach: () => move(IM3_HOST_IPC.detach),
-    attach: () => move(IM3_HOST_IPC.attach),
-    async has(name) {
-      if (!hosted) return { name, declared: false, supported: false, granted: false, available: false, reason: 'standalone' }
-      required()
-      return await transport.invoke(IM3_HOST_IPC.has, { name }) as HostCapabilityStatus
-    },
-    async invoke(name, params) { required(); return transport.invoke(IM3_HOST_IPC.invoke, { name, params }) }
+    attach: () => move(IM3_HOST_IPC.attach)
   }
   return {
     api,

@@ -11,6 +11,7 @@ import type { IpcDeps } from '../ipc/context'
 import { installApplicationPermissionHandlers } from '../app-permissions'
 import { IM3_HOST_IPC, type PresentationState } from '../../../shared/presentation'
 import { IPC } from '../../../shared/ipc'
+import { createImAdapter } from './im-adapter'
 
 export async function activate(ctx: NativeDelayedWorkspaceContext<WebContents, BrowserWindow, Session>): Promise<() => Promise<void>> {
   const lifetime = new AbortController()
@@ -75,7 +76,9 @@ export async function activate(ctx: NativeDelayedWorkspaceContext<WebContents, B
         if (isPrimary) ctx.views.setWindowChrome('client')
         registerTrustedContents(contents, isPrimary ? 'main' : role === 'console' ? 'console' : 'embedded', url)
       })))
-      application = createApplicationRuntime({ getWindow, getNativeWindow: () => ctx.views.getContainer() })
+      const im = createImAdapter(ctx.im, instance.signal)
+      application = createApplicationRuntime({ getWindow, getNativeWindow: () => ctx.views.getContainer(), imSession: im.session })
+      im.bindPage(getPrimary)
       const runtime = application
       if (ctx.development) instance.disposers.push(ctx.development.registerReloadHandler(async update => {
         if (!update.checkpoint || instance.signal.aborted) throw new Error('联调更新需要确认当前任务与输入状态')
@@ -92,14 +95,6 @@ export async function activate(ctx: NativeDelayedWorkspaceContext<WebContents, B
       handleTrusted(IM3_HOST_IPC.get, presentation)
       handleTrusted(IM3_HOST_IPC.detach, async () => { await ctx.views.detach(); return presentation() })
       handleTrusted(IM3_HOST_IPC.attach, async () => { await ctx.views.attach(); return presentation() })
-      handleTrusted(IM3_HOST_IPC.has, (_event, request: unknown) => {
-        if (!request || typeof request !== 'object' || !('name' in request) || typeof request.name !== 'string') throw new Error('宿主能力名称非法')
-        return ctx.imHost.status(request.name)
-      })
-      handleTrusted(IM3_HOST_IPC.invoke, (_event, request: unknown) => {
-        if (!request || typeof request !== 'object' || !('name' in request) || typeof request.name !== 'string') throw new Error('宿主能力名称非法')
-        return ctx.imHost.invoke(request.name, 'params' in request ? request.params : undefined, instance.signal)
-      })
       instance.disposers.push(ctx.views.subscribePresentation(state => {
         if (!state || instance.signal.aborted) return
         const snapshot: PresentationState = { mode: state.mode, migrating: state.migrating }

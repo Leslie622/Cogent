@@ -18,6 +18,8 @@ export const METHOD_ACCESS = {
   // ———— 生命周期与握手 ————
   'host.shutdown': { rendererAllowed: false },
   'office.print.result': { rendererAllowed: false },
+  'im.session.state': { rendererAllowed: false },
+  'im.session.result': { rendererAllowed: false },
   initialize: { httpScope: 'readonly', rendererAllowed: false },
   'capability.issue': { httpScope: 'admin', rendererAllowed: false },
   'capability.revoke': { rendererAllowed: false },

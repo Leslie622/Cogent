@@ -1,4 +1,5 @@
 /** core领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
+import type { ImSessionState } from './im-session'
 
 
 /** 协议版本：语义承诺 = 帧格式与既有 method 语义不变，新增能力走可选字段/新 method */
@@ -106,6 +107,7 @@ export interface InitializeParams {
    */
   credentials?: Record<string, { apiKey: string }>
   mcpOAuthStates?: Record<string, unknown>
+  imSession?: ImSessionState
 }
 
 export interface InitializeResult {
