@@ -164,8 +164,8 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   const openSlide = useHoverSlide()
   const file = preview?.descriptor ?? null
   const canAct = file !== null && preview?.leaseId != null
-  // 标签激活时预取系统关联；菜单打开时直接复用，切换文件即作废旧结果。
-  const openWith = useFileApplications(active && preview?.leaseId != null ? preview.leaseId : null)
+  // 首次激活时预取系统关联，同一租约切走再切回沿用已缓存结果，不反复拉起 PowerShell。
+  const openWith = useFileApplications(preview?.leaseId ?? null, active)
   // 阅读模式存本标签的阅读槽，工具行与正文读同一份；没有源码页的文件不出现切换钮。
   const savedMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.markdownMode)
   const savedDocxMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.docxMode)

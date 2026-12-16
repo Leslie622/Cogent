@@ -1,9 +1,10 @@
 /** 同一显示树跨呈现模式切换，内嵌页不能操作 IM3 原生容器。 */
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppHeader } from '@/features/shell/AppHeader'
 import { CloseAskDialog } from '@/features/shell/CloseAskDialog'
 import { GeneralSection } from '@/features/settings/GeneralSection'
+import { usePresentation } from '@/hooks/use-presentation'
 import type { PresentationState } from '@shared/presentation'
 
 const previous = window.cogent
@@ -79,4 +80,9 @@ it('迁移菜单在进行中禁用，失败恢复后的最终状态允许再次�
   fireEvent.click(screen.getByRole('button', { name: '视图' }))
   fireEvent.click(screen.getByRole('menuitem', { name: '收回 IM3' }))
   expect(window.cogent.host!.attach).toHaveBeenCalledOnce()
+})
+it('preload 未暴露 window.cogent 时安全降级为 standalone', () => {
+  Reflect.deleteProperty(window, 'cogent')
+  const { result } = renderHook(() => usePresentation())
+  expect(result.current).toEqual({ mode: 'standalone', migrating: false })
 })

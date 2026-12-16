@@ -103,3 +103,20 @@ it('搜索选择过程中删除会话，迟到历史不重建消息桶', async (
   await selecting
   expect(useChatStore.getState().bySession.deleted).toBeUndefined()
 })
+
+it('选中已在当前视图的会话结果后，selectSession 同步 openChat 仍落定导航与高亮目标', async () => {
+  const hit = { key: 'hit-1', role: 'assistant' as const, snippet: 'needle', ranges: [{ start: 0, end: 6 }], anchor: { sourceId: 'entry-1', offset: 0 } }
+  window.cogent = {
+    ...bridge,
+    engineRequest: vi.fn((method: string) => {
+      if (method === 'session.messages') return Promise.resolve({ messages: [], todos: [], subagents: [] })
+      if (method === 'session.search') return Promise.resolve({ items: [{ ...result('a'), hits: [hit] }], issues: [] })
+      return Promise.resolve({})
+    }),
+  } as typeof bridge
+  useHomeStore.getState().openChat('a')
+  useChatStore.setState({ activeSessionId: 'a', bySession: { a: emptyBucket() } })
+  await useSearchStore.getState().select(result('a'), 'needle', hit)
+  expect(useSearchStore.getState().navigation).toMatchObject({ sessionId: 'a', query: 'needle', index: 0 })
+  expect(useSearchStore.getState().target).toMatchObject({ sessionId: 'a', hit })
+})

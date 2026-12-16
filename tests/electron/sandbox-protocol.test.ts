@@ -30,10 +30,10 @@ it('入口 HTML 使用 16 MiB 限额，其他资源仍为 8 MiB，CORS 仅向 op
   const resource = await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'null' } }))
   expect(resource.headers.get('Access-Control-Allow-Origin')).toBe('null')
   expect((await handle(new Request(url.replace('index.html', 'ui/asset.txt'), { headers: { Origin: 'https://untrusted.test' } }))).headers.has('Access-Control-Allow-Origin')).toBe(false)
-  // 代理壳 CSP 固定，不继承 App 声明的外部资源域，也不因 allowWasm 放开脚本评估
+  // 代理壳 CSP 固定：保留同源/data/blob 供内层 srcdoc 继承，不继承 App 声明的外部资源域，也不因 allowWasm 放开脚本评估
   const shellResponse = await handle(new Request(url))
   const shellPolicy = shellResponse.headers.get('Content-Security-Policy') ?? ''
-  expect(shellPolicy).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; child-src 'self' about:; form-action 'none'; base-uri 'self'; object-src 'none'")
+  expect(shellPolicy).toBe("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; frame-src 'self' about:; child-src 'self' about:; form-action 'none'; base-uri 'self'; object-src 'none'")
   expect(shellPolicy).not.toContain('wasm-unsafe-eval')
   expect(shellPolicy).not.toContain('https:')
   sandbox.dispose()

@@ -57,12 +57,17 @@ export function sandboxCsp(allowWasm: boolean, policy?: McpAppResourceCsp): stri
   ].join('; ')
 }
 
-/** 代理壳自己的固定 CSP：只允许壳的内联脚本/样式、同源取 app.html 与同源 srcdoc iframe，不继承 App 声明的外部资源域。 */
+/** 代理壳自己的固定 CSP：只允许壳的内联脚本/样式、同源取 app.html 与同源 srcdoc iframe，
+ *  并为继承它的 srcdoc 保留本地 data:/blob: 媒体与图片能力，不继承 App 声明的外部资源域。 */
 export function shellCsp(): string {
   return [
     "default-src 'none'",
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "media-src 'self' data: blob:",
+    "worker-src 'self' blob:",
     "connect-src 'self'",
     "frame-src 'self' about:",
     "child-src 'self' about:",

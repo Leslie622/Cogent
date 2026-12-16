@@ -7,7 +7,7 @@ import { releaseFileNavigatorScope } from '@/lib/files/navigator-owner'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useProjectStore } from '@/stores/project'
-import type { FileViewContext, FileViewDirectory, FileViewSource } from '@shared/file-views'
+import type { FileViewDirectory, FileViewOpenResult, FileViewSource } from '@shared/file-views'
 
 // PdfPreview 改为静态引入后会在 jsdom 求值 react-pdf（顶层取 DOMMatrix，jsdom 没有）；
 // 本文件不测 PDF 行为，mock 掉。真实版式由 Electron 验收覆盖。
@@ -22,11 +22,13 @@ class ResizeObserverStub {
   unobserve = (target: Element) => { this.targets.delete(target) }
   disconnect = () => { this.targets.clear() }
 }
-let rootName = '项目', rootPath = 'C:/项目', contextVersion = 1
+let rootName = '项目', rootPath = 'C:/项目', contextVersion = 1, openCanceled = false
 const entry = { id: 'tree-image', rootId: 'root', path: 'C:/项目/预览.png', relativePath: '预览.png', name: '预览.png', kind: 'file' as const, symlink: false }
 const request = vi.fn((method: string, params: { scopeId?: string; source?: FileViewSource; pick?: string }) => {
   if (method === 'fileViews.openContext') {
-    const context: FileViewContext = { contextId: `context-${params.scopeId}-${contextVersion}`, generation: contextVersion, roots: [{ id: 'root', path: rootPath, name: rootName, kind: 'directory' }], selectedPaths: params.pick === 'file' ? [entry.path] : [], grantIds: [], canceled: false }
+    const context: FileViewOpenResult = openCanceled
+      ? { canceled: true, selectedPaths: [] }
+      : { contextId: `context-${params.scopeId}-${contextVersion}`, generation: contextVersion, roots: [{ id: 'root', path: rootPath, name: rootName, kind: 'directory' }], selectedPaths: params.pick === 'file' ? [entry.path] : [], grantIds: [], canceled: false }
     return Promise.resolve(context)
   }
   if (method === 'fileViews.listDirectory') {
@@ -59,7 +61,7 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn(); URL.createObjectURL = vi.fn(() => 'blob:tree-image')
   useFilePreviewStore.getState().resetAll(); useWorkspaceStore.getState().reset()
   useProjectStore.setState({ projects: [] })
-  request.mockClear(); rootName = '项目'; rootPath = 'C:/项目'; contextVersion = 1
+  request.mockClear(); rootName = '项目'; rootPath = 'C:/项目'; contextVersion = 1; openCanceled = false
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   ResizeObserverStub.instances = []
   // jsdom 无 matchMedia：useContentTheme 里 useIsDarkMode 订阅 prefers-color-scheme
@@ -352,6 +354,45 @@ describe('文件工作面组合', () => {
       expect(breadcrumb).not.toHaveAttribute('data-dragging')
     } finally {
       scrollWidthSpy.mockRestore()
+    }
+  })
+
+  it('窄宽度选文件折叠后，新建或切到files页保持显示目录，取消选择不折叠', async () => {
+    const scope = 'draft:narrow-tab-isolation'
+    useWorkspaceStore.getState().setScope(scope)
+    const firstFiles = useWorkspaceStore.getState().openFiles(scope)
+    const view = render(<FileWorkspacePane {...props(scope, firstFiles)} />)
+    resizePane(350)
+    const sidebar = () => view.container.querySelector<HTMLElement>('[data-file-workspace-sidebar]')!
+    const preview = () => view.container.querySelector<HTMLElement>('[data-file-workspace-preview]')!
+
+    expect(sidebar()).not.toHaveAttribute('hidden')
+    fireEvent.click(await screen.findByRole('treeitem', { name: '预览.png' }))
+    await waitFor(() => expect(useFilePreviewStore.getState().byTab[firstFiles]).toMatchObject({ leaseId: 'tree-lease', loading: false }))
+    view.rerender(<FileWorkspacePane {...props(scope, firstFiles)} />)
+    expect(sidebar()).toHaveAttribute('hidden')
+    expect(preview()).not.toHaveAttribute('hidden')
+
+    // 打开新的 files 标签页：先前标签页的收起覆盖不得泄露过来。
+    const secondFiles = useWorkspaceStore.getState().openFiles(scope)
+    expect(secondFiles).not.toBe(firstFiles)
+    view.rerender(<FileWorkspacePane {...props(scope, secondFiles)} />)
+    expect(sidebar()).not.toHaveAttribute('hidden')
+    expect(preview()).toHaveAttribute('hidden')
+
+    // 回到已有文件的标签页确认状态独立；切回空白 files 页再点"打开文件"并取消，目录仍应保持展开。
+    view.rerender(<FileWorkspacePane {...props(scope, firstFiles)} />)
+    expect(sidebar()).toHaveAttribute('hidden')
+    view.rerender(<FileWorkspacePane {...props(scope, secondFiles)} />)
+    expect(sidebar()).not.toHaveAttribute('hidden')
+
+    openCanceled = true
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '打开文件' }))
+      await waitFor(() => expect(request).toHaveBeenCalledWith('fileViews.openContext', expect.objectContaining({ scopeId: scope, pick: 'file' })))
+      expect(sidebar()).not.toHaveAttribute('hidden')
+    } finally {
+      openCanceled = false
     }
   })
 })

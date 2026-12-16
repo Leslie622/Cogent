@@ -153,4 +153,14 @@ describe('文件打开方式菜单', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('notes.md'))
     expect(toastSuccess).toHaveBeenCalledWith('已复制相对路径')
   })
+
+  it('同租约切走再切回复用已有应用列表，不重复查询系统关联', async () => {
+    const tabId = seed('text', 'notes.md', 'body')
+    const view = render(<FilePanel tabId={tabId} active />)
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    view.rerender(<FilePanel tabId={tabId} active={false} />)
+    view.rerender(<FilePanel tabId={tabId} active />)
+    await new Promise(done => setTimeout(done, 200))
+    expect(request).toHaveBeenCalledTimes(1)
+  })
 })

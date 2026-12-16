@@ -63,7 +63,8 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   const [treeOpen, setTreeOpen] = useState(true)
   // 窄布局只改一列的显隐，不动宽布局偏好；回宽屏自动还原并丢弃临时覆盖。
   const [narrow, setNarrow] = useState(false)
-  const [compactTree, setCompactTree] = useState<boolean | null>(null)
+  const [compactOverride, setCompactOverride] = useState<{ tabId: string | null; visible: boolean } | null>(null)
+  const compactTree = compactOverride?.tabId === activeTabId ? compactOverride.visible : null
   const [sidebarWidth, setSidebarWidth] = useState(FILE_SIDEBAR_DEFAULT_WIDTH)
   const [maxSidebarWidth, setMaxSidebarWidth] = useState(FILE_SIDEBAR_MAX_WIDTH)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -87,7 +88,7 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
     return () => observer.disconnect()
   }, [])
   const effectiveSidebarWidth = Math.min(sidebarWidth, maxSidebarWidth)
-  useEffect(() => { if (!narrow) setCompactTree(null) }, [narrow])
+  useEffect(() => { if (!narrow) setCompactOverride(null) }, [narrow])
   const hasScopeFiles = tabs.some(tab => tab.scopeId === scopeId)
   const project = useProjectStore(state => state.projects.find(project => project.id === projectId))
   // 最后逻辑tab关闭会销毁registry中的owner；常驻面板重开时必须读取新owner。
@@ -114,17 +115,17 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
     if (active) breadcrumbRef.current!.scrollLeft = breadcrumbRef.current!.scrollWidth
   }, [active, activeTabId, breadcrumbText])
   const toggleLabel = treeVisible ? '收起文件树' : '展开文件树'
-  const toggleTree = () => { if (narrow) setCompactTree(!treeVisible); else setTreeOpen(value => !value) }
+  const toggleTree = () => { if (narrow) setCompactOverride({ tabId: activeTabId, visible: !treeVisible }); else setTreeOpen(value => !value) }
   const toggle = <Hint tip={toggleLabel}><Button variant="disclosure" size="icon-sm" aria-label={toggleLabel} aria-expanded={treeVisible} onClick={toggleTree}>{treeVisible ? <PanelLeftClose /> : <PanelLeftOpen />}</Button></Hint>
   // 窄宽度选定文件即让预览占满，把目录收起；回宽屏时目录恢复原偏好。
   const openFile = (contextId: string, path: string): void => {
     void useFilePreviewStore.getState().navigate(activeTabId!, { contextId, refs: [], workspaceScopeId: scopeId }, path)
-    if (narrow) setCompactTree(false)
+    if (narrow) setCompactOverride({ tabId: activeTabId, visible: false })
   }
   const chooseFile = async (): Promise<void> => {
     const targetTabId = activeTabId!
     const context = await owner!.openContext('file')
-    if (narrow) setCompactTree(false)
+    if (narrow && context !== null) setCompactOverride({ tabId: targetTabId, visible: false })
     if (context !== null) context.selectedPaths.forEach((path, index) => {
       const source = { contextId: context.contextId, refs: [], workspaceScopeId: scopeId }
       if (index === 0) void useFilePreviewStore.getState().navigate(targetTabId, source, path)

@@ -39,14 +39,18 @@ export const useSearchStore = create<SearchState>((set, get) => ({
       if (useHomeStore.getState().session !== home) { set({ busy: false }); return }
       useUiStore.getState().setView('home')
       useHomeStore.getState().openChat(result.session.id)
-      const selectedHome = useHomeStore.getState().session
+      const sameTarget = () => {
+        const currentHome = useHomeStore.getState().session
+        return useChatStore.getState().activeSessionId === result.session.id &&
+          currentHome.kind === 'chat' && currentHome.chatId === result.session.id
+      }
       set({ open: false })
       await useChatStore.getState().selectSession(result.session.id)
       if (get().serial !== serial) return
-      if (useChatStore.getState().activeSessionId !== result.session.id || useHomeStore.getState().session !== selectedHome) { set({ busy: false }); return }
+      if (!sameTarget()) { set({ busy: false }); return }
       const page = query.trim() === '' ? undefined : await window.cogent.engineRequest('session.search', { query, sessionId: result.session.id, limit: 100 })
       if (get().serial !== serial) return
-      if (useChatStore.getState().activeSessionId !== result.session.id || useHomeStore.getState().session !== selectedHome) { set({ busy: false }); return }
+      if (!sameTarget()) { set({ busy: false }); return }
       let hits = page?.items[0]?.hits ?? []
       let index = chosen === undefined ? 0 : hits.findIndex((hit) => hit.anchor.sourceId === chosen.anchor.sourceId && hit.anchor.offset === chosen.anchor.offset)
       // 从会话内后续页选择时，所选锚点未必位于聊天导航的首屏。
