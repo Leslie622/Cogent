@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SubagentFace } from '@/components/agent/subagent-face'

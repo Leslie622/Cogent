@@ -19,8 +19,9 @@ import {
   type AgentDefinitionSource,
   type PermissionMode
 } from '../../../protocol'
+import { canonicalRealpath } from '../../../node/local-path'
+import { isRecord } from '../../../shared/guards'
 import { EXPLORE_AGENT_PROMPT, GENERAL_AGENT_PROMPT } from '../prompts/subagent'
-import { nativeRealpath } from '../skills/discovery'
 import { MAX_DESCRIPTION_LENGTH, asNonEmptyString, parseAllowedTools } from '../skills/frontmatter'
 import type { PluginAgentParse, PluginAgentRoot } from '../plugins/manifest'
 import type { AgentDefinition, AgentDefinitionOrigin } from './types'
@@ -42,10 +43,6 @@ const PERMISSION_MODES: ReadonlyMap<string, PermissionMode | 'plan'> = new Map([
   ['bypassPermissions', 'auto'],
   ['plan', 'plan']
 ])
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function isAgentColor(value: string | undefined): value is AgentColor {
   return value !== undefined && (AGENT_COLORS as readonly string[]).includes(value)
@@ -273,7 +270,7 @@ export function discoverAgentDefinitions(roots: AgentDefinitionRoots, cwds: read
 
   const addDir = (dir: string, source: AgentDefinitionSource, origin: AgentDefinitionOrigin, pluginId?: string): void => {
     if (!existsSync(dir)) return
-    const identity = nativeRealpath(dir)
+    const identity = canonicalRealpath(dir)
     if (seenDirs.has(identity)) return
     seenDirs.add(identity)
     let entries: Dirent[]

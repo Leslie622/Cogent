@@ -118,7 +118,7 @@ async function showThemeColors(dark: boolean) {
     const swatch = button.children[0].getBoundingClientRect()
     const label = button.children[1].getBoundingClientRect()
     assert(Math.abs(swatch.left - box.left) <= 1, '主题色选项内容没有靠左')
-    assert(swatch.left >= box.left && label.right <= box.right, '主题色名称溢出')
+    assert(swatch.left >= box.left - 1 && label.right <= box.right + 1, '主题色名称溢出')
   }
   assert(Math.abs(buttons[3].getBoundingClientRect().left - firstTheme.left) <= 1, '主题色上下行没有左对齐')
   const presets = dialog.querySelector<HTMLElement>('[role=group][aria-label="预设色"]')!

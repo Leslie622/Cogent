@@ -18,7 +18,7 @@ import {
   IconTrash
 } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
-import { SettingsAction, SettingsActions } from '@/components/ui/settings-action'
+import { SettingsAction, SettingsActions } from '@/features/settings/SettingsAction'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { showErrorToast } from '@/components/ui/sonner'
 import { Switch } from '@/components/ui/switch'

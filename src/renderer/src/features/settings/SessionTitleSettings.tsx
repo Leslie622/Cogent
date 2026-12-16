@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { SessionTitleSettings as TitleSettings } from '@shared/session-title'
 import { Switch } from '@/components/ui/switch'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { unwrapIpcError } from '@/lib/ipc'
 import { SettingsRow } from './SettingsParts'
 import { SETTING_COPY } from './search/catalog'

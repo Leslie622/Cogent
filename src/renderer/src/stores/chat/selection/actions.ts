@@ -1,56 +1,35 @@
 /** 显式点选的全局顺序：会话提交 → 默认保存；失败不阻断后面的动作。 */
-import { create } from 'zustand'
 import { toast } from 'sonner'
-import type { SessionSummary } from '@/env.d'
 import type { HomeSession } from '@/stores/home'
-import { findActiveModel, useEngineStore } from '@/stores/engine'
+import { useEngineStore } from '@/stores/engine'
 import { unwrapIpcError } from '@/lib/ipc'
 import { copySelection, type SessionSelection } from '@shared/models/selection'
 import { useChatStore } from '../store'
+import {
+  defaultSelection,
+  mergeSelection,
+  resetSelectionActions,
+  selectionKey,
+  selectionQueue,
+  useSelectionActions,
+  waitForSelection,
+  type SelectionAction
+} from './state'
 
-type SelectionAction = { promise: Promise<void>; selection: SessionSelection; revision?: number }
-let tail: Promise<void> = Promise.resolve()
-let epoch = 0
-const actions = new Map<string, SelectionAction>()
-export const useSelectionActions = create<{ pending: Partial<Record<string, SessionSelection>>; errors: Partial<Record<string, string>> }>(() => ({ pending: {}, errors: {} }))
-export const selectionKey = (target: HomeSession): string => target.kind === 'chat' ? `chat:${target.chatId}` : `new:${target.draftId ?? 'default'}`
-
-export function defaultSelection(): SessionSelection | undefined {
-  const engine = useEngineStore.getState()
-  const provider = engine.defaultProviderId ?? findActiveModel(engine.models, engine.keyConfigured, engine.defaultModelId, null)?.provider
-  return provider === undefined || engine.defaultModelId.length === 0 ? undefined
-    : { model: { id: engine.defaultModelId, provider }, thinkingLevel: engine.defaultThinkingLevel }
-}
+export { defaultSelection, mergeSelection, resetSelectionActions, selectionKey, useSelectionActions, waitForSelection }
 
 export function targetSelection(target: HomeSession): SessionSelection | undefined {
   return target.kind === 'new' ? defaultSelection() : useChatStore.getState().sessions.find(item => item.id === target.chatId)?.selection
 }
 
-/** RPC 回包只合并选择字段；迟到历史或广播保留更新的选择。 */
-export function mergeSelection(current: SessionSummary, incoming: SessionSummary): SessionSummary {
-  if ((incoming.selectionRevision ?? 0) < (current.selectionRevision ?? 0)) return current
-  return { ...current, selection: incoming.selection, selectionRevision: incoming.selectionRevision }
-}
-
-export function resetSelectionActions(): void {
-  epoch++
-  actions.clear()
-  tail = Promise.resolve()
-  useSelectionActions.setState({ pending: {}, errors: {} })
-}
-
-export function waitForSelection(target: HomeSession): Promise<void> | undefined {
-  return actions.get(selectionKey(target))?.promise
-}
-
 export function chooseSelection(target: HomeSession, update: (previous: SessionSelection | undefined) => SessionSelection): Promise<void> {
   const key = selectionKey(target)
-  const previous = actions.get(key)
+  const previous = selectionQueue.actions.get(key)
   const selection = copySelection(update(previous?.selection ?? targetSelection(target)))
-  const generation = epoch
+  const generation = selectionQueue.epoch
   const bucketOwner = target.kind === 'chat' ? useChatStore.getState().bySession[target.chatId]?.owner : undefined
   const baseRevision = target.kind === 'chat' ? useChatStore.getState().sessions.find(item => item.id === target.chatId)?.selectionRevision ?? 0 : 0
-  const owns = () => epoch === generation && (target.kind === 'new' ||
+  const owns = () => selectionQueue.epoch === generation && (target.kind === 'new' ||
     (useChatStore.getState().sessions.some(item => item.id === target.chatId) &&
       (bucketOwner === undefined || useChatStore.getState().bySession[target.chatId]?.owner === bucketOwner)))
   const action: SelectionAction = { selection, promise: Promise.resolve() }
@@ -58,7 +37,7 @@ export function chooseSelection(target: HomeSession, update: (previous: SessionS
     const errors = { ...state.errors }; delete errors[key]
     return { pending: { ...state.pending, [key]: selection }, errors }
   })
-  const task = tail.then(async () => {
+  const task = selectionQueue.tail.then(async () => {
     if (!owns()) throw new Error('会话已结束或引擎已重连，请重试')
     let savedSession = false
     try {
@@ -89,11 +68,11 @@ export function chooseSelection(target: HomeSession, update: (previous: SessionS
     }
   })
   action.promise = task.finally(() => {
-    if (actions.get(key) !== action) return
-    actions.delete(key)
+    if (selectionQueue.actions.get(key) !== action) return
+    selectionQueue.actions.delete(key)
     useSelectionActions.setState(state => { const pending = { ...state.pending }; delete pending[key]; return { pending } })
   })
-  actions.set(key, action)
-  tail = action.promise.catch(() => {})
+  selectionQueue.actions.set(key, action)
+  selectionQueue.tail = action.promise.catch(() => {})
   return action.promise
 }

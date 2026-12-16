@@ -18,6 +18,7 @@ import type {
 } from '../../../protocol'
 import { MCP_APP_HTML_MAX_BYTES, MCP_APP_IMAGE_MAX_BYTES, MCP_APP_IMAGE_MAX_PIXELS, MCP_APP_RESOURCE_MAX_BYTES } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import { isRecord } from '../../../shared/guards'
 import type { McpRuntimeManager, McpRuntimeScope } from './runtime'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
 
@@ -71,8 +72,6 @@ interface PendingPageCall {
 export interface CallPageToolOptions { signal?: AbortSignal; modelSupportsImage: boolean; timeoutMs?: number }
 
 function invalid(message: string): never { throw new ProtocolError(RpcErrorCode.InvalidParams, message) }
-
-function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 
 /** 图片块字节/像素上限（决定 38）：PNG/JPEG/GIF/WebP 头部解析尺寸，解析失败按超限拒绝 */
 export function imageDimensions(bytes: Buffer): { width: number; height: number } | undefined {

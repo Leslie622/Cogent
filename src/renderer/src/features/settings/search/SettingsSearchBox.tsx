@@ -4,7 +4,7 @@
  */
 import { useRef, useState } from 'react'
 import { IconArrowLeft, IconSearch, IconX } from '@tabler/icons-react'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { useSettingsStore } from '@/stores/settings'
 import { cn } from 'cn'
 

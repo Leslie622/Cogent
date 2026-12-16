@@ -8,7 +8,7 @@ import { useId } from 'react'
 import { useMemo, useState } from 'react'
 import { IconChevronDown, IconDots, IconDownload, IconTrash } from '@tabler/icons-react'
 import { Hint } from '@/components/Hint'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import {
   Collapsible,
   CollapsibleContent,

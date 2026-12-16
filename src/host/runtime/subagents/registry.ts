@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } f
 import { basename, dirname, join } from 'node:path'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
+import { isRecord } from '../../../shared/guards'
 import type {
   AgentConfig,
   AgentConfigSetParams,
@@ -33,7 +34,7 @@ import type {
 } from '../../../protocol'
 import { AGENT_COLORS, AGENT_DEFINITION_NAME_PATTERN, AGENT_LIMIT_BOUNDS } from '../../../protocol'
 import { asNonEmptyString, invalid, serializeFrontmatter, validateDescription } from '../skills/frontmatter'
-import { discoverAgentDefinitions, isRecord } from './definitions'
+import { discoverAgentDefinitions } from './definitions'
 import { applyModelOverride, declaredModel, definitionKey, isAgentThoughtLevel, parseModelOverrides } from './model-overrides'
 import type { AgentDefinition, AgentRegistryOptions } from './types'
 

@@ -10,7 +10,7 @@ import { IconLoader2, IconPencil, IconPlugConnected, IconPlus, IconTrash } from 
 import { cn } from 'cn'
 import { toast } from 'sonner'
 import { Hint } from '@/components/Hint'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Switch } from '@/components/ui/switch'
 import { ModelVisionBadge } from '@/components/ModelVisionBadge'
 import { humanizeError } from '@/lib/ipc'

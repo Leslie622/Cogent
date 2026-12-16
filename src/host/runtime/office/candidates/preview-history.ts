@@ -1,5 +1,6 @@
 /** Office 页图来源账：只认当前分支按序出现的工具/模型送达与审阅，原图不写入事件。 */
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
+import { isRecord } from '../../../../shared/guards'
 import { OFFICE_LIMITS } from '../input'
 
 export interface OfficePreviewImage { sha256: string; page: number }
@@ -60,7 +61,6 @@ export class OfficePreviewHistory {
   release(sessionId: string): void { for (let i = this.previews.length - 1; i >= 0; i--) if (this.previews[i].sessionId === sessionId) this.previews.splice(i, 1) }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024
 const isSha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
 

@@ -4,6 +4,7 @@
  * 全部纯函数无 React —— McpServerDialog（表单↔JSON 双模式）与 McpSection
  * （导入弹窗）共用；值域校验在引擎 mcp.sync 入口，这里只做结构提取。
  */
+import { isRecord } from '@shared/guards'
 import type { McpExposure, McpServerDef } from '@shared/mcp'
 
 // ———— 表单文本态的序列化（数组/记录 ↔ 多行文本，带空格参数无需引号转义） ——
@@ -29,12 +30,7 @@ export const parseEntries = (text: string, sep: string): Record<string, string> 
 }
 
 const isStringRecord = (value: unknown): value is Record<string, string> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) &&
-  Object.values(value).every((v) => typeof v === 'string')
-
-/** 普通对象判定（值未知；server 条目必须是它） */
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+  isRecord(value) && Object.values(value).every((v) => typeof v === 'string')
 
 /**
  * 导入载荷 → defs（renderer 侧结构提取；值域校验在引擎 mcp.sync 入口）。

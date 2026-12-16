@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Markdown } from '@/components/agent/markdown'
-import { FileLink, FileLinkContext, type FileLinkScope } from '@/features/files/FileLink'
+import { FileLink, FileLinkContext, type FileLinkScope } from '@/components/files/FileLink'
 import { decodeFileLink, encodeFileLink, knownFileLink } from '@/lib/file-links'
 import { useFilePreviewStore } from '@/stores/file-preview'
 const scope: FileLinkScope = { sessionId: 'session', turnId: 'turn', refs: [{ path: 'C:/work/src/app.ts' }] }

@@ -178,7 +178,7 @@ function measure() {
   const tab = document.querySelector<HTMLElement>('[data-subagent-tab]')!
   const header = tab.querySelector<HTMLElement>('header')!
   const viewport = tab.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
-  const body = tab.querySelector<HTMLElement>('[data-slot="message-scroller-content"]')!
+  const body = tab.querySelector<HTMLElement>('[role="log"].chat-column')!
   const t = tab.getBoundingClientRect(), b = body.getBoundingClientRect(), v = viewport.getBoundingClientRect()
   const label = `${Math.round(t.width)}px`
   if (b.left - t.left < 27.9 || t.right - b.right < 27.9) throw new Error(`${label} 正文留白不足：${JSON.stringify({ tab: [t.left, t.right], body: [b.left, b.right] })}`)

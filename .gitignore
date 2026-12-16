@@ -12,7 +12,7 @@ docs/架构地图/模型/.likec4/
 .env
 .env.*
 .zcode/
-tmp/
+/tmp/
 # pi 上游源码参照（sparse clone，本地参考用，不进 git 历史）
 reference/
 

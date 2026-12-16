@@ -11,7 +11,7 @@ import { Hint } from '@/components/Hint'
 import { useChatStore } from '@/stores/chat'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { FileLinkContext } from '../../files/FileLink'
+import { FileLinkContext } from '@/components/files/FileLink'
 
 export function TurnChangesBar() {
   const scope = useContext(FileLinkContext)

@@ -1,7 +1,7 @@
 /** MCP 设置的配置导入与 OAuth 授权交互。 */
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'

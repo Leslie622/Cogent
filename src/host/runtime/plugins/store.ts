@@ -30,11 +30,13 @@ import type {
   McpServerDef
 } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import { canonicalRealpath, nativeRealpath } from '../../../node/local-path'
+import { isRecord } from '../../../shared/guards'
 import { parseMcpServerDefinition, mcpDefToRaw, type CogentMcpEntry, type PluginMcpSource } from '../mcp/config'
 import { mcpFileDigest, writeMcpFileAtomically, type McpTrustStore } from '../mcp/trust'
 import { validateSkillName } from '../skills/store'
 import {
-  buildPluginId, isInsideDirectory, nativeRealpath, parsePluginManifest, pluginStorageKey, qualifiedSkillRef,
+  buildPluginId, isInsideDirectory, parsePluginManifest, pluginStorageKey, qualifiedSkillRef,
   safePluginId, sanitizePluginName, type PluginAgentParse, type PluginAgentRoot, type PluginManifestResolution, type PluginSkillRoot
 } from './manifest'
 import type { McpPluginContext } from '../mcp/env'
@@ -93,10 +95,6 @@ interface InternalPlugin extends PluginDescriptor {
 }
 
 interface ParsedCacheEntry { signature: string; value: PluginManifestResolution | { fatal: PluginDiagnostic[] } }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 
@@ -713,7 +711,7 @@ export class PluginStore {
     const project = projects.get(params.projectId)
     if (project === undefined) invalid(['项目不存在'])
     const cwd = params.cwd
-    if (!project.cwds.some(root => process.platform === 'win32' ? nativeRealpath(root).toLowerCase() === nativeRealpath(cwd).toLowerCase() : nativeRealpath(root) === nativeRealpath(cwd))) invalid(['cwd 不属于当前项目'])
+    if (!project.cwds.some(root => canonicalRealpath(root) === canonicalRealpath(cwd))) invalid(['cwd 不属于当前项目'])
     const plugin = this.snapshot([cwd], params.projectId).plugins.find((candidate) => candidate.pluginId === params.pluginId && candidate.sourceKind === 'dev')
     if (plugin === undefined) invalid([`插件 "${params.pluginId}" 不是该项目登记的开发目录插件`])
     const latest = this.snapshotDigest(plugin)

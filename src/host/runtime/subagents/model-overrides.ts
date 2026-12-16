@@ -1,9 +1,9 @@
 /** 子智能体模型覆盖：身份按定义来源隔离，插件升级不换键；有效值只进投影与回合快照，不改只读文件。
  *  身份键由启停名单共用，别处不要再造第二把。 */
 import type { AgentModelOverride } from '../../../protocol'
+import { canonicalRealpath } from '../../../node/local-path'
+import { isRecord } from '../../../shared/guards'
 import { THINKING_ORDER } from '../../../shared/model-presets'
-import { nativeRealpath } from '../skills/discovery'
-import { isRecord } from './definitions'
 import type { AgentDefinition } from './types'
 
 export function isAgentThoughtLevel(value: unknown): value is string {
@@ -34,7 +34,7 @@ export function parseModelOverrides(value: unknown): Record<string, AgentModelOv
 export function definitionKey(agent: AgentDefinition): string {
   if (agent.source === 'builtin' || agent.source === 'plugin') return JSON.stringify([agent.source, agent.name])
   if (agent.path === undefined) throw new Error('文件定义缺少来源路径')
-  return JSON.stringify([agent.source, nativeRealpath(agent.path)])
+  return JSON.stringify([agent.source, canonicalRealpath(agent.path)])
 }
 
 /** 只换档位时沿用定义模型；显式换模型时不沿用旧模型档位，inherit 同时恢复父模型与父档位。 */

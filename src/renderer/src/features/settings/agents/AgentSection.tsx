@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { IconChevronRight, IconFolderOpen, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { showErrorToast } from '@/components/ui/sonner'
 import { useDeleteConfirmation } from '@/components/DeleteConfirmation'
 import { Hint } from '@/components/Hint'

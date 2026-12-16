@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { IconLoader2, IconSearch } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,

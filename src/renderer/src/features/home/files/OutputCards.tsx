@@ -9,10 +9,10 @@ import { ButtonGroup } from '@/components/ui/button-group'
 import { Badge } from '@/components/ui/badge'
 import { FileIcon } from '@/components/FileIcon'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { FileLinkContext } from '../../files/FileLink'
+import { FileLinkContext } from '@/components/files/FileLink'
 import { useChatStore } from '@/stores/chat'
 import { useFilePreviewStore } from '@/stores/file-preview'
-import { FileActionErrorDialog } from '../../files/FileActionErrorDialog'
+import { FileActionErrorDialog } from '@/components/files/FileActionErrorDialog'
 import { acquireFile, releaseFile } from '@/lib/files/client'
 
 function OutputCard({ doc, item }: { doc: TurnOutputs; item: OutputItem }) {

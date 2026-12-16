@@ -28,7 +28,7 @@ import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import {
   Collapsible,
   CollapsibleContent,

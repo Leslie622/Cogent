@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Markdown } from '@/components/agent/markdown'
-import { FileLinkContext, type FileLinkScope } from '@/features/files/FileLink'
+import { FileLinkContext, type FileLinkScope } from '@/components/files/FileLink'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 beforeEach(() => { useWorkspaceStore.getState().reset(); useWorkspaceStore.getState().setScope('current-chat') })

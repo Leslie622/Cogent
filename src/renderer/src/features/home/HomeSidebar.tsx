@@ -239,8 +239,8 @@ export function HomeSidebar() {
         </Hint>
       </div>
 
-      {/* 原生细滚动条保留系统箭头并持续可见，未溢出时不预留轨道。 */}
-      <div className="scroll-fade-y scroll-fade-edges scrollbar-native min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      {/* 原生细滚动条保留系统箭头并持续可见，未溢出时不预留轨道；独立合成层避免 scroll-fade 切换 mask 牵连头部图标抗锯齿。 */}
+      <div className="scroll-fade-y scroll-fade-edges scrollbar-native min-h-0 flex-1 transform-gpu overflow-y-auto px-2 pb-3">
         <div ref={slide.containerRef} className={slide.containerClassName}>
           {slide.pill}
           {/* 新聊天：整行动作项 → 无项目发起，主体信息区出"选择项目" */}

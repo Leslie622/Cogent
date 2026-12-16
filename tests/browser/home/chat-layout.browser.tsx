@@ -412,7 +412,7 @@ function App() {
         bySession: {
           ...state.bySession,
           [sessionId]: {
-            ...state.bySession[sessionId]!,
+            ...emptyBucket(),
             messages: [
               { id: 'short-u', role: 'user', timestamp: Date.now(), content: '你好' },
               { id: 'short-a', role: 'assistant', timestamp: Date.now() + 1, content: '你好！有什么可以帮你？' },

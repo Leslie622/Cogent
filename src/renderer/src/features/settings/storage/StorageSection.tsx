@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { IconChevronDown, IconFolderOpen, IconRefresh } from '@tabler/icons-react'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { StorageUsageResult } from '@/env.d'

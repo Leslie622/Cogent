@@ -26,7 +26,7 @@ import { bindChatDraft, useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
-import { defaultSelection, mergeSelection, waitForSelection } from './selection/actions'
+import { defaultSelection, mergeSelection, waitForSelection } from './selection/state'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
 
 /**

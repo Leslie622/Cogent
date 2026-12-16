@@ -32,7 +32,7 @@ const root = join(import.meta.dirname, '..', '..')
 const skip = new Set((process.env.COGENT_HOOK_SKIP ?? '').split(',').map(item => item.trim()).filter(Boolean))
 
 /** ESLint 平面配置里被忽略的路径：交给它等于白跑一次启动。判断与 eslint.config.mjs 的 ignores 保持一致。 */
-const eslintIgnoredPrefixes = ['out/', 'coverage/', 'dist/', 'tmp/', 'reference/', 'node_modules/', 'scripts/', 'packaging/']
+const eslintIgnoredPrefixes = ['out/', 'coverage/', 'dist/', 'docs/架构地图/dist/', 'tmp/', 'reference/', 'resources/', 'node_modules/', 'packaging/']
 const eslintIgnoredExact = new Set(['eslint.config.mjs', 'tests/run-tests.mjs'])
 const codeExtension = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
 
@@ -124,7 +124,9 @@ const docFiles = files.filter(file => file.endsWith('.md'))
 const rendererFiles = codeFiles.filter(file => file.startsWith('src/renderer/'))
 const eslintFiles = codeFiles.filter(file =>
   !eslintIgnoredPrefixes.some(prefix => file.startsWith(prefix)) &&
+  !/^out-plugin[^/]*\//.test(file) &&
   !eslintIgnoredExact.has(file) &&
+  !(file.startsWith('scripts/') && file.endsWith('.mjs')) &&
   !(file.startsWith('tests/integration/') && file.endsWith('.mjs'))
 )
 
@@ -203,7 +205,10 @@ if (!skip.has('typecheck')) {
       file === 'src/plugins/office/server.ts' || file.startsWith('src/types/') ||
       /^src\/(?:electron|host|node|protocol)\//.test(file) ||
       /^tests\/(?:electron|host|integration|shared|packaging)\//.test(file) ||
-      ['vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts'].includes(file)
+      [
+        /^scripts\/plugin\/[^/]+\.d\.mts$/,
+        'vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts'
+      ].some(rule => typeof rule === 'string' ? rule === file : rule.test(file))
     )
   )
   const needsProtocol = files.some(file => file.startsWith('src/protocol/') || file === 'tsconfig.protocol.json')

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { dirname, join, resolve } from 'node:path'
+import { isRecord } from '../../../shared/guards'
 import { ProtocolError, RpcErrorCode, type PluginManifestFormat } from '../../../protocol'
 
 export interface ProjectFileTrustRecord {
@@ -63,10 +64,6 @@ export function mcpFileDigest(content: string | Buffer): string {
 export function writeMcpFileAtomically(filePath: string, content: string): void {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
   writeAtomicFileSync(filePath, content)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isSha256(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }

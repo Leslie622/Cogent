@@ -14,7 +14,7 @@ import { ContextMap } from './ContextMap'
 import { ContextPartPage } from './ContextPartPage'
 import { ContextSeries } from './ContextSeries'
 import { CONTEXT_KIND_BG, CONTEXT_KIND_LABEL, CONTEXT_KIND_ORDER } from './palette'
-import { useContextOverview } from './useContextOverview'
+import { useContextOverview } from './use-context-overview'
 
 interface Props {
   open: boolean

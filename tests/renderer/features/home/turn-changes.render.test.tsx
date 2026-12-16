@@ -1,7 +1,7 @@
 /** 本轮改动列表 UI 组件、store 事件与工作区 diff 标签打开测试。 */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FileLinkContext } from '@/features/files/FileLink'
+import { FileLinkContext } from '@/components/files/FileLink'
 import { TurnChangesBar } from '@/features/home/files/TurnChangesBar'
 import DiffPreview from '@/features/files/DiffPreview'
 import { useChatStore } from '@/stores/chat'

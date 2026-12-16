@@ -10,7 +10,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { IconLoader2 } from '@tabler/icons-react'
 import { cn } from 'cn'
-import { SettingsActions } from '@/components/ui/settings-action'
+import { SettingsActions } from '@/features/settings/SettingsAction'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingItemId } from './search/catalog'
 

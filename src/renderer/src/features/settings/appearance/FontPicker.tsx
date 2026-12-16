@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import {
   Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxStatus,
 } from '@/components/ui/combobox'

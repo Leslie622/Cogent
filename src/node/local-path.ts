@@ -1,7 +1,7 @@
 /** 本机原生路径准入：先拒绝远程/设备路径，再逐段检查链接；不将原生文件名当 URI 解码。不是来源授权或 OS 沙箱。 */
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { lstat, readlink, realpath } from 'node:fs/promises'
-import { posix, win32 } from 'node:path'
+import { posix, resolve, win32 } from 'node:path'
 import type { FileKind } from '../shared/files'
 
 const windowsDevice = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/i
@@ -102,4 +102,19 @@ export function localRealpathSync(path: string, assertAllowed?: (path: string) =
     return result
   }
   throw new Error('文件链接层级过深或形成循环')
+}
+
+/** 安全取物理真实路径（保留操作系统原始大小写，用于持久化路径展示与契约记录）。 */
+export function nativeRealpath(targetPath: string): string {
+  try {
+    return realpathSync.native(targetPath)
+  } catch {
+    return resolve(targetPath)
+  }
+}
+
+/** 用于 Map/Set 去重与路径包含判定的规范键（Windows 统一小写）。 */
+export function canonicalRealpath(targetPath: string): string {
+  const real = nativeRealpath(targetPath)
+  return process.platform === 'win32' ? real.toLowerCase() : real
 }

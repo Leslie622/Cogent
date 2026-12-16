@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { nativeRealpath } from '../skills/discovery'
+import { canonicalRealpath } from '../../../node/local-path'
 import { SHELL_TOOL_NAME } from '../tool-meta'
 
 /** 工作区规则文件只读加载的长度上限（字符）—— 巨型指令文件不吃满上下文 */
@@ -100,7 +100,7 @@ export interface WorkspaceInstructionFile {
 
 /**
  * 发现绑定根目录下的工作区指令文件：
- * 每个绑定根按 WORKSPACE_INSTRUCTION_FILES 优先级取首个命中文件，经 nativeRealpath 去重，超 16K 截断。
+ * 每个绑定根按 WORKSPACE_INSTRUCTION_FILES 优先级取首个命中文件，经 canonicalRealpath 去重，超 16K 截断。
  */
 export function discoverWorkspaceInstructionFiles(boundRoots: readonly string[]): WorkspaceInstructionFile[] {
   const seen = new Set<string>()
@@ -110,7 +110,7 @@ export function discoverWorkspaceInstructionFiles(boundRoots: readonly string[])
     const matchedName = WORKSPACE_INSTRUCTION_FILES.find((file) => existsSync(join(root, file)))
     if (matchedName === undefined) continue
     const agentsFile = join(root, matchedName)
-    const realKey = nativeRealpath(agentsFile)
+    const realKey = canonicalRealpath(agentsFile)
     if (seen.has(realKey)) continue
     seen.add(realKey)
     try {

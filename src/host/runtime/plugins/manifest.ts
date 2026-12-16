@@ -14,8 +14,10 @@
  *
  * 本文件不做 fs 写入、不解析 MCP 定义为运行配置（交 PluginStore 调 mcp-config 校验）。
  */
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { canonicalRealpath, nativeRealpath } from '../../../node/local-path'
+import { isRecord } from '../../../shared/guards'
 import type {
   PluginDiagnostic, PluginManifestFormat, PluginSurface, PluginSourceKind
 } from '../../../protocol'
@@ -93,21 +95,8 @@ const FORMAT_ALIASES: Record<PluginManifestFormat, PluginVariableAliases> = {
   'zcode-compat': { root: ['ZCODE_PLUGIN_ROOT'], data: ['ZCODE_PLUGIN_DATA'], project: ['ZCODE_PROJECT_DIR'] }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function samePath(left: string, right: string): boolean {
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
-}
-
-/** 安全取真实路径（约定 §1.2 第 9 条：Windows 下 realpathSync.native 展开 8.3 短名） */
-export function nativeRealpath(targetPath: string): string {
-  try {
-    return realpathSync.native(targetPath)
-  } catch {
-    return resolve(targetPath)
-  }
 }
 
 /** 判断 candidate 是否严格位于 parent 内（词法 + 存在时真实路径双重校验，拒绝 .. 与符号链接逃逸） */
@@ -116,10 +105,10 @@ export function isInsideDirectory(parent: string, candidate: string): boolean {
   const lexical = process.platform === 'win32' ? candidate.toLowerCase().startsWith(prefix.toLowerCase()) : candidate.startsWith(prefix)
   if (!lexical) return false
   if (!existsSync(candidate)) return true
-  const realParent = nativeRealpath(parent)
-  const realCandidate = nativeRealpath(candidate)
+  const realParent = canonicalRealpath(parent)
+  const realCandidate = canonicalRealpath(candidate)
   const realPrefix = realParent.endsWith(sep) ? realParent : `${realParent}${sep}`
-  return (process.platform === 'win32' ? realCandidate.toLowerCase().startsWith(realPrefix.toLowerCase()) : realCandidate.startsWith(realPrefix)) && !samePath(realParent, realCandidate)
+  return realCandidate.startsWith(realPrefix) && realCandidate !== realParent
 }
 
 /** Agent Plugins 1.0.0 name 规则：小写字母/数字/连字符，首尾字母数字，无连续连字符，≤ 64 */

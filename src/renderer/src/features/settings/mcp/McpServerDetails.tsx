@@ -1,7 +1,7 @@
 ﻿/** MCP 详情以工具卡、资源组和诊断键值排列；配置仍由父级按原作用域持久化。 */
 import { useEffect, useState } from 'react'
 import { IconCopy } from '@tabler/icons-react'
-import { SettingsAction, SettingsActions } from '@/components/ui/settings-action'
+import { SettingsAction, SettingsActions } from '@/features/settings/SettingsAction'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'

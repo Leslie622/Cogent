@@ -14,7 +14,7 @@ import type { AgentColor, SubagentStatus, SubagentStopReason, SubagentUsage } fr
 import { AGENT_COLORS, AGENT_INSTANCE_NAME_PATTERN, isSubagentUsage } from '../../../protocol'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
-import { isRecord } from './definitions'
+import { isRecord } from '../../../shared/guards'
 
 /** 会话 id 与子会话 id 都进路径：只接受 uuid 形状，杜绝分隔符与穿越 */
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/

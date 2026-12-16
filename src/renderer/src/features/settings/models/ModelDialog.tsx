@@ -10,7 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { IconAlertCircle, IconCheck, IconChevronDown, IconLock, IconSparkles } from '@tabler/icons-react'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import {
   Collapsible,
   CollapsibleContent,

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileDescriptor } from '@shared/files'
-import { FileLink, FileLinkContext } from '@/features/files/FileLink'
+import { FileLink, FileLinkContext } from '@/components/files/FileLink'
 import { useFilePreviewStore } from '@/stores/file-preview'
 
 const scope = { sessionId: 's1', turnId: 't1', refs: [] }

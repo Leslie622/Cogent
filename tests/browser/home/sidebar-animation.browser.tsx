@@ -289,7 +289,7 @@ if (new URLSearchParams(location.search).has('pixels')) {
       assert(host.querySelector('[data-workspace]')!.parentElement === host.querySelector('[data-workspace-host]'), '工作区未挂在静止主卡')
       return [
         region('title', '[data-workspace-launcher] h1'),
-        region('icon', '[data-workspace-launcher] [data-slot=item-media] svg'),
+        region('icon', '[data-workspace-launcher] [data-capability-icon="files"]'),
         region('description', '[data-workspace-launcher] [data-slot=item-description]'),
         region('tab', '[role=tab][aria-selected=true]'),
       ]

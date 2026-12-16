@@ -5,10 +5,10 @@ import {
 import {
   existsSync,
   readdirSync,
-  realpathSync,
   statSync
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { canonicalRealpath } from '../../../node/local-path'
 import type {
   SkillDiagnosticItem,
   SkillOrigin,
@@ -29,22 +29,10 @@ export const MAX_RESOURCE_SCAN_COUNT = 5_000
 
 /** 校验 target 严格位于 parentDir 内部（防符号链接或相对路径穿越删除） */
 export function isStrictSubpath(parentDir: string, targetPath: string): boolean {
-  const realParent = nativeRealpath(parentDir)
-  const realTarget = nativeRealpath(targetPath)
+  const realParent = canonicalRealpath(parentDir)
+  const realTarget = canonicalRealpath(targetPath)
   const prefix = realParent.endsWith(sep) ? realParent : `${realParent}${sep}`
   return realTarget !== realParent && realTarget.startsWith(prefix)
-}
-
-
-/** 安全取真实路径（遵守约定 §1.2 第 9 条：Windows 下用 realpathSync.native 展开 8.3 短名） */
-export function nativeRealpath(targetPath: string): string {
-  try {
-    const real = realpathSync.native(targetPath)
-    return process.platform === 'win32' ? real.toLowerCase() : real
-  } catch {
-    const absolute = resolve(targetPath)
-    return process.platform === 'win32' ? absolute.toLowerCase() : absolute
-  }
 }
 
 
@@ -83,7 +71,7 @@ export function resolveProjectAncestors(cwd: string): string[] {
  */
 export function scanSkillResources(baseDir: string, limit: number = MAX_RESOURCE_FILES): SkillResourceScan {
   if (!existsSync(baseDir)) return { files: [], totalCount: 0, truncated: false, omittedBySubdir: {} }
-  const realBase = nativeRealpath(baseDir)
+  const realBase = canonicalRealpath(baseDir)
   const files: string[] = []
   const omittedBySubdir: Record<string, number> = {}
   let totalCount = 0
@@ -91,7 +79,7 @@ export function scanSkillResources(baseDir: string, limit: number = MAX_RESOURCE
   const scanCap = Math.max(limit, MAX_RESOURCE_SCAN_COUNT)
 
   const walk = (dir: string): void => {
-    const identity = nativeRealpath(dir)
+    const identity = canonicalRealpath(dir)
     if (visited.has(identity)) return
     visited.add(identity)
     if (totalCount >= scanCap) return
@@ -109,7 +97,7 @@ export function scanSkillResources(baseDir: string, limit: number = MAX_RESOURCE
       const rel = relative(baseDir, fullPath).split(sep).join('/')
       if (rel === 'SKILL.md') continue
       try {
-        const realPath = nativeRealpath(fullPath)
+        const realPath = canonicalRealpath(fullPath)
         const basePrefix = realBase.endsWith(sep) ? realBase : `${realBase}${sep}`
         if (realPath !== realBase && !realPath.startsWith(basePrefix)) continue
         const st = statSync(realPath)
@@ -166,7 +154,7 @@ export function discoverSkills(roots: SkillDiscoveryRoots, cwds: readonly string
     const orderedDiagPaths: string[] = []
     for (const diag of diagnostics) {
       if (diag.path === undefined) continue
-      const key = nativeRealpath(diag.path)
+      const key = canonicalRealpath(diag.path)
       let list = diagsByPath.get(key)
       if (list === undefined) {
         list = []
@@ -183,7 +171,7 @@ export function discoverSkills(roots: SkillDiscoveryRoots, cwds: readonly string
     const eco = origin === 'agents' || origin === 'claude'
     const loadedRealPaths = new Set<string>()
     for (const skill of skills) {
-      const realPath = nativeRealpath(skill.filePath)
+      const realPath = canonicalRealpath(skill.filePath)
       loadedRealPaths.add(realPath)
       if (realPaths.has(realPath)) continue
       const skillDiagnostics: SkillDiagnosticItem[] = [...(diagsByPath.get(realPath) ?? [])]
@@ -221,7 +209,7 @@ export function discoverSkills(roots: SkillDiscoveryRoots, cwds: readonly string
     }
 
     for (const rawPath of orderedDiagPaths) {
-      const realPath = nativeRealpath(rawPath)
+      const realPath = canonicalRealpath(rawPath)
       if (loadedRealPaths.has(realPath) || realPaths.has(realPath) || seenInvalidPaths.has(realPath)) continue
       seenInvalidPaths.add(realPath)
       invalidSkills.push(

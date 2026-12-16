@@ -10,6 +10,7 @@ import { isMcpServerOverride, mcpNamespace, validateMcpServerConfig } from '@ear
 import type { LoadedMcpConfig, McpServerEntry } from '@earendil-works/pi-coding-agent'
 import type { McpExposure, McpListResult, McpPendingTrustFile, McpServerDef, McpServerSummary } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import { isRecord } from '../../../shared/guards'
 import { mcpFileDigest, McpTrustStore, writeMcpFileAtomically } from './trust'
 import type { PluginVariableAliases } from '../plugins/manifest'
 
@@ -58,10 +59,6 @@ interface ConfigFile {
   text: string
   sha256: string
   source: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function exposureError(config: { exposure?: unknown; toolExposure?: unknown }): string | undefined {

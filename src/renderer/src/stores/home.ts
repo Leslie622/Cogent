@@ -66,7 +66,7 @@ export const useHomeStore = create<HomeState>((set) => ({
   // 首屏瞬间（load 未落定）短暂显示 kind:'new' 空态可接受
   session: initialDraft,
   newDraft: initialDraft,
-  openChat: (chatId) => set((state) => ({ session: { kind: 'chat', chatId }, newDraft: state.session.kind === 'new' ? state.session : state.newDraft })),
+  openChat: (chatId) => set((state) => (state.session.kind === 'chat' && state.session.chatId === chatId ? state : { session: { kind: 'chat', chatId }, newDraft: state.session.kind === 'new' ? state.session : state.newDraft })),
   startNewChat: (projectId) => set((state) => {
     const draft = state.session.kind === 'new' ? state.session : state.newDraft
     const next = projectId === undefined ? draft : { ...draft, projectId }

@@ -11,7 +11,7 @@ import { IconArrowBackUp, IconVolume } from '@tabler/icons-react'
 import { NOTIFY_SOUND_FILE_FIELDS } from '@shared/ipc'
 import { toast } from 'sonner'
 import { Hint } from '@/components/Hint'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import {
   Select,
   SelectContent,

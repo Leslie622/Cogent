@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { IconEye, IconEyeOff } from '@tabler/icons-react'
-import { SettingsAction } from '@/components/ui/settings-action'
+import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Input } from '@/components/ui/input'
 import { useEngineStore } from '@/stores/engine'
 import { FIELD_GAP, FIELD_LABEL } from './models-recipes'

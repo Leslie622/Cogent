@@ -127,7 +127,7 @@ export default defineConfig({
     }
   },
   renderer: {
-    cacheDir: pluginBuild ? 'node_modules/.vite-plugin-renderer' : 'node_modules/.vite-renderer',
+    cacheDir: resolve(pluginBuild ? 'node_modules/.vite-plugin-renderer' : 'node_modules/.vite-renderer'),
     // opaque Office iframe的模块请求Origin为null；仅开发服务器放行，生产由只读scheme提供CORS。
     server: { host: '127.0.0.1', cors: { origin: ['null', /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/] } },
     build: {

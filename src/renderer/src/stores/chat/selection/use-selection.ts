@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useEngineStore } from '@/stores/engine'
 import type { HomeSession } from '@/stores/home'
 import { useChatStore } from '../store'
-import { defaultSelection, selectionKey, useSelectionActions } from './actions'
+import { defaultSelection, selectionKey, useSelectionActions } from './state'
 import { selectionIssue } from './model'
 
 export function useSessionSelection(target: HomeSession) {

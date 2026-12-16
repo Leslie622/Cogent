@@ -9,6 +9,61 @@
 // recommendedTypeChecked 打底；随着代码量增长，只增这两类的同类规则，不堆语法风格规则。
 import tseslint from 'typescript-eslint'
 
+const mainForbidden = { regex: '^(?:(?:\\.\\./){2,}(?:host|renderer)(?:/|$)|(?:.*\\/)?src\\/(?:host|renderer)(?:/|$)|@\\/)', message: 'main 只消费 protocol/shared/node，禁止依赖独立 Host 或 renderer 实现；main/host 代理属于壳内。' }
+const rendererForbidden = [
+  { group: ['electron', 'electron/*', '**/host/**', '**/electron/main/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'src/renderer 禁止直接依赖 host、electron/main 或 @im3/plugin-sdk。' }
+]
+const isolatedFeatures = ['home', 'settings', 'console', 'files', 'embedded']
+const allFeatureNames = ['shell', 'workspace', ...isolatedFeatures].join('|')
+const rendererFeatureGuards = [
+  ...isolatedFeatures.flatMap((feature) => [
+    {
+      files: [`src/renderer/src/features/${feature}/**/*.{ts,tsx}`],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            ...rendererForbidden,
+            { regex: `^(?:@/features/(?!${feature}(?:/|$))|(?:\\.\\./)+features/)`, message: `feature（${feature}/）禁止横向引用其他 feature；共享能力请下沉到 components/、stores/ 或 lib/。` }
+          ]
+        }]
+      }
+    },
+    {
+      files: [`src/renderer/src/features/${feature}/*.{ts,tsx}`],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            ...rendererForbidden,
+            { regex: `^(?:@/features/(?!${feature}(?:/|$))|(?:\\.\\./)+features/|\\.\\./(?:${allFeatureNames})(?:/|$))`, message: `feature（${feature}/）禁止横向引用其他 feature；共享能力请下沉到 components/、stores/ 或 lib/。` }
+          ]
+        }]
+      }
+    },
+    {
+      files: [`src/renderer/src/features/${feature}/*/*.{ts,tsx}`],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            ...rendererForbidden,
+            { regex: `^(?:@/features/(?!${feature}(?:/|$))|(?:\\.\\./)+features/|\\.\\./\\.\\./(?:${allFeatureNames})(?:/|$))`, message: `feature（${feature}/）禁止横向引用其他 feature；共享能力请下沉到 components/、stores/ 或 lib/。` }
+          ]
+        }]
+      }
+    }
+  ]),
+  {
+    files: ['src/renderer/src/features/workspace/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          ...rendererForbidden,
+          { regex: '^(?:@/features/(?:shell|settings|console|embedded|workspace)(?:/|$)|@/features/home/(?!ConversationStream$)|(?:\\.\\./)+features/(?:shell|settings|console|embedded|workspace)(?:/|$))', message: 'workspace 仅允许组合 files/ 与 home/ConversationStream，禁止引用其他 feature。' }
+        ]
+      }]
+    }
+  }
+]
+
 export default tseslint.config(
   // tmp/** = 仓库内冒烟脚本临时产物目录（同 out/ 口径 —— 冒烟惯例从仓库外
   // /tmp 挪进项目内时随行，不入 tsconfig 也不挨 lint）
@@ -75,11 +130,22 @@ export default tseslint.config(
   },
   {
     files: ['src/electron/main/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [{ regex: '^(?:(?:\\.\\./){2,}(?:host|renderer)(?:/|$)|(?:.*\\/)?src\\/(?:host|renderer)(?:/|$)|@\\/)', message: 'main 只消费 protocol/shared/node，禁止依赖独立 Host 或 renderer 实现；main/host 代理属于壳内。' }] }] }
+    rules: { 'no-restricted-imports': ['error', { patterns: [
+      { group: ['@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: '@im3/plugin-sdk 只允许在 src/electron/main/plugin/ 适配层内消费。' },
+      mainForbidden
+    ] }] }
+  },
+  {
+    files: ['src/electron/main/plugin/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [mainForbidden] }] }
+  },
+  {
+    files: ['src/electron/preload/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['electron/main', '**/electron/main/**', '**/host/**', '**/renderer/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'preload 只消费 protocol/shared 与 Electron 渲染边界 API。' }] }] }
   },
   {
     files: ['src/node/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'electron/*', '**/electron/**', '**/host/**', '**/renderer/**'], message: 'node 公共实现不依赖 Electron、Host 或 renderer。' }] }] }
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'electron/*', '**/electron/**', '**/host/**', '**/renderer/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'node 公共实现不依赖 Electron、Host、renderer 或 @im3/plugin-sdk。' }] }] }
   },
   {
     files: ['src/**/*.{ts,tsx}'],
@@ -94,7 +160,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { group: ['electron', 'electron/*', '**/electron/**', '**/renderer/**'], message: 'src/host 是独立 Node 引擎进程，禁止依赖 Electron 或 renderer。' }
+          { group: ['electron', 'electron/*', '**/electron/**', '**/renderer/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'src/host 是独立 Node 引擎进程，禁止依赖 Electron、renderer 或 @im3/plugin-sdk。' }
         ]
       }]
     }
@@ -104,8 +170,16 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { group: ['electron', 'electron/*', '**/host/**', '**/electron/**', '**/renderer/**'], message: 'src/shared 是纯壳契约，禁止依赖 host/electron/renderer。' }
+          { group: ['electron', 'electron/*', '**/host/**', '**/electron/**', '**/renderer/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'src/shared 是纯壳契约，禁止依赖 host/electron/renderer 或 @im3/plugin-sdk。' }
         ]
+      }]
+    }
+  },
+  {
+    files: ['src/plugins/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ group: ['@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: '内置插件不直接依赖 @im3/plugin-sdk。' }]
       }]
     }
   },
@@ -113,12 +187,35 @@ export default tseslint.config(
     files: ['src/renderer/src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', {
+        patterns: rendererForbidden
+      }]
+    }
+  },
+  {
+    files: ['src/renderer/src/components/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
         patterns: [
-          { group: ['electron', 'electron/*', '**/host/**', '**/electron/main/**'], message: 'src/renderer 禁止直接依赖 host 或 electron/main。' }
+          ...rendererForbidden,
+          { regex: '^(?:@/features/|(?:\\.\\./)+features/)', message: '通用组件（components/）禁止反向依赖业务 feature。' }
         ]
       }]
     }
   },
+  {
+    files: ['src/renderer/src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          ...rendererForbidden,
+          { regex: '^(?:@/features/|(?:\\.\\./)+features/)', message: 'components/ui/ 只放基础原语，禁止依赖业务 feature。' },
+          { regex: '^@/stores/(?!appearance$)', message: 'components/ui/ 仅允许订阅 appearance 视觉状态，禁止绑定业务 store。' },
+          { regex: '^@/components/(?!ui/|RenderErrorBoundary$)', message: 'components/ui/ 禁止依赖业务组合组件。' }
+        ]
+      }]
+    }
+  },
+  ...rendererFeatureGuards,
   // 随技能原样分发的 Node ESM 是运行时代码；不用TS工程服务，仍保留普通JS语法/未用变量检查。
   {
     files: ['src/plugins/office/kit/**/*.mjs'],
