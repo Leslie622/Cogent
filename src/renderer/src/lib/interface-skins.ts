@@ -51,7 +51,7 @@ export const INTERFACE_SKINS = {
 
 export type InterfaceSkinId = keyof typeof INTERFACE_SKINS
 export const INTERFACE_SKIN_IDS = Object.keys(INTERFACE_SKINS) as InterfaceSkinId[]
-export const DEFAULT_INTERFACE_SKIN: InterfaceSkinId = 'mint'
+export const DEFAULT_INTERFACE_SKIN: InterfaceSkinId = 'ink'
 
 export function interfaceThemeColors(dark: boolean) {
   return INTERFACE_SKIN_IDS.map((id) => ({
@@ -60,7 +60,7 @@ export function interfaceThemeColors(dark: boolean) {
   }))
 }
 
-/** 仅用于本地持久化读取边界，旧档缺字段继续使用原有薄荷配色。 */
+/** 仅用于本地持久化读取边界，旧档缺字段继续使用默认墨色配色。 */
 export function isInterfaceSkinId(value: unknown): value is InterfaceSkinId {
   return INTERFACE_SKIN_IDS.some((id) => id === value)
 }

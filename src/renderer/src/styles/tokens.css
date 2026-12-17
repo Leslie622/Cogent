@@ -87,11 +87,11 @@
      线宽 2px 内贴（负 offset 把线收进组件边界）。 */
   --focus-color: oklch(from var(--chrome-accent) l c h / 1);
   --focus-width: 2px;
-  /* 首帧前的薄荷缺省；共享外观投影按皮肤与明暗写入同名变量。 */
+  /* 首帧前的墨色缺省；共享外观投影按皮肤与明暗写入同名变量。 */
   --chrome-surface:
-    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(165 243 224 / 0.22) 0%, transparent 72%),
-    linear-gradient(135deg in oklab, #c9f0e4 0%, #dff4f2 48%, #eef6fb 100%);
-  --sidebar: #dff4f2;
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(255 255 255 / 0.22) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #dfe3e8 0%, #eceff3 48%, #f6f7f9 100%);
+  --sidebar: #eceff3;
   /* 内容侧栏叠轻柔雾面拉开面层，保留外壳渐变与系统材质通透感。 */
   --content-sidebar-overlay: rgb(255 255 255 / 0.34);
   /* Acrylic 下内容侧栏的雾面：底色已与外框同色（见 shell.css），再提亮一档保留面层区分，
@@ -152,9 +152,9 @@
   --ring: oklch(0.556 0 0);
   --focus-color: oklch(from var(--chrome-accent) l c h / 1);
   --chrome-surface:
-    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(45 140 120 / 0.16) 0%, transparent 72%),
-    linear-gradient(135deg in oklab, #163b36 0%, #172c30 48%, #161f24 100%);
-  --sidebar: #172c30;
+    radial-gradient(ellipse 90% 70% at 18% 0% in oklab, rgb(120 130 148 / 0.16) 0%, transparent 72%),
+    linear-gradient(135deg in oklab, #2c3036 0%, #212429 48%, #181a1e 100%);
+  --sidebar: #212429;
   /* 深色侧栏用极微弱白雾提亮区分面层，不压黑发闷。 */
   --content-sidebar-overlay: rgb(255 255 255 / 0.05);
   --chrome-hover: rgb(255 255 255 / 0.07);

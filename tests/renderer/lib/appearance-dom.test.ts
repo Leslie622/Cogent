@@ -107,9 +107,9 @@ it('跟随系统换套且不重写皮肤偏好，同源窗口重读皮肤并在�
 })
 
 it.each([
-  [undefined, 'mint'], ['constructor', 'mint'], ['unknown', 'mint'], [42, 'mint'], ['forest', 'mint'], // 已下线的皮肤 ID
+  [undefined, 'ink'], ['constructor', 'ink'], ['unknown', 'ink'], [42, 'ink'], ['forest', 'ink'], // 已下线的皮肤 ID
   ['ink', 'ink'], ['mint', 'mint'], ['honey', 'honey'], ['parchment', 'parchment'], ['sea', 'sea'], ['dusk', 'dusk'],
-])('读取皮肤偏好 %s，旧档和非法值回原薄荷，合法选择保留', async (stored, expected) => {
+])('读取皮肤偏好 %s，旧档和非法值回默认墨色，合法选择保留', async (stored, expected) => {
   localStorage.setItem('cogent-appearance', JSON.stringify({ state: { interfaceSkin: stored }, version: 0 }))
   await useAppearanceStore.persist.rehydrate()
   expect(useAppearanceStore.getState().interfaceSkin).toBe(expected)
