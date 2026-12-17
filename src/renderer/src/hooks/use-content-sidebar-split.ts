@@ -12,7 +12,7 @@
  * globals.css 的「外壳分栏宽度」）：开合与拖拽一次写全，两者线性相关，天然对齐。
  *
  * 读取是持久化边界（约定 §1.1「持久化读取」行）：形状/范围校验，损坏回落默认
- * —— 布局记忆丢了只是回到 300px/展开，不值得按「报错而非静默重建」炸整个应用。
+ * —— 布局记忆丢了只是回到默认最小宽/展开，不值得按「报错而非静默重建」炸整个应用。
  */
 import { useRef, useState } from 'react'
 import { SIDEBAR_PANE, writeShellPane } from '@/lib/shell-panes'
@@ -21,8 +21,8 @@ import { SIDEBAR_PANE, writeShellPane } from '@/lib/shell-panes'
 export const SIDEBAR_WIDTH_MIN = 240
 export const SIDEBAR_WIDTH_MAX = 360
 
-/** 双击把手恢复的默认宽 */
-export const SIDEBAR_WIDTH_DEFAULT = 300
+/** 默认宽即最小宽；双击把手也回到这里 */
+export const SIDEBAR_WIDTH_DEFAULT = SIDEBAR_WIDTH_MIN
 
 const STORAGE_KEY = 'cogent.ui.content-sidebar-layout'
 

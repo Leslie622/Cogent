@@ -83,10 +83,17 @@ export function HomeHero({ effect = 'dots' }: { effect?: HomeHeroEffect }) {
           />
         </div>
       )}
-      {/* 问候文案独立定位并绘制在点阵前面，为下方输入卡留出空间。 */}
+      {/* 问候文案独立定位。点阵造型中心占高 32%，造型高上限为内容区的 54%，
+          可见点阵按 760×480 基准缩放后的半高最多占造型高的 0.9367 / 2，
+          下沿约在 32% + 54% × 0.9367 / 2 ≈ 57.3%；文案顶边再留 16px，
+          整行落在点阵下方、同时仍为输入卡留出空间。旧极光沿用原中心公式。 */}
       <div
-        className="pointer-events-none absolute inset-x-0 flex -translate-y-1/2 justify-center px-6"
-        style={{ top: 'min(calc(50% + 20px), calc(100% - 270px))' }}
+        className={`pointer-events-none absolute inset-x-0 flex justify-center px-6 ${effect === 'aurora' ? '-translate-y-1/2' : ''}`}
+        style={{
+          top: effect === 'aurora'
+            ? 'min(calc(50% + 20px), calc(100% - 270px))'
+            : 'calc(57.3% + 16px)',
+        }}
       >
         <TextType
           as="p"
