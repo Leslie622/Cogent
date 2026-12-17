@@ -10,6 +10,12 @@ import { bindEngineEvents } from '@/stores/chat/events'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { EngineEvent } from '@/env.d'
 import type { TurnChangesSummary, TurnFileDiff } from '@shared/changes'
+import type { FileApplicationInfo } from '@shared/file-view-methods'
+
+const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn<(message: string) => unknown>() }))
+const fileViewsMock = vi.fn<(method: string, params?: Record<string, unknown>) => Promise<unknown>>()
+vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/components/ui/sonner', () => ({ showErrorToast: vi.fn() }))
 
 vi.mock('@pierre/diffs/react', () => ({
   Virtualizer: ({ children, className }: { children: React.ReactNode; className?: string }) => (
@@ -75,8 +81,10 @@ describe('TurnChangesBar & DiffPreview', () => {
   beforeEach(() => {
     listeners = []
     engineRequestMock = vi.fn()
+    fileViewsMock.mockReset()
     vi.stubGlobal('cogent', {
       engineRequest: engineRequestMock,
+      fileViewsRequest: fileViewsMock,
       onEngineEvent: (cb: (event: EngineEvent) => void) => {
         listeners.push(cb)
         return () => { listeners = listeners.filter((x) => x !== cb) }
@@ -111,31 +119,129 @@ describe('TurnChangesBar & DiffPreview', () => {
     expect(within(trigger).getByText('-2')).toBeInTheDocument()
     expect(within(trigger).getByText('1 项未统计')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看差异' })).toBeNull()
-    expect(screen.getByText('src/app.ts')).not.toBeVisible()
+    expect(screen.getByText('app.ts')).not.toBeVisible()
 
-    // 展开文件条目
+    // 展开文件条目：文件名主显，目录弱色跟随
     fireEvent.click(trigger)
-    expect(screen.getByText('src/app.ts')).toBeVisible()
-    expect(screen.getByText('assets/logo.png')).toBeVisible()
+    expect(screen.getByText('app.ts')).toBeVisible()
+    expect(screen.getByText('src/')).toBeVisible()
+    expect(screen.getByText('logo.png')).toBeVisible()
+    expect(screen.getByText('assets/')).toBeVisible()
     expect(screen.getByText('—')).toBeVisible()
-    expect(screen.getByRole('button', { name: /^src\/app\.ts\s*修改/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^assets\/logo\.png\s*新增/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^app\.ts\s*src\/\s*修改/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^logo\.png\s*assets\/\s*新增/ })).toBeInTheDocument()
 
     // 点击条目在工作区打开 diff 标签并去重
-    fireEvent.click(screen.getByRole('button', { name: /^src\/app\.ts/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^app\.ts\s*src\// }))
     const scope = useWorkspaceStore.getState().scopes.s1
     expect(scope.collapsed).toBe(false)
     expect(scope.tabs).toHaveLength(1)
     expect(scope.tabs[0]).toMatchObject({ kind: 'diff', changeId: 'aaaaaaaaaaaaaaaaaaaaaaaa', path: 'src/app.ts' })
 
-    fireEvent.click(screen.getByRole('button', { name: /^src\/app\.ts/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^app\.ts\s*src\// }))
     expect(useWorkspaceStore.getState().scopes.s1.tabs).toHaveLength(1)
 
     // 新增二进制文件无文本差异可看，点击条目直接打开右侧原文件预览标签
-    fireEvent.click(screen.getByRole('button', { name: /^assets\/logo\.png\s*新增/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^logo\.png\s*assets\/\s*新增/ }))
     const updatedScope = useWorkspaceStore.getState().scopes.s1
     expect(updatedScope.tabs).toHaveLength(2)
     expect(updatedScope.tabs[1]).toMatchObject({ kind: 'file', source: { target: 'C:/ws/assets/logo.png' } })
+  })
+
+  it('TurnChangesBar 外部文件行展示文件名与弱色父目录', () => {
+    const summary: TurnChangesSummary = {
+      ...sampleSummary,
+      items: [{
+        changeId: 'e'.repeat(24),
+        path: 'D:/Desktop/你好.txt',
+        absolutePath: 'D:/Desktop/你好.txt',
+        kind: 'added',
+        added: 1,
+        deleted: 0,
+        source: 'workspace'
+      }]
+    }
+    useChatStore.setState({
+      sessions: [],
+      activeSessionId: 's1',
+      bySession: { s1: { ...emptyBucket(), changes: { t1: summary } } }
+    })
+    render(
+      <FileLinkContext.Provider value={{ sessionId: 's1', turnId: 't1', refs: [] }}>
+        <TurnChangesBar />
+      </FileLinkContext.Provider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: /1 个文件已更改/ }))
+    expect(screen.getByText('你好.txt')).toBeVisible()
+    const dir = screen.getByText('D:/Desktop/')
+    expect(dir).toBeVisible()
+    expect(dir).toHaveClass('text-xs', 'text-muted-foreground')
+  })
+
+  it('TurnChangesBar 文件行提供「打开」拆分钮，菜单复用应用分组与路径动作', async () => {
+    const apps: FileApplicationInfo[] = [
+      { id: 'file-app:' + '1'.repeat(64), name: '记事本', isDefault: true },
+      { id: 'file-app:' + '2'.repeat(64), name: 'ZCode', isDefault: false },
+      { id: 'file-app:' + '3'.repeat(64), name: 'ima', isDefault: false },
+      { id: 'file-app:' + '4'.repeat(64), name: 'Typora', isDefault: false }
+    ]
+    let leaseSeq = 0
+    fileViewsMock.mockImplementation((method) => {
+      if (method === 'fileViews.acquire') return Promise.resolve({ leaseId: `lease-${++leaseSeq}` })
+      if (method === 'fileViews.openWithApps') return Promise.resolve({ apps })
+      if (method === 'fileViews.release') return Promise.resolve({ ok: true })
+      if (method === 'fileViews.action') return Promise.resolve({ canceled: false })
+      return Promise.reject(new Error(`unexpected ${method}`))
+    })
+    const actionParams = (action: string): Record<string, unknown> => {
+      const call = fileViewsMock.mock.calls.find(([method, params]) => method === 'fileViews.action' && params?.action === action)
+      expect(call).toBeDefined()
+      expect(typeof call![1]?.leaseId).toBe('string')
+      return call![1]!
+    }
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    render(
+      <FileLinkContext.Provider value={{ sessionId: 's1', turnId: 't1', refs: [] }}>
+        <TurnChangesBar />
+      </FileLinkContext.Provider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: /2 个文件已更改/ }))
+
+    fireEvent.click(screen.getByRole('button', { name: '打开原文件 src/app.ts' }))
+    const opened = useWorkspaceStore.getState().scopes.s1.tabs.at(-1)
+    expect(opened).toMatchObject({ kind: 'file', source: { target: 'C:/ws/src/app.ts' } })
+
+    const trigger = screen.getByRole('button', { name: '更多打开操作 src/app.ts' })
+    fireEvent.click(trigger)
+    const menu = await screen.findByRole('menu')
+    await screen.findByRole('menuitem', { name: '在 记事本 中打开' })
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual([
+      '在 记事本 中打开', 'ZCode', 'ima', '更多打开方式', '在资源管理器中打开', '另存为…', '复制绝对路径', '复制相对路径'
+    ])
+    expect(fileViewsMock.mock.calls.some(([method, params]) => method === 'fileViews.openWithApps' && typeof params?.leaseId === 'string')).toBe(true)
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'ZCode' }))
+    await waitFor(() => expect(actionParams('openWith').appId).toBe('file-app:' + '2'.repeat(64)))
+
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '在资源管理器中打开' }))
+    await waitFor(() => expect(actionParams('reveal')).toBeDefined())
+
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '另存为…' }))
+    await waitFor(() => expect(actionParams('save')).toBeDefined())
+
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '复制绝对路径' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('C:/ws/src/app.ts'))
+    expect(toastSuccess).toHaveBeenCalledWith('已复制路径')
+
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '复制相对路径' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('src/app.ts'))
+    expect(toastSuccess).toHaveBeenCalledWith('已复制相对路径')
   })
 
   it('TurnChangesBar 在无净改动且非 partial 时隐藏，partial 或有告警时保留', () => {

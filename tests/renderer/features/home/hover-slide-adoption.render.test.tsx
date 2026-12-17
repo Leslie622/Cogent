@@ -130,7 +130,7 @@ describe('悬停滑动装配（命令建议 / 项目类型 / 改动列表 / 消�
     expect(group.querySelector('[aria-disabled][data-hover-slide]')).toBeNull()
   })
 
-  it('TurnChangesBar：文件行一组，行内「打开原文件」钮不是行；保留 hover:bg-muted/60', () => {
+  it('TurnChangesBar：文件行不铺悬停底色，行内「打开」钮组单独滑行', () => {
     const summary: TurnChangesSummary = {
       version: 1,
       sessionId: SID,
@@ -153,11 +153,18 @@ describe('悬停滑动装配（命令建议 / 项目类型 / 改动列表 / 消�
         <TurnChangesBar />
       </FileLinkContext.Provider>
     )
-    const group = onlyGroup(container)
-    const rows = [...group.querySelectorAll<HTMLElement>('[data-hover-slide]')]
+    const rows = [...container.querySelectorAll<HTMLElement>('[data-change-item]')]
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toHaveClass('hover:bg-muted/60')
-    expect(container.querySelector('[data-change-item] [data-hover-slide]')).toBeNull()
+    // 文件行本身不参与悬停滑动，也不铺悬停底色
+    expect(container.querySelector('[data-change-item][data-hover-slide]')).toBeNull()
+    for (const row of rows) expect(row.className).not.toMatch(/hover:bg-/)
+    // 行内的打开/更多按钮组自成一组滑行
+    for (const row of rows) {
+      const openGroup = row.querySelector<HTMLElement>('[role="group"]')!
+      expect(openGroup).toHaveClass('relative', 'isolate')
+      expect(openGroup.firstElementChild).toHaveClass('hover-slide-pill')
+      expect(openGroup.querySelectorAll('[data-hover-slide]')).toHaveLength(2)
+    }
   })
 
   it('MessageRow（用户消息）：复制钮一组，时间戳不是行', () => {
