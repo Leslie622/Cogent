@@ -9,6 +9,8 @@
  */
 import type { McpToolAnnotations } from './mcp'
 
+export const MCP_APPS_SANDBOX_SCHEME = 'cogent-sandbox'
+
 export type McpAppLaunchMode = 'tool-result' | 'surface' | 'file-route'
 export interface McpAppResourceCsp { resourceDomains?: string[]; connectDomains?: string[]; allowWasm?: boolean }
 

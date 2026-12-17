@@ -1,9 +1,10 @@
 /** 标准插件制品完整性：字节、文件集合及链接都不可被包内自报身份绕过。 */
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
-import { hashFile, pluginManifest, verifyArtifactIndex, writeArtifactIndex } from '../../scripts/plugin/artifact.mjs'
+import { hashFile, pluginManifest, stagePluginResources, verifyArtifactIndex, writeArtifactIndex } from '../../scripts/plugin/artifact.mjs'
+import { loadHtmlRenderLibraryCatalog } from '../../src/host/runtime/html-render/libraries'
 import { getMenuContributions, normalizeManifest } from '@im3/plugin-sdk'
 import { fileURLToPath } from 'node:url'
 
@@ -52,6 +53,22 @@ test('品牌PNG与源文件同字节，索引同时约束清单和图标', async
   await expect(verifyArtifactIndex(root, trusted)).rejects.toThrow('摘要')
   await rm(icon)
   await expect(verifyArtifactIndex(root, trusted)).rejects.toThrow('集合')
+})
+test('插件制品携带 Host 可核验的图表库与主题桥，缺随包目录时拒绝生成', async () => {
+  const root = await fixture()
+  const source = await mkdtemp(join(tmpdir(), 'cogent-plugin-source-')); roots.push(source)
+  expect(() => stagePluginResources(source, root)).toThrow()
+  await cp(new URL('../../resources/html-render', import.meta.url), join(source, 'resources', 'html-render'), { recursive: true })
+  stagePluginResources(source, root)
+
+  const catalog = await loadHtmlRenderLibraryCatalog(join(root, 'resources', 'html-render'))
+  expect(catalog.problems).toEqual([])
+  expect(catalog.libraries.map(library => ({ name: library.name, bridges: library.bridges.length })))
+    .toEqual([{ name: 'echarts', bridges: 1 }])
+  const index = await writeArtifactIndex(root, { id: 'cogent', version: '0.1.0', target: 'win-x64' })
+  expect(Object.keys(index.files)).toEqual(expect.arrayContaining([
+    'resources/html-render/manifest.json', 'resources/html-render/echarts-6.1.0.min.js', 'resources/html-render/echarts-theme.js'
+  ]))
 })
 test('篡改包内索引不能替代受信外部摘要', async () => {
   const root = await fixture()

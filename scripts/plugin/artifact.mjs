@@ -1,6 +1,6 @@
 /** Cogent 插件的制品身份、校验清单与只读发布目录；不依赖 IM3 源仓。 */
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { cpSync, createReadStream, existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { normalizeManifest } from '@im3/plugin-sdk'
@@ -24,6 +24,19 @@ export function pluginManifest(version, target) {
   normalizeManifest(value)
   return value
 }
+
+/** 将 Cogent 资源放进制品自己的资源根，供 IM3 实例和子进程读取。 */
+export function stagePluginResources(projectRoot, artifactRoot) {
+  const sourceRoot = join(projectRoot, 'resources')
+  const targetRoot = join(artifactRoot, 'resources')
+  const options = { recursive: true, dereference: true }
+  for (const directory of ['plugins', 'skills']) {
+    const source = join(sourceRoot, directory)
+    if (existsSync(source)) cpSync(source, join(targetRoot, directory), options)
+  }
+  cpSync(join(sourceRoot, 'html-render'), join(targetRoot, 'html-render'), options)
+}
+
 export async function hashFile(file) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk)

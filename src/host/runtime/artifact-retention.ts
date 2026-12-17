@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { readdir, unlink, rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { transcriptSourceFiles, transcriptSourceRoots } from '../kernel/transcript-sources'
 
 const NAME = /^[a-f0-9-]{36}\.txt$/i
 const REFERENCES = /[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.txt/gi
@@ -19,14 +20,6 @@ export function artifactDirectory(root: string, kind: ArtifactKind, sessionId?: 
 async function entries(path: string) {
   try { return await readdir(path, { withFileTypes: true }) }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
-}
-async function* sourceFiles(path: string): AsyncGenerator<string> {
-  for (const item of await entries(path)) {
-    const file = join(path, item.name)
-    if (item.isSymbolicLink()) throw new Error('持久引用源包含链接，无法确认完整引用集合')
-    if (item.isDirectory()) yield* sourceFiles(file)
-    else if (item.isFile() && /\.(?:jsonl?|corrupt)(?:[.-].*)?$/i.test(item.name)) yield file
-  }
 }
 
 export class SessionArtifactRetention {
@@ -70,7 +63,7 @@ export class SessionArtifactRetention {
     const retained = new Set<string>()
     // 子会话转录（pi/subagents/<父会话 id>/）同样是引用源：它引用的副本随父会话在则留、父会话删除时
     // 随子目录一并清（子会话目录由子会话座级联删除）
-    for (const path of [join(this.root, 'sessions'), join(this.root, 'pi', 'sessions'), join(this.root, 'pi', 'subagents')]) for await (const file of sourceFiles(path)) {
+    for (const path of transcriptSourceRoots(this.root)) for await (const file of transcriptSourceFiles(path)) {
       let tail = ''
       for await (const chunk of createReadStream(file, { encoding: 'utf8' })) {
         if (!current()) return 0

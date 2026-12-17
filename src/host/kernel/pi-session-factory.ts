@@ -61,7 +61,7 @@ import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
-import type { SessionSelection } from '../../protocol'
+import { HTML_RENDER_TOOL_NAME, type SessionSelection } from '../../protocol'
 import { toolFileReferences } from '../runtime/files/paths'
 import { buildPreviewHistoryFromBranch, type OfficePreviewEvent } from '../runtime/office/candidates/preview-history'
 import { installRequestMediaSeat, type RequestMediaSeatOptions } from '../runtime/attachments/request-media-seat'
@@ -167,6 +167,8 @@ export interface PiSessionOptions {
   /** MCP Apps 宿主（模型发起的服务工具结果按 _meta.ui.resourceUri 路由到活面板） */
   mcpApps?: McpAppsOwner
   settleOutput?: (callId: string, successful: boolean) => Promise<import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined>
+  /** HTML 可视化只在完整扩展链最终确认后发布：返回值替换工具结果，引用随它进入转录（转录提交后才投影）。 */
+  settleHtmlRender?: (callId: string, successful: boolean, signal: AbortSignal | undefined) => Promise<import('../runtime/html-render/service').HtmlRenderSettlement | undefined>
   /** Office 候选只在完整扩展链最终确认后记录送图/审阅；不从 execute 提前认领。 */
   settleOfficeTool?: (callId: string, name: string, successful: boolean, content: import('@earendil-works/pi-agent-core').AgentToolResult['content'], normalization?: { autoResizeImages: boolean; resizeOptions?: import('@earendil-works/pi-ai').ModelImageResizeOptions }) => Promise<void | OfficePreviewEvent[]>
   outputReminder?: () => Promise<string | undefined>
@@ -475,6 +477,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     try { result = await afterToolCall?.(context, signal) }
     catch (error) {
       if (context.toolCall.name === 'report_outputs') await opts.settleOutput?.(context.toolCall.id, false)
+      if (context.toolCall.name === HTML_RENDER_TOOL_NAME) await opts.settleHtmlRender?.(context.toolCall.id, false, signal)
       if (context.toolCall.name.startsWith('office_')) await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, false, [])
       throw error
     }
@@ -483,6 +486,11 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       const receipt = await opts.settleOutput?.(context.toolCall.id, successful)
       if (!successful) return { ...result, isError: true }
       return receipt === undefined ? result : { ...result, ...receipt }
+    }
+    // html_render：完整扩展链给出最终 verdict 后才发布；未通过时换成明确的未发布回执，不带引用
+    if (context.toolCall.name === HTML_RENDER_TOOL_NAME) {
+      const settled = await opts.settleHtmlRender?.(context.toolCall.id, !(result?.isError ?? context.isError) && !signal?.aborted, signal)
+      return settled === undefined ? result : { ...result, ...settled }
     }
     const isError = result?.isError ?? context.isError
     if (context.toolCall.name.startsWith('office_')) {

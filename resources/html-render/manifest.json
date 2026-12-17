@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "libraries": [
+    {
+      "name": "echarts",
+      "version": "6.1.0",
+      "file": "echarts-6.1.0.min.js",
+      "bytes": 1121883,
+      "sha256": "b66b25aeb4df84e33199dc21694014d336d222cbd9deb0e5a7c14bd6aa0d0fd0",
+      "license": "Apache-2.0",
+      "urls": [
+        "https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js",
+        "https://fastly.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js",
+        "https://unpkg.com/echarts@6.1.0/dist/echarts.min.js",
+        "https://cdnjs.cloudflare.com/ajax/libs/echarts/6.1.0/echarts.min.js",
+        "https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js",
+        "https://fastly.jsdelivr.net/npm/echarts@6/dist/echarts.min.js",
+        "https://unpkg.com/echarts@6/dist/echarts.min.js"
+      ],
+      "bridges": [
+        {
+          "file": "echarts-theme.js",
+          "bytes": 10676,
+          "sha256": "2295233d8ae69edb6df59c824b0d76d37cc274ff9d17b6cf61bd66bf9e783638",
+          "usage": "随包主题 cogent：图表用 echarts.initCogent(el, () => option)（el 是容器，option 是图表选项），配色、文字、图例、坐标轴与提示框自动跟随应用明暗；返回的实例照常 setOption、dispatchAction。"
+        }
+      ]
+    }
+  ]
+}

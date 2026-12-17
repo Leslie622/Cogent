@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
 import { McpAppsSandbox } from './sandbox-protocol'
+import { HtmlRenderDisplay } from './html-render/display-protocol'
 import { readSettingsFile } from './ipc/settings'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { GPU_COMPOSITING_TIMING, appGpuCompositingSource, awaitGpuCompositing, isAcrylicCandidate, supportsAcrylicBackdrop } from './window-backdrop'
@@ -58,6 +59,7 @@ registerSoundScheme()
 registerBrowserScheme()
 // MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
 McpAppsSandbox.registerScheme()
+HtmlRenderDisplay.registerScheme()
 registerDocumentScheme()
 registerStaticPrintScheme()
 

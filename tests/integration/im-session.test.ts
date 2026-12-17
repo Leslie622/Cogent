@@ -13,10 +13,10 @@ import { closeLoopback, listenLoopback, makeTempDir, removeDir, testEngineNode }
 
 const paths = vi.hoisted(() => ({ entry: '', profile: '' }))
 vi.mock('electron', () => ({
-  app: { getPath: () => paths.profile, isPackaged: false, on: vi.fn() },
+  app: { getPath: () => paths.profile, getAppPath: () => resolve('.'), isPackaged: false, on: vi.fn() },
   ipcMain: { handle: vi.fn() },
   protocol: { handle: vi.fn() },
-  session: { defaultSession: { protocol: { handle: vi.fn() } } },
+  session: { defaultSession: { protocol: { handle: vi.fn(), unhandle: vi.fn() } } },
   safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret' }
 }))
 vi.mock('../../src/electron/main/ipc/index', () => ({ registerIpc: vi.fn() }))

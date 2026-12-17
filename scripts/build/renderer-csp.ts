@@ -6,11 +6,13 @@
  *
  * 来源约定：脚本/样式/字体/Worker 只来自应用自身（`'self'`，对 `file://` 文档即同方案资源）；
  * 用户文件经 Host 租约桥 `http://127.0.0.1:<随机端口>`、`blob:` 与 `data:` 到达，提示音走 `cogent-sound:`，
- * MCP Apps 固定 `cogent-sandbox:`。任何第三方网页内容都在 webview/iframe 里，不进入主文档。
+ * MCP Apps 使用 `cogent-sandbox:`。可视化块在独立版使用 `cogent-html:`，在 IM3 使用沙箱协议下的可视化专用域名。
+ * 任何第三方网页内容都在 webview/iframe 里，不进入主文档。
  */
 import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
 import { officePreviewCsp } from '../../src/shared/office-preview-csp'
+import { HTML_RENDER_PLUGIN_DOMAIN, HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME, MCP_APPS_SANDBOX_SCHEME } from '../../src/protocol'
 
 export interface ContentSecurityPolicyOptions {
   /** 构建产物中无 `src` 的内联脚本原文（与浏览器对 textContent 的哈希口径一致）。 */
@@ -36,11 +38,11 @@ export function contentSecurityPolicy({ inlineScripts, dev = false }: ContentSec
   }
   directives.push(
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: http://127.0.0.1:*",
+    `img-src 'self' data: blob: http://127.0.0.1:* ${HTML_RENDER_SCHEME}: ${HTML_RENDER_PLUGIN_SCHEME}://*.${HTML_RENDER_PLUGIN_DOMAIN}`,
     "font-src 'self' data: blob:",
     "media-src 'self' data: blob: http://127.0.0.1:* cogent-sound:",
     "worker-src 'self' blob:",
-    `frame-src cogent-sandbox: cogent-document:${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
+    `frame-src ${MCP_APPS_SANDBOX_SCHEME}: ${HTML_RENDER_SCHEME}: cogent-document:${dev ? ' http://127.0.0.1:* http://localhost:*' : ''}`,
     "object-src 'none'",
     "base-uri 'self'"
   )

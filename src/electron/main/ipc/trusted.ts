@@ -48,6 +48,28 @@ export function isTrustedContents(contents: WebContents, roles: readonly Role[] 
       (!identity.owner || isTrustedContents(identity.owner, ['main', 'embedded']))
   } catch { return false }
 }
+/** 一次子 frame 导航的事实：目标地址与发起 frame 的当前地址（拿不到时缺省）。 */
+export interface SubframeNavigation { url: string; frameUrl?: string }
+type SubframeGuard = (navigation: SubframeNavigation, contents: WebContents) => boolean | undefined
+const subframeGuards = new Map<DesktopInstance | undefined, SubframeGuard>()
+
+/**
+ * 按应用实例登记子 frame 导航守卫，由窗口登记时捕获的实例寻址。守卫返回 undefined 表示普通导航。
+ */
+export function guardSubframeNavigation(guard: SubframeGuard): () => void {
+  const instance = desktopInstance()
+  subframeGuards.set(instance, guard)
+  const remove = (): void => {
+    if (subframeGuards.get(instance) === guard) subframeGuards.delete(instance)
+  }
+  const unregister = instanceDisposer(remove)
+  return () => { unregister(); remove() }
+}
+
+const frameUrl = (frame: { url?: string } | null | undefined): string | undefined => {
+  if (frame === undefined || frame === null) return undefined
+  try { return frame.url } catch { return undefined }
+}
 export function registerTrustedContents(contents: WebContents, role: Role, document = appDocument(), owner?: WebContents): void {
   const instance = desktopInstance()
   const identity: Identity = { role, document: documentKey(document), generation: 0, owner, instance }
@@ -55,8 +77,13 @@ export function registerTrustedContents(contents: WebContents, role: Role, docum
   const allow = (url: string): boolean => {
     try { return documentKey(url) === identity.document } catch { return false }
   }
-  contents.on('will-frame-navigate', event => { if (event.isMainFrame && !allow(event.url)) event.preventDefault() })
-  contents.on('will-redirect', (event, url, _inPlace, mainFrame) => { if (mainFrame && !allow(url)) event.preventDefault() })
+  const guardNavigation = (event: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>): void => {
+    if (event.isMainFrame) { if (!allow(event.url)) event.preventDefault(); return }
+    const navigation = { url: event.url, frameUrl: frameUrl(event.frame) }
+    if (subframeGuards.get(instance)?.(navigation, contents) === false) event.preventDefault()
+  }
+  contents.on('will-frame-navigate', guardNavigation)
+  contents.on('will-redirect', guardNavigation)
   contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) identity.generation++ })
   contents.on('render-process-gone', () => { identity.generation++ })
   const release = (): void => {

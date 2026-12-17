@@ -69,5 +69,7 @@ export function registerEngineIpc(deps: IpcDeps, signal: AbortSignal): void {
       if (forward && (isTrustedContents(contents, ['main']) || (rpcEvent.method === 'inspect.event' && isTrustedContents(contents, ['console'])))) contents.send(IPC.engineEvent, rpcEvent)
     }
     if (rpcEvent.method === 'mcpApps.closed') deps.mcpApps?.revoke((rpcEvent.params as { instanceId: string }).instanceId)
+    // Host 断开：旧代签发的可视化展示授权全部作废，页面字节不再可达（重启后凭原快照重新申请）
+    if (rpcEvent.method === 'host.disconnected') deps.htmlRender?.hostDisconnected()
   })
 }

@@ -71,6 +71,7 @@ import { FileLeaseBridge } from './runtime/file-views/lease-bridge'
 import { FileViewsService } from './runtime/file-views/service'
 import { fileHandlers } from './runtime/files/handlers'
 import { FileService } from './runtime/files/reader'
+import type { HtmlRenderTheme } from '../shared/html-render/theme'
 import { McpAppsOwner } from './runtime/mcp/apps-owner'
 import { McpConfigStore } from './runtime/mcp/config'
 import { McpElicitationService } from './runtime/mcp/elicitation'
@@ -82,6 +83,10 @@ import { McpTrustStore } from './runtime/mcp/trust'
 import { OfficeRuntimeOwner } from './runtime/office/runtime-owner'
 import { OfficeHtmlPrintBridge } from './runtime/office/print/host-bridge'
 import { createProviderPrewarmer } from './runtime/models/provider-prewarm'
+import { HtmlRenderBridge } from './runtime/html-render/host-bridge'
+import { htmlRenderHandlers } from './runtime/html-render/handlers'
+import { loadHtmlRenderLibraryCatalog } from './runtime/html-render/libraries'
+import { HtmlRenderService } from './runtime/html-render/service'
 import { outputHandlers } from './runtime/outputs/handlers'
 import { pluginHandlers } from './runtime/plugins/handlers'
 import { PluginStore } from './runtime/plugins/store'
@@ -115,6 +120,8 @@ const CLAUDE_ROOT = join(homedir(), '.claude')
 const BUNDLED_SKILLS_DIR = process.env.COGENT_BUNDLED_SKILLS_DIR?.trim() || undefined
 /** 随包内置插件目录（镜像 COGENT_BUNDLED_SKILLS_DIR；只读不可删，仅支持禁用） */
 const BUNDLED_PLUGINS_DIR = process.env.COGENT_BUNDLED_PLUGINS_DIR?.trim() || undefined
+/** 随包图表库目录（对话内 HTML 可视化；镜像 COGENT_BUNDLED_PLUGINS_DIR，未设则没有可用图表库） */
+const HTML_RENDER_DIR = process.env.COGENT_HTML_RENDER_DIR?.trim() || undefined
 
 // 方言模块预热：pi-ai 的 API 方言是**首次请求时**才动态 import（lazyApi），
 // 冷启动会拉起整个厂商 SDK，首次文件访问可占数秒；文件打开慢已由探针确认，
@@ -266,6 +273,11 @@ export async function startHost(): Promise<ImChatClient> {
     if (method === 'office.print.request') notify(method, value as import('../protocol').OfficePrintRequest)
     else notify(method, value)
   }, process.env.COGENT_DESKTOP_USER_DATA !== undefined)
+  // 对话内 HTML 可视化：随包图表库清单装载一次（按摘要核验，进程内不变）；预览与测量经私有 stdio 交 Main 的隐藏执行器
+  startup('装载随包图表库')
+  const htmlLibraries = await loadHtmlRenderLibraryCatalog(HTML_RENDER_DIR)
+  for (const problem of htmlLibraries.problems) process.stderr.write(`[html-render] ${problem}\n`)
+  const htmlBridge = new HtmlRenderBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), process.env.COGENT_DESKTOP_USER_DATA !== undefined)
   const sessions = new SessionManager(
     credentials,
     storage,
@@ -285,6 +297,18 @@ export async function startHost(): Promise<ImChatClient> {
   )
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
+  // 对话内 HTML 可视化 owner：Host 是快照、授权、提交与保留的唯一 owner，经端口回借会话运行时的能力
+  const viewerTheme: { current?: HtmlRenderTheme } = {}
+  const htmlRenders = new HtmlRenderService({
+    hostRoot: STORAGE_ROOT,
+    files,
+    libraries: htmlLibraries,
+    bridge: htmlBridge,
+    requireSession: (sessionId) => sessions.htmlRenderRequireSession(sessionId),
+    hasReference: (sessionId, render) => sessions.htmlRenderHasReference(sessionId, render),
+    idle: () => sessions.htmlRenderIdle(),
+    viewerTheme: () => viewerTheme.current
+  })
   const fileViews = new FileViewsService(files, sessions.outputs, undefined, (value) => notify('fileViews.directoryChanged', value), path => sessions.fileRoots.target(path), (scopeId, path) => sessions.resolveManagedWorkspaceRoot(scopeId, path), scopeId => sessions.preparedDraftWorkspaceRoot(scopeId), async (input, signal) => {
     try {
       const converted = await officeRuntime.convert({ path: input.path }, 'pdf', signal, 'foreground', input.sessionId)
@@ -325,7 +349,7 @@ export async function startHost(): Promise<ImChatClient> {
     },
     onPageToolsChanged: (sessionId) => sessions.syncPageTools(sessionId)
   })
-  sessions.attachAppServices({ mcpApps, office: officeRuntime, leaseBridge, htmlPrinter })
+  sessions.attachAppServices({ mcpApps, office: officeRuntime, leaseBridge, htmlPrinter, htmlRenders })
   sessions.runtimeSection = describeToolchain(toolchain)
   // 子会话座启动对账：上次异常退出时残留的 running 子会话标为失联，在各自父会话的下一回合前说明一次
   sessions.reconcileSubagents()
@@ -362,7 +386,7 @@ export async function startHost(): Promise<ImChatClient> {
     const frame: RpcEvent = { jsonrpc: '2.0', method, params, sequence: ++eventWatermark }
     writeStdout(JSON.stringify(frame) + '\n')
     // OAuth 凭据和浏览器指令只沿宿主管道传递；MCP Apps 实例事件只发向持有实例的主窗口，都不广播到 HTTP/WS。
-    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.')) broadcastEvent?.(frame)
+    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.') && !method.startsWith('html.preview.') && !method.startsWith('html.measure.')) broadcastEvent?.(frame)
   }
 
   /** 响应发送 */
@@ -408,6 +432,8 @@ export async function startHost(): Promise<ImChatClient> {
         { name: 'MCP 凭据桥', close: () => mcpSecrets.dispose() },
         { name: '文件视图', close: () => fileViews.dispose() },
         { name: '文件租约桥', close: () => leaseBridge.dispose() },
+        { name: 'HTML 可视化', close: () => htmlRenders.drain() },
+        { name: 'HTML 执行器桥', close: () => { htmlBridge.dispose() } },
         { name: '静态打印桥', close: () => htmlPrinter.dispose() },
         { name: '办公运行时', close: () => officeRuntime.dispose() },
         { name: 'HTTP/WS', close: async () => { await httpServer?.close() } },
@@ -485,6 +511,7 @@ export async function startHost(): Promise<ImChatClient> {
     ['office.print.result', (params) => htmlPrinter.accept(params)],
     ['im.session.state', (params) => im.update(params)],
     ['im.session.result', (params) => im.accept(params)],
+    ...htmlRenderHandlers(htmlRenders, viewerTheme),
     ...sessionRpc.handlers,
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
@@ -567,7 +594,12 @@ export async function startHost(): Promise<ImChatClient> {
     }
     // 退出时旋转 token 仍须完成同代 main 的落盘确认，否则 provider.settled 会与关停互等。
     if (stopping && !(transport === 'stdio' && frame.method === 'mcp.oauth.persistResult')) return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: 'Host 正在退出' } }
-    if (transport !== 'stdio' && ['capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond', 'office.print.result', 'im.session.state', 'im.session.result'].includes(frame.method)) {
+    // IM 回执与 HTML 展示租约、执行器回执均通过受信 stdio。
+    if (transport !== 'stdio' && [
+      'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
+      'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
+      'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme'
+    ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }
     if (transport !== 'stdio' && frame.method === 'capability.issue' && (frame.params as Partial<CapabilityIssueParams> | null)?.constraints !== undefined) {

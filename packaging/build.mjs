@@ -239,6 +239,9 @@ function createBuilderConfig({
       filter: ['**/*']
     })
   }
+  // 对话内 HTML 可视化的随包图表库：Main 经 COGENT_HTML_RENDER_DIR 传给 Host，按清单核对后内联进页面。
+  const htmlRenderSrc = wslMode ? 'resources/html-render' : join(REPO_ROOT, 'resources', 'html-render')
+  extraResources.push({ from: htmlRenderSrc, to: 'html-render', filter: ['**/*'] })
   for (const extra of projectConfig.extraResources) {
     extraResources.push({
       from: resolve(REPO_ROOT, extra.from),
@@ -422,6 +425,7 @@ async function buildDebViaWsl({
   if (existsSync(bundledSkillsSrc)) {
     cpSync(bundledSkillsSrc, join(wslStageDir, 'resources', 'skills'), { recursive: true })
   }
+  cpSync(join(REPO_ROOT, 'resources', 'html-render'), join(wslStageDir, 'resources', 'html-render'), { recursive: true })
   mkdirSync(join(wslStageDir, 'linux'), { recursive: true })
   if (projectConfig.deb.afterInstall) {
     cpSync(resolve(REPO_ROOT, projectConfig.deb.afterInstall), join(wslStageDir, 'linux', 'after-install.sh'))

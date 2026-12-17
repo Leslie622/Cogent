@@ -96,6 +96,7 @@ it.skipIf(!assets)('Writer实际刷新目录和PAGE/NUMPAGES，收敛证据与�
   const result = await fullOfficeConvert(bytes, 'docx', 'pdf', join(directory, 'writer'))
   expect(result.details).toMatchObject({ fieldConverged: true, pageCount: 3, calculation: 'not-applicable' })
   const python = join(root, 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+  // 禁止 pypdf 的传递依赖向随包 Python 写入字节码，保留可复验的发行工具链。
   const extracted = spawnSync(python, ['-B', '-c', 'import json,sys;from pypdf import PdfReader;print(json.dumps([p.extract_text() for p in PdfReader(sys.argv[1]).pages]))', result.files[0].path], { windowsHide: true, encoding: 'utf8', timeout: 30_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
   expect(extracted.status, extracted.stderr).toBe(0)
   const pages = JSON.parse(extracted.stdout) as string[]

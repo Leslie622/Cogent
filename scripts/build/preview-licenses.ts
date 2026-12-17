@@ -1,5 +1,5 @@
-/** 独立懒包仍需携带上游版权文本；直接复制已安装包的许可证，不在构建时访问网络。 */
-import { readFileSync } from 'node:fs'
+/** 预览组件、随包图表和受控字体的许可随渲染层一起构建，供独立版和 IM3 分发。 */
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
 
@@ -22,6 +22,14 @@ export function previewLicenses(): Plugin {
     name: 'cogent-preview-licenses',
     generateBundle() {
       for (const [name, source] of sources) this.emitFile({ type: 'asset', fileName: `licenses/file-preview/${name}`, source: readFileSync(resolve(source)) })
+      for (const fileName of readdirSync(resolve('licenses/html-render'))) {
+        const file = `licenses/html-render/${fileName}`
+        this.emitFile({ type: 'asset', fileName: file, source: readFileSync(resolve(file)) })
+      }
+      for (const fileName of ['LICENSE-HarmonyOS-Sans.txt', 'LICENSE-Inter.txt', 'OFL.txt']) {
+        const source = readFileSync(resolve('src/renderer/src/assets/fonts', fileName))
+        this.emitFile({ type: 'asset', fileName: `licenses/fonts/${fileName}`, source })
+      }
     }
   }
 }

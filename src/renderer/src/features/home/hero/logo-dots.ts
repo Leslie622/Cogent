@@ -1101,7 +1101,7 @@ export class LogoDots {
 
   buildHud(): void {
     const hud = document.createElement('div');
-    hud.className = 'logo-dots-hud';
+    hud.className = 'logo-dots-hud text-xs';
     hud.setAttribute('data-dot-hud', '');
     hud.setAttribute('aria-hidden', 'true');
 

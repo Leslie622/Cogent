@@ -9,9 +9,11 @@ import type {
   SubagentOrigin,
   ToolCallRecord
 } from '../../../protocol'
+import { HTML_RENDER_TOOL_NAME, htmlRenderOf, type HtmlRenderReference } from '../../../protocol'
 import type { OutputOutcome } from '../../../shared/outputs'
 import type { KernelNotifier } from '../../kernel/contract'
 import { guardAttachmentPayload } from '../attachments/request-limits'
+import type { HtmlRenderService } from '../html-render/service'
 import { SessionInspector } from '../inspector'
 import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
@@ -28,6 +30,8 @@ interface SessionEventProjectorContext {
   readonly mcpRuntime: McpRuntimeManager
   readonly projectIdOf: (session: Session) => string | undefined
   readonly outputs: OutputsService
+  /** 对话内 HTML 可视化 owner：引用的转录提交确认与一轮结束时的收口 */
+  readonly htmlRenders?: HtmlRenderService
   readonly compacting: Map<string, { stopRequested: boolean }>
   readonly finishRun: (session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void) => Promise<void>
   readonly lengthContinuable: (agent: Agent, sessionId: string) => boolean
@@ -39,6 +43,44 @@ export class SessionEventProjector {
   constructor(private readonly context: SessionEventProjectorContext) { }
 
   messageSources = new WeakMap<AgentMessage, string>()
+
+  /** html_render 已完成、还在等转录提交的完成投影；随工具记录一起存活，运行结束即散。 */
+  private readonly heldHtmlRenders = new WeakMap<ToolCallRecord, { summary: string; htmlRender: HtmlRenderReference }>()
+
+  /** 工具结果写入转录（kernel-bridge 的 onMessageCommitted）：html_render 的引用自此才发布。 */
+  committed(sessionId: string, message: AgentMessage): void {
+    if (message.role !== 'toolResult') return
+    const record = this.context.streaming.get(sessionId)?.tools.find((tool) => tool.callId === message.toolCallId)
+    if (record === undefined) return
+    const held = this.heldHtmlRenders.get(record)
+    if (held === undefined) return
+    this.heldHtmlRenders.delete(record)
+    // 条目里的引用必须与 Host 发布的一致；不一致的按未发布收口，不投影候选页面
+    if (this.context.htmlRenders?.committed(sessionId, message.toolCallId, htmlRenderOf(message.toolName, message.details)) !== true) {
+      this.failHtmlRender(sessionId, record, '可视化未发布：转录里的结果与发布内容不一致')
+      return
+    }
+    record.htmlRender = held.htmlRender
+    this.context.notify('tool.completed', { sessionId, callId: message.toolCallId, isError: false, summary: held.summary, htmlRender: held.htmlRender })
+  }
+
+  /** 一轮终态：还在等提交的引用没有被持久化，按未发布收口，记录随这一轮封存。 */
+  private flushHtmlRenders(sessionId: string): void {
+    // 先让 owner 撤销还在等提交的引用（快照随之回收），再收口这一轮的记录；已提交的在 committed 里删掉了
+    this.context.htmlRenders?.finishRun(sessionId)
+    for (const record of this.context.streaming.get(sessionId)?.tools ?? []) {
+      const held = this.heldHtmlRenders.get(record)
+      if (held === undefined) continue
+      this.heldHtmlRenders.delete(record)
+      this.failHtmlRender(sessionId, record, '可视化未发布：转录没有保存这次结果')
+    }
+  }
+
+  private failHtmlRender(sessionId: string, record: ToolCallRecord, summary: string): void {
+    record.status = 'error'
+    record.resultSummary = summary
+    this.context.notify('tool.completed', { sessionId, callId: record.callId, isError: true, summary })
+  }
 
 
   /**
@@ -265,7 +307,11 @@ export class SessionEventProjector {
           { callId: event.toolCallId }
         )
         const streaming = this.context.streaming.get(sessionId)
-        if (!streaming) return
+        if (!streaming) {
+          // 运行之外到达的 HTML 完成没有投影可等：引用没有机会进入转录，立即撤销
+          if (event.toolName === HTML_RENDER_TOOL_NAME) this.context.htmlRenders?.finishRun(sessionId)
+          return
+        }
         if (!event.isError && (event.toolName === 'write' || event.toolName === 'edit') && streaming.turnId !== undefined) this.context.outputs.wrote(sessionId, streaming.turnId)
         const summary = summarizeToolResult(event.result, event.toolName)
         const diff = extractResultDiff(event.result)
@@ -285,6 +331,13 @@ export class SessionEventProjector {
           // 区间终点（与 startedAt 同为引擎打点；历史回查路径另从 toolResult
           // 消息重建，两条来源同一形状）
           record.endedAt = Date.now()
+        }
+        // html_render 的引用要等工具结果真正写入转录（onMessageCommitted）才发布：这次完成先暂存，
+        // 其他工具的时序不变
+        const htmlRender = event.isError ? undefined : htmlRenderOf(event.toolName, (event.result as { details?: unknown }).details)
+        if (htmlRender !== undefined && record !== undefined) {
+          this.heldHtmlRenders.set(record, { summary, htmlRender })
+          return
         }
         this.context.notify('tool.completed', {
           sessionId,
@@ -364,6 +417,8 @@ export class SessionEventProjector {
           if (streaming.usage) {
             streaming.usage = withSubagentUsage(streaming.usage, streaming.subagentUsage)
           }
+          // 还在等转录提交的 HTML 引用没有被持久化：先按未发布收口，终态快照里带上最终记录
+          this.flushHtmlRenders(sessionId)
           void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason, message, messages: displaySegments(streaming) }))
           return
         }
@@ -373,6 +428,8 @@ export class SessionEventProjector {
         // 丢当前段（pi JSONL 已逐条落盘的除外），与"尽力落盘"语义一致可接受
         if (!streaming.stopRequested && session.pi !== undefined && this.context.lengthContinuable(session.pi.agent, sessionId)) return
 
+        // 运行真正收口：还在等转录提交的 HTML 引用没有被持久化，先按未发布收口，下面的分段封存带上最终记录
+        this.flushHtmlRenders(sessionId)
         if (streaming.usage) {
           // 聚合账挂上本回合归集的子会话用量（段上各自带自己那笔）
           streaming.usage = withSubagentUsage(streaming.usage, streaming.subagentUsage)

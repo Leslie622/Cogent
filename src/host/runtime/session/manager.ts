@@ -80,7 +80,7 @@ import type {
   SessionPrepareDraftParams, SessionPrepareDraftResult,
   SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
 } from '../../../protocol'
-import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import { htmlRenderOf, ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { DirectoryRef } from '../../../shared/attachments'
 import type { FileReference } from '../../../shared/files'
 import type { OutputOutcome } from '../../../shared/outputs'
@@ -111,6 +111,9 @@ import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
 import { OfficeCandidates } from '../office/candidates/service'
 import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
+import type { HtmlRenderService } from '../html-render/service'
+import type { HtmlRenderMetadata } from '../html-render/storage'
+import { htmlRenderToolDeclarations } from '../html-render/tools'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
@@ -130,9 +133,8 @@ import { asStoredSession, SESSION_COLLECTION } from './storage'
 import { SessionTitleConfig } from './title-config'
 import { RewindCoordinator, type RewindOutcome } from './rewind-coordinator'
 
-/** 文件来源缓存的键：父会话自己一条；它名下每个子会话的改动回合另有一条（子转录是另一份文件，见 fileContext），
- *  挂在「<会话 id>\n<子会话 id>」下——删除父会话时以 fileSourceHistoryKey(会话 id, '') 为前缀一并清掉 */
-const fileSourceHistoryKey = (sessionId: string, child?: string): string => child === undefined ? sessionId : `${sessionId}\n${child}`
+/** 父会话和每个子会话各有独立的转录；删除父会话时按键的前缀一并清理。 */
+const transcriptHistoryKey = (sessionId: string, child?: string): string => child === undefined ? sessionId : `${sessionId}\n${child}`
 
 export class SessionManager implements CogentKernel {
   private readonly repository: SessionStore
@@ -161,8 +163,8 @@ export class SessionManager implements CogentKernel {
   readonly usage: UsageService
   private get messageSources() { return this.events.messageSources }
 
-  /** 文件读取多次复查来源，只缓存未变化的转录投影；文件修订/截断后立即失效，最多八条（父会话与子会话改动回合各算一条）。 */
-  private fileSourceHistories = new Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>()
+  /** 文件来源和可视化查看复用同一转录投影。文件修订后失效，最多八条。 */
+  private readonly transcriptHistories = new Map<string, { revision: string; legacy?: AgentMessage[]; messages: AttachmentMessage[]; sources: Map<string, FileSource> }>()
   readonly titleSettings: SessionTitleConfig
   private get titleTasks() { return this.titles.titleTasks }
 
@@ -216,8 +218,8 @@ export class SessionManager implements CogentKernel {
     hostRoot: string,
     readonly mcpRuntime: McpRuntimeManager = new McpRuntimeManager({ config: mcpConfig, hostRoot }),
     private readonly mcpElicitation?: McpElicitationService,
-    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册） */
-    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge },
+    /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册）；对话内 HTML 可视化 owner 同批装配 */
+    private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge; htmlRenders?: HtmlRenderService },
     /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
     agentRegistry?: AgentRegistry
   ) {
@@ -259,6 +261,7 @@ export class SessionManager implements CogentKernel {
         get runtimeSection() { return owner().runtimeSection },
         get skillStore() { return owner().skillStore },
         get officeServices() { const apps = owner().apps, candidates = owner().officeCandidates; return apps === undefined || candidates === undefined ? undefined : { office: apps.office, leaseBridge: apps.leaseBridge, candidates, htmlPrinter: apps.htmlPrinter } },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         decideApproval: (session, toolName, callId, args, signal, child, onPending) => owner().decideApproval(session, toolName, callId, args, signal, child, onPending),
         askUser: (session, questions, signal, source) => owner().askUser(session, questions, signal, source),
         // 观测：子会话的请求/响应/分片与轮次记进父会话的时间线（来源标在条目键值位）
@@ -448,6 +451,7 @@ export class SessionManager implements CogentKernel {
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         noteSkillLoaded: owner().noteSkillLoaded.bind(owner()),
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get notify() { return owner().notify },
         askUser: owner().askUser.bind(owner()),
         setPlanMode: owner().setPlanMode.bind(owner()),
@@ -462,6 +466,7 @@ export class SessionManager implements CogentKernel {
             ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
         get messageSources() { return owner().messageSources },
         translateEvent: owner().translateEvent.bind(owner()),
+        onToolResultCommitted: (sessionId, message) => owner().events.committed(sessionId, message),
         attachInspector: owner().attachInspector.bind(owner()),
         onContinuingTurnEnd: (sessionId) => owner().subagentService?.onParentToolBatchEnd(sessionId)
       })
@@ -475,6 +480,7 @@ export class SessionManager implements CogentKernel {
         get mcpRuntime() { return owner().mcpRuntime },
         projectIdOf: owner().projectIdOf.bind(owner()),
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get compacting() { return owner().compacting },
         finishRun: owner().finishRun.bind(owner()),
         lengthContinuable: owner().lengthContinuable.bind(owner()),
@@ -508,6 +514,7 @@ export class SessionManager implements CogentKernel {
         get directoryGrants() { return owner().directoryGrants },
         get attachments() { return owner().attachments },
         get outputs() { return owner().outputs },
+        get htmlRenders() { return owner().apps?.htmlRenders },
         get changes() { return owner().changes },
         get storage() { return owner().storage },
         get drafts() { return owner().drafts },
@@ -553,10 +560,12 @@ export class SessionManager implements CogentKernel {
    * 记录器惰性建（首用 = submit 或 inspect 读取）：落盘尾部做 seed（重启回看 +
    * seq/run 接续），append 钩子接 InspectStore —— 记录常开，与控制台开不开无关
    */
-  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }): void {
+  attachAppServices(services: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge; htmlRenders?: HtmlRenderService }): void {
     if (this.apps !== undefined) throw new Error('会话应用服务已装配')
     this.apps = services
     this.initializeOfficeCandidates(services.office)
+    // 启动对账：没有持久转录引用的可视化快照在空闲时回收
+    void services.htmlRenders?.collect()
   }
 
   private initializeOfficeCandidates(office: OfficeRuntimeOwner): void {
@@ -897,7 +906,11 @@ export class SessionManager implements CogentKernel {
       hostRoot: this.hostRoot,
       ...(at !== undefined ? { at } : {}),
       systemPromptOf: (target) => this.systemPromptOf(target),
-      toolDeclarations,
+      // 可视化两个工具只在桌面执行器在位时注册，上下文明细按同一条件估算它们的声明
+      toolDeclarations: () => {
+        const htmlRenders = this.apps?.htmlRenders
+        return htmlRenders?.available === true ? toolDeclarations(htmlRenderToolDeclarations(htmlRenders.libraries)) : toolDeclarations()
+      },
       windowOf: (model) => {
         const found = this.models
           .getModels()
@@ -1051,6 +1064,27 @@ export class SessionManager implements CogentKernel {
     return projected
   }
 
+  private transcriptHistory(session: Session, child?: { id: string; cwd: string }) {
+    const sessionId = session.summary.id
+    const cwd = this.transcriptCwd(session)
+    const file = child === undefined
+      ? findPiTranscriptFile(cwd, this.hostRoot, sessionId)
+      : findChildTranscriptFile(this.hostRoot, sessionId, child.id, child.cwd)
+    const info = file === undefined ? undefined : statSync(file, { bigint: true })
+    const revision = info === undefined ? 'missing' : `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+    const key = transcriptHistoryKey(sessionId, child?.id)
+    const cached = this.transcriptHistories.get(key)
+    if (cached?.revision === revision && cached.legacy === session.legacyTranscript) return cached
+
+    const messages = child === undefined
+      ? transcriptAuthority(cwd, this.hostRoot, sessionId, session.legacyTranscript).messages
+      : readChildTranscript(this.hostRoot, sessionId, child.id, child.cwd) ?? []
+    const history = { revision, legacy: session.legacyTranscript, messages, sources: new Map<string, FileSource>() }
+    if (this.transcriptHistories.size >= 8) this.transcriptHistories.delete(this.transcriptHistories.keys().next().value!)
+    this.transcriptHistories.set(key, history)
+    return history
+  }
+
   /** 文件服务按明确回合取来源；历史回查不装配 pi，旧数据降级事实由调用方标明。 */
   fileContext(sessionId: string, turnId?: string): FileSource {
     const session = this.requireSession(sessionId)
@@ -1061,21 +1095,7 @@ export class SessionManager implements CogentKernel {
     const child = turnId === undefined ? undefined : childOfChangeTurn(turnId)
     const anchor = child === undefined ? undefined : this.subagentService?.transcriptCwd(sessionId, child)
     if (child !== undefined && anchor === undefined) throw new Error('文件来源尚未保存或该回合不存在，请稍后重试')
-    const file = child === undefined || anchor === undefined
-      ? findPiTranscriptFile(this.transcriptCwd(session), this.hostRoot, sessionId)
-      : findChildTranscriptFile(this.hostRoot, sessionId, child, anchor)
-    const info = file === undefined ? undefined : statSync(file, { bigint: true })
-    const revision = info === undefined ? 'missing' : `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
-    const historyKey = fileSourceHistoryKey(sessionId, child)
-    let cached = this.fileSourceHistories.get(historyKey)
-    if (cached === undefined || cached.revision !== revision || cached.legacy !== session.legacyTranscript) {
-      const messages = child === undefined || anchor === undefined
-        ? transcriptAuthority(this.transcriptCwd(session), this.hostRoot, sessionId, session.legacyTranscript).messages
-        : readChildTranscript(this.hostRoot, sessionId, child, anchor) ?? []
-      cached = { revision, legacy: session.legacyTranscript, messages, sources: new Map() }
-      if (this.fileSourceHistories.size >= 8) this.fileSourceHistories.delete(this.fileSourceHistories.keys().next().value!)
-      this.fileSourceHistories.set(historyKey, cached)
-    }
+    const cached = this.transcriptHistory(session, child === undefined || anchor === undefined ? undefined : { id: child, cwd: anchor })
     const history = cached.messages
     const saved = context ?? (turnId === undefined ? undefined : history.find(message => message.fileContext?.turnId === turnId)?.fileContext)
     if (turnId !== undefined && saved === undefined) throw new Error('文件来源尚未保存或该回合不存在，请稍后重试')
@@ -1136,10 +1156,35 @@ export class SessionManager implements CogentKernel {
     }
   }
 
-  /** 会话删除后不留它的文件来源缓存：父会话自己那条，连同它名下子会话改动回合的那几条 */
+  /** 会话删除时清理父会话和它名下子会话的转录缓存。 */
   private forgetFileSources(sessionId: string): void {
-    for (const key of this.fileSourceHistories.keys()) if (key === sessionId || key.startsWith(fileSourceHistoryKey(sessionId, ''))) this.fileSourceHistories.delete(key)
+    for (const key of this.transcriptHistories.keys()) if (key === sessionId || key.startsWith(transcriptHistoryKey(sessionId, ''))) this.transcriptHistories.delete(key)
   }
+
+  // ———— 对话内 HTML 可视化向本管理器借的三项能力（owner 在 host-main 装配，经端口回借） ————
+
+  /** 会话仍在才接受新工作与读取：删除后不可复活。 */
+  htmlRenderRequireSession(sessionId: string): void { this.requireSession(sessionId) }
+
+  /** 分叉按查看会话的当前转录核验。父会话查看子会话页面时，另核当前子会话目录和子转录。 */
+  htmlRenderHasReference(sessionId: string, render: HtmlRenderMetadata): boolean {
+    const session = this.requireSession(sessionId)
+    const producer = render.producerSessionId
+    let child: { id: string; cwd: string } | undefined
+    if (sessionId === render.rootSessionId && producer !== sessionId) {
+      const cwd = this.subagentService?.transcriptCwd(sessionId, producer)
+      if (cwd === undefined) return false
+      child = { id: producer, cwd }
+    }
+    return this.transcriptHistory(session, child).messages.some((message) => {
+      if (message.role !== 'toolResult' || message.isError || message.toolCallId !== render.callId) return false
+      const reference = htmlRenderOf(message.toolName, message.details)
+      return reference !== undefined && reference.renderId === render.renderId && reference.sha256 === render.sha256
+    })
+  }
+
+  /** 没有回合在跑、也不在退出中：只有这时才回收无引用快照。 */
+  htmlRenderIdle(): boolean { return this.streaming.size === 0 && this.rewinding.size === 0 && !this.shuttingDown }
 
   /**
    * 当前任务清单（session.messages 的 todos 字段 / 会话状态浮窗打开会话的种子）。
@@ -1323,6 +1368,7 @@ export class SessionManager implements CogentKernel {
       await this.outputs.drain()
       await this.officeCandidates?.dispose()
       await this.changes.drain()
+      await this.apps?.htmlRenders?.drain()
       await this.artifacts.drain()
     }
     try {
@@ -1338,6 +1384,7 @@ export class SessionManager implements CogentKernel {
     this.usage.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
+    this.apps?.htmlRenders?.dispose()
     void this.officeCandidates?.dispose().catch(error => process.stderr.write(`[office] 候选退出回收失败: ${String(error)}\n`))
     this.changes.dispose()
     for (const run of this.streaming.values()) run.attachmentPreparation?.abort()
@@ -1349,7 +1396,7 @@ export class SessionManager implements CogentKernel {
     }
     this.apps?.mcpApps.dispose('host-shutdown')
     this.sessions.clear()
-    this.fileSourceHistories.clear()
+    this.transcriptHistories.clear()
     this.streaming.clear()
     this.compacting.clear()
     this.rewinding.clear()

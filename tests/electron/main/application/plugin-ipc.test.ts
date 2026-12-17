@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
 }))
 import { desktopInstance, inDesktopInstance, type DesktopInstance } from '../../../../src/electron/main/application/context'
 import { registerBrowserIpc } from '../../../../src/electron/main/ipc/browser'
-import { handleTrusted, registerTrustedContents } from '../../../../src/electron/main/ipc/trusted'
+import { guardSubframeNavigation, handleTrusted, registerTrustedContents } from '../../../../src/electron/main/ipc/trusted'
 
 let nextId = 0
 class Contents extends EventEmitter {
@@ -127,6 +127,25 @@ it('两个实例注册同名特权invoke不进入全局ipc，销毁一个实例�
   expect(a.contents.privateHandlers.size).toBe(0)
   await expect(b.invoke(channel)).resolves.toBe('b')
   expect(desktopInstance()).toBeUndefined()
+})
+
+it('两个插件实例使用同一展示协议时分别约束自己的子 frame 导航', () => {
+  const first = fixture('a'), second = fixture('b')
+  const register = (value: typeof first) => inDesktopInstance(value.instance, () => guardSubframeNavigation(navigation =>
+    navigation.url === `cogent-sandbox://${value.instance.partitionPrefix}.html-render/page.html`))
+  const stopFirst = register(first)
+  register(second)
+  const navigate = (value: typeof first, host: string, type = 'will-frame-navigate') => {
+    const preventDefault = vi.fn()
+    value.contents.emit(type, { url: `cogent-sandbox://${host}.html-render/page.html`, isMainFrame: false, preventDefault })
+    return preventDefault
+  }
+  expect(navigate(first, 'a')).not.toHaveBeenCalled()
+  expect(navigate(second, 'b')).not.toHaveBeenCalled()
+  expect(navigate(first, 'b')).toHaveBeenCalledOnce()
+  expect(navigate(second, 'a', 'will-redirect')).toHaveBeenCalledOnce()
+  stopFirst()
+  expect(navigate(second, 'a')).toHaveBeenCalledOnce()
 })
 
 it('全局prompt仅所属实例可答复；监听顺序和畸形载荷不让外来实例提前写returnValue', async () => {

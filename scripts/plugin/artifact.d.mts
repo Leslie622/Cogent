@@ -8,6 +8,7 @@ export interface ArtifactIndex {
   files: Record<string, { sha256: string; bytes: number }>
 }
 export function pluginManifest(version: string, target: string): PluginManifest
+export function stagePluginResources(projectRoot: string, artifactRoot: string): void
 export function hashFile(file: string): Promise<string>
 export function listArtifactFiles(root: string, directory?: string): Promise<string[]>
 export function writeArtifactIndex(root: string, metadata: Record<string, unknown>): Promise<ArtifactIndex>

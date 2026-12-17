@@ -74,6 +74,7 @@ function startup() {
       resolveUnpackedMainEntry: (entry: string) => entry
     },
     './sandbox-protocol': { McpAppsSandbox: Sandbox },
+    './html-render/display-protocol': { HtmlRenderDisplay: { registerScheme: noop } },
     './toolchain-manager': { RuntimeToolchainManager: class {}, resolveHostToolchainEnv: () => ({}) },
     './host/manager': { HostManager: class { constructor() { return host } } },
     './host/mcp-access': { clearMcpAccessFile: noop, refreshMcpAccessFile: noop, watchMcpAccessSettings: noop },

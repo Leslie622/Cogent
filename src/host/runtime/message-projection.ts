@@ -1,6 +1,6 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import { isSubagentUsage, type ChatMessage, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
+import { htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
 import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
@@ -241,10 +241,12 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
   // durationMs 反推起点）—— 历史回查与流式打点两条来源同一形状，重启不漂移
   const results = new Map<
     string,
-    { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts }
+    { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts; htmlRender?: HtmlRenderReference }
   >()
   for (const message of messages) {
     if (message.role === 'toolResult') {
+      // 可视化引用只认 html_render 的成功结果：转录里有了它，就是 Host 签发并已持久发布的页面
+      const htmlRender = message.isError ? undefined : htmlRenderOf(message.toolName, message.details)
       results.set(message.toolCallId, {
         isError: message.isError,
         text: summarizeToolResult({ content: message.content }, message.toolName),
@@ -253,6 +255,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         mcpResult: extractMcpResult(message, message.toolName),
         // 与事件路径同一形状：extractSubagentDetails 读的是「工具结果的 details.subagent」
         subagent: extractSubagentDetails({ details: message.details }),
+        ...(htmlRender !== undefined && { htmlRender }),
         endedAt: message.timestamp,
         startedAt: message.durationMs !== undefined ? message.timestamp - message.durationMs : undefined
       })
@@ -390,6 +393,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
           status: paired?.isError ? 'error' : 'ok',
           resultSummary: paired?.text,
           ...(paired?.mcpResult !== undefined && { mcpResult: paired.mcpResult }),
+          ...(paired?.htmlRender !== undefined && { htmlRender: paired.htmlRender }),
           ...(subagent !== undefined && { subagent: { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type } }),
           diff: paired?.diff,
           startedAt: paired?.startedAt,

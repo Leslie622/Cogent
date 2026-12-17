@@ -15,10 +15,10 @@
  */
 import { protocol, session } from 'electron'
 import { desktopInstance, instanceDisposer } from './application/context'
-import { MCP_APP_HTML_MAX_BYTES, MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
+import { MCP_APPS_SANDBOX_SCHEME, MCP_APP_HTML_MAX_BYTES, MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
 import type { McpAppsPrepareResult, McpAppResourceCsp } from '../../protocol'
 
-export const SANDBOX_SCHEME = 'cogent-sandbox'
+export const SANDBOX_SCHEME = MCP_APPS_SANDBOX_SCHEME
 
 export interface SandboxInstance {
   resourceCsp?: McpAppResourceCsp
@@ -128,11 +128,11 @@ export class McpAppsSandbox {
     protocol.registerSchemesAsPrivileged([{ scheme: SANDBOX_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
   }
 
-  install(): void {
+  install(extraRoute?: (request: Request) => Promise<Response> | undefined): void {
     if (this.installed) return
     this.installed = true
     const partition = desktopInstance()?.uiSession ?? session.defaultSession
-    partition.protocol.handle(SANDBOX_SCHEME, (request) => this.respond(request))
+    partition.protocol.handle(SANDBOX_SCHEME, (request) => extraRoute?.(request) ?? this.respond(request))
     instanceDisposer(() => { partition.protocol.unhandle(SANDBOX_SCHEME); this.instances.clear() })
   }
 

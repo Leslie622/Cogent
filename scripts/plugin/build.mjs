@@ -11,7 +11,7 @@ import { stageToolchainForPack } from '../../packaging/lib/release-staging.mjs'
 import { auditOfficeBundle } from '../../packaging/lib/office-audit.mjs'
 import { seedMutableRawPackages } from '../../packaging/lib/toolchain-cache.mjs'
 import { toolchainIdentity } from '../toolchain/identity.mjs'
-import { hashFile, pluginManifest, writeArtifactIndex, writeJsonAtomic } from './artifact.mjs'
+import { hashFile, pluginManifest, stagePluginResources, writeArtifactIndex, writeJsonAtomic } from './artifact.mjs'
 import { buildArtifactsFragment, parseTargetList, planTargetBuilds, runDockerPluginBuilds } from './docker-build.mjs'
 
 const root = resolve(fileURLToPath(import.meta.url), '../../..')
@@ -112,10 +112,7 @@ async function buildLocalTarget({ target, sdkVersion, lockId, rootPkgCommit }) {
   writeFileSync(join(artifact, 'manifest.json'), JSON.stringify(pluginManifest(version, target), null, 2) + '\n')
   writeFileSync(join(artifact, 'package.json'), JSON.stringify({ name: 'cogent-im3-plugin', version, type: 'module', main: 'out/main/plugin-entry.js', license: 'MIT' }, null, 2) + '\n')
   rmSync(join(artifact, 'package-lock.json'), { force: true })
-  for (const item of ['plugins', 'skills']) {
-    const source = join(root, 'resources', item)
-    if (existsSync(source)) cpSync(source, join(artifact, 'resources', item), { recursive: true, dereference: true })
-  }
+  stagePluginResources(root, artifact)
   cpSync(runtime, join(artifact, 'resources/runtime', target), { recursive: true, dereference: true })
   cpSync(toolchain, join(artifact, 'resources/runtime/toolchain', target), { recursive: true, dereference: true })
   cpSync(join(root, 'licenses'), join(artifact, 'licenses'), { recursive: true, dereference: true })

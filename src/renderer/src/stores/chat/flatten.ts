@@ -34,6 +34,7 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
         status: call.status,
         resultSummary: call.resultSummary,
         ...(call.mcpResult !== undefined && { mcpResult: call.mcpResult }),
+        ...(call.htmlRender !== undefined && { htmlRender: call.htmlRender }),
         diff: call.diff,
         fileRefs: call.fileRefs,
         startedAt: call.startedAt,
@@ -197,14 +198,14 @@ export function appendInput(list: MessageItem[], input: ChatMessage): MessageIte
   return [...sealTrailingPlaceholder(list), input]
 }
 
-/** tool.completed：按 callId 把卡落成终态（结果摘要、diff、文件引用、MCP 富内容、嵌套子会话的绑定），流式尾部让位给结果 */
+/** tool.completed：按 callId 把卡落成终态（结果摘要、diff、文件引用、MCP 富内容、嵌套子会话的绑定、可视化引用），流式尾部让位给结果 */
 export function completeTool(list: MessageItem[], params: ToolCompletedParams): MessageItem[] {
-  const { callId, isError, summary, diff, fileRefs, mcpResult, subagent } = params
+  const { callId, isError, summary, diff, fileRefs, mcpResult, subagent, htmlRender } = params
   // 带注解的中间变量锚定字面量联合：spread 字面量的属性会被 TS 展宽成 string
   const status: ToolItem['status'] = isError ? 'error' : 'ok'
   return list.map((m): MessageItem =>
     m.type === 'tool' && m.id === callId
-      ? { ...m, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }) }
+      ? { ...m, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }), ...(htmlRender !== undefined && { htmlRender }) }
       : m
   )
 }

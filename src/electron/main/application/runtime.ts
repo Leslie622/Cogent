@@ -1,17 +1,20 @@
 /** 可复用业务装配：不持有 app、托盘、单实例锁和宿主退出权。 */
 import { app } from 'electron'
 import { storageRoot } from '../storage-root'
-import { checkCurrentCaller } from '../ipc/trusted'
+import { checkCurrentCaller, guardSubframeNavigation } from '../ipc/trusted'
 import { resolveEngineNode } from '../host/runtime'
-import { resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingRuntimeResourcesDir, resolveUnpackedMainEntry } from '../app-paths'
+import { rendererFontDirs, resolveExistingBundledSkillsDir, resolveExistingBundledPluginsDir, resolveExistingHtmlRenderDir, resolveExistingRuntimeResourcesDir, resolveUnpackedMainEntry } from '../app-paths'
 import { RuntimeToolchainManager, resolveHostToolchainEnv } from '../toolchain-manager'
 import { HostManager, type ImSessionSource } from '../host/manager'
 import { CredentialStore } from '../credentials/store'
 import { McpCredentialStore } from '../credentials/mcp-store'
 import { McpAppsSandbox } from '../sandbox-protocol'
 import { StaticHtmlPrinter } from '../office/static-print'
+import { HtmlRenderExecutor } from '../html-render/executor'
+import { HtmlRenderFonts } from '../html-render/fonts'
 import { installDocumentProtocol } from '../document-protocol'
 import { registerIpc } from '../ipc'
+import { createHtmlRenderDisplay } from '../ipc/html-render'
 import { registerMcpIpc } from '../ipc/mcp'
 import { registerNotifyIpc } from '../notifications'
 import { hardenWebviewAttachment } from '../webview-policy'
@@ -20,6 +23,7 @@ import { desktopInstance, inDesktopInstance } from './context'
 import { runShutdownSteps } from '../../../node/shutdown'
 import { nativeWindow, type IpcDeps } from '../ipc/context'
 import { ApplicationHostLifecycle } from './host-lifecycle'
+import { HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME } from '../../../protocol'
 
 export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'> & {
   imSession?: ImSessionSource
@@ -52,6 +56,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     readMcpCredentials: () => inDesktopInstance(instance, () => mcpCredentials.readAll()),
     bundledSkillsDir: resolveExistingBundledSkillsDir() ?? undefined,
     bundledPluginsDir: resolveExistingBundledPluginsDir() ?? undefined,
+    htmlRenderDir: resolveExistingHtmlRenderDir() ?? undefined,
     enableHttpRpc: true,
     imSession: options.imSession,
   })
@@ -65,7 +70,18 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     ).catch(error => console.error('[office] 打印确认失败:', error))
   })
   const sandbox = new McpAppsSandbox(params => inDesktopInstance(instance, () => host.request('mcpApps.readResource', params)))
-  sandbox.install()
+  const htmlRenderScheme = instance ? HTML_RENDER_PLUGIN_SCHEME : HTML_RENDER_SCHEME
+  const htmlRenderFonts = new HtmlRenderFonts(rendererFontDirs())
+  const htmlRender = createHtmlRenderDisplay(host, htmlRenderFonts, htmlRenderScheme)
+  const handleRender = htmlRender.handler()
+  sandbox.install(instance ? request => htmlRender.matches(request.url) ? handleRender(request) : undefined : undefined)
+  const uninstallHtmlRender = instance ? undefined : htmlRender.install()
+  const removeHtmlNavigationGuard = guardSubframeNavigation((navigation, contents) => {
+    if (!htmlRender.matches(navigation.url) && !htmlRender.matches(navigation.frameUrl)) return undefined
+    return !lifetime.signal.aborted && htmlRender.navigationAllowed(navigation, contents.id)
+  })
+  const htmlRenderExecutor = new HtmlRenderExecutor(host, htmlRenderFonts, {}, htmlRenderScheme)
+  host.setHtmlRenderSink((event, generation) => htmlRenderExecutor.handle(event, generation))
   installDocumentProtocol()
   let stopWatch: (() => void | Promise<void>) | undefined
   const lifecycle = new ApplicationHostLifecycle(host, lifetime, async () => {
@@ -78,7 +94,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     await lifecycle.restart()
     return host.getStatus()
   }
-  registerIpc({ ...options, host, mcpApps: sandbox }, credentials, restart, lifetime.signal)
+  registerIpc({ ...options, host, mcpApps: sandbox, htmlRender }, credentials, restart, lifetime.signal)
   registerMcpIpc(host, mcpCredentials)
   registerNotifyIpc({ getWindow: () => nativeWindow(options) })
   hardenWebviewAttachment()
@@ -96,6 +112,9 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
         { name: 'Host', close: () => lifecycle.dispose() },
         { name: 'MCP 设置监听', close: async () => { await stopWatch?.() } },
         { name: '静态打印', close: () => printer.dispose() },
+        { name: 'HTML 可视化执行器', close: () => htmlRenderExecutor.dispose() },
+        { name: 'HTML 展示授权', close: () => htmlRender.dispose() },
+        { name: 'HTML 展示协议', close: () => { uninstallHtmlRender?.(); removeHtmlNavigationGuard() } },
         { name: 'IM 会话订阅', close: () => { unsubscribeIm?.() } },
         { name: 'MCP 入口', close: clearMcpAccessFile },
         { name: '实例撤销监听', close: () => { instance?.signal.removeEventListener('abort', revoked) } }

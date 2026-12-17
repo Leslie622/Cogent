@@ -1,9 +1,12 @@
 /**
  * 打包态路径与品牌默认值测试（纯函数，无需 mock Electron）。
  */
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { resolveIconFilePath, resolveMainEntryPath } from '../../../src/electron/main/app-paths'
+import { rendererFontDirs, resolveExistingHtmlRenderDir, resolveIconFilePath, resolveMainEntryPath } from '../../../src/electron/main/app-paths'
+import { inDesktopInstance, type DesktopInstance } from '../../../src/electron/main/application/context'
 import { getAppDisplayName, getStorageDirName, normalizeStorageDirName } from '../../../src/shared/brand'
 
 describe('brand 默认值与目录名校验', () => {
@@ -24,6 +27,35 @@ describe('brand 默认值与目录名校验', () => {
 })
 
 describe('app-paths 打包与开发路径分流', () => {
+  it('HTML 图表与字体分别使用插件制品资源根和渲染层根，开发联调优先读取源字体', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-plugin-html-paths-'))
+    try {
+      const artifact = join(root, 'cogent')
+      const source = join(root, 'source')
+      const instance = {
+        resourcesRoot: join(artifact, 'resources'), rendererRoot: join(artifact, 'out', 'renderer')
+      } as DesktopInstance
+      const charts = join(instance.resourcesRoot, 'html-render')
+      mkdirSync(charts, { recursive: true })
+      inDesktopInstance(instance, () => {
+        expect(resolveExistingHtmlRenderDir()).toBe(charts)
+        expect(rendererFontDirs()).toEqual([join(instance.rendererRoot, 'assets')])
+      })
+
+      const development = {
+        ...instance, resourcesRoot: join(source, 'resources'), rendererUrl: 'http://127.0.0.1:5173'
+      }
+      inDesktopInstance(development, () => {
+        expect(resolveExistingHtmlRenderDir()).toBeNull()
+        expect(rendererFontDirs()).toEqual([
+          join(source, 'src', 'renderer', 'src', 'assets', 'fonts'), join(instance.rendererRoot, 'assets')
+        ])
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('打包态解析到 app.asar.unpacked/out/main（供官方 Node 22 直接读取）', () => {
     const resolved = resolveMainEntryPath({
       isPackaged: true,

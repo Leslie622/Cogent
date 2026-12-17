@@ -1,4 +1,5 @@
-/** 聊天滚动壳：controller 独占跟随与贴底，工作行单节点按跟随意图切换定位。 */
+/** 聊天滚动壳：controller 独占跟随与贴底，工作行单节点按跟随意图切换定位。
+ *  嵌入文档（对话内可视化页面这类帧）里的滚轮与翻页键不经过视口：经 useMessageScrollerInput 交回同一个跟随意图。 */
 import * as React from "react"
 import {
   MessageScroller as MessageScrollerPrimitive,
@@ -45,6 +46,8 @@ const ScrollerRefsContext = React.createContext<{
   pin: React.RefObject<() => void>
   readingIntent: React.RefObject<ReadingIntent | null>
   programmaticScroll: React.RefObject<"none" | "smooth" | "interrupted">
+  /** 滚动意图（带符号的 deltaY）：视口上的滚轮与嵌入文档转来的滚轮、翻页键共用同一套规则 */
+  wheelIntent: React.RefObject<(deltaY: number) => void>
   release: () => void
 } | null>(null)
 
@@ -128,12 +131,14 @@ function useStreamingBottomPin() {
         pin()
       }
     }
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY === 0) return
+    // 向上翻是读者要往回看：放开吸底；向下翻记下回底意图，到底即恢复跟随
+    refs.wheelIntent.current = (deltaY) => {
+      if (deltaY === 0) return
       interruptProgrammaticScroll()
-      if (event.deltaY < 0) refs.release()
+      if (deltaY < 0) refs.release()
       else towardBottom("wheel")
     }
+    const onWheel = (event: WheelEvent) => refs.wheelIntent.current(event.deltaY)
     let scrollbarActive = false
     const onPointerDown = (event: PointerEvent) => {
       // 只在原生滚动条轨道交还阅读权，正文点击不改变跟随。
@@ -217,6 +222,7 @@ function useStreamingBottomPin() {
       observer.disconnect()
       if (refs.pin.current === pin) {
         refs.pin.current = NOOP_PIN
+        refs.wheelIntent.current = NOOP_PIN
         refs.readingIntent.current = null
         refs.programmaticScroll.current = "none"
       }
@@ -264,6 +270,7 @@ function MessageScrollerProvider({ children, ...props }: React.ComponentProps<ty
   const pin = React.useRef<() => void>(NOOP_PIN)
   const readingIntent = React.useRef<ReadingIntent | null>(null)
   const programmaticScroll = React.useRef<"none" | "smooth" | "interrupted">("none")
+  const wheelIntent = React.useRef<(deltaY: number) => void>(() => {})
   // 稳定 ref 避免普通父更新产生 detach；状态通知消费者处理真正的卸载和节点替换。
   const setViewport = React.useCallback((node: HTMLDivElement | null) => {
     updateViewport(node)
@@ -277,6 +284,7 @@ function MessageScrollerProvider({ children, ...props }: React.ComponentProps<ty
     pin,
     readingIntent,
     programmaticScroll,
+    wheelIntent,
     release: () => {
       readingIntent.current = null
       following.set(false)
@@ -287,6 +295,17 @@ function MessageScrollerProvider({ children, ...props }: React.ComponentProps<ty
       <MessageScrollerPrimitive.Provider {...props} autoScroll={false}>{children}</MessageScrollerPrimitive.Provider>
     </ScrollerNodesContext.Provider>
   </ScrollerRefsContext.Provider>
+}
+
+/** 嵌入文档里的输入：帧内的滚轮与翻页键到不了视口，交回同一个跟随意图，规则与视口上的滚轮相同；
+ *  读者在嵌入文档里操作、它因此长高时用 release 放开吸底，阅读位置交给浏览器的滚动锚定。
+ *  跟随只有这一个 owner，嵌入方不自己改滚动位置。不在滚动壳内时返回 undefined。 */
+function useMessageScrollerInput(): { wheelIntent: (deltaY: number) => void; release: () => void } | undefined {
+  const refs = React.useContext(ScrollerRefsContext)
+  return React.useMemo(() => refs === null ? undefined : {
+    wheelIntent: (deltaY: number) => refs.wheelIntent.current(deltaY),
+    release: refs.release,
+  }, [refs])
 }
 
 /** 订阅 Provider 级跟随意图，不决定流内业务状态是否存在。 */
@@ -509,6 +528,7 @@ export {
   MessageScrollerPinnedRow,
   useMessageScroller,
   useMessageScrollerFollowing,
+  useMessageScrollerInput,
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 }
