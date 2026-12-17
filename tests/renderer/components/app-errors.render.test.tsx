@@ -46,6 +46,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   useChatStore.setState(initialChat, true); useEngineStore.setState(initialEngine, true); useProjectStore.setState(initialProject, true)
+  document.documentElement.removeAttribute('data-software-compositing')
   vi.restoreAllMocks(); vi.unstubAllGlobals()
 })
 
@@ -81,4 +82,20 @@ it('根显示失败期间保留 ask 关窗订阅，退出裁决仍送回 main', 
   expect(closeRequests.size).toBe(1)
   view.unmount()
   expect(closeRequests.size).toBe(0)
+})
+
+it('关闭硬件加速时标记软件合成，供遮罩走无模糊路径', () => {
+  render(<App />)
+  expect(document.documentElement).not.toHaveAttribute('data-software-compositing')
+  act(() => useEngineStore.setState({ hardwareAcceleration: false }))
+  expect(document.documentElement).toHaveAttribute('data-software-compositing')
+})
+
+it('宿主窗口始终标记软件合成，供遮罩走无模糊路径', () => {
+  ;(window.cogent as unknown as { host: unknown }).host = {
+    getPresentation: () => ({ mode: 'embedded', migrating: false }), onPresentationChanged: () => () => {},
+    detach: vi.fn(), attach: vi.fn()
+  }
+  render(<App />)
+  expect(document.documentElement).toHaveAttribute('data-software-compositing')
 })

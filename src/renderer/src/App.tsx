@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { StartupOverlay } from '@/components/StartupOverlay'
 import { useErrorToast } from '@/hooks/use-error-toast'
+import { usePresentation } from '@/hooks/use-presentation'
 import { useScrollbarAutoHide } from '@/hooks/use-scrollbar-auto-hide'
 import { useEngineStore } from '@/stores/engine'
 import { bindEngineEvents, useChatStore } from '@/stores/chat'
@@ -70,10 +71,17 @@ function EngineFailureBanner() {
 export default function App() {
   const [startupPending, setStartupPending] = useState(true)
   const [presentationFailed, setPresentationFailed] = useState(false)
+  const hosted = usePresentation().mode !== 'standalone'
+  const hardwareAcceleration = useEngineStore((state) => state.hardwareAcceleration)
   // 滚动条「不滚动即隐藏」的全局行为，挂载一次（样式侧见 globals.css）
   useScrollbarAutoHide()
   // 会话错误 toast（对话区错误条退役，2026-11-20）：监听活动会话 lastError
   useErrorToast()
+  useEffect(() => {
+    // IM3 宿主窗口与关闭硬件加速的环境都走软件合成；遮罩实时模糊会重采样整窗，
+    // 由 CSS 统一降级为深色无模糊遮罩（弹窗、确认框与设置页共用）。
+    document.documentElement.toggleAttribute('data-software-compositing', hosted || !hardwareAcceleration)
+  }, [hosted, hardwareAcceleration])
   useEffect(() => {
     // 事件订阅先行（避免 load 期间漏事件），再拉初始数据
     // （load 内部已把失败落 error 状态，void 不产生 unhandled rejection）

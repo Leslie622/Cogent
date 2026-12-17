@@ -82,7 +82,7 @@ zcode `a4b4445141eb` 在 `packages/desktop/src/host/windowHostAttachmentRegistry
 
 在 Windows x64、Electron 40.9.3、设备像素比 1.3125 上复现。IM3 启动时禁用 GPU 合成，实际 `gpu_compositing=disabled_software`，移动到另一个窗口仍共用该进程配置。设置弹窗覆盖在活跃对话之上，侧栏悬停或右侧滚动会使合成器重新采样全窗 `blur(16px)`。同一窗口仅撤下这层模糊，滚动追踪的 `DirectRenderer::DrawFrame` 平均用时由 68.6 ms 降到 18.2 ms。换成对底层内容做实时 `filter:blur` 仍慢。进一步分别控制底层输入卡滤镜和主页特效绘制，两者都会增加软件合成开销。
 
-`SettingsDialog` 依据现有 presentation 在插件弹窗上标记 `data-hosted-settings`，CSS 只在此弹窗挂载期间让遮罩和下层输入卡跳过实时模糊。`HomeHero` 暂停被盖住的极光逐帧绘制、指针采样，保留画布与时钟，关闭设置后继续。未改 IM3 全局 GPU 策略、用户偏好、会话或独立客户端的呈现逻辑。原生滚轮和悬停的测量方法见[设置页用例](../测试用例/设置页.md)。
+宿主模式（`presentation !== standalone`）在根节点标记 `data-software-compositing`，所有 Dialog / AlertDialog 遮罩统一跳过实时模糊并改用 42% 深色遮罩；`SettingsDialog` 另标记 `data-hosted-settings`，CSS 仅在此弹窗挂载期间让下层输入卡也跳过实时模糊。独立客户端关闭硬件加速时同样标记 `data-software-compositing`。`HomeHero` 在设置弹窗遮挡期间通过 `paused` 暂停被盖住的主页特效（当前 `LogoDots` 点阵；旧 `SoftAurora` 同样接收该开关）逐帧绘制、场景轮播与指针采样，保留画布，关闭设置后继续。未改 IM3 全局 GPU 策略、用户偏好、会话或独立客户端的呈现逻辑。原生滚轮和悬停的测量方法见[设置页用例](../测试用例/设置页.md)。
 
 ## 主页点阵绘制开销
 

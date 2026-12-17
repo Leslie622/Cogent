@@ -316,13 +316,15 @@ html[data-backdrop] > body > [data-base-ui-portal] > :is([data-slot='dialog-over
   }
 }
 
-/* IM3 的内嵌页和弹出窗共用软件合成。设置里每次滚动、滑动高亮都会让 Chromium
-   重新采样整窗和背后的输入卡。仅在该 Portal 存活期间用半透明底，含二级弹窗；
-   不改用户的毛玻璃偏好，独立客户端的 Acrylic 路径保持不变。 */
-body:has(> [data-base-ui-portal] > [data-hosted-settings]) :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+/* IM3 的内嵌页和弹出窗，以及独立客户端关闭硬件加速时都走软件合成。
+   遮罩的实时 backdrop-filter 会重采样整窗，弹窗与确认框统一降级为深色无模糊遮罩；
+   Acrylic 路径在浅色且 GPU 合成启用时才存在，不会命中此规则。 */
+html[data-software-compositing] :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
   backdrop-filter: none;
-  background-color: rgb(0 0 0 / 14%);
+  background-color: rgb(0 0 0 / 42%);
 }
+/* 设置页在 IM3 宿主中滚动/悬停时还会触发 Chromium 重新采样底层输入卡。
+   仅在该 Portal 存活期间让输入卡跳过实时模糊，不改用户的毛玻璃偏好。 */
 html[data-popover-glass] > body:has(> [data-base-ui-portal] > [data-hosted-settings]) [data-slot='input-group'][data-variant='composer'] {
   backdrop-filter: none;
   background-color: var(--card);
