@@ -2,8 +2,8 @@
 import { create } from 'zustand'
 import type { SessionSummary } from '@/env.d'
 import type { HomeSession } from '@/stores/home'
-import { findActiveModel, useEngineStore } from '@/stores/engine'
-import type { SessionSelection } from '@shared/models/selection'
+import { findActiveModel, usableModels, useEngineStore } from '@/stores/engine'
+import { nearestThinkingLevel, type SessionSelection } from '@shared/models/selection'
 
 export type SelectionAction = { promise: Promise<void>; selection: SessionSelection; revision?: number }
 
@@ -23,10 +23,22 @@ export const selectionKey = (target: HomeSession): string =>
 
 export function defaultSelection(): SessionSelection | undefined {
   const engine = useEngineStore.getState()
-  const provider = engine.defaultProviderId ?? findActiveModel(engine.models, engine.keyConfigured, engine.defaultModelId, null)?.provider
-  return provider === undefined || engine.defaultModelId.length === 0
-    ? undefined
-    : { model: { id: engine.defaultModelId, provider }, thinkingLevel: engine.defaultThinkingLevel }
+  const usable = usableModels(engine.models, engine.keyConfigured)
+  const provider = engine.defaultModelId.length === 0 ? undefined
+    : engine.defaultProviderId ?? findActiveModel(engine.models, engine.keyConfigured, engine.defaultModelId, null)?.provider
+  if (provider !== undefined) {
+    const saved = { id: engine.defaultModelId, provider }
+    if (usable.some(model => model.provider === saved.provider && model.id === saved.id)) {
+      return { model: saved, thinkingLevel: engine.defaultThinkingLevel }
+    }
+    const first = usable.at(0)
+    if (first === undefined) return { model: saved, thinkingLevel: engine.defaultThinkingLevel }
+    return { model: { id: first.id, provider: first.provider },
+      thinkingLevel: nearestThinkingLevel(engine.defaultThinkingLevel, first.thinkingLevels) }
+  }
+  const first = usable.at(0)
+  return first === undefined ? undefined : { model: { id: first.id, provider: first.provider },
+    thinkingLevel: nearestThinkingLevel(engine.defaultThinkingLevel, first.thinkingLevels) }
 }
 
 /** RPC 回包只合并选择字段；迟到历史或广播保留更新的选择。 */

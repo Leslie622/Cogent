@@ -8,12 +8,16 @@ import { useEngineStore } from '@/stores/engine'
 import { useChatStore } from '@/stores/chat'
 import { emptyBucket } from '@/stores/chat/store'
 import { chooseSelection, resetSelectionActions } from '@/stores/chat/selection/actions'
+import { useUiStore } from '@/stores/ui'
+import { useSettingsStore } from '@/stores/settings'
 
 // 品牌图形与菜单上下文无关；保留真实菜单原语，隔离图标库的全量加载。
 vi.mock('@/components/ProviderLogo', () => ({ ProviderLogo: () => null }))
 
 const initialEngine = { ...useEngineStore.getState() }
 const initialChat = useChatStore.getState()
+const initialUi = useUiStore.getState()
+const initialSettings = useSettingsStore.getState()
 const previousCogent = window.cogent
 const model: ModelSummary = {
   id: 'test-model', name: '测试模型', provider: 'custom/test',
@@ -35,6 +39,8 @@ afterEach(() => {
   resetSelectionActions()
   useEngineStore.setState(initialEngine, true)
   useChatStore.setState(initialChat, true)
+  useUiStore.setState(initialUi, true)
+  useSettingsStore.setState(initialSettings, true)
   window.cogent = previousCogent
 })
 
@@ -113,27 +119,34 @@ describe('输入框模型菜单', () => {
     expect(screen.queryByText('视觉')).not.toBeInTheDocument()
   })
 
-  it('首次预选了内置模型但未配置凭据时只提示设置，已有其他可用模型时提示失效', () => {
+  it('首次使用未配置模型时显示去配置模型并跳转模型设置，不展示默认 claude', () => {
     useEngineStore.setState({ keyConfigured: {} })
     render(<ModelMenu />)
-    const trigger = screen.getByRole('button', { name: `选择模型：${model.id}` })
-    expect(trigger).not.toHaveAttribute('aria-invalid')
-    expect(trigger).toHaveAccessibleDescription('请到模型设置中配置凭据')
-    act(() => useEngineStore.setState({ models: [model, { ...model, provider: 'other' }], keyConfigured: { other: true } }))
-    expect(trigger).toHaveAttribute('aria-invalid', 'true')
-    expect(trigger).toHaveAccessibleDescription('原模型未配置凭据，请到模型设置中配置')
+    const setup = screen.getByRole('button', { name: '去配置模型' })
+    expect(setup).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText(/claude/i)).not.toBeInTheDocument()
+    fireEvent.click(setup)
+    expect(useUiStore.getState().view).toBe('settings')
+    expect(useSettingsStore.getState().section).toBe('models')
   })
 
-  it('未配置模型时仍能正常展开菜单', () => {
+  it('配置可用模型后新会话默认使用首个可用模型，不保留未配置的旧默认', () => {
+    useEngineStore.setState({ keyConfigured: {} })
+    render(<ModelMenu />)
+    act(() => useEngineStore.setState({ models: [model, { ...model, provider: 'other', id: 'other-model' }], keyConfigured: { other: true } }))
+    const trigger = screen.getByRole('button', { name: '选择模型：other-model' })
+    expect(trigger).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText(/claude/i)).not.toBeInTheDocument()
+  })
+
+  it('模型目录为空且未配置时同样显示去配置模型', () => {
     useEngineStore.setState({ models: [], keyConfigured: {}, defaultModelId: '', defaultProviderId: null })
     render(<ModelMenu />)
-    const trigger = screen.getByRole('button', { name: '选择模型' })
-    expect(trigger).not.toHaveAttribute('aria-invalid')
-    expect(trigger).toHaveAccessibleDescription('请选择模型')
-    fireEvent.click(trigger)
-
-    expect(screen.getByRole('menu')).toBeInTheDocument()
-    expect(screen.queryByText(/输入：|模型声明/)).not.toBeInTheDocument()
+    const setup = screen.getByRole('button', { name: '去配置模型' })
+    expect(setup).not.toHaveAttribute('aria-invalid')
+    fireEvent.click(setup)
+    expect(useUiStore.getState().view).toBe('settings')
+    expect(useSettingsStore.getState().section).toBe('models')
   })
 
   it('已存档位失效时保留原档位并提示重选', () => {

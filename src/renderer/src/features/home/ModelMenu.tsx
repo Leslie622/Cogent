@@ -1,5 +1,6 @@
 /** 输入框的会话选择入口；目录归 engine，持久选择归 Host 摘要。 */
-import { IconCube, IconSettingsAi } from '@tabler/icons-react'
+import { IconCube } from '@tabler/icons-react'
+import { Button } from '@/components/ui/button'
 import { ModelPicker } from '@/components/model-picker'
 import { thinkingStops } from '@/components/thinking-slider'
 import { nearestThinkingLevel } from '@shared/models/selection'
@@ -16,10 +17,10 @@ export function ModelMenu({ session }: { session?: HomeSession }) {
   const home = useHomeStore(state => state.session)
   const target = session ?? home
   const { selection, model, loading, issue, error } = useSessionSelection(target)
-  const models = useEngineStore(state => state.models)
-  // 新资料已有内置默认模型，但没有任何可用凭据。保留配置提示，不在首次打开时标红。
+  const loaded = useEngineStore(state => state.loaded)
+  // 新资料已有内置默认模型，但没有任何可用凭据。首次使用时直接引导配置，不展示默认模型。
   const hasConfiguredModel = useEngineStore(state => state.models.some(item => state.keyConfigured[item.provider] === true))
-  const needsSetup = target.kind === 'new' && !hasConfiguredModel
+  const needsSetup = target.kind === 'new' && loaded && !hasConfiguredModel
   const stops = thinkingStops(model?.thinkingLevels)
   if (selection !== undefined && model !== undefined && !model.thinkingLevels.includes(selection.thinkingLevel)) {
     const saved = thinkingStops().find(stop => stop.id === selection.thinkingLevel)!
@@ -34,6 +35,21 @@ export function ModelMenu({ session }: { session?: HomeSession }) {
     void chooseSelection(target, previous => ({ model: { provider: next.provider, id: next.id },
       thinkingLevel: nearestThinkingLevel(previous?.thinkingLevel ?? 'off', next.thinkingLevels) })).catch(() => {})
   }
+  if (needsSetup) {
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        data-hover-slide
+        className="composer-model-trigger h-7 gap-1.5 px-2 text-xs has-[>svg]:px-2"
+        aria-label="去配置模型"
+        onClick={manage}
+      >
+        <IconCube className="size-[17px]" />
+        <span className="composer-label">去配置模型</span>
+      </Button>
+    )
+  }
   // 已应用配置属于运行与历史；模型按钮只展示会话选择，不推导“等待生效”状态。
   return (
     <ModelPicker
@@ -42,10 +58,10 @@ export function ModelMenu({ session }: { session?: HomeSession }) {
       ariaLabel={selection ? `选择模型：${selection.model.id}` : '选择模型'}
       active={model}
       disabled={loading}
-      invalid={!loading && !needsSetup && selection !== undefined && issue !== undefined}
-      description={error ?? (needsSetup && !loading && selection ? '请到模型设置中配置凭据' : issue)}
+      invalid={!loading && selection !== undefined && issue !== undefined}
+      description={error ?? issue}
       fallback={selection?.model.id ?? '选择模型'}
-      placeholder={<>{models.length > 0 ? <IconCube className="size-[17px]" /> : <IconSettingsAi className="size-[17px]" />}
+      placeholder={<><IconCube className="size-[17px]" />
         <span className="composer-label">{selection?.model.id ?? (loading ? '读取中' : '选择模型')}</span></>}
       onProviderPick={pickModel}
       onModelPick={pickModel}

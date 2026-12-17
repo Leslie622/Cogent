@@ -7,7 +7,7 @@
  * 不落盘，也不替调用方回落：当前模型不在可用集里时照原样显示。
  */
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { IconCheck, IconChevronDown, IconCloud, IconCube, IconSettingsAi } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconCloud, IconCube } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
@@ -188,10 +188,8 @@ function ModelPickerPanel({ active, fallback, actions, onManage, onProviderPick,
             {groups.length > 0 && <DropdownMenuSeparator className="mx-1.5" />}
             {onManage !== undefined && (
               <DropdownMenuItem onClick={onManage}>
-                {/* 齿轮+AI 字样 = "管理 AI 模型"双语义合一，与侧栏普通齿轮拉开
-                    区分（2026-11-16 定稿）；16px 与上方厂商标同槽位，行文本左缘
-                    对齐 */}
-                <IconSettingsAi className="size-4" />
+                {/* 立方体与「模型」分组同标，16px 与上方厂商标同槽位，行文本左缘对齐 */}
+                <IconCube className="size-4" />
                 管理模型
               </DropdownMenuItem>
             )}
