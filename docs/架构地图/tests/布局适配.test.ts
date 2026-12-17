@@ -1,4 +1,4 @@
-/** 确定性网格布局与全视图几何回归：覆盖 10 个视图的正交路由、避障、状态筛选与局部扩展稳定性。 */
+/** 确定性网格布局与全视图几何回归：覆盖全部注册视图的正交路由、避障、状态筛选与局部扩展稳定性。 */
 import { fileURLToPath } from 'node:url'
 import { LikeC4 } from 'likec4'
 import type { LayoutedView } from 'likec4/model'

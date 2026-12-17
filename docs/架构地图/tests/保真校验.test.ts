@@ -1,15 +1,50 @@
-/** 图码保真校验：确保架构地图引用的文件路径、关键符号以及模型/说明双向映射真实有效。 */
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+/** 图码保真校验：确保架构地图引用的文件路径、剥离注释后的代码符号、关键实现不变量与模型/说明双向映射真实有效。 */
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LikeC4 } from 'likec4'
+import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { edgeDetails, moduleDetails, viewDetails, type SourceRef } from '../src/模块说明'
 import { viewIds } from '../src/视图'
 import { viewLayouts } from '../src/视图布局'
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
+const mapRoot = fileURLToPath(new URL('..', import.meta.url))
 let instance: LikeC4
+
+function collectCodeTokens(raw: string, fileName: string): Set<string> {
+  const scriptKind = fileName.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : fileName.endsWith('.ts')
+      ? ts.ScriptKind.TS
+      : ts.ScriptKind.JS
+  const sourceFile = ts.createSourceFile(fileName, raw, ts.ScriptTarget.Latest, false, scriptKind)
+  const out = new Set<string>()
+  const addMatch = (text: string): void => {
+    for (const match of text.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) out.add(match[0])
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
+      out.add(node.text)
+    } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+      addMatch(node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  return out
+}
+
+function walkFiles(dir: string, predicate: (name: string) => boolean): string[] {
+  const result: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) result.push(...walkFiles(full, predicate))
+    else if (predicate(entry.name)) result.push(full)
+  }
+  return result
+}
 
 beforeAll(async () => {
   instance = await LikeC4.fromWorkspace(fileURLToPath(new URL('../模型/', import.meta.url)), {
@@ -37,8 +72,8 @@ function collectSources(): { owner: string; ref: SourceRef }[] {
 }
 
 describe('图码保真校验', () => {
-  it('所有模块、连线与视图引用的仓库路径真实存在，代码符号未悬空', () => {
-    const cache = new Map<string, string>()
+  it('所有模块、连线与视图引用的仓库路径真实存在，且剥离注释后代码符号逐一命中', () => {
+    const cache = new Map<string, Set<string>>()
     // reference/ 是本地 sparse clone（.gitignore），CI 不拉取；缺失时只跳过这些证据路径，
     // 仓库内路径仍逐条强制存在。本地已 sync 的仓库照常核对，避免把“没同步”当成“路径正确”。
     const referenceRoot = resolve(repoRoot, 'reference')
@@ -50,22 +85,22 @@ describe('图码保真校验', () => {
       const abs = resolve(repoRoot, ref.path)
       expect(existsSync(abs), `${owner} 引用了不存在的文件: ${ref.path}`).toBe(true)
 
-      // 对代码文件进一步核对：至少有一个标识符令牌出现在文件内（文档段落仅核路径）。
+      // 对代码文件剥离注释后逐一核对非中文代码标识符与 Class.method 分量（防止被注释里的退役说明兜底）。
       if (ref.path.startsWith('src/') || ref.path.startsWith('scripts/')) {
-        let content = cache.get(abs)
-        if (content === undefined) {
-          content = readFileSync(abs, 'utf8')
-          cache.set(abs, content)
+        let codeTokens = cache.get(abs)
+        if (codeTokens === undefined) {
+          codeTokens = collectCodeTokens(readFileSync(abs, 'utf8'), abs)
+          cache.set(abs, codeTokens)
         }
-        const fileText = content
         const tokens = ref.symbol
-          .split(/[·\s,]+/)
+          .split(/[·\s,()]+/)
           .map((t) => t.trim())
-          .filter((t) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(t))
-        if (tokens.length > 0) {
+          .filter((t) => /^[A-Za-z_][A-Za-z0-9_.]*$/.test(t))
+          .flatMap((t) => t.split('.').filter((part) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(part)))
+        for (const token of tokens) {
           expect(
-            tokens.some((token) => fileText.includes(token)),
-            `${owner} 在 ${ref.path} 中未找到任何符号令牌 (${tokens.join(', ')})`,
+            codeTokens.has(token),
+            `${owner} 在 ${ref.path} 有效代码中未找到符号令牌 "${token}"（完整声明: ${ref.symbol}）`,
           ).toBe(true)
         }
       }
@@ -104,7 +139,7 @@ describe('图码保真校验', () => {
       expect(seenNodes.has(id), `moduleDetails 存在未出现在任何视图的孤立条目: ${id}`).toBe(true)
     }
 
-    // 全部 13 张视图中的每一条渲染边都必须在 edgeDetails 中具备明确契约说明，不允许退化为通用兜底废话
+    // 全部注册视图中的每一条渲染边都必须在 edgeDetails 中具备明确契约说明，不允许退化为通用兜底废话
     const seenEdges = new Set<string>()
     for (const viewId of viewIds) {
       for (const edge of model.view(viewId).$layouted.edges) {
@@ -130,5 +165,84 @@ describe('图码保真校验', () => {
     expect(css).not.toContain('../../../src')
     expect(panel).not.toContain('github.com')
     expect(app).not.toContain('此连线表达两模块间的稳定调用或数据流方向')
+  })
+
+  it('关键协议版本、提示词不变量与跨仓 SDK/IM3 模型未发生数值漂移', () => {
+    const modelFiles = walkFiles(resolve(mapRoot, '模型'), (name) => name.endsWith('.c4'))
+    const srcFiles = walkFiles(resolve(mapRoot, 'src'), (name) => name.endsWith('.ts') || name.endsWith('.tsx'))
+    const allTexts = [...modelFiles, ...srcFiles].map((file) => ({
+      file,
+      text: readFileSync(file, 'utf8'),
+    }))
+
+    // 1. PROTOCOL_VERSION 单源对齐
+    const coreTs = readFileSync(resolve(repoRoot, 'src/protocol/core.ts'), 'utf8')
+    const protoMatch = /export const PROTOCOL_VERSION = (\d+)/.exec(coreTs)
+    expect(protoMatch).not.toBeNull()
+    const protocolVersion = protoMatch![1]
+    const flowModel = readFileSync(resolve(mapRoot, '模型/流程.c4'), 'utf8')
+    const authNotes = readFileSync(resolve(mapRoot, 'src/流程说明/认证与审批.ts'), 'utf8')
+    expect(flowModel).toContain(`PROTOCOL_VERSION ${protocolVersion}`)
+    expect(authNotes).toContain(`PROTOCOL_VERSION ${protocolVersion}`)
+    for (const { file, text } of allTexts) {
+      for (const m of text.matchAll(/PROTOCOL_VERSION\s+(\d+)/g)) {
+        expect(m[1], `${file} 仍保留过期 PROTOCOL_VERSION ${m[1]}`).toBe(protocolVersion)
+      }
+    }
+
+    // 2. 动态提示词段数与 skills 排位（DYNAMIC_SECTION_ORDER 单源对齐）
+    const sectionsTs = readFileSync(resolve(repoRoot, 'src/host/runtime/prompts/sections.ts'), 'utf8')
+    const orderMatch = /export const DYNAMIC_SECTION_ORDER = \[([\s\S]*?)\] as const/.exec(sectionsTs)
+    expect(orderMatch).not.toBeNull()
+    const dynamicSections = [...orderMatch![1].matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const skillsPos = dynamicSections.indexOf('skills') + 1
+    expect(skillsPos).toBeGreaterThan(0)
+    const promptNotes = readFileSync(resolve(mapRoot, 'src/流程说明/提示词工程.ts'), 'utf8')
+    const capNotes = readFileSync(resolve(mapRoot, 'src/流程说明/能力与扩展.ts'), 'utf8')
+    expect(promptNotes).toContain(`${dynamicSections.length} 段`)
+    expect(capNotes).toContain(`第 ${skillsPos} 位`)
+    expect(flowModel).toContain(`${dynamicSections.length} 段`)
+    expect(flowModel).toContain(`第 ${skillsPos} 位`)
+
+    // 3. 系统提醒源数量（SYSTEM_REMINDER_SOURCES 单源对齐）
+    const remindersTs = readFileSync(resolve(repoRoot, 'src/host/runtime/prompts/reminders.ts'), 'utf8')
+    const remMatch = /export const SYSTEM_REMINDER_SOURCES = \[([\s\S]*?)\] as const/.exec(remindersTs)
+    expect(remMatch).not.toBeNull()
+    const reminderCount = [...remMatch![1].matchAll(/'([^']+)'/g)].length
+    expect(promptNotes).toContain(`${reminderCount} 类提醒源`)
+    expect(promptNotes).not.toContain('4 类提醒源')
+
+    // 4. 已退役上下文旧符号不回流
+    for (const { file, text } of allTexts) {
+      expect(text, `${file} 不应再使用已退役的 estimateContext`).not.toContain('estimateContext')
+    }
+
+    // 5. @im3/plugin-sdk 版本与 package.json 对齐，并在相邻 im3-plugin 可用时核对跨仓真实符号
+    const rootPkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as {
+      devDependencies?: Record<string, string>
+    }
+    const sdkSpec = rootPkg.devDependencies?.['@im3/plugin-sdk'] ?? ''
+    const sdkVer = /im3-plugin-sdk-(\d+\.\d+\.\d+)\.tgz/.exec(sdkSpec)?.[1]
+    expect(sdkVer).toBeDefined()
+    const pluginModel = readFileSync(resolve(mapRoot, '模型/插件.c4'), 'utf8')
+    expect(pluginModel).toContain(sdkVer!)
+
+    const im3Root = resolve(repoRoot, '../im3-plugin')
+    if (existsSync(im3Root)) {
+      const approvalTokens = collectCodeTokens(
+        readFileSync(resolve(im3Root, 'electron/main/core/plugins/installation-approval.js'), 'utf8'),
+        'installation-approval.js',
+      )
+      const capTokens = collectCodeTokens(
+        readFileSync(resolve(im3Root, 'electron/main/features/plugins/host-capabilities.js'), 'utf8'),
+        'host-capabilities.js',
+      )
+      expect(approvalTokens.has('installationApproval')).toBe(true)
+      expect(capTokens.has('callAction')).toBe(true)
+      expect(pluginModel).not.toContain('pluginGrants')
+      expect(pluginModel).not.toContain('pluginNativeApprovals')
+      expect(pluginModel).not.toContain('host-capabilities.js · dispatch')
+      expect(pluginModel).not.toContain('host-capabilities.dispatch')
+    }
   })
 })

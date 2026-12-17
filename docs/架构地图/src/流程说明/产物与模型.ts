@@ -198,7 +198,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     summary: '前端凭窗口代次向 Host 领取受控租约，交付副本先过哈希核验再进多格式预览或临时导出。',
     responsibilities: [
       '文件与产物接口对 HTTP/WS 与嵌入页整域拒绝，仅主窗口顶层可访问。',
-      '预览组件全前端化支持代码、文档、表格、幻灯片与受管网页，不依赖外部转换服务。',
+      '代码/表格/PPTX/HTML 采用前端查看器与受管预览；DOCX 默认走 Host 无头 LibreOffice 保真分页（可选回退流式预览）。',
     ],
     boundary: '关标签、重载或删会话自动释放租约计数，防止副本句柄泄露。',
     sources: [
@@ -526,7 +526,7 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     boundary: '三大主流方言已全量实装；任意非标准旧接口适配为规划预留位。',
     sources: [
       { path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' },
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'driveRun' },
+      { path: 'src/host/runtime/session/run-coordinator.ts', symbol: 'RunCoordinator · driveRun' },
     ],
   },
   'flow.models.outbound.dialects': {
@@ -588,25 +588,26 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
   },
   'flow.models.usage': {
     name: '5. 用量归账与水位指示',
-    kind: '统一扣缓存计费 · 6 维拆解锚定真实预警线',
+    kind: '统一扣缓存 · usage 账本 · 7 类上下文拆分',
     runtimeOwner: 'Host + 渲染层',
-    codeKind: 'projectUsage · estimateContext · ContextIndicator · formatCost',
+    codeKind: 'UsageService · loadContextSnapshot · ContextIndicator · formatCost',
     cardPoints: [
-      '每轮统一扣缓存归账，多轮累加计费',
-      '区分实报与估价（≈$），零单价自动隐藏',
-      '6 维拆解上下文，锚定真实压缩预警线',
+      '每轮统一扣缓存归账，独立 usage/v1.sqlite 账本',
+      '区分实报与估价（≈$），单列子会话用量',
+      '7 类拆分上下文，锚定真实压缩预警线',
     ],
     icon: SparklesIcon,
     status: 'implemented',
-    summary: '每轮归账跨厂商同口径用量并实时推送上下文水位，前端清晰区分实报费用与目录估价。',
+    summary: '每轮归账跨厂商同口径用量、按会话增删维护 usage-worker 账本，并按 7 类口径输出上下文水位指示。',
     responsibilities: [
-      '终态与历史回查按系统、技能、系统工具、MCP 工具、对话与工具输出 6 维缩放对账。',
-      '指示器分子按实报 > 压缩回落 > 落盘三级回退，颜色严格锚定模型真实压缩预警线。',
+      '终态与历史回查按系统具名段、技能、工具声明、指令与计划、read 读取、其他工具与按轮对话 7 类对账。',
+      '指示器分子按实报 > 压缩回落 tokensAfter > 落盘三级回退，颜色严格锚定模型真实压缩预警线。',
     ],
-    boundary: '自动标题费用单记控制台不混入主回合；零单价自定义模型隐藏费用显示。',
+    boundary: '自动标题费用单记用量账本而不混入主回合聊天 usage；零单价自定义模型隐藏费用显示。',
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage · accumulateUsage' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
+      { path: 'src/host/runtime/usage/service.ts', symbol: 'UsageService' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
       { path: 'src/renderer/src/lib/format-cost.ts', symbol: 'formatCost' },
     ],
@@ -649,7 +650,8 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     boundary: 'Host 侧零密钥落盘。',
     sources: [
       { path: 'src/host/runtime/credentials.ts', symbol: 'CredentialRegistry · loadAll · summaries' },
-      { path: 'src/host/host-main.ts', symbol: 'prewarmProviderApis · handleCredentialsSet' },
+      { path: 'src/host/host-main.ts', symbol: 'prewarmProviderApis' },
+      { path: 'src/host/rpc/credentials.ts', symbol: 'handleCredentialsSet' },
     ],
   },
   'flow.modelsCode.catalog': {
@@ -719,17 +721,19 @@ export const outputsModelsModules: Record<string, ModuleDetail> = {
     sources: [{ path: 'docs/模块/凭据与模型目录.md', symbol: '凭据链路' }],
   },
   'flow.modelsCode.usage': {
-    name: 'projectUsage · estimateContext · ContextIndicator',
-    kind: 'accumulateUsage · formatCost · 6 维拆解',
+    name: 'UsageService · loadContextSnapshot · ContextIndicator',
+    kind: 'usage/v1.sqlite · accumulateUsage · 7 类拆分',
     runtimeOwner: 'Host → Renderer',
     icon: SparklesIcon,
     status: 'implemented',
-    summary: '归账 pi 归一后的 Usage，累加多轮成本并推送 6 维上下文拆解至前端指示器。',
+    summary: '归账 pi 归一后的 Usage 至 usage-worker 账本（含首字耗时），并按 7 类拆分推送上下文明细至前端指示器。',
     responsibilities: ['formatCost 区分 ≈ 估价与端点实报；指示器按 compactionThresholdRatio 变色示警。'],
     boundary: '单价为 0 的自定义模型隐藏费用展示。',
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage · accumulateUsage' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/usage/service.ts', symbol: 'UsageService' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
   },
@@ -922,11 +926,12 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
   'flow.models.remote>flow.models.usage': {
     title: '远端模型服务 → 用量归账与水位指示',
     kind: '回传用量与终态',
-    contract: '每轮归账扣缓存后的令牌与费用，终态与历史回查产出 6 维上下文拆解。',
+    contract: '每轮归账扣缓存后的令牌与费用、写入 usage/v1.sqlite 账本，终态与历史回查产出 7 类上下文拆分。',
     rules: ['前端区分 ≈ 估价与实报，并锚定真实压缩预警线。'],
     sources: [
       { path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/usage/service.ts', symbol: 'UsageService' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
     ],
   },
 
@@ -995,9 +1000,9 @@ export const outputsModelsEdges: Record<string, EdgeDetail> = {
     sources: [{ path: 'src/host/runtime/models/custom-providers.ts', symbol: 'API_BY_FORMAT' }],
   },
   'flow.modelsCode.remote>flow.modelsCode.usage': {
-    title: '远端 HTTPS SSE API → projectUsage · ContextIndicator',
+    title: '远端 HTTPS SSE API → UsageService · ContextIndicator',
     kind: 'turn_end / agent_settled 归账',
-    contract: '收集每轮 Usage 经 accumulateUsage 累加并推送 context.updated 与 6 维拆解。',
+    contract: '收集每轮 Usage 经 accumulateUsage 累加与 usage-worker 落库，推送 context.updated 与 7 类上下文拆分。',
     rules: ['颜色阈值严格锚定 piTriggerRatio。'],
     sources: [{ path: 'src/host/runtime/message-projection.ts', symbol: 'projectUsage · accumulateUsage' }],
   },
@@ -1022,7 +1027,7 @@ export const outputsModelsViews: Record<'flowOutputs' | 'flowOutputsCode' | 'flo
       {
         repo: 'deepseek-harness',
         approach: '附件同样按内容哈希存盘并以句柄给模型；产物用显式工具申报但只记录原文件路径、不冻结副本，Office 预览靠 LibreOffice 转换 PDF。',
-        diff: 'Cogent 补齐了附件体积与并发硬护栏，产物端真正冻结带哈希校验的受管副本 + 终态复核 + 临时导出（原件删改也不毁历史），预览全前端化不引重型办公转换器。',
+        diff: 'Cogent 补齐了附件体积与并发硬护栏，产物端真正冻结带哈希校验的受管副本 + 终态复核 + 临时导出（原件删改也不毁历史）；预览则结合各格式前端查看器，仅 DOCX 默认使用受控无头 LibreOffice 保真分页（可选切回流式）。',
       },
       {
         repo: 'zcode',
@@ -1062,7 +1067,7 @@ export const outputsModelsViews: Record<'flowOutputs' | 'flowOutputsCode' | 'flo
     status: 'partial',
     showStatus: false,
     verifiedAt: '2026-11-26',
-    summary: '主进程系统密钥链加密存盘 → 握手与串行队列注入 Host 纯内存表 → 合并自定义目录与覆写 → 三方言统一出站（含独立探测与标题）→ 归账用量与 6 维水位指示。',
+    summary: '主进程系统密钥链加密存盘 → 握手与串行队列注入 Host 纯内存表 → 合并自定义目录与覆写 → 三方言统一出站（含独立探测与标题）→ 归账用量与 7 类水位指示。',
     responsibilities: [
       '明文密钥绝不落 Host 磁盘，目录与可用模型按双键定位，连通性探测先等保存落位再发真实短流。',
       '用量统一扣缓存计费并区分估价与实报，水位指示锚定模型真实压缩预警线。',

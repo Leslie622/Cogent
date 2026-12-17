@@ -382,7 +382,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '前端校验仅作即时反馈，最终以 Host 校验为准。',
     sources: [
-      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · draftError' },
+      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · actionError' },
       { path: 'src/electron/main/ipc/skills.ts', symbol: 'registerSkillsIpc' },
       { path: 'src/host/runtime/skills/store.ts', symbol: 'validateSkillName · validateDescription' },
     ],
@@ -452,7 +452,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     codeKind: 'noSkills: true · buildDynamicSections · sections diff',
     cardPoints: [
       '关闭内核静态技能扫描，由 Host 统一接管',
-      '排在动态段第 3 位，保护前置提示词缓存；压缩影子区保留已激活技能名',
+      '排在动态段第 5 位，保护前置提示词缓存；压缩影子区保留已激活技能名',
       '内容变化才打增量补丁，免重载断 MCP',
     ],
     icon: SparklesIcon,
@@ -521,14 +521,14 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '结构化实体缺失/禁用显式拒发；/skill: 未命中原样透传不中断发消息。',
     sources: [
       { path: 'src/host/runtime/skills/store.ts', symbol: 'expandSkillsDetailed · expandSkillCommandDetailed' },
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'driveRun' },
+      { path: 'src/host/runtime/session/run-coordinator.ts', symbol: 'RunCoordinator · driveRun' },
     ],
   },
 
   // ———— 4b. 技能加载机制（源码调用图） ————
   'flow.skillsCode.ui': {
     name: 'SkillSection · registerSkillsIpc',
-    kind: 'draftError · skills.* · 目录/ZIP 导入导出',
+    kind: 'actionError · skills.* · 目录/ZIP 导入导出',
     runtimeOwner: 'Renderer → Main',
     icon: MonitorIcon,
     status: 'implemented',
@@ -536,7 +536,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     responsibilities: ['只读项（内置/生态/自定义）提供只读查看与打开目录；高级折叠区维护双开关与附带文件列表。'],
     boundary: 'skills.import / export / revealTarget 的 rendererAllowed=false，杜绝 renderer 传任意本机路径。',
     sources: [
-      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · draftError · skillsCache' },
+      { path: 'src/renderer/src/features/settings/skills/SkillSection.tsx', symbol: 'SkillSection · actionError · skillsCache' },
       { path: 'src/electron/main/ipc/skills.ts', symbol: 'registerSkillsIpc' },
     ],
   },
@@ -589,11 +589,11 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.skillsCode.diff': {
     name: 'buildDynamicSections · sections diff',
-    kind: '稳定度第 3 位 · 缺键撤段 · 压缩资产保留',
+    kind: '稳定度第 5 位 · 缺键撤段 · 压缩资产保留',
     runtimeOwner: 'pi SDK + Host',
     icon: SparklesIcon,
     status: 'implemented',
-    summary: '将技能段排在动态段第 3 位写入 sections.skills，由 pi diff 增量打补丁；压缩影子区同步保留已激活技能名。',
+    summary: '将技能段排在动态段第 5 位写入 sections.skills，由 pi diff 增量打补丁；压缩影子区同步保留已激活技能名。',
     responsibilities: ['保护前序静态提示词 Prefix Cache，压缩后提醒模型可重调 skill 工具。'],
     boundary: '值为 null 时 delete sections.skills 撤段。',
     sources: [
@@ -637,7 +637,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     boundary: '坚持不修改第三方内核源码，所有定制均经此装配口收拢。',
     sources: [
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'ensurePiSession · buildPiSession' },
+      { path: 'src/host/runtime/session/kernel-bridge.ts', symbol: 'ensurePiSession · buildPiSession' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession' },
     ],
   },
@@ -655,17 +655,17 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.hooks.extHooks.turn': {
     name: '回合前与轮末治理',
-    kind: '85% 轻度裁剪 · 7 段动态提示热刷新',
+    kind: '85% 轻度裁剪 · 9 段动态提示热刷新',
     runtimeOwner: 'Host + pi 扩展',
     codeKind: 'before_agent_start · turn_end · buildDynamicSections',
     cardPoints: [
       '每轮前与轮末查 85% 水位，超压轻度裁剪',
-      '活算 7 段动态提示词，变更才增量刷新',
+      '活算 9 段动态提示词，变更才增量刷新',
       '同步完整提示词给观测面板，低水位零改写',
     ],
     icon: SparklesIcon,
     status: 'implemented',
-    summary: '在回合开始与工具轮末检查上下文压力并在超压时轻度裁剪旧大输出，同时按稳定度活算 7 段动态提示词。',
+    summary: '在回合开始与工具轮末检查上下文压力并在超压时轻度裁剪旧大输出，同时按稳定度活算 9 段动态提示词。',
     responsibilities: ['达 85% 预警线才裁剪旧大工具结果（保最近 5 轮、省太少放弃），正常水位零改动保缓存。'],
     boundary: '不干预正在运行的工具，仅在回合与轮次边界生效。',
     sources: [
@@ -706,12 +706,11 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     ],
     icon: ShieldCheckIcon,
     status: 'implemented',
-    summary: '专门承接如附件解析内部调外部 MCP 等嵌套工具调用，补齐内核私有调用链绕过公开前钩子的缺口。',
+    summary: '专门承接如扩展或自定义工具内部再触发嵌套工具调用（read_attachment 已与 MCP 解耦，仅做本地提取），补齐内核私有调用链绕过公开前钩子的缺口。',
     responsibilities: ['严格按存在父调用号过滤，与直接工具共享同一审批裁决与取消信号。'],
     boundary: '不拦截顶层直接工具，避免同一次调用弹出两次审批。',
     sources: [
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'createCogentHooks' },
-      { path: 'src/host/runtime/attachments/read-tool.ts', symbol: 'createReadAttachmentTool' },
     ],
   },
   'flow.hooks.wrappers': {
@@ -849,7 +848,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     boundary: '不改 node_modules 中 pi 源码。',
     sources: [
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession · DefaultResourceLoader' },
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'ensurePiSession · buildPiSession' },
+      { path: 'src/host/runtime/session/kernel-bridge.ts', symbol: 'ensurePiSession · buildPiSession' },
     ],
   },
   'flow.hooksCode.turnHook': {
@@ -858,7 +857,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     runtimeOwner: 'Host + pi SDK',
     icon: SparklesIcon,
     status: 'implemented',
-    summary: '在 before_agent_start 与 turn_end 执行 85% 压力裁剪，并活算 7 段动态系统提示词。',
+    summary: '在 before_agent_start 与 turn_end 执行 85% 压力裁剪，并活算 9 段动态系统提示词。',
     responsibilities: ['低水位零改写保 Prefix Cache；渲染后通知 SessionInspector。'],
     boundary: '归属 cogent-hooks 内联扩展。',
     sources: [
@@ -1125,7 +1124,7 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
   'flow.skills.budget>flow.skills.refresh': {
     title: '清单预算三级降级 → 分段增量热刷新',
     kind: '写入技能动态段',
-    contract: '将格式化结果写入动态段第 3 位，由内核差量对比仅在变更时打系统补丁。',
+    contract: '将格式化结果写入动态段第 5 位，由内核差量对比仅在变更时打系统补丁。',
     rules: ['空集自动撤段，无变化零改写保缓存。'],
     sources: [{ path: 'src/host/runtime/prompts/sections.ts', symbol: 'buildDynamicSections' }],
   },
@@ -1176,7 +1175,7 @@ export const capabilitiesHooksEdges: Record<string, EdgeDetail> = {
   'flow.skillsCode.format>flow.skillsCode.diff': {
     title: 'formatSkillsSection → buildDynamicSections',
     kind: '写入 sections.skills',
-    contract: '按稳定度第 3 位写入具名段，由 pi diff 增量热刷新。',
+    contract: '按稳定度第 5 位写入具名段，由 pi diff 增量热刷新。',
     rules: ['空集 delete sections.skills 撤段。'],
     sources: [{ path: 'src/host/runtime/prompts/sections.ts', symbol: 'buildDynamicSections' }],
   },

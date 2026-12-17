@@ -6,9 +6,9 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 
 - 技术栈：Electron 40 + electron-vite 6（ESM、TypeScript ~5.9）；渲染层 React 19 + Tailwind CSS 4 + Zustand；Agent 内核为 pi（`@earendil-works/pi-*`）；测试 Vitest 5，lint 用 ESLint 10 flat config（`eslint.config.mjs`）。
 - 本地开发建议使用与 CI 一致的 Node 24；安装用 `npm ci`（postinstall 走 patch-package，补丁在 `patches/`）。
-- 源码在 `src/`：`electron/`（main、preload）、`host/`（独立 Node 引擎进程，另有对外 MCP Server 入口）、`node/`、`protocol/`、`renderer/`、`shared/`。构建产物在 `out/`；路径别名 `@` → `src/renderer/src`、`@shared` → `src/shared`（tsconfig 与 vitest 保持一致）。
+- 源码在 `src/`：`electron/`（main、preload）、`host/`（独立 Node 引擎进程，另有对外 MCP Server 入口）、`node/`、`plugins/`（内置办公插件）、`protocol/`、`renderer/`、`shared/`、`types/`。构建产物在 `out/`；路径别名 `@` → `src/renderer/src`、`@shared` → `src/shared`（tsconfig 与 vitest 保持一致）。
 - 测试统一在 `tests/`，按环境分三个 project：`node`（host/shared/electron）、`web`（renderer，jsdom）、`integration`（mock SSE + 真构建产物，串行运行，缺失或过期会先自动 build）。
-- `packaging/` 打包脚本，`scripts/` 各类检查脚本，`docs/` 项目文档，`licenses/` 许可清单，`resources/` 资源（含官方 node22 runtime）。
+- `packaging/` 打包脚本，`scripts/` 各类检查脚本，`docs/` 项目文档，`licenses/` 许可清单，`resources/` 资源（含自带 Node/Python/MSYS2/办公运行时工具链、`design-assets/`、`plugins/`、`skills/`、`theme-upstream/`）。
 - 产品平台只有 Windows 与 Linux（`packaging/pack.config.json`、CI）；macOS 仅保证 `npm run dev` 开发态可起（实验性，无打包与 CI），不是产品验收平台。
 
 ## 按任务找入口

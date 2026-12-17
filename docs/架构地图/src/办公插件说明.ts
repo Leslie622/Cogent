@@ -33,8 +33,8 @@ export const officeModules: Record<string, ModuleDetail> = {
   },
   'host.services.office': {
     name: '办公作业进程', kind: '原生引擎 · 有界队列 · 只读输入', icon: CpuIcon, status: 'implemented',
-    summary: '生产工具与协同渲染共用 OfficeRuntimeOwner，独立 worker 加载固定原生引擎。',
-    responsibilities: ['生产技能加载后延迟注册三工具，同回合可调用。', '并发 2、排队 8，取消后等进程树退出再释放槽位。'],
+    summary: '生产工具与协同渲染共用 OfficeRuntimeOwner，独立 worker 加载无头 LibreOffice/PyUNO 与文档后端。',
+    responsibilities: ['默认静态注册 7 个办公生产工具，执行须已实读生产技能守卫（支持环境变量回退懒注册）。', '并发 2、排队 8，取消后等进程树退出再释放槽位。'],
     boundary: '输入固化私有快照；工作区外文件只经 lease；写目标副本须审批。跨平台发行门禁尚未全过。',
     sources: [{ path: 'src/host/runtime/office/runtime-owner.ts', symbol: 'OfficeRuntimeOwner' }, { path: 'src/host/runtime/file-views/lease-bridge.ts', symbol: 'FileLeaseBridge' }],
   },

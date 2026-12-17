@@ -246,6 +246,14 @@ model {
       technology 'search/sessions-v1.sqlite'
       description '单 worker 独占维护的 SQLite FTS5 + 短词派生库，损坏可直接重建。'
     }
+    usageIndex = component '用量派生账本' {
+      technology 'usage/v1.sqlite'
+      description '独立 usage-worker 独占维护的 SQLite 用量与首字耗时账本，损坏可直接删库重建。'
+    }
+    subagents = component '子会话树与定义' {
+      technology 'pi/subagents/ · agents/ · agents.json'
+      description 'Host 单写子会话目录索引、用户/项目定义与模型覆盖，pi 追加子会话 JSONL 转录，删父会话级联清除。'
+    }
     transcript = component 'pi 会话转录' {
       technology 'pi/ JSONL 真源'
       description '由 pi 内核在 message_end 追加；搜索与历史回查仅做只读解析。'
@@ -286,7 +294,10 @@ model {
   host.services -[call]-> storageRoot.inspect '追加落盘'
   host.services -[call]-> storageRoot.attachments '对象与引用写'
   host.services -[call]-> storageRoot.searchIndex 'worker 派生写'
+  host.services -[call]-> storageRoot.usageIndex 'worker 派生写'
   host.services -[call]-> storageRoot.plugins '索引写'
+  host.services -[call]-> storageRoot.subagents '索引与覆盖写'
+  host.runtime.kernel -[call]-> storageRoot.subagents '子会话 append-only'
   host.runtime.kernel -[call]-> storageRoot.transcript 'append-only'
 
   // 引擎总览主链与外围关系

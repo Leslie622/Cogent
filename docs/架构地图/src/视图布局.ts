@@ -115,8 +115,8 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
   storage: {
     slots: {
       'desktop.main': { col: 0, lane: 1 },
-      'host.services': { col: 0, lane: 6 },
-      'host.runtime.kernel': { col: 0, lane: 10 },
+      'host.services': { col: 0, lane: 7 },
+      'host.runtime.kernel': { col: 0, lane: 12 },
 
       'storageRoot.shellPrefs': { col: 2, lane: 0 },
       'storageRoot.credentials': { col: 2, lane: 1 },
@@ -128,7 +128,9 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'storageRoot.inspect': { col: 2, lane: 7 },
       'storageRoot.attachments': { col: 2, lane: 8 },
       'storageRoot.searchIndex': { col: 2, lane: 9 },
-      'storageRoot.transcript': { col: 2, lane: 10 },
+      'storageRoot.usageIndex': { col: 2, lane: 10 },
+      'storageRoot.subagents': { col: 2, lane: 11 },
+      'storageRoot.transcript': { col: 2, lane: 12 },
     },
     notes: {
       storageRoot: '单写者纪律：同文件禁止跨进程双写；原子写入先写 .tmp 再 rename 替换',
@@ -478,7 +480,7 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
     },
     notes: {
       'flow.prompts.systemLayer': '静态前缀置顶、动态段由稳到变排布，最大化前缀缓存命中',
-      'flow.prompts.toolLayer': '内置工具保持上游只读，宿主 6 工具文案集中收口',
+      'flow.prompts.toolLayer': '内置工具保持上游只读，宿主 12 工具 (+ 办公 7) 文案集中收口',
       'flow.prompts.msgLayer': '所有运行态提醒统一封装并转义闭合标签，防误当用户话术',
     },
   },
@@ -501,9 +503,53 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       'flow.promptsCode.auxiliary': { col: 2, lane: 2 },
     },
     laneLabels: {
-      0: '系统提示词：静态核心 → 7 段动态活算 → sections diff 与完整观测',
+      0: '系统提示词：静态核心 → 9 段动态活算 → sections diff 与完整观测',
       1: '工具提示词：声明收敛、去内部化回执、协议折叠与出站',
       2: '消息流提醒源与独立辅助调用（PROMPT_INVENTORY）',
+    },
+  },
+
+  // 10a. 子会话座（逻辑版）
+  flowSubagents: {
+    slots: {
+      'flow.subagents.dispatch.defs': { col: 0, lane: 0 },
+      'flow.subagents.dispatch.trigger': { col: 0, lane: 1 },
+      'flow.subagents.admit': { col: 1, lane: 1 },
+      'flow.subagents.child.bubble': { col: 2, lane: 0 },
+      'flow.subagents.child.run': { col: 2, lane: 1 },
+      'flow.subagents.child.live': { col: 2, lane: 2 },
+      'flow.subagents.settle.foreground': { col: 3, lane: 0 },
+      'flow.subagents.settle.background': { col: 3, lane: 1 },
+      'flow.subagents.settle.recovery': { col: 3, lane: 2 },
+      'flow.subagents.store': { col: 4, lane: 1 },
+    },
+    notes: {
+      'flow.subagents.dispatch': '每父回合快照定型；插件 agents 进第 2 级限定名与唯一别名',
+      'flow.subagents.child': '独立会话共享工作区；权限只收紧，审批提问恒上浮父面板',
+      'flow.subagents.settle': '父忙合流、父闲单起合成回合；用量单列统计不并入父上下文',
+    },
+  },
+
+  // 10b. 子会话座（源码调用图）
+  flowSubagentsCode: {
+    slots: {
+      'flow.subagentsCode.defs': { col: 0, lane: 0 },
+      'flow.subagentsCode.rpc': { col: 1, lane: 0 },
+      'flow.subagentsCode.ui': { col: 2, lane: 0 },
+
+      'flow.subagentsCode.tools': { col: 0, lane: 1 },
+      'flow.subagentsCode.service': { col: 1, lane: 1 },
+      'flow.subagentsCode.bridge': { col: 2, lane: 1 },
+      'flow.subagentsCode.broker': { col: 3, lane: 1 },
+
+      'flow.subagentsCode.settlement': { col: 3, lane: 2 },
+      'flow.subagentsCode.deliver': { col: 4, lane: 2 },
+      'flow.subagentsCode.persist': { col: 4, lane: 1 },
+    },
+    laneLabels: {
+      0: '四源定义、模型覆盖、agents.* RPC 与浮窗/只读过程页呈现',
+      1: '委派工具/技能分支、SubagentService 准入策略、同进程子会话装配与父面板交互',
+      2: '结算队列、合成回合交付（合流 steer / 单列用量）与每根目录持久化',
     },
   },
 

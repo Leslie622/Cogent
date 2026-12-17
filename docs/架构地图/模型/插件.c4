@@ -39,12 +39,12 @@ model {
       schemes = component 'registerPrivilegedSchemes' { technology 'app.ready 前 · 固定白名单' }
       discover = component 'PluginManager.discoverPlugins' { technology '@im3/plugin-sdk · normalizeManifest' }
       verify = component 'verifyArtifact · installationApproval' { technology 'plugin-installation.json · SHA-256' }
-      runtime = component 'PluginRuntime · pluginGrants' { technology 'localConfig · pluginNativeApprovals' }
+      runtime = component 'PluginRuntime · installationApproval' { technology 'localConfig.plugin · developmentSources' }
       platform = component 'platform.js · scopeFor' { technology 'accountGeneration · IM3-plugin-data' }
       sidebar = component 'PluginMenuCatalog · plugin-sidebar' { technology 'contributes.menus · cogent/open' }
       viewMgr = component 'PluginViewManager · WindowManager' { technology 'WebContentsView · setBorderRadius' }
       overlay = component 'ShellOverlayManager · contentsPolicy' { technology 'shell-overlay.html · window-readable' }
-      caps = component 'host-capabilities.js · dispatch' { technology 'screenshots · routeOwnedDialogReturn' }
+      caps = component 'host-capabilities.js · callAction' { technology 'screenshots · routeOwnedDialogReturn' }
       sidecar = component 'PluginHost · NDJSON sidecar' { technology '8MiB / 128 并发 · 逆序停止' }
       shutdown = component 'exit-flow · shutdown 排空' { technology '冻结激活 → 等销毁 → 退出/切号' }
       retired = component 'retired-agent · AGENT_RETIRED' { technology 'native.chat 本地停用响应' }
@@ -106,7 +106,7 @@ model {
       host = component 'HostManager · RuntimeToolchainManager' { technology 'resolveEngineNode · COGENT_HOME' }
       trusted = component 'registerTrustedContents · handleTrusted' { technology 'webContents.ipc · documentGeneration' }
       bridge = component 'createHostBridge · IM3_HOST_IPC' { technology 'window.cogent.host · detach/has/invoke' }
-      sdk = component '@im3/plugin-sdk · 1.4.0' { technology 'vendor 归档 · normalizeManifest' }
+      sdk = component '@im3/plugin-sdk · 1.5.0' { technology 'vendor 归档 · normalizeManifest' }
       dev = component 'scripts/plugin/dev.mjs' { technology 'preparePluginRenderer · link.json' }
       build = component 'scripts/plugin/build.mjs · artifact.mjs' { technology 'pluginManifest · writeArtifactIndex' }
       verify = component 'verifyArtifactIndex · pack/transaction' { technology 'SHA-256 核验 · journal 安装回退' }
@@ -220,7 +220,7 @@ model {
     interactCode = system 'IM3 ⇄ Cogent 交互闭环（源码调用图）' {
       imBoot = component 'publishAccount · openView' { technology 'PluginManager · ViewManager' }
       imView = component 'detach / attach · ShellOverlay' { technology 'setBorderRadius · restack' }
-      imCaps = component 'host-capabilities.dispatch' { technology 'screenshots · OwnedDialogReturn' }
+      imCaps = component 'host-capabilities.callAction' { technology 'screenshots · OwnedDialogReturn' }
       imDrain = component 'exit-flow · accountGeneration' { technology '冻结激活 · wait destroyed' }
 
       cgBoot = component 'plugin-entry.activate' { technology 'acquireStorageLease · HostManager' }

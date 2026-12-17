@@ -1,4 +1,4 @@
-/** 用真实 Chrome 验证离线项目地图；检查 18 个左侧视图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
+/** 用真实 Chrome 验证离线架构地图；检查 19 个左侧视图、14 个源码调用图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
 import assert from 'node:assert/strict'
 import { mkdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -14,7 +14,7 @@ const views = [
   { name: '桌面壳内部', id: 'desktopShell', nodes: 17, edges: 10 },
   { name: 'Host 服务层', id: 'services', nodes: 12, edges: 6 },
   { name: '执行能力', id: 'capabilities', nodes: 11, edges: 2 },
-  { name: '数据与存储', id: 'storage', nodes: 17, edges: 11 },
+  { name: '数据与存储', id: 'storage', nodes: 19, edges: 14 },
   { name: '身份验证与权限', id: 'flowAuth', nodes: 12, edges: 12 },
   { name: '消息与审批闭环', id: 'flowApproval', nodes: 11, edges: 12 },
   { name: 'MCP 双轨机制', id: 'flowMcp', nodes: 12, edges: 9 },
@@ -24,6 +24,7 @@ const views = [
   { name: '文件边界与产物交付', id: 'flowOutputs', nodes: 11, edges: 7 },
   { name: '凭据与模型出站', id: 'flowModels', nodes: 11, edges: 11 },
   { name: '提示词工程与装配', id: 'flowPrompts', nodes: 13, edges: 9 },
+  { name: '子会话座', id: 'flowSubagents', nodes: 13, edges: 11 },
   { name: '插件座与扩展分发', id: 'pluginSeat', nodes: 12, edges: 11 },
   { name: 'IM3 宿主插件平台', id: 'pluginPlatform', nodes: 13, edges: 9 },
   { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3Bridge', nodes: 13, edges: 12 },
@@ -104,8 +105,8 @@ try {
     await reset()
   }
 
-  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 10 专题流程 + 3 IM3 插件系统 = 18 项）
-  assert.equal(await nav.getByRole('button').count(), 18)
+  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 11 专题流程 + 3 IM3 插件系统 = 19 项）
+  assert.equal(await nav.getByRole('button').count(), views.length)
   const left = await page.getByRole('complementary', { name: '架构目录' }).boundingBox()
   const center = await page.locator('.architecture-canvas').boundingBox()
   const right = await panel.boundingBox()
@@ -115,7 +116,7 @@ try {
   assert.equal(right.x + right.width, 1600)
   await neutral('.architecture-sidebar')
 
-  // 2. 遍历全部 10 个视图验证节点数、边数、无溢出、适应画布与小地图收放
+  // 2. 遍历全部 19 个左侧视图验证节点数、边数、无溢出、适应画布与小地图收放
   for (const current of views) {
     await switchView(current.name)
     assert.equal(await page.locator('.react-flow__node').count(), current.nodes, `${current.name} 节点数`)
@@ -133,8 +134,18 @@ try {
     await screenshot(`视图-${current.id}.png`)
   }
 
-  // 2b. 切换插件座与 IM3 插件系统四张图的「源码版」并截图检查无裁切与布局异常
+  // 2b. 切换全部 14 张流程与插件视图的「源码版」并验证无裁切与布局异常
   for (const current of [
+    { name: '身份验证与权限', id: 'flowAuthCode', nodes: 9, edges: 9 },
+    { name: '消息与审批闭环', id: 'flowApprovalCode', nodes: 10, edges: 11 },
+    { name: 'MCP 双轨机制', id: 'flowMcpCode', nodes: 9, edges: 8 },
+    { name: '技能加载机制', id: 'flowSkillsCode', nodes: 7, edges: 6 },
+    { name: '钩子与扩展机制', id: 'flowHooksCode', nodes: 11, edges: 10 },
+    { name: '上下文工程与压缩转录', id: 'flowCompactionCode', nodes: 11, edges: 11 },
+    { name: '文件边界与产物交付', id: 'flowOutputsCode', nodes: 9, edges: 8 },
+    { name: '凭据与模型出站', id: 'flowModelsCode', nodes: 9, edges: 10 },
+    { name: '提示词工程与装配', id: 'flowPromptsCode', nodes: 11, edges: 10 },
+    { name: '子会话座', id: 'flowSubagentsCode', nodes: 10, edges: 11 },
     { name: '插件座与扩展分发', id: 'pluginSeatCode', nodes: 10, edges: 9 },
     { name: 'IM3 宿主插件平台', id: 'pluginPlatformCode', nodes: 12, edges: 11 },
     { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3BridgeCode', nodes: 10, edges: 11 },

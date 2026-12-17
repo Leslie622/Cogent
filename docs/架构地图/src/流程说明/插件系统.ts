@@ -2140,7 +2140,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     title: '协同面板路由 → 原生办公作业与托管工具链',
     kind: '按办公路由绑定受控文档引擎',
     contract: '办公类协同插件与生产技能共用单一原生办公作业进程，严格限制并发为 2、排队上限为 8。',
-    rules: ['生产工具在实读对应技能后才延迟注册，避免纯读文件场景误触发。'],
+    rules: ['生产工具默认静态注册 7 个办公入口，执行时才要求已实读对应生产技能（可配置环境变量回退懒注册）。'],
     sources: [{ path: 'docs/模块/办公运行时.md', symbol: '工具链发布与生效' }],
   },
   'plugin.seat.exec.sandbox>plugin.seat.exec.office': {

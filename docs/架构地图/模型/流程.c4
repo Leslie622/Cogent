@@ -1,5 +1,5 @@
 // 专题机制流程图：与核心结构共用 LikeC4 模型语义与完成度标注。
-// 全部 9 组专题流程均按《流程图指南》拆为「逻辑版（零代码符号、容器展开、真实分流）」与「源码版（真实钩子/函数调用图）」。
+// 专题流程按《流程图指南》拆为「逻辑版（零代码符号、容器展开、真实分流）」与「源码版（真实钩子/函数调用图）」。
 model {
   flow = system '专题流程节点' {
     // 1a. 身份验证与权限（逻辑版）
@@ -41,7 +41,7 @@ model {
       wsServer = component 'ws noServer upgrade' { technology '/ws?token= · MAX_WS_INFLIGHT 32' }
       capStore = component 'createCapabilityStore' { technology '30s TTL · 消费即焚 · /auth/exchange' }
       verifyToken = component 'verifyToken · signToken' { technology 'HMAC-SHA256 · timingSafeEqual' }
-      parseFrame = component 'readRequest · handleFrame' { technology 'isRpcRequest · PROTOCOL_VERSION 3' }
+      parseFrame = component 'readRequest · handleFrame' { technology 'isRpcRequest · PROTOCOL_VERSION 6' }
       scopeGate = component 'scopeDenial · METHOD_ACCESS' { technology 'SCOPE_RANK · -32003 / 403' }
       handlers = component 'handlers.get · notify' { technology '唯一分发 · broadcastEvent 过滤' }
 
@@ -198,7 +198,7 @@ model {
       scan = component 'loadSkillsFromDir · snapshotMany' { technology '7 级优先级 · realpathSync.native · bundled' }
       hook = component 'before_agent_start · createCogentHooks' { technology 'noSkills: true · 每回合无缓存拉取' }
       format = component 'formatSkillsSection' { technology '20K / 250 字 · 无 location · 纯 names-only' }
-      diff = component 'buildDynamicSections · sections diff' { technology '稳定度第 3 位 · 缺键撤段 · 压缩资产保留' }
+      diff = component 'buildDynamicSections · sections diff' { technology '稳定度第 5 位 · 缺键撤段 · 压缩资产保留' }
       consume = component 'createSkillTool · expandTemplateVars' { technology 'loadForExecution 100KB · skill.loaded 审计' }
 
       ui -[call]-> save 'save / import'
@@ -214,7 +214,7 @@ model {
       assembly = component '1. 会话惰性装配中心' { technology '首轮惰性装配 · 并发去重 · 小窗收敛' }
       extHooks = system '2. 内联扩展事件（官方扩展总线）' {
         technology '5 类生命周期钩子'
-        turn = component '回合前与轮末治理' { technology '85% 轻度裁剪 · 7 段动态提示热刷新' }
+        turn = component '回合前与轮末治理' { technology '85% 轻度裁剪 · 9 段动态提示热刷新' }
         compact = component '压缩前与请求前补缝' { technology '注入中文摘要指令 · 写后轻提醒 · 引用提取' }
         nested = component '嵌套工具审批补缝' { technology '专捕嵌套工具 · 与直接工具共审批桥' }
       }
@@ -276,7 +276,7 @@ model {
         sysRules = component '系统规则与动态段' { technology '规则 16K · 技能 20K · 稳定度排序' }
         toolOut = component '工具执行结果' { technology '内置 50KB/2K行 · MCP 超 24K 落盘' }
       }
-      check = component '2. 检查上下文水位' { technology '5 维计量 · 对照预警线 · 分三路处理' }
+      check = component '2. 检查上下文水位' { technology '7 类拆分实报对账 · 对照预警线 · 三路处理' }
       pass = component '正常直通（零改动）' { technology '不裁剪不摘要 · 100% 保前缀缓存' }
       prune = component '3. 轻度瘦身（不调模型）' { technology '裁旧大工具输出 · 省太少放弃' }
       compacting = system '4. 深度摘要压缩' {
@@ -310,7 +310,7 @@ model {
     compactionCode = system '上下文工程（源码调用图）' {
       rules = component 'buildSystemPrompt' { technology 'prompts/system.ts · 16K/20K' }
       spill = component 'afterToolCall 落盘' { technology 'spillMcpToolResult · read_attachment' }
-      meter = component 'estimateContext' { technology 'session-prompt.ts · piTriggerRatio' }
+      meter = component 'loadContextSnapshot · buildContextView' { technology 'context/{snapshot,view}.ts · piTriggerRatio' }
       l1 = component '工具结果裁剪钩子' { technology 'planStaleToolResultPrunes' }
       adapt = component 'adaptCompactionToWindow' { technology 'getCompactionSettings 链式包裹' }
       beforeCompact = component 'session_before_compact' { technology 'buildCompactionInstructions · compact' }
@@ -401,7 +401,7 @@ model {
         custom = component '自定义旧协议出站' { technology '规划预留非标准旧接口适配槽位' }
       }
       remote = component '4. 远端模型服务' { technology '外部官方或兼容网关 HTTPS 流式接口' }
-      usage = component '5. 用量归账与水位指示' { technology '统一扣缓存计费 · 6 维拆解锚定真实预警线' }
+      usage = component '5. 用量归账与水位指示' { technology '统一扣缓存 · usage 账本 · 7 类上下文拆分' }
 
       creds.store -[call]-> creds.handshake '开机全量 / 变更排队'
       creds.handshake -[call]-> creds.memory '代次核验入内存'
@@ -426,7 +426,7 @@ model {
       aux = component 'testModelConnectivity · generateSessionTitle' { technology '60s/512 探测 · 20s 标题' }
       dialect = component 'API_BY_FORMAT · ModelRuntime.streamSimple' { technology 'openai-completions · responses · anthropic' }
       remote = component '远端模型 HTTPS SSE API' { technology '外部流式端点 · Usage 回报' }
-      usage = component 'projectUsage · estimateContext · ContextIndicator' { technology 'accumulateUsage · formatCost · 6 维拆解' }
+      usage = component 'UsageService · loadContextSnapshot · ContextIndicator' { technology 'usage/v1.sqlite · accumulateUsage · 7 类拆分' }
 
       store -[call]-> handshake '开机 / 变更入队'
       handshake -[call]-> registry '初始化 / 同步写入'
@@ -446,20 +446,20 @@ model {
         technology '静态置顶、动态由稳到变排布，最大化前缀缓存'
         core = component '静态核心契约' { technology '简体中文回复与思考 · 对外黑盒静默' }
         workspace = component '工作区与项目指令' { technology '缓存分支环境 · 每根首份规则 ≤16K' }
-        dynSections = component '7 段回合动态热刷新' { technology '产物→资产→技能→权限→计划→待办置末' }
+        dynSections = component '9 段回合动态热刷新' { technology '产物→环境→资产→智能体→技能→权限→计划→待办' }
       }
       toolLayer = system '2. 工具提示词与去内部化回执' {
-        technology '内置工具上游只读 · 宿主 6 工具集中收口'
-        defs = component '三路工具声明汇聚' { technology '内置 7 + MCP + 宿主 6 · 不重复镜像参数' }
+        technology '内置工具上游只读 · 宿主 12 工具集中收口'
+        defs = component '三路工具声明汇聚' { technology '内置 7 + MCP + 宿主 12 (+ 办公 7) · 不镜像参数' }
         receipts = component '简洁回执与 24K 落盘' { technology '隐藏内部编号 · 超 24K 自动存临时文件' }
       }
       msgLayer = system '3. 消息流注入与安全隔离' {
-        technology '运行态提醒统一封装并转义闭合标签'
+        technology '7 类提醒源统一封装并转义闭合标签'
         remind = component '条件提醒与标签转义' { technology '中和嵌套标签 · 写后产物最多提醒 1 次' }
         autoCont = component '续写与压缩指令注入' { technology '超长最多自动续 3 次 · 压缩注中文黑盒' }
       }
       project = component '4. 协议投影与出站发送' { technology '按端点折叠系统与提醒 · 保全前缀缓存序' }
-      inspect = component '完整提示词只读观测' { technology '记录含 7 段完整提示与原始请求载荷' }
+      inspect = component '完整提示词只读观测' { technology '记录含 9 段完整提示与原始请求载荷' }
       auxiliary = component '独立辅助调用提示词' { technology '标题 20 秒 / 探测 60 秒 · 不进主历史' }
 
       systemLayer.core -[call]-> systemLayer.workspace '拼装工作区'
@@ -476,11 +476,11 @@ model {
     // 9b. 提示词工程与装配（源码调用图）
     promptsCode = system '提示词工程（源码调用图）' {
       core = component 'buildCoreSystemPrompt · buildSystemPrompt' { technology 'prompts/system.ts · AGENTS_MD_MAX_CHARS 16K' }
-      sections = component 'buildDynamicSections · DYNAMIC_SECTION_ORDER' { technology '7 段稳定度排序 · formatSkillsSection 20K' }
+      sections = component 'buildDynamicSections · DYNAMIC_SECTION_ORDER' { technology '9 段稳定度排序 · formatSkillsSection 20K' }
       diff = component 'before_agent_start (sections diff)' { technology 'createCogentHooks · 缺键撤段热刷新' }
       inspect = component 'SessionInspector.systemPromptRendered' { technology '500 摘要 / 150 详情 · apiRequest' }
 
-      tools = component 'COGENT_TOOL_NAMES · prompts/tools.ts' { technology '内置 7 + MCP + 宿主 6 工具契约' }
+      tools = component 'COGENT_TOOL_NAMES · prompts/tools.ts' { technology '内置 7 + MCP + 宿主 12 (+ 办公 7) 工具契约' }
       receipts = component 'outputReceipt · spillMcpToolResult' { technology 'formatTodoResult · 24K 落盘' }
       project = component 'convertToLlm · resolveTranscript' { technology 'COMPACTION_SUMMARY_PREFIX · 协议折叠' }
       outbound = component 'streamSimple · onPayload' { technology 'assertAttachmentRequest · Prefix Cache' }
@@ -499,6 +499,69 @@ model {
       injections -[call]-> project '隐藏注入消息'
       project -[call]-> outbound '折叠出站'
       auxiliary -[call]-> outbound '旁路直连 ModelRuntime'
+    }
+
+    // 10a. 子会话座（逻辑版）
+    subagents = system '子会话座（子智能体协作）' {
+      dispatch = system '1. 四源定义与三种触发' {
+        technology '配置覆写与触发入口分流'
+        defs = component '四源定义与模型覆盖' { technology '内置/用户/.claude/插件 · 覆写不改原件' }
+        trigger = component '模型委派 · 点名 · 技能分支' { technology '前台等待 · 后台返名 · 一次性分支' }
+      }
+      admit = component '2. 准入闸门与权限冻结' { technology '并限 6 / 活限 32 · 权限只收紧不扩权' }
+      child = system '3. 同进程子会话与过程直播' {
+        technology '独立 AgentSession · 父面板代审'
+        run = component '独立子会话执行循环' { technology '借父 MCP · 共享文件界 · 按深限委派' }
+        bubble = component '审批与提问上浮父面板' { technology '上浮交互停计时 · 随停止或删会话取消' }
+        live = component '浮窗、工作条与过程直播' { technology '只读过程页 · 按改动回合追文件来源' }
+      }
+      settle = system '4. 结算路由与失联恢复' {
+        technology '每激活精确一条结算 · 归档挂起'
+        foreground = component '前台直接回填工具结果' { technology '结果与用量归所在父回合' }
+        background = component '后台队列合流或合成回合' { technology '父忙下一步合流 · 父闲单起合成回合' }
+        recovery = component '重启失联说明与冷恢复' { technology '重启标失联 · 发消息带原转录续跑' }
+      }
+      store = component '5. 树级持久化与级联清理' { technology '每棵根会话一份目录 · 删父清整棵树' }
+
+      dispatch.defs -[configuration]-> admit '本回合定义快照'
+      dispatch.trigger -[call]-> admit '校验类型与深度'
+      admit -[call]-> child.run '启动子会话'
+      child.run -[call]-> child.bubble '需要人工确认'
+      child.run -[call]-> child.live '推送快照与直播'
+      child.run -[call]-> settle.foreground '前台等待完成'
+      child.run -[call]-> settle.background '后台结束入队'
+      admit -[call]-> settle.recovery '读取失联记录冷恢复'
+      settle.foreground -[call]-> store '记录用量与转录'
+      settle.background -[call]-> store '写入合流来源条目'
+      settle.recovery -[call]-> store '恢复或更新状态'
+    }
+
+    // 10b. 子会话座（源码调用图）
+    subagentsCode = system '子会话座（源码调用图）' {
+      defs = component 'discoverAgentDefinitions · AgentRegistry' { technology 'definitions.ts · registry.ts · model-overrides' }
+      rpc = component 'createAgentsRpc · session.subagent*' { technology 'src/host/rpc/agents.ts · agents:reveal' }
+      ui = component 'SessionStatePopover · SubagentTab' { technology 'subagent-stream.ts · bindCallRows · ActiveBar' }
+
+      tools = component 'createDelegationTools · runSkill' { technology 'subagents/tools.ts · skills/tool.ts · /agent:' }
+      service = component 'SubagentService · resolveChildToolSurface' { technology 'service.ts · policy.ts · Activation' }
+      bridge = component 'SessionChildBridge · start' { technology 'child-bridge.ts · createPiSession(child)' }
+      broker = component 'InteractionBroker · pendingApprovals' { technology '上浮父面板 · pauseTimeout · stopSubagent' }
+
+      settlement = component 'SettlementQueue · resolveReport' { technology 'settlement.ts · result.ts · 120KB 截断' }
+      deliver = component 'RunCoordinator.deliver · steer' { technology 'run-coordinator.ts · withSubagentUsage' }
+      persist = component 'SubagentPersistence · pi/subagents/' { technology 'persistence.ts · index.json · 级联删除' }
+
+      defs -[configuration]-> service '定义快照'
+      defs -[call]-> rpc '列表与覆盖'
+      rpc -[call]-> ui '状态与回查'
+      tools -[call]-> service '委派 / fork'
+      service -[call]-> bridge '装配子内核'
+      bridge -[call]-> broker '上浮交互'
+      bridge -[call]-> ui '过程直播'
+      bridge -[call]-> settlement '定稿入队'
+      settlement -[call]-> deliver '合流 / 合成'
+      service -[call]-> persist '单写落盘'
+      deliver -[call]-> persist '更新用量'
     }
   }
 }
@@ -592,5 +655,15 @@ views {
   view flowPromptsCode {
     title '提示词工程（源码调用图）'
     include flow.promptsCode.*
+  }
+
+  view flowSubagents {
+    title '子会话座'
+    include flow.subagents.*, flow.subagents.dispatch.*, flow.subagents.child.*, flow.subagents.settle.*
+  }
+
+  view flowSubagentsCode {
+    title '子会话座（源码调用图）'
+    include flow.subagentsCode.*
   }
 }

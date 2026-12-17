@@ -360,7 +360,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
   },
   'flow.authCode.parseFrame': {
     name: 'readRequest · handleFrame',
-    kind: 'isRpcRequest · PROTOCOL_VERSION 4',
+    kind: 'isRpcRequest · PROTOCOL_VERSION 6',
     runtimeOwner: 'Cogent Host',
     icon: PlugIcon,
     status: 'implemented',
@@ -487,7 +487,8 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '内置工具、宿主工具与外部 MCP 工具统一受此拦截链约束。',
     sources: [
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · driveRun' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager' },
+      { path: 'src/host/runtime/session/run-coordinator.ts', symbol: 'RunCoordinator · driveRun' },
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'wrapApprovalChain · createCogentHooks' },
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createPiSession · ApprovalBridge' },
     ],
@@ -578,7 +579,8 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '先写挂起表与询问审计再推事件，确保前端回传时句柄已就绪。',
     sources: [
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'pendingApprovals · settleApprovals · abort' },
+      { path: 'src/host/runtime/session/interaction-broker.ts', symbol: 'InteractionBroker · pendingApprovals' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'settleApprovals' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'approvalAsked · approvalDecided' },
     ],
   },
@@ -692,7 +694,10 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     summary: '同步校验会话目录与忙状态、预约 runId/turnId，随后惰性建会话并驱动 pi.prompt。',
     responsibilities: ['建 StreamingState、设 3 次自动续写预算并启动产物/改动追踪。'],
     boundary: 'piBuilding 防并发双建，单一忙账本禁并发运行。',
-    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · submit · driveRun' }],
+    sources: [
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · submit' },
+      { path: 'src/host/runtime/session/run-coordinator.ts', symbol: 'RunCoordinator · driveRun' },
+    ],
   },
   'flow.approvalCode.hookBridge': {
     name: 'wrapApprovalChain · tool_call',
@@ -733,7 +738,8 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['AbortSignal、删除会话与退出三路通过 settleApprovals 安全收口。'],
     boundary: '先入表再广播，避免竞态丢句柄。',
     sources: [
-      { path: 'src/host/runtime/session/manager.ts', symbol: 'pendingApprovals · settleApprovals' },
+      { path: 'src/host/runtime/session/interaction-broker.ts', symbol: 'InteractionBroker · pendingApprovals' },
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'settleApprovals' },
       { path: 'src/host/runtime/inspector.ts', symbol: 'approvalAsked' },
     ],
   },
@@ -984,7 +990,10 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '启动回合',
     contract: '同步预约运行号并广播运行开始后，异步惰性建会话并驱动模型循环。',
     rules: ['单会话忙账本防止并发运行或压缩冲突。'],
-    sources: [{ path: 'src/host/runtime/session/manager.ts', symbol: 'submit · driveRun' }],
+    sources: [
+      { path: 'src/host/runtime/session/manager.ts', symbol: 'submit' },
+      { path: 'src/host/runtime/session/run-coordinator.ts', symbol: 'RunCoordinator · driveRun' },
+    ],
   },
   'flow.approval.loop>flow.approval.stream': {
     title: '模型循环与双路拦截 → 实时流式与历史呈现',

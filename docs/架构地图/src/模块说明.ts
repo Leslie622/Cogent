@@ -27,12 +27,14 @@ import { capabilitiesHooksEdges, capabilitiesHooksModules, capabilitiesHooksView
 import { outputsModelsEdges, outputsModelsModules, outputsModelsViews } from './流程说明/产物与模型'
 import { promptsEdges, promptsModules, promptsViews } from './流程说明/提示词工程'
 import { pluginEdges, pluginModules, pluginViews } from './流程说明/插件系统'
+import { subagentEdges, subagentModules, subagentViews } from './流程说明/子会话座'
 import { officeEdges, officeModules } from './办公插件说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
 
 export const moduleDetails: Record<string, ModuleDetail> = {
   ...officeModules,
   ...pluginModules,
+  ...subagentModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -512,7 +514,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/host/runtime/session/manager.ts', symbol: 'SessionManager · decideApproval' },
       { path: 'src/host/runtime/workspace/draft-workspace.ts', symbol: 'DraftWorkspaceService' },
-      { path: 'src/host/runtime/session/store.ts', symbol: 'SessionStore.create' },
+      { path: 'src/host/runtime/session/store.ts', symbol: 'SessionStore · create' },
     ],
     relatedFlows: ['flowApproval'],
   },
@@ -611,7 +613,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       { path: 'src/host/kernel/pi-session-factory.ts', symbol: 'createAgentSession · ApprovalBridge' },
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'createCogentHooks' },
     ],
-    relatedFlows: ['flowHooks', 'flowSkills', 'flowMcp'],
+    relatedFlows: ['flowHooks', 'flowSkills', 'flowMcp', 'flowSubagents'],
   },
   'host.runtime.kernel': {
     name: 'PiSdkKernel',
@@ -743,6 +745,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       { path: 'src/protocol/agents.ts', symbol: 'SubagentState' },
       { path: 'docs/模块/子会话座.md', symbol: '是什么 / 在哪' },
     ],
+    relatedFlows: ['flowSubagents'],
   },
   'host.provider': {
     name: '模型协议适配',
@@ -895,6 +898,43 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       { path: 'src/host/runtime/search/worker.ts', symbol: 'SearchWorkerRequest' },
     ],
     relatedFlows: ['flowCompaction'],
+  },
+  'storageRoot.usageIndex': {
+    name: '用量派生账本',
+    kind: 'usage/v1.sqlite · UsageService',
+    icon: DatabaseIcon,
+    status: 'implemented',
+    verifiedAt: '2026-12-06',
+    summary: '独立 usage-worker 独占维护的 SQLite 账本（含首字耗时 timings），按转录指纹增量聚合汇总与会话明细。',
+    responsibilities: [
+      '记录模型请求明细、首字耗时、技能与工具统计，支持 usage.rebuild 一键删库重构并保留 timings。',
+      '标题辅助调用（aux_title）单记账本总量而不并入主回合聊天 usage。',
+    ],
+    boundary: '纯派生账本，绝不改写会话 JSONL 真源或阻塞主对话。',
+    sources: [
+      { path: 'src/host/runtime/usage/service.ts', symbol: 'UsageService' },
+      { path: 'src/host/runtime/usage/worker.ts', symbol: 'UsageWorkerRequest' },
+      { path: 'src/host/runtime/usage/ledger.ts', symbol: 'UsageLedger' },
+    ],
+    relatedFlows: ['flowModels'],
+  },
+  'storageRoot.subagents': {
+    name: '子会话树与定义',
+    kind: 'pi/subagents/ · agents/ · agents.json',
+    icon: DatabaseIcon,
+    status: 'implemented',
+    verifiedAt: '2026-12-06',
+    summary: 'Host 独占维护用户/项目子智能体定义、独立模型覆盖表（agents.json）与每根会话子会话目录索引，pi 追加子会话转录。',
+    responsibilities: [
+      '所有子代与孙代转录及索引集中存放在 pi/subagents/<父会话 id>/，删除父会话时级联清空。',
+      '重启对账 index.json 把残留运行标失联；冷恢复沿原转录续写。',
+    ],
+    boundary: '子转录不进搜索索引与标题生成；带冒号或越界会话 id 拒绝写入。',
+    sources: [
+      { path: 'src/host/runtime/subagents/persistence.ts', symbol: 'SubagentPersistence' },
+      { path: 'src/host/runtime/subagents/registry.ts', symbol: 'AgentRegistry' },
+    ],
+    relatedFlows: ['flowSubagents'],
   },
   'storageRoot.transcript': {
     name: 'pi 会话转录',
@@ -1052,22 +1092,22 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'flow.compaction.check': {
     name: '2. 检查上下文水位',
-    kind: '5 维计量 · 对照预警线 · 分三路处理',
+    kind: '7 类拆分实报对账 · 对照预警线 · 三路处理',
     runtimeOwner: 'Host + 前端',
-    codeKind: 'estimateContext · piTriggerRatio · ContextIndicator',
+    codeKind: 'loadContextSnapshot · buildContextView · piTriggerRatio',
     cardPoints: [
-      '按 5 维核算占比，前端实时示警',
-      '对照模型真实预警线（支持手动触发）',
+      '按 7 类核算上下文占比，实报对账后展示',
+      '对照模型真实预警线（支持手动触发与回放）',
       '按水位分三路：直通 / 轻度瘦身 / 摘要',
     ],
     icon: CpuIcon,
     status: 'implemented',
-    summary: '每轮发给模型前核算当前占用并与真实压缩预警线对照，按当前压力分流到正常直通、轻度瘦身或深度摘要。',
+    summary: '每轮核算当前占用并与真实压缩预警线对照，同时按 7 类结构拆分上下文明细供悬浮卡与详情弹窗阅读或历史回放。',
     responsibilities: [
-      '以端点实报 usage 为总量真值，拆算系统提示、技能、系统/MCP 工具、对话与工具输出 5 维占比。',
-      '前端容量指示器实时显示占用、平均缓存命中率，并提供「压缩上下文」手动入口。',
+      '以端点实报 usage 为总量真值（压缩无新实报时回落 tokensAfter 估算），按 7 类条目缩放对账。',
+      '前端容量指示器展示两条标尺、缓存命中率，并在进入预警带时提供「压缩上下文」入口。',
     ],
-    boundary: '估算口径只用于前端拆解与压力判断；低水位走直通路径，零改写历史。',
+    boundary: '估算口径仅用于前端拆解与压力判断；低水位走直通路径，零改写历史。',
     comparisons: [
       {
         repo: 'deepseek-harness',
@@ -1077,11 +1117,12 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       {
         repo: 'zcode',
         approach: '以末轮真实 usage 为基线叠加增量估算，另建完整上下文归因表拆算各来源占比。',
-        diff: 'Cogent 借鉴其多维归因思路，在前端按实报总量缩放 5 维明细，实现轻量得多。',
+        diff: 'Cogent 借鉴其多维归因思路，由 Host 只读投影 7 类上下文条目并在前端对账展示，实现轻量得多。',
       },
     ],
     sources: [
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'piTriggerRatio' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
@@ -1404,19 +1445,20 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
   },
   'flow.compactionCode.meter': {
-    name: 'estimateContext',
-    kind: 'session-prompt.ts · piTriggerRatio',
+    name: 'loadContextSnapshot · buildContextView',
+    kind: 'context/{snapshot,view}.ts · piTriggerRatio',
     runtimeOwner: 'Host + 前端',
-    codeKind: 'estimateContext · convertToLlmMessages · piTriggerRatio',
+    codeKind: 'loadContextSnapshot · buildContextView · convertToLlmMessages · piTriggerRatio',
     icon: CpuIcon,
     status: 'implemented',
-    summary: '合成系统提示与活跃工具表（含 MCP）拆算 5 维 token 占比，并与 piTriggerRatio 一并供给前端 ContextIndicator 展示。',
+    summary: '基于活会话或惰性转录投影按 7 类条目拆算上下文构成、走势与分页原文，并对照 piTriggerRatio 供给前端 ContextIndicator 展示。',
     responsibilities: [
-      '在 agent_settled 与历史 messages() 回查路径幂等现算，旧会话无新字段自动平滑回落 3 段。',
+      '在 session.context 与历史快照回查（at）共用同一只读投影；压缩无新实报时回落 tokensAfter。',
     ],
     boundary: 'convertToLlmMessages 仅用于估算口径，真实出站走 pi SDK 投影。',
     sources: [
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'piTriggerRatio' },
       { path: 'src/renderer/src/features/home/ContextIndicator.tsx', symbol: 'ContextIndicator' },
     ],
@@ -1905,6 +1947,36 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       { path: 'src/host/runtime/search/database.ts', symbol: 'SearchDatabase' },
     ],
   },
+  'host.services>storageRoot.usageIndex': {
+    title: 'Host 服务层 → 用量派生账本',
+    kind: 'UsageService / usage-worker 独占 SQLite',
+    contract: '独立 usage-worker 线程按会话转录指纹增量维护 usage/v1.sqlite；支持 rebuild 重建且保留首字耗时 timings。',
+    rules: ['衍生统计账本，绝不回写会话 JSONL 真源。'],
+    sources: [
+      { path: 'src/host/runtime/usage/service.ts', symbol: 'UsageService' },
+      { path: 'src/host/runtime/usage/worker.ts', symbol: 'UsageWorkerRequest' },
+    ],
+  },
+  'host.services>storageRoot.subagents': {
+    title: 'Host 服务层 → 子会话树与定义',
+    kind: 'AgentRegistry / SubagentPersistence 原子写',
+    contract: 'Host 单写用户与项目子智能体定义、agents.json 模型覆盖以及每父会话的 pi/subagents/<parentId>/index.json。',
+    rules: ['删父会话同步级联删除整棵子会话树目录。'],
+    sources: [
+      { path: 'src/host/runtime/subagents/persistence.ts', symbol: 'SubagentPersistence' },
+      { path: 'src/host/runtime/subagents/registry.ts', symbol: 'AgentRegistry' },
+    ],
+  },
+  'host.runtime.kernel>storageRoot.subagents': {
+    title: 'PiSdkKernel → 子会话树转录',
+    kind: 'append-only 子会话 JSONL',
+    contract: '各同进程子 AgentSession 在 pi/subagents/<父会话 id>/ 追加写入各自转录，与主搜索和标题流水线隔离。',
+    rules: ['冷恢复按原转录文件继续追加写入。'],
+    sources: [
+      { path: 'src/host/runtime/session/child-bridge.ts', symbol: 'SessionChildBridge' },
+      { path: 'src/host/runtime/subagents/persistence.ts', symbol: 'SubagentPersistence' },
+    ],
+  },
   'host.runtime.kernel>storageRoot.transcript': {
     title: 'PiSdkKernel → pi 会话转录',
     kind: 'append-only JSONL 会话树真源',
@@ -1919,16 +1991,17 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   ...outputsModelsEdges,
   ...promptsEdges,
   ...pluginEdges,
+  ...subagentEdges,
 
   // 6a. 上下文工程与压缩转录（逻辑版）
   'flow.compaction.entering>flow.compaction.check': {
     title: '1. 内容进入上下文 → 2. 检查上下文水位',
     kind: '三路来源完成入口截断与落盘后统一核算水位',
-    contract: '用户附件、规则技能与工具输出先经过体积控制挡住单次大内容，再在发往模型前统一按 5 维口径核算占用并对照模型真实预警线。',
+    contract: '用户附件、规则技能与工具输出先经过体积控制挡住单次大内容，再由上下文快照与视图拆分按 7 类口径核算占用并对照模型真实预警线。',
     rules: ['落盘临时路径仅限模型内部 read 分页取回，绝不暴露给用户。'],
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
     ],
   },
   'flow.compaction.check>flow.compaction.pass': {
@@ -2041,28 +2114,28 @@ export const edgeDetails: Record<string, EdgeDetail> = {
 
   // 6b. 上下文工程（源码详细版）
   'flow.compactionCode.rules>flow.compactionCode.meter': {
-    title: 'buildSystemPrompt → estimateContext',
-    kind: '静态前缀、工作区规则与动态段进入系统侧估算',
-    contract: '将完整渲染的系统提示（含 <skills> 与 7 个动态段）交由 estimateContext 拆分系统提示与技能清单占比。',
+    title: 'buildSystemPrompt → loadContextSnapshot',
+    kind: '静态前缀、工作区规则与 9 个动态段进入系统侧拆分',
+    contract: '将完整渲染的系统提示（含 <skills> 与 9 个动态段）交由 buildContextView 拆分系统提示具名段与逐条技能清单占比。',
     rules: ['惰性会话未装配 pi 时通过 renderPromptWithSections 同口径回落估算。'],
     sources: [
       { path: 'src/host/runtime/prompts/sections.ts', symbol: 'renderPromptWithSections' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
     ],
   },
   'flow.compactionCode.spill>flow.compactionCode.meter': {
-    title: 'afterToolCall 落盘 → estimateContext',
-    kind: '超 24K 截断落盘后的工具结果进入消息侧估算',
-    contract: 'spillMcpToolResult 与 read_attachment 限制单条消息体积后，estimateContext 单独拆出 toolResult 占比。',
-    rules: ['MCP 工具 schema 随 pi.agent.state.tools 一起计入 mcpTools 细分项。'],
+    title: 'afterToolCall 落盘 → loadContextSnapshot',
+    kind: '超 24K 截断落盘后的工具结果进入上下文拆分',
+    contract: 'spillMcpToolResult 与 read_attachment 限制单条消息体积后，buildContextView 区分 read 类文件读取、只读命令与其余工具输出。',
+    rules: ['工具声明随 pi.agent.state.tools 或 toolDeclarations 按工具服务聚合计入。'],
     sources: [
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
     ],
   },
   'flow.compactionCode.meter>flow.compactionCode.l1': {
-    title: 'estimateContext → 工具结果裁剪钩子',
-    kind: '估算 token 达 85% 压力线时启动（不调模型）',
+    title: 'loadContextSnapshot → 工具结果裁剪钩子',
+    kind: '占用达 85% 压力线时启动（不调模型）',
     contract: '在 before_agent_start 与 turn_end 核对当前投影 token，达 85% 压力线后调用 planStaleToolResultPrunes 规划裁剪。',
     rules: ['总节省 <256 tokens 直接放弃，避免无谓破坏前缀缓存。'],
     sources: [
@@ -2071,7 +2144,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     ],
   },
   'flow.compactionCode.meter>flow.compactionCode.adapt': {
-    title: 'estimateContext → adaptCompactionToWindow',
+    title: 'loadContextSnapshot → adaptCompactionToWindow',
     kind: '占用越过 ctx - reserve、手动调用或溢出时收敛窗口参数',
     contract: '压缩前通过链式包裹的 getCompactionSettings 动态读取模型 contextWindow，按半窗/四分之一窗收敛 keep 与 reserve。',
     rules: ['标准大窗（≥64K）与 pi 原生默认完全一致。'],
@@ -2169,7 +2242,7 @@ const baseOverview: ModuleDetail = {
   responsibilities: [
     '点击「主 UI 桌面壳」「Host 服务层」「执行能力」卡片可直接下钻内部细图，再一键返回原位置。',
     '点击任意连线可查看边界契约；顶部支持「全部 / 仅已实现 / 高亮缺口」切换，且在「仅已实现」下真正隐藏未实现规划项。',
-    '左侧栏「专题流程」提供 10 张 Cogent 核心机制流程图（含内部插件座）；「IM3 插件系统」单独梳理 IM3 宿主平台、Cogent 接入架构与 IM3 ⇄ Cogent 交互闭环 3 张架构图（均支持逻辑版/源码版切换）。',
+    '左侧栏「专题流程」提供 11 组 Cogent 核心机制流程图（含内部插件座与子会话座）；「IM3 插件系统」单独梳理 IM3 宿主平台、Cogent 接入架构与 IM3 ⇄ Cogent 交互闭环 3 组架构图（均支持逻辑版/源码版切换）。',
   ],
   boundary: '本图只同步稳定架构边界与收口交付状态；过渡性内部调整不驱动改图。真实调用与进程细节见《当前架构》。',
   sources: [
@@ -2214,6 +2287,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   ...outputsModelsViews,
   ...promptsViews,
   ...pluginViews,
+  ...subagentViews,
   flowCompaction: {
     name: '上下文工程与压缩转录',
     kind: '逻辑版 · 看图即懂全流程（顶部可切换「源码版」调用图）',
@@ -2237,7 +2311,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       {
         repo: 'zcode',
         approach: '全链路自研且偏重：大结果存库只留短预览、闲置/90% 双触发整条清空旧输出、压缩后自动重读最近 5 个文件，底层用 SQLite 并外挂三层长期记忆。',
-        diff: 'Cogent 吸收了其“保护最近 5 轮 + 省太少不裁 + 5 维占比”的精华，但保留头尾预览减少重读、用轻量的单文件 JSONL 落盘，长期记忆暂不强耦合。',
+        diff: 'Cogent 吸收了其“保护最近 5 轮 + 省太少不裁 + 多维归因占比”的精华，保留头尾预览减少重读、用轻量的单文件 JSONL 落盘，长期记忆暂不强耦合。',
       },
     ],
     sources: [
@@ -2256,7 +2330,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
     status: 'implemented',
     showStatus: false,
     verifiedAt: '2026-11-26',
-    summary: '呈现上下文工程在 Host 与 pi SDK 间的真实函数与扩展钩子调用链：buildSystemPrompt / afterToolCall → estimateContext → 轻度裁剪与深度摘要钩子 → PiSessionManager JSONL → 双投影。',
+    summary: '呈现上下文工程在 Host 与 pi SDK 间的真实函数与扩展钩子调用链：buildSystemPrompt / afterToolCall → loadContextSnapshot / buildContextView → 轻度裁剪与深度摘要钩子 → PiSessionManager JSONL → 双投影。',
     responsibilities: [
       '全部 Host 干预均通过 pi 官方扩展点（before_agent_start、turn_end、session_before_compact、afterToolCall、appendContextEdit）接入。',
       'PiSessionManager 为唯一写入者，模型出站走 buildSessionProjection，界面与搜索走只读分支回查。',
@@ -2279,7 +2353,8 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       { path: 'src/host/runtime/hook-seat.ts', symbol: 'createCogentHooks' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'planStaleToolResultPrunes' },
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },
-      { path: 'src/host/runtime/session/prompt.ts', symbol: 'estimateContext' },
+      { path: 'src/host/runtime/context/snapshot.ts', symbol: 'loadContextSnapshot' },
+      { path: 'src/host/runtime/context/view.ts', symbol: 'buildContextView' },
     ],
   },
 }
