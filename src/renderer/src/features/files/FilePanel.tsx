@@ -2,9 +2,9 @@ import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
-import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Download, Copy, Eye, Code } from 'lucide-react'
-import { useFileApplications } from './open-with/use-file-applications'
-import { FileApplicationChoices } from './open-with/file-application-choices'
+import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code } from 'lucide-react'
+import { useFileApplications } from '@/components/files/open-with/use-file-applications'
+import { FileActionMenuItems } from '@/components/files/FileActionMenuItems'
 import { relativePathWithin } from '@/lib/files/relative-path'
 import type { FileAction, FileKind } from '@shared/files'
 import { formatFileSystemError } from '@shared/file-errors'
@@ -17,7 +17,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/comp
 import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { FileLinkContext } from '@/components/files/FileLink'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -223,12 +223,19 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
             {tabId === null && onChooseFile !== undefined && <DropdownMenuItem disabled={choosingFile} onClick={onChooseFile}><FolderOpen />打开本地文件…</DropdownMenuItem>}
             {tabId !== null && <>
               {/* 与 zcode OpenSplitButton 的文件菜单一致：应用列表 → 定位/另存/复制。 */}
-              <FileApplicationChoices apps={openWith.apps} loading={openWith.loading} onSelect={(application) => void openWithApp(application.id)} />
-              {(openWith.apps.length > 0 || openWith.loading) && <DropdownMenuSeparator />}
-              <DropdownMenuItem disabled={!canAct} onClick={() => void action('reveal')}><FolderOpen />在资源管理器中打开</DropdownMenuItem>
-              <DropdownMenuItem disabled={!canAct || file.kind === 'directory'} onClick={() => void action('save')}><Download />另存为…</DropdownMenuItem>
-              <DropdownMenuItem disabled={file === null} onClick={() => void copy()}><Copy />复制绝对路径</DropdownMenuItem>
-              <DropdownMenuItem disabled={file === null || relativeTarget === null} onClick={() => void copyRelative()}><Copy />复制相对路径</DropdownMenuItem>
+              <FileActionMenuItems
+                apps={openWith.apps}
+                appsLoading={openWith.loading}
+                canReveal={canAct}
+                canSave={canAct && file.kind !== 'directory'}
+                canCopy={file !== null}
+                canCopyRelative={file !== null && relativeTarget !== null}
+                onSelectApp={(application) => void openWithApp(application.id)}
+                onReveal={() => void action('reveal')}
+                onSave={() => void action('save')}
+                onCopy={() => void copy()}
+                onCopyRelative={() => void copyRelative()}
+              />
             </>}
           </DropdownMenuContent>
         </DropdownMenu>

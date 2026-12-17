@@ -11,7 +11,8 @@ interface State {
 
 const EMPTY: FileApplicationInfo[] = []
 
-export function useFileApplications(leaseId: string | null, active = true): {
+/** immediate：已知用户正在等结果（如刚展开的按需菜单）时跳过切目标防抖，租约就绪即查询。 */
+export function useFileApplications(leaseId: string | null, active = true, immediate = false): {
   apps: FileApplicationInfo[]
   loading: boolean
   refresh: () => void
@@ -55,13 +56,17 @@ export function useFileApplications(leaseId: string | null, active = true): {
     }
     if (stateRef.current.key === key && stateRef.current.status !== 'idle') return
     // 快速切换标签时不为此起一串 PowerShell：稍后再查，切走即取消。
+    if (immediate) {
+      load()
+      return () => { if (stateRef.current.key !== key || stateRef.current.status === 'loading') request.current += 1 }
+    }
     timer.current = setTimeout(load, 150)
     return () => {
       if (timer.current !== null) clearTimeout(timer.current)
       timer.current = null
       if (stateRef.current.key !== key || stateRef.current.status === 'loading') request.current += 1
     }
-  }, [leaseId, active, key, load])
+  }, [leaseId, active, key, load, immediate])
 
   const current = state.key === key
   return {
