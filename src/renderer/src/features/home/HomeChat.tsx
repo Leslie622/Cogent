@@ -397,7 +397,7 @@ function ChatComposer({
   }
 
   return (
-    <div className="chat-column chat-composer-column">
+    <div className="chat-column chat-composer-column" data-logo-dots-ignore>
       {/* 灰舌头（项目会话信息区）：见函数头注释 —— 新聊天限定。
           项目归属 = 只显项目卡（名称 + 悬停见全部根路径）——项目必含目录，
           再出目录卡是重复信息（用户实测：项目叫 Cogent、目录 basename 也叫
@@ -565,7 +565,7 @@ export function HomeChat() {
   const activeSessionSummary = useChatStore((s) =>
     session.kind === 'chat' ? s.sessions.find((x) => x.id === session.chatId) : undefined
   )
-  // 新会话空态：没有消息时在内容区中部（输入卡上方的空白里）放一块极光背景 + 打字机问候
+  // 新会话空态：没有消息时在内容区主体铺一层主页特效背景 + 打字机问候
   // （挂在本组件根节点上，不进滚动流；首条消息落库即卸载）
   const emptySession = useChatStore((s) => (s.bySession[s.activeSessionId ?? '']?.messages.length ?? 0) === 0)
   const [renaming, setRenaming] = useState(false)
@@ -604,10 +604,8 @@ export function HomeChat() {
       }}>
       {dragging && <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed bg-background/90" role="status">添加到当前聊天</div>}
       {emptySession && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 pb-48">
-          <div className="h-[360px] w-[min(680px,100%)]">
-            <HomeHero />
-          </div>
+        <div className="pointer-events-none absolute inset-0">
+          <HomeHero />
         </div>
       )}
       {/* 吸底跟随不走库 autoScroll（已关）：其 RO→rAF→scrollTo 链路慢一帧，

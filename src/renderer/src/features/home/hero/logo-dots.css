@@ -1,0 +1,206 @@
+/* ==========================================================================
+   logo-dots.css — styles for the seven-scene LogoDots dot-matrix effect
+   (features/home/hero/LogoDots.tsx).
+
+   The container needs a size (width + height). Optional CSS custom properties:
+     color: #0a0a0a;              dot colour (inherited text colour)
+     --dot-accent: #ff5b35;       optional accent; omit for monochrome
+     --foreground / --muted-foreground / --border   HUD colours
+   ========================================================================== */
+
+.logo-dots {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout paint style;
+  container-type: inline-size;
+}
+
+.logo-dots__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+
+  /* Soft fade for the ambient dust near the viewport edges. */
+  -webkit-mask-image: radial-gradient(125% 96% at 50% 50%, #000 70%, transparent 100%);
+  mask-image: radial-gradient(125% 96% at 50% 50%, #000 70%, transparent 100%);
+}
+
+/* 主页全内容区背景：省掉随画布每帧重新合成的 CSS 蒙版，边缘由容器自然裁切。 */
+.logo-dots.home-hero-dots .logo-dots__canvas {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.logo-dots__canvas--artwork {
+  inset: auto;
+  mask-image: none;
+}
+
+.logo-dots__decorations {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* When a <canvas> is passed directly instead of a wrapper. */
+canvas.logo-dots__canvas--bare {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------- HUD ----------------------------------- */
+/* Bottom-right: "03 / 07 · IMAGE GEN" + seven tick controls. Hidden below 640px,
+   exactly like the reference component. */
+
+.logo-dots-hud {
+  position: absolute;
+  right: 2.5rem;
+  bottom: 3rem;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted-foreground, #737373);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  /* 主页挂载层是 pointer-events:none（不挡下方输入区），HUD 自己恢复命中 */
+  pointer-events: auto;
+}
+
+.logo-dots-hud *,
+.logo-dots-hud *::before,
+.logo-dots-hud *::after {
+  box-sizing: border-box;
+}
+
+@container (min-width: 640px) {
+  .logo-dots-hud {
+    display: flex;
+  }
+}
+
+@container (min-width: 1024px) {
+  .logo-dots-hud {
+    right: 4rem;
+  }
+}
+
+.logo-dots-hud__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.logo-dots-hud__label:hover {
+  color: var(--foreground, #0a0a0a);
+}
+
+.logo-dots-hud__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.logo-dots-hud__sep {
+  color: var(--border, #e5e5e5);
+}
+
+.logo-dots-hud__scene {
+  min-width: 7.5rem;
+  color: var(--foreground, #0a0a0a);
+  color: color-mix(in srgb, var(--foreground, #0a0a0a) 80%, transparent);
+  font-weight: 500;
+  text-align: left;
+  transition: color 0.15s ease;
+}
+
+.logo-dots-hud__label:hover .logo-dots-hud__scene {
+  color: var(--foreground, #0a0a0a);
+}
+
+.logo-dots-hud__ticks {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.logo-dots-hud__tick {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0.5rem 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.logo-dots-hud__tick-bar {
+  display: block;
+  width: 0.5rem;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(115, 115, 115, 0.35);
+  background: color-mix(in srgb, var(--muted-foreground, #737373) 35%, transparent);
+  transition:
+    width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.logo-dots-hud__tick:hover .logo-dots-hud__tick-bar {
+  width: 0.875rem;
+  background: rgba(10, 10, 10, 0.7);
+  background: color-mix(in srgb, var(--foreground, #0a0a0a) 70%, transparent);
+}
+
+.logo-dots-hud__tick[aria-current="true"] .logo-dots-hud__tick-bar {
+  width: 1.25rem;
+  background: var(--foreground, #0a0a0a);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-dots__canvas {
+    cursor: default;
+  }
+
+  .logo-dots-hud__label,
+  .logo-dots-hud__scene,
+  .logo-dots-hud__tick-bar {
+    transition: none;
+  }
+}

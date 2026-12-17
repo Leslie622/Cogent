@@ -196,6 +196,8 @@
   --text-sm: var(--ui-text-sm);
   --text-base: var(--ui-text-base);
   --text-2xl: var(--ui-text-title);
+  --text-greeting: calc(var(--ui-text-title) + 8px);
+  --text-greeting--line-height: 1.2;
 }
 
 @theme inline {

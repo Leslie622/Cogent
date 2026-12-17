@@ -671,7 +671,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
       '按操作号与事件修订号解决移窗并发竞态，首帧同步读取呈现模式避免误绘三按钮。',
       '独立版运行时宿主子桥自动停用，绝不向不存在的宿主发起请求。',
     ],
-    boundary: '托管弹窗期间界面关闭冗余模糊与逐帧极光绘制，降低软件合成开销而不改全局策略。',
+    boundary: '托管弹窗期间界面关闭冗余模糊与逐帧主页特效绘制，降低软件合成开销而不改全局策略。',
     sources: [
       { path: 'src/electron/preload/host-bridge.ts', symbol: 'createHostBridge' },
       { path: 'src/shared/presentation.ts', symbol: 'IM3_HOST_IPC · initialPresentation' },
