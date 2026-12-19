@@ -33,22 +33,22 @@ it.each([false, true])('面板消息按绑定会话或草稿提交，不借用�
   const originalHome = useHomeStore.getState()
   const draft = { kind: 'new' as const, draftId: 'panel-draft', projectId: 'panel-project', permissionMode: 'ask' as const, planEnabled: true }
   useHomeStore.setState({ session: { kind: 'chat', chatId: 'different-session' }, newDraft: draft })
-  const submit = vi.fn<typeof original.submit>().mockResolvedValue('bound-session')
-  useChatStore.setState({ submit, activeSessionId: 'different-session' })
-  useWorkspaceStore.setState({ activeScopeId: isDraft ? 'draft:panel-draft' : 'bound-session' })
+  const submitInput = vi.fn<typeof original.submitInput>().mockResolvedValue('bound-session')
+  useChatStore.setState({ submitInput, activeSessionId: 'different-session' })
   vi.stubGlobal('cogent', { mcpApps: {
     prepare: () => Promise.resolve({ instanceId: 'bound-instance', sandboxUrl: 'cogent-sandbox://shell-def/index.html', hostCapabilities: {} }),
     onEvent: () => () => {}, close: () => Promise.resolve()
   } })
   try {
-    const tab: Extract<WorkspaceTab, { kind: 'mcp-app' }> = { kind: 'mcp-app', id: 'bound-tab', scopeId: isDraft ? 'draft:panel-draft' : 'bound-session', sessionId: 'bound-session',
-      serverName: 'office', resourceUri: 'ui://office/panel.html', launchMode: 'surface', title: '发送面板', createdAt: 1 }
+    const scopeId = isDraft ? 'draft:panel-draft' : 'bound-session'
+    const tabId = useWorkspaceStore.getState().openMcpApp({ sessionId: 'bound-session', launchMode: 'surface',
+      serverName: 'office', resourceUri: 'ui://office/panel.html', title: '发送面板' }, scopeId)
+    const tab = useWorkspaceStore.getState().scopes[scopeId].tabs.find((tab): tab is Extract<WorkspaceTab, { kind: 'mcp-app' }> => tab.id === tabId && tab.kind === 'mcp-app')!
     render(<McpAppTab tab={tab} active />)
     await screen.findByTitle('发送面板')
     await waitFor(() => expect(bridge.onmessage).toBeTypeOf('function'))
     await bridge.onmessage!({ content: [{ type: 'text', text: '面板输入' }] })
-    expect(submit).toHaveBeenCalledWith('面板输入', undefined, undefined, undefined, [], [], [], undefined, [], [], undefined,
-      isDraft ? draft : { kind: 'chat', chatId: 'bound-session' })
+    expect(submitInput).toHaveBeenCalledWith({ text: '面板输入', target: isDraft ? draft : { kind: 'chat', chatId: 'bound-session' } })
     expect(useChatStore.getState().activeSessionId).toBe('different-session')
   } finally { useChatStore.setState(original, true); useHomeStore.setState(originalHome, true) }
 })

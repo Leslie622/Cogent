@@ -32,14 +32,14 @@ function sourceMock(importer: (path: string) => Promise<AttachmentRef>, size: (p
 beforeEach(() => {
   localStorage.clear(); vi.useFakeTimers()
   selectedPaths.clear(); describeSource = path => reference(path)
-  useAttachmentStore.setState({ drafts: {} })
-  request.mockReset().mockImplementation((method: string, params: { id?: string }) => {
+  useAttachmentStore.setState({ drafts: {}, chatDrafts: {} })
+  request.mockReset().mockImplementation((method: string, params: { id?: string; composer?: { revision: number } }) => {
     if (method === 'attachments.draft') return Promise.resolve({ id: params.id, text: '', attachments: [] })
     if (method === 'attachments.resolve') return Promise.resolve({ ref, path: 'managed-path' })
     if (method === 'attachments.describe') return Promise.resolve({ name: ref.name, size: ref.size, mime: ref.mime })
     if (method === 'attachments.importPath') return Promise.resolve(ref)
     if (method === 'attachments.directory') return Promise.reject(new Error('路径已不是文件夹'))
-    return Promise.resolve({ ok: true })
+    return Promise.resolve({ ok: true, ...(params.composer !== undefined && { composerRevision: params.composer.revision }) })
   })
   window.cogent = { ...previous, engineRequest: request,
     attachmentFromFile: () => Promise.resolve(null),
@@ -133,6 +133,80 @@ describe('附件草稿', () => {
     store.setText('chat-a', '后续输入'); store.consume('chat-a', snapshot, current); expect(draft('chat-a').text).toBe('后续输入')
     const next = draft('chat-a'); store.consume('chat-a', next, store.startSubmission('chat-a')); expect(draft('chat-a').text).toBe('')
   })
+  it('核对丢失的回执时清理已发送目录和附件，保留后来编辑的正文及新目录', async () => {
+    const id = 'chat-receipt'
+    const sent = folder(id, 'C:/sent')
+    const added = folder(id, 'C:/added')
+    const store = useAttachmentStore.getState()
+    useAttachmentStore.setState({ drafts: { [id]: { ...EMPTY_DRAFT, loaded: true, text: '已发送正文', edit: 12, items: [
+      { key: 'sent-dir', name: sent.name, size: 0, status: 'ready', directory: sent },
+      { key: ref.id, name: ref.name, size: ref.size, status: 'ready', ref }
+    ] } } })
+    const submission = vi.fn().mockResolvedValue({ status: 'accepted', runId: 'r1', turnId: 'u1', directoryIds: [sent.id] })
+    window.cogent = { ...window.cogent, workspaceContext: { submission } } as unknown as typeof window.cogent
+    await store.rememberSubmission(id, draft(id), 'receipt', 'u1', [ref.id])
+    const checking = store.confirmSubmission(id)
+    store.setText(id, '新内容')
+    useAttachmentStore.setState({ drafts: { [id]: { ...draft(id),
+      items: [...draft(id).items, { key: 'new-dir', name: added.name, size: 0, status: 'ready', directory: added }] } } })
+    await expect(checking).resolves.toBe(true)
+    expect(submission).toHaveBeenCalledExactlyOnceWith({ sessionId: 'receipt', inputId: 'u1' })
+    expect(draft(id)).toMatchObject({ text: '新内容', receipt: undefined, items: [{ directory: added }] })
+    expect(request).toHaveBeenCalledWith('attachments.releaseDirectory', { id: sent.id, draftId: id })
+    expect(request).not.toHaveBeenCalledWith('attachments.releaseDirectory', { id: added.id, draftId: id })
+  })
+  it('本地日志配额不足时仍可凭 Host 的持久确认发送', async () => {
+    const id = 'receipt-storage'
+    const store = useAttachmentStore.getState()
+    await store.load(id)
+    store.setText(id, '保留这条')
+    window.cogent = { ...window.cogent, workspaceContext: {} } as typeof window.cogent
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new DOMException('配额已满', 'QuotaExceededError') })
+    try {
+      await store.rememberSubmission(id, draft(id), 's1', 'u1', [])
+      expect(request).toHaveBeenCalledWith('attachments.saveDraft', expect.objectContaining({
+        composer: { version: 1, revision: draft(id).edit, entities: [], pictures: [],
+          receipt: { sessionId: 's1', inputId: 'u1', edit: draft(id).edit, attachmentIds: [] } }
+      }))
+      expect(draft(id)).toMatchObject({ text: '保留这条', receipt: { inputId: 'u1' }, error: null })
+    } finally { storage.mockRestore() }
+  })
+  it('浏览器同修订的旧日志缺少回执时，从 Host 草稿恢复待确认身份', async () => {
+    const id = 'new-confirmation'
+    const receipt = { sessionId: 's1', inputId: 'u1', attachmentIds: [], edit: 12 }
+    localStorage.setItem('cogent.attachment-draft.' + id, JSON.stringify({ version: 3, text: '核对这份', entities: [], items: [], edit: 12 }))
+    request.mockImplementation((method: string) => Promise.resolve(method === 'attachments.draft'
+      ? { id, text: '核对这份', attachments: [], composer: { version: 1, revision: 12, entities: [], receipt } } : { ok: true }))
+    await useAttachmentStore.getState().load(id)
+    expect(draft(id)).toMatchObject({ text: '核对这份', receipt, loaded: true })
+  })
+  it('移除配图再重试时，旧复制和旧错误均不能修改新预约', async () => {
+    const id = 'chat-picture'
+    const key = crypto.randomUUID()
+    const refId = crypto.randomUUID()
+    const entity = { kind: 'workspace-reference' as const, id: refId, pictureKey: key, reference: {
+      refId, capturedAt: 1, label: '文档', excerpt: '正文',
+      source: { kind: 'mcp-app' as const, server: 'office', resourceLabel: '文档' }
+    } }
+    const store = useAttachmentStore.getState()
+    await store.load(id)
+    store.setContent(id, '\uFFFC', [entity])
+    let resolveCopy!: (image: AttachmentRef) => void
+    const fallback = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
+    request.mockImplementation((method: string, params: unknown) => method === 'attachments.copyToDraft'
+      ? new Promise<AttachmentRef>(resolve => { resolveCopy = resolve }) : fallback(method, params))
+    const first = store.reservePicture(id, key, 'selection')!
+    const copying = store.copyPicture(id, key, ref.id, 'picture')
+    store.clearContent(id)
+    store.setContent(id, '\uFFFC', [entity])
+    const current = store.reservePicture(id, key, 'panel')
+    resolveCopy({ ...ref, mime: 'image/png' })
+    await copying
+    store.failPicture(id, first, '旧截图失败')
+    expect(draft(id).items[0]).toBe(current)
+    expect(draft(id).items[0]).toMatchObject({ status: 'queued', picture: 'panel' })
+    expect(request).toHaveBeenCalledWith('attachments.release', { id: ref.id })
+  })
   it('Host 尚未确认时同步日志可恢复文字与原件引用，日志不序列化 File', async () => {
     const store = useAttachmentStore.getState(); await store.load('recover'); store.setText('recover', '未确认正文')
     expect(localStorage.getItem('cogent.attachment-draft.recover')).toContain('未确认正文')
@@ -170,6 +244,17 @@ describe('附件草稿', () => {
     expect(request.mock.calls.filter(([method]) => method === 'attachments.saveDraft')).toEqual([
       ['attachments.saveDraft', { id, text: '', attachmentIds: [] }]
     ])
+  })
+  it('删除本次启动尚未打开的会话时，按 Host 草稿修订清理', async () => {
+    const id = 'chat-unopened'
+    window.cogent = { ...window.cogent, workspaceContext: {} } as typeof window.cogent
+    request.mockImplementation((method: string) => Promise.resolve(method === 'attachments.draft'
+      ? { id, text: '已保存的草稿', attachments: [], composer: { version: 1, revision: 23, entities: [] } }
+      : { ok: true }))
+    await useAttachmentStore.getState().discardChat('unopened')
+    expect(request).toHaveBeenCalledWith('attachments.saveDraft',
+      { id, text: '', attachmentIds: [], composer: { version: 1, revision: 24, entities: [] } })
+    expect(draft(id)).toBeUndefined()
   })
   it('未完成导入重启后显示错误，既有原件缺失也不能变成 ready', async () => {
     localStorage.setItem('cogent.attachment-draft.interrupted', JSON.stringify({ version: 1, text: '原文', items: [{ key: 'pending', name: '导入中.txt', size: 3 }] }))

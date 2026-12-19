@@ -8,7 +8,7 @@
  * 写）：裁剪窗、面板、对话留位与应用头部的区块各写自己的 width / padding，同一条过渡、同帧起止，
  * 因此对齐不靠 JS 逐帧镜像宽度。
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { SessionSearch } from '@/features/home/search/SessionSearch'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { AppHeader } from '@/features/shell/AppHeader'
@@ -27,8 +27,10 @@ import {
 import { useUiStore, VIEW_LABELS } from '@/stores/ui'
 import { useWindowMediaQuery } from '@/hooks/use-window-media-query'
 import { WorkspaceFrame } from '@/features/workspace/WorkspaceFrame'
+import { subscribeWorkspaceStatus } from '@/lib/workspace-context/status'
 
 export function AppShell() {
+  useEffect(subscribeWorkspaceStatus, [])
   // 应用头部标签页区块的裁剪窗（工作区 portal 标签头的落点）
   const tabsHeader = useRef<HTMLDivElement>(null)
   // 面板常驻在位置不随侧栏开合变化的主卡上；回调 ref 就绪后才挂载，查看器只拥有一个父树。

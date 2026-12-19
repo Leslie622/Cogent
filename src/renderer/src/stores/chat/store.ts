@@ -19,15 +19,16 @@
 import { beginHistory, cancelHistory, finishHistory } from './hydration'
 import { create } from 'zustand'
 import type { ChatMessage, PermissionMode, SubmittedSkillRef } from '@/env.d'
-import { useHomeStore } from '@/stores/home'
+import { useHomeStore, type HomeSession } from '@/stores/home'
 import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
-import { bindChatDraft, useAttachmentStore } from '@/stores/attachments'
+import { bindChatDraft, chatDraftId, restoreChatDraftBinding, useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
 import { defaultSelection, mergeSelection, waitForSelection } from './selection/state'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
+import { forgetWorkspaceSharing, migrateWorkspaceSharing, workspaceScope, workspaceSharing } from '@/lib/workspace-context/status'
 
 /**
  * 项目级默认权限模式（F6「允许，并切换为」落位）：projectId 直配，否则 cwd
@@ -131,7 +132,10 @@ export const messageDeltas = createDeltaBatcher((sessionId, deltas) => {
 // 历史读取有独立身份；删除/同会话重读后，迟到快照不能重建旧桶。
 const historyLoads = new Map<string, symbol>()
 const historyTasks = new Map<string, Promise<void>>()
-const submissionLocks = new Set<string>()
+const submissionLocks = new Map<string, symbol>()
+function submissionKey(home: HomeSession): string {
+  return home.kind === 'chat' ? `chat:${home.chatId}` : `new:${home.draftId ?? 'default'}`
+}
 const archivedBuckets = new Set<string>()
 /** 父会话目录里子会话的桶（过程直播，subagent-stream.ts）：父会话的桶走了它们一并走 */
 const childBucketIds = (bucket: SessionBucket | undefined): string[] => bucket?.subagents.map((subagent) => subagent.id) ?? []
@@ -160,7 +164,8 @@ export function dropBucket(sessionId: string): void {
 }
 export function isChatSubmissionPending(): boolean {
   const home = useHomeStore.getState().session
-  return home.kind === 'new' ? submissionLocks.has(`new:${home.draftId ?? 'default'}`) : useChatStore.getState().bySession[home.chatId]?.runtime.running === true
+  return submissionLocks.has(submissionKey(home)) ||
+    (home.kind === 'chat' && useChatStore.getState().bySession[home.chatId]?.runtime.running === true)
 }
 export function invalidateHistories(): void {
   for (const id of historyLoads.keys()) cancelHistory(id)
@@ -214,21 +219,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
     historyTasks.set(sessionId, task)
     try { await task } finally { if (historyTasks.get(sessionId) === task) historyTasks.delete(sessionId) }
   },
-  hydrateSession: async (sessionId, attempt = 0) => {
+  hydrateSession: async (sessionId, attempt = 0, refresh = false) => {
     // 按需拉历史建桶（盘上转录已持久化，切换时重拉一次拿最新；本地缓存优化属后续件）。
     // 展平：段化消息里的 toolCalls → 独立工具卡行（与流式期事件路径同一形状）；
     // todos / subagents 字段 = 会话状态浮窗的种子（运行中增量走 todos.updated / subagents.updated）
-    if (!get().bySession[sessionId]?.historyLoaded) {
+    if (refresh || !get().bySession[sessionId]?.historyLoaded) {
       const owner = Symbol(sessionId)
       historyLoads.set(sessionId, owner)
       beginHistory(sessionId, owner)
-      const { messages, todos, subagents, runtime, interactions, eventWatermark, summary, appliedSelection } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
+      const { messages, todos, subagents, runtime, interactions, eventWatermark, summary, appliedSelection, desktopDraftId } = await window.cogent.engineRequest('session.messages', { sessionId }).catch((error: unknown) => {
         cancelHistory(sessionId, owner)
         if (historyLoads.get(sessionId) === owner) historyLoads.delete(sessionId)
         throw error
       })
       if (historyLoads.get(sessionId) !== owner) return
       historyLoads.delete(sessionId)
+      if (desktopDraftId !== undefined) restoreChatDraftBinding(sessionId, desktopDraftId)
       messageDeltas.discard(sessionId)
       set((state) => ({
         ...(summary !== undefined && { sessions: state.sessions.map(item => item.id === sessionId ? mergeSelection(item, summary) : item) }),
@@ -358,6 +364,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   deleteSession: async (sessionId) => {
     if (!(await disposeWorkspaceScope(sessionId))) return
     await window.cogent.engineRequest('session.delete', { sessionId })
+    forgetWorkspaceSharing(sessionId)
     historyLoads.delete(sessionId)
     cancelHistory(sessionId)
     messageDeltas.discard(sessionId)
@@ -389,6 +396,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   submit: async (text, model, thinkingLevel, provider, attachments = [], directories = [], skills: SubmittedSkillRef[] = [], command, mcpResources = [], mcpPrompts = [], draftId, target) => {
+    return get().submitInput({ text, model, thinkingLevel, provider, attachments, directories, skills, command, mcpResources, mcpPrompts, draftId, target })
+  },
+
+  submitInput: async ({ text, model, thinkingLevel, provider, attachments = [], directories = [], skills = [], command, mcpResources = [], mcpPrompts = [], draftId, target, desktop, references }) => {
     // 会话物化条件：**新聊天视图态优先于 activeSessionId**。
     // startNewChat 只翻视图态不清 activeSessionId —— 只看 id 会把"新聊天"里的
     // 首条消息落进残留的旧会话（权限暂存位随之被绕过：新聊天切自主，发消息后
@@ -396,9 +407,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // projectId 与 permissionMode）；chat 态下 activeSessionId 为 null（空列表
     // 着陆页直发，此前是静默 return 丢消息）才兜底建。
     const home = target ?? useHomeStore.getState().session
-    const key = home.kind === 'chat' ? `chat:${home.chatId}` : `new:${home.draftId ?? 'default'}`
+    const key = submissionKey(home)
     if (submissionLocks.has(key) || (home.kind === 'chat' && get().bySession[home.chatId]?.runtime.running === true)) return false
-    submissionLocks.add(key)
+    const lock = Symbol('submit')
+    submissionLocks.set(key, lock)
+    const release = (): void => { if (submissionLocks.get(key) === lock) submissionLocks.delete(key) }
     try {
     const savingSelection = waitForSelection(home)
     if (savingSelection !== undefined) await savingSelection
@@ -418,6 +431,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const created = get().sessions.find(session => session.id === sessionId)
         const bucket = get().bySession[sessionId]
         if (created === undefined || bucket === undefined) return false // 水合期间已删除，不复活旧草稿。
+        if (desktop !== undefined && home.kind === 'new' && created.projectId === home.projectId) {
+          bindChatDraft(sessionId, draftId ?? `new-${home.draftId ?? 'default'}`)
+          migrateWorkspaceSharing(workspaceScope(home), sessionId)
+          useHomeStore.getState().finishNewChat(home.draftId ?? 'default', sessionId)
+        }
         if (bucket.messages.some(message => message.type === undefined && message.role === 'user') ||
           (home.kind === 'new' && created.projectId !== home.projectId)) {
           bindChatDraft(sessionId, draftId ?? `new-${home.kind === 'new' ? home.draftId ?? 'default' : 'default'}`)
@@ -434,14 +452,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
     if (home.kind === 'chat' && !get().bySession[sessionId]?.historyLoaded) await get().hydrateSession(sessionId)
+    const workspaceContext = window.cogent.workspaceContext
+    if (workspaceContext !== undefined && desktop?.beforeDispatch !== undefined) {
+      const parent = get().bySession[sessionId]?.owner
+      if (parent === undefined) return false
+      await desktop.beforeDispatch(sessionId)
+      const current = get().bySession[sessionId]
+      if (current?.owner !== parent || current.runtime.running) {
+        desktop.onRejected?.()
+        return false
+      }
+    }
     const expectedSelectionRevision = get().sessions.find(item => item.id === sessionId)?.selectionRevision
     messageDeltas.flush(sessionId)
-    const runRequestId = Symbol('submit')
+    const runRequestId = lock
     // 乐观上屏用户消息；assistant 回复由引擎事件流驱动
     const userMessage: ChatMessage = {
-      id: `u-${crypto.randomUUID()}`,
+      id: desktop?.inputId ?? `u-${crypto.randomUUID()}`,
       role: 'user',
       content: text,
+      ...(references !== undefined && { references }),
       ...(attachments.length > 0 && { attachments }),
       ...(directories.length > 0 && { directories }),
       ...(skills.length > 0 && { skills }),
@@ -469,15 +499,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const owner = get().bySession[sessionId]!.owner
     const receipt = { accepted: false }
     // 已由桶的运行预约接管；旧 IPC 尚未返回也不能挡住已终态后的新一轮。
-    if (home.kind === 'chat') submissionLocks.delete(key)
+    if (home.kind === 'chat') release()
     const stopObserving = useChatStore.subscribe(state => {
       const bucket = state.bySession[sessionId]
       if (bucket?.owner === owner && bucket.runtime.turnId === userMessage.id) receipt.accepted = true
     })
     // provider 随 model 下发：同名模型被多家目录收录（azure 也收录 deepseek-v4-pro），
     // 只传 id 引擎全局查找有歧义（详见 protocol AgentSubmitParams.provider 注释）
+    let dispatchedDesktop = false
     try {
-      await window.cogent.engineRequest('agent.submit', {
+      const input = {
         ...(model === undefined && { expectedSelectionRevision }),
         sessionId,
         text,
@@ -486,14 +517,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
         provider,
         ...(attachments.length > 0 && { attachmentIds: attachments.map((a) => a.id) }),
         inputId: userMessage.id,
+        ...(references !== undefined && { references }),
         ...(draftId !== undefined && { draftId }),
         ...(directories.length > 0 && { directories }),
         ...(skills.length > 0 && { skills }),
         ...(command !== undefined && { command }),
         ...(mcpResources.length > 0 && { mcpResources }),
         ...(mcpPrompts.length > 0 && { mcpPrompts })
-      })
+      }
+      if (desktop === undefined || workspaceContext === undefined) {
+        await window.cogent.engineRequest('agent.submit', input)
+      } else {
+        dispatchedDesktop = true
+        await workspaceContext.submit({
+          input,
+          ...(desktop.snapshot !== undefined && workspaceSharing(sessionId) && desktop.sharesSnapshot?.() !== false && { snapshot: desktop.snapshot })
+        })
+      }
     } catch (error) {
+      if (dispatchedDesktop && desktop !== undefined && !receipt.accepted && workspaceContext !== undefined) {
+        const result = await workspaceContext.submission({ sessionId, inputId: userMessage.id })
+          .catch(() => ({ status: 'unknown' as const }))
+        receipt.accepted ||= result.status === 'accepted'
+        if (!receipt.accepted && result.status === 'missing') desktop.onRejected?.()
+      }
       if (!receipt.accepted || get().bySession[sessionId]?.owner !== owner) {
         // IPC回包晚于终态/新run/删桶时，旧请求没有队列、消息或输入区的回写权。
         if (get().bySession[sessionId]?.runtime.runRequestId !== runRequestId) return false
@@ -529,7 +576,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }))
     })
     return sessionId
-    } finally { submissionLocks.delete(key) }
+    } finally { release() }
   },
 
   abort: async () => {
@@ -577,7 +624,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     messageDeltas.flush(sessionId)
     set((state) => patchBucket(state, sessionId, (b) => ({ ...b, runtime: { ...b.runtime, rewinding: true } })))
     try {
-      const result = await window.cogent.engineRequest('session.rewind', { sessionId, entryId })
+      const result = await window.cogent.engineRequest('session.rewind', { sessionId, entryId,
+        ...(window.cogent.workspaceContext !== undefined && { draftId: chatDraftId(sessionId) }) })
       messageDeltas.discard(sessionId)
       set((state) => {
         const current = state.bySession[sessionId]

@@ -58,6 +58,7 @@ export interface McpAppsPrepareParams {
 }
 
 export interface McpAppsPrepareResult {
+  officeReferences?: true
   initialToolInput?: Record<string, unknown>
   resourceCsp?: McpAppResourceCsp
   initialToolResult?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }

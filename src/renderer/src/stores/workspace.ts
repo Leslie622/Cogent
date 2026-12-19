@@ -161,8 +161,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
     openFile: (source, scopeId) => {
       const scope = get().scopes[scopeId] ?? initialScope()
-      // 决定 42：办公文件一律进 FilePanel 原生预览；协同面板休眠，只由显式入口打开（设置页「立即试用」launchMode 'surface'、
-      // 工具结果「打开交互面板」'tool-result'）。plugins.ts 的 officeRouteFor 与 launchMode 'file-route' 保留为预留线，不再自动触发。
+      // 决定 42：普通打开走 FilePanel，文件工具栏的协同审阅按钮显式打开 MCP 面板。
       const resourceKey = sourceKey(source)
       const existing = scope.tabs.find(t => t.kind === 'file' && (t.resourceKey === resourceKey || t.aliasKeys?.includes(resourceKey) === true))
       if (existing !== undefined) { get().activate(existing.id); return existing.id }

@@ -1,14 +1,12 @@
 /** 专用文档代码源不能成为任意文件或Host读取代理。 */
 import { beforeEach, expect, it, vi } from 'vitest'
-const mock = vi.hoisted(() => ({ handle: vi.fn<(scheme: string, handler: (request: { url: string; method: string }) => Promise<Response>) => void>(), fetch: vi.fn<(url: string) => Promise<Response>>(), register: vi.fn() }))
-vi.mock('electron', () => ({ net: { fetch: mock.fetch }, protocol: { handle: mock.handle, registerSchemesAsPrivileged: mock.register } }))
-import { installDocumentProtocol, registerDocumentScheme } from '../../src/electron/main/document-protocol'
+const mock = vi.hoisted(() => ({ handle: vi.fn<(scheme: string, handler: (request: { url: string; method: string }) => Promise<Response>) => void>(), fetch: vi.fn<(url: string) => Promise<Response>>() }))
+vi.mock('electron', () => ({ net: { fetch: mock.fetch }, protocol: { handle: mock.handle } }))
+import { installDocumentProtocol } from '../../src/electron/main/document-protocol'
 import { officePreviewCsp } from '../../src/shared/office-preview-csp'
 beforeEach(() => { vi.clearAllMocks(); mock.fetch.mockImplementation(() => Promise.resolve(new Response('asset', { headers: { 'content-type': 'text/javascript' } }))); installDocumentProtocol() })
 const request = (url: string, method = 'GET'): Promise<Response> => mock.handle.mock.calls[0][1]({ url, method })
-it('仅注册安全标准scheme；合法入口与代码资产提供opaque CORS', async () => {
-  registerDocumentScheme()
-  expect(mock.register).toHaveBeenCalledWith([expect.objectContaining({ scheme: 'cogent-document', privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } })])
+it('为合法入口与代码资产提供 opaque CORS', async () => {
   const response = await request('cogent-document://preview/assets/office.js')
   expect(await response.text()).toBe('asset')
   expect(response.headers.get('access-control-allow-origin')).toBe('*')

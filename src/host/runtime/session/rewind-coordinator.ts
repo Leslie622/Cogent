@@ -21,6 +21,7 @@ import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { findPiTranscriptFile, readPiTranscript, type AttachmentMessage } from '../../kernel/transcript'
 import { commitRewind, planRewind, TranscriptRewindError, type RewindPlan } from '../../kernel/transcript-rewind'
 import { isHostInternalMessage } from '../prompts'
+import type { DirectoryGrants } from '../attachments/directory-grants'
 import type { Session, StreamingState } from './state'
 
 export interface RewindOutcome {
@@ -39,6 +40,7 @@ interface RewindCoordinatorContext {
   readonly shuttingDown: () => boolean
   readonly transcriptCwd: (session: Session) => string
   readonly hostRoot: string
+  readonly directoryGrants?: DirectoryGrants
   readonly releaseExtensionApi: (sessionId: string) => void
   readonly writeSession: (session: Session, deleted?: boolean) => void
   readonly notify: KernelNotifier
@@ -77,11 +79,13 @@ function restoreInputOf(message: AttachmentMessage): RewindComposerInput {
   const skill = message.skillInput
   const mcp = message.mcpInput
   const agent = message.agentInput
-  const text = input?.text ?? skill?.text ?? mcp?.text ?? agent?.text ?? userMessageText(message)
+  if (message.referenceError === true) throw new Error('引用记录未能恢复，无法回填此消息')
+  const text = message.referenceInput?.text ?? input?.text ?? skill?.text ?? mcp?.text ?? agent?.text ?? userMessageText(message)
   const attachments: AttachmentRef[] | undefined = input?.attachments.map((ref) => ({ ...ref }))
   const directories: DirectoryRef[] | undefined = input?.directories?.map((ref) => ({ ...ref }))
   return {
     text,
+    ...(message.referenceInput !== undefined && { references: message.referenceInput.references }),
     ...(attachments !== undefined && attachments.length > 0 && { attachments }),
     ...(directories !== undefined && directories.length > 0 && { directories }),
     ...(skill?.command !== undefined && { command: skill.command })
@@ -91,7 +95,7 @@ function restoreInputOf(message: AttachmentMessage): RewindComposerInput {
 export class RewindCoordinator {
   constructor(private readonly context: RewindCoordinatorContext) { }
 
-  async rewind(sessionId: string, entryId: string): Promise<RewindOutcome> {
+  async rewind(sessionId: string, entryId: string, draftId?: string): Promise<RewindOutcome> {
     const session = this.context.requireSession(sessionId)
     // 同步段内完成忙校验与预约：两个回退/回退与 submit 不可能同时通过。
     if (session.piBuilding !== undefined) {
@@ -105,13 +109,13 @@ export class RewindCoordinator {
     }
     this.context.rewinding.add(sessionId)
     try {
-      return await this.execute(session, sessionId, entryId)
+      return await this.execute(session, sessionId, entryId, draftId)
     } finally {
       this.context.rewinding.delete(sessionId)
     }
   }
 
-  private async execute(session: Session, sessionId: string, entryId: string): Promise<RewindOutcome> {
+  private async execute(session: Session, sessionId: string, entryId: string, draftId?: string): Promise<RewindOutcome> {
     // v1 旧转录还没有 pi 文件，它的 sources 是对不上真实条目的合成锚点；先让它经一次新回合完成迁移。
     if (session.legacyTranscript !== undefined) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '旧会话尚未迁移，请先发送一条消息完成迁移后再回退')
@@ -164,7 +168,11 @@ export class RewindCoordinator {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，回退未完成')
     }
     try {
-      (this.context.commitTranscript ?? commitRewind)(plan, { backupDir: join(dirname(file), '.rewinds', sessionId) })
+      const commit = () => (this.context.commitTranscript ?? commitRewind)(plan, { backupDir: join(dirname(file), '.rewinds', sessionId) })
+      if (draftId !== undefined && restore.directories !== undefined && this.context.directoryGrants !== undefined && target.attachmentInput !== undefined) {
+        restore.directories = this.context.directoryGrants.restoreToDraft(restore.directories,
+          { kind: 'session', sessionId, turnId: target.attachmentInput.inputId }, draftId, directories => { commit(); return directories })
+      } else commit()
     } catch (error) {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, `对话回退失败：${messageOf(error)}`)
     }

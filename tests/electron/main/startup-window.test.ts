@@ -13,10 +13,11 @@ import { IPC } from '../../../src/shared/ipc'
 
 function startup() {
   const noop = () => {}
+  const registerSchemesAsPrivileged = vi.fn()
   const app = Object.assign(new EventEmitter(), {
     commandLine: { appendSwitch: noop },
     requestSingleInstanceLock: () => true,
-    whenReady: () => Promise.resolve(),
+    whenReady: vi.fn(() => Promise.resolve()),
     getPath: () => '/isolated-profile',
     quit: vi.fn(), exit: vi.fn()
   })
@@ -48,16 +49,12 @@ function startup() {
   class Credentials {
     assertAvailable = noop
   }
-  class Sandbox {
-    static registerScheme = noop
-    install = noop
-  }
   let releaseGpu!: (status: string) => void
   const gpu = new Promise<string>(resolve => { releaseGpu = resolve })
   const closeLease = vi.fn()
   const consoleError = vi.fn()
   const modules: Record<string, unknown> = {
-    'electron': { app, BrowserWindow: TestWindow, shell: {} },
+    'electron': { app, BrowserWindow: TestWindow, shell: {}, protocol: { registerSchemesAsPrivileged } },
     'node:os': { release: () => '10.0.22631' },
     'node:path': path,
     '../../node/storage-lease': { acquireStorageLease: () => Promise.resolve({}), closeStorageLease: closeLease },
@@ -73,8 +70,11 @@ function startup() {
       resolveExistingRuntimeResourcesDir: () => null, resolveExistingIconPath: () => null,
       resolveUnpackedMainEntry: (entry: string) => entry
     },
-    './sandbox-protocol': { McpAppsSandbox: Sandbox },
-    './html-render/display-protocol': { HtmlRenderDisplay: { registerScheme: noop } },
+    '../../../protocol': { HTML_RENDER_SCHEME: 'cogent-html', MCP_APPS_SANDBOX_SCHEME: 'cogent-sandbox' },
+    '../browser/local-preview': { BROWSER_PREVIEW_SCHEME: 'cogent-preview' },
+    '../document-protocol': { DOCUMENT_SCHEME: 'cogent-document' },
+    '../notifications': { SOUND_SCHEME: 'cogent-sound' },
+    '../office/static-print': { STATIC_PRINT_SCHEME: 'cogent-print' },
     './toolchain-manager': { RuntimeToolchainManager: class {}, resolveHostToolchainEnv: () => ({}) },
     './host/manager': { HostManager: class { constructor() { return host } } },
     './host/mcp-access': { clearMcpAccessFile: noop, refreshMcpAccessFile: noop, watchMcpAccessSettings: noop },
@@ -84,12 +84,11 @@ function startup() {
     './ipc/mcp': { registerMcpIpc: noop },
     './ipc': { registerIpc: noop },
     './ipc/settings': { readSettingsFile: () => ({ hardwareAcceleration: true }) },
-    './notifications': { registerNotifyIpc: noop, registerSoundScheme: noop },
+    './notifications': { registerNotifyIpc: noop },
     './webview-policy': { hardenWebviewAttachment: noop },
-    './browser/local-preview': { registerBrowserScheme: noop },
     './app-permissions': { installApplicationPermissionHandlers: noop },
-    './document-protocol': { installDocumentProtocol: noop, registerDocumentScheme: noop },
-    './office/static-print': { registerStaticPrintScheme: noop, StaticHtmlPrinter: class { dispose = noop } }
+    './document-protocol': { installDocumentProtocol: noop },
+    './office/static-print': { StaticHtmlPrinter: class { dispose = noop } }
   }
   // 独立 VM 固定 Win11 与隔离环境，不改测试进程的 process.platform，也不启动真实 Host/窗口。
   // 只转译入口语法；启动顺序、材质判定和 restoreMainWindow 都执行产品源码。
@@ -119,11 +118,28 @@ function startup() {
     ...load<typeof import('../../../src/electron/main/window-close')>('window-close'),
     ensureTray: noop
   }
+  modules['./application/schemes'] = load('application/schemes')
   load('index')
-  return { app, windows, host, releaseGpu, closeLease, consoleError, createRuntime, revoke }
+  return { app, windows, host, releaseGpu, closeLease, consoleError, createRuntime, revoke, registerSchemesAsPrivileged }
 }
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it('在 Electron ready 前一次注册桌面协议及各自权限', async () => {
+  const context = startup()
+  const fetchable = { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  expect(context.registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([
+    { scheme: 'cogent-sound', privileges: { stream: true, supportFetchAPI: true } },
+    { scheme: 'cogent-preview', privileges: fetchable },
+    { scheme: 'cogent-sandbox', privileges: fetchable },
+    { scheme: 'cogent-html', privileges: fetchable },
+    { scheme: 'cogent-document', privileges: fetchable },
+    { scheme: 'cogent-print', privileges: { standard: true, secure: true } }
+  ])
+  expect(context.registerSchemesAsPrivileged).toHaveBeenCalledBefore(context.app.whenReady)
+  context.releaseGpu('enabled')
+  await flush()
+})
 
 it.each(['enabled', 'disabled_software'])('GPU=%s 等待期间收到第二实例，始终只建一扇使用最终材质的主窗', async status => {
   const context = startup()

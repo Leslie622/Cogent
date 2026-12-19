@@ -67,7 +67,7 @@ model {
 
       ipc = component '分域 IPC 路由' {
         technology 'handleTrusted · engineRequest'
-        description '按域收窄调用来源与参数；审批与凭据写走专属通道。'
+        description '按域收窄调用来源与参数。工作区采样仅发给启动本轮的主文档。'
       }
       browser = component '浏览器与 Webview 硬化' {
         technology 'BrowserTabRuntime'
@@ -247,7 +247,7 @@ model {
     }
     attachments = component '附件内容库' {
       technology 'attachments/v1/'
-      description '按内容 SHA256 去重与记录元数据关联会话，草稿/会话释放后才回收对象。'
+      description '按内容 SHA256 去重，按草稿与会话关联对象。引用提交记录同时确认图片和目录归属。'
     }
     searchIndex = component '派生搜索索引' {
       technology 'search/sessions-v1.sqlite'

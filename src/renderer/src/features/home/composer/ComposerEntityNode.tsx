@@ -2,9 +2,15 @@
  * Lexical 行内原子实体节点（技能 / 命令）及复用的实体芯片呈现件。
  * 输入区（ComposerLexicalEditor）与历史消息气泡（MessageRow）共用 EntityChip，视觉同源。
  */
-import type { ReactElement } from 'react'
+import { createContext, useContext, useState, type ReactElement } from 'react'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import {
   $applyNodeReplacement,
+  $getNodeByKey,
+  $isParagraphNode,
+  $isTextNode,
+  HISTORY_PUSH_TAG,
+  SKIP_DOM_SELECTION_TAG,
   DecoratorNode,
   type DOMExportOutput,
   type LexicalNode,
@@ -15,6 +21,89 @@ import {
 import { IconDatabase, IconPlug, IconQuote, IconTerminal2, IconWand } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { composerEntityText, ENTITY_SENTINEL, type ComposerEntity } from '../../../lib/composer/types'
+import { referenceOf, referencePlainText } from '@/lib/composer/references'
+import { startReferenceDrag } from '@/lib/composer/reference-drag'
+import { retryReferencePicture } from '@/lib/workspace-context/reference-source'
+import { unwrapIpcError } from '@/lib/ipc'
+import { useAttachmentStore } from '@/stores/attachments'
+import { ReferencePreview } from '@/components/agent/reference-preview'
+import { Button } from '@/components/ui/button'
+import { REFERENCE_LIMIT, type WorkspaceReference } from '@shared/workspace-context'
+
+export const ComposerDraftContext = createContext<{ draftId: string; scopeId?: string }>({ draftId: '' })
+
+function ComposerReference({ nodeKey, entity, reference }: { nodeKey: NodeKey; entity: ComposerEntity; reference: WorkspaceReference }) {
+  const [editor] = useLexicalComposerContext()
+  const { draftId, scopeId } = useContext(ComposerDraftContext)
+  const [error, setError] = useState<string>()
+  const pictureKey = entity.kind === 'workspace-reference' ? entity.pictureKey : undefined
+  const item = useAttachmentStore(state => state.drafts[draftId]?.items.find(item => item.key === pictureKey ||
+    (reference.image !== undefined && item.ref?.id === reference.image.attachmentId)))
+  const image = item?.ref?.id ?? reference.image?.attachmentId
+  const pictureStatus = pictureKey === undefined ? undefined : item?.status === 'ready' ? undefined :
+    item?.status === 'error' ? item.error ?? '配图不可用' : item === undefined ? '配图未完成' : '正在准备配图…'
+  const update = (edit: (node: ComposerEntityNode) => void, push = true): void => {
+    if (!editor.isEditable()) return
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey)
+      if ($isComposerEntityNode(node) && node.isAttached()) edit(node)
+    }, { tag: push ? [HISTORY_PUSH_TAG, SKIP_DOM_SELECTION_TAG] : SKIP_DOM_SELECTION_TAG, discrete: true })
+  }
+  const move = (direction: -1 | 1): void => update(node => {
+    let sibling = direction < 0 ? node.getPreviousSibling() : node.getNextSibling()
+    // 插入引用时带一个空格，移动一步需要跨过它，才能交换相邻的引用。
+    while ($isTextNode(sibling) && sibling.getTextContent().trim() === '') {
+      sibling = direction < 0 ? sibling.getPreviousSibling() : sibling.getNextSibling()
+    }
+    if (sibling !== null) {
+      if (direction < 0) sibling.insertBefore(node)
+      else sibling.insertAfter(node)
+      return
+    }
+    const parent = node.getParent()
+    const adjacent = direction < 0 ? parent?.getPreviousSibling() : parent?.getNextSibling()
+    if (!$isParagraphNode(adjacent)) return
+    const first = adjacent.getFirstChild()
+    if (direction > 0 && first !== null) first.insertBefore(node)
+    else adjacent.append(node)
+  })
+  const changeNote = (note: string) => update(node => {
+    const current = node.getEntity()
+    const value = referenceOf(current)
+    if (value === undefined) return
+    node.setEntity({ kind: 'workspace-reference', id: value.refId, pictureKey, reference: { ...value, note: note || undefined } })
+  }, false)
+  const retry = (fallback = false) => {
+    if (scopeId !== undefined) void retryReferencePicture(scopeId, reference, fallback ? 'panel' : item?.picture)
+      .then(() => setError(undefined), cause => setError(unwrapIpcError(cause)))
+  }
+  return <ReferencePreview reference={reference} image={image} scopeId={scopeId} pictureStatus={pictureStatus}
+    onDragStart={event => {
+      if (!editor.isEditable()) { event.preventDefault(); return }
+      startReferenceDrag(editor, nodeKey, event.nativeEvent, referencePlainText(reference))
+      event.stopPropagation()
+    }}>
+    <label className="flex flex-col gap-1">
+      说明
+      <textarea className="min-h-16 rounded-md border border-input bg-background p-2"
+        value={reference.note ?? ''} maxLength={REFERENCE_LIMIT.note} onChange={event => changeNote(event.target.value)} />
+    </label>
+    {error !== undefined && <p role="alert" className="text-destructive">{error}</p>}
+    <div className="flex flex-wrap gap-1">
+      <Button size="xs" variant="ghost" onClick={() => move(-1)}>前移</Button>
+      <Button size="xs" variant="ghost" onClick={() => move(1)}>后移</Button>
+      {(pictureKey !== undefined || image !== undefined) && <Button size="xs" variant="ghost" onClick={() => update(node => {
+        const current = referenceOf(node.getEntity())
+        if (current !== undefined) node.setEntity({ kind: 'workspace-reference', id: current.refId, reference: { ...current, image: undefined } })
+      })}>{image === undefined ? '只保留引用' : '移除配图'}</Button>}
+      {pictureKey !== undefined && (item?.status === 'error' || item === undefined) && <>
+        <Button size="xs" variant="outline" onClick={() => retry()}>重试配图</Button>
+        <Button size="xs" variant="outline" onClick={() => retry(true)}>附当前面板画面</Button>
+      </>}
+      <Button size="xs" variant="ghost" onClick={() => update(node => node.remove())}>移除引用</Button>
+    </div>
+  </ReferencePreview>
+}
 
 export function EntityChip({
   kind,
@@ -85,9 +174,11 @@ export class ComposerEntityNode extends DecoratorNode<ReactElement> {
 
   createDOM(): HTMLElement {
     const span = document.createElement('span')
-    span.className = 'inline-block mx-0.5 align-baseline'
+    span.className = 'inline-block mx-0.5 max-w-full align-baseline'
     span.setAttribute('data-lexical-entity', this.__entity.kind)
-    span.setAttribute('data-lexical-entity-name', this.__entity.kind === 'context-ref' ? this.__entity.label : this.__entity.name)
+    const entity = this.__entity
+    span.setAttribute('data-lexical-entity-name', entity.kind === 'workspace-reference' ? entity.reference.label :
+      entity.kind === 'context-ref' ? entity.label : entity.name)
     return span
   }
 
@@ -118,12 +209,21 @@ export class ComposerEntityNode extends DecoratorNode<ReactElement> {
   }
 
   getEntity(): ComposerEntity {
-    return this.__entity
+    return this.getLatest().__entity
+  }
+
+  setEntity(entity: ComposerEntity): void {
+    this.getWritable().__entity = entity
   }
 
   decorate(): ReactElement {
     const entity = this.__entity
-    return <EntityChip kind={entity.kind} name={entity.kind === 'context-ref' ? entity.label : entity.kind === 'mcp-resource' || entity.kind === 'mcp-prompt' ? `${entity.server}:${entity.name}` : entity.name} />
+    if (entity.kind === 'workspace-reference') return <ComposerReference nodeKey={this.getKey()} entity={entity} reference={entity.reference} />
+    if (entity.kind === 'context-ref') {
+      const reference = referenceOf(entity)!
+      return <ComposerReference nodeKey={this.getKey()} entity={entity} reference={reference} />
+    }
+    return <EntityChip kind={entity.kind} name={entity.kind === 'mcp-resource' || entity.kind === 'mcp-prompt' ? entity.server + ':' + entity.name : entity.name} />
   }
 }
 

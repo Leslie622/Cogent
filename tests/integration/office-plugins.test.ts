@@ -305,12 +305,16 @@ describe.skipIf(!nativeReady)('内置办公全链（需 prepare:toolchain 与目
     const call = { instanceId: panel.instanceId, generation: panel.generation, token: panel.token, toolName: 'import_copy', args: {} }
     expect((await engine.send('mcpApps.callTool', call)).error?.message).toContain('创建会话')
     // 草稿 scope 是默认 home；以同一 scope 创建真实会话再迁移，防止借 bindDraft 偷换项目。
-    const session = await engine.send<{ id: string }>('session.create', { cwd: home, permissionMode: 'ask' })
+    const session = await engine.send<{ id: string }>('session.create', { cwd: home, draftId: 'copy', permissionMode: 'ask' })
     const sessionId = session.result!.id
     const bound = await engine.send<{ generation: number }>('mcpApps.bindDraft', { instanceId: panel.instanceId, sessionId })
     expect(bound.error).toBeUndefined()
     expect((await engine.send('mcpApps.callTool', call)).error?.message).toContain('代次')
     call.generation = bound.result!.generation
+    const report = await engine.send('mcpApps.callTool', { ...call, toolName: 'report_view', args: { seq: 0, active: true } })
+    expect(report.error).toBeUndefined()
+    expect(report.result?.isError).not.toBe(true)
+    expect(engine.events.some(event => event.method === 'approval.request' && event.params.sessionId === sessionId)).toBe(false)
     const importing = engine.send<{ structuredContent: { path: string; turnId: string } }>('mcpApps.callTool', call, 30_000)
     const approval = await engine.waitEvent('approval.request', params => params.sessionId === sessionId, 15_000)
     expect(approval.params.kind).toBe('exec')

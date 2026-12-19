@@ -2,8 +2,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { HTML_RENDER_LIMITS, HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME } from '../../../../src/protocol'
-const mock = vi.hoisted(() => ({ handle: vi.fn(), registerSchemesAsPrivileged: vi.fn() }))
-vi.mock('electron', () => ({ protocol: { registerSchemesAsPrivileged: mock.registerSchemesAsPrivileged }, session: { defaultSession: { protocol: { handle: mock.handle } } } }))
+const mock = vi.hoisted(() => ({ handle: vi.fn() }))
+vi.mock('electron', () => ({ session: { defaultSession: { protocol: { handle: mock.handle } } } }))
 import { HtmlRenderGrants, extractHtmlRenderImages, htmlRenderAssetCsp, htmlRenderImageUrl, htmlRenderPageCsp, htmlRenderPageUrl, htmlRenderToken } from '../../../../src/electron/main/html-render/grants'
 import { HtmlRenderDisplay } from '../../../../src/electron/main/html-render/display-protocol'
 
@@ -12,7 +12,7 @@ const IMAGE = `<img data-cogent-image="0" src="data:image/png;base64,${PNG}" alt
 const html = (body: string) => `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`
 const leaseOf = (page: string, extra: Record<string, unknown> = {}) => ({ leaseId: `lease-${randomUUID()}`, renderId: randomUUID(), title: '季度销量', sha256: createHash('sha256').update(page).digest('hex'), height: 300, html: page, images: [{ mime: 'image/png' }], ...extra })
 const binding = (extra: Record<string, unknown> = {}) => ({ sessionId: 's1', windowId: 1, docGen: 0, hostGeneration: 3, ...extra })
-beforeEach(() => { mock.handle.mockClear(); mock.registerSchemesAsPrivileged.mockClear() })
+beforeEach(() => { mock.handle.mockClear() })
 
 it('响应头 CSP 是策略真源：只放开脚本，没有同源、eval、Worker、嵌套网页与任何网络来源', () => {
   const policy = htmlRenderPageCsp("cogent-html://grant")
@@ -132,9 +132,7 @@ function display() {
 }
 const fetch = (handle: (request: Request) => Promise<Response>, url: string, init?: RequestInit): Promise<Response> => handle(new Request(url, init))
 
-it('展示协议在 app ready 前登记为带 fetch 支持的安全 scheme，安装到默认 Session', () => {
-  HtmlRenderDisplay.registerScheme()
-  expect(mock.registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([{ scheme: 'cogent-html', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+it('展示协议默认安装到默认 Session，并允许装到独立 Session', () => {
   display()
   expect(mock.handle).toHaveBeenCalledExactlyOnceWith('cogent-html', expect.any(Function))
   // 也能装到别的 Session（隐藏执行器装在自己的非持久分区上），响应规则是同一个处理器

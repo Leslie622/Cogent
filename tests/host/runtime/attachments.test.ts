@@ -15,6 +15,21 @@ function setup() {
 }
 afterEach(() => { roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })) })
 
+it('遇到无法读取的引用元数据时返回正文和提示，保存不会覆盖原文件', () => {
+  const { storage, service } = setup()
+  const config = new AttachmentConfig(storage)
+  const handlers = new Map(attachmentHandlers(service, config))
+  const path = join(storage, 'attachments', 'v1', 'drafts', 'future.json')
+  const original = JSON.stringify({ version: 2, id: 'future', text: '可恢复正文', attachmentIds: [],
+    composer: { version: 5, entities: [{ retained: true }] } })
+  writeFileSync(path, original)
+  expect(handlers.get('attachments.draft')!({ id: 'future' })).toMatchObject({
+    text: '可恢复正文', composerUnavailable: true, issues: [expect.stringContaining('版本不受支持')]
+  })
+  expect(() => handlers.get('attachments.saveDraft')!({ id: 'future', text: '不能覆写', attachmentIds: [] })).toThrow('无法覆盖')
+  expect(readFileSync(path, 'utf8')).toBe(original)
+})
+
 it('坏元数据不阻断其他会话引用释放，未知引用存在时保留去重原件', async () => {
   const { root, storage, service } = setup(), path = join(root, 'input.txt'); writeFileSync(path, '原件')
   const first = await service.importPath(path), second = await service.importPath(path)

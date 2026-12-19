@@ -10,6 +10,7 @@ import {
 export type LocalSlashAction = Extract<SlashCommandExecution, { kind: 'action' }>['action']
 export interface ComposerLexicalEditorProps {
   draftId: string
+  scopeId?: string
   text: string
   entities: readonly ComposerEntity[]
   disabled: boolean

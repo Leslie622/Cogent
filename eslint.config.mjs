@@ -13,6 +13,8 @@ const mainForbidden = { regex: '^(?:(?:\\.\\./){2,}(?:host|renderer)(?:/|$)|(?:.
 const rendererForbidden = [
   { group: ['electron', 'electron/*', '**/host/**', '**/electron/main/**', '@im3/plugin-sdk', '@im3/plugin-sdk/*'], message: 'src/renderer 禁止直接依赖 host、electron/main 或 @im3/plugin-sdk。' }
 ]
+// 允许协议领域进子目录。每段都是模块名，禁止向父目录或其他层解析。
+const protocolLocalPath = String.raw`(?:[\x2f][\w-]+)+`
 const isolatedFeatures = ['home', 'settings', 'console', 'files', 'embedded']
 const allFeatureNames = ['shell', 'workspace', ...isolatedFeatures].join('|')
 const rendererFeatureGuards = [
@@ -118,12 +120,12 @@ export default tseslint.config(
     files: ['src/protocol/**/*.ts'],
     rules: {
       'no-restricted-syntax': ['error', {
-        selector: 'TSImportType[source.value!=/^\\.\\/[^/]+$/]',
+        selector: 'TSImportType[source.value!=/^\\.' + protocolLocalPath + '$/]',
         message: '协议内联 import() 类型同样受依赖边界约束，请从 protocol 领域契约导入。'
       }],
       'no-restricted-imports': ['error', {
         patterns: [
-          { regex: '^(?!\\./[^/]+$)', message: 'src/protocol 只允许同目录协议模块相对导入。' }
+          { regex: '^(?!\\.' + protocolLocalPath + '$)', message: 'src/protocol 只允许同级或下级协议模块相对导入。' }
         ]
       }]
     }

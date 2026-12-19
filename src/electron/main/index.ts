@@ -2,9 +2,7 @@ import { createApplicationRuntime } from './application/runtime'
 import { StandaloneImSession } from './application/im-session'
 import { registerTrustedContents } from './ipc/trusted'
 import { resolveExistingIconPath } from './app-paths'
-import { registerSoundScheme } from './notifications'
-import { registerDocumentScheme } from './document-protocol'
-import { registerStaticPrintScheme } from './office/static-print'
+import { registerApplicationSchemes } from './application/schemes'
 /** 桌面主入口：应用持有 Host 与存储锁，窗口可恢复/重建，真正退出统一等待资源收尾。 */
 import { acquireStorageLease, closeStorageLease } from '../../node/storage-lease'
 import { runShutdownSteps } from '../../node/shutdown'
@@ -14,13 +12,10 @@ import { release } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
-import { McpAppsSandbox } from './sandbox-protocol'
-import { HtmlRenderDisplay } from './html-render/display-protocol'
 import { readSettingsFile } from './ipc/settings'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { GPU_COMPOSITING_TIMING, appGpuCompositingSource, awaitGpuCompositing, isAcrylicCandidate, supportsAcrylicBackdrop } from './window-backdrop'
 import { IPC } from '../../shared/ipc'
-import { registerBrowserScheme } from './browser/local-preview'
 import { installApplicationPermissionHandlers } from './app-permissions'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
@@ -54,14 +49,7 @@ const acrylicEnvironment = { platform: process.platform, osRelease: release(), h
 const acrylicCandidate = isAcrylicCandidate(acrylicEnvironment)
 let backdropSupported = false
 
-// cogent-sound:// 特权协议声明（registerSchemesAsPrivileged 只准 ready 前调）
-registerSoundScheme()
-registerBrowserScheme()
-// MCP Apps 沙箱协议源（插件座 §5.3）：必须在 app ready 前声明特权
-McpAppsSandbox.registerScheme()
-HtmlRenderDisplay.registerScheme()
-registerDocumentScheme()
-registerStaticPrintScheme()
+registerApplicationSchemes()
 
 let mainWindow: BrowserWindow | null = null
 let applicationRuntime: ReturnType<typeof createApplicationRuntime> | undefined

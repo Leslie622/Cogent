@@ -340,8 +340,9 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       currentTurnOriginIndex = undefined
       barrier = false
       const attach = (message as AttachmentMessage).attachmentInput
+      const reference = message.referenceInput
       const skillIn = (message as AttachmentMessage).skillInput
-      const displayText = attach?.text ?? skillIn?.text ?? (message as AttachmentMessage).mcpInput?.text ?? (message as AttachmentMessage).agentInput?.text ?? text
+      const displayText = reference?.text ?? attach?.text ?? skillIn?.text ?? message.mcpInput?.text ?? message.agentInput?.text ?? text
       result.push({
         // 位置式 id（同 assistant 的 a-N 手法）：timestamp 在同一毫秒内可撞
         // （React key 重复），投影位置在单写者下稳定且跨加载不变
@@ -351,6 +352,9 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         turnId: message.fileContext?.turnId,
         fileContext: message.fileContext,
         content: displayText,
+        ...(reference !== undefined && { references: reference.references }),
+        ...(message.referenceError === true && { referenceError: '此消息的引用记录不可用' }),
+        ...(message.referencePicturesOmitted && { referencePicturesOmitted: true }),
         ...(attach !== undefined && { attachments: attach.attachments }),
         ...(attach?.directories !== undefined && { directories: attach.directories }),
         ...(skillIn?.skills !== undefined && skillIn.skills.length > 0 && { skills: skillIn.skills }),

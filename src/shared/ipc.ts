@@ -63,6 +63,11 @@ export const IPC = {
   appRestart: 'app:restart',
   /** renderer → main：引擎方法通用代理（载荷 { method, params }；白名单校验在 ipc/engine.ts） */
   engineRequest: 'engine:request',
+  desktopSubmit: 'workspace:submit',
+  desktopSubmission: 'workspace:submission',
+  workspaceStatusRequest: 'workspace:status-request',
+  workspaceStatusResult: 'workspace:status-result',
+  workspaceStatusRevoke: 'workspace:status-revoke',
   /** main → renderer：引擎事件流转发（载荷 = protocol RpcEvent） */
   engineEvent: 'engine:event',
   /** renderer → main：审批裁决专属通道（不经 engine:request 通用代理 —— 审批是
@@ -142,6 +147,7 @@ export type DirectoryOpenTarget =
 
 /** MCP Apps 面板实例（renderer 侧只拿这些；token/generation 留在 Main） */
 export interface McpAppsOpenPanel {
+  officeReferences?: true
   initialToolInput?: Record<string, unknown>
   initialToolResult?: { content: Array<Record<string, unknown>>; structuredContent?: unknown; isError?: boolean }
   instanceId: string
@@ -216,6 +222,7 @@ export interface WindowCloseAnswer {
 
 /** 引擎服务连接状态（诊断用；UI 可据此提示"引擎未就绪"） */
 export interface AppStatus {
+  workspaceContextVersion?: 1
   state: 'starting' | 'running' | 'stopped' | 'failed'
   /** 引擎实际运行的 Node 版本（握手时上报） */
   nodeVersion: string | null

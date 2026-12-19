@@ -4,7 +4,7 @@
  * owner: 壳草稿 -> import -> 原子发布 -> prepareForSend -> 会话引用。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { open, stat, unlink } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
@@ -14,13 +14,15 @@ import { ATTACHMENT_LIMITS, attachmentMime, formatAttachmentBytes, type Attachme
 import { directoryReference } from './directory-references'
 import { localRealpath } from '../../../node/local-path'
 import { isSensitiveFilePath } from '../../../shared/files'
+import { isWorkspaceId } from '../../../protocol'
+import { AttachmentSubmissions } from './submissions'
 
 export interface AttachmentUploader {
   upload(metadata: AttachmentRef, openStream: () => Readable, signal: AbortSignal,
     onProgress: (bytes: number) => void): Promise<{ locator: string }>
 }
-interface RecordFile { version: 1; ref: AttachmentRef; extension: string; sessions: string[] }
-interface PendingImport { name: string; mime: string; size: number; bytes: number; path: string; writing: boolean }
+interface RecordFile { version: 1; ref: AttachmentRef; extension: string; sessions: string[]; draftId?: string }
+interface PendingImport { name: string; mime: string; size: number; bytes: number; path: string; writing: boolean; draftId?: string }
 export function validateAttachmentId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('附件 id 不合法')
 }
@@ -34,11 +36,13 @@ function validateSize(size: number): void {
 const withinRoot = (root: string, path: string): boolean => { const delta = relative(resolve(root), resolve(path)); return delta === '' || (!isAbsolute(delta) && delta !== '..' && !delta.startsWith(`..${sep}`)) }
 const canonical = (path: string): string => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path)
 export class AttachmentService {
+  readonly submissions: AttachmentSubmissions
   private root: string
   private readonly privateRoots: string[]
   private pending = new Map<string, PendingImport>()
   private pathImports = new Map<string, AbortController>()
   constructor(hostRoot: string, private uploader?: AttachmentUploader) {
+    this.submissions = new AttachmentSubmissions(hostRoot)
     this.root = join(hostRoot, 'attachments', 'v1')
     mkdirSync(join(this.root, 'objects'), { recursive: true })
     mkdirSync(join(this.root, 'records'), { recursive: true })
@@ -65,7 +69,7 @@ export class AttachmentService {
       typeof r.ref.mime !== 'string' || !Number.isSafeInteger(r.ref.size) || r.ref.size < 0 ||
       !/^[a-f0-9]{64}$/.test(r.ref.sha256) || typeof r.extension !== 'string' ||
       !/^\.[a-z0-9]{1,12}$|^$/.test(r.extension) || !Array.isArray(r.sessions) ||
-      !r.sessions.every((s) => typeof s === 'string')) throw new Error(`附件元数据损坏：${id}`)
+      !r.sessions.every((s) => typeof s === 'string') || (r.draftId !== undefined && !isWorkspaceId(r.draftId))) throw new Error(`附件元数据损坏：${id}`)
     return r as RecordFile
   }
   private save(record: RecordFile): void {
@@ -92,24 +96,62 @@ export class AttachmentService {
   }
   forSession(id: string, sessionId: string): AttachmentRef {
     const r = this.record(id)
-    if (!r.sessions.includes(sessionId)) throw new Error('附件不属于当前会话')
+    if (!r.sessions.includes(sessionId) && !this.submissions.hasAttachment(id, sessionId)) throw new Error('附件不属于当前会话')
     return r.ref
   }
-  claim(ids: string[], sessionId: string): AttachmentRef[] {
+  private claimRecords(ids: string[]): RecordFile[] {
     const records = ids.map((id) => this.record(id))
     if (new Set(ids).size !== ids.length) throw new Error('附件包含重复引用')
     if (records.filter((r) => r.ref.mime.startsWith('image/')).length > ATTACHMENT_LIMITS.imagesPerMessage) throw new Error('每条消息最多添加20张图片')
     if (records.reduce((n, r) => n + r.ref.size, 0) > ATTACHMENT_LIMITS.messageBytes) throw new Error(`附件合计超过 ${formatAttachmentBytes(ATTACHMENT_LIMITS.messageBytes)}`)
+    return records
+  }
+  claim(ids: string[], sessionId: string): AttachmentRef[] {
+    const records = this.claimRecords(ids)
     for (const r of records) {
       if (!r.sessions.includes(sessionId)) { r.sessions.push(sessionId); this.save(r) }
     }
     return records.map((r) => r.ref)
   }
+  prepareReferenceClaim(ids: string[], sessionId: string, draftId: string, legacyIds: readonly string[]): AttachmentRef[] {
+    return this.claimRecords(ids).map(record => {
+      this.assertDraftRecord(record, draftId, sessionId, legacyIds)
+      const original = statSync(this.path(record.ref.id))
+      if (!original.isFile() || original.size !== record.ref.size) throw new Error('附件原件缺失或大小不符')
+      return record.ref
+    })
+  }
+
+  private assertDraftRecord(record: RecordFile, draftId: string, sessionId: string | undefined, legacyIds: readonly string[]): void {
+    if (record.draftId === draftId) return
+    if (sessionId !== undefined && (record.sessions.includes(sessionId) || this.submissions.hasAttachment(record.ref.id, sessionId))) return
+    if (record.draftId === undefined && legacyIds.includes(record.ref.id) && record.sessions.length === 0 &&
+        !this.submissions.hasAttachment(record.ref.id)) return
+    throw new Error('附件不属于本次草稿或当前会话')
+  }
+
+  registerDraftRecords(ids: string[], draftId: string, sessionId: string | undefined, legacyIds: readonly string[]): void {
+    const records = ids.map(id => this.record(id))
+    for (const record of records) this.assertDraftRecord(record, draftId, sessionId, legacyIds)
+    for (const record of records) {
+      if (record.draftId === undefined && legacyIds.includes(record.ref.id)) this.save({ ...record, draftId })
+    }
+  }
+
+  copyToDraft(id: string, sessionId: string, draftId: string): AttachmentRef {
+    this.forSession(id, sessionId)
+    const record = this.record(id)
+    const stats = statSync(this.path(id))
+    if (!stats.isFile() || stats.size !== record.ref.size) throw new Error('配图原件不可用')
+    const ref = { ...record.ref, id: randomUUID() }
+    this.save({ ...record, ref, sessions: [], draftId })
+    return ref
+  }
   release(id: string, isDraftReferenced: (id: string) => boolean): void {
     const path = this.recordPath(id)
     if (!existsSync(path)) return
     const record = this.record(id)
-    if (record.sessions.length > 0 || isDraftReferenced(id)) return
+    if (record.sessions.length > 0 || this.submissions.hasAttachment(id) || isDraftReferenced(id)) return
     const records = readdirSync(join(this.root, 'records')).filter((name) => name.endsWith('.json') && name !== `${id}.json`)
       .map((name) => this.record(name.slice(0, -5)))
     // 去重对象可被多个独立引用共享；最后一个元数据引用释放后才删原件。
@@ -117,6 +159,7 @@ export class AttachmentService {
     rmSync(path)
   }
   releaseSession(sessionId: string, isDraftReferenced: (id: string) => boolean): void {
+    const submitted = this.submissions.attachmentsForSession(sessionId)
     const ids = readdirSync(join(this.root, 'records')).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5))
     const records: RecordFile[] = [], references = new Map<string, number>()
     let uncertain = false
@@ -128,19 +171,23 @@ export class AttachmentService {
     }
     const failures: unknown[] = []
     for (const record of records) {
-      if (record.sessions.includes(sessionId)) {
+      if (record.sessions.includes(sessionId) || submitted.has(record.ref.id)) {
         try {
-          record.sessions = record.sessions.filter((session) => session !== sessionId); this.save(record)
-          if (record.sessions.length > 0 || isDraftReferenced(record.ref.id)) continue
-          rmSync(this.recordPath(record.ref.id), { force: true })
+          const sessions = record.sessions.filter(session => session !== sessionId)
+          if (sessions.length > 0 || this.submissions.hasOtherOwner(record.ref.id, sessionId) || isDraftReferenced(record.ref.id)) {
+            if (sessions.length !== record.sessions.length) this.save({ ...record, sessions })
+            continue
+          }
           const key = record.ref.sha256 + record.extension, remaining = references.get(key)! - 1
-          references.set(key, remaining)
           // 其他坏元数据可能仍指向同一对象：身份不明时保留原字节，不能误删。
           if (remaining === 0 && !uncertain) rmSync(join(this.root, 'objects', key), { force: true })
+          rmSync(this.recordPath(record.ref.id), { force: true })
+          references.set(key, remaining)
         } catch (error) { failures.push(error) }
       }
     }
     if (failures.length > 0) throw new AggregateError(failures, '部分附件引用清理失败')
+    this.submissions.removeSession(sessionId, submitted)
   }
   async verify(id: string, signal?: AbortSignal): Promise<void> {
     const r = this.record(id)
@@ -156,12 +203,12 @@ export class AttachmentService {
     if (isSensitiveFilePath(real) || this.privateRoots.some(root => withinRoot(root, canonical(real)))) throw new Error('该文件属于应用私有目录，不能作为附件')
     return real
   }
-  async importPath(path: string, signal?: AbortSignal): Promise<AttachmentRef> {
+  async importPath(path: string, signal?: AbortSignal, draftId?: string): Promise<AttachmentRef> {
     const real = await this.safeRealPath(path)
     const info = await stat(real)
     if (!info.isFile()) throw new Error('不能添加文件夹，请选择文件')
     validateSize(info.size)
-    return this.publish(createReadStream(real, { signal }), basename(path), '', signal)
+    return this.publish(createReadStream(real, { signal }), basename(path), '', signal, draftId)
   }
   async describePath(path: string): Promise<AttachmentPathInfo> {
     const info = await stat(await this.safeRealPath(path))
@@ -170,21 +217,21 @@ export class AttachmentService {
     const name = basename(path)
     return { name, size: info.size, mime: attachmentMime(name) }
   }
-  async importPathOperation(id: string, path: string): Promise<AttachmentRef> {
+  async importPathOperation(id: string, path: string, draftId?: string): Promise<AttachmentRef> {
     validateAttachmentId(id)
     if (this.pathImports.has(id)) throw new Error('路径导入身份重复')
     if (this.pathImports.size + this.pending.size >= ATTACHMENT_LIMITS.importConcurrency) throw new Error('已有2项导入任务，请等待或重试')
     const controller = new AbortController(); this.pathImports.set(id, controller)
-    try { return await this.importPath(path, controller.signal) }
+    try { return await this.importPath(path, controller.signal, draftId) }
     finally { this.pathImports.delete(id) }
   }
-  begin(name: string, size: number, mime: string): string {
+  begin(name: string, size: number, mime: string, draftId?: string): string {
     validateSize(size)
     if (this.pathImports.size + this.pending.size >= ATTACHMENT_LIMITS.importConcurrency) throw new Error('已有2项导入任务，请等待或重试')
     const id = randomUUID()
     const path = join(this.root, 'staging', id)
     writeFileSync(path, '')
-    this.pending.set(id, { name, size, mime, bytes: 0, path, writing: false })
+    this.pending.set(id, { name, size, mime, bytes: 0, path, writing: false, draftId })
     return id
   }
   async chunk(id: string, bytes: Buffer): Promise<void> {
@@ -215,7 +262,7 @@ export class AttachmentService {
     if (p.bytes !== p.size) throw new Error('附件分片尚未收齐')
     // 发布期间仍占导入名额，避免分片收齐到内容发布之间提前释放并发槽。
     p.writing = true
-    try { return await this.publish(createReadStream(p.path), p.name, p.mime) }
+    try { return await this.publish(createReadStream(p.path), p.name, p.mime, undefined, p.draftId) }
     finally { this.pending.delete(id); await unlink(p.path) }
   }
   private requirePending(id: string): PendingImport {
@@ -224,7 +271,7 @@ export class AttachmentService {
     if (!p) throw new Error('附件导入已结束或取消')
     return p
   }
-  private async publish(source: Readable, name: string, mime: string, signal?: AbortSignal): Promise<AttachmentRef> {
+  private async publish(source: Readable, name: string, mime: string, signal?: AbortSignal, draftId?: string): Promise<AttachmentRef> {
     const temp = join(this.root, 'staging', randomUUID())
     const hash = createHash('sha256')
     let size = 0
@@ -247,7 +294,7 @@ export class AttachmentService {
       const destination = join(this.root, 'objects', ref.sha256 + extension)
       if (existsSync(destination)) rmSync(temp)
       else renameSync(temp, destination)
-      this.save({ version: 1, ref, extension, sessions: [] })
+      this.save({ version: 1, ref, extension, sessions: [], draftId })
       return ref
     } finally { rmSync(temp, { force: true }) }
   }

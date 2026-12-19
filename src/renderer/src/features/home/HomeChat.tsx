@@ -44,7 +44,7 @@ import {
   useMessageScroller,
 } from '@/components/agent/message-scroller'
 import { useHomeStore, type HomeSession } from '@/stores/home'
-import { bindChatDraft, chatDraftId, EMPTY_DRAFT, useAttachmentStore, type Draft } from '@/stores/attachments'
+import { bindChatDraft, chatDraftId, EMPTY_DRAFT, useAttachmentStore, useChatDraftId, type Draft } from '@/stores/attachments'
 import { AttachmentRejections } from './AttachmentRejections'
 import { AttachmentMenu } from './AttachmentMenu'
 import { ATTACHMENT_LIMITS, formatAttachmentBytes } from '@shared/attachments'
@@ -86,6 +86,9 @@ import { ComposerLexicalEditor, type LocalSlashAction } from './composer/Compose
 import { prepareComposerSubmission } from './composer/commands'
 import { HomeHero } from './hero/HomeHero'
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
+import { freezeWorkspaceSharing, observeWorkspace, workspaceScope } from '@/lib/workspace-context/status'
+import { WorkspaceSharingMenu } from './WorkspaceSharingMenu'
+import { plainComposerText, referenceImageIds, referenceOf, referencePictureKeys, referenceTabIds } from '@/lib/composer/references'
 
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
 export type { MessageLike } from './MessageRow'
@@ -122,9 +125,13 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
     const draftId = chatDraftId(sessionId)
     void (async () => {
       try {
+        const drafts = useAttachmentStore.getState()
+        await drafts.load(draftId)
+        const draft = useAttachmentStore.getState().drafts[draftId]
+        if (draft?.loaded !== true || draft.composerUnavailable) throw new Error('请先恢复当前草稿，再回退对话')
         const restore = await useChatStore.getState().rewind(sessionId, entryId)
         // 回填写回原会话草稿：即使回退期间切走了会话，也不把原文丢进当前输入区。
-        await useAttachmentStore.getState().restoreInput(draftId, restore)
+        await useAttachmentStore.getState().restoreInput(draftId, restore, sessionId)
         if (useChatStore.getState().activeSessionId === sessionId) {
           focusComposer(draftId)
           scrollToEnd()
@@ -251,11 +258,15 @@ function ChatComposer({
     if (session.kind !== 'chat') return false
     return (s.bySession[session.chatId]?.messages.length ?? 0) > 0
   })
-  const submit = useChatStore((s) => s.submit)
+  const submitInput = useChatStore((s) => s.submitInput)
+  const scopeId = workspaceScope(session)
   const abort = useChatStore((s) => s.abort)
   const sendShortcut = useEngineStore((s) => s.sendShortcut)
   const selected = useSessionSelection(session)
   const [commandError, setCommandError] = useState<string | null>(null)
+  const [textOnlyPictures, setTextOnlyPictures] = useState(false)
+  const [oldEngine, setOldEngine] = useState(window.cogent.workspaceContext === undefined)
+  const [verifyingSubmission, setVerifyingSubmission] = useState(false)
   // 命令候选面板的停靠槽（输入卡外侧、与卡片同宽），见下方 JSX 注释
   const [suggestionSlot, setSuggestionSlot] = useState<HTMLDivElement | null>(null)
   // 工具行悬停滑动（2026-11-28）：左右两簇各一组 —— 左簇（附件 / 权限 / 计划 chip）挂在插件条本身上，
@@ -265,10 +276,17 @@ function ChatComposer({
   const actionSlide = useHoverSlide()
   // 图片能力与本会话下次选择同源；实际请求仍由 Host 校验。
   const imageInput = selected.model?.input?.includes('image') === true
-  const items = draft.items
+  const pictureKeys = referencePictureKeys(entities)
+  const imageIds = referenceImageIds(entities)
+  const items = draft.items.filter(item => item.picture === undefined || pictureKeys.has(item.key))
+  const visibleItems = items.filter(item => item.picture === undefined && (item.ref === undefined || !imageIds.has(item.ref.id)))
+  const hasReferencePictures = pictureKeys.size > 0 || imageIds.size > 0
+  const needsImageChoice = hasReferencePictures && selected.model !== undefined && !imageInput
   const referenceOnly = items.some((item) => item.ref !== undefined && isReferenceOnlyAttachment(item.ref, imageInput))
   const overCapacity = items.reduce((n, item) => n + item.size, 0) > ATTACHMENT_LIMITS.messageBytes
-  const blocked = !draft.loaded || items.some((item) => item.status !== 'ready') || overCapacity || selected.issue !== undefined || selected.saving
+  const editable = draft.loaded && !draft.composerUnavailable
+  const blocked = !editable || draft.receipt !== undefined || items.some((item) => item.status !== 'ready') ||
+    overCapacity || selected.issue !== undefined || selected.saving
   const sendLabel = referenceOnly ? '作为文件发送' : '发送'
   const reportError = (error: unknown): void => {
     useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, error: unwrapIpcError(error) } } }))
@@ -336,14 +354,55 @@ function ChatComposer({
   const hasSubmittableContent =
     value.replaceAll(ENTITY_SENTINEL, '').trim().length > 0 || entities.length > 0 || items.length > 0
 
-  const send = () => {
+  useEffect(() => {
+    let owns = true
+    if (window.cogent.workspaceContext === undefined) return
+    void window.cogent.getStatus().then(status => {
+      if (owns && status.state === 'running') setOldEngine(status.workspaceContextVersion !== 1)
+    }).catch(() => {})
+    return () => { owns = false }
+  }, [draft.loaded, scopeId])
+
+  const verifySubmission = async (): Promise<void> => {
+    const receipt = draft.receipt
+    if (receipt === undefined) return
+    setVerifyingSubmission(true)
+    try {
+      if (await useAttachmentStore.getState().confirmSubmission(draftId) && useChatStore.getState().bySession[receipt.sessionId] !== undefined)
+        await useChatStore.getState().hydrateSession(receipt.sessionId, 0, true)
+    } catch (error) { setCommandError(unwrapIpcError(error)) }
+    finally { setVerifyingSubmission(false) }
+  }
+
+  const send = (plain = false) => {
     if (running || rewinding || blocked) return
     // 同一事件批次的连按可能尚未重绘；先核对store的同步预约，避免替换首个提交身份。
     if (isChatSubmissionPending()) return
-    const prepared = prepareComposerSubmission(value, entities, items.length)
+    const resolved = entities.map(entity => {
+      if (entity.kind !== 'workspace-reference' || entity.pictureKey === undefined) return entity
+      const item = items.find(item => item.key === entity.pictureKey)
+      if (item?.ref === undefined || item.picture === undefined) return entity
+      return { ...entity, reference: { ...entity.reference, image: { attachmentId: item.ref.id, kind: item.picture } } }
+    })
+    const incomplete = resolved.some(entity => entity.kind === 'workspace-reference' && entity.pictureKey !== undefined && entity.reference.image === undefined)
+    if (incomplete) { setCommandError('请确认配图，或在引用中选择只保留摘录'); return }
+    if (needsImageChoice && !textOnlyPictures && !plain) { setCommandError('请选择支持图片的模型，或确认本次仅发送文字'); return }
+    if (needsImageChoice && textOnlyPictures && !plain && resolved.some(entity => {
+      const reference = referenceOf(entity)
+      return reference?.image !== undefined && !reference.excerpt.trim() && !reference.note?.trim()
+    })) { setCommandError('只有图片的引用需要说明或支持图片的模型'); return }
+    const outgoing = needsImageChoice && textOnlyPictures ? resolved.map(entity =>
+      entity.kind === 'workspace-reference' && entity.reference.image !== undefined
+        ? { ...entity, reference: { ...entity.reference, image: { ...entity.reference.image, textOnly: true as const } } }
+        : entity) : resolved
+    const prepared = prepareComposerSubmission(plain ? plainComposerText(value, outgoing) : value, plain ? [] : outgoing, items.length)
     if (prepared.kind === 'empty') return
     if (prepared.kind === 'error') {
       setCommandError(prepared.message)
+      return
+    }
+    if (prepared.kind === 'message' && prepared.references !== undefined && oldEngine) {
+      setCommandError('当前引擎不支持结构化引用。可更新引擎或预览后转为纯文字发送')
       return
     }
     setCommandError(null)
@@ -358,26 +417,31 @@ function ChatComposer({
     }
     const token = useAttachmentStore.getState().startSubmission(draftId)
     const view = useHomeStore.getState().session
+    const attachmentIds = items.flatMap(item => item.ref === undefined ? [] : [item.ref.id])
+    const inputId = 'u-' + crypto.randomUUID()
+    const desktop = oldEngine ? undefined : {
+      inputId,
+      snapshot: observeWorkspace(scopeId, { mode: 'summary', preferred: referenceTabIds(entities) }),
+      sharesSnapshot: freezeWorkspaceSharing(scopeId),
+      ...(prepared.references !== undefined && {
+        beforeDispatch: (sessionId: string) => useAttachmentStore.getState().rememberSubmission(draftId, draft, sessionId, inputId, attachmentIds),
+        onRejected: () => useAttachmentStore.getState().clearSubmission(draftId, inputId)
+      })
+    }
     // submit 可能要先按需建会话（空列表着陆页直发，chat store 内物化）——必须
     // 受理结果直接携带目标 sessionId，不能在 await 后用可能已切走的活动会话猜归属。
     // 清空输入放在受理成功之后：
     // submit 失败（引擎不可用）会 rethrow，此时输入框保留原文供改后重发
     void (async () => {
       try {
-        const acceptedSessionId = await submit(
-          prepared.text,
-          undefined,
-          undefined,
-          undefined,
-          items.flatMap((item) => (item.ref === undefined ? [] : [item.ref])),
-          items.flatMap((item) => (item.directory === undefined ? [] : [item.directory])),
-          prepared.skills,
-          prepared.command,
-          prepared.mcpResources,
-          prepared.mcpPrompts,
-          draftId,
-          session
-        )
+        const acceptedSessionId = await submitInput({
+          text: prepared.text,
+          references: prepared.references,
+          attachments: items.flatMap(item => item.ref === undefined ? [] : [item.ref]),
+          directories: items.flatMap(item => item.directory === undefined ? [] : [item.directory]),
+          skills: prepared.skills, command: prepared.command, mcpResources: prepared.mcpResources, mcpPrompts: prepared.mcpPrompts,
+          draftId, target: session, desktop
+        })
         if (acceptedSessionId === false) return
         const consumed = useAttachmentStore.getState().consume(draftId, draft, token)
         if (!consumed) return
@@ -392,6 +456,8 @@ function ChatComposer({
         }
       } catch {
         return // 失败态已由 store 落（错误 toast + 运行位复位），原文留在输入框
+      } finally {
+        useAttachmentStore.getState().finishSubmission(draftId, token)
       }
     })()
   }
@@ -446,26 +512,28 @@ function ChatComposer({
       <div className="relative" inert={rewinding}>
         <div ref={setSuggestionSlot} data-slot="composer-suggestion-slot" className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0" />
         <InputGroup variant="composer" className="relative">
-          {items.length > 0 && <InputGroupAddon align="block-start" className="w-full px-4 pt-3">
-            <AttachmentCards items={items}
-              onRemove={(key) => useAttachmentStore.getState().remove(draftId, key)}
-              onRetry={(key) => useAttachmentStore.getState().retry(draftId, key)} />
+          {visibleItems.length > 0 && <InputGroupAddon align="block-start" className="w-full px-4 pt-3">
+            <AttachmentCards items={visibleItems}
+              onRemove={editable ? (key) => useAttachmentStore.getState().remove(draftId, key) : undefined}
+              onRetry={editable ? (key) => useAttachmentStore.getState().retry(draftId, key) : undefined} />
           </InputGroupAddon>}
           <ComposerLexicalEditor
             draftId={draftId}
+            scopeId={scopeId}
             text={value}
             entities={entities}
-            disabled={!draft.loaded}
+            disabled={!editable}
             placeholder="随心输入，输入 / 使用命令，输入 $ 使用技能"
             sendShortcut={sendShortcut}
             primaryCwd={primaryCwd}
             projectId={projectId}
             commandContext={commandContext}
             onChange={(nextText, nextEntities) => {
+              if (!editable) return
               if (commandError !== null) setCommandError(null)
               onContentChange(nextText, nextEntities)
             }}
-            onSend={send}
+            onSend={() => send()}
             onExecuteAction={executeLocalAction}
             onPasteFiles={add}
             onPasteError={reportError}
@@ -475,7 +543,8 @@ function ChatComposer({
               定调，曾 gap-2 偏松）；分隔线自身 mx 已归零由本 gap 接管间距 */}
           <InputGroupAddon align="block-end" ref={toolSlide.containerRef} className={cn(toolSlide.containerClassName, 'composer-toolbar gap-1 p-2')}>
             {toolSlide.pill}
-            <AttachmentMenu draftId={draftId} disabled={!draft.loaded} onAdd={add} onError={reportError} />
+            <AttachmentMenu draftId={draftId} disabled={!editable} onAdd={add} onError={reportError} />
+            {!oldEngine && <WorkspaceSharingMenu scopeId={scopeId} preferred={referenceTabIds(entities)} />}
             {/* 权限模式菜单（三档单选 + 顶部计划开关项）+ 计划开关外置 chip
                 （正交开关 v3：chip 常显开关态，菜单项等价入口，两处同源同步） */}
             <PermissionMenu session={session} />
@@ -513,7 +582,7 @@ function ChatComposer({
                     className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-foreground/85"
                     aria-label={sendLabel}
                     disabled={blocked || rewinding || !hasSubmittableContent}
-                    onClick={send}
+                    onClick={() => send()}
                   >
                     <IconArrowUp className="size-3.5" />
                   </Button>
@@ -521,6 +590,23 @@ function ChatComposer({
               )}
             </div>
           </InputGroupAddon>
+          {needsImageChoice && <InputGroupAddon align="block-end" className="flex-wrap">
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={textOnlyPictures} onChange={event => setTextOnlyPictures(event.target.checked)} />
+              本次仅发送文字，配图留在消息历史
+            </label>
+          </InputGroupAddon>}
+          {draft.receipt !== undefined && <InputGroupAddon align="block-end" className="flex-wrap" role="status">
+            发送结果待确认。你可以继续编辑草稿。
+            <Button size="xs" variant="outline" disabled={verifyingSubmission} onClick={() => void verifySubmission()}>核对发送结果</Button>
+          </InputGroupAddon>}
+          {oldEngine && entities.some(entity => referenceOf(entity) !== undefined) && <InputGroupAddon align="block-end" className="flex-wrap">
+            <details className="w-full text-xs">
+              <summary className="cursor-pointer">预览兼容纯文字</summary>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap">{plainComposerText(value, entities)}</pre>
+              <Button size="xs" variant="outline" disabled={blocked || running} onClick={() => send(true)}>作为文字和附件发送</Button>
+            </details>
+          </InputGroupAddon>}
           {commandError !== null && (
             <InputGroupAddon align="block-end" role="alert" className="px-4 pb-2.5 text-xs text-destructive">
               {commandError}
@@ -569,8 +655,12 @@ export function HomeChat() {
   // （挂在本组件根节点上，不进滚动流；首条消息落库即卸载）
   const emptySession = useChatStore((s) => (s.bySession[s.activeSessionId ?? '']?.messages.length ?? 0) === 0)
   const [renaming, setRenaming] = useState(false)
-  const draftId = session.kind === 'chat' ? chatDraftId(session.chatId) : `new-${session.draftId ?? 'default'}`
-  const draftLoaded = useAttachmentStore((s) => s.drafts[draftId]?.loaded ?? false)
+  const recoveredDraftId = useChatDraftId(session.kind === 'chat' ? session.chatId : undefined)
+  const draftId = recoveredDraftId ?? `new-${session.kind === 'new' ? session.draftId ?? 'default' : 'default'}`
+  const draftEditable = useAttachmentStore((s) => {
+    const draft = s.drafts[draftId]
+    return draft?.loaded === true && !draft.composerUnavailable
+  })
   useEffect(() => { void useAttachmentStore.getState().load(draftId) }, [draftId])
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
@@ -592,7 +682,7 @@ export function HomeChat() {
   return (
     <div className="home-chat relative flex h-full min-w-0 flex-col" data-chat-session={session.kind === 'chat' ? session.chatId : undefined}
       onDragEnter={(event) => {
-        if (!draftLoaded || !event.dataTransfer.types.includes('Files')) return
+        if (!draftEditable || !event.dataTransfer.types.includes('Files')) return
         event.preventDefault(); dragDepth.current++; setDragging(true)
       }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } }}
@@ -600,7 +690,7 @@ export function HomeChat() {
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault(); dragDepth.current = 0; setDragging(false)
-        if (draftLoaded) useAttachmentStore.getState().add(draftId, Array.from(event.dataTransfer.files))
+        if (draftEditable) useAttachmentStore.getState().add(draftId, Array.from(event.dataTransfer.files))
       }}>
       {dragging && <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed bg-background/90" role="status">添加到当前聊天</div>}
       {emptySession && (

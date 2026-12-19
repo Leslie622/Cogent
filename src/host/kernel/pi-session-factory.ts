@@ -61,7 +61,7 @@ import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
-import { HTML_RENDER_TOOL_NAME, type SessionSelection } from '../../protocol'
+import { HTML_RENDER_TOOL_NAME, REFERENCE_ENTRY, type SessionSelection } from '../../protocol'
 import { toolFileReferences } from '../runtime/files/paths'
 import { buildPreviewHistoryFromBranch, type OfficePreviewEvent } from '../runtime/office/candidates/preview-history'
 import { installRequestMediaSeat, type RequestMediaSeatOptions } from '../runtime/attachments/request-media-seat'
@@ -108,9 +108,11 @@ export interface PiSessionOptions {
   onContextGovernance?: (metrics: { foldedImages: number; savedImageBytes: number; rewrittenPrefix: boolean; planningMs: number; contextTokensBefore: number; contextTokensAfter: number; estimateSource: 'provider_usage' | 'projected_heuristic'; visionTokensUncertain: boolean }) => void
   /** appendMessage 返回后才有真实条目 id；公开 message_end 尚早于持久化。 */
   onMessageCommitted?: (message: AgentMessage, entryId: string) => void
+  onBeforeUserEntry?: (message: Extract<AgentMessage, { role: 'user' }>) => void
   /** message 是刚落盘的用户消息本体：调用方据正文区分宿主内部消息与用户输入。 */
   onUserEntry?: (entryId: string, cwd: string, message: Extract<AgentMessage, { role: 'user' }>) => {
     attachment?: Omit<AttachmentInput, 'userEntryId'>
+    referenceInput?: Omit<import('./transcript').ReferenceTranscriptInput, 'userEntryId'>
     skillInput?: Omit<SkillInput, 'userEntryId'>
     mcpInput?: {
       version: 1
@@ -172,6 +174,7 @@ export interface PiSessionOptions {
   /** Office 候选只在完整扩展链最终确认后记录送图/审阅；不从 execute 提前认领。 */
   settleOfficeTool?: (callId: string, name: string, successful: boolean, content: import('@earendil-works/pi-agent-core').AgentToolResult['content'], normalization?: { autoResizeImages: boolean; resizeOptions?: import('@earendil-works/pi-ai').ModelImageResizeOptions }) => Promise<void | OfficePreviewEvent[]>
   outputReminder?: () => Promise<string | undefined>
+  projectWorkspaceContext?: (messages: AgentMessage[]) => AgentMessage[]
   approval: ApprovalBridge
   /**
    * 工具批次完成且回合确定继续下一次模型请求（或扩展显式要求 continue）时回调；
@@ -241,10 +244,12 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
 
   const appendMessage = piSessionManager.appendMessage.bind(piSessionManager)
   piSessionManager.appendMessage = (message) => {
+    if (message.role === 'user') opts.onBeforeUserEntry?.(message)
     const id = appendMessage(message)
     if (message.role === 'user') {
       const input = opts.onUserEntry?.(id, opts.cwd, message)
       if (input?.attachment !== undefined) piSessionManager.appendCustomEntry('cogent.attachment-input.v1', { ...input.attachment, userEntryId: id })
+      if (input?.referenceInput !== undefined) piSessionManager.appendCustomEntry(REFERENCE_ENTRY, { ...input.referenceInput, userEntryId: id })
       if (input?.skillInput !== undefined) piSessionManager.appendCustomEntry('cogent.skill-input.v1', { ...input.skillInput, userEntryId: id })
       if (input?.mcpInput !== undefined) piSessionManager.appendCustomEntry('cogent.mcp-input.v1', { ...input.mcpInput, userEntryId: id })
       if (input?.agentInput !== undefined) piSessionManager.appendCustomEntry('cogent.agent-input.v1', { ...input.agentInput, userEntryId: id })
@@ -397,12 +402,13 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
           )
           return { compaction }
         },
-        ...(opts.outputReminder !== undefined && {
+        ...((opts.outputReminder !== undefined || opts.projectWorkspaceContext !== undefined) && {
           context: async (messages) => {
-            const reminder = await opts.outputReminder!()
+            const reminder = await opts.outputReminder?.()
+            const projected = opts.projectWorkspaceContext?.(messages) ?? messages
             return reminder === undefined
-              ? undefined
-              : [...messages, { role: 'custom', customType: 'cogent-output-reminder', content: reminder, display: false, timestamp: Date.now() }]
+              ? projected
+              : [...projected, { role: 'custom', customType: 'cogent-output-reminder', content: reminder, display: false, timestamp: Date.now() }]
           }
         })
       }),

@@ -54,6 +54,10 @@ import type { ChildApprovalSource, ChildTool } from '../subagents/types'
 import { userMessageText } from '../message-projection'
 import { toPiTool } from './child-bridge'
 import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { createWorkspaceStatusTool } from '../workspace-context/status'
+import { referenceImageBlocks, referenceTurn } from '../workspace-context/references'
+import { REFERENCE_MEDIA_ENTRY } from '../../../protocol'
+import { recoverReferenceInputs, syncTranscript } from '../../kernel/reference-recovery'
 interface SessionKernelBridgeContext {
   readonly sessions: Map<string, Session>
   readonly captureWorkspace: (session: Session) => WorkspaceSnapshot
@@ -166,6 +170,10 @@ export class SessionKernelBridge {
       this.context.writeSession({ ...session, legacyTranscript: undefined })
       session.legacyTranscript = undefined
     }
+    // 首次装配只对账此前的输入，本轮仍由 appendMessage 绑定真实条目。
+    const transcriptCwd = this.context.transcriptCwd(session)
+    recoverReferenceInputs(this.context.attachments.submissions, transcriptCwd, this.context.hostRoot, sessionId,
+      { activeInputId: this.context.streaming.get(sessionId)?.turnId })
     const forkSkill = this.context.forkSkill
     // 对话内 HTML 可视化：owner 缺省或没有桌面执行器时两个工具都不注册
     const htmlRenders = this.context.htmlRenders?.available === true ? this.context.htmlRenders : undefined
@@ -175,18 +183,41 @@ export class SessionKernelBridge {
       // 项目发现（.gitignore/AGENTS.md）与会话目录编码都锚在它上；
       // 工具集 = pi 内置（tool-meta 的 COGENT_TOOL_NAMES，shell 按平台）
       cwd: workspace.cwd,
-      transcriptCwd: this.context.transcriptCwd(session),
+      transcriptCwd,
       hostRoot: this.context.hostRoot,
       sessionId,
       requestMedia: {
         receipts: () => this.context.officeCandidates?.undeliveredReceipts(sessionId) ?? [],
         confirm: (ids, assistantEntryId) => this.context.officeCandidates?.confirmModelDelivered(sessionId, ids, assistantEntryId) ?? [],
-        projected: metrics => session.inspector?.mediaProjected(metrics)
+        referencePictures: () => {
+          const run = this.context.streaming.get(sessionId)
+          const count = run?.referenceInput?.items.filter(item => item.image !== undefined && !item.image.textOnly).length ?? 0
+          return run?.turnId === undefined || count === 0 ? undefined : { inputId: run.turnId, count }
+        },
+        projected: metrics => {
+          session.inspector?.mediaProjected(metrics)
+          const run = this.context.streaming.get(sessionId)
+          if (run?.fileContext === undefined || run.turnId === undefined || run.referencePicturesOmitted || !metrics.referencePicturesOmitted) return
+          session.pi?.sessionManager.appendCustomEntry(REFERENCE_MEDIA_ENTRY, { version: 1, userEntryId: run.fileContext.userEntryId })
+          run.referencePicturesOmitted = true
+          this.context.notify('message.referencePicturesOmitted', { sessionId, turnId: run.turnId })
+        }
       },
       onContextGovernance: metrics => session.inspector?.contextGovernance(metrics),
       mcpRuntime: this.context.mcpRuntime,
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),
       projectId: this.context.projectIdOf(session),
+      onBeforeUserEntry: (message) => {
+        if (session.pi === undefined) return
+        const run = this.context.streaming.get(sessionId)
+        if (run?.referenceInput === undefined || run.referenceImages === undefined || run.fileContext !== undefined ||
+            referenceTurn(userMessageText(message.content)) !== run.turnId) return
+        const images = referenceImageBlocks(run.referenceInput, run.referenceImages)
+        if (images.length === 0) return
+        const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
+        message.content = [...content, ...images]
+        run.referenceImages.clear()
+      },
       onUserEntry: (entryId, cwd, message) => {
         // 装配期间导入的是历史条目，当前回合的输入由接管后的 pi 保存。
         if (session.pi === undefined) return undefined
@@ -210,7 +241,8 @@ export class SessionKernelBridge {
             }
           }
         }
-        if (run.input === null || run.fileContext !== undefined) return undefined
+        if (run.input === null || run.fileContext !== undefined ||
+            (run.referenceInput !== undefined && referenceTurn(text) !== run.turnId)) return undefined
         // 宿主内部消息（子会话座赶在模型请求前送入的通知、续写指令）不是用户输入：不绑定回合来源、
         // 不触发自动标题。例外是合成回合自己的首条消息（带隐藏前缀的宿主消息）——它要回合身份与来源标注
         const host = isHostInternalMessage(text)
@@ -247,6 +279,9 @@ export class SessionKernelBridge {
         const namedIn = run.namedAgent
         return {
           fileContext,
+          ...(run.referenceInput !== undefined && { referenceInput: {
+            version: 1 as const, inputId: run.turnId!, text: run.input.text, references: run.referenceInput
+          } }),
           ...(attachment !== undefined && { attachment }),
           ...(mcpIn !== undefined && !mcpIn.bound && ((mcpIn.bound = true), { mcpInput: { version: 1 as const, text: mcpIn.text, resources: mcpIn.resources, prompts: mcpIn.prompts } })),
           ...(skillInput !== undefined && { skillInput }),
@@ -292,6 +327,7 @@ export class SessionKernelBridge {
       // ask_user 挂起 → question.asked → respond/abort/settle 三路收尾；
       // plan 闭环 → enter_plan 开关 + submit_plan 挂起审批（plan.respond）
       customTools: [
+        createWorkspaceStatusTool(() => this.context.streaming.get(sessionId)?.workspaceObservation),
         createSkillTool({
           load: (name, args) => {
             const roots = this.context.workspaceRoots(session)
@@ -391,6 +427,7 @@ export class SessionKernelBridge {
         const run = this.context.streaming.get(sessionId)
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
+      projectWorkspaceContext: messages => this.context.streaming.get(sessionId)?.workspaceObservation?.project(messages) ?? messages,
       approval: {
         // 主会话自己的调用没有子会话来源与独立改动回合（那两项是 child-bridge 上浮时才带）
         decide: (toolName, toolCallId, args, signal) =>
@@ -406,6 +443,13 @@ export class SessionKernelBridge {
         if (message.role === 'user' && isHostInternalMessage(userMessageText(message.content))) return
         if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
         const run = this.context.streaming.get(sessionId)
+        if (run?.referenceInput !== undefined && run.fileContext?.userEntryId === sourceId && run.turnId !== undefined) {
+          try {
+            syncTranscript(session.pi.sessionManager.getSessionFile())
+            this.context.attachments.submissions.confirmed(sessionId, run.turnId)
+          }
+          catch (error) { process.stderr.write(`[host] 引用输入待对账：${error instanceof Error ? error.message : String(error)}\n`) }
+        }
         if (run?.turnId !== undefined && (message.role === 'user' || message.role === 'assistant')) {
           this.context.notify('message.source', { sessionId, turnId: run.turnId, role: message.role, sourceId })
         }

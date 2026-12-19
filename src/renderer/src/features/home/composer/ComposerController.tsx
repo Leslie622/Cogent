@@ -19,6 +19,10 @@ import {
   $setSelection,
   BLUR_COMMAND,
   COMMAND_PRIORITY_HIGH,
+  COPY_COMMAND,
+  DRAGOVER_COMMAND,
+  DROP_COMMAND,
+  HISTORY_PUSH_TAG,
   KEY_ARROW_DOWN_COMMAND,
   KEY_ARROW_UP_COMMAND,
   KEY_BACKSPACE_COMMAND,
@@ -37,6 +41,7 @@ import { bindComposerFocus } from '../../../lib/composer/focus-bus'
 import { bindComposerInserter } from '../../../lib/composer/insert-bus'
 import {
   ENTITY_SENTINEL,
+  composerEntityText,
   type ActiveTrigger,
   type ComposerEntity,
   type ComposerSuggestionItem
@@ -62,6 +67,8 @@ import {
   filterSuggestions,
   triggerSignature
 } from './triggers'
+import { referenceOf, referencePlainText } from '@/lib/composer/references'
+import { REFERENCE_DRAG_FORMAT, takeReferenceDrag } from '@/lib/composer/reference-drag'
 export interface PromptSelection {
   item: ComposerSuggestionItem & { payload: { kind: 'mcp-prompt'; prompt: McpPromptInfo } }
   anchorKey: string
@@ -121,9 +128,15 @@ export function EditorControllerPlugin({
   // 外部回填（对话回退）后把焦点交回编辑器；草稿切换由挂载身份兜底，不抢别的会话焦点。
   useEffect(() => bindComposerFocus(draftId, () => editor.focus()), [editor, draftId])
 
-  useEffect(() => bindComposerInserter((entity) => {
+  useEffect(() => bindComposerInserter(draftId, (entity) => {
     if (!editor.isEditable()) return false
     editor.update(() => {
+      const selection = $getSelection()
+      if ($isRangeSelection(selection) && $getRoot().isParentOf(selection.anchor.getNode())) {
+        if (!selection.isCollapsed()) selection.anchor.set(selection.focus.key, selection.focus.offset, selection.focus.type)
+        selection.insertNodes([$createComposerEntityNode(entity), $createTextNode(' ')])
+        return
+      }
       const root = $getRoot()
       let paragraph = root.getLastChild()
       if (!$isParagraphNode(paragraph)) {
@@ -131,7 +144,7 @@ export function EditorControllerPlugin({
         root.append(paragraph)
       }
       if ($isParagraphNode(paragraph)) paragraph.append($createComposerEntityNode(entity), $createTextNode(' '))
-    })
+    }, { discrete: true, tag: HISTORY_PUSH_TAG })
     return true
   }), [editor, draftId])
 
@@ -419,7 +432,45 @@ export function EditorControllerPlugin({
 
   // 粘贴拦截：图片/文件附件沿用原逻辑，纯文本剥离伪造哨兵
   useEffect(() => {
-    return editor.registerCommand(
+    const dragOver = editor.registerCommand(DRAGOVER_COMMAND, event => {
+      if (!editor.isEditable() || !event.dataTransfer?.types.includes(REFERENCE_DRAG_FORMAT)) return false
+      event.preventDefault()
+      return true
+    }, COMMAND_PRIORITY_HIGH)
+    const drop = editor.registerCommand(DROP_COMMAND, event => {
+      const transfer = event.dataTransfer
+      if (!editor.isEditable() || transfer === null || !transfer.types.includes(REFERENCE_DRAG_FORMAT)) return false
+      event.preventDefault()
+      const key = takeReferenceDrag(editor, event)
+      const target = document.caretRangeFromPoint(event.clientX, event.clientY)
+      if (target === null || !editor.getRootElement()?.contains(target.startContainer)) return true
+      const node = key === undefined ? null : $getNodeByKey(key)
+      if ($isComposerEntityNode(node) && editor.getElementByKey(node.getKey())?.contains(target.startContainer)) return true
+      const selection = $createRangeSelection()
+      selection.applyDOMRange(target)
+      $setSelection(selection)
+      if ($isComposerEntityNode(node)) selection.insertNodes([node])
+      else selection.insertRawText(transfer.getData('text/plain').replaceAll(ENTITY_SENTINEL, ''))
+      return true
+    }, COMMAND_PRIORITY_HIGH)
+    const uncopy = editor.registerCommand(COPY_COMMAND, event => {
+      if (!(event instanceof ClipboardEvent) || event.clipboardData === null) return false
+      const selection = $getSelection()
+      if (selection === null) return false
+      const nodes = selection.getNodes().filter($isComposerEntityNode)
+      if (!nodes.some(node => referenceOf(node.getEntity()) !== undefined)) return false
+      let index = 0
+      const plain = selection.getTextContent().replaceAll(ENTITY_SENTINEL, () => {
+        const entity = nodes.at(index++)?.getEntity()
+        if (entity === undefined) return ''
+        const reference = referenceOf(entity)
+        return reference === undefined ? composerEntityText(entity) : referencePlainText(reference)
+      })
+      event.preventDefault()
+      event.clipboardData.setData('text/plain', plain)
+      return true
+    }, COMMAND_PRIORITY_HIGH)
+    const unpaste = editor.registerCommand(
       PASTE_COMMAND,
       (event) => {
         if (!(event instanceof ClipboardEvent)) return false
@@ -458,6 +509,7 @@ export function EditorControllerPlugin({
       },
       COMMAND_PRIORITY_HIGH
     )
+    return () => { dragOver(); drop(); uncopy(); unpaste() }
   }, [editor, draftId])
 
   // 键盘导航、实体整块删除与发送快捷键
@@ -581,6 +633,8 @@ export function EditorControllerPlugin({
         KEY_ENTER_COMMAND,
         (event) => {
           if (event === null) return false
+          // 引用按钮等嵌入控件交给浏览器处理 Enter，拦住 Lexical 的发送和换行命令。
+          if (event.target !== editor.getRootElement()) return true
           if (event.isComposing || event.keyCode === 229) return false
           if (isOpen && filteredSuggestions.length > 0) {
             event.preventDefault()

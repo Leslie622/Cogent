@@ -22,6 +22,7 @@ import { SUBAGENT_TOOL } from '../subagents/types'
 import { toolKindOf, toolMeta } from '../tool-meta'
 import { displaySegments } from './segments'
 import { Session, StreamingState } from './state'
+import { omitWorkspaceObservation } from '../workspace-context/status'
 interface SessionEventProjectorContext {
   readonly ensureInspector: (session: Session) => SessionInspector
   readonly sessions: Map<string, Session>
@@ -119,7 +120,7 @@ export class SessionEventProjector {
   attachInspector(agent: Agent, session: Session): void {
     const inspector = (): SessionInspector => this.context.ensureInspector(session)
     agent.onPayload = guardAttachmentPayload(agent.onPayload, (payload, model) => {
-      inspector().apiRequest(payload, model)
+      inspector().apiRequest(omitWorkspaceObservation(payload), model)
     })
     const prevResponse = agent.onResponse
     agent.onResponse = (response, model) => {

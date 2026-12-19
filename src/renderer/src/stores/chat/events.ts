@@ -105,6 +105,14 @@ export function bindEngineEvents(): () => void {
         })
         return
       }
+      case 'message.referencePicturesOmitted': {
+        const { sessionId, turnId } = event.params
+        useChatStore.setState(state => state.bySession[sessionId] === undefined ? state : patchBucket(state, sessionId, bucket => ({
+          ...bucket, messages: bucket.messages.map(item => item.type === undefined && item.role === 'user' && item.turnId === turnId
+            ? { ...item, referencePicturesOmitted: true } : item)
+        })))
+        return
+      }
       case 'run.started': {
         const { sessionId, turnId, runId, input, origin } = event.params
         useChatStore.setState(state => patchBucket(state, sessionId, bucket => {
@@ -126,7 +134,7 @@ export function bindEngineEvents(): () => void {
               : matched
                 ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item)
                 : input && turnId
-                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp }]
+                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp, references: input.references, attachments: input.attachments, directories: input.directories }]
                   : bucket.messages
           return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false } }
         }))

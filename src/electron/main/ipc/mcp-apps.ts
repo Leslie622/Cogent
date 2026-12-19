@@ -7,7 +7,7 @@ import { IPC, type McpAppsOpenPanel, type McpAppsPageTool } from '../../../share
 import { checkCurrentCaller, documentGeneration, handleTrusted } from './trusted'
 import { requireFileWindow } from './files'
 import type { McpAppsSandbox } from '../sandbox-protocol'
-import type { IpcDeps } from './context'
+import { nativeWindow, type IpcDeps } from './context'
 
 function text(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new Error(`${label} 必须是非空 string`)
@@ -17,18 +17,28 @@ function text(value: unknown, label: string): string {
 export function registerMcpAppsIpc(deps: IpcDeps, sandbox: McpAppsSandbox): void {
   handleTrusted(IPC.mcpAppsCapture, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
-    const p = raw as { instanceId?: unknown; rect?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } } | null
+    const p = raw as { instanceId?: unknown; purpose?: unknown; rect?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } } | null
     const instance = sandbox.get(text(p?.instanceId, 'instanceId'))
     if (instance === undefined || instance.windowId !== event.sender.id || instance.docGen !== documentGeneration(event.sender)) throw new Error('MCP App 实例已失效')
     const rect = p?.rect
     if (rect === undefined || ![rect.x, rect.y, rect.width, rect.height].every(value => typeof value === 'number' && Number.isSafeInteger(value))) throw new Error('截图区域非法')
     const area = rect as { x: number; y: number; width: number; height: number }
-    const [width, height] = deps.getWindow()!.getContentSize()
-    if (area.x < 0 || area.y < 0 || area.width < 1 || area.height < 1 || area.x + area.width > width || area.y + area.height > height || area.width * area.height > 40_000_000) throw new Error('截图区域超限')
+    const window = deps.getWindow()!
+    const native = nativeWindow(deps)
+    const visible = (): boolean => native !== null && !native.isDestroyed() && native.isVisible() && !native.isMinimized()
+    const referenceCapture = p?.purpose === 'office-reference'
+    if (p?.purpose !== undefined && (!referenceCapture || instance.officeReferences !== true)) throw new Error('此面板不支持选区配图')
+    if (referenceCapture && !visible()) throw new Error('请在窗口可见时截取选区')
+    const zoom = referenceCapture ? event.sender.getZoomFactor() : 1
+    const x = Math.ceil(area.x * zoom), y = Math.ceil(area.y * zoom)
+    const capture = { x, y, width: Math.floor((area.x + area.width) * zoom) - x, height: Math.floor((area.y + area.height) * zoom) - y }
+    const [width, height] = window.getContentSize()
+    if (x < 0 || y < 0 || capture.width < 1 || capture.height < 1 || x + capture.width > width || y + capture.height > height || capture.width * capture.height > 40_000_000) throw new Error('截图区域超限')
     const generation = instance.generation
-    const image = await event.sender.capturePage(area)
+    const image = await event.sender.capturePage(capture)
     checkCurrentCaller()
     if (sandbox.get(instance.instanceId) !== instance || instance.generation !== generation) throw new Error('截图期间面板已关闭或换代')
+    if (referenceCapture && (!visible() || event.sender.getZoomFactor() !== zoom || image.isEmpty())) throw new Error('截图时窗口布局已变化，请重新截取')
     const bytes = image.toPNG()
     if (bytes.length > 8 * 1024 * 1024) throw new Error('截图超过 8 MiB')
     return { data: bytes.toString('base64'), mimeType: 'image/png' as const }
@@ -65,6 +75,7 @@ export function registerMcpAppsIpc(deps: IpcDeps, sandbox: McpAppsSandbox): void
     try { checkCurrentCaller() } catch (error) { void deps.host.request('mcpApps.close', { instanceId: result.instanceId, reason: 'reload' }).catch(() => {}); throw error }
     const sandboxUrl = sandbox.register({ ...result, windowId: event.sender.id, docGen, sessionId, resourceUri: result.resourceUri, serverName: result.serverName })
     const panel: McpAppsOpenPanel = {
+      ...(result.officeReferences === true && { officeReferences: true }),
       ...(result.initialToolInput !== undefined && { initialToolInput: result.initialToolInput }),
       ...(result.initialToolResult !== undefined && { initialToolResult: result.initialToolResult }),
       instanceId: result.instanceId, generation: result.generation, sandboxId: result.sandboxId, sandboxUrl,

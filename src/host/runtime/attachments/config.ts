@@ -3,12 +3,25 @@
  * `media` / `saveMedia` 是弃用兼容：read_attachment 不再消费媒体绑定（docs/模块/图片与文件附件.md），
  * 两个 RPC 没有产品消费者，保留到下一次破坏性协议变更时随 PROTOCOL_VERSION 递增一并移除。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { ATTACHMENT_LIMITS, isDirectoryRef, type DirectoryRef, type AttachmentMethods, type MediaBindings } from '../../../shared/attachments'
 import type { AttachmentService } from './service'
 import { DirectoryGrants } from './directory-grants'
+import { isWorkspaceId, parseComposerDraft, type ComposerDraft } from '../../../protocol'
+
+interface StoredDraft {
+  id: string
+  text: string
+  attachmentIds: string[]
+  directories?: DirectoryRef[]
+  composer?: ComposerDraft
+  composerUnavailable?: true
+  legacyIds?: string[]
+  issues?: string[]
+}
 
 export function validateMediaBindings(value: unknown): asserts value is MediaBindings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('媒体绑定必须是对象')
@@ -34,18 +47,23 @@ export class AttachmentConfig {
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('草稿 id 不合法')
     return join(this.directory, 'drafts', `${id}.json`)
   }
-  private write(path: string, data: unknown): void {
-    const temp = `${path}.${randomUUID()}.tmp`
-    writeFileSync(temp, JSON.stringify(data)); renameSync(temp, path)
-  }
-  readDraft(id: string, includePending = true): { id: string; text: string; attachmentIds: string[]; directories?: DirectoryRef[] } {
+  hasDraft(id: string): boolean { return existsSync(this.draftPath(id)) }
+  readDraft(id: string, includePending = true): StoredDraft {
     const path = this.draftPath(id)
     let draft: ReturnType<AttachmentConfig['validateDraft']> = { id, text: '', attachmentIds: [] }
     if (existsSync(path)) {
       const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
-      const stored = raw as { version?: number; id?: string; text?: unknown; attachmentIds?: unknown; directories?: unknown }
-      if (stored.version !== 1 || stored.id !== id) throw new Error('草稿版本或身份不合法')
-      draft = this.validateDraft(stored)
+      const stored = raw as { version?: number; id?: string; text?: unknown; attachmentIds?: unknown; directories?: unknown; composer?: unknown } | null
+      if ((stored?.version !== 1 && stored?.version !== 2) || stored.id !== id) throw new Error('草稿版本或身份不合法')
+      draft = this.validateDraft({ ...stored, composer: undefined })
+      if (stored.version === 1) draft.legacyIds = draft.attachmentIds
+      if (stored.composer !== undefined) {
+        draft.composer = parseComposerDraft(stored.composer, draft.text, draft.attachmentIds)
+        if (draft.composer === undefined) {
+          draft.composerUnavailable = true
+          draft.issues = ['草稿引用损坏或版本不受支持。原件已保留，请使用支持此草稿的版本恢复。']
+        }
+      }
     }
     const directories = this.directories.restore({ kind: 'draft', draftId: id }, draft.directories ?? [])
     if (includePending) for (const pending of this.directories.pending(id)) {
@@ -53,21 +71,26 @@ export class AttachmentConfig {
     }
     return { ...draft, ...(directories.length > 0 || draft.directories !== undefined ? { directories } : {}) }
   }
-  validateDraft(value: unknown): { id: string; text: string; attachmentIds: string[]; directories?: DirectoryRef[] } {
-    const p = value as { id?: unknown; text?: unknown; attachmentIds?: unknown; directories?: unknown }
+  validateDraft(value: unknown): StoredDraft {
+    const p = value as { id?: unknown; text?: unknown; attachmentIds?: unknown; directories?: unknown; composer?: unknown }
     if (typeof p.id !== 'string' || typeof p.text !== 'string' || p.text.length > 1_000_000 ||
       !Array.isArray(p.attachmentIds) ||
       !p.attachmentIds.every((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id))) throw new Error('草稿形状不合法')
     this.draftPath(p.id)
     if (p.directories !== undefined && (!Array.isArray(p.directories) || !p.directories.every(isDirectoryRef))) throw new Error('草稿文件夹引用不合法')
+    const composer = p.composer === undefined ? undefined : parseComposerDraft(p.composer, p.text, p.attachmentIds)
+    if (p.composer !== undefined && composer === undefined) throw new Error('草稿引用格式或版本不合法')
     return { id: p.id, text: p.text, attachmentIds: p.attachmentIds as string[],
-      ...(p.directories !== undefined && { directories: p.directories }) }
+      ...(p.directories !== undefined && { directories: p.directories }), ...(composer !== undefined && { composer }) }
   }
   saveDraft(value: unknown): void {
     const draft = this.validateDraft(value)
     const previous = this.readDraft(draft.id, false)
+    if (previous.composerUnavailable) throw new Error('无法覆盖引用损坏或版本不受支持的草稿')
     const directories = this.directories.prepare(draft.id, draft.directories ?? [])
-    this.write(this.draftPath(draft.id), { version: 1, ...draft, ...(draft.directories !== undefined && { directories }) })
+    if (draft.composer !== undefined && previous.composer !== undefined && draft.composer.revision < previous.composer.revision)
+      throw new Error('草稿版本已经更新，请重新读取')
+    writeAtomicFileSync(this.draftPath(draft.id), JSON.stringify({ version: 2, ...draft, ...(draft.directories !== undefined && { directories }) }))
     this.directories.acknowledge(draft.id, directories)
     for (const ref of previous.directories ?? []) if (ref.id !== undefined && !directories.some(current => current.id === ref.id)) this.directories.release(ref.id, draft.id)
   }
@@ -81,11 +104,11 @@ export class AttachmentConfig {
     const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
     validateMediaBindings(raw); return raw
   }
-  saveMedia(value: unknown): void { validateMediaBindings(value); this.write(join(this.directory, 'media.json'), value) }
+  saveMedia(value: unknown): void { validateMediaBindings(value); writeAtomicFileSync(join(this.directory, 'media.json'), JSON.stringify(value)) }
 }
 
 /** 壳专用方法注册表；HTTP/WS 在传输边界整体拒绝 attachments.*。 */
-export function attachmentHandlers(service: AttachmentService, config: AttachmentConfig): Array<[keyof AttachmentMethods, (params: unknown) => unknown]> {
+export function attachmentHandlers(service: AttachmentService, config: AttachmentConfig, sessionOfDraft: (draftId: string) => string | undefined = () => undefined): Array<[keyof AttachmentMethods, (params: unknown) => unknown]> {
   const object = (raw: unknown): Record<string, unknown> => {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('附件参数必须为对象')
     return raw as Record<string, unknown>
@@ -94,11 +117,15 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
     if (typeof p[field] !== 'string') throw new Error(`附件 ${field} 必须为字符串`)
     return p[field]
   }
+  const draftOf = (p: Record<string, unknown>): string | undefined => {
+    if (p.draftId === undefined || isWorkspaceId(p.draftId)) return p.draftId
+    throw new Error('附件草稿身份不合法')
+  }
   return [
     ['attachments.describe', (raw) => service.describePath(string(object(raw), 'path'))],
     ['attachments.importPath', (raw) => {
       const p = object(raw); const path = string(p, 'path')
-      return service.importPathOperation(p.operationId === undefined ? randomUUID() : string(p, 'operationId'), path)
+      return service.importPathOperation(p.operationId === undefined ? randomUUID() : string(p, 'operationId'), path, draftOf(p))
     }],
     ['attachments.registerDirectory', (raw) => {
       const p = object(raw); return config.directories.register(string(p, 'draftId'), string(p, 'path'), p.expectedRealPath === undefined ? undefined : string(p, 'expectedRealPath'))
@@ -117,7 +144,7 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
     ['attachments.begin', (raw) => {
       const p = object(raw)
       if (typeof p.size !== 'number') throw new Error('附件 size 必须为数字')
-      return { id: service.begin(string(p, 'name'), p.size, string(p, 'mime')) }
+      return { id: service.begin(string(p, 'name'), p.size, string(p, 'mime'), draftOf(p)) }
     }],
     ['attachments.chunk', async (raw) => {
       const p = object(raw); const base64 = string(p, 'base64')
@@ -128,17 +155,35 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
     ['attachments.cancel', (raw) => { service.cancel(string(object(raw), 'id')); return { ok: true } }],
     ['attachments.release', (raw) => { service.release(string(object(raw), 'id'), (id) => config.references(id)); return { ok: true } }],
     ['attachments.resolve', (raw) => service.resolve(string(object(raw), 'id'))],
+    ['attachments.copyToDraft', (raw) => {
+      const p = object(raw), draftId = string(p, 'draftId'), sessionId = string(p, 'sessionId')
+      if (sessionOfDraft(draftId) !== sessionId) throw new Error('草稿不属于该历史消息所在会话')
+      return service.copyToDraft(string(p, 'id'), sessionId, draftId)
+    }],
     ['attachments.draft', (raw) => {
       const d = config.readDraft(string(object(raw), 'id'))
-      return { id: d.id, text: d.text, attachments: d.attachmentIds.map((id) => service.get(id)),
+      const issues = [...(d.issues ?? [])]
+      const attachments = d.attachmentIds.flatMap(id => {
+        try { return [service.get(id)] }
+        catch { issues.push('有附件记录不可用，请核对草稿材料'); return [] }
+      })
+      return { id: d.id, text: d.text, attachments,
+        ...(d.composer !== undefined && { composer: d.composer }),
+        ...(d.composerUnavailable && { composerUnavailable: true as const }),
+        ...(issues.length > 0 && { issues }),
         ...(d.directories !== undefined && { directories: d.directories }),
         pendingDirectories: config.directories.pending(d.id) }
     }],
     ['attachments.saveDraft', (raw) => {
-      const d = config.validateDraft(raw); d.attachmentIds.forEach((id) => service.get(id))
-      const previous = config.readDraft(d.id); config.saveDraft(d)
+      const d = config.validateDraft(object(raw))
+      const previous = config.readDraft(d.id)
+      if (previous.composerUnavailable) throw new Error('无法覆盖引用损坏或版本不受支持的草稿')
+      if (d.composer === undefined && (previous.composer?.entities.length || previous.composer?.receipt !== undefined))
+        throw new Error('此草稿含结构化内容，请使用支持引用的客户端修改')
+      service.registerDraftRecords(d.attachmentIds, d.id, sessionOfDraft(d.id), previous.legacyIds ?? [])
+      config.saveDraft(d)
       for (const id of previous.attachmentIds) if (!d.attachmentIds.includes(id)) service.release(id, (target) => config.references(target))
-      return { ok: true }
+      return { ok: true, ...(d.composer !== undefined && { composerRevision: d.composer.revision }) }
     }],
     ['attachments.media', () => config.media()],
     ['attachments.saveMedia', (raw) => { config.saveMedia(object(raw).bindings); return { ok: true } }]

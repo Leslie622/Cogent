@@ -19,13 +19,17 @@ import type {
 import { MCP_APP_HTML_MAX_BYTES, MCP_APP_IMAGE_MAX_BYTES, MCP_APP_IMAGE_MAX_PIXELS, MCP_APP_RESOURCE_MAX_BYTES } from '../../../protocol'
 import { ProtocolError, RpcErrorCode } from '../../../protocol'
 import { isRecord } from '../../../shared/guards'
+import { OFFICE_VIEW_REPORT_TOOL } from '../../../shared/office-documents'
 import type { McpRuntimeManager, McpRuntimeScope } from './runtime'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
+
+const officePlugins = new Set(['bundled:documents', 'bundled:pdf', 'bundled:presentations', 'bundled:spreadsheets'])
 
 export interface McpAppsOwnerOptions {
   audit?: (kind: 'mcpApps.opened' | 'mcpApps.closed' | 'mcpApps.toolCall' | 'mcpApps.pageToolCall', sessionId: string, metadata: Record<string, string | number>) => void
   importCopy?: (sessionId: string, input: { name: string; bytes: Buffer }, signal: AbortSignal) => Promise<{ path: string; turnId: string }>
-  scopeOfDraft?: (projectId?: string) => McpRuntimeScope
+  scopeOfDraft?: (draftId: string, projectId?: string) => McpRuntimeScope
+  ownsDraft: (sessionId: string, draftId: string) => boolean
   runtime: McpRuntimeManager
   leaseBridge: FileLeaseBridge
   notify: (method: 'mcpApps.pageTool.call' | 'mcpApps.pageTool.cancel' | 'mcpApps.toolResult' | 'mcpApps.closed', params: Record<string, unknown>) => void
@@ -132,7 +136,8 @@ export class McpAppsOwner {
   async prepare(params: McpAppsPrepareParams): Promise<McpAppsPrepareResult> {
     if (this.instances.size >= 64 || (this.bySession.get(params.sessionId)?.size ?? 0) >= 16) invalid('协同面板数量超过上限')
     if (typeof params.windowId !== 'number' || typeof params.docGen !== 'number' || typeof params.sessionId !== 'string' || params.sessionId.length === 0) invalid('mcpApps.prepare 需要 windowId/docGen/sessionId')
-    const scope = this.options.scopeOfSession(params.sessionId) ?? (params.sessionId.startsWith('draft:') ? this.options.scopeOfDraft?.(params.projectId) : undefined)
+    const scope = this.options.scopeOfSession(params.sessionId) ?? (params.sessionId.startsWith('draft:')
+      ? this.options.scopeOfDraft?.(params.sessionId.slice('draft:'.length), params.projectId) : undefined)
     if (scope === undefined) invalid('会话不存在')
     await this.options.runtime.ensureScope(scope)
     if (!this.options.runtime.hasUiResource(scope, params.serverName, params.resourceUri)) invalid(`MCP server "${params.serverName}" 未声明 UI 资源 ${params.resourceUri}（或未连接）`)
@@ -192,6 +197,7 @@ export class McpAppsOwner {
     }
     this.options.audit?.('mcpApps.opened', instance.sessionId, { instanceId, serverName: instance.serverName, generation: instance.generation })
     return {
+      ...(instance.pluginId !== undefined && officePlugins.has(instance.pluginId) && { officeReferences: true as const }),
       ...(initialToolInput !== undefined && { initialToolInput }),
       ...(initialToolResult !== undefined && { initialToolResult }),
       resourceCsp,
@@ -211,12 +217,12 @@ export class McpAppsOwner {
     for (const call of this.serverCalls.values()) if (call.instanceId === instance.instanceId) call.controller.abort()
     instance.generation++
     this.forgetPageTools(params.instanceId)
-    this.options.onPageToolsChanged(instance.sessionId, instance.instanceId, instance.generation, [])
     this.options.leaseBridge.revoke(params.instanceId)
     this.rejectPending(params.instanceId, 'MCP App 实例已关闭')
-    this.bySession.get(instance.sessionId)?.delete(params.instanceId)
-    this.options.notify('mcpApps.closed', { instanceId: params.instanceId, generation: instance.generation, ...(params.reason !== undefined && { reason: params.reason }) })
+    this.unindex(instance)
     this.instances.delete(params.instanceId)
+    this.options.notify('mcpApps.closed', { instanceId: params.instanceId, generation: instance.generation, ...(params.reason !== undefined && { reason: params.reason }) })
+    this.options.onPageToolsChanged(instance.sessionId, instance.instanceId, instance.generation, [])
   }
 
   closeSession(sessionId: string, reason: McpAppsCloseParams['reason'] = 'host-shutdown'): void {
@@ -233,6 +239,9 @@ export class McpAppsOwner {
   /** 草稿转会话：原子迁移归属并递增代次（草稿期排队/挂起的调用随之失效），视图句柄保留 */
   async bindDraft(params: { instanceId: string; sessionId: string }): Promise<{ ok: true; generation: number }> {
     const instance = this.check({ instanceId: params.instanceId })
+    if (instance.sessionId === params.sessionId && instance.draftScope === undefined) return { ok: true, generation: instance.generation }
+    if (instance.draftScope === undefined || !this.options.ownsDraft(params.sessionId, instance.sessionId.slice('draft:'.length)))
+      invalid('面板只可迁移到由原草稿创建的会话')
     const targetScope = this.options.scopeOfSession(params.sessionId)
     if (targetScope === undefined) invalid('目标会话不存在')
     const previousScope = this.scope(instance)
@@ -241,7 +250,7 @@ export class McpAppsOwner {
     this.rejectPending(instance.instanceId, '面板已迁移到新会话')
     for (const call of this.serverCalls.values()) if (call.instanceId === instance.instanceId) call.controller.abort()
     if (params.sessionId.length === 0) invalid('sessionId 不能为空')
-    this.bySession.get(instance.sessionId)?.delete(instance.instanceId)
+    this.unindex(instance)
     delete instance.draftScope
     instance.sessionId = params.sessionId
     instance.generation++
@@ -260,6 +269,13 @@ export class McpAppsOwner {
 
   private forgetPageTools(instanceId: string): void {
     for (const [qualifiedName, meta] of this.pageTools) if (meta.instanceId === instanceId) this.pageTools.delete(qualifiedName)
+  }
+
+  private unindex(instance: Instance): void {
+    const ids = this.bySession.get(instance.sessionId)
+    if (ids === undefined) return
+    ids.delete(instance.instanceId)
+    if (ids.size === 0) this.bySession.delete(instance.sessionId)
   }
 
   private rejectPending(instanceId: string, reason: string): void {
@@ -347,10 +363,17 @@ export class McpAppsOwner {
     await this.options.runtime.ensureScope(scope)
     const tool = this.options.runtime.appVisibleTool(scope, instance.serverName, params.toolName)
     if (tool === undefined) invalid(`工具 "${params.toolName}" 不存在或对页面不可见（跨服务调用一律拒绝）`)
-    const verdict = instance.draftScope === undefined
-      ? await this.options.authorizeServerTool(instance.sessionId, instance.serverName, tool.name, params.args, signal)
-      : { block: tool.annotations?.readOnlyHint !== true || tool.annotations.destructiveHint === true, reason: '请先发送消息创建会话，再执行面板写入操作' }
-    if (verdict.block) invalid(verdict.reason ?? '页面工具调用被拒绝')
+    const readOnly = tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true
+    // 内置文件视图报告只更新该实例的内存位置和选区，点击、切页与回跳都会触发。
+    const viewReport = readOnly && tool.name === OFFICE_VIEW_REPORT_TOOL && instance.grantHandle !== undefined &&
+      instance.pluginId !== undefined && officePlugins.has(instance.pluginId) &&
+      this.options.runtime.pluginIdOfServer(scope, instance.serverName) === instance.pluginId
+    if (instance.draftScope !== undefined) {
+      if (!readOnly) invalid('请先发送消息创建会话，再执行面板写入操作')
+    } else if (!viewReport) {
+      const verdict = await this.options.authorizeServerTool(instance.sessionId, instance.serverName, tool.name, params.args, signal)
+      if (verdict.block) invalid(verdict.reason ?? '页面工具调用被拒绝')
+    }
     signal.throwIfAborted()
     this.check(params) // 审批挂起期间实例可能已关闭/换代
     this.options.audit?.('mcpApps.toolCall', instance.sessionId, { instanceId: instance.instanceId, serverName: instance.serverName, tool: tool.name })

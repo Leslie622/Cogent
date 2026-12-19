@@ -9,7 +9,7 @@
  *
  * 授权随窗口文档代次与 Host 代次失效：不存在、已撤销或已失效的 grant 一律 403，迟到的请求认领不到新一代资源。
  */
-import { protocol, session } from 'electron'
+import { session } from 'electron'
 import { HTML_RENDER_SCHEME } from '../../../protocol'
 import {
   HtmlRenderGrants,
@@ -51,11 +51,6 @@ export class HtmlRenderDisplay {
 
   constructor(private readonly ports: HtmlRenderDisplayPorts, readonly scheme: HtmlRenderScheme = HTML_RENDER_SCHEME) {
     this.grants = new HtmlRenderGrants(scheme)
-  }
-
-  /** 必须在 app ready 前调用（registerSchemesAsPrivileged 只准 ready 前调）。 */
-  static registerScheme(): void {
-    protocol.registerSchemesAsPrivileged([{ scheme: HTML_RENDER_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
   }
 
   /** 安装到一个 Session（缺省主窗所在的默认 Session；隐藏执行器装在它自己的非持久分区上）。 */

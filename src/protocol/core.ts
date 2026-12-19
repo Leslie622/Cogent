@@ -111,6 +111,7 @@ export interface InitializeParams {
 }
 
 export interface InitializeResult {
+  workspaceContextVersion?: 1
   service: string
   /** 服务实现的协议版本 */
   protocolVersion: number

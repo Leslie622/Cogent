@@ -414,7 +414,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
   if (items.length === 0 && phase === 'done') {
     return visibleUser !== undefined ? (
       <><MessageScrollerItem messageId={visibleUser.id}>
-        <MessageRow message={visibleUser} onRewind={onRewind} rewindDisabled={rewindDisabled} />
+        <MessageRow message={visibleUser} sessionId={sessionId} onRewind={onRewind} rewindDisabled={rewindDisabled} />
       </MessageScrollerItem><OutputCards /><TurnChangesBar /></>
     ) : null
   }
@@ -433,7 +433,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
   const buildHeaderSlot = () =>
     visibleUser !== undefined ? (
       <MessageScrollerItem messageId={visibleUser.id}>
-        <MessageRow message={visibleUser} onRewind={onRewind} rewindDisabled={rewindDisabled} />
+        <MessageRow message={visibleUser} sessionId={sessionId} onRewind={onRewind} rewindDisabled={rewindDisabled} />
       </MessageScrollerItem>
     ) : origin !== undefined ? (
       <SubagentDeliveryHeader origin={origin} sessionId={sessionId} />

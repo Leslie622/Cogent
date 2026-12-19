@@ -4,6 +4,8 @@ import { ATTACHMENT_LIMITS, attachmentAdmissionIssue, attachmentMime, isAttachme
   type AttachmentMetadata, type AttachmentRef, type AttachmentRejection, type DirectoryRef, type AttachmentSource, type NativeAttachmentSelection } from '@shared/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
 import { isComposerEntity, type ComposerEntity } from '@/lib/composer/types'
+import { referenceImageIds, referencePictureKeys, restoreReferences } from '@/lib/composer/references'
+import { isDraftSendReceipt, type DraftPictureKind, type DraftSendReceipt } from '@shared/workspace-context'
 
 export interface DraftAttachment {
   key: string
@@ -15,19 +17,41 @@ export interface DraftAttachment {
   directory?: DirectoryRef
   error?: string
   progress?: number
+  picture?: DraftPictureKind
 }
 export interface Draft {
   text: string
   entities: ComposerEntity[]
   items: DraftAttachment[]
   loaded: boolean
+  composerUnavailable?: true
   error: string | null
   edit: number
   rejections?: AttachmentRejection[]
+  receipt?: DraftSendReceipt
 }
 export const EMPTY_DRAFT: Draft = { text: '', entities: [], items: [], loaded: false, error: null, edit: 0 }
-export function chatDraftId(sessionId: string): string { return localStorage.getItem(`cogent.chat-draft.${sessionId}`) ?? `chat-${sessionId}` }
-export function bindChatDraft(sessionId: string, draftId: string): void { localStorage.setItem(`cogent.chat-draft.${sessionId}`, draftId) }
+function storedChatDraftId(sessionId: string): string | undefined {
+  try { return localStorage.getItem(`cogent.chat-draft.${sessionId}`) ?? undefined }
+  catch { return }
+}
+export function chatDraftId(sessionId: string): string {
+  return useAttachmentStore.getState().chatDrafts[sessionId] ?? storedChatDraftId(sessionId) ?? `chat-${sessionId}`
+}
+export function useChatDraftId(sessionId: string | undefined): string | undefined {
+  return useAttachmentStore(state => sessionId === undefined ? undefined
+    : state.chatDrafts[sessionId] ?? storedChatDraftId(sessionId) ?? `chat-${sessionId}`)
+}
+export function bindChatDraft(sessionId: string, draftId: string): void {
+  useAttachmentStore.setState(state => state.chatDrafts[sessionId] === draftId ? state
+    : { chatDrafts: { ...state.chatDrafts, [sessionId]: draftId } })
+  try { localStorage.setItem(`cogent.chat-draft.${sessionId}`, draftId) }
+  catch { /* 重启后由桌面私有会话快照提供原草稿身份。 */ }
+}
+export function restoreChatDraftBinding(sessionId: string, draftId: string): void {
+  if (useAttachmentStore.getState().chatDrafts[sessionId] === undefined && storedChatDraftId(sessionId) === undefined)
+    bindChatDraft(sessionId, draftId)
+}
 type Source = AttachmentSource | DirectoryRef
 const sources = new Map<string, Source>()
 const imports = new Map<string, AbortController>()
@@ -38,17 +62,17 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const submissions = new Map<string, symbol>()
 const journalKey = (id: string): string => `cogent.attachment-draft.${id}`
 
-function readJournal(id: string): { text: string; entities: ComposerEntity[]; items: DraftAttachment[] } | undefined {
+function readJournal(id: string): { text: string; entities: ComposerEntity[]; items: DraftAttachment[]; edit: number; receipt?: DraftSendReceipt } | undefined {
   const text = localStorage.getItem(journalKey(id))
   if (text === null) return undefined
   const raw: unknown = JSON.parse(text)
   if (typeof raw !== 'object' || raw === null) throw new Error('草稿恢复日志损坏')
-  const journal = raw as { version?: unknown; text?: unknown; entities?: unknown; items?: unknown }
-  if ((journal.version !== 1 && journal.version !== 2) || typeof journal.text !== 'string' || !Array.isArray(journal.items)) {
+  const journal = raw as { version?: unknown; text?: unknown; entities?: unknown; items?: unknown; edit?: number; receipt?: unknown }
+  if ((journal.version !== 1 && journal.version !== 2 && journal.version !== 3) || typeof journal.text !== 'string' || !Array.isArray(journal.items)) {
     throw new Error('草稿恢复日志形状不合法')
   }
   const entities: ComposerEntity[] =
-    journal.version === 2 && journal.entities !== undefined
+    journal.version !== 1 && journal.entities !== undefined
       ? Array.isArray(journal.entities) && journal.entities.every(isComposerEntity)
         ? journal.entities
         : (() => { throw new Error('草稿实体元数据损坏') })()
@@ -61,10 +85,12 @@ function readJournal(id: string): { text: string; entities: ComposerEntity[]; it
       (item.ref !== undefined && item.directory !== undefined)) throw new Error('草稿附件元数据损坏')
     const incomplete = item.ref === undefined && item.directory === undefined
     return { key: item.key, name: item.name, size: item.size, ref: item.ref, directory: item.directory,
+      ...(item.picture === 'selection' || item.picture === 'panel' ? { picture: item.picture } : {}),
       status: incomplete ? 'error' : 'ready',
       ...(incomplete && { error: '上次导入未完成，请重新选择原文件' }) }
   })
-  return { text: journal.text, entities, items }
+  if (journal.receipt !== undefined && !isDraftSendReceipt(journal.receipt)) throw new Error('草稿的发送确认记录损坏')
+  return { text: journal.text, entities, items, edit: journal.edit ?? 0, receipt: journal.receipt }
 }
 
 /** 附件/目录引用在草稿恢复后逐项核对 Host：原件被删/目录授权失效改错误卡，不删条目。 */
@@ -106,17 +132,26 @@ async function verifyRestoredItems(items: DraftAttachment[]): Promise<void> {
 
 interface DraftState {
   drafts: Partial<Record<string, Draft>>
+  chatDrafts: Partial<Record<string, string>>
   load: (id: string) => Promise<void>
   setText: (id: string, text: string) => void
   setContent: (id: string, text: string, entities: ComposerEntity[]) => void
   /** 回退回填：正文接在已有草稿后，附件/目录按受管 id 去重，命令实体重建；返回时已校验引用。 */
-  restoreInput: (id: string, input: import('@shared/renderer-contracts').RewindComposerInput) => Promise<void>
+  restoreInput: (id: string, input: import('@shared/renderer-contracts').RewindComposerInput, sessionId?: string) => Promise<void>
   clearContent: (id: string) => void
   add: (id: string, files: AttachmentSource[]) => void
+  reservePicture: (id: string, key: string, kind: DraftPictureKind) => DraftAttachment | undefined
+  importPicture: (id: string, reservation: DraftAttachment, file: File) => void
+  copyPicture: (id: string, key: string, attachmentId: string, sessionId: string) => Promise<void>
+  failPicture: (id: string, reservation: DraftAttachment, reason: string) => void
   remove: (id: string, key: string) => void
   retry: (id: string, key: string) => void
   clearRejections: (id: string) => void
   startSubmission: (id: string) => symbol
+  finishSubmission: (id: string, token: symbol) => void
+  rememberSubmission: (id: string, snapshot: Draft, sessionId: string, inputId: string, attachmentIds: string[]) => Promise<void>
+  confirmSubmission: (id: string) => Promise<boolean>
+  clearSubmission: (id: string, inputId: string) => void
   consume: (id: string, snapshot: Draft, token: symbol) => boolean
   discardChat: (sessionId: string) => Promise<void>
 }
@@ -144,35 +179,64 @@ function refuse(id: string, key: string, info: AttachmentMetadata, reason: strin
     rejections: [...(draft.rejections ?? []), { name: info.name, reason }], edit: draft.edit + 1 }))
   save(id)
 }
-function save(id: string): void {
-  const current = useAttachmentStore.getState().drafts[id]!
-  // Host 写入是异步 IPC；同步小日志封住关窗/进程退出前尚未确认的窗口。
+function save(id: string): void
+function save(id: string, immediate: true): Promise<void>
+function save(id: string, immediate = false): void | Promise<void> {
+  const draft = useAttachmentStore.getState().drafts[id]!
+  if (draft.composerUnavailable) {
+    if (immediate) return Promise.reject(new Error('无法保存引用损坏或版本不受支持的草稿'))
+    return
+  }
+  const api = window.cogent
+  // 本地日志用于编辑恢复，发送身份由 Host 确认落盘后才可用于提交。
   const journal = JSON.stringify({
-    version: 2,
-    text: current.text,
-    entities: current.entities,
-    items: current.items.map(({ key, name, size, ref, directory }) => ({ key, name, size, ref, directory }))
+    version: 3,
+    text: draft.text,
+    entities: draft.entities,
+    edit: draft.edit,
+    receipt: draft.receipt,
+    items: draft.items.map(({ key, name, size, ref, directory, picture }) => ({ key, name, size, ref, directory, picture }))
   })
+  let journalSaved = true
   try { localStorage.setItem(journalKey(id), journal) }
-  catch (error) { patch(id, (d) => ({ ...d, error: `草稿恢复日志写入失败：${unwrapIpcError(error)}` })) }
+  catch (error) {
+    journalSaved = false
+    const message = `草稿恢复日志写入失败：${unwrapIpcError(error)}`
+    patch(id, (d) => ({ ...d, error: message }))
+  }
   const old = timers.get(id); if (old !== undefined) clearTimeout(old)
-  timers.set(id, setTimeout(() => {
+  const write = (): Promise<void> => {
     timers.delete(id)
-    const draft = current
     const directories = draft.items.flatMap((item) => item.directory?.id === undefined ? [] : [item.directory])
     const snapshot = { id, text: draft.text, attachmentIds: draft.items.flatMap((i) => i.ref === undefined ? [] : [i.ref.id]),
-      ...(directories.length > 0 && { directories }) }
+      ...(directories.length > 0 && { directories }),
+      ...(api.workspaceContext !== undefined && { composer: {
+        version: 1 as const, revision: draft.edit, entities: draft.entities, receipt: draft.receipt,
+        pictures: draft.items.flatMap(item => item.picture === undefined ? [] : [{ key: item.key, kind: item.picture, attachmentId: item.ref?.id }])
+      } })
+    }
     const previous = writes.get(id) ?? Promise.resolve()
     // 每份草稿串行落盘；前一轮失败已在 UI 公开，后续编辑允许重新保存。
-    const next = previous.then(() => window.cogent.engineRequest('attachments.saveDraft', snapshot))
-      .then(() => {
-        if (draft.items.every((item) => item.status === 'ready') && localStorage.getItem(journalKey(id)) === journal) localStorage.removeItem(journalKey(id))
-        patch(id, (d) => d.error?.startsWith('草稿保存失败：') === true ? { ...d, error: null } : d)
-      }, (error: unknown) => {
-        patch(id, (d) => ({ ...d, error: `草稿保存失败：${unwrapIpcError(error)}` }))
-      })
+    const operation = previous.then(async () => {
+      const result = await api.engineRequest('attachments.saveDraft', snapshot)
+      const acknowledged = result.composerRevision === draft.edit || (draft.entities.length === 0 && draft.receipt === undefined)
+      if (immediate && !acknowledged) throw new Error('引擎未确认保存本次发送记录')
+      if (journalSaved && acknowledged && draft.items.every(item => item.status === 'ready')) {
+        try { if (localStorage.getItem(journalKey(id)) === journal) localStorage.removeItem(journalKey(id)) }
+        catch { /* Host 已确认，保留本地日志供后续按修订核对。 */ }
+      }
+      if (acknowledged && useAttachmentStore.getState().drafts[id] !== undefined) patch(id, d =>
+        d.edit === draft.edit && d.error !== null && /^草稿(?:保存|恢复日志写入)失败：/.test(d.error) ? { ...d, error: null } : d)
+    })
+    const next = operation.catch((error: unknown) => {
+      if (useAttachmentStore.getState().drafts[id] !== undefined) patch(id, d => ({ ...d, error: `草稿保存失败：${unwrapIpcError(error)}` }))
+    })
     writes.set(id, next)
-  }, 150))
+    void next.finally(() => { if (writes.get(id) === next) writes.delete(id) })
+    return operation
+  }
+  if (immediate) return write()
+  timers.set(id, setTimeout(() => { void write() }, 150))
 }
 function releaseSelection(id: string, source: Source | undefined): void {
   if (source === undefined || !('selectionId' in source)) return
@@ -195,7 +259,7 @@ async function importSource(draftId: string, source: File | NativeAttachmentSele
     finally { controller.signal.removeEventListener('abort', cancel); await cancellation }
   }
   const file = source
-  const { id } = await window.cogent.engineRequest('attachments.begin', { name: file.name, size: file.size, mime: file.type })
+  const { id } = await window.cogent.engineRequest('attachments.begin', { name: file.name, size: file.size, mime: file.type, draftId })
   try {
     for (let offset = 0; offset < file.size; offset += ATTACHMENT_LIMITS.chunkBytes) {
       controller.signal.throwIfAborted()
@@ -221,7 +285,7 @@ async function runImport(id: string, key: string): Promise<void> {
   }
   try {
     let source = sources.get(key)!
-    if (!('selectionId' in source) && !('kind' in source)) {
+    if (!('selectionId' in source) && !('kind' in source) && !useAttachmentStore.getState().drafts[id]?.items.find(item => item.key === key)?.picture) {
       const selected = await window.cogent.attachmentFromFile(id, source)
       if (selected !== null) {
         if (controller.signal.aborted) {
@@ -250,7 +314,10 @@ async function runImport(id: string, key: string): Promise<void> {
     if (useAttachmentStore.getState().drafts[id]!.items.find((item) => item.key === key)!.directory !== undefined) throw new Error('路径已不是文件夹')
     const others = (): AttachmentMetadata[] => useAttachmentStore.getState().drafts[id]!.items.filter((item) => item.key !== key).map(metadata)
     const issue = attachmentAdmissionIssue(info, others())
-    if (issue !== undefined) { refuse(id, key, info, issue); return }
+    if (issue !== undefined) {
+      if (useAttachmentStore.getState().drafts[id]?.items.find(item => item.key === key)?.picture !== undefined) throw new Error(issue)
+      refuse(id, key, info, issue); return
+    }
     // 描述返回后同步预留真实大小，另一并发任务看到的是同一份容量账本。
     update((item) => ({ ...item, name: info.name, size: info.size, mime: info.mime, status: 'importing' }))
     if ('kind' in source) throw new Error('路径已不是文件夹')
@@ -259,6 +326,7 @@ async function runImport(id: string, key: string): Promise<void> {
     const actualIssue = attachmentAdmissionIssue(ref, others())
     if (actualIssue !== undefined) {
       await window.cogent.engineRequest('attachments.release', { id: ref.id })
+      if (useAttachmentStore.getState().drafts[id]?.items.find(item => item.key === key)?.picture !== undefined) throw new Error(actualIssue)
       refuse(id, key, ref, actualIssue); return
     }
     update((item) => ({ ...item, ref, name: ref.name, size: ref.size, status: 'ready', error: undefined }))
@@ -269,6 +337,7 @@ async function runImport(id: string, key: string): Promise<void> {
 }
 export const useAttachmentStore = create<DraftState>((set, get) => ({
   drafts: {},
+  chatDrafts: {},
   load: async (id) => {
     if (get().drafts[id]?.loaded) return
     const pending = loading.get(id); if (pending !== undefined) return pending
@@ -277,11 +346,21 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
     const promise = Promise.resolve().then(async () => {
       if (!ownsLoad()) return
       try {
-        const journal = readJournal(id)
+        const recovered = readJournal(id)
         const draft = await window.cogent.engineRequest('attachments.draft', { id })
         if (!ownsLoad()) return
+        const composer = draft.composer
+        const revision = composer?.revision ?? 0
+        const journal = recovered !== undefined && (recovered.edit > revision ||
+          (recovered.edit === revision && composer?.receipt === undefined)) ? recovered : undefined
+        const pictures = composer?.pictures ?? []
         const items: DraftAttachment[] = journal?.items ?? [
-          ...draft.attachments.map((ref): DraftAttachment => ({ key: ref.id, name: ref.name, size: ref.size, ref, status: 'ready' })),
+          ...draft.attachments.map((ref): DraftAttachment => {
+            const picture = pictures.find(item => item.attachmentId === ref.id)
+            return { key: picture?.key ?? ref.id, name: ref.name, size: ref.size, ref, picture: picture?.kind, status: 'ready' }
+          }),
+          ...pictures.filter(picture => !draft.attachments.some(ref => ref.id === picture.attachmentId)).map((picture): DraftAttachment =>
+            ({ key: picture.key, name: '引用配图', size: 0, status: 'error', picture: picture.kind, error: '配图不可用，请重新截取' })),
           ...(draft.directories ?? []).map((directory): DraftAttachment => ({ key: crypto.randomUUID(), name: directory.name, size: 0, directory, status: 'ready' }))
         ]
         // 原生选择在回包前已登记；旧的小日志还没看到该选择时也应恢复 pending 目录。
@@ -292,8 +371,14 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
         }
         await verifyDraftItems(items, draft.directories)
         if (!ownsLoad()) return
-        patch(id, () => ({ text: journal?.text ?? draft.text, entities: journal?.entities ?? [], items, loaded: true, error: null, edit: 0 }))
-        if (journal !== undefined) save(id)
+        const entities = journal?.entities ?? composer?.entities ?? []
+        const pictureKeys = referencePictureKeys(entities)
+        const retained = items.filter(item => item.picture === undefined || pictureKeys.has(item.key))
+        patch(id, () => ({ text: journal?.text ?? draft.text, entities, items: retained, loaded: true,
+          composerUnavailable: draft.composerUnavailable,
+          error: draft.issues?.join('；') || null, edit: journal?.edit ?? composer?.revision ?? 0,
+          receipt: journal === undefined ? composer?.receipt : journal.receipt }))
+        if (journal !== undefined || retained.length !== items.length) save(id)
       } catch (error) {
         if (ownsLoad()) patch(id, (d) => ({ ...d, error: `草稿恢复失败：${unwrapIpcError(error)}` }))
       } finally {
@@ -303,16 +388,35 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
     loading.set(id, promise); return promise
   },
   setText: (id, text) => { patch(id, (d) => ({ ...d, text, edit: d.edit + 1 })); save(id) },
-  setContent: (id, text, entities) => { patch(id, (d) => ({ ...d, text, entities, edit: d.edit + 1 })); save(id) },
-  restoreInput: async (id, input) => {
+  setContent: (id, text, entities) => {
+    const keys = referencePictureKeys(entities)
+    const discard = get().drafts[id]?.items.filter(item => item.picture !== undefined && item.status !== 'ready' && !keys.has(item.key)) ?? []
+    for (const item of discard) {
+      dequeue(item.key); imports.get(item.key)?.abort(); sources.delete(item.key)
+    }
+    patch(id, d => ({ ...d, text, entities, items: d.items.filter(item => !discard.includes(item)), edit: d.edit + 1 }))
+    save(id)
+  },
+  restoreInput: async (id, input, sessionId) => {
     // 未载入时先走完整恢复（journal + Host 草稿），不能拿空草稿覆盖已有内容。
     if (!get().drafts[id]?.loaded) await get().load(id)
     const current = get().drafts[id] ?? EMPTY_DRAFT
-    const text = current.text.length === 0 ? input.text : input.text.length === 0 ? current.text : `${current.text}\n\n${input.text}`
+    if (!current.loaded || current.composerUnavailable) throw new Error('草稿尚未恢复')
+    const restored = restoreReferences(input.text, input.references, true)
+    const originalImages = referenceImageIds(restored.entities)
+    const copies = new Map<string, NonNullable<import('@shared/workspace-context').WorkspaceReference['image']>>()
+    if (sessionId !== undefined) restored.entities = restored.entities.map(entity => {
+      if (entity.kind !== 'workspace-reference' || entity.reference.image === undefined) return entity
+      const pictureKey = crypto.randomUUID()
+      copies.set(pictureKey, entity.reference.image)
+      return { ...entity, pictureKey, reference: { ...entity.reference, image: undefined } }
+    })
+    const text = [current.text, restored.text].filter(Boolean).join('\n\n')
     const seenRefs = new Set(current.items.flatMap((item) => item.ref === undefined ? [] : [item.ref.id]))
     const seenDirectories = new Set(current.items.flatMap((item) => item.directory === undefined ? [] : [item.directory.id ?? item.directory.path]))
     const added: DraftAttachment[] = []
     for (const ref of input.attachments ?? []) {
+      if (sessionId !== undefined && originalImages.has(ref.id)) continue
       if (seenRefs.has(ref.id)) continue
       seenRefs.add(ref.id)
       added.push({ key: ref.id, name: ref.name, size: ref.size, mime: ref.mime, ref: { ...ref }, status: 'ready' })
@@ -323,12 +427,16 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
       seenDirectories.add(key)
       added.push({ key: directory.id ?? crypto.randomUUID(), name: directory.name, size: 0, directory: { ...directory }, status: 'ready' })
     }
-    const entities = [...current.entities]
+    const entities = [...current.entities, ...restored.entities]
     if (input.command !== undefined && !entities.some((entity) => entity.kind === 'command' && entity.name === input.command!.name)) {
       entities.push({ id: crypto.randomUUID(), kind: 'command', name: input.command.name, mode: 'prompt' })
     }
-    patch(id, (draft) => ({ ...draft, text, entities, items: [...draft.items, ...added], edit: draft.edit + 1, error: null }))
+    const commandAdded = entities.length > current.entities.length + restored.entities.length
+    patch(id, (draft) => ({ ...draft, text: text + (commandAdded ? '\uFFFC' : ''), entities, items: [...draft.items, ...added], edit: draft.edit + 1, error: null }))
     save(id)
+    if (sessionId !== undefined) await Promise.all(Array.from(copies).map(async ([key, image]) => {
+      if (get().reservePicture(id, key, image.kind)) await get().copyPicture(id, key, image.attachmentId, sessionId)
+    }))
     if (added.length === 0) return
     await verifyRestoredItems(added)
     if (added.some((item) => item.status === 'error')) {
@@ -337,9 +445,10 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
       save(id)
     }
   },
-  clearContent: (id) => { patch(id, (d) => ({ ...d, text: '', entities: [], edit: d.edit + 1 })); save(id) },
+  clearContent: (id) => get().setContent(id, '', []),
   add: (id, files) => {
     const draft = get().drafts[id]!
+    if (draft.composerUnavailable) return
     const added: DraftAttachment[] = []
     const rejected: AttachmentRejection[] = []
     const reserved = draft.items.map(metadata)
@@ -360,6 +469,50 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
     save(id)
     drain()
   },
+  reservePicture: (id, key, picture) => {
+    const draft = get().drafts[id]
+    if (draft?.loaded !== true || draft.composerUnavailable || !referencePictureKeys(draft.entities).has(key) ||
+        draft.items.some(item => item.key === key && item.status !== 'error')) return
+    const reservation: DraftAttachment = { key, name: '引用配图.png', size: 0, status: 'queued', picture }
+    patch(id, d => ({ ...d, items: [...d.items.filter(item => item.key !== key),
+      reservation], edit: d.edit + 1 }))
+    save(id)
+    return reservation
+  },
+  importPicture: (id, reservation, file) => {
+    const draft = get().drafts[id]
+    const { key } = reservation
+    if (!draft || !referencePictureKeys(draft.entities).has(key) || !draft.items.includes(reservation)) return
+    sources.set(key, file)
+    queue.push({ id, key })
+    drain()
+  },
+  copyPicture: async (id, key, attachmentId, sessionId) => {
+    const reservation = get().drafts[id]?.items.find(item => item.key === key && item.status === 'queued')
+    if (reservation === undefined) return
+    const owns = () => get().drafts[id]?.items.includes(reservation) === true
+    try {
+      const ref = await window.cogent.engineRequest('attachments.copyToDraft', { id: attachmentId, draftId: id, sessionId })
+      if (!owns()) { await window.cogent.engineRequest('attachments.release', { id: ref.id }); return }
+      const others = get().drafts[id]!.items.filter(item => item.key !== key && (item.picture === undefined ||
+        referencePictureKeys(get().drafts[id]!.entities).has(item.key))).map(metadata)
+      const issue = attachmentAdmissionIssue(ref, others)
+      if (issue !== undefined) {
+        await window.cogent.engineRequest('attachments.release', { id: ref.id })
+        throw new Error(issue)
+      }
+      if (!owns()) { await window.cogent.engineRequest('attachments.release', { id: ref.id }); return }
+      patch(id, d => ({ ...d, items: d.items.map(item => item.key === key ? { ...item, ref, name: ref.name,
+        size: ref.size, mime: ref.mime, status: 'ready' } : item) }))
+      save(id)
+    } catch (error) { get().failPicture(id, reservation, unwrapIpcError(error)) }
+  },
+  failPicture: (id, reservation, reason) => {
+    const draft = get().drafts[id]
+    if (draft === undefined || !draft.items.includes(reservation)) return
+    patch(id, d => ({ ...d, items: d.items.map(item => item === reservation ? { ...item, status: 'error', error: reason } : item) }))
+    save(id)
+  },
   remove: (id, key) => {
     const item = get().drafts[id]!.items.find((item) => item.key === key), ref = item?.ref
     releaseSelection(id, sources.get(key)); releaseDirectory(id, item?.directory)
@@ -379,6 +532,53 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
   },
   clearRejections: (id) => patch(id, (draft) => ({ ...draft, rejections: [] })),
   startSubmission: (id) => { const token = Symbol('draft-submit'); submissions.set(id, token); return token },
+  finishSubmission: (id, token) => { if (submissions.get(id) === token) submissions.delete(id) },
+  rememberSubmission: async (id, snapshot, sessionId, inputId, attachmentIds) => {
+    const draft = get().drafts[id]
+    if (draft?.loaded !== true || draft.composerUnavailable || draft.receipt !== undefined) throw new Error('草稿已变化或有发送结果待确认')
+    const receipt = { sessionId, inputId, edit: snapshot.edit, attachmentIds }
+    patch(id, d => ({ ...d, receipt }))
+    try { await save(id, true) }
+    catch (error) {
+      get().clearSubmission(id, inputId)
+      throw error
+    }
+  },
+  clearSubmission: (id, inputId) => {
+    if (get().drafts[id]?.receipt?.inputId !== inputId) return
+    patch(id, d => ({ ...d, receipt: undefined, edit: d.edit + 1 }))
+    save(id)
+  },
+  confirmSubmission: async (id) => {
+    if (submissions.has(id)) return false
+    const receipt = get().drafts[id]?.receipt
+    const api = window.cogent.workspaceContext
+    if (receipt === undefined || api === undefined) return false
+    const result = await api.submission({ sessionId: receipt.sessionId, inputId: receipt.inputId })
+    if (get().drafts[id]?.receipt !== receipt) return false
+    if (result.status !== 'accepted') {
+      if (result.status === 'missing') get().clearSubmission(id, receipt.inputId)
+      return false
+    }
+    const draft = get().drafts[id]!
+    const clean = draft.edit === receipt.edit
+    const retained = clean ? [] : draft.entities
+    const imageIds = referenceImageIds(retained)
+    const pictureKeys = referencePictureKeys(retained)
+    const directoryIds = new Set(result.directoryIds)
+    const attachmentIds = new Set(receipt.attachmentIds)
+    const items = draft.items.filter(item => {
+      if (item.directory?.id !== undefined && directoryIds.has(item.directory.id)) {
+        releaseDirectory(id, item.directory)
+        return false
+      }
+      return item.ref === undefined || !attachmentIds.has(item.ref.id) || imageIds.has(item.ref.id) || pictureKeys.has(item.key)
+    })
+    patch(id, d => ({ ...d, receipt: undefined, text: clean ? '' : d.text, entities: clean ? [] : d.entities,
+      items, edit: d.edit + 1 }))
+    save(id)
+    return true
+  },
   discardChat: async (sessionId) => {
     const id = chatDraftId(sessionId)
     const snapshot = get().drafts[id]
@@ -390,24 +590,43 @@ export const useAttachmentStore = create<DraftState>((set, get) => ({
     }
     const timer = timers.get(id); if (timer !== undefined) { clearTimeout(timer); timers.delete(id) }
     await writes.get(id)
-    await window.cogent.engineRequest('attachments.saveDraft', { id, text: '', attachmentIds: [] })
+    const composer = window.cogent.workspaceContext === undefined ? undefined : {
+      version: 1 as const,
+      revision: Math.max(snapshot?.edit ?? 0, (await window.cogent.engineRequest('attachments.draft', { id })).composer?.revision ?? 0) + 1,
+      entities: []
+    }
+    await window.cogent.engineRequest('attachments.saveDraft', { id, text: '', attachmentIds: [],
+      ...(composer !== undefined && { composer })
+    })
     if (snapshot !== undefined) for (const item of snapshot.items) if (item.ref !== undefined) await window.cogent.engineRequest('attachments.release', { id: item.ref.id })
     if (get().drafts[id] === snapshot) set(state => { const drafts = { ...state.drafts }; delete drafts[id]; return { drafts } })
+    set(state => {
+      const chatDrafts = { ...state.chatDrafts }
+      delete chatDrafts[sessionId]
+      return { chatDrafts }
+    })
     localStorage.removeItem(journalKey(id)); localStorage.removeItem(`cogent.chat-draft.${sessionId}`)
   },
   consume: (id, snapshot, token) => {
     if (submissions.get(id) !== token) return false
-    submissions.delete(id)
+    get().finishSubmission(id, token)
     const keys = new Set(snapshot.items.map((i) => i.key))
     snapshot.items.forEach(item => releaseDirectory(id, item.directory))
     keys.forEach((key) => sources.delete(key))
-    patch(id, (d) => ({
+    patch(id, (d) => {
+      const same = d.edit === snapshot.edit
+      const retained = same ? [] : d.entities
+      const pictureKeys = referencePictureKeys(retained), imageIds = referenceImageIds(retained)
+      return {
       ...d,
-      text: d.edit === snapshot.edit ? '' : d.text,
-      entities: d.edit === snapshot.edit ? [] : d.entities,
-      items: d.items.filter((i) => !keys.has(i.key)),
+      text: same ? '' : d.text,
+      entities: retained,
+      receipt: undefined,
+      edit: d.edit + 1,
+      items: d.items.filter(i => !keys.has(i.key) || pictureKeys.has(i.key) || (i.ref !== undefined && imageIds.has(i.ref.id))),
       rejections: d.rejections === snapshot.rejections ? [] : d.rejections
-    }))
+      }
+    })
     save(id)
     return true
   }

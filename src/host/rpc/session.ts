@@ -2,6 +2,10 @@
 import {
   ProtocolError,
   RpcErrorCode,
+  isWorkspaceId,
+  parseWorkspaceStatus,
+  parseReferenceInput,
+  WORKSPACE_SUMMARY_LIMIT,
   SessionContinueParams,
   type ApprovalRespondParams,
   type PermissionMode,
@@ -36,7 +40,7 @@ function assertSelectionRevision(value: unknown): asserts value is number | unde
     throw new ProtocolError(RpcErrorCode.InvalidParams, 'expectedSelectionRevision 必须是非负整数')
   }
 }
-export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">) {
+export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">, workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge) {
   const { sessions, fileViews, files, notify, getEventWatermark } = context
 
 
@@ -66,12 +70,14 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
   /** session.messages 入口校验：sessionId 非空 string */
-  function handleSessionMessages(params: unknown) {
+  function handleSessionMessages(params: unknown, desktop = false) {
     const p = params as Partial<SessionMessagesParams>
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.messages 需要 { sessionId: string }')
     }
-    return sessionSnapshot(p.sessionId)
+    const snapshot = sessionSnapshot(p.sessionId)
+    const desktopDraftId = desktop ? sessions.createdAttachmentDraft(p.sessionId) : undefined
+    return desktopDraftId === undefined ? snapshot : { ...snapshot, desktopDraftId }
   }
 
   /** session.rewind：回退后与快照同一事务返回；回填材料由 Host 从转录读出，客户端不猜。 */
@@ -80,7 +86,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.entryId !== 'string' || p.entryId.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.rewind 需要 { sessionId: string, entryId: string }')
     }
-    const result = await sessions.rewind(p.sessionId, p.entryId)
+    const result = await sessions.rewind(p.sessionId, p.entryId, p.draftId)
     return { ...sessionSnapshot(p.sessionId), restore: result.restore }
   }
 
@@ -191,7 +197,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       optional 字段逐个独立守卫（TS 控制流只在独立 if 中窄化，复合 || 不窄化）。
       thinkingLevel 值域与协议 ThinkingLevelWithOff 对齐（satisfies 钉住，防白名单与
       枚举漂移）——'off' 是 pi 原生档（关闭思考），漏收它会把滑杆默认档拒之门外 */
-  function handleAgentSubmit(params: unknown) {
+  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false) {
     const p = params as Partial<{
       sessionId: unknown
       text: unknown
@@ -205,9 +211,15 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       skills: unknown
       command: unknown
       expectedSelectionRevision: unknown
+      workspace: unknown
+      snapshot: unknown
+      bindingId: unknown
+      references: unknown
     }>
     const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ThinkingLevelWithOff[]
     assertSelectionRevision(p.expectedSelectionRevision)
+    if (p.workspace !== undefined || p.snapshot !== undefined || p.bindingId !== undefined)
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区只能经宿主提交')
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.text !== 'string') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.submit 需要 { sessionId: string, text: string }')
     }
@@ -265,17 +277,44 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (p.directories !== undefined && (!Array.isArray(p.directories) || !p.directories.every(isDirectoryRef))) throw new Error('文件夹引用不合法')
     const directories = p.directories ?? []
     const mcpRefs = parseMcpReferences(p)
+    const references = parseReferenceInput(p.references, p.text)
+    if (p.references !== undefined && (!desktop || references === undefined || !isWorkspaceId(p.inputId) || p.draftId === undefined))
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '引用需要有效的桌面草稿和对应正文')
     if (
       p.text.trim().length === 0 &&
       (p.attachmentIds === undefined || p.attachmentIds.length === 0) &&
       directories.length === 0 &&
       skills.length === 0 &&
-      command === undefined && (mcpRefs.mcpResources?.length ?? 0) === 0 && (mcpRefs.mcpPrompts?.length ?? 0) === 0
+      command === undefined && references === undefined && (mcpRefs.mcpResources?.length ?? 0) === 0 && (mcpRefs.mcpPrompts?.length ?? 0) === 0
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
     }
-    const run = sessions.submit(p.sessionId, p.text, p.model, p.thinkingLevel, p.provider, p.attachmentIds, p.inputId, directories, skills, command, mcpRefs.mcpResources, mcpRefs.mcpPrompts, p.draftId, p.expectedSelectionRevision)
-    return { accepted: true as const, ...run }
+    const observation = workspace === undefined ? undefined : workspaceBridge?.bind(p.sessionId, workspace)
+    try {
+      const run = sessions.submitInput({
+        sessionId: p.sessionId, text: p.text, model: p.model, thinkingLevel: p.thinkingLevel, provider: p.provider,
+        attachmentIds: p.attachmentIds, inputId: p.inputId, directories, skills, command, ...mcpRefs,
+        draftId: p.draftId, expectedSelectionRevision: p.expectedSelectionRevision, references
+      }, observation)
+      return { accepted: true as const, ...run }
+    } catch (error) {
+      observation?.close()
+      throw error
+    }
+  }
+
+  function handleDesktopSubmit(raw: unknown) {
+    if (typeof raw !== 'object' || raw === null || !('input' in raw) ||
+        typeof raw.input !== 'object' || raw.input === null || Array.isArray(raw.input))
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面提交需要输入对象')
+    if (!('workspace' in raw) || raw.workspace === undefined) return handleAgentSubmit(raw.input, undefined, true)
+    const { workspace } = raw
+    if (typeof workspace !== 'object' || workspace === null || !('snapshot' in workspace) ||
+        !('bindingId' in workspace) || !isWorkspaceId(workspace.bindingId))
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区格式不合法')
+    const snapshot = parseWorkspaceStatus(workspace.snapshot, WORKSPACE_SUMMARY_LIMIT)
+    if (snapshot === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区格式不合法')
+    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot }, true)
   }
 
 
@@ -566,6 +605,12 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.compact', handleSessionCompact],
     ['session.continue', handleSessionContinue],
     ['agent.submit', handleAgentSubmit],
+    ['agent.submitDesktop', handleDesktopSubmit],
+    ['agent.desktopSubmission', (raw) => {
+      const p = raw as { sessionId?: unknown; inputId?: unknown }
+      if (!isWorkspaceId(p.sessionId) || !isWorkspaceId(p.inputId)) throw new Error('发送记录身份不合法')
+      return sessions.desktopSubmission(p.sessionId, p.inputId)
+    }],
     ['agent.abort', (params) => {
       const p = params as Partial<{ sessionId: unknown }>
       if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
@@ -585,6 +630,6 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       return result
     }],
     ['inspect.entries', handleInspectEntries],
-    ['inspect.entry', handleInspectEntry]]), search: handleSessionSearch
+    ['inspect.entry', handleInspectEntry]]), search: handleSessionSearch, messages: handleSessionMessages
   }
 }

@@ -151,6 +151,7 @@ export class HostManager {
   private officePrintSink: ((event: OfficePrintEvent, generation: number) => void) | null = null
   private readonly officePrintJobs = new Set<string>()
   private htmlRenderSink: ((event: HtmlRenderEvent, generation: number) => void) | null = null
+  private workspaceStatusSink: ((event: RpcEvent, generation: number) => void) | null = null
   /** 在途的预览/测量请求：Host 断开时逐个撤销，执行器不留窗口 */
   private readonly htmlRenderJobs = new Map<string, 'preview' | 'measure'>()
 
@@ -170,9 +171,14 @@ export class HostManager {
   setMcpEventSink(sink: (event: RpcEvent, generation: number) => void): void { this.mcpEventSink = sink }
   setOfficePrintSink(sink: (event: OfficePrintEvent, generation: number) => void): void { this.officePrintSink = sink }
   setHtmlRenderSink(sink: (event: HtmlRenderEvent, generation: number) => void): void { this.htmlRenderSink = sink }
+  setWorkspaceStatusSink(sink: ((event: RpcEvent, generation: number) => void) | null): void { this.workspaceStatusSink = sink }
 
   /** 事件出口的触发点（onLine 帧路由调用）；未注册出口时事件丢弃并记日志 */
   private emitEvent(event: RpcEvent): void {
+    if (event.method.startsWith('workspace.status.')) {
+      this.workspaceStatusSink?.(event, this.generation)
+      return
+    }
     if (event.method === 'im.session.request') {
       if (isImSessionRequest(event.params)) {
         this.deliverImSession(event.params, this.generation)
@@ -407,7 +413,8 @@ export class HostManager {
       throw error
     }
     if (!this.ownsProcess(child, generation)) throw new Error('Host 启动已取消')
-    this.status = { state: 'running', nodeVersion: info.node, error: null }
+    this.status = { state: 'running', nodeVersion: info.node, error: null,
+      ...(info.workspaceContextVersion === 1 && { workspaceContextVersion: 1 }) }
     this.httpPort = info.httpPort
     console.info(`[main] host ready (node ${info.node}, bin ${this.opts.nodeBin})`)
   }

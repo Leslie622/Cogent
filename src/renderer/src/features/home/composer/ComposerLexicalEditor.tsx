@@ -14,7 +14,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { PlainTextPlugin } from '@lexical/react/LexicalPlainTextPlugin'
 import {
-  ComposerEntityNode
+  ComposerDraftContext, ComposerEntityNode
 } from './ComposerEntityNode'
 
 const COMPOSER_INITIAL_CONFIG = {
@@ -32,6 +32,7 @@ const COMPOSER_INITIAL_CONFIG = {
 export function ComposerLexicalEditor(props: ComposerLexicalEditorProps) {
   return (
     <LexicalComposer initialConfig={COMPOSER_INITIAL_CONFIG}>
+      <ComposerDraftContext.Provider value={{ draftId: props.draftId, scopeId: props.scopeId }}>
       <div className="relative w-full min-w-0">
         <PlainTextPlugin
           contentEditable={
@@ -70,6 +71,7 @@ export function ComposerLexicalEditor(props: ComposerLexicalEditorProps) {
           suggestionSlot={props.suggestionSlot}
         />
       </div>
+      </ComposerDraftContext.Provider>
     </LexicalComposer>
   )
 }

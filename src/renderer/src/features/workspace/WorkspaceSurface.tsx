@@ -7,6 +7,7 @@ import { onEngineEvent } from '@/lib/engine-events'
  *  进头部，React 归属仍在本组件 —— 开合寿命、错误上报、焦点交接都留在这里。 */
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { isWorkspacePanelOpen } from '@shared/workspace-context'
 import { Button } from '@/components/ui/button'
 import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErrorBoundary'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
@@ -113,7 +114,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
   const content = useRef<HTMLDivElement | null>(null)
   const wasOpen = useRef(false)
   const opener = useRef<HTMLElement | null>(null)
-  const isOpen = visible && !scope.collapsed && !autoCollapsed
+  const isOpen = isWorkspacePanelOpen(visible, scope.collapsed, autoCollapsed)
   const [present, setPresent] = useState(isOpen)
   const [animating, setAnimating] = useState(false)
   const prevOpen = useRef(false)

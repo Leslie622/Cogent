@@ -2,15 +2,13 @@
 import { createShutdownTask } from '../../../node/shutdown'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, isAbsolute, relative, sep } from 'node:path'
-import { protocol, type Session } from 'electron'
+import type { Session } from 'electron'
 import type { FileViewPreviewPolicy } from '../../../shared/file-views'
 import { checkPreviewResource, createPreviewPolicy } from '../file-views/preview-policy'
 import { BLOCKED_PREVIEW_NAMES } from './policy'
 import { desktopInstance, inDesktopInstance } from '../application/context'
 
-export function registerBrowserScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: 'cogent-preview', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
-}
+export const BROWSER_PREVIEW_SCHEME = 'cogent-preview'
 export function containedFile(root: string, target: string): boolean {
   const path = relative(root, target)
   return path !== '' && !isAbsolute(path) && !path.split(sep).includes('..')
@@ -38,10 +36,10 @@ export class BrowserLocalPreview {
   install(session: Session, partition?: string): () => Promise<void> {
     session.protocol.handle('file', () => Response.error())
     // 授权按签发 Profile 的 partition 隔离：私密 Profile 不能凭同一个 id 读取普通 Profile 的预览。
-    try { session.protocol.handle('cogent-preview', request => inDesktopInstance(this.instance, () => this.respond(request, partition))) }
+    try { session.protocol.handle(BROWSER_PREVIEW_SCHEME, request => inDesktopInstance(this.instance, () => this.respond(request, partition))) }
     catch (error) { session.protocol.unhandle('file'); throw error }
     return createShutdownTask([
-      { name: '预览协议', close: () => session.protocol.unhandle('cogent-preview') },
+      { name: '预览协议', close: () => session.protocol.unhandle(BROWSER_PREVIEW_SCHEME) },
       { name: '文件协议', close: () => session.protocol.unhandle('file') }
     ])
   }

@@ -1,0 +1,111 @@
+# 工作区协同与浏览器操作实施总纲
+
+2026-12-19 · Cogent 基线 `a3331bcda` · P1 双平台核心用例通过，Linux 发布验收待补
+
+P1 以已审批的详细方案落地。后续阶段按本总纲的顺序和各自的详细方案推进。
+
+## 1. 用户能做什么
+
+| 用户的请求 | Cogent 应有的表现 |
+| --- | --- |
+| “右边打开了哪些网页？我正在看哪一张？” | Agent 知道发送消息时当前会话打开了哪些标签、哪一张可见。侧栏收起时能说明页面仍开着。问“现在呢”时重新查询。 |
+| “比较我选中的这两处，带我回到第二处。” | 用户可以把文件选区、网页元素和局部截图放进同一条消息，分别加说明。点历史引用可看当时内容，原件仍可用时可跳回并高亮。 |
+| “改掉这个按钮的样式，刷新原页看效果。” | A 和 B 是**同一聊天会话工作区里的两个网页标签**。用户在 A 页点选按钮，切到 B 页查看需求并发消息。Agent 按引用回到 A 页，修改源码后刷新 A 页，重新定位按钮并核对效果。 |
+| “把表格这一行填进 IM3 的指定报销单，保存草稿。” | Agent 核对工作表、行、单号和金额，区分同名标签。保存后读回草稿号。用户中途接手改值时，Agent 暂停并保留人工修改。 |
+| “用 Chrome 单独跑一遍”或“继续我在 Edge 填到一半的表单。” | 用户可以让 Agent 新开独立窗口，也可以指定已授权的现有标签。任务结束后，原有标签、登录状态和未提交内容留给用户。 |
+
+目前 Cogent 已有多标签工作区、文件预览、普通网页和办公协同面板。产品开发要把这些界面里的对象交给同一个会话，让用户能指定对象、检查结果、随时接手。[多标签工作区](../../模块/多标签工作区.md) · [文件预览](../../模块/文件预览渲染.md) · [办公运行时](../../模块/办公运行时.md)
+
+## 2. P1 至 P6 的技术选型与产品对比
+
+对比依据为 2026-12 实读的 ZCode `a4b444514`、deepseek-harness `841f76d3c`、pi `b4afdddf4`、T3 Code `29643d54f`、Browser Use `68dd14f0b` 及微软官方文档。P0 的通过数来自 Cogent 的本机实验。[参照版本](../../../reference.lock.json)
+
+### P1 工作区感知与通用引用
+
+[P1 详细实施方案](P1-工作区感知与通用引用.md) · [P1 验收记录](../../测试用例/多标签工作区.md#p1-工作区感知与引用)
+
+**发送时附简短摘要，随时可查最新状态，主动引用随消息保存。** 发送时从当前会话的工作区读取标签数量、类型、标题、加载状态和可见项。标签过多时优先保留可见和被引用的对象，注明省略数量。通过 pi 的上下文转换接口把摘要提供给本轮模型。自动摘要随本轮结束过期。正文和截图按需读取，IM3 与外部浏览器按授权范围另查。[工作区数据](../../../src/renderer/src/stores/workspace.ts#L13-L47) · [可见性判断](../../../src/renderer/src/features/workspace/WorkspaceSurface.tsx#L105-L116) · [pi 上下文转换](https://github.com/earendil-works/pi/blob/b4afdddf44e059c67ccf5097e5317d913521b470/packages/agent/src/agent-loop.ts#L397-L405)
+
+**选择理由**　“刚才选的按钮”“发送时看到的网页”和“现在这页”可能指向三个对象。明确引用优先，实时提问重新查询。不同聊天会话的工作区默认隔离。引用中的文字、位置和图片按同一个引用 ID 关联，原页关闭后仍能查看。
+
+**产品对比**　ZCode 发送时汇总标签数量和一个地址。T3 Code 可按当前会话查询各标签是否可见、由谁控制。deepseek-harness 的侧栏状态由界面维护，模型请求默认不携带这份状态。Cogent 沿用按会话管理的方式，结合前两种做法，让用户既能直接说“右边这个”，也能追问最新变化。[ZCode 发送](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/services/src/zcode-agent/zcodeAgentService.ts#L7230-L7250) · [摘要字段](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/services/src/zcode-agent/zcodeAgentBrowserAmbientContext.ts#L113-L131) · [T3 Code 标签状态](https://github.com/pingdotgg/t3code/blob/29643d54fd85865517c35fbb4a7fee82f89237c3/apps/server/src/preview/ServerBrowser.ts#L2505-L2533) · [deepseek-harness 侧栏设计](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/.agents/notes/implemented/feature/2026-09-16-sidebar-browser.zh.md#L31)
+
+### P2 文件会话交互
+
+**复用现有文件查看器和办公面板，按格式记录位置，统一保存来源、版本与选区。** 代码和 Markdown 记行号与上下文，差异对比另记新旧侧。PDF 用文字层提取选文，按页保存区域，扫描页支持框选。图片记原图上的选框，音视频记时间点。Word 和演示文稿优先记段落或对象。表格从查看器读取工作表和单元格范围，结合原文件解析结果补充行标识、显示值以及可取得的原值和公式。[办公面板采集](../../../src/plugins/office/ui.ts#L66-L77) · [输入区现有入口](../../../src/renderer/src/features/workspace/McpAppTab.tsx#L121-L128)
+
+**选择理由**　例如选中报销表第 8 行后，有人在前面插入一行。历史消息应能展示当时的第 8 行。要填单时，应按单号重找原记录、复核金额，确认唯一匹配后再定位和高亮。只存行号或截图容易取错记录。
+
+**产品对比**　ZCode 把按位置读取与在查看器中高亮做成两项操作。deepseek-harness 用 PDF.js 文字层对齐页面画面。Excel 的 Office.js 提供当前选区和按地址取范围的接口。Cogent 让各查看器负责精确选取，聊天侧统一处理引用、版本变化和跳回原处。[ZCode 读取](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/office-runtime/src/adapters/server.ts#L204-L224) · [定位](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/office-runtime/src/adapters/server.ts#L262-L281) · [deepseek-harness PDF](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/client/ui-sidebar-documentpreview/src/client/pdf/text.ts#L1-L41) · [Excel 选区](https://learn.microsoft.com/en-us/office/dev/add-ins/excel/excel-add-ins-ranges-get)
+
+### P3 网页元素会话交互
+
+**点选时同时记录元素含义、所在网页和局部图像。** 在内置浏览器提供点选、多选、选文字和框选。选择模式拦截网页点击，确认时通过 DOM 命中测试重新查找光标下的元素。遇到跨进程内嵌页，沿用 P0 验证过的框架映射，在对应子页面查询。记录原标签、框架路径、控件名称、邻近文字和关键样式。隐藏高亮后由 Electron 主进程截图并裁剪。画布等难以识别内部元素的内容保留区域图。
+
+**选择理由**　截图能呈现颜色和间距，控件名称和附近文字能帮助刷新后找回同一个按钮。A 页的按钮改版后可能已换位置，P4 执行前必须重新定位。找到多个同名按钮时，展示候选供用户辨认。
+
+**产品对比**　ZCode 拦截选择点击，并采集元素角色、名称、样式和矩形。T3 Code 能把多个元素、区域与批注一起加入对话。Cogent 采用前者的元素描述和后者的多选方式，每条引用都能单独删除，重排后仍能找到对应图片。[ZCode 点选](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/lib/webElementPickerScript.ts#L302-L329) · [元素描述](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/ui/src/lib/webElementContext.ts#L172-L194) · [T3 Code 批注](https://github.com/pingdotgg/t3code/blob/29643d54fd85865517c35fbb4a7fee82f89237c3/apps/desktop/src/preview/PickPreload.ts#L1933-L1958)
+
+### P4 内置浏览器同屏操作
+
+**由当前会话的主 Agent 操作原标签，Electron 主进程负责执行。** 沿用现有网页实例绑定，通过 `webContents.debugger` 操作指定页面。跨进程内嵌页用对应的 Chrome 调试协议（CDP）子会话接收输入。同进程的可见标准按钮优先用键盘激活。首发支持单步和有序批处理，共用审批、接管、停止与回读机制。[Cogent 页面绑定](../../../src/electron/main/browser/runtime.ts#L147-L163) · [审批与权限](../../模块/审批与权限.md)
+
+**选择理由**　用户希望在已经登录、填到一半的页面上继续。P0 在 IM3 的同一组模拟表单上比较了三条路线。本项目的 Playwright 单页适配读对单号 10/10，字段校验拦下了全部 10 次保存。Electron 原生执行和 Playwright 定位配合原生执行均为 10/10。优先复用现有 Electron 页面绑定，减少一层转接，复杂定位保留混合方案。
+
+固定表单上，有序批处理和受限脚本均为 5/5，模型请求中位数分别为 5 次和 9 次，脚本留待复杂任务验证收益。
+
+**产品对比**　ZCode 绑定真实网页实例，用定位器找控件，再派发输入。T3 Code 把选定页面转接给 Playwright，在动作排队和执行时核对控制权。Browser Use 提供完整的模型执行循环，默认接入已有标签时筛选 `page`，会漏掉 Electron 的 `webview`。Cogent 采用单页绑定和控制权复核，推理、审批与任务记录统一留在原会话。[ZCode 输入](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/packages/desktop/src/main/browserView/browserPlaywrightLocatorExecutor.ts#L424-L459) · [T3 Code 连接](https://github.com/pingdotgg/t3code/blob/29643d54fd85865517c35fbb4a7fee82f89237c3/apps/server/src/preview/ServerBrowserContexts.ts#L316-L325) · [控制权](https://github.com/pingdotgg/t3code/blob/29643d54fd85865517c35fbb4a7fee82f89237c3/apps/server/src/preview/SessionControl.ts#L84-L100) · [Browser Use 标签筛选](https://github.com/browser-use/browser-use/blob/68dd14f0b5203a086dac0f50acee6b3322e4bd7f/browser_use/browser/browser.py#L868-L886) · [模型循环](https://github.com/browser-use/browser-use/blob/68dd14f0b5203a086dac0f50acee6b3322e4bd7f/browser_use/agent/loop.py#L1549-L1573)
+
+### P5 IM3 业务页面操作
+
+**IM3 提供业务标签清单和授权，Cogent 复用 P4 的执行能力。** IM3 宿主通过可选的插件接口列出当前账号允许操作的主窗和独立窗标签，负责展示指定页、识别弹窗来源、通知关页和切换账号。IM3 主进程核对真实网页实例，Agent 根据标签说明和单号选页。此项需要 IM3 与 Cogent 两仓配合。[IM3 插件接入](../../模块/IM3插件接入.md)
+
+**选择理由**　两张报销单可能标题、网址都一样。宿主能确认窗口和账号，业务页能给出单号。从表格填单时，保存前还要复核 P2 引用的原始行。现有接口核对的是插件自身及附属页面的归属，业务标签目录需要宿主补充。依据为 IM3 `88de1658d` 的 `packages/im3-plugin-sdk/index.d.ts:61` 和 `electron/main/core/plugins/ui/native-ports.js:23–37`。
+
+**产品对比**　Microsoft Teams 由宿主向嵌入应用提供用户和所在位置等上下文。ZCode 将列出用户标签和接管某个标签分成两步。deepseek-harness 在挂载内嵌页时核对所属窗口和浏览器分区。Cogent 借鉴这三点，先由 IM3 确认页面归属，再由用户或任务指定目标，账号切换时收回原控制权。[Teams 标签上下文](https://learn.microsoft.com/en-us/microsoftteams/platform/tabs/how-to/access-teams-context) · [ZCode 标签接管](https://github.com/zai-org/ZCode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/core/src/browser-client/facade.ts#L836-L858) · [deepseek-harness 页面归属](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/apps/desktop/src/browser-guests.ts#L70-L109)
+
+### P6 外部浏览器操作
+
+**用 Playwright 接入 Chrome 和 Edge，区分新开和接手。** 新开时用独立的浏览器资料目录，由 Cogent 管理启动、下载与退出。接手时先支持用户已授权并提供连接地址的专用实例，用 `connectOverCDP` 连接。日常浏览器另行验证浏览器原生授权或扩展，逐款开放。[Playwright 连接说明](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
+
+**选择理由**　Playwright 直接提供浏览器启动、标签管理和控件定位，已有专用实例也能沿用同一套操作。独立窗口适合重复测试，接手已有窗口则要保住登录状态和半填表单。P0 在隔离环境里验证了独立启动 12/12、接入已有实例 12/12。日常窗口还受浏览器版本和企业策略约束。接手时只操作选定的标签，断开后保留用户窗口。
+
+**产品对比**　deepseek-harness 的实验性 Playwright MCP 接入支持按会话隔离启动，或独占连接指定实例。微软 Playwright MCP 还提供 Chrome 和 Edge 扩展来连接现有标签。Cogent 沿用两种入口和各自的退出规则，日常浏览器接入以授权、撤销和原页保留的实测结果为准。[deepseek-harness 连接模式](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/experimental/browser-use-playwright-mcp/src/index.ts#L27-L50) · [Playwright MCP 使用说明](https://github.com/microsoft/playwright-mcp#readme)
+
+### 共用的接管与恢复规则
+
+1. 操作前显示目标窗口和标签。同一张网页同时只接受一个控制者的写入。选元素时由用户控制，选中按钮的手势不能触发网页提交。
+2. 操作中提供「接管」和「停止」。用户接管后，尚未发出的动作立即失效。交还时重新读取页面和用户改过的字段，再决定从哪一步继续。
+3. 提交前重新核对来源版本、目标单号和实际字段。提交后核对页面状态或业务回执。批处理中途失败时，显示已完成、待确认和未执行的步骤。
+4. 保存后遇到断线、停止或重启，先按原单号和动作记录查结果。结果无法确认时显示“待确认”，禁止自动再次提交。窗口最小化后若取不到新画面，明确提示并等待恢复。
+
+## 3. 实施顺序与验收
+
+**先完成 P1，再并行推进 P2 和 P3。** P3 与 P4 共用网页定位能力，先在内置浏览器跑通“选按钮、改代码、回原页验证”。P4 的控制能力稳定后，P5 和 P6 可并行，优先交付 IM3。P2 的表格引用与 P5 合验跨应用填单。
+
+| 阶段 | 主要交付 | 验收时用户能检查什么 |
+| --- | --- | --- |
+| P1 工作区感知与通用引用 | 发送时摘要、实时查询、引用编辑与历史回看。先接已有办公面板 | 切页、折叠、切会话后能分清发送时和当前状态。重启后仍能查看原引用，图片和说明一一对应。 |
+| P2 文件会话交互 | 先做代码、Markdown、差异对比，再做 PDF、图片、音视频定位和 Office 选区 | 可从聊天跳回准确行、页、单元格或区域。表格插行后能核对原行，文件换版时能说明位置变化。 |
+| P3 网页元素会话交互 | 点选元素、多选、文字引用、区域截图、样式和位置说明 | 选按钮时网页零误触。滚动、缩放和嵌套页面下图文匹配。关闭页面后还能比较选中的内容。 |
+| P4 内置浏览器同屏操作 | 新开或接手原页、导航、填表、前端调试、弹窗、上传下载、接管与恢复 | 在 A 页验证修改，B 页零误操作。用户接管后旧动作停止。保存后重启可查回执，重复提交为零。 |
+| P5 IM3 业务页面 | 打通宿主与插件接口，覆盖主窗、独立窗、业务标签、弹窗和嵌套页面 | 从多张同名表单中选对单号，按表格原值保存一次。关闭页面或切账号后旧操作失效。旧宿主能明确提示可用范围。 |
+| P6 外部浏览器 | 先做独立启动和连接已授权的专用实例，再验证日常浏览器接入 | 分别验证 Chrome 和 Edge。能在原页继续半填表单，撤销后停止操作，断开时保留用户窗口。 |
+
+## 4. P0 已经验证到哪里
+
+P0 在 Windows 上使用真实 Cogent、IM3 宿主、Chrome 和 Edge，业务页面、账号和单据采用本地模拟数据。模型盲测使用 `auto/deepseek-v4.1-flash`。以下结果支持技术选型，正式产品仍需通过正常聊天和界面入口复验。
+
+| 验证项 | 实测结果 | 对产品的影响 |
+| --- | --- | --- |
+| 同名页和跨页操作 | 从文本预览取指定行、回原页保存并刷新核对 20/20 | 已验证选页与核对流程。真实表格选区和聊天引用在 P2、P3 落地。 |
+| 首次保存与重启核对 | 同进程标准按钮用空格激活 10/10，跨进程页面用鼠标 10/10。另测两种同进程鼠标路径各 9/10 | 两次漏点原因仍未确定。支持键盘的标准按钮优先用键盘。只能用鼠标的控件单独验收。 |
+| 接管与停止 | Windows 系统键盘模拟接管 20/20，旧保存动作均被拦截 | 产品继续验证真实键鼠、输入法、同页多会话竞争和重启后的动作记录。 |
+| IM3 启动与十二标签盲测 | 固定安装目录、每轮新进程和用户目录，完整验包并启动 10/10。采购、报销、库存各 5/5，零错页、零重复提交 | 每轮重新复制插件的早期测试有 2/8 超时。首次安装、冷缓存和企业业务页仍需现场验收。 |
+| 外部浏览器 | Chrome、Edge 在隔离环境下启动和连接共 24/24 | 日常浏览器的现有登录页、企业策略和撤销授权在 P6 分别验收。 |
+
+## 5. 交付标准
+
+- Windows 和 Linux 分别记录通过范围。每个环境独立核对页面事件、实际文件或业务回执。关键确定性用例和中断用例要求全部通过，错页写入与重复提交均为零，支持的模型任务逐项至少通过 4/5。
+- 目标存在歧义、控制已交还、画面过期或结果待确认时，界面显示具体原因和最后一步。某项操作未通过验收时，保留已验证的浏览、引用和查看能力。
+- 分项方案沿用本总纲的顺序和验收目标，分别说明界面、代码入口、依赖、失败恢复与测试。P5 明确两仓接口和版本兼容，P6 列明每款浏览器支持的连接方式。[开发约定](../../约定.md) · [测试与验收](../../模块/测试.md)

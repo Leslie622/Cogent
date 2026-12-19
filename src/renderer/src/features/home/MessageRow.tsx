@@ -25,6 +25,9 @@ import type { MessageUsage } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import { AttachmentCards } from './AttachmentCards'
 import { EntityChip } from './composer/ComposerEntityNode'
+import { referenceTextSegments, type ReferenceInput } from '@shared/workspace-context'
+import { referencePlainText } from '@/lib/composer/references'
+import { HistoryReference } from './reference-history'
 
 /** 消息的最小渲染形状（chat store 的 ChatMessage，props 单向传入；会话视图
     件 —— ConversationIndex 等 —— 共享，经 HomeChat 再导出）。role 含
@@ -35,6 +38,9 @@ export type MessageLike = {
   sources?: import('@shared/session-search').MessageSource[]
   attachments?: AttachmentRef[]
   directories?: DirectoryRef[]
+  references?: ReferenceInput
+  referenceError?: string
+  referencePicturesOmitted?: true
   skills?: Array<{ name: string }>
   command?: { name: 'init' }
   id: string
@@ -161,8 +167,9 @@ function UserMessageFooter({ message, onRewind, rewindDisabled }: {
  *  平铺 Markdown 正文（Streamdown）+ 用量统计行。memo：chat store 每 delta 全量
  *  setState 换数组，但历史消息对象引用稳定 —— memo 后逐 token 的重解析只落在
  *  流式占位这一条上（那条由 Streamdown 块级 memo 兜底），历史消息零重渲染 */
-export const MessageRow = memo(function MessageRow({ message, onRewind, rewindDisabled }: {
+export const MessageRow = memo(function MessageRow({ message, sessionId, onRewind, rewindDisabled }: {
   message: MessageLike
+  sessionId?: string
   /** 从这里重新开始：仅用户消息消费；入口的资格（pi 条目锚点、旧数据合成 id）在本件判定 */
   onRewind?: (message: MessageLike) => void
   rewindDisabled?: boolean
@@ -172,31 +179,38 @@ export const MessageRow = memo(function MessageRow({ message, onRewind, rewindDi
     return <CompactionBar message={message} />
   }
   if (message.role === 'user') {
+    const segments = referenceTextSegments(message.content, message.references)
+    const pictures = new Set(message.references?.items.flatMap(reference => reference.image?.attachmentId ?? []))
+    const attachments = message.attachments?.filter(ref => !pictures.has(ref.id))
+    const hasAttachments = (attachments?.length ?? 0) + (message.directories?.length ?? 0) > 0
     const hasEntities =
       message.command !== undefined || (message.skills !== undefined && message.skills.length > 0)
     // 旧数据的合成锚点（legacy:/legacy-pi:）不是真实 pi 条目，Host 定位不到；不给入口。
     const entryId = message.sources?.[0]?.id
-    const rewindable = onRewind !== undefined && entryId !== undefined &&
+    const rewindable = onRewind !== undefined && entryId !== undefined && message.referenceError === undefined &&
       !entryId.startsWith('legacy:') && !entryId.startsWith('legacy-pi:')
     return (
       <Message align="end" data-search-message={message.id}
-        className={cn((message.attachments !== undefined || message.directories !== undefined) && 'mt-3')}>
+        className={cn(hasAttachments && 'mt-3')}>
         <MessageContent>
-          {(message.attachments !== undefined || message.directories !== undefined) && <AttachmentCards history items={[
-            ...(message.attachments ?? []).map((ref) => ({ key: ref.id, name: ref.name, size: ref.size, ref, status: 'ready' as const })),
+          {hasAttachments && <AttachmentCards history items={[
+            ...(attachments ?? []).map((ref) => ({ key: ref.id, name: ref.name, size: ref.size, ref, status: 'ready' as const })),
             ...(message.directories ?? []).map((directory) => ({ key: `directory:${directory.path}`, name: directory.name, size: 0, directory, status: 'ready' as const }))
           ]} />}
-          {(message.content !== '' || hasEntities) && <Bubble variant="muted" align="end">
+          {(segments.length > 0 || hasEntities) && <Bubble variant="muted" align="end">
             <BubbleContent data-search-body className="content-typography flex flex-wrap items-baseline gap-1.5">
               {message.command !== undefined && <EntityChip kind="command" name={message.command.name} />}
               {message.skills?.map((skill) => (
                 <EntityChip key={skill.name} kind="skill" name={skill.name} />
               ))}
-              {message.content !== '' && <span className="whitespace-pre-wrap">{message.content}</span>}
+              <span className="min-w-0 whitespace-pre-wrap break-words">{segments.map((part, index) =>
+                typeof part === 'string' ? <span key={index}>{part}</span> : <HistoryReference key={part.refId} reference={part} sessionId={sessionId} entryId={entryId} />)}</span>
             </BubbleContent>
           </Bubble>}
+          {message.referenceError !== undefined && <p role="status" className="text-xs text-muted-foreground">{message.referenceError}</p>}
+          {message.referencePicturesOmitted && <p role="status" className="text-xs text-muted-foreground">本轮有请求未附引用配图，原图保留在引用中。</p>}
           <UserMessageFooter
-            message={message}
+            message={{ ...message, content: segments.map(part => typeof part === 'string' ? part : referencePlainText(part)).join('') }}
             {...(rewindable && { onRewind: () => onRewind(message) })}
             rewindDisabled={rewindDisabled}
           />

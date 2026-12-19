@@ -61,6 +61,14 @@ export function SearchNavigator() {
       if (element.closest('[hidden]') !== null) return
       const shouldPosition = positioned.current !== target.serial
       if (shouldPosition) scroller.scrollToMessage(message.id, { align: 'center', behavior: 'instant' })
+      const referenceId = target.hit.anchor.referenceId
+      if (referenceId !== undefined) {
+        const reference = Array.from(element.querySelectorAll<HTMLElement>('[data-reference-id]')).find(node => node.dataset.referenceId === referenceId)
+        highlights.delete('cogent-search')
+        if (shouldPosition) positioned.current = target.serial
+        useSearchStore.setState({ error: reference === undefined ? '引用已变化，请重新搜索。' : null })
+        return
+      }
       const ranges = renderedSearchRanges(element, navigation.query)
       highlights.set('cogent-search', new Highlight(...ranges))
       const selected = ranges.at(Math.min(ordinal, ranges.length - 1))

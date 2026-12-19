@@ -61,6 +61,7 @@ import { createCapabilityStore, createRootSecret } from './http/auth'
 import { GuestSessionAccess } from './http/guest-access'
 import { startHttpRpc } from './http/server'
 import { ApprovalRegistry } from './runtime/approvals'
+import { WorkspaceStatusBridge } from './runtime/workspace-context/status'
 import { createArchiveExtractor } from './runtime/archive/client'
 import { AttachmentConfig, attachmentHandlers } from './runtime/attachments/config'
 import { ImChatClient } from './runtime/im/chat-client'
@@ -278,6 +279,7 @@ export async function startHost(): Promise<ImChatClient> {
   const htmlLibraries = await loadHtmlRenderLibraryCatalog(HTML_RENDER_DIR)
   for (const problem of htmlLibraries.problems) process.stderr.write(`[html-render] ${problem}\n`)
   const htmlBridge = new HtmlRenderBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), process.env.COGENT_DESKTOP_USER_DATA !== undefined)
+  const workspaceBridge = new WorkspaceStatusBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]))
   const sessions = new SessionManager(
     credentials,
     storage,
@@ -331,12 +333,13 @@ export async function startHost(): Promise<ImChatClient> {
     leaseBridge,
     notify: (method, params) => notify(method, params as ProtocolEvents[typeof method]),
     scopeOfSession: (sessionId) => sessions.mcpScopeOf(sessionId),
-    scopeOfDraft: (projectId) => {
-      if (projectId === undefined) return { cwd: homedir() }
+    scopeOfDraft: (draftId, projectId) => {
+      if (projectId === undefined) return { cwd: sessions.preparedDraftWorkspaceRoot('draft:' + draftId)?.path ?? homedir() }
       const project = projects.get(projectId)
       if (project === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '项目不存在')
       return { projectId, cwd: project.cwds[0] }
     },
+    ownsDraft: (sessionId, draftId) => sessions.sessionOfAttachmentDraft('new-' + draftId) === sessionId,
     authorizeServerTool: (sessionId, serverName, toolName, args, signal) => sessions.authorizeMcpAppServerTool(sessionId, serverName, toolName, args, signal),
     importCopy: (sessionId, input, signal) => sessions.importMcpAppCopy(sessionId, input, signal),
     audit: (kind, sessionId, metadata) => {
@@ -386,7 +389,7 @@ export async function startHost(): Promise<ImChatClient> {
     const frame: RpcEvent = { jsonrpc: '2.0', method, params, sequence: ++eventWatermark }
     writeStdout(JSON.stringify(frame) + '\n')
     // OAuth 凭据和浏览器指令只沿宿主管道传递；MCP Apps 实例事件只发向持有实例的主窗口，都不广播到 HTTP/WS。
-    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.') && !method.startsWith('html.preview.') && !method.startsWith('html.measure.')) broadcastEvent?.(frame)
+    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.') && !method.startsWith('html.preview.') && !method.startsWith('html.measure.') && !method.startsWith('workspace.status.')) broadcastEvent?.(frame)
   }
 
   /** 响应发送 */
@@ -424,6 +427,7 @@ export async function startHost(): Promise<ImChatClient> {
         { name: '归档 Worker', close: () => archiveExtractor.dispose() },
         { name: '插件在途写入', close: () => pluginStore.drain() },
         { name: '会话与工具', close: () => sessions.shutdown() },
+        { name: '桌面工作区观察', close: () => workspaceBridge.dispose() },
         { name: '附件解析', close: () => disposeAttachmentParsers() },
         { name: 'MCP Apps', close: () => mcpApps.dispose('host-shutdown') },
         { name: 'MCP 交互', close: () => mcpElicitation.dispose() },
@@ -488,11 +492,12 @@ export async function startHost(): Promise<ImChatClient> {
       service: 'cogent-agent',
       protocolVersion: PROTOCOL_VERSION,
       node: process.version,
+      ...(transport === 'stdio' && { workspaceContextVersion: 1 as const }),
       // HTTP 门开着才带（装配序保证：HTTP 启动 await 完成先于主循环收帧）
       ...(httpPort !== undefined ? { httpPort } : {})
     }
   }
-  const sessionRpc = createSessionRpc({ sessions, fileViews, files, notify, getEventWatermark: () => eventWatermark })
+  const sessionRpc = createSessionRpc({ sessions, fileViews, files, notify, getEventWatermark: () => eventWatermark }, workspaceBridge)
   const projectRpc = createProjectRpc({ sessions, projects, notify })
   const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey, onConfigured: providerId => sessions.retryPendingSelections(providerId) })
   const modelsRpc = createModelsRpc({ sessions, notify })
@@ -513,6 +518,8 @@ export async function startHost(): Promise<ImChatClient> {
     ['im.session.result', (params) => im.accept(params)],
     ...htmlRenderHandlers(htmlRenders, viewerTheme),
     ...sessionRpc.handlers,
+    ['workspace.status.result', (params) => workspaceBridge.accept(params)],
+    ['workspace.status.revoke', (params) => workspaceBridge.revoke(params)],
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
     ...modelsRpc.handlers,
@@ -526,7 +533,7 @@ export async function startHost(): Promise<ImChatClient> {
     ...fileViewHandlers(fileViews),
     ...outputHandlers(sessions.outputs, files, (sessionId) => { sessions.fileContext(sessionId) }),
     ...changeHandlers(sessions.changes, (sessionId) => { sessions.fileContext(sessionId) }),
-    ...attachmentHandlers(sessions.attachments, new AttachmentConfig(STORAGE_ROOT, sessions.directoryGrants)),
+    ...attachmentHandlers(sessions.attachments, new AttachmentConfig(STORAGE_ROOT, sessions.directoryGrants), draftId => sessions.sessionOfAttachmentDraft(draftId)),
     // 插件座：list/read/setEnabled/uninstall/refreshDevDir/trust.decide 经注册表；install 与
     // revealTarget 仅壳内（main/ipc/plugins.ts 经 handleTrusted 原生弹窗后直调）
     ...pluginHandlers({ store: pluginStore, runtime: mcpRuntime, projects }),
@@ -598,7 +605,8 @@ export async function startHost(): Promise<ImChatClient> {
     if (transport !== 'stdio' && [
       'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
-      'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme'
+      'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
+      'agent.submitDesktop', 'agent.desktopSubmission', 'workspace.status.result', 'workspace.status.revoke'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }
@@ -607,7 +615,9 @@ export async function startHost(): Promise<ImChatClient> {
     }
     const handler = frame.method === 'initialize'
       ? (params: unknown) => handleInitialize(params, transport)
-      : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource) : handlers.get(frame.method)
+      : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
+        : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)
+          : handlers.get(frame.method)
     if (!handler) {
       return {
         jsonrpc: '2.0',

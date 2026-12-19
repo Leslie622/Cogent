@@ -1,5 +1,6 @@
-/** ComposerLexicalEditor 触发浮层的真实键盘流回归（ESC 关闭后能否再次唤起）。 */
-import { act, fireEvent, render } from '@testing-library/react'
+/** ComposerLexicalEditor 的键盘输入、候选浮层和引用交互回归。 */
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
   $createParagraphNode,
@@ -10,7 +11,7 @@ import {
   $isTextNode
 } from 'lexical'
 import { ComposerLexicalEditor } from '@/features/home/composer/ComposerLexicalEditor'
-import type { ComposerEntity } from '@/lib/composer/types'
+import { ENTITY_SENTINEL, type ComposerEntity } from '@/lib/composer/types'
 
 const engineRequest = vi.fn<(method: string, params: unknown) => Promise<unknown>>()
 
@@ -35,7 +36,9 @@ Element.prototype.scrollTo = () => {}
 
 interface Props {
   text?: string
+  entities?: ComposerEntity[]
   onChange?: (text: string, entities: ComposerEntity[]) => void
+  onSend?: () => void
 }
 
 const mount = async (props: Props = {}): Promise<HTMLElement> => {
@@ -43,7 +46,7 @@ const mount = async (props: Props = {}): Promise<HTMLElement> => {
     <ComposerLexicalEditor
       draftId="draft-1"
       text={props.text ?? ''}
-      entities={[]}
+      entities={props.entities ?? []}
       disabled={false}
       sendShortcut="enter"
       commandContext={{
@@ -55,7 +58,7 @@ const mount = async (props: Props = {}): Promise<HTMLElement> => {
         hasWorkspace: false
       }}
       onChange={props.onChange ?? (() => {})}
-      onSend={() => {}}
+      onSend={props.onSend ?? (() => {})}
       onExecuteAction={() => {}}
       onPasteFiles={() => {}}
       onPasteError={() => {}}
@@ -101,6 +104,47 @@ const panel = (): HTMLElement | null => document.querySelector('[data-composer-s
 const pressEscape = (el: HTMLElement): void => {
   act(() => { fireEvent.keyDown(el, { key: 'Escape', bubbles: true, cancelable: true }) })
 }
+
+it('Enter 在引用按钮上打开预览，在输入框内仍可发送', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn()
+  const editor = await mount({ text: ENTITY_SENTINEL, onSend: send, entities: [{
+    kind: 'workspace-reference', id: 'contract', reference: {
+      refId: 'contract', label: '采购说明', excerpt: '到货后付款', capturedAt: 1,
+      source: { kind: 'office', tabId: 'purchase', viewId: 'document', version: 'v1', anchor: 'page:1' }
+    }
+  }] })
+  const reference = screen.getByRole('button', { name: '采购说明 · page:1' })
+  act(() => reference.focus())
+  await user.keyboard('{Enter}')
+  expect(send).not.toHaveBeenCalled()
+  expect(reference).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('到货后付款')).toBeVisible()
+  await user.keyboard('{Escape}')
+  act(() => editor.focus())
+  await user.keyboard('{Enter}')
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('跨过插入时的空格移动相邻引用，完整保留后者的说明', async () => {
+  const entities: ComposerEntity[] = ['先到货', '后验收'].map((label, index) => ({
+    kind: 'workspace-reference', id: `ref-${index}`, reference: {
+      refId: `ref-${index}`, label, excerpt: label, capturedAt: 1, note: `说明 ${index}`,
+      source: { kind: 'office', tabId: 'purchase', viewId: 'document', version: 'v1', anchor: 'page:1' }
+    }
+  }))
+  const onChange = vi.fn<(text: string, entities: ComposerEntity[]) => void>()
+  await mount({ text: `${ENTITY_SENTINEL} ${ENTITY_SENTINEL} `, entities, onChange })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '后验收 · page:1' }))
+  await user.click(screen.getByRole('button', { name: '前移' }))
+  expect(onChange.mock.lastCall?.[1]).toEqual([entities[1], entities[0]])
+  // 节点移动可能关闭浮层，通过同一个引用按钮再次打开。
+  const reference = screen.getByRole('button', { name: '后验收 · page:1' })
+  if (reference.getAttribute('aria-expanded') !== 'true') await user.click(reference)
+  await user.click(screen.getByRole('button', { name: '后移' }))
+  expect(onChange.mock.lastCall?.[1]).toEqual(entities)
+})
 
 describe('composer 触发浮层 ESC 后再唤起', () => {
   it('ESC 关闭后清空输入重新输入 / 能再次唤出浮层', async () => {

@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { MessageSource, SearchHit, SearchPage, SearchQuery, SearchResult, SearchSession } from '../../../shared/session-search'
+import type { SearchHit, SearchPage, SearchQuery, SearchResult, SearchSession } from '../../../shared/session-search'
 import { matchSearchText, normalizeSearchText, searchSnippet, searchTokens } from '../../../shared/search-text'
-import type { SearchDocument } from './corpus'
+import type { SearchDocument, SearchDocumentSource } from './corpus'
 
 const APPLICATION_ID = 0x43475331
 function shortTerm(characters: string[]): string { return 's' + characters.map((character) => character.codePointAt(0)!.toString(16)).join('x') }
@@ -182,14 +182,16 @@ export class SearchDatabase {
         if (group !== undefined && group.hits.length >= maximumHits) continue
         const ranges = matchSearchText(row.text, tokens)
         if (group === undefined) { group = { session, titleRanges: [], hits: [], moreHits: false }; groups.set(session.id, group) }
-        const sources = JSON.parse(row.sources) as MessageSource[]
+        const sources = JSON.parse(row.sources) as SearchDocumentSource[]
         let lastEnd = -1
         for (const range of ranges) {
           if (group.hits.length >= maximumHits) break
           if (range.start < lastEnd) continue
           lastEnd = range.start + 130
-          const source = sources.find((item) => range.start < item.end) ?? sources.at(-1)!
-          const hit: SearchHit = { key: `${row.id}:${range.start}`, role: row.role, ...searchSnippet(row.text, ranges, range.start), anchor: { sourceId: source.id, offset: Math.max(0, range.start - source.start) } }
+          const source = sources.find(item => range.start < item.end) ?? sources.at(-1)!
+          const hit: SearchHit = { key: `${row.id}:${range.start}`, role: row.role, ...searchSnippet(row.text, ranges, range.start),
+            anchor: { sourceId: source.id, offset: Math.max(0, range.start - source.start),
+              ...(source.referenceId !== undefined && { referenceId: source.referenceId }) } }
           group.hits.push(hit)
         }
       }

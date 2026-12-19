@@ -1,5 +1,5 @@
 /** 准备期取消回归：可控装配/公开pi分派回调驱动真实Host，验证预约与迟到结果归属。 */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { ModelRuntime, SessionManager as PiSessionManager, type AgentSession } from '@earendil-works/pi-coding-agent'
-import type { ProtocolEvents } from '../../../src/protocol'
+import type { AgentSubmitParams, ProtocolEvents } from '../../../src/protocol'
 import { InspectStore, JsonStorageDriver } from '../../../src/host/storage'
 import { createPiSession, readPiTranscript, type PiSessionOptions } from '../../../src/host/kernel/pi-session-factory'
 import { ApprovalRegistry } from '../../../src/host/runtime/approvals'
@@ -17,8 +17,18 @@ import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { SessionManager } from '../../../src/host/runtime/session/manager'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { prepareMcpInput } from '../../../src/host/runtime/mcp/input'
+import { AttachmentService } from '../../../src/host/runtime/attachments/service'
+import { DirectoryGrants } from '../../../src/host/runtime/attachments/directory-grants'
 import * as atomic from '../../../src/node/atomic-file'
 
+const renameFault = vi.hoisted(() => ({ target: '' }))
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return { ...fs, renameSync: (source: string, target: string) => {
+    if (target === renameFault.target) throw new Error('本次认领写入中断')
+    fs.renameSync(source, target)
+  } }
+})
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
   createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
 }))
@@ -120,12 +130,66 @@ beforeEach(async () => {
   sid = manager.create({ cwd: root }).id
 })
 afterEach(async () => {
+  renameFault.target = ''
   build.resolve()
   await Promise.resolve()
   manager.disposeAll()
   rmSync(root, { recursive: true, force: true })
 })
 const tick = () => new Promise<void>((done) => setImmediate(done))
+
+it.each([0, 1, 2])('引用配图和两个目录在第 %i 个认领写点失败后均保持草稿归属，原输入可重试', async writeIndex => {
+  const draftId = `chat-${sid}`
+  const inputId = 'mixed-reference'
+  const image = readFileSync('tests/fixtures/附件兼容/一像素.png')
+  const importId = manager.attachments.begin('选区.png', image.length, 'image/png', draftId)
+  await manager.attachments.chunk(importId, image)
+  const picture = await manager.attachments.finish(importId)
+  const directories = ['目录一', '目录二'].map(name => {
+    const path = join(root, name)
+    mkdirSync(path)
+    return manager.directoryGrants.register(draftId, path)
+  })
+  const input: AgentSubmitParams = {
+    sessionId: sid, inputId, draftId, text: '比较这份材料', directories, attachmentIds: [picture.id],
+    model: 'claude-sonnet-4-5', provider: 'anthropic',
+    references: { version: 1, items: [{ at: 2, refId: 'contract', label: '合同', capturedAt: 1, excerpt: '合同付款条件',
+      source: { kind: 'office', tabId: 'contract', viewId: 'doc', anchor: 'page:1', version: 'test-version' },
+      image: { attachmentId: picture.id, kind: 'selection' } }] }
+  }
+  const owner = { kind: 'session' as const, sessionId: sid, turnId: inputId }
+  const storage = join(root, 'attachments', 'v1')
+  const writes = [...directories.map(ref => join(storage, 'directory-grants', `${ref.id}.json`)),
+    join(storage, 'submissions', sid, `${inputId}.json`)]
+  renameFault.target = writes[writeIndex]
+  expect(() => manager.submitInput(input)).toThrow('本次认领写入中断')
+  expect(manager.desktopSubmission(sid, inputId)).toEqual({ status: 'missing' })
+  expect(started).toBe(0)
+  expect(prompt).not.toHaveBeenCalled()
+
+  renameFault.target = ''
+  const reopenedAttachments = new AttachmentService(root)
+  const reopenedDirectories = new DirectoryGrants(root, id => id === sid,
+    (sessionId, turnId) => reopenedAttachments.submissions.get(sessionId, turnId)?.directoryIds)
+  reopenedDirectories.pruneUncommitted()
+  expect(() => reopenedAttachments.forSession(picture.id, sid)).toThrow('不属于当前会话')
+  expect(reopenedAttachments.prepareReferenceClaim([picture.id], sid, draftId, [])).toEqual([picture])
+  for (const directory of directories) {
+    expect(() => reopenedDirectories.resolve(directory.id!, owner)).toThrow('不属于')
+    expect(reopenedDirectories.resolve(directory.id!, directory.owner!)).toEqual(directory)
+  }
+
+  const receipt = manager.submitInput(input)
+  expect(manager.submitInput(input)).toEqual(receipt)
+  expect(manager.desktopSubmission(sid, inputId)).toEqual({ status: 'accepted', ...receipt, directoryIds: directories.map(ref => ref.id) })
+  expect(manager.attachments.forSession(picture.id, sid)).toEqual(picture)
+  for (const directory of directories)
+    expect(manager.directoryGrants.resolve(directory.id!, owner)).toEqual({ ...directory, owner })
+  build.resolve()
+  await vi.waitFor(() => expect(terminal).toHaveLength(1))
+  expect(started).toBe(1)
+  expect(prompt).toHaveBeenCalledOnce()
+})
 
 describe('项目目录交接', () => {
   it('重复移除已不存在的项目不打断保留下来的运行会话', async () => {

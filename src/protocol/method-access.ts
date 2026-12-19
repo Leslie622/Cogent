@@ -81,6 +81,10 @@ export const METHOD_ACCESS = {
 
   // ———— Agent 运行与人机裁决 ————
   'agent.submit': { httpScope: 'write', rendererAllowed: true },
+  'agent.submitDesktop': { rendererAllowed: false },
+  'agent.desktopSubmission': { rendererAllowed: false },
+  'workspace.status.result': { rendererAllowed: false },
+  'workspace.status.revoke': { rendererAllowed: false },
   'agent.abort': { httpScope: 'write', rendererAllowed: true },
   'approval.respond': { httpScope: 'write', rendererAllowed: false },
   'question.respond': { httpScope: 'write', rendererAllowed: false },
@@ -175,6 +179,7 @@ export const METHOD_ACCESS = {
   'attachments.cancel': { rendererAllowed: true },
   'attachments.release': { rendererAllowed: true },
   'attachments.resolve': { rendererAllowed: true },
+  'attachments.copyToDraft': { rendererAllowed: true },
   'attachments.draft': { rendererAllowed: true },
   'attachments.saveDraft': { rendererAllowed: true },
   'attachments.media': { rendererAllowed: true },

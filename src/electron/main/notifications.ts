@@ -73,13 +73,7 @@ function removeUnusedSound(path: string | undefined): void {
   }
 }
 
-/** 特权协议声明（必须在 app ready 前调，index.ts 顶层） */
-export function registerSoundScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    // stream: 音频按流加载；supportFetchAPI: handler 返回 fetch Response
-    { scheme: 'cogent-sound', privileges: { stream: true, supportFetchAPI: true } }
-  ])
-}
+export const SOUND_SCHEME = 'cogent-sound'
 
 export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null }): void {
   const instance = desktopInstance()
@@ -191,11 +185,11 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
 
   // cogent-sound:// 代理读（协议声明在 ready 前，handle 在 ready 后都合法）
   const target = instance?.uiSession.protocol ?? protocol
-  target.handle('cogent-sound', (request) => inDesktopInstance(instance, () => {
+  target.handle(SOUND_SCHEME, (request) => inDesktopInstance(instance, () => {
     const file = resolveSoundPath(request.url)
     if (file === null) return new Response('forbidden', { status: 403 })
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return new Response('not found', { status: 404 })
     return net.fetch(pathToFileURL(file).toString())
   }))
-  instanceDisposer(() => target.unhandle('cogent-sound'))
+  instanceDisposer(() => target.unhandle(SOUND_SCHEME))
 }

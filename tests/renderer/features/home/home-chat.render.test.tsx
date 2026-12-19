@@ -565,7 +565,7 @@ describe('HomeChat 提交回包与输入区身份', () => {
     useAttachmentStore.setState({ drafts: { [draftId]: { ...EMPTY_DRAFT, loaded: true } } })
     let finish!: (value: string | false) => void
     const pending = new Promise<string | false>((resolve) => { finish = resolve })
-    useChatStore.setState({ submit: () => { useChatStore.setState({ activeSessionId: 'materialized' }); return pending } })
+    useChatStore.setState({ submitInput: () => { useChatStore.setState({ activeSessionId: 'materialized' }); return pending } })
     render(<HomeChat />)
     typeText('第一次发送')
     clickSend()

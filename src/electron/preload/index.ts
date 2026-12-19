@@ -110,7 +110,7 @@ const api = {
   revealPluginDir: (params: { pluginId: string; cwd?: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.pluginsReveal, params),
   /** MCP Apps 宿主（插件座 §5.3）：prepare 由 Main 校验窗口/文档代次并独占 token；其余按 instanceId 定向 */
   mcpApps: {
-    capture: (params: { instanceId: string; rect: { x: number; y: number; width: number; height: number } }): Promise<{ data: string; mimeType: 'image/png' }> => ipcRenderer.invoke(IPC.mcpAppsCapture, params),
+    capture: (params: { instanceId: string; purpose?: 'office-reference'; rect: { x: number; y: number; width: number; height: number } }): Promise<{ data: string; mimeType: 'image/png' }> => ipcRenderer.invoke(IPC.mcpAppsCapture, params),
     cancel: (params: { instanceId: string; requestId: string }): Promise<{ ok: true }> => ipcRenderer.invoke(IPC.mcpAppsCancel, params),
     prepare: (params: { projectId?: string; sessionId: string; serverName: string; resourceUri: string; launchMode: 'tool-result' | 'surface' | 'file-route'; pluginId?: string; surfaceId?: string; fileLeaseId?: string; toolInput?: Record<string, unknown> }): Promise<import('../../shared/ipc').McpAppsOpenPanel> =>
       ipcRenderer.invoke(IPC.mcpAppsPrepare, params),
@@ -152,6 +152,17 @@ const api = {
     method: M,
     params: EngineMethodParams[M]
   ): Promise<EngineMethodResult[M]> => ipcRenderer.invoke(IPC.engineRequest, { method, params }),
+  workspaceContext: {
+    submit: params => ipcRenderer.invoke(IPC.desktopSubmit, params),
+    submission: params => ipcRenderer.invoke(IPC.desktopSubmission, params),
+    onStatusRequest: callback => {
+      const listener = (_event: unknown, request: import('../../protocol').WorkspaceStatusRequest, visible: boolean | 'unknown'): void => callback(request, visible)
+      ipcRenderer.on(IPC.workspaceStatusRequest, listener)
+      return () => ipcRenderer.removeListener(IPC.workspaceStatusRequest, listener)
+    },
+    statusResult: result => ipcRenderer.invoke(IPC.workspaceStatusResult, result),
+    revoke: sessionId => ipcRenderer.invoke(IPC.workspaceStatusRevoke, sessionId)
+  },
 
   /** 订阅引擎事件流（run/message/tool/approval 各域事件），返回取消订阅函数 */
   onEngineEvent: (callback: (event: EngineEventFrame) => void): (() => void) => {

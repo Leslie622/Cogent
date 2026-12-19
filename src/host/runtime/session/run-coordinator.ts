@@ -6,11 +6,11 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { formatDimensionNote, resizeImage } from '@earendil-works/pi-coding-agent'
 import { existsSync, readFileSync } from 'node:fs'
-import type { ChatMessage, McpPromptRef, McpResourceRef, SessionSelection, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef } from '../../../protocol'
-import { ProtocolError, RpcErrorCode } from '../../../protocol'
-import type { DirectoryRef } from '../../../shared/attachments'
+import type { AgentSubmitParams, ChatMessage, SessionSelection, SubagentTurnOrigin, SubagentUsageSummary } from '../../../protocol'
+import { ProtocolError, REFERENCE_MEDIA_ENTRY, RpcErrorCode } from '../../../protocol'
 import type { OutputOutcome } from '../../../shared/outputs'
 import type { KernelNotifier } from '../../kernel/contract'
+import { recoverReferenceInputs } from '../../kernel/reference-recovery'
 import {
   readPiTranscript
 } from '../../kernel/pi-session-factory'
@@ -18,6 +18,9 @@ import { SessionArtifactRetention } from '../artifact-retention'
 import { DirectoryGrants } from '../attachments/directory-grants'
 import { assertNewImageMessage } from '../attachments/request-limits'
 import { AttachmentService } from '../attachments/service'
+import { AttachmentConfig } from '../attachments/config'
+import { inputSignature } from '../attachments/submissions'
+import { formatReferenceDetails, formatReferenceText, hasRequestedReferencePictures, markReferenceInput } from '../workspace-context/references'
 import { WorkspaceChangesService } from '../changes/service'
 import { SessionInspector, type TitleTrace } from '../inspector'
 import { prepareMcpInput } from '../mcp/input'
@@ -138,23 +141,22 @@ export class RunCoordinator {
    * "受理→agent_settled 终态"全程，比 pi 的 isStreaming 更宽（后者在 pi 内聚
    * 恢复/续写链的 run 间隙会瞬时为 false，查它会放双 prompt 进同一个链）。
    */
-  submit(
-    sessionId: string,
-    text: string,
-    model?: string,
-    thinkingLevel?: string,
-    provider?: string,
-    attachmentIds: string[] = [],
-    inputId: string = crypto.randomUUID(),
-    directories: DirectoryRef[] = [],
-    skills: SubmittedSkillRef[] = [],
-    command?: { name: 'init' },
-    mcpResources: McpResourceRef[] = [],
-    mcpPrompts: McpPromptRef[] = [],
-    draftId?: string,
-    expectedSelectionRevision?: number
-  ): { runId: string; turnId: string } {
+  submit(input: Omit<AgentSubmitParams, 'thinkingLevel'> & { thinkingLevel?: string }, workspaceObservation?: StreamingState['workspaceObservation']): { runId: string; turnId: string } {
+    const {
+      sessionId, text, model, thinkingLevel, provider, attachmentIds = [], inputId = crypto.randomUUID(),
+      skills = [], command, mcpResources = [], mcpPrompts = [], draftId, expectedSelectionRevision, references
+    } = input
+    let { directories = [] } = input
     const session = this.context.requireSession(sessionId)
+    const signature = references === undefined ? undefined : inputSignature(input)
+    if (signature !== undefined) {
+      const prior = this.context.attachments.submissions.get(sessionId, inputId)
+      if (prior !== undefined) {
+        workspaceObservation?.close()
+        if (prior.signature !== signature) throw new ProtocolError(RpcErrorCode.InvalidParams, '同一发送记录对应的输入已变化')
+        return { runId: prior.runId, turnId: prior.turnId }
+      }
+    }
     this.context.assertWorkspaceAvailable(session)
     const workspace = this.context.captureWorkspace(session)
     // 工作区复查（多根）：任一根目录被删/移动 → 显式报错（外部世界会变，
@@ -174,7 +176,11 @@ export class RunCoordinator {
     this.context.skillStore.assertSkillsAvailable(skills, workspace.roots)
     // 键入式点名 /agent:<类型> <任务>：类型在受理段解析、解析不出同步驳回（用户消息尚未落盘）。
     // 带结构化技能/命令实体时正文是它们的任务文本，不按点名解释
-    const namedAgent = skills.length === 0 && command === undefined ? this.namedAgent(session, text) : undefined
+    const authored = references === undefined ? text : formatReferenceText(text, references)
+    const firstReference = references?.items[0]?.at
+    const commandPrefix = text.slice(0, firstReference ?? text.length)
+    const namedAgent = skills.length === 0 && command === undefined && parseNamedAgentCommand(commandPrefix) !== undefined
+      ? this.namedAgent(session, authored) : undefined
     this.context.selections.assertRevision(session, expectedSelectionRevision)
 
     // 目录能力先于模型解析：配置失效时也必须明确拒绝未经选择授权的目录。
@@ -184,64 +190,70 @@ export class RunCoordinator {
       directories.forEach(ref => this.context.directoryGrants.resolve(ref.id!, ref.owner!))
     }
     const selection = this.context.selections.resolve(session, model, thinkingLevel, provider)
-    this.context.selections.accept(session, selection)
-    const attachments = this.context.attachments.claim(attachmentIds, sessionId)
+    const runId = crypto.randomUUID()
+    const timestamp = Date.now()
     const firstInput = session.autoTitle === 'ready'
-    // 恢复的 ready 若已落过真实 user，则只消费资格，不能把下一条错当首条。
     const previousInput = firstInput && (session.legacyTranscript ?? readPiTranscript(
       this.context.transcriptCwd(session), this.context.hostRoot, sessionId
     ) ?? []).some((message) => message.role === 'user')
-    if (firstInput) session.autoTitle = 'attempted'
-    if (firstInput && !previousInput && session.summary.titleManual !== true) {
-      const entityFallback = [
-        ...(command !== undefined ? [`/${command.name}`] : []),
-        ...skills.map((ref) => `$${SkillStore.refLabel(ref)}`),
-        ...[...attachments, ...directories].map((a) => a.name)
-      ].join('、')
-      session.summary.title = (text.trim() || entityFallback).slice(0, TITLE_MAX_CHARS) || session.summary.title
+    const titlePolicy = this.context.titleSettings.get()
+    const explicitSkills = skills.length > 0 ? this.context.skillStore.resolveSkillIdentities(skills, workspace.roots) : undefined
+    let attachments: import('../../../protocol').AttachmentRef[]
+    if (references !== undefined && signature !== undefined) {
+      if (draftId !== `chat-${sessionId}` && (session.creationDraftId === undefined || draftId !== `new-${session.creationDraftId}`))
+        throw new Error('引用草稿不属于当前会话')
+      const oldDraft = new AttachmentConfig(this.context.hostRoot, this.context.directoryGrants).readDraft(draftId)
+      attachments = this.context.attachments.prepareReferenceClaim(attachmentIds, sessionId, draftId, oldDraft.legacyIds ?? [])
+      for (const { image } of references.items) {
+        if (image !== undefined && !attachments.some(ref => ref.id === image.attachmentId && /^image\/(?:png|jpeg|gif|webp)$/.test(ref.mime)))
+          throw new Error('引用配图缺失或不属于本条消息')
+      }
+      const selectedModel = this.context.selections.validate(selection)
+      if (hasRequestedReferencePictures(references) && !selectedModel.input.includes('image'))
+        throw new Error('当前模型无法读取引用配图，请更换模型或选择仅发文字')
+      if (selectedModel.input.includes('image')) {
+        const retained = new Set(references.items.flatMap(item => item.image?.textOnly ? [item.image.attachmentId] : []))
+        assertNewImageMessage(attachments.filter(ref => /^image\/(?:png|jpeg|gif|webp)$/.test(ref.mime) && !retained.has(ref.id)).length, selectedModel)
+      }
+      try {
+        if (directories.length > 0) directories = this.context.directoryGrants.stageClaim(draftId, directories, sessionId, inputId)
+        this.context.attachments.submissions.publish(sessionId, { runId, turnId: inputId }, signature, {
+          text, timestamp, references, attachments, directories, cwd: workspace.cwd, roots: [...workspace.roots], skills, command, mcpResources, mcpPrompts,
+          ...(namedAgent !== undefined && { namedAgent: namedAgent.type })
+        })
+      } catch (error) {
+        if (directories.length > 0) {
+          try { this.context.directoryGrants.discardStagedClaim(directories, sessionId, inputId) }
+          catch (cleanupError) { process.stderr.write(`[host] 未提交目录认领待回收：${String(cleanupError)}\n`) }
+        }
+        throw error
+      }
+    } else {
+      attachments = this.context.attachments.claim(attachmentIds, sessionId)
+      if (directories.length > 0) directories = this.context.directoryGrants.claim(draftId!, directories, sessionId, inputId)
     }
-    session.summary.updatedAt = Date.now()
-    let titleSaved = false
-    // 辅助任务要求消费资格真实落盘；失败只影响标题，不能挡住主对话。
-    if (firstInput) {
-      try { this.context.writeSession(session); titleSaved = true }
-      catch (error) { process.stderr.write(`[host] 自动标题资格保存失败（${sessionId}）: ${String(error)}\n`) }
-    } else this.context.persist(sessionId)
-    if (firstInput && !previousInput) this.context.notify('session.summaryChanged', { summary: { ...session.summary } })
-
-    const runId = crypto.randomUUID()
-    this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session), selection.thinkingLevel)
     const streaming: StreamingState = {
       selection,
       workspace,
+      workspaceObservation,
+      referenceInput: references,
       runId,
       turnId: inputId,
       fileReferences: new Map(),
       messageId: `m-${crypto.randomUUID()}`,
       stopRequested: false,
       baseSegments: [],
-      input: { text, timestamp: Date.now() },
+      input: { text, timestamp },
       inputDelivered: false,
       disposition: undefined,
       segments: [],
       text: '',
       thinking: '',
       tools: [],
+      explicitSkills,
       ...(namedAgent !== undefined && { namedAgent }),
     }
-    const titlePolicy = this.context.titleSettings.get()
     if (mcpResources.length > 0 || mcpPrompts.length > 0) streaming.mcpInput = { text, resources: mcpResources, prompts: mcpPrompts, bound: false }
-    if (firstInput && !previousInput && titleSaved && titlePolicy.enabled && session.summary.titleManual !== true) {
-      streaming.titleInput = {
-        text: Array.from([
-          text,
-          ...(command !== undefined ? [`/${command.name}`] : []),
-          ...skills.map((ref) => `$${SkillStore.refLabel(ref)}`),
-          ...attachments.map((item) => item.name),
-          ...directories.map((item) => item.name)
-        ].join('\n')).slice(0, 4_000).join('')
-      }
-    }
     if (skills.length > 0 || command !== undefined) {
       streaming.skillInput = {
         text,
@@ -249,21 +261,48 @@ export class RunCoordinator {
         ...(command !== undefined && { command }),
         bound: false
       }
-      if (skills.length > 0) streaming.explicitSkills = this.context.skillStore.resolveSkillIdentities(skills, workspace.roots)
     }
-    // 能力转授排在同步业务校验之后；失败提交不能把其他草稿的路径带入会话。
-    if (directories.length > 0) directories = this.context.directoryGrants.claim(draftId!, directories, sessionId, inputId)
     if (attachments.length > 0 || directories.length > 0) streaming.attachmentInput = {
       inputId, text, attachments,
       ...(directories.length > 0 && { directories }), bound: false
     }
-    this.context.artifacts.invalidate()
     this.streaming.set(sessionId, streaming)
-    this.context.notify('run.started', { sessionId, runId, turnId: inputId, input: streaming.input! })
-    this.context.outputs.begin(sessionId, inputId, streaming)
-    this.context.changes.begin(sessionId, inputId, streaming, workspace.roots)
-    this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
-    void this.driveRun(session, text, selection, streaming).catch((error: unknown) => this.failRun(session, streaming, error))
+    const started = () => this.context.notify('run.started', { sessionId, runId, turnId: inputId,
+      input: { text, timestamp, ...(references !== undefined && { references, attachments, directories }) } })
+    try {
+      if (references !== undefined) started()
+      this.context.selections.accept(session, selection)
+      if (firstInput) session.autoTitle = 'attempted'
+      const authoredLabels = [
+        ...(command !== undefined ? [`/${command.name}`] : []),
+        ...skills.map(ref => `$${SkillStore.refLabel(ref)}`),
+        ...[...attachments, ...directories].map(item => item.name)
+      ]
+      if (firstInput && !previousInput && session.summary.titleManual !== true) {
+        const labels = [...authoredLabels, ...(references?.items.map(item => item.label) ?? [])]
+        session.summary.title = (text.trim() || labels.join('、')).slice(0, TITLE_MAX_CHARS) || session.summary.title
+      }
+      session.summary.updatedAt = Date.now()
+      let titleSaved = false
+      if (firstInput) {
+        try { this.context.writeSession(session); titleSaved = true }
+        catch (error) { process.stderr.write(`[host] 自动标题资格保存失败（${sessionId}）: ${String(error)}\n`) }
+      } else this.context.persist(sessionId)
+      if (firstInput && !previousInput) this.context.notify('session.summaryChanged', { summary: { ...session.summary } })
+      if (firstInput && !previousInput && titleSaved && titlePolicy.enabled && session.summary.titleManual !== true) {
+        streaming.titleInput = { text: Array.from([text, ...authoredLabels].join('\n')).slice(0, 4_000).join('') }
+      }
+      this.context.ensureInspector(session).runStarted(text, this.context.ensureSystemPrompt(session), selection.thinkingLevel)
+      this.context.artifacts.invalidate()
+      if (references === undefined) started()
+      this.context.outputs.begin(sessionId, inputId, streaming)
+      this.context.changes.begin(sessionId, inputId, streaming, workspace.roots)
+      this.continuationBudget.set(sessionId, AUTO_CONTINUE_LIMIT)
+      void this.driveRun(session, authored, selection, streaming).catch(error => this.failRun(session, streaming, error))
+    } catch (error) {
+      void this.failRun(session, streaming, error)
+      if (references === undefined) throw error
+    }
     return { runId, turnId: inputId }
   }
 
@@ -288,7 +327,12 @@ export class RunCoordinator {
     // 终态已由 pi 事件收口或会话已删时，旧异步链不能再发第二份终态、更不能清新 run。
     if (this.streaming.get(sessionId) !== streaming) return
     try {
-      if (streaming.attachmentInput !== undefined && session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
+      if (streaming.attachmentInput !== undefined || streaming.referenceInput !== undefined) {
+        if (session.pi !== undefined) this.saveUnstartedInput(session.pi, streaming)
+        else if (streaming.referenceInput !== undefined)
+          recoverReferenceInputs(this.context.attachments.submissions, this.context.transcriptCwd(session), this.context.hostRoot, sessionId,
+            { legacy: session.legacyTranscript })
+      }
       await this.finishRun(session, streaming, 'error', () => this.context.notify('run.failed', {
         runId: streaming.runId, turnId: streaming.turnId,
         sessionId,
@@ -300,6 +344,7 @@ export class RunCoordinator {
       const detail = cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
       process.stderr.write(`[host] 运行失败后的收尾失败（${sessionId}）: ${detail}\n`)
       if (!this.ownsRun(session, streaming)) return
+      streaming.workspaceObservation?.close()
       this.streaming.delete(sessionId)
       void this.context.artifacts.collect()
       try { this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason: 'error', message: detail }) }
@@ -400,7 +445,10 @@ export class RunCoordinator {
         prompt = buildNamedAgentPrompt(streaming.namedAgent.type, streaming.namedAgent.task)
       } else {
         const roots = this.context.workspaceRoots(session)
-        const parsed = this.context.skillStore.parseSkillCommand(text, roots)
+        const firstReference = streaming.referenceInput?.items[0]?.at
+        const authoredPrefix = firstReference === undefined ? text : streaming.input?.text.slice(0, firstReference) ?? ''
+        const canParse = firstReference === undefined || authoredPrefix.startsWith('/skill:') && authoredPrefix.slice(7).includes(' ')
+        const parsed = canParse ? this.context.skillStore.parseSkillCommand(text, roots) : undefined
         if (parsed !== undefined) {
           streaming.explicitSkills = this.context.skillStore.resolveSkillIdentities([parsed.ref], roots)
           this.context.activateExplicitOfficeSkills(session, [parsed.ref])
@@ -409,6 +457,11 @@ export class RunCoordinator {
           prompt = text
         }
       }
+    const references = streaming.referenceInput
+    if (references !== undefined) {
+      if (streaming.input?.text.trim() === '' && streaming.skillInput === undefined) prompt = `查看用户引用的材料，必要时询问希望如何处理。\n${text}`
+      prompt = markReferenceInput(streaming.turnId!, prompt + formatReferenceDetails(references))
+    }
     if (streaming.attachmentInput !== undefined) {
       const refs = streaming.attachmentInput.attachments
       const controller = new AbortController()
@@ -421,21 +474,28 @@ export class RunCoordinator {
       }
       if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       const images: import('@earendil-works/pi-ai').ImageContent[] = []
+      const referenceImages = new Map(references?.items.flatMap(item => item.image === undefined ? [] : [[item.image.attachmentId, item.image] as const]))
+      if (references !== undefined) streaming.referenceImages = new Map()
       const lines: string[] = []
-      const nativeCount = pi.model?.input.includes('image') === true ? refs.filter((ref) => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(ref.mime)).length : 0
+      const nativeCount = pi.model?.input.includes('image') === true ? refs.filter(ref => /^image\/(?:png|jpeg|gif|webp)$/.test(ref.mime) && !referenceImages.get(ref.id)?.textOnly).length : 0
       assertNewImageMessage(nativeCount, pi.model)
       for (const [index, ref] of refs.entries()) {
         const nativeImage = pi.model?.input.includes('image') === true && ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(ref.mime)
-        if (nativeImage) {
+        const picture = referenceImages.get(ref.id)
+        if (picture !== undefined && !picture.textOnly && !nativeImage)
+          throw new Error('当前模型无法读取引用配图，请更换模型或选择仅发文字')
+        if (nativeImage && !picture?.textOnly) {
           // pi 的 prompt 归一化会把解码失败降成 omitted 文本；先显式预检，不能让 UI 显示已发送而静默丢图。
           const processed = await resizeImage(readFileSync(prepared[index].locator), ref.mime, pi.model.inputLimits?.images?.resize)
           if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
           if (processed === null) throw new Error(`图片无法解码或缩放：${ref.name}。可重新附加或检查图片文件。`)
-          images.push({ type: 'image', data: processed.data, mimeType: processed.mimeType })
+          const image = { type: 'image' as const, data: processed.data, mimeType: processed.mimeType }
+          if (picture === undefined) images.push(image)
+          else streaming.referenceImages!.set(ref.id, image)
           const note = formatDimensionNote(processed)
           if (note !== undefined) lines.push(note)
         }
-        lines.push(JSON.stringify({
+        if (picture === undefined) lines.push(JSON.stringify({
           id: ref.id, name: ref.name, mime: ref.mime, size: ref.size,
           // content 只陈述事实：内容有没有随本条消息发给模型。读不到的类型用哪个工具，由模型对着工具目录自己选。
           path: prepared[index].locator, content: nativeImage ? '已随消息发送' : '未随消息发送'
@@ -469,7 +529,7 @@ export class RunCoordinator {
       }
       if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
       streaming.images = [...(streaming.images ?? []), ...prepared.images]
-      assertNewImageMessage(streaming.images.length, pi.model)
+      assertNewImageMessage(streaming.images.length + (streaming.referenceImages?.size ?? 0), pi.model)
       prompt += prepared.text
     }
     // 子会话座赶在首次模型请求前送达的宿主消息（重启对账的失联说明、挂起与交还的通知）：直接进转录，
@@ -509,8 +569,16 @@ export class RunCoordinator {
 
 
   saveUnstartedInput(pi: AgentSession, streaming: StreamingState): void {
-    if (streaming.input === null || streaming.inputDelivered) return
-    pi.sessionManager.appendMessage({ role: 'user', content: streaming.input.text, timestamp: streaming.input.timestamp })
+    if (streaming.input === null || streaming.inputDelivered || streaming.fileContext !== undefined) return
+    streaming.referenceImages?.clear()
+    const text = streaming.referenceInput === undefined ? streaming.input.text
+      : markReferenceInput(streaming.turnId!, formatReferenceText(streaming.input.text, streaming.referenceInput) + formatReferenceDetails(streaming.referenceInput))
+    const userEntryId = pi.sessionManager.appendMessage({ role: 'user', content: text, timestamp: streaming.input.timestamp })
+    if (streaming.turnId !== undefined && hasRequestedReferencePictures(streaming.referenceInput)) {
+      pi.sessionManager.appendCustomEntry(REFERENCE_MEDIA_ENTRY, { version: 1, userEntryId })
+      streaming.referencePicturesOmitted = true
+      this.context.notify('message.referencePicturesOmitted', { sessionId: pi.sessionId, turnId: streaming.turnId })
+    }
     pi.refreshContext()
     streaming.inputDelivered = true
   }
@@ -518,6 +586,7 @@ export class RunCoordinator {
 
   /** 产物保存与模型结果分开记错；预约直到文件终态落定才释放。所有收口共用此门。 */
   finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> {
+    streaming.workspaceObservation?.close()
     if (outcome === 'aborted' && this.context.titleTasks.get(session.summary.id)?.owner === streaming) this.context.cancelTitle(session.summary.id, '首轮已停止')
     if (streaming.finalization !== undefined) return streaming.finalization
     // 合成回合没等到任何一段回答就收场（装配或请求失败、准备期被停）：宿主消息没进模型，交还子会话座，
@@ -600,7 +669,9 @@ export class RunCoordinator {
     let disposition: StreamingState['disposition']
     try {
       disposition = await pi.prompt(text, {
-        images: streaming.inputDelivered ? undefined : streaming.images, preflightResult: (disposition) => {
+        images: streaming.inputDelivered ? undefined : streaming.images,
+        ...(streaming.referenceInput !== undefined && { expandPromptTemplates: false }),
+        preflightResult: (disposition) => {
           if (!this.ownsRun(session, streaming)) return
           streaming.disposition = disposition
           if (disposition === 'started' && streaming.stopRequested) void pi.abort()
@@ -810,7 +881,11 @@ export class RunCoordinator {
     const compacting = this.compacting.get(sessionId)
     if (session === undefined || (streaming === undefined && compacting === undefined)) return false
     if (this.context.titleTasks.get(sessionId)?.owner === streaming) this.context.cancelTitle(sessionId, '用户停止首轮')
-    if (streaming !== undefined) { streaming.stopRequested = true; streaming.attachmentPreparation?.abort() }
+    if (streaming !== undefined) {
+      streaming.stopRequested = true
+      streaming.workspaceObservation?.close()
+      streaming.attachmentPreparation?.abort()
+    }
     if (compacting !== undefined) compacting.stopRequested = true
     // pi.abort 是 async（等 run 收尾）；受理即返回（同步合同）。挂起审批经
     // signal listener 收尾（见 decideApproval），run 必然落地终态

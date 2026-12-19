@@ -1,16 +1,11 @@
 /** Main 的静态打印隔离器：隐藏窗口无脚本/Node/preload，仅经受限内存协议提供当前 slot HTML，全部外部访问拒绝。 */
-import { BrowserWindow, protocol, session, type Session } from 'electron'
+import { BrowserWindow, session, type Session } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { OfficePrintRequest } from '../../../protocol'
 
 const MAX_HTML = 4 * 1024 ** 2, MAX_PDF = 32 * 1024 ** 2
 export const STATIC_PRINT_SCHEME = 'cogent-print'
 export const STATIC_PRINT_CSP = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
-
-/** 仅向独立隔离的静态打印 session 授权标准内存源（不开放 CORS/fetch/serviceWorker/CSP 绕过）。 */
-export function registerStaticPrintScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: STATIC_PRINT_SCHEME, privileges: { standard: true, secure: true } }])
-}
 
 export function staticPrintHtml(html: string): string {
   if (Buffer.byteLength(html) > MAX_HTML) throw new Error('静态打印HTML超过4MiB')

@@ -21,7 +21,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs } from './interact-tools'
 import type { ToolKind } from '../../protocol'
-import { HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME } from '../../protocol'
+import { HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME, WORKSPACE_STATUS_TOOL } from '../../protocol'
 import { attachmentToolDeclaration } from './attachments/read-tool'
 import { outputToolDeclaration } from './outputs/tool'
 import {
@@ -96,6 +96,7 @@ function htmlRenderSummary(name: string, args: unknown, detail: (args: Record<st
  * 历史条目（glob）只为旧转录投影服务，不在 COGENT_TOOL_NAMES 里。
  */
 const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) => string }> = {
+  [WORKSPACE_STATUS_TOOL]: { kind: 'read', summarize: () => '查看工作区标签' },
   tool_search: { kind: 'read', summarize: (a) => summarizeArgs('tool_search', a) },
   report_outputs: { kind: 'read', summarize: () => 'report_outputs(交付清单)' },
   // 对话内 HTML 可视化：不改用户源文件，文件读取仍走既有来源授权 → read 档（计划模式可用）；

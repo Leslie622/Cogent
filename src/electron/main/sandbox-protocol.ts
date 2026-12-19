@@ -13,7 +13,7 @@
  * `ui://` 资源只经 Main 向 Host `mcpApps.readResource` 读取（Renderer 不直拿源配置）。
  * 相对资源引用：代理壳注入 `<base href=".../ui/">`，`/ui/<path>` 按实例资源 host 映射回 `ui://<host>/<path>`。
  */
-import { protocol, session } from 'electron'
+import { session } from 'electron'
 import { desktopInstance, instanceDisposer } from './application/context'
 import { MCP_APPS_SANDBOX_SCHEME, MCP_APP_HTML_MAX_BYTES, MCP_APP_RESOURCE_MAX_BYTES, isAllowedMcpAppMimeType } from '../../protocol'
 import type { McpAppsPrepareResult, McpAppResourceCsp } from '../../protocol'
@@ -21,6 +21,7 @@ import type { McpAppsPrepareResult, McpAppResourceCsp } from '../../protocol'
 export const SANDBOX_SCHEME = MCP_APPS_SANDBOX_SCHEME
 
 export interface SandboxInstance {
+  officeReferences?: true
   resourceCsp?: McpAppResourceCsp
   instanceId: string
   windowId: number
@@ -123,11 +124,6 @@ export class McpAppsSandbox {
 
   constructor(private readonly readResource: ResourceReader) {}
 
-  /** 必须在 app ready 前调用（registerSchemesAsPrivileged 只准 ready 前调） */
-  static registerScheme(): void {
-    protocol.registerSchemesAsPrivileged([{ scheme: SANDBOX_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
-  }
-
   install(extraRoute?: (request: Request) => Promise<Response> | undefined): void {
     if (this.installed) return
     this.installed = true
@@ -143,6 +139,7 @@ export class McpAppsSandbox {
       instanceId: result.instanceId, windowId: result.windowId, docGen: result.docGen, generation: result.generation,
       sandboxId: result.sandboxId, token: result.token, serverName: result.serverName, resourceUri: result.resourceUri,
       resourceHost: host, sessionId: result.sessionId, initialHtml: result.html, resources: new Map(),
+      ...(result.officeReferences === true && { officeReferences: true }),
       ...(result.resourceCsp !== undefined && { resourceCsp: result.resourceCsp })
     })
     return `${SANDBOX_SCHEME}://shell-${result.sandboxId}/index.html`

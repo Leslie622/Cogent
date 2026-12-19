@@ -8,6 +8,7 @@ import type { McpShellApi } from './mcp-ipc'
 import type { CogentHostApi } from './presentation'
 import type { CogentImApi } from './im'
 import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
+import type { AgentSubmitResult, DesktopSubmissionStatus, DesktopSubmitInput, WorkspaceStatusRequest, WorkspaceStatusResult } from '../protocol'
 export interface CogentApi {
   /** 新版壳提供；旧版独立壳与外部只读桥可以没有此扩展。 */
   host?: CogentHostApi
@@ -50,7 +51,7 @@ export interface CogentApi {
   installPlugin: (params: { kind: 'directory' | 'zip' }) => Promise<{ canceled: boolean; pluginId: string; storageKey: string; version?: string; skills: string[]; agents?: string[]; mcpServers: string[]; diagnostics: PluginDiagnostic[] }>
   revealPluginDir: (params: { pluginId: string; cwd?: string }) => Promise<{ ok: true }>
   mcpApps: {
-    capture: (params: { instanceId: string; rect: { x: number; y: number; width: number; height: number } }) => Promise<{ data: string; mimeType: 'image/png' }>
+    capture: (params: { instanceId: string; purpose?: 'office-reference'; rect: { x: number; y: number; width: number; height: number } }) => Promise<{ data: string; mimeType: 'image/png' }>
     cancel: (params: { instanceId: string; requestId: string }) => Promise<{ ok: true }>
     prepare: (params: { projectId?: string; sessionId: string; serverName: string; resourceUri: string; launchMode: 'tool-result' | 'surface' | 'file-route'; pluginId?: string; surfaceId?: string; fileLeaseId?: string; toolInput?: Record<string, unknown> }) => Promise<McpAppsOpenPanel>
     close: (params: { instanceId: string; reason?: 'tab-close' | 'reload' | 'disable' | 'rebind' | 'host-shutdown' }) => Promise<{ ok: true }>
@@ -74,16 +75,19 @@ export interface CogentApi {
     onLost: (callback: (event: HtmlRenderLost) => void) => () => void
   }
   restartHost: () => Promise<AppStatus>
-  getStatus: () => Promise<{
-    state: 'starting' | 'running' | 'stopped' | 'failed'
-    nodeVersion: string | null
-    error: string | null
-  }>
+  getStatus: () => Promise<AppStatus>
   engineRequest: <M extends EngineMethod>(
     method: M,
     params: EngineMethodParams[M]
   ) => Promise<EngineMethodResult[M]>
   onEngineEvent: (callback: (event: EngineEvent) => void) => () => void
+  workspaceContext?: {
+    submit: (params: DesktopSubmitInput) => Promise<AgentSubmitResult>
+    submission: (params: { sessionId: string; inputId: string }) => Promise<DesktopSubmissionStatus>
+    onStatusRequest: (callback: (request: WorkspaceStatusRequest, windowVisible: boolean | 'unknown') => void) => () => void
+    statusResult: (result: WorkspaceStatusResult) => Promise<void>
+    revoke: (sessionId: string) => Promise<void>
+  }
   respondApproval: (
     requestId: string,
     approved: boolean,

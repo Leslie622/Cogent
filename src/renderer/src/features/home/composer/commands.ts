@@ -5,10 +5,11 @@
  * - 只能单独发送的命令（/compact、/continue）禁止与技能实体、附件或前置正文混发。
  */
 import type { AgentDefinitionSummary, SkillSummary, SubmittedSkillRef } from '@/env.d'
+import { serializeReferences } from '@/lib/composer/references'
+import type { ReferenceInput } from '@shared/workspace-context'
 import type { McpPromptInfo, McpPromptRef, McpResourceInfo, McpResourceRef } from '@shared/mcp'
 import {
   ENTITY_SENTINEL,
-  composerEntityText,
   type ComposerEntity,
   type ComposerSuggestionItem,
   type SlashCommandDef
@@ -206,7 +207,7 @@ export type PreparedSubmission =
   | { kind: 'error'; message: string }
   | { kind: 'standalone'; name: 'compact'; instructions?: string }
   | { kind: 'standalone'; name: 'continue' }
-  | { kind: 'message'; text: string; skills: SubmittedSkillRef[]; command?: { name: 'init' }; mcpResources?: McpResourceRef[]; mcpPrompts?: McpPromptRef[] }
+  | { kind: 'message'; text: string; skills: SubmittedSkillRef[]; command?: { name: 'init' }; mcpResources?: McpResourceRef[]; mcpPrompts?: McpPromptRef[]; references?: ReferenceInput }
 
 /**
  * 解析输入区草稿（含 `\uFFFC` 哨兵的 text + 有序 entities）并校验独占命令约束。
@@ -281,26 +282,21 @@ export function prepareComposerSubmission(
     .map(({ server, uri }) => ({ server, uri }))
   const mcpPrompts = entities.filter((entity): entity is Extract<ComposerEntity, { kind: 'mcp-prompt' }> => entity.kind === 'mcp-prompt')
     .map(({ server, name, arguments: args }) => ({ server, name, ...(args !== undefined && { arguments: args }) }))
-  let entityIndex = 0
-  let cleanText = rawText.replaceAll(ENTITY_SENTINEL, () => {
-    const entity = entities.at(entityIndex++)
-    return entity?.kind === 'mcp-resource' || entity?.kind === 'mcp-prompt' || entity?.kind === 'context-ref' ? composerEntityText(entity) : ''
-  }).trim()
-  const contexts = entities.filter((entity) => entity.kind === 'context-ref')
-  if (contexts.length > 0) {
-    // JSON 编码来源和正文，避免选区内的闭合标签伪造上下文边界。
-    cleanText += `\n\n<context>\n${JSON.stringify(contexts.map(({ label, server, resourceUri, anchor, content }) => ({ label, server, resourceUri, anchor, content })))}\n</context>`
-  }
+  let serialized: ReturnType<typeof serializeReferences>
+  try { serialized = serializeReferences(rawText, entities) }
+  catch (error) { return { kind: 'error', message: error instanceof Error ? error.message : String(error) } }
+  const { text: cleanText, references } = serialized
   const firstPrompt = promptCommands.at(0)
   const command = firstPrompt !== undefined ? { name: firstPrompt.name as 'init' } : undefined
 
-  if (cleanText.length === 0 && skills.length === 0 && command === undefined && attachmentCount === 0) {
+  if (cleanText.length === 0 && references === undefined && skills.length === 0 && command === undefined && attachmentCount === 0) {
     return { kind: 'empty' }
   }
 
   return {
     kind: 'message',
     text: cleanText,
+    ...(references !== undefined && { references }),
     skills,
     ...(mcpResources.length > 0 && { mcpResources }),
     ...(mcpPrompts.length > 0 && { mcpPrompts }),

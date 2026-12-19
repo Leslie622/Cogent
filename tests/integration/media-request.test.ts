@@ -8,6 +8,7 @@ import { InMemoryCredentialStore, type ImageContent, type ModelImageResizeOption
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import { obj } from '@earendil-works/pi-schema'
 import { installRequestMediaSeat, type RequestMediaObservation } from '../../src/host/runtime/attachments/request-media-seat'
+import { markReferenceInput } from '../../src/host/runtime/workspace-context/references'
 import { HOST_REQUEST_MEDIA_BUDGET_BYTES, type RequestMediaReceipt } from '../../src/host/runtime/attachments/request-media-projection'
 import { chunk, closeLoopback, listenLoopback, makeTempDir, removeDir, sse } from './_support/harness'
 
@@ -30,6 +31,7 @@ async function localSession(options: {
   reply: (response: ServerResponse, ordinal: number) => void
   manager?: SessionManager
   resize?: ModelImageResizeOptions
+  maxImages?: number
   reviewed?: () => void
 }): Promise<{ session: AgentSession; manager: SessionManager; runtime: ModelRuntime; requests: string[] }> {
   const root = makeTempDir('cogent-media-sdk-'), requests: string[] = []
@@ -47,7 +49,9 @@ async function localSession(options: {
   runtime.registerProvider('media-request-test', { api: 'openai-completions', apiKey: 'local-test-key', baseUrl: `http://127.0.0.1:${port}/v1`, models: [{
     id: 'media', name: 'local media test', reasoning: false, input: ['text', 'image'],
     contextWindow: 100000, maxTokens: 1024, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    ...(options.resize === undefined ? {} : { inputLimits: { images: { maxPerRequest: 16, resize: options.resize } } })
+    ...(options.resize !== undefined || options.maxImages !== undefined ? { inputLimits: {
+      images: { maxPerRequest: options.maxImages ?? 16, resize: options.resize }
+    } } : {})
   }] })
   const target = runtime.getModel('media-request-test', 'media')
   if (target === undefined) throw new Error('本地测试模型未注册')
@@ -65,6 +69,35 @@ async function localSession(options: {
 }
 
 describe('Pi真实HTTP重试与图片归一化接缝', () => {
+  it('图片限额优先保住当前引用，历史引用配图和文字保持可读', async () => {
+    const canvas = createCanvas(16, 16), ctx = canvas.getContext('2d')
+    function image(color: string): ImageContent {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      return { type: 'image', data: canvas.toBuffer('image/png').toString('base64'), mimeType: 'image/png' }
+    }
+    const previous = image('#ff0000'), current = image('#0000ff')
+    const f = await localSession({ maxImages: 1, reply: response => { respond(response) } })
+    installRequestMediaSeat(f.session, f.manager, {}, f.runtime)
+    for (const [id, excerpt, picture] of [
+      ['previous-reference', '旧摘录：交货后付款。', previous],
+      ['current-reference', '新摘录：验收后付款。', current]
+    ] as const) {
+      await f.session.agent.prompt({ role: 'user', timestamp: Date.now(), content: [
+        { type: 'text', text: markReferenceInput(id, excerpt) },
+        { type: 'text', text: '〔引用 1〕选区配图' }, picture
+      ] })
+    }
+    expect(f.requests).toHaveLength(2)
+    expect(imageUrls(JSON.parse(f.requests[0]))).toEqual([`data:image/png;base64,${previous.data}`])
+    expect(imageUrls(JSON.parse(f.requests[1]))).toEqual([`data:image/png;base64,${current.data}`])
+    expect(f.requests[1]).toContain('旧摘录：交货后付款。')
+    expect(f.requests[1]).not.toContain('cogent-reference-input:')
+    const userMessages = f.manager.buildSessionProjection().messages.filter(message => message.role === 'user')
+    const originals = userMessages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === 'image') : [])
+    expect(originals.map(block => block.data)).toEqual([previous.data, current.data])
+  })
+
   it('HTTP503后相同payload重放成功，首个成功assistant已确认回执再执行即时终审', async () => {
     const manager = SessionManager.inMemory(), image = { type: 'image' as const, data: PNG, mimeType: 'image/png' }, sha256 = digest(Buffer.from(PNG, 'base64'))
     manager.appendMessage({ role: 'assistant', content: [{ type: 'toolCall', id: 'render', name: 'office_render', arguments: {} }],

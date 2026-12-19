@@ -7,7 +7,8 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
-import { isSubagentUsage } from '../../protocol'
+import { isSubagentUsage, isWorkspaceId, parseReferenceInput, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type ReferenceInput } from '../../protocol'
+import { referenceTurn, withoutReferenceMarker } from '../runtime/workspace-context/references'
 
 /** 只校验呈现消费的磁盘字段；其他内核消息仍由 pi 按原格式保留。 */
 function validateSearchMessage(value: unknown): void {
@@ -23,19 +24,43 @@ function validateSearchMessage(value: unknown): void {
   }
 }
 
-/** 完整行损坏直接报错；末尾并发追加中的半行交给下次稳定读取，不冒充完整转录。 */
-export function readSessionBranch(file: string, cwd: string, expectedId?: string): SessionEntry[] {
+/** 完整行损坏直接报错；只有 Host 启动对账可以隔离一次未完成的末尾写入。 */
+export function readTranscriptEntries(file: string, expectedId?: string, recoverTail = false): { text: string; entries: FileEntry[]; tail?: string } {
   const text = readFileSync(file, 'utf8')
-  const entries = text.split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as FileEntry)
-  const header = entries[0]
-  if (entries.length === 0 || header.type !== 'session' || (header.version !== undefined && ![1, 2, 3].includes(header.version))) throw new Error('会话转录头或版本损坏')
+  const lines = text.split('\n')
+  let tail: string | undefined
+  const entries = lines.flatMap((line, index): unknown[] => {
+    if (!line.trim()) return []
+    try { return [JSON.parse(line) as unknown] }
+    catch (error) {
+      if (!recoverTail || index === 0 || index !== lines.length - 1) throw error
+      tail = line
+      return []
+    }
+  })
+  const header = entries[0] as Partial<Record<keyof FileEntry | 'version', unknown>> | null | undefined
+  if (header?.type !== 'session' || (header.version !== undefined && header.version !== 1 && header.version !== 2 && header.version !== 3))
+    throw new Error('会话转录头或版本损坏')
   if (typeof header.id !== 'string' || (expectedId !== undefined && header.id !== expectedId)) throw new Error('转录会话身份损坏')
   const legacy = header.version === undefined || header.version < 2
+  const ids = new Set<string>()
   for (const entry of entries.slice(1)) {
-    if (typeof entry.type !== 'string' || (!legacy && typeof entry.id !== 'string')) throw new Error('转录条目形状损坏')
-    if (entry.type === 'message') validateSearchMessage(entry.message)
+    if (typeof entry !== 'object' || entry === null || !('type' in entry) || entry.type === 'session' || typeof entry.type !== 'string')
+      throw new Error('转录条目形状损坏')
+    if (!legacy) {
+      if (!('id' in entry) || typeof entry.id !== 'string' || ids.has(entry.id)) throw new Error('转录条目身份损坏')
+      ids.add(entry.id)
+    }
+    if (entry.type === 'message') validateSearchMessage('message' in entry ? entry.message : undefined)
   }
+  return { text, entries: entries as FileEntry[], tail }
+}
+
+export function readSessionBranch(file: string, cwd: string, expectedId?: string): SessionEntry[] {
+  const { text, entries } = readTranscriptEntries(file, expectedId)
   const originals = new Map(entries.map((entry, index) => [entry, index]))
+  const header = entries[0]
+  const legacy = header.type === 'session' && (header.version === undefined || header.version < 2)
   const branch = PiSessionManager.inMemory(cwd, undefined, entries).getBranch()
   if (legacy) {
     const revision = createHash('sha256').update(text).digest('hex')
@@ -60,6 +85,13 @@ export interface AttachmentInput {
   attachments: AttachmentRef[]
   directories?: DirectoryRef[]
 }
+export interface ReferenceTranscriptInput {
+  version: 1
+  userEntryId: string
+  inputId: string
+  text: string
+  references: ReferenceInput
+}
 /** 结构化技能/命令实体的呈现元数据；用户气泡仅显示实体与原始正文，不泄露展开后的 SKILL.md 全文。 */
 export interface SkillInput {
   version: 1
@@ -71,6 +103,9 @@ export interface SkillInput {
 export type AttachmentMessage = AgentMessage & {
   sourceId?: string
   attachmentInput?: AttachmentInput
+  referenceInput?: ReferenceTranscriptInput
+  referenceError?: boolean
+  referencePicturesOmitted?: true
   skillInput?: SkillInput
   mcpInput?: McpInput
   agentInput?: AgentInput
@@ -189,6 +224,8 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
   const messages: AttachmentMessage[] = []
   const branch = readSessionBranch(file, cwd, sessionId)
   const inputs = new Map<string, AttachmentInput>()
+  const referenceInputs = new Map<string, ReferenceTranscriptInput | null>()
+  const omittedReferencePictures = new Set<string>()
   const skillInputs = new Map<string, SkillInput>()
   const mcpInputs = new Map<string, McpInput>()
   const agentInputs = new Map<string, AgentInput>()
@@ -196,6 +233,18 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
   const contexts = new Map<string, FileContext>()
   const references: Record<string, FileReference[]> = {}
   for (const entry of branch) {
+    if (entry.type === 'custom' && entry.customType === REFERENCE_MEDIA_ENTRY) {
+      const data = entry.data as { version?: unknown; userEntryId?: unknown } | null
+      if (data?.version === 1 && isWorkspaceId(data.userEntryId)) omittedReferencePictures.add(data.userEntryId)
+    }
+    if (entry.type === 'custom' && entry.customType === REFERENCE_ENTRY) {
+      const data = entry.data as Partial<ReferenceTranscriptInput> | null
+      if (typeof data?.userEntryId === 'string') {
+        const refs = typeof data.text === 'string' ? parseReferenceInput(data.references, data.text) : undefined
+        referenceInputs.set(data.userEntryId, data.version === 1 && typeof data.inputId === 'string' && typeof data.text === 'string' && refs
+          ? { version: 1, userEntryId: data.userEntryId, inputId: data.inputId, text: data.text, references: refs } : null)
+      }
+    }
     if (entry.type === 'custom' && entry.customType === 'cogent.subagent-origin.v1') {
       const data = entry.data as Partial<SubagentOriginInput>
       const usage = data.usage as { calls?: unknown } | undefined
@@ -259,11 +308,22 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
     if (entry.type === 'message') {
       const input = inputs.get(entry.id)
       const skillInput = skillInputs.get(entry.id)
+      const referenceInput = referenceInputs.get(entry.id)
+      const rawText = entry.message.role === 'user'
+        ? typeof entry.message.content === 'string' ? entry.message.content : entry.message.content.find(block => block.type === 'text')?.text ?? ''
+        : ''
+      const referenceError = referenceInput === null || (referenceInput === undefined && referenceTurn(rawText) !== undefined)
       if (entry.message.role === 'user') context = contexts.get(entry.id) ?? (typeof entry.message.content === 'string' && entry.message.content.startsWith('[cogent:continue]') ? context : undefined)
+      const message = referenceError && entry.message.role === 'user'
+        ? { ...entry.message, content: withoutReferenceMarker(rawText).split('\n\n<user-references>')[0] }
+        : entry.message
       messages.push({
-        ...entry.message,
+        ...message,
         sourceId: entry.id,
         ...(input !== undefined && { attachmentInput: input }),
+        ...(referenceInput && { referenceInput }),
+        ...(referenceError && { referenceError: true }),
+        ...(omittedReferencePictures.has(entry.id) && { referencePicturesOmitted: true as const }),
         ...(skillInput !== undefined && { skillInput }),
         ...(mcpInputs.has(entry.id) && { mcpInput: mcpInputs.get(entry.id) }),
         ...(agentInputs.has(entry.id) && { agentInput: agentInputs.get(entry.id) }),

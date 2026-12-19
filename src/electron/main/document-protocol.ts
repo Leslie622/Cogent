@@ -6,9 +6,6 @@ import { officePreviewCsp } from '../../shared/office-preview-csp'
 import { desktopInstance, instanceDisposer } from './application/context'
 
 export const DOCUMENT_SCHEME = 'cogent-document'
-export function registerDocumentScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: DOCUMENT_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } }])
-}
 export function installDocumentProtocol(): void {
   const instance = desktopInstance()
   const root = instance?.rendererRoot ?? resolve(import.meta.dirname, '../renderer')

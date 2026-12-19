@@ -80,3 +80,20 @@ it('C1 独立开关在新 pi 静态声明工具，未实读生产技能仍拒绝
   const tool = api.registerTool.mock.calls.map(([value]) => value).find(value => value.name === 'office_prepare') as unknown as { execute: (id: string, args: object, signal?: AbortSignal) => Promise<unknown> }
   await expect(tool.execute('unread', { inputs: [join(root, 'file.docx')] })).rejects.toThrow('未加载')
 })
+
+it('引擎退出时关闭办公面板不会重新注册已释放的页面工具', async () => {
+  const id = manager.create().id
+  pageTools.set(id, ['capture_view'])
+  const { pi, registerTool } = fakePi()
+  manager.attachExtensionApi(id, pi)
+  const dispose = vi.spyOn(apps.mcpApps, 'dispose').mockImplementation(() => {
+    pageTools.delete(id)
+    manager.syncPageTools(id)
+  })
+  try {
+    await manager.shutdown()
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(registerTool).toHaveBeenCalledOnce()
+    expect(registerTool.mock.calls[0]?.[0].name).toBe('app__inst__capture_view')
+  } finally { dispose.mockRestore() }
+})

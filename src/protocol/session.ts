@@ -6,6 +6,13 @@ import type { AttachmentRef, DirectoryRef } from './attachments'
 import type { McpPromptRef, McpResourceRef } from './mcp'
 import type { ThinkingLevelWithOff } from './models'
 import type { ProtocolEvents } from './registry'
+import type { ReferenceInput } from './workspace-context/references'
+import type { WorkspaceStatus } from './workspace-context/status'
+
+export interface DesktopSubmitInput {
+  input: AgentSubmitParams
+  snapshot?: WorkspaceStatus
+}
 export interface SessionSelection {
   model: { provider: string; id: string }
   thinkingLevel: ThinkingLevelWithOff
@@ -169,6 +176,9 @@ export interface SubmittedCommandRef {
 }
 
 export interface ChatMessage {
+  references?: ReferenceInput
+  referenceError?: string
+  referencePicturesOmitted?: true
   /** 来源与 UI key 分离；续写合并时区间一同平移。 */
   sources?: MessageSource[]
   turnId?: string
@@ -216,6 +226,7 @@ export interface ChatMessage {
 }
 
 export interface AgentSubmitParams {
+  references?: ReferenceInput
   expectedSelectionRevision?: number
   attachmentIds?: string[]
   mcpResources?: McpResourceRef[]
@@ -291,6 +302,8 @@ export interface SessionMessagesParams {
 
 export interface SessionMessagesResult {
   summary?: SessionSummary
+  /** 桌面私有快照可提供会话创建时绑定的原草稿。 */
+  desktopDraftId?: string
   appliedSelection?: AppliedSessionSelection
   interactions?: { approvals: ProtocolEvents['approval.request'][]; questions: ProtocolEvents['question.asked'][]; plans: ProtocolEvents['plan.requested'][]; elicitations?: ProtocolEvents['mcp.elicitation.request'][] }
   eventWatermark?: number
@@ -337,10 +350,12 @@ export interface SessionRenameResult {
 export interface SessionRewindParams {
   sessionId: string
   entryId: string
+  draftId?: string
 }
 
 /** 回退后回填到输入区的原始输入；正文与实体分开，附件/目录仍是会话受管引用。 */
 export interface RewindComposerInput {
+  references?: ReferenceInput
   text: string
   attachments?: AttachmentRef[]
   directories?: DirectoryRef[]

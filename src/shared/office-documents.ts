@@ -1,4 +1,25 @@
 /** 办公文档的只读结构投影；Host worker 解析，MCP 与离线面板共用 1-based 锚点。 */
+import type { ReferenceRegion } from '../protocol'
+
+export const OFFICE_REFERENCE_TOOL = 'cogent_office_reference'
+export const OFFICE_VIEW_REPORT_TOOL = 'report_view'
+export type OfficePictureKind = 'selection' | 'panel'
+export interface OfficeCaptureRect { x: number; y: number; width: number; height: number }
+export interface OfficeReferenceSelection {
+  viewId: string
+  version: string
+  anchor: string
+  excerpt: string
+  region?: ReferenceRegion
+  picture?: OfficePictureKind
+  layout?: {
+    revision: number
+    viewportWidth: number
+    viewportHeight: number
+    rect: OfficeCaptureRect
+  }
+}
+
 export interface DocumentBlock {
   anchor: string
   text: string

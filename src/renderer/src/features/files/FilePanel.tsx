@@ -2,7 +2,7 @@ import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
-import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code } from 'lucide-react'
+import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, Quote } from 'lucide-react'
 import { useFileApplications } from '@/components/files/open-with/use-file-applications'
 import { FileActionMenuItems } from '@/components/files/FileActionMenuItems'
 import { relativePathWithin } from '@/lib/files/relative-path'
@@ -21,6 +21,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { FileLinkContext } from '@/components/files/FileLink'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { officeRouteFor, usePluginStore } from '@/stores/plugins'
 import ImagePreview from './visual/ImagePreview'
 import SvgPreview from './visual/SvgPreview'
 import TextPreview from './TextPreview'
@@ -164,6 +165,8 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   const openSlide = useHoverSlide()
   const file = preview?.descriptor ?? null
   const canAct = file !== null && preview?.leaseId != null
+  const scopeId = useWorkspaceStore(state => state.activeScopeId)
+  const office = usePluginStore(state => active && canAct ? officeRouteFor(scopeId, file.name, state.routes) : undefined)
   // 首次激活时预取系统关联，同一租约切走再切回沿用已缓存结果，不反复拉起 PowerShell。
   const openWith = useFileApplications(preview?.leaseId ?? null, active)
   // 阅读模式存本标签的阅读槽，工具行与正文读同一份；没有源码页的文件不出现切换钮。
@@ -196,6 +199,16 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
     catch (error) { showErrorToast(formatFileSystemError(error, 'file'), '打开方式失败') }
   }
   const html = file !== null && /\.html?$/i.test(file.name)
+  const openOffice = (): void => {
+    if (file === null || office === undefined || tabId === null || preview?.leaseId == null) return
+    const workspace = useWorkspaceStore.getState()
+    if (workspace.activeScopeId !== scopeId || !Object.hasOwn(workspace.scopes, scopeId)) return
+    const tab = workspace.scopes[scopeId].tabs.find(item => item.id === tabId)
+    if (tab?.kind !== 'file') return
+    workspace.openMcpApp({ sessionId: scopeId, launchMode: 'file-route', serverName: office.surface.serverName,
+      resourceUri: office.surface.resourceUri, title: file.name, pluginId: office.pluginId, surfaceId: office.surface.id,
+      fileSource: tab.source }, scopeId)
+  }
   const openHtml = (): void => {
     // 成功解析后使用当前 HTML 自身的来源，父 Markdown 标签可能早已关闭并归还租约。
     const { relativeTo: _relativeTo, parentSource: _parent, refs: _refs, ...origin } = preview!.scope
@@ -208,6 +221,7 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
       {leading}
       <div className="min-w-0 flex-1">{label ?? <span className="flex min-w-0 items-center gap-2 text-sm"><Icon className="size-4 shrink-0" /><Hint tip={<span className="break-all">{file?.path ?? preview?.rawTarget ?? '文件'}</span>}><span className="truncate">{file?.name ?? preview?.rawTarget ?? '文件'}</span></Hint></span>}</div>
       {html && <Hint tip="网页预览"><Button variant="ghost" size="icon-sm" aria-label="网页预览" onClick={openHtml}><Globe /></Button></Hint>}
+      {office !== undefined && <Hint tip="协同审阅并引用选区"><Button variant="ghost" size="icon-sm" aria-label="打开协同审阅" onClick={openOffice}><Quote /></Button></Hint>}
       {showMode && <ViewModeToggle tabId={tabId} mode={mode} />}
       {showDocxMode && <DocxModeToggle tabId={tabId} mode={docxMode} />}
       {(tabId !== null || onChooseFile !== undefined) && <ButtonGroup ref={openSlide.containerRef} aria-label="文件打开操作" className={cn(openSlide.containerClassName, 'shrink-0')}>

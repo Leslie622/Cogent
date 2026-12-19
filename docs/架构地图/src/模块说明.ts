@@ -169,10 +169,12 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     responsibilities: [
       '宽窄布局与路由切换保持同一宿主节点，避免重建内嵌网页。',
       '仅持 grant ID 引用，真实路径解析与读取权限由 main / Host 校验。',
+      '按聊天和可见性生成可分享摘要，发起本轮的主文档响应实时查询。',
     ],
     boundary: '标签页与阅读布局仅驻留 renderer 内存，启动时收起且无标签。',
     sources: [
       { path: 'src/renderer/src/features/workspace/WorkspaceFrame.tsx', symbol: 'WorkspaceFrame' },
+      { path: 'src/renderer/src/lib/workspace-context/status.ts', symbol: 'observeWorkspace' },
       { path: 'docs/模块/多标签工作区.md', symbol: '工作区与租约' },
     ],
   },
@@ -878,9 +880,10 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       '仅在所有关联会话与草稿释放后才物理回收底层对象文件。',
       '支持解析文档为受控附件文本并注入对话上下文。',
       '目录只按 id + owner 复查，回合认领有单个原子提交点，不扩大工作区或写信任。',
+      '带引用的回合用 submissions 统一确认图片与目录归属，转录可读后完成对账。',
     ],
     boundary: '用户文件名只作元数据保留，磁盘路径由随机 ID 与内容摘要决定，与交付产物分域。',
-    sources: [{ path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService' }, { path: 'src/host/runtime/attachments/directory-grants.ts', symbol: 'DirectoryGrants' }],
+    sources: [{ path: 'src/host/runtime/attachments/service.ts', symbol: 'AttachmentService' }, { path: 'src/host/runtime/attachments/directory-grants.ts', symbol: 'DirectoryGrants' }, { path: 'src/host/runtime/attachments/submissions.ts', symbol: 'AttachmentSubmissions' }],
     relatedFlows: ['flowOutputs'],
   },
   'storageRoot.searchIndex': {
@@ -1616,10 +1619,12 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     rules: [
       'HostManager 定位自带 Node 22 启动 Host，并发送 initialize 握手与加密凭据覆盖。',
       '审批/提问/计划裁决在 preload 与 main 走专属 IPC，进入 Host 后复用同一方法表。',
+      '实时工作区查询使用私有帧，由 Main 定向给同代主文档。运行结束后清理关联。',
     ],
     sources: [
       { path: 'src/electron/main/host/manager.ts', symbol: 'HostManager' },
       { path: 'src/host/host-main.ts', symbol: 'handleFrame' },
+      { path: 'src/electron/main/ipc/workspace-context.ts', symbol: 'registerWorkspaceContextIpc' },
     ],
   },
   'nativeClients>access.network': {
@@ -1748,7 +1753,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     contract: '下发：agent.submit / abort、sessions.*、projects.*、mcp.*、skills.* 等具体业务操作进入各服务实例；上行：服务通过 notify 推送 agent.delta、approval.request、turn_settled 等 RpcEvent。',
     rules: [
       '业务参数解析与字段边界校验收拢在分发入口与各 Service 内核边界。',
-      '通知事件同步广播到 stdio stdout 与所有订阅中的 WS 连接。',
+      '普通通知经 stdio 和 WS 投影。工作区观察通过桌面专用 stdio 帧定向传输。',
     ],
     sources: [
       { path: 'src/host/host-main.ts', symbol: 'handlers · notify' },

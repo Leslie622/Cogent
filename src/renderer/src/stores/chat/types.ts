@@ -12,6 +12,29 @@ import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@share
 /** 引擎 SessionSummary 的 renderer 侧直接镜像（env.d.ts），不再本地重复声明 */
 export type { SessionSummary }
 
+export interface ChatSubmission {
+  references?: import('@shared/workspace-context').ReferenceInput
+  text: string
+  model?: string
+  thinkingLevel?: ThinkingLevelWithOff
+  provider?: string
+  attachments?: AttachmentRef[]
+  directories?: DirectoryRef[]
+  skills?: SubmittedSkillRef[]
+  command?: { name: 'init' }
+  mcpResources?: McpResourceRef[]
+  mcpPrompts?: McpPromptRef[]
+  draftId?: string
+  target?: import('@/stores/home').HomeSession
+  desktop?: {
+    inputId: string
+    snapshot?: import('@shared/workspace-context').WorkspaceStatus
+    sharesSnapshot?: () => boolean
+    beforeDispatch?: (sessionId: string) => Promise<void>
+    onRejected?: () => void
+  }
+}
+
 /**
  * 工具调用项（消息流里的独立行，工具卡数据源）：
  * 流式期由 tool.started/completed 事件维护；终态/历史由段化消息的 toolCalls
@@ -231,7 +254,7 @@ export interface ChatState {
   load: () => Promise<void>
   selectSession: (sessionId: string) => Promise<void>
   /** 仅加载/重试历史，不改变当前选择；导航入口对同会话水合去重。 */
-  hydrateSession: (sessionId: string, attempt?: number) => Promise<void>
+  hydrateSession: (sessionId: string, attempt?: number, refresh?: boolean) => Promise<void>
   /** 建会话并设为活动，返回新会话 id（submit 按需物化后直取，不回读状态判空） */
   createSession: (params?: {
     selection?: import('@shared/models/selection').SessionSelection
@@ -274,6 +297,7 @@ export interface ChatState {
     draftId?: string,
     target?: import('@/stores/home').HomeSession
   ) => Promise<string | false>
+  submitInput: (input: ChatSubmission) => Promise<string | false>
   abort: () => Promise<void>
   /** 审批裁决（专属 IPC 通道）：先收面板/落痕迹行（乐观），引擎侧竞态失败不回滚；
       options.message = 拒绝附言（「告诉模型接下来怎么做」），options.always =

@@ -30,7 +30,7 @@ export interface SearchHit {
   role: 'user' | 'assistant'
   snippet: string
   ranges: SearchRange[]
-  anchor: { sourceId: string; offset: number }
+  anchor: { sourceId: string; offset: number; referenceId?: string }
 }
 
 export interface SearchResult {

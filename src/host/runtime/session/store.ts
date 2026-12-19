@@ -203,8 +203,8 @@ export class SessionStore {
     this.context.forgetFileSources(sessionId)
     this.context.approvals.clearMcp(sessionId)
     // MCP Apps：撤销该会话全部活实例（页面工具目录随之失效）与延迟注册的工具记忆
-    this.context.apps?.mcpApps.closeSession(sessionId, 'host-shutdown')
     this.context.releaseExtensionApi(sessionId)
+    this.context.apps?.mcpApps.closeSession(sessionId, 'host-shutdown')
     this.context.officeSkillsLoaded.delete(sessionId)
     this.context.streaming.delete(sessionId)
     this.context.compacting.delete(sessionId)
@@ -226,7 +226,10 @@ export class SessionStore {
 
   async cleanupDeleted(sessionId: string, cwd: string): Promise<void> {
     const piFile = findPiTranscriptFile(cwd, this.context.hostRoot, sessionId)
-    if (piFile !== undefined) rmSync(piFile, { force: true })
+    if (piFile !== undefined) {
+      rmSync(piFile + '.incomplete', { force: true })
+      rmSync(piFile, { force: true })
+    }
     // 回退诊断备份随会话删除：.rewinds/<sessionId> 只属于该会话，不留在共享的会话目录里。
     rmSync(join(piSessionDir(cwd, join(this.context.hostRoot, PI_AGENT_DIR_NAME)), '.rewinds', sessionId), { recursive: true, force: true })
     this.context.inspectStore.delete(sessionId)

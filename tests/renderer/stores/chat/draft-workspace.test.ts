@@ -4,6 +4,8 @@ import type { EngineEvent } from '@/env.d'
 import { useHomeStore } from '@/stores/home'
 import { emptyBucket, useChatStore } from '@/stores/chat/store'
 import { bindEngineEvents } from '@/stores/chat/events'
+import { chatDraftId, useAttachmentStore } from '@/stores/attachments'
+import { forgetWorkspaceSharing, freezeWorkspaceSharing, setWorkspaceSharing } from '@/lib/workspace-context/status'
 
 vi.mock('@/lib/notify', async load => ({ ...await load<typeof import('@/lib/notify')>(), notifyEvent: vi.fn() }))
 
@@ -19,6 +21,8 @@ let emit: (event: EngineEvent) => void
 let unbind: () => void
 
 beforeEach(() => {
+  localStorage.clear()
+  useAttachmentStore.setState({ drafts: {}, chatDrafts: {} })
   useChatStore.setState(chat, true)
   const draft = { kind: 'new' as const, draftId: 'stable', permissionMode: 'autonomous' as const, planEnabled: true }
   useHomeStore.setState({ ...home, session: draft, newDraft: draft }, true)
@@ -26,9 +30,64 @@ beforeEach(() => {
   unbind = bindEngineEvents()
   engineRequest.mockReset().mockImplementation(method => Promise.resolve(response(method)))
 })
-afterEach(() => { unbind() })
+afterEach(() => { unbind(); forgetWorkspaceSharing('draft:stable'); forgetWorkspaceSharing(summary.id) })
 
 describe('草稿默认工作目录与首发回执', () => {
+  it('先等待发送记录落盘，再发出工作区请求', async () => {
+    let complete!: () => void
+    const beforeDispatch = vi.fn(() => new Promise<void>(resolve => { complete = resolve }))
+    const submit = vi.fn().mockResolvedValue({ accepted: true })
+    window.cogent = { ...window.cogent, workspaceContext: { submit } } as unknown as typeof window.cogent
+    const pending = useChatStore.getState().submitInput({ text: '冻结的输入', desktop: { inputId: 'durable-input', beforeDispatch } })
+    await vi.waitFor(() => expect(beforeDispatch).toHaveBeenCalledExactlyOnceWith(summary.id))
+    expect(submit).not.toHaveBeenCalled()
+    complete()
+    await expect(pending).resolves.toBe(summary.id)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('本机映射没有写成时，从桌面会话快照找回晋升前的草稿', async () => {
+    engineRequest.mockImplementation(method => Promise.resolve(method === 'session.messages'
+      ? { messages: [], eventWatermark: 0, desktopDraftId: 'new-stable' } : response(method)))
+    await useChatStore.getState().selectSession(summary.id)
+    expect(chatDraftId(summary.id)).toBe('new-stable')
+  })
+
+  it('核对请求在途时到达的受理事件优先，迟到的未受理结果不回滚', async () => {
+    let finish!: (result: { status: 'missing' }) => void
+    const submission = vi.fn(() => new Promise<{ status: 'missing' }>(resolve => { finish = resolve }))
+    const submit = vi.fn().mockRejectedValue(new Error('提交回包丢失'))
+    window.cogent = { ...window.cogent, workspaceContext: { submit, submission } } as unknown as typeof window.cogent
+    const onRejected = vi.fn()
+    const inputId = 'accepted-before-query'
+    const pending = useChatStore.getState().submitInput({ text: '保留已接纳的输入', desktop: { inputId, onRejected } })
+    await vi.waitFor(() => expect(submission).toHaveBeenCalledExactlyOnceWith({ sessionId: summary.id, inputId }))
+    emit({ method: 'run.started', params: { sessionId: summary.id, runId: 'new-run', turnId: inputId, input: { text: '保留已接纳的输入', timestamp: 1 } } })
+    finish({ status: 'missing' })
+    await expect(pending).resolves.toBe(summary.id)
+    expect(onRejected).not.toHaveBeenCalled()
+    expect(useChatStore.getState().bySession[summary.id]?.messages).toMatchObject([{ id: inputId, turnId: inputId }])
+  })
+
+  it('会话创建等待期间关闭再打开共享，不发送先前冻结的摘要', async () => {
+    let complete!: (result: typeof summary) => void
+    engineRequest.mockImplementation(method => method === 'session.create'
+      ? new Promise(resolve => { complete = resolve }) : Promise.resolve(response(method)))
+    const submit = vi.fn().mockResolvedValue({ accepted: true })
+    window.cogent = { ...window.cogent, workspaceContext: { submit } } as unknown as typeof window.cogent
+    const scope = 'draft:stable'
+    const desktop = { inputId: 'first', snapshot: { status: 'empty' as const, observedAt: 1, revision: 0,
+      total: 0, omitted: 0, tabs: [], panel: 'visible' as const, visibleTabId: null, selectedTabId: null },
+      sharesSnapshot: freezeWorkspaceSharing(scope) }
+    const pending = useChatStore.getState().submitInput({ text: '保留消息', desktop })
+    setWorkspaceSharing(scope, false)
+    setWorkspaceSharing(scope, true)
+    complete(summary)
+    await expect(pending).resolves.toBe(summary.id)
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('snapshot')
+  })
+
   it('创建失败或回包丢失后，重试仍提交原草稿身份，不提前轮换入口', async () => {
     engineRequest.mockRejectedValueOnce(new Error('创建回包丢失'))
     await expect(useChatStore.getState().submit('首次消息')).rejects.toThrow('创建回包丢失')

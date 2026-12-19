@@ -80,7 +80,9 @@ import type {
   SessionPrepareDraftParams, SessionPrepareDraftResult,
   SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
 } from '../../../protocol'
-import { htmlRenderOf, ProtocolError, RpcErrorCode } from '../../../protocol'
+import { htmlRenderOf, ProtocolError, RpcErrorCode, referenceTextSegments } from '../../../protocol'
+import { recoverReferenceInputs } from '../../kernel/reference-recovery'
+import { AttachmentConfig } from '../attachments/config'
 import type { DirectoryRef } from '../../../shared/attachments'
 import type { FileReference } from '../../../shared/files'
 import type { OutputOutcome } from '../../../shared/outputs'
@@ -234,7 +236,9 @@ export class SessionManager implements CogentKernel {
     this.usage = new UsageService(hostRoot)
     this.titleSettings = new SessionTitleConfig(hostRoot)
     this.attachments = new AttachmentService(hostRoot)
-    this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id))
+    this.directoryGrants = new DirectoryGrants(hostRoot, id => this.sessions.has(id),
+      (id, turn) => this.attachments.submissions.get(id, turn)?.directoryIds)
+    this.directoryGrants.pruneUncommitted()
     this.fileRoots = new FileRootRegistry(storage)
     if (apps !== undefined) this.initializeOfficeCandidates(apps.office)
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc), {
@@ -309,6 +313,7 @@ export class SessionManager implements CogentKernel {
         shuttingDown: () => owner().shuttingDown,
         transcriptCwd: owner().transcriptCwd.bind(owner()),
         get hostRoot() { return owner().hostRoot },
+        directoryGrants: this.directoryGrants,
         releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
         writeSession: owner().writeSession.bind(owner()),
         get notify() { return owner().notify },
@@ -552,6 +557,11 @@ export class SessionManager implements CogentKernel {
           `[host] 会话文档损坏已隔离（sessions/${id}.json → .corrupt）: ${(error as Error).message}\n`
         )
       }
+    }
+    for (const session of this.sessions.values()) {
+      try { recoverReferenceInputs(this.attachments.submissions, this.transcriptCwd(session), hostRoot, session.summary.id,
+        { legacy: session.legacyTranscript }) }
+      catch (error) { process.stderr.write(`[host] 引用输入恢复待确认（${session.summary.id}）：${error instanceof Error ? error.message : String(error)}\n`) }
     }
     void this.artifacts.collect()
   }
@@ -807,7 +817,9 @@ export class SessionManager implements CogentKernel {
   /** 彻底删除：子会话目录与待送达的通知一并级联清理。回退在途拒绝删除（清理会删转录） */
   delete(sessionId: string): boolean {
     if (this.rewinding.has(sessionId)) throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回退对话，请稍后再删除')
+    const observation = this.streaming.get(sessionId)?.workspaceObservation
     const deleted = this.repository.delete(sessionId)
+    if (deleted) observation?.close()
     if (deleted) this.subagentService?.onParentDeleted(sessionId)
     return deleted
   }
@@ -850,7 +862,7 @@ export class SessionManager implements CogentKernel {
     // 宿主内部消息（合成回合带的隐藏前缀正文、失联说明）不成用户气泡
     if (userAt < 0 && run.input !== null && !isHostInternalMessage(run.input.text)) prefix.push({
       id: run.turnId!, turnId: run.turnId, role: 'user', content: run.input.text, timestamp: run.input.timestamp,
-      attachments: run.attachmentInput?.attachments, directories: run.attachmentInput?.directories
+      attachments: run.attachmentInput?.attachments, directories: run.attachmentInput?.directories, references: run.referenceInput
     })
     // 合成回合进行中（run.origin，子会话座）：转录投影与上面的补位都不含宿主消息，渲染层就没有这一回合的边界——
     // 历史水合赶上它在跑时补一条隐藏的边界条目。与用户回合同则：转录里本回合开始之后的部分换成下面的实时分段
@@ -1115,9 +1127,12 @@ export class SessionManager implements CogentKernel {
         // 助手真正读过/产出的文件由成功工具引用与产物登记授权，不靠正文自证。
         // 子会话的「用户」条目是父模型写的任务文本，不是用户本人的输入：同样不授予。
         if (message.role === 'user' && child === undefined) {
-          const text = input?.text ?? message.skillInput?.text ?? message.mcpInput?.text ?? message.agentInput?.text
+          if (message.referenceError === true) continue
+          const text = message.referenceInput?.text ?? input?.text ?? message.skillInput?.text ?? message.mcpInput?.text ?? message.agentInput?.text
           const content = text ?? (typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join(''))
-          if (content !== '') explicitTargets.push(...messageFileTargets(content, messageContext))
+          for (const part of referenceTextSegments(content, message.referenceInput?.references)) {
+            if (typeof part === 'string') explicitTargets.push(...messageFileTargets(part, messageContext))
+          }
         }
         if (message.toolFileRefs !== undefined) referenceMaps.add(message.toolFileRefs)
       }
@@ -1144,7 +1159,9 @@ export class SessionManager implements CogentKernel {
     }
     if (active === undefined || (turnId !== undefined && active.turnId !== turnId)) return source
     const currentContext = active.fileContext ?? origin
-    const explicitTargets = [...new Set([...(source.explicitTargets ?? []), ...[active.input?.text ?? '', ...active.segments.map(segment => segment.content), active.text].flatMap(text => messageFileTargets(text, currentContext))])]
+    const authored = referenceTextSegments(active.input?.text ?? '', active.referenceInput)
+    const explicitTargets = [...new Set([...(source.explicitTargets ?? []), ...authored.flatMap(part =>
+      typeof part === 'string' ? messageFileTargets(part, currentContext) : [])])]
     const references = [...(source.references ?? []), ...[...active.fileReferences.values()].flat()]
     const roots = [...(source.roots ?? []), ...this.directoryGrants.fileRoots(active.attachmentInput?.directories ?? [])]
     return {
@@ -1302,7 +1319,40 @@ export class SessionManager implements CogentKernel {
     mcpPrompts: McpPromptRef[] = [],
     draftId?: string,
     expectedSelectionRevision?: number
-  ): { runId: string; turnId: string } { return this.runs.submit(sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision) }
+  ): { runId: string; turnId: string } {
+    return this.submitInput({ sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision })
+  }
+
+  submitInput(input: Parameters<RunCoordinator['submit']>[0], observation?: StreamingState['workspaceObservation']) {
+    return this.runs.submit(input, observation)
+  }
+
+  sessionOfAttachmentDraft(draftId: string): string | undefined {
+    for (const session of this.sessions.values()) {
+      if (draftId === 'chat-' + session.summary.id ||
+          (session.creationDraftId !== undefined && draftId === 'new-' + session.creationDraftId)) return session.summary.id
+    }
+  }
+
+  createdAttachmentDraft(sessionId: string): string | undefined {
+    const { creationDraftId } = this.requireSession(sessionId)
+    if (creationDraftId === undefined) return
+    const drafts = new AttachmentConfig(this.hostRoot, this.directoryGrants)
+    return drafts.hasDraft(`chat-${sessionId}`) ? undefined : `new-${creationDraftId}`
+  }
+
+  desktopSubmission(sessionId: string, inputId: string): import('../../../protocol').DesktopSubmissionStatus {
+    this.requireSession(sessionId)
+    const accepted = this.attachments.submissions.get(sessionId, inputId)
+    if (accepted !== undefined) return { status: 'accepted', runId: accepted.runId, turnId: accepted.turnId, directoryIds: accepted.directoryIds }
+    const run = this.streaming.get(sessionId)
+    if (run?.turnId === inputId) return { status: 'accepted', runId: run.runId, turnId: inputId }
+    const messages = this.messages(sessionId)
+    if (messages.some(message => message.role === 'user' && message.turnId === inputId)) {
+      return { status: 'accepted', runId: inputId, turnId: inputId }
+    }
+    return { status: 'missing' }
+  }
 
   /** 产物保存与模型结果分开记错；预约直到文件终态落定才释放。所有收口共用此门。 */
   private finishRun(session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void): Promise<void> {
@@ -1333,7 +1383,11 @@ export class SessionManager implements CogentKernel {
   async continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId) }
 
   /** 对话回退（session.rewind）：只回退对话与派生状态，不动工作区文件（Phase 1 边界）。 */
-  async rewind(sessionId: string, entryId: string): Promise<RewindOutcome> { return this.rewinds.rewind(sessionId, entryId) }
+  async rewind(sessionId: string, entryId: string, draftId?: string): Promise<RewindOutcome> {
+    if (draftId !== undefined && this.sessionOfAttachmentDraft(draftId) !== sessionId)
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '回退草稿不属于该会话')
+    return this.rewinds.rewind(sessionId, entryId, draftId)
+  }
 
   /**
    * 手动压缩入口（session.compact）→ pi AgentSession.compact()。
@@ -1387,7 +1441,10 @@ export class SessionManager implements CogentKernel {
     this.apps?.htmlRenders?.dispose()
     void this.officeCandidates?.dispose().catch(error => process.stderr.write(`[office] 候选退出回收失败: ${String(error)}\n`))
     this.changes.dispose()
-    for (const run of this.streaming.values()) run.attachmentPreparation?.abort()
+    for (const run of this.streaming.values()) {
+      run.workspaceObservation?.close()
+      run.attachmentPreparation?.abort()
+    }
     for (const session of this.sessions.values()) session.pi?.dispose()
     for (const sessionId of this.sessions.keys()) {
       this.approvals.clearMcp(sessionId)
@@ -1579,7 +1636,9 @@ export class SessionManager implements CogentKernel {
   }
 
   /** 页面工具目录变化（握手 / list_changed / 关闭撤销）→ 同步 pi 的 app__* 注册 */
-  syncPageTools(sessionId: string): void { return this.extensions.syncPageTools(sessionId) }
+  syncPageTools(sessionId: string): void {
+    if (!this.shuttingDown) this.extensions.syncPageTools(sessionId)
+  }
 
   /** 办公生产技能加载后幂等注册三工具（pi refreshTools 因 allowlist 已放行立即激活） */
   registerOfficeTools(sessionId: string): void { return this.extensions.registerOfficeTools(sessionId) }

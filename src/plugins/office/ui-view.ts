@@ -1,6 +1,7 @@
 import { indexed } from '../../shared/indexed'
 /** 格式视图：文档流、分页文本层、幻灯片与表格网格；所有正文用 textContent，禁止注入文档 HTML。 */
-import { cellPosition, columnName, normalizeDocumentText, selectDocumentBlocks, sheetAnchor, type DocumentModel, type OfficeDocumentState } from '../../shared/office-documents'
+import { cellPosition, columnName, normalizeDocumentText, selectDocumentBlocks, sheetAnchor, type DocumentModel, type OfficeDocumentState, type OfficeReferenceSelection, type OfficePictureKind } from '../../shared/office-documents'
+import type { ReferenceRegion } from '../../protocol'
 export interface ViewerSelection {
   anchor: string
   text: string
@@ -20,6 +21,8 @@ export class OfficeViewer {
   private rowStart = 1;
   private columnStart = 1;
   private selected?: ViewerSelection
+  private captureTarget?: Element | Range
+  private layoutRevision = 0
   private dragCell?: {
     row: number
     column: number
@@ -58,12 +61,15 @@ export class OfficeViewer {
       }
       box.style.cssText = `left:${region.x}px;top:${region.y}px;width:${region.width}px;height:${region.height}px`
       this.selected = { anchor: this.currentAnchor(), text: '', region }
+      this.captureTarget = start.surface
       this.changed(this.selected)
     })
     document.addEventListener('pointerup', () => {
       this.dragCell = undefined; this.regionStart = undefined; if (!this.regionMode)
         this.captureTextSelection()
     })
+    document.addEventListener('scroll', () => { this.layoutRevision++ }, true)
+    window.addEventListener('resize', () => { this.layoutRevision++ })
   }
   async load(state: OfficeDocumentState, model: DocumentModel): Promise<void> {
     const changed = this.state?.version !== state.version || this.state.viewId !== state.viewId
@@ -108,6 +114,9 @@ export class OfficeViewer {
     if (state === undefined || model === undefined)
       return
     const generation = ++this.generation
+    this.layoutRevision++
+    this.selected = undefined
+    this.captureTarget = undefined
     for (const observer of this.observers)
       observer.disconnect()
     this.observers = []
@@ -176,6 +185,7 @@ export class OfficeViewer {
         return
       const surface = document.createElement('div')
       surface.className = 'page-surface'
+      surface.dataset.surface = this.currentAnchor()
       const image = new Image()
       image.src = src
       image.alt = page.label
@@ -308,6 +318,7 @@ export class OfficeViewer {
     }
     else {
       this.selected = { anchor: element.dataset.anchor!, text: element.textContent }
+      this.captureTarget = element
       this.changed(this.selected)
     }
   }
@@ -322,6 +333,7 @@ export class OfficeViewer {
     const anchor = `${sheetAnchor(sheet.name)}!${columnName(c1)}${r1}:${columnName(c2)}${r2}`
     const blocks = selectDocumentBlocks(this.model!, anchor)
     this.selected = { anchor, text: blocks.map(block => `${block.anchor}\t${block.text}${block.formula === undefined ? '' : ` (=${block.formula})`}`).join('\n') }
+    this.captureTarget = undefined
     this.main.querySelectorAll<HTMLElement>('td[data-row]').forEach(element => { const r = Number(element.dataset.row), c = Number(element.dataset.column); element.classList.toggle('selected', r >= r1 && r <= r2 && c >= c1 && c <= c2) })
     const formula = document.querySelector('#formula')!
     formula.textContent = `${anchor}  ${cell.dataset.formula === undefined || cell.dataset.formula === 'undefined' ? cell.textContent : `=${cell.dataset.formula}  · 缓存值 ${cell.textContent}`}`
@@ -329,13 +341,91 @@ export class OfficeViewer {
   }
   private captureTextSelection(): void {
     const selection = window.getSelection()
-    if (selection === null || selection.isCollapsed || !this.main.contains(selection.anchorNode))
+    if (selection === null || selection.isCollapsed || !this.main.contains(selection.anchorNode) || !this.main.contains(selection.focusNode))
       return
     const parent = selection.anchorNode?.parentElement?.closest<HTMLElement>('[data-anchor]')
     this.selected = { anchor: parent?.dataset.anchor ?? this.currentAnchor(), text: selection.toString() }
+    this.captureTarget = selection.getRangeAt(0).cloneRange()
     this.changed(this.selected)
   }
   getSelection(): ViewerSelection { return this.selected ?? { anchor: this.currentAnchor(), text: window.getSelection()?.toString() ?? '' } }
+
+  referenceSelection(picture?: OfficePictureKind): OfficeReferenceSelection {
+    if (this.state === undefined || this.model === undefined || this.main.childElementCount === 0)
+      throw new Error('请等待文档显示后再引用')
+    const { viewId, version } = this.state
+    const { anchor, text, region } = this.selected ?? { anchor: this.currentAnchor(), text: '' }
+    const target = this.captureTarget
+    let normalized: ReferenceRegion | undefined
+    let rect = target?.getBoundingClientRect()
+    if (region !== undefined && target instanceof HTMLElement && rect !== undefined && rect.width > 0 && rect.height > 0) {
+      if (region.width > 0 && region.height > 0) normalized = {
+        surface: target.dataset.surface ?? anchor,
+        x: region.x / rect.width, y: region.y / rect.height,
+        width: region.width / rect.width, height: region.height / rect.height
+      }
+      rect = new DOMRect(rect.left + region.x, rect.top + region.y, region.width, region.height)
+    } else if (this.model.format === 'xlsx' && rect === undefined) {
+      const cells = [...this.main.querySelectorAll('td.selected')].map(cell => cell.getBoundingClientRect())
+      if (cells.length > 0) {
+        const x = Math.min(...cells.map(cell => cell.left)), y = Math.min(...cells.map(cell => cell.top))
+        rect = new DOMRect(x, y, Math.max(...cells.map(cell => cell.right)) - x, Math.max(...cells.map(cell => cell.bottom)) - y)
+      }
+    }
+    const viewport = document.querySelector<HTMLElement>('#viewport')!
+    const bounds = viewport.getBoundingClientRect()
+    if (picture === 'panel') rect = new DOMRect(0, 0, innerWidth, innerHeight)
+    const validSelection = (box: DOMRect): boolean => {
+      const right = bounds.left + viewport.clientWidth, bottom = bounds.top + viewport.clientHeight
+      if (box.width < 2 || box.height < 2 || box.left < Math.max(bounds.left, 0) || box.top < Math.max(bounds.top, 0) ||
+          box.right > Math.min(right, innerWidth) || box.bottom > Math.min(bottom, innerHeight)) return false
+      for (const x of [box.left + 1, (box.left + box.right) / 2, box.right - 1]) {
+        for (const y of [box.top + 1, (box.top + box.bottom) / 2, box.bottom - 1]) {
+          const element = document.elementFromPoint(x, y)
+          if (!this.main.contains(element) || element?.closest('th') !== null) return false
+        }
+      }
+      return true
+    }
+    const layout = picture !== undefined && rect !== undefined && (picture === 'panel' || validSelection(rect))
+      ? { revision: this.layoutRevision, viewportWidth: innerWidth, viewportHeight: innerHeight,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }
+      : undefined
+    return { viewId, version, anchor, excerpt: text, ...(normalized && { region: normalized }), ...(picture && { picture }), ...(layout && { layout }) }
+  }
+
+  async revealReference(anchor: string, quote: string, region?: ReferenceRegion): Promise<'exact' | 'page'> {
+    const model = this.model
+    if (model === undefined) throw new Error('原视图不可用')
+    const blocks = selectDocumentBlocks(model, anchor)
+    const state = this.state
+    if (region !== undefined) {
+      if (region.surface !== anchor) throw new Error('原区域无法定位')
+      // 区域来自保真表面。确保重绘后依旧使用同一页的表面。
+      this.faithful = true
+    }
+    if (blocks.length === 0 && !model.pages.some(page => anchor === `page:${page.number}` || anchor === `slide:${page.number}`) &&
+      !model.sheets.some(sheet => anchor === sheetAnchor(sheet.name))) throw new Error('原位置不可用')
+    await this.reveal(anchor, quote === '' || model.format === 'xlsx' ? undefined : quote)
+    if (state !== this.state) throw new Error('原件已更新')
+    if (region !== undefined) {
+      const surface = this.main.querySelector<HTMLElement>('.page-surface')
+      if (surface?.dataset.surface !== region.surface) throw new Error('原区域无法定位')
+      const box = document.createElement('div')
+      box.className = 'region-box'
+      box.style.cssText = `left:${region.x * 100}%;top:${region.y * 100}%;width:${region.width * 100}%;height:${region.height * 100}%`
+      surface.append(box)
+      box.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return 'exact'
+    }
+    if (!quote) return 'page'
+    if (model.format === 'xlsx') {
+      const value = blocks.map(block => `${block.anchor}\t${block.text}${block.formula === undefined ? '' : ` (=${block.formula})`}`).join('\n')
+      const selected = new Set([...this.main.querySelectorAll<HTMLElement>('td.selected')].map(cell => cell.dataset.anchor))
+      if (value === quote && blocks.length > 0 && blocks.every(block => selected.has(block.anchor))) return 'exact'
+    } else if (this.main.querySelector('mark') !== null) return 'exact'
+    return 'page'
+  }
   async reveal(anchor?: string, quote?: string): Promise<void> {
     const model = this.model
     if (model === undefined)
@@ -354,7 +444,10 @@ export class OfficeViewer {
     }
     else if (model.format !== 'docx')
       this.page = Math.max(0, (blocks[0]?.page ?? (Number(/\d+/.exec(anchor ?? '')?.[0]) || 1)) - 1)
-    await this.draw()
+    const drawing = this.draw()
+    const generation = this.generation
+    await drawing
+    if (generation !== this.generation) throw new Error('定位期间视图已变化')
     this.main.querySelectorAll('.selected,mark').forEach(element => element.classList.remove('selected'))
     const targets = new Set(blocks.map(block => block.anchor))
     const elements = [...this.main.querySelectorAll<HTMLElement>('[data-anchor]')].filter(element => targets.has(element.dataset.anchor!))
@@ -363,7 +456,9 @@ export class OfficeViewer {
         element.classList.add('selected')
     else {
       // 跨 PDF 文本项也按精确字符串匹配；不以宽松搜索结果冒充 quote。
-      const full = elements.map(element => element.textContent).join(''), index = full.indexOf(quote)
+      const full = elements.map(element => element.textContent).join('')
+      const firstMatch = full.indexOf(quote)
+      const index = firstMatch >= 0 && full.indexOf(quote, firstMatch + 1) < 0 ? firstMatch : -1
       let offset = 0
       for (const element of elements) {
         const value = element.textContent, start = Math.max(0, index - offset), end = Math.min(value.length, index + quote.length - offset)

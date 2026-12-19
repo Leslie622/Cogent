@@ -12,14 +12,16 @@ import {
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../../../src/renderer/src/lib/composer/types'
 
 describe('面板选区引用', () => {
-  it('引用可独立提交，正文保留可读来源且不会默默丢掉选区', () => {
+  it('旧面板引用可独立提交为结构化材料', () => {
     const entity: ComposerEntity = { id: 'selection', kind: 'context-ref', label: '预算.xlsx', server: 'office', resourceUri: 'ui://office/panel.html', anchor: '汇总!A1:B2', content: '收入 42' }
     const result = prepareComposerSubmission(ENTITY_SENTINEL, [entity], 0)
     expect(result).toMatchObject({ kind: 'message', skills: [] })
     if (result.kind !== 'message') throw new Error('引用被错误地当成空消息')
-    expect(result.text).toContain('「预算.xlsx」')
-    expect(result.text).toContain('汇总!A1:B2')
-    expect(result.text).toContain('收入 42')
+    expect(result.text).toBe('')
+    expect(result.references).toMatchObject({
+      version: 1,
+      items: [{ at: 0, label: '预算.xlsx', excerpt: '收入 42', source: { kind: 'mcp-app', anchor: '汇总!A1:B2' } }]
+    })
     expect(prepareComposerSubmission('', [], 0)).toEqual({ kind: 'empty' })
   })
 })

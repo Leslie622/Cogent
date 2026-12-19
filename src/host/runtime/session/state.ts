@@ -76,6 +76,10 @@ export const AUTO_CONTINUE_LIMIT = 3
  * 续写链的全窗口，也是 submit 忙判定的单一账本（见 submit）。
  */
 export interface StreamingState {
+  workspaceObservation?: import('../workspace-context/status').WorkspaceObservation
+  referenceInput?: import('../../../protocol').ReferenceInput
+  referenceImages?: Map<string, import('@earendil-works/pi-ai').ImageContent>
+  referencePicturesOmitted?: true
   selection?: import('../../../protocol').SessionSelection
   workspace: WorkspaceSnapshot
   runId: string

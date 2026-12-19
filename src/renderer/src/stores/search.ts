@@ -13,6 +13,7 @@ interface SearchNavigation {
   index: number
   cursor?: string
 }
+const hitIdentity = ({ anchor }: SearchHit): string => `${anchor.sourceId}:${anchor.referenceId ?? ''}:${anchor.offset}`
 interface SearchState {
   open: boolean
   navigation: SearchNavigation | null
@@ -52,7 +53,7 @@ export const useSearchStore = create<SearchState>((set, get) => ({
       if (get().serial !== serial) return
       if (!sameTarget()) { set({ busy: false }); return }
       let hits = page?.items[0]?.hits ?? []
-      let index = chosen === undefined ? 0 : hits.findIndex((hit) => hit.anchor.sourceId === chosen.anchor.sourceId && hit.anchor.offset === chosen.anchor.offset)
+      let index = chosen === undefined ? 0 : hits.findIndex(hit => hitIdentity(hit) === hitIdentity(chosen))
       // 从会话内后续页选择时，所选锚点未必位于聊天导航的首屏。
       if (chosen !== undefined && index === -1) { hits = [chosen, ...hits]; index = 0 }
       const hit = hits.at(index)
@@ -69,7 +70,7 @@ export const useSearchStore = create<SearchState>((set, get) => ({
       let hits = navigation.hits, cursor = navigation.cursor
       if (direction === 1 && navigation.index === hits.length - 1 && cursor !== undefined) {
         const page = await window.cogent.engineRequest('session.search', { query: navigation.query, sessionId: navigation.sessionId, limit: 100, cursor })
-        hits = [...new Map([...hits, ...(page.items[0]?.hits ?? [])].map((hit) => [`${hit.anchor.sourceId}:${hit.anchor.offset}`, hit])).values()]; cursor = page.nextCursor
+        hits = [...new Map([...hits, ...(page.items[0]?.hits ?? [])].map(hit => [hitIdentity(hit), hit])).values()]; cursor = page.nextCursor
       }
       if (get().serial !== serial) return
       if (useChatStore.getState().activeSessionId !== navigation.sessionId) { set({ busy: false }); return }

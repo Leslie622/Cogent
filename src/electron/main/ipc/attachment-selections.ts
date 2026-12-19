@@ -92,7 +92,7 @@ export class AttachmentSelections {
       this.require(event, draftId, id)
       if (realPath !== entry.realPath || !current.isFile() || current.size !== entry.size || current.mtimeMs !== entry.mtimeMs ||
           current.dev !== entry.dev || current.ino !== entry.ino) throw new Error('文件在选择后已变化，请重新选择')
-      const ref = await this.host.requestAtGeneration('attachments.importPath', { path: entry.realPath, operationId }, entry.generation)
+      const ref = await this.host.requestAtGeneration('attachments.importPath', { path: entry.realPath, operationId, draftId }, entry.generation)
       try { this.require(event, draftId, id) }
       catch (error) { await this.host.cleanupAttachmentImport(entry.generation, { attachmentId: ref.id }); throw error }
       this.selections.delete(id)

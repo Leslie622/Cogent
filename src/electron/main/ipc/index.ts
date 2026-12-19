@@ -14,6 +14,7 @@ import { registerApprovalIpc } from './approval'
 import { registerCredentialsIpc } from './credentials'
 import { registerCustomProvidersIpc } from './custom-providers'
 import { registerWorkspaceIpc } from './workspace'
+import { registerWorkspaceContextIpc } from './workspace-context'
 import { registerSettingsIpc } from './settings'
 import { registerStorageIpc } from './storage'
 import { registerAttachmentIpc } from './attachments'
@@ -42,6 +43,7 @@ export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () =
   registerCredentialsIpc(deps.host, store)
   registerCustomProvidersIpc(deps.host)
   registerWorkspaceIpc(deps)
+  registerWorkspaceContextIpc(deps, signal)
   registerSettingsIpc()
   registerStorageIpc()
   registerAttachmentIpc(deps)

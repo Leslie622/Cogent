@@ -23,7 +23,8 @@ const canonical = (path: string): string => process.platform === 'win32' ? path.
 export class DirectoryGrants {
   private readonly root: string
   private readonly claims: string
-  constructor(root: string, private readonly sessionExists?: (id: string) => boolean) {
+  constructor(root: string, private readonly sessionExists?: (id: string) => boolean,
+    private readonly submitted?: (sessionId: string, turnId: string) => readonly string[] | undefined) {
     this.root = join(root, 'attachments', 'v1', 'directory-grants')
     this.claims = join(this.root, 'claims')
     mkdirSync(this.claims, { recursive: true })
@@ -58,7 +59,7 @@ export class DirectoryGrants {
   }
   private claimIds(owner: Extract<DirectoryOwner, { kind: 'session' }>): string[] {
     const path = this.claimPath(owner)
-    if (!existsSync(path)) return []
+    if (!existsSync(path)) return [...(this.submitted?.(owner.sessionId, owner.turnId) ?? [])]
     const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
     const p = raw as { version?: unknown; owner?: unknown; ids?: unknown } | null
     if (!p || p.version !== 1 || !isDirectoryOwner(p.owner) || !sameOwner(p.owner, owner) ||
@@ -67,6 +68,12 @@ export class DirectoryGrants {
   }
   private ref(grant: Grant, owner: DirectoryOwner): DirectoryRef {
     return { kind: 'directory', id: grant.id, owner, name: grant.name, path: grant.path }
+  }
+  private removeOwner(grant: Grant, owner: DirectoryOwner): void {
+    const owners = grant.owners.filter(candidate => !sameOwner(candidate, owner))
+    if (owners.length === grant.owners.length) return
+    if (owners.length === 0) { rmSync(this.path(grant.id), { force: true }); return }
+    this.write({ ...grant, owners, pendingDrafts: owner.kind === 'draft' ? grant.pendingDrafts.filter(id => id !== owner.draftId) : grant.pendingDrafts })
   }
   private owned(id: string, owner: DirectoryOwner): Grant {
     if (!isDirectoryOwner(owner)) throw new Error('文件夹引用归属不合法')
@@ -158,29 +165,72 @@ export class DirectoryGrants {
   }
   /** 所有同步业务校验通过后认领；忽略 renderer 的 path/name，只使用登记记录。 */
   claim(draftId: string, refs: DirectoryRef[], sessionId: string, turnId: string): DirectoryRef[] {
+    const owner: Extract<DirectoryOwner, { kind: 'session' }> = { kind: 'session', sessionId, turnId }
+    const claimed = this.stageClaim(draftId, refs, sessionId, turnId)
+    // 前面的 owner 记录只在确认点发布后可用。
+    this.atomic(this.claimPath(owner), { version: 1, owner, ids: claimed.map(ref => ref.id!) })
+    return claimed
+  }
+  stageClaim(draftId: string, refs: DirectoryRef[], sessionId: string, turnId: string): DirectoryRef[] {
     const prepared = this.prepare(draftId, refs)
     prepared.forEach(ref => this.resolve(ref.id!, { kind: 'draft', draftId }))
     const owner: DirectoryOwner = { kind: 'session', sessionId, turnId }
     if (!isDirectoryOwner(owner)) throw new Error('目录回合身份不合法')
-    if (existsSync(this.claimPath(owner))) throw new Error('该回合目录认领已提交，不能复用 inputId')
-    const claimed = prepared.map(ref => {
+    if (this.claimIds(owner).length > 0) throw new Error('该回合目录认领已提交，不能复用 inputId')
+    return prepared.map(ref => {
       const grant = this.owned(ref.id!, { kind: 'draft', draftId })
       if (!grant.owners.some(candidate => sameOwner(candidate, owner))) { grant.owners.push(owner); this.write(grant) }
       return this.ref(grant, owner)
     })
-    // 单个原子提交点：前面若只写成部分 owner，缺少此记录时一律不能使用。
-    this.atomic(this.claimPath(owner), { version: 1, owner, ids: claimed.map(ref => ref.id!) })
-    return claimed
+  }
+  discardStagedClaim(refs: DirectoryRef[], sessionId: string, turnId: string): void {
+    const owner = { kind: 'session' as const, sessionId, turnId }
+    const committed = this.claimIds(owner)
+    for (const ref of refs) if (ref.id !== undefined && !committed.includes(ref.id)) this.removeOwner(this.read(ref.id), owner)
+  }
+  pruneUncommitted(): void {
+    for (const name of readdirSync(this.root)) {
+      if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue
+      try {
+        const grant = this.read(name.slice(0, -5))
+        const owners = grant.owners.filter(owner => owner.kind === 'draft' || this.claimIds(owner).includes(grant.id))
+        if (owners.length === grant.owners.length) continue
+        if (owners.length === 0) rmSync(this.path(grant.id), { force: true })
+        else this.write({ ...grant, owners })
+      } catch (error) { process.stderr.write(`[host] 目录认领保留待核对（${name}）：${error instanceof Error ? error.message : String(error)}\n`) }
+    }
+  }
+
+  restoreToDraft<T>(refs: DirectoryRef[], source: Extract<DirectoryOwner, { kind: 'session' }>, draftId: string,
+    commit: (restored: DirectoryRef[]) => T): T {
+    const owner = { kind: 'draft' as const, draftId }
+    if (!isDirectoryOwner(owner)) throw new Error('草稿 id 不合法')
+    const added = new Set<string>()
+    try {
+      const restored = this.restore(source, refs).map(ref => {
+        if (ref.id === undefined) return ref
+        const grant = this.owned(ref.id, source)
+        if (!grant.owners.some(candidate => sameOwner(candidate, owner))) {
+          this.write({ ...grant, owners: [...grant.owners, owner], pendingDrafts: [...grant.pendingDrafts, draftId] })
+          added.add(grant.id)
+        }
+        return this.ref(grant, owner)
+      })
+      return commit(restored)
+    } catch (error) {
+      for (const id of added) {
+        try { this.release(id, draftId) }
+        catch (cleanupError) { process.stderr.write(`[host] 回退目录登记清理失败：${String(cleanupError)}\n`) }
+      }
+      throw error
+    }
   }
   release(id: string, draftId: string): void {
     const owner: DirectoryOwner = { kind: 'draft', draftId }
     if (!isDirectoryOwner(owner)) throw new Error('草稿 id 不合法')
     let grant: Grant
     try { grant = this.read(id) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error }
-    if (!grant.owners.some(candidate => sameOwner(candidate, owner))) return
-    grant.owners = grant.owners.filter(candidate => !sameOwner(candidate, owner))
-    grant.pendingDrafts = grant.pendingDrafts.filter(candidate => candidate !== draftId)
-    if (grant.owners.length === 0) rmSync(this.path(id)); else this.write(grant)
+    this.removeOwner(grant, owner)
   }
   releaseSession(sessionId: string): void {
     const owner: DirectoryOwner = { kind: 'session', sessionId, turnId: 'validation' }

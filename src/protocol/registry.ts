@@ -1,4 +1,5 @@
 /** registry领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
+import type { DesktopSubmissionStatus, DesktopWorkspaceInput, WorkspaceContextEvents, WorkspaceStatusResult } from './workspace-context/status'
 import type { McpEvents, McpMethods } from './mcp'
 import type { PluginEvents, PluginMethods } from './plugins'
 import type { McpAppsEvents, McpAppsMethods } from './mcp-apps'
@@ -29,6 +30,10 @@ import type { AppliedSessionSelection, SessionSetSelectionParams } from './sessi
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
 export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
+  'agent.submitDesktop': { params: { input: AgentSubmitParams; workspace?: DesktopWorkspaceInput }; result: AgentSubmitResult }
+  'agent.desktopSubmission': { params: { sessionId: string; inputId: string }; result: DesktopSubmissionStatus }
+  'workspace.status.result': { params: WorkspaceStatusResult; result: { ok: true } }
+  'workspace.status.revoke': { params: { bindingId: string }; result: { ok: true } }
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
@@ -117,13 +122,14 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
 
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
-export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents {
+export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents, WorkspaceContextEvents {
   'session.selectionApplied': { sessionId: string; runId?: string; appliedSelection: AppliedSessionSelection }
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
   'providers.custom.changed': Record<string, never>
   'fileViews.directoryChanged': { contextId: string; directoryId: string; generation: number; error?: string }
   'message.source': { sessionId: string; turnId: string; role: 'user' | 'assistant'; sourceId: string }
+  'message.referencePicturesOmitted': { sessionId: string; turnId: string }
   'outputs.updated': TurnOutputs
   'outputs.error': { sessionId: string; turnId: string; message: string }
   'changes.updated': TurnChangesSummary
@@ -133,7 +139,7 @@ export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEven
    * origin（子会话座，additive）：本回合由子会话结算通知触发、没有用户输入。
    * 缺省 = 普通的用户回合。
    */
-  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number }; origin?: SubagentTurnOrigin }
+  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number; references?: ChatMessage['references']; attachments?: ChatMessage['attachments']; directories?: ChatMessage['directories'] }; origin?: SubagentTurnOrigin }
   'run.completed': {
     runId?: string
     turnId?: string

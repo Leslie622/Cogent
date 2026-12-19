@@ -11,17 +11,21 @@ import {
   type RequestMediaProjectionMetrics
 } from './request-media-projection'
 import { assertAttachmentRequest, countPayloadImages, extractVerifiedPayloadImageSha256s, isAttachmentPayloadGuarded, payloadImagesMatchExpected } from './request-limits'
+import { projectReferenceMessages, referencePicturePositions } from '../workspace-context/references'
 
 export type RequestMediaObservation = RequestMediaProjectionMetrics & {
   verifiedReceiptIds: string[]
   unverifiablePayloadImages?: number
   finalPayloadImages?: number
   finalPayloadMatchesProjection?: boolean
+  payloadBlockedImages?: true
+  referencePicturesOmitted?: true
 }
 export interface RequestMediaSeatOptions {
   receipts?: () => readonly RequestMediaReceipt[]
   confirm?: (receiptIds: readonly string[], assistantEntryId: string) => readonly OfficePreviewEvent[] | Promise<readonly OfficePreviewEvent[]>
   projected?: (metrics: RequestMediaObservation) => void
+  referencePictures?: () => { inputId: string; count: number } | undefined
 }
 
 export interface RequestMediaStreamOwner { streamSimple: StreamFn }
@@ -63,6 +67,8 @@ export function installRequestMediaSeat(session: AgentSession, manager: SessionM
     unverifiable?: number
     finalPayloadImages?: number
     finalPayloadMatchesProjection?: boolean
+    payloadBlockedImages?: true
+    referencePicturesRetained?: boolean
     active: boolean
   }
   let current: Attempt | undefined
@@ -92,7 +98,13 @@ export function installRequestMediaSeat(session: AgentSession, manager: SessionM
         blockImages: session.settingsManager.getBlockImages(),
         receipts: options.receipts?.() ?? []
       })
-      return attempt.projection.messages
+      const reference = options.referencePictures?.()
+      if (reference !== undefined) {
+        const { messageIndex, blockIndices } = referencePicturePositions(transformed, reference.inputId)
+        const retained = new Set(attempt.projection.expectedImages.filter(image => image.messageIndex === messageIndex).map(image => image.blockIndex))
+        attempt.referencePicturesRetained = reference.count === blockIndices.length && blockIndices.every(index => retained.has(index))
+      }
+      return projectReferenceMessages(attempt.projection.messages)
     } catch (error) {
       if (attempt !== undefined) attempt.active = false
       if (current === attempt) current = undefined
@@ -117,8 +129,9 @@ export function installRequestMediaSeat(session: AgentSession, manager: SessionM
         // 保温复制的闭包只关联旧attempt，不读取新current；无法区分的非等价回调保守拒绝确认。
         if (attempt.active) {
           attempt.payloadSeen = true
+          if (!payloadModel.input.includes('image') || session.settingsManager.getBlockImages()) attempt.payloadBlockedImages = true
           const projected = attempt.projection
-          if (projected !== undefined && projected.pendingReceipts.length > 0) {
+          if (projected !== undefined && (projected.pendingReceipts.length > 0 || attempt.referencePicturesRetained === true)) {
             const actual = extractVerifiedPayloadImageSha256s(effective)
             attempt.unverifiable = actual.unverifiableImages
             attempt.finalPayloadImages = actual.imageCount
@@ -151,7 +164,11 @@ export function installRequestMediaSeat(session: AgentSession, manager: SessionM
         manager.appendCustomEntry(MEDIA_PROJECTION_ENTRY, mark)
       }
       if (projection !== undefined) options.projected?.({ ...projection.metrics, verifiedReceiptIds: attempt.verified, unverifiablePayloadImages: attempt.unverifiable,
-        finalPayloadImages: attempt.finalPayloadImages, finalPayloadMatchesProjection: attempt.finalPayloadMatchesProjection })
+        finalPayloadImages: attempt.finalPayloadImages, finalPayloadMatchesProjection: attempt.finalPayloadMatchesProjection,
+        payloadBlockedImages: attempt.payloadBlockedImages,
+        ...(attempt.referencePicturesRetained !== undefined &&
+          (!attempt.referencePicturesRetained || attempt.proofInvalidated || attempt.finalPayloadMatchesProjection !== true ||
+            event.message.stopReason === 'error' || event.message.stopReason === 'aborted') && { referencePicturesOmitted: true as const }) })
     } finally {
       attempt.active = false
       if (current === attempt) current = undefined
