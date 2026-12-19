@@ -1,6 +1,6 @@
 /** 普通网页仅在初始化重试/休眠恢复时重建；排序/布局变化不会搬动 guest 的父树。 */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Copy, Ellipsis, ExternalLink, FolderOpen, History, Minus, Plus, RotateCw, Search, Shield, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, Ellipsis, ExternalLink, FolderOpen, History, Minus, Plus, RotateCw, ScanLine, Search, Shield, X } from 'lucide-react'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
@@ -11,6 +11,10 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserSitePermission, BrowserState } from '@shared/browser'
+import { BrowserReferencePicker } from './browser-reference/picker'
+import { WebReferenceOutlines } from './browser-reference/outlines'
+import { RevealCandidates } from './browser-reference/reveal-candidates'
+import { useWebReferenceReveal } from './browser-reference/use-reveal'
 
 interface BrowserElement extends HTMLElement { getWebContentsId: () => number }
 export interface BrowserPaneProps {
@@ -36,6 +40,7 @@ export function BrowserPane(props: BrowserPaneProps) {
   // 工具栏「后退 / 前进 / 刷新」三钮之间的悬停滑动；地址栏与菜单钮不入组
   const navSlide = useHoverSlide()
   const host = useRef<HTMLDivElement>(null)
+  const pickerTools = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
   const reservationRef = useRef<BrowserReservation | null>(null)
   const [reservation, setReservation] = useState<BrowserReservation | null>(null)
@@ -62,6 +67,13 @@ export function BrowserPane(props: BrowserPaneProps) {
   const [promptValue, setPromptValue] = useState('')
   const [authUsername, setAuthUsername] = useState('')
   const [authPassword, setAuthPassword] = useState('')
+  const [picking, setPicking] = useState(false)
+  const reveal = useWebReferenceReveal({ scopeId: props.scopeId, tabId: props.tabId, active: props.active, picking, state }, host)
+  const canPick = ready && props.active && state !== null && Boolean(state.referenceView && (state.url || state.localFile)) &&
+    !state.loading && !state.crashed && !state.error && !sleeping && !prompt
+  const pickHint = props.privateGroupId !== undefined ? '临时网页不支持引用' : canPick ? '引用网页' : '网页加载后可引用'
+  const showPicker = picking && props.active && !sleeping && reservation !== null && !prompt
+  useEffect(() => { if (!props.active || sleeping || reservation === null) setPicking(false) }, [props.active, sleeping, reservation])
   const report = (value: unknown) => setError(value instanceof Error ? value.message : String(value))
   const request = <M extends keyof BrowserMethods>(method: M, params: Omit<BrowserMethods[M]['params'], 'lease'>): Promise<BrowserMethods[M]['result']> => {
     const item = reservationRef.current
@@ -220,6 +232,9 @@ export function BrowserPane(props: BrowserPaneProps) {
       <form className="min-w-0 flex-1" data-browser-address onSubmit={event => { event.preventDefault(); void navigate() }}>
         <Input ref={addressInput} className="text-center" aria-label="网页地址或搜索" placeholder={sleeping ? '网页已休眠' : ready ? '输入网址后回车' : '浏览器正在准备…'} disabled={!ready} value={address} onChange={event => setAddress(event.target.value)} onFocus={event => event.currentTarget.select()} />
       </form>
+      <Hint tip={pickHint} side="bottom"><Button variant={showPicker ? 'secondary' : 'ghost'} size="icon-sm"
+        aria-label="引用网页" aria-pressed={showPicker} disabled={!canPick || showPicker}
+        onClick={() => { reveal.clear(); setPicking(true) }}><ScanLine /></Button></Hint>
       <DropdownMenu open={props.active && menuOpen} onOpenChange={open => { if (props.active) setMenuOpen(open) }}>
         <Hint tip="浏览器菜单" side="bottom"><DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="浏览器菜单" disabled={!ready && !sleeping}><Ellipsis /></Button>} /></Hint>
         <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] whitespace-nowrap" data-browser-menu>
@@ -259,8 +274,18 @@ export function BrowserPane(props: BrowserPaneProps) {
       <Hint tip="关闭网页查找" side="bottom"><Button type="button" variant="ghost" size="icon-sm" aria-label="关闭网页查找" onClick={() => { setFindOpen(false); void request('find', { text: '' }).catch(report) }}><X /></Button></Hint>
     </form>}
     {(error ?? state?.error) && <div role="alert" className="flex items-center gap-2 border-b p-2 text-sm text-destructive"><span className="min-w-0 flex-1 break-words">{error ?? state?.error}</span><Button variant="outline" size="sm" onClick={() => { setError(null); if (!ready) setAttempt(value => value + 1); else void request('reload', {}).catch(report) }}>重试</Button></div>}
+    <div ref={pickerTools} className="shrink-0" />
     <div className="relative min-h-0 flex-1" data-browser-body>
       <div ref={host} className="h-full" style={{ backgroundColor: '#fff' }} data-browser-surface />
+      {!showPicker && reveal.error && <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b bg-background p-2">
+        <p role="alert" className="text-sm text-destructive">{reveal.error}</p>
+        <Button variant="ghost" size="xs" onClick={reveal.clear}>关闭</Button>
+      </div>}
+      {!showPicker && (reveal.result?.status === 'candidates' || reveal.result?.status === 'changed') &&
+        <RevealCandidates result={reveal.result} busy={reveal.busy} choose={reveal.choose} close={reveal.clear} />}
+      {showPicker && pickerTools.current && <BrowserReferencePicker key={reservation.lease + props.scopeId}
+        lease={reservation.lease} scopeId={props.scopeId} tabId={props.tabId} surface={host} tools={pickerTools.current} close={() => setPicking(false)} />}
+      {!showPicker && reveal.result && 'outlines' in reveal.result && <WebReferenceOutlines paths={reveal.result.outlines} />}
       {sleeping ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6"><p className="text-sm text-muted-foreground">网页已休眠</p><Button variant="outline" onClick={() => setSleeping(false)}>恢复网页</Button></div> : !state?.url && !state?.localFile && !state?.loading && !error && !state?.error && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-background p-6 text-center" data-browser-empty>
         <CapabilityIcon kind="browser-mark" className="mb-6 size-16" />
         <h2 className="text-base font-medium">浏览器</h2>

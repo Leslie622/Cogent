@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
-  isWorkspaceId, isWorkspaceStatusRequest, parseWorkspaceStatus, WORKSPACE_QUERY_TIMEOUT,
+  isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, WORKSPACE_QUERY_TIMEOUT,
   WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
 } from '../../../protocol'
 import { IPC } from '../../../shared/ipc'
@@ -124,9 +124,16 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     const snapshot = 'snapshot' in raw
       ? parseWorkspaceStatus(raw.snapshot, WORKSPACE_SUMMARY_LIMIT) ?? { status: 'unavailable' as const } : undefined
     const generation = host.getGeneration()
-    if (host.getStatus().workspaceContextVersion !== 1) {
+    const status = host.getStatus()
+    if (status.workspaceContextVersion !== 1) {
       if (input.references !== undefined) throw new Error('当前引擎不支持工作区引用，请更新或转为纯文字')
       return host.requestAtGeneration('agent.submit', input, generation)
+    }
+    if (input.references !== undefined) {
+      const references = parseReferenceInput(input.references, typeof input.text === 'string' ? input.text : '')
+      if (!references) throw new Error('工作区引用格式不合法')
+      if (references.items.some(item => item.source.kind === 'web') && !status.workspaceReferenceSources?.includes('web'))
+        throw new Error('当前引擎不支持网页引用，请更新引擎以继续发送')
     }
     if (snapshot === undefined || snapshot.status === 'disabled') return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
 

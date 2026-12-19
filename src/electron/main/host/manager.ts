@@ -40,6 +40,7 @@ import {
   type RpcRequest,
   type TokenScope
 } from '../../../protocol'
+import { WORKSPACE_REFERENCE_SOURCES } from '../../../protocol'
 import type { AppStatus } from '../../../shared/ipc'
 import type { McpCredentialSnapshot } from '../credentials/mcp-store'
 
@@ -414,7 +415,11 @@ export class HostManager {
     }
     if (!this.ownsProcess(child, generation)) throw new Error('Host 启动已取消')
     this.status = { state: 'running', nodeVersion: info.node, error: null,
-      ...(info.workspaceContextVersion === 1 && { workspaceContextVersion: 1 }) }
+      ...(info.workspaceContextVersion === 1 && {
+        workspaceContextVersion: 1,
+        workspaceReferenceSources: Array.isArray(info.workspaceReferenceSources)
+          ? info.workspaceReferenceSources.filter(source => WORKSPACE_REFERENCE_SOURCES.includes(source)) : undefined
+      }) }
     this.httpPort = info.httpPort
     console.info(`[main] host ready (node ${info.node}, bin ${this.opts.nodeBin})`)
   }

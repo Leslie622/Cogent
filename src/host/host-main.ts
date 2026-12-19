@@ -62,6 +62,7 @@ import { GuestSessionAccess } from './http/guest-access'
 import { startHttpRpc } from './http/server'
 import { ApprovalRegistry } from './runtime/approvals'
 import { WorkspaceStatusBridge } from './runtime/workspace-context/status'
+import { WORKSPACE_REFERENCE_SOURCES } from '../protocol'
 import { createArchiveExtractor } from './runtime/archive/client'
 import { AttachmentConfig, attachmentHandlers } from './runtime/attachments/config'
 import { ImChatClient } from './runtime/im/chat-client'
@@ -492,7 +493,7 @@ export async function startHost(): Promise<ImChatClient> {
       service: 'cogent-agent',
       protocolVersion: PROTOCOL_VERSION,
       node: process.version,
-      ...(transport === 'stdio' && { workspaceContextVersion: 1 as const }),
+      ...(transport === 'stdio' && { workspaceContextVersion: 1 as const, workspaceReferenceSources: [...WORKSPACE_REFERENCE_SOURCES] }),
       // HTTP 门开着才带（装配序保证：HTTP 启动 await 完成先于主循环收帧）
       ...(httpPort !== undefined ? { httpPort } : {})
     }

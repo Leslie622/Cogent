@@ -115,6 +115,11 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }]
     }
   },
+  {
+    // 固定脚本在 Chromium 隔离世界求值，DOM 类型不加入 Node 工程。
+    files: ['src/electron/main/browser/web-reference/document.mjs'],
+    ...tseslint.configs.disableTypeChecked
+  },
   // 目录即边界的静态守卫（docs/架构.md）：用 lint 固化依赖方向，防止跨层回流。
   {
     files: ['src/protocol/**/*.ts'],

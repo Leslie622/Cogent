@@ -9,6 +9,8 @@ import type { BrowserPreviewSource } from '../browser/local-preview'
 import type { IpcDeps } from './context'
 import { nativeWindow } from './context'
 import { desktopInstance, inDesktopInstance, instanceDisposer } from '../application/context'
+import { handleBrowserReference, isBrowserReferenceMethod } from './browser-reference'
+import type { BrowserReferenceMethods } from '../../../shared/browser-reference'
 
 const id = z.string().min(1).max(4096)
 const lease = z.object({ lease: id })
@@ -32,7 +34,7 @@ const schemas = {
   clearData: lease.extend({ all: z.boolean() }), external: lease,
   preview: lease.extend({ source: z.object({ leaseId: id }), pickRoot: z.boolean().optional() }),
   promptReply: lease.extend({ requestId: id, value: z.string().max(100000).nullable() })
-} satisfies Record<BrowserMethod, z.ZodType>
+} satisfies Record<Exclude<BrowserMethod, keyof BrowserReferenceMethods>, z.ZodType>
 
 export interface BrowserIpcDeps extends IpcDeps {
   resolveBrowserPreview?: (source: { leaseId: string }, selectedRoot?: string) => Promise<BrowserPreviewSource>
@@ -52,9 +54,14 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
     const window = deps.getWindow()
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('浏览器操作仅允许主窗口顶层页面')
     const request = z.object({ method: z.string(), params: z.unknown() }).parse(raw)
+    if (isBrowserReferenceMethod(request.method)) {
+      if (request.method === 'referenceStart' && !deps.host.getStatus().workspaceReferenceSources?.includes('web'))
+        throw new Error('当前引擎不支持网页引用，请更新后重试')
+      return handleBrowserReference(runtime, event.sender, request.method, request.params)
+    }
     if (!Object.hasOwn(schemas, request.method)) throw new Error('未知浏览器操作')
     const owner = event.sender
-    switch (request.method as BrowserMethod) {
+    switch (request.method as keyof typeof schemas) {
       case 'reserve': return runtime.reserve(owner, schemas.reserve.parse(request.params))
       case 'attach': { const p = schemas.attach.parse(request.params); return runtime.attach(owner, p.lease, p.webContentsId) }
       case 'navigate': { const p = schemas.navigate.parse(request.params); return runtime.navigate(owner, p.lease, p.url) }

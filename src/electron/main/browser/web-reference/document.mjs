@@ -1,0 +1,393 @@
+/** 固定查询在 guest 的隔离世界运行，DOM 节点留在当前文档。 */
+export function installDocumentQueries() {
+  const ids = new WeakMap();
+  const nodes = new Map();
+  let nextId = 0;
+  function id(node) {
+    const value = ids.get(node) ?? ++nextId;
+    ids.set(node, value);
+    nodes.delete(value);
+    nodes.set(value, new WeakRef(node));
+    if (nodes.size > 4096) nodes.delete(nodes.keys().next().value);
+    return value;
+  }
+  function lookup(value) {
+    const node = nodes.get(value)?.deref();
+    if (node?.isConnected) return node;
+    nodes.delete(value);
+  }
+  const clean = (value, limit) => value.replace(/\s+/gu, " ").trim().slice(0, limit);
+  const asBox = ({ x, y, width, height }) => ({ x, y, width, height });
+  const isFrame = (element) => element.localName === "iframe" || element.localName === "frame";
+  const sensitive = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[aria-valuetext],[data-cogent-private]';
+  const nativeShadowHost = 'article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span';
+  const hiddenText = "script,style,noscript,template,svg title,svg desc";
+  const action = 'button,a[href],summary,input,label,select,textarea,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="tab"]';
+  const boundary = 'main,section,article,fieldset,form,tr,li,[role="region"],[role="row"],[role="dialog"]';
+  const styles = [
+    "color",
+    "background-color",
+    "font-size",
+    "font-weight",
+    "font-family",
+    "line-height",
+    "text-align",
+    "display",
+    "gap",
+    "padding",
+    "margin",
+    "border-top-width",
+    "border-top-style",
+    "border-top-color",
+    "border-radius",
+    "box-sizing"
+  ];
+  function parent(element) {
+    const root = element.getRootNode();
+    return element.assignedSlot ?? element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  function ancestors(element) {
+    const chain = [];
+    for (let node = element; node && chain.length < 64; node = parent(node)) chain.push(node);
+    return chain;
+  }
+  function visible(node) {
+    return node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !ancestors(node).some((element) => element.matches('[hidden],[aria-hidden="true"]') || getComputedStyle(element).visibility !== "visible");
+  }
+  const protectedNode = (node) => ancestors(node).some((element) => element.matches(sensitive));
+  function readText(root, limit) {
+    if (protectedNode(root)) return "";
+    let result = "";
+    const queue = [root];
+    for (let visited = 0; queue.length > 0 && result.length < limit && visited < 512; visited++) {
+      const node = queue.pop();
+      if (node instanceof Text) {
+        result += node.data.slice(0, limit - result.length) + " ";
+        continue;
+      }
+      if (!(node instanceof Element) || node.matches(sensitive + "," + hiddenText) || node !== root && !visible(node)) continue;
+      const children = node instanceof HTMLSlotElement ? node.assignedNodes({ flatten: true }) : (node.shadowRoot ?? node).childNodes;
+      for (let i = Math.min(children.length, 512) - 1; i >= 0; i--) queue.push(children[i]);
+    }
+    return clean(result, limit);
+  }
+  function name(element, text) {
+    if (protectedNode(element)) return element.localName === 'input' ? '输入框' : '编辑区域';
+    const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 6).map((key) => element.getRootNode().getElementById?.(key)).flatMap((node) => node && visible(node) && !protectedNode(node) ? [readText(node, 160)] : []).join(" ");
+    return clean(labelled || element.getAttribute("aria-label") || element.getAttribute("alt") || text || element.getAttribute("title") || "", 160);
+  }
+  function role(element) {
+    const explicit = element.getAttribute("role")?.match(/^[a-z][a-z0-9-]{0,39}(?=\s|$)/u)?.[0];
+    if (explicit) return explicit;
+    if (element.matches("a[href]")) return "link";
+    if (element.matches("button,summary,input[type=button],input[type=submit]")) return "button";
+    if (element.matches("input[type=checkbox],input[type=radio]")) return element.type;
+    if (element.matches("input,textarea,[contenteditable]")) return "textbox";
+    if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
+    return element.localName === "img" ? "img" : element.localName;
+  }
+  function framePoint(point, root = document) {
+    let node = root.elementFromPoint(point.x, point.y) ?? void 0;
+    while (node?.shadowRoot) {
+      const inner = node.shadowRoot.elementFromPoint(point.x, point.y);
+      if (!inner || inner === node) break;
+      node = inner;
+    }
+    return node;
+  }
+  function details(element, full = true) {
+    const chain = ancestors(element);
+    const section = protectedNode(element) ? undefined : chain.find((part) => part.matches(boundary));
+    const heading = section?.querySelector('legend,h1,h2,h3,h4,h5,h6,caption,[role="heading"]');
+    const context = clean([
+      section?.getAttribute("aria-label"),
+      heading && visible(heading) ? readText(heading, 120) : "",
+      section?.matches('tr,[role="row"],li') ? readText(section, 140) : ""
+    ].filter(Boolean).join(" / "), 180);
+    const key = ["id", "data-testid", "data-key", "name"].map((attr) => {
+      const value = element.getAttribute(attr);
+      return value ? attr + "=" + value.slice(0, 128) : "";
+    }).filter(Boolean).join("|");
+    const text = readText(element, 480);
+    const box = asBox(element.getBoundingClientRect());
+    const computed = full ? getComputedStyle(element) : void 0;
+    const clips = full ? chain.slice(1).flatMap((node) => {
+      const css = getComputedStyle(node);
+      return css.overflowX === "visible" && css.overflowY === "visible" || node === document.body || node === document.documentElement ? [] : [asBox(node.getBoundingClientRect())];
+    }) : [];
+    return {
+      id: id(element),
+      tag: element.localName.toLowerCase().slice(0, 64),
+      role: role(element),
+      name: name(element, text),
+      text,
+      context,
+      key,
+      nearby: context || (section ? readText(section, 160) : ""),
+      box,
+      clips,
+      styles: computed ? Object.fromEntries(styles.map((prop) => [prop, computed.getPropertyValue(prop).slice(0, 100)])) : {}
+    };
+  }
+  function caret(point) {
+    const node = framePoint(point);
+    if (!node || protectedNode(node)) return null;
+    const root = node.getRootNode();
+    const result = document.caretPositionFromPoint(point.x, point.y, root instanceof ShadowRoot ? { shadowRoots: [root] } : void 0);
+    if (result?.offsetNode instanceof Text) return textPosition(result.offsetNode, result.offset);
+    if (root instanceof ShadowRoot) return null;
+    const range = document.caretRangeFromPoint(point.x, point.y);
+    return range && textPosition(range.startContainer, range.startOffset);
+  }
+  function textPosition(node, offset) {
+    if (!(node instanceof Text) || !node.parentElement || protectedNode(node.parentElement) || !visible(node.parentElement)) return null;
+    return { id: id(node), offset };
+  }
+  function rangeEndpoint(container, offset, end) {
+    if (container instanceof Text) return textPosition(container, offset);
+    const child = container.childNodes.item(end ? offset - 1 : offset);
+    if (!child) return null;
+    if (child instanceof Text) return textPosition(child, end ? child.length : 0);
+    const walker = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+    let position = null;
+    for (let i = 0; i < 512; i++) {
+      const node = walker.nextNode();
+      if (!node) return position;
+      const candidate = textPosition(node, end ? node.length : 0);
+      if (candidate && !end) return candidate;
+      if (candidate) position = candidate;
+    }
+    return null;
+  }
+  function textParts(element) {
+    if (protectedNode(element)) return [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    let offset = 0;
+    for (let count = 0; count < 2048; count++) {
+      const node = walker.nextNode();
+      if (!node) return parts;
+      const owner = node.parentElement;
+      if (!owner || owner.closest(hiddenText) || protectedNode(owner) || !visible(owner)) continue;
+      if (offset + node.length > 65536) return [];
+      parts.push({ node, start: offset, end: offset + node.length });
+      offset += node.length;
+    }
+    return [];
+  }
+  function sliceText(element, parts, start, end) {
+    if (start >= end || end > (parts.at(-1)?.end ?? 0)) return null;
+    const rects = [];
+    let text = "";
+    for (const part of parts) {
+      if (start >= part.end || end <= part.start) continue;
+      const left = Math.max(start - part.start, 0), right = Math.min(end - part.start, part.node.length);
+      text += part.node.data.slice(left, right);
+      const range = new Range();
+      range.setStart(part.node, left);
+      range.setEnd(part.node, right);
+      for (const rect of range.getClientRects()) if (rect.width > 0 && rect.height > 0) rects.push(asBox(rect));
+      if (rects.length > 32) return null;
+    }
+    if (text.trim() && rects.length) return { element: details(element), start, end, text, rects };
+    return null;
+  }
+  function selectedText(first, last) {
+    const a = lookup(first.id), b = lookup(last.id);
+    if (!(a instanceof Text) || !(b instanceof Text) || a.getRootNode() !== b.getRootNode() || !a.parentElement || !b.parentElement) return null;
+    if (first.offset < 0 || first.offset > a.length || last.offset < 0 || last.offset > b.length) return null;
+    const block = ancestors(a.parentElement).find((node) => node.getRootNode() === a.getRootNode() && node.contains(b) && (node === a.parentElement && a === b || getComputedStyle(node).display !== "inline"));
+    if (!block) return null;
+    const parts = textParts(block);
+    const left = parts.find((part) => part.node === a), right = parts.find((part) => part.node === b);
+    if (!left || !right) return null;
+    const start = left.start + first.offset, end = right.start + last.offset;
+    return sliceText(block, parts, Math.min(start, end), Math.max(start, end));
+  }
+  function scan(visitor) {
+    const roots = [document];
+    let count = 0;
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (++count > 12e3 || visitor(node) === false) return false;
+        if (node.shadowRoot) roots.push(node.shadowRoot);
+      }
+    }
+    return true;
+  }
+  function visibleContent() {
+    const fragments = [];
+    let characters = 0, visited = 0;
+    const complete = scan((element) => {
+      for (const child of element.childNodes) {
+        if (++visited > 24000) return false;
+        if (!(child instanceof Text) || !child.data.trim() || element.matches(hiddenText) ||
+            protectedNode(element) || !visible(element)) continue;
+        if (child.length > 16000) return false;
+        const text = child.data.replace(/\s+/gu, ' ').trim();
+        if (!text) continue;
+        characters += text.length + 1;
+        if (characters > 16000) return false;
+        fragments.push(text);
+      }
+    });
+    return complete ? fragments.join(' ') : null;
+  }
+  const intersects = (a, b) => a.width > 0 && a.height > 0 && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  function risks(box) {
+    const masks = [], frames = [], possibleShadowHosts = [];
+    const range = new Range();
+    const checkedEffects = new Set();
+    let textNodes = 0;
+    function addMask(rect) {
+      if (intersects(rect, box)) masks.push(asBox(rect));
+      return masks.length <= 128;
+    }
+    const complete = scan((node) => {
+      const protectedElement = protectedNode(node);
+      if (protectedElement) {
+        for (const part of ancestors(node)) {
+          if (checkedEffects.has(part)) continue;
+          checkedEffects.add(part);
+          const css = getComputedStyle(part);
+          // 这些效果的绘制范围可能超出 DOMRect，且跨帧的位图无法重建它们。
+          if (css.filter !== 'none' || css.textShadow !== 'none' || css.webkitBoxReflect !== 'none' ||
+              part.getAnimations().some(animation => animation.playState === 'running')) return false;
+          for (const pseudo of ['::before', '::after']) {
+            if (part !== node) break;
+            const content = getComputedStyle(part, pseudo).content;
+            if (content !== 'none' && content !== 'normal') return false;
+          }
+        }
+        for (const rect of node.getClientRects()) if (!addMask(rect)) return false;
+        // display:contents、溢出、绝对定位及跨行文字的像素不一定落在父元素盒内。
+        for (const child of node.childNodes) {
+          if (++textNodes > 24000) return false;
+          if (!(child instanceof Text) || !child.length) continue;
+          range.selectNodeContents(child);
+          for (const rect of range.getClientRects()) if (!addMask(rect)) return false;
+        }
+        return;
+      }
+      const unknownShadow = !node.shadowRoot && (node.localName.includes('-') || node.matches(nativeShadowHost));
+      if (!isFrame(node) && !unknownShadow) return;
+      const rect = asBox(node.getBoundingClientRect());
+      if (!intersects(rect, box)) return;
+      if (isFrame(node)) frames.push({ id: id(node), box: rect });
+      else possibleShadowHosts.push({ id: id(node), box: rect });
+      if (masks.length + frames.length + possibleShadowHosts.length > 128) return false;
+    });
+    return { masks, frames, possibleShadowHosts, complete };
+  }
+  function adjacent(point, direction) {
+    const choices = [];
+    scan((node) => {
+      if (!node.matches(action + ",h1,h2,h3,p,img,canvas,iframe") || !visible(node)) return;
+      const { x, y, width, height } = node.getBoundingClientRect();
+      const p = { x: x + width / 2, y: y + height / 2 };
+      if (p.x < 0 || p.y < 0 || p.x >= innerWidth || p.y >= innerHeight || !node.contains(framePoint(p) ?? null)) return;
+      if (!choices.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 3)) choices.push(p);
+      if (choices.length >= 256) return false;
+    });
+    choices.sort((a, b) => a.y - b.y || a.x - b.x);
+    const current = point ? choices.findIndex((p) => Math.hypot(point.x - p.x, point.y - p.y) <= 3) : -1;
+    if (!choices.length) return null;
+    return choices[current < 0 ? direction > 0 ? 0 : choices.length - 1 : (current + direction + choices.length) % choices.length];
+  }
+  const commands = {
+    viewport: () => {
+      const viewport = visualViewport;
+      const visibleWidth = viewport?.width ?? innerWidth, visibleHeight = viewport?.height ?? innerHeight;
+      const scrollbars = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+      const scale = viewport?.scale ?? 1;
+      return {
+        width: innerWidth,
+        height: innerHeight,
+        offsetX: viewport?.offsetLeft ?? 0,
+        offsetY: viewport?.offsetTop ?? 0,
+        visibleWidth,
+        visibleHeight,
+        // Chromium 的 visualViewport 不含普通滚动条，guest 位图和主壳覆盖层包含它们。
+        surfaceWidth: visibleWidth + Math.max(0, innerWidth - (scrollbars?.clientWidth ?? innerWidth)) / scale,
+        surfaceHeight: visibleHeight + Math.max(0, innerHeight - (scrollbars?.clientHeight ?? innerHeight)) / scale,
+        scrollX,
+        scrollY,
+        locked: Boolean(document.pointerLockElement || document.fullscreenElement)
+      };
+    },
+    headings: () => Array.from(document.querySelectorAll('h1,[role="heading"][aria-level="1"]')).slice(0, 8).flatMap((node) => visible(node) ? [readText(node, 180)] : []),
+    visibleContent,
+    address: () => ({ url: location.href, timeOrigin: performance.timeOrigin }),
+    hit: (point, level) => {
+      const node = framePoint(point);
+      if (!node) return null;
+      const chain = ancestors(node).slice(0, 24);
+      const preferred = chain.findIndex((element) => element.matches(action));
+      const index = level === -1 ? Math.max(0, preferred) : Math.min(level, chain.length - 1);
+      return { element: details(chain[index]), depth: chain.length, level: index, ...isFrame(node) && { frame: id(node) } };
+    },
+    caret,
+    text: selectedText,
+    selected: () => {
+      const selection = getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+      const range = selection.getRangeAt(0);
+      const a = rangeEndpoint(range.startContainer, range.startOffset, false);
+      const b = rangeEndpoint(range.endContainer, range.endOffset, true);
+      return a && b ? selectedText(a, b) : null;
+    },
+    textAt: (value, start, end) => {
+      const node = lookup(value);
+      return node instanceof Element ? sliceText(node, textParts(node), start, end) : null;
+    },
+    sensitive: risks,
+    frames: () => {
+      const frames = [];
+      const complete = scan((element) => {
+        if (isFrame(element)) frames.push({ id: id(element), box: asBox(element.getBoundingClientRect()) });
+        if (frames.length > 128) return false;
+      });
+      return complete ? frames : null;
+    },
+    enumerate: (tag, limit) => {
+      const elements = [];
+      const complete = scan((node) => {
+        if (node.localName === tag && visible(node)) elements.push(details(node, false));
+        if (elements.length > limit) return false;
+      });
+      return { elements: elements.slice(0, limit), complete };
+    },
+    next: adjacent,
+    inspect: (value) => {
+      const node = lookup(value);
+      return node instanceof Element && visible(node) ? details(node) : null;
+    },
+    contains: (parentId, childId) => {
+      const node = lookup(parentId), candidate = lookup(childId);
+      return candidate instanceof Element && Boolean(node && ancestors(candidate).includes(node));
+    },
+    scroll: (point, x, y) => {
+      const node = framePoint(point);
+      for (const element of node ? ancestors(node) : []) {
+        const css = getComputedStyle(element);
+        const horizontal = x && ["auto", "scroll"].includes(css.overflowX) && (x < 0 ? element.scrollLeft > 0 : element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+        const vertical = y && ["auto", "scroll"].includes(css.overflowY) && (y < 0 ? element.scrollTop > 0 : element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+        if (!horizontal && !vertical) continue;
+        const left = element.scrollLeft, top = element.scrollTop;
+        element.scrollBy({ left: horizontal ? x : 0, top: vertical ? y : 0, behavior: "instant" });
+        if (element.scrollLeft !== left || element.scrollTop !== top) return true;
+      }
+      const left = scrollX, top = scrollY;
+      scrollBy({ left: x, top: y, behavior: "instant" });
+      return left !== scrollX || top !== scrollY;
+    },
+    reveal: (value) => {
+      const node = lookup(value);
+      if (!(node instanceof Element)) return false;
+      node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      return true;
+    }
+  };
+  return { commands, lookup };
+}

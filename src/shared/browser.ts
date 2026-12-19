@@ -1,4 +1,5 @@
 /** 普通浏览器的桌面窄合同；网页只得到 Chromium，绝不接触此 IPC 或 Host SDK。 */
+import type { BrowserReferenceMethods, BrowserReferenceEvent } from './browser-reference'
 export const BROWSER_CHANNEL = { request: 'cogent:browser:request', event: 'cogent:browser:event' } as const
 
 export interface BrowserHistoryEntry { url: string; title: string }
@@ -8,6 +9,7 @@ export interface BrowserState {
   tabId: string
   lease: string
   generation: number
+  referenceView?: string
   url: string
   title: string
   favicon: string | null
@@ -43,7 +45,7 @@ export interface BrowserDownload {
 }
 export interface BrowserPreviewTarget { leaseId: string }
 type Lease = { lease: string }
-export interface BrowserMethods {
+export interface BrowserMethods extends BrowserReferenceMethods {
   reserve: { params: { scopeId: string; tabId: string; privateGroupId?: string }; result: BrowserReservation }
   attach: { params: Lease & { webContentsId: number }; result: BrowserState }
   navigate: { params: Lease & { url: string }; result: BrowserState }
@@ -71,6 +73,7 @@ export interface BrowserMethods {
 }
 export type BrowserMethod = keyof BrowserMethods
 export type BrowserEvent =
+  | BrowserReferenceEvent
   | { type: 'state'; scopeId: string; tabId: string; state: BrowserState }
   | { type: 'open'; scopeId: string; tabId: string; url: string; background: boolean; privateGroupId?: string }
   | { type: 'shortcut'; lease: string; scopeId: string; tabId: string; command: 'new' | 'close' | 'next' | 'previous' | 'address' | 'find' | 'reopen' }

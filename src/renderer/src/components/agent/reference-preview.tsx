@@ -47,7 +47,8 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
     setLocating(true)
     try {
       const result = await revealReference(scopeId, reference)
-      setFeedback({ text: result === 'exact' ? '已高亮原处' : '已到原页，未能核实具体摘录' })
+      setFeedback({ text: { exact: '已高亮原处', relocated: '已重新定位', page: '已到原页，未能核实具体摘录',
+        candidates: '请在原标签中选择对应位置' }[result] })
     } catch (cause) { setFeedback({ error: true, text: unwrapIpcError(cause) }) }
     finally { setLocating(false) }
   }
@@ -66,7 +67,7 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
     {open && <PopoverContent align="start" className="max-h-[min(75vh,40rem)] w-[min(88vw,28rem)] overflow-y-auto [overflow-wrap:anywhere]">
       <PopoverTitle>{name}</PopoverTitle>
       <p className="text-xs text-muted-foreground">
-        {source.kind === 'office' ? '版本 ' + source.version.slice(0, 12) : source.server + ' · 版本未知'}
+        {source.kind === 'office' ? '版本 ' + source.version.slice(0, 12) : source.kind === 'web' ? '网页引用' : source.server + ' · 版本未知'}
         {reference.capturedAt > 0 && ' · ' + new Date(reference.capturedAt).toLocaleString()}
       </p>
       {reference.excerpt.trim() === ''
@@ -77,7 +78,7 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
       {pictureStatus !== undefined && <p role="status" className="text-xs text-muted-foreground">{pictureStatus}</p>}
       {children === undefined && reference.note && <p className="whitespace-pre-wrap">{reference.note}</p>}
       {feedback !== undefined && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-destructive' : 'text-muted-foreground'}>{feedback.text}</p>}
-      {scopeId !== undefined && source.kind === 'office' && <div><Button size="xs" variant="outline" disabled={locating} onClick={() => void locate()}>回到原处</Button></div>}
+      {scopeId !== undefined && (source.kind === 'office' || source.kind === 'web') && <div><Button size="xs" variant="outline" disabled={locating} onClick={() => void locate()}>回到原处</Button></div>}
       {children}
     </PopoverContent>}
   </Popover>

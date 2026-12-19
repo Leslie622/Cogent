@@ -223,6 +223,7 @@ export interface WindowCloseAnswer {
 /** 引擎服务连接状态（诊断用；UI 可据此提示"引擎未就绪"） */
 export interface AppStatus {
   workspaceContextVersion?: 1
+  workspaceReferenceSources?: import('../protocol').WorkspaceReferenceKind[]
   state: 'starting' | 'running' | 'stopped' | 'failed'
   /** 引擎实际运行的 Node 版本（握手时上报） */
   nodeVersion: string | null

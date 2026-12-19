@@ -3,7 +3,7 @@
  */
 import type { ComposerEntity } from './types'
 
-type Inserter = (entity: ComposerEntity) => boolean
+type Inserter = (entities: readonly ComposerEntity[]) => boolean
 const inserters = new Map<string, Inserter>()
 
 /** 由 ComposerLexicalEditor 在挂载期绑定；返回解绑函数 */
@@ -14,5 +14,9 @@ export function bindComposerInserter(draftId: string, insert: Inserter): () => v
 
 /** 追加到输入区末尾；没有挂载的输入区时返回 false */
 export function insertComposerEntity(draftId: string, entity: ComposerEntity): boolean {
-  return inserters.get(draftId)?.(entity) ?? false
+  return insertComposerEntities(draftId, [entity])
+}
+
+export function insertComposerEntities(draftId: string, entities: readonly ComposerEntity[]): boolean {
+  return entities.length > 0 && (inserters.get(draftId)?.(entities) ?? false)
 }

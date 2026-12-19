@@ -40,6 +40,7 @@ function ComposerReference({ nodeKey, entity, reference }: { nodeKey: NodeKey; e
   const item = useAttachmentStore(state => state.drafts[draftId]?.items.find(item => item.key === pictureKey ||
     (reference.image !== undefined && item.ref?.id === reference.image.attachmentId)))
   const image = item?.ref?.id ?? reference.image?.attachmentId
+  const region = reference.source.kind === 'web' && reference.source.target.kind === 'region'
   const pictureStatus = pictureKey === undefined ? undefined : item?.status === 'ready' ? undefined :
     item?.status === 'error' ? item.error ?? '配图不可用' : item === undefined ? '配图未完成' : '正在准备配图…'
   const update = (edit: (node: ComposerEntityNode) => void, push = true): void => {
@@ -92,14 +93,16 @@ function ComposerReference({ nodeKey, entity, reference }: { nodeKey: NodeKey; e
     <div className="flex flex-wrap gap-1">
       <Button size="xs" variant="ghost" onClick={() => move(-1)}>前移</Button>
       <Button size="xs" variant="ghost" onClick={() => move(1)}>后移</Button>
-      {(pictureKey !== undefined || image !== undefined) && <Button size="xs" variant="ghost" onClick={() => update(node => {
+      {!region && (pictureKey !== undefined || image !== undefined) && <Button size="xs" variant="ghost" onClick={() => update(node => {
         const current = referenceOf(node.getEntity())
         if (current !== undefined) node.setEntity({ kind: 'workspace-reference', id: current.refId, reference: { ...current, image: undefined } })
       })}>{image === undefined ? '只保留引用' : '移除配图'}</Button>}
-      {pictureKey !== undefined && (item?.status === 'error' || item === undefined) && <>
+      {reference.source.kind === 'office' && pictureKey !== undefined && (item?.status === 'error' || item === undefined) && <>
         <Button size="xs" variant="outline" onClick={() => retry()}>重试配图</Button>
         <Button size="xs" variant="outline" onClick={() => retry(true)}>附当前面板画面</Button>
       </>}
+      {reference.source.kind === 'web' && pictureKey !== undefined && item?.status === 'error' &&
+        <Button size="xs" variant="outline" onClick={() => useAttachmentStore.getState().retry(draftId, pictureKey)}>重试导入配图</Button>}
       <Button size="xs" variant="ghost" onClick={() => update(node => node.remove())}>移除引用</Button>
     </div>
   </ReferencePreview>

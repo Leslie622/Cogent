@@ -112,6 +112,7 @@ export interface InitializeParams {
 
 export interface InitializeResult {
   workspaceContextVersion?: 1
+  workspaceReferenceSources?: import('./workspace-context/references').WorkspaceReferenceKind[]
   service: string
   /** 服务实现的协议版本 */
   protocolVersion: number

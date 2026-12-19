@@ -6,7 +6,7 @@
  * 白名单是唯一要守的边界：renderer 能触达哪些引擎方法在此显式收窄，
  * 未经点名的 method（如未来的 approval.respond）不经过 renderer 手。
  */
-import { handleTrusted, isTrustedContents } from './trusted'
+import { checkCurrentCaller, handleTrusted, isTrustedContents } from './trusted'
 import { BrowserWindow } from 'electron'
 import { IPC } from '../../../shared/ipc'
 import { rendererAllowedMethods, type ProtocolMethods } from '../../../protocol'
@@ -14,6 +14,7 @@ import type { IpcDeps } from './context'
 import { requireFileWindow } from './files'
 import { workspaceSelections } from './workspace-selections'
 import { desktopInstance } from '../application/context'
+import { browserDraftPromotion } from '../browser/runtime'
 
 /**
  * renderer 可触达的引擎方法白名单：从 protocol/method-access.ts 单源派生
@@ -38,7 +39,15 @@ export function registerEngineIpc(deps: IpcDeps, signal: AbortSignal): void {
     const method = payload.method as keyof ProtocolMethods
     if (method.startsWith('files.') || method.startsWith('outputs.') || method.startsWith('changes.')) requireFileWindow(event, deps)
     if (method === 'project.create' || method === 'project.update' || method === 'session.create') {
+      const draftId = 'draftId' in params ? params.draftId : undefined
+      const promote = method === 'session.create' && typeof draftId === 'string' ? browserDraftPromotion(event.sender, draftId) : undefined
       const generation = await workspaceSelections(host).authorize(event, method, params)
+      if (method === 'session.create') {
+        const result = await host.requestAtGeneration(method, params, generation)
+        checkCurrentCaller()
+        promote?.(result.id)
+        return result
+      }
       return host.requestAtGeneration(payload.method as keyof ProtocolMethods, params, generation)
     }
     return host.request(method, params)

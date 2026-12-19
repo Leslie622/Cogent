@@ -128,13 +128,14 @@ export function EditorControllerPlugin({
   // 外部回填（对话回退）后把焦点交回编辑器；草稿切换由挂载身份兜底，不抢别的会话焦点。
   useEffect(() => bindComposerFocus(draftId, () => editor.focus()), [editor, draftId])
 
-  useEffect(() => bindComposerInserter(draftId, (entity) => {
+  useEffect(() => bindComposerInserter(draftId, (entities) => {
     if (!editor.isEditable()) return false
     editor.update(() => {
+      const nodes = entities.flatMap(entity => [$createComposerEntityNode(entity), $createTextNode(' ')])
       const selection = $getSelection()
       if ($isRangeSelection(selection) && $getRoot().isParentOf(selection.anchor.getNode())) {
         if (!selection.isCollapsed()) selection.anchor.set(selection.focus.key, selection.focus.offset, selection.focus.type)
-        selection.insertNodes([$createComposerEntityNode(entity), $createTextNode(' ')])
+        selection.insertNodes(nodes)
         return
       }
       const root = $getRoot()
@@ -143,7 +144,7 @@ export function EditorControllerPlugin({
         paragraph = $createParagraphNode()
         root.append(paragraph)
       }
-      if ($isParagraphNode(paragraph)) paragraph.append($createComposerEntityNode(entity), $createTextNode(' '))
+      if ($isParagraphNode(paragraph)) paragraph.append(...nodes)
     }, { discrete: true, tag: HISTORY_PUSH_TAG })
     return true
   }), [editor, draftId])
