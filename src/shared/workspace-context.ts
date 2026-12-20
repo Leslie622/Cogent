@@ -7,7 +7,10 @@ export { ENTITY_SENTINEL, isComposerEntity, isDraftSendReceipt, type ComposerEnt
   type DraftPictureKind, type DraftSendReceipt } from '../protocol'
 export {
   isWorkspaceId, parseReferenceInput, parseReferenceRegion, parseWorkspaceReference, referenceTextSegments, REFERENCE_LIMIT,
-  type WorkspaceReference, type ReferenceInput, type ReferenceSource, type ReferenceRegion
+  diffReferenceAnchor, fileReferenceAnchor, parseFileReferenceTarget, referenceNeedsPicture, supportedReferenceSources,
+  type WorkspaceReference, type ReferenceInput, type ReferenceSource, type ReferenceRegion, type WorkspaceReferenceKind,
+  type FileReferenceSource, type DiffReferenceSource, type TextReferenceTarget, type RegionReferenceTarget, type SheetReferenceTarget,
+  type SheetCellValue, type SheetInspection
 } from '../protocol'
 
 export function isWorkspacePanelOpen(visible: boolean, collapsed: boolean, autoCollapsed: boolean): boolean {

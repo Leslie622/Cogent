@@ -3,6 +3,8 @@ import type { WorkspaceReference } from '@shared/workspace-context'
 import type { OfficePictureKind } from '@shared/office-documents'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { WebReferenceSource } from '@shared/browser-reference'
+import { revealDiffReference, revealFileReference, type FileReferenceOpenMode } from '../files/reference-navigation'
+import { waitForReferenceView, type FileReferenceLocation } from '../files/reference-views'
 
 type OfficeReference = WorkspaceReference & { source: Extract<WorkspaceReference['source'], { kind: 'office' }> }
 interface ReferenceView {
@@ -11,8 +13,8 @@ interface ReferenceView {
   retryPicture: (reference: OfficeReference, kind?: OfficePictureKind) => Promise<void>
 }
 const views = new Map<string, { instanceId: string; view: ReferenceView }>()
-export type ReferenceLocation = 'exact' | 'page' | 'relocated' | 'candidates'
-type RevealWeb = (source: WebReferenceSource) => Promise<ReferenceLocation>
+export type ReferenceLocation = FileReferenceLocation | 'candidates'
+type RevealWeb = (source: WebReferenceSource, signal: AbortSignal) => Promise<ReferenceLocation>
 const webViews = new Map<string, { viewId: string; reveal: RevealWeb }>()
 
 export function bindWebReferenceView(tabId: string, viewId: string, reveal: RevealWeb): () => void {
@@ -37,12 +39,14 @@ function resolveView(scopeId: string, source: OfficeReference['source']) {
   return binding
 }
 
-async function selectTab(tabId: string): Promise<void> {
+async function selectTab(tabId: string, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
   useWorkspaceStore.getState().activate(tabId)
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  let frames = 0
+  await waitForReferenceView(() => ++frames > 2 ? true : undefined, signal)
 }
 
-async function revealWeb(scopeId: string, source: WebReferenceSource): Promise<ReferenceLocation> {
+async function revealWeb(scopeId: string, source: WebReferenceSource, signal: AbortSignal): Promise<ReferenceLocation> {
   const binding = webViews.get(source.tabId)
   const check = () => {
     const { scopes, activeScopeId } = useWorkspaceStore.getState()
@@ -53,24 +57,44 @@ async function revealWeb(scopeId: string, source: WebReferenceSource): Promise<R
   }
   check()
   if (!binding) throw new Error('原网页不可用')
-  await selectTab(source.tabId)
+  await selectTab(source.tabId, signal)
+  signal.throwIfAborted()
   check()
   if (useWorkspaceStore.getState().scopes[scopeId].activeId !== source.tabId) throw new Error('原标签已切到后台')
-  return binding.reveal(source)
+  return binding.reveal(source, signal)
 }
 
-export async function revealReference(scopeId: string, reference: WorkspaceReference): Promise<ReferenceLocation> {
+let navigation: AbortController | undefined
+export async function revealReference(scopeId: string, reference: WorkspaceReference, mode?: FileReferenceOpenMode): Promise<ReferenceLocation> {
+  navigation?.abort(new Error('已开始另一次引用定位'))
+  const controller = new AbortController()
+  navigation = controller
+  const stop = useWorkspaceStore.subscribe((state, prev) => {
+    if (state.activeScopeId !== prev.activeScopeId) controller.abort(new Error('当前对话已切换'))
+  })
+  const signal = typeof mode === 'object' && 'lifetime' in mode
+    ? AbortSignal.any([controller.signal, mode.lifetime]) : controller.signal
+  try { return await revealSource(scopeId, reference, signal, mode) }
+  finally { stop(); if (navigation === controller) navigation = undefined }
+}
+
+async function revealSource(scopeId: string, reference: WorkspaceReference, signal: AbortSignal, mode?: FileReferenceOpenMode): Promise<ReferenceLocation> {
   const source = reference.source
-  if (source.kind === 'web') return revealWeb(scopeId, source)
+  if (source.kind === 'web') return revealWeb(scopeId, source, signal)
+  if (source.kind === 'file') return revealFileReference(scopeId, { ...reference, source }, signal, mode)
+  if (source.kind === 'diff') return revealDiffReference(scopeId, source, reference.excerpt, signal)
   if (source.kind !== 'office') throw new Error('此来源只保留引用快照')
   const binding = resolveView(scopeId, source)
   const office = { ...reference, source }
   binding.view.verify(office)
-  await selectTab(source.tabId)
+  await selectTab(source.tabId, signal)
+  signal.throwIfAborted()
   if (resolveView(scopeId, source) !== binding || useWorkspaceStore.getState().scopes[scopeId].activeId !== source.tabId)
     throw new Error('原视图已变化')
   const result = await binding.view.reveal(office)
-  if (resolveView(scopeId, source) !== binding) throw new Error('原视图已变化')
+  signal.throwIfAborted()
+  if (resolveView(scopeId, source) !== binding || useWorkspaceStore.getState().scopes[scopeId].activeId !== source.tabId)
+    throw new Error('原视图已变化')
   return result
 }
 

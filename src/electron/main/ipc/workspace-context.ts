@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
-  isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, WORKSPACE_QUERY_TIMEOUT,
+  isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, supportedReferenceSources, WORKSPACE_QUERY_TIMEOUT,
   WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
 } from '../../../protocol'
 import { IPC } from '../../../shared/ipc'
@@ -132,8 +132,9 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     if (input.references !== undefined) {
       const references = parseReferenceInput(input.references, typeof input.text === 'string' ? input.text : '')
       if (!references) throw new Error('工作区引用格式不合法')
-      if (references.items.some(item => item.source.kind === 'web') && !status.workspaceReferenceSources?.includes('web'))
-        throw new Error('当前引擎不支持网页引用，请更新引擎以继续发送')
+      const supported = supportedReferenceSources(status)
+      const unsupported = references.items.findIndex(item => !supported.includes(item.source.kind))
+      if (unsupported >= 0) throw new Error('当前引擎不支持第 ' + (unsupported + 1) + ' 条引用，请更新引擎或移除该项')
     }
     if (snapshot === undefined || snapshot.status === 'disabled') return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
 

@@ -1,6 +1,7 @@
 /** 独立解析执行单元；父进程持有超时/取消和输出预算。 */
 import { parentPort, workerData } from 'node:worker_threads'
 import { parseAttachment, type ParseRequest } from './parser'
+import { inspectSheetSelection, type SheetParseRequest } from '../office/file-selection'
 
 const diagnostics: string[] = []
 for (const method of ['log', 'warn'] as const) {
@@ -11,7 +12,11 @@ for (const method of ['log', 'warn'] as const) {
   }
 }
 
-void parseAttachment(workerData as ParseRequest).then(
-  (result) => { parentPort!.postMessage({ result: { ...result, warnings: [...result.warnings, ...diagnostics] } }); parentPort!.close() },
+const request = workerData as ParseRequest | SheetParseRequest
+const result = 'kind' in request
+  ? inspectSheetSelection(request)
+  : parseAttachment(request).then(parsed => ({ ...parsed, warnings: [...parsed.warnings, ...diagnostics] }))
+void result.then(
+  (value) => { parentPort!.postMessage({ result: value }); parentPort!.close() },
   (error: unknown) => { parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) }); parentPort!.close() }
 )

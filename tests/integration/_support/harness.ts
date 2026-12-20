@@ -110,6 +110,7 @@ export interface EngineHandle {
   ): Promise<EngineEventFrame>
   /** 断言窗口内零匹配事件（等满窗口再下结论） */
   assertNoEvent(method: string, predicate?: (params: SmokeEventParams) => boolean, windowMs?: number): Promise<void>
+  crash(): Promise<void>
   stop(): Promise<void>
 }
 
@@ -293,6 +294,10 @@ export function connectEngine(engine: ChildProcessByStdio<Writable, Readable, Re
       const hit = events.find((e) => e.method === method && predicate(e.params))
       expect(hit, `不应出现的事件到达: ${method} ${JSON.stringify(hit?.params ?? {}).slice(0, 120)}`).toBeUndefined()
     },
+    crash: () => stopped ??= (async () => {
+      if (engine.exitCode === null && engine.signalCode === null) engine.kill('SIGKILL')
+      await closed
+    })(),
     stop: () => stopped ??= (async () => {
       if (engine.exitCode !== null || engine.signalCode !== null) { await closed; return }
       // 等标准流关闭再删目录或用同一数据根启动下一个 Host。

@@ -13,7 +13,9 @@ import type {
 import { FILE_LIMITS } from '../../../shared/files'
 import { toUserFileError } from '../../../shared/file-errors'
 import { resolveFileTarget } from './paths'
-import { parseInWorker } from '../attachments/read-tool'
+import { inspectSheetInWorker, parseInWorker } from '../attachments/read-tool'
+import type { InspectSheetSelection } from '../../../protocol'
+import { supportsSheetInspection } from '../../../shared/office-documents'
 import { localRealpath } from '../../../node/local-path'
 import { FileAccessPolicy } from './access'
 import type { FileSource, FileSourceRoot } from './sources'
@@ -457,6 +459,14 @@ export class FileService {
         },
         signal
       )
+    })
+  }
+  inspectSelection(read: FileRead & InspectSheetSelection) {
+    return this.job(read, (entry, signal) => {
+      if (entry.descriptor.kind !== 'office' || !supportsSheetInspection(entry.descriptor.name, entry.descriptor.size))
+        throw new Error('原值核对支持 25 MiB 以内的 XLSX 和 XLSM 文件')
+      return inspectSheetInWorker({ kind: 'sheet-selection', path: entry.real, target: read.target, content: read.content,
+        keyColumn: read.keyColumn }, signal)
     })
   }
   officePdf<T>(read: FileRead, convert: (input: { path: string; name: string; sessionId: string }, signal: AbortSignal) => Promise<T>): Promise<T> {

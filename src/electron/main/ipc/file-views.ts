@@ -1,6 +1,6 @@
 import { showOpenDialog, showSaveDialog } from '../application/dialogs'
 /** 文件视图 IPC：所有来源先验主窗口；主进程选择/项目事实生成授权，Host 复核每次读取。 */
-import { handleTrusted } from './trusted'
+import { checkCurrentCaller, handleTrusted } from './trusted'
 import { shell } from 'electron'
 import { copyFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
@@ -16,6 +16,7 @@ import type { IpcDeps } from './context'
 import { nativeWindow } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
 import { createFileOpenWithService } from '../file-open-with'
+import { captureReferenceRect } from '../office/reference-capture'
 
 export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
   const grants = new FileViewGrants(storageRoot())
@@ -87,15 +88,17 @@ export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
         if (project !== undefined) roots.push(...project.cwds.map((path, index) => ({ id: `project:${project.id}:${index}`, path, name: basename(path) || path, kind: 'directory' as const })))
       }
       let selectedPaths: string[] = []
+      const selectedGrants: string[] = []
       if (params.pick !== undefined) {
         if (params.pick !== 'file' && params.pick !== 'directory') throw new Error('文件选择类型不合法')
         const result = await active(showOpenDialog(nativeWindow(deps)!, { title: params.pick === 'file' ? '选择文件' : '选择目录', properties: [params.pick === 'file' ? 'openFile' : 'openDirectory', 'multiSelections'] }))
         // 取消没有获得新授权，不能创建调用方不会登记的 Host 上下文。
         if (result.canceled) return { canceled: true, selectedPaths: [] } satisfies FileViewOpenResult
         selectedPaths = result.filePaths
-        for (const path of result.filePaths) grantIds.push(await active(grants.add(path, assertActive)))
+        for (const path of result.filePaths) selectedGrants.push(await active(grants.add(path, assertActive)))
       }
-      roots.push(...await active(grants.roots(grantIds)))
+      roots.push(...await active(grants.roots(grantIds, { omitUnavailable: selectedGrants.length > 0 })))
+      if (selectedGrants.length > 0) roots.push(...await active(grants.roots(selectedGrants)))
       const unique = roots.filter((root, index) => roots.findIndex((value) => value.path === root.path) === index)
       const context = await active(deps.host.request('fileViews.registerContext', { windowId, windowEpoch, scopeId, roots: unique }))
       return { ...context, selectedPaths }
@@ -113,6 +116,18 @@ export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
         if (signal.aborted) return { apps: [] }
         throw error
       }
+    }
+    if (method === 'fileViews.captureSlide') {
+      const leaseId = fileViewString(params, 'leaseId')
+      const target = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId }))
+      if (target.kind !== 'office' || !/\.pptx$/i.test(target.name)) throw new Error('当前文件不支持幻灯片截图')
+      const rawRect = fileViewObject(params.rect)
+      const rect = { x: Number(rawRect.x), y: Number(rawRect.y), width: Number(rawRect.width), height: Number(rawRect.height) }
+      if (Object.keys(rect).some(key => typeof rawRect[key] !== 'number')) throw new Error('截图区域非法')
+      return await captureReferenceRect(event.sender, nativeWindow(deps), rect, () => {
+        assertActive()
+        checkCurrentCaller()
+      })
     }
     if (method === 'fileViews.action') {
       const leaseId = fileViewString(params, 'leaseId'); const action = fileViewString(params, 'action')

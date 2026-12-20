@@ -94,7 +94,10 @@ it('重试和本轮续写保留发送时标签、实时结果、原图关系，�
       image: { attachmentId: ref.id, kind: 'selection' as const }
     })
     const references: ReferenceInput = { version: 1, items: [
-      makeRef('验收条款'.length.toString(), 2, '验收后 30 天付款', refs[1]),
+      { ...makeRef('验收条款'.length.toString(), 2, '验收后 30 天付款', refs[1]), source: {
+        kind: 'file', tabId: 'file-contract', origin: 'a'.repeat(64), content: 'b'.repeat(64), anchor: '第 1 页 · 区域',
+        target: { kind: 'region', surface: 'pdf', page: 1, x: 0.1, y: 0.2, width: 0.4, height: 0.3 }
+      } },
       makeRef('arrival', 3, '到货后 30 天付款', refs[0])
     ] }
     const input = { sessionId, draftId, inputId: 'test-workspace-turn', text: '比较和。', model: 'mock', provider: 'custom/mock',
@@ -115,6 +118,8 @@ it('重试和本轮续写保留发送时标签、实时结果、原图关系，�
     expect(first).toContain(synthetic.before)
     expect(first).not.toContain(synthetic.after)
     expect(first).not.toContain('cogent-reference-input:')
+    expect(first).not.toContain('a'.repeat(64))
+    expect(first).not.toContain('b'.repeat(64))
     expect(first).toContain('比较〔引用 1〕和〔引用 2〕。')
     const user = requests[0].messages.find(message => Array.isArray(message.content) && message.content.some(block => block.type === 'image_url'))!
     const blocks = user.content as Block[]
@@ -210,6 +215,87 @@ it('重试和本轮续写保留发送时标签、实时结果、原图关系，�
     removeDir(source)
   }
 }, 90_000)
+
+it('文件、差异、网页和两种面板引用混发可在 Host 强退后按原输入身份对账', async () => {
+  const home = makeTempDir('cogent-mixed-reference-recovery-')
+  let engine = startEngine(home)
+  const requests: ModelRequest[] = []
+  const server = createServer((request, response) => {
+    const pieces: Buffer[] = []
+    request.on('data', (piece: Buffer) => pieces.push(piece))
+    request.on('end', () => {
+      requests.push(JSON.parse(Buffer.concat(pieces).toString('utf8')) as ModelRequest)
+      // 收到完整模型请求后保留流，切中 Host 已受理、回复尚未入转录的窗口。
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.flushHeaders()
+    })
+  })
+  try {
+    const port = await listenLoopback(server)
+    const providers = [{ id: 'custom/mock', name: '混合引用', baseUrl: 'http://127.0.0.1:' + port + '/v1',
+      models: [], modelDefs: [{ id: 'mock', input: ['text', 'image'] }] }]
+    const init = () => initEngine(engine, { client: 'mixed-reference-recovery', providers })
+    await init()
+    const { id: sessionId } = (await engine.send('session.create', { cwd: home })).result!
+    const draftId = 'chat-' + sessionId, inputId = 'mixed-reference-turn'
+    const picPath = fileURLToPath(new URL('../fixtures/附件兼容/一像素.png', import.meta.url))
+    const picture = (await engine.send<AttachmentRef>('attachments.importPath', { path: picPath, draftId })).result!
+    const references: ReferenceInput = { version: 1, items: [{
+      at: 0, capturedAt: 1, refId: 'file-ref', label: '合同.pdf', excerpt: '用户核对的条款',
+      source: { kind: 'file', tabId: 'file-tab', origin: 'a'.repeat(64), content: 'b'.repeat(64), anchor: '第 1 页 · 区域',
+        target: { kind: 'region', surface: 'pdf', page: 1, x: 0.1, y: 0.1, width: 0.4, height: 0.4 } },
+      image: { attachmentId: picture.id, kind: 'selection' }
+    }, {
+      at: 0, capturedAt: 2, refId: 'web-ref', label: '报销', excerpt: '保存草稿',
+      source: { kind: 'web', tabId: 'web-tab', viewId: 'web-view', page: '1'.repeat(32), document: '2'.repeat(32),
+        frames: ['3'.repeat(32)], anchor: '保存草稿', target: { kind: 'element', tag: 'button',
+          identity: '4'.repeat(32), context: '5'.repeat(32), key: '6'.repeat(32) } }
+    }, {
+      at: 2, capturedAt: 3, refId: 'diff-ref', label: '规则.ts', excerpt: 'const limit = 500',
+      source: { kind: 'diff', tabId: 'diff-tab', turnId: 'original-change', revision: 1, changeId: 'rule-change',
+        side: 'before', content: '6'.repeat(64), anchor: '修改前 · 第 1 行',
+        target: { kind: 'code', start: 0, end: 17, line: 1, endLine: 1, context: '7'.repeat(64) } }
+    }, {
+      at: 3, capturedAt: 4, refId: 'office-ref', label: '预览面板', excerpt: '独立办公面板选段',
+      source: { kind: 'office', tabId: 'office-tab', viewId: 'office-view', version: 'v1', anchor: '第 2 页' }
+    }, {
+      at: 4, capturedAt: 5, refId: 'app-ref', label: '快照', excerpt: '应用只读快照',
+      source: { kind: 'mcp-app', server: 'synthetic-panel', resourceLabel: '工具结果', anchor: '单据' }
+    }] }
+    const input = { sessionId, draftId, inputId, text: '核对两处引用', references,
+      attachmentIds: [picture.id], provider: 'custom/mock', model: 'mock' }
+    const receipt = () => engine.send('agent.desktopSubmission', { sessionId, inputId })
+
+    await engine.crash()
+    engine = startEngine(home)
+    await init()
+    expect((await receipt()).result).toEqual({ status: 'missing' })
+    expect((await engine.send('agent.submitDesktop', { input })).error).toBeUndefined()
+    await expect.poll(() => requests.length, { timeout: 25_000 }).toBe(1)
+    const providerInput = JSON.stringify(requests[0].messages)
+    for (const excerpt of references.items.map(item => item.excerpt)) expect(providerInput).toContain(excerpt)
+    expect(providerInput).toContain('修改前 · 第 1 行')
+    expect(providerInput).not.toContain('synthetic-panel')
+    expect((await receipt()).result).toMatchObject({ status: 'accepted' })
+    await engine.crash()
+    engine = startEngine(home)
+    await init()
+
+    expect((await receipt()).result).toMatchObject({ status: 'accepted' })
+    const history = (await engine.send('session.messages', { sessionId })).result?.messages
+    expect(history?.filter(message => message.role === 'user' && message.turnId === inputId)).toEqual([
+      expect.objectContaining({ content: input.text, references })
+    ])
+    expect((await engine.send('agent.submitDesktop', { input })).error).toBeUndefined()
+    expect(requests).toHaveLength(1)
+    const image = (await engine.send<{ path: string }>('attachments.resolve', { id: picture.id })).result
+    expect(readFileSync(image!.path)).toEqual(readFileSync(picPath))
+  } finally {
+    await engine.stop()
+    await closeLoopback(server)
+    removeDir(home)
+  }
+}, 80_000)
 
 it('模型在新一轮复用工具调用 ID 时只回填当前查询的结果', async () => {
   const home = makeTempDir('cogent-workspace-repeated-call-')

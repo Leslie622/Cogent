@@ -6,6 +6,7 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
 import { randomVisualId } from './opaque-id'
 import { sanitizeDocxStyles } from './docx-style-guard'
+import { useOfficeTextReference } from '../references/office/use-office-text'
 import { useVisualScroll } from './use-visual-scroll'
 import LegacyDocPreview from './LegacyDocPreview'
 import type { VisualPreviewProps } from './types'
@@ -137,6 +138,10 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   const host = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const ready = rendered?.buffer === buffer
+  useOfficeTextReference(props.referenceView, active, 'office-text', () => {
+    const node = host.current?.firstElementChild?.shadowRoot?.lastElementChild
+    return ready && node instanceof HTMLElement ? { node, page: 1, paragraph: true } : undefined
+  })
   const saved = useFilePreviewStore((state): FileViewState | undefined => state.views[tabId])
   const zoom = saved?.zoom ?? null
   const fit = natural.width > 0 && natural.available > 0 ? Math.min(1, natural.available / natural.width) : 1

@@ -8,6 +8,9 @@ import { CodeSearch } from './visual/CodeSearch'
 import { codeDocument, codeLineAt, codeLocation, EMPTY_CODE_QUERY, type CodeSearchQuery } from './visual/code-text'
 import { useCodeView } from './visual/code-view'
 import { useCodeSearch } from './visual/use-code-search'
+import { useFileReference } from './references/file-reference-context'
+import { FileReferenceAction } from './references/reference-action'
+import { findQuotedText, findRelatedText, selectedText } from './references/text-reference'
 
 interface TextPreviewProps { text: string; name: string; location?: FileLocation; tabId?: string; active?: boolean }
 
@@ -34,6 +37,26 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
   const [status, setStatus] = useState<string | null>(null)
   const result = useCodeSearch(text, query, active)
   const view = useCodeView(source, tabId, active, query, result.matches, highlightName)
+  const quote = useFileReference('code', active, async (target, signal, material) => {
+    if (target.kind !== 'code') throw new Error('引用类型与源码视图不符')
+    const range = await findQuotedText(text, target, material.excerpt, material.sameContent, signal)
+    const peers = await findRelatedText(text, material.together?.others, signal)
+    await view.revealReference(range, signal, peers, material.together?.lifetime)
+    return material.sameContent ? 'exact' : 'relocated'
+  })
+  const addQuote = () => void quote.submit(async () => {
+    const selection = view.readReferenceSelection()
+    if (selection === null || selection.anchor === selection.head) throw new Error('请先选择一段源码')
+    const start = Math.min(selection.anchor, selection.head), end = Math.max(selection.anchor, selection.head)
+    const material = await selectedText(text, start, end, 'code', codeLineAt(source, start) + 1, codeLineAt(source, end - 1) + 1)
+    const { target } = material
+    const column = target.start - source.lines[target.line - 1].from + 1
+    const endColumn = target.end - source.lines[target.endLine - 1].from
+    return { ...material, target: { ...target, column, endColumn: Math.max(1, endColumn) }, check: () => {
+      const live = view.readReferenceSelection()
+      if (live?.anchor !== selection.anchor || live.head !== selection.head) throw new Error('文字选区已变化')
+    } }
+  })
   const { choose, hasSavedSelection } = view
   const firstLocation = useRef(true)
   const locationKey = location === undefined ? '' : `${location.line}:${location.column ?? 1}:${location.endLine ?? ''}`
@@ -71,7 +94,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     tokenizeMaxLineLength: 1000,
     useTokenTransformer: false,
     onPostRender: view.postRender,
-    unsafeCSS: `:host { --diffs-gap-block: 0px; } ${codeWrap ? '' : '[data-code] { overflow-x: visible; }'} ::highlight(${highlightName}) { background-color: Mark; color: MarkText; } ::highlight(${highlightName}-selection) { background-color: Highlight; color: HighlightText; }`
+    unsafeCSS: `:host { --diffs-gap-block: 0px; } ${codeWrap ? '' : '[data-code] { overflow-x: visible; }'} ::highlight(${highlightName}) { background-color: Mark; color: MarkText; } ::highlight(${highlightName}-selection) { background-color: Highlight; color: HighlightText; } ::highlight(${highlightName}-reference) { background-color: Highlight; color: HighlightText; }`
   }), [codeWrap, dark, highlightName, showLineNumbers, view.postRender])
   const style = useMemo<CSSProperties>(() => ({ colorScheme: dark ? 'dark' : 'light' }), [dark])
   const selectedLines = useMemo(() => {
@@ -84,6 +107,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     if (active && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); setSearchOpen(true) }
   }}>
     {status !== null && <p role="status" className="px-3 py-2 text-xs">{status}</p>}
+    <FileReferenceAction {...quote} add={addQuote} />
     {searchOpen && active && <CodeSearch query={query} onChange={changeQuery} count={result.matches.length} index={matchIndex} truncated={result.truncated} error={result.error} onMove={move} onClose={() => setSearchOpen(false)} />}
     <div ref={view.container} className="code-typography min-h-0 flex-1">
       <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>

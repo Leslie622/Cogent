@@ -12,6 +12,8 @@ import { useAppearanceStore, useIsDarkMode } from '@/stores/appearance'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
+import { useDiffReference } from './references/use-diff-reference'
+import { FileReferenceAction } from './references/reference-action'
 
 type DiffTab = Extract<WorkspaceTab, { kind: 'diff' }>
 
@@ -70,6 +72,8 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const scrollPos = useRef({ top: 0, left: 0 })
   const instanceRef = useRef<VirtualizedFileDiff | null>(null)
+  const rendered = useRef<{ node: HTMLElement; instance: VirtualizedFileDiff } | null>(null)
+  const quote = useDiffReference({ active, loading, diff, tabId: tab.id, scopeId: tab.scopeId, rendered, split: diffStyle === 'split' })
 
   useEffect(() => {
     let alive = true
@@ -102,8 +106,8 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     if (!active) return
     const frame = requestAnimationFrame(() => {
       if (scrollerRef.current !== null) {
-        scrollerRef.current.scrollTop = scrollPos.current.top
-        scrollerRef.current.scrollLeft = scrollPos.current.left
+        const viewport = scrollerRef.current.querySelector('.cogent-diff-scroll')
+        if (viewport !== null) { viewport.scrollTop = scrollPos.current.top; viewport.scrollLeft = scrollPos.current.left }
       }
       const instance = instanceRef.current as unknown as { setVisibility?: (v: boolean) => void; rerender?: () => void } | null
       instance?.setVisibility?.(true)
@@ -112,8 +116,9 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     return () => cancelAnimationFrame(frame)
   }, [active])
 
-  const postRender = useCallback((_node: HTMLElement, instance: unknown) => {
+  const postRender = useCallback((node: HTMLElement, instance: unknown) => {
     instanceRef.current = instance as VirtualizedFileDiff
+    rendered.current = { node, instance: instance as VirtualizedFileDiff }
   }, [])
 
   const options = useMemo<NonNullable<MultiFileDiffProps<undefined>['options']>>(() => ({
@@ -125,10 +130,13 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     themeType: dark ? 'dark' : 'light',
     preferredHighlighter: 'shiki-wasm',
     tokenizeMaxLineLength: 1000,
+    enableLineSelection: true,
+    expandUnchanged: quote.expanded,
+    onLineSelected: quote.setLines,
     useTokenTransformer: false,
     onPostRender: postRender,
-    unsafeCSS: `:host { --diffs-gap-block: 0px; } ${codeWrap ? '' : '[data-code] { overflow-x: visible; }'}`
-  }), [codeWrap, dark, diffStyle, postRender, showLineNumbers])
+    unsafeCSS: `:host { --diffs-gap-block: 0px; } [data-cogent-diff-reference] { background: Highlight; color: HighlightText; } ${codeWrap ? '' : '[data-code] { overflow-x: visible; }'}`
+  }), [codeWrap, dark, diffStyle, postRender, showLineNumbers, quote.expanded, quote.setLines])
 
   const style = useMemo<CSSProperties>(() => ({ colorScheme: dark ? 'dark' : 'light' }), [dark])
   const oldFile = useMemo(
@@ -245,6 +253,19 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
       )}
       {!loading && error === null && diff !== null && diff.status === 'text' && oldFile !== null && newFile !== null && (
         <div className="flex min-h-0 flex-1 flex-col" data-code-preview>
+          <FileReferenceAction {...quote} disabled={quote.lines === null || quote.review !== undefined} label="引用差异行" add={() => void quote.add()} />
+          {quote.review !== undefined && <div className="flex shrink-0 flex-col gap-2 border-b px-3 py-2 text-xs">
+            <div className="grid max-h-32 gap-2 overflow-auto sm:grid-cols-2">
+              {quote.review.references.map(reference => <div key={reference.refId} className="min-w-0">
+                <p>{reference.source.kind === 'diff' && reference.source.side === 'before' ? '修改前' : '修改后'}</p>
+                <pre className="whitespace-pre-wrap">{reference.excerpt}</pre>
+              </div>)}
+            </div>
+            <div className="flex gap-1">
+              <Button size="xs" disabled={quote.busy} onClick={() => void quote.confirm()}>加入两侧引用</Button>
+              <Button size="xs" variant="ghost" disabled={quote.busy} onClick={quote.cancelReview}>取消</Button>
+            </div>
+          </div>}
           {diff.kind === 'eol-or-encoding' && (
             <p role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground">
               仅换行符或编码变化（{diff.beforeEncoding ?? '未知'} → {diff.afterEncoding ?? '未知'}），文本行内容一致。
@@ -257,18 +278,20 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
           )}
           <div
             ref={scrollerRef}
-            className="code-typography min-h-0 flex-1 overflow-auto"
-            onScroll={(e) => {
-              if (!active) return
-              scrollPos.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft }
+            onWheel={quote.userScroll}
+            className="code-typography min-h-0 flex-1"
+            onScrollCapture={(e) => {
+              if (!active || !(e.target instanceof HTMLDivElement) || !e.target.classList.contains('cogent-diff-scroll')) return
+              scrollPos.current = { top: e.target.scrollTop, left: e.target.scrollLeft }
             }}
           >
-            <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
+            <Virtualizer className={cn('cogent-diff-scroll scroll-fade-xy scroll-fade-edges h-full overflow-auto', !codeWrap && 'scrollbar-native')} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
               <MultiFileDiff
                 key={`${diff.revision}:${diffStyle}`}
                 oldFile={oldFile}
                 newFile={newFile}
                 options={options}
+                selectedLines={quote.lines}
                 className="min-h-full"
                 style={style}
               />

@@ -6,6 +6,7 @@ import PptxSurface from './features/files/visual/PptxSurface'
 import XlsxSurface from './features/files/visual/XlsxPreview'
 import { useFilePreviewStore, type FileViewState } from './stores/file-preview'
 import type { VisualPreviewProps } from './features/files/visual/types'
+import { OfficeReferenceSurface } from './features/files/references/office/channel'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
 import './globals.css'
 
@@ -15,6 +16,7 @@ window.addEventListener('message', event => {
   if (connected || event.source !== parent || input?.type !== 'cogent-office-connect' || event.ports.length !== 1) return
   connected = true
   const port = event.ports[0]
+  const references = new OfficeReferenceSurface(port)
   const root = createRoot(document.getElementById('root')!)
   let received = false
   let updateActive: ((value: boolean) => void) | undefined
@@ -40,15 +42,21 @@ window.addEventListener('message', event => {
     if (data.type === 'document' && !received && data.buffer instanceof ArrayBuffer && (data.kind === 'docx' || data.kind === 'pptx' || data.kind === 'xlsx') && typeof data.name === 'string' && typeof data.active === 'boolean') {
       received = true
       useFilePreviewStore.setState({ views: { document: (data.view as FileViewState | undefined) ?? {} } })
-      root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', onOpenUrl: url => port.postMessage({ type: 'open', url }) }} />)
-    } else if (data.type === 'active' && typeof data.active === 'boolean') updateActive?.(data.active)
+      references.setActive(data.active)
+      root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', referenceView: references,
+        onOpenUrl: url => port.postMessage({ type: 'open', url }) }} />)
+    } else if (data.type === 'active' && typeof data.active === 'boolean') {
+      references.setActive(data.active)
+      updateActive?.(data.active)
+    }
     else if (data.type === 'appearance' && typeof data.className === 'string' && typeof data.style === 'string') {
       document.documentElement.className = data.className
       document.documentElement.style.cssText = data.style
       updateAppearance?.(data.className.split(/\s+/).includes('dark'))
     }
     else if (data.type === 'flush') window.dispatchEvent(new Event('workspace:save-view-state'))
+    else references.receive(data)
   }
   port.postMessage({ type: 'ready' })
-  window.addEventListener('unload', () => { port.close(); root.unmount() }, { once: true })
+  window.addEventListener('unload', () => { references.setActive(false); port.close(); root.unmount() }, { once: true })
 })

@@ -140,7 +140,13 @@ const components: Components = {
 
 /** streaming只表示业务仍在输出；终态的既有Block树短暂保留到真实过渡结束，再恢复原生static语义。
  * 字号/行高由主题基础样式消费，收尾设计见docs/技术笔记/流式呈现动效.md。 */
-interface MarkdownProps { content: string; streaming?: boolean; documentPlugins?: ComponentProps<typeof Streamdown>['plugins'] }
+type MarkdownRehypePlugins = NonNullable<ComponentProps<typeof Streamdown>['rehypePlugins']>
+interface MarkdownProps {
+  content: string
+  streaming?: boolean
+  documentPlugins?: ComponentProps<typeof Streamdown>['plugins']
+  documentRehypePlugins?: MarkdownRehypePlugins
+}
 
 export function Markdown(props: MarkdownProps) {
   return <RenderErrorBoundary label="正文" resetKey={props.content} fallback={(recovery) => <>
@@ -149,8 +155,10 @@ export function Markdown(props: MarkdownProps) {
   </>}><MarkdownContent {...props} /></RenderErrorBoundary>
 }
 
-function MarkdownContent({ content, streaming = false, documentPlugins }: MarkdownProps) {
+function MarkdownContent({ content, streaming = false, documentPlugins, documentRehypePlugins }: MarkdownProps) {
   const activePlugins = useMemo(() => documentPlugins === undefined ? plugins : { ...plugins, ...documentPlugins }, [documentPlugins])
+  const rehypePlugins = useMemo(() => documentRehypePlugins === undefined ? themedRehypePlugins :
+    [...themedRehypePlugins, ...documentRehypePlugins], [documentRehypePlugins])
   const fileScope = useContext(FileLinkContext)
   const fileLinks = useMemo(() => fileLinksPlugin(fileScope?.refs), [fileScope?.refs])
   const remarkPlugins = useMemo(() => [...Object.values(defaultRemarkPlugins), fileLinks], [fileLinks])
@@ -243,7 +251,7 @@ function MarkdownContent({ content, streaming = false, documentPlugins }: Markdo
         <Streamdown
           mode={renderStreaming ? 'streaming' : 'static'}
           plugins={activePlugins}
-          rehypePlugins={themedRehypePlugins}
+          rehypePlugins={rehypePlugins}
           remarkPlugins={remarkPlugins}
           // Streamdown 的 memo 不比较 remarkPlugins，但会比较 data 属性；用词表身份触发重解析，不换 key 重挂正文。
           data-file-links-version={fileLinks.name}

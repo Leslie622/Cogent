@@ -204,7 +204,8 @@ export const MessageRow = memo(function MessageRow({ message, sessionId, onRewin
                 <EntityChip key={skill.name} kind="skill" name={skill.name} />
               ))}
               <span className="min-w-0 whitespace-pre-wrap break-words">{segments.map((part, index) =>
-                typeof part === 'string' ? <span key={index}>{part}</span> : <HistoryReference key={part.refId} reference={part} sessionId={sessionId} entryId={entryId} />)}</span>
+                typeof part === 'string' ? <span key={index}>{part}</span> : <HistoryReference key={part.refId} reference={part}
+                  allReferences={message.references?.items} sessionId={sessionId} entryId={entryId} />)}</span>
             </BubbleContent>
           </Bubble>}
           {message.referenceError !== undefined && <p role="status" className="text-xs text-muted-foreground">{message.referenceError}</p>}

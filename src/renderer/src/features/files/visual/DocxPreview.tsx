@@ -78,7 +78,7 @@ export default function DocxPreview(props: VisualPreviewProps) {
 
   const current = pdf.key === requestKey ? pdf : null
   if (current?.url != null) {
-    return <PdfPreview url={current.url} tabId={props.tabId} active={props.active} />
+    return <PdfPreview url={current.url} tabId={props.tabId} active={props.active} derived />
   }
   if (current?.fallbackReason != null) {
     return <div className="flex h-full min-h-0 flex-col">

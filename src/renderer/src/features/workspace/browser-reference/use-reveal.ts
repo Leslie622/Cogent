@@ -33,7 +33,8 @@ export function useWebReferenceReveal(page: Page, surface: RefObject<HTMLDivElem
     setBusy(false)
   }
 
-  const reveal = async (source: WebReferenceSource, candidate?: string): Promise<ReferenceLocation> => {
+  const reveal = async (source: WebReferenceSource, candidate?: string, signal?: AbortSignal): Promise<ReferenceLocation> => {
+    signal?.throwIfAborted()
     const before = latest.current
     const state = before.state
     if (before.picking) throw new Error('请先加入或取消当前网页选区')
@@ -55,8 +56,11 @@ export function useWebReferenceReveal(page: Page, surface: RefObject<HTMLDivElem
     clearTimeout(timer.current)
     setError(undefined)
     setBusy(true)
+    const abort = () => { if (request === revision.current) clear() }
+    signal?.addEventListener('abort', abort, { once: true })
     try {
       const result = await window.cogent.browserRequest('referenceReveal', { ...operation, source, candidate })
+      signal?.throwIfAborted()
       if (request !== revision.current || !latest.current.active || latest.current.state?.lease !== state.lease)
         throw new Error('原网页已变化')
       if (area !== surface.current || !sameSize(viewport, area.getBoundingClientRect()))
@@ -76,7 +80,10 @@ export function useWebReferenceReveal(page: Page, surface: RefObject<HTMLDivElem
         if (candidate !== undefined) setError(unwrapIpcError(cause))
       }
       throw cause
-    } finally { if (request === revision.current) setBusy(false) }
+    } finally {
+      signal?.removeEventListener('abort', abort)
+      if (request === revision.current) setBusy(false)
+    }
   }
 
   const { tabId, state } = page
@@ -84,7 +91,7 @@ export function useWebReferenceReveal(page: Page, surface: RefObject<HTMLDivElem
   revealRef.current = reveal
   useLayoutEffect(() => {
     if (!state?.referenceView) return
-    return bindWebReferenceView(tabId, state.referenceView, source => revealRef.current(source))
+    return bindWebReferenceView(tabId, state.referenceView, (source, signal) => revealRef.current(source, undefined, signal))
   }, [tabId, state?.referenceView])
   useLayoutEffect(() => {
     clear()

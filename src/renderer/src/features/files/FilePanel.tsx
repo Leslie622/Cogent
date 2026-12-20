@@ -28,6 +28,11 @@ import TextPreview from './TextPreview'
 import PdfPreview from './PdfPreview'
 import OfficePreview from './visual/OfficePreview'
 import DocumentMarkdown from './visual/DocumentMarkdown'
+import { FileReferenceContext } from './references/file-reference-context'
+import { useFileReference } from './references/file-reference-context'
+import { maskedPng } from './references/region-geometry'
+import { FileReferenceAction } from './references/reference-action'
+import { waitForReferenceView } from '@/lib/files/reference-views'
 import { hasViewMode, isDocxFile, readDocxViewMode, readViewMode, writeDocxViewMode, writeViewMode, type DocxViewMode, type FileViewMode } from './view-mode'
 const ICONS = { text: FileText, markdown: FileText, image: Image, office: FileSpreadsheet, audio: Music, video: Video, directory: Folder, pdf: FileText, other: File } satisfies Record<FileKind, typeof File>
 
@@ -53,6 +58,43 @@ function useFileScroll(tabId: string, active: boolean, renderedMarkdown = false)
 function MediaPreview({ preview, active }: { preview: Preview; active: boolean }) {
   const media = useRef<HTMLMediaElement | null>(null)
   const [error, setError] = useState(false)
+  const quote = useFileReference('time', active, async (target, signal) => {
+    if (target.kind !== 'time') throw new Error('引用位置与媒体不匹配')
+    const element = await waitForReferenceView(() => media.current?.readyState ? media.current : undefined, signal)
+    const seconds = target.milliseconds / 1000
+    if (!Number.isFinite(element.duration) || seconds > element.duration) throw new Error('原时间点已不可用')
+    element.pause()
+    element.currentTime = seconds
+    await waitForReferenceView(() => {
+      if (media.current !== element || element.error || !element.paused) throw new Error('媒体定位已取消')
+      return !element.seeking && Math.abs(element.currentTime - seconds) <= 0.1 ? true : undefined
+    }, signal)
+    return 'exact'
+  })
+  const addTimestamp = (withFrame = false) => void quote.submit(async signal => {
+    const element = media.current
+    if (element === null || element.readyState < 1 || element.seeking || !Number.isFinite(element.currentTime))
+      throw new Error('媒体时间尚未就绪')
+    const target = { kind: 'time' as const, milliseconds: Math.round(element.currentTime * 1000) }
+    if (!withFrame) return { target, excerpt: '' }
+    if (!(element instanceof HTMLVideoElement) || element.readyState < 2 || element.videoWidth * element.videoHeight > 8_000_000)
+      throw new Error('视频帧尚未就绪或画面尺寸超限')
+    element.pause()
+    const frame = document.createElement('canvas')
+    frame.width = element.videoWidth
+    frame.height = element.videoHeight
+    const context = frame.getContext('2d')
+    if (context === null) throw new Error('无法复制视频画面')
+    context.drawImage(element, 0, 0)
+    try {
+      const picture = await maskedPng(frame, [])
+      signal.throwIfAborted()
+      return { target, excerpt: '', picture, check: () => {
+        if (media.current !== element || element.seeking || !element.paused ||
+          Math.round(element.currentTime * 1000) !== target.milliseconds) throw new Error('视频画面已变化')
+      } }
+    } finally { frame.width = 0; frame.height = 0 }
+  })
   const time = (): void => {
     const element = media.current
     if (element !== null && Number.isFinite(element.currentTime)) useFilePreviewStore.getState().setView(preview.tabId, { mediaTime: element.currentTime }, preview.generation)
@@ -80,12 +122,20 @@ function MediaPreview({ preview, active }: { preview: Preview; active: boolean }
     onLoadedMetadata: restoreTime, ref: (element: HTMLMediaElement | null) => { media.current = element }
   }
   return <div className="scroll-fade-xy scroll-fade-edges h-full overflow-auto p-3">
+    <FileReferenceAction {...quote} label="引用当前时间" add={() => addTimestamp()} />
+    {preview.descriptor!.kind === 'video' && <FileReferenceAction {...quote} label="引用当前帧" add={() => addTimestamp(true)} />}
     {preview.descriptor!.kind === 'audio' ? <audio {...common} className="w-full" /> : <video {...common} className="max-h-full w-full" />}
     {error && <p role="alert" className="text-sm">该媒体格式或编码无法解码，请用系统打开。</p>}
   </div>
 }
 
 function FileContent({ preview, active }: { preview: Preview; active: boolean }) {
+  return <FileReferenceContext.Provider value={{ preview, active }}>
+    <FileViewer preview={preview} active={active} />
+  </FileReferenceContext.Provider>
+}
+
+function FileViewer({ preview, active }: { preview: Preview; active: boolean }) {
   const file = preview.descriptor!
   const saved = useFilePreviewStore((state) => indexed(state.views, preview.tabId))
   const workspaceScopeId = useWorkspaceStore((state) => Object.entries(state.scopes).find(([, scope]) => scope.tabs.some((tab) => tab.id === preview.tabId))?.[0])
@@ -109,7 +159,7 @@ function FileContent({ preview, active }: { preview: Preview; active: boolean })
     if (file.kind !== 'markdown') return source
     // 首次使用才挂载，看过的页隐藏不卸载；切换钮在工具行。
     return <div className="flex h-full min-h-0 flex-col" data-markdown-mode={mode}>
-      <div hidden={mode !== 'render'} {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3 text-sm">{renderVisited && <FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} /></FileLinkContext.Provider>}</div>
+      <div hidden={mode !== 'render'} {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3 text-sm">{renderVisited && <FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} active={active && mode === 'render'} /></FileLinkContext.Provider>}</div>
       <div hidden={mode !== 'source'} className="min-h-0 flex-1">{sourceVisited && source}</div>
     </div>
   }

@@ -1,5 +1,5 @@
 /** react-pdf与PDF.js同版；隐藏卸载活动Page，文档与文字层交由库管理。 */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -10,6 +10,16 @@ import { Separator } from '@/components/ui/separator'
 import { Hint } from '@/components/Hint'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useVisualScroll } from './visual/use-visual-scroll'
+import { fileReferenceDigest } from '@/lib/files/reference-identity'
+import { waitForReferenceView } from '@/lib/files/reference-views'
+import { useFileReference } from './references/file-reference-context'
+import { FileReferenceAction } from './references/reference-action'
+import { readSurfaceSelection, readTextSurface } from './references/dom-text'
+import { findQuotedText, selectedText } from './references/text-reference'
+import { useTextHighlight } from './references/use-text-highlight'
+import { RegionReference } from './references/region-reference'
+import { uniqueWordPage, uniqueWordRange } from './references/office/word-text'
+import type { TextReferenceTarget } from '@shared/workspace-context'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs', window.location.href).href
 const options = {
@@ -20,12 +30,40 @@ const options = {
   wasmUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/wasm/', window.location.href).href
 }
 
-export default function PdfPreview({ url, tabId, active = true }: { url: string; tabId?: string; active?: boolean }) {
-  // 换版文件拥有新的Document代次；旧文件异步完成不能写入新文件页数与尺寸。
-  return <PdfDocumentPreview key={url} url={url} tabId={tabId} active={active} />
+function pagePosition(range: Range, canvas: HTMLCanvasElement) {
+  const box = range.getBoundingClientRect(), page = canvas.getBoundingClientRect()
+  if (box.width === 0 || page.width === 0 || page.height === 0) return
+  const x = (box.left + box.width / 2 - page.left) / page.width
+  const y = (box.top + box.height / 2 - page.top) / page.height
+  if (x >= 0 && x <= 1 && y >= 0 && y <= 1) return { x, y }
 }
 
-function PdfDocumentPreview({ url, tabId, active }: { url: string; tabId?: string; active: boolean }) {
+function findPdfRange(layer: HTMLElement, canvas: HTMLCanvasElement, target: TextReferenceTarget, excerpt: string) {
+  const surface = readTextSurface(layer), position = target.position
+  const near = (range: Range) => {
+    const actual = pagePosition(range, canvas)
+    return actual !== undefined && position !== undefined &&
+      Math.abs(actual.x - position.x) <= 0.03 && Math.abs(actual.y - position.y) <= 0.012
+  }
+  // 重建的文字层可能调整字距或节点分段，原文和页内位置必须同时对应。
+  if (position === undefined || excerpt === '') return
+  let match: Range | undefined, count = 0
+  for (let from = surface.text.indexOf(excerpt); from !== -1; from = surface.text.indexOf(excerpt, from + 1)) {
+    if (++count > 64) throw new Error('同页有过多相同文字，请重新选取')
+    const range = surface.range(from, from + excerpt.length)
+    if (range === undefined || !near(range)) continue
+    if (match !== undefined) return
+    match = range
+  }
+  return match
+}
+
+export default function PdfPreview({ url, tabId, active = true, derived = false }: { url: string; tabId?: string; active?: boolean; derived?: boolean }) {
+  // 换版文件拥有新的Document代次；旧文件异步完成不能写入新文件页数与尺寸。
+  return <PdfDocumentPreview key={url} url={url} tabId={tabId} active={active} derived={derived} />
+}
+
+function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabId?: string; active: boolean; derived: boolean }) {
   const generation = useRef(tabId === undefined ? undefined : (useFilePreviewStore.getState().byTab[tabId] as Preview | undefined)?.generation).current
   const saved = useFilePreviewStore(state => tabId === undefined ? undefined : state.views[tabId])
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
@@ -61,8 +99,116 @@ function PdfDocumentPreview({ url, tabId, active }: { url: string; tabId?: strin
   const renderGeneration = useMemo(() => crypto.randomUUID(), [page, scale, active])
   const latestRender = useRef(renderGeneration); latestRender.current = renderGeneration
   const [rendered, setRendered] = useState<string | null>(null)
+  const [textRendered, setTextRendered] = useState<string | null>(null)
+  // react-pdf 会在回调身份变化时重绘。普通父层刷新需要保留已核实的文本节点。
+  const onPaint = useCallback(() => {
+    if (latestRender.current === renderGeneration) setRendered(renderGeneration)
+  }, [renderGeneration])
+  const onPaintText = useCallback(() => {
+    if (latestRender.current === renderGeneration) setTextRendered(renderGeneration)
+  }, [renderGeneration])
+  const [rendering, setRendering] = useState<string>()
+  const canvas = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    if (!derived) return
+    const controller = new AbortController()
+    void fetch(url, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error('无法核实保真分页画面')
+      const digest = await fileReferenceDigest(await response.arrayBuffer())
+      if (!controller.signal.aborted) setRendering(digest)
+    }).catch(() => { /* 核验失败保留普通阅读。 */ })
+    return () => controller.abort()
+  }, [url, derived])
   // 元数据就绪并不等于Canvas已有高度；占位/隐藏/像素预算拒绝期间不能把旧滚动夹成0后保存。
   const scroll = useVisualScroll(tabId ?? '', active, ready && rendered === renderGeneration)
+  const highlight = useTextHighlight(active)
+  const currentPage = useRef({ page, rendered, textRendered, renderGeneration })
+  currentPage.current = { page, rendered, textRendered, renderGeneration }
+  const textLayer = () => {
+    const state = currentPage.current
+    return state.rendered === state.renderGeneration && state.textRendered === state.renderGeneration
+      ? viewport.current?.querySelector<HTMLElement>('.react-pdf__Page__textContent') ?? undefined : undefined
+  }
+  const quote = useFileReference('pdf-text', active, async (target, signal, material) => {
+    if (derived && target.kind === 'office-text' && target.uniqueWordText && material.alternateWordMode && material.sameContent) {
+      if (document === null) throw new Error('保真分页尚未就绪')
+      const matchPage = await uniqueWordPage(document, material.excerpt, signal)
+      if (matchPage === undefined) throw new Error('保真分页无法核实唯一文字位置')
+      if (currentPage.current.page !== matchPage) setPage(matchPage)
+      let placed = false
+      const range = await waitForReferenceView(() => {
+        if (currentPage.current.page !== matchPage) return
+        const layer = textLayer()
+        if (layer?.closest('.react-pdf__Page')?.getAttribute('data-page-number') !== String(matchPage)) return
+        const surface = readTextSurface(layer)
+        const match = uniqueWordRange(surface.text, material.excerpt)
+        if (match === undefined) throw new Error('保真分页文字层无法核实')
+        const range = surface.range(match.from, match.to)
+        const container = viewport.current
+        if (range === undefined || container === null) return
+        const position = range.getBoundingClientRect(), visible = container.getBoundingClientRect()
+        if (position.width === 0 || position.height === 0) return
+        if (!placed) {
+          placed = true
+          container.scrollBy({ top: position.top - visible.top - (visible.height - position.height) / 2,
+            left: position.left - visible.left - (visible.width - position.width) / 2 })
+          return
+        }
+        if (position.bottom > visible.top && position.top < visible.bottom && position.right > visible.left && position.left < visible.right)
+          return range
+      }, signal)
+      signal.throwIfAborted()
+      highlight.show(range, [], undefined, false)
+      return 'exact'
+    }
+    if (target.kind !== 'pdf-text' || target.rendering !== rendering) throw new Error('原 PDF 版面无法核实')
+    const pdf = document
+    if (pdf === null || target.line > pdf.numPages) throw new Error('原 PDF 页码不可用')
+    setPage(target.line)
+    let lastRead = -Infinity
+    const frame = await waitForReferenceView(() => {
+      const layer = currentPage.current.page === target.line ? textLayer() : undefined
+      const bitmap = canvas.current
+      if (layer === undefined || bitmap === null || layer.closest('.react-pdf__Page')?.getAttribute('data-page-number') !== String(target.line)) return
+      if (target.position === undefined) return { layer, bitmap, match: undefined }
+      const now = performance.now()
+      if (now - lastRead < 50) return
+      lastRead = now
+      const match = findPdfRange(layer, bitmap, target, material.excerpt)
+      if (match !== undefined) return { layer, bitmap, match }
+    }, signal)
+    let selected = frame.match
+    if (selected === undefined) {
+      const surface = readTextSurface(frame.layer)
+      const range = await findQuotedText(surface.text, target, material.excerpt, true, signal)
+      selected = surface.range(range.from, range.to)
+    }
+    if (selected === undefined || !frame.layer.isConnected || textLayer() !== frame.layer || frame.bitmap !== canvas.current)
+      throw new Error('PDF 文字层已变化')
+    const others = material.together?.others.flatMap(peer => {
+      if (peer.target.kind !== 'pdf-text') return []
+      return findPdfRange(frame.layer, frame.bitmap, peer.target, peer.excerpt) ?? []
+    })
+    highlight.show(selected, others, material.together?.lifetime)
+    return 'exact'
+  })
+  const addText = () => void quote.submit(async signal => {
+    const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
+    if (!selection) throw new Error('请在本页选择文字，扫描件可框选区域')
+    const position = canvas.current === null ? undefined : pagePosition(selection.range, canvas.current)
+    const { target, excerpt } = await selectedText(selection.text, selection.start, selection.end, 'pdf-text', page, page)
+    const uniqueWordText = derived && rendering !== undefined && document !== null &&
+      await uniqueWordPage(document, excerpt, signal).catch(() => undefined) === page
+    signal.throwIfAborted()
+    return { target: { ...target, position, ...(rendering !== undefined && { rendering }), ...(uniqueWordText && { uniqueWordText: true as const }) }, excerpt, check: () => {
+      if (currentPage.current.page !== page) throw new Error('PDF 页面已切换')
+      // 文字层可能在同页重新排版。已固定的纯文字仍归这份文件，新的选区才使采集失效。
+      const current = textLayer()
+      const latest = current && readSurfaceSelection(current)
+      if (latest && (latest.start !== selection.start || latest.end !== selection.end || latest.text !== selection.text))
+        throw new Error('PDF 选区已变化')
+    } }
+  })
   return <div className="flex h-full min-h-0 flex-col" onKeyDown={event => {
     if (!active || event.target instanceof HTMLInputElement) return
     if (event.key === 'ArrowLeft' && page > 1) { event.preventDefault(); setPage(page - 1) }
@@ -88,12 +234,27 @@ function PdfDocumentPreview({ url, tabId, active }: { url: string; tabId?: strin
         </div>
       </div>
     </div>
+    <FileReferenceAction {...quote} disabled={derived && rendering === undefined} label="引用所选文字" add={addText} />
+    {quote.enabled && <style>{highlight.css}</style>}
+    <RegionReference active={active && (!derived || rendering !== undefined)} surface="pdf" readText={() => {
+      const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
+      if (selection) return { excerpt: selection.text.slice(selection.start, selection.end), rects: Array.from(selection.range.getClientRects()) }
+    }} showPage={number => {
+      if (document === null || number > document.numPages) throw new Error('原 PDF 页码不可用')
+      setPage(number)
+    }} getFrame={() => {
+      if (!ready || rendered !== renderGeneration || canvas.current === null || viewport.current === null) return
+      return { source: canvas.current, viewport: viewport.current, page, revision: renderGeneration, rendering }
+    }} />
     {error !== null && <p role="alert" className="p-3 text-sm text-destructive">{error}</p>}
     {pixels > 40_000_000 && <p role="alert" className="p-3 text-sm">页面像素超过预览预算，请缩小倍率或用系统打开。</p>}
     {/* 预留滚动条位置，避免 Canvas/加载占位交替改变 clientWidth，再反向触发缩放重绘。 */}
     <div ref={node => { viewport.current = node; scroll.ref.current = node }} onScroll={scroll.onScroll} className="scroll-fade-xy scroll-fade-edges scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
       <Document file={url} options={options} onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }} onLoadError={cause => setError(cause.message)} loading={<p role="status" className="text-sm">正在加载PDF…</p>}>
-        {ready && <Page key={page} pageNumber={page} scale={scale} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>} onRenderSuccess={() => { if (latestRender.current === renderGeneration) setRendered(renderGeneration) }} onRenderError={cause => setError(cause.message)} />}
+        {ready && <Page key={page} pageNumber={page} scale={scale} canvasRef={canvas} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>}
+          onRenderSuccess={onPaint}
+          onRenderTextLayerSuccess={onPaintText}
+          onRenderError={cause => setError(cause.message)} />}
       </Document>
     </div>
   </div>

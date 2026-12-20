@@ -1,8 +1,12 @@
 /** 办公文档的只读结构投影；Host worker 解析，MCP 与离线面板共用 1-based 锚点。 */
 import type { ReferenceRegion } from '../protocol'
+export { spreadsheetColumnName as columnName } from '../protocol'
 
 export const OFFICE_REFERENCE_TOOL = 'cogent_office_reference'
 export const OFFICE_VIEW_REPORT_TOOL = 'report_view'
+export const SHEET_INSPECTION_MAX_BYTES = 25 * 1024 * 1024
+export const supportsSheetInspection = (name: string, size: number): boolean =>
+  /\.(xlsx|xlsm)$/i.test(name) && size <= SHEET_INSPECTION_MAX_BYTES
 export type OfficePictureKind = 'selection' | 'panel'
 export interface OfficeCaptureRect { x: number; y: number; width: number; height: number }
 export interface OfficeReferenceSelection {
@@ -52,11 +56,6 @@ export interface OfficeDocumentState {
   warnings: string[]; report?: { seq: number; anchor?: string; text?: string; active?: boolean; updatedAt: number }
 }
 export const normalizeDocumentText = (text: string): string => text.normalize('NFKC').toLowerCase()
-export function columnName(column: number): string {
-  let result = ''
-  for (let value = column; value > 0; value = Math.floor((value - 1) / 26)) result = String.fromCharCode(65 + (value - 1) % 26) + result
-  return result
-}
 export function cellPosition(address: string): { row: number; column: number } | undefined {
   const match = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})$/i.exec(address)
   if (match === null) return undefined

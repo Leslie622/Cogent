@@ -2,6 +2,7 @@
 import type { FileViewPreviewPolicy, FileViewRoot, FileViewSource } from '../../../shared/file-views'
 import { FILE_LIMITS } from '../../../shared/files'
 import type { FileViewsService } from './service'
+import { parseFileReferenceTarget } from '../../../protocol'
 import { fileViewObject, fileViewString } from '../../../shared/file-views'
 const optional = (p: Record<string, unknown>, key: string) => p[key] === undefined ? undefined : fileViewString(p, key)
 const integer = (p: Record<string, unknown>, key: string, max = Number.MAX_SAFE_INTEGER, min = 0) => { const value = p[key]; if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`文件视图参数 ${key} 超出范围`); return value }
@@ -54,6 +55,14 @@ export function fileViewHandlers(service: FileViewsService): Array<[string, (raw
     ['fileViews.readText', (raw) => { const { p, windowId } = base(raw); return service.readText(windowId, { ...read(p), ...(p.offset === undefined ? {} : { offset: integer(p, 'offset', FILE_LIMITS.text) }) }) }],
     ['fileViews.readChunk', (raw) => { const { p, windowId } = base(raw); return service.readChunk(windowId, { ...read(p), offset: integer(p, 'offset', FILE_LIMITS.binary), length: integer(p, 'length', FILE_LIMITS.chunk, 1) }) }],
     ['fileViews.parseDocument', (raw) => { const { p, windowId } = base(raw); return service.parseDocument(windowId, { ...read(p), cursor: integer(p, 'cursor'), sheet: optional(p, 'sheet'), range: optional(p, 'range') }) }],
+    ['fileViews.inspectSelection', (raw) => {
+      const { p, windowId } = base(raw)
+      const target = parseFileReferenceTarget(p.target)
+      if (target?.kind !== 'cells' || typeof p.content !== 'string' || !/^[a-f0-9]{64}$/.test(p.content))
+        throw new Error('表格核对请求无效')
+      const keyColumn = p.keyColumn === undefined ? undefined : integer(p, 'keyColumn', target.endColumn, target.column)
+      return service.inspectSelection(windowId, { ...read(p), target, content: p.content, keyColumn })
+    }],
     ['fileViews.renderOfficePdf', (raw) => { const { p, windowId } = base(raw); return service.renderOfficePdf(windowId, read(p)) }],
     ['fileViews.listDirectory', (raw) => { const { p, windowId } = base(raw); return service.listDirectory({ windowId, contextId: fileViewString(p, 'contextId'), directoryId: fileViewString(p, 'directoryId'), cursor: optional(p, 'cursor'), operationId: fileViewString(p, 'operationId'), refresh: boolean(p, 'refresh'), ...(p.limit === undefined ? {} : { limit: integer(p, 'limit', 500, 1) }) }) }],
     ['fileViews.search', (raw) => { const { p, windowId } = base(raw); return service.search({ windowId, contextId: fileViewString(p, 'contextId'), query: fileViewString(p, 'query', true), includeIgnored: boolean(p, 'includeIgnored'), cursor: optional(p, 'cursor'), operationId: fileViewString(p, 'operationId'), ...(p.limit === undefined ? {} : { limit: integer(p, 'limit', 500, 1) }) }) }],

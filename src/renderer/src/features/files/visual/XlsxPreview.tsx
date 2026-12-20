@@ -8,6 +8,7 @@ import { useFilePreviewStore } from '@/stores/file-preview'
 import { documentUrl, installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
 import type { VisualPreviewProps } from './types'
+import { useSheetReference } from '../references/office/use-sheet-reference'
 
 // 绝对URL也能从生产file协议的module worker加载，不能相对worker目录再拼一次assets。
 setWasmSource(new URL(wasmUrl, document.baseURI).href)
@@ -51,7 +52,7 @@ function SheetTabs({ controller, select }: { controller: XlsxViewerController; s
   </div>
 }
 
-function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark }: VisualPreviewProps & { dark: boolean }) {
+function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referenceView }: VisualPreviewProps & { dark: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
@@ -62,6 +63,7 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark }: Visua
   const { ref: scrollRef, onScroll, restore } = useVisualScroll(tabId, active, ready)
   const reading = useMemo(() => ({ ref: scrollRef, onScroll, restore }), [scrollRef, onScroll, restore])
   const sheet = controller.activeTab?.name
+  useSheetReference(referenceView, active, ready, controller, scrollRef)
 
   useEffect(() => {
     if (!active || controller.isLoading || controller.error !== null || controller.tabs.length === 0) return
@@ -89,7 +91,8 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark }: Visua
   useEffect(() => installDocumentLinks(root.current!, onOpenUrl), [onOpenUrl])
   const scroller = useCallback((props: ScrollerProps) => <XlsxScrollport {...props} reading={reading} />, [reading])
 
-  return <div ref={root} data-office-preview-kind="excel" data-xlsx-preview={tabId} className="h-full min-h-0 min-w-0 overflow-hidden">
+  return <div ref={root} data-office-preview-kind="excel" data-xlsx-preview={tabId}
+    data-sheet-selection={controller.selectedRangeAddress ?? undefined} className="h-full min-h-0 min-w-0 overflow-hidden">
     <XlsxViewer controller={controller} height="100%" isDark={dark} readOnly rounded={false} showDefaultToolbar={false}
       toolbar={toolbar} renderScroller={scroller} onOpenLink={openLink}
       loadingState={<div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">正在加载电子表格…</div>}

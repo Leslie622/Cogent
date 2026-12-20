@@ -1,5 +1,6 @@
 /** file-views领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
 import type { OutputTarget } from './outputs'
+import type { InspectSheetSelection, SheetInspection } from './workspace-context/sheet-selection'
 import type { FileDescriptor, FileMethods, ParsedFile } from './files'
 
 // ———— 文件视图 ————
@@ -37,6 +38,7 @@ export interface FileViewReadMethods {
   'fileViews.readText': { params: FileViewRead & { offset?: number }; result: FileMethods['files.readText']['result'] }
   'fileViews.readChunk': { params: FileViewRead & { offset: number; length: number }; result: FileMethods['files.readChunk']['result'] }
   'fileViews.parseDocument': { params: FileViewRead & { cursor: number; sheet?: string; range?: string }; result: ParsedFile }
+  'fileViews.inspectSelection': { params: FileViewRead & InspectSheetSelection; result: SheetInspection }
   'fileViews.renderOfficePdf': { params: FileViewRead; result: OfficePdfRenderResult }
   'fileViews.release': { params: { leaseId: string }; result: { ok: true } }
   'fileViews.listDirectory': { params: { contextId: string; directoryId: string; cursor?: string; limit?: number; operationId: string; refresh?: boolean }; result: FileViewDirectory }

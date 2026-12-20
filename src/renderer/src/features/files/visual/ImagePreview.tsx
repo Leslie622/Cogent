@@ -11,6 +11,7 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { useVisualScroll } from './use-visual-scroll'
 import { copyImagePreview } from './image-preview-clipboard'
 import { imagePreviewGeometry } from './image-preview-geometry'
+import { RegionReference } from '../references/region-reference'
 
 export interface ImagePreviewProps {
   url: string
@@ -205,6 +206,10 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
     ? { paddingBottom: CONTROLS_SPACE + 16, width: Math.max(viewportSize.width, geometry.width + 32), height: Math.max(viewportSize.height, geometry.height + 32) }
     : { paddingBottom: CONTROLS_SPACE + 16 }
   return <div className="@container relative flex h-full min-h-0 flex-col" data-image-preview aria-busy={busy}>
+    <RegionReference active={active} surface="image" getFrame={() => {
+      if (!ready || image.current === null || viewport.current === null) return
+      return { source: image.current, viewport: viewport.current, page: 1, revision: url }
+    }} />
     {currentFailure !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">{currentFailure}，请用系统打开或检查SVG源码。</p>}
     <ContextMenu open={active && menuOpen} onOpenChange={setMenuOpen}>
       <ContextMenuTrigger render={<div ref={viewport} tabIndex={0} aria-label={'图片画布：' + name} className="scroll-fade-xy scroll-fade-edges relative min-h-0 flex-1 touch-none overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{ ...CHECKERBOARD, cursor: canPan ? dragging ? 'grabbing' : 'grab' : 'default' }} onScroll={onScroll} onKeyDown={keyboard} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd} data-image-preview-viewport />}>

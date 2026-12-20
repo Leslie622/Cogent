@@ -59,7 +59,7 @@ import {
   $isComposerEntityNode
 } from './ComposerEntityNode'
 import type { ComposerLexicalEditorProps, LocalSlashAction } from './editor-contract'
-import { entitiesEqual, isSendKeyEvent, readDraftFromEditorState, writeDraftToEditor } from './editor-draft'
+import { $readDraft, entitiesEqual, isSendKeyEvent, readDraftFromEditorState, writeDraftToEditor } from './editor-draft'
 import { McpPromptArgumentsDialog } from './McpPromptArgumentsDialog'
 import {
   bestSuggestionIndex,
@@ -128,12 +128,16 @@ export function EditorControllerPlugin({
   // 外部回填（对话回退）后把焦点交回编辑器；草稿切换由挂载身份兜底，不抢别的会话焦点。
   useEffect(() => bindComposerFocus(draftId, () => editor.focus()), [editor, draftId])
 
-  useEffect(() => bindComposerInserter(draftId, (entities) => {
-    if (!editor.isEditable()) return false
+  useEffect(() => bindComposerInserter(draftId, (entities, verify) => {
+    if (!editor.isEditable() || editor.isComposing()) return false
+    if (verify !== undefined) editor.read(() => {
+      const proposed = $readDraft(entities)
+      verify(proposed.text, proposed.entities)
+    })
     editor.update(() => {
       const nodes = entities.flatMap(entity => [$createComposerEntityNode(entity), $createTextNode(' ')])
       const selection = $getSelection()
-      if ($isRangeSelection(selection) && $getRoot().isParentOf(selection.anchor.getNode())) {
+      if ($isRangeSelection(selection) && $getRoot().isParentOf(selection.focus.getNode())) {
         if (!selection.isCollapsed()) selection.anchor.set(selection.focus.key, selection.focus.offset, selection.focus.type)
         selection.insertNodes(nodes)
         return

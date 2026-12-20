@@ -203,6 +203,7 @@ export const METHOD_ACCESS = {
   'fileViews.readText': { rendererAllowed: false },
   'fileViews.readChunk': { rendererAllowed: false },
   'fileViews.parseDocument': { rendererAllowed: false },
+  'fileViews.inspectSelection': { rendererAllowed: false },
   'fileViews.renderOfficePdf': { rendererAllowed: false },
   'fileViews.release': { rendererAllowed: false },
   'fileViews.listDirectory': { rendererAllowed: false },

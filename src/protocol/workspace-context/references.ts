@@ -1,10 +1,22 @@
 /** 用户主动加入的引用。位置以消息正文的 UTF-16 偏移为准。 */
 import { isWorkspaceId, workspaceJsonBytes } from './status'
 import { parseWebReferenceSource, type WebReferenceSource } from './web-reference'
+import { parseDiffReferenceSource, parseFileReferenceSource, type DiffReferenceSource, type FileReferenceSource } from './file-reference'
 
 export { parseWebReferenceSource, type WebReferenceSource } from './web-reference'
-export const WORKSPACE_REFERENCE_SOURCES = ['office', 'mcp-app', 'web'] as const
+export { diffReferenceAnchor, fileReferenceAnchor, type DiffReferenceSource, type FileReferenceSource,
+  parseFileReferenceTarget, type TextReferenceTarget, type RegionReferenceTarget } from './file-reference'
+export * from './sheet-selection'
+export const WORKSPACE_REFERENCE_SOURCES = ['office', 'mcp-app', 'web', 'file', 'diff'] as const
 export type WorkspaceReferenceKind = typeof WORKSPACE_REFERENCE_SOURCES[number]
+const P1_REFERENCE_SOURCES: readonly WorkspaceReferenceKind[] = ['office', 'mcp-app']
+
+export function supportedReferenceSources(status: {
+  workspaceContextVersion?: number
+  workspaceReferenceSources?: readonly WorkspaceReferenceKind[]
+}): readonly WorkspaceReferenceKind[] {
+  return status.workspaceContextVersion === 1 ? status.workspaceReferenceSources ?? P1_REFERENCE_SOURCES : []
+}
 
 export const REFERENCE_LIMIT = { count: 16, bytes: 64 * 1024, note: 1000 } as const
 export const REFERENCE_ENTRY = 'cogent.reference-input.v1'
@@ -15,6 +27,12 @@ export type ReferenceSource =
   | { kind: 'office'; tabId: string; viewId: string; version: string; anchor: string; region?: ReferenceRegion }
   | { kind: 'mcp-app'; server: string; resourceLabel: string; tabId?: string; anchor?: string }
   | WebReferenceSource
+  | FileReferenceSource
+  | DiffReferenceSource
+
+export function referenceNeedsPicture(source: ReferenceSource): boolean {
+  return (source.kind === 'web' || source.kind === 'file') && source.target.kind === 'region'
+}
 
 export interface WorkspaceReference {
   refId: string
@@ -47,6 +65,8 @@ function parseSource(value: unknown): ReferenceSource | undefined {
   const s = record(value)
   if (s === undefined) return
   if (s.kind === 'web') return parseWebReferenceSource(s)
+  if (s.kind === 'file') return parseFileReferenceSource(s)
+  if (s.kind === 'diff') return parseDiffReferenceSource(s)
   if (s.kind === 'office' && isWorkspaceId(s.tabId) && isWorkspaceId(s.viewId) && named(s.version, 200) && named(s.anchor, 1000)) {
     const region = parseReferenceRegion(s.region)
     if (s.region !== undefined && region === undefined) return
@@ -92,7 +112,7 @@ export function parseReferenceInput(value: unknown, text: string): ReferenceInpu
     if (!item || typeof at !== 'number' || !Number.isSafeInteger(at) || at < previous || at > text.length ||
         (/[\uD800-\uDBFF]/.test(text.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(at))) ||
         items.some(other => other.refId === item.refId)) return
-    if (item.source.kind === 'web' && item.source.target.kind === 'region' && !item.image) return
+    if (referenceNeedsPicture(item.source) && !item.image) return
     if (item.image) {
       if (imageIds.has(item.image.attachmentId)) return
       imageIds.add(item.image.attachmentId)

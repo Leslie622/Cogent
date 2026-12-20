@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import electron from 'electron'
 
 export async function drive(config) {
-  const { app, webContents, safeStorage, nativeImage } = await import('electron')
+  const { app, webContents, safeStorage, nativeImage, dialog } = await import('electron')
   const { createServer } = await import('node:http')
   const report = { electron: process.versions.electron, chromium: process.versions.chrome, scale: config.scale, checks: [], passed: false }
   let scope = 'BX-104'
@@ -131,6 +131,25 @@ export async function drive(config) {
   const events = guest => guest.executeJavaScript('window.fixtureEvents')
   const zero = guest => guest.executeJavaScript('window.fixtureEvents.length=0')
   const tab = index => evaluate(index => document.querySelectorAll('[aria-label="工作区标签页"] [role="tab"]')[index].click(), index)
+  async function addFileReference(existing) {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [config.file] })
+    await click('[aria-label="新建标签页"]')
+    await click('[aria-label="打开文件导航"]')
+    await click('[aria-label="打开文件"]')
+    await wait(() => evaluate(() => {
+      const root = [...document.querySelectorAll('[data-code-preview] diffs-container')].find(node => node.getClientRects().length)?.shadowRoot
+      const line = root?.querySelector('[data-line][data-line-index="1"]')
+      if (!line?.textContent.includes('amount > 500')) return false
+      const range = document.createRange()
+      range.selectNodeContents(line)
+      getSelection().setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
+      return true
+    }), '从真实源码查看器选取条款')
+    await click('[data-file-workspace]:not([hidden]) [data-file-reference-action] button')
+    await wait(() => evaluate(count => document.querySelectorAll('[aria-label="聊天输入框"] [data-reference-id]').length === count + 1, existing),
+      '源码与网页引用同时进入同一草稿')
+    await tab(1)
+  }
   app.setPath('userData', config.profile)
   app.commandLine.appendSwitch('site-per-process')
   if (config.scale) app.commandLine.appendSwitch('force-device-scale-factor', config.scale)
@@ -240,6 +259,7 @@ export async function drive(config) {
     check(b.id !== aId && idA !== idB && a.getURL() === b.getURL() && a.getTitle() === b.getTitle(), 'A 和 B 是同名同 URL 的不同实例')
     const bScroll = await b.executeJavaScript('document.querySelector("input").value="B表单保留";scrollTo(0, 140);scrollY')
     assert.ok(bScroll > 0)
+    if (config.file) await addFileReference(total)
     await evaluate(() => { const composer = document.querySelector('[aria-label="聊天输入框"]'); composer.focus(); document.execCommand('insertText', false, '这条引用属于哪张单？') })
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
@@ -250,10 +270,23 @@ export async function drive(config) {
     check(payload.includes('保存草稿') && payload.includes('差旅报销 BX-104') && payload.includes('font-size 16px') &&
       payload.includes('data:image/'), '最终模型请求收到正确样式、语义和配图',
     request.messages.map(message => ({ role: message.role, content: Array.isArray(message.content) ? message.content.map(item => item.type) : typeof message.content })))
-    const projection = /<user-references>[\s\S]+?<\/user-references>/u.exec(payload)?.[0]
+    const messageText = request.messages.flatMap(message => typeof message.content === 'string' ? [message.content]
+      : Array.isArray(message.content) ? message.content.flatMap(block => typeof block.text === 'string' ? [block.text] : []) : []).join('\n')
+    const projection = /<user-references>[\s\S]+?<\/user-references>/u.exec(messageText)?.[0]
     check(projection && !projection.includes(idA) && !projection.includes('viewId') && !projection.includes('identity') &&
       !projection.includes('"content"') && !payload.includes('secret-A') && !payload.includes('protected-fixture'), '引用投影不含本机定位和保护区内容')
     const history = '[data-reference-id]'
+    if (config.file) {
+      check(projection.includes('policy.ts') && projection.includes('amount > 500') &&
+        projection.includes('"kind":"file"') && !projection.includes('"origin"'), '混合消息发送了源码选区和网页引用，原文件身份留在本机')
+      const fileRef = history + '[aria-label^="policy.ts"]'
+      await click(fileRef)
+      check(await evaluate(selector => document.querySelector(selector).dataset.browserPane, page) === idB, '查看文件快照保持 B 页')
+      await wait(() => clickText('回到原处'), '历史源码回跳入口')
+      await wait(() => evaluate(() => Array.from(CSS.highlights.keys()).some(key => key.endsWith('-reference'))), '从历史回到原源码高亮')
+      await evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      await tab(1)
+    }
     const revealHistory = async () => {
       if (await clickText('回到原处')) return
       await click(history)
@@ -390,15 +423,18 @@ if (!process.versions.electron) {
   const home = join(working, 'home')
   const scale = process.argv.find(arg => arg.startsWith('--scale='))?.slice(8)
   const zoom = process.argv.find(arg => arg.startsWith('--zoom='))?.slice(7)
-  const scenario = [scale && 'scale-' + Number(scale), zoom && 'zoom-' + Number(zoom)].filter(Boolean).join('-')
+  const mixedFiles = process.argv.includes('--files')
+  const scenario = [mixedFiles && 'mixed-files', scale && 'scale-' + Number(scale), zoom && 'zoom-' + Number(zoom)].filter(Boolean).join('-')
   const result = join(evidence, (scenario || 'report') + '.json')
-  const config = { main: pathToFileURL(join(repo, 'out/main/index.js')).href, profile: join(working, 'profile'), home, result, scale, zoom }
+  const file = mixedFiles ? join(working, 'policy.ts') : undefined
+  const config = { main: pathToFileURL(join(repo, 'out/main/index.js')).href, profile: join(working, 'profile'), home, result, scale, zoom, file }
   const entry = join(working, 'drive.mjs')
   const env = { ...process.env, COGENT_HOME: home, NODE_ENV: 'production' }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_RENDERER_URL
   try {
     mkdirSync(home)
+    if (file) writeFileSync(file, 'export function requiresApproval(amount: number) {\r\n  return amount > 500 // 采购审批 😀\r\n}\r\n')
     mkdirSync(evidence, { recursive: true })
     writeFileSync(join(home, 'settings.json'), JSON.stringify({ version: 1, closeBehavior: 'quit', soundEnabled: false, toastEnabled: false }))
     writeFileSync(entry, 'import { drive } from ' + JSON.stringify(import.meta.url) + '\nvoid drive(' + JSON.stringify(config) + ')\n')

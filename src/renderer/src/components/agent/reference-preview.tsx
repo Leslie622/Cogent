@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/compone
 import { unwrapIpcError } from '@/lib/ipc'
 import { revealReference } from '@/lib/workspace-context/reference-source'
 import type { WorkspaceReference } from '@shared/workspace-context'
+import { SheetReferenceComparison } from './sheet-reference-comparison'
 
 function ReferenceImage({ id }: { id: string }) {
   const [image, setImage] = useState<string>()
@@ -42,11 +43,11 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
   }, [openRequest])
   const { source } = reference
   const name = [reference.label, source.anchor].filter(Boolean).join(' · ')
-  const locate = async () => {
+  const locate = async (mode?: 'choose') => {
     if (scopeId === undefined) return
     setLocating(true)
     try {
-      const result = await revealReference(scopeId, reference)
+      const result = await revealReference(scopeId, reference, mode)
       setFeedback({ text: { exact: '已高亮原处', relocated: '已重新定位', page: '已到原页，未能核实具体摘录',
         candidates: '请在原标签中选择对应位置' }[result] })
     } catch (cause) { setFeedback({ error: true, text: unwrapIpcError(cause) }) }
@@ -67,7 +68,7 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
     {open && <PopoverContent align="start" className="max-h-[min(75vh,40rem)] w-[min(88vw,28rem)] overflow-y-auto [overflow-wrap:anywhere]">
       <PopoverTitle>{name}</PopoverTitle>
       <p className="text-xs text-muted-foreground">
-        {source.kind === 'office' ? '版本 ' + source.version.slice(0, 12) : source.kind === 'web' ? '网页引用' : source.server + ' · 版本未知'}
+        {{ office: '办公面板引用', web: '网页引用', file: '文件引用', diff: '差异引用', 'mcp-app': '面板快照' }[source.kind]}
         {reference.capturedAt > 0 && ' · ' + new Date(reference.capturedAt).toLocaleString()}
       </p>
       {reference.excerpt.trim() === ''
@@ -78,7 +79,12 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
       {pictureStatus !== undefined && <p role="status" className="text-xs text-muted-foreground">{pictureStatus}</p>}
       {children === undefined && reference.note && <p className="whitespace-pre-wrap">{reference.note}</p>}
       {feedback !== undefined && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-destructive' : 'text-muted-foreground'}>{feedback.text}</p>}
-      {scopeId !== undefined && (source.kind === 'office' || source.kind === 'web') && <div><Button size="xs" variant="outline" disabled={locating} onClick={() => void locate()}>回到原处</Button></div>}
+      {scopeId !== undefined && source.kind !== 'mcp-app' && <div className="flex flex-wrap gap-1">
+        <Button size="xs" variant="outline" disabled={locating} onClick={() => void locate()}>回到原处</Button>
+        {source.kind === 'file' && source.output === undefined && feedback?.error && <Button size="xs" variant="outline" disabled={locating} onClick={() => void locate('choose')}>选择原件</Button>}
+      </div>}
+      {scopeId !== undefined && source.kind === 'file' && source.target.kind === 'cells' && source.target.evidence !== undefined &&
+        <SheetReferenceComparison key={scopeId + ':' + reference.refId} scopeId={scopeId} reference={{ ...reference, source }} />}
       {children}
     </PopoverContent>}
   </Popover>

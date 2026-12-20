@@ -28,6 +28,9 @@ export function BrowserReferencePicker({ scopeId, tabId, lease, surface, tools, 
   const [mode, setMode] = useState<WebReferenceMode>('element')
   const [error, setError] = useState<string>()
   const [items, setItems] = useState<SelectedWebReference[]>([])
+  const [adding, setAdding] = useState(false)
+  const addingNow = useRef(false)
+  const latestItems = useRef(items); latestItems.current = items
   const session = useSelectionSession(lease, scopeId, surface, overlay)
   const confirm = async (selection: WebSelection) => {
     setError(undefined)
@@ -38,12 +41,18 @@ export function BrowserReferencePicker({ scopeId, tabId, lease, surface, tools, 
     setItems(list => [...list, { id: crypto.randomUUID(), preview, note: '', picture: selection.mode !== 'text', styles: selection.mode === 'element', nearby: false }])
   }
   const gestures = useSelectionGestures({ mode, ...session, surface: overlay, confirm, cancel: close, report: cause => setError(unwrapIpcError(cause)) })
-  const add = () => {
+  const add = async () => {
+    if (addingNow.current) return
+    addingNow.current = true
+    setAdding(true)
     try {
-      const draftId = addWebReferences(scopeId, tabId, items)
+      const draftId = await addWebReferences(scopeId, tabId, items, () => {
+        if (!overlay.current?.isConnected || latestItems.current !== items) throw new Error('选区已变化，请再次确认')
+      })
       close()
       requestAnimationFrame(() => focusComposer(draftId))
-    } catch (cause) { setError(unwrapIpcError(cause)) }
+    } catch (cause) { if (overlay.current?.isConnected) setError(unwrapIpcError(cause)) }
+    finally { addingNow.current = false; if (overlay.current?.isConnected) setAdding(false) }
   }
   const status = error ?? session.notice ?? (gestures.busy ? '正在读取选区…' : !session.ready ? '正在准备选择…' :
     gestures.hit?.anchor ?? (mode === 'text' ? '拖动选择文字' : mode === 'region' ? '拖出截图范围' : '点选元素或用方向键浏览'))
@@ -60,7 +69,7 @@ export function BrowserReferencePicker({ scopeId, tabId, lease, surface, tools, 
         </div>
         <div className="ml-auto flex items-center gap-1">
           <Button size="xs" variant="ghost" onClick={gestures.cancel}>取消</Button>
-          <Button size="xs" disabled={!items.length || gestures.busy} onClick={add}>加入对话{items.length > 0 ? ' ' + items.length : ''}</Button>
+          <Button size="xs" disabled={!items.length || gestures.busy || adding} onClick={() => void add()}>加入对话{items.length > 0 ? ' ' + items.length : ''}</Button>
         </div>
       </div>
       {/* 辅助按钮始终占用同一行。拖动和悬停期间出现按钮不能移动网页的坐标原点。 */}

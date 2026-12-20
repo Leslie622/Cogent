@@ -3,7 +3,8 @@
  */
 import type { ComposerEntity } from './types'
 
-type Inserter = (entities: readonly ComposerEntity[]) => boolean
+export type VerifyInsertion = (text: string, entities: readonly ComposerEntity[]) => void
+type Inserter = (entities: readonly ComposerEntity[], verify?: VerifyInsertion) => boolean
 const inserters = new Map<string, Inserter>()
 
 /** 由 ComposerLexicalEditor 在挂载期绑定；返回解绑函数 */
@@ -12,11 +13,11 @@ export function bindComposerInserter(draftId: string, insert: Inserter): () => v
   return () => { if (inserters.get(draftId) === insert) inserters.delete(draftId) }
 }
 
-/** 追加到输入区末尾；没有挂载的输入区时返回 false */
+/** 插入当前光标，失焦时使用编辑器中的选区或末尾。 */
 export function insertComposerEntity(draftId: string, entity: ComposerEntity): boolean {
   return insertComposerEntities(draftId, [entity])
 }
 
-export function insertComposerEntities(draftId: string, entities: readonly ComposerEntity[]): boolean {
-  return entities.length > 0 && (inserters.get(draftId)?.(entities) ?? false)
+export function insertComposerEntities(draftId: string, entities: readonly ComposerEntity[], verify?: VerifyInsertion): boolean {
+  return entities.length > 0 && (inserters.get(draftId)?.(entities, verify) ?? false)
 }

@@ -42,15 +42,20 @@ export class FileViewGrants {
     this.grants = next
     return grant.id
   }
-  async roots(ids: string[]): Promise<FileViewRoot[]> {
+  private async resolveGrantRoot(id: string): Promise<FileViewRoot> {
+    const grant = this.grants.get(id)
+    if (grant === undefined) throw new Error('文件授权不存在，请重新选择')
+    if (await localRealpath(grant.path) !== grant.realPath) throw new Error('文件授权目标已变化，请重新选择')
+    const info = await stat(grant.realPath)
+    if (!(grant.kind === 'directory' ? info.isDirectory() : info.isFile())) throw new Error('文件授权类型已变化，请重新选择')
+    return { id: grant.id, grantId: grant.id, path: grant.path, name: basename(grant.path) || grant.path, kind: grant.kind }
+  }
+
+  async roots(ids: string[], options?: { omitUnavailable: boolean }): Promise<FileViewRoot[]> {
     this.load()
-    return Promise.all([...new Set(ids)].map(async (id) => {
-      const grant = this.grants.get(id)
-      if (grant === undefined) throw new Error('文件授权不存在，请重新选择')
-      if (await localRealpath(grant.path) !== grant.realPath) throw new Error('文件授权目标已变化，请重新选择')
-      const info = await stat(grant.realPath)
-      if (info.isDirectory() !== (grant.kind === 'directory')) throw new Error('文件授权类型已变化，请重新选择')
-      return { id: grant.id, grantId: grant.id, path: grant.path, name: basename(grant.path) || grant.path, kind: grant.kind }
-    }))
+    const pending = [...new Set(ids)].map(id => this.resolveGrantRoot(id))
+    if (!options?.omitUnavailable) return Promise.all(pending)
+    // 原生重选可以建立可用的上下文。失效的旧授权留在存储中，只有通过复核的根进入 Host。
+    return (await Promise.allSettled(pending)).flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
   }
 }

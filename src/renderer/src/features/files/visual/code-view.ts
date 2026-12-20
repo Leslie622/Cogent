@@ -4,6 +4,7 @@ import type { File as PierreFile, VirtualizedFile, VirtualFileMetrics } from '@p
 import { useFilePreviewStore, type FileViewState, type Preview } from '@/stores/file-preview'
 import { applyCodeSelection, clearCodeHighlights, readCodeSelection, updateCodeHighlights, visibleCodeRanges } from './code-dom'
 import { clampCodeSelection, codeLineAt, type CodeDocument, type CodeMatch, type CodeSearchQuery, type CodeSelection } from './code-text'
+import { waitForReferenceView } from '@/lib/files/reference-views'
 
 export function useCodeView(source: CodeDocument, tabId: string | undefined, active: boolean, query: CodeSearchQuery, matches: CodeMatch[], highlightName: string) {
   const container = useRef<HTMLDivElement>(null)
@@ -23,6 +24,14 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
   const targetScrollTop = useRef<number | null>(null)
   const frame = useRef<number | null>(null)
   const selectionListener = useRef<(() => void) | null>(null)
+  const reference = useRef<{ range: CodeMatch; others: CodeMatch[]; rendered: boolean; until?: AbortSignal } | null>(null)
+  const referenceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearReference = useCallback(() => {
+    reference.current?.until?.removeEventListener('abort', clearReference)
+    reference.current = null
+    clearTimeout(referenceTimer.current)
+    clearCodeHighlights(highlightName + '-reference')
+  }, [highlightName])
 
   const write = useCallback((patch: FileViewState) => {
     if (tabId !== undefined) useFilePreviewStore.getState().setView(tabId, patch, generation)
@@ -57,6 +66,14 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     const current = latest.current.selection
     updateCodeHighlights(highlightName, visibleCodeRanges(root, source, latest.current.matches))
     updateCodeHighlights(highlightName + '-selection', visibleCodeRanges(root, source, [{ from: Math.min(current.anchor, current.head), to: Math.max(current.anchor, current.head) }]))
+    const quote = reference.current
+    if (quote !== null) {
+      const ranges = visibleCodeRanges(root, source, [quote.range])
+      updateCodeHighlights(highlightName + '-reference', [...ranges, ...visibleCodeRanges(root, source, quote.others)])
+      const viewport = scroll.getBoundingClientRect()
+      quote.rendered = ranges.some(range => Array.from(range.getClientRects()).some(rect =>
+        rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right))
+    }
     if (pendingSelection.current && applyCodeSelection(root, source, current)) pendingSelection.current = false
   }, [source, highlightName])
   const refreshRef = useRef(refresh)
@@ -75,6 +92,31 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     write({ selection: value })
     refreshRef.current()
   }, [write])
+
+  const readReferenceSelection = () => {
+    const root = rendered.current?.node.shadowRoot
+    return root == null ? null : readCodeSelection(root, source)
+  }
+
+  const revealReference = async (range: CodeMatch, signal: AbortSignal, others: CodeMatch[], until?: AbortSignal): Promise<void> => {
+    signal.throwIfAborted()
+    clearReference()
+    const request = { range, others, rendered: false, until }
+    reference.current = request
+    target.current = range.from
+    try {
+      await waitForReferenceView(() => {
+        if (reference.current !== request || !latest.current.active) throw new Error('源码定位已取消')
+        refreshRef.current()
+        return request.rendered ? true : undefined
+      }, signal)
+      if (until === undefined) referenceTimer.current = setTimeout(clearReference, 2200)
+      else until.addEventListener('abort', clearReference, { once: true })
+    } catch (error) {
+      if (reference.current === request) clearReference()
+      throw error
+    }
+  }
 
   useLayoutEffect(() => {
     const scroll = container.current!.firstElementChild as HTMLDivElement
@@ -112,6 +154,14 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
       // 用户开始新选区后，停止补写旧的程序选区，交还原生文本选择。
       pendingSelection.current = false
       target.current = null
+      clearReference()
+    }
+    const onWheel = () => {
+      const quote = reference.current
+      if (quote !== null && (quote.until === undefined || !quote.rendered)) {
+        target.current = null
+        clearReference()
+      }
     }
     selectionListener.current = onSelection
     const onCopy = (event: ClipboardEvent) => {
@@ -131,6 +181,7 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     }
     scroll.addEventListener('scroll', onScroll, { passive: true })
     scroll.addEventListener('pointerdown', onPointerDown)
+    scroll.addEventListener('wheel', onWheel, { passive: true })
     scroll.addEventListener('copy', onCopy)
     window.addEventListener('workspace:save-view-state', save)
     const resize = new ResizeObserver(measure)
@@ -144,14 +195,16 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
       resize.disconnect(); appearance.disconnect()
       scroll.removeEventListener('scroll', onScroll)
       scroll.removeEventListener('pointerdown', onPointerDown)
+      scroll.removeEventListener('wheel', onWheel)
       scroll.removeEventListener('copy', onCopy)
       window.removeEventListener('workspace:save-view-state', save)
       if (frame.current !== null) cancelAnimationFrame(frame.current)
       clearCodeHighlights(highlightName, highlightName + '-selection')
+      clearReference()
       scroller.current = null
       selectionListener.current = null
     }
-  }, [source, write, highlightName])
+  }, [source, write, highlightName, clearReference])
 
   useLayoutEffect(() => {
     if (!active) return
@@ -165,8 +218,8 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
       restoringScroll.current = true
       pendingSelection.current = latest.current.selection.anchor !== latest.current.selection.head || initial.current?.selection !== undefined
       refreshRef.current()
-    } else clearCodeHighlights(highlightName, highlightName + '-selection')
-  }, [active, highlightName])
+    } else { clearReference(); clearCodeHighlights(highlightName, highlightName + '-selection') }
+  }, [active, highlightName, clearReference])
 
   useEffect(() => {
     if (!active) return
@@ -194,5 +247,6 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     return () => { if (frame.current !== null) cancelAnimationFrame(frame.current) }
   }, [active, query, matches, selection, lineHeight, write])
 
-  return { container, selection, choose, postRender, metrics: metrics.current, lineHeight, hasSavedSelection: initial.current?.selection !== undefined }
+  return { container, selection, choose, postRender, metrics: metrics.current, lineHeight, hasSavedSelection: initial.current?.selection !== undefined,
+    readReferenceSelection, revealReference }
 }

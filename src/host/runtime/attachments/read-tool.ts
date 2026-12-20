@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import type { AttachmentService } from './service'
 import type { ParsedAttachment, ParseRequest } from './parser'
+import type { SheetParseRequest } from '../office/file-selection'
+import type { SheetInspection } from '../../../protocol'
 import { READ_ATTACHMENT_DESCRIPTION } from '../prompts/tools'
 import { artifactDirectory } from '../artifact-retention'
 
@@ -23,7 +25,7 @@ const PARAMS = Type.Object({
 
 let activeParsers = 0
 const parserLifetime = new AbortController()
-const parserTasks = new Set<Promise<ParsedAttachment>>()
+const parserTasks = new Set<Promise<unknown>>()
 const parserQueue: Array<{ start: () => void; cancel: () => void; signal?: AbortSignal }> = []
 async function acquireParser(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
@@ -45,7 +47,15 @@ function releaseParser(): void {
 }
 
 export function parseInWorker(request: ParseRequest, signal?: AbortSignal): Promise<ParsedAttachment> {
-  const task = runParser(request, signal === undefined ? parserLifetime.signal : AbortSignal.any([signal, parserLifetime.signal]))
+  return trackParser<ParsedAttachment>(request, signal)
+}
+
+export function inspectSheetInWorker(request: SheetParseRequest, signal?: AbortSignal): Promise<SheetInspection> {
+  return trackParser<SheetInspection>(request, signal)
+}
+
+function trackParser<T>(request: ParseRequest | SheetParseRequest, signal?: AbortSignal): Promise<T> {
+  const task = runParser<T>(request, signal === undefined ? parserLifetime.signal : AbortSignal.any([signal, parserLifetime.signal]))
   parserTasks.add(task)
   void task.finally(() => parserTasks.delete(task)).catch(() => {})
   return task
@@ -55,11 +65,11 @@ export async function disposeAttachmentParsers(): Promise<void> {
   parserLifetime.abort(new Error('附件解析服务正在退出'))
   await Promise.allSettled([...parserTasks])
 }
-async function runParser(request: ParseRequest, signal?: AbortSignal): Promise<ParsedAttachment> {
+async function runParser<T>(request: ParseRequest | SheetParseRequest, signal?: AbortSignal): Promise<T> {
   await acquireParser(signal)
   try {
     signal?.throwIfAborted()
-    return await new Promise<ParsedAttachment>((resolve, reject) => {
+    return await new Promise<T>((resolve, reject) => {
       // Host 入口拥有构建目录，不能按打包后可能位于 chunks/ 的本模块定位。
       const worker = new Worker(process.env.COGENT_ATTACHMENT_WORKER ?? join(import.meta.dirname, '..', 'attachment-worker.js'), {
         workerData: request, resourceLimits: { maxOldGenerationSizeMb: 256, stackSizeMb: 8 }, stdout: true, stderr: true
@@ -68,8 +78,8 @@ async function runParser(request: ParseRequest, signal?: AbortSignal): Promise<P
       worker.stdout.on('data', (data: Buffer) => process.stderr.write(data))
       worker.stderr.on('data', (data: Buffer) => process.stderr.write(data))
       let settled = false
-      let reply: { result?: ParsedAttachment; error?: string } | undefined
-      const finish = (error?: Error, result?: ParsedAttachment): void => {
+      let reply: { result?: T; error?: string } | undefined
+      const finish = (error?: Error, result?: T): void => {
         if (settled) return
         settled = true
         clearTimeout(timer); signal?.removeEventListener('abort', abort)
@@ -86,7 +96,7 @@ async function runParser(request: ParseRequest, signal?: AbortSignal): Promise<P
         else if (reply.error !== undefined) finish(new Error(reply.error))
         else finish(undefined, reply.result)
       })
-      worker.once('message', (value: { result?: ParsedAttachment; error?: string }) => {
+      worker.once('message', (value: { result?: T; error?: string }) => {
         reply = value
       })
     })

@@ -8,6 +8,7 @@ import { checkCurrentCaller, documentGeneration, handleTrusted } from './trusted
 import { requireFileWindow } from './files'
 import type { McpAppsSandbox } from '../sandbox-protocol'
 import { nativeWindow, type IpcDeps } from './context'
+import { captureReferenceRect } from '../office/reference-capture'
 
 function text(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new Error(`${label} 必须是非空 string`)
@@ -24,21 +25,19 @@ export function registerMcpAppsIpc(deps: IpcDeps, sandbox: McpAppsSandbox): void
     if (rect === undefined || ![rect.x, rect.y, rect.width, rect.height].every(value => typeof value === 'number' && Number.isSafeInteger(value))) throw new Error('截图区域非法')
     const area = rect as { x: number; y: number; width: number; height: number }
     const window = deps.getWindow()!
-    const native = nativeWindow(deps)
-    const visible = (): boolean => native !== null && !native.isDestroyed() && native.isVisible() && !native.isMinimized()
     const referenceCapture = p?.purpose === 'office-reference'
     if (p?.purpose !== undefined && (!referenceCapture || instance.officeReferences !== true)) throw new Error('此面板不支持选区配图')
-    if (referenceCapture && !visible()) throw new Error('请在窗口可见时截取选区')
-    const zoom = referenceCapture ? event.sender.getZoomFactor() : 1
-    const x = Math.ceil(area.x * zoom), y = Math.ceil(area.y * zoom)
-    const capture = { x, y, width: Math.floor((area.x + area.width) * zoom) - x, height: Math.floor((area.y + area.height) * zoom) - y }
-    const [width, height] = window.getContentSize()
-    if (x < 0 || y < 0 || capture.width < 1 || capture.height < 1 || x + capture.width > width || y + capture.height > height || capture.width * capture.height > 40_000_000) throw new Error('截图区域超限')
     const generation = instance.generation
-    const image = await event.sender.capturePage(capture)
-    checkCurrentCaller()
-    if (sandbox.get(instance.instanceId) !== instance || instance.generation !== generation) throw new Error('截图期间面板已关闭或换代')
-    if (referenceCapture && (!visible() || event.sender.getZoomFactor() !== zoom || image.isEmpty())) throw new Error('截图时窗口布局已变化，请重新截取')
+    const validate = () => {
+      checkCurrentCaller()
+      if (sandbox.get(instance.instanceId) !== instance || instance.generation !== generation) throw new Error('截图期间面板已关闭或换代')
+    }
+    if (referenceCapture) return captureReferenceRect(event.sender, nativeWindow(deps), area, validate)
+    const { x, y } = area
+    const [width, height] = window.getContentSize()
+    if (x < 0 || y < 0 || area.width < 1 || area.height < 1 || x + area.width > width || y + area.height > height || area.width * area.height > 40_000_000) throw new Error('截图区域超限')
+    const image = await event.sender.capturePage(area)
+    validate()
     const bytes = image.toPNG()
     if (bytes.length > 8 * 1024 * 1024) throw new Error('截图超过 8 MiB')
     return { data: bytes.toString('base64'), mimeType: 'image/png' as const }

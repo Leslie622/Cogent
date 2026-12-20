@@ -5,8 +5,11 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getSelection,
   $isLineBreakNode,
   $isParagraphNode,
+  $isRangeSelection,
+  $isTextNode,
   type EditorState,
   type LexicalEditor
 } from 'lexical'
@@ -26,29 +29,51 @@ export function isSendKeyEvent(event: KeyboardEvent, shortcut: SendShortcut): bo
   return event.ctrlKey && !event.shiftKey
 }
 export function readDraftFromEditorState(editorState: EditorState): { text: string; entities: ComposerEntity[] } {
+  return editorState.read(() => $readDraft())
+}
+
+/** 投影普通外部插入，使用与 readDraft 相同的 UTF-16 偏移和实体顺序。 */
+export function $readDraft(insertion?: readonly ComposerEntity[]): { text: string; entities: ComposerEntity[] } {
   let text = ''
   const entities: ComposerEntity[] = []
-  editorState.read(() => {
-    const root = $getRoot()
-    const blocks = root.getChildren()
-    blocks.forEach((block, blockIndex) => {
-      if (blockIndex > 0) text += '\n'
-      if (!$isParagraphNode(block)) {
-        text += block.getTextContent().replaceAll(ENTITY_SENTINEL, '')
-        return
-      }
-      for (const child of block.getChildren()) {
-        if ($isComposerEntityNode(child)) {
-          entities.push(child.getEntity())
-          text += ENTITY_SENTINEL
-        } else if ($isLineBreakNode(child)) {
-          text += '\n'
-        } else {
-          text += child.getTextContent().replaceAll(ENTITY_SENTINEL, '')
-        }
+  const root = $getRoot()
+  const blocks = root.getChildren()
+  const selection = insertion === undefined ? null : $getSelection()
+  const focus = $isRangeSelection(selection) ? selection.focus : null
+  const projection = { inserted: false }
+  const insert = () => {
+    if (insertion === undefined) return
+    text += (ENTITY_SENTINEL + ' ').repeat(insertion.length)
+    entities.push(...insertion)
+    projection.inserted = true
+  }
+  blocks.forEach((block, blockIndex) => {
+    if (blockIndex > 0) text += '\n'
+    if (!$isParagraphNode(block)) {
+      text += block.getTextContent().replaceAll(ENTITY_SENTINEL, '')
+      return
+    }
+    block.getChildren().forEach((child, index) => {
+      if (focus?.key === block.getKey() && focus.offset === index) insert()
+      if ($isComposerEntityNode(child)) {
+        entities.push(child.getEntity())
+        text += ENTITY_SENTINEL
+      } else if ($isLineBreakNode(child)) text += '\n'
+      else {
+        const value = child.getTextContent()
+        if (focus?.key === child.getKey() && $isTextNode(child)) {
+          text += value.slice(0, focus.offset).replaceAll(ENTITY_SENTINEL, '')
+          insert()
+          text += value.slice(focus.offset).replaceAll(ENTITY_SENTINEL, '')
+        } else text += value.replaceAll(ENTITY_SENTINEL, '')
       }
     })
+    if (focus?.key === block.getKey() && focus.offset === block.getChildrenSize()) insert()
   })
+  if (!projection.inserted && insertion !== undefined) {
+    if (blocks.length > 0 && !$isParagraphNode(blocks.at(-1))) text += '\n'
+    insert()
+  }
   return { text, entities }
 }
 export function writeDraftToEditor(editor: LexicalEditor, text: string, entities: readonly ComposerEntity[]): void {

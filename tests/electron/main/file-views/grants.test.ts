@@ -38,3 +38,21 @@ describe('桌面文件持久授权', () => {
     await expect(new FileViewGrants(join(root, 'home')).roots([id])).rejects.toThrow('变化')
   })
 })
+
+it('恢复时只返回仍有效的旧根，保留原授权记录', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cogent-file-grants-'))
+  const grants = new FileViewGrants(root)
+  const missingPath = join(root, 'missing.md'), presentPath = join(root, 'present.md')
+  try {
+    await writeFile(missingPath, 'old')
+    await writeFile(presentPath, 'present')
+    const missing = await grants.add(missingPath), present = await grants.add(presentPath)
+    const persisted = await readFile(join(root, 'file-view-grants.json'))
+    await unlink(missingPath)
+    await expect(grants.roots([missing, present])).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(grants.roots([missing, present], { omitUnavailable: true })).resolves.toEqual([
+      { id: present, grantId: present, path: presentPath, name: 'present.md', kind: 'file' }
+    ])
+    expect(await readFile(join(root, 'file-view-grants.json'))).toEqual(persisted)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

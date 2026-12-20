@@ -14,6 +14,7 @@ import { resolveFileTarget } from '../files/paths'
 import { checkedPath, pathFor, within, type ScanRoot, type ScanRequest } from './scan-engine'
 import { WorkerDirectoryScanner, type DirectoryScanner } from './scanner'
 import { assertLocalPath, localRealpath } from '../../../node/local-path'
+import type { InspectSheetSelection } from '../../../protocol'
 
 interface Context { id: string; ownerId: string; scopeId: string; windowId: number; epoch: number; roots: ScanRoot[]; closing: boolean; pending: number; leases: number; scans: number; generation: number }
 interface Registration { descriptor: FileDescriptor; ownerId: string; references: number }
@@ -215,6 +216,13 @@ export class FileViewsService {
   readText(windowId: number, value: FileViewRead & { offset?: number }) { return this.withRead(windowId, value, (read) => this.files.readText({ ...read, offset: value.offset })) }
   readChunk(windowId: number, value: FileViewRead & { offset: number; length: number }) { return this.withRead(windowId, value, (read) => this.files.readChunk({ ...read, offset: value.offset, length: value.length })) }
   parseDocument(windowId: number, value: FileViewRead & { cursor: number; sheet?: string; range?: string }) { return this.withRead(windowId, value, (read) => this.files.parseDocument({ ...read, cursor: value.cursor, sheet: value.sheet, range: value.range })) }
+  async inspectSelection(windowId: number, value: FileViewRead & InspectSheetSelection) {
+    const result = await this.withRead(windowId, value, read => this.files.inspectSelection({
+      ...read, target: value.target, content: value.content, keyColumn: value.keyColumn
+    }))
+    this.lease(windowId, value.leaseId)
+    return result
+  }
   renderOfficePdf(windowId: number, value: FileViewRead): Promise<OfficePdfRenderResult> {
     if (this.officePdfFn === undefined) return Promise.resolve({ ok: false, reason: '原生分页引擎未启用' })
     return this.withRead(windowId, value, (read) => this.files.officePdf(read, (input, signal) => this.officePdfFn!(input, signal)))
