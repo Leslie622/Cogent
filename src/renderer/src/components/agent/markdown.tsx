@@ -140,12 +140,10 @@ const components: Components = {
 
 /** streaming只表示业务仍在输出；终态的既有Block树短暂保留到真实过渡结束，再恢复原生static语义。
  * 字号/行高由主题基础样式消费，收尾设计见docs/技术笔记/流式呈现动效.md。 */
-type MarkdownRehypePlugins = NonNullable<ComponentProps<typeof Streamdown>['rehypePlugins']>
 interface MarkdownProps {
   content: string
   streaming?: boolean
   documentPlugins?: ComponentProps<typeof Streamdown>['plugins']
-  documentRehypePlugins?: MarkdownRehypePlugins
 }
 
 export function Markdown(props: MarkdownProps) {
@@ -155,10 +153,9 @@ export function Markdown(props: MarkdownProps) {
   </>}><MarkdownContent {...props} /></RenderErrorBoundary>
 }
 
-function MarkdownContent({ content, streaming = false, documentPlugins, documentRehypePlugins }: MarkdownProps) {
+function MarkdownContent({ content, streaming = false, documentPlugins }: MarkdownProps) {
   const activePlugins = useMemo(() => documentPlugins === undefined ? plugins : { ...plugins, ...documentPlugins }, [documentPlugins])
-  const rehypePlugins = useMemo(() => documentRehypePlugins === undefined ? themedRehypePlugins :
-    [...themedRehypePlugins, ...documentRehypePlugins], [documentRehypePlugins])
+  const rehypePlugins = themedRehypePlugins
   const fileScope = useContext(FileLinkContext)
   const fileLinks = useMemo(() => fileLinksPlugin(fileScope?.refs), [fileScope?.refs])
   const remarkPlugins = useMemo(() => [...Object.values(defaultRemarkPlugins), fileLinks], [fileLinks])

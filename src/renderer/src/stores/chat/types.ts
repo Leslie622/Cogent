@@ -29,7 +29,6 @@ export interface ChatSubmission {
   desktop?: {
     inputId: string
     snapshot?: import('@shared/workspace-context').WorkspaceStatus
-    sharesSnapshot?: () => boolean
     beforeDispatch?: (sessionId: string) => Promise<void>
     onRejected?: () => void
   }

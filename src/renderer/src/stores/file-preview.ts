@@ -1,4 +1,4 @@
-import { indexed } from '../../../shared/indexed'
+import { indexed } from '@shared/indexed'
 /** 每个标签独立持有文件租约；切换不释放，关闭/失效才释放。大字节缓存可回收。 */
 import { create } from 'zustand'
 import type { FileDescriptor, ParsedFile } from '@shared/files'
@@ -7,9 +7,12 @@ import type { OutputTarget } from '@shared/outputs'
 import type { FileLinkScope } from '@/lib/files/types'
 import { acquireFile, releaseFile, cancelFileOperation } from '@/lib/files/client'
 import { useWorkspaceStore } from './workspace'
+import { useFileViewStateStore, type FileViewState } from './file-view-state'
 import { getFileNavigatorOwner } from '@/lib/files/navigator-owner'
 import type { FileViewMethods } from '@shared/file-views'
 import { formatFileSystemError } from '@shared/file-errors'
+
+export type { FileViewState } from './file-view-state'
 
 export interface Preview {
   tabId: string; leaseId: string | null
@@ -19,13 +22,6 @@ export interface Preview {
   loading: boolean; error: string | null; text: string | null; encoding: string | null
   url: string | null; document: ParsedFile | null
   bytes: number; touchedAt: number; evicted: boolean
-}
-export interface FileViewState {
-  searchQuery?: { search: string; caseSensitive: boolean; regexp: boolean; wholeWord: boolean }
-  scrollTop?: number; scrollLeft?: number; selection?: { anchor: number; head: number }
-  renderScrollTop?: number; renderScrollLeft?: number
-  markdownMode?: string; docxMode?: 'pdf' | 'web'; zoom?: number | null; page?: number
-  sheet?: string; range?: string; cursors?: number[]; mediaTime?: number
 }
 interface PreviewState {
   current: Preview | null
@@ -58,21 +54,22 @@ function selected(byTab: Record<string, Preview>): Preview | null {
   return byTab[indexed(workspace.scopes, workspace.activeScopeId)?.activeId ?? ''] ?? null
 }
 export const useFilePreviewStore = create<PreviewState>((set, get) => ({
-  current: null, byTab: {}, views: {},
+  current: null, byTab: {}, views: useFileViewStateStore.getState().views,
   setView: (id, patch, expectedGeneration) => {
     if (expectedGeneration !== undefined && indexed(get().byTab, id)?.generation !== expectedGeneration) return
     if (!Object.values(useWorkspaceStore.getState().scopes).some(scope => scope.tabs.some(tab => tab.id === id))) return
-    set(s => {
-      const previous = indexed(s.views, id) ?? {}
-      if (Object.entries(patch).every(([key, value]) => JSON.stringify(indexed(previous, key as keyof FileViewState)) === JSON.stringify(value))) return s
-      return { views: { ...s.views, [id]: { ...previous, ...patch } } }
-    })
+    useFileViewStateStore.getState().setView(id, patch)
   },
   close: (tabId = get().current?.tabId) => { if (tabId !== undefined) useWorkspaceStore.getState().remove(tabId) },
-  resetAll: () => { Object.values(get().byTab).forEach(dispose); set({ current: null, byTab: {}, views: {} }) },
+  resetAll: () => {
+    Object.values(get().byTab).forEach(dispose)
+    useFileViewStateStore.setState({ views: {}, generations: {} })
+    set({ current: null, byTab: {}, views: {} })
+  },
   invalidate: () => {
     Object.values(get().byTab).forEach(dispose)
     const byTab = Object.fromEntries(Object.entries(get().byTab).map(([id, p]) => [id, { ...p, leaseId: null, descriptor: null, generation: ++generation, loading: false, error: '文件服务已重启，请重新加载', text: null, url: null, document: null, bytes: 0, evicted: false }]))
+    useFileViewStateStore.setState({ generations: Object.fromEntries(Object.entries(byTab).map(([id, p]) => [id, p.generation])) })
     set({ byTab, current: selected(byTab) })
   },
   open: async (scope, rawTarget, outputTarget) => {
@@ -84,6 +81,7 @@ export const useFilePreviewStore = create<PreviewState>((set, get) => ({
   navigate: async (tabId, scope, rawTarget, outputTarget) => {
     if (!useWorkspaceStore.getState().navigateFile(tabId, { scope, target: rawTarget, outputTarget })) return
     const pending = get().loadTab(tabId, true)
+    useFileViewStateStore.setState(state => { const views = { ...state.views }; delete views[tabId]; return { views } })
     set(state => { const views = { ...state.views }; delete views[tabId]; return { views } })
     await pending
   },
@@ -98,6 +96,7 @@ export const useFilePreviewStore = create<PreviewState>((set, get) => ({
       if (indexed(get().byTab, tabId)?.generation !== current.generation) return
       set(s => { const byTab = { ...s.byTab, [tabId]: { ...s.byTab[tabId], ...patch } }; return { byTab, current: selected(byTab) } })
     }
+    useFileViewStateStore.setState(s => ({ generations: { ...s.generations, [tabId]: current.generation } }))
     set(s => { const byTab = { ...s.byTab, [tabId]: current }; return { byTab, current: selected(byTab) } })
     const owns = () => indexed(get().byTab, tabId)?.generation === current.generation
     try {
@@ -205,8 +204,9 @@ useWorkspaceStore.subscribe((state) => {
   const preview = useFilePreviewStore.getState()
   const removed = Object.values(preview.byTab).filter(p => !ids.has(p.tabId))
   if (removed.length > 0) {
-    const byTab = { ...preview.byTab }, views = { ...preview.views }
-    for (const p of removed) { dispose(p); delete byTab[p.tabId]; delete views[p.tabId] }
+    const byTab = { ...preview.byTab }, views = { ...useFileViewStateStore.getState().views }, generations = { ...useFileViewStateStore.getState().generations }
+    for (const p of removed) { dispose(p); delete byTab[p.tabId]; delete views[p.tabId]; delete generations[p.tabId] }
+    useFileViewStateStore.setState({ views, generations })
     useFilePreviewStore.setState({ byTab, views, current: selected(byTab) })
   } else {
     const current = selected(preview.byTab)
@@ -216,5 +216,23 @@ useWorkspaceStore.subscribe((state) => {
         useFilePreviewStore.setState({ current: touched, byTab })
       } else useFilePreviewStore.setState({ current })
     }
+  }
+})
+
+useFileViewStateStore.subscribe((state) => {
+  if (useFilePreviewStore.getState().views !== state.views) {
+    useFilePreviewStore.setState({ views: state.views })
+  }
+})
+useFilePreviewStore.subscribe((state) => {
+  if (state.views !== useFileViewStateStore.getState().views) {
+    useFileViewStateStore.setState({ views: state.views })
+  }
+  const byTabIds = Object.keys(state.byTab)
+  const genState = useFileViewStateStore.getState().generations
+  if (byTabIds.some(id => genState[id] !== state.byTab[id].generation)) {
+    const generations: Record<string, number> = {}
+    for (const id of byTabIds) generations[id] = state.byTab[id].generation
+    useFileViewStateStore.setState({ generations })
   }
 })

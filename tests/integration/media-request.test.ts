@@ -8,7 +8,7 @@ import { InMemoryCredentialStore, type ImageContent, type ModelImageResizeOption
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import { obj } from '@earendil-works/pi-schema'
 import { installRequestMediaSeat, type RequestMediaObservation } from '../../src/host/runtime/attachments/request-media-seat'
-import { markReferenceInput } from '../../src/host/runtime/workspace-context/references'
+import { markReferenceInput } from '../../src/host/kernel/reference-encoding'
 import { HOST_REQUEST_MEDIA_BUDGET_BYTES, type RequestMediaReceipt } from '../../src/host/runtime/attachments/request-media-projection'
 import { chunk, closeLoopback, listenLoopback, makeTempDir, removeDir, sse } from './_support/harness'
 

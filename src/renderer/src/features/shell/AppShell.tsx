@@ -27,8 +27,8 @@ import {
 import { useUiStore, VIEW_LABELS } from '@/stores/ui'
 import { useWindowMediaQuery } from '@/hooks/use-window-media-query'
 import { WorkspaceFrame } from '@/features/workspace/WorkspaceFrame'
-import { subscribeBrowserControl } from '@/lib/workspace-context/browser-control'
-import { subscribeWorkspaceStatus } from '@/lib/workspace-context/status'
+import { subscribeBrowserControl } from '@/stores/browser-control'
+import { subscribeWorkspaceStatus } from '@/stores/workspace-context'
 
 export function AppShell() {
   useEffect(subscribeWorkspaceStatus, [])

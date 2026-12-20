@@ -1,7 +1,7 @@
 /** 沙箱报告已绘制的页内范围。可信父页裁到可见像素，并复核前后画面。 */
 import type { RegionReferenceTarget } from '@shared/workspace-context'
 import { intersection, type Box } from '../region-geometry'
-import type { CompositedRegionFrame } from '../region-reference'
+import type { CompositedRegionFrame } from '../RegionReference'
 import { parseSlideMeasurement, type OfficeReferenceClient } from './channel'
 
 function checkedArea(area: Box, visible: Box, frame: HTMLIFrameElement) {

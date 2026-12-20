@@ -5,7 +5,7 @@ import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { Separator } from '@/components/ui/separator'
-import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
+import { useFileViewStateStore, type FileViewState } from '@/stores/file-view-state'
 import { installDocumentLinks } from './links'
 import { randomVisualId } from './opaque-id'
 import { sanitizeDocxStyles } from './docx-style-guard'
@@ -145,7 +145,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
     const node = host.current?.firstElementChild?.shadowRoot?.lastElementChild
     return ready && node instanceof HTMLElement ? { node, page: 1, paragraph: true } : undefined
   })
-  const saved = useFilePreviewStore((state): FileViewState | undefined => state.views[tabId])
+  const saved = useFileViewStateStore((state): FileViewState | undefined => state.views[tabId])
   const zoom = saved?.zoom ?? null
   const fit = natural.width > 0 && natural.available > 0 ? Math.min(1, natural.available / natural.width) : 1
   const scale = zoom ?? fit
@@ -245,17 +245,17 @@ function ModernDocxPreview(props: VisualPreviewProps) {
     const top = viewport.getBoundingClientRect().top
     const pages = state.rendered.pages
     const index = pages.findIndex(page => page.getBoundingClientRect().bottom > top + 1)
-    if (index >= 0) useFilePreviewStore.getState().setView(tabId, { page: index + 1 })
+    if (index >= 0) useFileViewStateStore.getState().setView(tabId, { page: index + 1 })
   }
   const pageCount = ready ? rendered.pages.length : 0
   const page = Math.min(Math.max(1, saved?.page ?? 1), Math.max(1, pageCount))
   const navigate = (target: number): void => {
     const viewport = scroll.ref.current!, paper = rendered!.pages[target - 1]
     viewport.scrollTop += paper.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-    useFilePreviewStore.getState().setView(tabId, { page: target })
+    useFileViewStateStore.getState().setView(tabId, { page: target })
     scroll.onScroll()
   }
-  const setZoom = (value: number | null): void => useFilePreviewStore.getState().setView(tabId, { zoom: value })
+  const setZoom = (value: number | null): void => useFileViewStateStore.getState().setView(tabId, { zoom: value })
   const error = failure?.buffer === buffer ? failure.message : null
   return <div className="flex h-full min-h-0 min-w-0 flex-col" data-visual-docx aria-label={name} aria-busy={!ready && error === null}>
     <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">

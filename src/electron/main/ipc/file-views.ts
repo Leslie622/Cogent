@@ -16,7 +16,7 @@ import type { IpcDeps } from './context'
 import { nativeWindow } from './context'
 import { assertSystemOpenAllowed } from '../../../node/local-path'
 import { createFileOpenWithService } from '../file-open-with'
-import { captureReferenceRect } from '../office/reference-capture'
+import { captureReferenceRect } from '../application/reference-capture'
 
 export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
   const grants = new FileViewGrants(storageRoot())

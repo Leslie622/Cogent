@@ -154,7 +154,7 @@ const api = {
   ): Promise<EngineMethodResult[M]> => ipcRenderer.invoke(IPC.engineRequest, { method, params }),
   browserControl: {
     subscribe: receive => {
-      const listener = (_event: Electron.IpcRendererEvent, notice: import('../../shared/browser-control').ControlNotice) => receive(notice)
+      const listener = (_event: Electron.IpcRendererEvent, notice: import('../../shared/browser/control').ControlNotice) => receive(notice)
       ipcRenderer.on(IPC.browserControlNotice, listener)
       return () => ipcRenderer.removeListener(IPC.browserControlNotice, listener)
     },
@@ -170,8 +170,7 @@ const api = {
       ipcRenderer.on(IPC.workspaceStatusRequest, listener)
       return () => ipcRenderer.removeListener(IPC.workspaceStatusRequest, listener)
     },
-    statusResult: result => ipcRenderer.invoke(IPC.workspaceStatusResult, result),
-    revoke: sessionId => ipcRenderer.invoke(IPC.workspaceStatusRevoke, sessionId)
+    statusResult: result => ipcRenderer.invoke(IPC.workspaceStatusResult, result)
   },
 
   /** 订阅引擎事件流（run/message/tool/approval 各域事件），返回取消订阅函数 */

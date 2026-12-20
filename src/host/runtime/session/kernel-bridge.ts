@@ -57,7 +57,7 @@ import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from '.
 import { createBrowserTools } from '../browser-control/tools'
 import { isBrowserTool } from '../../../protocol'
 import { createWorkspaceStatusTool } from '../workspace-context/status'
-import { referenceImageBlocks, referenceTurn } from '../workspace-context/references'
+import { referenceImageBlocks, referenceTurn } from '../../kernel/reference-encoding'
 import { REFERENCE_MEDIA_ENTRY } from '../../../protocol'
 import { recoverReferenceInputs, syncTranscript } from '../../kernel/reference-recovery'
 interface SessionKernelBridgeContext {

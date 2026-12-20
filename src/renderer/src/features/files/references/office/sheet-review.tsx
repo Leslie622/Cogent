@@ -9,7 +9,7 @@ import { fileReferenceContent } from '@/lib/files/reference-identity'
 import { describeSheetFormula, inspectSelection } from '@/lib/files/inspect-selection'
 import { unwrapIpcError } from '@/lib/ipc'
 import type { Preview } from '@/stores/file-preview'
-import type { FileSelectionMaterial, useFileReference } from '../file-reference-context'
+import type { FileSelectionMaterial, useFileReference } from '../FileReferenceContext'
 import type { OfficeMaterial } from './channel'
 
 type Selection = { target: SheetReferenceTarget; excerpt: string; port: MessagePort | null }

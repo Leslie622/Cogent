@@ -70,9 +70,3 @@ export function restoreReferences(text: string, references: ReferenceInput | und
   }).join('')
   return { text: raw, entities }
 }
-
-export function removeReferenceFromDraft(raw: string, entities: readonly ComposerEntity[], id: string) {
-  let index = 0
-  const text = raw.replaceAll(ENTITY_SENTINEL, () => entities[index++]?.id === id ? '' : ENTITY_SENTINEL)
-  return { text, entities: entities.filter(entity => entity.id !== id) }
-}

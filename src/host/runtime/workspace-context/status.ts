@@ -8,8 +8,11 @@ import {
   WORKSPACE_STATUS_TOOL, type DesktopWorkspaceInput, type WorkspaceContextEvents, type WorkspaceStatus, type WorkspaceStatusRequest
 } from '../../../protocol'
 
+import type { BrowserBridge } from '../browser-control/bridge'
+import type { BrowserRun } from '../browser-control/run'
+
 export interface WorkspaceObservation {
-  browser?: import('../browser-control/run').BrowserRun
+  browser?: BrowserRun
   restrict?: () => void
   query: (observationId: string, cursor?: string, signal?: AbortSignal) => Promise<WorkspaceStatus['status']>
   project: (messages: AgentMessage[]) => AgentMessage[]
@@ -42,13 +45,13 @@ async function waitForPage(request: PageRequest, signal?: AbortSignal): Promise<
   }
 }
 
-export const WORKSPACE_CONTEXT_BEGIN = '<cogent-workspace-observation>'
-export const WORKSPACE_CONTEXT_END = '</cogent-workspace-observation>'
+const WORKSPACE_CONTEXT_BEGIN = '<cogent-workspace-observation>'
+const WORKSPACE_CONTEXT_END = '</cogent-workspace-observation>'
 const observations = (value: unknown): string => WORKSPACE_CONTEXT_BEGIN +
   JSON.stringify(value).replaceAll('<', '\\u003c') + WORKSPACE_CONTEXT_END
 
 /** 诊断副本也经过同一入口，剔除运行期观察。 */
-export function omitWorkspaceObservation(payload: unknown, browser?: import('../browser-control/run').BrowserRun): unknown {
+export function omitWorkspaceObservation(payload: unknown, browser?: BrowserRun): unknown {
   if (typeof payload === 'string') return (browser?.redact(payload) ?? payload).replace(/<cogent-workspace-observation>[\s\S]*?<\/cogent-workspace-observation>/g, '[工作区观察]')
   if (Array.isArray(payload)) return payload.map(item => omitWorkspaceObservation(item, browser))
   if (payload !== null && typeof payload === 'object' && Object.getPrototypeOf(payload) === Object.prototype) {
@@ -60,7 +63,7 @@ export function omitWorkspaceObservation(payload: unknown, browser?: import('../
 export class WorkspaceStatusBridge {
   private readonly runs = new Map<string, WorkspaceObservation>()
   private readonly pending = new Map<string, (value: WorkspaceStatus) => void>()
-  constructor(private readonly notify: Notify, private readonly browsers?: import('../browser-control/bridge').BrowserBridge) {}
+  constructor(private readonly notify: Notify, private readonly browsers?: BrowserBridge) {}
 
   bind(sessionId: string, input: DesktopWorkspaceInput): WorkspaceObservation {
     const bindingId = input.bindingId

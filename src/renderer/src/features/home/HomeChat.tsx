@@ -86,7 +86,7 @@ import { ComposerLexicalEditor, type LocalSlashAction } from './composer/Compose
 import { prepareComposerSubmission } from './composer/commands'
 import { HomeHero } from './hero/HomeHero'
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
-import { freezeWorkspaceSharing, observeWorkspace, workspaceScope } from '@/lib/workspace-context/status'
+import { observeWorkspace, workspaceScope } from '@/stores/workspace-context'
 import { plainComposerText, referenceImageIds, referenceOf, referencePictureKeys, referenceTabIds } from '@/lib/composer/references'
 
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
@@ -421,7 +421,6 @@ function ChatComposer({
     const desktop = oldEngine ? undefined : {
       inputId,
       snapshot: observeWorkspace(scopeId, { mode: 'summary', preferred: referenceTabIds(entities) }),
-      sharesSnapshot: freezeWorkspaceSharing(scopeId),
       ...(prepared.references !== undefined && {
         beforeDispatch: (sessionId: string) => useAttachmentStore.getState().rememberSubmission(draftId, draft, sessionId, inputId, attachmentIds),
         onRejected: () => useAttachmentStore.getState().clearSubmission(draftId, inputId)

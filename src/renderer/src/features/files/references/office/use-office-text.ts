@@ -1,9 +1,9 @@
 /** DOCX 和演示文稿在各自沙箱内核对文字，主窗只收选中的摘录。 */
 import { useLayoutEffect, useRef } from 'react'
-import { waitForReferenceView } from '@/lib/files/reference-views'
-import { readSurfaceSelection, readTextSurface } from '../dom-text'
-import { findQuotedText, selectedText } from '../text-reference'
-import { useTextHighlight } from '../use-text-highlight'
+import { waitForReferenceView } from '@/lib/wait-for-view'
+import { readSurfaceSelection, readTextSurface } from '../text/dom-text'
+import { findQuotedText, selectedText } from '../text/text-reference'
+import { useTextHighlight } from '../text/use-text-highlight'
 import type { OfficeReferenceSurface, OfficeReferenceView } from './channel'
 import { uniqueWordRange } from './word-text'
 

@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserScreenshot, BrowserSitePermission, BrowserState } from '@shared/browser'
-import { BrowserControlBar, BrowserControlShield } from './browser-control'
+import { BrowserControlBar, BrowserControlShield } from './BrowserControl'
 import { BrowserReferencePicker } from './browser-reference/picker'
 import { WebReferenceOutlines } from './browser-reference/outlines'
 import { RevealCandidates } from './browser-reference/reveal-candidates'

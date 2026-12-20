@@ -1,6 +1,6 @@
 /** 网页选区只负责把用户确认的内容组装成引用。 */
-import type { WebSelectionPreview } from '@shared/browser-reference'
-import { insertConfirmedReferences } from '@/lib/composer/reference-insertion'
+import type { WebSelectionPreview } from '@shared/browser/reference'
+import { insertConfirmedReferences } from '@/stores/reference-insertion'
 
 export interface SelectedWebReference {
   id: string

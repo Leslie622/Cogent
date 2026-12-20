@@ -1,4 +1,4 @@
-import { indexed } from '../../../../shared/indexed'
+import { indexed } from '@shared/indexed'
 import { onEngineEvent } from '@/lib/engine-events'
 /** AppShell 常驻的唯一内容父节点；面板 portal 到静止主卡，避开侧栏动画中移动的 Frame 绘制原点。
  *  切会话、路由与布局只改变可见性，不搬动查看器父树。

@@ -12,7 +12,7 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { useVisualScroll } from './use-visual-scroll'
 import { copyImagePreview } from './image-preview-clipboard'
 import { imagePreviewGeometry } from './image-preview-geometry'
-import { RegionReference, type RegionReferenceHandle } from '../references/region-reference'
+import { RegionReference, type RegionReferenceHandle } from '../references/RegionReference'
 
 export interface ImagePreviewProps {
   url: string

@@ -31,7 +31,7 @@ Cogent 工作区原有未提交修改包括 `package.json`、锁文件、打包�
 实际失败点：
 
 - [engine.ts:57](../../src/electron/main/ipc/engine.ts#L57) 只枚举 `BrowserWindow.getAllWindows()` 并向 `window.webContents` 发事件。改为 View 后，Cogent 页面收不到流式增量、终态和 MCP Apps 事件。
-- [files.ts:13](../../src/electron/main/ipc/files.ts#L13) 要求 sender 与 `getWindow().webContents` 相等；[browser.ts:45](../../src/electron/main/ipc/browser.ts#L45) 有同类检查。View 页面将被拒绝。
+- [files.ts:13](../../src/electron/main/ipc/files.ts#L13) 要求 sender 与 `getWindow().webContents` 相等；[browser.ts:45](../../src/electron/main/ipc/browser/index.ts#L45) 有同类检查。View 页面将被拒绝。
 - [file-views.ts:26](../../src/electron/main/ipc/file-views.ts#L26) 将文件 owner 及导航/销毁监听绑定到容器页面；[preview.ts:8](../../src/electron/main/file-views/preview.ts#L8) 也用容器页面 ID 取预览资源，会绑定错主体。
 - [mcp-apps.ts:26](../../src/electron/main/ipc/mcp-apps.ts#L26) 的截图几何使用容器尺寸，内嵌后不等于插件页面尺寸。
 - [trusted.ts:79](../../src/electron/main/ipc/trusted.ts#L79) 的既有 `embedded` 是受限角色，只能调四个只读引擎方法。不能因为视图处于内嵌态就把正常 Cogent 主 UI 注册成这个角色。
@@ -91,7 +91,7 @@ IM3 真实出口尚未统一：
 - `electron/main/features/startup/on-app-ready.js:78` 的 `will-quit` 清理没有等待；`agent-service.js:495` 也未返回完整等待链；`features/updater/index.js:67` 的 `quitAndInstall()` 需要纳入协调。
 - `electron/main/core/plugins/plugin-host.js:504` 超时后 kill 即结束等待，未确认真实 exit；DreamBot `plugins/dreambot/index.cjs:372` 也会 kill 后丢句柄。不能据此承诺无孤儿进程。
 
-Cogent 当前 [Main:300](../../src/electron/main/index.ts#L300) 有存储锁与 Host 收尾顺序；[HostManager:404](../../src/electron/main/host/manager.ts#L404) 包含优雅关停和进程树退出确认。插件超时不能简单 `Promise.race` 后丢失句柄/提前释放锁。[browser/runtime.ts:69](../../src/electron/main/browser/runtime.ts#L69) 仍直接监听 app 退出；[ipc/browser.ts:39](../../src/electron/main/ipc/browser.ts#L39) 还有不经过 `ctx.ipc.handle` 的监听。多数 register 函数也不返回 disposer。
+Cogent 当前 [Main:300](../../src/electron/main/index.ts#L300) 有存储锁与 Host 收尾顺序；[HostManager:404](../../src/electron/main/host/manager.ts#L404) 包含优雅关停和进程树退出确认。插件超时不能简单 `Promise.race` 后丢失句柄/提前释放锁。[browser/runtime.ts:69](../../src/electron/main/browser/runtime.ts#L69) 仍直接监听 app 退出；[ipc/browser/index.ts:39](../../src/electron/main/ipc/browser/index.ts#L39) 还有不经过 `ctx.ipc.handle` 的监听。多数 register 函数也不返回 disposer。
 
 **修订要求**：所有正常退出和升级安装统一走宿主协调器；插件不得调用 app.exit/quit。先停受理和撤销外部授权，再处理运行/交互并排空 Host/worker，关闭自有页面/协议处理器，最后释放数据锁。单项失败继续收其他资源并汇总，最终强退由宿主按总期限裁决。`externalShutdown` 仅是服务处理结果。
 

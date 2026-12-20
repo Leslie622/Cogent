@@ -8,7 +8,7 @@ import { checkCurrentCaller, documentGeneration, handleTrusted } from './trusted
 import { requireFileWindow } from './files'
 import type { McpAppsSandbox } from '../sandbox-protocol'
 import { nativeWindow, type IpcDeps } from './context'
-import { captureReferenceRect } from '../office/reference-capture'
+import { captureReferenceRect } from '../application/reference-capture'
 
 function text(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new Error(`${label} 必须是非空 string`)

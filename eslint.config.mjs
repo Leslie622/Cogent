@@ -51,6 +51,28 @@ const rendererFeatureGuards = [
           ]
         }]
       }
+    },
+    {
+      files: [`src/renderer/src/features/${feature}/*/*/*.{ts,tsx}`],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            ...rendererForbidden,
+            { regex: `^(?:@/features/(?!${feature}(?:/|$))|(?:\\.\\./)+features/|\\.\\./\\.\\./\\.\\./(?:${allFeatureNames})(?:/|$))`, message: `feature（${feature}/）禁止横向引用其他 feature；共享能力请下沉到 components/、stores/ 或 lib/。` }
+          ]
+        }]
+      }
+    },
+    {
+      files: [`src/renderer/src/features/${feature}/*/*/*/**/*.{ts,tsx}`],
+      rules: {
+        'no-restricted-imports': ['error', {
+          patterns: [
+            ...rendererForbidden,
+            { regex: `^(?:@/features/(?!${feature}(?:/|$))|(?:\\.\\./)+features/|\\.\\./\\.\\./\\.\\./(?:\\.\\./)+(?:${allFeatureNames})(?:/|$))`, message: `feature（${feature}/）禁止横向引用其他 feature；共享能力请下沉到 components/、stores/ 或 lib/。` }
+          ]
+        }]
+      }
     }
   ]),
   {
@@ -223,6 +245,37 @@ export default tseslint.config(
     }
   },
   ...rendererFeatureGuards,
+  {
+    files: ['src/renderer/src/lib/**/*.{ts,tsx}'],
+    ignores: [
+      // 既有非 P0-P4 遗留：后续独立重构时迁出 lib/ 或改为注入读取。
+      'src/renderer/src/lib/appearance-dom.ts',
+      'src/renderer/src/lib/notify.ts',
+      'src/renderer/src/lib/workspace-runtime.ts',
+      'src/renderer/src/lib/html-render/theme.ts',
+      'src/renderer/src/lib/theme/content-theme.ts',
+      'src/renderer/src/lib/theme/user-overrides.ts'
+    ],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          ...rendererForbidden,
+          { regex: '^(?:@/stores(?:/|$)|(?:\\.\\./)+stores(?:/|$))', message: 'lib/ 应保持无 store 依赖；Zustand store 与跨 store 协调动作请放入 stores/。' }
+        ]
+      }]
+    }
+  },
+  {
+    files: ['src/renderer/src/office-frame.tsx', 'src/renderer/src/stores/file-view-state.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          ...rendererForbidden,
+          { regex: '^(?:@/stores/(?:file-preview|workspace)(?:$|[/.])|@/lib/(?:ipc|files/client|files/navigator-owner)(?:$|[/.])|\\./stores/(?:file-preview|workspace)(?:$|[/.]))', message: 'opaque Office 沙箱入口禁止拉入主窗 store 或文件 IPC 客户端；视图状态请用 file-view-state。' }
+        ]
+      }]
+    }
+  },
   // 随技能原样分发的 Node ESM 是运行时代码；不用TS工程服务，仍保留普通JS语法/未用变量检查。
   {
     files: ['src/plugins/office/kit/**/*.mjs'],

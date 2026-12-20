@@ -1,10 +1,10 @@
 /** 选择手势始终留在壳。悬停只保留最新位置，按下和确认在同一请求队列中重新命中。 */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject, type WheelEvent } from 'react'
-import type { ReferenceBox, ReferenceOutline, ReferencePoint, WebHit, WebReferenceMode, WebSelection } from '@shared/browser-reference'
+import type { ReferenceBox, ReferenceOutline, ReferencePoint, WebHit, WebReferenceMode, WebSelection } from '@shared/browser/reference'
 import type { useSelectionSession } from './use-selection-session'
 
 type Request = ReturnType<typeof useSelectionSession>['request']
-export const defaultPoint = { x: 0.5, y: 0.5 }
+const defaultPoint = { x: 0.5, y: 0.5 }
 interface Press {
   id: number
   mode: WebReferenceMode

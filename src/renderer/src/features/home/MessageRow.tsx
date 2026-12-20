@@ -27,7 +27,7 @@ import { AttachmentCards } from './AttachmentCards'
 import { EntityChip } from './composer/ComposerEntityNode'
 import { referenceTextSegments, type ReferenceInput } from '@shared/workspace-context'
 import { referencePlainText } from '@/lib/composer/references'
-import { HistoryReference } from './reference-history'
+import { HistoryReference } from './ReferenceHistory'
 
 /** 消息的最小渲染形状（chat store 的 ChatMessage，props 单向传入；会话视图
     件 —— ConversationIndex 等 —— 共享，经 HomeChat 再导出）。role 含

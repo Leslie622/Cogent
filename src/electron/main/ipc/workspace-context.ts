@@ -1,17 +1,18 @@
 /** 桌面工作区查询只在发起运行的主文档和同代 Host 之间转发。 */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
   isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, supportedReferenceSources, WORKSPACE_QUERY_TIMEOUT,
   WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
 } from '../../../protocol'
 import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS } from '../../../protocol'
-import { BrowserTargets, siteOf } from '../browser/control/targets'
+import { BrowserTargets } from '../browser/control/targets'
 import { BrowserControlSession } from '../browser/control/session'
 import { currentBrowserRuntime } from '../browser/runtime'
 import { IPC } from '../../../shared/ipc'
 import { nativeWindow, type IpcDeps } from './context'
 import { captureCaller, handleTrusted } from './trusted'
+import { registerBrowserControlIpc } from './browser/control'
 
 interface Binding {
   id: string
@@ -196,36 +197,9 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       throw error
     }
   })
-  handleTrusted(IPC.browserControlResponse, (event, raw: unknown) => {
-    if (!raw || typeof raw !== 'object' || !('key' in raw) || !isWorkspaceId(raw.key) || !('action' in raw)) return
-    const action = raw.action
-    if (action !== 'settle' && action !== 'ready' && action !== 'take' && action !== 'resume' && action !== 'stop' && action !== 'hidden') return
-    for (const owner of bindings.values()) if (owner.contents === event.sender && owner.generation === host.getGeneration())
-      owner.control?.respond({ key: raw.key, action })
-  })
-  const objectForTab = (sender: WebContents, raw: unknown) => {
-    if (!raw || typeof raw !== 'object' || !('sessionId' in raw) || !('lease' in raw) ||
-        !isWorkspaceId(raw.sessionId) || !isWorkspaceId(raw.lease)) return undefined
-    const runtime = host.getStatus().browserControlVersion === 1 ? currentBrowserRuntime() : undefined
-    const tab = runtime?.controlTabByLease(sender, raw.sessionId, raw.lease)
-    if (!tab) return undefined
-    try { return { sessionId: raw.sessionId, object: createHash('sha256').update(siteOf(tab)).digest('hex') } }
-    catch { return undefined }
-  }
-  handleTrusted(IPC.browserControlPending, async (event, raw: unknown) => {
-    const resolved = objectForTab(event.sender, raw)
-    if (!resolved) return null
-    try {
-      const reply = await host.requestAtGeneration('browser.control.pending', resolved, host.getGeneration())
-      return reply.pending
-    } catch { return null }
-  })
-  handleTrusted(IPC.browserControlSettle, async (event, raw: unknown) => {
-    const resolved = objectForTab(event.sender, raw)
-    if (!resolved || !raw || typeof raw !== 'object' || !('action' in raw) || !isWorkspaceId(raw.action)) return { settled: false }
-    try {
-      return await host.requestAtGeneration('browser.control.settle', { ...resolved, action: raw.action }, host.getGeneration())
-    } catch { return { settled: false } }
+  registerBrowserControlIpc(deps, (sender, generation, answer) => {
+    for (const owner of bindings.values()) if (owner.contents === sender && owner.generation === generation)
+      owner.control?.respond(answer)
   })
   handleTrusted(IPC.workspaceStatusResult, (event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('requestId' in raw) || !isWorkspaceId(raw.requestId)) return
@@ -236,17 +210,6 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     const value = 'value' in raw ? parseWorkspaceStatus(raw.value) : undefined
     if (value) owner.control?.shareTabs(value)
     answer(raw.requestId, value ?? { status: 'unavailable' }, owner.generation)
-  })
-  handleTrusted(IPC.workspaceStatusRevoke, (event, sessionId: unknown) => {
-    if (!isWorkspaceId(sessionId)) return
-    for (const owner of bindings.values()) if (owner.contents === event.sender && owner.sessionId === sessionId) {
-      if (!owner.control) drop(owner, true)
-      else {
-        owner.restricted = true
-        for (const [id, pending] of queries) if (pending.owner === owner) take(id)
-        owner.control.restrict()
-      }
-    }
   })
   handleTrusted(IPC.desktopSubmission, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('sessionId' in raw) || !isWorkspaceId(raw.sessionId) ||

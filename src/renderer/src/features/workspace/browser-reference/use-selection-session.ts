@@ -1,6 +1,6 @@
 /** 在真实内容框接管输入后才建立 Main 占用。窗口短暂失焦后重新聚焦自动恢复会话，不再卡在旧提示。 */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import type { BrowserReferenceMethods } from '@shared/browser-reference'
+import type { BrowserReferenceMethods } from '@shared/browser/reference'
 import { unwrapIpcError } from '@/lib/ipc'
 
 type Operation = { lease: string; scopeId: string; operation: string }

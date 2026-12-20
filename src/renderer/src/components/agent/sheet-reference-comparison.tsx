@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FileReferenceSource, WorkspaceReference } from '@shared/workspace-context'
 import { columnName } from '@shared/office-documents'
-import { compareSheetReference } from '@/lib/files/reference-navigation'
+import { compareSheetReference } from '@/stores/reference-navigation'
 import { describeSheetFormula } from '@/lib/files/inspect-selection'
-import { revealReference } from '@/lib/workspace-context/reference-source'
+import { revealReference } from '@/stores/reference-source'
 import { unwrapIpcError } from '@/lib/ipc'
 import { Button } from '@/components/ui/button'
 

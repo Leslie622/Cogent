@@ -1,6 +1,6 @@
 # 工作区协同与浏览器操作实施总纲
 
-2026-12-20 · P1 `1695968`、P3 `912e822`、P2 `c351ac4` 已提交。P4 已通过 Windows 验收。 [P3 验收记录](../../测试用例/多标签工作区.md#p3-网页引用) · [P2 验收记录](../../测试用例/多标签工作区.md#p2-文件引用) · [交互对齐 T3 Code 方案（待审批）](P2-P3-交互对齐T3Code.md)
+2026-12-20 · P1 `1695968`、P3 `912e822`、P2 `c351ac4` 已提交。P4 已通过 Windows 验收。 [P3 验收记录](../../测试用例/多标签工作区.md#p3-网页引用) · [P2 验收记录](../../测试用例/多标签工作区.md#p2-文件引用) · [交互对齐 T3 Code 方案（已实现）](P2-P3-交互对齐T3Code.md)
 
 P2、P3 与 P4 已通过 Windows 核心验收。用户可在一条消息中引用文件、差异、网页与办公面板，并让主 Agent 在原页刷新验色、填表、提交、接管恢复及处理文件与弹窗。 [P4 验收](../../测试用例/多标签工作区.md#p4-内置浏览器操作)
 
@@ -87,8 +87,8 @@ P3 已接入网页引用。P2 在同一条消息里加入文件和差异引用�
 | 格式与兼容 | [引用协议](../../../src/protocol/workspace-context/references.ts#L6-L30)沿用 `ReferenceInput.version = 1`。以 [Host 握手](../../../src/host/host-main.ts#L496)和 [Main 过滤](../../../src/electron/main/host/manager.ts#L420-L421)为准。没有 `workspaceContextVersion: 1` 时停用结构化发送。版本为 1 且缺少 `workspaceReferenceSources` 时只支持 `office`、`mcp-app`。有列表时取双方交集，空列表表示均不支持。混发中任一项不支持就拦住整条，指出具体项并保留草稿。未知来源禁止丢项回写或自动转成文字。 |
 | 加入输入框 | 用户确认时锁定当前聊天、草稿、插入位置和材料。沿 [编辑器实体](../../../src/renderer/src/lib/composer/references.ts#L39-L69)按正文 UTF-16 偏移提交，同位置保持选择顺序。批量先整体验证，再一次编辑，撤销也一次完成。整条消息最多 16 项、引用 JSON 最多 64 KiB、每项说明最多 1000 个 UTF-16 单位，包含定位信息和最终图片 ID 的开销。超限指出哪项需缩小，保留选择。 |
 | 配图与恢复 | 每条引用最多一张图，沿用[配图预约与复制](../../../src/renderer/src/stores/attachments.ts#L472-L496)和[发送检查](../../../src/renderer/src/features/home/HomeChat.tsx#L382-L406)。按草稿、`refId`、`pictureKey` 和本次预约核对回执。纯区域必须保留图。模型只收文字时，由用户确认只发摘录或说明，原图留在历史。删除、重试、撤销、首次建会话和重启沿用 P1 受理记录与附件对账。 |
-| 给模型的内容 | [Host 按来源投影允许发送的字段](../../../src/host/runtime/workspace-context/references.ts)。保留引用编号、清洗后的名称、位置、时间、摘录、说明、可用的结构化选文及确认的图。定位细节仅用于本机回跳。路径、授权句柄、网页地址、原始文档和页面代码均不能由定位字段进入请求或日志。图片受模型能力和剩余预算约束，纯文字路由明确提示缺图。 |
-| 回看与回跳 | 打开[历史卡片](../../../src/renderer/src/components/agent/reference-preview.tsx#L43-L81)只读当时的材料。点“回到原处”才按[来源分派](../../../src/renderer/src/lib/workspace-context/reference-source.ts#L45-L81)。网页和办公面板核对原实例，文件和差异核对所属会话、来源及版本，通用 MCP App 仅展示快照。定位后复核实际范围。再次引用生成新 ID，原消息保留原样。 |
+| 给模型的内容 | [Host 按来源投影允许发送的字段](../../../src/host/kernel/reference-encoding.ts)。保留引用编号、清洗后的名称、位置、时间、摘录、说明、可用的结构化选文及确认的图。定位细节仅用于本机回跳。路径、授权句柄、网页地址、原始文档和页面代码均不能由定位字段进入请求或日志。图片受模型能力和剩余预算约束，纯文字路由明确提示缺图。 |
+| 回看与回跳 | 打开[历史卡片](../../../src/renderer/src/components/agent/reference-preview.tsx#L43-L81)只读当时的材料。点“高亮原处”才按[来源分派](../../../src/renderer/src/stores/reference-source.ts#L45-L81)。网页和办公面板核对原实例，文件和差异核对所属会话、来源及版本，通用 MCP App 仅展示快照。定位后复核实际范围。再次引用生成新 ID，原消息保留原样。 |
 
 ### 共用的接管与恢复规则
 

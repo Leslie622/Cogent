@@ -1,5 +1,5 @@
 ﻿/** 在 CDP 隔离世界里运行的固定查询。只读 DOM/几何，唯一的写操作是用户要求的滚动。 */
-import type { ReferenceBox, ReferencePoint } from '../../../../shared/browser-reference'
+import type { ReferenceBox, ReferencePoint } from '../../../../shared/browser/reference'
 
 export interface ElementDetails {
   id: number

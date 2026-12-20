@@ -12,16 +12,16 @@ import { CodeSearch } from './visual/CodeSearch'
 import { codeDocument, codeLineAt, codeLocation, EMPTY_CODE_QUERY, type CodeSearchQuery } from './visual/code-text'
 import { useCodeView } from './visual/code-view'
 import { useCodeSearch } from './visual/use-code-search'
-import { FileReferenceContext, useFileReference } from './references/file-reference-context'
-import { InlineCommentAnnotation, type InlineCommentEntry } from './references/InlineCommentAnnotation'
-import { pierreCommentUnsafeCss } from './references/pierre-comment-styles'
+import { FileReferenceContext, useFileReference } from './references/FileReferenceContext'
+import { type InlineCommentEntry } from './references/InlineCommentAnnotation'
+import { renderPierreAnnotationEntries, useAnnotationViewportWidth, type PierreAnnotationGroup } from './references/text/pierre-annotations'
+import { pierreCommentUnsafeCss } from './references/text/pierre-comment-styles'
 import { SelectionActionPill } from './references/SelectionActionPill'
-import { findQuotedText, findRelatedText, selectedText } from './references/text-reference'
+import { findQuotedText, findRelatedText, selectedText } from './references/text/text-reference'
 import { useDraftReferences } from './references/use-draft-references'
 
 interface TextPreviewProps { text: string; name: string; location?: FileLocation; tabId?: string; active?: boolean }
 interface CodeCommentDraft { id: string; start: number; end: number; startLine: number; endLine: number }
-interface CodeAnnotationGroup { entries: InlineCommentEntry[] }
 
 function selectionRect(root: ShadowRoot | null): { x: number; y: number; width: number; height: number } | null {
   if (root === null) return null
@@ -95,20 +95,8 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
   }, [preview])
 
   // 同步可见滚动视口宽度给 Pierre CSS 变量，横向滚动时行内评论框不会溢出到右侧视口外或压住滚动条。
-  useEffect(() => {
-    const root = view.container.current
-    if (root === null || typeof ResizeObserver === 'undefined') return
-    const sync = () => {
-      const scroll = root.firstElementChild as HTMLElement | null
-      const width = scroll?.clientWidth || root.clientWidth
-      if (width > 0) root.style.setProperty('--cogent-annotation-max-width', `${width}px`)
-    }
-    const observer = new ResizeObserver(sync)
-    observer.observe(root)
-    if (root.firstElementChild !== null) observer.observe(root.firstElementChild)
-    sync()
-    return () => observer.disconnect()
-  }, [view.container])
+  const resolveCodeScroll = useCallback((root: HTMLElement) => root.firstElementChild as HTMLElement | null, [])
+  useAnnotationViewportWidth(view.container, resolveCodeScroll)
 
   const quote = useFileReference('code', active, async (target, signal, material) => {
     if (target.kind !== 'code') throw new Error('引用类型与源码视图不符')
@@ -207,8 +195,8 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
   }, [result.matches, matchIndex, view.selection, choose])
   const changeQuery = (next: CodeSearchQuery) => { setQuery(next); setMatchIndex(-1) }
 
-  const lineAnnotations = useMemo<LineAnnotation<CodeAnnotationGroup>[]>(() => {
-    const items: LineAnnotation<CodeAnnotationGroup>[] = []
+  const lineAnnotations = useMemo<LineAnnotation<PierreAnnotationGroup>[]>(() => {
+    const items: LineAnnotation<PierreAnnotationGroup>[] = []
     const push = (lineNumber: number, entry: InlineCommentEntry) => {
       const existing = items.find(item => item.lineNumber === lineNumber)
       if (existing !== undefined) existing.metadata.entries.push(entry)
@@ -229,7 +217,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     return items
   }, [draft, fileIdentity, references])
 
-  const options = useMemo<FileOptions<CodeAnnotationGroup>>(() => ({
+  const options = useMemo<FileOptions<PierreAnnotationGroup>>(() => ({
     disableFileHeader: true,
     disableLineNumbers: !showLineNumbers,
     overflow: codeWrap ? 'wrap' : 'scroll',
@@ -251,27 +239,18 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     return { start: codeLineAt(source, from) + 1, end: codeLineAt(source, to > from ? to - 1 : to) + 1 }
   }, [draft, location, source, view.selection])
 
-  const renderAnnotation = useCallback((annotation: LineAnnotation<CodeAnnotationGroup>) => {
-    const entries = annotation.metadata.entries
-    const lastCommentIndex = entries.findLastIndex(e => e.kind === 'comment')
-    return (
-      <div className="flex flex-col gap-1">
-        {entries.map((entry, idx) => (
-          <InlineCommentAnnotation
-            key={entry.id}
-            entry={entry}
-            busy={entry.kind === 'draft' && quote.busy}
-            error={entry.kind === 'draft' ? quote.error : undefined}
-            onCancel={() => setDraft(null)}
-            onQuote={note => { if (draft !== null) void submitDraft(draft, note, true) }}
-            onComment={note => { if (draft !== null) void submitDraft(draft, note, false) }}
-            onReply={quote.enabled && draft === null && idx === lastCommentIndex ? () => openLineDraft(annotation.lineNumber, annotation.lineNumber) : undefined}
-            onDelete={refId => removeComposerReference(draftId, refId)}
-          />
-        ))}
-      </div>
-    )
-  }, [draft, draftId, quote.busy, quote.enabled, quote.error])
+  const renderAnnotation = useCallback((annotation: LineAnnotation<PierreAnnotationGroup>) => renderPierreAnnotationEntries({
+    entries: annotation.metadata.entries,
+    busy: quote.busy,
+    error: quote.error,
+    enabled: quote.enabled,
+    draftOpen: draft !== null,
+    onCancel: () => setDraft(null),
+    onQuote: note => { if (draft !== null) void submitDraft(draft, note, true) },
+    onComment: note => { if (draft !== null) void submitDraft(draft, note, false) },
+    onReply: () => openLineDraft(annotation.lineNumber, annotation.lineNumber),
+    onDelete: refId => removeComposerReference(draftId, refId)
+  }), [draft, draftId, quote.busy, quote.enabled, quote.error])
 
   return <div className="flex h-full min-h-0 flex-col select-text" data-code-preview onKeyDown={event => {
     if (active && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); setSearchOpen(true) }
@@ -286,7 +265,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
       onWheel={() => { if (pill !== null) setPill(null) }}
     >
       <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
-        <File<CodeAnnotationGroup>
+        <File<PierreAnnotationGroup>
           key={view.lineHeight}
           file={file}
           options={options}

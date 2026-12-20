@@ -1,7 +1,7 @@
 /** 网页位置只供本机回跳，历史完整保留，模型只见用户确认的材料。 */
 import { describe, expect, it } from 'vitest'
 import { parseReferenceInput, parseWebReferenceSource, type WebReferenceSource } from '../../../../src/protocol'
-import { formatReferenceDetails } from '../../../../src/host/runtime/workspace-context/references'
+import { formatReferenceDetails } from '../../../../src/host/kernel/reference-encoding'
 
 const A = 'a'.repeat(32), B = 'b'.repeat(32), C = 'c'.repeat(32), D = 'd'.repeat(32)
 const source: WebReferenceSource = {

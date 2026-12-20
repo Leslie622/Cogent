@@ -174,7 +174,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     boundary: '标签页与阅读布局仅驻留 renderer 内存，启动时收起且无标签。',
     sources: [
       { path: 'src/renderer/src/features/workspace/WorkspaceFrame.tsx', symbol: 'WorkspaceFrame' },
-      { path: 'src/renderer/src/lib/workspace-context/status.ts', symbol: 'observeWorkspace' },
+      { path: 'src/renderer/src/stores/workspace-context.ts', symbol: 'observeWorkspace' },
       { path: 'docs/模块/多标签工作区.md', symbol: '工作区与租约' },
     ],
   },
@@ -1626,6 +1626,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       { path: 'src/electron/main/host/manager.ts', symbol: 'HostManager' },
       { path: 'src/host/host-main.ts', symbol: 'handleFrame' },
       { path: 'src/electron/main/ipc/workspace-context.ts', symbol: 'registerWorkspaceContextIpc' },
+      { path: 'src/electron/main/ipc/browser/control.ts', symbol: 'registerBrowserControlIpc' },
       { path: 'src/electron/main/browser/control/session.ts', symbol: 'BrowserControlSession' },
       { path: 'src/host/runtime/browser-control/ledger.ts', symbol: 'ActionLedger' },
     ],

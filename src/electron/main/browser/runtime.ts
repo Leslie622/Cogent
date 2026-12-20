@@ -17,7 +17,7 @@ import { allowedBrowserUrl } from './policy'
 import { BrowserSettings } from './settings'
 import { desktopInstance, inDesktopInstance, instanceDisposer, type DesktopInstance } from '../application/context'
 import { createShutdownTask } from '../../../node/shutdown'
-import { BrowserReferenceOperations } from './web-reference/operations'
+import { BrowserReferenceOperations } from './reference/operations'
 
 export class BrowserTabRuntime {
   private readonly historyController: HistoryController

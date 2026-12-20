@@ -1,6 +1,11 @@
 /** 从查看器已取得的内容计算本机定位依据，路径和租约不进快照。 */
 import type { FileDescriptor } from '@shared/files'
-import type { Preview } from '@/stores/file-preview'
+
+export interface ReferenceContentSource {
+  text: string | null
+  url: string | null
+  encoding: string | null
+}
 
 export async function fileReferenceDigest(value: string | ArrayBuffer): Promise<string> {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value
@@ -16,9 +21,9 @@ export function fileReferenceOrigin(file: FileDescriptor): Promise<string> {
   return fileReferenceDigest(JSON.stringify(identity))
 }
 
-const contentDigests = new WeakMap<Preview, Promise<string>>()
+const contentDigests = new WeakMap<ReferenceContentSource, Promise<string>>()
 
-export function fileReferenceContent(preview: Preview): Promise<string> {
+export function fileReferenceContent(preview: ReferenceContentSource): Promise<string> {
   const existing = contentDigests.get(preview)
   if (existing !== undefined) return existing
   const { text, url } = preview

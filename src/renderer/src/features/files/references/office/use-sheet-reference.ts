@@ -4,7 +4,7 @@ import type { XlsxViewerController } from '@extend-ai/react-xlsx'
 import { columnName } from '@shared/office-documents'
 import { indexed } from '@shared/indexed'
 import { parseFileReferenceTarget, type SheetReferenceTarget } from '@shared/workspace-context'
-import { waitForReferenceView } from '@/lib/files/reference-views'
+import { waitForReferenceView } from '@/lib/wait-for-view'
 import type { OfficeReferenceSurface } from './channel'
 
 function rangeTarget(controller: XlsxViewerController): SheetReferenceTarget | undefined {

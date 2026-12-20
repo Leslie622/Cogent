@@ -1,5 +1,5 @@
 /** CSS 视口内的投影与裁交。旋转、透视及 frame 嵌套都在同一几何层换算。 */
-import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '../../../../shared/browser-reference'
+import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '../../../../shared/browser/reference'
 
 type Matrix = [number, number, number, number, number, number, number, number, number]
 export type Transform = (point: ReferencePoint) => ReferencePoint

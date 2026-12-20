@@ -1,5 +1,5 @@
 /** 在已经核实的原标签中重定位。语义、上下文和稳定属性共同判定，坐标只用于显示。 */
-import type { ReferenceBox, WebReferenceSource, WebRevealResult } from '../../../../shared/browser-reference'
+import type { ReferenceBox, WebReferenceSource, WebRevealResult } from '../../../../shared/browser/reference'
 import type { WebElementAnchor } from '../../../../protocol'
 import type { ElementDetails } from './document.mjs'
 import { FrameLayout, type FrameSpace, normalized, outlines } from './frames'

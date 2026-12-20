@@ -1,5 +1,5 @@
 /** 网页局部几何统一换到根视口。只有经过 DOM 主从关系核实的子框架参与。 */
-import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '../../../../shared/browser-reference'
+import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '../../../../shared/browser/reference'
 import type { ElementDetails, Viewport } from './document.mjs'
 import { bounds, center, clip, contains, corners, frameTransform, identity, overlaps, project, type Transform } from './geometry'
 import type { FrameWorld, GuestInspector } from './inspector'

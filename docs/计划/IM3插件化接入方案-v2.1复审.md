@@ -9,7 +9,7 @@
 IM3 当前的 `electron/main/core/plugins/plugin-manager.js:202–249` 通过 `plugin-host.js:143` 拉起子进程。下文 IM3 的 `core/` 和 `features/` 均相对 `electron/main/`。Cogent 的窗口、协议、文件对话框和系统通知需要 Electron Main 参与。直接把 Cogent 目录放进这套 sidecar 加载器无法获得这些能力。建议保留 v2.1 的第一方 Main 适配、私有 preload、独立 Node 22 Host 和独立出包，先做出一条能验收的完整调用链。
 
 - **迁移有实证。** 3 次 Windows 隐藏窗口实验中，容器 ID 均为 `1 → 2 → 1`，View ID 为 `5`，内层 guest ID 为 `6`，文档代次为 `1`，页面均只加载一次。三次落点分别通过真实 preload 和 `handleTrusted` 读取会话列表。每轮收到三段按序文本和一次 `run.completed`，Host 停止，销毁容器后仍需显式关闭 View。
-- **现有代码须适配。** [事件出口](../../src/electron/main/ipc/engine.ts#L48) 枚举原生窗口，实验中该枚举没有 View。[文件](../../src/electron/main/ipc/files.ts#L13)、[浏览器](../../src/electron/main/ipc/browser.ts#L45)与[文件租约](../../src/electron/main/ipc/file-views.ts#L26)仍认容器文档。实验使用定向投递夹具，未验证现成 Main 可以直接加载。`HostManager` 的 [setEventSink](../../src/electron/main/host/manager.ts#L116) 只有一个槽位，UI 和总线应共用一个分发入口，分别过滤。第二次注册会覆盖第一次。
+- **现有代码须适配。** [事件出口](../../src/electron/main/ipc/engine.ts#L48) 枚举原生窗口，实验中该枚举没有 View。[文件](../../src/electron/main/ipc/files.ts#L13)、[浏览器](../../src/electron/main/ipc/browser/index.ts#L45)与[文件租约](../../src/electron/main/ipc/file-views.ts#L26)仍认容器文档。实验使用定向投递夹具，未验证现成 Main 可以直接加载。`HostManager` 的 [setEventSink](../../src/electron/main/host/manager.ts#L116) 只有一个槽位，UI 和总线应共用一个分发入口，分别过滤。第二次注册会覆盖第一次。
 - **同一进程有共同约束。** Main 故障、GPU 政策和 browser 级 CDP 作用于整个应用。独立窗口、不同 preload 和 Session 可以隔离页面能力与站点数据，无法消除这些共同约束。如果客户要求两套 GPU 策略、保留全局关闭 Web 安全的旧行为，或要求完整 browser 级自动化同时对 Cogent 强隔离，该客户不满足当前同进程方案的前提。须先改变对应要求，或另行评估进程隔离。
 
 ## 2. 必须修订的项目

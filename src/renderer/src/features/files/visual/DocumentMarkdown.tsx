@@ -5,13 +5,11 @@ import mermaid from 'mermaid'
 import 'katex/dist/katex.min.css'
 import { Markdown } from '@/components/agent/markdown'
 import { useRef } from 'react'
-import { useFileReference } from '../references/file-reference-context'
-import { readTextSurface } from '../references/dom-text'
-import { findQuotedText, findRelatedText } from '../references/text-reference'
-import { useTextHighlight } from '../references/use-text-highlight'
-import { markdownSection, markdownSourcePositions } from '../references/markdown-source'
-
-const documentRehypePlugins = [markdownSourcePositions]
+import { useFileReference } from '../references/FileReferenceContext'
+import { readTextSurface } from '../references/text/dom-text'
+import { findQuotedText, findRelatedText } from '../references/text/text-reference'
+import { useTextHighlight } from '../references/text/use-text-highlight'
+import { markdownSection } from '../references/text/markdown-source'
 
 const diagrams = createMermaidPlugin({ config: { securityLevel: 'strict' } })
 const documentPlugins = {
@@ -57,6 +55,6 @@ export default function DocumentMarkdown({ content, active = true }: { content: 
   })
   return <>
     {quote.enabled && <style>{highlight.css}</style>}
-    <div ref={root}><Markdown content={content} documentPlugins={documentPlugins} documentRehypePlugins={documentRehypePlugins} /></div>
+    <div ref={root}><Markdown content={content} documentPlugins={documentPlugins} /></div>
   </>
 }

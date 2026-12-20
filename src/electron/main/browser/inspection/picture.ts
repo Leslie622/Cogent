@@ -1,6 +1,6 @@
 /** 截取已绑定 guest 的当前画面。返回前按选区裁切，并在 Main 遮盖可能泄露的数据。 */
 import { nativeImage, type NativeImage, type WebContents } from 'electron'
-import type { ReferenceOutline, ReferencePoint } from '../../../../shared/browser-reference'
+import type { ReferenceOutline, ReferencePoint } from '../../../../shared/browser/reference'
 import type { FrameSpace } from './frames'
 import { bounds, project } from './geometry'
 

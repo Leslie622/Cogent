@@ -14,14 +14,14 @@ import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { removeComposerReference } from '@/lib/composer/insert-bus'
-import { useDiffReference } from './references/use-diff-reference'
-import { InlineCommentAnnotation, type InlineCommentEntry } from './references/InlineCommentAnnotation'
-import { pierreCommentUnsafeCss } from './references/pierre-comment-styles'
+import { useDiffReference } from './references/text/use-diff-reference'
+import { type InlineCommentEntry } from './references/InlineCommentAnnotation'
+import { renderPierreAnnotationEntries, useAnnotationViewportWidth, type PierreAnnotationGroup } from './references/text/pierre-annotations'
+import { pierreCommentUnsafeCss } from './references/text/pierre-comment-styles'
 import { SelectionActionPill } from './references/SelectionActionPill'
 import { useDraftReferences } from './references/use-draft-references'
 
 type DiffTab = Extract<WorkspaceTab, { kind: 'diff' }>
-interface DiffAnnotationGroup { entries: InlineCommentEntry[] }
 interface DiffCommentDraft { id: string; range: SelectedLineRange }
 
 function formatByteSize(bytes: number): string {
@@ -117,9 +117,9 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     return () => cancelAnimationFrame(frame)
   }, [active, commentDraft, measureSelectedLines, quote.lines, quote.review])
 
-  const lineAnnotations = useMemo<DiffLineAnnotation<DiffAnnotationGroup>[]>(() => {
+  const lineAnnotations = useMemo<DiffLineAnnotation<PierreAnnotationGroup>[]>(() => {
     if (diff === null || diff.status !== 'text') return []
-    const items: DiffLineAnnotation<DiffAnnotationGroup>[] = []
+    const items: DiffLineAnnotation<PierreAnnotationGroup>[] = []
     const push = (side: 'deletions' | 'additions', lineNumber: number, entry: InlineCommentEntry) => {
       const existing = items.find(item => item.side === side && item.lineNumber === lineNumber)
       if (existing !== undefined) existing.metadata.entries.push(entry)
@@ -147,43 +147,21 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     if (ok) { setCommentDraft(null); quote.setLines(null); setPillAnchor(null) }
   }
 
-  useEffect(() => {
-    const root = scrollerRef.current
-    if (root === null || typeof ResizeObserver === 'undefined') return
-    const sync = () => {
-      const scroll = root.querySelector<HTMLElement>('.cogent-diff-scroll')
-      const width = scroll?.clientWidth || root.clientWidth
-      if (width > 0) root.style.setProperty('--cogent-annotation-max-width', `${width}px`)
-    }
-    const observer = new ResizeObserver(sync)
-    observer.observe(root)
-    const inner = root.querySelector('.cogent-diff-scroll')
-    if (inner !== null) observer.observe(inner)
-    sync()
-    return () => observer.disconnect()
-  }, [diff])
+  const resolveDiffScroll = useCallback((root: HTMLElement) => root.querySelector<HTMLElement>('.cogent-diff-scroll'), [])
+  useAnnotationViewportWidth(scrollerRef, resolveDiffScroll, diff)
 
-  const renderAnnotation = useCallback((annotation: DiffLineAnnotation<DiffAnnotationGroup>) => {
-    const entries = annotation.metadata.entries
-    const lastCommentIndex = entries.findLastIndex(e => e.kind === 'comment')
-    return (
-      <div className="flex flex-col gap-1">
-        {entries.map((entry, idx) => (
-          <InlineCommentAnnotation
-            key={entry.id}
-            entry={entry}
-            busy={entry.kind === 'draft' && quote.busy}
-            error={entry.kind === 'draft' ? quote.error : undefined}
-            onCancel={() => setCommentDraft(null)}
-            onQuote={note => { if (commentDraft !== null) void submitDraft(commentDraft, note, true) }}
-            onComment={note => { if (commentDraft !== null) void submitDraft(commentDraft, note, false) }}
-            onReply={quote.enabled && commentDraft === null && idx === lastCommentIndex ? () => setCommentDraft({ id: crypto.randomUUID(), range: { start: annotation.lineNumber, end: annotation.lineNumber, side: annotation.side } }) : undefined}
-            onDelete={refId => removeComposerReference(draftId, refId)}
-          />
-        ))}
-      </div>
-    )
-  }, [commentDraft, draftId, quote.busy, quote.enabled, quote.error])
+  const renderAnnotation = useCallback((annotation: DiffLineAnnotation<PierreAnnotationGroup>) => renderPierreAnnotationEntries({
+    entries: annotation.metadata.entries,
+    busy: quote.busy,
+    error: quote.error,
+    enabled: quote.enabled,
+    draftOpen: commentDraft !== null,
+    onCancel: () => setCommentDraft(null),
+    onQuote: note => { if (commentDraft !== null) void submitDraft(commentDraft, note, true) },
+    onComment: note => { if (commentDraft !== null) void submitDraft(commentDraft, note, false) },
+    onReply: () => setCommentDraft({ id: crypto.randomUUID(), range: { start: annotation.lineNumber, end: annotation.lineNumber, side: annotation.side } }),
+    onDelete: refId => removeComposerReference(draftId, refId)
+  }), [commentDraft, draftId, quote.busy, quote.enabled, quote.error])
 
   useEffect(() => {
     let alive = true
@@ -231,7 +209,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
     rendered.current = { node, instance: instance as VirtualizedFileDiff }
   }, [])
 
-  const options = useMemo<NonNullable<MultiFileDiffProps<DiffAnnotationGroup>['options']>>(() => ({
+  const options = useMemo<NonNullable<MultiFileDiffProps<PierreAnnotationGroup>['options']>>(() => ({
     diffStyle,
     disableFileHeader: true,
     disableLineNumbers: !showLineNumbers,
@@ -393,7 +371,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
             }}
           >
             <Virtualizer className={cn('cogent-diff-scroll scroll-fade-xy scroll-fade-edges h-full overflow-auto', !codeWrap && 'scrollbar-native')} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
-              <MultiFileDiff<DiffAnnotationGroup>
+              <MultiFileDiff<PierreAnnotationGroup>
                 key={`${diff.revision}:${diffStyle}`}
                 oldFile={oldFile}
                 newFile={newFile}

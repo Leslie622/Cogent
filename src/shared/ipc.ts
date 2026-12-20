@@ -71,7 +71,6 @@ export const IPC = {
   browserControlSettle: 'browser:control-settle',
   workspaceStatusRequest: 'workspace:status-request',
   workspaceStatusResult: 'workspace:status-result',
-  workspaceStatusRevoke: 'workspace:status-revoke',
   /** main → renderer：引擎事件流转发（载荷 = protocol RpcEvent） */
   engineEvent: 'engine:event',
   /** renderer → main：审批裁决专属通道（不经 engine:request 通用代理 —— 审批是

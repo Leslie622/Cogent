@@ -1,6 +1,6 @@
 /** 浏览器只通过保有的 lease 读资源；交付依赖继续由 Host 冻结清单解析，main 不拿路径读盘。 */
 import { randomUUID } from 'node:crypto'
-import type { IpcDeps } from '../ipc'
+import type { IpcDeps } from '../ipc/context'
 import { FILE_LIMITS } from '../../../shared/files'
 import type { FileViewLease } from '../../../shared/file-views'
 import { createPreviewPolicy } from './preview-policy'

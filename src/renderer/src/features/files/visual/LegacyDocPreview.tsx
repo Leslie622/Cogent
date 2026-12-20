@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DocxEditorViewer, setWasmSource, useDocxEditor, useDocxModel, type DocModel, type DocxPageVirtualizationOptions } from '@extend-ai/react-docx'
 import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url'
 import { Button } from '@/components/ui/button'
-import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
+import { useFileViewStateStore, type FileViewState } from '@/stores/file-view-state'
 import { installDocumentLinks } from './links'
 import { randomVisualId } from './opaque-id'
 import { useVisualScroll } from './use-visual-scroll'
@@ -37,7 +37,7 @@ function LegacyParser(props: VisualPreviewProps) {
 function LegacyDocument({ model, ...props }: VisualPreviewProps & { model: DocModel }) {
   const { active, name, tabId } = props
   const editor = useDocxEditor({ starterModel: model, initialFileName: name, initialDocumentTheme: 'light' })
-  const saved = useFilePreviewStore((state): FileViewState | undefined => state.views[tabId])
+  const saved = useFileViewStateStore((state): FileViewState | undefined => state.views[tabId])
   const zoom = saved?.zoom ?? null
   const scroll = useVisualScroll(tabId, active, true)
   const content = useRef<HTMLDivElement>(null)
@@ -73,9 +73,9 @@ function LegacyDocument({ model, ...props }: VisualPreviewProps & { model: DocMo
     const top = viewport.getBoundingClientRect().top
     const first = [...content.current!.querySelectorAll<HTMLElement>('[data-docx-page-wrapper][data-docx-page-index]')]
       .find(page => page.getBoundingClientRect().bottom > top + 1)
-    if (first !== undefined) useFilePreviewStore.getState().setView(tabId, { page: Number(first.dataset.docxPageIndex) + 1 })
+    if (first !== undefined) useFileViewStateStore.getState().setView(tabId, { page: Number(first.dataset.docxPageIndex) + 1 })
   }
-  const setZoom = (value: number | null): void => useFilePreviewStore.getState().setView(tabId, { zoom: value })
+  const setZoom = (value: number | null): void => useFileViewStateStore.getState().setView(tabId, { zoom: value })
   return <div className="flex h-full min-h-0 min-w-0 flex-col" data-visual-doc aria-label={name}>
     <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
       <span className="text-xs" aria-label="文档页码">{saved?.page ?? 1} / {pageCount || '…'}</span>

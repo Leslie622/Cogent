@@ -5,7 +5,7 @@ import { useHomeStore } from '@/stores/home'
 import { emptyBucket, useChatStore } from '@/stores/chat/store'
 import { bindEngineEvents } from '@/stores/chat/events'
 import { chatDraftId, useAttachmentStore } from '@/stores/attachments'
-import { forgetWorkspaceSharing, freezeWorkspaceSharing, setWorkspaceSharing } from '@/lib/workspace-context/status'
+import { clearWorkspaceStatusRevision } from '@/stores/workspace-context'
 
 vi.mock('@/lib/notify', async load => ({ ...await load<typeof import('@/lib/notify')>(), notifyEvent: vi.fn() }))
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   unbind = bindEngineEvents()
   engineRequest.mockReset().mockImplementation(method => Promise.resolve(response(method)))
 })
-afterEach(() => { unbind(); forgetWorkspaceSharing('draft:stable'); forgetWorkspaceSharing(summary.id) })
+afterEach(() => { unbind(); clearWorkspaceStatusRevision('draft:stable'); clearWorkspaceStatusRevision(summary.id) })
 
 describe('草稿默认工作目录与首发回执', () => {
   it('先等待发送记录落盘，再发出工作区请求', async () => {
@@ -67,25 +67,6 @@ describe('草稿默认工作目录与首发回执', () => {
     await expect(pending).resolves.toBe(summary.id)
     expect(onRejected).not.toHaveBeenCalled()
     expect(useChatStore.getState().bySession[summary.id]?.messages).toMatchObject([{ id: inputId, turnId: inputId }])
-  })
-
-  it('会话创建等待期间关闭再打开共享，不发送先前冻结的摘要', async () => {
-    let complete!: (result: typeof summary) => void
-    engineRequest.mockImplementation(method => method === 'session.create'
-      ? new Promise(resolve => { complete = resolve }) : Promise.resolve(response(method)))
-    const submit = vi.fn().mockResolvedValue({ accepted: true })
-    window.cogent = { ...window.cogent, workspaceContext: { submit } } as unknown as typeof window.cogent
-    const scope = 'draft:stable'
-    const desktop = { inputId: 'first', snapshot: { status: 'empty' as const, observedAt: 1, revision: 0,
-      total: 0, omitted: 0, tabs: [], panel: 'visible' as const, visibleTabId: null, selectedTabId: null },
-      sharesSnapshot: freezeWorkspaceSharing(scope) }
-    const pending = useChatStore.getState().submitInput({ text: '保留消息', desktop })
-    setWorkspaceSharing(scope, false)
-    setWorkspaceSharing(scope, true)
-    complete(summary)
-    await expect(pending).resolves.toBe(summary.id)
-    expect(submit).toHaveBeenCalledTimes(1)
-    expect(submit.mock.calls[0][0]).not.toHaveProperty('snapshot')
   })
 
   it('创建失败或回包丢失后，重试仍提交原草稿身份，不提前轮换入口', async () => {

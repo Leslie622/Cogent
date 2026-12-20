@@ -11,7 +11,7 @@ import {
   type RequestMediaProjectionMetrics
 } from './request-media-projection'
 import { assertAttachmentRequest, countPayloadImages, extractVerifiedPayloadImageSha256s, isAttachmentPayloadGuarded, payloadImagesMatchExpected } from './request-limits'
-import { projectReferenceMessages, referencePicturePositions } from '../workspace-context/references'
+import { projectReferenceMessages, referencePicturePositions } from '../../kernel/reference-encoding'
 
 export type RequestMediaObservation = RequestMediaProjectionMetrics & {
   verifiedReceiptIds: string[]

@@ -28,7 +28,7 @@ import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
 import { defaultSelection, mergeSelection, waitForSelection } from './selection/state'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
-import { forgetWorkspaceSharing, migrateWorkspaceSharing, workspaceScope, workspaceSharing } from '@/lib/workspace-context/status'
+import { clearWorkspaceStatusRevision } from '@/stores/workspace-context'
 
 /**
  * 项目级默认权限模式（F6「允许，并切换为」落位）：projectId 直配，否则 cwd
@@ -364,7 +364,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   deleteSession: async (sessionId) => {
     if (!(await disposeWorkspaceScope(sessionId))) return
     await window.cogent.engineRequest('session.delete', { sessionId })
-    forgetWorkspaceSharing(sessionId)
+    clearWorkspaceStatusRevision(sessionId)
     historyLoads.delete(sessionId)
     cancelHistory(sessionId)
     messageDeltas.discard(sessionId)
@@ -433,7 +433,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (created === undefined || bucket === undefined) return false // 水合期间已删除，不复活旧草稿。
         if (desktop !== undefined && home.kind === 'new' && created.projectId === home.projectId) {
           bindChatDraft(sessionId, draftId ?? `new-${home.draftId ?? 'default'}`)
-          migrateWorkspaceSharing(workspaceScope(home), sessionId)
+          clearWorkspaceStatusRevision(home.draftId !== undefined ? `draft:${home.draftId}` : 'draft:default')
           useHomeStore.getState().finishNewChat(home.draftId ?? 'default', sessionId)
         }
         if (bucket.messages.some(message => message.type === undefined && message.role === 'user') ||
@@ -531,7 +531,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         dispatchedDesktop = true
         await workspaceContext.submit({
           input,
-          ...(desktop.snapshot !== undefined && workspaceSharing(sessionId) && desktop.sharesSnapshot?.() !== false && { snapshot: desktop.snapshot })
+          ...(desktop.snapshot !== undefined && { snapshot: desktop.snapshot })
         })
       }
     } catch (error) {

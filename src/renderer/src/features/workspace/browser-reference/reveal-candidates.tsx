@@ -1,5 +1,5 @@
 /** 回跳歧义由用户在原标签核实后选择。 */
-import type { WebRevealResult } from '@shared/browser-reference'
+import type { WebRevealResult } from '@shared/browser/reference'
 import { Button } from '@/components/ui/button'
 
 export function RevealCandidates({ result, busy, choose, close }: {

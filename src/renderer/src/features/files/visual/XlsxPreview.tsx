@@ -5,7 +5,7 @@ import wasmUrl from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url'
 import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
-import { useFilePreviewStore } from '@/stores/file-preview'
+import { useFileViewStateStore } from '@/stores/file-view-state'
 import { documentUrl, installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
 import type { OfficeReferenceControls, VisualPreviewProps } from './types'
@@ -76,7 +76,7 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 动态tabId尚无偏好，Record索引未启用noUncheckedIndexedAccess。
-  const request = useMemo(() => ({ sheet: useFilePreviewStore.getState().views[tabId]?.sheet }), [buffer, tabId])
+  const request = useMemo(() => ({ sheet: useFileViewStateStore.getState().views[tabId]?.sheet }), [buffer, tabId])
   const [restored, setRestored] = useState<typeof request | null>(null)
   const ready = restored === request && !controller.isLoading && controller.error === null
   const { ref: scrollRef, onScroll, restore } = useVisualScroll(tabId, active, ready)
@@ -94,13 +94,13 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
       setRestored(request)
       return
     }
-    if (sheet !== undefined) useFilePreviewStore.getState().setView(tabId, { sheet })
+    if (sheet !== undefined) useFileViewStateStore.getState().setView(tabId, { sheet })
   }, [active, controller.isLoading, controller.error, controller.tabs, controller.activeTabIndex, controller.isChartsLoading, controller.setActiveTabIndex, request, restored, sheet, tabId])
 
   const select = useCallback((index: number) => {
     controller.setActiveTabIndex(index)
     setRestored(request)
-    useFilePreviewStore.getState().setView(tabId, { sheet: controller.tabs[index].name })
+    useFileViewStateStore.getState().setView(tabId, { sheet: controller.tabs[index].name })
   }, [controller.setActiveTabIndex, controller.tabs, request, tabId])
   const toolbar = useCallback((value: XlsxViewerController) => (
     <SheetTabs controller={value} select={select} referenceControls={referenceControls} onReferenceAction={onReferenceAction} />

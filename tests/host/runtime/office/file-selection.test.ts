@@ -6,7 +6,7 @@ import ExcelJS from 'exceljs'
 import { expect, it } from 'vitest'
 import { inspectSheetSelection } from '../../../../src/host/runtime/office/file-selection'
 import type { SheetReferenceTarget } from '../../../../src/protocol'
-import { arraySheetFormula, sharedSheetFormula, workspaceSheet } from './workspace-sheet-fixture'
+import { arraySheetFormula, sharedSheetFormula, workspaceSheet } from './_support/workspace-sheet-fixture'
 
 it('按同版源值记录识别列，核对插行及精度变化，隐藏同号触发歧义', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cogent-sheet-selection-'))

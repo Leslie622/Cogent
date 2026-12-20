@@ -8,7 +8,7 @@ import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
 import { isSubagentUsage, isWorkspaceId, parseReferenceInput, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type ReferenceInput } from '../../protocol'
-import { referenceTurn, withoutReferenceMarker } from '../runtime/workspace-context/references'
+import { referenceTurn, withoutReferenceMarker } from './reference-encoding'
 
 /** 只校验呈现消费的磁盘字段；其他内核消息仍由 pi 按原格式保留。 */
 function validateSearchMessage(value: unknown): void {

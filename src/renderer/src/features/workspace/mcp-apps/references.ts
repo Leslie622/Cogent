@@ -9,7 +9,7 @@ import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { insertComposerEntity } from '@/lib/composer/insert-bus'
 import { referenceOf } from '@/lib/composer/references'
 import { unwrapIpcError } from '@/lib/ipc'
-import { bindReferenceView } from '@/lib/workspace-context/reference-source'
+import { bindReferenceView } from '@/stores/reference-source'
 import { captureRect, officeViewIdentity, panelReference, parseOfficeSelection, sameOfficeSelection } from './reference-selection'
 
 export interface ReferencePicturePreview {

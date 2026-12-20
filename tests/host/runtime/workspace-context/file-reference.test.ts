@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseFileReferenceTarget, parseReferenceInput, REFERENCE_LIMIT, supportedReferenceSources, type FileReferenceSource } from '../../../../src/protocol'
-import { formatReferenceDetails } from '../../../../src/host/runtime/workspace-context/references'
+import { formatReferenceDetails } from '../../../../src/host/kernel/reference-encoding'
 
 const content = 'a'.repeat(64), origin = 'b'.repeat(64)
 const target = { kind: 'code', start: 0, end: 4, line: 1, endLine: 1, context: 'c'.repeat(64) } as const

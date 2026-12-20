@@ -1,8 +1,8 @@
 /** 引用回跳只通过当前标签的注册实例，候选与描边均在浏览器面板中显示。 */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { BrowserState } from '@shared/browser'
-import type { WebReferenceSource, WebRevealResult } from '@shared/browser-reference'
-import { bindWebReferenceView, type ReferenceLocation } from '@/lib/workspace-context/reference-source'
+import type { WebReferenceSource, WebRevealResult } from '@shared/browser/reference'
+import { bindWebReferenceView, type ReferenceLocation } from '@/stores/reference-source'
 import { unwrapIpcError } from '@/lib/ipc'
 
 interface Page { scopeId: string; tabId: string; active: boolean; picking: boolean; state: BrowserState | null }

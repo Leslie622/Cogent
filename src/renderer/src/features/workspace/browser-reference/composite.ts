@@ -1,5 +1,5 @@
 /** 把手绘 SVG 笔触叠合到 Main 脱敏裁图后的 PNG 上，保证隐私遮盖先于手绘合成。 */
-import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '@shared/browser-reference'
+import type { ReferenceBox, ReferenceOutline, ReferencePoint } from '@shared/browser/reference'
 
 export interface DrawStroke {
   id: string

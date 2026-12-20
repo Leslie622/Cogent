@@ -4,7 +4,7 @@ import { useState } from 'react'
 import DocxSurface from './features/files/visual/DocxSurface'
 import PptxSurface from './features/files/visual/PptxSurface'
 import XlsxSurface from './features/files/visual/XlsxPreview'
-import { useFilePreviewStore, type FileViewState } from './stores/file-preview'
+import { useFileViewStateStore, type FileViewState } from './stores/file-view-state'
 import type { OfficeReferenceControls, VisualPreviewProps } from './features/files/visual/types'
 import { OfficeReferenceSurface } from './features/files/references/office/channel'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
@@ -53,8 +53,8 @@ window.addEventListener('message', event => {
           : <PptxSurface {...input} active={active} referenceControls={controls} onReferenceAction={onReferenceAction} />}
     </RenderErrorBoundary>
   }
-  useFilePreviewStore.setState({ setView: (id, patch) => {
-    useFilePreviewStore.setState(state => ({ views: { [id]: { ...state.views[id], ...patch } } }))
+  useFileViewStateStore.setState({ setView: (id, patch) => {
+    useFileViewStateStore.setState(state => ({ views: { [id]: { ...state.views[id], ...patch } } }))
     port.postMessage({ type: 'view', view: patch })
   } })
   port.onmessage = message => {
@@ -62,7 +62,7 @@ window.addEventListener('message', event => {
     const data = message.data as Record<string, unknown>
     if (data.type === 'document' && !received && data.buffer instanceof ArrayBuffer && (data.kind === 'docx' || data.kind === 'pptx' || data.kind === 'xlsx') && typeof data.name === 'string' && typeof data.active === 'boolean') {
       received = true
-      useFilePreviewStore.setState({ views: { document: (data.view as FileViewState | undefined) ?? {} } })
+      useFileViewStateStore.setState({ views: { document: (data.view as FileViewState | undefined) ?? {} } })
       references.setActive(data.active)
       root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', referenceView: references,
         onOpenUrl: url => port.postMessage({ type: 'open', url }) }} />)

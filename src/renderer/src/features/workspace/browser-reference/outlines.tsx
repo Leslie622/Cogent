@@ -1,5 +1,5 @@
 /** 描边、元素标签徽章、遮盖与手绘笔触都属于可信主壳；双层高对比描边在黑底/白底均清晰可见。 */
-import type { ReferenceBox, ReferenceOutline } from '@shared/browser-reference'
+import type { ReferenceBox, ReferenceOutline } from '@shared/browser/reference'
 import { outlinesBox, strokePathD, type DrawStroke } from './composite'
 
 export function boxOutline({ x, y, width, height }: ReferenceBox): ReferenceOutline {

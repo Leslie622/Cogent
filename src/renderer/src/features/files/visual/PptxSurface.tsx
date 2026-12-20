@@ -8,12 +8,12 @@ import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
+import { useFileViewStateStore, type FileViewState } from '@/stores/file-view-state'
 import { documentUrl, installDocumentLinks } from './links'
 import { disposePptxSlide, openPptxPresentation, PPTX_MAX_ZOOM, PPTX_MIN_ZOOM, PPTX_ZOOM_STEP } from './pptx-engine'
 import type { VisualPreviewProps } from './types'
 import { useVisualScroll } from './use-visual-scroll'
-import { waitForReferenceView } from '@/lib/files/reference-views'
+import { waitForReferenceView } from '@/lib/wait-for-view'
 import { useOfficeTextReference } from '../references/office/use-office-text'
 import type { OfficeReferenceView } from '../references/office/channel'
 import { intersection } from '../references/region-geometry'
@@ -21,7 +21,7 @@ import { intersection } from '../references/region-geometry'
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps) {
-  const saved = useFilePreviewStore<FileViewState | undefined>(state => state.views[tabId])
+  const saved = useFileViewStateStore<FileViewState | undefined>(state => state.views[tabId])
   const [loaded, setLoaded] = useState<{ buffer: ArrayBuffer; presentation: PresentationData } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -68,7 +68,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
 
   const goToPage = useCallback((target: number) => {
     const next = Math.min(Math.max(1, Math.round(target)), Math.max(1, pageCount))
-    useFilePreviewStore.getState().setView(tabId, { page: next, scrollTop: 0, scrollLeft: 0 })
+    useFileViewStateStore.getState().setView(tabId, { page: next, scrollTop: 0, scrollLeft: 0 })
     setPageInput(String(next))
   }, [pageCount, tabId])
   useEffect(() => { setPageInput(String(page)) }, [page])
@@ -178,7 +178,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
     if (Number.isNaN(parsed)) setPageInput(String(page))
     else goToPage(parsed)
   }
-  const setZoom = (percent: number) => useFilePreviewStore.getState().setView(tabId, { zoom: Math.min(PPTX_MAX_ZOOM, Math.max(PPTX_MIN_ZOOM, percent)) / 100 })
+  const setZoom = (percent: number) => useFileViewStateStore.getState().setView(tabId, { zoom: Math.min(PPTX_MAX_ZOOM, Math.max(PPTX_MIN_ZOOM, percent)) / 100 })
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target instanceof HTMLElement && (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA' || event.target.isContentEditable)) return
     if (pageCount === 0) return

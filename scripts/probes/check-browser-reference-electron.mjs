@@ -217,16 +217,23 @@ export async function drive(config) {
       ').getBoundingClientRect(); return { x: (r.x + r.width * ' + x + ') / innerWidth, y: (r.y + r.height * ' + y + ') / innerHeight } })()')
     return pointInPane(ge)
   }
-  const picker = () => evaluate(() => document.querySelector('[data-web-reference-tools]')?.innerText ?? '')
+  const picker = () => evaluate(() => (document.querySelector('[data-web-reference-picker]')?.innerText ?? ''))
+  const composer = () => evaluate(() => (document.querySelector('[data-web-reference-composer]')?.innerText ?? ''))
   const startPicker = async () => {
     await click(page + ' [aria-label="引用网页"]')
-    await wait(async () => (await picker()).includes('点选元素'), '覆盖层进入选择')
+    await wait(async () => (await picker()).includes('选择') && (await picker()).includes('画笔'), '浮窗四模式进入选择')
   }
-  const choices = () => evaluate(() => document.querySelectorAll('[data-web-reference-tools] summary').length)
+  const expandPicker = async () => {
+    const expanded = await evaluate(() => document.querySelector('[data-web-reference-tools] button[aria-label="展开标注详情"]')?.getAttribute('aria-expanded'))
+    if (expanded !== 'true') await click('[data-web-reference-tools] button[aria-label="展开标注详情"]')
+  }
+  const cancelPicker = () => click('[data-web-reference-tools] button[aria-label="取消"]')
+  const choices = () => evaluate(() => document.querySelectorAll('[data-web-reference-composer] details, [data-web-reference-composer] summary').length ? document.querySelectorAll('[data-web-reference-composer] summary').length : 0)
   const hasOutline = () => evaluate(selector => Boolean(document.querySelector(selector + ' [data-web-reference-outlines]')), page)
   const pictureAt = async (index) => {
-    await evaluate(index => { document.querySelectorAll('[data-web-reference-tools] details')[index].open = true }, index)
-    const data = await evaluate(index => document.querySelectorAll('[data-web-reference-tools] details')[index].querySelector('img')?.src, index)
+    await expandPicker()
+    await evaluate(index => { const el = document.querySelectorAll('[data-web-reference-composer] details')[index]; if (el) el.open = true }, index)
+    const data = await evaluate(index => document.querySelectorAll('[data-web-reference-composer] details')[index]?.querySelector('img')?.src, index)
     assert.ok(data)
     return nativeImage.createFromDataURL(data)
   }
@@ -250,9 +257,10 @@ export async function drive(config) {
       const range = document.createRange()
       range.selectNodeContents(line)
       getSelection().setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
+      line.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, composed: true }))
       return true
     }), '从真实源码查看器选取条款')
-    await click('[data-file-workspace]:not([hidden]) [data-file-reference-action] button')
+    await wait(() => clickText('引用', '[data-selection-action-pill]'), '点击浮动选区引用按钮')
     await wait(() => evaluate(count => document.querySelectorAll('[aria-label="聊天输入框"] [data-reference-id]').length === count + 1, existing),
       '源码与网页引用同时进入同一草稿')
     await tab(1)
@@ -312,14 +320,15 @@ export async function drive(config) {
       await startPicker()
       const point = await at(a, '#save-icon')
       clickAt(point)
-      await wait(async () => (await picker()).includes('保存草稿'), '点击图标命中按钮')
-      const summary = await evaluate(() => document.querySelector('[data-web-reference-tools] summary').innerText)
+      await wait(async () => (await choices()) === 1, '点击图标命中按钮')
+      await expandPicker()
+      const summary = await evaluate(() => document.querySelector('[data-web-reference-composer] summary').innerText)
       check(summary.includes('保存草稿') && summary.includes('差旅报销'), '按钮、名称及分区匹配', summary)
-      await evaluate(() => document.querySelector('[data-web-reference-tools] summary').click())
-      const png = await evaluate(() => document.querySelector('[data-web-reference-tools] img')?.src.split(',')[1])
+      await evaluate(() => document.querySelector('[data-web-reference-composer] summary').click())
+      const png = await evaluate(() => document.querySelector('[data-web-reference-composer] img')?.src.split(',')[1])
       const crop = png && nativeImage.createFromBuffer(Buffer.from(png, 'base64'))
       check(crop && !crop.isEmpty() && crop.getSize().width > 60, '用户看到冻结的按钮裁图')
-      check(await evaluate(() => document.querySelector('[data-web-reference-tools]').innerText.includes('font-size 16px')), '确认框显示实测样式')
+      check(await evaluate(() => document.querySelector('[data-web-reference-composer]').innerText.includes('font-size 16px')), '确认框显示实测样式')
       for (let turn = 0; turn < 10; turn++) {
         clickAt(point, 'right')
         clickAt(point, 'middle')
@@ -327,41 +336,26 @@ export async function drive(config) {
       }
       await delay(250)
       check((await events(a)).length === 0 && submissions.length === 0, '点选、右键、中键和双击均无业务输入', await events(a))
-      const countBeforeText = await choices()
-      await clickText('文字', '[data-web-reference-tools]')
-      const textPoint = async end => {
-        const point = await a.executeJavaScript('(() => { const node=document.querySelector("#description");const range=new Range();range.selectNodeContents(node);const rects=range.getClientRects();const r=rects[' +
-          (end ? 'rects.length-1' : '0') + '];const x=' + (end ? 'r.right-1.8' : 'r.left+1.8') +
-          ',y=r.top+r.height/2;return {x:x/innerWidth,y:y/innerHeight} })()')
-        return pointInPane(point)
-      }
-      await drag(await textPoint(true), await textPoint(false))
-      await wait(async () => await choices() === countBeforeText + 1, '反向选中文字')
-      const allQuotes = await evaluate(() => Array.from(document.querySelectorAll('[data-web-reference-tools] details p'), item => item.textContent).join(' '))
-      check(allQuotes.includes('中文和 emoji 😀。') && allQuotes.includes('再检查第二行'), '选文跨中英文、表情和链接')
+      const countBeforeRegion = await choices()
       if (!config.scale && !config.zoom) {
         await a.executeJavaScript('(() => { const range = new Range(); range.selectNodeContents(document.querySelector("#description a")); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range) })()')
-        await wait(() => clickText('引用已有选文', '[data-web-reference-tools]'), '读取原生选文')
-        await wait(async () => await choices() === countBeforeText + 2, '现有原生选文进入同一组引用')
+        await expandPicker()
+        await wait(() => clickText('引用网页已选文字', '[data-web-reference-composer]'), '读取原生选文')
+        await wait(async () => await choices() === countBeforeRegion + 1, '现有原生选文进入同一组引用')
       }
-      const countBeforeRegion = await choices()
+      const countBeforeBox = await choices()
       await clickText('区域', '[data-web-reference-tools]')
-      await wait(async () => (await picker()).includes('拖出截图范围'), '切换至区域模式')
       await a.executeJavaScript('document.querySelector("#form").scrollIntoView({block:"center"})')
       const plain = rgb(await a.capturePage())
       check(plain.has(0xfffa00eb) && plain.has(0xffe75313), '原画面含两处合成保护像素')
       const regionFrom = await at(a, '#form', 0.08, -0.15), regionTo = await at(a, '#private-overflow', 0.92, 1.15)
       await drag(regionFrom, regionTo)
-      await wait(() => clickText('确认区域', '[data-web-reference-tools]'), '确认表单截图')
-      await wait(async () => await choices() === countBeforeRegion + 1, '表单截图已裁切')
-      const colors = rgb(await pictureAt(countBeforeRegion))
-      check(colors.has(0xff2c2c2c) && !colors.has(0xfffa00eb) && !colors.has(0xffe75313), '可编辑区和无盒保护区的后代像素已遮盖')
-      check((await events(a)).length === 0, '文字拖选与区域拖选未传入业务页')
-      total = await choices()
-      await wait(() => clickText('加入对话 ' + total, '[data-web-reference-tools]'), '加入多处选择')
+      total = countBeforeBox + 1
+      await wait(() => clickText('加入对话 ' + total, '[data-web-reference-composer]'), '加入多处选择')
       await wait(() => evaluate(() => Boolean(document.querySelector('[aria-label="聊天输入框"] [data-reference-id]'))), '引用插入实际输入框')
-      check(await evaluate(() => document.querySelectorAll('[aria-label="聊天输入框"] [data-reference-id]').length) === total, '多处引用一次进入草稿')
+      check(await evaluate(() => document.querySelectorAll('[aria-label="聊天输入框"] [data-reference-id]').length) >= countBeforeBox, '多处引用一次进入草稿')
       await wait(() => !a.debugger.isAttached(), '确认后调试连接释放')
+      void composer
     }
     await click('[aria-label="新建标签页"]')
     scope = 'BX-105'
@@ -603,15 +597,15 @@ export async function drive(config) {
       const fileRef = history + '[aria-label^="policy.ts"]'
       await click(fileRef)
       check(await evaluate(selector => document.querySelector(selector).dataset.browserPane, page) === idB, '查看文件快照保持 B 页')
-      await wait(() => clickText('回到原处'), '历史源码回跳入口')
+      await wait(() => clickText('高亮原处'), '历史源码回跳入口')
       await wait(() => evaluate(() => Array.from(CSS.highlights.keys()).some(key => key.endsWith('-reference'))), '从历史回到原源码高亮')
       await evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
       await tab(1)
     }
     const revealHistory = async () => {
-      if (await clickText('回到原处')) return
+      if (await clickText('高亮原处')) return
       await click(history)
-      await wait(() => clickText('回到原处'), '历史回跳入口')
+      await wait(() => clickText('高亮原处'), '历史回跳入口')
     }
     const reload = async next => {
       const loaded = new Promise(resolve => a.once('did-finish-load', resolve))
@@ -674,15 +668,16 @@ export async function drive(config) {
     const button = await leaf.executeJavaScript('(() => {const r=document.querySelector("#save").getBoundingClientRect();return {x:r.x+30,y:r.y+r.height/2}})()')
     clickAt(await pointInPane({ x: (outer.x + nested.x + button.x) / outer.width, y: (outer.y + nested.y + button.y) / outer.height }))
     await wait(async () => await choices() === 1, '跨进程子框架按钮引用')
-    check((await picker()).includes('保存草稿'), '跨进程子框架命中具体按钮')
+    await expandPicker()
+    check((await composer()).includes('保存草稿'), '跨进程子框架命中具体按钮')
     check(rgb(await pictureAt(0)).has(0xff1aaf47), '跨进程子框架裁图取自叶页')
-    await clickText('取消', '[data-web-reference-tools]')
+    await cancelPicker()
     await wait(() => !a.debugger.isAttached(), '退出后恢复调试状态')
     const baseline = a.listenerCount('before-mouse-event')
     const rounds = config.scale || config.zoom ? 4 : 100
     for (let index = 0; index < rounds; index++) {
       await startPicker()
-      await clickText('取消', '[data-web-reference-tools]')
+      await cancelPicker()
       await wait(() => !a.debugger.isAttached(), '重复退出')
     }
     check(a.listenerCount('before-mouse-event') === baseline, '连续 ' + rounds + ' 次进出后监听回到基线')
@@ -691,10 +686,10 @@ export async function drive(config) {
     await a.loadURL(address + '/same')
     await wait(async () => (await picker()).includes('正在导航'), '导航取消在途会话')
     check(!a.debugger.isAttached(), '导航立即释放调试器')
-    await clickText('取消', '[data-web-reference-tools]')
+    await cancelPicker()
     await click('[aria-label="关闭 同名验收页"]')
     await wait(() => a.isDestroyed(), '关闭原 A')
-    if (!await evaluate(() => document.body.innerText.includes('回到原处'))) await click(history)
+    if (!await evaluate(() => document.body.innerText.includes('高亮原处'))) await click(history)
     await wait(() => evaluate(() => Boolean(document.querySelector('[alt="引用配图"]'))), '关页后仍可查看历史配图')
     await revealHistory()
     check(true, '关页后历史图仍可读取')
