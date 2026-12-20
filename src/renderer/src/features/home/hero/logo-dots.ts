@@ -341,7 +341,7 @@ const SCENE_DEFS: readonly LogoDotsScene[] = [
     path: FILE_PATH,
     fillRule: 'evenodd',
     density: 0.8, // line-art icon: sample this scene 20% finer for a fuller matrix
-    idle: 'twinkle', // per-dot star-like shimmer (random phase, subtle drift + alpha)
+    idle: 'breathe', // 与 AXCHAT 一致的径向波纹呼吸
     colors: { light: '#ffda72', dark: '#ffda72' }, // 取自用户提供的文件黄色
   },
   {
@@ -597,6 +597,7 @@ export class LogoDots {
   py: Float32Array;
   pr: Float32Array;
   bucketLists: number[][];
+  dustBucketLists: number[][];
   bucketCounts: Int32Array;
   candidates: Int32Array;
   candidateStride: number;
@@ -727,6 +728,7 @@ export class LogoDots {
     this.py = new Float32Array(0);
     this.pr = new Float32Array(0);
     this.bucketLists = Array.from({ length: 21 }, () => []); // dot indices per alpha bucket
+    this.dustBucketLists = Array.from({ length: 21 }, () => []); // ambient dust buckets (fixed ink under scenePalette)
     this.bucketCounts = new Int32Array(21);
     this.candidates = new Int32Array(42);        // lit icon dots for accent links
     this.candidateStride = 1;
@@ -1494,6 +1496,7 @@ export class LogoDots {
     const py = this.py;
     const pr = this.pr;
     const bucketLists = this.bucketLists;
+    const dustBucketLists = this.dustBucketLists;
     const buckets = this.bucketCounts;
     const candidates = this.candidates;
 
@@ -1501,7 +1504,10 @@ export class LogoDots {
     ctx.clearRect(x, y, this.canvas.width / dpr, this.canvas.height / dpr);
 
     buckets.fill(0);
-    for (let l = 1; l <= 20; l++) bucketLists[l].length = 0;
+    for (let l = 1; l <= 20; l++) {
+      bucketLists[l].length = 0;
+      dustBucketLists[l].length = 0;
+    }
     this.candCount = 0;
 
     /* Pointer velocity decays each frame; speed after decay drives the push. */
@@ -1714,8 +1720,12 @@ export class LogoDots {
       px[i] = sx;
       py[i] = sy;
       pr[i] = radius;
-      buckets[bucket]++;
-      bucketLists[bucket].push(i);
+      if (dot.ambient) {
+        dustBucketLists[bucket].push(i);
+      } else {
+        buckets[bucket]++;
+        bucketLists[bucket].push(i);
+      }
 
       /* Desktop: collect a thinned subset of "hot" icon dots for linking. */
       if (
@@ -1765,8 +1775,10 @@ export class LogoDots {
     }
 
     /* -------- 3. Trail / click particles (drawn under the dots) -------- */
-    ctx.fillStyle = this.colors.accent;
-    ctx.strokeStyle = this.colors.accent;
+    // 场景色板下拖尾与点击爆散粒子固定使用基础墨色，不随场景切色。
+    const particleColor = this.scenePalette ? this.colors.ink : this.colors.accent;
+    ctx.fillStyle = particleColor;
+    ctx.strokeStyle = particleColor;
 
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
@@ -1810,11 +1822,24 @@ export class LogoDots {
     }
 
     /* -------- 4. Dots: 20 quantised opacity buckets, batched paths -------- */
+    // 先绘浮尘再绘主体；场景色板下浮尘与 SVG 路径一致，固定使用基础墨色。
+    this.drawDotBuckets(dustBucketLists, true);
+    this.drawDotBuckets(bucketLists, false);
+
+    ctx.globalAlpha = 1;
+  }
+
+  private drawDotBuckets(lists: number[][], fixedInkInPalette: boolean): void {
+    const ctx = this.ctx;
+    const { px, py, pr } = this;
     for (let b = 1; b <= 20; b++) {
-      const list = bucketLists[b];
+      const list = lists[b];
       if (list.length === 0) continue;
 
-      ctx.fillStyle = this.scenePalette || b >= 8 ? this.colors.accent : this.colors.ink;
+      const useAccent = fixedInkInPalette
+        ? !this.scenePalette && b >= 8
+        : Boolean(this.scenePalette) || b >= 8;
+      ctx.fillStyle = useAccent ? this.colors.accent : this.colors.ink;
       ctx.globalAlpha = b / 20;
       ctx.beginPath();
 
@@ -1826,8 +1851,6 @@ export class LogoDots {
       }
       ctx.fill();
     }
-
-    ctx.globalAlpha = 1;
   }
 
   private renderDust(element: DustElement, x: number, y: number, radius: number, bucket: number): void {
@@ -1860,7 +1883,7 @@ export class LogoDots {
       this.particleElements[index] = elements;
     }
     elements.group.removeAttribute('display');
-    elements.group.setAttribute('color', this.colors.accent);
+    elements.group.setAttribute('color', this.scenePalette ? this.colors.ink : this.colors.accent);
     elements.group.setAttribute('opacity', alpha.toFixed(3));
     elements.group.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
     elements.tail.setAttribute('x2', (-2.2 * p.vx).toFixed(1));

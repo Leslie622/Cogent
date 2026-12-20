@@ -257,6 +257,108 @@ describe('LogoDots 组件', () => {
     expect(ctx.fillStyle).toBe('#7ee2a8')
   })
 
+  it('场景色板下浮尘、拖尾与点击粒子固定使用基础墨色', () => {
+    const fills: Array<{ style: CanvasRenderingContext2D['fillStyle']; alpha: number }> = []
+    const ctx = fakeContext()
+    ctx.fill = vi.fn(() => {
+      fills.push({ style: ctx.fillStyle, alpha: ctx.globalAlpha })
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValueOnce(ctx)
+    const { container, rerender } = render(<LogoDots color="#000000" scenePalette="light" autoplay={false} />)
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100 }))
+      raf.mock.lastCall![0](0)
+      fills.length = 0
+      raf.mock.lastCall![0](750)
+    })
+    // 点击产生的 10 颗粒子与浮尘分桶均使用墨色，仅主体点使用场景色。
+    expect(fills.slice(0, 10).every((entry) => entry.style === '#000000')).toBe(true)
+    expect(fills.some((entry) => entry.style === '#000000' && entry.alpha < 1)).toBe(true)
+    expect(fills.slice(0, -1).every((entry) => entry.style === '#000000')).toBe(true)
+    expect(fills.at(-1)).toEqual({ style: '#07c160', alpha: 1 })
+
+    rerender(<LogoDots color="#ffffff" scenePalette="dark" autoplay={false} />)
+    act(() => {
+      fills.length = 0
+      raf.mock.lastCall![0](766)
+    })
+    expect(fills.slice(0, -1).every((entry) => entry.style === '#ffffff')).toBe(true)
+    expect(fills.at(-1)).toEqual({ style: '#7ee2a8', alpha: 1 })
+
+    // 软件合成路径的 SVG 浮尘和爆散粒子同样固定使用基础墨色。
+    expect(container.querySelector('.logo-dots__decorations')).toBeNull()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 960, 720))
+    const svgEngine = new LogoDotsEngine(document.createElement('div'), {
+      ...artwork,
+      color: '#000000',
+      scenePalette: 'light',
+      softwareRendering: true,
+      autoplay: false,
+    })
+    try {
+      svgEngine.explode(160, 100)
+      svgEngine.draw()
+      const dust = Array.from(svgEngine.root.querySelectorAll('.logo-dots__decorations > circle'))
+      const particles = Array.from(svgEngine.root.querySelectorAll('.logo-dots__decorations > g'))
+      expect(dust).toHaveLength(220)
+      expect(dust.every((el) => el.getAttribute('fill') === '#000000')).toBe(true)
+      expect(particles).toHaveLength(10)
+      expect(particles.every((el) => el.getAttribute('color') === '#000000')).toBe(true)
+    } finally {
+      svgEngine.destroy()
+    }
+  })
+
+  it('FILE 使用与 AXCHAT 一致的径向呼吸动效', () => {
+    const motion = media('(prefers-reduced-motion: reduce)')
+    vi.stubGlobal('matchMedia', (query: string) => query === motion.media ? motion : media(query))
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 960, 720))
+    const arc = vi.fn<CanvasRenderingContext2D['arc']>()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValueOnce(fakeContext(vi.fn(), arc))
+    const engine = new LogoDotsEngine(document.createElement('div'), {
+      ...artwork,
+      scenePalette: 'light',
+      softwareRendering: true,
+      autoplay: false,
+    })
+    try {
+      const axchat = engine.scenes.find((scene) => scene.id === 'axchat')!
+      const file = engine.scenes.find((scene) => scene.id === 'file')!
+      expect(file.idle).toBe(axchat.idle)
+      expect(file.breatheScale).toBeUndefined()
+
+      engine.applyScene(engine.scenes.indexOf(file), true)
+      motion.matches = true
+      arc.mockClear()
+      engine.onMotionPreferenceChange()
+      const home = arc.mock.calls.map(([x, y]) => [x, y] as const)
+
+      motion.matches = false
+      engine.onMotionPreferenceChange()
+      arc.mockClear()
+      raf.mock.lastCall![0](1000)
+      const moved = arc.mock.calls.map(([x, y]) => [x, y] as const)
+
+      expect(moved).toHaveLength(home.length)
+      const radialAmp = 0.58 * engine.params.spacing
+      let checked = 0
+      for (let i = 0; i < home.length; i++) {
+        const dx = home[i][0] - engine.center.x
+        const dy = home[i][1] - engine.center.y
+        const dist = Math.hypot(dx, dy)
+        if (dist <= 10) continue
+        const wave = Math.sin(1.1 * 1 - 0.02 * dist)
+        expect(moved[i][0] - home[i][0]).toBeCloseTo((dx / dist) * radialAmp * wave, 3)
+        expect(moved[i][1] - home[i][1]).toBeCloseTo((dy / dist) * radialAmp * wave, 3)
+        checked++
+      }
+      expect(checked).toBeGreaterThan(0)
+    } finally {
+      engine.destroy()
+    }
+  })
+
   it('BROWSER 绕中心整体舒张和收拢，减少动画时恢复静态造型', () => {
     const motion = media('(prefers-reduced-motion: reduce)')
     vi.stubGlobal('matchMedia', (query: string) => query === motion.media ? motion : media(query))
