@@ -9,14 +9,9 @@ import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 
 const preferenceKey = (scope: string): string => `cogent.workspace-sharing.${scope}`
-const readSharing = (scope: string): boolean => {
-  try {
-    const value = localStorage.getItem(preferenceKey(scope))
-    return value === null || value === 'on'
-  } catch { return false }
-}
+// 不再暴露开关 UI：默认始终开启，忽略历史 localStorage 中的 off 记录以免聊天被永久关掉。
 export const useWorkspaceSharing = create<{ preferences: ReadonlyMap<string, boolean> }>(() => ({ preferences: new Map() }))
-export const workspaceSharing = (scope: string): boolean => useWorkspaceSharing.getState().preferences.get(scope) ?? readSharing(scope)
+export const workspaceSharing = (scope: string): boolean => useWorkspaceSharing.getState().preferences.get(scope) ?? true
 const sharingLifetimes = new Map<string, AbortController>()
 
 export function freezeWorkspaceSharing(scope: string): () => boolean {
@@ -34,8 +29,6 @@ function revokeSharing(scope: string): void {
 export function setWorkspaceSharing(scope: string, enabled: boolean): void {
   if (!enabled) revokeSharing(scope)
   useWorkspaceSharing.setState(state => ({ preferences: new Map(state.preferences).set(scope, enabled) }))
-  try { localStorage.setItem(preferenceKey(scope), enabled ? 'on' : 'off') }
-  catch { /* 当前窗口仍执行设置。 */ }
   if (!enabled && !scope.startsWith('draft:')) void window.cogent.workspaceContext?.revoke(scope).catch(() => {})
 }
 

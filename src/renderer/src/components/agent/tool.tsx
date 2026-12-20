@@ -41,7 +41,6 @@ import { CodeBlock, CodeBlockContent } from '@/components/agent/code-block'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppearanceStore } from '@/stores/appearance'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { ApprovalMark, type ApprovalStatus } from '@/components/agent/approval-mark'
 import { SubagentFace } from '@/components/agent/subagent-face'
 import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel, type ToolDisplayStatus } from './tool-display'
@@ -224,9 +223,7 @@ export function ToolCard({
   )
 
   // 简洁档不挂载具体内容及展开入口；只改变显示，不丢弃工具记录。
-  const app = mcpResult?.app
-  const appButton = app === undefined || status !== 'ok' ? null : <Button variant="outline" size="xs" onClick={() => useWorkspaceStore.getState().openMcpApp({ sessionId: app.sessionId, serverName: app.serverName, resourceUri: app.resourceUri, title: name, launchMode: 'tool-result' }, app.sessionId)}>打开交互面板</Button>
-  if (!showDetails) return <div>{line}{appButton}</div>
+  if (!showDetails) return <div>{line}</div>
 
   if (status === 'blocked') {
     // 拒绝：置灰单行，不提供展开体
@@ -253,7 +250,6 @@ export function ToolCard({
   const hasDiff = diff !== undefined && diff !== ''
   return (
     <TraceCollapsible open={open} onOpenChange={setOpen}>
-      {appButton}
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       {(hasResult || hasDiff || mcpResult !== undefined) && (
         <TraceCollapsibleContent>

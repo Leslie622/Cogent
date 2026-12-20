@@ -87,7 +87,6 @@ import { prepareComposerSubmission } from './composer/commands'
 import { HomeHero } from './hero/HomeHero'
 import { ENTITY_SENTINEL, type ComposerEntity } from '../../lib/composer/types'
 import { freezeWorkspaceSharing, observeWorkspace, workspaceScope } from '@/lib/workspace-context/status'
-import { WorkspaceSharingMenu } from './WorkspaceSharingMenu'
 import { plainComposerText, referenceImageIds, referenceOf, referencePictureKeys, referenceTabIds } from '@/lib/composer/references'
 
 // ConversationIndex/ModelMenu 经本文件取消息渲染形状 —— 再导出保持既有导入路径
@@ -544,7 +543,6 @@ function ChatComposer({
           <InputGroupAddon align="block-end" ref={toolSlide.containerRef} className={cn(toolSlide.containerClassName, 'composer-toolbar gap-1 p-2')}>
             {toolSlide.pill}
             <AttachmentMenu draftId={draftId} disabled={!editable} onAdd={add} onError={reportError} />
-            {!oldEngine && <WorkspaceSharingMenu scopeId={scopeId} preferred={referenceTabIds(entities)} />}
             {/* 权限模式菜单（三档单选 + 顶部计划开关项）+ 计划开关外置 chip
                 （正交开关 v3：chip 常显开关态，菜单项等价入口，两处同源同步） */}
             <PermissionMenu session={session} />
