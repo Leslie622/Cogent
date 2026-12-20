@@ -28,6 +28,7 @@ import { outputsModelsEdges, outputsModelsModules, outputsModelsViews } from './
 import { promptsEdges, promptsModules, promptsViews } from './流程说明/提示词工程'
 import { pluginEdges, pluginModules, pluginViews } from './流程说明/插件系统'
 import { subagentEdges, subagentModules, subagentViews } from './流程说明/子会话座'
+import { workspaceEdges, workspaceModules, workspaceViews } from './流程说明/工作区协同'
 import { officeEdges, officeModules } from './办公插件说明'
 import { htmlRenderEdges, htmlRenderModules } from './对话内可视化说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
@@ -37,6 +38,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   ...htmlRenderModules,
   ...pluginModules,
   ...subagentModules,
+  ...workspaceModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -1016,7 +1018,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       {
         repo: 'zcode',
         approach: '文件附件合成为伪 Read 结果并附截断提示，冷恢复优先从 durable artifact 恢复媒体。',
-        diff: 'Cogent 通过独立 read_attachment 工具分页拉取，避免冷启动时反复水合大文档。',
+        diff: 'Cogent 通过独立 read_attachment 工具分页拉取，避免冷启动时反复载入大文档。',
       },
     ],
     sources: [
@@ -1209,7 +1211,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     showStatus: false,
     summary: '轻度瘦身后仍超线、用户手动点击压缩或模型报上下文溢出时，分三步完成：收敛窗口找切点 → 生成中文结构化摘要 → 补回早期附件与目录索引。',
     responsibilities: [
-      '压缩循环、切点与溢出单次重试闸由 pi 内核托管（决定 26），Cogent 通过官方钩子注入小窗收敛、中文黑盒指令与资产恢复。',
+      '压缩循环、切点与溢出单次重试闸由 pi 内核托管，Cogent 通过官方钩子注入小窗收敛、中文黑盒指令与资产恢复。',
     ],
     boundary: '绝不自建第二套压缩循环；溢出恢复同一回合最多自动重试一次，防死循环扣费。',
     comparisons: [
@@ -1369,7 +1371,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       },
       {
         repo: 'zcode',
-        approach: 'provider-request-messages 统一做空思考过滤、MCS 投影、tool_result 折叠与尾消息单缓存断点。',
+        approach: 'provider-request-messages 统一做空思考过滤、对话中段系统消息投影、tool_result 折叠与尾消息单缓存断点。',
         diff: 'Cogent 将多厂商协议投影与缓存断点统一委托 pi-ai，Host 层保持协议无关。',
       },
     ],
@@ -1402,7 +1404,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
       },
       {
         repo: 'zcode',
-        approach: '冷恢复水合器统一还原界面与模型态，并对保留段旧 usage 清零防误判。',
+        approach: '冷恢复还原器统一还原界面与模型态，并对保留段旧 usage 清零防误判。',
         diff: 'Cogent 将 UI 全量回放（readPiTranscript）与模型投影（pi）彻底解耦，互不干扰。',
       },
     ],
@@ -2004,6 +2006,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   ...promptsEdges,
   ...pluginEdges,
   ...subagentEdges,
+  ...workspaceEdges,
 
   // 6a. 上下文工程与压缩转录（逻辑版）
   'flow.compaction.entering>flow.compaction.check': {
@@ -2254,7 +2257,7 @@ const baseOverview: ModuleDetail = {
   responsibilities: [
     '点击「主 UI 桌面壳」「Host 服务层」「执行能力」卡片可直接下钻内部细图，再一键返回原位置。',
     '点击任意连线可查看边界契约；顶部支持「全部 / 仅已实现 / 高亮缺口」切换，且在「仅已实现」下真正隐藏未实现规划项。',
-    '左侧栏「专题流程」提供 11 组 Cogent 核心机制流程图（含内部插件座与子会话座）；「IM3 插件系统」单独梳理 IM3 宿主平台、Cogent 接入架构与 IM3 ⇄ Cogent 交互闭环 3 组架构图（均支持逻辑版/源码版切换）。',
+    '左侧栏「专题流程」提供 12 组 Cogent 核心机制流程图（含内部插件座、子会话座与工作区协同）；「IM3 插件系统」单独梳理 IM3 宿主平台、Cogent 接入架构与 IM3 ⇄ Cogent 交互闭环 3 组架构图（均支持逻辑版/源码版切换）。',
   ],
   boundary: '本图只同步稳定架构边界与收口交付状态；过渡性内部调整不驱动改图。真实调用与进程细节见《当前架构》。',
   sources: [
@@ -2300,6 +2303,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   ...promptsViews,
   ...pluginViews,
   ...subagentViews,
+  ...workspaceViews,
   flowCompaction: {
     name: '上下文工程与压缩转录',
     kind: '逻辑版 · 看图即懂全流程（顶部可切换「源码版」调用图）',
@@ -2310,7 +2314,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
     verifiedAt: '2026-11-26',
     summary: '入口三路控体积 → 水位检查 → 不调模型轻度瘦身 → pi 内核中文深度摘要与附件恢复 → 只追加落盘 → 给模型精简 / 给人完整。',
     responsibilities: [
-      '压缩与转录由 pi 内核托管（决定 26），Cogent Host 负责入口落盘、不调模型轻度裁剪、小窗收敛、中文黑盒指令与压缩后附件恢复。',
+      '压缩与转录由 pi 内核托管，Cogent Host 负责入口落盘、不调模型轻度裁剪、小窗收敛、中文黑盒指令与压缩后附件恢复。',
       '点击顶部「源码版」可切换为真实的函数、钩子与数据流工程图。',
     ],
     boundary: '不自建第二套压缩引擎，不覆写原始 JSONL；常规低水位零改写以保全前缀缓存。',

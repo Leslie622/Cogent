@@ -563,7 +563,7 @@ export const promptsViews: Record<'flowPrompts' | 'flowPromptsCode', ModuleDetai
       {
         repo: 'deepseek-harness',
         approach: '用依赖注入服务维护静态与动态两张顺序表，经瀑布流装配把运行态打包进转义后的提醒消息，交付文案全用产品语言。',
-        diff: 'Cogent 吸收其集中顺序管理、防闭合转义与产品化措辞，但不引入重型 DI 与瀑布流框架，改由轻量模块直连 pi 官方分段补丁热刷新。',
+        diff: 'Cogent 吸收其集中顺序管理、防闭合转义与产品化措辞，但不引入重型依赖注入与瀑布流框架，改由轻量模块直连 pi 官方分段补丁热刷新。',
       },
       {
         repo: 'zcode',

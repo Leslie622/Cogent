@@ -1,4 +1,4 @@
-/** 用真实 Chrome 验证离线架构地图；检查 19 个左侧视图、14 个源码调用图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
+/** 用真实 Chrome 验证离线架构地图；检查 20 个左侧视图、15 个源码调用图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
 import assert from 'node:assert/strict'
 import { mkdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -25,6 +25,7 @@ const views = [
   { name: '凭据与模型出站', id: 'flowModels', nodes: 11, edges: 11 },
   { name: '提示词工程与装配', id: 'flowPrompts', nodes: 13, edges: 9 },
   { name: '子会话座', id: 'flowSubagents', nodes: 13, edges: 11 },
+  { name: '工作区协同与浏览器操作', id: 'flowWorkspace', nodes: 14, edges: 13 },
   { name: '插件座与扩展分发', id: 'pluginSeat', nodes: 12, edges: 11 },
   { name: 'IM3 宿主插件平台', id: 'pluginPlatform', nodes: 13, edges: 9 },
   { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3Bridge', nodes: 13, edges: 12 },
@@ -105,7 +106,7 @@ try {
     await reset()
   }
 
-  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 11 专题流程 + 3 IM3 插件系统 = 19 项）
+  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 12 专题流程 + 3 IM3 插件系统 = 20 项）
   assert.equal(await nav.getByRole('button').count(), views.length)
   const left = await page.getByRole('complementary', { name: '架构目录' }).boundingBox()
   const center = await page.locator('.architecture-canvas').boundingBox()
@@ -116,7 +117,7 @@ try {
   assert.equal(right.x + right.width, 1600)
   await neutral('.architecture-sidebar')
 
-  // 2. 遍历全部 19 个左侧视图验证节点数、边数、无溢出、适应画布与小地图收放
+  // 2. 遍历全部 20 个左侧视图验证节点数、边数、无溢出、适应画布与小地图收放
   for (const current of views) {
     await switchView(current.name)
     assert.equal(await page.locator('.react-flow__node').count(), current.nodes, `${current.name} 节点数`)
@@ -134,7 +135,7 @@ try {
     await screenshot(`视图-${current.id}.png`)
   }
 
-  // 2b. 切换全部 14 张流程与插件视图的「源码版」并验证无裁切与布局异常
+  // 2b. 切换全部 15 张流程与插件视图的「源码版」并验证无裁切与布局异常
   for (const current of [
     { name: '身份验证与权限', id: 'flowAuthCode', nodes: 9, edges: 9 },
     { name: '消息与审批闭环', id: 'flowApprovalCode', nodes: 10, edges: 11 },
@@ -146,6 +147,7 @@ try {
     { name: '凭据与模型出站', id: 'flowModelsCode', nodes: 9, edges: 10 },
     { name: '提示词工程与装配', id: 'flowPromptsCode', nodes: 11, edges: 10 },
     { name: '子会话座', id: 'flowSubagentsCode', nodes: 10, edges: 11 },
+    { name: '工作区协同与浏览器操作', id: 'flowWorkspaceCode', nodes: 11, edges: 14 },
     { name: '插件座与扩展分发', id: 'pluginSeatCode', nodes: 10, edges: 9 },
     { name: 'IM3 宿主插件平台', id: 'pluginPlatformCode', nodes: 12, edges: 11 },
     { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3BridgeCode', nodes: 10, edges: 11 },

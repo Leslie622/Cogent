@@ -556,6 +556,52 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
     },
   },
 
+  // 11a. 工作区协同与浏览器操作（逻辑版）
+  flowWorkspace: {
+    slots: {
+      'flow.workspace.sources.status': { col: 0, lane: 0 },
+      'flow.workspace.sources.files': { col: 0, lane: 1 },
+      'flow.workspace.sources.web': { col: 0, lane: 2 },
+      'flow.workspace.intake': { col: 1, lane: 1 },
+      'flow.workspace.consume.reveal': { col: 2, lane: 0 },
+      'flow.workspace.consume.project': { col: 2, lane: 1 },
+      'flow.workspace.targets.builtin': { col: 3, lane: 0 },
+      'flow.workspace.targets.im3': { col: 3, lane: 1 },
+      'flow.workspace.targets.external': { col: 3, lane: 2 },
+      'flow.workspace.control': { col: 4, lane: 1 },
+      'flow.workspace.verify': { col: 5, lane: 1 },
+    },
+    notes: {
+      'flow.workspace.sources': '默认按会话隔离；选区带位置与版本，网页选元素不触发页面提交',
+      'flow.workspace.consume': '历史卡片只读当时材料；定位细节仅留本机，不进模型请求',
+      'flow.workspace.targets': '内置浏览器已实现；IM3 业务页与外部浏览器规划并行',
+    },
+  },
+
+  // 11b. 工作区协同与浏览器操作（源码调用图）
+  flowWorkspaceCode: {
+    slots: {
+      'flow.workspaceCode.proto': { col: 0, lane: 0 },
+      'flow.workspaceCode.pickers': { col: 1, lane: 0 },
+      'flow.workspaceCode.composer': { col: 2, lane: 0 },
+      'flow.workspaceCode.revealUi': { col: 3, lane: 0 },
+      'flow.workspaceCode.controlUi': { col: 4, lane: 0 },
+
+      'flow.workspaceCode.refMain': { col: 1, lane: 1 },
+      'flow.workspaceCode.ctxIpc': { col: 2, lane: 1 },
+      'flow.workspaceCode.browserRuntime': { col: 4, lane: 1 },
+
+      'flow.workspaceCode.statusHost': { col: 2, lane: 2 },
+      'flow.workspaceCode.encodingHost': { col: 3, lane: 2 },
+      'flow.workspaceCode.runHost': { col: 4, lane: 2 },
+    },
+    laneLabels: {
+      0: '协议与渲染层：多源采集 · 引用插入 · 历史回看与接管条',
+      1: 'Electron 主进程：引用裁图 · 分域 IPC 绑定 · 同屏调试执行',
+      2: 'Cogent Host：工作区观察 · 内核脱敏编码 · 防重运行账本',
+    },
+  },
+
   // 10a. IM3 宿主插件平台（逻辑版）
   pluginPlatform: {
     slots: {

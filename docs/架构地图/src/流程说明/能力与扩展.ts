@@ -963,7 +963,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     sources: [{ path: 'src/host/kernel/pi-session-factory.ts', symbol: 'DefaultResourceLoader' }],
   },
   'flow.hooksCode.plugins': {
-    name: '本地插件分发层（决定 37）',
+    name: '本地插件分发层',
     kind: 'PluginStore · 技能/MCP 投影',
     runtimeOwner: 'Cogent Host',
     icon: BlocksIcon,

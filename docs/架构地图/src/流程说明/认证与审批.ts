@@ -186,7 +186,7 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     name: '自定义协议适配',
     kind: '规划映射外部旧接口',
     runtimeOwner: '规划目标',
-    codeKind: 'planned · 决定 35 双向协议转换',
+    codeKind: 'planned · 双向协议转换',
     cardPoints: [
       '将旧有或外部接口映射为统一方法',
       '转换后强制汇入同一套权限校验',

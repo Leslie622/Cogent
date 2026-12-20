@@ -11,6 +11,7 @@ export const flowViewIds = [
   'flowModels',
   'flowPrompts',
   'flowSubagents',
+  'flowWorkspace',
   'pluginSeat',
 ] as const
 /** 专题流程对应的源码级详细视图（不重复列入左侧栏，通过顶部「逻辑版 / 源码版」切换）。 */
@@ -25,6 +26,7 @@ export const flowCodeViewIds = [
   'flowModelsCode',
   'flowPromptsCode',
   'flowSubagentsCode',
+  'flowWorkspaceCode',
   'pluginSeatCode',
 ] as const
 export const pluginViewIds = ['pluginPlatform', 'pluginIm3Bridge', 'pluginIm3Interaction'] as const
@@ -66,6 +68,8 @@ export const viewNames: Record<ViewId, string> = {
   flowPromptsCode: '提示词工程（源码调用图）',
   flowSubagents: '子会话座',
   flowSubagentsCode: '子会话座（源码调用图）',
+  flowWorkspace: '工作区协同与浏览器操作',
+  flowWorkspaceCode: '工作区协同与浏览器操作（源码调用图）',
   pluginSeat: '插件座与扩展分发',
   pluginSeatCode: '插件座与扩展分发（源码调用图）',
   pluginPlatform: 'IM3 宿主插件平台',
@@ -87,6 +91,7 @@ export const flowCodeViewMap: Partial<Record<ViewId, ViewId>> = {
   flowModels: 'flowModelsCode',
   flowPrompts: 'flowPromptsCode',
   flowSubagents: 'flowSubagentsCode',
+  flowWorkspace: 'flowWorkspaceCode',
   pluginSeat: 'pluginSeatCode',
   pluginPlatform: 'pluginPlatformCode',
   pluginIm3Bridge: 'pluginIm3BridgeCode',
