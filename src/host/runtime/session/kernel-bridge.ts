@@ -54,6 +54,8 @@ import type { ChildApprovalSource, ChildTool } from '../subagents/types'
 import { userMessageText } from '../message-projection'
 import { toPiTool } from './child-bridge'
 import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { createBrowserTools } from '../browser-control/tools'
+import { isBrowserTool } from '../../../protocol'
 import { createWorkspaceStatusTool } from '../workspace-context/status'
 import { referenceImageBlocks, referenceTurn } from '../workspace-context/references'
 import { REFERENCE_MEDIA_ENTRY } from '../../../protocol'
@@ -150,6 +152,8 @@ export class SessionKernelBridge {
 
   async buildPiSession(session: Session, selection?: SessionSelection): Promise<AgentSession> {
     const sessionId = session.summary.id
+    const browser = () => this.context.streaming.get(sessionId)?.workspaceObservation?.browser
+    const policy = () => (session.summary.permissionMode ?? 'ask') + (session.summary.planEnabled ? ':plan' : ':normal')
     const workspace = this.context.captureWorkspace(session)
     const boundRoots = workspace.roots
     // MCP 快照（Pi-meme 快照语义）：pi 内核装配时定格 user+project 合并结果，
@@ -327,6 +331,7 @@ export class SessionKernelBridge {
       // ask_user 挂起 → question.asked → respond/abort/settle 三路收尾；
       // plan 闭环 → enter_plan 开关 + submit_plan 挂起审批（plan.respond）
       customTools: [
+        ...createBrowserTools(browser, policy),
         createWorkspaceStatusTool(() => this.context.streaming.get(sessionId)?.workspaceObservation),
         createSkillTool({
           load: (name, args) => {
@@ -427,11 +432,22 @@ export class SessionKernelBridge {
         const run = this.context.streaming.get(sessionId)
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
-      projectWorkspaceContext: messages => this.context.streaming.get(sessionId)?.workspaceObservation?.project(messages) ?? messages,
+      browserToolsAvailable: () => browser()?.available === true,
+      projectWorkspaceContext: messages => {
+        const observation = this.context.streaming.get(sessionId)?.workspaceObservation
+        const projected = observation?.project(messages) ?? messages
+        return observation?.browser?.project(projected) ?? projected
+      },
       approval: {
         // 主会话自己的调用没有子会话来源与独立改动回合（那两项是 child-bridge 上浮时才带）
-        decide: (toolName, toolCallId, args, signal) =>
-          this.context.decideApproval(session, toolName, toolCallId, args, signal, undefined, undefined)
+        decide: (toolName, toolCallId, args, signal) => {
+          if (!isBrowserTool(toolName)) return this.context.decideApproval(session, toolName, toolCallId, args, signal, undefined, undefined)
+          const run = this.context.streaming.get(sessionId)
+          const control = run?.workspaceObservation?.browser
+          if (!run || !control || run.stopRequested) return Promise.resolve({ block: true, reason: '本轮没有桌面网页授权' })
+          return control.authorize(run.runId, toolName, toolCallId, args, policy, signal, (summary, lifetime) =>
+            this.context.decideApproval(session, toolName, toolCallId, { summary }, lifetime, undefined, undefined))
+        }
       },
       onMessageCommitted: (message, sourceId) => {
         if (session.pi === undefined) return

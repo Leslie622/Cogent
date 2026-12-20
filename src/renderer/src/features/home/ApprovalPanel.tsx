@@ -61,6 +61,7 @@ function PendingApprovalCard({
   requestId,
   summary,
   hasRoots,
+  browser,
   outsideRoots,
   mcpMeta,
   toolKind,
@@ -75,6 +76,7 @@ function PendingApprovalCard({
   source?: PendingApproval['source']
   /** 有绑定根才显「始终允许此工作区」（无根规则 = 全放主目录，过大） */
   hasRoots: boolean
+  browser: boolean
   /** 越界写（引擎标记）：规则 = 根内信任记忆，永不覆盖越界 → 隐藏「始终允许」 */
   outsideRoots: boolean
   autoFocus: boolean
@@ -108,7 +110,7 @@ function PendingApprovalCard({
       { label: '本会话始终允许此工具', desc: `${mcpMeta.serverName} · ${mcpMeta.originalToolName}`, run: (r: Parameters<ApprovalOption['run']>[0]) => r(true, { mcpAlways: 'tool' }) },
       ...(toolKind === 'read' ? [{ label: '本会话允许此服务器的只读工具', desc: mcpMeta.serverName, run: (r: Parameters<ApprovalOption['run']>[0]) => r(true, { mcpAlways: 'server-readonly' }) }] : [])
     ] : []),
-    ...(hasRoots && !outsideRoots && mcpMeta === undefined
+    ...(!browser && hasRoots && !outsideRoots && mcpMeta === undefined
       ? [
           {
             label: '始终允许此工作区',
@@ -164,7 +166,7 @@ function PendingApprovalCard({
     }
   }
 
-  const { fileName, dir } = mcpMeta === undefined ? splitPath(summary) : { fileName: `${mcpMeta.serverName} · ${mcpMeta.originalToolName}`, dir: mcpMeta.destructive ? '高风险外部写入或破坏性操作' : toolKind === 'read' ? '只读外部工具' : '外部工具操作' }
+  const { fileName, dir } = browser ? { fileName: summary, dir: '内置浏览器' } : mcpMeta === undefined ? splitPath(summary) : { fileName: `${mcpMeta.serverName} · ${mcpMeta.originalToolName}`, dir: mcpMeta.destructive ? '高风险外部写入或破坏性操作' : toolKind === 'read' ? '只读外部工具' : '外部工具操作' }
 
   return (
     <div
@@ -308,6 +310,7 @@ export function ApprovalPanel() {
             requestId={p.requestId}
             summary={p.summary}
             hasRoots={hasRoots}
+            browser={p.toolName.startsWith('browser_')}
             outsideRoots={p.outsideRoots === true}
             mcpMeta={p.mcpMeta}
             toolKind={p.toolKind}

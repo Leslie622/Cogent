@@ -37,10 +37,12 @@ export class DownloadManager {
       })).catch(error => console.error('下载保存交互已失效:', error))
     }
     const state: BrowserDownload = { id: randomUUID(), tabId: tab.state.tabId, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: 'progressing', paused: false, path: '' }
-    const download: Download = { profile, tab, item, state, done: false }
+    const effects = tab.controlEffects?.source === guest ? tab.controlEffects : undefined
+    const download: Download = { profile, tab, item, state, done: false, browserActionId: effects?.actionId }
     this.downloads.set(state.id, download)
     const publish = () => {
       state.received = item.getReceivedBytes(); state.total = item.getTotalBytes(); state.paused = item.isPaused(); state.path = item.getSavePath()
+      if (tab.controlEffects === effects) effects?.publish({ kind: 'download', item: { ...state } })
       this.context.send(tab, { type: 'download', scopeId: tab.state.scopeId, tabId: tab.state.tabId, download: { ...state } })
     }
     const updated = (_event: Electron.Event, status: string): void => { if (status === 'interrupted') state.state = 'interrupted'; publish() }

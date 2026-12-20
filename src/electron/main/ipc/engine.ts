@@ -14,7 +14,7 @@ import type { IpcDeps } from './context'
 import { requireFileWindow } from './files'
 import { workspaceSelections } from './workspace-selections'
 import { desktopInstance } from '../application/context'
-import { browserDraftPromotion } from '../browser/runtime'
+import { browserDraftPromotion, currentBrowserRuntime } from '../browser/runtime'
 
 /**
  * renderer 可触达的引擎方法白名单：从 protocol/method-access.ts 单源派生
@@ -50,6 +50,8 @@ export function registerEngineIpc(deps: IpcDeps, signal: AbortSignal): void {
       }
       return host.requestAtGeneration(payload.method as keyof ProtocolMethods, params, generation)
     }
+    if (method === 'agent.abort' && 'sessionId' in params && typeof params.sessionId === 'string')
+      currentBrowserRuntime()?.stopControl(event.sender, params.sessionId)
     return host.request(method, params)
   })
 

@@ -7,6 +7,10 @@ export interface Tab {
   profile: Profile
   state: BrowserState
   guest?: WebContents
+  control?: { take: () => void; stop: () => void; allowsNavigation?: (url: string) => boolean }
+  controlEffects?: { source: WebContents; actionId: string; publish: (effect: PageEffect) => void }
+  visibilityRevision?: number
+  controlDiagnostics?: Array<{ type: string; line?: number; at: number; document: number }>
   attaching: boolean
   document: number
   closing?: Promise<BrowserCloseResult>
@@ -18,6 +22,7 @@ export interface Tab {
   previewRequest?: symbol
   restored?: BrowserHistory & { pending?: number; nativeIndex: number }
 }
-export interface Download { profile: Profile; tab?: Tab; item: DownloadItem; state: BrowserDownload; done: boolean }
+export type PageEffect = { kind: 'tab' | 'popup' } | { kind: 'download'; item: BrowserDownload }
+export interface Download { profile: Profile; tab?: Tab; item: DownloadItem; state: BrowserDownload; browserActionId?: string; done: boolean }
 export interface Prompt { tab: Tab; sender: WebContents; replies: Array<(value: string | null) => void>; timer: ReturnType<typeof setTimeout>; document: number; key?: string }
 export interface BrowserRuntimeDeps { getProtectedPorts: () => number[] }

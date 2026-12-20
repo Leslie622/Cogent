@@ -81,6 +81,7 @@ export interface CogentApi {
     params: EngineMethodParams[M]
   ) => Promise<EngineMethodResult[M]>
   onEngineEvent: (callback: (event: EngineEvent) => void) => () => void
+  browserControl?: import('./browser-control').ControlApi
   workspaceContext?: {
     submit: (params: DesktopSubmitInput) => Promise<AgentSubmitResult>
     submission: (params: { sessionId: string; inputId: string }) => Promise<DesktopSubmissionStatus>

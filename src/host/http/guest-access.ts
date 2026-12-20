@@ -6,6 +6,8 @@ import { externalMcpAllows } from '../../protocol'
 type EventAccess = 'session' | 'summary' | 'global' | 'desktop'
 /** 未登记事件默认不出网络；桌面资源和宿主凭据事件不能因 scope 较高而外泄。 */
 export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
+  'browser.control.request': 'desktop',
+  'browser.control.cancel': 'desktop',
   'workspace.status.request': 'desktop',
   'workspace.status.cancel': 'desktop',
   'workspace.status.closed': 'desktop',

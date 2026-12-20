@@ -55,7 +55,7 @@ export interface WorkspaceState {
   bindDraft: (draftScope: string, sessionId: string) => void
   newTab: (scopeId?: string) => string
   openFiles: (scopeId?: string) => string
-  openBrowser: (url?: string, privateGroupId?: string, scopeId?: string, background?: boolean) => string
+  openBrowser: (url?: string, privateGroupId?: string, scopeId?: string, background?: boolean, tabId?: string) => string
   openPreview: (source: FileTabSource) => string
   openFile: (source: FileTabSource, scopeId: string) => string
   /** 打开（或聚焦）附件预览页：按受管 id 读字节，不走文件工作区的路径租约 */
@@ -124,13 +124,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     const recent = remember ? closed.filter(tab => tab.kind !== 'start' && !(tab.kind === 'browser' && tab.privateGroupId !== undefined)).reverse() : []
     return { scopes, recent: [...recent, ...state.recent].slice(0, 20) }
   })
-  const add = (kind: 'start' | 'files' | 'browser', scopeId: string, url = '', privateGroupId?: string, background = false) => {
+  const add = (kind: 'start' | 'files' | 'browser', scopeId: string, url = '', privateGroupId?: string, background = false, tabId: string = crypto.randomUUID()) => {
     const scope = get().scopes[scopeId] ?? initialScope()
     if (kind === 'files') {
       const existing = scope.tabs.find(t => t.kind === 'files')
       if (existing !== undefined) { get().activate(existing.id); return existing.id }
     }
-    const base = { id: crypto.randomUUID(), scopeId, createdAt: Date.now() }
+    const base = { id: tabId, scopeId, createdAt: Date.now() }
     const tab: WorkspaceTab = kind === 'browser'
       ? { ...base, kind, title: url === '' ? '浏览器' : url, url, ...(privateGroupId === undefined ? {} : { privateGroupId }) }
       : { ...base, kind, title: kind === 'start' ? '新标签页' : '文件' }
@@ -150,7 +150,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     }),
     newTab: (scopeId = get().activeScopeId) => add('start', scopeId),
     openFiles: (scopeId = get().activeScopeId) => add('files', scopeId),
-    openBrowser: (url = '', privateGroupId, scopeId = get().activeScopeId, background = false) => add('browser', scopeId, url, privateGroupId, background),
+    openBrowser: (url = '', privateGroupId, scopeId = get().activeScopeId, background = false, tabId) => add('browser', scopeId, url, privateGroupId, background, tabId),
     openPreview: source => {
       const id = add('browser', get().activeScopeId)
       set(state => {

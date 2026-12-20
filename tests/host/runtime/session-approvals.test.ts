@@ -16,6 +16,8 @@ import { McpConfigStore } from '../../../src/host/runtime/mcp/config'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { SessionManager } from '../../../src/host/runtime/session/manager'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
+import { BrowserRun } from '../../../src/host/runtime/browser-control/run'
+import { ActionLedger } from '../../../src/host/runtime/browser-control/ledger'
 
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
   createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
@@ -192,4 +194,53 @@ it('已中止的 signal 不再登记审批、提问与计划：直接以中止�
   expect(events['question.asked']).toBeUndefined()
   expect(events['plan.requested']).toBeUndefined()
   expect(getEventListeners(controller.signal, 'abort').length).toBe(0)
+})
+
+it('浏览器工具权限矩阵：非桌面拦截、计划优先、不继承工作区规则与拒绝持久授权', async () => {
+  await start(workspace, 'ask')
+  // 非桌面会话直接拒绝
+  expect(await options.approval.decide('browser_observe', 'nd1', { target: 'visible' }, undefined))
+    .toEqual({ block: true, reason: '本轮没有桌面网页授权' })
+  expect((await options.approval.decide('browser_exec', 'u1', { summary: 'test' }, undefined)).block).toBe(true)
+  expect(requests).toHaveLength(0)
+
+  const session = manager.create({ cwd: workspace, permissionMode: 'ask' })
+  registry.add([workspace], 'exec')
+  registry.add([workspace], 'read')
+  const browser = new BrowserRun((_runId, op) => Promise.resolve(op.type === 'prepare'
+    ? { state: 'prepared', permit: 'p', summary: '读取可见内容', scope: 's-' + op.command.kind }
+    : { state: 'done', data: '{}' }), () => {}, new ActionLedger(root, session.id))
+  manager.submitInput({ sessionId: session.id, inputId: 'in-1', text: '浏览器权限测试' }, {
+    browser, restrict: () => {}, query: () => Promise.resolve('disabled'), project: m => m, close: () => {}
+  })
+  await vi.waitFor(() => expect(createPiSession).toHaveBeenCalledTimes(2))
+
+  // ask 档下 read 与 exec 均询问，不继承工作区规则，拒绝 always: workspace
+  const readPending = options.approval.decide('browser_observe', 'b1', { target: 'visible' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  expect(() => manager.respondApproval(requests[0].requestId, true, undefined, 'workspace')).toThrow('长期授权')
+  manager.respondApproval(requests[0].requestId, true)
+  expect(await readPending).toEqual({ block: false })
+
+  const actPending = options.approval.decide('browser_act', 'b2', { target: 'visible', action: 'display' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  manager.respondApproval(requests[1].requestId, false, '先停下')
+  expect((await actPending).block).toBe(true)
+
+  // autonomous 档：只读放行，操作询问
+  manager.setPermission(session.id, 'autonomous')
+  expect(await options.approval.decide('browser_observe', 'b3', { target: 'visible' }, undefined)).toEqual({ block: false })
+  const autoAct = options.approval.decide('browser_act', 'b4', { target: 'visible', action: 'display' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(3))
+  manager.respondApproval(requests[2].requestId, true)
+  expect(await autoAct).toEqual({ block: false })
+
+  // auto 档：只读与操作均放行
+  manager.setPermission(session.id, 'auto')
+  expect(await options.approval.decide('browser_act', 'b5', { target: 'visible', action: 'display' }, undefined)).toEqual({ block: false })
+
+  // 计划模式优先于 auto：只读放行，操作拦截
+  manager.setPlanMode(session.id, true)
+  expect(await options.approval.decide('browser_observe', 'b6', { target: 'visible' }, undefined)).toEqual({ block: false })
+  expect((await options.approval.decide('browser_act', 'b7', { target: 'visible', action: 'display' }, undefined)).block).toBe(true)
 })

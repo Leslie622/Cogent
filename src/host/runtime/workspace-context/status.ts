@@ -9,6 +9,8 @@ import {
 } from '../../../protocol'
 
 export interface WorkspaceObservation {
+  browser?: import('../browser-control/run').BrowserRun
+  restrict?: () => void
   query: (observationId: string, cursor?: string, signal?: AbortSignal) => Promise<WorkspaceStatus['status']>
   project: (messages: AgentMessage[]) => AgentMessage[]
   close: () => void
@@ -46,11 +48,11 @@ const observations = (value: unknown): string => WORKSPACE_CONTEXT_BEGIN +
   JSON.stringify(value).replaceAll('<', '\\u003c') + WORKSPACE_CONTEXT_END
 
 /** 诊断副本也经过同一入口，剔除运行期观察。 */
-export function omitWorkspaceObservation(payload: unknown): unknown {
-  if (typeof payload === 'string') return payload.replace(/<cogent-workspace-observation>[\s\S]*?<\/cogent-workspace-observation>/g, '[工作区观察]')
-  if (Array.isArray(payload)) return payload.map(omitWorkspaceObservation)
+export function omitWorkspaceObservation(payload: unknown, browser?: import('../browser-control/run').BrowserRun): unknown {
+  if (typeof payload === 'string') return (browser?.redact(payload) ?? payload).replace(/<cogent-workspace-observation>[\s\S]*?<\/cogent-workspace-observation>/g, '[工作区观察]')
+  if (Array.isArray(payload)) return payload.map(item => omitWorkspaceObservation(item, browser))
   if (payload !== null && typeof payload === 'object' && Object.getPrototypeOf(payload) === Object.prototype) {
-    return Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, omitWorkspaceObservation(value)]))
+    return Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, omitWorkspaceObservation(value, browser)]))
   }
   return payload
 }
@@ -58,7 +60,7 @@ export function omitWorkspaceObservation(payload: unknown): unknown {
 export class WorkspaceStatusBridge {
   private readonly runs = new Map<string, WorkspaceObservation>()
   private readonly pending = new Map<string, (value: WorkspaceStatus) => void>()
-  constructor(private readonly notify: Notify) {}
+  constructor(private readonly notify: Notify, private readonly browsers?: import('../browser-control/bridge').BrowserBridge) {}
 
   bind(sessionId: string, input: DesktopWorkspaceInput): WorkspaceObservation {
     const bindingId = input.bindingId
@@ -99,8 +101,18 @@ export class WorkspaceStatusBridge {
       return { cursor, lifetime, result, waiters: 0 }
     }
     const cancelled = (signal?: AbortSignal): boolean => life.signal.aborted || signal?.aborted === true
+    const browser = input.browser ? this.browsers?.bind(bindingId, sessionId) : undefined
     const run: WorkspaceObservation = {
+      browser,
+      restrict: () => {
+        summary = undefined
+        next = undefined
+        reset()
+        inFlight?.lifetime.abort()
+        browser?.interrupt('restrict')
+      },
       query: async (observationId, cursor, signal) => {
+        if (summary === undefined || summary.status === 'disabled') return 'disabled'
         if (cancelled(signal)) return 'cancelled'
         if (inFlight !== undefined ? inFlight.cursor !== cursor : cursor !== undefined && next?.cursor !== cursor) return 'changed'
         const page = inFlight ??= start(cursor)
@@ -115,7 +127,7 @@ export class WorkspaceStatusBridge {
         return result.status
       },
       project: messages => {
-        if (summary === undefined) return messages
+        if (summary === undefined || summary.status === 'disabled') return messages
         const projected = messages.map(message => {
           if (message.role !== 'toolResult' || message.toolName !== WORKSPACE_STATUS_TOOL) return message
           const details: unknown = message.details
@@ -132,6 +144,7 @@ export class WorkspaceStatusBridge {
       close: () => {
         if (life.signal.aborted) return
         life.abort()
+        browser?.interrupt('stop')
         summary = undefined
         next = undefined
         reset()
@@ -148,6 +161,13 @@ export class WorkspaceStatusBridge {
       const result = 'value' in raw ? parseWorkspaceStatus(raw.value) : undefined
       this.pending.get(raw.requestId)?.(result ?? { status: 'unavailable' })
     }
+    return { ok: true }
+  }
+
+  interruptBrowser(raw: unknown) {
+    if (raw && typeof raw === 'object' && 'bindingId' in raw && isWorkspaceId(raw.bindingId) &&
+        'action' in raw && raw.action === 'restrict') this.runs.get(raw.bindingId)?.restrict?.()
+    else this.browsers?.interrupt(raw)
     return { ok: true }
   }
 

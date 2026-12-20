@@ -152,6 +152,16 @@ const api = {
     method: M,
     params: EngineMethodParams[M]
   ): Promise<EngineMethodResult[M]> => ipcRenderer.invoke(IPC.engineRequest, { method, params }),
+  browserControl: {
+    subscribe: receive => {
+      const listener = (_event: Electron.IpcRendererEvent, notice: import('../../shared/browser-control').ControlNotice) => receive(notice)
+      ipcRenderer.on(IPC.browserControlNotice, listener)
+      return () => ipcRenderer.removeListener(IPC.browserControlNotice, listener)
+    },
+    respond: response => ipcRenderer.invoke(IPC.browserControlResponse, response),
+    pending: (sessionId, lease) => ipcRenderer.invoke(IPC.browserControlPending, { sessionId, lease }),
+    settle: (sessionId, lease, action) => ipcRenderer.invoke(IPC.browserControlSettle, { sessionId, lease, action })
+  },
   workspaceContext: {
     submit: params => ipcRenderer.invoke(IPC.desktopSubmit, params),
     submission: params => ipcRenderer.invoke(IPC.desktopSubmission, params),

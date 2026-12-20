@@ -160,6 +160,29 @@ export class BrowserTabRuntime {
 
   state(owner: WebContents, lease: string): BrowserState { return { ...this.tab(owner, lease).state } }
 
+  stopControl(owner: WebContents, scopeId: string) {
+    for (const tab of this.tabs.values()) if (tab.owner === owner && tab.state.scopeId === scopeId) tab.control?.stop()
+  }
+
+  controlUrl(url: string): boolean {
+    return /^https?:\/\//iu.test(url) && this.allowed(url)
+  }
+
+  controlTab(owner: WebContents, sessionId: string, tabId: string) {
+    const matches = [...this.tabs.values()].filter(tab => tab.owner === owner && tab.state.scopeId === sessionId &&
+      tab.state.tabId === tabId && tab.state.referenceView && !tab.profile.private && !tab.closing && !tab.state.held &&
+      tab.guest && !tab.guest.isDestroyed() && tab.guest.session === tab.profile.session)
+    return matches.length === 1 ? matches[0] : undefined
+  }
+
+  controlTabByLease(owner: WebContents, sessionId: string, lease: string) {
+    const tab = this.tabs.get(lease)
+    if (!tab || tab.owner !== owner || tab.state.scopeId !== sessionId || !tab.state.referenceView ||
+        tab.profile.private || tab.closing || tab.state.held || !tab.guest || tab.guest.isDestroyed() ||
+        tab.guest.session !== tab.profile.session) return undefined
+    return tab
+  }
+
   referenceContext(owner: WebContents, lease: string, scopeId: string) {
     const tab = this.tab(owner, lease)
     const guest = this.guest(tab)
@@ -262,6 +285,10 @@ export class BrowserTabRuntime {
   }
   visibility(owner: WebContents, lease: string, active: boolean): BrowserState {
     const tab = this.tab(owner, lease)
+    if (tab.state.active !== active) {
+      tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
+      if (!active) tab.control?.take()
+    }
     tab.state.active = active
     if (!active) this.referenceOperations.cancel(tab, '原网页已切到后台')
     if (!active && tab.guest && !tab.guest.isDestroyed() && tab.guest.isFocused() && !owner.isDestroyed()) owner.focus()
@@ -274,6 +301,7 @@ export class BrowserTabRuntime {
   }
   zoom(owner: WebContents, lease: string, factor: number): BrowserState {
     const tab = this.tab(owner, lease)
+    tab.control?.take()
     this.referenceOperations.cancel(tab, '网页缩放已变化，请重新选取')
     this.guest(tab).setZoomFactor(factor)
     return this.publish(tab)
@@ -329,10 +357,24 @@ export class BrowserTabRuntime {
   private bind(tab: Tab, guest: WebContents): void {
     const guestId = guest.id
     this.documents.set(guestId, 0)
-    guest.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+    const diagnostic = (type: string, line?: number) => {
+      if (tab.profile.private) return
+      const events = tab.controlDiagnostics ??= []
+      if (events.length === 16) events.shift()
+      events.push({ type, line, at: Date.now(), document: tab.document })
+    }
+    guest.on('console-message', details => {
+      if (details.level === 'error') {
+        const type = /\b(TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError)\b/u.exec(details.message)?.[1] ?? 'ConsoleError'
+        diagnostic(type, details.lineNumber > 0 ? details.lineNumber : undefined)
+      }
+    })
+    guest.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+      if (mainFrame && tab.control && !tab.control.allowsNavigation?.(url)) tab.control.take()
       this.referenceOperations.cancel(tab, '网页正在导航，请重新选取')
       if (!inPlace) this.cancelPrompts(tab)
       if (mainFrame && !inPlace) {
+        tab.controlDiagnostics = undefined
         tab.document = this.advanceDocument(tab.profile, guestId)
         tab.state.error = null
         tab.state.favicon = null
@@ -345,18 +387,25 @@ export class BrowserTabRuntime {
     guest.on('did-stop-loading', update)
     guest.on('page-title-updated', () => { if (tab.restored && !(tab.closeAttempt !== undefined && guest.getURL() === 'about:blank')) tab.restored.entries[tab.restored.index].title = guest.getTitle(); update() })
     guest.on('did-fail-load', (_event, code, message, _url, mainFrame) => {
+      if (code !== -3) diagnostic('LoadError ' + code)
       if (mainFrame && code !== -3) { tab.state.error = `${message}（${code}）`; tab.state.loading = false; this.publish(tab) }
     })
     guest.on('page-favicon-updated', (_event, urls) => { void this.favicon(tab, urls[0]) })
-    guest.on('will-frame-navigate', event => { if (!this.allowed(event.url)) event.preventDefault() })
-    guest.on('will-redirect', (event, url) => { if (!this.allowed(url)) event.preventDefault() })
+    guest.on('will-frame-navigate', event => {
+      if (!this.allowed(event.url) || (event.isMainFrame && tab.control?.allowsNavigation && !tab.control.allowsNavigation(event.url))) event.preventDefault()
+    })
+    guest.on('will-redirect', (event, url, _inPlace, mainFrame) => {
+      if (!this.allowed(url) || (mainFrame && tab.control?.allowsNavigation && !tab.control.allowsNavigation(url))) event.preventDefault()
+    })
     guest.on('will-attach-webview', event => event.preventDefault())
     guest.on('will-prevent-unload', event => {
+      tab.control?.take()
       const leave = dialog.showMessageBoxSync(this.window(tab), { type: 'question', title: '离开网页', message: '此网页可能有未保存的内容，仍然离开？', buttons: ['离开', '留在此页'], defaultId: 1, cancelId: 1 }) === 0
       if (leave) event.preventDefault()
       else if (tab.closeAttempt !== undefined) tab.closeAttempt.canceled = true
     })
     guest.on('render-process-gone', (_event, details) => {
+      tab.control?.stop()
       this.referenceOperations.cancel(tab, '网页进程已停止')
       tab.document = this.advanceDocument(tab.profile, guestId)
       tab.state.crashed = true
@@ -377,10 +426,10 @@ export class BrowserTabRuntime {
       if (input.type !== 'keyDown' || !tab.state.active) return
       const key = input.key.toLowerCase(), primary = input.control || input.meta
       const command = primary && !input.alt ? key === 't' ? input.shift ? 'reopen' : 'new' : key === 'w' ? 'close' : key === 'l' ? 'address' : key === 'f' ? 'find' : key === 'tab' ? input.shift ? 'previous' : 'next' : undefined : undefined
-      if (command) { event.preventDefault(); tab.owner.focus(); this.send(tab, { type: 'shortcut', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, command }) }
-      else if (primary && key === 'r') { event.preventDefault(); this.command(tab.owner, tab.state.lease, 'reload') }
-      else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) { event.preventDefault(); this.command(tab.owner, tab.state.lease, key === 'arrowleft' ? 'back' : 'forward') }
-      else if (primary && ['+', '=', '-', '0'].includes(key)) { event.preventDefault(); this.zoom(tab.owner, tab.state.lease, key === '0' ? 1 : Math.max(0.25, Math.min(5, guest.getZoomFactor() + (key === '-' ? -0.1 : 0.1)))) }
+      if (command) { tab.control?.take(); event.preventDefault(); tab.owner.focus(); this.send(tab, { type: 'shortcut', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, command }) }
+      else if (primary && key === 'r') { tab.control?.take(); event.preventDefault(); this.command(tab.owner, tab.state.lease, 'reload') }
+      else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) { tab.control?.take(); event.preventDefault(); this.command(tab.owner, tab.state.lease, key === 'arrowleft' ? 'back' : 'forward') }
+      else if (primary && ['+', '=', '-', '0'].includes(key)) { tab.control?.take(); event.preventDefault(); this.zoom(tab.owner, tab.state.lease, key === '0' ? 1 : Math.max(0.25, Math.min(5, guest.getZoomFactor() + (key === '-' ? -0.1 : 0.1)))) }
     })
     this.installPopupSafety(tab, guest)
     guest.on('context-menu', (_event, params) => {
@@ -427,12 +476,17 @@ export class BrowserTabRuntime {
       if (tab.popups.size >= 8) return { action: 'deny' }
       if (details.url !== 'about:blank' && !this.allowed(details.url)) return { action: 'deny' }
       if (details.disposition === 'foreground-tab' || details.disposition === 'background-tab') {
-        if (!details.postBody && !details.frameName) { this.open(tab, details.url, details.disposition === 'background-tab'); return { action: 'deny' } }
+        if (!details.postBody && !details.frameName) {
+          if (tab.controlEffects?.source === guest) tab.controlEffects.publish({ kind: 'tab' })
+          this.open(tab, details.url, details.disposition === 'background-tab')
+          return { action: 'deny' }
+        }
       }
       // JS window proxy/opener/POST 必须由 Chromium 创建真实子窗口，不能 deny 后只重开 URL。
       return { action: 'allow', overrideBrowserWindowOptions: { parent: this.window(tab), autoHideMenuBar: true, width: 720, height: 720, webPreferences: { session: tab.profile.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, safeDialogs: true, webSecurity: true, allowRunningInsecureContent: false, navigateOnDragDrop: false, preload: join(import.meta.dirname, '../preload/browser-dialog.cjs') } } }
     })
     guest.on('did-create-window', popup => {
+      if (tab.controlEffects?.source === guest) tab.controlEffects.publish({ kind: 'popup' })
       tab.popups.add(popup)
       this.instance?.trackChild(popup, tab.owner)
       const contents = popup.webContents
@@ -509,6 +563,7 @@ export class BrowserTabRuntime {
     return operation
   }
   private async closeTab(tab: Tab): Promise<BrowserCloseResult> {
+    tab.control?.take()
     this.referenceOperations.cancel(tab, '网页正在关闭')
     const downloads = this.activeDownloads(tab)
     if (downloads.length) {
@@ -547,11 +602,15 @@ export class BrowserTabRuntime {
 
   prompt(event: IpcMainEvent, message: string, defaultValue: string, kind: 'prompt' | 'alert' | 'confirm' = 'prompt'): void {
     const tab = this.ownerForGuest(event.sender)
-    if (tab && event.senderFrame === event.sender.mainFrame) this.referenceOperations.cancel(tab, '网页需要响应对话框')
+    if (tab && event.senderFrame === event.sender.mainFrame) {
+      tab.control?.take()
+      this.referenceOperations.cancel(tab, '网页需要响应对话框')
+    }
     this.promptManager.prompt(event, message, defaultValue, kind)
   }
 
   private ask(tab: Tab, sender: WebContents, kind: 'prompt' | 'alert' | 'confirm' | 'authentication', message: string, defaultValue: string, reply: (value: string | null) => void, key?: string): void {
+    tab.control?.take()
     this.referenceOperations.cancel(tab, '网页需要响应对话框')
     this.promptManager.ask(tab, sender, kind, message, defaultValue, reply, key)
   }
@@ -570,6 +629,7 @@ export class BrowserTabRuntime {
   private forgetDocument(profile: Profile, guestId: number): void { return this.profileManager.forgetDocument(profile, guestId) }
 
   private finish(tab: Tab): void {
+    tab.control?.stop()
     if (!this.tabs.delete(tab.state.lease)) return
     this.referenceOperations.cancel(tab)
     this.cancelPrompts(tab)
@@ -595,6 +655,10 @@ export function installBrowserRuntime(deps: BrowserRuntimeDeps): BrowserTabRunti
   return created
 }
 export function configureBrowserAttachment(owner: WebContents, preferences: WebPreferences, params: Record<string, string>): boolean | undefined { const instance = desktopInstance(); return (instance ? instanceRuntimes.get(instance) : runtime)?.configureAttachment(owner, preferences, params) }
+export function currentBrowserRuntime() {
+  const instance = desktopInstance()
+  return instance ? instanceRuntimes.get(instance) : runtime
+}
 export function browserDraftPromotion(owner: WebContents, draftId: string): ((sessionId: string) => void) | undefined {
   const instance = desktopInstance()
   return (instance ? instanceRuntimes.get(instance) : runtime)?.draftPromotion(owner, draftId)

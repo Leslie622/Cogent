@@ -3,9 +3,9 @@ import { EventEmitter } from 'node:events'
 import type { BrowserWindow, NativeImage, WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../../../../../src/electron/main/browser/state'
-import type { FrameSpace } from '../../../../../src/electron/main/browser/web-reference/frames'
+import type { FrameSpace } from '../../../../../src/electron/main/browser/inspection/frames'
 import { BrowserReferenceOperations } from '../../../../../src/electron/main/browser/web-reference/operations'
-import { captureReferencePicture } from '../../../../../src/electron/main/browser/web-reference/picture'
+import { captureReferencePicture } from '../../../../../src/electron/main/browser/inspection/picture'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 afterEach(() => vi.useRealTimers())

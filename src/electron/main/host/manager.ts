@@ -176,7 +176,7 @@ export class HostManager {
 
   /** 事件出口的触发点（onLine 帧路由调用）；未注册出口时事件丢弃并记日志 */
   private emitEvent(event: RpcEvent): void {
-    if (event.method.startsWith('workspace.status.')) {
+    if (event.method.startsWith('workspace.status.') || event.method.startsWith('browser.control.')) {
       this.workspaceStatusSink?.(event, this.generation)
       return
     }
@@ -417,6 +417,7 @@ export class HostManager {
     this.status = { state: 'running', nodeVersion: info.node, error: null,
       ...(info.workspaceContextVersion === 1 && {
         workspaceContextVersion: 1,
+        ...(info.browserControlVersion === 1 && { browserControlVersion: 1 as const, browserActions: info.browserActions }),
         workspaceReferenceSources: Array.isArray(info.workspaceReferenceSources)
           ? info.workspaceReferenceSources.filter(source => WORKSPACE_REFERENCE_SOURCES.includes(source)) : undefined
       }) }

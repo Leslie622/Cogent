@@ -104,6 +104,11 @@ export class GuestInspector {
     })
   }
 
+  /** 仅允许受控输入，调用方不得透传任意调试命令。 */
+  input(frame: FrameWorld, method: 'Input.insertText' | 'Input.dispatchKeyEvent' | 'Input.dispatchMouseEvent', params: object) {
+    return this.send(method, params, frame.session)
+  }
+
   private world(id: string, session?: string): Promise<FrameWorld> {
     const key = (session ?? '') + '/' + id
     const existing = this.worlds.get(key)
@@ -149,6 +154,13 @@ export class GuestInspector {
     finally {
       if (this.attached) void this.send('Runtime.releaseObject', { objectId }, frame.session).catch(() => {})
     }
+  }
+
+  attachFile(frame: FrameWorld, node: number, path: string) {
+    return this.withNode(frame, node, async objectId => {
+      await this.send('DOM.setFileInputFiles', { objectId, files: [path] }, frame.session)
+      return true
+    })
   }
 
   async child(frame: FrameWorld, node: number) {

@@ -6,7 +6,7 @@ import type {
   SubagentOrigin,
   ToolKind
 } from '../../../protocol'
-import { ProtocolError, RpcErrorCode } from '../../../protocol'
+import { isBrowserTool, ProtocolError, RpcErrorCode } from '../../../protocol'
 import type { KernelNotifier } from '../../kernel/contract'
 import type { ApprovalRegistry } from '../approvals'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
@@ -148,6 +148,7 @@ export class InteractionBroker {
     }
     // 持久裁决绑定请求时的边界。拒绝后保留 pending，宿主仍能裁决本次。
     if (always === 'workspace') {
+      if (isBrowserTool(pending.toolName)) throw new ProtocolError(RpcErrorCode.InvalidParams, '网页操作不支持工作区长期授权')
       if (pending.mcpMeta !== undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, 'MCP 工具请使用会话级工具授权')
       const roots = this.context.workspaceRoots(session)
       const currentIdentities = roots.map(approvalRootIdentity)
@@ -206,6 +207,9 @@ export class InteractionBroker {
     child?: ChildApprovalSource,
     onPending?: () => void
   ): Promise<{ block: boolean; reason?: string }> {
+    const browser = isBrowserTool(toolName)
+    if (toolName.startsWith('browser_') && (!browser || child !== undefined || typeof args.summary !== 'string'))
+      return Promise.resolve({ block: true, reason: '网页操作需要当前主会话和有效的桌面许可' })
     const meta = toolMeta(toolName)
     // 未知名字兜底 read：与事件转译同口径（pi 只执行注册过的工具，未知 =
     // 注册表 bug，stderr 已在转译层留诊断，这里按无害的只读放行）
@@ -242,11 +246,11 @@ export class InteractionBroker {
     const changeTurn = child?.changeTurn
     const prepare = (): Promise<{ block: boolean; reason?: string }> => this.context.prepareToolChanges(session, toolName, kind, args, signal, changeTurn)
     // 页面工具：ask 档下即使只读也询问（支持会话内记忆）；计划模式放行只读、拦截其余
-    if (kind === 'read' && page !== undefined && (mode !== 'ask' || planEnabled)) {
+    if (kind === 'read' && (browser || page !== undefined) && (mode !== 'ask' || planEnabled)) {
       audit.approvalDecided({ toolName, verdict: planEnabled ? 'plan' : mode === 'auto' ? 'auto' : 'autonomous' })
       return Promise.resolve({ block: false })
     }
-    if (kind === 'read' && ((mcp === undefined && page === undefined) || mode !== 'ask' || planEnabled)) return Promise.resolve({ block: false })
+    if (!browser && kind === 'read' && ((mcp === undefined && page === undefined) || mode !== 'ask' || planEnabled)) return Promise.resolve({ block: false })
     // 计划开关短路优先于档位放行（zcode permission/service.ts:148 同序）：
     // 「完全访问 + 计划开着」= 只读 —— 开关语义不受档位影响
     if (planEnabled) {
@@ -279,7 +283,7 @@ export class InteractionBroker {
       return prepare()
     }
     // 写类只匹配覆盖本次目标的已授权根，新增根不会沿用旧根的规则。
-    if (external === undefined && roots.length > 0 && withinRoots && this.context.approvals.allows(isFileWrite ? targetRoots : roots, kind)) {
+    if (!browser && external === undefined && roots.length > 0 && withinRoots && this.context.approvals.allows(isFileWrite ? targetRoots : roots, kind)) {
       audit.approvalDecided({ toolName, verdict: 'always-workspace' })
       return prepare()
     }
@@ -289,7 +293,7 @@ export class InteractionBroker {
     if (signal?.aborted) return Promise.resolve({ block: true, reason: '已中止' })
     const requestId = `appr-${crypto.randomUUID()}`
     const sessionId = session.summary.id
-    const summary = meta !== undefined ? meta.summarize(args) : `${toolName}(?)`
+    const summary = browser && typeof args.summary === 'string' ? args.summary : meta !== undefined ? meta.summarize(args) : `${toolName}(?)`
     return new Promise<{ block: boolean; reason?: string }>((resolve) => {
       const finish = (verdict: { block: boolean; reason?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(verdict) }
       const onAbort = (): void => {

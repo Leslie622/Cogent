@@ -120,7 +120,7 @@ export class SessionEventProjector {
   attachInspector(agent: Agent, session: Session): void {
     const inspector = (): SessionInspector => this.context.ensureInspector(session)
     agent.onPayload = guardAttachmentPayload(agent.onPayload, (payload, model) => {
-      inspector().apiRequest(omitWorkspaceObservation(payload), model)
+      inspector().apiRequest(omitWorkspaceObservation(payload, this.context.streaming.get(session.summary.id)?.workspaceObservation?.browser), model)
     })
     const prevResponse = agent.onResponse
     agent.onResponse = (response, model) => {

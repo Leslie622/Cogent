@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserSitePermission, BrowserState } from '@shared/browser'
+import { BrowserControlBar, BrowserControlShield } from './browser-control'
 import { BrowserReferencePicker } from './browser-reference/picker'
 import { WebReferenceOutlines } from './browser-reference/outlines'
 import { RevealCandidates } from './browser-reference/reveal-candidates'
@@ -274,9 +275,11 @@ export function BrowserPane(props: BrowserPaneProps) {
       <Hint tip="关闭网页查找" side="bottom"><Button type="button" variant="ghost" size="icon-sm" aria-label="关闭网页查找" onClick={() => { setFindOpen(false); void request('find', { text: '' }).catch(report) }}><X /></Button></Hint>
     </form>}
     {(error ?? state?.error) && <div role="alert" className="flex items-center gap-2 border-b p-2 text-sm text-destructive"><span className="min-w-0 flex-1 break-words">{error ?? state?.error}</span><Button variant="outline" size="sm" onClick={() => { setError(null); if (!ready) setAttempt(value => value + 1); else void request('reload', {}).catch(report) }}>重试</Button></div>}
+    {props.active && <BrowserControlBar sessionId={props.scopeId} tabId={props.tabId} lease={reservation?.lease} url={state?.url} />}
     <div ref={pickerTools} className="shrink-0" />
     <div className="relative min-h-0 flex-1" data-browser-body>
       <div ref={host} className="h-full" style={{ backgroundColor: '#fff' }} data-browser-surface />
+      {props.active && <BrowserControlShield tabId={props.tabId} lease={reservation?.lease} />}
       {!showPicker && reveal.error && <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b bg-background p-2">
         <p role="alert" className="text-sm text-destructive">{reveal.error}</p>
         <Button variant="ghost" size="xs" onClick={reveal.clear}>关闭</Button>

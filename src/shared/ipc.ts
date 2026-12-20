@@ -65,6 +65,10 @@ export const IPC = {
   engineRequest: 'engine:request',
   desktopSubmit: 'workspace:submit',
   desktopSubmission: 'workspace:submission',
+  browserControlNotice: 'browser:control-notice',
+  browserControlResponse: 'browser:control-response',
+  browserControlPending: 'browser:control-pending',
+  browserControlSettle: 'browser:control-settle',
   workspaceStatusRequest: 'workspace:status-request',
   workspaceStatusResult: 'workspace:status-result',
   workspaceStatusRevoke: 'workspace:status-revoke',
@@ -222,6 +226,8 @@ export interface WindowCloseAnswer {
 
 /** 引擎服务连接状态（诊断用；UI 可据此提示"引擎未就绪"） */
 export interface AppStatus {
+  browserControlVersion?: 1
+  browserActions?: import('../protocol').BrowserAction[]
   workspaceContextVersion?: 1
   workspaceReferenceSources?: import('../protocol').WorkspaceReferenceKind[]
   state: 'starting' | 'running' | 'stopped' | 'failed'

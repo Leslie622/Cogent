@@ -1,5 +1,6 @@
 /** registry领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
-import type { DesktopSubmissionStatus, DesktopWorkspaceInput, WorkspaceContextEvents, WorkspaceStatusResult } from './workspace-context/status'
+import type { BrowserCapabilities, BrowserControlEvents, BrowserPendingState, BrowserResult, BrowserInterruption } from './browser-control/contract'
+import type { DesktopSubmissionStatus, WorkspaceStatus, WorkspaceContextEvents, WorkspaceStatusResult } from './workspace-context/status'
 import type { McpEvents, McpMethods } from './mcp'
 import type { PluginEvents, PluginMethods } from './plugins'
 import type { McpAppsEvents, McpAppsMethods } from './mcp-apps'
@@ -32,6 +33,10 @@ import type { AppliedSessionSelection, SessionSetSelectionParams } from './sessi
 export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
   'agent.submitDesktop': { params: { input: AgentSubmitParams; workspace?: DesktopWorkspaceInput }; result: AgentSubmitResult }
   'agent.desktopSubmission': { params: { sessionId: string; inputId: string }; result: DesktopSubmissionStatus }
+  'browser.control.result': { params: BrowserResult; result: { ok: true } }
+  'browser.control.interrupt': { params: BrowserInterruption; result: { ok: true } }
+  'browser.control.pending': { params: { sessionId: string; object: string }; result: { pending: BrowserPendingState } }
+  'browser.control.settle': { params: { sessionId: string; object: string; action: string }; result: { settled: boolean } }
   'workspace.status.result': { params: WorkspaceStatusResult; result: { ok: true } }
   'workspace.status.revoke': { params: { bindingId: string }; result: { ok: true } }
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
@@ -122,7 +127,13 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
 
 // ———— 事件映射（host → 宿主；骨架期先定形状，随实现细化） ————
 
-export interface ProtocolEvents extends OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents, WorkspaceContextEvents {
+export interface DesktopWorkspaceInput {
+  bindingId: string
+  snapshot: WorkspaceStatus
+  browser?: BrowserCapabilities
+}
+
+export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents, WorkspaceContextEvents {
   'session.selectionApplied': { sessionId: string; runId?: string; appliedSelection: AppliedSessionSelection }
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults

@@ -2,10 +2,10 @@
 import type { BrowserWindow, WebContents } from 'electron'
 import type { BrowserReferenceEvent, ReferencePoint, WebReferenceSource, WebSelection } from '../../../../shared/browser-reference'
 import type { Tab } from '../state'
-import { FrameLayout } from './frames'
-import { ReferenceIdentity } from './identity'
-import { GuestInspector } from './inspector'
-import { ReferenceLocator } from './locator'
+import { FrameLayout } from '../inspection/frames'
+import { ReferenceIdentity } from '../inspection/identity'
+import { GuestInspector } from '../inspection/inspector'
+import { ReferenceLocator } from '../inspection/locator'
 import { SelectionReader } from './selection'
 
 type End = (tab: Tab, event: BrowserReferenceEvent) => void
@@ -28,6 +28,7 @@ export class BrowserReferenceOperations {
 
   private open(tab: Tab, guest: WebContents, window: BrowserWindow, key: string, mode: Operation['mode'], check: () => void): Operation {
     check()
+    tab.control?.take()
     this.cancel(tab, '网页引用已由新操作替换')
     const cancel = (reason: string) => { if (this.operations.get(tab) === op) this.cancel(tab, reason) }
     const inspector = new GuestInspector(guest, cancel)

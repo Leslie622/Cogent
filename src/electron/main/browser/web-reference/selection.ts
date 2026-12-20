@@ -1,11 +1,11 @@
 /** 选择结果冻结成 P1 引用材料。同一次截图前后核对目标、框架和遮盖范围。 */
 import type { WebContents } from 'electron'
 import type { ReferenceBox, ReferenceOutline, ReferencePoint, WebHit, WebReferenceSource, WebSelection, WebSelectionPreview } from '../../../../shared/browser-reference'
-import type { ElementDetails, TextDetails } from './document.mjs'
-import { FrameLayout, type FrameHit, type FrameSpace, fromViewport, normalized, outlines, toViewport } from './frames'
-import { bounds, bottom, center, clip, closeOutlines, corners, right } from './geometry'
-import { publicText, ReferenceIdentity } from './identity'
-import { captureReferencePicture, ReferencePictureError } from './picture'
+import type { ElementDetails, TextDetails } from '../inspection/document.mjs'
+import { FrameLayout, type FrameHit, type FrameSpace, fromViewport, normalized, outlines, toViewport } from '../inspection/frames'
+import { bounds, bottom, center, clip, closeOutlines, corners, right } from '../inspection/geometry'
+import { publicText, ReferenceIdentity } from '../inspection/identity'
+import { captureReferencePicture, ReferencePictureError } from '../inspection/picture'
 
 interface Sample {
   root: FrameSpace

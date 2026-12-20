@@ -27,10 +27,12 @@ import {
 import { useUiStore, VIEW_LABELS } from '@/stores/ui'
 import { useWindowMediaQuery } from '@/hooks/use-window-media-query'
 import { WorkspaceFrame } from '@/features/workspace/WorkspaceFrame'
+import { subscribeBrowserControl } from '@/lib/workspace-context/browser-control'
 import { subscribeWorkspaceStatus } from '@/lib/workspace-context/status'
 
 export function AppShell() {
   useEffect(subscribeWorkspaceStatus, [])
+  useEffect(subscribeBrowserControl, [])
   // 应用头部标签页区块的裁剪窗（工作区 portal 标签头的落点）
   const tabsHeader = useRef<HTMLDivElement>(null)
   // 面板常驻在位置不随侧栏开合变化的主卡上；回调 ref 就绪后才挂载，查看器只拥有一个父树。

@@ -1,3 +1,4 @@
+import { ActionLedger } from '../browser-control/ledger'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { BusinessConfig } from '../business-config'
 import { SessionEventProjector } from './event-projector'
@@ -816,10 +817,12 @@ export class SessionManager implements CogentKernel {
 
   /** 彻底删除：子会话目录与待送达的通知一并级联清理。回退在途拒绝删除（清理会删转录） */
   delete(sessionId: string): boolean {
+    if (this.streaming.get(sessionId)?.workspaceObservation?.browser) throw new ProtocolError(RpcErrorCode.InvalidRequest, '请停止网页操作后再删除会话')
     if (this.rewinding.has(sessionId)) throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回退对话，请稍后再删除')
     const observation = this.streaming.get(sessionId)?.workspaceObservation
     const deleted = this.repository.delete(sessionId)
     if (deleted) observation?.close()
+    if (deleted) new ActionLedger(this.hostRoot, sessionId).remove()
     if (deleted) this.subagentService?.onParentDeleted(sessionId)
     return deleted
   }

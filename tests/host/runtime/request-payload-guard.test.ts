@@ -20,8 +20,8 @@ function attachInspector(agent: Agent, scope: 'main' | 'child', observed: unknow
     apiRequest: (payload: unknown) => { observed.push(payload) },
     subagentApiRequest: (_origin: SubagentOrigin, payload: unknown) => { observed.push(payload) }
   } as unknown as SessionInspector
-  const projector = new SessionEventProjector({ ensureInspector: () => inspector } as unknown as ConstructorParameters<typeof SessionEventProjector>[0])
-  if (scope === 'main') projector.attachInspector(agent, {} as Session)
+  const projector = new SessionEventProjector({ ensureInspector: () => inspector, streaming: new Map() } as unknown as ConstructorParameters<typeof SessionEventProjector>[0])
+  if (scope === 'main') projector.attachInspector(agent, { summary: { id: 'parent' } } as Session)
   else projector.attachSubagentInspector(agent, {} as Session, origin)
 }
 

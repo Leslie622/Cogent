@@ -40,6 +40,8 @@ function assertSelectionRevision(value: unknown): asserts value is number | unde
     throw new ProtocolError(RpcErrorCode.InvalidParams, 'expectedSelectionRevision 必须是非负整数')
   }
 }
+import { BROWSER_ACTIONS } from '../../protocol'
+
 export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">, workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge) {
   const { sessions, fileViews, files, notify, getEventWatermark } = context
 
@@ -314,7 +316,12 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区格式不合法')
     const snapshot = parseWorkspaceStatus(workspace.snapshot, WORKSPACE_SUMMARY_LIMIT)
     if (snapshot === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区格式不合法')
-    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot }, true)
+    const browser = 'browser' in workspace ? workspace.browser : undefined
+    if (browser === undefined) return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot }, true)
+    if (!browser || typeof browser !== 'object' || !('version' in browser) || browser.version !== 1 ||
+        !('actions' in browser) || !Array.isArray(browser.actions) || !browser.actions.every((action: unknown): action is typeof BROWSER_ACTIONS[number] => BROWSER_ACTIONS.some(known => known === action)))
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面网页能力格式无效')
+    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot, browser: { version: 1, actions: browser.actions } }, true)
   }
 
 

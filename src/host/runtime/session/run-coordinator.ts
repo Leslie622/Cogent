@@ -198,6 +198,7 @@ export class RunCoordinator {
     ) ?? []).some((message) => message.role === 'user')
     const titlePolicy = this.context.titleSettings.get()
     const explicitSkills = skills.length > 0 ? this.context.skillStore.resolveSkillIdentities(skills, workspace.roots) : undefined
+    workspaceObservation?.browser?.setImageSupport(this.context.selections.validate(selection).input.includes('image'))
     let attachments: import('../../../protocol').AttachmentRef[]
     if (references !== undefined && signature !== undefined) {
       if (draftId !== `chat-${sessionId}` && (session.creationDraftId === undefined || draftId !== `new-${session.creationDraftId}`))

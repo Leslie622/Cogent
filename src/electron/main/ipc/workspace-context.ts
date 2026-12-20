@@ -1,10 +1,14 @@
 /** 桌面工作区查询只在发起运行的主文档和同代 Host 之间转发。 */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
   isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, supportedReferenceSources, WORKSPACE_QUERY_TIMEOUT,
   WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
 } from '../../../protocol'
+import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS } from '../../../protocol'
+import { BrowserTargets, siteOf } from '../browser/control/targets'
+import { BrowserControlSession } from '../browser/control/session'
+import { currentBrowserRuntime } from '../browser/runtime'
 import { IPC } from '../../../shared/ipc'
 import { nativeWindow, type IpcDeps } from './context'
 import { captureCaller, handleTrusted } from './trusted'
@@ -17,6 +21,8 @@ interface Binding {
   generation: number
   check: () => void
   runId?: string
+  control?: BrowserControlSession
+  restricted?: boolean
 }
 
 export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal): void {
@@ -33,6 +39,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
   }
   function drop(owner: Binding, revoke: boolean): void {
     if (!bindings.delete(owner.id)) return
+    owner.control?.close()
     const document = documents.get(owner.contents)!
     document.owners.delete(owner)
     if (document.owners.size === 0) {
@@ -85,6 +92,24 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     void host.requestAtGeneration('workspace.status.result', { requestId, value }, generation).catch(() => {})
   }
   host.setWorkspaceStatusSink((event, generation) => {
+    if (event.method === 'browser.control.request' && isBrowserRequest(event.params)) {
+      const request = event.params
+      const owner = bindings.get(request.bindingId)
+      const valid = owner?.generation === generation && owner.sessionId === request.sessionId && owner.runId === request.runId
+      const result = valid ? owner.control?.request(request) : undefined
+      void Promise.resolve(result).then(value => host.requestAtGeneration('browser.control.result', {
+        requestId: request.requestId, value: value ?? browserBlocked('本轮桌面绑定已失效')
+      }, generation)).catch(() => owner?.control?.close())
+      return
+    }
+    if (event.method === 'browser.control.cancel') {
+      const p = event.params
+      if (p && typeof p === 'object' && 'bindingId' in p && 'requestId' in p && isWorkspaceId(p.bindingId) && isWorkspaceId(p.requestId)) {
+        const owner = bindings.get(p.bindingId)
+        if (owner?.generation === generation) owner.control?.cancel(p.requestId)
+      }
+      return
+    }
     if (event.method === 'workspace.status.closed') {
       const bindingId = (event.params as { bindingId?: unknown } | null)?.bindingId
       const owner = isWorkspaceId(bindingId) ? bindings.get(bindingId) : undefined
@@ -99,7 +124,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     const request = event.params
     if (event.method !== 'workspace.status.request' || !isWorkspaceStatusRequest(request)) return
     const owner = bindings.get(request.bindingId)
-    if (!owner || signal.aborted || owner.generation !== generation || owner.sessionId !== request.sessionId) {
+    if (!owner || owner.restricted || signal.aborted || owner.generation !== generation || owner.sessionId !== request.sessionId) {
       answer(request.requestId, { status: 'unavailable' }, generation)
       return
     }
@@ -119,7 +144,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
   handleTrusted(IPC.desktopSubmit, async (event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('input' in raw)) throw new Error('聊天提交格式不合法')
     const input = raw.input as AgentSubmitParams | null
-    if (input === null || typeof input !== 'object' || !isWorkspaceId(input.inputId) || !isWorkspaceId(input.sessionId))
+    if (input === null || typeof input !== 'object' || !isWorkspaceId(input.inputId) || !isWorkspaceId(input.sessionId) || typeof input.text !== 'string')
       throw new Error('聊天提交缺少会话或输入身份')
     const snapshot = 'snapshot' in raw
       ? parseWorkspaceStatus(raw.snapshot, WORKSPACE_SUMMARY_LIMIT) ?? { status: 'unavailable' as const } : undefined
@@ -136,16 +161,33 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       const unsupported = references.items.findIndex(item => !supported.includes(item.source.kind))
       if (unsupported >= 0) throw new Error('当前引擎不支持第 ' + (unsupported + 1) + ' 条引用，请更新引擎或移除该项')
     }
-    if (snapshot === undefined || snapshot.status === 'disabled') return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
+    const runtime = status.browserControlVersion === 1 ? currentBrowserRuntime() : undefined
+    const window = runtime && nativeWindow(deps)
+    const shared = snapshot !== undefined && snapshot.status !== 'disabled'
+    const targets = runtime && window ? new BrowserTargets(runtime, event.sender, input, snapshot) : undefined
+    if (!shared && !targets?.available) return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
 
     const contents = event.sender
     const owner: Binding = {
       id: randomUUID(), sessionId: input.sessionId, inputId: input.inputId, generation, contents,
       check: captureCaller(event, ['main'])
     }
+    const actions = BROWSER_ACTIONS.filter(action => status.browserActions?.includes(action))
+    if (runtime && window && targets?.available && actions.length) {
+      owner.restricted = !shared
+      owner.control = new BrowserControlSession(targets, runtime, window, actions, () => {
+        owner.check()
+        if (bindings.get(owner.id) !== owner || generation !== host.getGeneration()) throw new Error('桌面绑定已结束')
+      }, (action, record) => {
+        void host.requestAtGeneration('browser.control.interrupt', { bindingId: owner.id, action, record }, generation).catch(() => {})
+      })
+    }
     bind(owner)
     try {
-      const result = await host.requestAtGeneration('agent.submitDesktop', { input, workspace: { bindingId: owner.id, snapshot } }, generation)
+      const result = await host.requestAtGeneration('agent.submitDesktop', { input, workspace: {
+        bindingId: owner.id, snapshot: snapshot ?? { status: 'disabled' },
+        ...(owner.control && { browser: { version: 1 as const, actions } })
+      } }, generation)
       // 幂等回执可能没有 run.started，此次创建的绑定没有被运行消费。
       if (owner.runId !== result.runId) drop(owner, true)
       return result
@@ -154,6 +196,37 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       throw error
     }
   })
+  handleTrusted(IPC.browserControlResponse, (event, raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || !('key' in raw) || !isWorkspaceId(raw.key) || !('action' in raw)) return
+    const action = raw.action
+    if (action !== 'settle' && action !== 'ready' && action !== 'take' && action !== 'resume' && action !== 'stop' && action !== 'hidden') return
+    for (const owner of bindings.values()) if (owner.contents === event.sender && owner.generation === host.getGeneration())
+      owner.control?.respond({ key: raw.key, action })
+  })
+  const objectForTab = (sender: WebContents, raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || !('sessionId' in raw) || !('lease' in raw) ||
+        !isWorkspaceId(raw.sessionId) || !isWorkspaceId(raw.lease)) return undefined
+    const runtime = host.getStatus().browserControlVersion === 1 ? currentBrowserRuntime() : undefined
+    const tab = runtime?.controlTabByLease(sender, raw.sessionId, raw.lease)
+    if (!tab) return undefined
+    try { return { sessionId: raw.sessionId, object: createHash('sha256').update(siteOf(tab)).digest('hex') } }
+    catch { return undefined }
+  }
+  handleTrusted(IPC.browserControlPending, async (event, raw: unknown) => {
+    const resolved = objectForTab(event.sender, raw)
+    if (!resolved) return null
+    try {
+      const reply = await host.requestAtGeneration('browser.control.pending', resolved, host.getGeneration())
+      return reply.pending
+    } catch { return null }
+  })
+  handleTrusted(IPC.browserControlSettle, async (event, raw: unknown) => {
+    const resolved = objectForTab(event.sender, raw)
+    if (!resolved || !raw || typeof raw !== 'object' || !('action' in raw) || !isWorkspaceId(raw.action)) return { settled: false }
+    try {
+      return await host.requestAtGeneration('browser.control.settle', { ...resolved, action: raw.action }, host.getGeneration())
+    } catch { return { settled: false } }
+  })
   handleTrusted(IPC.workspaceStatusResult, (event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('requestId' in raw) || !isWorkspaceId(raw.requestId)) return
     const owner = queries.get(raw.requestId)?.owner
@@ -161,11 +234,19 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     owner.check()
     take(raw.requestId)
     const value = 'value' in raw ? parseWorkspaceStatus(raw.value) : undefined
+    if (value) owner.control?.shareTabs(value)
     answer(raw.requestId, value ?? { status: 'unavailable' }, owner.generation)
   })
   handleTrusted(IPC.workspaceStatusRevoke, (event, sessionId: unknown) => {
     if (!isWorkspaceId(sessionId)) return
-    for (const owner of bindings.values()) if (owner.contents === event.sender && owner.sessionId === sessionId) drop(owner, true)
+    for (const owner of bindings.values()) if (owner.contents === event.sender && owner.sessionId === sessionId) {
+      if (!owner.control) drop(owner, true)
+      else {
+        owner.restricted = true
+        for (const [id, pending] of queries) if (pending.owner === owner) take(id)
+        owner.control.restrict()
+      }
+    }
   })
   handleTrusted(IPC.desktopSubmission, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('sessionId' in raw) || !isWorkspaceId(raw.sessionId) ||

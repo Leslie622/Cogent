@@ -634,7 +634,7 @@ async function main() {
             targetPlatformKey
           })
           const formats = opts.dirOnly ? ['dir'] : config.targets.linux.formats
-          stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
+          const staged = stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
           let sizeSections = null
           const builderConfig = createBuilderConfig({
             config,
@@ -646,7 +646,7 @@ async function main() {
             electronVersion,
             targetPlatformKey,
             runtimeDirKey,
-            toolchainOverlayDir: null,
+            toolchainOverlayDir: staged.overlayDir,
             requiredExternalPackages: requiredRoots,
             winFormats: [],
             linuxFormats: formats,

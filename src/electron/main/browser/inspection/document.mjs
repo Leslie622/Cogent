@@ -295,7 +295,89 @@ export function installDocumentQueries() {
     if (!choices.length) return null;
     return choices[current < 0 ? direction > 0 ? 0 : choices.length - 1 : (current + direction + choices.length) % choices.length];
   }
+  // 输入框值仅在 Main 比较。登录、验证及付款控件统一交给用户。
+  function field(node) {
+    if (!(node instanceof HTMLElement) || !visible(node) || node.matches(':disabled,[aria-disabled="true"],[readonly]') ||
+        ancestors(node).some(part => part.matches('[data-cogent-private],[inert],[hidden]'))) return null;
+    const descriptor = [node.id, node.getAttribute('name'), node.getAttribute('autocomplete'), node.getAttribute('placeholder'),
+      node.getAttribute('aria-label'), node.labels?.length ? readText(node.labels[0], 100) : ''].join(' ');
+    if (/password|passcode|token|secret|otp|one-time|credit|cc-|cvc|cvv|pin\b|密码|验证码|密钥|支付|卡号|口令/iu.test(descriptor)) return null;
+    const focused = node.getRootNode().activeElement === node;
+    const common = { focused, value: '', checked: false };
+    if (node instanceof HTMLAnchorElement && node.hasAttribute('href'))
+      return { ...common, type: node.hasAttribute('download') ? 'download' : 'link', href: node.href };
+    if (node.matches('button,summary,input[type="button"],input[type="submit"]')) return { ...common, type: 'button' };
+    if (node instanceof HTMLInputElement && (node.type === 'checkbox' || node.type === 'radio'))
+      return { ...common, type: node.type, checked: node.checked };
+    if (node instanceof HTMLInputElement && node.type === 'file')
+      return { ...common, type: 'file', accept: node.accept.slice(0, 128), files: node.files.length };
+    if (node instanceof HTMLSelectElement && !node.multiple && node.options.length <= 100)
+      return { ...common, type: 'select', value: node.selectedOptions[0]?.label || '',
+        options: Array.from(node.options).filter(o => !o.matches(':disabled,[hidden]')).map(o => o.label.slice(0, 128)) };
+    if (node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && ['text', 'search', 'url', 'number', 'date', 'email', 'tel'].includes(node.type)))
+      return node.value.length <= 4096 ? { ...common, type: node.type, value: node.value } : null;
+    if (node.isContentEditable && node.hasAttribute('contenteditable') &&
+        !node.querySelector('[data-cogent-private],input,textarea,select,[contenteditable]')) {
+      const value = node.innerText.replace(/\r\n/g, '\n');
+      return value.length <= 4096 ? { ...common, type: 'editable', value } : null;
+    }
+    return null;
+  }
   const commands = {
+    field: value => field(lookup(value)),
+    chosenFile: value => {
+      const node = lookup(value);
+      if (!(node instanceof HTMLInputElement) || field(node)?.type !== "file") return null;
+      const first = node.files[0];
+      return { count: node.files.length, name: first?.name, size: first?.size };
+    },
+    setDate: (value, date) => {
+      const node = lookup(value);
+      if (!(node instanceof HTMLInputElement) || field(node)?.type !== 'date' || !field(node)?.focused) return false;
+      const candidate = node.cloneNode(false);
+      candidate.value = date;
+      if (candidate.value !== date || !candidate.validity.valid) return false;
+      node.value = date;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      if (node.isConnected) node.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    focusControl: (value, select) => {
+      const node = lookup(value);
+      const state = field(node);
+      if (!state) return false;
+      node.focus({ preventScroll: true });
+      if (select && field(node)?.focused) {
+        if (state.type === 'editable') {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const selection = getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        } else if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) node.select();
+      }
+      return !!field(node)?.focused;
+    },
+    setOption: (value, label) => {
+      const node = lookup(value);
+      if (!field(node)?.focused || !(node instanceof HTMLSelectElement)) return false;
+      const choices = Array.from(node.options).filter(o => o.label === label && !o.matches(':disabled,[hidden]'));
+      if (choices.length !== 1) return false;
+      node.selectedIndex = choices[0].index;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      if (node.isConnected) node.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    blurControl: value => {
+      const node = lookup(value);
+      if (!field(node)?.focused) return false;
+      node.blur();
+      return true;
+    },
+    receipt: () => {
+      const nodes = Array.from(document.querySelectorAll('[role="status"],[data-receipt],output')).filter(visible);
+      return nodes.length === 1 ? readText(nodes[0], 180) : '';
+    },
     viewport: () => {
       const viewport = visualViewport;
       const visibleWidth = viewport?.width ?? innerWidth, visibleHeight = viewport?.height ?? innerHeight;
@@ -318,6 +400,34 @@ export function installDocumentQueries() {
     },
     headings: () => Array.from(document.querySelectorAll('h1,[role="heading"][aria-level="1"]')).slice(0, 8).flatMap((node) => visible(node) ? [readText(node, 180)] : []),
     visibleContent,
+    dirty: () => !scan((node) => {
+      if (node instanceof HTMLInputElement && node.type !== "hidden") {
+        if (node.type === "checkbox" || node.type === "radio") return node.checked === node.defaultChecked;
+        return node.value === node.defaultValue;
+      }
+      if (node instanceof HTMLTextAreaElement) return node.value === node.defaultValue;
+      if (node instanceof HTMLSelectElement) {
+        const index = Array.from(node.options).findIndex(option => option.defaultSelected);
+        return node.multiple ? Array.from(node.options).every(option => option.selected === option.defaultSelected) :
+          node.selectedIndex === Math.max(0, index);
+      }
+      if (node.isContentEditable) return false;
+    }),
+    controls: () => {
+      const elements = [];
+      const complete = scan((node) => {
+        if (!node.matches(action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],h1,h2,h3,[role="status"]') ||
+            node.matches('input[type="password"],input[type="hidden"],input[autocomplete="one-time-code"]') ||
+            ancestors(node).some(part => part.hasAttribute('data-cogent-private')) || !visible(node)) return;
+        if (!intersects(asBox(node.getBoundingClientRect()), { x: 0, y: 0, width: innerWidth, height: innerHeight })) return;
+        const item = details(node);
+        if (node.labels?.length) item.name = readText(node.labels[0], 80) || item.name;
+        if (field(node)?.type === 'editable' && node.hasAttribute('aria-label')) item.name = clean(node.getAttribute('aria-label'), 80);
+        elements.push(item);
+        if (elements.length > 256) return false;
+      });
+      return { elements, complete };
+    },
     address: () => ({ url: location.href, timeOrigin: performance.timeOrigin }),
     hit: (point, level) => {
       const node = framePoint(point);

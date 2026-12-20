@@ -158,13 +158,16 @@ export class FrameLayout {
 
   /** 二次命中校验针对本框架的目标或其后代。 */
   async visibleHit(root: FrameSpace, space: FrameSpace, element: ElementDetails, paths: ReferenceOutline[]) {
+    return (await this.visiblePoint(root, space, element, paths)) !== undefined
+  }
+
+  async visiblePoint(root: FrameSpace, space: FrameSpace, element: ElementDetails, paths: ReferenceOutline[]) {
     for (const path of paths.slice(0, 8)) {
       const point = center(bounds(path))
       if (!contains(path, point)) continue
       const hit = await this.hit(root, point, 0)
       if (hit?.space.world.id === space.world.id &&
-          await this.inspector.query(space.world, 'contains', element.id, hit.element.id)) return true
+          await this.inspector.query(space.world, 'contains', element.id, hit.element.id)) return point
     }
-    return false
   }
 }

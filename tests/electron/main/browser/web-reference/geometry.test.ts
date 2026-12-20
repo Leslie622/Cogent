@@ -1,6 +1,6 @@
 /** 框架映射和截图裁切的纯几何验收，实际像素另由 Electron 探针测量。 */
 import { describe, expect, it } from 'vitest'
-import { area, bounds, clip, closeOutlines, corners, frameTransform, project } from '../../../../../src/electron/main/browser/web-reference/geometry'
+import { area, bounds, clip, closeOutlines, corners, frameTransform, project } from '../../../../../src/electron/main/browser/inspection/geometry'
 
 describe('网页引用的坐标', () => {
   it('跨两层透视和旋转能正逆换算，父裁切不会扩大可见范围', () => {

@@ -61,6 +61,8 @@ import { createCapabilityStore, createRootSecret } from './http/auth'
 import { GuestSessionAccess } from './http/guest-access'
 import { startHttpRpc } from './http/server'
 import { ApprovalRegistry } from './runtime/approvals'
+import { BrowserBridge } from './runtime/browser-control/bridge'
+import { BROWSER_ACTIONS } from '../protocol'
 import { WorkspaceStatusBridge } from './runtime/workspace-context/status'
 import { WORKSPACE_REFERENCE_SOURCES } from '../protocol'
 import { createArchiveExtractor } from './runtime/archive/client'
@@ -280,7 +282,8 @@ export async function startHost(): Promise<ImChatClient> {
   const htmlLibraries = await loadHtmlRenderLibraryCatalog(HTML_RENDER_DIR)
   for (const problem of htmlLibraries.problems) process.stderr.write(`[html-render] ${problem}\n`)
   const htmlBridge = new HtmlRenderBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), process.env.COGENT_DESKTOP_USER_DATA !== undefined)
-  const workspaceBridge = new WorkspaceStatusBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]))
+  const browserBridge = new BrowserBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), STORAGE_ROOT)
+  const workspaceBridge = new WorkspaceStatusBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), browserBridge)
   const sessions = new SessionManager(
     credentials,
     storage,
@@ -390,7 +393,7 @@ export async function startHost(): Promise<ImChatClient> {
     const frame: RpcEvent = { jsonrpc: '2.0', method, params, sequence: ++eventWatermark }
     writeStdout(JSON.stringify(frame) + '\n')
     // OAuth 凭据和浏览器指令只沿宿主管道传递；MCP Apps 实例事件只发向持有实例的主窗口，都不广播到 HTTP/WS。
-    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.') && !method.startsWith('html.preview.') && !method.startsWith('html.measure.') && !method.startsWith('workspace.status.')) broadcastEvent?.(frame)
+    if (method !== 'mcp.oauth.persistState' && method !== 'mcp.oauth.openUrl' && !method.startsWith('mcpApps.') && !method.startsWith('office.print.') && !method.startsWith('html.preview.') && !method.startsWith('html.measure.') && !method.startsWith('browser.control.') && !method.startsWith('workspace.status.')) broadcastEvent?.(frame)
   }
 
   /** 响应发送 */
@@ -493,7 +496,7 @@ export async function startHost(): Promise<ImChatClient> {
       service: 'cogent-agent',
       protocolVersion: PROTOCOL_VERSION,
       node: process.version,
-      ...(transport === 'stdio' && { workspaceContextVersion: 1 as const, workspaceReferenceSources: [...WORKSPACE_REFERENCE_SOURCES] }),
+      ...(transport === 'stdio' && { browserControlVersion: 1 as const, browserActions: [...BROWSER_ACTIONS], workspaceContextVersion: 1 as const, workspaceReferenceSources: [...WORKSPACE_REFERENCE_SOURCES] }),
       // HTTP 门开着才带（装配序保证：HTTP 启动 await 完成先于主循环收帧）
       ...(httpPort !== undefined ? { httpPort } : {})
     }
@@ -519,6 +522,10 @@ export async function startHost(): Promise<ImChatClient> {
     ['im.session.result', (params) => im.accept(params)],
     ...htmlRenderHandlers(htmlRenders, viewerTheme),
     ...sessionRpc.handlers,
+    ['browser.control.result', params => browserBridge.accept(params)],
+    ['browser.control.interrupt', params => workspaceBridge.interruptBrowser(params)],
+    ['browser.control.pending', params => browserBridge.pendingOf(params)],
+    ['browser.control.settle', params => browserBridge.settleRecord(params)],
     ['workspace.status.result', (params) => workspaceBridge.accept(params)],
     ['workspace.status.revoke', (params) => workspaceBridge.revoke(params)],
     ...projectRpc.handlers,
@@ -607,7 +614,7 @@ export async function startHost(): Promise<ImChatClient> {
       'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
       'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
-      'agent.submitDesktop', 'agent.desktopSubmission', 'workspace.status.result', 'workspace.status.revoke'
+      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'browser.control.pending', 'browser.control.settle', 'workspace.status.result', 'workspace.status.revoke'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }

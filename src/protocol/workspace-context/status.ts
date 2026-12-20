@@ -38,10 +38,6 @@ export interface WorkspaceStatusRequest {
 }
 export interface WorkspaceStatusResult { requestId: string; value: WorkspaceStatus }
 export interface WorkspaceStatusCancellation { requestId: string }
-export interface DesktopWorkspaceInput {
-  bindingId: string
-  snapshot: WorkspaceStatus
-}
 export type DesktopSubmissionStatus =
   | { status: 'accepted'; runId: string; turnId: string; directoryIds?: string[] }
   | { status: 'missing' | 'unknown' }

@@ -72,6 +72,21 @@ export class ReferenceLocator {
   }
 
   async locate(source: WebReferenceSource, candidate?: string): Promise<WebRevealResult> {
+    return (await this.resolve(source, true, candidate)).result
+  }
+
+  /** 静态检查不得借回跳滚动页面。节点仅限当前连接内使用。 */
+  async resolve(source: WebReferenceSource, reveal: boolean, candidate?: string): Promise<{
+    result: WebRevealResult
+    target?: { space: FrameSpace; element: ElementDetails }
+  }> {
+    let target: { space: FrameSpace; element: ElementDetails } | undefined
+    const result = await this.resolveTarget(source, reveal, candidate, (space, element) => { target = { space, element } })
+    return { result, target }
+  }
+
+  private async resolveTarget(source: WebReferenceSource, reveal: boolean, candidate: string | undefined,
+    found: (space: FrameSpace, element: ElementDetails) => void): Promise<WebRevealResult> {
     const generation = this.layout.inspector.generation
     const root = await this.layout.root()
     const original = await this.identity.page(this.layout, root)
@@ -96,7 +111,7 @@ export class ReferenceLocator {
         candidates: shown.map(({ id, element }) => ({ id, label: publicText(element.name || element.tag, 160),
           detail: publicText(element.nearby || element.text, 160) })) }
     }
-    if (!await this.layout.reveal(selected.space, selected.element.id)) return incomplete('目标刚刚变化，请重试')
+    if (reveal && !await this.layout.reveal(selected.space, selected.element.id)) return incomplete('目标刚刚变化，请重试')
     const currentRoot = await this.layout.root()
     const currentPage = await this.identity.page(this.layout, currentRoot)
     if (currentPage.page !== original.page || currentPage.document !== original.document) return incomplete('滚动后页面已变化，请重试')
@@ -115,6 +130,7 @@ export class ReferenceLocator {
     if (generation !== this.layout.inspector.generation || !visible || finalContent !== current.content ||
         finalPage.page !== currentPage.page || finalPage.document !== currentPage.document ||
         this.classify(anchor, element) !== current.evidence) return incomplete('原处已被遮挡、折叠或替换')
+    found(current.space, element)
     const relocated = source.document !== currentPage.document || candidate !== undefined
     return { status: relocated ? 'relocated' : 'exact', outlines: normalized(currentRoot, paths) }
   }
