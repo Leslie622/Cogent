@@ -16,6 +16,8 @@ export interface FileSelectionMaterial {
   target: FileReferenceSource['target']
   excerpt: string
   picture?: File
+  note?: string
+  focus?: boolean
   check?: () => void
 }
 
@@ -70,12 +72,15 @@ export function useFileReference(kind: FileReferenceSource['target']['kind'], ac
         ...(output !== undefined && { output: { turnId: output.turnId, revision: output.revision, outputId: output.outputId, version: output.version } })
       }
       const draftId = await insertConfirmedReferences(scopeId, preview.tabId, [{ reference: {
-        refId: crypto.randomUUID(), label: referenceFileLabel(file.name), capturedAt: Date.now(), excerpt: selection.excerpt, source
+        refId: crypto.randomUUID(), label: referenceFileLabel(file.name), capturedAt: Date.now(), excerpt: selection.excerpt, source,
+        ...(selection.note !== undefined && selection.note !== '' && { note: selection.note })
       }, picture: selection.picture }], current)
-      requestAnimationFrame(() => {
-        const workspace = useWorkspaceStore.getState()
-        if (workspace.activeScopeId === scopeId && indexed(workspace.scopes, scopeId)?.activeId === preview.tabId) focusComposer(draftId)
-      })
+      if (selection.focus !== false) {
+        requestAnimationFrame(() => {
+          const workspace = useWorkspaceStore.getState()
+          if (workspace.activeScopeId === scopeId && indexed(workspace.scopes, scopeId)?.activeId === preview.tabId) focusComposer(draftId)
+        })
+      }
       return true
     } catch (cause) {
       if (running.current === job) setError(unwrapIpcError(cause))

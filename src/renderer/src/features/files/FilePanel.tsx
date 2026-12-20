@@ -2,7 +2,7 @@ import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
-import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, Quote } from 'lucide-react'
+import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, Quote, WrapText } from 'lucide-react'
 import { useFileApplications } from '@/components/files/open-with/use-file-applications'
 import { FileActionMenuItems } from '@/components/files/FileActionMenuItems'
 import { relativePathWithin } from '@/lib/files/relative-path'
@@ -19,6 +19,7 @@ import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { FileLinkContext } from '@/components/files/FileLink'
+import { useAppearanceStore } from '@/stores/appearance'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { officeRouteFor, usePluginStore } from '@/stores/plugins'
@@ -122,8 +123,10 @@ function MediaPreview({ preview, active }: { preview: Preview; active: boolean }
     onLoadedMetadata: restoreTime, ref: (element: HTMLMediaElement | null) => { media.current = element }
   }
   return <div className="scroll-fade-xy scroll-fade-edges h-full overflow-auto p-3">
-    <FileReferenceAction {...quote} label="引用当前时间" add={() => addTimestamp()} />
-    {preview.descriptor!.kind === 'video' && <FileReferenceAction {...quote} label="引用当前帧" add={() => addTimestamp(true)} />}
+    <div className="mb-2 flex flex-wrap items-center gap-1.5">
+      <FileReferenceAction {...quote} label="引用当前时间" add={() => addTimestamp()} />
+      {preview.descriptor!.kind === 'video' && <FileReferenceAction {...quote} label="引用当前帧" add={() => addTimestamp(true)} />}
+    </div>
     {preview.descriptor!.kind === 'audio' ? <audio {...common} className="w-full" /> : <video {...common} className="max-h-full w-full" />}
     {error && <p role="alert" className="text-sm">该媒体格式或编码无法解码，请用系统打开。</p>}
   </div>
@@ -226,6 +229,9 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   const docxMode = readDocxViewMode(savedDocxMode)
   const showMode = tabId !== null && file !== null && hasViewMode(file, preview?.text ?? null)
   const showDocxMode = tabId !== null && file !== null && isDocxFile(file)
+  const codeWrap = useAppearanceStore((s) => s.codeWrap)
+  const setCodeWrap = useAppearanceStore((s) => s.setCodeWrap)
+  const showWrapToggle = file !== null && preview?.text !== null && (file.kind === 'text' || (file.kind === 'markdown' && mode === 'source') || (/\.svg$/i.test(file.name) && mode === 'source'))
   const Icon = ICONS[file?.kind ?? 'other']
   // 工具行动作的结果统一走全局 toast；阅读面只留文件自身的加载/解码状态。
   const action = async (action: FileAction): Promise<void> => {
@@ -271,6 +277,7 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
       {leading}
       <div className="min-w-0 flex-1">{label ?? <span className="flex min-w-0 items-center gap-2 text-sm"><Icon className="size-4 shrink-0" /><Hint tip={<span className="break-all">{file?.path ?? preview?.rawTarget ?? '文件'}</span>}><span className="truncate">{file?.name ?? preview?.rawTarget ?? '文件'}</span></Hint></span>}</div>
       {html && <Hint tip="网页预览"><Button variant="ghost" size="icon-sm" aria-label="网页预览" onClick={openHtml}><Globe /></Button></Hint>}
+      {showWrapToggle && <Hint tip={codeWrap ? '取消自动换行' : '长行自动换行'}><Button variant={codeWrap ? 'secondary' : 'ghost'} size="icon-sm" aria-label="切换自动换行" aria-pressed={codeWrap} onClick={() => setCodeWrap(!codeWrap)}><WrapText /></Button></Hint>}
       {office !== undefined && <Hint tip="协同审阅并引用选区"><Button variant="ghost" size="icon-sm" aria-label="打开协同审阅" onClick={openOffice}><Quote /></Button></Hint>}
       {showMode && <ViewModeToggle tabId={tabId} mode={mode} />}
       {showDocxMode && <DocxModeToggle tabId={tabId} mode={docxMode} />}

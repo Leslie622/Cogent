@@ -19,6 +19,7 @@ export function HistoryReference({ reference, allReferences, sessionId, entryId 
     target.hit.anchor.sourceId === entryId && target.hit.anchor.referenceId === reference.refId ? target.serial : undefined)
   const { source } = reference
   const group = source.kind === 'file' ? allReferences?.filter(item => sameQuotedFile(source, item.source)) : undefined
+  const groupView = useFileReferenceGroup(group ?? [], reference.refId, sessionId)
   const reuse = async () => {
     const session = useHomeStore.getState().session
     if (sessionId === undefined || session.kind !== 'chat' || session.chatId !== sessionId) return
@@ -36,23 +37,34 @@ export function HistoryReference({ reference, allReferences, sessionId, entryId 
       setError(undefined)
     } catch (cause) { setError(unwrapIpcError(cause)) }
   }
-  return <ReferencePreview reference={reference} scopeId={sessionId} image={reference.image?.attachmentId} openRequest={openRequest}>
-    {reference.note && <p className="whitespace-pre-wrap">{reference.note}</p>}
-    {sessionId !== undefined && group !== undefined && group.length > 1 &&
-      <FileReferenceGroup entries={group} initialId={reference.refId} scopeId={sessionId} />}
-    {sessionId !== undefined && <div><Button size="xs" variant="outline" onClick={() => void reuse()}>再次引用</Button></div>}
-    {error !== undefined && <p role="alert" className="text-destructive">{error}</p>}
+  const showGroup = sessionId !== undefined && group !== undefined && group.length > 1
+  const actions = sessionId === undefined ? undefined : <>
+    {showGroup && (groupView.selected === undefined ? (
+      <Button size="xs" variant="outline" disabled={groupView.busy}
+        onClick={() => void groupView.visit(group.findIndex(item => item.refId === reference.refId))}>一起查看</Button>
+    ) : <>
+      <Button size="xs" variant="outline" disabled={groupView.busy || groupView.selected === 0} onClick={() => void groupView.visit(groupView.selected! - 1)}>上一处</Button>
+      <Button size="xs" variant="outline" disabled={groupView.busy || groupView.selected === group.length - 1} onClick={() => void groupView.visit(groupView.selected! + 1)}>下一处</Button>
+      <Button size="xs" variant="ghost" onClick={groupView.leave}>退出一起查看</Button>
+    </>)}
+    <Button size="xs" variant="outline" onClick={() => void reuse()}>再次引用</Button>
+  </>
+  return <ReferencePreview reference={reference} scopeId={sessionId} image={reference.image?.attachmentId} openRequest={openRequest} actions={actions}>
+    {reference.note && <p className="text-sm whitespace-pre-wrap">{reference.note}</p>}
+    {showGroup && groupView.selected !== undefined &&
+      <p role="status" className="text-xs text-muted-foreground">第 {groupView.selected + 1} / {group.length} 处 · {group.at(groupView.selected)?.source.anchor}</p>}
+    {groupView.error !== undefined && <p role="alert" className="text-xs text-destructive">{groupView.error}</p>}
+    {error !== undefined && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </ReferencePreview>
 }
 
-function FileReferenceGroup({ entries, initialId, scopeId }: {
-  entries: WorkspaceReference[]; initialId: string; scopeId: string
-}) {
+function useFileReferenceGroup(entries: WorkspaceReference[], initialId: string, scopeId: string | undefined) {
   const [selected, setSelected] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const current = useRef<AbortController | null>(null)
   useEffect(() => () => current.current?.abort(), [])
+  useEffect(() => { setSelected(undefined); setError(undefined) }, [initialId])
   const leave = () => {
     current.current?.abort()
     current.current = null
@@ -61,6 +73,7 @@ function FileReferenceGroup({ entries, initialId, scopeId }: {
     setError(undefined)
   }
   const visit = async (index: number) => {
+    if (scopeId === undefined) return
     const item = entries.at(index)
     if (item === undefined || index < 0) return
     current.current?.abort()
@@ -77,18 +90,5 @@ function FileReferenceGroup({ entries, initialId, scopeId }: {
       if (current.current === operation) setBusy(false)
     }
   }
-  return <div className="flex flex-col gap-1">
-    {selected === undefined ? <div>
-      <Button size="xs" variant="outline" disabled={busy}
-        onClick={() => void visit(entries.findIndex(item => item.refId === initialId))}>一起查看</Button>
-    </div> : <>
-      <p role="status" className="text-xs">第 {selected + 1} / {entries.length} 处 · {entries.at(selected)?.source.anchor}</p>
-      <div className="flex flex-wrap gap-1">
-        <Button size="xs" variant="outline" disabled={busy || selected === 0} onClick={() => void visit(selected - 1)}>上一处</Button>
-        <Button size="xs" variant="outline" disabled={busy || selected === entries.length - 1} onClick={() => void visit(selected + 1)}>下一处</Button>
-        <Button size="xs" variant="ghost" onClick={leave}>退出一起查看</Button>
-      </div>
-    </>}
-    {error !== undefined && <p role="alert" className="text-destructive">{error}</p>}
-  </div>
+  return { selected, busy, error, visit, leave }
 }

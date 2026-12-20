@@ -146,14 +146,18 @@
   html[data-popover-glass] .popover-glass {
     background-color: var(--popover-glass);
     backdrop-filter: blur(var(--popover-glass-blur, 16px)) saturate(var(--popover-glass-saturate, 1.4));
-    /* 作用域内覆写项高亮与分隔线，使 hover 与分割线继续透光混色而不压出实色补丁 */
+    /* 作用域内覆写项高亮、悬停软底与分隔线，使 hover、secondary 与分割线继续透光混色而不压出实色补丁 */
     --accent: var(--popover-glass-hover);
+    --muted: var(--popover-glass-hover);
+    --secondary: var(--popover-glass-hover);
     --border: var(--popover-glass-border);
   }
   html[data-popover-glass] .popover-glass-sub {
     background-color: var(--popover-glass-sub);
     backdrop-filter: blur(var(--popover-glass-blur, 16px)) saturate(var(--popover-glass-saturate, 1.4));
     --accent: var(--popover-glass-hover);
+    --muted: var(--popover-glass-hover);
+    --secondary: var(--popover-glass-hover);
     --border: var(--popover-glass-border);
   }
   /* 聊天输入卡停靠在滚动视口内，消息从卡片后面滚过：跟随同一开关与三个维度

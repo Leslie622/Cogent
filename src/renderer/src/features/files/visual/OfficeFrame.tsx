@@ -2,12 +2,11 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { documentUrl } from './links'
-import type { VisualPreviewProps } from './types'
+import type { OfficeReferenceControls, VisualPreviewProps } from './types'
 import { OfficeReferenceClient, officeMaterial, officeTarget } from '../references/office/channel'
 import { FileReferenceContext, useFileReference } from '../references/file-reference-context'
-import { FileReferenceAction } from '../references/reference-action'
 import { SheetReferenceReview } from '../references/office/sheet-review'
-import { RegionReference } from '../references/region-reference'
+import { RegionReference, type RegionReferenceHandle } from '../references/region-reference'
 import { measureSlideRegion } from '../references/office/slide-capture'
 import { waitForReferenceView } from '@/lib/files/reference-views'
 
@@ -38,6 +37,10 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
   const initial = useRef(view)
   const kind = props.kind === 'xlsx' ? 'cells' : props.kind === 'docx' ? 'office-text' : 'slide-text'
   const [officeReady, setOfficeReady] = useState(false)
+  const regionRef = useRef<RegionReferenceHandle | null>(null)
+  const sheetStartRef = useRef<(() => void) | null>(null)
+  const [regionState, setRegionState] = useState<{ enabled: boolean; busy: boolean; picking: boolean; error?: string }>({ enabled: false, busy: false, picking: false })
+  const [sheetState, setSheetState] = useState<{ enabled: boolean; busy: boolean }>({ enabled: false, busy: false })
   const quote = useFileReference(kind, props.active && !failure && officeReady, async (target, signal, material) => {
     await waitForReferenceView(() => port.current !== null && readyPort.current === port.current ? true : undefined, signal)
     if (kind === 'office-text' && target.kind === 'pdf-text' && target.uniqueWordText && material.alternateWordMode && material.sameContent) {
@@ -58,6 +61,14 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
       if (owner !== port.current) throw new Error('文档预览已变化')
     } }
   })
+  const latestAdd = useRef(add); latestAdd.current = add
+  const controlsPayload = useMemo<OfficeReferenceControls>(() => props.kind === 'xlsx'
+    ? { quote: { enabled: sheetState.enabled, busy: sheetState.busy, label: '引用所选单元格' } }
+    : {
+      quote: { enabled: quote.enabled, busy: quote.busy, label: '引用所选文字' },
+      ...(props.kind === 'pptx' ? { region: { enabled: regionState.enabled, busy: regionState.busy, picking: regionState.picking, label: '框选引用' } } : {})
+    }, [props.kind, quote.busy, quote.enabled, regionState.busy, regionState.enabled, regionState.picking, sheetState.busy, sheetState.enabled])
+  const latestControls = useRef(controlsPayload); latestControls.current = controlsPayload
   const source = import.meta.env.DEV ? devFrameSource() : 'cogent-document://preview/office-preview.html'
   useLayoutEffect(() => {
     const element = frame.current
@@ -68,9 +79,14 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
       if (!disposed) { setFailure(true); setOfficeReady(false) }
     }
     const deadline = window.setTimeout(fail, 15_000)
-    const appearance = (): void => port.current?.postMessage({ type: 'appearance', className: document.documentElement.className, style: document.documentElement.style.cssText })
+    const appearance = (): void => port.current?.postMessage({
+      type: 'appearance',
+      className: document.documentElement.className,
+      style: document.documentElement.style.cssText,
+      popoverGlass: document.documentElement.getAttribute('data-popover-glass')
+    })
     const observer = new MutationObserver(appearance)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-popover-glass'] })
     let bridged = false
     const start = (): void => {
       if (disposed) return
@@ -102,6 +118,14 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
         } else if (data.type === 'reference-ready' && sent) {
           readyPort.current = channel.port1
           setOfficeReady(true)
+          channel.port1.postMessage({ type: 'reference-controls', ...latestControls.current })
+        } else if (data.type === 'reference-action' && sent && latest.current.active) {
+          if (data.action === 'quote') {
+            if (latest.current.kind === 'xlsx') sheetStartRef.current?.()
+            else latestAdd.current()
+          } else if (data.action === 'region' && latest.current.kind === 'pptx') {
+            regionRef.current?.start()
+          }
         }
         else if (data.type === 'reference-result' && sent && latest.current.active) client.receive(data)
         else if (data.type === 'open' && typeof data.url === 'string') {
@@ -124,13 +148,19 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
     if (!props.active) client.close()
     port.current?.postMessage({ type: 'active', active: props.active })
   }, [props.active, client])
+  useLayoutEffect(() => {
+    if (officeReady && readyPort.current !== null) {
+      readyPort.current.postMessage({ type: 'reference-controls', ...controlsPayload })
+    }
+  }, [officeReady, controlsPayload])
   if (source === null) return <p role="alert" className="p-3 text-sm">开发模式下请使用 localhost 或 127.0.0.1 打开页面，文档预览需要独立源</p>
+  const activeError = props.kind === 'xlsx' ? undefined : (quote.error ?? regionState.error)
   return <div className="relative flex h-full min-h-0 min-w-0 flex-col" data-office-sandbox>
-    {props.kind === 'xlsx'
-      ? <SheetReferenceReview quote={quote} preview={referenceContext?.preview} getPort={() => port.current} read={async signal =>
+    {props.kind === 'xlsx' && (
+      <SheetReferenceReview quote={quote} preview={referenceContext?.preview} getPort={() => port.current} hideTrigger startRef={sheetStartRef} onStateChange={setSheetState} read={async signal =>
         officeMaterial(await client.request({ method: 'read' }, signal))} />
-      : <FileReferenceAction {...quote} label="引用所选文字" add={add} />}
-    {props.kind === 'pptx' && <RegionReference active={props.active && !failure && officeReady} surface="slide" measure={async (signal, target) => {
+    )}
+    {props.kind === 'pptx' && <RegionReference active={props.active && !failure && officeReady} surface="slide" hideTrigger handleRef={regionRef} onStateChange={setRegionState} measure={async (signal, target) => {
       await waitForReferenceView(() => port.current !== null && readyPort.current === port.current ? true : undefined, signal)
       const element = frame.current, owner = port.current, leaseId = referenceContext?.preview.leaseId
       if (element === null || owner === null || leaseId == null) throw new Error('幻灯片尚未就绪')
@@ -144,5 +174,10 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
       // DOCX/PPTX 保持 opaque；XLSX 的模块 Worker 需要真实 origin 才能加载 cogent-document 资产。
       // 该 origin 只提供本查看器的 HTML/资产、无 preload/Node，CSP 仍禁外联，且与主窗不同源。
       sandbox={props.kind === 'xlsx' ? 'allow-scripts allow-same-origin' : 'allow-scripts'} allow="" referrerPolicy="no-referrer" title={props.name} className="min-h-0 w-full flex-1 border-0" onError={() => setFailure(true)} />}
+    {!failure && activeError !== undefined && (
+      <div role="alert" className="popover-glass absolute right-3 bottom-12 z-20 max-w-[min(calc(100%-24px),24rem)] truncate rounded-lg bg-popover px-3 py-1 text-xs text-destructive shadow-md ring-1 ring-destructive/20">
+        {activeError}
+      </div>
+    )}
   </div>
 }

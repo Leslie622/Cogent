@@ -28,6 +28,7 @@ import { unwrapIpcError } from '@/lib/ipc'
 import { useAttachmentStore } from '@/stores/attachments'
 import { ReferencePreview } from '@/components/agent/reference-preview'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { referenceNeedsPicture, REFERENCE_LIMIT, type WorkspaceReference } from '@shared/workspace-context'
 
 export const ComposerDraftContext = createContext<{ draftId: string; scopeId?: string }>({ draftId: '' })
@@ -83,17 +84,11 @@ function ComposerReference({ nodeKey, entity, reference }: { nodeKey: NodeKey; e
       if (!editor.isEditable()) { event.preventDefault(); return }
       startReferenceDrag(editor, nodeKey, event.nativeEvent, referencePlainText(reference))
       event.stopPropagation()
-    }}>
-    <label className="flex flex-col gap-1">
-      说明
-      <textarea className="min-h-16 rounded-md border border-input bg-background p-2"
-        value={reference.note ?? ''} maxLength={REFERENCE_LIMIT.note} onChange={event => changeNote(event.target.value)} />
-    </label>
-    {error !== undefined && <p role="alert" className="text-destructive">{error}</p>}
-    <div className="flex flex-wrap gap-1">
-      <Button size="xs" variant="ghost" onClick={() => move(-1)}>前移</Button>
-      <Button size="xs" variant="ghost" onClick={() => move(1)}>后移</Button>
-      {!region && (pictureKey !== undefined || image !== undefined) && <Button size="xs" variant="ghost" onClick={() => update(node => {
+    }}
+    actions={<>
+      <Button size="xs" variant="outline" onClick={() => move(-1)}>前移</Button>
+      <Button size="xs" variant="outline" onClick={() => move(1)}>后移</Button>
+      {!region && (pictureKey !== undefined || image !== undefined) && <Button size="xs" variant="outline" onClick={() => update(node => {
         const current = referenceOf(node.getEntity())
         if (current !== undefined) node.setEntity({ kind: 'workspace-reference', id: current.refId, reference: { ...current, image: undefined } })
       })}>{image === undefined ? '只保留引用' : '移除配图'}</Button>}
@@ -103,8 +98,19 @@ function ComposerReference({ nodeKey, entity, reference }: { nodeKey: NodeKey; e
       </>}
       {(reference.source.kind === 'web' || reference.source.kind === 'file') && pictureKey !== undefined && item?.status === 'error' &&
         <Button size="xs" variant="outline" onClick={() => useAttachmentStore.getState().retry(draftId, pictureKey)}>重试导入配图</Button>}
-      <Button size="xs" variant="ghost" onClick={() => update(node => node.remove())}>移除引用</Button>
-    </div>
+      <Button size="xs" variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive" onClick={() => update(node => node.remove())}>移除引用</Button>
+    </>}>
+    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+      说明
+      <div className="rounded-lg border border-input bg-background">
+        <Textarea
+          data-slot="input-group-control"
+          className="min-h-16 resize-y border-0 bg-transparent px-2.5 py-2 text-sm font-normal text-foreground shadow-none focus-visible:ring-0"
+          placeholder="补充说明（可选）…"
+          value={reference.note ?? ''} maxLength={REFERENCE_LIMIT.note} onChange={event => changeNote(event.target.value)} />
+      </div>
+    </label>
+    {error !== undefined && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </ReferencePreview>
 }
 

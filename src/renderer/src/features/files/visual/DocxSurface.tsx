@@ -1,7 +1,10 @@
 /** DOCX 以独立 Shadow DOM 根排版后提交；第三方解析不可取消，旧代次始终只能清理自己的 DOM。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { renderAsync, type Options } from 'docx-preview'
+import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/Hint'
+import { Separator } from '@/components/ui/separator'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { installDocumentLinks } from './links'
 import { randomVisualId } from './opaque-id'
@@ -129,7 +132,7 @@ export default function DocxPreview(props: VisualPreviewProps) {
 }
 
 function ModernDocxPreview(props: VisualPreviewProps) {
-  const { buffer, name, tabId, active } = props
+  const { buffer, name, tabId, active, referenceControls, onReferenceAction } = props
   const latest = useRef(props); latest.current = props
   const [requested, setRequested] = useState<ArrayBuffer | null>(active ? buffer : null)
   const [rendered, setRendered] = useState<RenderedDocument | null>(null)
@@ -262,6 +265,14 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       <Button variant="ghost" size="sm" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}>缩小</Button>
       <Button variant="ghost" size="sm" onClick={() => setZoom(null)}>适配</Button>
       <Button variant="ghost" size="sm" onClick={() => setZoom(Math.min(4, scale + 0.25))}>放大</Button>
+      {referenceControls?.quote?.enabled && <>
+        <Separator orientation="vertical" className="my-1" />
+        <Hint tip={referenceControls.quote.label}>
+          <Button variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
+            <IconQuote />
+          </Button>
+        </Hint>
+      </>}
     </div>
     {error !== null && <p role="alert" className="break-words p-3 text-sm">无法预览 {name}：{error}</p>}
     <div ref={scroll.ref} onScroll={saveScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 min-w-0 flex-1 overflow-auto p-3" aria-hidden={!ready}>

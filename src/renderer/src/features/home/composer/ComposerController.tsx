@@ -32,13 +32,14 @@ import {
   KEY_TAB_COMMAND,
   PASTE_COMMAND,
   type EditorState,
-  type LexicalEditor
+  type LexicalEditor,
+  type LexicalNode
 } from 'lexical'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
 import { bindComposerFocus } from '../../../lib/composer/focus-bus'
-import { bindComposerInserter } from '../../../lib/composer/insert-bus'
+import { bindComposerInserter, bindComposerRemover } from '../../../lib/composer/insert-bus'
 import {
   ENTITY_SENTINEL,
   composerEntityText,
@@ -151,6 +152,27 @@ export function EditorControllerPlugin({
       if ($isParagraphNode(paragraph)) paragraph.append(...nodes)
     }, { discrete: true, tag: HISTORY_PUSH_TAG })
     return true
+  }), [editor, draftId])
+
+  useEffect(() => bindComposerRemover(draftId, refId => {
+    if (!editor.isEditable() || editor.isComposing()) return false
+    let removed = false
+    editor.update(() => {
+      const visit = (node: LexicalNode): void => {
+        if ($isComposerEntityNode(node) && referenceOf(node.getEntity())?.refId === refId) {
+          const next = node.getNextSibling()
+          if ($isTextNode(next) && next.getTextContent() === ' ') next.remove()
+          node.remove()
+          removed = true
+          return
+        }
+        if ('getChildren' in node && typeof node.getChildren === 'function') {
+          for (const child of (node as { getChildren: () => LexicalNode[] }).getChildren()) visit(child)
+        }
+      }
+      visit($getRoot())
+    }, { discrete: true, tag: HISTORY_PUSH_TAG })
+    return removed
   }), [editor, draftId])
 
   // 草稿切换、初载或发送清空时水合到 Lexical

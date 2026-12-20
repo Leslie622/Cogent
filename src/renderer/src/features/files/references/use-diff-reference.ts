@@ -123,25 +123,27 @@ export function useDiffReference({ active, loading, diff, tabId, scopeId, render
     return () => { unbind(); job.current = null; clearMarks(); window.removeEventListener('blur', abort) }
   }, [enabled, diff, tabId, rendered, split])
 
-  const add = async () => {
-    if (!enabled || lines === null || job.current !== null) return
+  const add = async (options?: { targetLines?: SelectedLineRange; note?: string; focus?: boolean }) => {
+    const activeLines = options?.targetLines ?? lines
+    if (!enabled || activeLines === null || job.current !== null) return false
     const request = {}; job.current = request
     setBusy(true); setError(undefined)
     try {
       const { draft } = activeReferenceDraft(scopeId, tabId)
-      const startingSide = lines.side ?? 'additions'
-      const cross = lines.endSide !== undefined && lines.endSide !== startingSide
+      const startingSide = activeLines.side ?? 'additions'
+      const cross = activeLines.endSide !== undefined && activeLines.endSide !== startingSide
       const view = rendered.current?.instance
       if (view === undefined) throw new Error('差异视图尚未就绪')
       const sides: SelectionSide[] = cross ? ['deletions', 'additions'] : [startingSide]
+      const note = options?.note?.trim() || undefined
       const references: WorkspaceReference[] = []
       for (const selectedSide of sides) {
         const side = sideOf(selectedSide)
         const text = side === 'before' ? diff.beforeText : diff.afterText
         if (text === undefined) throw new Error('选中一侧的原文不可用')
         const doc = codeDocument(text)
-        const range = cross ? selectedSideRange(view, split, selectedSide, doc.lines.length, lines) :
-          { line: Math.min(lines.start, lines.end), endLine: Math.max(lines.start, lines.end) }
+        const range = cross ? selectedSideRange(view, split, selectedSide, doc.lines.length, activeLines) :
+          { line: Math.min(activeLines.start, activeLines.end), endLine: Math.max(activeLines.start, activeLines.end) }
         if (range === undefined) throw new Error('无法核实两侧的选区')
         const { line, endLine } = range
         const first = indexed(doc.lines, line - 1), last = indexed(doc.lines, endLine - 1)
@@ -151,21 +153,23 @@ export function useDiffReference({ active, loading, diff, tabId, scopeId, render
         const source: DiffReferenceSource = { kind: 'diff', tabId, turnId: diff.turnId, revision: diff.revision, changeId: diff.changeId,
           side, content, target, anchor: diffReferenceAnchor(side, target) }
         references.push({ refId: crypto.randomUUID(), label: referenceFileLabel(side === 'before' ? diff.oldPath ?? diff.path : diff.path),
-          capturedAt: Date.now(), excerpt: value.excerpt, source })
+          capturedAt: Date.now(), excerpt: value.excerpt, source, ...(note !== undefined && { note }) })
       }
       const check = () => {
-        if (live.current.diff !== diff || live.current.lines !== lines || !live.current.enabled ||
+        if (live.current.diff !== diff || !live.current.enabled ||
+          (options?.targetLines === undefined && live.current.lines !== activeLines) ||
           activeReferenceDraft(scopeId, tabId).draft.edit !== draft.edit) throw new Error('差异选区或输入区已变化')
       }
-      if (job.current !== request) return
+      if (job.current !== request) return false
       check()
-      if (cross) { setReview({ references, check }); return }
+      if (cross) { setReview({ references, check }); return false }
       const draftId = await insertConfirmedReferences(scopeId, tabId, references.map(reference => ({ reference })), () => {
         if (job.current !== request) throw new Error('差异选区已失效')
         check()
       })
-      focusComposer(draftId)
-    } catch (cause) { if (job.current === request) setError(unwrapIpcError(cause)) }
+      if (options?.focus !== false) focusComposer(draftId)
+      return true
+    } catch (cause) { if (job.current === request) setError(unwrapIpcError(cause)); return false }
     finally { if (job.current === request) { job.current = null; setBusy(false) } }
   }
   const confirm = async () => {

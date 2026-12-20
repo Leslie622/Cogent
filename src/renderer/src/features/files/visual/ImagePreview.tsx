@@ -1,7 +1,8 @@
 /** 文件图片与SVG共用安全img；倍率/拖动留在本tab，原图保存交给既有租约动作。 */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { ChevronDown, Copy, Download, Minus, Plus } from 'lucide-react'
+import { ChevronDown, Copy, Crop, Download, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
@@ -11,7 +12,7 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { useVisualScroll } from './use-visual-scroll'
 import { copyImagePreview } from './image-preview-clipboard'
 import { imagePreviewGeometry } from './image-preview-geometry'
-import { RegionReference } from '../references/region-reference'
+import { RegionReference, type RegionReferenceHandle } from '../references/region-reference'
 
 export interface ImagePreviewProps {
   url: string
@@ -205,8 +206,10 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
   const stageStyle = zoom !== null && ready
     ? { paddingBottom: CONTROLS_SPACE + 16, width: Math.max(viewportSize.width, geometry.width + 32), height: Math.max(viewportSize.height, geometry.height + 32) }
     : { paddingBottom: CONTROLS_SPACE + 16 }
+  const regionRef = useRef<RegionReferenceHandle | null>(null)
+  const [regionState, setRegionState] = useState<{ enabled: boolean; busy: boolean; picking: boolean; error?: string }>({ enabled: false, busy: false, picking: false })
   return <div className="@container relative flex h-full min-h-0 flex-col" data-image-preview aria-busy={busy}>
-    <RegionReference active={active} surface="image" getFrame={() => {
+    <RegionReference active={active} surface="image" hideTrigger handleRef={regionRef} onStateChange={setRegionState} getFrame={() => {
       if (!ready || image.current === null || viewport.current === null) return
       return { source: image.current, viewport: viewport.current, page: 1, revision: url }
     }} />
@@ -236,13 +239,13 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
     <div className="popover-glass absolute inset-x-3 bottom-3 z-10 flex flex-nowrap items-center gap-1 overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10" aria-label="图片控件" data-image-preview-controls>
       <div ref={zoomSlide.containerRef} className={cn(zoomSlide.containerClassName, 'flex min-w-0 flex-nowrap items-center gap-1')}>
         {zoomSlide.pill}
-        <Button variant="ghost" size="icon-sm" className="hidden @min-[15rem]:inline-flex" data-hover-slide aria-label="缩小图片" disabled={disabled || geometry.scale <= geometry.minScale} onClick={() => zoomTo.current(liveScale() / 1.25)}><Minus /></Button>
+        <Hint tip="缩小图片"><Button variant="ghost" size="icon-sm" className="hidden @min-[15rem]:inline-flex" data-hover-slide aria-label="缩小图片" disabled={disabled || geometry.scale <= geometry.minScale} onClick={() => zoomTo.current(liveScale() / 1.25)}><Minus /></Button></Hint>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="justify-center" data-hover-slide aria-label={ready ? `图片缩放倍率 ${Math.round(geometry.scale * 100)}%` : '图片缩放倍率'} disabled={disabled} data-image-preview-zoom />}>
+          <Hint tip="缩放倍率"><DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="justify-center" data-hover-slide aria-label={ready ? `图片缩放倍率 ${Math.round(geometry.scale * 100)}%` : '图片缩放倍率'} disabled={disabled} data-image-preview-zoom />}>
             {/* 字宽固定：9%↔100%↔1000% 不改变按钮宽度，右侧 + 与复制/下载不会跟着移。 */}
             <span className="min-w-12 text-center tabular-nums">{ready ? `${Math.round(geometry.scale * 100)}%` : '—'}</span>
             <ChevronDown className="opacity-60" />
-          </DropdownMenuTrigger>
+          </DropdownMenuTrigger></Hint>
           <DropdownMenuContent side="top" align="start">
             <DropdownMenuRadioGroup value={zoomValue} onValueChange={pickZoom}>
               <DropdownMenuRadioItem value="fit" closeOnClick>适配窗口</DropdownMenuRadioItem>
@@ -250,12 +253,15 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button variant="ghost" size="icon-sm" className="hidden @min-[15rem]:inline-flex" data-hover-slide aria-label="放大图片" disabled={disabled || geometry.scale >= geometry.maxScale} onClick={() => zoomTo.current(liveScale() * 1.25)}><Plus /></Button>
+        <Hint tip="放大图片"><Button variant="ghost" size="icon-sm" className="hidden @min-[15rem]:inline-flex" data-hover-slide aria-label="放大图片" disabled={disabled || geometry.scale >= geometry.maxScale} onClick={() => zoomTo.current(liveScale() * 1.25)}><Plus /></Button></Hint>
       </div>
       <div ref={fileSlide.containerRef} className={cn(fileSlide.containerClassName, 'ml-auto hidden min-w-0 flex-nowrap items-center gap-1 @min-[10rem]:flex')}>
         {fileSlide.pill}
-        <Button variant="ghost" size="icon-sm" data-hover-slide aria-label="复制图片" disabled={disabled || busy} onClick={() => void run('copy')}><Copy /></Button>
-        <Button variant="ghost" size="icon-sm" data-hover-slide aria-label="下载原图" disabled={disabled || busy} onClick={() => void run('save')}><Download /></Button>
+        {regionState.enabled && (
+          <Hint tip="框选引用"><Button variant="ghost" size="icon-sm" data-hover-slide aria-label="框选引用" disabled={disabled || busy || regionState.busy || regionState.picking} onClick={() => regionRef.current?.start()}><Crop /></Button></Hint>
+        )}
+        <Hint tip="复制图片"><Button variant="ghost" size="icon-sm" data-hover-slide aria-label="复制图片" disabled={disabled || busy} onClick={() => void run('copy')}><Copy /></Button></Hint>
+        <Hint tip="下载原图"><Button variant="ghost" size="icon-sm" data-hover-slide aria-label="下载原图" disabled={disabled || busy} onClick={() => void run('save')}><Download /></Button></Hint>
       </div>
     </div>
   </div>

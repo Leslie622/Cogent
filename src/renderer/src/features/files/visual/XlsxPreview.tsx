@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { XlsxViewer, setWasmSource, useXlsxViewerController, type XlsxViewerController } from '@extend-ai/react-xlsx'
 import wasmUrl from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url'
+import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { documentUrl, installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
-import type { VisualPreviewProps } from './types'
+import type { OfficeReferenceControls, VisualPreviewProps } from './types'
 import { useSheetReference } from '../references/office/use-sheet-reference'
 
 // 绝对URL也能从生产file协议的module worker加载，不能相对worker目录再拼一次assets。
@@ -33,8 +34,14 @@ function XlsxScrollport({ children, viewportProps, reading }: ScrollerProps & { 
   }}>{children}</div>
 }
 
-function SheetTabs({ controller, select }: { controller: XlsxViewerController; select: (index: number) => void }) {
-  if (controller.tabs.length <= 1) return null
+function SheetTabs({ controller, select, referenceControls, onReferenceAction }: {
+  controller: XlsxViewerController
+  select: (index: number) => void
+  referenceControls?: OfficeReferenceControls
+  onReferenceAction?: (action: 'quote' | 'region') => void
+}) {
+  const showQuote = Boolean(referenceControls?.quote?.enabled)
+  if (controller.tabs.length <= 1 && !showQuote) return null
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const count = controller.tabs.length
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
@@ -44,15 +51,27 @@ function SheetTabs({ controller, select }: { controller: XlsxViewerController; s
     select(next)
     event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next].focus()
   }
-  return <div role="tablist" aria-label="工作表" className="flex shrink-0 gap-1 overflow-x-auto px-2 py-1">
-    {controller.tabs.map((tab, index) => <Hint key={tab.id} tip={tab.name}><Button type="button" role="tab" size="sm"
-      variant={index === controller.activeTabIndex ? 'secondary' : 'ghost'}
-      className="max-w-48 shrink-0 truncate" aria-selected={index === controller.activeTabIndex}
-      tabIndex={index === controller.activeTabIndex ? 0 : -1} onClick={() => select(index)} onKeyDown={event => keyDown(event, index)}>{tab.name}</Button></Hint>)}
+  return <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1">
+    {controller.tabs.length > 1 && <div role="tablist" aria-label="工作表" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+      {controller.tabs.map((tab, index) => <Hint key={tab.id} tip={tab.name}><Button type="button" role="tab" size="sm"
+        variant={index === controller.activeTabIndex ? 'secondary' : 'ghost'}
+        className="max-w-48 shrink-0 truncate" aria-selected={index === controller.activeTabIndex}
+        tabIndex={index === controller.activeTabIndex ? 0 : -1} onClick={() => select(index)} onKeyDown={event => keyDown(event, index)}>{tab.name}</Button></Hint>)}
+    </div>}
+    {showQuote && referenceControls?.quote && (
+      <div className="ml-auto flex shrink-0 items-center">
+        <Hint tip={referenceControls.quote.label}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label}
+            disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
+            <IconQuote />
+          </Button>
+        </Hint>
+      </div>
+    )}
   </div>
 }
 
-function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referenceView }: VisualPreviewProps & { dark: boolean }) {
+function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps & { dark: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
@@ -83,7 +102,9 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
     setRestored(request)
     useFilePreviewStore.getState().setView(tabId, { sheet: controller.tabs[index].name })
   }, [controller.setActiveTabIndex, controller.tabs, request, tabId])
-  const toolbar = useCallback((value: XlsxViewerController) => <SheetTabs controller={value} select={select} />, [select])
+  const toolbar = useCallback((value: XlsxViewerController) => (
+    <SheetTabs controller={value} select={select} referenceControls={referenceControls} onReferenceAction={onReferenceAction} />
+  ), [onReferenceAction, referenceControls, select])
   const openLink = useCallback((value: string) => {
     const url = documentUrl(value)
     if (url !== null) onOpenUrl(url)

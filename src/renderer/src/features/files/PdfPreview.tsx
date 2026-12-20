@@ -1,6 +1,6 @@
 /** react-pdf与PDF.js同版；隐藏卸载活动Page，文档与文字层交由库管理。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Crop, ImageIcon, Minus, Plus, Quote } from 'lucide-react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import 'react-pdf/dist/Page/TextLayer.css'
@@ -13,11 +13,11 @@ import { useVisualScroll } from './visual/use-visual-scroll'
 import { fileReferenceDigest } from '@/lib/files/reference-identity'
 import { waitForReferenceView } from '@/lib/files/reference-views'
 import { useFileReference } from './references/file-reference-context'
-import { FileReferenceAction } from './references/reference-action'
+import { SelectionActionPill } from './references/SelectionActionPill'
 import { readSurfaceSelection, readTextSurface } from './references/dom-text'
 import { findQuotedText, selectedText } from './references/text-reference'
 import { useTextHighlight } from './references/use-text-highlight'
-import { RegionReference } from './references/region-reference'
+import { RegionReference, type RegionReferenceHandle } from './references/region-reference'
 import { uniqueWordPage, uniqueWordRange } from './references/office/word-text'
 import type { TextReferenceTarget } from '@shared/workspace-context'
 
@@ -192,6 +192,9 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
     highlight.show(selected, others, material.together?.lifetime)
     return 'exact'
   })
+  const [pillAnchor, setPillAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
+  const regionRef = useRef<RegionReferenceHandle | null>(null)
+  const [regionState, setRegionState] = useState<{ enabled: boolean; busy: boolean; picking: boolean; error?: string }>({ enabled: false, busy: false, picking: false })
   const addText = () => void quote.submit(async signal => {
     const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
     if (!selection) throw new Error('请在本页选择文字，扫描件可框选区域')
@@ -208,8 +211,19 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
       if (latest && (latest.start !== selection.start || latest.end !== selection.end || latest.text !== selection.text))
         throw new Error('PDF 选区已变化')
     } }
-  })
-  return <div className="flex h-full min-h-0 flex-col" onKeyDown={event => {
+  }).then(ok => { if (ok) setPillAnchor(null) })
+  const measureTextSelection = useCallback(() => {
+    if (!active || !quote.enabled || (derived && rendering === undefined) || regionState.picking) { setPillAnchor(null); return }
+    const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
+    if (!selection) { setPillAnchor(null); return }
+    const rect = selection.range.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) { setPillAnchor(null); return }
+    setPillAnchor({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })
+  }, [active, derived, quote.enabled, regionState.picking, rendering])
+  useEffect(() => {
+    if (!active || regionState.picking) setPillAnchor(null)
+  }, [active, page, regionState.picking])
+  return <div className="relative flex h-full min-h-0 flex-col" onKeyDown={event => {
     if (!active || event.target instanceof HTMLInputElement) return
     if (event.key === 'ArrowLeft' && page > 1) { event.preventDefault(); setPage(page - 1) }
     if (event.key === 'ArrowRight' && document !== null && page < document.numPages) { event.preventDefault(); setPage(page + 1) }
@@ -232,11 +246,19 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
           <Hint tip="相对适配宽度的倍率，点击恢复100%"><Button variant="ghost" size="xs" aria-label="适配" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</Button></Hint>
           <Hint tip="放大"><Button variant="ghost" size="icon-xs" aria-label="放大" disabled={zoom >= 3} onClick={() => setZoom(Math.min(3, zoom + 0.25))}><Plus /></Button></Hint>
         </div>
+        {regionState.enabled && <>
+          <Separator orientation="vertical" className="my-1" />
+          <Hint tip="框选引用">
+            <Button variant="ghost" size="icon-xs" aria-label="框选引用" disabled={regionState.busy || regionState.picking || (derived && rendering === undefined)}
+              onClick={() => { setPillAnchor(null); regionRef.current?.start() }}>
+              <Crop />
+            </Button>
+          </Hint>
+        </>}
       </div>
     </div>
-    <FileReferenceAction {...quote} disabled={derived && rendering === undefined} label="引用所选文字" add={addText} />
     {quote.enabled && <style>{highlight.css}</style>}
-    <RegionReference active={active && (!derived || rendering !== undefined)} surface="pdf" readText={() => {
+    <RegionReference active={active && (!derived || rendering !== undefined)} surface="pdf" hideTrigger handleRef={regionRef} onStateChange={setRegionState} readText={() => {
       const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
       if (selection) return { excerpt: selection.text.slice(selection.start, selection.end), rects: Array.from(selection.range.getClientRects()) }
     }} showPage={number => {
@@ -247,9 +269,14 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
       return { source: canvas.current, viewport: viewport.current, page, revision: renderGeneration, rendering }
     }} />
     {error !== null && <p role="alert" className="p-3 text-sm text-destructive">{error}</p>}
+    {regionState.error !== undefined && <p role="alert" className="px-3 py-1 text-xs text-destructive">{regionState.error}</p>}
     {pixels > 40_000_000 && <p role="alert" className="p-3 text-sm">页面像素超过预览预算，请缩小倍率或用系统打开。</p>}
     {/* 预留滚动条位置，避免 Canvas/加载占位交替改变 clientWidth，再反向触发缩放重绘。 */}
-    <div ref={node => { viewport.current = node; scroll.ref.current = node }} onScroll={scroll.onScroll} className="scroll-fade-xy scroll-fade-edges scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
+    <div ref={node => { viewport.current = node; scroll.ref.current = node }}
+      onScroll={() => { scroll.onScroll(); if (pillAnchor !== null) setPillAnchor(null) }}
+      onPointerUp={() => requestAnimationFrame(measureTextSelection)}
+      onKeyUp={() => requestAnimationFrame(measureTextSelection)}
+      className="scroll-fade-xy scroll-fade-edges scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
       <Document file={url} options={options} onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }} onLoadError={cause => setError(cause.message)} loading={<p role="status" className="text-sm">正在加载PDF…</p>}>
         {ready && <Page key={page} pageNumber={page} scale={scale} canvasRef={canvas} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>}
           onRenderSuccess={onPaint}
@@ -257,5 +284,15 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
           onRenderError={cause => setError(cause.message)} />}
       </Document>
     </div>
+    {active && quote.enabled && (
+      <SelectionActionPill
+        anchor={pillAnchor}
+        error={quote.error}
+        actions={[
+          { key: 'quote-text', label: '引用', icon: <Quote className="size-3.5" />, disabled: quote.busy || (derived && rendering === undefined), onClick: addText },
+          { key: 'quote-pic', label: '引用并配图', icon: <ImageIcon className="size-3.5" />, disabled: regionState.busy || regionState.picking || (derived && rendering === undefined), onClick: () => { setPillAnchor(null); regionRef.current?.textPicture() } }
+        ]}
+      />
+    )}
   </div>
 }

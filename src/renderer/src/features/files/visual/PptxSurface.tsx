@@ -1,10 +1,13 @@
 /** PPTX只在独立leaf里交第三方绘制；隐藏释放页资源，懒页模型与本tab阅读状态继续保留。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react'
+import { IconCrop, IconQuote } from '@tabler/icons-react'
 import { renderSlide, searchPresentation } from '@aiden0z/pptx-renderer/browser'
 import type { PresentationData, SlideHandle } from '@aiden0z/pptx-renderer'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/Hint'
 import { Input } from '@/components/ui/input'
+import { Separator } from '@/components/ui/separator'
 import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import { documentUrl, installDocumentLinks } from './links'
 import { disposePptxSlide, openPptxPresentation, PPTX_MAX_ZOOM, PPTX_MIN_ZOOM, PPTX_ZOOM_STEP } from './pptx-engine'
@@ -17,7 +20,7 @@ import { intersection } from '../references/region-geometry'
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, referenceView }: VisualPreviewProps) {
+export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps) {
   const saved = useFilePreviewStore<FileViewState | undefined>(state => state.views[tabId])
   const [loaded, setLoaded] = useState<{ buffer: ArrayBuffer; presentation: PresentationData } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -182,25 +185,48 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); goToPage(page + (event.key === 'ArrowLeft' ? -1 : 1)) }
   }
   const error = loadError ?? renderError
-  return <div className="flex h-full min-h-0 flex-col" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
+  return <div className="relative flex h-full min-h-0 flex-col" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
     {referenceView !== undefined && <style>{highlight}</style>}
     {error !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">无法预览幻灯片：{error}</p>}
     {warning !== null && <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">部分内容未能呈现：{warning}</p>}
     <div ref={viewport} onScroll={onScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto" data-pptx-viewport>
-      {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4">
+      {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4 pb-16">
         <div className="relative shrink-0 overflow-hidden bg-white [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface /></div>
         </div>
       </div>}
     </div>
-    <div className="flex shrink-0 flex-wrap items-center justify-center gap-1 border-t px-2 py-1.5" aria-label="幻灯片控件">
-      <Button variant="ghost" size="icon-sm" aria-label="上一张幻灯片" disabled={pageCount === 0 || page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft /></Button>
-      <Input className="w-14 text-center" aria-label="幻灯片页码" inputMode="numeric" value={pageInput} disabled={pageCount === 0} onChange={event => setPageInput(event.target.value)} onBlur={commitPage} onKeyDown={event => { if (event.key === 'Enter') { commitPage(); event.currentTarget.blur() } }} />
-      <span className="text-xs tabular-nums text-muted-foreground">/ {pageCount}</span>
-      <Button variant="ghost" size="icon-sm" aria-label="下一张幻灯片" disabled={pageCount === 0 || page >= pageCount} onClick={() => goToPage(page + 1)}><ChevronRight /></Button>
-      <Button variant="ghost" size="icon-sm" aria-label="缩小幻灯片" disabled={pageCount === 0 || zoomPercent <= PPTX_MIN_ZOOM} onClick={() => setZoom(zoomPercent - PPTX_ZOOM_STEP)}><ZoomOut /></Button>
-      <Button variant="ghost" size="sm" aria-label="适配幻灯片" disabled={pageCount === 0} onClick={() => setZoom(100)}>{zoomPercent}%</Button>
-      <Button variant="ghost" size="icon-sm" aria-label="放大幻灯片" disabled={pageCount === 0 || zoomPercent >= PPTX_MAX_ZOOM} onClick={() => setZoom(zoomPercent + PPTX_ZOOM_STEP)}><ZoomIn /></Button>
+    <div className="popover-glass absolute inset-x-3 bottom-3 z-10 flex flex-nowrap items-center gap-1 overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10" aria-label="幻灯片控件">
+      <div className="flex min-w-0 flex-nowrap items-center gap-1">
+        <Hint tip="上一张幻灯片"><Button variant="ghost" size="icon-sm" aria-label="上一张幻灯片" disabled={pageCount === 0 || page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft /></Button></Hint>
+        <Input size="xs" className="h-7 w-10 shrink-0 px-1 text-center tabular-nums" aria-label="幻灯片页码" inputMode="numeric" value={pageInput} disabled={pageCount === 0} onChange={event => setPageInput(event.target.value)} onBlur={commitPage} onKeyDown={event => { if (event.key === 'Enter') { commitPage(); event.currentTarget.blur() } }} />
+        <span className="shrink-0 text-xs whitespace-nowrap tabular-nums text-muted-foreground">/ {pageCount}</span>
+        <Hint tip="下一张幻灯片"><Button variant="ghost" size="icon-sm" aria-label="下一张幻灯片" disabled={pageCount === 0 || page >= pageCount} onClick={() => goToPage(page + 1)}><ChevronRight /></Button></Hint>
+      </div>
+      <Separator orientation="vertical" className="my-1.5" />
+      <div className="flex min-w-0 flex-nowrap items-center gap-1">
+        <Hint tip="缩小幻灯片"><Button variant="ghost" size="icon-sm" aria-label="缩小幻灯片" disabled={pageCount === 0 || zoomPercent <= PPTX_MIN_ZOOM} onClick={() => setZoom(zoomPercent - PPTX_ZOOM_STEP)}><ZoomOut /></Button></Hint>
+        <Hint tip="适配幻灯片"><Button variant="ghost" size="sm" aria-label="适配幻灯片" disabled={pageCount === 0} onClick={() => setZoom(100)}><span className="min-w-10 text-center tabular-nums">{zoomPercent}%</span></Button></Hint>
+        <Hint tip="放大幻灯片"><Button variant="ghost" size="icon-sm" aria-label="放大幻灯片" disabled={pageCount === 0 || zoomPercent >= PPTX_MAX_ZOOM} onClick={() => setZoom(zoomPercent + PPTX_ZOOM_STEP)}><ZoomIn /></Button></Hint>
+      </div>
+      {(referenceControls?.quote?.enabled || referenceControls?.region?.enabled) && (
+        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1">
+          {referenceControls.quote?.enabled && (
+            <Hint tip={referenceControls.quote.label}>
+              <Button variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
+                <IconQuote />
+              </Button>
+            </Hint>
+          )}
+          {referenceControls.region?.enabled && (
+            <Hint tip={referenceControls.region.label}>
+              <Button variant="ghost" size="icon-sm" aria-label={referenceControls.region.label} disabled={referenceControls.region.busy || referenceControls.region.picking} onClick={() => onReferenceAction?.('region')}>
+                <IconCrop />
+              </Button>
+            </Hint>
+          )}
+        </div>
+      )}
     </div>
   </div>
 }

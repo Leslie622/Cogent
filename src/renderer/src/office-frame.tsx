@@ -5,7 +5,7 @@ import DocxSurface from './features/files/visual/DocxSurface'
 import PptxSurface from './features/files/visual/PptxSurface'
 import XlsxSurface from './features/files/visual/XlsxPreview'
 import { useFilePreviewStore, type FileViewState } from './stores/file-preview'
-import type { VisualPreviewProps } from './features/files/visual/types'
+import type { OfficeReferenceControls, VisualPreviewProps } from './features/files/visual/types'
 import { OfficeReferenceSurface } from './features/files/references/office/channel'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
 import './globals.css'
@@ -21,15 +21,36 @@ window.addEventListener('message', event => {
   let received = false
   let updateActive: ((value: boolean) => void) | undefined
   let updateAppearance: ((value: boolean) => void) | undefined
+  let updateControls: ((value: OfficeReferenceControls | undefined) => void) | undefined
+  let latestControls: OfficeReferenceControls | undefined
+  const parseControls = (raw: Record<string, unknown>): OfficeReferenceControls | undefined => {
+    const readItem = (value: unknown) => {
+      if (value === null || typeof value !== 'object') return undefined
+      const item = value as Record<string, unknown>
+      if (typeof item.enabled !== 'boolean' || typeof item.busy !== 'boolean' || typeof item.label !== 'string' || item.label.length > 64) return undefined
+      return { enabled: item.enabled, busy: item.busy, label: item.label, ...(typeof item.picking === 'boolean' ? { picking: item.picking } : {}) }
+    }
+    const quote = readItem(raw.quote)
+    const regionRaw = readItem(raw.region)
+    const region = regionRaw !== undefined && typeof regionRaw.picking === 'boolean'
+      ? { enabled: regionRaw.enabled, busy: regionRaw.busy, picking: regionRaw.picking, label: regionRaw.label }
+      : undefined
+    return quote === undefined && region === undefined ? undefined : { quote, region }
+  }
   function Document({ input }: { input: VisualPreviewProps & { kind: 'docx' | 'pptx' | 'xlsx' } }) {
     const [active, setActive] = useState(input.active)
     const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+    const [controls, setControls] = useState<OfficeReferenceControls | undefined>(latestControls)
     updateActive = setActive
     updateAppearance = setDark
+    updateControls = setControls
+    const onReferenceAction = (action: 'quote' | 'region') => port.postMessage({ type: 'reference-action', action })
     return <RenderErrorBoundary label="文档预览">
       {input.kind === 'xlsx'
-        ? <XlsxSurface {...input} active={active} dark={dark} />
-        : input.kind === 'docx' ? <DocxSurface {...input} active={active} /> : <PptxSurface {...input} active={active} />}
+        ? <XlsxSurface {...input} active={active} dark={dark} referenceControls={controls} onReferenceAction={onReferenceAction} />
+        : input.kind === 'docx'
+          ? <DocxSurface {...input} active={active} referenceControls={controls} onReferenceAction={onReferenceAction} />
+          : <PptxSurface {...input} active={active} referenceControls={controls} onReferenceAction={onReferenceAction} />}
     </RenderErrorBoundary>
   }
   useFilePreviewStore.setState({ setView: (id, patch) => {
@@ -52,7 +73,14 @@ window.addEventListener('message', event => {
     else if (data.type === 'appearance' && typeof data.className === 'string' && typeof data.style === 'string') {
       document.documentElement.className = data.className
       document.documentElement.style.cssText = data.style
+      if (typeof data.popoverGlass === 'string') document.documentElement.setAttribute('data-popover-glass', data.popoverGlass)
+      else document.documentElement.removeAttribute('data-popover-glass')
       updateAppearance?.(data.className.split(/\s+/).includes('dark'))
+    }
+    else if (data.type === 'reference-controls') {
+      const next = parseControls(data)
+      latestControls = next
+      updateControls?.(next)
     }
     else if (data.type === 'flush') window.dispatchEvent(new Event('workspace:save-view-state'))
     else references.receive(data)

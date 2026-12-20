@@ -1,6 +1,6 @@
 /** 只管理源码视图的 DOM 生命周期；滚动、原生选择与虚拟行都归当前文件标签。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { File as PierreFile, VirtualizedFile, VirtualFileMetrics } from '@pierre/diffs'
+import type { VirtualizedFile, VirtualFileMetrics } from '@pierre/diffs'
 import { useFilePreviewStore, type FileViewState, type Preview } from '@/stores/file-preview'
 import { applyCodeSelection, clearCodeHighlights, readCodeSelection, updateCodeHighlights, visibleCodeRanges } from './code-dom'
 import { clampCodeSelection, codeLineAt, type CodeDocument, type CodeMatch, type CodeSearchQuery, type CodeSelection } from './code-text'
@@ -78,7 +78,7 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
   }, [source, highlightName])
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
-  const postRender = useCallback((node: HTMLElement, instance: PierreFile) => {
+  const postRender = useCallback((node: HTMLElement, instance: unknown) => {
     // File 在 Virtualizer 上下文中公开返回 VirtualizedFile；不访问其私有缓存。
     rendered.current = { node, instance: instance as VirtualizedFile }
     refreshRef.current()
@@ -247,6 +247,8 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     return () => { if (frame.current !== null) cancelAnimationFrame(frame.current) }
   }, [active, query, matches, selection, lineHeight, write])
 
+  const getShadowRoot = useCallback(() => rendered.current?.node.shadowRoot ?? null, [])
+
   return { container, selection, choose, postRender, metrics: metrics.current, lineHeight, hasSavedSelection: initial.current?.selection !== undefined,
-    readReferenceSelection, revealReference }
+    readReferenceSelection, revealReference, getShadowRoot }
 }

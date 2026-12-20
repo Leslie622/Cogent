@@ -1,4 +1,4 @@
-/** 文件 Markdown 复用正文管线并启用数学/图表；图表测量不参与外壳布局。 */
+/** 文件 Markdown 复用正文管线并启用数学/图表；图表测量不参与外壳布局。预览态不提供新增引用入口，仅保留历史引用回跳高亮。 */
 import { createMathPlugin } from '@streamdown/math'
 import { createMermaidPlugin } from '@streamdown/mermaid'
 import mermaid from 'mermaid'
@@ -6,11 +6,10 @@ import 'katex/dist/katex.min.css'
 import { Markdown } from '@/components/agent/markdown'
 import { useRef } from 'react'
 import { useFileReference } from '../references/file-reference-context'
-import { FileReferenceAction } from '../references/reference-action'
-import { readSurfaceSelection, readTextSurface } from '../references/dom-text'
-import { findQuotedText, findRelatedText, selectedText } from '../references/text-reference'
+import { readTextSurface } from '../references/dom-text'
+import { findQuotedText, findRelatedText } from '../references/text-reference'
 import { useTextHighlight } from '../references/use-text-highlight'
-import { markdownSection, markdownSourcePositions, markdownSourceSpan } from '../references/markdown-source'
+import { markdownSection, markdownSourcePositions } from '../references/markdown-source'
 
 const documentRehypePlugins = [markdownSourcePositions]
 
@@ -56,25 +55,7 @@ export default function DocumentMarkdown({ content, active = true }: { content: 
     highlight.show(range, peers.flatMap(({ from, to }) => surface.range(from, to) ?? []), material.together?.lifetime)
     return material.sameContent ? 'exact' : 'relocated'
   })
-  const add = () => void quote.submit(async () => {
-    const selection = root.current && readSurfaceSelection(root.current)
-    if (!selection) throw new Error('请先在预览中选择文字')
-    const blocks = Array.from(root.current!.querySelectorAll('h1,h2,h3,h4,h5,h6,p,pre,td,th')).filter(block =>
-      block.closest('[hidden],[aria-hidden="true"]') === null)
-    const block = (node: Node) => Math.max(0, blocks.findIndex(item => item.contains(node))) + 1
-    const sourceSpan = markdownSourceSpan(content, selection.range)
-    const [result, section] = await Promise.all([
-      selectedText(selection.text, selection.start, selection.end, 'markdown',
-        block(selection.range.startContainer), block(selection.range.endContainer)),
-      markdownSection(root.current!, selection.range)
-    ])
-    return { ...result, target: { ...result.target, sourceSpan, section }, check: () => {
-      const current = root.current && readSurfaceSelection(root.current)
-      if (!current || current.start !== selection.start || current.end !== selection.end) throw new Error('文字选区已变化')
-    } }
-  })
   return <>
-    <FileReferenceAction {...quote} add={add} />
     {quote.enabled && <style>{highlight.css}</style>}
     <div ref={root}><Markdown content={content} documentPlugins={documentPlugins} documentRehypePlugins={documentRehypePlugins} /></div>
   </>
