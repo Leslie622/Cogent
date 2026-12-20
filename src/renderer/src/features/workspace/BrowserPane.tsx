@@ -1,16 +1,20 @@
 /** 普通网页仅在初始化重试/休眠恢复时重建；排序/布局变化不会搬动 guest 的父树。 */
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Copy, Ellipsis, ExternalLink, FolderOpen, History, Minus, Plus, RotateCw, ScanLine, Search, Shield, X } from 'lucide-react'
+import { IconCamera, IconCircleCheck, IconX } from '@tabler/icons-react'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
+import { focusComposer } from '@/lib/composer/focus-bus'
+import { chatDraftId, useAttachmentStore } from '@/stores/attachments'
+import { useHomeStore } from '@/stores/home'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserSitePermission, BrowserState } from '@shared/browser'
+import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserScreenshot, BrowserSitePermission, BrowserState } from '@shared/browser'
 import { BrowserControlBar, BrowserControlShield } from './browser-control'
 import { BrowserReferencePicker } from './browser-reference/picker'
 import { WebReferenceOutlines } from './browser-reference/outlines'
@@ -41,7 +45,6 @@ export function BrowserPane(props: BrowserPaneProps) {
   // 工具栏「后退 / 前进 / 刷新」三钮之间的悬停滑动；地址栏与菜单钮不入组
   const navSlide = useHoverSlide()
   const host = useRef<HTMLDivElement>(null)
-  const pickerTools = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
   const reservationRef = useRef<BrowserReservation | null>(null)
   const [reservation, setReservation] = useState<BrowserReservation | null>(null)
@@ -69,17 +72,60 @@ export function BrowserPane(props: BrowserPaneProps) {
   const [authUsername, setAuthUsername] = useState('')
   const [authPassword, setAuthPassword] = useState('')
   const [picking, setPicking] = useState(false)
+  const [capturing, setCapturing] = useState(false)
+  const [screenshot, setScreenshot] = useState<BrowserScreenshot | null>(null)
+  const [copiedPath, setCopiedPath] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const reveal = useWebReferenceReveal({ scopeId: props.scopeId, tabId: props.tabId, active: props.active, picking, state }, host)
   const canPick = ready && props.active && state !== null && Boolean(state.referenceView && (state.url || state.localFile)) &&
     !state.loading && !state.crashed && !state.error && !sleeping && !prompt
+  const canScreenshot = ready && props.active && state !== null && Boolean(state.url || state.localFile) &&
+    !state.loading && !state.crashed && !state.error && !sleeping && !prompt
   const pickHint = props.privateGroupId !== undefined ? '临时网页不支持引用' : canPick ? '引用网页' : '网页加载后可引用'
   const showPicker = picking && props.active && !sleeping && reservation !== null && !prompt
-  useEffect(() => { if (!props.active || sleeping || reservation === null) setPicking(false) }, [props.active, sleeping, reservation])
+  useEffect(() => {
+    if (!props.active || sleeping || reservation === null) { setPicking(false); setScreenshot(null); setCopiedPath(false) }
+  }, [props.active, sleeping, reservation])
+  useEffect(() => () => { clearTimeout(copyTimer.current) }, [])
   const report = (value: unknown) => setError(value instanceof Error ? value.message : String(value))
   const request = <M extends keyof BrowserMethods>(method: M, params: Omit<BrowserMethods[M]['params'], 'lease'>): Promise<BrowserMethods[M]['result']> => {
     const item = reservationRef.current
     if (!item) return Promise.reject(new Error('浏览器尚未就绪'))
     return window.cogent.browserRequest(method, { ...params, lease: item.lease })
+  }
+  const takeScreenshot = async () => {
+    if (capturing || !canScreenshot) return
+    const item = reservationRef.current
+    setCapturing(true)
+    setError(null)
+    setCopiedPath(false)
+    clearTimeout(copyTimer.current)
+    try {
+      const saved = await request('screenshot', {})
+      if (reservationRef.current === item) setScreenshot(saved)
+    } catch (cause) { report(cause) }
+    finally { setCapturing(false) }
+  }
+  const copyScreenshotPath = async () => {
+    if (screenshot === null) return
+    try {
+      await navigator.clipboard.writeText(screenshot.path)
+      setCopiedPath(true)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopiedPath(false), 2000)
+    } catch (cause) { report(cause) }
+  }
+  const attachScreenshot = () => {
+    if (screenshot === null) return
+    const binary = atob(screenshot.base64)
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0))
+    const file = new File([bytes], screenshot.name, { type: 'image/png' })
+    const session = useHomeStore.getState().session
+    const draftId = session.kind === 'chat' ? chatDraftId(session.chatId) : 'new-' + (session.draftId ?? 'default')
+    useAttachmentStore.getState().add(draftId, [file])
+    setScreenshot(null)
+    setCopiedPath(false)
+    requestAnimationFrame(() => focusComposer(draftId))
   }
   const refreshHistory = async () => {
     const item = reservationRef.current
@@ -235,7 +281,10 @@ export function BrowserPane(props: BrowserPaneProps) {
       </form>
       <Hint tip={pickHint} side="bottom"><Button variant={showPicker ? 'secondary' : 'ghost'} size="icon-sm"
         aria-label="引用网页" aria-pressed={showPicker} disabled={!canPick || showPicker}
-        onClick={() => { reveal.clear(); setPicking(true) }}><ScanLine /></Button></Hint>
+        onClick={() => { reveal.clear(); setScreenshot(null); setPicking(true) }}><ScanLine /></Button></Hint>
+      <Hint tip={canScreenshot ? '截取网页截图' : '网页加载后可截图'} side="bottom"><Button variant="ghost" size="icon-sm"
+        aria-label="截取网页截图" disabled={!canScreenshot || capturing}
+        onClick={() => void takeScreenshot()}><IconCamera /></Button></Hint>
       <DropdownMenu open={props.active && menuOpen} onOpenChange={open => { if (props.active) setMenuOpen(open) }}>
         <Hint tip="浏览器菜单" side="bottom"><DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="浏览器菜单" disabled={!ready && !sleeping}><Ellipsis /></Button>} /></Hint>
         <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] whitespace-nowrap" data-browser-menu>
@@ -276,18 +325,39 @@ export function BrowserPane(props: BrowserPaneProps) {
     </form>}
     {(error ?? state?.error) && <div role="alert" className="flex items-center gap-2 border-b p-2 text-sm text-destructive"><span className="min-w-0 flex-1 break-words">{error ?? state?.error}</span><Button variant="outline" size="sm" onClick={() => { setError(null); if (!ready) setAttempt(value => value + 1); else void request('reload', {}).catch(report) }}>重试</Button></div>}
     {props.active && <BrowserControlBar sessionId={props.scopeId} tabId={props.tabId} lease={reservation?.lease} url={state?.url} />}
-    <div ref={pickerTools} className="shrink-0" />
     <div className="relative min-h-0 flex-1" data-browser-body>
       <div ref={host} className="h-full" style={{ backgroundColor: '#fff' }} data-browser-surface />
       {props.active && <BrowserControlShield tabId={props.tabId} lease={reservation?.lease} />}
-      {!showPicker && reveal.error && <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b bg-background p-2">
-        <p role="alert" className="text-sm text-destructive">{reveal.error}</p>
+      {!showPicker && screenshot && (
+        <div
+          role="status"
+          data-browser-screenshot-toast
+          className="popover-glass absolute top-2.5 right-2.5 z-30 flex max-w-[calc(100%-20px)] flex-col gap-2 rounded-xl bg-popover p-3 text-popover-foreground shadow-xl ring-1 ring-foreground/10"
+        >
+          <div className="flex items-center gap-2">
+            <IconCircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <span className="text-sm font-medium">截图已保存</span>
+            <Hint tip="关闭提示" side="bottom">
+              <Button type="button" variant="ghost" size="icon-xs" className="ml-auto rounded-full" aria-label="关闭截图提示" onClick={() => setScreenshot(null)}>
+                <IconX />
+              </Button>
+            </Hint>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" variant="outline" size="xs" onClick={() => void copyScreenshotPath()}>{copiedPath ? '已复制路径' : '复制路径'}</Button>
+            <Button type="button" variant="outline" size="xs" onClick={() => void request('screenshotReveal', { id: screenshot.id }).catch(report)}>在文件资源管理器中显示</Button>
+            <Button type="button" variant="default" size="xs" onClick={attachScreenshot}>附加到聊天</Button>
+          </div>
+        </div>
+      )}
+      {!showPicker && reveal.error && <div className="popover-glass absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2 rounded-xl bg-popover px-3 py-2 shadow-lg ring-1 ring-foreground/10">
+        <p role="alert" className="text-xs text-destructive">{reveal.error}</p>
         <Button variant="ghost" size="xs" onClick={reveal.clear}>关闭</Button>
       </div>}
       {!showPicker && (reveal.result?.status === 'candidates' || reveal.result?.status === 'changed') &&
         <RevealCandidates result={reveal.result} busy={reveal.busy} choose={reveal.choose} close={reveal.clear} />}
-      {showPicker && pickerTools.current && <BrowserReferencePicker key={reservation.lease + props.scopeId}
-        lease={reservation.lease} scopeId={props.scopeId} tabId={props.tabId} surface={host} tools={pickerTools.current} close={() => setPicking(false)} />}
+      {showPicker && <BrowserReferencePicker key={reservation.lease + props.scopeId}
+        lease={reservation.lease} scopeId={props.scopeId} tabId={props.tabId} surface={host} close={() => setPicking(false)} />}
       {!showPicker && reveal.result && 'outlines' in reveal.result && <WebReferenceOutlines paths={reveal.result.outlines} />}
       {sleeping ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6"><p className="text-sm text-muted-foreground">网页已休眠</p><Button variant="outline" onClick={() => setSleeping(false)}>恢复网页</Button></div> : !state?.url && !state?.localFile && !state?.loading && !error && !state?.error && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-background p-6 text-center" data-browser-empty>
         <CapabilityIcon kind="browser-mark" className="mb-6 size-16" />

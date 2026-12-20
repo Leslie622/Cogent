@@ -44,6 +44,7 @@ export interface BrowserDownload {
   path: string
 }
 export interface BrowserPreviewTarget { leaseId: string }
+export interface BrowserScreenshot { id: string; path: string; name: string; base64: string }
 type Lease = { lease: string }
 export interface BrowserMethods extends BrowserReferenceMethods {
   reserve: { params: { scopeId: string; tabId: string; privateGroupId?: string }; result: BrowserReservation }
@@ -70,6 +71,8 @@ export interface BrowserMethods extends BrowserReferenceMethods {
   external: { params: Lease; result: void }
   preview: { params: Lease & { source: BrowserPreviewTarget; pickRoot?: boolean }; result: BrowserState }
   promptReply: { params: Lease & { requestId: string; value: string | null }; result: void }
+  screenshot: { params: Lease; result: BrowserScreenshot }
+  screenshotReveal: { params: Lease & { id: string }; result: void }
 }
 export type BrowserMethod = keyof BrowserMethods
 export type BrowserEvent =

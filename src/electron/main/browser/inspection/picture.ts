@@ -6,8 +6,23 @@ import { bounds, project } from './geometry'
 
 const maxPixels = 40_000_000
 const maxPngBytes = 8 * 1024 * 1024
+const maxScreenshotBytes = 16 * 1024 * 1024
 const pendingCapture = new WeakSet<WebContents>()
 export class ReferencePictureError extends Error {}
+
+export async function captureFullPagePng(guest: WebContents, signal: AbortSignal): Promise<Buffer> {
+  const frame = await captureFrame(guest, signal)
+  signal.throwIfAborted()
+  if (frame.isEmpty()) throw new ReferencePictureError('网页画面不可用，请恢复窗口后重试')
+  const scaleFactor = Math.max(1, ...frame.getScaleFactors())
+  const { width, height } = frame.getSize(scaleFactor)
+  if (width <= 0 || height <= 0 || width * height > maxPixels)
+    throw new ReferencePictureError('网页画面过大，请缩小窗口重试')
+  const png = frame.toPNG()
+  if (png.length === 0 || png.length > maxScreenshotBytes)
+    throw new ReferencePictureError('网页截图超出 16 MiB，请缩小窗口重试')
+  return png
+}
 
 export async function captureReferencePicture(guest: WebContents, root: FrameSpace, outlines: ReferenceOutline[], masks: ReferenceOutline[],
   signal: AbortSignal) {

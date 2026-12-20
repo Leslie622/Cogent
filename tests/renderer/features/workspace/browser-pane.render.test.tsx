@@ -365,3 +365,30 @@ describe('BrowserPane 回合外人工核对', () => {
     await waitFor(() => expect(view.container.querySelector('[data-browser-control]')).toBeNull())
   })
 })
+
+describe('BrowserPane 网页截图提示卡', () => {
+  it('点击截图按钮保存后展示提示卡，支持在文件资源管理器中显示与关闭', async () => {
+    const user = userEvent.setup()
+    request.mockImplementation(method => {
+      if (method === 'screenshot') {
+        return Promise.resolve({
+          id: 'shot-1',
+          path: 'C:\\Users\\demo\\Pictures\\Cogent\\cogent-browser-test.png',
+          name: 'cogent-browser-test.png',
+          base64: 'iVBORw0KGgo='
+        })
+      }
+      return reply(method)
+    })
+    const view = render(<BrowserPane scopeId="draft" tabId="tab" active onState={vi.fn()} />)
+    await attach(view.container)
+    act(() => emit({ type: 'state', scopeId: 'draft', tabId: 'tab', state: { ...state, url: 'https://example.org/' } }))
+    await user.click(screen.getByRole('button', { name: '截取网页截图' }))
+    expect(request).toHaveBeenCalledWith('screenshot', { lease: 'lease' })
+    expect(await screen.findByText('截图已保存')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '在文件资源管理器中显示' }))
+    expect(request).toHaveBeenCalledWith('screenshotReveal', { lease: 'lease', id: 'shot-1' })
+    await user.click(screen.getByRole('button', { name: '关闭截图提示' }))
+    expect(screen.queryByText('截图已保存')).toBeNull()
+  })
+})

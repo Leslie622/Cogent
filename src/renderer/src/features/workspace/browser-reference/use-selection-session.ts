@@ -1,10 +1,12 @@
-/** 在真实内容框接管输入后才建立 Main 占用。释放凭原 lease 和操作 ID，避免迟到清理影响新操作。 */
+/** 在真实内容框接管输入后才建立 Main 占用。窗口短暂失焦后重新聚焦自动恢复会话，不再卡在旧提示。 */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { BrowserReferenceMethods } from '@shared/browser-reference'
 import { unwrapIpcError } from '@/lib/ipc'
 
 type Operation = { lease: string; scopeId: string; operation: string }
 type Method = Exclude<keyof BrowserReferenceMethods, 'referenceStart' | 'referenceEnd' | 'referenceReveal'>
+
+const RECOVERABLE_REASONS = new Set(['窗口已失去焦点', '窗口已隐藏'])
 
 function selectionArea(view: HTMLElement | null, overlay: HTMLDivElement | null): DOMRect | undefined {
   if (!view?.isConnected || !overlay?.isConnected) return
@@ -19,7 +21,26 @@ export function useSelectionSession(lease: string, scopeId: string, surface: Ref
   const current = useRef<Operation | null>(null)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string>()
+  const [restartNonce, setRestartNonce] = useState(0)
+  const recoverable = useRef(false)
+
   useLayoutEffect(() => {
+    const resume = () => {
+      if (!recoverable.current || document.hidden) return
+      recoverable.current = false
+      setNotice(undefined)
+      setRestartNonce(value => value + 1)
+    }
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    recoverable.current = false
     setReady(false)
     setNotice(undefined)
     const view = surface.current?.querySelector<HTMLElement>('webview')
@@ -38,6 +59,13 @@ export function useSelectionSession(lease: string, scopeId: string, surface: Ref
       if (event.type !== 'reference-ended' || event.lease !== lease || event.operation !== operation.operation || !check()) return
       current.current = null
       setReady(false)
+      if (RECOVERABLE_REASONS.has(event.reason)) {
+        if (document.hasFocus() && !document.hidden) {
+          setRestartNonce(value => value + 1)
+          return
+        }
+        recoverable.current = true
+      }
       setNotice(event.reason)
     })
     if (!selectionArea(view, overlay)) {
@@ -61,7 +89,7 @@ export function useSelectionSession(lease: string, scopeId: string, surface: Ref
       if (focused?.isConnected && (document.activeElement === overlay || overlay.contains(document.activeElement)))
         focused.focus({ preventScroll: true })
     }
-  }, [lease, scopeId, surface, cover])
+  }, [lease, scopeId, surface, cover, restartNonce])
 
   function request<M extends Method>(method: M, params: Omit<BrowserReferenceMethods[M]['params'], keyof Operation>) {
     const operation = current.current

@@ -33,7 +33,9 @@ const schemas = {
   download: lease.extend({ id, action: z.enum(['cancel', 'pause', 'resume', 'open', 'reveal']) }),
   clearData: lease.extend({ all: z.boolean() }), external: lease,
   preview: lease.extend({ source: z.object({ leaseId: id }), pickRoot: z.boolean().optional() }),
-  promptReply: lease.extend({ requestId: id, value: z.string().max(100000).nullable() })
+  promptReply: lease.extend({ requestId: id, value: z.string().max(100000).nullable() }),
+  screenshot: lease,
+  screenshotReveal: lease.extend({ id })
 } satisfies Record<Exclude<BrowserMethod, keyof BrowserReferenceMethods>, z.ZodType>
 
 export interface BrowserIpcDeps extends IpcDeps {
@@ -97,6 +99,8 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
         return runtime.localPreviewSource(owner, p.lease, source)
       }
       case 'promptReply': { const p = schemas.promptReply.parse(request.params); return runtime.promptReply(owner, p.lease, p.requestId, p.value) }
+      case 'screenshot': return runtime.screenshot(owner, lease.parse(request.params).lease)
+      case 'screenshotReveal': { const p = schemas.screenshotReveal.parse(request.params); return runtime.screenshotReveal(owner, p.lease, p.id) }
     }
   })
 }

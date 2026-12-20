@@ -7,8 +7,10 @@ import type { BrowserRuntimeDeps, Download, Profile, Tab } from './state'
 /** 普通浏览器资源 owner：lease 绑定父窗口/工作面/标签，调试归已授权的人工引用操作。 */
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, webContents, type DownloadItem, type IpcMainEvent, type WebContents, type WebPreferences } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BROWSER_CHANNEL, browserAddress, type BrowserCloseResult, type BrowserDownload, type BrowserEvent, type BrowserHistoryEntry, type BrowserReservation, type BrowserSitePermission, type BrowserState } from '../../../shared/browser'
+import { BROWSER_CHANNEL, browserAddress, type BrowserCloseResult, type BrowserDownload, type BrowserEvent, type BrowserHistoryEntry, type BrowserReservation, type BrowserScreenshot, type BrowserSitePermission, type BrowserState } from '../../../shared/browser'
+import { captureFullPagePng } from './inspection/picture'
 import { edgeExternalUrl } from './external-url'
 import { BrowserLocalPreview, type BrowserPreviewSource } from './local-preview'
 import { allowedBrowserUrl } from './policy'
@@ -24,6 +26,7 @@ export class BrowserTabRuntime {
   private readonly profileManager: ProfileManager
 
   private readonly tabs = new Map<string, Tab>()
+  private readonly screenshots = new Map<string, { lease: string; path: string }>()
   private readonly referenceOperations = new BrowserReferenceOperations((tab, event) => this.send(tab, event))
 
   private get downloads() { return this.downloadManager.downloads }
@@ -344,6 +347,40 @@ export class BrowserTabRuntime {
       throw error
     }
   }
+  async screenshot(owner: WebContents, lease: string): Promise<BrowserScreenshot> {
+    const tab = this.tab(owner, lease)
+    const guest = this.guest(tab)
+    const window = this.window(tab)
+    if (guest.isDestroyed() || window.isDestroyed() || !window.isVisible() || window.isMinimized() || tab.state.crashed)
+      throw new Error('网页画面不可用，请确认窗口可见后重试')
+    const png = await captureFullPagePng(guest, AbortSignal.timeout(5000))
+    const now = new Date()
+    const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    const id = randomUUID()
+    const name = `cogent-browser-${stamp}-${id.slice(0, 6)}.png`
+    let directory: string
+    try { directory = join(app.getPath('pictures'), 'Cogent') }
+    catch { directory = join(app.getPath('userData'), 'browser-screenshots') }
+    await mkdir(directory, { recursive: true })
+    const filePath = join(directory, name)
+    await writeFile(filePath, png, { flag: 'wx' })
+    const owned = [...this.screenshots.entries()].filter(([, value]) => value.lease === lease)
+    while (owned.length >= 50) {
+      const oldest = owned.shift()
+      if (oldest !== undefined) this.screenshots.delete(oldest[0])
+    }
+    this.screenshots.set(id, { lease, path: filePath })
+    return { id, path: filePath, name, base64: png.toString('base64') }
+  }
+
+  screenshotReveal(owner: WebContents, lease: string, id: string): void {
+    this.tab(owner, lease)
+    const record = this.screenshots.get(id)
+    if (!record || record.lease !== lease) throw new Error('截图记录已失效，请重新截图')
+    shell.showItemInFolder(record.path)
+  }
+
   async external(owner: WebContents, lease: string): Promise<void> {
     const url = this.tab(owner, lease).state.url
     if (!/^https?:/i.test(url)) throw new Error('此页面不能通过网络地址交给系统浏览器')
@@ -632,6 +669,7 @@ export class BrowserTabRuntime {
     tab.control?.stop()
     if (!this.tabs.delete(tab.state.lease)) return
     this.referenceOperations.cancel(tab)
+    for (const [id, record] of this.screenshots) if (record.lease === tab.state.lease) this.screenshots.delete(id)
     this.cancelPrompts(tab)
     if (tab.guest && !tab.guest.isDestroyed()) this.forgetDocument(tab.profile, tab.guest.id)
     for (const popup of tab.popups) if (!popup.isDestroyed()) popup.destroy()
