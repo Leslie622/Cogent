@@ -38,8 +38,42 @@ export class PromptManager {
       const prompt = this.prompts.get(id)
       if (prompt) { this.prompts.delete(id); for (const response of prompt.replies) response(null); this.context.send(tab, { type: 'prompt-cancel', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, requestId: id }) }
     }, 120000)
-    this.prompts.set(id, { tab, sender, replies: [reply], timer, document, key })
+    this.prompts.set(id, {
+      tab, sender, kind, message: message.slice(0, 10000), defaultValue: defaultValue.slice(0, 10000),
+      replies: [reply], timer, document, key
+    })
     this.context.send(tab, { type: 'prompt', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, requestId: id, kind, message: message.slice(0, 10000), defaultValue: defaultValue.slice(0, 10000) })
+  }
+
+  pendingForTab(tab: Tab): { kind: 'prompt' | 'alert' | 'confirm'; message: string; defaultValue: string } | undefined {
+    for (const prompt of this.prompts.values()) {
+      if (prompt.tab !== tab || prompt.kind === 'authentication') continue
+      if (prompt.document !== this.context.documents.get(prompt.sender.id)) continue
+      return { kind: prompt.kind, message: prompt.message.slice(0, 500), defaultValue: prompt.defaultValue.slice(0, 500) }
+    }
+    return undefined
+  }
+
+  hasAuthentication(tab: Tab): boolean {
+    for (const prompt of this.prompts.values()) {
+      if (prompt.tab === tab && prompt.kind === 'authentication' && prompt.document === this.context.documents.get(prompt.sender.id))
+        return true
+    }
+    return false
+  }
+
+  answerForTab(tab: Tab, decision: 'accept' | 'dismiss', promptText?: string): { answered: boolean; kind?: 'prompt' | 'alert' | 'confirm' } {
+    for (const [id, prompt] of this.prompts) {
+      if (prompt.tab !== tab || prompt.kind === 'authentication') continue
+      if (prompt.document !== this.context.documents.get(prompt.sender.id)) continue
+      clearTimeout(prompt.timer)
+      this.prompts.delete(id)
+      const value = decision === 'dismiss' ? null : (prompt.kind === 'prompt' ? (promptText ?? prompt.defaultValue) : 'accepted')
+      for (const reply of prompt.replies) reply(value)
+      this.context.send(tab, { type: 'prompt-cancel', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, requestId: id })
+      return { answered: true, kind: prompt.kind }
+    }
+    return { answered: false }
   }
 
   promptReply(owner: WebContents, lease: string, requestId: string, value: string | null): void {

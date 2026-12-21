@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { BrowserCloseResult, BrowserEvent, BrowserHistory, BrowserMethods, BrowserReservation, BrowserScreenshot, BrowserSitePermission, BrowserState } from '@shared/browser'
-import { BrowserControlBar, BrowserControlShield } from './BrowserControl'
+import { BrowserControlBar } from './BrowserControl'
 import { BrowserReferencePicker } from './browser-reference/picker'
 import { WebReferenceOutlines } from './browser-reference/outlines'
 import { RevealCandidates } from './browser-reference/reveal-candidates'
@@ -325,9 +325,13 @@ export function BrowserPane(props: BrowserPaneProps) {
     </form>}
     {(error ?? state?.error) && <div role="alert" className="flex items-center gap-2 border-b p-2 text-sm text-destructive"><span className="min-w-0 flex-1 break-words">{error ?? state?.error}</span><Button variant="outline" size="sm" onClick={() => { setError(null); if (!ready) setAttempt(value => value + 1); else void request('reload', {}).catch(report) }}>重试</Button></div>}
     {props.active && <BrowserControlBar sessionId={props.scopeId} tabId={props.tabId} lease={reservation?.lease} url={state?.url} />}
-    <div className="relative min-h-0 flex-1" data-browser-body>
-      <div ref={host} className="h-full" style={{ backgroundColor: '#fff' }} data-browser-surface />
-      {props.active && <BrowserControlShield tabId={props.tabId} lease={reservation?.lease} />}
+    <div className={cn('relative min-h-0 flex-1', state?.viewport && 'overflow-auto bg-muted/30')} data-browser-body>
+      <div
+        ref={host}
+        className={state?.viewport ? 'mx-auto my-2 shrink-0 border shadow-sm' : 'h-full'}
+        style={state?.viewport ? { width: state.viewport.width, height: state.viewport.height, backgroundColor: '#fff' } : { backgroundColor: '#fff' }}
+        data-browser-surface
+      />
       {!showPicker && screenshot && (
         <div
           role="status"

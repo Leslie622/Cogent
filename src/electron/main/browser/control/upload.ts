@@ -18,8 +18,10 @@ const extensionsByMime: Record<string, readonly string[]> = {
 
 export async function pickUpload(window: BrowserWindow, site: string, accept: string, signal: AbortSignal) {
   const entries = accept.toLowerCase().split(',').map(part => part.trim()).filter(Boolean)
-  const extensions = [...new Set(entries.flatMap(part => /^\.[a-z0-9]+$/i.test(part) ? [part.slice(1)] : extensionsByMime[part] ?? []))]
-  if (entries.length && !extensions.length) throw new ControlError('网页文件类型需要手动选择')
+  const mapped = entries.map(part => /^\.[a-z0-9]+$/i.test(part) ? [part.slice(1)] : extensionsByMime[part] ?? [])
+  // 若存在未枚举 MIME（如 application/*），降级为允许用户自选文件，不再直接拒开选择器。
+  const hasUnknown = mapped.some(list => list.length === 0)
+  const extensions = hasUnknown ? [] : [...new Set(mapped.flat())]
   const options: OpenDialogOptions = { title: '选择上传至 ' + site + ' 的文件', properties: ['openFile'],
     ...(extensions.length ? { filters: [{ name: '网页允许的文件', extensions }] } : {}) }
   const choice = await showOpenDialog(window, options)

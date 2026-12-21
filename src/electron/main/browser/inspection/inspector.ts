@@ -19,12 +19,13 @@ export class GuestInspector {
   private readonly owner = randomUUID()
   private attached = false
   private revision = 0
+  get id() { return this.owner }
   get generation() { return this.revision }
   get signal() { return this.controller.signal }
 
   constructor(private readonly guest: WebContents, private readonly invalidated: (reason: string) => void) {}
 
-  async start(): Promise<FrameWorld> {
+  async start(colorScheme?: 'light' | 'dark' | 'system'): Promise<FrameWorld> {
     this.signal.throwIfAborted()
     const connection = this.guest.debugger
     if (connection.isAttached()) throw new Error('网页调试器正在使用中，请关闭开发者工具后重试')
@@ -33,6 +34,9 @@ export class GuestInspector {
     connection.on('message', this.onMessage)
     connection.on('detach', this.onDetach)
     await this.send('Page.enable')
+    if (colorScheme === 'light' || colorScheme === 'dark') {
+      await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }] }).catch(() => {})
+    }
     await this.send('Target.setAutoAttach', autoAttach)
     const root = await this.send<FrameTree>('Page.getFrameTree')
     return this.world(root.frameTree.frame.id)

@@ -22,7 +22,7 @@ export function installDocumentQueries() {
   const sensitive = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[aria-valuetext],[data-cogent-private]';
   const nativeShadowHost = 'article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span';
   const hiddenText = "script,style,noscript,template,svg title,svg desc";
-  const action = 'button,a[href],summary,input,label,select,textarea,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="tab"]';
+  const action = 'button,a[href],summary,input,label,select,textarea,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="tab"],[role="option"],[role="switch"],[role="searchbox"],[role="combobox"]';
   const boundary = 'main,section,article,fieldset,form,tr,li,[role="region"],[role="row"],[role="dialog"]';
   const styles = [
     "color",
@@ -74,13 +74,15 @@ export function installDocumentQueries() {
   function name(element, text) {
     if (protectedNode(element)) return element.localName === 'input' ? '输入框' : '编辑区域';
     const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 6).map((key) => element.getRootNode().getElementById?.(key)).flatMap((node) => node && visible(node) && !protectedNode(node) ? [readText(node, 160)] : []).join(" ");
-    return clean(labelled || element.getAttribute("aria-label") || element.getAttribute("alt") || text || element.getAttribute("title") || "", 160);
+    const buttonValue = element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(element.type) ? element.value : '';
+    return clean(labelled || element.getAttribute("aria-label") || element.getAttribute("alt") || buttonValue || text || element.getAttribute("title") || element.getAttribute("placeholder") || "", 160);
   }
   function role(element) {
     const explicit = element.getAttribute("role")?.match(/^[a-z][a-z0-9-]{0,39}(?=\s|$)/u)?.[0];
     if (explicit) return explicit;
     if (element.matches("a[href]")) return "link";
-    if (element.matches("button,summary,input[type=button],input[type=submit]")) return "button";
+    if (element.matches("button,summary,input[type=button],input[type=submit],input[type=reset]")) return "button";
+    if (element.matches("input[type=search]")) return "searchbox";
     if (element.matches("input[type=checkbox],input[type=radio]")) return element.type;
     if (element.matches("input,textarea,[contenteditable]")) return "textbox";
     if (element.matches("h1,h2,h3,h4,h5,h6")) return "heading";
@@ -108,6 +110,10 @@ export function installDocumentQueries() {
       const value = element.getAttribute(attr);
       return value ? attr + "=" + value.slice(0, 128) : "";
     }).filter(Boolean).join("|");
+    const row = protectedNode(element) ? undefined : chain.find((part) => part.matches('tr,[role="row"],li'));
+    const rowKey = row
+      ? clean([row.getAttribute("data-row-key"), row.getAttribute("data-key"), row.getAttribute("id"), row.querySelector('th,td,[role="rowheader"],[role="cell"]') && readText(row.querySelector('th,td,[role="rowheader"],[role="cell"]'), 80)].filter(Boolean).join("|"), 120)
+      : "";
     const text = readText(element, 480);
     const box = asBox(element.getBoundingClientRect());
     const computed = full ? getComputedStyle(element) : void 0;
@@ -123,6 +129,7 @@ export function installDocumentQueries() {
       text,
       context,
       key,
+      rowKey,
       nearby: context || (section ? readText(section, 160) : ""),
       box,
       clips,
@@ -306,7 +313,7 @@ export function installDocumentQueries() {
     const common = { focused, value: '', checked: false };
     if (node instanceof HTMLAnchorElement && node.hasAttribute('href'))
       return { ...common, type: node.hasAttribute('download') ? 'download' : 'link', href: node.href };
-    if (node.matches('button,summary,input[type="button"],input[type="submit"]')) return { ...common, type: 'button' };
+    if (node.matches('button,summary,input[type="button"],input[type="submit"],input[type="reset"],[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]')) return { ...common, type: 'button' };
     if (node instanceof HTMLInputElement && (node.type === 'checkbox' || node.type === 'radio'))
       return { ...common, type: node.type, checked: node.checked };
     if (node instanceof HTMLInputElement && node.type === 'file')
@@ -400,6 +407,107 @@ export function installDocumentQueries() {
     },
     headings: () => Array.from(document.querySelectorAll('h1,[role="heading"][aria-level="1"]')).slice(0, 8).flatMap((node) => visible(node) ? [readText(node, 180)] : []),
     visibleContent,
+    isFocused: value => {
+      const node = lookup(value);
+      if (!node?.isConnected) return false;
+      let root = node.getRootNode();
+      if (root.activeElement !== node) return false;
+      while (root instanceof ShadowRoot) {
+        const host = root.host;
+        const parentRoot = host.getRootNode();
+        if (parentRoot.activeElement !== host) return false;
+        root = parentRoot;
+      }
+      return true;
+    },
+    focusedElement: () => {
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+      if (!active || active === document.body || active === document.documentElement) return null;
+      return {
+        id: id(active),
+        tag: active.localName.toLowerCase(),
+        frame: isFrame(active),
+        editable: active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement || active.isContentEditable,
+        multiline: active instanceof HTMLTextAreaElement || active.isContentEditable
+      };
+    },
+    pageMeta: () => ({
+      title: clean(document.title || '', 160),
+      url: location.href,
+      readyState: document.readyState,
+      scrollX,
+      scrollY,
+      scrollWidth: document.documentElement?.scrollWidth ?? innerWidth,
+      scrollHeight: document.documentElement?.scrollHeight ?? innerHeight
+    }),
+    visibleText: (limit = 6000, offset = 0) => {
+      const blocks = new Set(['address', 'article', 'aside', 'blockquote', 'dd', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'td', 'th', 'tr', 'ul']);
+      const parts = [];
+      let total = 0, collected = 0, hasMore = false, prevBreak = true;
+      const push = (piece) => {
+        if (!piece) return;
+        const pieceStart = total;
+        total += piece.length;
+        if (pieceStart >= offset + limit) {
+          hasMore = true;
+          return;
+        }
+        const sliceStart = Math.max(0, offset - pieceStart);
+        const sliceEnd = Math.min(piece.length, offset + limit - pieceStart);
+        if (sliceEnd > sliceStart) {
+          parts.push(piece.slice(sliceStart, sliceEnd));
+          collected += sliceEnd - sliceStart;
+        }
+        if (total > offset + limit) hasMore = true;
+      };
+      const queue = [document.body ?? document.documentElement];
+      const maxVisited = 12000;
+      let visited = 0;
+      for (; queue.length > 0 && visited < maxVisited; visited++) {
+        if (total > offset + limit + 2048) { hasMore = true; break; }
+        const node = queue.pop();
+        if (!node) continue;
+        if (node === '\n') {
+          if (!prevBreak && total > 0) { push('\n'); prevBreak = true; }
+          continue;
+        }
+        if (node instanceof Text) {
+          const value = node.data.replace(/\s+/gu, ' ').trim();
+          if (value) {
+            push((!prevBreak && total > 0 ? ' ' : '') + value);
+            prevBreak = false;
+          }
+          continue;
+        }
+        if (!(node instanceof Element) || node.matches(hiddenText) || node.matches('input[type="password"],input[type="hidden"],input[autocomplete="one-time-code"],[data-cogent-private]') || !visible(node)) continue;
+        if (node.localName === 'br') { if (!prevBreak && total > 0) { push('\n'); prevBreak = true; } continue; }
+        const isBlock = blocks.has(node.localName);
+        if (isBlock) queue.push('\n');
+        const children = node instanceof HTMLSlotElement ? node.assignedNodes({ flatten: true }) : (node.shadowRoot ?? node).childNodes;
+        for (let i = Math.min(children.length, 512) - 1; i >= 0; i--) queue.push(children[i]);
+        if (isBlock) queue.push('\n');
+      }
+      if (queue.length > 0 && !hasMore) hasMore = true;
+      const text = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
+      const truncated = hasMore || offset + collected < total;
+      return { text, totalLength: total, offset, ...(truncated && { nextOffset: offset + collected }), truncated };
+    },
+    scrollContainer: (value, x, y) => {
+      const node = lookup(value);
+      for (const element of node ? ancestors(node) : []) {
+        const css = getComputedStyle(element);
+        const horizontal = x && ["auto", "scroll"].includes(css.overflowX) && (x < 0 ? element.scrollLeft > 0 : element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+        const vertical = y && ["auto", "scroll"].includes(css.overflowY) && (y < 0 ? element.scrollTop > 0 : element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+        if (!horizontal && !vertical) continue;
+        const left = element.scrollLeft, top = element.scrollTop;
+        element.scrollBy({ left: horizontal ? x : 0, top: vertical ? y : 0, behavior: "instant" });
+        if (element.scrollLeft !== left || element.scrollTop !== top) return true;
+      }
+      const left = scrollX, top = scrollY;
+      scrollBy({ left: x, top: y, behavior: "instant" });
+      return left !== scrollX || top !== scrollY;
+    },
     dirty: () => !scan((node) => {
       if (node instanceof HTMLInputElement && node.type !== "hidden") {
         if (node.type === "checkbox" || node.type === "radio") return node.checked === node.defaultChecked;
@@ -411,22 +519,22 @@ export function installDocumentQueries() {
         return node.multiple ? Array.from(node.options).every(option => option.selected === option.defaultSelected) :
           node.selectedIndex === Math.max(0, index);
       }
-      if (node.isContentEditable) return false;
     }),
     controls: () => {
       const elements = [];
-      const complete = scan((node) => {
+      let truncated = false;
+      scan((node) => {
         if (!node.matches(action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],h1,h2,h3,[role="status"]') ||
             node.matches('input[type="password"],input[type="hidden"],input[autocomplete="one-time-code"]') ||
             ancestors(node).some(part => part.hasAttribute('data-cogent-private')) || !visible(node)) return;
         if (!intersects(asBox(node.getBoundingClientRect()), { x: 0, y: 0, width: innerWidth, height: innerHeight })) return;
+        if (elements.length >= 256) { truncated = true; return false; }
         const item = details(node);
         if (node.labels?.length) item.name = readText(node.labels[0], 80) || item.name;
         if (field(node)?.type === 'editable' && node.hasAttribute('aria-label')) item.name = clean(node.getAttribute('aria-label'), 80);
         elements.push(item);
-        if (elements.length > 256) return false;
       });
-      return { elements, complete };
+      return { elements, complete: !truncated, truncated };
     },
     address: () => ({ url: location.href, timeOrigin: performance.timeOrigin }),
     hit: (point, level) => {

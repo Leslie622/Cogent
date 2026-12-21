@@ -28,7 +28,7 @@ export class BrowserReferenceOperations {
 
   private open(tab: Tab, guest: WebContents, window: BrowserWindow, key: string, mode: Operation['mode'], check: () => void): Operation {
     check()
-    tab.control?.take()
+    tab.control?.cancel('正在点选引用')
     this.cancel(tab, '网页引用已由新操作替换')
     const cancel = (reason: string) => { if (this.operations.get(tab) === op) this.cancel(tab, reason) }
     const inspector = new GuestInspector(guest, cancel)

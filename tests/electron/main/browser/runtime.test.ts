@@ -23,7 +23,7 @@ import { BrowserSettings } from '../../../../src/electron/main/browser/settings'
 
 class ProfileSession extends EventEmitter {
   protocol = { handle: vi.fn(), unhandle: vi.fn() }
-  webRequest = { onBeforeRequest: vi.fn() }
+  webRequest = { onBeforeRequest: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
   setPermissionRequestHandler = vi.fn()
   setPermissionCheckHandler = vi.fn()
   setDevicePermissionHandler = vi.fn()

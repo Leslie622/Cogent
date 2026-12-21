@@ -10,13 +10,13 @@ import { handleTrusted } from '../trusted'
 
 export function registerBrowserControlIpc(
   deps: IpcDeps,
-  onResponse: (sender: WebContents, generation: number, answer: { key: string; action: 'settle' | 'ready' | 'take' | 'resume' | 'stop' | 'hidden' }) => void
+  onResponse: (sender: WebContents, generation: number, answer: { key: string; action: 'settle' | 'ready' | 'stop' | 'hidden' }) => void
 ): void {
   const { host } = deps
   handleTrusted(IPC.browserControlResponse, (event, raw: unknown) => {
     if (!raw || typeof raw !== 'object' || !('key' in raw) || !isWorkspaceId(raw.key) || !('action' in raw)) return
     const action = raw.action
-    if (action !== 'settle' && action !== 'ready' && action !== 'take' && action !== 'resume' && action !== 'stop' && action !== 'hidden') return
+    if (action !== 'settle' && action !== 'ready' && action !== 'stop' && action !== 'hidden') return
     onResponse(event.sender, host.getGeneration(), { key: raw.key, action })
   })
   const objectForTab = (sender: WebContents, raw: unknown) => {

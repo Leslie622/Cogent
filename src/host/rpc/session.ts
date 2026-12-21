@@ -40,7 +40,7 @@ function assertSelectionRevision(value: unknown): asserts value is number | unde
     throw new ProtocolError(RpcErrorCode.InvalidParams, 'expectedSelectionRevision 必须是非负整数')
   }
 }
-import { BROWSER_ACTIONS } from '../../protocol'
+import { BROWSER_ACTIONS, BROWSER_FEATURES } from '../../protocol'
 
 export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">, workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge) {
   const { sessions, fileViews, files, notify, getEventWatermark } = context
@@ -321,7 +321,11 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (!browser || typeof browser !== 'object' || !('version' in browser) || browser.version !== 1 ||
         !('actions' in browser) || !Array.isArray(browser.actions) || !browser.actions.every((action: unknown): action is typeof BROWSER_ACTIONS[number] => BROWSER_ACTIONS.some(known => known === action)))
       throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面网页能力格式无效')
-    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot, browser: { version: 1, actions: browser.actions } }, true)
+    const features = 'features' in browser && browser.features !== undefined
+      ? (Array.isArray(browser.features) && browser.features.every((f: unknown): f is typeof BROWSER_FEATURES[number] => BROWSER_FEATURES.some(known => known === f))
+        ? browser.features : (() => { throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面网页特性格式无效') })())
+      : undefined
+    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot, browser: { version: 1, actions: browser.actions, ...(features && { features }) } }, true)
   }
 
 

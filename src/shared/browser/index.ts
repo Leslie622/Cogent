@@ -23,6 +23,7 @@ export interface BrowserState {
   held: boolean
   privateGroupId?: string
   localFile?: string
+  viewport?: { width: number; height: number } | null
 }
 export interface BrowserReservation {
   lease: string
@@ -86,18 +87,37 @@ export type BrowserEvent =
   | { type: 'prompt'; lease: string; scopeId: string; tabId: string; requestId: string; kind?: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string }
   | { type: 'prompt-cancel'; lease: string; scopeId: string; tabId: string; requestId: string }
 
+const LOOPBACK_ADDRESS = /^(?:(?:[a-z\d-]+\.)*localhost|127(?:\.\d+){0,3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i
+const DOMAIN_ADDRESS = /^(?:[^\s/:]+\.)+[^\s/:]+(?::\d+)?(?:[/?#]|$)/
+const SCHEME_PREFIX = /^[a-z][a-z\d+.-]*:/i
+
+function webAddress(address: string): string {
+  const url = new URL(address)
+  if (url.username || url.password) throw new Error('请使用网站登录表单，不要在地址中携带账号密码')
+  return url.href
+}
+
+/** 仅解析为 http(s) 网址，供工具打开/导航使用；纯句子明确报错而不回退搜索。 */
+export function normalizeBrowserOpenUrl(value: string): string {
+  const input = value.trim()
+  if (!input || /\s/.test(input)) throw new Error('网址格式无效，请提供域名或 http(s) 完整地址')
+  if (LOOPBACK_ADDRESS.test(input)) return webAddress(`http://${input}`)
+  if (SCHEME_PREFIX.test(input)) {
+    const url = new URL(input)
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('此地址协议不能在浏览器中打开')
+    return webAddress(url.href)
+  }
+  if (DOMAIN_ADDRESS.test(input)) return webAddress(`https://${input}`)
+  throw new Error('网址格式无效，请提供域名或 http(s) 完整地址')
+}
+
 /** 地址栏与恢复共用；显式未知协议不能悄悄变成搜索或交给操作系统。 */
 export function browserAddress(value: string, search = 'https://www.bing.com/search?q='): string {
   const input = value.trim()
   if (!input) return 'about:blank'
-  const webAddress = (address: string): string => {
-    const url = new URL(address)
-    if (url.username || url.password) throw new Error('请使用网站登录表单，不要在地址中携带账号密码')
-    return url.href
-  }
-  if (/^(?:(?:[a-z\d-]+\.)*localhost|127(?:\.\d+){0,3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(input)) return webAddress(`http://${input}`)
-  if (/^(?:[^\s/:]+\.)+[^\s/:]+(?::\d+)?(?:[/?#]|$)/.test(input)) return webAddress(`https://${input}`)
-  if (/^[a-z][a-z\d+.-]*:/i.test(input)) {
+  if (LOOPBACK_ADDRESS.test(input)) return webAddress(`http://${input}`)
+  if (DOMAIN_ADDRESS.test(input)) return webAddress(`https://${input}`)
+  if (SCHEME_PREFIX.test(input)) {
     const url = new URL(input)
     if (!['http:', 'https:'].includes(url.protocol) && input !== 'about:blank') throw new Error('此地址协议不能在浏览器中打开')
     return webAddress(url.href)

@@ -1,4 +1,4 @@
-/** 展示请求绑定工作区和租约。手动切走即撤销，迟到的布局确认不能交还控制权。 */
+/** 展示请求绑定工作区和租约。不拦截用户手势、不劫持页面 Escape，仅核实标签挂载与可见区域。 */
 import { create } from 'zustand'
 import type { ControlNotice, ControlResponse } from '@shared/browser/control'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -28,11 +28,13 @@ function confirm(notice: ControlNotice) {
     ? [...document.querySelectorAll<HTMLElement>('[data-browser-pane]')].find(el => el.dataset.browserPane === notice.tabId)
     : pane(notice.lease)
   const surface = target?.querySelector('[data-browser-surface]')
-  const shield = target?.querySelector('[data-browser-shield]')
-  if (!visible(notice) || !surface || !shield) return false
+  if (!visible(notice) || !surface) return false
   const { x, y, width, height } = surface.getBoundingClientRect()
-  return width > 0 && height > 0 && [[0.5, 0.5], [0.05, 0.05], [0.95, 0.95]].every(([a, b]) =>
-    document.elementFromPoint(x + width * a, y + height * b) === shield)
+  if (width <= 0 || height <= 0) return false
+  const cx = Math.min(window.innerWidth - 1, Math.max(0, x + width * 0.5))
+  const cy = Math.min(window.innerHeight - 1, Math.max(0, y + height * 0.5))
+  const hit = document.elementFromPoint(cx, cy)
+  return Boolean(hit && surface.contains(hit))
 }
 
 export function subscribeBrowserControl() {
@@ -43,10 +45,6 @@ export function subscribeBrowserControl() {
     const last = current()
     if (notice.state === 'end') {
       if (last?.key === notice.key) useBrowserControl.setState({ notice: null, previous: notice.previous })
-      return
-    }
-    if (notice.state === 'paused') {
-      useBrowserControl.setState({ notice })
       return
     }
     const store = useWorkspaceStore.getState()
@@ -74,33 +72,22 @@ export function subscribeBrowserControl() {
   })
   const check = () => {
     const notice = current()
-    if (notice && notice.state !== 'paused' && !visible(notice)) respondControl(notice, 'hidden')
+    if (notice && !visible(notice)) respondControl(notice, 'hidden')
   }
   const unwatch = useWorkspaceStore.subscribe(check)
   const unwatchView = useUiStore.subscribe(check)
-  const escape = (event: KeyboardEvent) => {
-    const notice = current()
-    if (notice && event.key === 'Escape' && !event.isComposing) {
-      event.preventDefault()
-      event.stopPropagation()
-      respondControl(notice, 'stop')
-    }
-  }
-  window.addEventListener('keydown', escape, true)
   return () => {
     off()
     unwatch()
     unwatchView()
     cancelAnimationFrame(frame)
-    window.removeEventListener('keydown', escape, true)
     useBrowserControl.setState({ notice: null, previous: undefined })
   }
 }
 
 export function returnToPrevious() {
-  const { previous, notice } = useBrowserControl.getState()
+  const { previous } = useBrowserControl.getState()
   if (!previous || pane(previous.lease)?.dataset.browserPane !== previous.tabId) return
-  if (notice) respondControl(notice, 'take')
   useWorkspaceStore.getState().activate(previous.tabId)
   useBrowserControl.setState({ previous: undefined })
 }

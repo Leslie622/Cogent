@@ -24,6 +24,51 @@ export async function captureFullPagePng(guest: WebContents, signal: AbortSignal
   return png
 }
 
+/** 截取整页视口并遮盖受保护像素；超过模型图片上限时等比缩小，返回 Buffer 与 base64。 */
+export async function captureMaskedFullPagePng(
+  guest: WebContents,
+  root: FrameSpace,
+  masks: ReferenceOutline[],
+  signal: AbortSignal
+): Promise<{ png: Buffer; base64: string }> {
+  const frame = await captureFrame(guest, signal)
+  signal.throwIfAborted()
+  if (frame.isEmpty()) throw new ReferencePictureError('网页画面不可用，请恢复窗口后重试')
+  const scaleFactor = Math.max(1, ...frame.getScaleFactors())
+  const { width, height } = frame.getSize(scaleFactor)
+  if (width <= 0 || height <= 0 || width * height > maxPixels)
+    throw new ReferencePictureError('网页画面过大，请缩小窗口重试')
+  const bitmap = Buffer.from(frame.toBitmap({ scaleFactor }))
+  if (bitmap.length !== width * height * 4)
+    throw new ReferencePictureError('网页画面尺寸无法核实，请缩小窗口重试')
+  const { surfaceWidth, surfaceHeight, offsetX, offsetY } = root.view
+  const scaleX = width / surfaceWidth, scaleY = height / surfaceHeight
+  const pixel = ({ x, y }: ReferencePoint) => ({ x: (x - offsetX) * scaleX, y: (y - offsetY) * scaleY })
+  const solid = Buffer.from([44, 44, 44, 255])
+  for (const path of masks) {
+    const mask = bounds(project(path, pixel))
+    const top = Math.max(0, Math.floor(mask.y - 2)), bottom = Math.min(height - 1, Math.ceil(mask.y + mask.height + 2))
+    const start = Math.max(0, Math.floor(mask.x - 2)), end = Math.min(width, Math.ceil(mask.x + mask.width + 2))
+    if (start >= end) continue
+    for (let y = top; y <= bottom; y++) {
+      bitmap.fill(solid, (y * width + start) * 4, (y * width + end) * 4)
+    }
+  }
+  const image = nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 1 })
+  let png = image.toPNG()
+  let base64 = png.toString('base64')
+  const limit = 2 * 1024 * 1024
+  for (const ratio of [0.75, 0.5, 0.35]) {
+    if (base64.length <= limit) break
+    const resized = image.resize({ width: Math.max(1, Math.round(width * ratio)), quality: 'good' })
+    png = resized.toPNG()
+    base64 = png.toString('base64')
+  }
+  if (png.length === 0 || base64.length > limit)
+    throw new ReferencePictureError('截图超出大小上限，请缩小窗口重试')
+  return { png, base64 }
+}
+
 export async function captureReferencePicture(guest: WebContents, root: FrameSpace, outlines: ReferenceOutline[], masks: ReferenceOutline[],
   signal: AbortSignal) {
   const frame = await captureFrame(guest, signal)

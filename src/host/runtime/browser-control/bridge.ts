@@ -53,7 +53,7 @@ export class BrowserBridge {
       const action = raw.action
       const entry = this.runs.get(raw.bindingId)
       if (action === 'settle' && 'record' in raw && isWorkspaceId(raw.record)) entry?.run.settle(raw.record)
-      if (action === 'stop' || action === 'take' || action === 'resume' || action === 'restrict')
+      if (action === 'cancel' || action === 'stop' || action === 'take' || action === 'resume' || action === 'restrict')
         entry?.run.interrupt(action)
     }
     return { ok: true }

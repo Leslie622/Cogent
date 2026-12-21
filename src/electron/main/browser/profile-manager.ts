@@ -18,6 +18,7 @@ interface Context {
   readonly tabs: Map<string, Tab>
   readonly trackDownload: (profile: Profile, item: DownloadItem, guest: WebContents) => void
   readonly tab: (owner: WebContents, lease: string) => Tab
+  readonly onNetworkDiagnostic?: (guestId: number, entry: { type: string; url: string; status?: number; method?: string; message?: string }) => void
 }
 export class ProfileManager {
   private readonly instance = desktopInstance()
@@ -45,6 +46,20 @@ export class ProfileManager {
         const allowed = ['data:', 'blob:'].includes(url.protocol) || this.context.allowed(details.url)
         callback({ cancel: !allowed })
       } catch { callback({ cancel: true }) }
+    })
+    profile.session.webRequest.onCompleted(details => {
+      if (details.statusCode >= 400 && details.webContentsId !== undefined && !profile.private) {
+        this.context.onNetworkDiagnostic?.(details.webContentsId, {
+          type: 'HttpError', url: details.url, status: details.statusCode, method: details.method
+        })
+      }
+    })
+    profile.session.webRequest.onErrorOccurred(details => {
+      if (details.error !== 'net::ERR_ABORTED' && details.webContentsId !== undefined && !profile.private) {
+        this.context.onNetworkDiagnostic?.(details.webContentsId, {
+          type: 'NetworkError', url: details.url, method: details.method, message: details.error
+        })
+      }
     })
     profile.session.setPermissionRequestHandler((guest, permission, callback, details) => inDesktopInstance(this.instance, () => {
       if (profile.lifetime.signal.aborted) { callback(false); return }
@@ -112,7 +127,11 @@ export class ProfileManager {
     this.handlers.delete(profile)
     const close = createShutdownTask([
       { name: '下载监听', close: () => { profile.session.removeListener('will-download', handlers.download) } },
-      { name: '网络过滤', close: () => profile.session.webRequest.onBeforeRequest(null) },
+      { name: '网络过滤', close: () => {
+        profile.session.webRequest.onBeforeRequest(null)
+        profile.session.webRequest.onCompleted(null)
+        profile.session.webRequest.onErrorOccurred(null)
+      } },
       { name: '权限请求', close: () => profile.session.setPermissionRequestHandler(null) },
       { name: '权限检查', close: () => profile.session.setPermissionCheckHandler(null) },
       { name: '设备权限', close: () => profile.session.setDevicePermissionHandler(null) },

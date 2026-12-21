@@ -1,46 +1,244 @@
-/** 两端对工具输入和桌面往返共用同一白名单。 */
-import { BROWSER_ACTIONS, type BrowserStep, type BrowserCommand, type BrowserReply, type BrowserRequest } from './contract'
+/** 两端对工具输入、混合批次步骤和桌面往返共用同一白名单。 */
+import {
+  BROWSER_ACTIONS, BROWSER_COLOR_SCHEMES, BROWSER_DIALOG_DECISIONS, BROWSER_MODIFIERS,
+  BROWSER_MOUSE_BUTTONS, BROWSER_RETURN_OBSERVATIONS, BROWSER_WAIT_STATES,
+  type BrowserCommand, type BrowserReply, type BrowserRequest, type BrowserStep
+} from './contract'
 
 const validId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{1,100}$/.test(x)
 const object = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x)
 const only = (value: object, ...keys: string[]) => Object.keys(value).every(k => keys.includes(k))
 const short = (s: unknown, max: number): s is string => typeof s === 'string' && s.length > 0 && s.length <= max
-export const browserTargetPattern = '^(visible|selected|ref:[1-9][0-9]{0,2}|page:[a-f0-9]{12}|link:[1-9][0-9]?|tab:[a-zA-Z0-9_-]{1,100})$'
+const safeText = (s: unknown, max: number): s is string => typeof s === 'string' && s.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)
+export const browserTargetPattern = '^(new|visible|selected|ref:[1-9][0-9]{0,2}|page:[a-f0-9]{12}|link:[1-9][0-9]?|tab:[a-zA-Z0-9_-]{1,100})$'
 const target = new RegExp(browserTargetPattern)
-const control = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 80
-function step(x: unknown): x is BrowserStep {
-  if (!object(x) || !control(x.control)) return false
-  if (x.op === 'check') return only(x, 'op', 'control', 'checked') && typeof x.checked === 'boolean'
-  return only(x, 'op', 'control', 'value') && (x.op === 'fill' || x.op === 'select') &&
-    typeof x.value === 'string' && x.value.length <= 512 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(x.value)
+const control = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 80
+const coord = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 10000
+const point = (x: unknown) => object(x) && only(x, 'x', 'y') && coord(x.x) && coord(x.y)
+const modifiers = (x: unknown) => x === undefined || (Array.isArray(x) && x.length <= 4 &&
+  x.every(item => typeof item === 'string' && BROWSER_MODIFIERS.some(mod => mod === item)))
+const scrollDelta = (x: unknown) => x === undefined || (typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= 2400)
+const returnObs = (x: unknown) => x === undefined || BROWSER_RETURN_OBSERVATIONS.some(mode => mode === x)
+const hasControlOrPoint = (x: Record<string, unknown>) =>
+  (control(x.control) && x.x === undefined && x.y === undefined) ||
+  (x.control === undefined && coord(x.x) && coord(x.y))
+
+function validateWaitFields(x: Record<string, unknown>): string | null {
+  const validState = x.state === undefined || (typeof x.state === 'string' && BROWSER_WAIT_STATES.some(s => s === x.state))
+  if (!validState) return `wait.state 仅支持：${BROWSER_WAIT_STATES.join(', ')}`
+  const validControl = x.control === undefined || control(x.control)
+  if (!validControl) return 'wait.control 必须是 1 到 80 的整数'
+  const validRole = x.role === undefined || (short(x.role, 40) && /^[a-z][a-z0-9-]*$/i.test(x.role))
+  const validName = x.name === undefined || short(x.name, 160)
+  if (!validRole || !validName) return 'wait.role 或 wait.name 格式无效'
+  if (x.text !== undefined && !short(x.text, 200)) return 'wait.text 须为 1-200 字符'
+  if (x.urlIncludes !== undefined && !short(x.urlIncludes, 200)) return 'wait.urlIncludes 须为 1-200 字符'
+  if (x.timeoutMs !== undefined && !(typeof x.timeoutMs === 'number' && Number.isInteger(x.timeoutMs) && x.timeoutMs >= 100 && x.timeoutMs <= 30000)) {
+    return 'wait.timeoutMs 须为 100 到 30000 的整数'
+  }
+  const hasState = typeof x.state === 'string'
+  if ((x.state === 'visible' || x.state === 'hidden') && x.control === undefined && x.role === undefined && x.name === undefined && x.text === undefined) {
+    return `wait state=${x.state} 需要指定 control、role、name 或 text`
+  }
+  const hasCondition = x.text !== undefined || x.urlIncludes !== undefined || hasState || x.control !== undefined || x.role !== undefined || x.name !== undefined
+  return hasCondition ? null : 'wait 至少需要 text、urlIncludes、state、control 或 role/name 之一'
 }
-export function isBrowserCommand(x: unknown): x is BrowserCommand {
-  if (!object(x) || !short(x.target, 104) || !target.test(x.target)) return false
-  if (x.target.startsWith('link:')) return x.kind === 'act' && x.action === 'open' && only(x, 'kind', 'target', 'action')
-  switch (x.kind) {
-    case 'observe':
-      return only(x, 'kind', 'target', 'picture', 'diagnostics', 'cursor') &&
-        (x.picture === undefined || typeof x.picture === 'boolean') &&
-        (x.diagnostics === undefined || typeof x.diagnostics === 'boolean') &&
-        (x.cursor === undefined || validId(x.cursor))
-    case 'act':
-      if (!BROWSER_ACTIONS.some(action => action === x.action)) return false
-      if (x.action === 'batch') return only(x, 'kind', 'target', 'action', 'observation', 'steps') &&
-        validId(x.observation) && Array.isArray(x.steps) && x.steps.length > 0 && x.steps.length <= 8 &&
-        x.steps.every(step) && new Set(x.steps.map(item => item.control)).size === x.steps.length
-      if (x.action === 'click' || x.action === 'follow' || x.action === 'upload' || x.action === 'download') return only(x, 'kind', 'target', 'action', 'observation', 'control') &&
-        validId(x.observation) && control(x.control)
-      if (x.action === 'scroll') return only(x, 'kind', 'target', 'action', 'observation', 'delta') &&
-        validId(x.observation) && typeof x.delta === 'number' && Number.isInteger(x.delta) && Math.abs(x.delta) <= 1200
-      return x.action === 'reload' || x.action === 'back' || x.action === 'forward' ? only(x, 'kind', 'target', 'action', 'observation') && validId(x.observation)
-        : only(x, 'kind', 'target', 'action') && (x.action === 'display' || x.action === 'reveal')
-    case 'verify':
-      return only(x, 'kind', 'target', 'observation', 'control', 'property', 'expected') &&
-        validId(x.observation) && typeof x.control === 'number' && Number.isInteger(x.control) && x.control >= 1 && x.control <= 80 &&
-        short(x.property, 48) && /^[a-z][a-zA-Z-]*$/.test(x.property) && short(x.expected, 160)
-    default: return false
+
+export function explainBrowserStepError(x: unknown): string | null {
+  if (!object(x) || typeof x.op !== 'string') return '批次步骤缺少有效的 op'
+  switch (x.op) {
+    case 'fill':
+    case 'select':
+      return only(x, 'op', 'control', 'value') && control(x.control) && safeText(x.value, 512)
+        ? null : `${x.op} 步骤需要 control（1-80）与 value（最多 512 字符）`
+    case 'check':
+      return only(x, 'op', 'control', 'checked') && control(x.control) && typeof x.checked === 'boolean'
+        ? null : 'check 步骤需要 control（1-80）与布尔值 checked'
+    case 'click':
+      return only(x, 'op', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers') &&
+        hasControlOrPoint(x) &&
+        (x.button === undefined || BROWSER_MOUSE_BUTTONS.some(b => b === x.button)) &&
+        (x.doubleClick === undefined || typeof x.doubleClick === 'boolean') &&
+        modifiers(x.modifiers)
+        ? null : 'click 步骤需要 control 或 (x, y) 坐标'
+    case 'hover':
+      return only(x, 'op', 'control', 'x', 'y') && hasControlOrPoint(x)
+        ? null : 'hover 步骤需要 control 或 (x, y) 坐标'
+    case 'press':
+      return only(x, 'op', 'key', 'control', 'modifiers') &&
+        short(x.key, 32) && !/[\u0000-\u001f]/.test(x.key) &&
+        (x.control === undefined || control(x.control)) && modifiers(x.modifiers)
+        ? null : 'press 步骤需要 key（如 Enter、Tab、Escape）与可选 control/modifiers'
+    case 'drag': {
+      const hasStart = (control(x.fromControl) && x.from === undefined) || (x.fromControl === undefined && point(x.from))
+      const hasEnd = (control(x.toControl) && x.to === undefined) || (x.toControl === undefined && point(x.to))
+      const validSteps = x.steps === undefined || (typeof x.steps === 'number' && Number.isInteger(x.steps) && x.steps >= 1 && x.steps <= 30)
+      return only(x, 'op', 'fromControl', 'toControl', 'from', 'to', 'steps', 'modifiers') &&
+        hasStart && hasEnd && validSteps && modifiers(x.modifiers)
+        ? null : 'drag 步骤需要起点（fromControl 或 from）与终点（toControl 或 to）'
+    }
+    case 'scroll': {
+      const hasDelta = typeof x.delta === 'number' || typeof x.deltaX === 'number' || typeof x.deltaY === 'number'
+      const hasAnchor = x.control === undefined || (x.x === undefined && x.y === undefined)
+      const validAnchor = (x.control === undefined || control(x.control)) &&
+        ((x.x === undefined && x.y === undefined) || (coord(x.x) && coord(x.y)))
+      return only(x, 'op', 'delta', 'deltaX', 'deltaY', 'control', 'x', 'y') &&
+        hasDelta && scrollDelta(x.delta) && scrollDelta(x.deltaX) && scrollDelta(x.deltaY) && hasAnchor && validAnchor
+        ? null : 'scroll 步骤需要 delta/deltaX/deltaY（像素，绝对值 <= 2400）'
+    }
+    case 'wait':
+      if (!only(x, 'op', 'text', 'urlIncludes', 'state', 'control', 'role', 'name', 'timeoutMs')) {
+        return 'wait 步骤包含不支持的字段'
+      }
+      return validateWaitFields(x)
+    default:
+      return `不支持的批次步骤 op：${x.op}`
   }
 }
+
+export function isBrowserStep(x: unknown): x is BrowserStep {
+  return explainBrowserStepError(x) === null
+}
+
+export function explainBrowserCommandError(x: unknown): string | null {
+  if (!object(x) || !short(x.target, 104) || !target.test(x.target)) return '目标 target 无效，请使用 visible、selected、new、link:N、tab:编号、ref:N 或 page:编号'
+  if (x.kind === 'observe') {
+    return only(x, 'kind', 'target', 'picture', 'savePicture', 'diagnostics', 'cursor', 'textOffset') &&
+      (x.picture === undefined || typeof x.picture === 'boolean') &&
+      (x.savePicture === undefined || typeof x.savePicture === 'boolean') &&
+      (x.diagnostics === undefined || typeof x.diagnostics === 'boolean') &&
+      (x.cursor === undefined || validId(x.cursor)) &&
+      (x.textOffset === undefined || (typeof x.textOffset === 'number' && Number.isInteger(x.textOffset) && x.textOffset >= 0 && x.textOffset <= 1_000_000))
+      ? null : '观察参数无效，支持 picture、savePicture、diagnostics、cursor、textOffset'
+  }
+  if (x.kind === 'verify') {
+    if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+    if (!control(x.control)) return '控件编号 control 必须是 1 到 80 的整数'
+    if (!short(x.property, 48) || !/^[a-z][a-zA-Z-]*$/.test(x.property)) return '核对属性 property 无效'
+    return short(x.expected, 160) ? null : '预期值 expected 须为 1 到 160 字符的字符串'
+  }
+  if (x.kind !== 'act') return '未知的浏览器工具类型'
+  if (!BROWSER_ACTIONS.some(action => action === x.action))
+    return `不支持的动作 action，可用：${BROWSER_ACTIONS.join(', ')}`
+  if (!returnObs(x.returnObservation)) return 'returnObservation 仅支持 summary、full 或 none'
+  if (x.target.startsWith('link:')) {
+    if (x.action !== 'open') return 'link:N 目标仅支持 action: "open"'
+    return only(x, 'kind', 'target', 'action', 'returnObservation') ? null : '使用 link:N 打开时不要传多余参数'
+  }
+  if (x.target === 'new' && x.action !== 'open') return 'target: "new" 仅支持 action: "open"'
+  switch (x.action) {
+    case 'open':
+      return only(x, 'kind', 'target', 'action', 'url', 'returnObservation') && short(x.url, 2048)
+        ? null : 'open 需要 link:N 目标或有效的 url 参数（1-2048 字符）'
+    case 'navigate':
+      return only(x, 'kind', 'target', 'action', 'url', 'observation', 'returnObservation') && short(x.url, 2048) &&
+        (x.observation === undefined || validId(x.observation))
+        ? null : 'navigate 需要有效的 url 参数（1-2048 字符）'
+    case 'display':
+    case 'reveal':
+      return only(x, 'kind', 'target', 'action') ? null : `${x.action} 不接受额外参数`
+    case 'batch':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      if (!only(x, 'kind', 'target', 'action', 'observation', 'steps', 'returnObservation') ||
+          !Array.isArray(x.steps) || x.steps.length === 0 || x.steps.length > 8) {
+        return 'batch 需要 1 到 8 个有序步骤'
+      }
+      for (let i = 0; i < x.steps.length; i++) {
+        const err = explainBrowserStepError(x.steps[i])
+        if (err) return `第 ${i + 1} 步无效：${err}`
+      }
+      return null
+    case 'fill':
+    case 'select':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'value', 'returnObservation') && control(x.control) && safeText(x.value, 512)
+        ? null : `${x.action} 需要 observation、control（1-80）与 value（最多 512 字符）`
+    case 'check':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'checked', 'returnObservation') && control(x.control) && typeof x.checked === 'boolean'
+        ? null : 'check 需要 observation、control（1-80）与布尔值 checked'
+    case 'click':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers', 'returnObservation') &&
+        hasControlOrPoint(x) &&
+        (x.button === undefined || BROWSER_MOUSE_BUTTONS.some(b => b === x.button)) &&
+        (x.doubleClick === undefined || typeof x.doubleClick === 'boolean') &&
+        modifiers(x.modifiers)
+        ? null : 'click 需要 observation 以及 control 或 (x, y) 坐标'
+    case 'hover':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'returnObservation') && hasControlOrPoint(x)
+        ? null : 'hover 需要 observation 以及 control 或 (x, y) 坐标'
+    case 'drag': {
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      const hasStart = (control(x.fromControl) && x.from === undefined) || (x.fromControl === undefined && point(x.from))
+      const hasEnd = (control(x.toControl) && x.to === undefined) || (x.toControl === undefined && point(x.to))
+      const validSteps = x.steps === undefined || (typeof x.steps === 'number' && Number.isInteger(x.steps) && x.steps >= 1 && x.steps <= 30)
+      return only(x, 'kind', 'target', 'action', 'observation', 'fromControl', 'toControl', 'from', 'to', 'steps', 'modifiers', 'returnObservation') &&
+        hasStart && hasEnd && validSteps && modifiers(x.modifiers)
+        ? null : 'drag 需要 observation、起点（fromControl 或 from）与终点（toControl 或 to）'
+    }
+    case 'press':
+      return only(x, 'kind', 'target', 'action', 'observation', 'key', 'control', 'modifiers', 'returnObservation') &&
+        short(x.key, 32) && !/[\u0000-\u001f]/.test(x.key) &&
+        (x.observation === undefined || validId(x.observation)) &&
+        (x.control === undefined || (control(x.control) && validId(x.observation))) &&
+        modifiers(x.modifiers)
+        ? null : 'press 需要 key（如 Enter、Tab、Escape）；若指定 control 则同时需要 observation'
+    case 'follow':
+    case 'upload':
+    case 'download':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'returnObservation') && control(x.control)
+        ? null : `${x.action} 需要 observation 与 control（1-80）`
+    case 'scroll': {
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      const hasDelta = typeof x.delta === 'number' || typeof x.deltaX === 'number' || typeof x.deltaY === 'number'
+      const hasAnchor = x.control === undefined || (x.x === undefined && x.y === undefined)
+      const validAnchor = (x.control === undefined || control(x.control)) &&
+        ((x.x === undefined && x.y === undefined) || (coord(x.x) && coord(x.y)))
+      return only(x, 'kind', 'target', 'action', 'observation', 'delta', 'deltaX', 'deltaY', 'control', 'x', 'y', 'returnObservation') &&
+        hasDelta && scrollDelta(x.delta) && scrollDelta(x.deltaX) && scrollDelta(x.deltaY) && hasAnchor && validAnchor
+        ? null : 'scroll 需要 observation 与 delta/deltaX/deltaY（像素，绝对值 <= 2400）'
+    }
+    case 'reload':
+    case 'back':
+    case 'forward':
+      return only(x, 'kind', 'target', 'action', 'observation', 'returnObservation') && validId(x.observation)
+        ? null : `${x.action} 需要有效的观察编号 observation`
+    case 'wait':
+      if (!only(x, 'kind', 'target', 'action', 'observation', 'text', 'urlIncludes', 'state', 'control', 'role', 'name', 'timeoutMs', 'returnObservation')) {
+        return 'wait 包含不支持的字段'
+      }
+      if (x.observation !== undefined && !validId(x.observation)) return 'observation 无效'
+      if (x.control !== undefined && !validId(x.observation)) return 'wait 指定 control 时需要有效的 observation'
+      return validateWaitFields(x)
+    case 'dialog':
+      return only(x, 'kind', 'target', 'action', 'decision', 'promptText', 'returnObservation') &&
+        BROWSER_DIALOG_DECISIONS.some(d => d === x.decision) &&
+        (x.promptText === undefined || safeText(x.promptText, 1000))
+        ? null : 'dialog 需要 decision（accept 或 dismiss）'
+    case 'resize': {
+      const mode = x.mode ?? 'viewport'
+      if (mode === 'fill') return only(x, 'kind', 'target', 'action', 'mode', 'returnObservation') ? null : 'resize fill 模式不接受宽高参数'
+      return only(x, 'kind', 'target', 'action', 'mode', 'width', 'height', 'returnObservation') && mode === 'viewport' &&
+        typeof x.width === 'number' && Number.isInteger(x.width) && x.width >= 200 && x.width <= 3840 &&
+        typeof x.height === 'number' && Number.isInteger(x.height) && x.height >= 200 && x.height <= 2160
+        ? null : 'resize viewport 模式需要整数 width（200-3840）和 height（200-2160）'
+    }
+    case 'colorScheme':
+      return only(x, 'kind', 'target', 'action', 'scheme', 'returnObservation') &&
+        BROWSER_COLOR_SCHEMES.some(s => s === x.scheme)
+        ? null : 'colorScheme 需要 scheme（light、dark 或 system）'
+    default:
+      return `不支持的动作 action，可用：${BROWSER_ACTIONS.join(', ')}`
+  }
+}
+
+export function isBrowserCommand(x: unknown): x is BrowserCommand {
+  return explainBrowserCommandError(x) === null
+}
+
 export function isBrowserRequest(x: unknown): x is BrowserRequest {
   if (!object(x) || !validId(x.bindingId) || !validId(x.requestId) || !validId(x.runId) ||
       !validId(x.sessionId) || !Number.isSafeInteger(x.deadline) || !object(x.operation)) return false
@@ -49,10 +247,11 @@ export function isBrowserRequest(x: unknown): x is BrowserRequest {
     : op.type === 'execute' && only(op, 'type', 'permit', 'pending', 'actionId') && validId(op.permit) && (op.actionId === undefined || validId(op.actionId)) &&
       (op.pending === undefined || object(op.pending) && validId(op.pending.action) && Number.isSafeInteger(op.pending.timestamp))
 }
+
 export function isBrowserReply(x: unknown): x is BrowserReply {
   if (!object(x)) return false
   if (x.state === 'blocked') return short(x.reason, 400)
   if (x.state === 'prepared') return validId(x.permit) && short(x.summary, 2048) && validId(x.scope) && (x.site === undefined || validId(x.site)) && (x.object === undefined || validId(x.object))
-  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') && short(x.data, 16384) &&
+  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') && short(x.data, 32768) &&
     (x.image === undefined || (short(x.image, 2 * 1024 * 1024) && /^[A-Za-z0-9+/]+=*$/.test(x.image)))
 }

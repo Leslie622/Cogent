@@ -1,18 +1,79 @@
-/** 可见区域的固定查询。重定位和可见命中共享 P3，临时节点只在当前连接内使用。 */
+/** 可见区域的观察、唯一控件重定位与诚实的正文脱敏/截断。 */
 import { FrameLayout, type FrameSpace, outlines } from '../inspection/frames'
 import { bounds } from '../inspection/geometry'
 import { ReferenceIdentity, publicText } from '../inspection/identity'
 import { ReferenceLocator } from '../inspection/locator'
 import type { ElementDetails, FieldState } from '../inspection/document.mjs'
-import { captureReferencePicture } from '../inspection/picture'
-import type { BrowserCommand, BrowserReply } from '../../../../protocol'
+import { captureMaskedFullPagePng, captureReferencePicture } from '../inspection/picture'
+import type { BrowserCommand, BrowserReply, BrowserReturnObservation } from '../../../../protocol'
+import type { BrowserTabRuntime } from '../runtime'
 import { ControlError, token, type Target } from './targets'
 
-export interface Observation { id: string; page: string; document: number; identity: string; offset: number; nextCursor?: string; controls: Array<{ identity: string; label: string; before: string; frameSite: string }> }
-export interface VisibleControl { space: FrameSpace; element: ElementDetails; identity: string; identifiable: boolean; frameSite: string; field: FieldState | null; before: string }
-export function safeLabel(text: string, max = 100) {
-  return publicText(text, 512).replace(/(?:[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp)\/)\S+|(?:[?&]\w+=|Bearer\s+)\S+/gi, '[已隐藏]')
-    .replace(/(?:密码|验证码|口令|token|password|secret|授权码)\s*[:：=]?\s*\S+/gi, '[已隐藏]').slice(0, max)
+export interface ControlAnchor {
+  framePath: string[]
+  tag: string
+  role: string
+  name: string
+  context: string
+  key: string
+  rowKey: string
+  fieldType?: string
+  href?: string
+}
+
+export interface ObservationControl {
+  nodeId: number
+  worldId: string
+  inspectorId: string
+  anchor: ControlAnchor
+  identity: string
+  label: string
+  before: string
+  frameSite: string
+}
+
+export interface Observation {
+  id: string
+  page: string
+  scope: string
+  lease: string
+  document: number
+  identity: string
+  offset: number
+  nextCursor?: string
+  controls: ObservationControl[]
+}
+
+export interface VisibleControl {
+  space: FrameSpace
+  element: ElementDetails
+  anchor: ControlAnchor
+  identity: string
+  identifiable: boolean
+  frameSite: string
+  field: FieldState | null
+  before: string
+}
+
+const REPLY_BYTE_BUDGET = 30 * 1024
+
+/** 正文与标签共用同一套凭据脱敏规则，但不隐式截断到 512 字符。 */
+export function sanitizeText(text: string, max: number): string {
+  return publicText(text, max)
+    .replace(/(?:[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp)\/)\S+/gi, '[已隐藏]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [已隐藏]')
+    .replace(/([?&](?:token|secret|password|apikey|api_key|sig|signature|auth|session|cookie)=)[^&\s#]+/gi, '$1[已隐藏]')
+    .replace(/((?:密码|验证码|口令|密钥|token|password|secret|apikey)\s*[:：=]\s*)\S+/gi, '$1[已隐藏]')
+    .slice(0, max)
+}
+
+export function safeLabel(text: string, max = 100): string {
+  return sanitizeText(text, max)
+}
+
+export function observationScope(target: Target): string {
+  const lease = target.tab.state.lease
+  return target.source ? `${lease}:ref:${target.page}` : `${lease}:${target.tab.document}`
 }
 
 export function compareStyle(actual: string, expected: string) {
@@ -27,22 +88,55 @@ export function compareStyle(actual: string, expected: string) {
   return normalize(actual) === normalize(expected)
 }
 
+async function isVisibleEnough(layout: FrameLayout, root: FrameSpace, space: FrameSpace, element: ElementDetails) {
+  const paths = outlines(space, [element.box], element.clips)
+  if (!paths.length) return false
+  if (await layout.visibleHit(root, space, element, paths)) return true
+  const box = bounds(paths[0])
+  if (box.width < 12 || box.height < 12) return false
+  const dx = Math.min(6, box.width * 0.2), dy = Math.min(6, box.height * 0.2)
+  for (const pt of [
+    { x: box.x + dx, y: box.y + dy },
+    { x: box.x + box.width - dx, y: box.y + dy },
+    { x: box.x + dx, y: box.y + box.height - dy },
+    { x: box.x + box.width - dx, y: box.y + box.height - dy }
+  ]) {
+    const hit = await layout.hit(root, pt, 0)
+    if (hit?.space.world.id === space.world.id &&
+        await layout.inspector.query(space.world, 'contains', element.id, hit.element.id)) return true
+  }
+  return false
+}
+
 export async function inspectPage(layout: FrameLayout, target: Target, check: () => void, reveal = false) {
   const identity = new ReferenceIdentity(target.tab.state.referenceView!)
   const root = await layout.root()
   const page = await identity.page(layout, root)
   const controls: VisibleControl[] = []
   const cache = new Map<FrameSpace['world'], Promise<string | null>>()
+  let truncated = false
   const add = async (space: FrameSpace, element: ElementDetails) => {
     const content = await identity.content(layout, space, cache)
-    // 空白页仍可报告结构。没有足够的正文证据时，执行器只允许只读。
     const frame = await layout.inspector.query(space.world, 'address')
-    const key = identity.digest(page, await identity.path(layout, space), content, identity.element(element), space.world.id, frame)
+    const fPath = await identity.path(layout, space)
     const field = await layout.inspector.query(space.world, 'field', element.id)
+    const anchor: ControlAnchor = {
+      framePath: fPath,
+      tag: element.tag,
+      role: element.role,
+      name: element.name,
+      context: element.context,
+      key: element.key,
+      rowKey: element.rowKey ?? '',
+      ...(field?.type && { fieldType: field.type }),
+      ...(field?.href && { href: field.href })
+    }
+    // 语义身份只依赖所属框架、标签、角色、属性和上下文，不混入整页正文或用户正在输入的值。
+    const key = identity.digest(fPath, anchor.tag, anchor.role, anchor.name, anchor.context, anchor.key, anchor.rowKey, anchor.fieldType ?? '')
     const before = identity.digest(field && [field.type, field.value, field.checked, field.options, field.href, field.accept, field.files])
     const parsedFrame = new URL(frame.url)
     const frameSite = /^https?:$/u.test(parsedFrame.protocol) ? parsedFrame.origin : target.site
-    controls.push({ element, space, identity: key, frameSite, field, before, identifiable: content !== undefined })
+    controls.push({ element, space, anchor, identity: key, frameSite, field, before, identifiable: content !== undefined })
   }
   if (target.source) {
     const locator = new ReferenceLocator(layout, identity, check)
@@ -54,41 +148,273 @@ export async function inspectPage(layout: FrameLayout, target: Target, check: ()
     for (const space of queue) {
       check()
       const list = await layout.inspector.query(space.world, 'controls')
-      if (!list.complete) throw new ControlError('网页过大，请引用目标缩小范围')
+      if (list.truncated || !list.complete) truncated = true
       for (const element of list.elements) {
-        const paths = outlines(space, [element.box], element.clips)
-        if (paths.length && await layout.visibleHit(root, space, element, paths)) await add(space, element)
+        if (await isVisibleEnough(layout, root, space, element)) await add(space, element)
       }
       const frames = await layout.inspector.query(space.world, 'frames')
-      if (!frames) throw new ControlError('未完成框架查找')
+      if (!frames) { truncated = true; continue }
       for (const frame of frames) {
         if (!outlines(space, [frame.box]).length) continue
-        if (queue.length >= 24) throw new ControlError('子框架过多，请引用具体目标')
-        const child = await layout.child(space, frame.id)
-        if (!child) throw new ControlError('子框架尚未就绪')
+        if (queue.length >= 24) { truncated = true; break }
+        const child = await layout.child(space, frame.id).catch(() => undefined)
+        if (!child) continue
         if (child.visible.length) queue.push(child)
       }
     }
   }
   check()
-  return { root, controls, identity: identity.digest(page, controls.map(item => item.identity)) }
+  return { root, controls, truncated, identity: identity.digest(page, controls.map(item => item.identity)) }
 }
 
 export function verifyObservation(previous: Observation | undefined, target: Target, id: string, current: string) {
-  if (!previous || previous.id !== id || previous.page !== target.page || previous.document !== target.tab.document || previous.identity !== current)
+  if (!previous || previous.id !== id || previous.lease !== target.tab.state.lease ||
+      previous.document !== target.tab.document || previous.scope !== observationScope(target) ||
+      previous.identity !== current) {
     throw new ControlError('页面或目标已变化，请重新观察')
+  }
   return previous
 }
 
-export async function observe(layout: FrameLayout, target: Target, command: BrowserCommand, previous: Observation | undefined,
-  check: () => void, save: (observation: Observation) => void): Promise<BrowserReply> {
-  const { controls, root, identity } = await inspectPage(layout, target, check, command.kind === 'act' && command.action === 'reveal')
+/** 按页面实例、作用域与文档核对观察有效期，允许同文档局部动态重绘后继续重定位。 */
+export function verifyObservationHandle(previous: Observation | undefined, target: Target, id: string) {
+  if (!previous || previous.id !== id || previous.lease !== target.tab.state.lease ||
+      previous.document !== target.tab.document || previous.scope !== observationScope(target)) {
+    throw new ControlError('观察编号已失效或页面已导航，请重新调用 browser_observe')
+  }
+  return previous
+}
+
+const sameFrame = (a: string[], b: string[]) => a.length === b.length && a.every((part, i) => part === b[i])
+
+function uniqueMatch(candidates: VisibleControl[]): VisibleControl | 'ambiguous' | undefined {
+  if (candidates.length === 1) return candidates[0]
+  if (candidates.length > 1) return 'ambiguous'
+  return undefined
+}
+
+/** 唯一目标解析：严禁回退旧数组下标或默认首个匹配。 */
+export function resolveControl(
+  controls: VisibleControl[],
+  snapshot: Observation,
+  index: number,
+  inspectorId: string
+): VisibleControl {
+  const prior = snapshot.controls.at(index - 1)
+  if (!prior) throw new ControlError(`无效的控件编号：${index}`)
+  const targetAnchor = prior.anchor
+
+  // 1) 同一次检查器连接内，先核对原 DOM 节点 ID 与语义一致（覆盖连续批内操作）。
+  if (prior.inspectorId === inspectorId) {
+    const exactNode = controls.find(c =>
+      c.element.id === prior.nodeId &&
+      c.space.world.id === prior.worldId &&
+      sameFrame(c.anchor.framePath, targetAnchor.framePath) &&
+      c.anchor.tag === targetAnchor.tag &&
+      c.anchor.role === targetAnchor.role &&
+      c.anchor.fieldType === targetAnchor.fieldType
+    )
+    if (exactNode) return exactNode
+  }
+
+  // 2) 跨连接或节点重建：按所属框架、标签、角色和类型收窄候选集合。
+  const scoped = controls.filter(c =>
+    sameFrame(c.anchor.framePath, targetAnchor.framePath) &&
+    c.anchor.tag === targetAnchor.tag &&
+    c.anchor.role === targetAnchor.role &&
+    c.anchor.fieldType === targetAnchor.fieldType
+  )
+  const checks: Array<() => VisibleControl | 'ambiguous' | undefined> = []
+  if (targetAnchor.key) {
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && c.anchor.context === targetAnchor.context)))
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && (!targetAnchor.rowKey || c.anchor.rowKey === targetAnchor.rowKey))))
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key)))
+  }
+  if (targetAnchor.name) {
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.context === targetAnchor.context && c.anchor.rowKey === targetAnchor.rowKey)))
+    if (targetAnchor.href) {
+      checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.href === targetAnchor.href)))
+    }
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name)))
+  }
+  for (const check of checks) {
+    const matched = check()
+    if (matched === 'ambiguous') {
+      throw new ControlError(`控件 ${index}（${prior.label || targetAnchor.role}）存在多个候选匹配，已停止以避免误操作，请重新观察后确认`)
+    }
+    if (matched) return matched
+  }
+  throw new ControlError(`控件 ${index}（${prior.label || targetAnchor.role}）已消失或发生变化，无法唯一确认，请重新观察`)
+}
+
+export function describeMatches(controls: VisibleControl[], role?: string, name?: string): VisibleControl[] {
+  const normalizedRole = role?.toLowerCase()
+  const normalizedName = name?.trim().toLowerCase()
+  return controls.filter(c => {
+    if (normalizedRole && c.anchor.role.toLowerCase() !== normalizedRole) return false
+    if (normalizedName && !c.anchor.name.toLowerCase().includes(normalizedName)) return false
+    return true
+  })
+}
+
+export function toObservationControl(c: VisibleControl, inspectorId: string): ObservationControl {
+  return {
+    nodeId: c.element.id,
+    worldId: c.space.world.id,
+    inspectorId,
+    anchor: c.anchor,
+    identity: c.identity,
+    label: safeLabel(c.element.name, 60),
+    before: c.before,
+    frameSite: c.frameSite
+  }
+}
+
+export async function buildObservationData(
+  layout: FrameLayout,
+  runtime: BrowserTabRuntime,
+  target: Target,
+  inspectorId: string,
+  options: {
+    mode: Exclude<BrowserReturnObservation, 'none'>
+    offset?: number
+    textOffset?: number
+    diagnostics?: boolean
+    extra?: Record<string, unknown>
+    inspected?: Awaited<ReturnType<typeof inspectPage>>
+  },
+  check: () => void,
+  save: (observation: Observation) => void
+): Promise<{ data: string; observation: Observation }> {
+  const inspected = options.inspected ?? await inspectPage(layout, target, check)
+  const { controls, root, truncated: pageTruncated, identity } = inspected
+  const offset = options.offset ?? 0
+  const maxItems = options.mode === 'summary' ? 40 : 80
+  const itemsBudget = options.mode === 'summary' ? 9000 : 14000
+  const textLimit = options.mode === 'summary' ? 1800 : 6000
+  const id = token()
+  const items: Array<Record<string, unknown>> = []
+  for (const { element, field } of controls.slice(offset, offset + maxItems)) {
+    const entry: Record<string, unknown> = {
+      control: items.length + 1,
+      role: element.role,
+      label: safeLabel(element.name),
+      ...(element.nearby && { nearby: safeLabel(element.nearby, options.mode === 'summary' ? 80 : 100) }),
+      ...(field && {
+        type: field.type,
+        ...(field.value && !['link', 'download', 'button', 'file'].includes(field.type) && { value: sanitizeText(field.value, 120) }),
+        ...(['checkbox', 'radio'].includes(field.type) && { checked: field.checked }),
+        ...(field.accept && { accept: safeLabel(field.accept, 128) }),
+        ...(field.files !== undefined && field.type === 'file' && { files: field.files }),
+        ...(field.options && { options: field.options.slice(0, 30).map(o => safeLabel(o, 48)) })
+      }),
+      ...(target.source && { box: element.box, styles: Object.fromEntries(Object.entries(element.styles).map(([k, v]) => [k, safeLabel(v)])) })
+    }
+    if (Buffer.byteLength(JSON.stringify([...items, entry])) > itemsBudget) break
+    items.push(entry)
+  }
+
+  const pageMeta = await layout.inspector.query(root.world, 'pageMeta').catch(() => undefined)
+  const textOffset = options.textOffset ?? 0
+  const textResult = offset === 0 && !target.source
+    ? await layout.inspector.query(root.world, 'visibleText', textLimit, textOffset).catch(() => undefined)
+    : undefined
+  const sanitizedText = textResult?.text ? sanitizeText(textResult.text, textLimit) : ''
+  const textWasTruncated = Boolean(textResult && (textResult.truncated || sanitizedText.length < textResult.text.length))
+  const nextTextOffset = textWasTruncated && textResult
+    ? textResult.nextOffset ?? (textOffset + sanitizedText.length)
+    : undefined
+
+  const nextCursor = controls.length > offset + items.length && items.length > 0 ? token() : undefined
+  const saved: Observation = {
+    id,
+    page: target.page,
+    scope: observationScope(target),
+    lease: target.tab.state.lease,
+    document: target.tab.document,
+    identity,
+    offset,
+    nextCursor,
+    controls: controls.slice(offset, offset + items.length).map(c => toObservationControl(c, inspectorId))
+  }
+  save(saved)
+
+  const dialog = runtime.activePrompt(target.tab)
+  const timeline = target.tab.controlTimeline?.filter(entry => entry.document === target.tab.document).slice(-8)
+  const payload: Record<string, unknown> = {
+    ...(options.extra ?? {}),
+    page: target.page,
+    observation: id,
+    ...(pageMeta && {
+      url: pageMeta.url,
+      title: safeLabel(pageMeta.title, 120),
+      readyState: pageMeta.readyState,
+      viewport: {
+        width: Math.round(root.view.width),
+        height: Math.round(root.view.height),
+        scrollX: Math.round(pageMeta.scrollX),
+        scrollY: Math.round(pageMeta.scrollY),
+        scrollWidth: Math.round(pageMeta.scrollWidth),
+        scrollHeight: Math.round(pageMeta.scrollHeight)
+      }
+    }),
+    ...(sanitizedText && {
+      visibleText: sanitizedText,
+      textOffset,
+      textTruncated: textWasTruncated,
+      ...(textResult && { textTotalLength: textResult.totalLength }),
+      ...(nextTextOffset !== undefined && { nextTextOffset })
+    }),
+    ...(dialog && { dialog }),
+    items,
+    nextCursor,
+    truncated: nextCursor !== undefined || pageTruncated,
+    ...(timeline?.length && options.mode === 'full' && { timeline }),
+    ...(options.diagnostics && {
+      diagnostics: target.tab.controlDiagnostics?.filter(entry => entry.document === target.tab.document && Date.now() - entry.at < 120000)
+        .map(({ type, level, message, line, url, status, method }) => ({ type, level, message, line, url, status, method })) ?? []
+    })
+  }
+
+  // 总字节严格不超过协议上限，超额时优先裁剪正文与非核心列表项，绝不截断序列化后的 JSON。
+  let json = JSON.stringify(payload)
+  if (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && typeof payload.visibleText === 'string') {
+    const allowed = Math.max(200, payload.visibleText.length - (Buffer.byteLength(json) - REPLY_BYTE_BUDGET) - 200)
+    payload.visibleText = payload.visibleText.slice(0, allowed)
+    payload.textTruncated = true
+    payload.nextTextOffset = textOffset + allowed
+    json = JSON.stringify(payload)
+  }
+  while (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && items.length > 0) {
+    items.pop()
+    saved.controls.pop()
+    payload.truncated = true
+    json = JSON.stringify(payload)
+  }
+  if (saved.controls.length < controls.length - offset) {
+    saved.nextCursor ??= token()
+    payload.nextCursor = saved.nextCursor
+    payload.truncated = true
+    json = JSON.stringify(payload)
+  }
+  return { data: json, observation: saved }
+}
+
+export async function observe(
+  layout: FrameLayout,
+  runtime: BrowserTabRuntime,
+  target: Target,
+  command: BrowserCommand,
+  previous: Observation | undefined,
+  inspectorId: string,
+  check: () => void,
+  save: (observation: Observation) => void
+): Promise<BrowserReply> {
+  const inspected = await inspectPage(layout, target, check, command.kind === 'act' && command.action === 'reveal')
+  const { controls, root, identity } = inspected
   if (command.kind === 'verify') {
-    const old = verifyObservation(previous, target, command.observation, identity)
-    const key = old.controls.at(command.control - 1)?.identity
-    const matches = controls.filter(c => c.identity === key)
-    const item = matches.at(0)
-    if (!item || matches.length !== 1) throw new ControlError('控件已变化或不唯一，请重新观察')
+    const old = verifyObservationScope(previous, target, command.observation)
+    const item = resolveControl(controls, old, command.control, inspectorId)
     const property = command.property.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
     if (property === 'value' || property === 'checked') {
       const field = item.field
@@ -105,45 +431,62 @@ export async function observe(layout: FrameLayout, target: Target, command: Brow
   }
   let offset = 0
   if (command.kind === 'observe' && command.cursor !== undefined) {
-    if (previous?.nextCursor !== command.cursor || previous.page !== target.page ||
-        previous.document !== target.tab.document || previous.identity !== identity)
+    if (previous?.nextCursor !== command.cursor || previous.lease !== target.tab.state.lease ||
+        previous.document !== target.tab.document || previous.scope !== observationScope(target) ||
+        previous.identity !== identity) {
       throw new ControlError('观察分页已失效，请重新读取第一页')
+    }
     offset = previous.offset + previous.controls.length
   }
-  const id = token()
-  const items: Array<{ control: number; role: string; label: string; nearby: string }> = []
+
   let image: string | undefined
   let pictureStatus: string | undefined
-  for (const { element, field } of controls.slice(offset, offset + 80)) {
-    const entry = { control: items.length + 1, role: element.role, label: safeLabel(element.name), nearby: safeLabel(element.nearby),
-      ...(field && { type: field.type, accept: field.accept && safeLabel(field.accept, 128), files: field.files, options: field.options?.slice(0, 30).map(o => safeLabel(o, 48)) }),
-      ...(target.source && { box: element.box, styles: Object.fromEntries(Object.entries(element.styles).map(([k, v]) => [k, safeLabel(v)])) }) }
-    if (Buffer.byteLength(JSON.stringify([...items, entry])) > 15000) break
-    items.push(entry)
-  }
-  if (command.kind === 'observe' && command.picture) {
-    const item = controls.at(0)
-    if (target.source && item) {
-      const crop = outlines(item.space, [item.element.box], item.element.clips)
-      const box = bounds(crop.flat())
-      const masks = await layout.masks(root, box)
-      check()
-      const png = await captureReferencePicture(target.tab.guest!, root, crop, masks, layout.inspector.signal)
-      const next = await inspectPage(layout, target, check)
-      if (next.identity !== identity || JSON.stringify([root.view, item.element.box, masks]) !==
-          JSON.stringify([next.root.view, next.controls[0].element.box, await layout.masks(next.root, box)]))
-        throw new ControlError('截图期间画面发生变化，未发送图片')
-      if (png.length <= 2 * 1024 * 1024) image = png
-      else pictureStatus = '裁图过大'
-    } else pictureStatus = '请先引用具体区域'
+  let savedPicturePath: string | undefined
+  const wantPicture = command.kind === 'observe' && (command.picture || command.savePicture)
+  if (wantPicture) {
+    try {
+      if (target.source && controls[0]) {
+        const item = controls[0]
+        const crop = outlines(item.space, [item.element.box], item.element.clips)
+        const box = bounds(crop.flat())
+        const masks = await layout.masks(root, box)
+        check()
+        const pngBase64 = await captureReferencePicture(target.tab.guest!, root, crop, masks, layout.inspector.signal)
+        if (command.savePicture) {
+          const saved = await runtime.saveScreenshotPng(target.tab.owner, target.tab.state.lease, Buffer.from(pngBase64, 'base64'))
+          savedPicturePath = saved.path
+        }
+        if (command.picture && pngBase64.length <= 2 * 1024 * 1024) image = pngBase64
+        else if (command.picture) pictureStatus = '裁图过大'
+      } else {
+        const masks = await layout.masks(root, { x: 0, y: 0, width: root.view.surfaceWidth, height: root.view.surfaceHeight }).catch(() => [])
+        check()
+        const captured = await captureMaskedFullPagePng(target.tab.guest!, root, masks, layout.inspector.signal)
+        if (command.savePicture) {
+          const saved = await runtime.saveScreenshotPng(target.tab.owner, target.tab.state.lease, captured.png)
+          savedPicturePath = saved.path
+        }
+        if (command.picture) image = captured.base64
+      }
+    } catch (error) {
+      pictureStatus = error instanceof Error ? error.message : '截图失败'
+    }
   }
   check()
-  const nextCursor = controls.length > offset + items.length && items.length > 0 ? token() : undefined
-  save({ id, page: target.page, document: target.tab.document, identity, offset, nextCursor, controls: controls.slice(offset, offset + items.length).map(c =>
-    ({ identity: c.identity, label: safeLabel(c.element.name, 60), before: c.before, frameSite: c.frameSite })) })
-  return { state: 'done', data: JSON.stringify({ page: target.page, observation: id, items, nextCursor, truncated: nextCursor !== undefined, pictureStatus,
-      ...(command.kind === 'observe' && command.diagnostics && {
-        diagnostics: target.tab.controlDiagnostics?.filter(entry => entry.document === target.tab.document && Date.now() - entry.at < 60000)
-          .map(({ type, line }) => ({ type, line })) ?? []
-      }) }), image }
+  const { data } = await buildObservationData(layout, runtime, target, inspectorId, {
+    mode: 'full',
+    offset,
+    textOffset: command.kind === 'observe' ? command.textOffset : undefined,
+    diagnostics: command.kind === 'observe' && command.diagnostics,
+    inspected,
+    extra: {
+      ...(pictureStatus && { pictureStatus }),
+      ...(savedPicturePath && { savedPicturePath })
+    }
+  }, check, save)
+  return { state: 'done', data, image }
+}
+
+function verifyObservationScope(previous: Observation | undefined, target: Target, id: string) {
+  return verifyObservationHandle(previous, target, id)
 }

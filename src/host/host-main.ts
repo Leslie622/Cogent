@@ -62,7 +62,7 @@ import { GuestSessionAccess } from './http/guest-access'
 import { startHttpRpc } from './http/server'
 import { ApprovalRegistry } from './runtime/approvals'
 import { BrowserBridge } from './runtime/browser-control/bridge'
-import { BROWSER_ACTIONS } from '../protocol'
+import { BROWSER_ACTIONS, BROWSER_FEATURES } from '../protocol'
 import { WorkspaceStatusBridge } from './runtime/workspace-context/status'
 import { WORKSPACE_REFERENCE_SOURCES } from '../protocol'
 import { createArchiveExtractor } from './runtime/archive/client'
@@ -496,7 +496,7 @@ export async function startHost(): Promise<ImChatClient> {
       service: 'cogent-agent',
       protocolVersion: PROTOCOL_VERSION,
       node: process.version,
-      ...(transport === 'stdio' && { browserControlVersion: 1 as const, browserActions: [...BROWSER_ACTIONS], workspaceContextVersion: 1 as const, workspaceReferenceSources: [...WORKSPACE_REFERENCE_SOURCES] }),
+      ...(transport === 'stdio' && { browserControlVersion: 1 as const, browserActions: [...BROWSER_ACTIONS], browserFeatures: [...BROWSER_FEATURES], workspaceContextVersion: 1 as const, workspaceReferenceSources: [...WORKSPACE_REFERENCE_SOURCES] }),
       // HTTP 门开着才带（装配序保证：HTTP 启动 await 完成先于主循环收帧）
       ...(httpPort !== undefined ? { httpPort } : {})
     }

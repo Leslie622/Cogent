@@ -9,6 +9,7 @@ export interface ElementDetails {
   text: string
   context: string
   key: string
+  rowKey?: string
   nearby: string
   box: ReferenceBox
   clips: ReferenceBox[]
@@ -39,11 +40,16 @@ interface DocumentCommands {
   setOption: { args: [number, string]; result: boolean }
   setDate: { args: [number, string]; result: boolean }
   blurControl: { args: [number]; result: boolean }
+  isFocused: { args: [number]; result: boolean }
+  focusedElement: { args: []; result: { id: number; tag: string; frame: boolean; editable: boolean; multiline: boolean } | null }
+  pageMeta: { args: []; result: { title: string; url: string; readyState: string; scrollX: number; scrollY: number; scrollWidth: number; scrollHeight: number } }
+  visibleText: { args: [number?, number?]; result: { text: string; totalLength: number; offset: number; nextOffset?: number; truncated: boolean } }
+  scrollContainer: { args: [number, number, number]; result: boolean }
   receipt: { args: []; result: string }
   viewport: { args: []; result: Viewport }
   headings: { args: []; result: string[] }
   dirty: { args: []; result: boolean }
-  controls: { args: []; result: { elements: ElementDetails[]; complete: boolean } }
+  controls: { args: []; result: { elements: ElementDetails[]; complete: boolean; truncated?: boolean } }
   visibleContent: { args: []; result: string | null }
   address: { args: []; result: { url: string; timeOrigin: number } }
   hit: { args: [ReferencePoint, number]; result: { element: ElementDetails; depth: number; level: number; frame?: number } | null }

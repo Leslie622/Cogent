@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { isBrowserCommand, METHOD_ACCESS, type BrowserOperation, type BrowserReply } from '../../../../src/protocol'
+import { explainBrowserCommandError, isBrowserCommand, METHOD_ACCESS, type BrowserOperation, type BrowserReply } from '../../../../src/protocol'
 import { BrowserRun } from '../../../../src/host/runtime/browser-control/run'
 import { ActionLedger } from '../../../../src/host/runtime/browser-control/ledger'
 import { BrowserBridge } from '../../../../src/host/runtime/browser-control/bridge'
@@ -25,13 +25,33 @@ const policy = () => 'ask:normal'
 const allow = () => Promise.resolve({ block: false })
 const invoke = (run: BrowserRun) => run.authorize('run', 'browser_act', 'call', click, policy, undefined, allow)
 describe('桌面网页操作', () => {
-  it('拒绝额外字段、混合批、越界和同一字段重复写入', () => {
+  it('拒绝额外字段、嵌套批、越界和无目标 visible 等待；允许混合批与同控件连续操作', () => {
     const step = { control: 1, op: 'fill', value: '00128' }
     const batch = { kind: 'act', target: 'ref:1', observation: 'seen', action: 'batch' }
     expect(isBrowserCommand({ ...batch, steps: [step] })).toBe(true)
-    for (const steps of [[], [step, step], [{ ...step, control: 81 }], [{ ...step, op: 'click' }],
-      Array.from({ length: 9 }, (_, i) => ({ ...step, control: i + 1 }))]) expect(isBrowserCommand({ ...batch, steps })).toBe(false)
+    expect(isBrowserCommand({
+      ...batch,
+      returnObservation: 'summary',
+      steps: [
+        step,
+        { op: 'press', control: 1, key: 'Enter' },
+        { op: 'click', control: 2 },
+        { op: 'wait', control: 3, state: 'changed', timeoutMs: 3000 }
+      ]
+    })).toBe(true)
+    expect(isBrowserCommand({
+      ...batch,
+      steps: [{ op: 'wait', state: 'visible', role: 'button', name: '应用' }]
+    })).toBe(true)
+    for (const steps of [
+      [],
+      [{ ...step, control: 81 }],
+      [{ op: 'batch', steps: [step] }],
+      [{ op: 'wait', state: 'visible' }],
+      Array.from({ length: 9 }, (_, i) => ({ ...step, control: i + 1 }))
+    ]) expect(isBrowserCommand({ ...batch, steps })).toBe(false)
     expect(isBrowserCommand({ kind: 'act', ...click, sessionId: 'other' })).toBe(false)
+    expect(isBrowserCommand({ kind: 'observe', target: 'visible', textOffset: 500 })).toBe(true)
     expect(isBrowserCommand({ kind: 'observe', target: 'file:///etc' })).toBe(false)
   })
 
@@ -44,6 +64,52 @@ describe('桌面网页操作', () => {
     await run.execute('browser_act', 'call', { ...click, control: 2 }, policy())
     await run.execute('browser_act', 'call', click, policy())
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('扁平动作、坐标兜底、open(url) 与清晰中文参数报错', () => {
+    expect(isBrowserCommand({ kind: 'act', target: 'new', action: 'open', url: 'www.bing.com' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'navigate', url: 'localhost:5173' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'fill', observation: 'seen', control: 1, value: '武汉' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'select', observation: 'seen', control: 2, value: 'A' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'check', observation: 'seen', control: 3, checked: true })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'click', observation: 'seen', x: 120, y: 240, modifiers: ['Control'] })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'press', key: 'Enter' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'hover', observation: 'seen', control: 1 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'drag', observation: 'seen', from: { x: 10, y: 20 }, to: { x: 100, y: 120 } })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'scroll', observation: 'seen', control: 2, deltaY: 360 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'wait', text: '武汉', timeoutMs: 5000 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'dialog', decision: 'accept', promptText: 'ok' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'viewport', width: 390, height: 844 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'fill' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'colorScheme', scheme: 'dark' })).toBe(true)
+    expect(explainBrowserCommandError({ kind: 'act', target: 'visible', action: 'fill', control: 1, value: '武汉' })).toContain('observation')
+    expect(explainBrowserCommandError({ kind: 'act', target: 'visible', action: 'open' })).toContain('url')
+  })
+
+  it('cancel 与旧端 take 均只中止在途请求，不进入暂停锁死态', async () => {
+    const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => Promise.resolve(
+      op.type === 'prepare' ? { state: 'prepared', permit: 'p', summary: '操作', scope: 's' } : { state: 'done', data: '{}' }
+    )
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'))
+    run.interrupt('take')
+    expect((await run.authorize('r', 'browser_act', 'c1', click, policy, undefined, allow)).block).toBe(false)
+    expect((await run.authorize('r', 'browser_observe', 'c2', { target: 'visible' }, policy, undefined, allow)).block).toBe(false)
+    run.interrupt('cancel')
+    expect((await run.authorize('r', 'browser_act', 'c3', click, policy, undefined, allow)).block).toBe(false)
+  })
+
+  it('普通操作无 object 时不写入 ActionLedger，不锁整站', async () => {
+    const dir = root()
+    const ledger = new ActionLedger(dir, 'normal')
+    const beginSpy = vi.spyOn(ledger, 'begin')
+    const run = new BrowserRun((_, op): Promise<BrowserReply> => Promise.resolve(
+      op.type === 'prepare'
+        ? { state: 'prepared', permit: 'once', summary: '点击', scope: 's' }
+        : { state: 'done', data: '{"clicked":true}' }
+    ), vi.fn(), ledger)
+    expect((await invoke(run)).block).toBe(false)
+    await run.execute('browser_act', 'call', click, policy())
+    expect(beginSpy).not.toHaveBeenCalled()
   })
 
   it('接管、交还不会复活审批中的请求', async () => {
@@ -120,7 +186,7 @@ describe('桌面网页操作', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('人工核对将待确认记录标为已核对并结束本轮，新回合可重新检查', async () => {
+  it('人工核对将待确认记录标为已核对但不强杀本轮，同回合可继续观察与操作', async () => {
     const dir = root()
     const ledger = new ActionLedger(dir, 's')
     const first = new BrowserRun((_, op): Promise<BrowserReply> => Promise.resolve(op.type === 'prepare'
@@ -142,10 +208,7 @@ describe('桌面网页操作', () => {
     expect(seen.find(op => op.type === 'execute')).toMatchObject({ pending: { action: pending!.action } })
     second.settle(pending!.action)
     expect(ledger.pending('record')).toBeUndefined()
-    expect((await second.authorize('r2', 'browser_observe', 'o2', { target: 'visible' }, policy, undefined, allow)).block).toBe(true)
-
-    const third = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(dir, 's'))
-    expect((await invoke(third)).block).toBe(false)
+    expect((await second.authorize('r2', 'browser_observe', 'o2', { target: 'visible' }, policy, undefined, allow)).block).toBe(false)
   })
 
   it('回合外 pendingOf 与 settleRecord 绑定站点哈希并停止同会话活跃运行', () => {

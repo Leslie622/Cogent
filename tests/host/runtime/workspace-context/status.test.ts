@@ -29,9 +29,10 @@ it('同页并发只采一次，按调用回填同一游标，取消其中一个�
   bridge.accept({ requestId: request.requestId, value: page('当前 A', 1) })
   expect(await Promise.all([first, duplicate])).toEqual(['ok', 'ok'])
   const replies = run.project([toolResult('first'), toolResult('duplicate'), toolResult('cancelled')])
-  expect(replies[0]).toEqual({ ...replies[1], toolCallId: 'first', details: { observationId: 'first' } })
-  expect(replies[2]).toEqual(toolResult('cancelled'))
-  const cursor = /"nextCursor":"([^"]+)"/.exec(JSON.stringify((replies[0] as Extract<AgentMessage, { role: 'toolResult' }>).content[0]).replaceAll('\\"', '"'))?.[1]
+  expect(replies[0]).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
+  expect(replies[1]).toEqual({ ...replies[2], toolCallId: 'first', details: { observationId: 'first' } })
+  expect(replies[3]).toEqual(toolResult('cancelled'))
+  const cursor = /"nextCursor":"([^"]+)"/.exec(JSON.stringify((replies[1] as Extract<AgentMessage, { role: 'toolResult' }>).content[0]).replaceAll('\\"', '"'))?.[1]
   expect(cursor).toBeTypeOf('string')
 
   const next = run.query('second', cursor)
@@ -69,4 +70,19 @@ it('跨运行回填和超时后的迟到答复隔离，撤回时清除摘要和�
     expect(notify).toHaveBeenCalledWith('workspace.status.closed', { bindingId: 'run-a' })
     expect(vi.getTimerCount()).toBe(0)
   } finally { bridge.dispose(); vi.useRealTimers() }
+})
+
+it('发送时静态摘要插入最后一条用户消息后，最新工具结果保留在末尾', () => {
+  const bridge = new WorkspaceStatusBridge(vi.fn())
+  const run = bridge.bind('session-a', { bindingId: 'run-order', snapshot: page('发送时标签') })
+  const user: AgentMessage = { role: 'user', content: '执行操作', timestamp: 1 }
+  const browserResult: AgentMessage = { role: 'toolResult', toolCallId: 'act-1', toolName: 'browser_act', timestamp: 2, isError: false,
+    content: [{ type: 'text', text: '最新观察' }], details: undefined }
+  const projected = run.project([user, browserResult])
+  expect(projected).toHaveLength(3)
+  expect(projected[0]).toBe(user)
+  expect(projected[1]).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
+  expect(JSON.stringify(projected[1])).toContain('发送时标签')
+  expect(projected[2]).toBe(browserResult)
+  bridge.dispose()
 })

@@ -227,6 +227,7 @@ export interface WindowCloseAnswer {
 export interface AppStatus {
   browserControlVersion?: 1
   browserActions?: import('../protocol').BrowserAction[]
+  browserFeatures?: import('../protocol').BrowserFeature[]
   workspaceContextVersion?: 1
   workspaceReferenceSources?: import('../protocol').WorkspaceReferenceKind[]
   state: 'starting' | 'running' | 'stopped' | 'failed'

@@ -5,7 +5,7 @@ import {
   isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, supportedReferenceSources, WORKSPACE_QUERY_TIMEOUT,
   WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
 } from '../../../protocol'
-import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS } from '../../../protocol'
+import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS, BROWSER_FEATURES } from '../../../protocol'
 import { BrowserTargets } from '../browser/control/targets'
 import { BrowserControlSession } from '../browser/control/session'
 import { currentBrowserRuntime } from '../browser/runtime'
@@ -174,7 +174,8 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       check: captureCaller(event, ['main'])
     }
     const actions = BROWSER_ACTIONS.filter(action => status.browserActions?.includes(action))
-    if (runtime && window && targets?.available && actions.length) {
+    const features = BROWSER_FEATURES.filter(feature => status.browserFeatures?.includes(feature))
+    if (runtime && window && targets && (shared || targets.available) && actions.length) {
       owner.restricted = !shared
       owner.control = new BrowserControlSession(targets, runtime, window, actions, () => {
         owner.check()
@@ -187,7 +188,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     try {
       const result = await host.requestAtGeneration('agent.submitDesktop', { input, workspace: {
         bindingId: owner.id, snapshot: snapshot ?? { status: 'disabled' },
-        ...(owner.control && { browser: { version: 1 as const, actions } })
+        ...(owner.control && { browser: { version: 1 as const, actions, ...(features.length && { features }) } })
       } }, generation)
       // 幂等回执可能没有 run.started，此次创建的绑定没有被运行消费。
       if (owner.runId !== result.runId) drop(owner, true)

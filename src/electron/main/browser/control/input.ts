@@ -1,35 +1,72 @@
-/** 逐项复核目标和原值。任何一次派发后的不确定结果均结束整批。 */
+/** 通用网页控件动作与摘要。所有控件目标统一走唯一语义/节点解析，禁止按旧数组下标兜底。 */
 import { setTimeout as delay } from 'node:timers/promises'
-import type { BrowserCommand, BrowserReply, BrowserStep } from '../../../../protocol'
+import type { BrowserCommand, BrowserModifier, BrowserMouseButton, BrowserPoint, BrowserReply, BrowserStep } from '../../../../protocol'
 import { framePath, outlines, type FrameLayout, type FrameSpace } from '../inspection/frames'
-import { inspectPage, safeLabel, verifyObservation, type Observation, type VisibleControl } from './observe'
-import { ControlError, type Target } from './targets'
+import { bounds, center } from '../inspection/geometry'
+import type { BrowserTabRuntime } from '../runtime'
 import { watchPageEffects } from './effects'
-import { sameSite } from './navigation'
+import { modifierMask } from './keyboard'
+import { inspectPage, resolveControl, safeLabel, verifyObservationHandle, type Observation, type VisibleControl } from './observe'
+import { ControlError, type Target } from './targets'
 
-type Write = Extract<BrowserCommand, { action: 'batch' | 'click' | 'download' }>
-type InputCommand = Write | Extract<BrowserCommand, { action: 'upload' }>
-type Step = BrowserStep | { op: 'click'; control: number } | { op: 'download'; control: number }
-const stepsOf = (command: Write): Step[] => command.action === 'batch' ? command.steps : [{ op: command.action, control: command.control }]
+type InputCommand = Extract<BrowserCommand, { action: 'batch' | 'fill' | 'select' | 'check' | 'click' | 'hover' | 'drag' | 'download' | 'upload' | 'press' | 'scroll' | 'wait' }>
 
-export function describeInput(observation: Observation | undefined, command: InputCommand, target: Target) {
-  if (!observation || observation.id !== command.observation || observation.page !== target.page)
-    throw new ControlError('操作需要本页最新观察编号')
-  const steps = command.action === 'upload' ? [{ op: 'click' as const, control: command.control }] : stepsOf(command)
-  return steps.map(step => {
-    const field = observation.controls.at(step.control - 1)
-    if (!field) throw new ControlError('无效的控件编号')
-    const value = step.op === 'click' || step.op === 'download' ? '' : ' → ' + (step.op === 'check' ? step.checked ? '选中' : '取消选中' : safeLabel(step.value, 80))
-    return ' · ' + step.control + ' ' + field.label + value + (field.frameSite === target.site ? '' : ' · ' + field.frameSite)
-  }).join('')
+function describeStepSummary(step: BrowserStep, observation: Observation | undefined): string {
+  const nameOf = (index: number) => {
+    const field = observation?.controls.at(index - 1)
+    if (!field) throw new ControlError(`无效的控件编号：${index}`)
+    return `${index} ${field.label || field.anchor.role}`
+  }
+  switch (step.op) {
+    case 'fill': return `${nameOf(step.control)} → ${safeLabel(step.value, 60)}`
+    case 'select': return `${nameOf(step.control)} 选 ${safeLabel(step.value, 60)}`
+    case 'check': return `${nameOf(step.control)} ${step.checked ? '选中' : '取消选中'}`
+    case 'click': return step.control !== undefined ? `点击 ${nameOf(step.control)}` : `点击 (${Math.round(step.x!)},${Math.round(step.y!)})`
+    case 'hover': return step.control !== undefined ? `悬停 ${nameOf(step.control)}` : `悬停 (${Math.round(step.x!)},${Math.round(step.y!)})`
+    case 'press': return `按键 ${step.key}` + (step.control !== undefined ? ` @ ${nameOf(step.control)}` : '')
+    case 'drag': {
+      const from = step.fromControl !== undefined ? nameOf(step.fromControl) : `(${Math.round(step.from!.x)},${Math.round(step.from!.y)})`
+      const to = step.toControl !== undefined ? nameOf(step.toControl) : `(${Math.round(step.to!.x)},${Math.round(step.to!.y)})`
+      return `拖拽 ${from} → ${to}`
+    }
+    case 'scroll': return `滚动 (${step.deltaX ?? 0},${step.deltaY ?? step.delta ?? 0})` + (step.control !== undefined ? ` @ ${nameOf(step.control)}` : '')
+    case 'wait': return `等待 ${[step.state, step.urlIncludes && `url含"${safeLabel(step.urlIncludes, 30)}"`, step.text && `文本"${safeLabel(step.text, 30)}"`, step.control !== undefined && `控件${step.control}`, step.role && `role=${step.role}`].filter(Boolean).join('/')}`
+  }
 }
 
-function supports(item: VisibleControl, step: Step) {
+export function describeInput(observation: Observation | undefined, command: InputCommand, target: Target): string {
+  const needsObs = command.action === 'batch' || command.action === 'fill' || command.action === 'select' ||
+    command.action === 'check' || command.action === 'click' || command.action === 'hover' ||
+    command.action === 'drag' || command.action === 'upload' || command.action === 'download' ||
+    command.action === 'scroll' || (command.action === 'press' && command.control !== undefined) ||
+    (command.action === 'wait' && command.control !== undefined)
+  if (needsObs && (!observation || observation.id !== command.observation || observation.lease !== target.tab.state.lease || observation.document !== target.tab.document)) {
+    throw new ControlError('操作需要本页最新观察编号')
+  }
+  switch (command.action) {
+    case 'batch': return command.steps.map((step, i) => ` · ${i + 1}. ${describeStepSummary(step, observation)}`).join('')
+    case 'upload':
+    case 'download': {
+      const field = observation?.controls.at(command.control - 1)
+      if (!field) throw new ControlError(`无效的控件编号：${command.control}`)
+      return ` · ${command.control} ${field.label || field.anchor.role}`
+    }
+    case 'press': return ' · ' + describeStepSummary({ op: 'press', key: command.key, control: command.control, modifiers: command.modifiers }, observation)
+    case 'wait': return ' · ' + describeStepSummary({ op: 'wait', state: command.state, text: command.text, urlIncludes: command.urlIncludes, control: command.control, role: command.role, name: command.name, timeoutMs: command.timeoutMs }, observation)
+    case 'fill':
+    case 'select': return ' · ' + describeStepSummary({ op: command.action, control: command.control, value: command.value }, observation)
+    case 'check': return ' · ' + describeStepSummary({ op: 'check', control: command.control, checked: command.checked }, observation)
+    case 'click': return ' · ' + describeStepSummary({ op: 'click', control: command.control, x: command.x, y: command.y, button: command.button, doubleClick: command.doubleClick, modifiers: command.modifiers }, observation)
+    case 'hover': return ' · ' + describeStepSummary({ op: 'hover', control: command.control, x: command.x, y: command.y }, observation)
+    case 'drag': return ' · ' + describeStepSummary({ op: 'drag', fromControl: command.fromControl, toControl: command.toControl, from: command.from, to: command.to, steps: command.steps, modifiers: command.modifiers }, observation)
+    case 'scroll': return ' · ' + describeStepSummary({ op: 'scroll', delta: command.delta, deltaX: command.deltaX, deltaY: command.deltaY, control: command.control, x: command.x, y: command.y }, observation)
+  }
+}
+
+export function supportsFormStep(item: VisibleControl, step: Extract<BrowserStep, { op: 'fill' | 'select' | 'check' }>) {
   const field = item.field
   if (!field) return false
   switch (step.op) {
-    case 'click': return field.type === 'button'
-    case 'download': return field.type === 'download' && field.href !== undefined
     case 'check': return field.type === 'checkbox' || (field.type === 'radio' && step.checked)
     case 'select': return field.type === 'select' && field.options?.filter(value => value === step.value).length === 1
     case 'fill':
@@ -38,130 +75,146 @@ function supports(item: VisibleControl, step: Step) {
   }
 }
 
-function satisfied(item: VisibleControl, step: Step) {
-  if (!item.field || step.op === 'click' || step.op === 'download') return false
+export function formStepSatisfied(item: VisibleControl, step: Extract<BrowserStep, { op: 'fill' | 'select' | 'check' }>) {
+  if (!item.field) return false
   return step.op === 'check' ? item.field.checked === step.checked : item.field.value === step.value
 }
 
-async function activate(layout: FrameLayout, root: FrameSpace, item: VisibleControl, target: Target, check: () => void) {
-  const { world } = item.space
-  if (world.session) {
-    const top = framePath(item.space).find(frame => frame.world.session === world.session)!
-    const point = await layout.visiblePoint(root, item.space, item.element, outlines(item.space, [item.element.box], item.element.clips))
-    if (!point) throw new ControlError('点击位置已被遮挡')
-    const { x, y } = top.fromRoot(point)
-    const mouse = { x, y, button: 'left', clickCount: 1 }
-    check()
-    await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...mouse })
-    check()
-    await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...mouse })
-  } else {
-    const guest = target.tab.guest!
-    check()
-    guest.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
-    check()
-    guest.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
-  }
+async function resolveControlPoint(layout: FrameLayout, root: FrameSpace, item: VisibleControl) {
+  const paths = outlines(item.space, [item.element.box], item.element.clips)
+  if (!paths.length) throw new ControlError('目标不在可见区域内')
+  const visiblePt = await layout.visiblePoint(root, item.space, item.element, paths)
+  const rootPt = visiblePt ?? center(bounds(paths[0]))
+  const targetFrame = item.space.world.session
+    ? framePath(item.space).find(frame => frame.world.session === item.space.world.session)!
+    : root
+  return { world: item.space.world.session ? targetFrame.world : root.world, point: targetFrame.fromRoot(rootPt) }
 }
 
-export async function runInputs(layout: FrameLayout, target: Target, command: Write, previous: Observation | undefined,
-  check: () => void, actionId: string): Promise<BrowserReply> {
-  const progress = stepsOf(command).map(step => ({ control: step.control, status: '未执行' }))
-  const steps = stepsOf(command)
-  let sent = false
-  let effects: ReturnType<typeof watchPageEffects> | undefined
-  const inspector = layout.inspector
+function assertViewportPoint(root: FrameSpace, point: BrowserPoint) {
+  if (point.x < 0 || point.y < 0 || point.x > root.view.surfaceWidth || point.y > root.view.surfaceHeight)
+    throw new ControlError(`坐标 (${Math.round(point.x)}, ${Math.round(point.y)}) 超出当前视口 ${Math.round(root.view.surfaceWidth)}×${Math.round(root.view.surfaceHeight)}`)
+}
+
+export async function dispatchClick(
+  layout: FrameLayout,
+  root: FrameSpace,
+  target: { control?: VisibleControl; point?: BrowserPoint },
+  options: { button?: BrowserMouseButton; doubleClick?: boolean; modifiers?: readonly BrowserModifier[] },
+  check: () => void
+) {
+  let world = root.world
+  let pt: BrowserPoint
+  if (target.control) {
+    const resolved = await resolveControlPoint(layout, root, target.control)
+    world = resolved.world
+    pt = resolved.point
+  } else {
+    assertViewportPoint(root, target.point!)
+    pt = target.point!
+  }
+  const mask = modifierMask(options.modifiers)
+  const mod = mask > 0 ? { modifiers: mask } : {}
+  const button = options.button ?? 'left'
+  const clickCount = options.doubleClick ? 2 : 1
+  check()
+  await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, ...mod })
+  check()
+  await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount, ...mod })
+  check()
+  await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount, ...mod })
+}
+
+export async function dispatchHover(
+  layout: FrameLayout,
+  root: FrameSpace,
+  target: { control?: VisibleControl; point?: BrowserPoint },
+  check: () => void
+) {
+  let world = root.world
+  let pt: BrowserPoint
+  if (target.control) {
+    const resolved = await resolveControlPoint(layout, root, target.control)
+    world = resolved.world
+    pt = resolved.point
+  } else {
+    assertViewportPoint(root, target.point!)
+    pt = target.point!
+  }
+  check()
+  await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y })
+}
+
+export async function dispatchDrag(
+  layout: FrameLayout,
+  root: FrameSpace,
+  from: { control?: VisibleControl; point?: BrowserPoint },
+  to: { control?: VisibleControl; point?: BrowserPoint },
+  steps: number,
+  modifiers: readonly BrowserModifier[] | undefined,
+  check: () => void
+) {
+  const resolveEnd = async (end: { control?: VisibleControl; point?: BrowserPoint }) => {
+    if (end.control) {
+      const resolved = await resolveControlPoint(layout, root, end.control)
+      return resolved.point
+    }
+    assertViewportPoint(root, end.point!)
+    return end.point!
+  }
+  const start = await resolveEnd(from)
+  const end = await resolveEnd(to)
+  const mask = modifierMask(modifiers)
+  const mod = mask > 0 ? { modifiers: mask } : {}
+  const count = Math.max(1, Math.min(30, steps))
+  check()
+  await layout.inspector.input(root.world, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y, ...mod })
+  check()
+  await layout.inspector.input(root.world, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1, buttons: 1, ...mod })
+  for (let i = 1; i <= count; i++) {
+    const ratio = i / count
+    check()
+    await layout.inspector.input(root.world, 'Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: start.x + (end.x - start.x) * ratio,
+      y: start.y + (end.y - start.y) * ratio,
+      button: 'left',
+      buttons: 1,
+      ...mod
+    })
+  }
+  check()
+  await layout.inspector.input(root.world, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: end.x, y: end.y, button: 'left', clickCount: 1, ...mod })
+}
+
+export async function runDownloadAction(
+  layout: FrameLayout,
+  runtime: BrowserTabRuntime,
+  target: Target,
+  command: Extract<BrowserCommand, { action: 'download' }>,
+  previous: Observation | undefined,
+  check: () => void,
+  actionId: string
+): Promise<BrowserReply> {
+  const snapshot = verifyObservationHandle(previous, target, command.observation)
+  const page = await inspectPage(layout, target, check)
+  const item = resolveControl(page.controls, snapshot, command.control, layout.inspector.id)
+  const url = item.field?.href
+  if (!url || !runtime.controlUrl(url)) throw new ControlError('目标不是可下载的 http(s) 链接')
+  const guest = target.tab.guest!
+  const effects = watchPageEffects(target.tab, guest, actionId)
   try {
-    const start = await inspectPage(layout, target, check)
-    const snapshot = verifyObservation(previous, target, command.observation, start.identity)
-    const before = snapshot.controls.map(item => item.before)
-    const find = (controls: VisibleControl[], step: Step) => {
-      const item = controls.at(snapshot.offset + step.control - 1)
-      if (!item?.identifiable || !supports(item, step) || controls.filter(c => c.identity === item.identity).length !== 1 ||
-          item.identity !== snapshot.controls.at(step.control - 1)?.identity) throw new ControlError('控件不存在、重复、受保护或不支持自动输入')
-      return item
-    }
-    for (const step of steps) find(start.controls, step)
-    const read = async (step: Step) => {
-      const page = await inspectPage(layout, target, check)
-      if (page.identity !== snapshot.identity || before.some((value, i) => page.controls[snapshot.offset + i]?.before !== value))
-        throw new ControlError('记录、控件或原值已变化，已停止')
-      return { root: page.root, item: find(page.controls, step) }
-    }
-    for (const [index, step] of steps.entries()) {
-      const { item } = await read(step)
-      if (satisfied(item, step)) { progress[index].status = '已满足'; continue }
-      const { world } = item.space
-      const id = item.element.id
-      if (step.op === 'download') {
-        const guest = target.tab.guest!
-        const url = item.field?.href
-        if (!url || !/^https?:\/\//iu.test(url) || !sameSite(guest.getURL(), url))
-          throw new ControlError('下载地址与当前站点不一致')
-        check()
-        effects = watchPageEffects(target.tab, guest, actionId)
-        sent = true
-        progress[index].status = '待核对'
-        guest.downloadURL(url)
-        const limit = Date.now() + 5000
-        while (Date.now() < limit) {
-          const seen = effects.read()
-          if (seen.downloads.length === 1)
-            return { state: 'done', data: JSON.stringify({ actionId, ...seen }) }
-          if (seen.downloads.length > 1) break
-          check()
-          await delay(60, undefined, { signal: inspector.signal })
-        }
-        throw new ControlError('未能唯一关联下载，请在下载列表核对')
-      }
-      const receipt = step.op === 'click' ? await inspector.query(world, 'receipt') : ''
+    check()
+    guest.downloadURL(url)
+    const limit = Date.now() + 4000
+    while (Date.now() < limit) {
+      const seen = effects.read()
+      if (seen.downloads.length > 0) return { state: 'done', data: JSON.stringify({ started: true, ...seen }) }
       check()
-      sent = true
-      progress[index].status = '待核对'
-      if (!await inspector.query(world, 'focusControl', id, step.op === 'fill')) throw new ControlError('字段无法聚焦')
-      const { root, item: focused } = await read(step)
-      if (!focused.field?.focused || focused.element.id !== id) throw new ControlError('焦点或字段已变化')
-      check()
-      if (step.op === 'fill') {
-        if (focused.field.type === 'date') {
-          if (!await inspector.query(world, 'setDate', id, step.value)) throw new ControlError('日期格式或范围不符合网页要求')
-        } else if (world.session) await inspector.input(world, 'Input.insertText', { text: step.value })
-        else await target.tab.guest!.insertText(step.value)
-      } else if (step.op === 'select') {
-        if (!await inspector.query(world, 'setOption', id, step.value)) throw new ControlError('选项已变化')
-      } else {
-        if (step.op === 'click') effects = watchPageEffects(target.tab, target.tab.guest!, actionId)
-        await activate(layout, root, focused, target, check)
-      }
-      check()
-      if (step.op === 'click') {
-        const deadline = Date.now() + 2500
-        while (Date.now() < deadline) {
-          const seen = effects?.read()
-          if (seen?.windows.length || seen?.downloads.length)
-            return { state: 'pending', data: JSON.stringify({ actionId, ...seen, reason: '请在弹出的窗口或下载列表核对结果' }) }
-          const next = await inspector.query(world, 'receipt')
-          check()
-          if (next && next !== receipt) {
-            const record = item.element.nearby.match(/[A-Z]{1,12}-[0-9]{2,20}/)?.[0]
-            const confirmed = !!record && next.includes(record) && /(?:草稿号|回执号|receipt)\s*[:：#]?\s*[A-Z0-9-]{4,40}/i.test(next)
-            return { state: confirmed ? 'done' : 'pending', data: JSON.stringify({ confirmed, receipt: safeLabel(next) }) }
-          }
-          await delay(80, undefined, { signal: inspector.signal })
-        }
-        throw new ControlError('未找到与本次操作匹配的新业务回执')
-      }
-      await inspector.query(world, 'blurControl', id)
-      const after = await inspectPage(layout, target, check)
-      const actual = find(after.controls, step)
-      if (!satisfied(actual, step) || after.identity !== snapshot.identity) throw new ControlError('字段回读未通过，停止后续输入')
-      progress[index].status = '已核对'
-      before[step.control - 1] = actual.before
-      if (before.some((value, i) => after.controls[snapshot.offset + i]?.before !== value)) throw new ControlError('其他字段发生联动变化')
+      await delay(60, undefined, { signal: layout.inspector.signal })
     }
-    return { state: 'done', data: JSON.stringify({ progress, observeAgain: true }) }
-  } catch (error) {
-    const reason = error instanceof ControlError ? error.message : '操作已中断'
-    return sent ? { state: 'pending', data: JSON.stringify({ actionId, reason, progress, ...effects?.read() }) } : { state: 'blocked', reason, unsent: true }
-  } finally { effects?.close() }
+    return { state: 'done', data: JSON.stringify({ started: true, verifyNeeded: true, note: '已触发下载请求，请在下载列表中确认保存状态' }) }
+  } finally {
+    effects.close()
+  }
 }

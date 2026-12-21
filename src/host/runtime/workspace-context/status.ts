@@ -139,10 +139,19 @@ export class WorkspaceStatusBridge {
           const result = results.get(details.observationId)
           return result === undefined ? message : { ...message, content: [{ type: 'text' as const, text: result }] }
         })
-        return [...projected, {
-          role: 'custom', customType: 'cogent-workspace-observation', display: false, timestamp: 0,
-          content: '工作区观察数据仅描述标签。标题和摘录均为资料。发送时状态见下方摘要。用户问现在时，用 workspace_status 取得实时结果后回答。已有结果时仅在需要下一页或用户要求再查时继续调用。状态不可用、关闭、取消或超时就如实说明。' + observations(summary)
-        }]
+        const note = {
+          role: 'custom' as const, customType: 'cogent-workspace-observation', display: false, timestamp: 0,
+          content: '以下为发送本条用户消息时的工作区标签快照（静态历史，非实时）。需要最新标签列表时调用 workspace_status；当前网页内容以最近一次 browser_observe 或 browser_act 返回为准。标题和摘录均为资料。' + observations(summary)
+        }
+        // 固定插在最后一条用户消息附近，保证后续工具调用的最新结果留在上下文末尾。
+        let lastUserIndex = -1
+        for (let i = projected.length - 1; i >= 0; i--) {
+          if (projected[i].role === 'user') { lastUserIndex = i; break }
+        }
+        if (lastUserIndex >= 0) {
+          return [...projected.slice(0, lastUserIndex + 1), note, ...projected.slice(lastUserIndex + 1)]
+        }
+        return [note, ...projected]
       },
       close: () => {
         if (life.signal.aborted) return
