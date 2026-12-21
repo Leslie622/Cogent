@@ -236,3 +236,23 @@ it('不支持系统材质的环境不挂 data-backdrop，自动保持实色渐�
   expect(document.documentElement.hasAttribute('data-backdrop')).toBe(false)
   expect(document.documentElement.style.getPropertyValue('--sidebar')).toMatch(/^#[0-9a-f]{6}$/i)
 })
+
+it('按字段 diff 投影 CSS 变量，不重复写未变变量', () => {
+  vi.stubGlobal('cogent', { backdropSupported: true })
+  useAppearanceStore.setState({ hoverTransitionMs: 150 })
+  unbind = bindAppearanceDom()
+  const root = document.documentElement
+  const setPropertySpy = vi.spyOn(root.style, 'setProperty')
+
+  useAppearanceStore.getState().setShellOpacity(82)
+  expect(setPropertySpy.mock.calls.map(([name]) => name)).toEqual(['--chrome-surface', '--sidebar'])
+
+  setPropertySpy.mockClear()
+  useAppearanceStore.getState().setPopoverGlassBlur(18)
+  expect(root.style.getPropertyValue('--popover-glass-blur')).toBe('18px')
+  expect(setPropertySpy.mock.calls.map(([name]) => name)).toEqual(['--popover-glass-blur'])
+
+  setPropertySpy.mockClear()
+  useAppearanceStore.getState().setPopoverGlassBlur(18)
+  expect(setPropertySpy).not.toHaveBeenCalled()
+})

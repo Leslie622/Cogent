@@ -260,6 +260,7 @@ export function ThinkingSlider({
            否则端点圆点落在拇指停靠行程外、贴住轨道圆角端部 */
         thumbSizePx={24}
         filledThrough={index}
+        animateWhileDragging
         thumbAriaLabel="思考力度"
         getThumbAriaValueText={() => stops[index]?.label ?? (THINKING_LEVEL_LABELS as Partial<Record<string, string>>)[value]}
         onValueChange={(next) => {

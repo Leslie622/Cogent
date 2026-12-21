@@ -480,8 +480,8 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
   RRP 4.18.1 的 preserve-pixel-size 不满足侧栏像素语义，所以侧栏与主工作区独立实现。
 - Slider inset 以 Control 宽计算拇指中心；Track 不做负 margin 出血，Control 不裁切圆钮。
   公式 `halfThumb + (W-thumbW)·P` 决定填充与 marks，顶格自然距边半个拇指。
-- 要填充到边缘的 StopSlider 用 center；ThinkingSlider 用 edge-client-only。
-  调拇指尺寸须同步 `thumbSizePx`；填充与拇指使用相同 duration/easing，避免瞬态脱节。
+- 要填充到边缘的 StopSlider 和设置页连续滑块用 center（设置页连续滑块外层留 `px-1.5` 容纳半个拇指，避免 inset 测量与二次渲染）；ThinkingSlider 用 edge-client-only。
+  调拇指尺寸须同步 `thumbSizePx`；填充与拇指使用相同 duration/easing，避免瞬态脱节。连续滑块默认不挂宽度与位置过渡（拖拽与点击都即时跟手），离散吸附滑杆传 `animateWhileDragging` 保留磁吸滑行。
 - 不等距档位通过 `thumbOnKeyDown` 接管：用户 handler 先 preventDefault，
   阻止库与原生 range 的均匀步进，再按相邻档移动。
 

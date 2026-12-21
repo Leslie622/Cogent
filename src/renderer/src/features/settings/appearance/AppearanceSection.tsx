@@ -123,7 +123,7 @@ function SliderRow({
   title,
   desc,
   value,
-  display,
+  format,
   min,
   max,
   step = 1,
@@ -136,7 +136,7 @@ function SliderRow({
   title: string
   desc: string
   value: number
-  display: string
+  format: (value: number) => string
   min: number
   max: number
   step?: number
@@ -145,25 +145,50 @@ function SliderRow({
   resetLabel: string
   onChange: (value: number) => void
 }) {
+  // 拖动期间只更新本行局部值，不做实时整窗预览；松手提交时才写 store / CSS 变量 / localStorage。
+  const [draft, setDraft] = useState<number | null>(null)
+  const [prevDisabled, setPrevDisabled] = useState(disabled)
+  if (prevDisabled !== disabled) {
+    setPrevDisabled(disabled)
+    if (disabled) setDraft(null)
+  }
+  const lastDraftRef = useRef<number | null>(null)
+  const shownValue = disabled ? value : (draft ?? value)
+
   return (
     <SettingsRow searchId={searchId} title={title} desc={desc}>
       <div className="flex items-center gap-2">
-        <span className="w-11 text-right text-xs text-muted-foreground tabular-nums">{display}</span>
+        <span className="w-11 text-right text-xs text-muted-foreground tabular-nums">{format(shownValue)}</span>
         <Slider
-          value={[value]}
+          value={[shownValue]}
           min={min}
           max={max}
           step={step}
           disabled={disabled}
-          onValueChange={(next) => onChange(next[0])}
-          className="w-40"
+          thumbAlignment="center"
+          onValueChange={(next) => {
+            const v = next[0]
+            lastDraftRef.current = v
+            setDraft(v)
+          }}
+          onValueCommitted={(next) => {
+            const v = lastDraftRef.current ?? next[0]
+            lastDraftRef.current = null
+            setDraft(null)
+            onChange(v)
+          }}
+          className="w-40 px-1.5"
           aria-label={title}
           thumbAriaLabel={title}
         />
         <Hint tip={resetLabel}>
           <SettingsAction icon
-            disabled={disabled || value === defaultValue}
-            onClick={() => onChange(defaultValue)}
+            disabled={disabled || shownValue === defaultValue}
+            onClick={() => {
+              lastDraftRef.current = null
+              setDraft(null)
+              onChange(defaultValue)
+            }}
             aria-label={resetLabel}
           >
             <IconArrowBackUp />
@@ -284,7 +309,7 @@ export function AppearanceSection() {
             title={SETTING_COPY['appearance.shell-opacity'].title}
             desc={`调节头部与两侧栏的透光程度，100% 时完全不透明（默认 ${DEFAULT_SHELL_OPACITY}%）`}
             value={shellOpacity}
-            display={`${shellOpacity}%`}
+            format={(v) => `${v}%`}
             min={SHELL_OPACITY_MIN}
             max={SHELL_OPACITY_MAX}
             defaultValue={DEFAULT_SHELL_OPACITY}
@@ -308,7 +333,7 @@ export function AppearanceSection() {
           title={SETTING_COPY['appearance.popover-glass-opacity'].title}
           desc={`${SETTING_COPY['appearance.popover-glass-opacity'].desc}（默认 ${DEFAULT_POPOVER_GLASS_OPACITY}%）`}
           value={popoverGlassOpacity}
-          display={`${popoverGlassOpacity}%`}
+          format={(v) => `${v}%`}
           min={POPOVER_GLASS_OPACITY_MIN}
           max={POPOVER_GLASS_OPACITY_MAX}
           defaultValue={DEFAULT_POPOVER_GLASS_OPACITY}
@@ -321,7 +346,7 @@ export function AppearanceSection() {
           title={SETTING_COPY['appearance.popover-glass-blur'].title}
           desc={`${SETTING_COPY['appearance.popover-glass-blur'].desc}（默认 ${DEFAULT_POPOVER_GLASS_BLUR}px）`}
           value={popoverGlassBlur}
-          display={`${popoverGlassBlur}px`}
+          format={(v) => `${v}px`}
           min={POPOVER_GLASS_BLUR_MIN}
           max={POPOVER_GLASS_BLUR_MAX}
           defaultValue={DEFAULT_POPOVER_GLASS_BLUR}
@@ -334,7 +359,7 @@ export function AppearanceSection() {
           title={SETTING_COPY['appearance.popover-glass-saturate'].title}
           desc={`${SETTING_COPY['appearance.popover-glass-saturate'].desc}（默认 ${DEFAULT_POPOVER_GLASS_SATURATE}%）`}
           value={popoverGlassSaturate}
-          display={`${popoverGlassSaturate}%`}
+          format={(v) => `${v}%`}
           min={POPOVER_GLASS_SATURATE_MIN}
           max={POPOVER_GLASS_SATURATE_MAX}
           step={5}
@@ -362,7 +387,7 @@ export function AppearanceSection() {
           title={SETTING_COPY['appearance.hover-transition-duration'].title}
           desc={`${SETTING_COPY['appearance.hover-transition-duration'].desc}（默认 ${DEFAULT_HOVER_TRANSITION_MS}ms）`}
           value={hoverTransitionMs}
-          display={`${hoverTransitionMs}ms`}
+          format={(v) => `${v}ms`}
           min={HOVER_TRANSITION_MS_MIN}
           max={HOVER_TRANSITION_MS_MAX}
           step={HOVER_TRANSITION_MS_STEP}

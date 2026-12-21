@@ -16,6 +16,7 @@ function Slider<Value extends number | readonly number[]>({
   getThumbAriaValueText,
   thumbOnKeyDown,
   thumbAlignment = "edge-client-only",
+  animateWhileDragging = false,
   ...props
 }: SliderPrimitive.Root.Props<Value> & {
   /** 离散滑块可在轨道上显示定位点；位置仍按 min/max 计算，外观（着色、
@@ -51,6 +52,11 @@ function Slider<Value extends number | readonly number[]>({
    *  填充需要精确到轨道边缘的滑杆（上下文窗口）用 center。注意 marks 的
    *  calc(12px + …) 公式按 inset 几何推导，center 模式下定位点会偏。 */
   thumbAlignment?: SliderPrimitive.Root.Props['thumbAlignment']
+  /** 拖拽或数值变化时是否过渡填充宽度/拇指位置。默认 false —— 连续滑块
+   *  直接省去 width 与 inset-inline-start 过渡，拖拽与点击都即时跟手，
+   *  不依赖 data-dragging 时序；离散吸附滑杆（ThinkingSlider / 档位模式
+   *  StopSlider）显式传 true 保留磁吸滑行手感。 */
+  animateWhileDragging?: boolean
 }) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -115,7 +121,7 @@ function Slider<Value extends number | readonly number[]>({
             data-slot="slider-range"
             className={cn(
               'bg-primary select-none data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
-              ready && 'transition-[width]',
+              ready && animateWhileDragging && 'transition-[width]',
               fillClassName
             )}
           />
@@ -138,10 +144,9 @@ function Slider<Value extends number | readonly number[]>({
             />
           ))}
         </SliderPrimitive.Track>
-        {/* 拇指位置（inset-inline-start，inset 模式下由 --position 解析而来）与
-            阴影/缩放带 150ms 过渡：调档、点轨道、拖拽越过吸附档时都"滑过去"
-            而非瞬移 —— 离散吸附滑杆的跳档瞬间正是需要过渡的时刻，拖拽中不杀
-            过渡（那是连续滑杆保跟手的做法；这里 150ms 缓动追指针即磁吸手感）。 */}
+        {/* 连续滑块默认只过渡颜色/描边/光环/缩放，彻底不挂 inset-inline-start
+            过渡，避免拖拽或点击轨道时滞后追赶指针；离散吸附滑杆传
+            animateWhileDragging 才挂上 150ms 位置过渡。 */}
         {Array.from({ length: _values.length }, (_, index) => (
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
@@ -151,7 +156,11 @@ function Slider<Value extends number | readonly number[]>({
             onKeyDown={thumbOnKeyDown}
             className={cn(
               "relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 select-none after:absolute after:-inset-2 hover:ring-3 active:ring-3 disabled:pointer-events-none disabled:opacity-50",
-              ready && "transition-[color,outline-color,box-shadow,inset-inline-start,transform]"
+              ready && (
+                animateWhileDragging
+                  ? "transition-[color,outline-color,box-shadow,inset-inline-start,transform]"
+                  : "transition-[color,outline-color,box-shadow,transform]"
+              )
             )}
           />
         ))}

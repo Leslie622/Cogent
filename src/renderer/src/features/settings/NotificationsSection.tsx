@@ -6,7 +6,7 @@
  * 全部真接线（engine store notify 域，落 settings.json）；试听复用
  * lib/notify 的播放器（同一代码路径，试听即真实效果）。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconArrowBackUp, IconVolume } from '@tabler/icons-react'
 import { NOTIFY_SOUND_FILE_FIELDS } from '@shared/ipc'
 import { toast } from 'sonner'
@@ -32,6 +32,68 @@ const TURN_DONE_MODES: Array<{ value: 'always' | 'never' | 'unfocused'; label: s
   { value: 'never', label: '从不' },
   { value: 'unfocused', label: '仅在未聚焦时' }
 ]
+
+/** 通知页连续滑杆：拖动中只更新本行局部值，松手后再提交 store 与 saveSettings IPC。 */
+function NotifySliderControl({
+  value,
+  defaultValue,
+  min,
+  max,
+  step,
+  label,
+  resetLabel,
+  onCommit,
+}: {
+  value: number
+  defaultValue: number
+  min: number
+  max: number
+  step: number
+  label: string
+  resetLabel: string
+  onCommit: (value: number) => void
+}) {
+  const [draft, setDraft] = useState<number | null>(null)
+  const lastDraftRef = useRef<number | null>(null)
+  const shownValue = draft ?? value
+  return (
+    <div className="flex items-center gap-2">
+      <Slider
+        value={[shownValue]}
+        min={min}
+        max={max}
+        step={step}
+        thumbAlignment="center"
+        onValueChange={(next) => {
+          lastDraftRef.current = next[0]
+          setDraft(next[0])
+        }}
+        onValueCommitted={(next) => {
+          const finalValue = lastDraftRef.current ?? next[0]
+          lastDraftRef.current = null
+          setDraft(null)
+          onCommit(finalValue)
+        }}
+        className="w-40 px-1.5"
+        aria-label={label}
+        thumbAriaLabel={label}
+      />
+      <Hint tip={resetLabel}>
+        <SettingsAction icon
+          disabled={shownValue === defaultValue}
+          onClick={() => {
+            lastDraftRef.current = null
+            setDraft(null)
+            onCommit(defaultValue)
+          }}
+          aria-label={resetLabel}
+        >
+          <IconArrowBackUp />
+        </SettingsAction>
+      </Hint>
+    </div>
+  )
+}
 
 /** 三类声音源行共用（kind 决定读哪个文件字段） */
 function SoundFileRow({ kind, searchId }: { kind: NotifyKind; searchId: SettingItemId }) {
@@ -213,54 +275,32 @@ export function NotificationsSection() {
           title={SETTING_COPY['notifications.sound-volume'].title}
           desc={`默认 ${Math.round(NOTIFY_SOUND_DEFAULTS.soundVolume * 100)}%，${SETTING_COPY['notifications.sound-volume'].desc}`}
         >
-          <div className="flex items-center gap-2">
-            <Slider
-              value={[Math.round(notify.soundVolume * 100)]}
-              min={0}
-              max={100}
-              step={1}
-              onValueChange={(v) => patch({ soundVolume: v[0] / 100 })}
-              className="w-40"
-              aria-label="提示音音量"
-              thumbAriaLabel="提示音音量"
-            />
-            <Hint tip="恢复默认音量">
-              <SettingsAction icon
-                disabled={notify.soundVolume === NOTIFY_SOUND_DEFAULTS.soundVolume}
-                onClick={() => patch({ soundVolume: NOTIFY_SOUND_DEFAULTS.soundVolume })}
-                aria-label="恢复默认音量"
-              >
-                <IconArrowBackUp />
-              </SettingsAction>
-            </Hint>
-          </div>
+          <NotifySliderControl
+            value={Math.round(notify.soundVolume * 100)}
+            defaultValue={Math.round(NOTIFY_SOUND_DEFAULTS.soundVolume * 100)}
+            min={0}
+            max={100}
+            step={1}
+            label="提示音音量"
+            resetLabel="恢复默认音量"
+            onCommit={(v) => patch({ soundVolume: v / 100 })}
+          />
         </SettingsRow>
         <SettingsRow
           searchId="notifications.sound-pitch"
           title={SETTING_COPY['notifications.sound-pitch'].title}
           desc={SETTING_COPY['notifications.sound-pitch'].desc}
         >
-          <div className="flex items-center gap-2">
-            <Slider
-              value={[notify.soundPitch]}
-              min={400}
-              max={1200}
-              step={10}
-              onValueChange={(v) => patch({ soundPitch: v[0] })}
-              className="w-40"
-              aria-label="内置提示音音调"
-              thumbAriaLabel="内置提示音音调"
-            />
-            <Hint tip="恢复默认音调">
-              <SettingsAction icon
-                disabled={notify.soundPitch === NOTIFY_SOUND_DEFAULTS.soundPitch}
-                onClick={() => patch({ soundPitch: NOTIFY_SOUND_DEFAULTS.soundPitch })}
-                aria-label="恢复默认音调"
-              >
-                <IconArrowBackUp />
-              </SettingsAction>
-            </Hint>
-          </div>
+          <NotifySliderControl
+            value={notify.soundPitch}
+            defaultValue={NOTIFY_SOUND_DEFAULTS.soundPitch}
+            min={400}
+            max={1200}
+            step={10}
+            label="内置提示音音调"
+            resetLabel="恢复默认音调"
+            onCommit={(v) => patch({ soundPitch: v })}
+          />
         </SettingsRow>
         <SoundFileRow kind="turn-done" searchId="notifications.sound-turn-done" />
         <SoundFileRow kind="approval" searchId="notifications.sound-approval" />

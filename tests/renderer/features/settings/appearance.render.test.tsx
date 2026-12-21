@@ -215,6 +215,45 @@ it('外壳不透明度滑杆默认禁用恢复钮，调整后显示百分比、�
   expect(reset).toBeDisabled()
 })
 
+it('连续滑块不挂宽度与位置过渡，拖拽期间仅更新局部数值、松手后提交并持久化', async () => {
+  vi.stubGlobal('cogent', { backdropSupported: true })
+  render(<AppearanceSection />)
+  await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+  })
+  const group = screen.getByRole('group', { name: '外壳不透明度' })
+  const control = group.querySelector('[data-slot="slider-control"]') as HTMLElement
+  const slider = screen.getByRole('slider', { name: '外壳不透明度' })
+  const range = group.querySelector('[data-slot="slider-range"]')!
+  const thumb = group.querySelector('[data-slot="slider-thumb"]')!
+  expect(range.className).not.toContain('transition-[width]')
+  expect(thumb.className).not.toContain('inset-inline-start')
+
+  vi.spyOn(control, 'getBoundingClientRect').mockReturnValue({
+    left: 0, right: 148, top: 0, bottom: 16, width: 148, height: 16, x: 0, y: 0, toJSON: () => ({}),
+  })
+  control.setPointerCapture = () => {}
+  control.releasePointerCapture = () => {}
+  control.hasPointerCapture = () => false
+  const storedBefore = localStorage.getItem(storageKey)
+  const surfaceBefore = document.documentElement.style.getPropertyValue('--chrome-surface')
+  fireEvent.pointerDown(control, { button: 0, buttons: 1, clientX: 74, clientY: 8, pointerId: 1, pointerType: 'mouse' })
+  fireEvent.pointerMove(document, { button: 0, buttons: 1, clientX: 111, clientY: 8, pointerId: 1, pointerType: 'mouse' })
+  expect(screen.getByText('85%')).toBeInTheDocument()
+  expect(useAppearanceStore.getState().shellOpacity).toBe(65)
+  expect(localStorage.getItem(storageKey)).toBe(storedBefore)
+  expect(document.documentElement.style.getPropertyValue('--chrome-surface')).toBe(surfaceBefore)
+
+  fireEvent.pointerUp(document, { button: 0, buttons: 0, clientX: 111, clientY: 8, pointerId: 1, pointerType: 'mouse' })
+  expect(useAppearanceStore.getState().shellOpacity).toBe(85)
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ state: { shellOpacity: 85 } })
+
+  fireEvent.keyDown(slider, { key: 'ArrowRight' })
+  expect(screen.getByText('86%')).toBeInTheDocument()
+  expect(useAppearanceStore.getState().shellOpacity).toBe(86)
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ state: { shellOpacity: 86 } })
+})
+
 it('不支持系统材质的平台与深色模式隐藏外壳不透明度滑杆', () => {
   vi.stubGlobal('cogent', { backdropSupported: false })
   const { rerender } = render(<AppearanceSection />)

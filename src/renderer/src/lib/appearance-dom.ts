@@ -9,6 +9,25 @@ export function bindAppearanceDom(): () => void {
   // 只有浅色模式的主窗口且宿主实际启用了系统材质（Win11 22H2+、开硬件加速且 GPU 合成启用）才启用透明底；
   // 深色模式下系统 Acrylic 会透出浅色亮度导致外壳发灰发白，因此与其他平台及子窗口一并保持实色渐变。
   const backdrop = window.location.hash === '' && 'cogent' in window && Boolean(window.cogent.backdropSupported)
+  const prevAttrs = new Map<string, boolean>()
+  const prevVars = new Map<string, string | null>()
+  let prevDark: boolean | null = null
+  let prevInterfaceSkin: string | null = null
+  let prevGlassKey: string | null = null
+  let prevSkinKey: string | null = null
+
+  const setAttr = (name: string, enabled: boolean) => {
+    if (prevAttrs.get(name) === enabled) return
+    prevAttrs.set(name, enabled)
+    root.toggleAttribute(name, enabled)
+  }
+  const setVar = (name: string, value: string | null) => {
+    if (prevVars.get(name) === value) return
+    prevVars.set(name, value)
+    if (value === null) root.style.removeProperty(name)
+    else root.style.setProperty(name, value)
+  }
+
   const apply = () => {
     const {
       colorMode,
@@ -27,36 +46,53 @@ export function bindAppearanceDom(): () => void {
     } = useAppearanceStore.getState()
     const dark = isDarkMode(colorMode, media.matches)
     const effectiveBackdrop = backdrop && !dark
-    root.classList.toggle('dark', dark)
-    root.dataset.interfaceSkin = interfaceSkin
-    root.toggleAttribute('data-backdrop', effectiveBackdrop)
-    root.toggleAttribute('data-popover-glass', popoverGlass)
-    if (popoverGlass) {
-      const glass = popoverGlassVariables(
-        { opacity: popoverGlassOpacity, blur: popoverGlassBlur, saturate: popoverGlassSaturate },
-        dark,
-      )
-      root.style.setProperty('--popover-glass', glass['--popover-glass'])
-      root.style.setProperty('--popover-glass-sub', glass['--popover-glass-sub'])
-      root.style.setProperty('--popover-glass-blur', glass['--popover-glass-blur'])
-      root.style.setProperty('--popover-glass-saturate', glass['--popover-glass-saturate'])
-    } else {
-      root.style.removeProperty('--popover-glass')
-      root.style.removeProperty('--popover-glass-sub')
-      root.style.removeProperty('--popover-glass-blur')
-      root.style.removeProperty('--popover-glass-saturate')
+    if (prevDark !== dark) {
+      prevDark = dark
+      root.classList.toggle('dark', dark)
     }
-    const skin = interfaceSkinVariables(interfaceSkin, dark, effectiveBackdrop, shellOpacity)
-    root.style.setProperty('--chrome-surface', skin['--chrome-surface'])
-    root.style.setProperty('--sidebar', skin['--sidebar'])
-    root.toggleAttribute('data-code-wrap', codeWrap)
+    if (prevInterfaceSkin !== interfaceSkin) {
+      prevInterfaceSkin = interfaceSkin
+      root.dataset.interfaceSkin = interfaceSkin
+    }
+    setAttr('data-backdrop', effectiveBackdrop)
+    setAttr('data-popover-glass', popoverGlass)
+
+    const glassKey = popoverGlass
+      ? `${dark}:${popoverGlassOpacity}:${popoverGlassBlur}:${popoverGlassSaturate}`
+      : 'off'
+    if (prevGlassKey !== glassKey) {
+      prevGlassKey = glassKey
+      if (popoverGlass) {
+        const glass = popoverGlassVariables(
+          { opacity: popoverGlassOpacity, blur: popoverGlassBlur, saturate: popoverGlassSaturate },
+          dark,
+        )
+        setVar('--popover-glass', glass['--popover-glass'])
+        setVar('--popover-glass-sub', glass['--popover-glass-sub'])
+        setVar('--popover-glass-blur', glass['--popover-glass-blur'])
+        setVar('--popover-glass-saturate', glass['--popover-glass-saturate'])
+      } else {
+        setVar('--popover-glass', null)
+        setVar('--popover-glass-sub', null)
+        setVar('--popover-glass-blur', null)
+        setVar('--popover-glass-saturate', null)
+      }
+    }
+
+    const skinKey = `${interfaceSkin}:${dark}:${effectiveBackdrop}:${shellOpacity}`
+    if (prevSkinKey !== skinKey) {
+      prevSkinKey = skinKey
+      const skin = interfaceSkinVariables(interfaceSkin, dark, effectiveBackdrop, shellOpacity)
+      setVar('--chrome-surface', skin['--chrome-surface'])
+      setVar('--sidebar', skin['--sidebar'])
+    }
+
+    setAttr('data-code-wrap', codeWrap)
     // 悬停过渡时长：base 层默认规则与对齐后的 duration-(…) 都读它；关 = 0ms（减少动画由 CSS 媒体查询再压成 0）
-    root.style.setProperty('--hover-transition-duration', `${hoverTransition ? hoverTransitionMs : 0}ms`)
-    root.style.setProperty('--ui-font-size', `${uiFontSize}px`)
-    if (codeFontSize === null) root.style.removeProperty('--app-code-size')
-    else root.style.setProperty('--app-code-size', `${codeFontSize}px`)
-    if (accent === 'default') root.style.removeProperty('--chrome-accent')
-    else root.style.setProperty('--chrome-accent', accent)
+    setVar('--hover-transition-duration', `${hoverTransition ? hoverTransitionMs : 0}ms`)
+    setVar('--ui-font-size', `${uiFontSize}px`)
+    setVar('--app-code-size', codeFontSize === null ? null : `${codeFontSize}px`)
+    setVar('--chrome-accent', accent === 'default' ? null : accent)
   }
   const onStorage = (event: StorageEvent) => {
     if (event.storageArea === localStorage && (event.key === null || event.key === useAppearanceStore.persist.getOptions().name)) {

@@ -110,6 +110,7 @@ export function StopSlider({
         max={max}
         step={step}
         thumbAlignment="center"
+        animateWhileDragging={stops !== undefined}
         thumbAriaLabel={ariaLabel}
         getThumbAriaValueText={(_formatted, thumbValue) => formatValue?.(thumbValue) ?? String(thumbValue)}
         onValueChange={handleValueChange}
@@ -118,7 +119,10 @@ export function StopSlider({
            （比轨道深一档的灰，亮暗两态自动成立），280ms ease-out 缓动手感；
            width 过渡保持默认（无额外声明）—— 挂载动画源头在拇指位置
            （见上方 steered 注释），填充条随拇指同步就位不单独闪 */
-        fillClassName="min-w-[5px] rounded-[5px] bg-foreground/20 transition-[width] duration-[280ms] ease-out"
+        fillClassName={cn(
+          'min-w-[5px] rounded-[5px] bg-foreground/20',
+          stops !== undefined && 'transition-[width] duration-[280ms] ease-out'
+        )}
         className={cn(
           /* 块状轨道：25px 高 5px 圆角，覆写原语 h-2/rounded-full/bg-input/90
              （特异性见 UI布局.md 坑 11） */
