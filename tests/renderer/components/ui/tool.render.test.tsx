@@ -77,6 +77,8 @@ describe('ToolCard 失败态（§3.3：不红整行，行尾状态词 + hover To
     expect(container.querySelector('[data-status="error"]')).toBeNull()
     expect(screen.getByText('写入')).toBeInTheDocument()
     expect(screen.getByText('执行失败')).toBeInTheDocument()
+    expect(screen.getByText('执行失败')).not.toHaveClass('text-destructive')
+    expect(screen.getByText('执行失败')).toHaveClass('text-muted-foreground/70')
   })
 
   it('hover「执行失败」出 Tooltip 显示失败原因', async () => {
@@ -91,6 +93,8 @@ describe('ToolCard 失败态（§3.3：不红整行，行尾状态词 + hover To
   it('失败无原因（result 缺失）：退化为纯状态词，无悬停语义', () => {
     const { container } = render(<ToolCard name="write" summary="write(a.ts)" status="error" />)
     expect(screen.getByText('执行失败')).toBeInTheDocument()
+    expect(screen.getByText('执行失败')).not.toHaveClass('text-destructive')
+    expect(screen.getByText('执行失败')).toHaveClass('text-muted-foreground/70')
     expect(container.querySelector('.cursor-help')).toBeNull()
   })
 })

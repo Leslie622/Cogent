@@ -120,7 +120,7 @@ function DiffBlock({ diff }: { diff: string }) {
 function ErrorStatus({ message }: { message?: string }) {
   const [copied, setCopied] = useState(false)
   if (message === undefined || message === '') {
-    return <TraceDescription className="text-destructive">执行失败</TraceDescription>
+    return <TraceDescription>执行失败</TraceDescription>
   }
   return (
     /* delay 与 Hint 同口径（400ms）：消息流快速划过时不闪气泡 */
@@ -128,7 +128,7 @@ function ErrorStatus({ message }: { message?: string }) {
       <Tooltip>
         <TooltipTrigger
           render={
-            <span className="shrink-0 cursor-help whitespace-nowrap text-xs text-destructive underline decoration-dotted underline-offset-2" />
+            <span className="shrink-0 cursor-help whitespace-nowrap text-xs text-muted-foreground/70 underline decoration-dotted underline-offset-2" />
           }
         >
           执行失败
