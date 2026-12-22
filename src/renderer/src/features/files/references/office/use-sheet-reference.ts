@@ -98,6 +98,34 @@ function gridOffset(sizes: number[], axis: number[], hidden: number[] | undefine
   return sum
 }
 
+const ROW_HEADER_WIDTH = 40
+const COL_HEADER_HEIGHT = 24
+
+/** 计算当前单元格选区相对视口的可视矩形，供浮动引用操作条锚定。 */
+export function selectionViewportRect(controller: XlsxViewerController, viewport: HTMLElement | null): { x: number; y: number; width: number; height: number } | null {
+  const selection = controller.selection
+  const sheet = controller.activeSheet
+  if (viewport === null || selection == null || sheet == null || controller.activeTab?.name !== sheet.name) return null
+  const r1 = Math.min(selection.start.row, selection.end.row)
+  const r2 = Math.max(selection.start.row, selection.end.row)
+  const c1 = Math.min(selection.start.col, selection.end.col)
+  const c2 = Math.max(selection.start.col, selection.end.col)
+  const zoom = (controller.zoomScale || 100) / 100
+  const bounds = viewport.getBoundingClientRect()
+  const freezeRow = sheet.freezePanes?.row ?? 0
+  const freezeCol = sheet.freezePanes?.col ?? 0
+  const left = bounds.left + ROW_HEADER_WIDTH + gridOffset(sheet.colWidths, sheet.visibleCols, sheet.hiddenCols, sheet.colWidthOverridesPx, sheet.defaultColWidthPx, c1) * zoom - (c1 + 1 > freezeCol ? viewport.scrollLeft : 0)
+  const right = bounds.left + ROW_HEADER_WIDTH + gridOffset(sheet.colWidths, sheet.visibleCols, sheet.hiddenCols, sheet.colWidthOverridesPx, sheet.defaultColWidthPx, c2 + 1) * zoom - (c2 + 1 > freezeCol ? viewport.scrollLeft : 0)
+  const top = bounds.top + COL_HEADER_HEIGHT + gridOffset(sheet.rowHeights, sheet.visibleRows, sheet.hiddenRows, sheet.rowHeightOverridesPx, sheet.defaultRowHeightPx, r1) * zoom - (r1 + 1 > freezeRow ? viewport.scrollTop : 0)
+  const bottom = bounds.top + COL_HEADER_HEIGHT + gridOffset(sheet.rowHeights, sheet.visibleRows, sheet.hiddenRows, sheet.rowHeightOverridesPx, sheet.defaultRowHeightPx, r2 + 1) * zoom - (r2 + 1 > freezeRow ? viewport.scrollTop : 0)
+  const visibleLeft = Math.max(left, bounds.left + ROW_HEADER_WIDTH)
+  const visibleRight = Math.min(right, bounds.right)
+  const visibleTop = Math.max(top, bounds.top + COL_HEADER_HEIGHT)
+  const visibleBottom = Math.min(bottom, bounds.bottom)
+  if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) return null
+  return { x: visibleLeft, y: visibleTop, width: visibleRight - visibleLeft, height: visibleBottom - visibleTop }
+}
+
 export function useSheetReference(bridge: OfficeReferenceSurface | undefined, active: boolean, ready: boolean,
   controller: XlsxViewerController, viewport: RefObject<HTMLDivElement | null>) {
   const live = useRef({ controller, ready }); live.current = { controller, ready }

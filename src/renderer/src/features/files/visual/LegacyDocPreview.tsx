@@ -2,7 +2,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DocxEditorViewer, setWasmSource, useDocxEditor, useDocxModel, type DocModel, type DocxPageVirtualizationOptions } from '@extend-ai/react-docx'
 import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url'
+import { ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/Hint'
+import { Separator } from '@/components/ui/separator'
 import { useFileViewStateStore, type FileViewState } from '@/stores/file-view-state'
 import { installDocumentLinks } from './links'
 import { randomVisualId } from './opaque-id'
@@ -76,18 +79,21 @@ function LegacyDocument({ model, ...props }: VisualPreviewProps & { model: DocMo
     if (first !== undefined) useFileViewStateStore.getState().setView(tabId, { page: Number(first.dataset.docxPageIndex) + 1 })
   }
   const setZoom = (value: number | null): void => useFileViewStateStore.getState().setView(tabId, { zoom: value })
-  return <div className="flex h-full min-h-0 min-w-0 flex-col" data-visual-doc aria-label={name}>
-    <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
-      <span className="text-xs" aria-label="文档页码">{saved?.page ?? 1} / {pageCount || '…'}</span>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}>缩小</Button>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(null)}>适配</Button>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(Math.min(4, scale + 0.25))}>放大</Button>
-    </div>
-    <div ref={scroll.ref} onScroll={onScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 min-w-0 flex-1 overflow-auto p-3">
+  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-2 bg-muted/30 p-2" data-visual-doc aria-label={name}>
+    <div ref={scroll.ref} onScroll={onScroll} className="scrollbar-native min-h-0 min-w-0 flex-1 overflow-auto rounded-lg p-3">
       <div className="relative mx-auto" data-doc-scaled-frame style={natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
         <div ref={content} className="w-max select-text" data-doc-content style={natural.width > 0 ? { position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' } : undefined}>
           <DocxEditorViewer editor={editor} mode="read-only" pageGapBackgroundColor="transparent" pageVirtualization={pageVirtualization} onPageCountChange={setPageCount} />
         </div>
+      </div>
+    </div>
+    <div className="flex h-11 shrink-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" aria-label="文档控件">
+      <span className="shrink-0 px-1 text-sm whitespace-nowrap tabular-nums text-muted-foreground" aria-label="文档页码">{saved?.page ?? 1} / {pageCount || '…'}</span>
+      <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+      <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        <Hint tip="缩小"><Button variant="ghost" size="icon" aria-label="缩小" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}><ZoomOut className="size-4.5" /></Button></Hint>
+        <Hint tip="适配"><Button variant="ghost" size="default" aria-label="适配" onClick={() => setZoom(null)}><span className="min-w-11 text-center text-sm tabular-nums">{Math.round(scale * 100)}%</span></Button></Hint>
+        <Hint tip="放大"><Button variant="ghost" size="icon" aria-label="放大" onClick={() => setZoom(Math.min(4, scale + 0.25))}><ZoomIn className="size-4.5" /></Button></Hint>
       </div>
     </div>
   </div>

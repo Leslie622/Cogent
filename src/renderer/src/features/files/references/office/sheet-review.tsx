@@ -1,8 +1,18 @@
 /** 确认显示值、原值和识别列分别进哪条路径。 */
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Hint } from '@/components/Hint'
+import { Spinner } from '@/components/ui/spinner'
 import { columnName, supportsSheetInspection } from '@shared/office-documents'
 import type { SheetCellValue, SheetReferenceTarget } from '@shared/workspace-context'
 import { fileReferenceContent } from '@/lib/files/reference-identity'
@@ -26,11 +36,13 @@ export function SheetReferenceReview({ quote, preview, read, getPort, hideTrigge
   const [includeRaw, setIncludeRaw] = useState(false)
   const [raw, setRaw] = useState<SheetCellValue[]>()
   const [error, setError] = useState<string>()
-  const [reading, setReading] = useState(false)
+  const [pending, setPending] = useState<'start' | 'raw' | 'add' | null>(null)
+  const reading = pending !== null
+  const keyColumnId = useId()
   const work = useRef<AbortController | null>(null)
   const generation = preview?.generation
   const finish = () => {
-    work.current?.abort(); work.current = null; setReading(false)
+    work.current?.abort(); work.current = null; setPending(null)
     setSelection(undefined); setRaw(undefined); setIncludeRaw(false); setKeyColumn(undefined); setError(undefined)
   }
   useLayoutEffect(() => {
@@ -52,15 +64,15 @@ export function SheetReferenceReview({ quote, preview, read, getPort, hideTrigge
     const selected = new Set(candidate.excerpt.split('\n').map(line => line.split(' ', 1)[0]))
     return { ...result, cells: result.cells.filter(cell => selected.has(columnName(cell.column) + cell.row)) }
   }
-  const run = async (job: (signal: AbortSignal) => Promise<void>) => {
+  const run = async (kind: 'start' | 'raw' | 'add', job: (signal: AbortSignal) => Promise<void>) => {
     if (work.current !== null) return
     const controller = new AbortController(); work.current = controller
-    setReading(true); setError(undefined)
+    setPending(kind); setError(undefined)
     try { await job(controller.signal) }
     catch (cause) { if (!controller.signal.aborted) setError(unwrapIpcError(cause)) }
-    finally { if (work.current === controller) { work.current = null; setReading(false) } }
+    finally { if (work.current === controller) { work.current = null; setPending(null) } }
   }
-  const start = () => void run(async signal => {
+  const start = () => void run('start', async signal => {
     const port = getPort()
     const material = await read(signal)
     if (material.target.kind !== 'cells') throw new Error('选区与工作表不匹配')
@@ -77,7 +89,7 @@ export function SheetReferenceReview({ quote, preview, read, getPort, hideTrigge
   useLayoutEffect(() => {
     onStateChange?.({ enabled: quote.enabled, busy: reading || quote.busy })
   }, [onStateChange, quote.busy, quote.enabled, reading])
-  const add = () => void run(async signal => {
+  const add = () => void run('add', async signal => {
     if (selection === undefined) return
     const result = await quote.submit(async (captureSignal): Promise<FileSelectionMaterial> => {
       const pending = AbortSignal.any([signal, captureSignal])
@@ -110,29 +122,67 @@ export function SheetReferenceReview({ quote, preview, read, getPort, hideTrigge
   const file = preview?.descriptor
   const canInspect = file != null && supportsSheetInspection(file.name, file.size)
   const width = selection.target.endColumn - selection.target.column + 1
-  return <div className="popover-glass absolute inset-x-3 bottom-3 z-30 mx-auto flex w-[min(calc(100%-24px),28rem)] flex-col gap-2 rounded-xl bg-popover p-3 text-popover-foreground shadow-xl ring-1 ring-foreground/10" data-sheet-reference-review>
+  const keyColumnItems = canInspect
+    ? [
+        { value: 'none', label: '不设置' },
+        ...Array.from({ length: width }, (_, index) => {
+          const column = index + selection.target.column
+          return { value: String(column), label: columnName(column) }
+        }),
+      ]
+    : []
+  return <div className="popover-glass absolute inset-x-3 bottom-3 z-30 mx-auto flex w-[min(calc(100%-24px),28rem)] flex-col gap-2 rounded-xl bg-popover p-3 text-popover-foreground shadow-xl ring-1 ring-foreground/10" data-sheet-reference-review aria-busy={reading || quote.busy || undefined}>
     <p className="text-sm font-medium">{selection.target.sheet} · 分享预览</p>
     <pre className="max-h-36 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap">{includeRaw && raw !== undefined
       ? selection.excerpt + '\n\n' + raw.map(cell => spellCell(cell)).join('\n') : selection.excerpt}</pre>
     {canInspect && <div className="flex flex-wrap items-center gap-3 text-xs">
-      <label className="flex cursor-pointer items-center gap-1"><input type="checkbox" className="accent-primary" checked={includeRaw} disabled={reading || quote.busy}
-        onChange={event => {
-          if (!event.target.checked) { setIncludeRaw(false); return }
-          void run(async signal => { const value = await readRaw(selection, signal); setRaw(value.cells); setIncludeRaw(true) })
-        }} />分享原值与公式</label>
-      <label className="flex items-center gap-1">新版识别列
-        <select className="rounded-md border border-input bg-background px-1.5 py-0.5 text-xs" value={keyColumn ?? ''} disabled={reading || quote.busy}
-          onChange={event => setKeyColumn(event.target.value === '' ? undefined : Number(event.target.value))}>
-          <option value="">不设置</option>
-          {Array.from({ length: width }, (_, index) => index + selection.target.column).map(column =>
-            <option key={column} value={column}>{columnName(column)}</option>)}
-        </select>
+      <label className="flex cursor-pointer items-center gap-1.5">
+        <Checkbox
+          checked={includeRaw}
+          disabled={reading || quote.busy}
+          onCheckedChange={checked => {
+            if (checked !== true) { setIncludeRaw(false); return }
+            void run('raw', async signal => { const value = await readRaw(selection, signal); setRaw(value.cells); setIncludeRaw(true) })
+          }}
+        />
+        分享原值与公式
       </label>
+      {pending === 'raw' && (
+        <span role="status" className="inline-flex items-center gap-1 text-muted-foreground">
+          <Spinner aria-hidden="true" className="size-3" />
+          正在读取…
+        </span>
+      )}
+      <div className="flex items-center gap-1.5">
+        <label htmlFor={keyColumnId} className="cursor-pointer">新版识别列</label>
+        <Select
+          value={keyColumn === undefined ? 'none' : String(keyColumn)}
+          items={keyColumnItems}
+          disabled={reading || quote.busy}
+          onValueChange={next => setKeyColumn(next === null || next === 'none' ? undefined : Number(next))}
+        >
+          <SelectTrigger id={keyColumnId} size="sm" className="h-7 min-w-24 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent side="top" align="start" alignItemWithTrigger={false} className="max-h-56">
+            <SelectGroup>
+              {keyColumnItems.map(item => (
+                <SelectItem key={item.value} value={item.value} className="text-xs">
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
     </div>}
     {(error ?? quote.error) !== undefined && <p role="alert" className="text-xs text-destructive">{error ?? quote.error}</p>}
     <div className="flex items-center justify-end gap-1.5">
       <Button type="button" size="xs" variant="ghost" onClick={finish}>取消</Button>
-      <Button type="button" size="xs" variant="default" disabled={reading || quote.busy} onClick={add}>加入对话</Button>
+      <Button type="button" size="xs" variant="default" disabled={reading || quote.busy} onClick={add}>
+        {pending === 'add' && <Spinner aria-hidden="true" className="size-3" />}
+        加入对话
+      </Button>
     </div>
   </div>
 }

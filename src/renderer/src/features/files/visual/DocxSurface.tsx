@@ -1,6 +1,7 @@
 /** DOCX 以独立 Shadow DOM 根排版后提交；第三方解析不可取消，旧代次始终只能清理自己的 DOM。 */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { renderAsync, type Options } from 'docx-preview'
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react'
 import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
@@ -257,30 +258,35 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   }
   const setZoom = (value: number | null): void => useFileViewStateStore.getState().setView(tabId, { zoom: value })
   const error = failure?.buffer === buffer ? failure.message : null
-  return <div className="flex h-full min-h-0 min-w-0 flex-col" data-visual-docx aria-label={name} aria-busy={!ready && error === null}>
-    <div className="flex shrink-0 flex-wrap items-center gap-2 p-2">
-      <Button variant="ghost" size="sm" disabled={!ready || page <= 1} onClick={() => navigate(page - 1)}>上一页</Button>
-      <span className="text-xs" aria-label="文档页码">{page} / {pageCount || '…'}</span>
-      <Button variant="ghost" size="sm" disabled={!ready || page >= pageCount} onClick={() => navigate(page + 1)}>下一页</Button>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}>缩小</Button>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(null)}>适配</Button>
-      <Button variant="ghost" size="sm" onClick={() => setZoom(Math.min(4, scale + 0.25))}>放大</Button>
-      {referenceControls?.quote?.enabled && <>
-        <Separator orientation="vertical" className="my-1" />
-        <Hint tip={referenceControls.quote.label}>
-          <Button variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
-            <IconQuote />
-          </Button>
-        </Hint>
-      </>}
-    </div>
+  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-2 bg-muted/30 p-2" data-visual-docx aria-label={name} aria-busy={!ready && error === null}>
     {error !== null && <p role="alert" className="break-words p-3 text-sm">无法预览 {name}：{error}</p>}
-    <div ref={scroll.ref} onScroll={saveScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 min-w-0 flex-1 overflow-auto p-3" aria-hidden={!ready}>
+    <div ref={scroll.ref} onScroll={saveScroll} className="scrollbar-native min-h-0 min-w-0 flex-1 overflow-auto rounded-lg p-3" aria-hidden={!ready}>
       <div className="relative mx-auto" data-docx-scaled-frame style={ready && natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
         <div ref={content} data-docx-content className="w-max select-text" style={ready && natural.width > 0 ? { position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' } : undefined}>
           <div ref={host} />
         </div>
       </div>
+    </div>
+    <div className="flex h-11 shrink-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" aria-label="文档控件">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        <Hint tip="上一页"><Button variant="ghost" size="icon" aria-label="上一页" disabled={!ready || page <= 1} onClick={() => navigate(page - 1)}><ChevronLeft className="size-4.5" /></Button></Hint>
+        <span className="shrink-0 px-1 text-sm whitespace-nowrap tabular-nums text-muted-foreground" aria-label="文档页码">{page} / {pageCount || '…'}</span>
+        <Hint tip="下一页"><Button variant="ghost" size="icon" aria-label="下一页" disabled={!ready || page >= pageCount} onClick={() => navigate(page + 1)}><ChevronRight className="size-4.5" /></Button></Hint>
+      </div>
+      <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+      <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        <Hint tip="缩小"><Button variant="ghost" size="icon" aria-label="缩小" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}><ZoomOut className="size-4.5" /></Button></Hint>
+        <Hint tip="适配"><Button variant="ghost" size="default" aria-label="适配" onClick={() => setZoom(null)}><span className="min-w-11 text-center text-sm tabular-nums">{Math.round(scale * 100)}%</span></Button></Hint>
+        <Hint tip="放大"><Button variant="ghost" size="icon" aria-label="放大" onClick={() => setZoom(Math.min(4, scale + 0.25))}><ZoomIn className="size-4.5" /></Button></Hint>
+      </div>
+      {referenceControls?.quote?.enabled && <>
+        <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+        <Hint tip={referenceControls.quote.label}>
+          <Button variant="ghost" size="icon" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onPointerDown={event => event.preventDefault()} onClick={() => onReferenceAction?.('quote')}>
+            <IconQuote className="size-4.5" />
+          </Button>
+        </Hint>
+      </>}
     </div>
   </div>
 }

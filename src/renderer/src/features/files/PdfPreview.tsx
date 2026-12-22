@@ -1,6 +1,6 @@
 /** react-pdf与PDF.js同版；隐藏卸载活动Page，文档与文字层交由库管理。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Crop, ImageIcon, Minus, Plus, Quote } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Crop, ImageIcon, Quote, ZoomIn, ZoomOut } from 'lucide-react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import 'react-pdf/dist/Page/TextLayer.css'
@@ -223,40 +223,11 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
   useEffect(() => {
     if (!active || regionState.picking) setPillAnchor(null)
   }, [active, page, regionState.picking])
-  return <div className="relative flex h-full min-h-0 flex-col" onKeyDown={event => {
+  return <div className="relative flex h-full min-h-0 flex-col gap-2 bg-muted/30 p-2" onKeyDown={event => {
     if (!active || event.target instanceof HTMLInputElement) return
     if (event.key === 'ArrowLeft' && page > 1) { event.preventDefault(); setPage(page - 1) }
     if (event.key === 'ArrowRight' && document !== null && page < document.numPages) { event.preventDefault(); setPage(page + 1) }
   }}>
-    <div className="shrink-0 overflow-x-auto" data-pdf-toolbar>
-      <div role="group" aria-label="PDF页面与缩放" className="mx-auto flex w-max flex-nowrap items-center gap-1.5 p-2">
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Hint tip="上一页"><Button variant="ghost" size="icon-xs" aria-label="上一页" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft /></Button></Hint>
-          <Input size="xs" aria-label="PDF页码" className="w-9 shrink-0" type="number" min={1} max={document?.numPages ?? 1} value={pageDraft} onBlur={() => setPageDraft(String(page))} onChange={event => {
-            setPageDraft(event.target.value)
-            const value = Number(event.target.value)
-            if (Number.isInteger(value) && value >= 1 && document !== null && value <= document.numPages) setPage(value)
-          }} />
-          <span className="shrink-0 text-xs whitespace-nowrap tabular-nums">/ {document?.numPages ?? '…'}</span>
-          <Hint tip="下一页"><Button variant="ghost" size="icon-xs" aria-label="下一页" disabled={document === null || page >= document.numPages} onClick={() => setPage(page + 1)}><ChevronRight /></Button></Hint>
-        </div>
-        <Separator orientation="vertical" className="my-1" />
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Hint tip="缩小"><Button variant="ghost" size="icon-xs" aria-label="缩小" disabled={zoom <= 0.25} onClick={() => setZoom(Math.max(0.25, zoom - 0.25))}><Minus /></Button></Hint>
-          <Hint tip="相对适配宽度的倍率，点击恢复100%"><Button variant="ghost" size="xs" aria-label="适配" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</Button></Hint>
-          <Hint tip="放大"><Button variant="ghost" size="icon-xs" aria-label="放大" disabled={zoom >= 3} onClick={() => setZoom(Math.min(3, zoom + 0.25))}><Plus /></Button></Hint>
-        </div>
-        {regionState.enabled && <>
-          <Separator orientation="vertical" className="my-1" />
-          <Hint tip="框选引用">
-            <Button variant="ghost" size="icon-xs" aria-label="框选引用" disabled={regionState.busy || regionState.picking || (derived && rendering === undefined)}
-              onClick={() => { setPillAnchor(null); regionRef.current?.start() }}>
-              <Crop />
-            </Button>
-          </Hint>
-        </>}
-      </div>
-    </div>
     {quote.enabled && <style>{highlight.css}</style>}
     <RegionReference active={active && (!derived || rendering !== undefined)} surface="pdf" hideTrigger handleRef={regionRef} onStateChange={setRegionState} readText={() => {
       const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
@@ -276,13 +247,38 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
       onScroll={() => { scroll.onScroll(); if (pillAnchor !== null) setPillAnchor(null) }}
       onPointerUp={() => requestAnimationFrame(measureTextSelection)}
       onKeyUp={() => requestAnimationFrame(measureTextSelection)}
-      className="scroll-fade-xy scroll-fade-edges scrollbar-gutter-stable min-h-0 flex-1 overflow-auto p-3 select-text" data-pdf-viewport>
+      className="scrollbar-native scrollbar-gutter-stable min-h-0 flex-1 overflow-auto rounded-lg p-3 select-text" data-pdf-viewport>
       <Document file={url} options={options} onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }} onLoadError={cause => setError(cause.message)} loading={<p role="status" className="text-sm">正在加载PDF…</p>}>
         {ready && <Page key={page} pageNumber={page} scale={scale} canvasRef={canvas} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>}
           onRenderSuccess={onPaint}
           onRenderTextLayerSuccess={onPaintText}
           onRenderError={cause => setError(cause.message)} />}
       </Document>
+    </div>
+    <div className="flex h-11 shrink-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" data-pdf-toolbar>
+      <div role="group" aria-label="PDF页面与缩放" className="flex shrink-0 flex-nowrap items-center gap-1">
+        <Hint tip="上一页"><Button variant="ghost" size="icon" aria-label="上一页" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4.5" /></Button></Hint>
+        <Input size="xs" aria-label="PDF页码" className="h-7 w-9 shrink-0 rounded-md px-1 text-sm md:text-sm" type="number" min={1} max={document?.numPages ?? 1} value={pageDraft} onBlur={() => setPageDraft(String(page))} onChange={event => {
+          setPageDraft(event.target.value)
+          const value = Number(event.target.value)
+          if (Number.isInteger(value) && value >= 1 && document !== null && value <= document.numPages) setPage(value)
+        }} />
+        <span className="shrink-0 px-0.5 text-sm whitespace-nowrap tabular-nums text-muted-foreground">/ {document?.numPages ?? '…'}</span>
+        <Hint tip="下一页"><Button variant="ghost" size="icon" aria-label="下一页" disabled={document === null || page >= document.numPages} onClick={() => setPage(page + 1)}><ChevronRight className="size-4.5" /></Button></Hint>
+        <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+        <Hint tip="缩小"><Button variant="ghost" size="icon" aria-label="缩小" disabled={zoom <= 0.25} onClick={() => setZoom(Math.max(0.25, zoom - 0.25))}><ZoomOut className="size-4.5" /></Button></Hint>
+        <Hint tip="相对适配宽度的倍率，点击恢复100%"><Button variant="ghost" size="default" aria-label="适配" onClick={() => setZoom(1)}><span className="min-w-11 text-center text-sm tabular-nums">{Math.round(zoom * 100)}%</span></Button></Hint>
+        <Hint tip="放大"><Button variant="ghost" size="icon" aria-label="放大" disabled={zoom >= 3} onClick={() => setZoom(Math.min(3, zoom + 0.25))}><ZoomIn className="size-4.5" /></Button></Hint>
+        {regionState.enabled && <>
+          <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+          <Hint tip="框选引用">
+            <Button variant="ghost" size="icon" aria-label="框选引用" disabled={regionState.busy || regionState.picking || (derived && rendering === undefined)}
+              onClick={() => { setPillAnchor(null); regionRef.current?.start() }}>
+              <Crop className="size-4.5" />
+            </Button>
+          </Hint>
+        </>}
+      </div>
     </div>
     {active && quote.enabled && (
       <SelectionActionPill

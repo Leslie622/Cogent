@@ -19,6 +19,94 @@ import type { OfficeReferenceView } from '../references/office/channel'
 import { intersection } from '../references/region-geometry'
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+const pdfjsOptions = () => ({
+  moduleUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.min.mjs', window.location.href).href,
+  workerUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs', window.location.href).href
+})
+
+function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, onSelect }: {
+  presentation: PresentationData
+  pageIndex: number
+  selected: boolean
+  active: boolean
+  scrollRoot: HTMLElement | null
+  onSelect: () => void
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const mountRef = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [width, setWidth] = useState(0)
+
+  useEffect(() => {
+    const button = buttonRef.current
+    if (button === null || scrollRoot === null || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => setVisible(entries.some(entry => entry.isIntersecting)),
+      { root: scrollRoot, rootMargin: '200px 0px' }
+    )
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [scrollRoot])
+
+  useEffect(() => {
+    const button = buttonRef.current
+    if (button === null) return
+    const measure = () => setWidth(Math.max(0, button.clientWidth - 12))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const button = buttonRef.current
+    if (selected && active && button !== null && typeof button.scrollIntoView === 'function') button.scrollIntoView({ block: 'nearest' })
+  }, [selected, active])
+
+  const scale = width > 0 ? width / presentation.width : 0
+  useEffect(() => {
+    const mount = mountRef.current
+    if (!active || !visible || scale <= 0 || mount === null) return
+    let handle: SlideHandle | undefined
+    try {
+      handle = renderSlide(presentation, presentation.slides[pageIndex], { pdfjs: pdfjsOptions() })
+      mount.append(handle.element)
+      void handle.ready.catch(() => { /* 缩略图单页失败不打断主画布阅读。 */ })
+    } catch { /* 缩略图异常保持占位框。 */ }
+    return () => {
+      if (handle !== undefined) disposePptxSlide(handle)
+      mount.replaceChildren()
+    }
+  }, [active, visible, presentation, pageIndex, scale])
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-current={selected ? 'page' : undefined}
+      aria-label={`第 ${pageIndex + 1} 张幻灯片`}
+      data-pptx-thumbnail={pageIndex + 1}
+      className={selected
+        ? 'flex w-full flex-col items-center gap-1 rounded-lg border border-border bg-muted p-1.5 text-xs text-foreground outline-none transition-colors'
+        : 'flex w-full flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground'}
+      onClick={onSelect}
+    >
+      <div
+        className="relative w-full overflow-hidden rounded-xs bg-white shadow-xs ring-1 ring-black/5"
+        style={{ aspectRatio: `${presentation.width} / ${presentation.height}` }}
+      >
+        <div
+          className="pointer-events-none absolute top-0 left-0 origin-top-left select-none [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden"
+          style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}
+        >
+          <div ref={mountRef} />
+        </div>
+      </div>
+      <span className="tabular-nums">{pageIndex + 1}</span>
+    </button>
+  )
+}
 
 export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps) {
   const saved = useFileViewStateStore<FileViewState | undefined>(state => state.views[tabId])
@@ -31,6 +119,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
   const [pageInput, setPageInput] = useState(String(saved?.page ?? 1))
   const [size, setSize] = useState({ width: 0, height: 0 })
   const mount = useRef<HTMLDivElement>(null)
+  const [thumbnailRoot, setThumbnailRoot] = useState<HTMLElement | null>(null)
   const drawn = useRef<{ presentation: PresentationData; page: number; element: HTMLElement } | null>(null)
   const currentOpenUrl = useRef(onOpenUrl); currentOpenUrl.current = onOpenUrl
   const { ref: viewport, onScroll, restore } = useVisualScroll(tabId, active, ready)
@@ -94,10 +183,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
     setWarning(null)
     try {
       handle = renderSlide(presentation, presentation.slides[page - 1], {
-        pdfjs: {
-          moduleUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.min.mjs', window.location.href).href,
-          workerUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs', window.location.href).href
-        },
+        pdfjs: pdfjsOptions(),
         onNavigate: target => {
           if (cancelled) return
           if (target.slideIndex !== undefined) goToPage(target.slideIndex + 1)
@@ -185,48 +271,68 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); goToPage(page + (event.key === 'ArrowLeft' ? -1 : 1)) }
   }
   const error = loadError ?? renderError
-  return <div className="relative flex h-full min-h-0 flex-col" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
+  return <div className="relative flex h-full min-h-0 gap-2 bg-muted/30 p-2" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
     {referenceView !== undefined && <style>{highlight}</style>}
-    {error !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">无法预览幻灯片：{error}</p>}
-    {warning !== null && <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">部分内容未能呈现：{warning}</p>}
-    <div ref={viewport} onScroll={onScroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto" data-pptx-viewport>
-      {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4 pb-16">
-        <div className="relative shrink-0 overflow-hidden bg-white [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
-          <div className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface /></div>
+    {presentation !== null && pageCount > 0 && (
+      <aside ref={setThumbnailRoot} aria-label="幻灯片缩略图" data-pptx-thumbnails className="scrollbar-native w-24 shrink-0 overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-xs sm:w-28">
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: pageCount }, (_, index) => (
+            <PptxThumbnail
+              key={index}
+              presentation={presentation}
+              pageIndex={index}
+              selected={index + 1 === page}
+              active={active}
+              scrollRoot={thumbnailRoot}
+              onSelect={() => goToPage(index + 1)}
+            />
+          ))}
         </div>
-      </div>}
-    </div>
-    <div className="popover-glass absolute inset-x-3 bottom-3 z-10 flex flex-nowrap items-center gap-1 overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10" aria-label="幻灯片控件">
-      <div className="flex min-w-0 flex-nowrap items-center gap-1">
-        <Hint tip="上一张幻灯片"><Button variant="ghost" size="icon-sm" aria-label="上一张幻灯片" disabled={pageCount === 0 || page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft /></Button></Hint>
-        <Input size="xs" className="h-7 w-10 shrink-0 px-1 text-center tabular-nums" aria-label="幻灯片页码" inputMode="numeric" value={pageInput} disabled={pageCount === 0} onChange={event => setPageInput(event.target.value)} onBlur={commitPage} onKeyDown={event => { if (event.key === 'Enter') { commitPage(); event.currentTarget.blur() } }} />
-        <span className="shrink-0 text-xs whitespace-nowrap tabular-nums text-muted-foreground">/ {pageCount}</span>
-        <Hint tip="下一张幻灯片"><Button variant="ghost" size="icon-sm" aria-label="下一张幻灯片" disabled={pageCount === 0 || page >= pageCount} onClick={() => goToPage(page + 1)}><ChevronRight /></Button></Hint>
+      </aside>
+    )}
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      {error !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">无法预览幻灯片：{error}</p>}
+      {warning !== null && <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">部分内容未能呈现：{warning}</p>}
+      <div ref={viewport} onScroll={onScroll} className="scrollbar-native min-h-0 flex-1 overflow-auto rounded-lg" data-pptx-viewport>
+        {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4">
+          <div className="relative shrink-0 overflow-hidden bg-white shadow-sm ring-1 ring-black/5 [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
+            <div className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface className="select-text" /></div>
+          </div>
+        </div>}
       </div>
-      <Separator orientation="vertical" className="my-1.5" />
-      <div className="flex min-w-0 flex-nowrap items-center gap-1">
-        <Hint tip="缩小幻灯片"><Button variant="ghost" size="icon-sm" aria-label="缩小幻灯片" disabled={pageCount === 0 || zoomPercent <= PPTX_MIN_ZOOM} onClick={() => setZoom(zoomPercent - PPTX_ZOOM_STEP)}><ZoomOut /></Button></Hint>
-        <Hint tip="适配幻灯片"><Button variant="ghost" size="sm" aria-label="适配幻灯片" disabled={pageCount === 0} onClick={() => setZoom(100)}><span className="min-w-10 text-center tabular-nums">{zoomPercent}%</span></Button></Hint>
-        <Hint tip="放大幻灯片"><Button variant="ghost" size="icon-sm" aria-label="放大幻灯片" disabled={pageCount === 0 || zoomPercent >= PPTX_MAX_ZOOM} onClick={() => setZoom(zoomPercent + PPTX_ZOOM_STEP)}><ZoomIn /></Button></Hint>
-      </div>
-      {(referenceControls?.quote?.enabled || referenceControls?.region?.enabled) && (
-        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1">
-          {referenceControls.quote?.enabled && (
-            <Hint tip={referenceControls.quote.label}>
-              <Button variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
-                <IconQuote />
-              </Button>
-            </Hint>
-          )}
-          {referenceControls.region?.enabled && (
-            <Hint tip={referenceControls.region.label}>
-              <Button variant="ghost" size="icon-sm" aria-label={referenceControls.region.label} disabled={referenceControls.region.busy || referenceControls.region.picking} onClick={() => onReferenceAction?.('region')}>
-                <IconCrop />
-              </Button>
-            </Hint>
-          )}
+      <div className="flex h-11 shrink-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" aria-label="幻灯片控件">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1">
+          <Hint tip="上一张幻灯片"><Button variant="ghost" size="icon" aria-label="上一张幻灯片" disabled={pageCount === 0 || page <= 1} onClick={() => goToPage(page - 1)}><ChevronLeft className="size-4.5" /></Button></Hint>
+          <Input size="xs" className="h-7 w-9 shrink-0 rounded-md px-1 text-sm md:text-sm" aria-label="幻灯片页码" inputMode="numeric" value={pageInput} disabled={pageCount === 0} onChange={event => setPageInput(event.target.value)} onBlur={commitPage} onKeyDown={event => { if (event.key === 'Enter') { commitPage(); event.currentTarget.blur() } }} />
+          <span className="shrink-0 px-0.5 text-sm whitespace-nowrap tabular-nums text-muted-foreground">/ {pageCount}</span>
+          <Hint tip="下一张幻灯片"><Button variant="ghost" size="icon" aria-label="下一张幻灯片" disabled={pageCount === 0 || page >= pageCount} onClick={() => goToPage(page + 1)}><ChevronRight className="size-4.5" /></Button></Hint>
         </div>
-      )}
+        <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+        <div className="flex shrink-0 flex-nowrap items-center gap-1">
+          <Hint tip="缩小幻灯片"><Button variant="ghost" size="icon" aria-label="缩小幻灯片" disabled={pageCount === 0 || zoomPercent <= PPTX_MIN_ZOOM} onClick={() => setZoom(zoomPercent - PPTX_ZOOM_STEP)}><ZoomOut className="size-4.5" /></Button></Hint>
+          <Hint tip="适配幻灯片"><Button variant="ghost" size="default" aria-label="适配幻灯片" disabled={pageCount === 0} onClick={() => setZoom(100)}><span className="min-w-11 text-center text-sm tabular-nums">{zoomPercent}%</span></Button></Hint>
+          <Hint tip="放大幻灯片"><Button variant="ghost" size="icon" aria-label="放大幻灯片" disabled={pageCount === 0 || zoomPercent >= PPTX_MAX_ZOOM} onClick={() => setZoom(zoomPercent + PPTX_ZOOM_STEP)}><ZoomIn className="size-4.5" /></Button></Hint>
+        </div>
+        {(referenceControls?.quote?.enabled || referenceControls?.region?.enabled) && <>
+          <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
+          <div className="flex shrink-0 flex-nowrap items-center gap-1">
+            {referenceControls.quote?.enabled && (
+              <Hint tip={referenceControls.quote.label}>
+                <Button variant="ghost" size="icon" aria-label={referenceControls.quote.label} disabled={referenceControls.quote.busy} onPointerDown={event => event.preventDefault()} onClick={() => onReferenceAction?.('quote')}>
+                  <IconQuote className="size-4.5" />
+                </Button>
+              </Hint>
+            )}
+            {referenceControls.region?.enabled && (
+              <Hint tip={referenceControls.region.label}>
+                <Button variant="ghost" size="icon" aria-label={referenceControls.region.label} disabled={referenceControls.region.busy || referenceControls.region.picking} onClick={() => onReferenceAction?.('region')}>
+                  <IconCrop className="size-4.5" />
+                </Button>
+              </Hint>
+            )}
+          </div>
+        </>}
+      </div>
     </div>
   </div>
 }

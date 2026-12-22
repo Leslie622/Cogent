@@ -36,15 +36,31 @@ export class OfficeViewer {
   }
   private images = new Map<string, string>();
   private observers: IntersectionObserver[] = [];
+  private thumbnailsOpen = false;
+  private notesOpen = false;
+  private activeSurface?: { element: HTMLElement; naturalWidth: number; naturalHeight: number };
   readonly main = document.querySelector<HTMLElement>('#document')!;
+  readonly viewport = document.querySelector<HTMLElement>('#viewport')!;
   readonly select = document.querySelector<HTMLSelectElement>('#pages')!;
+  readonly zoomSelect = document.querySelector<HTMLSelectElement>('#zoom')!;
+  readonly modeButton = document.querySelector<HTMLButtonElement>('#mode')!;
+  readonly thumbsButton = document.querySelector<HTMLButtonElement>('#toggle-thumbs')!;
+  readonly notesButton = document.querySelector<HTMLButtonElement>('#toggle-notes')!;
+  readonly prevButton = document.querySelector<HTMLButtonElement>('#previous')!;
+  readonly nextButton = document.querySelector<HTMLButtonElement>('#next')!;
+  readonly zoomOutButton = document.querySelector<HTMLButtonElement>('#zoom-out')!;
+  readonly zoomInButton = document.querySelector<HTMLButtonElement>('#zoom-in')!;
   constructor(private readonly readImage: (uri: string) => Promise<string>, private readonly changed: (selection: ViewerSelection) => void, private readonly failed: (error: unknown) => void) {
     this.select.onchange = () => { this.page = Number(this.select.value); this.rowStart = 1; this.columnStart = 1; void this.draw().catch(this.failed) }
-    document.querySelector('#previous')!.addEventListener('click', () => this.navigate(-1))
-    document.querySelector('#next')!.addEventListener('click', () => this.navigate(1))
-    document.querySelector<HTMLSelectElement>('#zoom')!.onchange = event => { this.scale = Number((event.target as HTMLSelectElement).value); void this.draw().catch(this.failed) }
-    document.querySelector('#mode')!.addEventListener('click', () => { this.faithful = !this.faithful; void this.draw().catch(this.failed) })
-    document.querySelector('#region')!.addEventListener('click', event => { this.regionMode = !this.regionMode; (event.target as HTMLElement).setAttribute('aria-pressed', String(this.regionMode)); this.main.style.cursor = this.regionMode ? 'crosshair' : '' })
+    this.prevButton.addEventListener('click', () => this.navigate(-1))
+    this.nextButton.addEventListener('click', () => this.navigate(1))
+    this.zoomSelect.onchange = event => { this.scale = Number((event.target as HTMLSelectElement).value); this.syncZoomControls(); this.layoutCurrentSurface() }
+    this.zoomOutButton.addEventListener('click', () => this.stepZoom(-1))
+    this.zoomInButton.addEventListener('click', () => this.stepZoom(1))
+    this.modeButton.addEventListener('click', () => { this.faithful = !this.faithful; this.syncModeButton(); void this.draw().catch(this.failed) })
+    this.thumbsButton.addEventListener('click', () => { this.thumbnailsOpen = !this.thumbnailsOpen; this.thumbsButton.setAttribute('aria-pressed', String(this.thumbnailsOpen)); void this.draw().catch(this.failed) })
+    this.notesButton.addEventListener('click', () => { this.notesOpen = !this.notesOpen; this.syncNotesVisibility() })
+    document.querySelector('#region')!.addEventListener('click', event => { this.regionMode = !this.regionMode; (event.currentTarget as HTMLElement).setAttribute('aria-pressed', String(this.regionMode)); this.main.style.cursor = this.regionMode ? 'crosshair' : '' })
     this.main.addEventListener('pointerdown', event => this.pointerDown(event))
     this.main.addEventListener('pointerover', event => this.pointerOver(event))
     this.main.addEventListener('pointermove', event => {
@@ -69,7 +85,70 @@ export class OfficeViewer {
         this.captureTextSelection()
     })
     document.addEventListener('scroll', () => { this.layoutRevision++ }, true)
-    window.addEventListener('resize', () => { this.layoutRevision++ })
+    window.addEventListener('resize', () => { this.layoutRevision++; this.layoutCurrentSurface() })
+    new ResizeObserver(() => { this.layoutRevision++; this.layoutCurrentSurface() }).observe(this.viewport)
+    this.syncZoomControls()
+  }
+  closeOverlays(): void {
+    if (this.thumbnailsOpen) {
+      this.thumbnailsOpen = false
+      this.thumbsButton.setAttribute('aria-pressed', 'false')
+      document.querySelector<HTMLElement>('#thumbnails')!.hidden = true
+    }
+    if (this.notesOpen) {
+      this.notesOpen = false
+      this.syncNotesVisibility()
+    }
+  }
+  private stepZoom(delta: number): void {
+    const levels = [...this.zoomSelect.options].map(option => Number(option.value))
+    let index = levels.findIndex(value => Math.abs(value - this.scale) < 0.001)
+    if (index < 0) index = levels.findIndex(value => value >= this.scale)
+    if (index < 0) index = levels.length - 1
+    const next = Math.max(0, Math.min(levels.length - 1, index + delta))
+    this.scale = levels[next]
+    this.zoomSelect.value = String(this.scale)
+    this.syncZoomControls()
+    this.layoutCurrentSurface()
+  }
+  private syncZoomControls(): void {
+    const levels = [...this.zoomSelect.options].map(option => Number(option.value))
+    this.zoomOutButton.disabled = this.scale <= levels[0] + 0.001
+    this.zoomInButton.disabled = this.scale >= levels[levels.length - 1] - 0.001
+  }
+  private syncModeButton(): void {
+    if (this.model === undefined || this.model.format === 'pdf' || this.model.format === 'pptx') {
+      this.modeButton.hidden = true
+      return
+    }
+    this.modeButton.hidden = false
+    this.modeButton.textContent = this.faithful ? '保真' : '结构'
+    this.modeButton.setAttribute('aria-pressed', String(this.faithful))
+    this.modeButton.title = this.faithful ? '当前：保真分页，点击切换结构视图' : '当前：结构视图，点击切换保真分页'
+  }
+  private syncNotesVisibility(): void {
+    const isPptx = this.model?.format === 'pptx'
+    const notes = document.querySelector<HTMLElement>('#notes')!
+    this.notesButton.hidden = !isPptx
+    this.notesButton.setAttribute('aria-pressed', String(isPptx && this.notesOpen))
+    notes.hidden = !isPptx || !this.notesOpen
+  }
+  private layoutCurrentSurface(): void {
+    const current = this.activeSurface
+    if (current === undefined || !current.element.isConnected) return
+    const width = Math.max(1, this.viewport.clientWidth - 32)
+    const height = Math.max(1, this.viewport.clientHeight - 84)
+    const fit = this.model?.format === 'pptx'
+      ? Math.min(width / current.naturalWidth, height / current.naturalHeight)
+      : width / current.naturalWidth
+    const displayScale = Math.max(0.05, fit) * this.scale
+    current.element.style.width = `${current.naturalWidth * displayScale}px`
+    current.element.style.height = `${current.naturalHeight * displayScale}px`
+    current.element.querySelectorAll<HTMLElement>('.text-item').forEach(span => {
+      const base = Number(span.dataset.baseFont)
+      if (Number.isFinite(base)) span.style.fontSize = `${Math.max(6, base * displayScale)}px`
+    })
+    this.layoutRevision++
   }
   async load(state: OfficeDocumentState, model: DocumentModel): Promise<void> {
     const changed = this.state?.version !== state.version || this.state.viewId !== state.viewId
@@ -82,10 +161,11 @@ export class OfficeViewer {
       this.selected = undefined
       this.images.clear()
     }
-    const labels = model.format === 'xlsx' ? model.sheets.map(sheet => sheet.name) : state.pages.map(page => page.label)
-    this.select.replaceChildren(...labels.map((label, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = label; return option }))
+    const labels = model.format === 'xlsx' ? model.sheets.map(sheet => sheet.name) : state.pages.map((page, index) => model.format === 'pptx' || model.format === 'pdf' ? String(index + 1) : page.label)
+    this.select.replaceChildren(...labels.map((label, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = label; option.title = state.pages[index]?.label ?? label; return option }))
     if (model.format === 'xlsx')
       this.page = Math.min(this.page, Math.max(0, model.sheets.length - 1))
+    this.syncModeButton()
     await this.draw()
     if (state.reveal === true)
       await this.reveal(state.anchor, state.quote)
@@ -117,59 +197,71 @@ export class OfficeViewer {
     this.layoutRevision++
     this.selected = undefined
     this.captureTarget = undefined
+    this.activeSurface = undefined
     for (const observer of this.observers)
       observer.disconnect()
     this.observers = []
     this.select.value = String(this.page)
     this.main.replaceChildren()
     this.main.style.fontSize = `${14 * this.scale}px`
-    document.querySelector('#notes')!.textContent = ''
+    this.syncModeButton()
+    const isXlsxGrid = model.format === 'xlsx' && !this.faithful
+    const maxPages = state.pages.length
+    this.prevButton.disabled = isXlsxGrid ? this.rowStart <= 1 : this.page <= 0
+    this.nextButton.disabled = isXlsxGrid ? this.rowStart + 99 >= Math.max(1, model.sheets[this.page]?.rows ?? 1) : this.page >= maxPages - 1
+    const notes = document.querySelector<HTMLElement>('#notes')!
+    notes.textContent = ''
     const thumbnails = document.querySelector<HTMLElement>('#thumbnails')!
     thumbnails.replaceChildren()
-    thumbnails.hidden = model.format !== 'pptx'
+    this.thumbsButton.hidden = model.format !== 'pptx'
+    this.thumbsButton.setAttribute('aria-pressed', String(model.format === 'pptx' && this.thumbnailsOpen))
+    thumbnails.hidden = model.format !== 'pptx' || !this.thumbnailsOpen
     if (model.format === 'pptx') {
-      const candidates = new Map<Element, {
-        uri: string
-        index: number
-      }>()
-      const observer = new IntersectionObserver(entries => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting)
-            continue
-          observer.unobserve(entry.target)
-          const candidate = candidates.get(entry.target)
-          candidates.delete(entry.target)
-          if (candidate === undefined)
-            continue
-          void this.image(candidate.uri).then(src => {
-            if (generation !== this.generation)
-              return
-            const image = new Image()
-            image.src = src
-            image.alt = `第 ${candidate.index + 1} 页`
-            entry.target.prepend(image)
-          }).catch(this.failed)
+      if (this.thumbnailsOpen) {
+        const candidates = new Map<Element, {
+          uri: string
+          index: number
+        }>()
+        const observer = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting)
+              continue
+            observer.unobserve(entry.target)
+            const candidate = candidates.get(entry.target)
+            candidates.delete(entry.target)
+            if (candidate === undefined)
+              continue
+            void this.image(candidate.uri).then(src => {
+              if (generation !== this.generation)
+                return
+              const image = new Image()
+              image.src = src
+              image.alt = `第 ${candidate.index + 1} 页`
+              entry.target.prepend(image)
+            }).catch(this.failed)
+          }
+        }, { root: thumbnails })
+        this.observers.push(observer)
+        for (const [index, page] of state.pages.entries()) {
+          const button = document.createElement('button')
+          button.className = 'thumbnail'
+          button.textContent = String(index + 1)
+          button.setAttribute('aria-label', `幻灯片 ${index + 1}`)
+          button.dataset.active = String(index === this.page)
+          button.onclick = () => { this.page = index; void this.draw().catch(this.failed) }
+          thumbnails.append(button)
+          // 当前和相邻页优先，其余缩略图按需加载，避免一次拉取全部大图。
+          candidates.set(button, { uri: page.uri, index })
+          observer.observe(button)
         }
-      }, { root: thumbnails })
-      this.observers.push(observer)
-      for (const [index, page] of state.pages.entries()) {
-        const button = document.createElement('button')
-        button.className = 'thumbnail'
-        button.textContent = String(index + 1)
-        button.setAttribute('aria-label', `幻灯片 ${index + 1}`)
-        button.dataset.active = String(index === this.page)
-        button.onclick = () => { this.page = index; void this.draw().catch(this.failed) }
-        thumbnails.append(button)
-        // 当前和相邻页优先，其余缩略图按需加载，避免一次拉取全部大图。
-        candidates.set(button, { uri: page.uri, index })
-        observer.observe(button)
       }
-      const notes = document.querySelector<HTMLElement>('#notes')!
-      notes.textContent = model.pages[this.page]?.notes || '本页没有备注'
-      notes.hidden = false
+      const noteText = model.pages[this.page]?.notes ?? ''
+      notes.textContent = noteText || '本页没有备注'
+      this.notesButton.dataset.hasNotes = String(noteText.trim() !== '')
     }
     else
-      document.querySelector<HTMLElement>('#notes')!.hidden = true
+      this.notesButton.dataset.hasNotes = 'false'
+    this.syncNotesVisibility()
     if (model.format === 'xlsx' && !this.faithful)
       this.drawGrid(model)
     else if (model.format === 'docx' && !this.faithful)
@@ -192,8 +284,6 @@ export class OfficeViewer {
       await image.decode()
       if (generation !== this.generation)
         return
-      surface.style.width = `${image.naturalWidth * this.scale}px`
-      surface.style.height = `${image.naturalHeight * this.scale}px`
       image.className = 'page-image'
       surface.append(image)
       if (model.format === 'pdf' || model.format === 'pptx') {
@@ -206,17 +296,21 @@ export class OfficeViewer {
             span.className = 'text-item'
             span.dataset.anchor = block.anchor
             span.textContent = block.text
-            const box = block.textBox ?? block.box, fontSize = model.format === 'pptx' ? (block.fontSize ?? 18) * 12700 / size.width * image.naturalWidth * this.scale : (block.fontSize ?? box.height) / size.height * image.naturalHeight * this.scale
-            span.style.cssText = `left:${box.x / size.width * 100}%;top:${box.y / size.height * 100}%;width:${box.width / size.width * 100}%;height:${box.height / size.height * 100}%;font-size:${Math.max(6, fontSize)}px;line-height:${model.format === 'pptx' ? 1.2 : 1}`
+            const box = block.textBox ?? block.box
+            const baseFont = model.format === 'pptx' ? (block.fontSize ?? 18) * 12700 / size.width * image.naturalWidth : (block.fontSize ?? box.height) / size.height * image.naturalHeight
+            span.dataset.baseFont = String(baseFont)
+            span.style.cssText = `left:${box.x / size.width * 100}%;top:${box.y / size.height * 100}%;width:${box.width / size.width * 100}%;height:${box.height / size.height * 100}%;font-size:${Math.max(6, baseFont)}px;line-height:${model.format === 'pptx' ? 1.2 : 1}`
             if (block.fontFamily !== undefined)
               span.style.fontFamily = block.fontFamily
             surface.append(span)
           }
       }
       this.main.append(surface)
+      this.activeSurface = { element: surface, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight }
+      this.layoutCurrentSurface()
     }
     const anchor = this.currentAnchor()
-    document.querySelector('#position')!.textContent = model.format === 'xlsx' && !this.faithful ? `行 ${this.rowStart}–${Math.min(Math.max(1, model.sheets[this.page]?.rows ?? 1), this.rowStart + 99)}` : `${this.page + 1} / ${state.pages.length}`
+    document.querySelector('#position')!.textContent = model.format === 'xlsx' && !this.faithful ? `行 ${this.rowStart}–${Math.min(Math.max(1, model.sheets[this.page]?.rows ?? 1), this.rowStart + 99)}` : `/ ${state.pages.length}`
     this.changed({ anchor, text: '' })
   }
   private drawDocument(model: DocumentModel): void {

@@ -1,6 +1,7 @@
 /** 输入区和历史共用的引用按钮与只读材料预览。 */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { IconPhoto, IconQuote } from '@tabler/icons-react'
+import { IconPhoto, IconQuote, IconWorld } from '@tabler/icons-react'
+import { FileIcon } from '@/components/FileIcon'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -8,6 +9,18 @@ import { revealReference } from '@/stores/reference-source'
 import type { WorkspaceReference } from '@shared/workspace-context'
 import { CodeSnippet } from './code-snippet'
 import { SheetReferenceComparison } from './sheet-reference-comparison'
+
+function shortReferenceAnchor(anchor: string): string {
+  return anchor
+    .replace(/ · (?:文字|区域|预览块|第 \d+[–-]\d+ 列)$/, '')
+    .replace(/^第 (\d+) 张幻灯片$/, '第 $1 页')
+}
+
+function ReferenceLeadingIcon({ source, label }: { source: WorkspaceReference['source']; label: string }) {
+  if (source.kind === 'web') return <IconWorld className="size-3.5 shrink-0" aria-hidden />
+  if (source.kind === 'mcp-app') return <IconQuote className="size-3.5 shrink-0" aria-hidden />
+  return <FileIcon path={label} className="size-3.5 shrink-0" />
+}
 
 function ReferenceImage({ id }: { id: string }) {
   const [image, setImage] = useState<string>()
@@ -45,6 +58,7 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
   }, [openRequest])
   const { source } = reference
   const name = [reference.label, source.anchor].filter(Boolean).join(' · ')
+  const shortAnchor = source.anchor === undefined ? '' : shortReferenceAnchor(source.anchor)
   const isCode = source.kind === 'diff' || (source.kind === 'file' && (source.target.kind === 'code' || source.target.kind === 'markdown'))
   const isMarkdown = source.kind === 'file' && source.target.kind === 'markdown'
   const canLocate = scopeId !== undefined && source.kind !== 'mcp-app'
@@ -65,10 +79,11 @@ export function ReferencePreview({ reference, scopeId, image, pictureStatus, ope
       data-reference-id={reference.refId}
       aria-label={[name, image === undefined ? pictureStatus : '有配图'].filter(Boolean).join('，')}
       title={name}
-      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 align-baseline text-sm font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex max-w-72 cursor-pointer items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 align-baseline text-sm font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <IconQuote className="size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 truncate">{name}</span>
+      <ReferenceLeadingIcon source={source} label={reference.label} />
+      <span className="min-w-0 truncate">{reference.label}</span>
+      {shortAnchor !== '' && <span className="shrink-0 opacity-75">· {shortAnchor}</span>}
       {image !== undefined && <IconPhoto className="size-3.5 shrink-0" aria-hidden />}
     </PopoverTrigger>
     {open && <PopoverContent align="start" initialFocus={false} className="max-h-[min(75vh,40rem)] w-[min(88vw,30rem)] gap-2.5 overflow-y-auto [overflow-wrap:anywhere]">

@@ -5,10 +5,48 @@ import { parseReferenceRegion } from '../../protocol'
 import { OfficeViewer, type ViewerSelection } from './ui-view'
 const app = new App({ name: 'Cogent Office', version: '1.1.0' }, { tools: { listChanged: true } })
 const status = document.querySelector<HTMLElement>('#status')!
+const infoButton = document.querySelector<HTMLButtonElement>('#toggle-info')!
+const searchPopover = document.querySelector<HTMLElement>('#search-popover')!
+const searchButton = document.querySelector<HTMLButtonElement>('#toggle-search')!
+const searchInput = document.querySelector<HTMLInputElement>('#search')!
+let statusSummary = '请从工作区打开文档；原文件保持只读。'
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+let infoOpen = false
+let searchOpen = false
 let current: OfficeDocumentState | undefined, model: DocumentModel | undefined, receiveGeneration = 0
 let reportSeq = Date.now(), reportTimer: ReturnType<typeof setTimeout> | undefined, active = false
 let displayedGeneration = 0
-const fail = (error: unknown): void => { status.textContent = error instanceof Error ? error.message : String(error) }
+const showStatus = (message: string, kind: 'info' | 'error' | 'success'): void => {
+  clearTimeout(statusTimer)
+  status.textContent = message
+  status.dataset.kind = kind
+  status.dataset.open = String(kind === 'info' && infoOpen)
+  status.hidden = kind === 'info' && !infoOpen
+  if (kind === 'error' || kind === 'success') {
+    statusTimer = setTimeout(() => {
+      status.dataset.kind = 'info'
+      status.textContent = statusSummary
+      status.dataset.open = String(infoOpen)
+      status.hidden = !infoOpen
+    }, kind === 'error' ? 5000 : 3200)
+  }
+}
+const fail = (error: unknown): void => { showStatus(error instanceof Error ? error.message : String(error), 'error') }
+const applyTheme = (theme: unknown): void => {
+  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
+}
+const setSearchOpen = (open: boolean): void => {
+  searchOpen = open
+  searchPopover.hidden = !open
+  searchButton.setAttribute('aria-pressed', String(open))
+  if (open) searchInput.focus()
+}
+const setInfoOpen = (open: boolean): void => {
+  infoOpen = open
+  infoButton.setAttribute('aria-pressed', String(open))
+  if (status.dataset.kind !== 'error' && status.dataset.kind !== 'success') showStatus(statusSummary, 'info')
+  else status.dataset.open = String(open)
+}
 const viewer = new OfficeViewer(async (uri) => {
   const result = await app.readServerResource({ uri }), block = result.contents[0]
   if (!('blob' in block))
@@ -31,6 +69,7 @@ app.onhostcontextchanged = context => {
     active = context['com.cogent/active']
     report(viewer.getSelection())
   }
+  applyTheme(context.theme)
 }
 app.ontoolresult = result => {
   const state = result.structuredContent as OfficeDocumentState | undefined
@@ -48,7 +87,8 @@ app.ontoolresult = result => {
     }
     current = state
     document.querySelector('#title')!.textContent = state.name
-    status.textContent = `只读 · ${state.version.slice(0, 12)}${state.warnings.length ? ` · ${state.warnings.join('；')}` : ''}`
+    statusSummary = `只读 · ${state.version.slice(0, 12)}${state.warnings.length ? ` · ${state.warnings.join('；')}` : ''}`
+    if (status.dataset.kind !== 'error' && status.dataset.kind !== 'success') showStatus(statusSummary, 'info')
     await viewer.load(state, model)
     if (generation === receiveGeneration) displayedGeneration = generation
   })().catch(fail)
@@ -99,9 +139,22 @@ function quote(picture?: OfficePictureKind): void {
 }
 const quotePicture = document.querySelector<HTMLButtonElement>('#quote-picture')!
 quotePicture.hidden = true
+const preserveSelection = (event: PointerEvent): void => event.preventDefault()
+document.querySelector<HTMLButtonElement>('#quote')!.addEventListener('pointerdown', preserveSelection)
+quotePicture.addEventListener('pointerdown', preserveSelection)
 document.querySelector('#quote')!.addEventListener('click', () => quote())
 quotePicture.addEventListener('click', () => quote('selection'))
-document.querySelector('#search')!.addEventListener('input', event => {
+searchButton.addEventListener('click', () => setSearchOpen(!searchOpen))
+document.querySelector('#search-close')!.addEventListener('click', () => setSearchOpen(false))
+infoButton.addEventListener('click', () => setInfoOpen(!infoOpen))
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    if (searchOpen) setSearchOpen(false)
+    if (infoOpen) setInfoOpen(false)
+    viewer.closeOverlays()
+  }
+})
+searchInput.addEventListener('input', event => {
   const query = (event.target as HTMLInputElement).value, results = document.querySelector('#search-results')!
   results.replaceChildren(...viewer.search(query).map(hit => { const button = document.createElement('button'); button.textContent = `${hit.anchor} · ${hit.text.slice(0, 80)}`; button.onclick = () => { void viewer.reveal(hit.anchor, query).catch(fail) }; return button }))
 })
@@ -116,12 +169,13 @@ document.querySelector('#import')!.addEventListener('click', () => {
     } | undefined
     if (typeof imported?.path !== 'string')
       throw new Error('副本导入未返回路径')
-    status.textContent = `已导入工作区副本：${imported.path}`
+    showStatus(`已导入工作区副本：${imported.path}`, 'success')
     await app.updateModelContext({ content: [{ type: 'text', text: '已导入工作区副本' }], structuredContent: { anchor: '工作区副本' } })
   }).catch(fail)
 })
 void app.connect().then(() => {
   const context = app.getHostContext()
   active = context?.['com.cogent/active'] === true
+  applyTheme(context?.theme)
   quotePicture.hidden = context?.['com.cogent/officeReferences'] !== true
 }).catch(fail)

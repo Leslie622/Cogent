@@ -5,11 +5,13 @@ import wasmUrl from '@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url'
 import { IconQuote } from '@tabler/icons-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
+import { Separator } from '@/components/ui/separator'
 import { useFileViewStateStore } from '@/stores/file-view-state'
 import { documentUrl, installDocumentLinks } from './links'
 import { useVisualScroll } from './use-visual-scroll'
 import type { OfficeReferenceControls, VisualPreviewProps } from './types'
-import { useSheetReference } from '../references/office/use-sheet-reference'
+import { selectionViewportRect, useSheetReference } from '../references/office/use-sheet-reference'
+import { SelectionActionPill } from '../references/SelectionActionPill'
 
 // 绝对URL也能从生产file协议的module worker加载，不能相对worker目录再拼一次assets。
 setWasmSource(new URL(wasmUrl, document.baseURI).href)
@@ -51,19 +53,20 @@ function SheetTabs({ controller, select, referenceControls, onReferenceAction }:
     select(next)
     event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next].focus()
   }
-  return <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1">
-    {controller.tabs.length > 1 && <div role="tablist" aria-label="工作表" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+  return <div className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" aria-label="工作表控件">
+    {controller.tabs.length > 1 && <div role="tablist" aria-label="工作表" className="scrollbar-native flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
       {controller.tabs.map((tab, index) => <Hint key={tab.id} tip={tab.name}><Button type="button" role="tab" size="sm"
         variant={index === controller.activeTabIndex ? 'secondary' : 'ghost'}
         className="max-w-48 shrink-0 truncate" aria-selected={index === controller.activeTabIndex}
         tabIndex={index === controller.activeTabIndex ? 0 : -1} onClick={() => select(index)} onKeyDown={event => keyDown(event, index)}>{tab.name}</Button></Hint>)}
     </div>}
+    {controller.tabs.length > 1 && showQuote && <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />}
     {showQuote && referenceControls?.quote && (
-      <div className="ml-auto flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center">
         <Hint tip={referenceControls.quote.label}>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={referenceControls.quote.label}
-            disabled={referenceControls.quote.busy} onClick={() => onReferenceAction?.('quote')}>
-            <IconQuote />
+          <Button type="button" variant="ghost" size="icon" aria-label={referenceControls.quote.label}
+            disabled={referenceControls.quote.busy} onPointerDown={event => event.preventDefault()} onClick={() => onReferenceAction?.('quote')}>
+            <IconQuote className="size-4.5" />
           </Button>
         </Hint>
       </div>
@@ -82,6 +85,43 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
   const { ref: scrollRef, onScroll, restore } = useVisualScroll(tabId, active, ready)
   const reading = useMemo(() => ({ ref: scrollRef, onScroll, restore }), [scrollRef, onScroll, restore])
   const sheet = controller.activeTab?.name
+  const selectionKey = controller.selection == null
+    ? ''
+    : `${sheet ?? ''}:${controller.selection.start.row}:${controller.selection.start.col}:${controller.selection.end.row}:${controller.selection.end.col}:${controller.zoomScale}`
+  const [pillOpen, setPillOpen] = useState(false)
+  const [pillAnchor, setPillAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
+  const isMultiCell = controller.selection != null && (controller.selection.start.row !== controller.selection.end.row || controller.selection.start.col !== controller.selection.end.col)
+  const canQuote = Boolean(active && ready && referenceControls?.quote?.enabled)
+  const refreshPill = useCallback(() => {
+    if (!canQuote || (!pillOpen && !isMultiCell)) { setPillAnchor(null); return }
+    setPillAnchor(selectionViewportRect(controller, scrollRef.current))
+  }, [canQuote, controller, isMultiCell, pillOpen, scrollRef])
+  useEffect(() => {
+    if (isMultiCell && canQuote) setPillOpen(true)
+  }, [canQuote, isMultiCell, selectionKey])
+  useEffect(() => {
+    if (!active || !ready) setPillOpen(false)
+  }, [active, ready])
+  useEffect(() => {
+    refreshPill()
+  }, [refreshPill, selectionKey])
+  useEffect(() => {
+    const node = scrollRef.current
+    if (node === null || !canQuote) return
+    const onPointerUp = () => {
+      setPillOpen(true)
+      requestAnimationFrame(() => setPillAnchor(selectionViewportRect(controller, scrollRef.current)))
+    }
+    const onScrollUpdate = () => requestAnimationFrame(refreshPill)
+    node.addEventListener('pointerup', onPointerUp)
+    node.addEventListener('scroll', onScrollUpdate, { passive: true })
+    window.addEventListener('resize', onScrollUpdate)
+    return () => {
+      node.removeEventListener('pointerup', onPointerUp)
+      node.removeEventListener('scroll', onScrollUpdate)
+      window.removeEventListener('resize', onScrollUpdate)
+    }
+  }, [canQuote, controller, refreshPill, scrollRef])
   useSheetReference(referenceView, active, ready, controller, scrollRef)
 
   useEffect(() => {
@@ -102,9 +142,6 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
     setRestored(request)
     useFileViewStateStore.getState().setView(tabId, { sheet: controller.tabs[index].name })
   }, [controller.setActiveTabIndex, controller.tabs, request, tabId])
-  const toolbar = useCallback((value: XlsxViewerController) => (
-    <SheetTabs controller={value} select={select} referenceControls={referenceControls} onReferenceAction={onReferenceAction} />
-  ), [onReferenceAction, referenceControls, select])
   const openLink = useCallback((value: string) => {
     const url = documentUrl(value)
     if (url !== null) onOpenUrl(url)
@@ -113,13 +150,34 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
   const scroller = useCallback((props: ScrollerProps) => <XlsxScrollport {...props} reading={reading} />, [reading])
 
   return <div ref={root} data-office-preview-kind="excel" data-xlsx-preview={tabId}
-    data-sheet-selection={controller.selectedRangeAddress ?? undefined} className="h-full min-h-0 min-w-0 overflow-hidden">
-    <XlsxViewer controller={controller} height="100%" isDark={dark} readOnly rounded={false} showDefaultToolbar={false}
-      toolbar={toolbar} renderScroller={scroller} onOpenLink={openLink}
-      loadingState={<div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">正在加载电子表格…</div>}
-      errorState={error => <div role="alert" className="p-3 text-sm text-destructive">无法显示电子表格：{error.message}</div>}
-      fileTooLargeState={<div role="alert" className="p-3 text-sm text-destructive">电子表格超过25 MiB，无法预览，请使用系统打开。</div>}
-    />
+    data-sheet-selection={controller.selectedRangeAddress ?? undefined} className="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden bg-muted/30 p-2">
+    <div className="min-h-0 min-w-0 flex-1 overflow-hidden border border-border bg-card shadow-xs">
+      <XlsxViewer controller={controller} height="100%" isDark={dark} readOnly rounded={false} showDefaultToolbar={false}
+        toolbar={null} renderScroller={scroller} onOpenLink={openLink}
+        loadingState={<div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">正在加载电子表格…</div>}
+        errorState={error => <div role="alert" className="p-3 text-sm text-destructive">无法显示电子表格：{error.message}</div>}
+        fileTooLargeState={<div role="alert" className="p-3 text-sm text-destructive">电子表格超过25 MiB，无法预览，请使用系统打开。</div>}
+      />
+    </div>
+    {!controller.isLoading && controller.error === null && (
+      <SheetTabs controller={controller} select={select} referenceControls={referenceControls} onReferenceAction={onReferenceAction} />
+    )}
+    {canQuote && pillOpen && controller.selectedRangeAddress != null && sheet !== undefined && (
+      <SelectionActionPill
+        anchor={pillAnchor}
+        prefix={`${sheet} · ${controller.selectedRangeAddress}`}
+        label="单元格选区操作"
+        actions={[
+          {
+            key: 'quote-cells',
+            label: '引用',
+            icon: <IconQuote className="size-3.5" />,
+            disabled: referenceControls?.quote?.busy,
+            onClick: () => { setPillOpen(false); onReferenceAction?.('quote') }
+          }
+        ]}
+      />
+    )}
   </div>
 }
 

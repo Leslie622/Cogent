@@ -2,8 +2,9 @@ import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
-import { File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, Quote, WrapText } from 'lucide-react'
+import { AppWindow, File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, WrapText } from 'lucide-react'
 import { useFileApplications } from '@/components/files/open-with/use-file-applications'
+import { FileApplicationIcon } from '@/components/files/open-with/file-application-icon'
 import { FileActionMenuItems } from '@/components/files/FileActionMenuItems'
 import { relativePathWithin } from '@/lib/files/relative-path'
 import type { FileAction, FileKind } from '@shared/files'
@@ -122,7 +123,7 @@ function MediaPreview({ preview, active }: { preview: Preview; active: boolean }
     onError: () => setError(true), onTimeUpdate: time, onPause: time,
     onLoadedMetadata: restoreTime, ref: (element: HTMLMediaElement | null) => { media.current = element }
   }
-  return <div className="scroll-fade-xy scroll-fade-edges h-full overflow-auto p-3">
+  return <div className="scrollbar-native h-full overflow-auto p-3">
     <div className="mb-2 flex flex-wrap items-center gap-1.5">
       <FileReferenceAction {...quote} label="引用当前时间" add={() => addTimestamp()} />
       {preview.descriptor!.kind === 'video' && <FileReferenceAction {...quote} label="引用当前帧" add={() => addTimestamp(true)} />}
@@ -162,7 +163,7 @@ function FileViewer({ preview, active }: { preview: Preview; active: boolean }) 
     if (file.kind !== 'markdown') return source
     // 首次使用才挂载，看过的页隐藏不卸载；切换钮在工具行。
     return <div className="flex h-full min-h-0 flex-col" data-markdown-mode={mode}>
-      <div hidden={mode !== 'render'} {...scroll} className="scroll-fade-xy scroll-fade-edges min-h-0 flex-1 overflow-auto p-3 text-sm">{renderVisited && <FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} active={active && mode === 'render'} /></FileLinkContext.Provider>}</div>
+      <div hidden={mode !== 'render'} {...scroll} className="scrollbar-native min-h-0 flex-1 overflow-auto p-3 text-sm">{renderVisited && <FileLinkContext.Provider value={markdownScope}><DocumentMarkdown content={preview.text} active={active && mode === 'render'} /></FileLinkContext.Provider>}</div>
       <div hidden={mode !== 'source'} className="min-h-0 flex-1">{sourceVisited && source}</div>
     </div>
   }
@@ -222,6 +223,8 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   const office = usePluginStore(state => active && canAct ? officeRouteFor(scopeId, file.name, state.routes) : undefined)
   // 首次激活时预取系统关联，同一租约切走再切回沿用已缓存结果，不反复拉起 PowerShell。
   const openWith = useFileApplications(preview?.leaseId ?? null, active)
+  // 仅已知默认应用时在主按钮展示其图标（对齐 zcode DefaultFileApplicationLabel），不借用候选首项。
+  const defaultApp = openWith.apps.find((app) => app.isDefault) ?? null
   // 阅读模式存本标签的阅读槽，工具行与正文读同一份；没有源码页的文件不出现切换钮。
   const savedMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.markdownMode)
   const savedDocxMode = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.views, tabId)?.docxMode)
@@ -278,14 +281,14 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
       <div className="min-w-0 flex-1">{label ?? <span className="flex min-w-0 items-center gap-2 text-sm"><Icon className="size-4 shrink-0" /><Hint tip={<span className="break-all">{file?.path ?? preview?.rawTarget ?? '文件'}</span>}><span className="truncate">{file?.name ?? preview?.rawTarget ?? '文件'}</span></Hint></span>}</div>
       {html && <Hint tip="网页预览"><Button variant="ghost" size="icon-sm" aria-label="网页预览" onClick={openHtml}><Globe /></Button></Hint>}
       {showWrapToggle && <Hint tip={codeWrap ? '取消自动换行' : '长行自动换行'}><Button variant={codeWrap ? 'secondary' : 'ghost'} size="icon-sm" aria-label="切换自动换行" aria-pressed={codeWrap} onClick={() => setCodeWrap(!codeWrap)}><WrapText /></Button></Hint>}
-      {office !== undefined && <Hint tip="协同审阅并引用选区"><Button variant="ghost" size="icon-sm" aria-label="打开协同审阅" onClick={openOffice}><Quote /></Button></Hint>}
+      {office !== undefined && <Hint tip="打开协同审阅面板"><Button variant="ghost" size="icon-sm" aria-label="打开协同审阅" onClick={openOffice}><AppWindow /></Button></Hint>}
       {showMode && <ViewModeToggle tabId={tabId} mode={mode} />}
       {showDocxMode && <DocxModeToggle tabId={tabId} mode={docxMode} />}
       {(tabId !== null || onChooseFile !== undefined) && <ButtonGroup ref={openSlide.containerRef} aria-label="文件打开操作" className={cn(openSlide.containerClassName, 'shrink-0')}>
         {openSlide.pill}
         {tabId === null
           ? <Hint tip="打开本地文件"><Button variant="outline" size="sm" data-hover-slide aria-label="打开文件" disabled={choosingFile} onClick={onChooseFile}>打开</Button></Hint>
-          : <Hint tip="用系统应用打开"><Button variant="outline" size="sm" data-hover-slide aria-label="系统打开" disabled={file === null || preview?.leaseId == null} onClick={() => void action('open')}><ExternalLink />打开</Button></Hint>}
+          : <Hint tip={defaultApp === null ? '用系统应用打开' : `在 ${defaultApp.name} 中打开`}><Button variant="outline" size="sm" data-hover-slide aria-label={defaultApp === null ? '系统打开' : `在 ${defaultApp.name} 中打开`} disabled={file === null || preview?.leaseId == null} onClick={() => void action('open')}>{defaultApp === null ? <ExternalLink /> : <FileApplicationIcon applicationId={defaultApp.id} iconDataUrl={defaultApp.iconDataUrl} className="size-3.5" />}打开</Button></Hint>}
         <DropdownMenu open={active && menuOpen} onOpenChange={(open) => { setMenuOpen(open); if (open) openWith.refresh() }}>
           <Hint tip="文件操作"><DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" data-hover-slide aria-label="文件操作" disabled={tabId !== null && onChooseFile === undefined && (file === null || preview?.leaseId == null)} />}><ChevronDown /></DropdownMenuTrigger></Hint>
           {/* 骨架、应用列表与失败空态共用面板宽度，异步结果不能撑开或缩窄菜单。

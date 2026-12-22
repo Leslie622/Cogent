@@ -88,9 +88,10 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
     const frame = iframe.current.contentWindow
     let disposed = false
     const fail = (error: unknown): void => { if (!disposed) setStatus({ state: 'error', message: unwrapIpcError(error) }) }
+    const theme = (): 'light' | 'dark' => document.documentElement.classList.contains('dark') ? 'dark' : 'light'
     const bridge = new AppBridge(null, { name: 'Cogent', version: '0.1.0' }, {
       serverTools: {}, serverResources: {}, updateModelContext: {}, message: { text: {} }, ...panel.hostCapabilities
-    }, { hostContext: { displayMode: 'inline', availableDisplayModes: ['inline'], platform: 'desktop', 'com.cogent/active': live.current.active,
+    }, { hostContext: { theme: theme(), displayMode: 'inline', availableDisplayModes: ['inline'], platform: 'desktop', 'com.cogent/active': live.current.active,
       'com.cogent/officeReferences': panel.officeReferences === true } })
     bridgeRef.current = bridge
     const requireActive = (): void => {
@@ -133,7 +134,11 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
       const tools = bridge.getAppCapabilities()?.tools === undefined ? [] : parsePageTools(await bridge.listTools({}))
       if (!disposed) await window.cogent.mcpApps.pageToolsSync({ instanceId: panel.instanceId, tools })
     }
-    bridge.oninitialized = () => { void Promise.resolve(bridge.sendHostContextChange({ 'com.cogent/active': live.current.active })).then(() => bridge.sendToolInput({ arguments: panel.initialToolInput ?? {} })).then(async () => { if (panel.initialToolResult !== undefined) await bridge.sendToolResult(CallToolResultSchema.parse(panel.initialToolResult)); await syncTools() }).catch(fail) }
+    bridge.oninitialized = () => { void Promise.resolve(bridge.sendHostContextChange({ theme: theme(), 'com.cogent/active': live.current.active })).then(() => bridge.sendToolInput({ arguments: panel.initialToolInput ?? {} })).then(async () => { if (panel.initialToolResult !== undefined) await bridge.sendToolResult(CallToolResultSchema.parse(panel.initialToolResult)); await syncTools() }).catch(fail) }
+    const themeObserver = new MutationObserver(() => {
+      if (!disposed && bridge.getAppCapabilities() !== undefined) void Promise.resolve(bridge.sendHostContextChange({ theme: theme() })).catch(() => {})
+    })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     bridge.setNotificationHandler('notifications/tools/list_changed', () => { void syncTools().catch(fail) })
     bridge.onopenlink = () => Promise.reject(new Error('此面板未获准打开外部链接'))
     const pageCalls = new Map<string, AbortController>()
@@ -176,7 +181,7 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
     })
     // 先监听，再通知代理壳装载 App；避免初始化请求落在监听空窗。
     void bridge.connect(new PostMessageTransport(frame, frame)).then(() => { if (!disposed) frame.postMessage({ type: 'cogent-mcp-start' }, panel.sandboxUrl) }).catch(fail)
-    return () => { disposed = true; references.dispose(); off(); for (const controller of pageCalls.values()) controller.abort(); if (bridgeRef.current === bridge) bridgeRef.current = null; void bridge.close() }
+    return () => { disposed = true; themeObserver.disconnect(); references.dispose(); off(); for (const controller of pageCalls.values()) controller.abort(); if (bridgeRef.current === bridge) bridgeRef.current = null; void bridge.close() }
   }, [status])
 
   useEffect(() => {
