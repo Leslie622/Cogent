@@ -3,7 +3,9 @@
  * - 内置 provider → @lobehub/icons 品牌组件（AI 厂商图标库；包 sideEffects:false，
  *   按名导入可摇树）。单色标（Anthropic/OpenAI/Grok/ZAI）走 currentColor 随文字色，
  *   彩色标用 `.Color` 变体（品牌渐变/多色原样）
- * - 自定义 provider → 黑底首字方标：无品牌可挂，黑方标与厂商黑标同一气质
+ * - 自定义 provider → 先按定义推断品牌标（Base URL 官方域名 / 已启用模型家族 /
+ *   名称关键词，见 lib/provider-brand.ts；中转站只跑 GLM 即显示 Z.AI 标），
+ *   多品牌混合或推断不出才回落黑底首字方标：无品牌可挂，黑方标与厂商黑标同一气质
  * 消费方：设置页供应商清单/详情、聊天模型菜单（按 providerId 分组时）。
  */
 import type { ReactNode } from 'react'
@@ -42,6 +44,8 @@ import {
   ZAI,
 } from '@lobehub/icons'
 import { cn } from 'cn'
+import { enabledProviderModelIds, inferProviderBrand } from '@/lib/provider-brand'
+import { useEngineStore } from '@/stores/engine'
 
 /** 内置 providerId → 品牌图标（size 等比）。未收录品牌（如 radius / custom/*）回落首字方标 */
 const BRAND_ICONS: Record<string, ((size: number) => ReactNode) | undefined> = {
@@ -101,7 +105,21 @@ export function ProviderLogo({
   size?: number
   className?: string
 }) {
-  const brand = BRAND_ICONS[providerId]
+  // 自定义 provider 定义在 store 里：仅在 custom/ 前缀时订阅对应条目，用来推断品牌标
+  const customProvider = useEngineStore((s) =>
+    providerId.startsWith('custom/')
+      ? s.customProviders.find((provider) => provider.id === providerId)
+      : undefined
+  )
+  const inferredBrand =
+    customProvider === undefined
+      ? undefined
+      : inferProviderBrand({
+          name: name ?? customProvider.name,
+          baseUrl: customProvider.baseUrl,
+          modelIds: enabledProviderModelIds(customProvider)
+        })
+  const brand = BRAND_ICONS[providerId] ?? (inferredBrand === undefined ? undefined : BRAND_ICONS[inferredBrand])
   if (brand) {
     return (
       <span
@@ -130,7 +148,7 @@ export function ProviderLogo({
     )
   }
 
-  const letter = (name ?? providerId).trim().slice(0, 1).toUpperCase() || 'P'
+  const letter = (name ?? customProvider?.name ?? providerId).trim().slice(0, 1).toUpperCase() || 'P'
   return (
     <span
       /* 字色钉死不跟 hover：菜单 item 聚焦态有 `focus:**:text-accent-foreground`
