@@ -26,6 +26,7 @@ beforeEach(() => {
   useChatStore.setState(initialChat, true)
   useHomeStore.setState(initialHome, true)
   useProjectStore.setState(initialProject, true)
+  useAttachmentStore.setState({ drafts: {}, chatDrafts: {}, hostDraftSessions: {} })
   toastSuccess.mockClear()
   engineRequest.mockReset().mockImplementation((method) => {
     if (method === 'project.list') return Promise.resolve([])
@@ -160,6 +161,57 @@ describe('会话行工作状态', () => {
     expect(screen.getByRole('status', { name: '工作中' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '置顶聊天' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '归档聊天' })).toBeInTheDocument()
+    await waitFor(() => expect(useProjectStore.getState().loaded).toBe(true))
+  })
+})
+
+describe('会话草稿标记', () => {
+  it.each(['最近', '置顶', '项目'])('%s会话有草稿时在标题前显示警告色编辑图标，清空后隐藏', async (kind) => {
+    const chat = {
+      ...oldSession,
+      ...(kind === '置顶' && { pinnedAt: 1 }),
+      ...(kind === '项目' && { projectId: 'project' })
+    }
+    useChatStore.setState({ sessions: [chat] })
+    if (kind === '项目') {
+      engineRequest.mockImplementation((method) => {
+        if (method === 'project.list') return Promise.resolve([{ id: 'project', name: '项目一', cwds: ['C:/project'], createdAt: 1, updatedAt: 1 }])
+        throw new Error(`未预期的方法：${method}`)
+      })
+    }
+    const draftId = `chat-${chat.id}`
+    useAttachmentStore.setState({ drafts: { [draftId]: { ...EMPTY_DRAFT, loaded: true, text: '已经写了一半' } } })
+    const { container } = render(<HomeSidebar />)
+    const button = await screen.findByRole('button', { name: '已有聊天' })
+    const row = button.parentElement!
+    const icon = container.querySelector('[data-draft-indicator]')
+    expect(icon).not.toBeNull()
+    expect(row).toHaveClass('bg-warning/15')
+    expect(icon).toHaveClass('absolute', 'left-2', 'text-warning')
+    expect(icon?.nextElementSibling).toBe(within(button).getByText('已有聊天'))
+    act(() => {
+      useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, text: '' } } }))
+    })
+    expect(container.querySelector('[data-draft-indicator]')).toBeNull()
+    expect(row).not.toHaveClass('bg-warning/15')
+    await waitFor(() => expect(useProjectStore.getState().loaded).toBe(true))
+  })
+
+  it('未打开会话按 Host 草稿记录提示，附件卡同样算草稿；载入本地草稿后以实际内容为准', async () => {
+    useChatStore.setState({ sessions: [oldSession] })
+    useAttachmentStore.setState({ hostDraftSessions: { [oldSession.id]: true } })
+    const { container } = render(<HomeSidebar />)
+    expect(await screen.findByRole('button', { name: '已有聊天' })).toBeInTheDocument()
+    expect(container.querySelector('[data-draft-indicator]')).not.toBeNull()
+    const draftId = `chat-${oldSession.id}`
+    act(() => {
+      useAttachmentStore.setState({ drafts: { [draftId]: { ...EMPTY_DRAFT, loaded: true } } })
+    })
+    expect(container.querySelector('[data-draft-indicator]')).toBeNull()
+    act(() => {
+      useAttachmentStore.setState({ drafts: { [draftId]: { ...EMPTY_DRAFT, loaded: true, items: [{ key: 'a', name: 'a.txt', size: 1, status: 'ready' }] } } })
+    })
+    expect(container.querySelector('[data-draft-indicator]')).not.toBeNull()
     await waitFor(() => expect(useProjectStore.getState().loaded).toBe(true))
   })
 })

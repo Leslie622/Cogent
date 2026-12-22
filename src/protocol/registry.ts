@@ -43,6 +43,8 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }
   'session.list': { params: Record<string, never>; result: SessionSummary[] }
+  /** 有未发送草稿（正文/引用/附件/目录任一非空）的会话 id 列表；仅壳内，供侧栏提示 */
+  'session.drafts': { params: Record<string, never>; result: string[] }
   'session.setSelection': { params: SessionSetSelectionParams; result: { summary: SessionSummary } }
   'session.create': { params: SessionCreateParams; result: SessionSummary }
   /** 准备 / 复核草稿的受管工作目录（不创建会话）；仅壳内调用，renderer 经 fileViews.openContext 间接触发 */

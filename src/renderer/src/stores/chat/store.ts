@@ -30,6 +30,12 @@ import { defaultSelection, mergeSelection, waitForSelection } from './selection/
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
 import { clearWorkspaceStatusRevision } from '@/stores/workspace-context'
 
+/** 会话列表旁的草稿存在性查询；辅助请求失败不拖垮会话列表。 */
+async function requestDraftSessions(): Promise<string[] | null> {
+  try { return await window.cogent.engineRequest('session.drafts', {}) }
+  catch { return null }
+}
+
 /**
  * 项目级默认权限模式（F6「允许，并切换为」落位）：projectId 直配，否则 cwd
  * 前缀落进某项目 cwds（与引擎 projectByIdOrCwd 同口径）。路径归一 = 小写 +
@@ -199,7 +205,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // unhandled rejection
   load: async () => {
     try {
-      const sessions = await window.cogent.engineRequest('session.list', {})
+      const [sessions, draftSessions] = await Promise.all([
+        window.cogent.engineRequest('session.list', {}),
+        requestDraftSessions()
+      ])
+      if (draftSessions !== null) useAttachmentStore.getState().setHostDraftSessions(draftSessions)
       set(state => ({ sessions: sessions.map(summary => {
         const current = state.sessions.find(item => item.id === summary.id)
         return current === undefined ? summary : mergeSelection(summary, current)

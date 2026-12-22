@@ -48,6 +48,31 @@ export class AttachmentConfig {
     return join(this.directory, 'drafts', `${id}.json`)
   }
   hasDraft(id: string): boolean { return existsSync(this.draftPath(id)) }
+  /** 有未发送内容（正文、附件/目录或结构化实体）；空壳 manifest 不算。只读投影，不修登记表。 */
+  draftHasContent(id: string): boolean {
+    const path = this.draftPath(id)
+    if (!existsSync(path)) return false
+    try {
+      const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> | null
+      if (raw === null || (raw.version !== 1 && raw.version !== 2) || raw.id !== id ||
+        typeof raw.text !== 'string' || !Array.isArray(raw.attachmentIds) ||
+        (raw.directories !== undefined && !Array.isArray(raw.directories))) return true
+      if (raw.text.trim().length > 0 || raw.attachmentIds.length > 0 || (raw.directories as unknown[] | undefined)?.length) return true
+      if (raw.composer === undefined) return false
+      if (typeof raw.composer !== 'object' || raw.composer === null || Array.isArray(raw.composer)) return true
+      const composer = raw.composer as Record<string, unknown>
+      if (!Array.isArray(composer.entities) || (composer.pictures !== undefined && !Array.isArray(composer.pictures))) return true
+      return composer.entities.length > 0 || (composer.pictures?.length ?? 0) > 0
+    } catch { return true }
+  }
+  /** 列出全部有内容的草稿 id；损坏 manifest 按有内容处理，不因单份坏草稿拖垮会话列表。 */
+  draftIdsWithContent(): string[] {
+    return readdirSync(join(this.directory, 'drafts')).flatMap(name => {
+      if (!/^[a-zA-Z0-9_-]{1,100}\.json$/.test(name)) return []
+      const id = name.slice(0, -5)
+      return this.draftHasContent(id) ? [id] : []
+    })
+  }
   readDraft(id: string, includePending = true): StoredDraft {
     const path = this.draftPath(id)
     let draft: ReturnType<AttachmentConfig['validateDraft']> = { id, text: '', attachmentIds: [] }

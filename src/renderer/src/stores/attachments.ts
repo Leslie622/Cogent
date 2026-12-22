@@ -35,12 +35,18 @@ function storedChatDraftId(sessionId: string): string | undefined {
   try { return localStorage.getItem(`cogent.chat-draft.${sessionId}`) ?? undefined }
   catch { return }
 }
+export function chatDraftIdFor(chatDrafts: Partial<Record<string, string>>, sessionId: string): string {
+  return chatDrafts[sessionId] ?? storedChatDraftId(sessionId) ?? `chat-${sessionId}`
+}
 export function chatDraftId(sessionId: string): string {
-  return useAttachmentStore.getState().chatDrafts[sessionId] ?? storedChatDraftId(sessionId) ?? `chat-${sessionId}`
+  return chatDraftIdFor(useAttachmentStore.getState().chatDrafts, sessionId)
 }
 export function useChatDraftId(sessionId: string | undefined): string | undefined {
-  return useAttachmentStore(state => sessionId === undefined ? undefined
-    : state.chatDrafts[sessionId] ?? storedChatDraftId(sessionId) ?? `chat-${sessionId}`)
+  return useAttachmentStore(state => sessionId === undefined ? undefined : chatDraftIdFor(state.chatDrafts, sessionId))
+}
+/** 草稿有未发送内容（正文、结构化引用、附件/目录卡任一在场）；与 Host 草稿存在性口径一致。 */
+export function draftHasContent(draft: Draft): boolean {
+  return draft.text.trim().length > 0 || draft.entities.length > 0 || draft.items.length > 0
 }
 export function bindChatDraft(sessionId: string, draftId: string): void {
   useAttachmentStore.setState(state => state.chatDrafts[sessionId] === draftId ? state
@@ -133,6 +139,9 @@ async function verifyRestoredItems(items: DraftAttachment[]): Promise<void> {
 interface DraftState {
   drafts: Partial<Record<string, Draft>>
   chatDrafts: Partial<Record<string, string>>
+  /** Host session.drafts 结果：重启后未打开会话仍可显示草稿标记；已载入草稿以实际内容为准。 */
+  hostDraftSessions: Partial<Record<string, true>>
+  setHostDraftSessions: (sessionIds: readonly string[]) => void
   load: (id: string) => Promise<void>
   setText: (id: string, text: string) => void
   setContent: (id: string, text: string, entities: ComposerEntity[]) => void
@@ -338,6 +347,8 @@ async function runImport(id: string, key: string): Promise<void> {
 export const useAttachmentStore = create<DraftState>((set, get) => ({
   drafts: {},
   chatDrafts: {},
+  hostDraftSessions: {},
+  setHostDraftSessions: (sessionIds) => set({ hostDraftSessions: Object.fromEntries(sessionIds.map(id => [id, true] as const)) }),
   load: async (id) => {
     if (get().drafts[id]?.loaded) return
     const pending = loading.get(id); if (pending !== undefined) return pending

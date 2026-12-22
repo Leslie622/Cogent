@@ -22,7 +22,7 @@ let unbind: () => void
 
 beforeEach(() => {
   localStorage.clear()
-  useAttachmentStore.setState({ drafts: {}, chatDrafts: {} })
+  useAttachmentStore.setState({ drafts: {}, chatDrafts: {}, hostDraftSessions: {} })
   useChatStore.setState(chat, true)
   const draft = { kind: 'new' as const, draftId: 'stable', permissionMode: 'autonomous' as const, planEnabled: true }
   useHomeStore.setState({ ...home, session: draft, newDraft: draft }, true)
@@ -31,6 +31,23 @@ beforeEach(() => {
   engineRequest.mockReset().mockImplementation(method => Promise.resolve(response(method)))
 })
 afterEach(() => { unbind(); clearWorkspaceStatusRevision('draft:stable'); clearWorkspaceStatusRevision(summary.id) })
+
+describe('草稿会话列表同步', () => {
+  it('初载把 Host 草稿会话同步到侧栏标记数据源；草稿查询失败不拖垮列表并保留旧值', async () => {
+    const listed = { id: 'with-draft', title: '有草稿', createdAt: 1, updatedAt: 1 }
+    engineRequest.mockImplementation(method => method === 'session.list' ? Promise.resolve([listed])
+      : method === 'session.drafts' ? Promise.resolve([listed.id]) : Promise.resolve(response(method)))
+    await useChatStore.getState().load()
+    expect(useChatStore.getState().sessions).toEqual([listed])
+    expect(useAttachmentStore.getState().hostDraftSessions).toEqual({ [listed.id]: true })
+
+    engineRequest.mockImplementation(method => method === 'session.list' ? Promise.resolve([])
+      : method === 'session.drafts' ? Promise.reject(new Error('旧宿主')) : Promise.resolve(response(method)))
+    await useChatStore.getState().load()
+    expect(useChatStore.getState().sessions).toEqual([])
+    expect(useAttachmentStore.getState().hostDraftSessions).toEqual({ [listed.id]: true })
+  })
+})
 
 describe('草稿默认工作目录与首发回执', () => {
   it('先等待发送记录落盘，再发出工作区请求', async () => {

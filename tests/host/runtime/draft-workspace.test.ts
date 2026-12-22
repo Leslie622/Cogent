@@ -19,6 +19,7 @@ import type { OfficeRuntimeOwner } from '../../../src/host/runtime/office/runtim
 import { createOfficeTools } from '../../../src/host/runtime/office/tools'
 import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { SessionManager } from '../../../src/host/runtime/session/manager'
+import { AttachmentConfig } from '../../../src/host/runtime/attachments/config'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { assertDraftId, DRAFT_COLLECTION, DraftWorkspaceService } from '../../../src/host/runtime/workspace/draft-workspace'
 
@@ -324,6 +325,28 @@ describe('SessionManager × 受管默认工作目录', () => {
       expect(second.manager.list()).toHaveLength(2)
       expect(second.manager.list().some(summary => 'creationDraftId' in summary)).toBe(false)
     } finally { second.manager.disposeAll() }
+  })
+
+  it('draftSessions 汇总有内容的 chat/new 草稿，空壳和空白正文不计，归档会话也保留提示', async () => {
+    const root = newRoot()
+    const { manager } = await newManager(root)
+    try {
+      const created = manager.create({ draftId: 'fresh' })
+      const legacy = manager.create({})
+      const empty = manager.create({ draftId: 'blank' })
+      const archived = manager.create({ draftId: 'archived' })
+      manager.archive(archived.id, true)
+      const config = new AttachmentConfig(root)
+      config.saveDraft({ id: 'new-fresh', text: '写到一半', attachmentIds: [] })
+      config.saveDraft({ id: `chat-${legacy.id}`, text: '旧会话草稿', attachmentIds: [] })
+      config.saveDraft({ id: 'new-blank', text: '', attachmentIds: [] })
+      config.saveDraft({ id: 'new-archived', text: '归档里的草稿', attachmentIds: [] })
+      expect(new Set(manager.draftSessions())).toEqual(new Set([created.id, legacy.id, archived.id]))
+      expect(manager.createdAttachmentDraft(created.id)).toBe('new-fresh')
+      expect(manager.createdAttachmentDraft(empty.id)).toBe('new-blank')
+      expect(manager.createdAttachmentDraft(legacy.id)).toBeUndefined()
+      expect(empty.id).toBeTruthy()
+    } finally { manager.disposeAll() }
   })
 
   it('显式 cwd 与项目多根沿用既有语义：不分配受管目录，标记缺省；受管目录不按路径落进项目', async () => {

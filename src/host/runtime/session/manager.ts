@@ -181,6 +181,7 @@ export class SessionManager implements CogentKernel {
   private readonly artifacts: SessionArtifactRetention
   /** 受管默认会话工作目录（无项目、无显式 cwd 的新会话的 cwd 与唯一根；docs/模块/工作区与项目.md） */
   private readonly drafts: DraftWorkspaceService
+  private attachmentDraftConfig: AttachmentConfig | undefined
   private get streaming() { return this.runs.streaming }
 
   private get compacting() { return this.runs.compacting }
@@ -1330,6 +1331,10 @@ export class SessionManager implements CogentKernel {
     return this.runs.submit(input, observation)
   }
 
+  private get attachmentDrafts(): AttachmentConfig {
+    return this.attachmentDraftConfig ?? (this.attachmentDraftConfig = new AttachmentConfig(this.hostRoot, this.directoryGrants))
+  }
+
   sessionOfAttachmentDraft(draftId: string): string | undefined {
     for (const session of this.sessions.values()) {
       if (draftId === 'chat-' + session.summary.id ||
@@ -1337,11 +1342,21 @@ export class SessionManager implements CogentKernel {
     }
   }
 
+  /** 有未发送草稿的会话 id（正文/引用/附件/目录任一非空）；归档会话同样进入集合，恢复后仍可提示。 */
+  draftSessions(): string[] {
+    const withContent = new Set(this.attachmentDrafts.draftIdsWithContent())
+    if (withContent.size === 0) return []
+    return Array.from(this.sessions.values()).flatMap(session => {
+      const chatDraftId = `chat-${session.summary.id}`
+      const creationDraftId = session.creationDraftId === undefined ? undefined : `new-${session.creationDraftId}`
+      return withContent.has(chatDraftId) || (creationDraftId !== undefined && withContent.has(creationDraftId)) ? [session.summary.id] : []
+    })
+  }
+
   createdAttachmentDraft(sessionId: string): string | undefined {
     const { creationDraftId } = this.requireSession(sessionId)
     if (creationDraftId === undefined) return
-    const drafts = new AttachmentConfig(this.hostRoot, this.directoryGrants)
-    return drafts.hasDraft(`chat-${sessionId}`) ? undefined : `new-${creationDraftId}`
+    return this.attachmentDrafts.hasDraft(`chat-${sessionId}`) ? undefined : `new-${creationDraftId}`
   }
 
   desktopSubmission(sessionId: string, inputId: string): import('../../../protocol').DesktopSubmissionStatus {

@@ -118,7 +118,23 @@ describe('附件存储', () => {
     const handlers = new Map(attachmentHandlers(service, config))
     await expect(handlers.get('attachments.chunk')!({ id: 'a', base64: '%%%bad' })).rejects.toThrow('分片')
   })
-  it('普通文件超过20项可持久化与认领，图片独立限制20张', async () => {
+  it('草稿存在性只认非空内容：空白正文与空壳不算，正文/附件/结构化实体/损坏记录算', () => {
+  const { storage } = setup()
+  const config = new AttachmentConfig(storage)
+  config.saveDraft({ id: 'empty', text: '', attachmentIds: [] })
+  config.saveDraft({ id: 'spaces', text: ' \n\t', attachmentIds: [] })
+  config.saveDraft({ id: 'text', text: '未发送正文', attachmentIds: [] })
+  config.saveDraft({ id: 'files', text: '', attachmentIds: ['11111111-1111-1111-1111-111111111111'] })
+  config.saveDraft({ id: 'command', text: '\uFFFC', attachmentIds: [], composer: {
+    version: 1, revision: 1, entities: [{ id: 'c1', kind: 'command', name: 'compact', mode: 'standalone' }]
+  } })
+  writeFileSync(join(storage, 'attachments/v1/drafts/broken.json'), '{bad')
+  expect(new Set(config.draftIdsWithContent())).toEqual(new Set(['text', 'files', 'command', 'broken']))
+  expect(config.draftHasContent('empty')).toBe(false)
+  expect(config.draftHasContent('missing')).toBe(false)
+})
+
+it('普通文件超过20项可持久化与认领，图片独立限制20张', async () => {
     const { root, storage, service } = setup(); const refs: AttachmentRef[] = []
     for (let i = 0; i < 25; i++) refs.push(await service.finish(service.begin(`${i}.txt`, 0, '')))
     const config = new AttachmentConfig(storage)

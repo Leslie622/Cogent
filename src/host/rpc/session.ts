@@ -577,6 +577,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
   return {
     handlers: new Map<string, (params: unknown) => unknown>([['session.list', () => sessions.list()],
+    ['session.drafts', () => sessions.draftSessions()],
     ['session.search', handleSessionSearch],
     ['session.search.rebuild', () => sessions.searchService.rebuild()],
     ['session.create', handleSessionCreate],

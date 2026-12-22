@@ -43,6 +43,8 @@ export const METHOD_ACCESS = {
   // ———— 会话与检索 ————
   'session.list': { httpScope: 'readonly', rendererAllowed: true },
   'session.listArchived': { httpScope: 'readonly', rendererAllowed: true },
+  // 草稿存在性只供桌面壳侧栏提示；不暴露到 HTTP/WS。
+  'session.drafts': { rendererAllowed: true },
   'session.messages': { httpScope: 'readonly', rendererAllowed: true },
   // 上下文明细只含名称与 token；原文/图片按需另取。不放开 HTTP/WS。
   'session.context': { rendererAllowed: true },

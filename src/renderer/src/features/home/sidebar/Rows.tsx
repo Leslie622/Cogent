@@ -15,12 +15,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
+import { chatDraftIdFor, draftHasContent, useAttachmentStore } from '@/stores/attachments'
 import { useChatStore, type SessionSummary } from '@/stores/chat'
 import { useProjectStore } from '@/stores/project'
 import {
   IconArchive,
   IconChevronDown,
   IconDots,
+  IconEdit,
   IconFolder,
   IconFolderOpen,
   IconFolderShare,
@@ -106,6 +108,12 @@ export const ChatRow = memo(function ChatRow({
     const runtime = s.bySession[chat.id]?.runtime
     return runtime !== undefined && (runtime.running || runtime.compacting)
   })
+  // 草稿标记：本地已载入草稿按实际内容（编辑/清除即时生效），否则回落到 Host 列表
+  // （重启后尚未打开的会话也能提示）。按行订阅，不让整份侧栏随输入重渲染。
+  const hasDraft = useAttachmentStore((s) => {
+    const draft = s.drafts[chatDraftIdFor(s.chatDrafts, chat.id)]
+    return draft?.loaded === true ? draftHasContent(draft) : s.hostDraftSessions[chat.id] !== undefined
+  })
 
   return (
     // 行 div 即右键菜单 trigger（render 注入保留原元素与类）：右键行内任意处
@@ -117,7 +125,10 @@ export const ChatRow = memo(function ChatRow({
           <div
             data-hover-slide
             data-active={active || undefined}
-            className="sidebar-row group relative flex h-8 items-center rounded-md [content-visibility:auto] [contain-intrinsic-size:auto_2rem]"
+            className={cn(
+              'sidebar-row group relative flex h-8 items-center rounded-md [content-visibility:auto] [contain-intrinsic-size:auto_2rem]',
+              hasDraft && 'bg-warning/15'
+            )}
           />
         }
       >
@@ -126,8 +137,8 @@ export const ChatRow = memo(function ChatRow({
         <button
           type="button"
           className={cn(
-            'flex h-full min-w-0 flex-1 items-center gap-1.5 pr-4 text-sm text-foreground transition-[padding,outline-color] duration-100',
-            indent ? 'pl-8' : 'pl-2',
+            'relative flex h-full min-w-0 flex-1 items-center gap-1.5 pr-4 text-sm text-foreground transition-[padding,outline-color] duration-100',
+            indent ? 'pl-8' : hasDraft ? 'pl-7' : 'pl-2',
             'group-hover:pr-14 group-focus-within:pr-14 group-data-popup-open:pr-14 group-has-[[data-popup-open]]:pr-14',
             working && 'pr-10',
             waitingApproval && 'pr-2!'
@@ -135,6 +146,13 @@ export const ChatRow = memo(function ChatRow({
           aria-current={active ? 'true' : undefined}
           onClick={() => onSelect(chat.id)}
         >
+          {hasDraft && (
+            <IconEdit
+              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-warning"
+              aria-hidden="true"
+              data-draft-indicator
+            />
+          )}
           <span className="truncate">{chat.title}</span>
           {working && !waitingApproval && (
             <Spinner
