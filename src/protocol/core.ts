@@ -113,6 +113,7 @@ export interface InitializeParams {
 export interface InitializeResult {
   browserControlVersion?: 1
   browserActions?: import('./browser-control/contract').BrowserAction[]
+  browserFeatures?: import('./browser-control/contract').BrowserFeature[]
   workspaceContextVersion?: 1
   workspaceReferenceSources?: import('./workspace-context/references').WorkspaceReferenceKind[]
   service: string

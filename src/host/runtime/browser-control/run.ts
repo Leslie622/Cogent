@@ -4,15 +4,15 @@ import type { ActionLedger } from './ledger'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
   explainBrowserCommandError, isBrowserTool,
-  type BrowserCommand, type BrowserInterruption, type BrowserOperation, type BrowserReply, type BrowserTool
+  type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserOperation, type BrowserReply, type BrowserTool
 } from '../../../protocol'
 
 type Verdict = { block: boolean; reason?: string }
 type Request = (runId: string, op: BrowserOperation, signal: AbortSignal, timeout: number) => Promise<BrowserReply>
 type Ticket = { site?: string; object?: string; name: BrowserTool; callId: string; args: string; permit: string; policy: string; runId: string; timeout: number }
 const blocked = (reason: string) => ({ block: true, reason })
-const result = (text: string, observationId?: string) => ({
-  content: [{ type: 'text' as const, text }], details: observationId ? { observationId } : null
+const result = (text: string, observationId?: string, isError = observationId === undefined) => ({
+  content: [{ type: 'text' as const, text }], details: observationId ? { observationId } : null, isError
 })
 export const unavailable = '本轮无法控制网页，请从桌面聊天明确选择原网页。'
 
@@ -31,7 +31,7 @@ export class BrowserRun {
   private closed = false
   private reads = new Set<string>()
   private readonly evidence = new Map<string, { name: BrowserTool; data: string; image?: string }>()
-  constructor(private readonly request: Request, private readonly release: () => void, private readonly ledger: ActionLedger) {}
+  constructor(private readonly request: Request, private readonly release: () => void, private readonly ledger: ActionLedger, private readonly features: readonly BrowserFeature[] = []) {}
 
   get available() { return !this.closed }
 
@@ -46,7 +46,7 @@ export class BrowserRun {
     if (this.closed) return
     this.ticket = undefined
     this.reads.clear()
-    this.evidence.clear()
+    if (action === 'stop' || action === 'restrict') this.evidence.clear()
     this.controller.abort()
     if (action === 'stop') {
       this.closed = true
@@ -66,6 +66,7 @@ export class BrowserRun {
     const invalid = explainBrowserCommandError(command)
     if (invalid !== null) return blocked(invalid)
     const typed = command as BrowserCommand
+    if (typed.kind === 'act' && typed.action === 'display' && !this.features.includes('page-results')) delete typed.returnObservation
     const read = typed.kind !== 'act'
     const version = policy()
     if (!read && version.endsWith(':plan')) return blocked('计划模式仅允许只读观察')
@@ -124,7 +125,7 @@ export class BrowserRun {
     if (reply.image) for (const item of this.evidence.values()) delete item.image
     this.evidence.set(observationId, { name, data: reply.data, image: reply.image })
     return result(reply.state === 'done' ? '网页操作完成，详情仅本轮可见' :
-      reply.state === 'conflict' ? '网页核对不一致' : '网页操作结果待确认，请先核对页面', observationId)
+      reply.state === 'conflict' ? '网页核对不一致' : '网页操作结果待确认，请先核对页面', observationId, reply.state !== 'done')
   }
 
   private images = false

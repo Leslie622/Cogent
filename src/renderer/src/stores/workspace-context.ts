@@ -103,7 +103,10 @@ export function observeWorkspace(scopeId: string, options: Sampling, windowVisib
     if (output.tabs.length >= limit.items) break
     output.tabs.push(tab)
     output.omitted--
-    if (workspaceJsonBytes(output) <= limit.bytes) continue
+    // 实时页为 Main 附加的操作句柄预留字节，分页仍按实际返回的条数推进。
+    const sized = options.mode === 'live' ? { ...output, visibleTarget: 'page:000000000000',
+      tabs: output.tabs.map(item => item.kind === 'browser' ? { ...item, target: 'page:000000000000' } : item) } : output
+    if (workspaceJsonBytes(sized) <= limit.bytes) continue
     output.tabs.pop()
     output.omitted++
     if (options.mode === 'live') break

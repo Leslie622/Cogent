@@ -38,6 +38,11 @@ export class GuestInspector {
       await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }] }).catch(() => {})
     }
     await this.send('Target.setAutoAttach', autoAttach)
+    return this.mainWorld()
+  }
+
+  /** 导航后读取新文档时重新取得主框架的执行上下文。 */
+  async mainWorld(): Promise<FrameWorld> {
     const root = await this.send<FrameTree>('Page.getFrameTree')
     return this.world(root.frameTree.frame.id)
   }

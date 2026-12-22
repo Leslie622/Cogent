@@ -20,7 +20,7 @@ export type WorkspaceTab =
   | (TabBase & { kind: 'attachment'; attachmentId: string; mime: string; size: number })
   /** 子会话过程页（子会话座）：父会话 + 子会话 id；消息在子会话自己的会话桶里（过程直播，stores/chat/subagent-stream.ts），没有桶时经 session.subagentMessages 回查 */
   | (TabBase & { kind: 'subagent'; sessionId: string; subagentId: string })
-  | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean })
+  | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean; openedInBackground?: boolean })
   /** MCP Apps 面板标签（docs/模块/MCPApps.md）：instanceId 对应 Host 实例；fileSource 为 file-route 来源（lease 由面板自取） */
   | (TabBase & {
       kind: 'mcp-app'
@@ -126,13 +126,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
   })
   const add = (kind: 'start' | 'files' | 'browser', scopeId: string, url = '', privateGroupId?: string, background = false, tabId: string = crypto.randomUUID()) => {
     const scope = get().scopes[scopeId] ?? initialScope()
+    if (scope.tabs.some(tab => tab.id === tabId)) return tabId
     if (kind === 'files') {
       const existing = scope.tabs.find(t => t.kind === 'files')
       if (existing !== undefined) { get().activate(existing.id); return existing.id }
     }
     const base = { id: tabId, scopeId, createdAt: Date.now() }
     const tab: WorkspaceTab = kind === 'browser'
-      ? { ...base, kind, title: url === '' ? '浏览器' : url, url, ...(privateGroupId === undefined ? {} : { privateGroupId }) }
+      ? { ...base, kind, title: url === '' ? '浏览器' : url, url, ...(privateGroupId === undefined ? {} : { privateGroupId }), ...(background && { openedInBackground: true }) }
       : { ...base, kind, title: kind === 'start' ? '新标签页' : '文件' }
     set(state => ({ activeScopeId: background ? state.activeScopeId : scopeId, autoCollapsed: background ? state.autoCollapsed : false, scopes: { ...state.scopes, [scopeId]: background ? { ...scope, tabs: [...scope.tabs, tab] } : insert(scope, tab) } }))
     return tab.id

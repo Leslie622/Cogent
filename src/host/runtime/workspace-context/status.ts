@@ -104,7 +104,7 @@ export class WorkspaceStatusBridge {
       return { cursor, lifetime, result, waiters: 0 }
     }
     const cancelled = (signal?: AbortSignal): boolean => life.signal.aborted || signal?.aborted === true
-    const browser = input.browser ? this.browsers?.bind(bindingId, sessionId) : undefined
+    const browser = input.browser ? this.browsers?.bind(bindingId, sessionId, input.browser.features) : undefined
     const run: WorkspaceObservation = {
       browser,
       restrict: () => {
@@ -170,7 +170,7 @@ export class WorkspaceStatusBridge {
 
   accept(raw: unknown): { ok: true } {
     if (typeof raw === 'object' && raw !== null && 'requestId' in raw && isWorkspaceId(raw.requestId)) {
-      const result = 'value' in raw ? parseWorkspaceStatus(raw.value) : undefined
+      const result = 'value' in raw ? parseWorkspaceStatus(raw.value, undefined, true) : undefined
       this.pending.get(raw.requestId)?.(result ?? { status: 'unavailable' })
     }
     return { ok: true }
@@ -214,7 +214,7 @@ export function createWorkspaceStatusTool(current: () => WorkspaceObservation | 
   return defineTool({
     name: WORKSPACE_STATUS_TOOL,
     label: '查看工作区标签',
-    description: '读取本轮所属聊天工作区的当前标签和可见项。读取第一页时省略 cursor，读取后续页时传 nextCursor。得到所需信息或状态不可用、关闭、取消、超时后即可回答。',
+    description: '读取本轮所属聊天工作区的实时标签。浏览器标签可返回 target，visibleTarget 指当前可见网页；复制 target 或 tab:完整原 id 使用，勿猜标签序号。target 为 null 表示网页实例尚不可用。第一页省略 cursor，后续页传 nextCursor。',
     parameters: Type.Object({ cursor: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false }),
     execute: async (_callId, { cursor }, signal) => {
       // 供应商可以复用调用 ID。pi 会复制上下文，因此用每次执行的查询键回填结果。

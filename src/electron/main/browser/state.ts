@@ -44,7 +44,8 @@ export interface Tab {
   previewRequest?: symbol
   restored?: BrowserHistory & { pending?: number; nativeIndex: number }
 }
-export type PageEffect = { kind: 'tab' | 'popup' } | { kind: 'download'; item: BrowserDownload }
+export type PageOpening = { kind: 'tab'; tabId: string; disposition: 'foreground' | 'background' } | { kind: 'popup' }
+export type PageEffect = PageOpening | { kind: 'download'; item: BrowserDownload }
 export interface Download { profile: Profile; tab?: Tab; item: DownloadItem; state: BrowserDownload; browserActionId?: string; done: boolean }
 export interface Prompt { tab: Tab; sender: WebContents; kind: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string; replies: Array<(value: string | null) => void>; timer: ReturnType<typeof setTimeout>; document: number; key?: string }
 export interface BrowserRuntimeDeps { getProtectedPorts: () => number[] }

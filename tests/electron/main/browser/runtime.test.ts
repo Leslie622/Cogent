@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Session, WebContents } from 'electron'
+import type { BrowserWindow, Session, WebContents } from 'electron'
 import type { BrowserEvent } from '../../../../src/shared/browser'
+import type { ControlNotice } from '../../../../src/shared/browser/control'
+import { BROWSER_ACTIONS, type BrowserRequest, type WorkspaceStatus } from '../../../../src/protocol'
 import { BAIDU_HOT_SEARCH_EXTERNAL_URL, BAIDU_HOT_SEARCH_URL } from './fixtures'
 const mocks = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(), fromPartition: vi.fn<(partition: string) => unknown>(),
@@ -14,12 +16,16 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('electron', () => ({
   app: mocks.app, session: { fromPartition: mocks.fromPartition }, webContents: { fromId: mocks.fromId },
-  BrowserWindow: { fromWebContents: () => ({ id: 1 }) }, dialog: { showMessageBox: mocks.question, showMessageBoxSync: mocks.questionSync },
+  BrowserWindow: { fromWebContents: () => ({ id: 1, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false }) },
+  dialog: { showMessageBox: mocks.question, showMessageBoxSync: mocks.questionSync },
   shell: { openExternal: mocks.openExternal, openPath: vi.fn(), showItemInFolder: vi.fn() }, clipboard: { writeText: vi.fn() },
   Menu: { buildFromTemplate: vi.fn() }, protocol: { registerSchemesAsPrivileged: vi.fn() },
 }))
 import { BrowserTabRuntime } from '../../../../src/electron/main/browser/runtime'
 import { BrowserSettings } from '../../../../src/electron/main/browser/settings'
+import { BrowserControlSession } from '../../../../src/electron/main/browser/control/session'
+import { PageExecutor } from '../../../../src/electron/main/browser/control/executor'
+import { BrowserTargets } from '../../../../src/electron/main/browser/control/targets'
 
 class ProfileSession extends EventEmitter {
   protocol = { handle: vi.fn(), unhandle: vi.fn() }
@@ -88,6 +94,104 @@ function ready(privateGroupId?: string) {
   runtime.attach(owner as unknown as WebContents, reservation.lease, guest.id)
   return { runtime, ownerCalls: owner.send.mock.calls, owner: owner as unknown as WebContents, guest, reservation, profile: guest.session as unknown as ProfileSession }
 }
+
+describe('网页控制的输入与回执寿命', () => {
+  const snapshot: WorkspaceStatus = { status: 'ok', observedAt: 0, revision: 1, panel: 'visible', selectedTabId: 'tab', visibleTabId: 'tab',
+    total: 1, omitted: 0, tabs: [{ id: 'tab', kind: 'browser', title: '网页' }] }
+
+  function deferred() {
+    let resolve!: () => void
+    const promise = new Promise<void>(done => { resolve = done })
+    return { promise, resolve }
+  }
+
+  function setup() {
+    const { runtime, owner, ownerCalls, reservation, guest } = ready()
+    guest.url = 'https://example.org/search'
+    runtime.visibility(owner, reservation.lease, true)
+    const window = Object.assign(new EventEmitter(), { isDestroyed: () => false, isMinimized: () => false })
+    const notify = vi.fn()
+    const targets = new BrowserTargets(runtime, owner, { sessionId: 'draft', inputId: 'i', text: '' }, snapshot)
+    const control = new BrowserControlSession(targets, runtime, window as unknown as BrowserWindow, BROWSER_ACTIONS, () => {}, notify, ['page-results'])
+    const send = (operation: BrowserRequest['operation']) => control.request({ operation, requestId: 'req', bindingId: 'b', sessionId: 'draft', runId: 'r', deadline: Date.now() + 1000 })
+    const permit = async () => {
+      const prepared = await send({ type: 'prepare', command: { kind: 'act', target: 'visible', action: 'press', key: 'Enter' } })
+      if (prepared.state !== 'prepared') throw new Error(JSON.stringify(prepared))
+      return { type: 'execute' as const, permit: prepared.permit }
+    }
+    const notice = () => ownerCalls.map(([, payload]) => payload as ControlNotice).findLast(item => item.state === 'check')!
+    return { runtime, owner, guest, reservation, window, targets, control, notify, send, permit, notice }
+  }
+
+  it.each(['先 Renderer hidden', '先 Main visibility', '先回执'])('%s 都交付开页结果，迟到的旧键不取消下一次操作', async order => {
+    const f = setup()
+    const receipt = { state: 'done', data: '{"dispatch":"sent","effects":[{"kind":"tab","disposition":"foreground","target":"tab:opened"}]}' } as const
+    const gate = deferred()
+    const dispatch = vi.fn()
+    const executor = vi.spyOn(PageExecutor.prototype, 'execute').mockImplementation(async (_target, _command, execution) => {
+      dispatch()
+      await gate.promise
+      if (dispatch.mock.calls.length === 1) expect(execution.writeSignal.aborted).toBe(order !== '先回执')
+      expect(execution.signal.aborted).toBe(false)
+      return receipt
+    })
+    try {
+      const result = f.send(await f.permit())
+      const first = f.notice()
+      f.control.respond({ key: first.key, action: 'ready' })
+      await vi.waitFor(() => expect(dispatch).toHaveBeenCalledOnce())
+      if (order === '先 Renderer hidden') f.control.respond({ key: first.key, action: 'hidden' })
+      if (order !== '先回执') f.runtime.visibility(f.owner, f.reservation.lease, false)
+      if (order === '先 Main visibility') f.control.respond({ key: first.key, action: 'hidden' })
+      gate.resolve()
+      await expect(result).resolves.toEqual(receipt)
+      f.runtime.visibility(f.owner, f.reservation.lease, false)
+      f.runtime.visibility(f.owner, f.reservation.lease, true)
+      const next = f.send(await f.permit())
+      const second = f.notice()
+      expect(second.key).not.toEqual(first.key)
+      f.control.respond({ key: first.key, action: 'hidden' })
+      f.control.respond({ key: second.key, action: 'ready' })
+      await expect(next).resolves.toEqual(receipt)
+      expect(dispatch).toHaveBeenCalledTimes(2)
+      expect(f.notify).not.toHaveBeenCalled()
+      expect(f.window.listenerCount('minimize')).toBe(0)
+    } finally { f.control.close(); executor.mockRestore() }
+  })
+
+  it.each(['stop', 'restrict'] as const)('%s 立即废止写入与迟到回执', async action => {
+    const f = setup()
+    const gate = deferred()
+    const executor = vi.spyOn(PageExecutor.prototype, 'execute').mockImplementation(async (_target, _command, execution) => {
+      await gate.promise
+      expect(execution.writeSignal.aborted).toBe(true)
+      expect(execution.signal.aborted).toBe(true)
+      return { state: 'done', data: '{"title":"迟到内容"}' }
+    })
+    try {
+      const result = f.send(await f.permit())
+      f.control.respond({ key: f.notice().key, action: 'ready' })
+      await vi.waitFor(() => expect(executor).toHaveBeenCalledOnce())
+      if (action === 'stop') f.control.close()
+      else f.control.restrict()
+      gate.resolve()
+      await expect(result).resolves.toMatchObject({ state: 'blocked' })
+      expect(f.notify).toHaveBeenCalledExactlyOnceWith(action)
+      expect(f.window.listenerCount('minimize')).toBe(0)
+    } finally { f.control.close(); executor.mockRestore() }
+  })
+
+  it('审批期间切走再切回，旧许可零派发', async () => {
+    const f = setup()
+    const request = await f.permit()
+    f.runtime.visibility(f.owner, f.reservation.lease, false)
+    f.runtime.visibility(f.owner, f.reservation.lease, true)
+    await expect(f.send(request)).resolves.toMatchObject({ state: 'blocked', unsent: true })
+    expect(f.notice()).toBeUndefined()
+    f.control.close()
+  })
+})
+
 describe('浏览器资源身份与生命周期', () => {
   it('其他默认浏览器接收完整地址，百度查询的中文编码、加号与所有参数保持原样', async () => {
     const { runtime, owner, reservation, guest } = ready()

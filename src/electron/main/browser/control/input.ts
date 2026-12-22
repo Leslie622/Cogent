@@ -101,7 +101,8 @@ export async function dispatchClick(
   root: FrameSpace,
   target: { control?: VisibleControl; point?: BrowserPoint },
   options: { button?: BrowserMouseButton; doubleClick?: boolean; modifiers?: readonly BrowserModifier[] },
-  check: () => void
+  check: () => void,
+  dispatched?: () => void
 ) {
   let world = root.world
   let pt: BrowserPoint
@@ -120,6 +121,7 @@ export async function dispatchClick(
   check()
   await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, ...mod })
   check()
+  dispatched?.()
   await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount, ...mod })
   check()
   await layout.inspector.input(world, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount, ...mod })
@@ -209,7 +211,7 @@ export async function runDownloadAction(
     const limit = Date.now() + 4000
     while (Date.now() < limit) {
       const seen = effects.read()
-      if (seen.downloads.length > 0) return { state: 'done', data: JSON.stringify({ started: true, ...seen }) }
+      if (seen.downloads.length > 0) return { state: 'done', data: JSON.stringify({ started: true, windows: seen.windows, downloads: seen.downloads }) }
       check()
       await delay(60, undefined, { signal: layout.inspector.signal })
     }

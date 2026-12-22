@@ -79,7 +79,7 @@ export type BrowserMethod = keyof BrowserMethods
 export type BrowserEvent =
   | BrowserReferenceEvent
   | { type: 'state'; scopeId: string; tabId: string; state: BrowserState }
-  | { type: 'open'; scopeId: string; tabId: string; url: string; background: boolean; privateGroupId?: string }
+  | { type: 'open'; scopeId: string; tabId: string; newTabId?: string; url: string; background: boolean; privateGroupId?: string }
   | { type: 'shortcut'; lease: string; scopeId: string; tabId: string; command: 'new' | 'close' | 'next' | 'previous' | 'address' | 'find' | 'reopen' }
   | { type: 'download'; scopeId: string; tabId: string; download: BrowserDownload }
   | { type: 'released'; scopeId: string; tabId: string; lease: string }

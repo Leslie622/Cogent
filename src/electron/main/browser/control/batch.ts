@@ -64,14 +64,24 @@ async function runWaitStep(
   step: Extract<BrowserStep, { op: 'wait' }>,
   baseline: WaitBaseline,
   deadline: number,
-  sameDocument: boolean,
   signal: AbortSignal,
   check: () => void
 ): Promise<{ met: boolean; detail?: string }> {
   const stepDeadline = Math.min(deadline, Date.now() + (step.timeoutMs ?? 5000))
   const guest = target.tab.guest!
+  const inspector = layout.inspector
+  let generation = -1
   for (;;) {
     check()
+    const sameDocument = !snapshot || target.tab.document === snapshot.document
+    if (step.control !== undefined && !sameDocument) return { met: false, detail: '网页已导航，旧控件编号不再适用' }
+    if (generation !== inspector.generation) {
+      const world = await inspector.mainWorld().catch(() => undefined)
+      if (world) {
+        layout = new FrameLayout(inspector, world)
+        generation = inspector.generation
+      }
+    }
     const root = await layout.root().catch(() => undefined)
     const meta = root ? await layout.inspector.query(root.world, 'pageMeta').catch(() => undefined) : undefined
     const currentUrl = meta?.url ?? (guest.isDestroyed() ? '' : guest.getURL())
@@ -157,6 +167,7 @@ export interface BatchResult {
   reason?: string
   navigated: boolean
   windows?: Array<'tab' | 'popup'>
+  openings?: ReturnType<ReturnType<typeof watchPageEffects>['read']>['openings']
   downloads?: ReturnType<ReturnType<typeof watchPageEffects>['read']>['downloads']
 }
 
@@ -169,40 +180,43 @@ export async function runStepSequence(
   actionId: string,
   deadline: number,
   signal: AbortSignal,
-  check: () => void
+  check: () => void,
+  checkWaiting: () => void = check
 ): Promise<BatchResult> {
   const progress: StepOutcome[] = steps.map((step, i) => ({ step: i + 1, op: step.op, status: '未执行' }))
   const guest = target.tab.guest!
-  const effects = watchPageEffects(target.tab, guest, actionId)
+  let effects: ReturnType<typeof watchPageEffects> | undefined
   const initialDoc = target.tab.document
   let navigated = false
   let pendingBaseline: WaitBaseline | undefined
   let activeIndex = 0
 
-  const stopWith = (index: number, status: StepStatus, reason: string, extra?: Partial<BatchResult>): BatchResult => {
-    progress[index].status = status
-    progress[index].detail = reason
-    const seen = effects.read()
-    effects.close()
+  const finish = (): BatchResult => {
+    const seen = effects?.read()
     return {
       progress,
-      stoppedAt: index + 1,
-      reason,
       navigated: navigated || target.tab.document !== initialDoc,
-      ...(seen.windows.length && { windows: seen.windows }),
-      ...(seen.downloads.length && { downloads: seen.downloads }),
-      ...extra
+      ...(seen?.windows.length && { windows: seen.windows, openings: seen.openings }),
+      ...(seen?.downloads.length && { downloads: seen.downloads })
     }
+  }
+  const stopWith = (index: number, status: StepStatus, reason: string): BatchResult => {
+    progress[index].status = status
+    progress[index].detail = reason
+    return { ...finish(), stoppedAt: index + 1, reason }
   }
 
   try {
     for (let i = 0; i < steps.length; i++) {
       activeIndex = i
-      check()
-      if (Date.now() >= deadline) return stopWith(i, '未执行', '序列总超时')
       const step = steps[i]
+      if (step.op === 'wait') checkWaiting()
+      else check()
+      if (Date.now() >= deadline) return stopWith(i, '未执行', '序列总超时')
       const nextStep = steps.at(i + 1)
       const sameDoc = target.tab.document === initialDoc
+      const previous = effects?.read()
+      if (previous?.windows.length || previous?.downloads.length) return stopWith(i, '未执行', '已有新窗口或下载，停止后续步骤')
 
       if (step.op !== 'wait' && !sameDoc) {
         return stopWith(i, '未执行', '页面已切换到新文档，停止使用旧观察编号继续操作')
@@ -220,7 +234,7 @@ export async function runStepSequence(
       if (step.op === 'wait') {
         const baseline = pendingBaseline ?? { url: guest.getURL(), document: target.tab.document }
         pendingBaseline = undefined
-        const waited = await runWaitStep(layout, target, snapshot, step, baseline, deadline, sameDoc, signal, check)
+        const waited = await runWaitStep(layout, target, snapshot, step, baseline, deadline, signal, checkWaiting)
         progress[i].status = waited.met ? '已核实' : '结果未知'
         if (waited.detail) progress[i].detail = waited.detail
         if (!waited.met) return stopWith(i, '结果未知', waited.detail ?? '等待超时')
@@ -231,6 +245,14 @@ export async function runStepSequence(
       const activePage = page!
       const beforeDoc = target.tab.document
       const beforeUrl = guest.getURL()
+      const lateEffect = effects?.read()
+      if (lateEffect?.windows.length || lateEffect?.downloads.length) return stopWith(i, '未执行', '已有新窗口或下载，停止后续步骤')
+      effects?.close()
+      const currentEffects = effects = watchPageEffects(target.tab, guest, actionId, true)
+      const markSent = () => {
+        currentEffects.arm()
+        progress[i].status = '已派发'
+      }
 
       switch (step.op) {
         case 'fill':
@@ -247,8 +269,8 @@ export async function runStepSequence(
           if (!await inspector.query(world, 'isFocused', id))
             return stopWith(i, '未执行', '目标控件未持有焦点，已停止')
           check()
-          progress[i].status = '已派发'
           try {
+            if (step.op !== 'check') markSent()
             if (step.op === 'fill') {
               if (item.field?.type === 'date') {
                 if (!await inspector.query(world, 'setDate', id, step.value))
@@ -262,10 +284,10 @@ export async function runStepSequence(
               if (!await inspector.query(world, 'setOption', id, step.value))
                 return stopWith(i, '结果未知', '下拉选项已变化')
             } else {
-              await dispatchClick(layout, activePage.root, { control: item }, {}, check)
+              await dispatchClick(layout, activePage.root, { control: item }, {}, check, markSent)
             }
           } catch (error) {
-            return stopWith(i, '结果未知', error instanceof ControlError ? error.message : '输入已发出但响应中断')
+            return stopWith(i, progress[i].status === '已派发' ? '结果未知' : '未执行', error instanceof ControlError ? error.message : '输入响应中断')
           }
           const actual = await inspector.query(world, 'field', id).catch(() => null)
           if (actual && (step.op === 'check' ? actual.checked === step.checked : actual.value === step.value)) {
@@ -281,19 +303,14 @@ export async function runStepSequence(
             if (!snapshot) return stopWith(i, '未执行', '缺少有效观察编号')
             controlItem = resolveControl(activePage.controls, snapshot, step.control, inspector.id)
           }
-          progress[i].status = '已派发'
-          try {
-            await dispatchClick(
-              layout,
-              activePage.root,
-              controlItem ? { control: controlItem } : { point: { x: step.x!, y: step.y! } },
-              { button: step.button, doubleClick: step.doubleClick, modifiers: step.modifiers },
-              check
-            )
-          } catch (error) {
-            return stopWith(i, '结果未知', error instanceof ControlError ? error.message : '点击已发出但页面响应中断')
-          }
-          progress[i].status = '已核实'
+          await dispatchClick(
+            layout,
+            activePage.root,
+            controlItem ? { control: controlItem } : { point: { x: step.x!, y: step.y! } },
+            { button: step.button, doubleClick: step.doubleClick, modifiers: step.modifiers },
+            check,
+            markSent
+          )
           break
         }
         case 'hover': {
@@ -333,13 +350,7 @@ export async function runStepSequence(
           } else {
             world = await resolveFocusedWorld(layout, activePage.root)
           }
-          progress[i].status = '已派发'
-          try {
-            await dispatchKeyPress(inspector, guest, world, step.key, step.modifiers, check)
-          } catch (error) {
-            return stopWith(i, '结果未知', error instanceof ControlError ? error.message : '按键已发出但页面响应中断')
-          }
-          progress[i].status = '已核实'
+          await dispatchKeyPress(inspector, guest, world, step.key, step.modifiers, check, markSent)
           break
         }
         case 'scroll': {
@@ -361,40 +372,26 @@ export async function runStepSequence(
         }
       }
 
-      // 若后续没有显式 wait，仅做一次有界事件检查（不固定睡 350ms），避免漏掉立即发生的弹窗/下载/跳转。
-      if (nextStep?.op !== 'wait' && (step.op === 'click' || step.op === 'press')) {
-        const microEnd = Date.now() + 80
-        while (Date.now() < microEnd) {
-          const seen = effects.read()
-          if (target.tab.document !== beforeDoc || (!guest.isDestroyed() && guest.getURL() !== beforeUrl) || seen.windows.length || seen.downloads.length) break
-          if (signal.aborted) break
-          await delay(20, undefined, { signal }).catch(() => {})
-        }
-      }
-
-      const seen = effects.read()
+      // 浏览器事件先到就直接结束等待。输入 API 的返回只确认派发。
+      if ((step.op === 'click' || step.op === 'press') && target.tab.document === beforeDoc && !guest.isDestroyed() && guest.getURL() === beforeUrl)
+        await currentEffects.wait(signal)
+      const seen = currentEffects.read()
       if (seen.windows.length || seen.downloads.length) {
         if (i < steps.length - 1) return stopWith(i, progress[i].status, '已触发新窗口或下载，停止后续步骤')
       }
-      if (target.tab.document !== beforeDoc) {
+      if (target.tab.document !== beforeDoc || !guest.isDestroyed() && guest.getURL() !== beforeUrl) {
         navigated = true
-        if (nextStep && nextStep.op !== 'wait') {
+        if (target.tab.document !== beforeDoc && nextStep && nextStep.op !== 'wait') {
           return stopWith(i, progress[i].status, '已触发页面导航，停止使用旧观察继续写入')
         }
       }
     }
 
-    const seen = effects.read()
-    return {
-      progress,
-      navigated: navigated || target.tab.document !== initialDoc,
-      ...(seen.windows.length && { windows: seen.windows }),
-      ...(seen.downloads.length && { downloads: seen.downloads })
-    }
+    return finish()
   } catch (error) {
     const reason = error instanceof ControlError ? error.message : '操作已中断'
     return stopWith(activeIndex, progress[activeIndex].status === '已派发' ? '结果未知' : '未执行', reason)
   } finally {
-    effects.close()
+    effects?.close()
   }
 }

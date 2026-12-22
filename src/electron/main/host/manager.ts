@@ -417,7 +417,7 @@ export class HostManager {
     this.status = { state: 'running', nodeVersion: info.node, error: null,
       ...(info.workspaceContextVersion === 1 && {
         workspaceContextVersion: 1,
-        ...(info.browserControlVersion === 1 && { browserControlVersion: 1 as const, browserActions: info.browserActions }),
+        ...(info.browserControlVersion === 1 && { browserControlVersion: 1 as const, browserActions: info.browserActions, browserFeatures: info.browserFeatures }),
         workspaceReferenceSources: Array.isArray(info.workspaceReferenceSources)
           ? info.workspaceReferenceSources.filter(source => WORKSPACE_REFERENCE_SOURCES.includes(source)) : undefined
       }) }

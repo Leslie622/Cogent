@@ -11,7 +11,7 @@ export const BROWSER_ACTIONS = [
   'resize', 'colorScheme'
 ] as const
 export type BrowserAction = typeof BROWSER_ACTIONS[number]
-export const BROWSER_FEATURES = ['mixed-batch', 'action-readback'] as const
+export const BROWSER_FEATURES = ['mixed-batch', 'action-readback', 'page-results'] as const
 export type BrowserFeature = typeof BROWSER_FEATURES[number]
 export const BROWSER_MODIFIERS = ['Alt', 'Control', 'ControlOrMeta', 'Meta', 'Shift'] as const
 export type BrowserModifier = typeof BROWSER_MODIFIERS[number]
@@ -27,6 +27,12 @@ export const BROWSER_RETURN_OBSERVATIONS = ['summary', 'full', 'none'] as const
 export type BrowserReturnObservation = typeof BROWSER_RETURN_OBSERVATIONS[number]
 export interface BrowserPoint { x: number; y: number }
 export interface BrowserCapabilities { version: 1; actions: BrowserAction[]; features?: BrowserFeature[] }
+export interface BrowserPresentation {
+  state: 'visible' | 'background' | 'unknown'
+  visibleTarget?: string
+}
+export type BrowserDispatch = 'unsent' | 'sent' | 'unknown'
+export type BrowserReadback = 'ready' | 'pending' | 'unavailable' | 'skipped'
 
 export type BrowserStep =
   | { op: 'fill' | 'select'; control: number; value: string }
@@ -57,7 +63,8 @@ export type BrowserCommand =
   | { kind: 'act'; target: string; action: 'resize'; mode?: 'fill' | 'viewport'; width?: number; height?: number; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'colorScheme'; scheme: BrowserColorScheme; returnObservation?: BrowserReturnObservation }
   | { kind: 'observe'; target: string; picture?: boolean; savePicture?: boolean; diagnostics?: boolean; cursor?: string; textOffset?: number }
-  | { kind: 'act'; target: string; action: 'display' | 'reveal' }
+  | { kind: 'act'; target: string; action: 'display'; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'reveal' }
   | { kind: 'act'; target: string; action: 'reload' | 'back' | 'forward'; observation: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'verify'; target: string; observation: string; control: number; property: string; expected: string }
 

@@ -42,12 +42,21 @@ export function subscribeBrowserControl() {
   if (!api) return
   let frame = 0
   const off = api.subscribe(notice => {
+    if (notice.state === 'probe') {
+      void api.respond({ key: notice.key, action: confirm(notice) ? 'ready' : 'hidden' }).catch(() => {})
+      return
+    }
     const last = current()
     if (notice.state === 'end') {
       if (last?.key === notice.key) useBrowserControl.setState({ notice: null, previous: notice.previous })
       return
     }
     const store = useWorkspaceStore.getState()
+    const selected = Object.hasOwn(store.scopes, notice.sessionId) ? store.scopes[notice.sessionId].activeId : null
+    if (notice.expectedTabId && selected !== notice.expectedTabId && selected !== notice.tabId) {
+      void api.respond({ key: notice.key, action: 'hidden' }).catch(() => {})
+      return
+    }
     if (notice.state === 'open' && store.activeScopeId === notice.sessionId &&
         useUiStore.getState().view === 'home' && !document.hidden) {
       store.openBrowser('', undefined, notice.sessionId, false, notice.tabId)

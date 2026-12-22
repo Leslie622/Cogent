@@ -182,7 +182,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
         if (bindings.get(owner.id) !== owner || generation !== host.getGeneration()) throw new Error('桌面绑定已结束')
       }, (action, record) => {
         void host.requestAtGeneration('browser.control.interrupt', { bindingId: owner.id, action, record }, generation).catch(() => {})
-      })
+      }, features)
     }
     bind(owner)
     try {
@@ -202,15 +202,16 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     for (const owner of bindings.values()) if (owner.contents === sender && owner.generation === generation)
       owner.control?.respond(answer)
   })
-  handleTrusted(IPC.workspaceStatusResult, (event, raw: unknown) => {
+  handleTrusted(IPC.workspaceStatusResult, async (event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('requestId' in raw) || !isWorkspaceId(raw.requestId)) return
     const owner = queries.get(raw.requestId)?.owner
     if (owner === undefined || owner.contents !== event.sender || owner.generation !== host.getGeneration()) return
     owner.check()
     take(raw.requestId)
     const value = 'value' in raw ? parseWorkspaceStatus(raw.value) : undefined
-    if (value) owner.control?.shareTabs(value)
-    answer(raw.requestId, value ?? { status: 'unavailable' }, owner.generation)
+    const enriched = value && await owner.control?.shareTabs(value)
+    if (bindings.get(owner.id) !== owner) return
+    answer(raw.requestId, enriched ?? value ?? { status: 'unavailable' }, owner.generation)
   })
   handleTrusted(IPC.desktopSubmission, (_event, raw: unknown) => {
     if (typeof raw !== 'object' || raw === null || !('sessionId' in raw) || !isWorkspaceId(raw.sessionId) ||

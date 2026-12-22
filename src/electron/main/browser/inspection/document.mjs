@@ -311,8 +311,11 @@ export function installDocumentQueries() {
     if (/password|passcode|token|secret|otp|one-time|credit|cc-|cvc|cvv|pin\b|密码|验证码|密钥|支付|卡号|口令/iu.test(descriptor)) return null;
     const focused = node.getRootNode().activeElement === node;
     const common = { focused, value: '', checked: false };
-    if (node instanceof HTMLAnchorElement && node.hasAttribute('href'))
-      return { ...common, type: node.hasAttribute('download') ? 'download' : 'link', href: node.href };
+    if (node instanceof HTMLAnchorElement && node.hasAttribute('href')) {
+      const target = (node.getAttribute('target') || document.querySelector('base[target]')?.getAttribute('target') || '_self').toLowerCase();
+      const linkTarget = target === '_blank' ? 'new-tab' : ['_self', '_parent', '_top'].includes(target) ? 'same-tab' : 'named-window';
+      return { ...common, type: node.hasAttribute('download') ? 'download' : 'link', href: node.href, linkTarget };
+    }
     if (node.matches('button,summary,input[type="button"],input[type="submit"],input[type="reset"],[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="switch"]')) return { ...common, type: 'button' };
     if (node instanceof HTMLInputElement && (node.type === 'checkbox' || node.type === 'radio'))
       return { ...common, type: node.type, checked: node.checked };

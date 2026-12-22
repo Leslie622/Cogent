@@ -1,19 +1,27 @@
 /** 主进程内的一次页面操作。观察按作用域保留，单步与混合批次共享执行和回读。 */
-import type { BrowserCommand, BrowserReply, BrowserReturnObservation, BrowserStep } from '../../../../protocol'
+import type { BrowserCommand, BrowserDispatch, BrowserPresentation, BrowserReadback, BrowserReply, BrowserReturnObservation, BrowserStep } from '../../../../protocol'
 import { normalizeBrowserOpenUrl } from '../../../../shared/browser'
 import { FrameLayout } from '../inspection/frames'
 import { GuestInspector } from '../inspection/inspector'
 import type { BrowserTabRuntime } from '../runtime'
+import type { PageOpening, Tab } from '../state'
 import { runStepSequence } from './batch'
 import { describeInput, runDownloadAction } from './input'
-import { navigateControl } from './navigation'
+import { navigateControl, sameSite } from './navigation'
 import { buildObservationData, inspectPage, observationScope, observe, resolveControl, verifyObservationHandle, type Observation } from './observe'
-import { ControlError, type Target } from './targets'
+import { ControlError, type BrowserTargets, type Target } from './targets'
 import { pickUpload, retainUpload } from './upload'
+
+type Execution = { signal: AbortSignal; writeSignal: AbortSignal; guard: () => void; inputGuard: () => void; actionId: string; deadline: number }
 
 export class PageExecutor {
   private readonly observations = new Map<string, Observation>()
-  constructor(private readonly runtime: BrowserTabRuntime) {}
+  constructor(private readonly runtime: BrowserTabRuntime, private readonly targets: BrowserTargets | undefined, private readonly confirmVisible: (tab: Tab) => Promise<boolean>) {}
+
+  private presentation(target: Target) {
+    const targets = this.targets
+    return targets && (() => targets.presentation(target, this.confirmVisible))
+  }
 
   reset(lease?: string) {
     if (lease === undefined) { this.observations.clear(); return }
@@ -46,33 +54,84 @@ export class PageExecutor {
     return ''
   }
 
-  async readbackAfter(target: Target, mode: BrowserReturnObservation, extra: Record<string, unknown>, signal: AbortSignal, guard: () => void): Promise<BrowserReply> {
-    if (mode === 'none' || signal.aborted) return { state: 'done', data: JSON.stringify(extra) }
+  async readbackAfter(target: Target, mode: BrowserReturnObservation, extra: Record<string, unknown>, signal: AbortSignal, guard: () => void, displaying = false): Promise<Extract<BrowserReply, { data: string }>> {
+    const presentation = this.presentation(target)
+    const receipt = async (readback: Exclude<BrowserReadback, 'ready'>, reason?: string): Promise<Extract<BrowserReply, { data: string }>> => {
+      const visible = await presentation?.()
+      const displayed = visible?.state === 'visible'
+      return { state: readback === 'skipped' && (!displaying || displayed) ? 'done' : 'pending',
+        data: JSON.stringify({ page: target.page, ...extra, ...(visible && { readback, presentation: visible }),
+          ...(displaying && { displayed }), ...(readback !== 'skipped' && { observeAgain: true }), ...(reason && { readbackReason: reason }) }) }
+    }
+    signal.throwIfAborted()
+    if (mode === 'none') return receipt('skipped')
     const { tab } = target
     const { owner, state: { lease, scopeId } } = tab
-    const { guest, check } = this.runtime.controlContext(owner, lease, scopeId, {
-      requireActive: false, requireFocused: false, requireIdle: false, allowPrompts: true
-    })
-    if (guest.debugger.isAttached()) return { state: 'done', data: JSON.stringify({ ...extra, observeAgain: true }) }
-    const inspector = new GuestInspector(guest, () => inspector.close())
-    const close = () => inspector.close()
+    let inspector: GuestInspector | undefined
+    const close = () => inspector?.close()
     signal.addEventListener('abort', close, { once: true })
     try {
+      guard()
+      const { guest, check } = this.runtime.controlContext(owner, lease, scopeId, {
+        requireActive: false, requireFocused: false, requireIdle: false, allowPrompts: true
+      })
+      if (guest.isLoadingMainFrame()) return receipt('pending', '主文档仍在加载')
+      if (guest.debugger.isAttached()) return receipt('unavailable', '网页调试连接正在使用')
+      inspector = new GuestInspector(guest, close)
       const layout = new FrameLayout(inspector, await inspector.start(tab.colorScheme))
       const current = () => { signal.throwIfAborted(); guard(); check() }
-      const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
-        mode, extra
+      const { data, presentation: visible } = await buildObservationData(layout, this.runtime, target, inspector.id, {
+        mode, extra: { ...extra, ...(presentation && { readback: 'ready' }) }, presentation, displaying
       }, current, obs => this.saveObservation(obs))
-      return { state: 'done', data }
+      return { state: !displaying || visible?.state === 'visible' ? 'done' : 'pending', data }
     } catch {
-      return { state: 'done', data: JSON.stringify({ ...extra, observeAgain: true }) }
+      signal.throwIfAborted()
+      return receipt('unavailable', '网页尚不可读取或已变化')
     } finally {
       signal.removeEventListener('abort', close)
       close()
     }
   }
 
-  async execute(target: Target, command: BrowserCommand, signal: AbortSignal, guard: () => void, actionId: string): Promise<BrowserReply> {
+  private async openingResult(targets: BrowserTargets, source: Target, openings: PageOpening[], mode: BrowserReturnObservation, meta: Record<string, unknown>, execution: Execution): Promise<BrowserReply> {
+    const { signal, guard, deadline } = execution
+    const { owner, state: { scopeId } } = source.tab
+    const effects = openings.map(opening => opening.kind === 'popup' ? { kind: 'popup' as const } : {
+      kind: 'tab' as const, disposition: opening.disposition, target: targets.trackOpening(opening.tabId)
+    })
+    const opening = openings.length === 1 ? openings[0] : undefined
+    const effect = effects[0]
+    const receipt = (readback: Exclude<BrowserReadback, 'ready'>, reason: string, presentation: BrowserPresentation = { state: 'unknown' }): BrowserReply => ({
+      state: readback === 'skipped' ? 'done' : 'pending',
+      data: JSON.stringify({ ...meta, effects, readback, presentation, ...(readback !== 'skipped' && { readbackReason: reason }) })
+    })
+    if (opening?.kind !== 'tab' || effect.kind !== 'tab' || !effect.target)
+      return receipt(mode === 'none' ? 'skipped' : 'unavailable', '请核对工作区的新页面或原生弹窗')
+
+    // 唯一目标才等其挂载或主文档就绪。已有事件足以立即报告多页候选。
+    const timeout = mode === 'none' ? 500 : 3500
+    const tab = await this.runtime.waitForOpenedTab(owner, scopeId, opening.tabId, signal, Math.min(timeout, Math.max(0, deadline - Date.now() - 2000)), mode !== 'none')
+    signal.throwIfAborted()
+    guard()
+    if (!tab) return receipt(mode === 'none' ? 'skipped' : 'pending', '新标签尚未就绪，可按 target 观察')
+    if (tab.state.error || tab.state.crashed) return receipt(mode === 'none' ? 'skipped' : 'unavailable', '新标签加载失败')
+    const opened = targets.registerOpening(tab)
+    if (!opened) return receipt(mode === 'none' ? 'skipped' : 'pending', '新标签尚未提交文档，可按 target 观察')
+    effect.target = opened.page
+
+    // 引用观察及跨站内容沿用目标自己的读许可，已批准的同站普通动作附带摘要。
+    if (mode !== 'none' && (source.source || !sameSite(source.site, opened.site))) {
+      return receipt('unavailable', '请对新页 target 单独观察', await targets.presentation(opened, this.confirmVisible))
+    }
+    const sourceSite = source.site
+    return this.readbackAfter(opened, mode, { ...meta, effects }, signal, () => {
+      guard()
+      if (targets.get(opened.page) !== opened || !sameSite(sourceSite, opened.site)) throw new ControlError('新页来源已变化')
+    })
+  }
+
+  async execute(target: Target, command: BrowserCommand, execution: Execution): Promise<BrowserReply> {
+    const { signal, writeSignal, guard, inputGuard, actionId } = execution
     const { tab } = target
     const { owner, state: { lease, scopeId } } = tab
     const readOnly = command.kind !== 'act'
@@ -82,7 +141,7 @@ export class PageExecutor {
     const { guest, window, check } = this.runtime.controlContext(owner, lease, scopeId, {
       requireActive: needsActive, requireFocused: false, requireIdle: false, allowPrompts: true
     })
-    const assert = () => { signal.throwIfAborted(); guard(); check() }
+    const assert = () => { signal.throwIfAborted(); inputGuard(); check() }
     assert()
 
     const readbackMode: BrowserReturnObservation = command.kind === 'act' && 'returnObservation' in command && command.returnObservation
@@ -90,7 +149,9 @@ export class PageExecutor {
       : 'summary'
 
     if (command.kind === 'act' && command.action === 'display') {
-      return { state: 'done', data: JSON.stringify({ page: target.page, displayed: true }) }
+      const presentation = this.presentation(target)
+      if (!presentation) return { state: tab.state.active ? 'done' : 'pending', data: JSON.stringify({ page: target.page, displayed: tab.state.active }) }
+      return this.readbackAfter(target, readbackMode, {}, signal, guard, true)
     }
     if (command.kind === 'act' && command.action === 'resize') {
       const viewport = command.mode === 'fill' ? null : { width: command.width!, height: command.height! }
@@ -110,7 +171,7 @@ export class PageExecutor {
       const url = normalizeBrowserOpenUrl(command.url)
       if (!this.runtime.controlUrl(url)) throw new ControlError('目标地址的协议或受保护端口不允许打开')
       this.reset(lease)
-      await navigateControl(this.runtime, tab, { url }, guest.getURL(), signal, guard)
+      await navigateControl(this.runtime, tab, { url }, guest.getURL(), writeSignal, inputGuard)
       return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: guest.getURL() }, signal, guard)
     }
 
@@ -130,7 +191,7 @@ export class PageExecutor {
 
       if (readOnly || command.action === 'reveal') {
         const prev = 'observation' in command ? this.findObservation(target, command.observation) : this.findObservation(target)
-        return await observe(layout, this.runtime, target, command, prev, inspector.id, current, obs => this.saveObservation(obs))
+        return await observe(layout, this.runtime, target, command, prev, inspector.id, current, obs => this.saveObservation(obs), this.presentation(target))
       }
 
       const toSequence = (): BrowserStep[] | undefined => {
@@ -155,10 +216,18 @@ export class PageExecutor {
         const snapshot = obsId !== undefined
           ? verifyObservationHandle(this.findObservation(target, obsId), target, obsId)
           : this.findObservation(target)
-        const deadline = Date.now() + 30000
-        const outcome = await runStepSequence(layout, inspector, target, steps, snapshot, actionId, deadline, signal, current)
+        const deadline = Math.min(execution.deadline - 1000, Date.now() + 30000)
+        const checkWaiting = () => {
+          inputGuard()
+          this.runtime.controlContext(owner, lease, scopeId, { requireActive: true, requireIdle: false, allowPrompts: true })
+        }
+        const outcome = await runStepSequence(layout, inspector, target, steps, snapshot, actionId, deadline, writeSignal, current, checkWaiting)
         if (outcome.navigated) this.reset(lease)
+        const dispatch: BrowserDispatch = outcome.openings?.length || outcome.downloads?.length ? 'sent'
+          : outcome.progress.some(step => step.op !== 'wait' && step.status === '结果未知') ? 'unknown'
+            : outcome.progress.some(step => step.op !== 'wait' && (step.status === '已派发' || step.status === '已核实')) ? 'sent' : 'unsent'
         const meta = {
+          ...(this.targets && { sourcePage: target.page, dispatch }),
           progress: outcome.progress,
           ...(outcome.stoppedAt !== undefined && { stoppedAt: outcome.stoppedAt }),
           ...(outcome.reason && { reason: outcome.reason }),
@@ -166,18 +235,33 @@ export class PageExecutor {
           ...(outcome.windows && { windows: outcome.windows }),
           ...(outcome.downloads && { downloads: outcome.downloads })
         }
-        if (readbackMode === 'none' || signal.aborted) return { state: 'done', data: JSON.stringify(meta) }
+        signal.throwIfAborted()
+        if (outcome.openings?.length && this.targets) {
+          close()
+          return this.openingResult(this.targets, target, outcome.openings, readbackMode, meta, execution)
+        }
+        const incomplete = outcome.progress.some(step => step.status === '未执行' || step.status === '结果未知' || Boolean(step.detail) && step.status === '已派发')
+        if (readbackMode === 'none') {
+          const reply = await this.readbackAfter(target, 'none', meta, signal, guard)
+          return incomplete ? { ...reply, state: 'pending' } : reply
+        }
         // 若仍在同文档且连接健康，直接复用当前检查器生成回读；跨文档则重新连接。
-        if (!outcome.navigated && !inspector.signal.aborted && inspector.generation === generation) {
-          const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
-            mode: readbackMode,
-            extra: meta
-          }, current, obs => this.saveObservation(obs))
-          return { state: 'done', data }
+        if (!outcome.navigated && !writeSignal.aborted && !inspector.signal.aborted && inspector.generation === generation) {
+          try {
+            const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
+              mode: readbackMode,
+              extra: { ...meta, ...(this.targets && { readback: 'ready' }) }, presentation: this.presentation(target)
+            }, current, obs => this.saveObservation(obs))
+            return { state: incomplete ? 'pending' : 'done', data }
+          } catch { signal.throwIfAborted() }
         }
         close()
         signal.removeEventListener('abort', close)
-        return await this.readbackAfter(target, readbackMode, meta, signal, guard)
+        if (outcome.navigated && !guest.isDestroyed() && guest.isLoadingMainFrame()) {
+          await this.runtime.waitForOpenedTab(owner, scopeId, tab.state.tabId, signal, Math.min(3500, Math.max(0, deadline - Date.now() - 1000)), true)
+        }
+        const reply = await this.readbackAfter(target, readbackMode, meta, signal, guard)
+        return incomplete ? { ...reply, state: 'pending' } : reply
       }
 
       if (command.action === 'download') {
@@ -198,7 +282,7 @@ export class PageExecutor {
           const initial = await read()
           const site = await inspector.query(initial.space.world, 'address')
           current()
-          const file = await pickUpload(window, new URL(site.url).origin, initial.field.accept ?? '', signal)
+          const file = await pickUpload(window, new URL(site.url).origin, initial.field.accept ?? '', writeSignal)
           if (!file) return { state: 'blocked', reason: '用户取消了文件选择', unsent: true }
           let dispatched = false
           try {
@@ -235,7 +319,7 @@ export class PageExecutor {
       if (command.action === 'follow') {
         const selected = resolveControl(snapshot.controls, prior, command.control, inspector.id)
         destination = selected.field?.href
-        if (!destination || !this.runtime.controlUrl(destination))
+        if (selected.field?.type !== 'link' || !destination || destination !== prior.controls[command.control - 1]?.anchor.href || !this.runtime.controlUrl(destination))
           throw new ControlError('链接已变化或目标地址不可打开')
       }
       this.reset(lease)
@@ -245,9 +329,9 @@ export class PageExecutor {
     }
 
     assert()
-    if (command.action === 'follow' && destination) await navigateControl(this.runtime, tab, { url: destination }, guest.getURL(), signal, guard)
+    if (command.action === 'follow' && destination) await navigateControl(this.runtime, tab, { url: destination }, guest.getURL(), writeSignal, inputGuard)
     else if (command.action === 'back' || command.action === 'forward' || command.action === 'reload')
-      await navigateControl(this.runtime, tab, { command: command.action }, guest.getURL(), signal, guard)
+      await navigateControl(this.runtime, tab, { command: command.action }, guest.getURL(), writeSignal, inputGuard)
     else throw new Error('导航操作类型无效')
     return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: guest.getURL(), reloaded: command.action === 'reload' }, signal, guard)
   }

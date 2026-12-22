@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { explainBrowserCommandError, isBrowserCommand, METHOD_ACCESS, type BrowserOperation, type BrowserReply } from '../../../../src/protocol'
+import { explainBrowserCommandError, isBrowserCommand, METHOD_ACCESS, type BrowserOperation, type BrowserReply, type BrowserRequest } from '../../../../src/protocol'
 import { BrowserRun } from '../../../../src/host/runtime/browser-control/run'
 import { ActionLedger } from '../../../../src/host/runtime/browser-control/ledger'
 import { BrowserBridge } from '../../../../src/host/runtime/browser-control/bridge'
@@ -184,6 +184,45 @@ describe('桌面网页操作', () => {
     run.interrupt('stop')
     expect(events).toEqual(['browser.control.request', 'browser.control.cancel'])
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('回执按本次请求结算，取消在途输入后历史证据仍可读，撤权后两者均丢弃', async () => {
+    const requests: BrowserRequest[] = []
+    const bridge = new BrowserBridge((method, value) => {
+      if (method === 'browser.control.request') requests.push(value as BrowserRequest)
+    }, root())
+    const run = bridge.bind('b', 's', ['page-results'])
+    const authorize = async () => {
+      const pending = invoke(run)
+      bridge.accept({ requestId: requests.at(-1)!.requestId, value: { ...prepared, object: undefined } })
+      expect((await pending).block).toBe(false)
+    }
+    const execute = () => run.execute('browser_act', 'call', click, policy())
+    const receipt = { state: 'pending', data: JSON.stringify({ dispatch: 'sent', sourcePage: 'page:aaaaaaaaaaaa',
+      effects: [{ kind: 'tab', disposition: 'foreground', target: 'tab:opened' }], readback: 'pending', presentation: { state: 'unknown' } }) }
+    await authorize()
+    const first = execute()
+    const firstId = requests.at(-1)!.requestId
+    bridge.accept({ requestId: firstId, value: receipt })
+    const reply = await first
+    expect(reply).toMatchObject({ isError: true })
+    const message = { ...reply, role: 'toolResult' as const, toolName: 'browser_act', toolCallId: 'call', timestamp: 0 }
+    expect((run.project([message])[0] as { content: unknown }).content).toEqual([{ type: 'text', text: '<cogent-workspace-observation>' + receipt.data + '</cogent-workspace-observation>' }])
+
+    await authorize()
+    const second = execute()
+    bridge.accept({ requestId: firstId, value: receipt })
+    bridge.interrupt({ bindingId: 'b', action: 'cancel' })
+    expect((await second).details).toBeNull()
+    expect(JSON.stringify(run.project([message]))).toContain('tab:opened')
+
+    await authorize()
+    const third = execute()
+    bridge.interrupt({ bindingId: 'b', action: 'restrict' })
+    bridge.accept({ requestId: requests.at(-1)!.requestId, value: receipt })
+    expect((await third).details).toBeNull()
+    expect(JSON.stringify(run.project([message]))).not.toContain('tab:opened')
+    run.interrupt('stop')
   })
 
   it('人工核对将待确认记录标为已核对但不强杀本轮，同回合可继续观察与操作', async () => {

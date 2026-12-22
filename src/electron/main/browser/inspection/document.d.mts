@@ -32,7 +32,7 @@ interface Caret { id: number; offset: number }
 export interface TextDetails { element: ElementDetails; start: number; end: number; text: string; rects: ReferenceBox[] }
 interface BoxTarget { id: number; box: ReferenceBox }
 export interface RiskDetails { masks: ReferenceBox[]; frames: BoxTarget[]; possibleShadowHosts: BoxTarget[]; complete: boolean }
-export interface FieldState { type: string; value: string; checked: boolean; focused: boolean; options?: string[]; href?: string; accept?: string; files?: number }
+export interface FieldState { type: string; value: string; checked: boolean; focused: boolean; options?: string[]; href?: string; linkTarget?: 'same-tab' | 'new-tab' | 'named-window'; accept?: string; files?: number }
 interface DocumentCommands {
   field: { args: [number]; result: FieldState | null }
   chosenFile: { args: [number]; result: { count: number; name?: string; size?: number } | null }

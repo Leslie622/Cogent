@@ -282,3 +282,9 @@ html[data-backdrop] [data-sidebar-clip] {
     --hover-transition-duration: 0ms !important;
   }
 }
+/* 后台网页保留视口布局，hidden 与 inert 仍标识其不可交互状态。覆盖 Tailwind preflight 的 hidden 规则。 */
+@layer base {
+  [data-workspace-panel][data-tab-kind='browser'][hidden] {
+    display: block !important;
+  }
+}

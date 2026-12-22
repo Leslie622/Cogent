@@ -1,7 +1,7 @@
 /** 输入受理时记录页面身份。同标签正常导航同步更新 site，不误杀已有句柄。 */
 import { randomBytes } from 'node:crypto'
 import type { WebContents } from 'electron'
-import type { AgentSubmitParams, BrowserCommand, WebReferenceSource, WorkspaceStatus } from '../../../../protocol'
+import type { AgentSubmitParams, BrowserCommand, BrowserPresentation, WebReferenceSource, WorkspaceStatus } from '../../../../protocol'
 import { normalizeBrowserOpenUrl } from '../../../../shared/browser'
 import { publicText } from '../inspection/identity'
 import type { BrowserTabRuntime } from '../runtime'
@@ -44,6 +44,7 @@ function extractMessageLinks(text: string, runtime: BrowserTabRuntime): string[]
 
 export class BrowserTargets {
   private readonly targets = new Map<string, Target>()
+  private readonly openingTabs = new Set<string>()
   private sharing: boolean
   private readonly links: string[]
   readonly initial?: Tab
@@ -60,10 +61,12 @@ export class BrowserTargets {
     }
   }
   addWorkspacePage(snapshot: WorkspaceStatus) {
-    if (!this.sharing || snapshot.status !== 'ok') return
-    for (const tab of snapshot.tabs) {
-      if (tab.kind === 'browser' && !this.targets.has('tab:' + tab.id)) this.register('tab:' + tab.id, tab.id)
-    }
+    if (!this.sharing || snapshot.status !== 'ok') return snapshot
+    const tabs = snapshot.tabs.map(tab => tab.kind === 'browser'
+      ? { ...tab, target: this.register('tab:' + tab.id, tab.id)?.page ?? null }
+      : tab)
+    const visible = snapshot.visibleTabId && this.register('tab:' + snapshot.visibleTabId, snapshot.visibleTabId)
+    return { ...snapshot, tabs, visibleTarget: visible && this.runtime.visibleControlTab(this.owner, this.input.sessionId) === visible.tab ? visible.page : null }
   }
   get available() { return this.targets.size > 0 || this.links.length > 0 }
   link(name: string) {
@@ -81,25 +84,46 @@ export class BrowserTargets {
   opened(tab: Tab) {
     const target = { page: 'page:' + token(), tab, explicit: true, site: siteOf(tab) }
     this.targets.set(target.page, target)
+    this.targets.set('tab:' + tab.state.tabId, target)
     return target
+  }
+  trackOpening(tabId: string) {
+    if (!this.sharing) return undefined
+    const name = 'tab:' + tabId
+    this.openingTabs.add(name)
+    return this.register(name, tabId)?.page ?? name
+  }
+  registerOpening(tab: Tab) {
+    if (!this.sharing) return undefined
+    const target = this.register('tab:' + tab.state.tabId, tab.state.tabId)
+    return target?.tab === tab ? target : undefined
+  }
+  async presentation(target: Target, confirm: (tab: Tab) => Promise<boolean>): Promise<BrowserPresentation> {
+    const visible = this.runtime.visibleControlTab(this.owner, this.input.sessionId)
+    if (!visible || !await confirm(visible) || this.runtime.visibleControlTab(this.owner, this.input.sessionId) !== visible) return { state: 'unknown' }
+    const current = visible === target.tab ? target : this.sharing ? this.register('tab:' + visible.state.tabId, visible.state.tabId) : undefined
+    return { state: visible === target.tab ? 'visible' : 'background', ...(current && { visibleTarget: current.page }) }
   }
   private register(name: string, tabId: string, source?: WebReferenceSource) {
     const tab = this.runtime.controlTab(this.owner, this.input.sessionId, tabId)
     if (!tab || (source && tab.state.referenceView !== source.viewId)) return
     let site
     try { site = siteOf(tab) } catch { return }
-    const target: Target = { page: 'page:' + token(), tab, source, explicit: !!source, site }
+    const existing = !source && this.targets.get('tab:' + tabId)
+    const target: Target = existing && existing.tab === tab ? existing : { page: 'page:' + token(), tab, source, explicit: !!source, site }
     this.targets.set(name, target)
+    if (!source) this.targets.set('tab:' + tabId, target)
     this.targets.set(target.page, target)
     return target
   }
   restrict() {
     this.sharing = false
+    this.openingTabs.clear()
     for (const [name, target] of this.targets) if (!target.explicit) this.targets.delete(name)
   }
   get(name: string) {
-    const target = this.targets.get(name)
-    if (!target || !target.explicit && !this.sharing) throw new ControlError('没有可用的原网页，请重新选择或引用网页')
+    const target = this.targets.get(name) ?? (this.openingTabs.has(name) ? this.register(name, name.slice(4)) : undefined)
+    if (!target || !target.explicit && !this.sharing) throw new ControlError('网页目标不可用，请查 workspace_status 并复制实际 target，或重新引用网页')
     const { tab } = target
     if (this.runtime.controlTab(this.owner, this.input.sessionId, tab.state.tabId) !== tab)
       throw new ControlError('原网页已关闭或重建，请重新选择')

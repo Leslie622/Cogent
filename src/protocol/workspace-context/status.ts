@@ -14,6 +14,7 @@ export interface WorkspaceStatusTab {
   kind: typeof tabKinds[number]
   title: string
   loading?: boolean
+  target?: string | null
 }
 
 export interface WorkspaceStatusPage {
@@ -23,6 +24,7 @@ export interface WorkspaceStatusPage {
   panel: typeof panels[number]
   selectedTabId: string | null
   visibleTabId: string | null
+  visibleTarget?: string | null
   total: number
   omitted: number
   tabs: WorkspaceStatusTab[]
@@ -59,7 +61,8 @@ export function isWorkspaceStatusRequest(value: unknown): value is WorkspaceStat
     nonnegative(p.offset) && (p.revision === undefined || nonnegative(p.revision))
 }
 
-export function parseWorkspaceStatus(value: unknown, limit: { items: number; bytes: number } = WORKSPACE_PAGE_LIMIT): WorkspaceStatus | undefined {
+/** target 字段只在可信 Main → Host 方向解析，Renderer 不能提供操作句柄。 */
+export function parseWorkspaceStatus(value: unknown, limit: { items: number; bytes: number } = WORKSPACE_PAGE_LIMIT, includeTargets = false): WorkspaceStatus | undefined {
   if (typeof value !== 'object' || value === null || !('status' in value)) return
   if (failures.some(status => value.status === status)) return { status: value.status } as WorkspaceStatus
   if (value.status !== 'ok' && value.status !== 'empty') return
@@ -76,11 +79,17 @@ export function parseWorkspaceStatus(value: unknown, limit: { items: number; byt
     if (!isWorkspaceId(t.id) || tabs.some(tab => tab.id === t.id) ||
         t.kind === undefined || !tabKinds.includes(t.kind) || typeof t.title !== 'string' || t.title.length > 320 ||
         (t.loading !== undefined && typeof t.loading !== 'boolean')) return
-    tabs.push({ id: t.id, kind: t.kind, title: t.title, ...(t.loading !== undefined && { loading: t.loading }) })
+    if (includeTargets && t.target !== undefined && (t.kind !== 'browser' || !isPageTarget(t.target))) return
+    tabs.push({ id: t.id, kind: t.kind, title: t.title, ...(t.loading !== undefined && { loading: t.loading }),
+      ...(includeTargets && t.target !== undefined && { target: t.target }) })
   }
+  if (includeTargets && p.visibleTarget !== undefined && (!isPageTarget(p.visibleTarget) || (p.visibleTarget !== null && p.visibleTabId === null))) return
   const result: WorkspaceStatus = {
     status: value.status, observedAt: p.observedAt, revision: p.revision, panel: p.panel,
-    selectedTabId: p.selectedTabId, visibleTabId: p.visibleTabId, total: p.total, omitted: p.omitted, tabs
+    selectedTabId: p.selectedTabId, visibleTabId: p.visibleTabId, total: p.total, omitted: p.omitted, tabs,
+    ...(includeTargets && p.visibleTarget !== undefined && { visibleTarget: p.visibleTarget })
   }
   if (workspaceJsonBytes(result) <= limit.bytes) return result
 }
+
+const isPageTarget = (value: unknown) => value === null || typeof value === 'string' && /^page:[a-f0-9]{12}$/.test(value)

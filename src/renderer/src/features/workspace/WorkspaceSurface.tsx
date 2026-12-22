@@ -76,9 +76,13 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
 function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'attachment' }>; active: boolean }) {
   const [visited, setVisited] = useState(active)
   useEffect(() => { if (active) setVisited(true) }, [active])
-  return <section id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!active} inert={!active} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0" style={{ display: active ? 'block' : 'none' }}>
+  // 后台 webview 保有布局尺寸，才能读取其真实 DOM 与控件，同时不参与前台命中或焦点。
+  const hiddenBrowser = tab.kind === 'browser' && !active
+  return <section id={'workspace-panel-' + tab.id} role="tabpanel" aria-labelledby={'workspace-tab-' + tab.id} hidden={!active} inert={!active} data-workspace-panel={tab.id} data-tab-kind={tab.kind} className="h-full min-h-0" style={hiddenBrowser
+    ? { display: 'block', position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none' }
+    : { display: active ? 'block' : 'none' }}>
     <RenderErrorBoundary label="标签内容" resetKey={tab.id}>
-    {(active || visited) && (
+    {(active || visited || tab.kind === 'browser' && tab.openedInBackground) && (
       tab.kind === 'start'
         ? (active ? <WorkspaceLauncher /> : null)
         : tab.kind === 'mcp-app'
@@ -201,7 +205,8 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
       const current = useWorkspaceStore.getState()
       const tab = owner?.tabs.find(t => t.id === event.tabId)
       if (event.type === 'open' && tab !== undefined) {
-        current.openBrowser(event.url, event.privateGroupId, tab.scopeId, event.background || !visible || current.activeScopeId !== tab.scopeId || owner?.collapsed === true)
+        const background = event.background || !visible || document.hidden || current.autoCollapsed || current.activeScopeId !== tab.scopeId || owner?.collapsed === true || owner?.activeId !== tab.id
+        current.openBrowser(event.url, event.privateGroupId, tab.scopeId, background, event.newTabId)
       }
       if (event.type === 'shortcut' && tab !== undefined) {
         if (event.command === 'new') current.newTab(tab.scopeId)
@@ -253,7 +258,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     {/* 与会话侧栏同样保宽并常驻合成层；稳定宿主与合成层缺一仍会在分数 DPR 下漂移物理像素。 */}
     <div className="h-full overflow-hidden"><div ref={content} data-workspace-content data-shell-pane={WORKSPACE_PANE} data-shell-pane-offset={-1} data-shell-pane-preserve className="flex h-full min-h-0 transform-gpu flex-col" style={{ width: clipWidth }}>
     {error !== null && <div role="alert" className="flex items-center gap-2 border-b border-border p-2 text-xs"><span className="min-w-0 flex-1 break-words">{error}</span><Button variant="ghost" size="xs" onClick={() => setError(null)}>关闭</Button></div>}
-    <div className="min-h-0 flex-1 overflow-hidden">
+    <div className="relative min-h-0 flex-1 overflow-hidden">
       <WorkspaceAnimatingContext.Provider value={animating}>
         {/* 文件工作面自身失败也只替换该区域；其他作用域的网页/MCP实例继续保活。 */}
         <RenderErrorBoundary label="文件工作区" resetKey={scopeId} fallback={(recovery) => fileVisible ? <RenderErrorFallback label="文件工作区" recovery={recovery} /> : null}>

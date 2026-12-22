@@ -5,8 +5,9 @@ export type ControlNotice = {
   tabId: string
   lease: string
   title: string
-  state: 'open' | 'show' | 'check' | 'end'
+  state: 'open' | 'show' | 'check' | 'probe' | 'end'
   pendingSince?: number
+  expectedTabId?: string
   previous?: { tabId: string; lease: string }
 }
 export type ControlResponse = { key: string; action: 'ready' | 'stop' | 'hidden' | 'settle' }

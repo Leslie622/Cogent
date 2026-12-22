@@ -115,7 +115,8 @@ export async function dispatchKeyPress(
   world: FrameWorld,
   rawKey: string,
   modifiers: readonly BrowserModifier[] | undefined,
-  check: () => void
+  check: () => void,
+  dispatched?: () => void
 ): Promise<void> {
   const def = resolveKey(rawKey)
   const mask = modifierMask(modifiers)
@@ -131,6 +132,7 @@ export async function dispatchKeyPress(
       ...modParams
     }
     check()
+    dispatched?.()
     await inspector.input(world, 'Input.dispatchKeyEvent', {
       type: !hasShortcut && text ? 'keyDown' : 'rawKeyDown',
       ...base,
@@ -146,6 +148,7 @@ export async function dispatchKeyPress(
   const keyCode = SEND_INPUT_KEY_CODES[def.key] ?? (def.key === ' ' ? 'Space' : def.key)
   const modNames = SEND_INPUT_MODIFIERS.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name)
   check()
+  dispatched?.()
   guest.sendInputEvent({ type: 'keyDown', keyCode, modifiers: modNames })
   if (text !== undefined) {
     check()

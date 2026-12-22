@@ -7,6 +7,7 @@ import type { BrowserRuntimeDeps, Download, Profile, Tab } from './state'
 /** 普通浏览器资源 owner：lease 绑定父窗口/工作面/标签，调试归已授权的人工引用操作。 */
 import { app, BrowserWindow, clipboard, dialog, Menu, shell, webContents, type DownloadItem, type IpcMainEvent, type WebContents, type WebPreferences } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BROWSER_CHANNEL, browserAddress, type BrowserCloseResult, type BrowserDownload, type BrowserEvent, type BrowserHistoryEntry, type BrowserReservation, type BrowserScreenshot, type BrowserSitePermission, type BrowserState } from '../../../shared/browser'
@@ -26,6 +27,7 @@ export class BrowserTabRuntime {
   private readonly profileManager: ProfileManager
 
   private readonly tabs = new Map<string, Tab>()
+  private readonly tabChanges = new EventEmitter()
   private readonly screenshots = new Map<string, { lease: string; path: string }>()
   private readonly referenceOperations = new BrowserReferenceOperations((tab, event) => this.send(tab, event))
 
@@ -187,6 +189,41 @@ export class BrowserTabRuntime {
     return tab
   }
 
+  visibleControlTab(owner: WebContents, sessionId: string) {
+    const matches = [...this.tabs.values()].filter(tab => tab.owner === owner && tab.state.scopeId === sessionId && tab.state.active)
+    if (matches.length !== 1) return undefined
+    const tab = matches[0]
+    const window = this.window(tab)
+    return !window.isDestroyed() && window.isVisible() && !window.isMinimized() &&
+      this.controlTabByLease(owner, sessionId, tab.state.lease) === tab ? tab : undefined
+  }
+
+  /** 普通开页从挂载到主文档加载，使用真实资源事件结束等待。 */
+  waitForOpenedTab(owner: WebContents, sessionId: string, tabId: string, signal: AbortSignal, timeoutMs: number, waitForLoad: boolean): Promise<Tab | undefined> {
+    return new Promise(resolve => {
+      let mounted: Tab | undefined
+      const finish = (tab?: Tab) => {
+        clearTimeout(timer)
+        this.tabChanges.removeListener(tabId, changed)
+        signal.removeEventListener('abort', aborted)
+        resolve(tab)
+      }
+      const aborted = () => finish()
+      const changed = () => {
+        const tab = this.controlTab(owner, sessionId, tabId)
+        if (mounted && tab !== mounted) { finish(); return }
+        if (!tab) return
+        mounted = tab
+        if (tab.state.error || tab.state.crashed || tab.document > 0 && this.controlUrl(tab.guest!.getURL()) && (!waitForLoad || !tab.guest!.isLoadingMainFrame())) finish(tab)
+      }
+      const timer = setTimeout(() => finish(mounted), timeoutMs)
+      this.tabChanges.on(tabId, changed)
+      signal.addEventListener('abort', aborted, { once: true })
+      if (signal.aborted) aborted()
+      else changed()
+    })
+  }
+
   referenceContext(owner: WebContents, lease: string, scopeId: string) {
     return this.controlContext(owner, lease, scopeId, { requireActive: true, requireFocused: true, requireIdle: true })
   }
@@ -273,6 +310,7 @@ export class BrowserTabRuntime {
       tab.state.zoom = guest.getZoomFactor()
     }
     const state = { ...tab.state }
+    this.tabChanges.emit(state.tabId)
     this.send(tab, { type: 'state', scopeId: state.scopeId, tabId: state.tabId, state })
     return state
   }
@@ -556,9 +594,11 @@ export class BrowserTabRuntime {
       if (tab.popups.size >= 8) return { action: 'deny' }
       if (details.url !== 'about:blank' && !this.allowed(details.url)) return { action: 'deny' }
       if (details.disposition === 'foreground-tab' || details.disposition === 'background-tab') {
-        if (!details.postBody && !details.frameName) {
-          if (tab.controlEffects?.source === guest) tab.controlEffects.publish({ kind: 'tab' })
-          this.open(tab, details.url, details.disposition === 'background-tab')
+        if (!details.postBody && !details.frameName && details.url !== 'about:blank') {
+          const id = randomUUID()
+          const background = details.disposition === 'background-tab'
+          if (tab.controlEffects?.source === guest) tab.controlEffects.publish({ kind: 'tab', tabId: id, disposition: background ? 'background' : 'foreground' })
+          this.open(tab, details.url, background, id)
           return { action: 'deny' }
         }
       }
@@ -583,9 +623,9 @@ export class BrowserTabRuntime {
     })
   }
   private window(tab: Tab): BrowserWindow { const win = this.instance ? this.instance.getContainer(tab.owner) : BrowserWindow.fromWebContents(tab.owner); if (!win) throw new Error('浏览器所属窗口已关闭'); return win }
-  private open(tab: Tab, url: string, background: boolean): void {
+  private open(tab: Tab, url: string, background: boolean, newTabId = randomUUID()): void {
     if (!this.allowed(url)) return
-    this.send(tab, { type: 'open', scopeId: tab.state.scopeId, tabId: tab.state.tabId, url, background, ...(tab.state.privateGroupId !== undefined && { privateGroupId: tab.state.privateGroupId }) })
+    this.send(tab, { type: 'open', scopeId: tab.state.scopeId, tabId: tab.state.tabId, newTabId, url, background, ...(tab.state.privateGroupId !== undefined && { privateGroupId: tab.state.privateGroupId }) })
   }
   private async favicon(tab: Tab, value: string | undefined): Promise<void> {
     if (!value || !this.allowed(value)) return
@@ -710,6 +750,7 @@ export class BrowserTabRuntime {
   private finish(tab: Tab): void {
     tab.control?.stop()
     if (!this.tabs.delete(tab.state.lease)) return
+    this.tabChanges.emit(tab.state.tabId)
     this.referenceOperations.cancel(tab)
     for (const [id, record] of this.screenshots) if (record.lease === tab.state.lease) this.screenshots.delete(id)
     this.cancelPrompts(tab)

@@ -1,6 +1,6 @@
 /** 本进程唯一的桌面请求表。取消直接发给 Main，不排在待取消的命令后。 */
 import { randomUUID } from 'node:crypto'
-import { browserBlocked, isBrowserReply, isWorkspaceId, type BrowserControlEvents, type BrowserOperation, type BrowserReply } from '../../../protocol'
+import { browserBlocked, isBrowserReply, isWorkspaceId, type BrowserControlEvents, type BrowserFeature, type BrowserOperation, type BrowserReply } from '../../../protocol'
 import { ActionLedger } from './ledger'
 import { BrowserRun } from './run'
 
@@ -10,11 +10,11 @@ export class BrowserBridge {
   private readonly pending = new Map<string, (value: BrowserReply) => void>()
   constructor(private readonly notify: Notify, private readonly root: string) {}
 
-  bind(bindingId: string, sessionId: string) {
+  bind(bindingId: string, sessionId: string, features?: readonly BrowserFeature[]) {
     if (this.runs.has(bindingId)) throw new Error('网页操作已绑定')
     const run = new BrowserRun((runId, operation, signal, timeout) =>
       this.request(bindingId, sessionId, runId, operation, signal, timeout),
-    () => this.runs.delete(bindingId), new ActionLedger(this.root, sessionId))
+    () => this.runs.delete(bindingId), new ActionLedger(this.root, sessionId), features)
     this.runs.set(bindingId, { sessionId, run })
     return run
   }

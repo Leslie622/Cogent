@@ -6,6 +6,7 @@ import {
 } from './contract'
 
 const validId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{1,100}$/.test(x)
+export const isBrowserPageTarget = (x: unknown): x is string => typeof x === 'string' && /^page:[a-f0-9]{12}$/.test(x)
 const object = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x)
 const only = (value: object, ...keys: string[]) => Object.keys(value).every(k => keys.includes(k))
 const short = (s: unknown, max: number): s is string => typeof s === 'string' && s.length > 0 && s.length <= max
@@ -135,6 +136,7 @@ export function explainBrowserCommandError(x: unknown): string | null {
         (x.observation === undefined || validId(x.observation))
         ? null : 'navigate 需要有效的 url 参数（1-2048 字符）'
     case 'display':
+      return only(x, 'kind', 'target', 'action', 'returnObservation') ? null : 'display 只接受 returnObservation'
     case 'reveal':
       return only(x, 'kind', 'target', 'action') ? null : `${x.action} 不接受额外参数`
     case 'batch':
@@ -252,6 +254,27 @@ export function isBrowserReply(x: unknown): x is BrowserReply {
   if (!object(x)) return false
   if (x.state === 'blocked') return short(x.reason, 400)
   if (x.state === 'prepared') return validId(x.permit) && short(x.summary, 2048) && validId(x.scope) && (x.site === undefined || validId(x.site)) && (x.object === undefined || validId(x.object))
-  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') && short(x.data, 32768) &&
+  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') && short(x.data, 32768) && validPageResult(x.data) &&
     (x.image === undefined || (short(x.image, 2 * 1024 * 1024) && /^[A-Za-z0-9+/]+=*$/.test(x.image)))
+}
+
+function validPageResult(data: string): boolean {
+  let x: unknown
+  try { x = JSON.parse(data) } catch { return true } // 兼容旧端的文字结果
+  if (!object(x) || !['presentation', 'effects', 'dispatch', 'readback', 'sourcePage'].some(key => key in x)) return true
+  if (new TextEncoder().encode(data).length > 32768 ||
+      x.page !== undefined && !isBrowserPageTarget(x.page) ||
+      x.sourcePage !== undefined && !isBrowserPageTarget(x.sourcePage) ||
+      x.dispatch !== undefined && !['unsent', 'sent', 'unknown'].includes(x.dispatch as string) ||
+      x.readback !== undefined && !['ready', 'pending', 'unavailable', 'skipped'].includes(x.readback as string) ||
+      x.readback === 'ready' && (!isBrowserPageTarget(x.page) || !validId(x.observation))) return false
+  if (x.presentation !== undefined) {
+    const p = x.presentation
+    if (!object(p) || !['visible', 'background', 'unknown'].includes(p.state as string) ||
+        p.visibleTarget !== undefined && !isBrowserPageTarget(p.visibleTarget) ||
+        p.state === 'visible' && x.page !== undefined && p.visibleTarget !== x.page) return false
+  }
+  return x.effects === undefined || Array.isArray(x.effects) && x.effects.length <= 8 && x.effects.every(effect =>
+    object(effect) && (effect.kind === 'popup' || effect.kind === 'tab' && ['foreground', 'background'].includes(effect.disposition as string) &&
+      (effect.target === undefined || isBrowserPageTarget(effect.target) || typeof effect.target === 'string' && /^tab:[\w-]{1,100}$/.test(effect.target))))
 }

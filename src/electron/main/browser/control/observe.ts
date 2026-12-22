@@ -5,7 +5,7 @@ import { ReferenceIdentity, publicText } from '../inspection/identity'
 import { ReferenceLocator } from '../inspection/locator'
 import type { ElementDetails, FieldState } from '../inspection/document.mjs'
 import { captureMaskedFullPagePng, captureReferencePicture } from '../inspection/picture'
-import type { BrowserCommand, BrowserReply, BrowserReturnObservation } from '../../../../protocol'
+import type { BrowserCommand, BrowserPresentation, BrowserReply, BrowserReturnObservation } from '../../../../protocol'
 import type { BrowserTabRuntime } from '../runtime'
 import { ControlError, token, type Target } from './targets'
 
@@ -281,11 +281,13 @@ export async function buildObservationData(
     textOffset?: number
     diagnostics?: boolean
     extra?: Record<string, unknown>
+    presentation?: () => Promise<BrowserPresentation>
+    displaying?: boolean
     inspected?: Awaited<ReturnType<typeof inspectPage>>
   },
   check: () => void,
   save: (observation: Observation) => void
-): Promise<{ data: string; observation: Observation }> {
+): Promise<{ data: string; observation: Observation; presentation?: BrowserPresentation }> {
   const inspected = options.inspected ?? await inspectPage(layout, target, check)
   const { controls, root, truncated: pageTruncated, identity } = inspected
   const offset = options.offset ?? 0
@@ -306,6 +308,10 @@ export async function buildObservationData(
         ...(['checkbox', 'radio'].includes(field.type) && { checked: field.checked }),
         ...(field.accept && { accept: safeLabel(field.accept, 128) }),
         ...(field.files !== undefined && field.type === 'file' && { files: field.files }),
+        ...(field.linkTarget && { linkTarget: field.linkTarget }),
+        ...(field.type === 'link' && field.href && runtime.controlUrl(field.href) && {
+          followable: true, destinationSite: new URL(field.href).origin
+        }),
         ...(field.options && { options: field.options.slice(0, 30).map(o => safeLabel(o, 48)) })
       }),
       ...(target.source && { box: element.box, styles: Object.fromEntries(Object.entries(element.styles).map(([k, v]) => [k, safeLabel(v)])) })
@@ -337,6 +343,8 @@ export async function buildObservationData(
     nextCursor,
     controls: controls.slice(offset, offset + items.length).map(c => toObservationControl(c, inspectorId))
   }
+  const presentation = await options.presentation?.()
+  check()
   save(saved)
 
   const dialog = runtime.activePrompt(target.tab)
@@ -345,6 +353,8 @@ export async function buildObservationData(
     ...(options.extra ?? {}),
     page: target.page,
     observation: id,
+    ...(presentation && { presentation }),
+    ...(options.displaying && { displayed: presentation?.state === 'visible' }),
     ...(pageMeta && {
       url: pageMeta.url,
       title: safeLabel(pageMeta.title, 120),
@@ -397,7 +407,7 @@ export async function buildObservationData(
     payload.truncated = true
     json = JSON.stringify(payload)
   }
-  return { data: json, observation: saved }
+  return { data: json, observation: saved, presentation }
 }
 
 export async function observe(
@@ -408,7 +418,8 @@ export async function observe(
   previous: Observation | undefined,
   inspectorId: string,
   check: () => void,
-  save: (observation: Observation) => void
+  save: (observation: Observation) => void,
+  presentation?: () => Promise<BrowserPresentation>
 ): Promise<BrowserReply> {
   const inspected = await inspectPage(layout, target, check, command.kind === 'act' && command.action === 'reveal')
   const { controls, root, identity } = inspected
@@ -479,6 +490,7 @@ export async function observe(
     textOffset: command.kind === 'observe' ? command.textOffset : undefined,
     diagnostics: command.kind === 'observe' && command.diagnostics,
     inspected,
+    presentation,
     extra: {
       ...(pictureStatus && { pictureStatus }),
       ...(savedPicturePath && { savedPicturePath })
