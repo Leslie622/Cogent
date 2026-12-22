@@ -149,11 +149,14 @@ export async function dispatchKeyPress(
   const modNames = SEND_INPUT_MODIFIERS.filter(([bit]) => (mask & bit) !== 0).map(([, name]) => name)
   check()
   dispatched?.()
+  inspector.markInput()
   guest.sendInputEvent({ type: 'keyDown', keyCode, modifiers: modNames })
   if (text !== undefined) {
     check()
+    inspector.markInput()
     guest.sendInputEvent({ type: 'char', keyCode: text, modifiers: modNames })
   }
   check()
+  inspector.markInput()
   guest.sendInputEvent({ type: 'keyUp', keyCode, modifiers: modNames })
 }

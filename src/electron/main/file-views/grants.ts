@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { writeFileAtomic } from '../storage-root'
 import type { FileViewRoot } from '../../../shared/file-views'
 import { assertLocalPath, localRealpath } from '../../../node/local-path'
@@ -57,5 +57,29 @@ export class FileViewGrants {
     if (!options?.omitUnavailable) return Promise.all(pending)
     // 原生重选可以建立可用的上下文。失效的旧授权留在存储中，只有通过复核的根进入 Host。
     return (await Promise.allSettled(pending)).flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+  }
+
+  /** 判断候选文件路径是否命中已存在的有效文件/目录授权（符号链接解析后做真实边界检查）。 */
+  async containsPath(candidatePath: string): Promise<boolean> {
+    if (!isAbsolute(candidatePath)) return false
+    this.load()
+    let targetReal: string
+    try { targetReal = await localRealpath(resolve(candidatePath)) }
+    catch { return false }
+    const normalize = (p: string) => process.platform === 'win32' ? p.toLowerCase() : p
+    const normTarget = normalize(targetReal)
+    const valid = await this.roots([...this.grants.keys()], { omitUnavailable: true })
+    for (const root of valid) {
+      const grant = this.grants.get(root.id)
+      if (!grant) continue
+      const normRoot = normalize(grant.realPath)
+      if (grant.kind === 'file') {
+        if (normTarget === normRoot) return true
+      } else {
+        const rel = relative(normRoot, normTarget)
+        if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return true
+      }
+    }
+    return false
   }
 }

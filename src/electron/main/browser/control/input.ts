@@ -1,4 +1,5 @@
 /** 通用网页控件动作与摘要。所有控件目标统一走唯一语义/节点解析，禁止按旧数组下标兜底。 */
+import { basename } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserCommand, BrowserModifier, BrowserMouseButton, BrowserPoint, BrowserReply, BrowserStep } from '../../../../protocol'
 import { framePath, outlines, type FrameLayout, type FrameSpace } from '../inspection/frames'
@@ -50,7 +51,12 @@ export function describeInput(observation: Observation | undefined, command: Inp
   }
   switch (command.action) {
     case 'batch': return command.steps.map((step, i) => ` · ${i + 1}. ${describeStepSummary(step, observation)}`).join('')
-    case 'upload':
+    case 'upload': {
+      const field = observation?.controls.at(command.control - 1)
+      if (!field) throw new ControlError(`无效的控件编号：${command.control}`)
+      const names = command.paths?.length ? ` [${command.paths.map(p => safeLabel(basename(p), 40)).join(', ')}]` : ''
+      return ` · ${command.control} ${field.label || field.anchor.role}${names}`
+    }
     case 'download': {
       const field = observation?.controls.at(command.control - 1)
       if (!field) throw new ControlError(`无效的控件编号：${command.control}`)

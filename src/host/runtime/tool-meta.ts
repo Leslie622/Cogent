@@ -99,6 +99,7 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   browser_observe: { kind: 'read', summarize: () => browserLabels.browser_observe },
   browser_act: { kind: 'exec', summarize: () => browserLabels.browser_act },
   browser_verify: { kind: 'read', summarize: () => browserLabels.browser_verify },
+  browser_evaluate: { kind: 'exec', summarize: () => browserLabels.browser_evaluate },
   [WORKSPACE_STATUS_TOOL]: { kind: 'read', summarize: () => '查看工作区标签' },
   tool_search: { kind: 'read', summarize: (a) => summarizeArgs('tool_search', a) },
   report_outputs: { kind: 'read', summarize: () => 'report_outputs(交付清单)' },

@@ -1,5 +1,7 @@
 import { showOpenDialog } from '../../application/dialogs'
 /** 主窗口顶层的浏览器白名单；网页和子 frame 无权请求 lease 或桌面文件资源。 */
+import { FileViewGrants } from '../../file-views/grants'
+import { storageRoot } from '../../storage-root'
 import { handleTrusted, checkCurrentCaller } from '../trusted'
 import { ipcMain } from 'electron'
 import { z } from 'zod'
@@ -16,7 +18,7 @@ const id = z.string().min(1).max(4096)
 const lease = z.object({ lease: id })
 const entry = z.object({ url: z.string().max(16384), title: z.string().max(4096) })
 const schemas = {
-  reserve: z.object({ scopeId: id, tabId: id, privateGroupId: id.optional() }),
+  reserve: z.object({ scopeId: id, tabId: id, privateGroupId: id.optional(), profileId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/i).optional(), ephemeral: z.boolean().optional() }),
   attach: lease.extend({ webContentsId: z.number().int().positive() }),
   navigate: lease.extend({ url: z.string().max(16384) }),
   back: lease, forward: lease, reload: lease, stop: lease, close: lease, release: lease,
@@ -42,7 +44,17 @@ export interface BrowserIpcDeps extends IpcDeps {
   resolveBrowserPreview?: (source: { leaseId: string }, selectedRoot?: string) => Promise<BrowserPreviewSource>
 }
 export function registerBrowserIpc(deps: BrowserIpcDeps): void {
-  const runtime = installBrowserRuntime({ getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] } })
+  const grants = new FileViewGrants(storageRoot())
+  const runtime = installBrowserRuntime({
+    getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] },
+    authorizeUploadPaths: async (paths) => {
+      for (const filePath of paths) {
+        if (!await grants.containsPath(filePath)) {
+          throw new Error(`文件未在已授权目录或文件范围内：${filePath}（请省略 paths 使用原生选择框，或先授权该文件/目录）`)
+        }
+      }
+    }
+  })
   const instance = desktopInstance()
   const promptListener = (event: Electron.IpcMainEvent, raw: unknown): void => inDesktopInstance(instance, () => {
     if (!runtime.ownsGuest(event.sender)) return

@@ -2,6 +2,16 @@
 import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { installDocumentQueries, type DocumentArgs, type DocumentCommand, type DocumentResult } from './document.mjs'
+import {
+  PLAYWRIGHT_WORLD_NAME,
+  captureSafeAriaSnapshot,
+  checkPlaywrightActionable,
+  ensurePlaywrightInjected,
+  type ActionableCheckResult,
+  type PlaywrightCdpSender,
+  type PlaywrightFrameContext,
+  type SafeAriaSnapshot
+} from './playwright-runtime'
 
 interface FrameTree { frameTree: { frame: { id: string } } }
 interface Evaluation<T> { result: { value?: T; objectId?: string }; exceptionDetails?: unknown }
@@ -10,10 +20,13 @@ export interface FrameWorld { id: string; session?: string; contextId: number }
 const worldName = 'cogent-browser-reference'
 const worldSlot = '__cogentBrowserReference'
 const autoAttach = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }, { exclude: true }] }
+const EVAL_WORLD_NAME = 'cogent-user-evaluate'
+const EVAL_REPLY_BYTE_LIMIT = 64 * 1024
 const deadline = 3500
 
 export class GuestInspector {
   private readonly worlds = new Map<string, Promise<FrameWorld>>()
+  private readonly playwrightWorlds = new Map<string, Promise<PlaywrightFrameContext>>()
   private readonly children = new Map<string, ChildSession>()
   private readonly controller = new AbortController()
   private readonly owner = randomUUID()
@@ -23,7 +36,11 @@ export class GuestInspector {
   get generation() { return this.revision }
   get signal() { return this.controller.signal }
 
-  constructor(private readonly guest: WebContents, private readonly invalidated: (reason: string) => void) {}
+  constructor(
+    private readonly guest: WebContents,
+    private readonly invalidated: (reason: string) => void,
+    private readonly onInput?: () => void
+  ) {}
 
   async start(colorScheme?: 'light' | 'dark' | 'system'): Promise<FrameWorld> {
     this.signal.throwIfAborted()
@@ -75,6 +92,7 @@ export class GuestInspector {
   private invalidateWorlds() {
     this.revision++
     this.worlds.clear()
+    this.playwrightWorlds.clear()
   }
 
   private dropChild(session: string) {
@@ -89,7 +107,7 @@ export class GuestInspector {
     this.invalidateWorlds()
   }
 
-  private send<T>(method: string, params: object = {}, session?: string): Promise<T> {
+  private send<T>(method: string, params: object = {}, session?: string, timeoutMs = deadline): Promise<T> {
     const { signal } = this.controller
     signal.throwIfAborted()
     return new Promise<T>((resolve, reject) => {
@@ -97,7 +115,7 @@ export class GuestInspector {
         const message = '网页响应超时，请重试'
         finish(() => reject(new Error(message)))
         this.invalidated(message)
-      }, deadline)
+      }, timeoutMs)
       const cancel = () => finish(() => reject(new Error('网页操作已结束')))
       function finish(callback: () => void) {
         clearTimeout(timeout)
@@ -113,8 +131,14 @@ export class GuestInspector {
     })
   }
 
+  /** 标记即将通过原生通道向 guest 派发 Agent 输入，避免误触发无遮罩人工接管。 */
+  markInput() {
+    this.onInput?.()
+  }
+
   /** 仅允许受控输入，调用方不得透传任意调试命令。 */
   input(frame: FrameWorld, method: 'Input.insertText' | 'Input.dispatchKeyEvent' | 'Input.dispatchMouseEvent', params: object) {
+    this.onInput?.()
     return this.send(method, params, frame.session)
   }
 
@@ -165,9 +189,10 @@ export class GuestInspector {
     }
   }
 
-  attachFile(frame: FrameWorld, node: number, path: string) {
+  attachFile(frame: FrameWorld, node: number, paths: string | readonly string[]) {
+    const files: string[] = typeof paths === 'string' ? [paths] : [...paths]
     return this.withNode(frame, node, async objectId => {
-      await this.send('DOM.setFileInputFiles', { objectId, files: [path] }, frame.session)
+      await this.send('DOM.setFileInputFiles', { objectId, files }, frame.session)
       return true
     })
   }
@@ -222,10 +247,172 @@ export class GuestInspector {
     return result === undefined || result.node.shadowRoots?.some(root => root.shadowRootType === 'closed') === true
   }
 
+  private cdpSender(): PlaywrightCdpSender {
+    return { send: (method, params, sessionId) => this.send(method, params, sessionId) }
+  }
+
+  /** 在独立于 P3 与用户脚本的隔离世界加载 Playwright 1.59.1 定位与快照内核。 */
+  async playwrightWorld(frame: FrameWorld): Promise<PlaywrightFrameContext> {
+    const key = (frame.session ?? '') + '/' + frame.id
+    const existing = this.playwrightWorlds.get(key)
+    if (existing) return existing
+    const create = async () => {
+      const result = await this.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
+        frameId: frame.id,
+        worldName: PLAYWRIGHT_WORLD_NAME
+      }, frame.session)
+      const ctx: PlaywrightFrameContext = { frameId: frame.id, sessionId: frame.session, contextId: result.executionContextId }
+      await ensurePlaywrightInjected(this.cdpSender(), ctx)
+      return ctx
+    }
+    const pending = create().catch(error => {
+      if (this.playwrightWorlds.get(key) === pending) this.playwrightWorlds.delete(key)
+      throw error
+    })
+    this.playwrightWorlds.set(key, pending)
+    return pending
+  }
+
+  async ariaSnapshot(frame: FrameWorld, maxControls = 200): Promise<SafeAriaSnapshot> {
+    const ctx = await this.playwrightWorld(frame)
+    return captureSafeAriaSnapshot(this.cdpSender(), ctx, maxControls)
+  }
+
+  /** 将主世界/P3 节点同步登记到 Playwright 隔离世界秘密集合，防止 aria: true 回读泄露普通框 secretRef 明文。 */
+  async markPlaywrightSecret(frame: FrameWorld, node: number): Promise<void> {
+    const ctx = await this.playwrightWorld(frame)
+    await this.withNode(frame, node, async objectId => {
+      const { node: info } = await this.send<{ node: { backendNodeId: number } }>('DOM.describeNode', { objectId }, frame.session)
+      const resolved = await this.send<{ object?: { objectId?: string } }>('DOM.resolveNode', {
+        backendNodeId: info.backendNodeId,
+        executionContextId: ctx.contextId
+      }, frame.session)
+      const targetObjectId = resolved.object?.objectId
+      if (!targetObjectId) return
+      try {
+        await this.send('Runtime.callFunctionOn', {
+          objectId: targetObjectId,
+          functionDeclaration: 'function() { const s = globalThis.__cogentPlaywrightSecrets; if (s) s.add(this); }',
+          silent: true
+        }, frame.session)
+      } finally {
+        if (this.attached) void this.send('Runtime.releaseObject', { objectId: targetObjectId }, frame.session).catch(() => {})
+      }
+    })
+  }
+
+  async checkActionable(
+    frame: FrameWorld,
+    locator: string,
+    options?: { reveal?: boolean; needsEnabled?: boolean; needsEditable?: boolean; needsStable?: boolean; needsHitTarget?: boolean }
+  ): Promise<ActionableCheckResult> {
+    const ctx = await this.playwrightWorld(frame)
+    return checkPlaywrightActionable(this.cdpSender(), ctx, locator, options)
+  }
+
+  /** 独立执行用户批准的 JS 表达式：支持主世界或专用隔离世界（与 P3/Playwright 分离）、独立超时与 terminateExecution。 */
+  async evaluateScript(
+    expression: string,
+    options: { awaitPromise?: boolean; isolated?: boolean; timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<{ value: unknown; world: 'main' | 'isolated'; truncated?: boolean; totalBytes?: number; error?: string }> {
+    const timeoutMs = Math.max(100, Math.min(30000, options.timeoutMs ?? 10000))
+    const awaitPromise = options.awaitPromise ?? true
+    const worldKind: 'main' | 'isolated' = options.isolated ? 'isolated' : 'main'
+    const terminate = () => {
+      if (this.attached && !this.guest.isDestroyed()) {
+        void this.guest.debugger.sendCommand('Runtime.terminateExecution').catch(() => {})
+      }
+    }
+    const abortSignal = options.signal
+    const onAbort = () => terminate()
+    abortSignal?.addEventListener('abort', onAbort, { once: true })
+    this.controller.signal.addEventListener('abort', onAbort, { once: true })
+    let contextId: number | undefined
+    try {
+      if (worldKind === 'isolated') {
+        const root = await this.send<FrameTree>('Page.getFrameTree', {}, undefined, Math.min(timeoutMs, deadline))
+        const isolated = await this.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
+          frameId: root.frameTree.frame.id,
+          worldName: EVAL_WORLD_NAME
+        }, undefined, Math.min(timeoutMs, deadline))
+        contextId = isolated.executionContextId
+      }
+      // 同步死循环与 Promise 均绑定本次独立时限，停止/接管时发 Runtime.terminateExecution。
+      const raw = await new Promise<Evaluation<unknown>>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          terminate()
+          reject(new Error('脚本执行超时'))
+        }, timeoutMs)
+        const cancel = () => {
+          clearTimeout(timer)
+          reject(new Error('脚本执行已取消'))
+        }
+        abortSignal?.addEventListener('abort', cancel, { once: true })
+        this.controller.signal.addEventListener('abort', cancel, { once: true })
+        const trimmed = expression.trim()
+        const wrapped = trimmed.endsWith(';') ? trimmed : `(${trimmed})`
+        this.guest.debugger.sendCommand('Runtime.evaluate', {
+          ...(contextId !== undefined && { contextId }),
+          expression: wrapped,
+          awaitPromise,
+          returnByValue: true,
+          timeout: timeoutMs,
+          disableBreaks: true
+        }).then(
+          val => {
+            clearTimeout(timer)
+            abortSignal?.removeEventListener('abort', cancel)
+            this.controller.signal.removeEventListener('abort', cancel)
+            resolve(val as Evaluation<unknown>)
+          },
+          err => {
+            clearTimeout(timer)
+            abortSignal?.removeEventListener('abort', cancel)
+            this.controller.signal.removeEventListener('abort', cancel)
+            reject(err instanceof Error ? err : new Error(String(err)))
+          }
+        )
+      })
+      if (raw.exceptionDetails) {
+        const details = raw.exceptionDetails as { text?: string; exception?: { description?: string } }
+        return {
+          value: null,
+          world: worldKind,
+          error: String(details.exception?.description ?? details.text ?? '脚本执行异常').slice(0, 1000)
+        }
+      }
+      const resultPayload = raw.result as { value?: unknown; unserializableValue?: string } | undefined
+      if (resultPayload?.unserializableValue !== undefined) {
+        return { value: resultPayload.unserializableValue, world: worldKind }
+      }
+      const rawValue = resultPayload?.value
+      let serialized: string
+      try {
+        serialized = JSON.stringify({ value: rawValue === undefined ? null : rawValue, world: worldKind })
+      } catch {
+        return { value: null, world: worldKind, error: '脚本返回值无法序列化为 JSON' }
+      }
+      const totalBytes = Buffer.byteLength(serialized, 'utf8')
+      if (totalBytes <= EVAL_REPLY_BYTE_LIMIT) {
+        return { value: rawValue === undefined ? null : rawValue, world: worldKind }
+      }
+      const source = typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue)
+      let preview = source.slice(0, 16000)
+      while (preview.length > 0 && Buffer.byteLength(JSON.stringify({ value: preview, world: worldKind, truncated: true, totalBytes }), 'utf8') > EVAL_REPLY_BYTE_LIMIT) {
+        preview = preview.slice(0, Math.floor(preview.length * 0.75))
+      }
+      return { value: preview, world: worldKind, truncated: true, totalBytes }
+    } finally {
+      abortSignal?.removeEventListener('abort', onAbort)
+      this.controller.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
   close() {
     if (this.controller.signal.aborted) return
     this.controller.abort(new Error('网页操作已结束'))
     this.worlds.clear()
+    this.playwrightWorlds.clear()
     this.children.clear()
     if (this.guest.isDestroyed()) return
     const connection = this.guest.debugger

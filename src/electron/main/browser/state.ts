@@ -11,6 +11,9 @@ export interface ControlDiagnostic {
   url?: string
   status?: number
   method?: string
+  durationMs?: number
+  redirected?: boolean
+  resourceType?: string
   at: number
   document: number
 }
@@ -27,7 +30,9 @@ export interface Tab {
   profile: Profile
   state: BrowserState
   guest?: WebContents
-  control?: { cancel: (reason?: string) => void; stop: () => void; busy?: boolean; navigating?: boolean }
+  control?: { cancel: (reason?: string) => void; stop: () => void; busy?: boolean; navigating?: boolean; agentInputUntil?: number }
+  /** 目标页面是否挂载了宿主原生桥（如未来 IM3 preload），用于 browser_evaluate 默认执行世界选择。 */
+  hasNativeBridge?: boolean
   controlEffects?: { source: WebContents; actionId: string; publish: (effect: PageEffect) => void }
   visibilityRevision?: number
   colorScheme?: BrowserColorScheme
@@ -50,7 +55,10 @@ export type PageOpening = { kind: 'tab'; tabId: string; disposition: 'foreground
 export type PageEffect = PageOpening | { kind: 'download'; item: BrowserDownload }
 export interface Download { profile: Profile; tab?: Tab; item: DownloadItem; state: BrowserDownload; browserActionId?: string; done: boolean }
 export interface Prompt { tab: Tab; sender: WebContents; kind: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string; replies: Array<(value: string | null) => void>; timer: ReturnType<typeof setTimeout>; document: number; key?: string }
-export interface BrowserRuntimeDeps { getProtectedPorts: () => number[] }
+export interface BrowserRuntimeDeps {
+  getProtectedPorts: () => number[]
+  authorizeUploadPaths?: (paths: readonly string[]) => Promise<void>
+}
 
 /** 记录经安全凭据填入的控件身份：只影响观察回读脱敏，不修改网页 DOM。 */
 export function markSecretField(tab: Tab, identity: string): void {

@@ -1,8 +1,8 @@
-/** 一轮可操作已授权标签；移除接管/交还/暂停机制，观察生命周期与写入占用解耦。 */
+/** 一轮可操作已授权标签；无常驻遮罩，用户真实鼠标/滚轮/键盘输入立即中断在途写入，观察生命周期与写入占用解耦。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
-import { browserBlocked, type BrowserAction, type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserReply, type BrowserRequest } from '../../../../protocol'
+import { browserBlocked, isBrowserReadOnlyCommand, resolveDevServerUrl, type BrowserAction, type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserReply, type BrowserRequest } from '../../../../protocol'
 import type { ControlNotice, ControlResponse } from '../../../../shared/browser/control'
 import { IPC } from '../../../../shared/ipc'
 import type { BrowserTabRuntime } from '../runtime'
@@ -140,11 +140,15 @@ export class BrowserControlSession {
   private prepare(command: BrowserCommand): BrowserReply {
     // 新准备会替换旧许可：先撤销旧许可，失败路径也不能把上一次（可能含已解析凭据值）的许可留在内存里。
     this.permit = undefined
-    const read = command.kind !== 'act'
+    const read = isBrowserReadOnlyCommand(command)
+    if (command.kind === 'evaluate' && !this.features.includes('evaluate'))
+      return browserBlocked('此桌面版本没有启用脚本执行')
     if (command.kind === 'act' && !this.actions.includes(command.action))
       return browserBlocked('此桌面版本没有启用该动作')
     if (command.kind === 'act' && command.action === 'open') {
-      const url = command.url !== undefined ? this.targets.resolveUrl(command.url) : this.targets.link(command.target)
+      const url = command.devServerPort !== undefined
+        ? this.targets.resolveUrl(resolveDevServerUrl(command.devServerPort, command.url))
+        : command.url !== undefined ? this.targets.resolveUrl(command.url) : this.targets.link(command.target)
       const id = randomUUID()
       this.permit = { id, open: url, returnObservation: command.returnObservation ?? 'summary', expectedTabId: this.runtime.visibleControlTab(this.targets.owner, this.targets.input.sessionId)?.state.tabId }
       return { state: 'prepared', permit: id, scope: 'open', summary: '打开网址 · ' + new URL(url).origin }
@@ -154,7 +158,8 @@ export class BrowserControlSession {
     if (!read && tab.control && tab.control !== this.owner) throw new ControlError('当前网页已有操作正在执行')
     const needsActive = command.kind === 'act'
       ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
-      : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
+      : command.kind === 'evaluate' ? true
+        : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
     if (needsActive && !tab.state.active) {
       throw new ControlError('目标网页 ' + target.page + ' 当前在后台。可只读观察；如需操作该页请 display，切换任务请先核对 workspace_status 的 visibleTarget')
     }
@@ -281,10 +286,11 @@ export class BrowserControlSession {
       const { tab } = target
       activeTab = tab
       label = describe(command, target)
-      const read = command.kind !== 'act'
+      const read = isBrowserReadOnlyCommand(command)
       const needsActive = command.kind === 'act'
         ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
-        : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
+        : command.kind === 'evaluate' ? true
+          : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
       const guard = () => {
         signal.throwIfAborted()
         this.check()
@@ -300,7 +306,7 @@ export class BrowserControlSession {
       inputGuard()
       if ((tab.visibilityRevision ?? 0) !== permit.revision || tab.document !== permit.document || tab.guest!.getURL() !== permit.url)
         throw new ControlError('审批期间切换过标签或网页已变化，请重新观察')
-      const present = !read && (needsActive || command.action === 'display')
+      const present = !read && (needsActive || (command.kind === 'act' && command.action === 'display'))
       if (present) {
         task.writing = new AbortController()
         await this.ensureVisible(target, command, AbortSignal.any([signal, task.writing.signal]), op.pending?.timestamp, permit.expectedTabId)
@@ -308,7 +314,7 @@ export class BrowserControlSession {
         inputGuard()
         if (tab.control !== this.owner || tab.document !== permit.document || tab.guest!.getURL() !== permit.url)
           throw new ControlError('网页已变化，请重新观察')
-        if (command.action !== 'display' && (tab.visibilityRevision ?? 0) !== permit.revision)
+        if ((command.kind !== 'act' || command.action !== 'display') && (tab.visibilityRevision ?? 0) !== permit.revision)
           throw new ControlError('审批或展示期间切换过网页，请重新观察')
       }
       if (tab.control === this.owner) this.owner.busy = true
@@ -318,7 +324,7 @@ export class BrowserControlSession {
         actionId: op.actionId ?? request.requestId, deadline: request.deadline
       })
       signal.throwIfAborted()
-      if (command.kind === 'act') recordTimeline(tab, command.action, label, reply.state === 'done')
+      if (command.kind === 'act' || command.kind === 'evaluate') recordTimeline(tab, command.kind === 'evaluate' ? 'evaluate' : command.action, label, reply.state === 'done')
       return reply
     } catch (error) {
       if (activeTab && dispatched && label) recordTimeline(activeTab, 'error', error instanceof Error ? error.message : '中断', false)

@@ -8,7 +8,8 @@ type Notify = <K extends keyof BrowserControlEvents>(method: K, value: BrowserCo
 type SecretConsumer = (refs: readonly string[], sessionId: string, validate?: (values: readonly string[]) => string | null) => string[]
 export class BrowserBridge {
   private readonly runs = new Map<string, { sessionId: string; run: BrowserRun }>()
-  private readonly pending = new Map<string, (value: BrowserReply) => void>()
+  private readonly pending = new Map<string, { resolve: (value: BrowserReply) => void; maxDataBytes?: number }>()
+  private readonly evaluatePermits = new Map<string, string>()
   private secretConsumer?: SecretConsumer
   constructor(private readonly notify: Notify, private readonly root: string) {}
 
@@ -30,12 +31,19 @@ export class BrowserBridge {
     return run
   }
 
+  private clearBindingEvaluatePermits(bindingId: string): void {
+    for (const [permit, owner] of this.evaluatePermits) {
+      if (owner === bindingId) this.evaluatePermits.delete(permit)
+    }
+  }
+
   private request(bindingId: string, sessionId: string, runId: string, operation: BrowserOperation, signal: AbortSignal, timeout: number) {
     const requestId = randomUUID()
     if (signal.aborted) return Promise.resolve(browserBlocked('网页操作已取消'))
     return new Promise<BrowserReply>(resolve => {
       const finish = (reply: BrowserReply) => {
         if (!this.pending.delete(requestId)) return
+        if (operation.type === 'execute') this.evaluatePermits.delete(operation.permit)
         clearTimeout(timer)
         signal.removeEventListener('abort', stop)
         resolve(reply)
@@ -45,7 +53,19 @@ export class BrowserBridge {
         this.notify('browser.control.cancel', { bindingId, requestId })
       }
       const timer = setTimeout(stop, timeout)
-      this.pending.set(requestId, finish)
+      const isEvaluate = operation.type === 'execute' && this.evaluatePermits.has(operation.permit)
+      this.pending.set(requestId, {
+        resolve: (reply) => {
+          if (operation.type === 'prepare') {
+            this.clearBindingEvaluatePermits(bindingId)
+            if (operation.command.kind === 'evaluate' && reply.state === 'prepared') {
+              this.evaluatePermits.set(reply.permit, bindingId)
+            }
+          }
+          finish(reply)
+        },
+        ...(isEvaluate && { maxDataBytes: 64 * 1024 })
+      })
       signal.addEventListener('abort', stop, { once: true })
       try {
         this.notify('browser.control.request', { bindingId, sessionId, runId, requestId, operation, deadline: Date.now() + timeout })
@@ -54,8 +74,13 @@ export class BrowserBridge {
   }
 
   accept(raw: unknown) {
-    if (raw !== null && typeof raw === 'object' && 'requestId' in raw && isWorkspaceId(raw.requestId))
-      this.pending.get(raw.requestId)?.('value' in raw && isBrowserReply(raw.value) ? raw.value : browserBlocked('网页回执无效'))
+    if (raw !== null && typeof raw === 'object' && 'requestId' in raw && isWorkspaceId(raw.requestId)) {
+      const entry = this.pending.get(raw.requestId)
+      if (entry) {
+        entry.resolve('value' in raw && isBrowserReply(raw.value, entry.maxDataBytes ? { maxDataBytes: entry.maxDataBytes } : undefined)
+          ? raw.value : browserBlocked('网页回执无效'))
+      }
+    }
     return { ok: true }
   }
 
@@ -64,8 +89,10 @@ export class BrowserBridge {
       const action = raw.action
       const entry = this.runs.get(raw.bindingId)
       if (action === 'settle' && 'record' in raw && isWorkspaceId(raw.record)) entry?.run.settle(raw.record)
-      if (action === 'cancel' || action === 'stop' || action === 'take' || action === 'resume' || action === 'restrict')
+      if (action === 'cancel' || action === 'stop' || action === 'take' || action === 'resume' || action === 'restrict') {
+        if (action === 'stop' || action === 'restrict') this.clearBindingEvaluatePermits(raw.bindingId)
         entry?.run.interrupt(action)
+      }
     }
     return { ok: true }
   }

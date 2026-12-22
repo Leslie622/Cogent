@@ -296,38 +296,69 @@ export function installDocumentQueries() {
     return complete ? fragments.join(' ') : null;
   }
   const intersects = (a, b) => a.width > 0 && a.height > 0 && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  function effectPadding(css, part, isSelf) {
+    let pad = 0;
+    const expandFrom = (value, multiplier) => {
+      if (!value || value === 'none') return;
+      const px = value.match(/-?\d+(?:\.\d+)?px/g);
+      if (!px) { pad = Math.max(pad, 24); return; }
+      for (const token of px) {
+        const n = Math.abs(parseFloat(token));
+        if (Number.isFinite(n)) pad = Math.max(pad, Math.ceil(n * multiplier));
+      }
+    };
+    if (css.filter && css.filter !== 'none') expandFrom(css.filter, 2);
+    if (css.textShadow && css.textShadow !== 'none') expandFrom(css.textShadow, 1.5);
+    if (isSelf && css.boxShadow && css.boxShadow !== 'none') expandFrom(css.boxShadow, 1.5);
+    if (typeof part.getAnimations === 'function' && part.getAnimations().some(animation => animation.playState === 'running')) {
+      pad = Math.max(pad, isSelf ? 16 : 8);
+    }
+    if (isSelf) {
+      for (const pseudo of ['::before', '::after']) {
+        const content = getComputedStyle(part, pseudo).content;
+        if (content && content !== 'none' && content !== 'normal') pad = Math.max(pad, 12);
+      }
+    }
+    return Math.min(pad, 64);
+  }
   function risks(box) {
     const masks = [], frames = [], possibleShadowHosts = [];
     const range = new Range();
-    const checkedEffects = new Set();
+    const effectPads = new Map();
     let textNodes = 0;
-    function addMask(rect) {
-      if (intersects(rect, box)) masks.push(asBox(rect));
-      return masks.length <= 128;
+    function addMask(rect, pad = 0) {
+      if (rect.width <= 0 || rect.height <= 0) return true;
+      const expanded = pad > 0
+        ? { x: rect.x - pad, y: rect.y - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }
+        : asBox(rect);
+      if (intersects(expanded, box)) masks.push(expanded);
+      return masks.length <= 256;
     }
     const complete = scan((node) => {
       const protectedElement = protectedNode(node);
       if (protectedElement) {
+        let localPad = 0;
         for (const part of ancestors(node)) {
-          if (checkedEffects.has(part)) continue;
-          checkedEffects.add(part);
-          const css = getComputedStyle(part);
-          // 这些效果的绘制范围可能超出 DOMRect，且跨帧的位图无法重建它们。
-          if (css.filter !== 'none' || css.textShadow !== 'none' || css.webkitBoxReflect !== 'none' ||
-              part.getAnimations().some(animation => animation.playState === 'running')) return false;
-          for (const pseudo of ['::before', '::after']) {
-            if (part !== node) break;
-            const content = getComputedStyle(part, pseudo).content;
-            if (content !== 'none' && content !== 'normal') return false;
+          let partPad = effectPads.get(part);
+          if (partPad === undefined) {
+            const css = getComputedStyle(part);
+            // 倒影会把像素绘制到完全镜像的远端区域，无法用控件附近的小边距覆盖。
+            if (css.webkitBoxReflect && css.webkitBoxReflect !== 'none') return false;
+            partPad = effectPadding(css, part, false);
+            effectPads.set(part, partPad);
+          }
+          localPad = Math.max(localPad, partPad);
+          if (part === node) {
+            localPad = Math.max(localPad, effectPadding(getComputedStyle(part), part, true));
           }
         }
-        for (const rect of node.getClientRects()) if (!addMask(rect)) return false;
+        for (const rect of node.getClientRects()) if (!addMask(rect, localPad)) return false;
         // display:contents、溢出、绝对定位及跨行文字的像素不一定落在父元素盒内。
         for (const child of node.childNodes) {
           if (++textNodes > 24000) return false;
           if (!(child instanceof Text) || !child.length) continue;
           range.selectNodeContents(child);
-          for (const rect of range.getClientRects()) if (!addMask(rect)) return false;
+          for (const rect of range.getClientRects()) if (!addMask(rect, localPad)) return false;
         }
         return;
       }
@@ -337,7 +368,7 @@ export function installDocumentQueries() {
       if (!intersects(rect, box)) return;
       if (isFrame(node)) frames.push({ id: id(node), box: rect });
       else possibleShadowHosts.push({ id: id(node), box: rect });
-      if (masks.length + frames.length + possibleShadowHosts.length > 128) return false;
+      if (masks.length + frames.length + possibleShadowHosts.length > 256) return false;
     });
     return { masks, frames, possibleShadowHosts, complete };
   }
@@ -364,7 +395,7 @@ export function installDocumentQueries() {
     const focused = node.getRootNode().activeElement === node;
     const disabled = node.matches(':disabled,[aria-disabled="true"]');
     const readOnly = (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) && node.readOnly;
-    const common = { focused, value: '', checked: false, ...(disabled && { disabled: true }), ...(readOnly && { readOnly: true }) };
+    const common = { focused, value: '', checked: false, ...(disabled && { disabled: true }), ...(readOnly && { readOnly: true }), ...(protectedNode(node) && { sensitive: true }) };
     if (node instanceof HTMLAnchorElement && node.hasAttribute('href')) {
       const target = (node.getAttribute('target') || document.querySelector('base[target]')?.getAttribute('target') || '_self').toLowerCase();
       const linkTarget = target === '_blank' ? 'new-tab' : ['_self', '_parent', '_top'].includes(target) ? 'same-tab' : 'named-window';
@@ -374,7 +405,7 @@ export function installDocumentQueries() {
     if (node instanceof HTMLInputElement && (node.type === 'checkbox' || node.type === 'radio'))
       return { ...common, type: node.type, checked: node.checked };
     if (node instanceof HTMLInputElement && node.type === 'file')
-      return { ...common, type: 'file', accept: node.accept.slice(0, 128), files: node.files.length };
+      return { ...common, type: 'file', accept: node.accept.slice(0, 128), files: node.files.length, ...(node.multiple && { multiple: true }) };
     if (node instanceof HTMLSelectElement && !node.multiple) {
       const enabledOptions = Array.from(node.options).filter(o => !o.matches(':disabled,[hidden]'));
       const selected = node.options[node.selectedIndex] ?? node.selectedOptions[0];
@@ -401,8 +432,9 @@ export function installDocumentQueries() {
     chosenFile: value => {
       const node = lookup(value);
       if (!(node instanceof HTMLInputElement) || field(node)?.type !== "file") return null;
-      const first = node.files[0];
-      return { count: node.files.length, name: first?.name, size: first?.size };
+      const list = Array.from(node.files).map(f => ({ name: f.name, size: f.size }));
+      const first = list[0];
+      return { count: list.length, name: first?.name, size: first?.size, files: list };
     },
     setDate: (value, date) => {
       const node = lookup(value);

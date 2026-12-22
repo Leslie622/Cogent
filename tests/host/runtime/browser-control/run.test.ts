@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { explainBrowserCommandError, isBrowserCommand, METHOD_ACCESS, type BrowserOperation, type BrowserReply, type BrowserRequest } from '../../../../src/protocol'
+import { explainBrowserCommandError, isBrowserCommand, isBrowserReadOnlyCommand, isBrowserReply, METHOD_ACCESS, resolveDevServerUrl, resolveViewportPreset, type BrowserOperation, type BrowserReply, type BrowserRequest } from '../../../../src/protocol'
 import { BrowserRun } from '../../../../src/host/runtime/browser-control/run'
 import { ActionLedger } from '../../../../src/host/runtime/browser-control/ledger'
 import { BrowserBridge } from '../../../../src/host/runtime/browser-control/bridge'
@@ -464,6 +464,95 @@ describe('桌面网页操作', () => {
     const last = calls.at(-1)!
     expect(last.aborted).toBe(false)
     expect(last.op.type === 'prepare' && last.op.command.kind === 'act' && last.op.command.action === 'fill' && last.op.command.value === '').toBe(true)
+  })
+
+  it('B2 browser_evaluate 校验、只读分类、64 KiB 回执、工具协商与许可清理', async () => {
+    expect(isBrowserReadOnlyCommand({ kind: 'observe', target: 'visible' })).toBe(true)
+    expect(isBrowserReadOnlyCommand({ kind: 'verify', target: 'visible', observation: 'o', control: 1, property: 'value', expected: '1' })).toBe(true)
+    expect(isBrowserReadOnlyCommand({ kind: 'evaluate', target: 'visible', expression: '1+1' })).toBe(false)
+    expect(isBrowserCommand({ kind: 'evaluate', target: 'visible', expression: 'document.title', awaitPromise: false, isolated: true, timeoutMs: 15000 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'evaluate', target: 'visible', expression: '' })).toBe(false)
+    expect(isBrowserCommand({ kind: 'evaluate', target: 'visible', expression: 'x'.repeat(32 * 1024 + 1) })).toBe(false)
+    expect(isBrowserCommand({ kind: 'evaluate', target: 'visible', expression: '1', timeoutMs: 30001 })).toBe(false)
+    expect(isBrowserCommand({ kind: 'evaluate', target: 'visible', expression: '1', secretRef: 'secret-ref:' + 'a'.repeat(32) })).toBe(false)
+
+    // 多字节 UTF-8 边界：默认 32 KiB 拦截，协商 evaluate 时放行至 64 KiB。
+    const bigEval = { state: 'done' as const, data: JSON.stringify({ value: '中'.repeat(16000), world: 'main' }) }
+    expect(Buffer.byteLength(bigEval.data, 'utf8')).toBeGreaterThan(32768)
+    expect(Buffer.byteLength(bigEval.data, 'utf8')).toBeLessThanOrEqual(65536)
+    expect(isBrowserReply(bigEval)).toBe(false)
+    expect(isBrowserReply(bigEval, { maxDataBytes: 65536 })).toBe(true)
+
+    const tooBigEval = { state: 'done' as const, data: JSON.stringify({ value: 'a'.repeat(66000), world: 'main' }) }
+    expect(isBrowserReply(tooBigEval, { maxDataBytes: 65536 })).toBe(false)
+
+    // 工具集按 negotiate 暴露 3 或 4 个工具。
+    const noopRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(root(), 's'))
+    expect(noopRun.availableToolNames).toEqual(['browser_observe', 'browser_act', 'browser_verify'])
+    const evalRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(root(), 's'), ['evaluate'])
+    expect(evalRun.availableToolNames).toEqual(['browser_observe', 'browser_act', 'browser_verify', 'browser_evaluate'])
+    expect((await evalRun.authorize('r', 'browser_evaluate', 'e1', { target: 'visible', expression: '1' }, () => 'auto:plan', undefined, allow)).block).toBe(true)
+    evalRun.interrupt('stop')
+    expect(evalRun.availableToolNames).toEqual([])
+
+    // Bridge 对 evaluate execute 放宽至 64 KiB，并在 stop/finish 后回收许可映射。
+    const requests: BrowserRequest[] = []
+    const bridge = new BrowserBridge((method, value) => {
+      if (method === 'browser.control.request') requests.push(value as BrowserRequest)
+    }, root())
+    const run = bridge.bind('b-eval', 's', ['evaluate'])
+    const evalArgs = { target: 'visible', expression: 'returnBig()', timeoutMs: 25000 }
+    const pendingAuth = run.authorize('r', 'browser_evaluate', 'c-eval', evalArgs, policy, undefined, allow)
+    const prepReq = requests.at(-1)!
+    bridge.accept({ requestId: prepReq.requestId, value: { state: 'prepared', permit: 'p-eval-1', summary: '执行脚本', scope: 'sc-eval' } })
+    expect((await pendingAuth).block).toBe(false)
+
+    const pendingExec = run.execute('browser_evaluate', 'c-eval', evalArgs, policy())
+    const execReq = requests.at(-1)!
+    expect(execReq.deadline - Date.now()).toBeGreaterThan(25000)
+    bridge.accept({ requestId: execReq.requestId, value: bigEval })
+    const reply = await pendingExec
+    expect(reply.isError).toBe(false)
+
+    // 同一 permit 结束后不能再以 64 KiB 放行。
+    const pendingClick = run.authorize('r', 'browser_act', 'c-click', click, policy, undefined, allow)
+    bridge.accept({ requestId: requests.at(-1)!.requestId, value: { state: 'prepared', permit: 'p-eval-1', summary: '点击', scope: 'sc-click' } })
+    expect((await pendingClick).block).toBe(false)
+    const pendingClickExec = run.execute('browser_act', 'c-click', click, policy())
+    bridge.accept({ requestId: requests.at(-1)!.requestId, value: bigEval })
+    const blockedReply = await pendingClickExec
+    expect(blockedReply.isError).toBe(true)
+    expect(blockedReply.content[0].text).toContain('回执无效')
+    run.interrupt('stop')
+  })
+
+  it('B3 视口预设/方向、devServerPort 与显式路径多文件上传校验', () => {
+    expect(resolveViewportPreset('desktop')).toEqual({ width: 1280, height: 800 })
+    expect(resolveViewportPreset('desktop', 'portrait')).toEqual({ width: 800, height: 1280 })
+    expect(resolveViewportPreset('tablet', 'landscape')).toEqual({ width: 1024, height: 768 })
+    expect(resolveViewportPreset('mobile')).toEqual({ width: 390, height: 844 })
+    expect(resolveViewportPreset('mobile', 'landscape')).toEqual({ width: 844, height: 390 })
+
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', preset: 'tablet', orientation: 'landscape' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', preset: 'mobile', width: 400, height: 800 })).toBe(false)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'fill', preset: 'desktop' })).toBe(false)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', orientation: 'portrait', width: 400, height: 800 })).toBe(false)
+
+    expect(resolveDevServerUrl(5173)).toBe('http://127.0.0.1:5173/')
+    expect(resolveDevServerUrl(3000, '/app?tab=1')).toBe('http://127.0.0.1:3000/app?tab=1')
+    expect(() => resolveDevServerUrl(0)).toThrow()
+    expect(() => resolveDevServerUrl(3000, 'https://evil.example/')).toThrow()
+    expect(() => resolveDevServerUrl(3000, '//evil.example/')).toThrow()
+    expect(isBrowserCommand({ kind: 'act', target: 'new', action: 'open', devServerPort: 5173 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'navigate', devServerPort: 5173, url: '/docs' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'navigate', devServerPort: 5173, url: 'https://example.com' })).toBe(false)
+    expect(isBrowserCommand({ kind: 'act', target: 'link:1', action: 'open', devServerPort: 5173 })).toBe(false)
+
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: ['D:\\data\\a.txt', 'D:\\data\\b.png'] })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: ['/tmp/a.txt'] })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: [] })).toBe(false)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: ['relative/a.txt'] })).toBe(false)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: Array.from({ length: 11 }, (_, i) => `/tmp/f${i}.txt`) })).toBe(false)
   })
 
 })

@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { pdfAssets } from './scripts/build/pdf-assets'
+import { playwrightInjectedAsset } from './scripts/build/playwright-injected'
 import { previewLicenses } from './scripts/build/preview-licenses'
 import { rendererCsp } from './scripts/build/renderer-csp'
 
@@ -61,7 +62,7 @@ export default defineConfig({
   // 入口（out/main/mcp.js），与 host 同管线同 node22 —— 不经 Electron。
   main: {
     define: brandDefine,
-    plugins: [preservePiModuleUrls()],
+    plugins: [preservePiModuleUrls(), playwrightInjectedAsset()],
     build: {
       ...(pluginBuild ? { outDir: resolve(pluginOutput, 'main') } : {}),
       externalizeDeps: {

@@ -1,7 +1,7 @@
 /** 输入受理时记录页面身份。同标签正常导航同步更新 site，不误杀已有句柄。 */
 import { randomBytes } from 'node:crypto'
 import type { WebContents } from 'electron'
-import type { AgentSubmitParams, BrowserCommand, BrowserPresentation, WebReferenceSource, WorkspaceStatus } from '../../../../protocol'
+import { resolveDevServerUrl, resolveViewportPreset, type AgentSubmitParams, type BrowserCommand, type BrowserPresentation, type WebReferenceSource, type WorkspaceStatus } from '../../../../protocol'
 import { normalizeBrowserOpenUrl } from '../../../../shared/browser'
 import { publicText } from '../inspection/identity'
 import type { BrowserTabRuntime } from '../runtime'
@@ -136,7 +136,11 @@ export class BrowserTargets {
 export function describe(command: BrowserCommand, target: Target) {
   let label: string
   if (command.kind === 'observe') {
-    label = '查看网页' + (command.picture ? '及截图' : '') + (command.diagnostics ? '及诊断' : '')
+    label = '查看网页' + (command.picture ? '及截图' : '') + (command.diagnostics ? '及诊断' : '') + (command.aria ? '及语义树' : '')
+  } else if (command.kind === 'evaluate') {
+    const worldLabel = command.isolated === true ? '隔离世界' : command.isolated === false ? '主世界' : (target.tab.hasNativeBridge ? '隔离世界' : '主世界')
+    const snippet = command.expression.replace(/\s+/gu, ' ').trim().slice(0, 64)
+    label = `执行脚本（${worldLabel}）: ${snippet}`
   } else if (command.kind === 'verify') {
     label = '核对网页'
   } else {
@@ -152,12 +156,25 @@ export function describe(command: BrowserCommand, target: Target) {
       case 'scroll': label = '滚动页面'; break
       case 'wait': label = '等待网页状态'; break
       case 'dialog': label = command.decision === 'accept' ? '确认弹窗' : '取消弹窗'; break
-      case 'resize': label = command.mode === 'fill' ? '恢复视口自适应' : `调整视口 ${command.width}×${command.height}`; break
+      case 'resize': {
+        if (command.mode === 'fill') { label = '恢复视口自适应'; break }
+        const size = command.preset !== undefined
+          ? resolveViewportPreset(command.preset, command.orientation)
+          : { width: command.width!, height: command.height! }
+        label = `调整视口 ${command.preset ? `${command.preset}${command.orientation ? '/' + command.orientation : ''} ` : ''}${size.width}×${size.height}`
+        break
+      }
+      case 'navigate': {
+        const raw = command.devServerPort !== undefined ? resolveDevServerUrl(command.devServerPort, command.url) : command.url!
+        let origin = '目标网址'
+        try { origin = new URL(normalizeBrowserOpenUrl(raw)).origin } catch { /* 留待执行期报清晰错误 */ }
+        label = '跳转网址 ' + origin
+        break
+      }
       case 'colorScheme': label = '切换外观为 ' + command.scheme; break
       case 'open': label = '打开网址'; break
-      case 'navigate': label = '跳转网址'; break
       case 'download': label = '下载文件'; break
-      case 'upload': label = '选择上传文件'; break
+      case 'upload': label = command.paths?.length ? '上传文件' : '选择上传文件'; break
       case 'follow': label = '跟随链接'; break
       case 'back': label = '返回上一页'; break
       case 'forward': label = '前进一页'; break

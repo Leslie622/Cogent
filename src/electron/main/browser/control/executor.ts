@@ -1,5 +1,6 @@
 /** 主进程内的一次页面操作。观察按作用域保留，单步与混合批次共享执行和回读。 */
-import type { BrowserCommand, BrowserDispatch, BrowserPresentation, BrowserReadback, BrowserReply, BrowserReturnObservation, BrowserStep } from '../../../../protocol'
+import { setTimeout as delay } from 'node:timers/promises'
+import { isBrowserReadOnlyCommand, resolveDevServerUrl, resolveViewportPreset, type BrowserCommand, type BrowserDispatch, type BrowserPresentation, type BrowserReadback, type BrowserReply, type BrowserReturnObservation, type BrowserStep } from '../../../../protocol'
 import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../shared/browser'
 import { FrameLayout } from '../inspection/frames'
 import { GuestInspector } from '../inspection/inspector'
@@ -10,7 +11,7 @@ import { describeInput, runDownloadAction } from './input'
 import { navigateControl, sameSite } from './navigation'
 import { buildObservationData, inspectPage, observationScope, observe, resolveControl, verifyObservationHandle, type Observation } from './observe'
 import { ControlError, type BrowserTargets, type Target } from './targets'
-import { pickUpload, retainUpload } from './upload'
+import { pickUpload, retainUpload, stageDirectUpload } from './upload'
 
 type Execution = { signal: AbortSignal; writeSignal: AbortSignal; guard: () => void; inputGuard: () => void; actionId: string; deadline: number }
 
@@ -134,10 +135,11 @@ export class PageExecutor {
     const { signal, writeSignal, guard, inputGuard, actionId } = execution
     const { tab } = target
     const { owner, state: { lease, scopeId } } = tab
-    const readOnly = command.kind !== 'act'
+    const readOnly = isBrowserReadOnlyCommand(command)
     const needsActive = command.kind === 'act'
       ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
-      : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
+      : command.kind === 'evaluate' ? true
+        : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
     const { guest, window, check } = this.runtime.controlContext(owner, lease, scopeId, {
       requireActive: needsActive, requireFocused: false, requireIdle: false, allowPrompts: true
     })
@@ -154,9 +156,14 @@ export class PageExecutor {
       return this.readbackAfter(target, readbackMode, {}, signal, guard, true)
     }
     if (command.kind === 'act' && command.action === 'resize') {
-      const viewport = command.mode === 'fill' ? null : { width: command.width!, height: command.height! }
+      const viewport = command.mode === 'fill'
+        ? null
+        : command.preset !== undefined
+          ? resolveViewportPreset(command.preset, command.orientation)
+          : { width: command.width!, height: command.height! }
       this.runtime.setViewport(owner, lease, viewport)
-      return this.readbackAfter(target, readbackMode, { page: target.page, viewport: viewport ?? 'fill' }, signal, guard)
+      await delay(60, undefined, { signal })
+      return this.readbackAfter(target, readbackMode, { page: target.page, requestedViewport: viewport ?? 'fill', ...(command.preset && { preset: command.preset }), ...(command.orientation && { orientation: command.orientation }) }, signal, guard)
     }
     if (command.kind === 'act' && command.action === 'colorScheme') {
       tab.colorScheme = command.scheme
@@ -168,7 +175,9 @@ export class PageExecutor {
       return this.readbackAfter(target, readbackMode, { dialog: answered.kind, decision: command.decision }, signal, guard)
     }
     if (command.kind === 'act' && command.action === 'navigate') {
-      const url = normalizeBrowserOpenUrl(command.url)
+      const url = command.devServerPort !== undefined
+        ? resolveDevServerUrl(command.devServerPort, command.url)
+        : normalizeBrowserOpenUrl(command.url!)
       if (!this.runtime.controlUrl(url)) throw new ControlError('目标地址的协议或受保护端口不允许打开')
       this.reset(lease)
       await navigateControl(this.runtime, tab, { url }, guest.getURL(), writeSignal, inputGuard)
@@ -176,7 +185,11 @@ export class PageExecutor {
     }
 
     if (guest.debugger.isAttached()) throw new ControlError('调试器正由点选或开发者工具使用')
-    const inspector = new GuestInspector(guest, () => inspector.close())
+    const inspector = new GuestInspector(
+      guest,
+      () => inspector.close(),
+      () => { if (tab.control) tab.control.agentInputUntil = Date.now() + 250 }
+    )
     const close = () => inspector.close()
     signal.addEventListener('abort', close, { once: true })
     let destination: string | undefined
@@ -189,6 +202,25 @@ export class PageExecutor {
       }
       current()
 
+      if (command.kind === 'evaluate') {
+        // 默认策略：普通网页默认主世界；若目标页存在宿主原生桥标记则默认专用隔离世界，显式 isolated: false 可进主世界。
+        const isolated = command.isolated ?? Boolean(target.tab.hasNativeBridge)
+        const remainingMs = Math.min(command.timeoutMs ?? 10000, Math.max(500, execution.deadline - Date.now() - 500), 30000)
+        try {
+          const outcome = await inspector.evaluateScript(command.expression, {
+            awaitPromise: command.awaitPromise ?? true,
+            isolated,
+            timeoutMs: remainingMs,
+            signal: writeSignal
+          })
+          const payload = JSON.stringify(outcome)
+          return { state: outcome.error ? 'pending' : 'done', data: payload }
+        } catch (error) {
+          if (writeSignal.aborted) return { state: 'blocked', reason: '脚本执行已取消或用户已接管网页' }
+          return { state: 'pending', data: JSON.stringify({ value: null, world: isolated ? 'isolated' : 'main', error: error instanceof Error ? error.message : '脚本执行失败' }) }
+        }
+      }
+
       if (readOnly || command.action === 'reveal') {
         const prev = 'observation' in command ? this.findObservation(target, command.observation) : this.findObservation(target)
         return await observe(layout, this.runtime, target, command, prev, inspector.id, current, obs => this.saveObservation(obs), this.presentation(target))
@@ -197,7 +229,7 @@ export class PageExecutor {
       const toSequence = (): BrowserStep[] | undefined => {
         switch (command.action) {
           case 'batch': return command.steps
-          case 'fill': return [{ op: 'fill', control: command.control, value: command.value }]
+          case 'fill': return [{ op: 'fill', control: command.control, value: command.value, ...(command.secret === true && { secret: true }) }]
           case 'select': return [{ op: 'select', control: command.control, value: command.value }]
           case 'check': return [{ op: 'check', control: command.control, checked: command.checked }]
           case 'click': return [{ op: 'click', control: command.control, x: command.x, y: command.y, button: command.button, doubleClick: command.doubleClick, modifiers: command.modifiers }]
@@ -283,32 +315,44 @@ export class PageExecutor {
           const initial = await read()
           const site = await inspector.query(initial.space.world, 'address')
           current()
-          const file = await pickUpload(window, new URL(site.url).origin, initial.field.accept ?? '', writeSignal)
-          if (!file) return { state: 'blocked', reason: '用户取消了文件选择', unsent: true }
+          const multiple = initial.field.multiple === true
+          const batch = command.paths !== undefined
+            ? await stageDirectUpload(
+              command.paths,
+              initial.field.accept ?? '',
+              multiple,
+              paths => this.runtime.authorizeUploadPaths(paths),
+              writeSignal
+            )
+            : await pickUpload(window, new URL(site.url).origin, initial.field.accept ?? '', multiple, writeSignal)
+          if (!batch) return { state: 'blocked', reason: '用户取消了文件选择', unsent: true }
           let dispatched = false
           try {
             const selected = await read()
             current()
             dispatched = true
-            retainUpload(guest, file.cleanup)
-            if (await inspector.attachFile(selected.space.world, selected.element.id, file.path)) {
+            retainUpload(guest, batch.cleanup)
+            if (await inspector.attachFile(selected.space.world, selected.element.id, batch.files.map(f => f.path))) {
               current()
               const actual = await inspector.query(selected.space.world, 'chosenFile', selected.element.id)
               current()
-              if (actual?.count === 1 && actual.name === file.name && actual.size === file.size) {
-                if (readbackMode === 'none') return { state: 'done', data: JSON.stringify({ selected: true, bytes: file.size }) }
+              const actualList = actual?.files ?? (actual?.count === 1 && actual.name !== undefined && actual.size !== undefined ? [{ name: actual.name, size: actual.size }] : [])
+              const matched = actual?.count === batch.files.length && batch.files.every((f, idx) => actualList[idx]?.name === f.name && actualList[idx]?.size === f.size)
+              if (matched) {
+                const extra = { selected: true, count: batch.files.length, bytes: batch.totalBytes, files: batch.files.map(f => ({ name: f.name, size: f.size })) }
+                if (readbackMode === 'none') return { state: 'done', data: JSON.stringify(extra) }
                 const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
-                  mode: readbackMode, extra: { selected: true, bytes: file.size }
+                  mode: readbackMode, extra
                 }, current, obs => this.saveObservation(obs))
                 return { state: 'done', data }
               }
             }
           } catch (error) {
             if (!dispatched) throw error
-          } finally { if (!dispatched) await file.cleanup() }
+          } finally { if (!dispatched) await batch.cleanup() }
           return { state: 'done', data: JSON.stringify({ verifyNeeded: true, observeAgain: true, note: '文件已交给网页，请重新观察确认选择或上传状态' }) }
         } catch (error) {
-          return { state: 'blocked', reason: error instanceof ControlError ? error.message : '文件选择未完成', unsent: true }
+          return { state: 'blocked', reason: error instanceof ControlError ? error.message : (error instanceof Error ? error.message : '文件选择未完成'), unsent: true }
         }
       }
 

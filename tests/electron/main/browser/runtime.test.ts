@@ -29,7 +29,7 @@ import { BrowserTargets } from '../../../../src/electron/main/browser/control/ta
 
 class ProfileSession extends EventEmitter {
   protocol = { handle: vi.fn(), unhandle: vi.fn() }
-  webRequest = { onBeforeRequest: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
+  webRequest = { onBeforeRequest: vi.fn(), onBeforeRedirect: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
   setPermissionRequestHandler = vi.fn()
   setPermissionCheckHandler = vi.fn()
   setDevicePermissionHandler = vi.fn()
@@ -524,4 +524,80 @@ it('下载取消失败仍清理其余资源，重试实际取消且不重置成�
   await runtime.dispose()
   expect(download.cancel).toHaveBeenCalledTimes(2)
   expect(profile.closeAllConnections).toHaveBeenCalledOnce()
+})
+
+it('B2 无遮罩接管：Agent 窗口内不自取消，用户键鼠滚轮立即中断且不 preventDefault', () => {
+  const { runtime, owner, reservation, guest, profile } = ready()
+  runtime.visibility(owner, reservation.lease, true)
+  const tab = runtime.controlTab(owner, 'draft', 'tab')!
+  const cancel = vi.fn()
+  tab.control = { cancel, stop: vi.fn(), busy: true, agentInputUntil: Date.now() + 500 }
+
+  const preventDefault = vi.fn()
+  guest.emit('before-mouse-event', { preventDefault }, { type: 'mouseDown' })
+  guest.emit('input-event', { preventDefault }, { type: 'mouseWheel' })
+  guest.emit('before-input-event', { preventDefault }, { type: 'keyDown', key: 'a', control: false, meta: false, alt: false })
+  expect(cancel).not.toHaveBeenCalled()
+  expect(preventDefault).not.toHaveBeenCalled()
+
+  tab.control.agentInputUntil = Date.now() - 10
+  guest.emit('before-mouse-event', { preventDefault }, { type: 'mouseDown' })
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(preventDefault).not.toHaveBeenCalled()
+  expect(tab.visibilityRevision).toBeGreaterThanOrEqual(2)
+
+  guest.emit('input-event', { preventDefault }, { type: 'gestureScrollBegin' })
+  expect(cancel).toHaveBeenCalledTimes(2)
+
+  guest.emit('before-input-event', { preventDefault }, { type: 'keyDown', key: 'x', control: false, meta: false, alt: false })
+  expect(cancel).toHaveBeenCalledTimes(3)
+  expect(preventDefault).not.toHaveBeenCalled()
+
+  // B2 网络诊断：重定向、慢请求与 128 条环形上限，跨文档导航清空。
+  const onBeforeRequest = profile.webRequest.onBeforeRequest.mock.calls[0][0] as (d: { id: number; url: string }, cb: (r: { cancel: boolean }) => void) => void
+  const onBeforeRedirect = profile.webRequest.onBeforeRedirect.mock.calls[0][0] as (d: { webContentsId: number; url: string; statusCode: number; method: string; resourceType: string }) => void
+  const onCompleted = profile.webRequest.onCompleted.mock.calls[0][0] as (d: { id: number; webContentsId: number; url: string; statusCode: number; method: string; resourceType: string }) => void
+  const now = vi.spyOn(Date, 'now')
+  now.mockReturnValue(1000)
+  onBeforeRequest({ id: 7, url: 'https://example.org/slow?token=secret' }, () => {})
+  now.mockReturnValue(2500)
+  onBeforeRedirect({ webContentsId: guest.id, url: 'https://example.org/old?k=v', statusCode: 302, method: 'GET', resourceType: 'xhr' })
+  onCompleted({ id: 7, webContentsId: guest.id, url: 'https://example.org/slow?token=secret', statusCode: 200, method: 'GET', resourceType: 'xhr' })
+  expect(tab.controlDiagnostics?.map(d => ({ type: d.type, url: d.url, durationMs: d.durationMs, redirected: d.redirected, resourceType: d.resourceType }))).toEqual([
+    { type: 'Redirect', url: 'https://example.org/old', durationMs: undefined, redirected: true, resourceType: 'xhr' },
+    { type: 'SlowRequest', url: 'https://example.org/slow', durationMs: 1500, redirected: undefined, resourceType: 'xhr' }
+  ])
+  for (let i = 0; i < 140; i++) {
+    onBeforeRedirect({ webContentsId: guest.id, url: `https://example.org/r${i}`, statusCode: 302, method: 'GET', resourceType: 'script' })
+  }
+  expect(tab.controlDiagnostics?.length).toBe(128)
+  guest.emit('did-start-navigation', {}, 'https://example.org/next', false, true)
+  expect(tab.controlDiagnostics).toBeUndefined()
+  now.mockRestore()
+})
+
+it('B3 具名持久资料隔离与临时资料自动清理', async () => {
+  const runtime = new BrowserTabRuntime({ getProtectedPorts: () => [19200] })
+  const owner = new Contents() as unknown as WebContents
+  const rDefault = runtime.reserve(owner, { scopeId: 'draft', tabId: 't-default' })
+  const rWork = runtime.reserve(owner, { scopeId: 'draft', tabId: 't-work', profileId: 'Work' })
+  const rPersonal = runtime.reserve(owner, { scopeId: 'draft', tabId: 't-personal', profileId: 'personal' })
+  const rEphemeral = runtime.reserve(owner, { scopeId: 'draft', tabId: 't-eph', ephemeral: true })
+
+  expect(rWork.partition).toMatch(/^persist:.*-profile-work$/)
+  expect(rPersonal.partition).toMatch(/^persist:.*-profile-personal$/)
+  expect(rWork.partition).not.toBe(rDefault.partition)
+  expect(rWork.partition).not.toBe(rPersonal.partition)
+  expect(rEphemeral.partition.startsWith('persist:')).toBe(false)
+  expect(() => runtime.reserve(owner, { scopeId: 'draft', tabId: 't-bad', profileId: '../escape' })).toThrow('profileId')
+
+  const ephSession = mocks.sessions.get(rEphemeral.partition) as ProfileSession
+  runtime.release(owner, rEphemeral.lease)
+  await vi.waitFor(() => {
+    expect(ephSession.clearStorageData).toHaveBeenCalledTimes(1)
+    expect(ephSession.clearCache).toHaveBeenCalledTimes(1)
+  })
+  const workSession = mocks.sessions.get(rWork.partition) as ProfileSession
+  runtime.release(owner, rWork.lease)
+  expect(workSession.clearStorageData).not.toHaveBeenCalled()
 })

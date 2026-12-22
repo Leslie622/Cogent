@@ -158,6 +158,10 @@ describe('AST 外部导入扫描与白名单闭包审计', () => {
     const unpackedMain = join(resourcesDir, 'app.asar.unpacked', 'out', 'main')
     const unpackedMods = join(resourcesDir, 'app.asar.unpacked', 'node_modules')
     mkdirSync(unpackedMain, { recursive: true })
+    mkdirSync(join(unpackedMain, 'assets'), { recursive: true })
+    for (const asset of ['pw-injected.js', 'pw-injected.meta.json', 'pw-injected.LICENSE']) {
+      writeFileSync(join(unpackedMain, 'assets', asset), 'asset')
+    }
     for (const entry of REQUIRED_MAIN_ENTRIES) writeFileSync(join(unpackedMain, entry), '')
 
     for (const pkg of ['@earendil-works/pi-ai', 'pdfjs-dist', 'quickjs-wasi', '@silvia-odwyer/photon-node']) {
@@ -186,6 +190,11 @@ describe('AST 外部导入扫描与白名单闭包审计', () => {
     rmSync(join(unpackedMain, 'archive-worker.js'))
     expect(() => verifyUnpackedBundle({ resourcesDir, requiredExternalPackages: [], targetPlatformKey: 'win32-x64', runtimePlatformDir: 'win-x64' })).toThrow('archive-worker.js')
     writeFileSync(join(unpackedMain, 'archive-worker.js'), '')
+
+    // B1 浏览器定位资产缺失时必须在出包审计 fail-closed。
+    rmSync(join(unpackedMain, 'assets', 'pw-injected.js'))
+    expect(() => verifyUnpackedBundle({ resourcesDir, requiredExternalPackages: [], targetPlatformKey: 'win32-x64', runtimePlatformDir: 'win-x64' })).toThrow('pw-injected.js')
+    writeFileSync(join(unpackedMain, 'assets', 'pw-injected.js'), 'asset')
 
     // 注入禁用包 react → 必须报错拦截
     mkdirSync(join(unpackedMods, 'react'), { recursive: true })

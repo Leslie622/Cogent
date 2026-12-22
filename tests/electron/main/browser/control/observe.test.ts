@@ -1,13 +1,13 @@
 /** 核对样式比较、无隐藏截断脱敏、唯一目标重定位、按键通道分流、裸域名解析与键位映射。 */
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../../src/shared/browser'
-import { buildObservationData, compareStyle, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
+import { buildObservationData, compareStyle, observe, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
 import { describeInput, supportsFormStep } from '../../../../../src/electron/main/browser/control/input'
 import { dispatchKeyPress, modifierMask, resolveKey } from '../../../../../src/electron/main/browser/control/keyboard'
 import { sameSite } from '../../../../../src/electron/main/browser/control/navigation'
 import { BrowserTargets, type Target } from '../../../../../src/electron/main/browser/control/targets'
 import { markSecretField, isSecretField } from '../../../../../src/electron/main/browser/state'
-import type { FrameLayout } from '../../../../../src/electron/main/browser/inspection/frames'
+import { FrameLayout } from '../../../../../src/electron/main/browser/inspection/frames'
 import type { GuestInspector } from '../../../../../src/electron/main/browser/inspection/inspector'
 import type { BrowserTabRuntime } from '../../../../../src/electron/main/browser/runtime'
 import type { WebContents } from 'electron'
@@ -110,12 +110,14 @@ describe('浏览器控制观察、网址解析与键位', () => {
 
   it('dispatchKeyPress 主框架走 guest.sendInputEvent，跨进程 iframe 走 CDP 子会话', async () => {
     const cdpInput = vi.fn<(world: unknown, method: string, params: object) => Promise<object>>(() => Promise.resolve({}))
+    const markInput = vi.fn()
     const sendInputEvent = vi.fn<(event: { type: string; keyCode: string }) => void>()
-    const inspector = { input: cdpInput } as unknown as GuestInspector
+    const inspector = { input: cdpInput, markInput } as unknown as GuestInspector
     const guest = { sendInputEvent } as unknown as WebContents
 
     await dispatchKeyPress(inspector, guest, { id: 'root', contextId: 1 }, 'Enter', undefined, () => {})
     expect(cdpInput).not.toHaveBeenCalled()
+    expect(markInput).toHaveBeenCalledTimes(3)
     expect(sendInputEvent.mock.calls.map(c => c[0].type)).toEqual(['keyDown', 'char', 'keyUp'])
     expect(sendInputEvent.mock.calls[1][0].keyCode).toBe('\r')
 
@@ -213,9 +215,11 @@ describe('浏览器控制观察、网址解析与键位', () => {
     expect(parsed.items[2]).toMatchObject({ type: 'text', value: 'alice' })
   })
 
-  it('secretRef 填入的普通文本控件按身份脱敏回读，并随文档切换失效', async () => {
+  it('secretRef 与 field.sensitive（如 OTP）填入的普通文本控件脱敏回读', async () => {
     const user = fakeControl(3, { tag: 'input', role: 'textbox', name: 'Username', fieldType: 'text' })
     user.field = { type: 'text', value: 'alice', checked: false, focused: false }
+    const otp = fakeControl(4, { tag: 'input', role: 'textbox', name: 'OTP', fieldType: 'text' })
+    otp.field = { type: 'text', value: '123456', checked: false, focused: false, sensitive: true }
     const target = {
       page: 'page:login', site: 'https://example.test', explicit: true,
       tab: { state: { lease: 'lease-1' }, document: 1 }
@@ -239,12 +243,15 @@ describe('浏览器控制观察、网址解析与键位', () => {
     const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
     const { data } = await buildObservationData(layout, runtime, target, 'insp', {
       mode: 'summary',
-      inspected: { root: user.space, controls: [user], truncated: false, identity: 'id' }
+      inspected: { root: user.space, controls: [user, otp], truncated: false, identity: 'id' }
     }, () => {}, () => {})
     const parsed = JSON.parse(data) as { items: Array<Record<string, unknown>> }
     expect(parsed.items[0]).toMatchObject({ type: 'text', hasValue: true })
     expect(parsed.items[0]).not.toHaveProperty('value')
+    expect(parsed.items[1]).toMatchObject({ type: 'text', hasValue: true })
+    expect(parsed.items[1]).not.toHaveProperty('value')
     expect(data).not.toContain('alice')
+    expect(data).not.toContain('123456')
     target.tab.document = 2
     expect(isSecretField(target.tab, user.identity)).toBe(false)
   })
@@ -285,5 +292,67 @@ describe('浏览器控制观察、网址解析与键位', () => {
     expect(parsed.items[1]).toMatchObject({ type: 'text', readOnly: true, value: 'locked' })
     expect(parsed.items[2].options).toContain('1990')
     expect((parsed.items[2].options as string[]).length).toBe(123)
+  })
+
+  it('整页截图遮盖计算失败时跳过出图与落盘，保留文字观察', async () => {
+    const btn = fakeControl(1, { name: '登录' })
+    btn.space.view = { width: 800, height: 600, surfaceWidth: 800, surfaceHeight: 600, offsetX: 0, offsetY: 0, visibleWidth: 800, visibleHeight: 600, locked: false } as never
+    const saveScreenshotPng = vi.fn(() => Promise.resolve({ id: 's', path: 'x.png', width: 800, height: 600 }))
+    const target = {
+      page: 'page:login', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1', referenceView: 'view-1' }, document: 1, guest: {} }
+    } as unknown as Target
+    const layout = {
+      root: () => Promise.resolve(btn.space),
+      masks: vi.fn(() => Promise.reject(new Error('无法完整核实截图中的受保护区域'))),
+      inspector: {
+        id: 'insp',
+        signal: new AbortController().signal,
+        query: vi.fn((_world: unknown, cmd: string) => {
+          if (cmd === 'address') return Promise.resolve({ url: 'https://example.test/login', timeOrigin: 1 })
+          if (cmd === 'pageMeta') return Promise.resolve({ title: 'Login', url: 'https://example.test/login', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 600 })
+          if (cmd === 'visibleText') return Promise.resolve({ text: 'Sign in form', totalLength: 12, offset: 0, truncated: false })
+          if (cmd === 'controls') return Promise.resolve({ elements: [], complete: true, truncated: false })
+          if (cmd === 'frames') return Promise.resolve([])
+          if (cmd === 'document') return Promise.resolve('doc-1')
+          return Promise.resolve(null)
+        })
+      }
+    } as unknown as FrameLayout
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true, saveScreenshotPng } as unknown as BrowserTabRuntime
+    const reply = await observe(layout, runtime, target, { kind: 'observe', target: 'page:login', picture: true, savePicture: true }, undefined, 'insp', () => {}, () => {})
+    expect(reply.state).toBe('done')
+    if (reply.state === 'done') {
+      expect(reply.image).toBeUndefined()
+      expect(saveScreenshotPng).not.toHaveBeenCalled()
+      const parsed = JSON.parse(reply.data) as { pictureStatus?: string; visibleText?: string }
+      expect(parsed.pictureStatus).toContain('无法完整核实')
+      expect(parsed.visibleText).toBe('Sign in form')
+    }
+  })
+
+  it('FrameLayout.masks 子帧扫描失败时退回按宿主框遮盖，根帧失败则抛错', async () => {
+    const view = { width: 800, height: 600, surfaceWidth: 800, surfaceHeight: 600, offsetX: 0, offsetY: 0, visibleWidth: 800, visibleHeight: 600, locked: false }
+    const childWorld = { id: 'child', contextId: 2, session: 's1' }
+    const rootWorld = { id: 'root', contextId: 1 }
+    const inspector = {
+      query: vi.fn((world: { id: string }, cmd: string) => {
+        if (cmd === 'viewport') return Promise.resolve(view)
+        if (cmd === 'sensitive' && world.id === 'root') return Promise.resolve({ masks: [], frames: [{ id: 7, box: { x: 10, y: 20, width: 200, height: 100 } }], possibleShadowHosts: [], complete: true })
+        if (cmd === 'sensitive' && world.id === 'child') return Promise.resolve({ masks: [], frames: [], possibleShadowHosts: [], complete: false })
+        if (cmd === 'inspect') return Promise.resolve({ id: 7, box: { x: 10, y: 20, width: 200, height: 100 }, clips: [] })
+        return Promise.resolve(null)
+      }),
+      child: vi.fn(() => Promise.resolve({ world: childWorld, border: [0, 0, 200, 0, 200, 100, 0, 100], content: [0, 0, 200, 0, 200, 100, 0, 100] })),
+      hasClosedShadow: vi.fn(() => Promise.resolve(false))
+    } as unknown as GuestInspector
+    const layout = new FrameLayout(inspector, rootWorld)
+    const root = await layout.root()
+    const masks = await layout.masks(root, { x: 0, y: 0, width: 800, height: 600 })
+    expect(masks.length).toBe(1)
+    expect(masks[0][0]).toEqual({ x: 10, y: 20 })
+
+    ;(inspector.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ masks: [], frames: [], possibleShadowHosts: [], complete: false })
+    await expect(layout.masks(root, { x: 0, y: 0, width: 800, height: 600 })).rejects.toThrow('无法完整核实')
   })
 })

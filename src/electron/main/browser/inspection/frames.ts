@@ -110,7 +110,10 @@ export class FrameLayout {
         const host = outlines(space, [frame.box])
         if (!host.some(path => overlaps(bounds(path), box))) continue
         const child = depth < maxDepth ? await this.child(space, frame.id).catch(() => undefined) : undefined
-        if (child?.visible.length) masks.push(...await scan(child, depth + 1))
+        if (child?.visible.length) {
+          try { masks.push(...await scan(child, depth + 1)) }
+          catch { masks.push(...host) }
+        }
         else masks.push(...host)
       }
       return masks

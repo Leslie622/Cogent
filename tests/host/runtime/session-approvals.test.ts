@@ -227,20 +227,26 @@ it('浏览器工具权限矩阵：非桌面拦截、计划优先、不继承工�
   manager.respondApproval(requests[1].requestId, false, '先停下')
   expect((await actPending).block).toBe(true)
 
-  // autonomous 档：只读放行，操作询问
+  // autonomous 档：只读放行，操作与脚本执行均询问
   manager.setPermission(session.id, 'autonomous')
   expect(await options.approval.decide('browser_observe', 'b3', { target: 'visible' }, undefined)).toEqual({ block: false })
   const autoAct = options.approval.decide('browser_act', 'b4', { target: 'visible', action: 'display' }, undefined)
   await vi.waitFor(() => expect(requests).toHaveLength(3))
   manager.respondApproval(requests[2].requestId, true)
   expect(await autoAct).toEqual({ block: false })
+  const autoEval = options.approval.decide('browser_evaluate', 'b4e', { target: 'visible', expression: 'document.title' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(4))
+  manager.respondApproval(requests[3].requestId, true)
+  expect(await autoEval).toEqual({ block: false })
 
-  // auto 档：只读与操作均放行
+  // auto 档：只读、操作与脚本执行均放行
   manager.setPermission(session.id, 'auto')
   expect(await options.approval.decide('browser_act', 'b5', { target: 'visible', action: 'display' }, undefined)).toEqual({ block: false })
+  expect(await options.approval.decide('browser_evaluate', 'b5e', { target: 'visible', expression: '1+1' }, undefined)).toEqual({ block: false })
 
-  // 计划模式优先于 auto：只读放行，操作拦截
+  // 计划模式优先于 auto：只读放行，操作与脚本执行均拦截
   manager.setPlanMode(session.id, true)
   expect(await options.approval.decide('browser_observe', 'b6', { target: 'visible' }, undefined)).toEqual({ block: false })
   expect((await options.approval.decide('browser_act', 'b7', { target: 'visible', action: 'display' }, undefined)).block).toBe(true)
+  expect((await options.approval.decide('browser_evaluate', 'b7e', { target: 'visible', expression: '1+1' }, undefined)).block).toBe(true)
 })

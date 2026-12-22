@@ -26,6 +26,7 @@
   },
   "include": [
     "scripts/build/pdf-assets.ts",
+    "scripts/build/playwright-injected.ts",
     "scripts/plugin/artifact.d.mts",
     "scripts/plugin/docker-build.d.mts",
     "scripts/plugin/renderer-warmup.d.mts",

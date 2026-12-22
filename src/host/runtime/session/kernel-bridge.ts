@@ -445,7 +445,7 @@ export class SessionKernelBridge {
         const run = this.context.streaming.get(sessionId)
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
-      browserToolsAvailable: () => browser()?.available === true,
+      browserToolsAvailable: () => browser()?.availableToolNames ?? [],
       projectWorkspaceContext: messages => {
         const observation = this.context.streaming.get(sessionId)?.workspaceObservation
         const projected = observation?.project(messages) ?? messages

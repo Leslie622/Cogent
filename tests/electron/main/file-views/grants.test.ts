@@ -56,3 +56,24 @@ it('恢复时只返回仍有效的旧根，保留原授权记录', async () => {
     expect(await readFile(join(root, 'file-view-grants.json'))).toEqual(persisted)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+it('containsPath 严格按真实目录/文件边界校验，拒绝兄弟前缀绕过与未授权路径', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cogent-grants-contains-')); directories.push(root)
+  const home = join(root, 'home')
+  const allowedDir = join(root, 'docs')
+  const siblingDir = join(root, 'docs-other')
+  const singleFile = join(root, 'single.txt')
+  await mkdir(allowedDir); await mkdir(siblingDir)
+  const insideFile = join(allowedDir, 'a.txt')
+  const siblingFile = join(siblingDir, 'b.txt')
+  await writeFile(insideFile, 'ok')
+  await writeFile(siblingFile, 'no')
+  await writeFile(singleFile, 'one')
+
+  const grants = new FileViewGrants(home)
+  await grants.add(allowedDir)
+  await grants.add(singleFile)
+  expect(await grants.containsPath(insideFile)).toBe(true)
+  expect(await grants.containsPath(singleFile)).toBe(true)
+  expect(await grants.containsPath(siblingFile)).toBe(false)
+})

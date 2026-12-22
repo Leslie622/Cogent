@@ -4,7 +4,7 @@ import { isSecretRef } from '../../../shared/secrets'
 import type { ActionLedger } from './ledger'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
-  explainBrowserCommandError, isBrowserTool,
+  explainBrowserCommandError, isBrowserReadOnlyCommand, isBrowserTool,
   type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserOperation, type BrowserReply, type BrowserTool
 } from '../../../protocol'
 
@@ -93,7 +93,8 @@ const result = (text: string, observationId?: string, isError = observationId ==
 export const unavailable = '本轮无法控制网页，请从桌面聊天明确选择原网页。'
 
 function commandTimeout(command: BrowserCommand): number {
-  if (command.kind !== 'act') return 8000
+  if (command.kind === 'evaluate') return Math.min(35000, (command.timeoutMs ?? 10000) + 5000)
+  if (isBrowserReadOnlyCommand(command)) return 8000
   if (command.action === 'upload') return 120000
   if (command.action === 'wait') return Math.min(35000, (command.timeoutMs ?? 5000) + 5000)
   if (command.action === 'batch') return 45000
@@ -216,6 +217,13 @@ export class BrowserRun {
 
   get available() { return !this.closed }
 
+  get availableToolNames(): readonly BrowserTool[] {
+    if (this.closed) return []
+    return this.features.includes('evaluate')
+      ? ['browser_observe', 'browser_act', 'browser_verify', 'browser_evaluate']
+      : ['browser_observe', 'browser_act', 'browser_verify']
+  }
+
   /** 人工核对只解除指定记录的未决状态，不强杀本轮会话。 */
   settle(action: string) {
     if (this.closed) return
@@ -249,7 +257,7 @@ export class BrowserRun {
     if (invalid !== null) return blocked(invalid)
     const typed = parsed.command
     if (typed.kind === 'act' && typed.action === 'display' && !this.features.includes('page-results')) delete typed.returnObservation
-    const read = typed.kind !== 'act'
+    const read = isBrowserReadOnlyCommand(typed)
     const version = policy()
     if (!read && version.endsWith(':plan')) return blocked('计划模式仅允许只读观察')
     const signal = abort ? AbortSignal.any([abort, this.controller.signal]) : this.controller.signal

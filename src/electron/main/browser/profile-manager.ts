@@ -18,7 +18,7 @@ interface Context {
   readonly tabs: Map<string, Tab>
   readonly trackDownload: (profile: Profile, item: DownloadItem, guest: WebContents) => void
   readonly tab: (owner: WebContents, lease: string) => Tab
-  readonly onNetworkDiagnostic?: (guestId: number, entry: { type: string; url: string; status?: number; method?: string; message?: string }) => void
+  readonly onNetworkDiagnostic?: (guestId: number, entry: { type: string; url: string; status?: number; method?: string; message?: string; durationMs?: number; redirected?: boolean; resourceType?: string }) => void
 }
 export class ProfileManager {
   private readonly instance = desktopInstance()
@@ -36,28 +36,53 @@ export class ProfileManager {
     const existing = this.profiles.get(id)
     if (existing) return existing
     const prefix = this.instance?.partitionPrefix ?? 'cogent-workspace'
-    const partition = id === 'normal' ? `persist:${prefix}-browser-v1` : `${prefix}-browser-${randomUUID()}`
-    const profile: Profile = { id, partition, session: session.fromPartition(partition), private: id !== 'normal', grants: new Map(), decisions: new Map(), certificates: new Set(), inflight: new Map(), lifetime: new AbortController() }
+    const isPrivate = id.startsWith('private:') || id.startsWith('ephemeral:')
+    const partition = isPrivate
+      ? `${prefix}-browser-${randomUUID()}`
+      : id === 'normal'
+        ? `persist:${prefix}-browser-v1`
+        : id.startsWith('profile:')
+          ? `persist:${prefix}-browser-profile-${id.slice('profile:'.length)}`
+          : (() => { throw new Error(`无效的浏览资料标识：${id}`) })()
+    const profile: Profile = { id, partition, session: session.fromPartition(partition), private: isPrivate, grants: new Map(), decisions: new Map(), certificates: new Set(), inflight: new Map(), lifetime: new AbortController() }
     const preview = this.context.preview.install(profile.session, profile.partition)
     this.profiles.set(id, profile)
+    const requestStarts = new Map<number, number>()
     profile.session.webRequest.onBeforeRequest((details, callback) => {
       try {
         const url = new URL(details.url)
         const allowed = ['data:', 'blob:'].includes(url.protocol) || this.context.allowed(details.url)
+        if (allowed && !profile.private) requestStarts.set(details.id, Date.now())
         callback({ cancel: !allowed })
       } catch { callback({ cancel: true }) }
     })
-    profile.session.webRequest.onCompleted(details => {
-      if (details.statusCode >= 400 && details.webContentsId !== undefined && !profile.private) {
+    profile.session.webRequest.onBeforeRedirect(details => {
+      if (details.webContentsId !== undefined && !profile.private) {
         this.context.onNetworkDiagnostic?.(details.webContentsId, {
-          type: 'HttpError', url: details.url, status: details.statusCode, method: details.method
+          type: 'Redirect', url: details.url, status: details.statusCode, method: details.method, redirected: true, resourceType: details.resourceType
+        })
+      }
+    })
+    profile.session.webRequest.onCompleted(details => {
+      const started = requestStarts.get(details.id)
+      requestStarts.delete(details.id)
+      const durationMs = started !== undefined ? Math.max(0, Date.now() - started) : undefined
+      if (details.webContentsId !== undefined && !profile.private && (details.statusCode >= 400 || (durationMs !== undefined && durationMs >= 1000))) {
+        this.context.onNetworkDiagnostic?.(details.webContentsId, {
+          type: details.statusCode >= 400 ? 'HttpError' : 'SlowRequest',
+          url: details.url, status: details.statusCode, method: details.method,
+          durationMs, resourceType: details.resourceType
         })
       }
     })
     profile.session.webRequest.onErrorOccurred(details => {
+      const started = requestStarts.get(details.id)
+      requestStarts.delete(details.id)
+      const durationMs = started !== undefined ? Math.max(0, Date.now() - started) : undefined
       if (details.error !== 'net::ERR_ABORTED' && details.webContentsId !== undefined && !profile.private) {
         this.context.onNetworkDiagnostic?.(details.webContentsId, {
-          type: 'NetworkError', url: details.url, method: details.method, message: details.error
+          type: 'NetworkError', url: details.url, method: details.method, message: details.error,
+          durationMs, resourceType: details.resourceType
         })
       }
     })
@@ -129,6 +154,7 @@ export class ProfileManager {
       { name: '下载监听', close: () => { profile.session.removeListener('will-download', handlers.download) } },
       { name: '网络过滤', close: () => {
         profile.session.webRequest.onBeforeRequest(null)
+        profile.session.webRequest.onBeforeRedirect(null)
         profile.session.webRequest.onCompleted(null)
         profile.session.webRequest.onErrorOccurred(null)
       } },

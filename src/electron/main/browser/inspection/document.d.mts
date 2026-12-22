@@ -34,10 +34,10 @@ interface Caret { id: number; offset: number }
 export interface TextDetails { element: ElementDetails; start: number; end: number; text: string; rects: ReferenceBox[] }
 interface BoxTarget { id: number; box: ReferenceBox }
 export interface RiskDetails { masks: ReferenceBox[]; frames: BoxTarget[]; possibleShadowHosts: BoxTarget[]; complete: boolean }
-export interface FieldState { type: string; value: string; checked: boolean; focused: boolean; disabled?: boolean; readOnly?: boolean; options?: string[]; optionCount?: number; selectedValue?: string; href?: string; linkTarget?: 'same-tab' | 'new-tab' | 'named-window'; accept?: string; files?: number }
+export interface FieldState { type: string; value: string; checked: boolean; focused: boolean; disabled?: boolean; readOnly?: boolean; sensitive?: boolean; options?: string[]; optionCount?: number; selectedValue?: string; href?: string; linkTarget?: 'same-tab' | 'new-tab' | 'named-window'; accept?: string; files?: number; multiple?: boolean }
 interface DocumentCommands {
   field: { args: [number]; result: FieldState | null }
-  chosenFile: { args: [number]; result: { count: number; name?: string; size?: number } | null }
+  chosenFile: { args: [number]; result: { count: number; name?: string; size?: number; files?: Array<{ name: string; size: number }> } | null }
   focusControl: { args: [number, boolean]; result: boolean }
   setOption: { args: [number, string]; result: boolean }
   setDate: { args: [number, string]; result: boolean }

@@ -3,7 +3,8 @@ import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent
 import { Type } from 'typebox'
 import {
   BROWSER_ACTIONS, BROWSER_COLOR_SCHEMES, BROWSER_DIALOG_DECISIONS, BROWSER_MODIFIERS,
-  BROWSER_MOUSE_BUTTONS, BROWSER_RETURN_OBSERVATIONS, BROWSER_WAIT_STATES,
+  BROWSER_MOUSE_BUTTONS, BROWSER_RETURN_OBSERVATIONS, BROWSER_VIEWPORT_ORIENTATIONS,
+  BROWSER_VIEWPORT_PRESETS, BROWSER_WAIT_STATES,
   browserLabels, browserTargetPattern, type BrowserTool
 } from '../../../protocol'
 import { unavailable, type BrowserRun } from './run'
@@ -75,6 +76,7 @@ export function createBrowserTools(current: () => BrowserRun | undefined, policy
         picture: Type.Optional(Type.Boolean()),
         savePicture: Type.Optional(Type.Boolean()),
         diagnostics: Type.Optional(Type.Boolean()),
+        aria: Type.Optional(Type.Boolean({ description: '附加经过隔离世界脱敏的 Playwright ARIA 语义树快照' })),
         cursor: Type.Optional(Type.String({ maxLength: 100 })),
         textOffset: Type.Optional(Type.Integer({ minimum: 0, maximum: 1_000_000 }))
       }, strict)
@@ -86,6 +88,8 @@ export function createBrowserTools(current: () => BrowserRun | undefined, policy
         target,
         action: Type.Union(BROWSER_ACTIONS.map(a => Type.Literal(a))),
         url: Type.Optional(Type.String({ maxLength: 2048 })),
+        devServerPort: Type.Optional(Type.Integer({ minimum: 1, maximum: 65535, description: 'open/navigate 解析到回环 http://127.0.0.1:<port>；此时 url 可省略或仅传相对 /path' })),
+        paths: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 1024 }), { minItems: 1, maxItems: 10, description: 'upload 的已授权本地绝对文件路径（支持多文件）；省略则弹出原生文件选择框' })),
         steps: Type.Optional(Type.Array(batchStep, { minItems: 1, maxItems: 24, description: 'batch 的有序操作列表，每项使用 op，例如 fill(control,value) 或 press(control,key)' })),
         control: Type.Optional(control),
         value: Type.Optional(Type.String({ maxLength: 512 })),
@@ -113,6 +117,8 @@ export function createBrowserTools(current: () => BrowserRun | undefined, policy
         decision: Type.Optional(Type.Union(BROWSER_DIALOG_DECISIONS.map(d => Type.Literal(d)))),
         promptText: Type.Optional(Type.String({ maxLength: 1000 })),
         mode: Type.Optional(Type.Union([Type.Literal('fill'), Type.Literal('viewport')])),
+        preset: Type.Optional(Type.Union(BROWSER_VIEWPORT_PRESETS.map(p => Type.Literal(p)), { description: 'resize 预设视口：desktop(1280x800)、tablet(768x1024)、mobile(390x844)' })),
+        orientation: Type.Optional(Type.Union(BROWSER_VIEWPORT_ORIENTATIONS.map(o => Type.Literal(o)), { description: 'resize 预设方向：portrait 或 landscape' })),
         width: Type.Optional(Type.Integer({ minimum: 200, maximum: 3840 })),
         height: Type.Optional(Type.Integer({ minimum: 200, maximum: 2160 })),
         scheme: Type.Optional(Type.Union(BROWSER_COLOR_SCHEMES.map(s => Type.Literal(s)))),
@@ -125,6 +131,17 @@ export function createBrowserTools(current: () => BrowserRun | undefined, policy
       '核对最新观察里的控件。property 可用 CSS 属性名（如 background-color）、value（文本和选项）或 checked（勾选）。expected 为预期字符串，勾选用 true 或 false。',
       Type.Object({
         target, observation, control, property: Type.String({ maxLength: 48 }), expected: Type.String({ maxLength: 160 })
+      }, strict)
+    ),
+    tool(
+      'browser_evaluate',
+      '在指定网页执行 JavaScript 表达式并返回 JSON 可序列化结果（{ value }，UTF-8 上限 64 KiB，超限返回 truncated: true 预览）。仅用于复杂数据提取、自定义控件和前端调试；普通填表优先 browser_act batch。普通网页默认主世界，带宿主原生桥的页面默认隔离世界（可显式传 isolated: false 进入主世界，仅限已批准场景）。不接受 secretRef；脚本可读取和改写页面状态，返回成功不等于业务提交成功。',
+      Type.Object({
+        target,
+        expression: Type.String({ minLength: 1, maxLength: 32768, description: '要执行的 JS 表达式（UTF-8 上限 32 KiB）' }),
+        awaitPromise: Type.Optional(Type.Boolean({ description: '是否等待 Promise 结束，默认 true' })),
+        isolated: Type.Optional(Type.Boolean({ description: '是否在专用隔离世界执行（与 P3/定位世界分开）' })),
+        timeoutMs: Type.Optional(Type.Integer({ minimum: 100, maximum: 30000, description: '执行时限毫秒，默认 10000，最长 30000' }))
       }, strict)
     )
   ]

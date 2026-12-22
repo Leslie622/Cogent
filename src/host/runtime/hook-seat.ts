@@ -22,7 +22,7 @@
  * 上下文注入（context）：每次已有 LLM 请求前检查一次条件产物提醒；不另起模型请求，
  * 不把提醒永久追加到用户转录。工具/工作区长期规则仍走系统提示段。
  */
-import { BROWSER_TOOLS, isBrowserTool } from '../../protocol'
+import { isBrowserTool } from '../../protocol'
 import type { Agent, AgentMessage, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
 import type {
   InlineExtension,
@@ -35,7 +35,7 @@ import type { ApprovalBridge } from '../kernel/approval-bridge'
 export interface CogentHooksOptions {
   /** 嵌套调用走 pi 私有分发器，不经过公开 Agent 包装；用官方事件复用同一审批桥。 */
   nestedApproval?: ApprovalBridge
-  browserToolsAvailable?: () => boolean
+  browserToolsAvailable?: () => readonly string[]
   /**
    * 段表活算：每回合 before_agent_start 现读的 段名→内容 表。值 null = 撤段
    * （pi 段表无 null，删除靠期望侧不出现该键 —— diff 对转录回放的旧段产出
@@ -71,8 +71,11 @@ export function createCogentHooks(opts: CogentHooksOptions): InlineExtension {
       }
       pi.on('before_agent_start', (event) => {
         if (opts.browserToolsAvailable !== undefined) {
+          const allowed = opts.browserToolsAvailable()
           const tools = event.systemPromptOptions.selectedTools.filter(name => !isBrowserTool(name))
-          if (opts.browserToolsAvailable()) tools.push(...BROWSER_TOOLS)
+          for (const name of allowed) {
+            if (isBrowserTool(name)) tools.push(name)
+          }
           event.systemPromptOptions.selectedTools = tools
         }
         opts.onPressureCheck?.()

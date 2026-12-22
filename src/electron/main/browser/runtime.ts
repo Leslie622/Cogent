@@ -99,12 +99,22 @@ export class BrowserTabRuntime {
     return this.stop()
   }
 
-  reserve(owner: WebContents, params: { scopeId: string; tabId: string; privateGroupId?: string }): BrowserReservation {
+  reserve(owner: WebContents, params: { scopeId: string; tabId: string; privateGroupId?: string; profileId?: string; ephemeral?: boolean }): BrowserReservation {
     if (this.disposed) throw new Error('浏览器实例已关闭')
     this.browserSettings()
+    if (params.profileId !== undefined && !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(params.profileId)) {
+      throw new Error('浏览资料 profileId 格式无效（仅允许字母、数字、下划线或连字符，1-32 位）')
+    }
     // lease属于本次初始化而非逻辑tab。StrictMode重挂或重试的旧回调仍要释放自己的lease，
     // 若按tab复用授权，旧effect的迟到release会撤销新webview，后者永远等不到dom-ready。
-    const profile = this.profile(params.privateGroupId === undefined ? 'normal' : `private:${owner.id}:${params.privateGroupId}`)
+    const profileKey = params.privateGroupId !== undefined
+      ? `private:${owner.id}:${params.privateGroupId}`
+      : params.ephemeral === true
+        ? `ephemeral:${owner.id}:${randomUUID()}`
+        : params.profileId !== undefined && params.profileId !== 'default' && params.profileId !== 'normal'
+          ? `profile:${params.profileId.toLowerCase()}`
+          : 'normal'
+    const profile = this.profile(profileKey)
     const lease = randomUUID()
     const state: BrowserState = { ...params, lease, generation: ++this.generation, url: '', title: '浏览器', favicon: null, loading: false, canGoBack: false, canGoForward: false, zoom: 1, error: null, crashed: false, active: false, held: false }
     const tab: Tab = { owner, profile, state, attaching: false, document: 0, cleanup: [], popups: new Set() }
@@ -253,6 +263,12 @@ export class BrowserTabRuntime {
   activePrompt(tab: Tab) { return this.promptManager.pendingForTab(tab) }
   replyActivePrompt(tab: Tab, decision: 'accept' | 'dismiss', promptText?: string) {
     return this.promptManager.answerForTab(tab, decision, promptText)
+  }
+
+  /** 按 Main 注入策略核验显式上传路径是否位于已授权文件/目录内。 */
+  async authorizeUploadPaths(paths: readonly string[]): Promise<void> {
+    if (!this.deps.authorizeUploadPaths) return
+    await this.deps.authorizeUploadPaths(paths)
   }
 
   setViewport(owner: WebContents, lease: string, viewport: { width: number; height: number } | null): BrowserState {
@@ -456,11 +472,11 @@ export class BrowserTabRuntime {
   private pushDiagnostic(tab: Tab, entry: Omit<import('./state').ControlDiagnostic, 'at' | 'document'>): void {
     if (tab.profile.private) return
     const events = tab.controlDiagnostics ??= []
-    if (events.length >= 32) events.shift()
+    if (events.length >= 128) events.shift()
     events.push({ ...entry, at: Date.now(), document: tab.document })
   }
 
-  private recordNetworkDiagnostic(guestId: number, entry: { type: string; url: string; status?: number; method?: string; message?: string }): void {
+  private recordNetworkDiagnostic(guestId: number, entry: { type: string; url: string; status?: number; method?: string; message?: string; durationMs?: number; redirected?: boolean; resourceType?: string }): void {
     const tab = [...this.tabs.values()].find(item => item.guest?.id === guestId)
     if (!tab) return
     let cleanUrl = ''
@@ -471,7 +487,8 @@ export class BrowserTabRuntime {
     } catch { return }
     this.pushDiagnostic(tab, {
       type: entry.type, level: 'network', url: cleanUrl,
-      status: entry.status, method: entry.method?.slice(0, 16), message: entry.message?.slice(0, 120)
+      status: entry.status, method: entry.method?.slice(0, 16), message: entry.message?.slice(0, 120),
+      durationMs: entry.durationMs, redirected: entry.redirected, resourceType: entry.resourceType?.slice(0, 24)
     })
   }
 
@@ -539,6 +556,23 @@ export class BrowserTabRuntime {
     })
     guest.on('focus', () => { if (!tab.state.active && !tab.owner.isDestroyed()) tab.owner.focus() })
     guest.on('found-in-page', (_event, result) => this.send(tab, { type: 'find', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, matches: result.matches, active: result.activeMatchOrdinal }))
+    guest.on('before-mouse-event', (_event, mouse) => {
+      if (this.referenceOperations.ownsInput(tab)) return
+      if (!tab.state.active || !tab.control?.busy) return
+      if (mouse.type === 'mouseDown' && (tab.control.agentInputUntil ?? 0) < Date.now()) {
+        // 无遮罩接管：绝不 preventDefault，让用户首击正常生效，同时更新可见代次并中断当前 Agent 批次。
+        tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
+        tab.control.cancel('用户接管网页，已停止当前操作')
+      }
+    })
+    guest.on('input-event', (_event, input) => {
+      if (this.referenceOperations.ownsInput(tab)) return
+      if (!tab.state.active || !tab.control?.busy) return
+      if ((input.type === 'mouseWheel' || input.type === 'gestureScrollBegin') && (tab.control.agentInputUntil ?? 0) < Date.now()) {
+        tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
+        tab.control.cancel('用户滚动接管网页，已停止当前操作')
+      }
+    })
     guest.on('before-input-event', (event, input) => {
       if (this.referenceOperations.ownsInput(tab)) return
       if (input.type !== 'keyDown' || !tab.state.active) return
@@ -548,6 +582,10 @@ export class BrowserTabRuntime {
       else if (primary && key === 'r') { tab.control?.cancel('用户刷新'); event.preventDefault(); this.command(tab.owner, tab.state.lease, 'reload') }
       else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) { tab.control?.cancel('用户导航'); event.preventDefault(); this.command(tab.owner, tab.state.lease, key === 'arrowleft' ? 'back' : 'forward') }
       else if (primary && ['+', '=', '-', '0'].includes(key)) { tab.control?.cancel('用户缩放'); event.preventDefault(); this.zoom(tab.owner, tab.state.lease, key === '0' ? 1 : Math.max(0.25, Math.min(5, guest.getZoomFactor() + (key === '-' ? -0.1 : 0.1)))) }
+      else if (tab.control?.busy && (tab.control.agentInputUntil ?? 0) < Date.now()) {
+        tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
+        tab.control.cancel('用户键盘输入接管网页，已停止当前操作')
+      }
     })
     this.installPopupSafety(tab, guest)
     guest.on('context-menu', (_event, params) => {

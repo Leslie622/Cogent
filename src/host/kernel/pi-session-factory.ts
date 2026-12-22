@@ -174,7 +174,7 @@ export interface PiSessionOptions {
   /** Office 候选只在完整扩展链最终确认后记录送图/审阅；不从 execute 提前认领。 */
   settleOfficeTool?: (callId: string, name: string, successful: boolean, content: import('@earendil-works/pi-agent-core').AgentToolResult['content'], normalization?: { autoResizeImages: boolean; resizeOptions?: import('@earendil-works/pi-ai').ModelImageResizeOptions }) => Promise<void | OfficePreviewEvent[]>
   outputReminder?: () => Promise<string | undefined>
-  browserToolsAvailable?: () => boolean
+  browserToolsAvailable?: () => readonly string[]
   projectWorkspaceContext?: (messages: AgentMessage[]) => AgentMessage[]
   approval: ApprovalBridge
   /**

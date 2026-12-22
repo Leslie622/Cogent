@@ -1,7 +1,8 @@
 /** 两端对工具输入、混合批次步骤和桌面往返共用同一白名单。 */
 import {
   BROWSER_ACTIONS, BROWSER_COLOR_SCHEMES, BROWSER_DIALOG_DECISIONS, BROWSER_MODIFIERS,
-  BROWSER_MOUSE_BUTTONS, BROWSER_RETURN_OBSERVATIONS, BROWSER_WAIT_STATES,
+  BROWSER_MOUSE_BUTTONS, BROWSER_RETURN_OBSERVATIONS, BROWSER_VIEWPORT_ORIENTATIONS,
+  BROWSER_VIEWPORT_PRESETS, BROWSER_WAIT_STATES,
   type BrowserCommand, type BrowserReply, type BrowserRequest, type BrowserStep
 } from './contract'
 
@@ -19,11 +20,16 @@ const point = (x: unknown) => object(x) && only(x, 'x', 'y') && coord(x.x) && co
 const modifiers = (x: unknown) => x === undefined || (Array.isArray(x) && x.length <= 4 &&
   x.every(item => typeof item === 'string' && BROWSER_MODIFIERS.some(mod => mod === item)))
 const scrollDelta = (x: unknown) => x === undefined || (typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= 2400)
-const returnObs = (x: unknown) => x === undefined || BROWSER_RETURN_OBSERVATIONS.some(mode => mode === x)
+const validPort = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= 65535
+const validDevPath = (x: unknown): boolean => x === undefined || (typeof x === 'string' && x.length <= 2048 && (x === '' || (x.startsWith('/') && !x.startsWith('//') && !/\s/.test(x))))
+const validUploadPaths = (x: unknown): boolean =>
+  x === undefined || (Array.isArray(x) && x.length >= 1 && x.length <= 10 &&
+    x.every(item => typeof item === 'string' && item.length >= 1 && item.length <= 1024 && !/[\u0000-\u001f]/.test(item) && /^(?:\/|[a-zA-Z]:[\\/]|\\\\)/.test(item)))
 const hasControlOrPoint = (x: Record<string, unknown>) =>
   (control(x.control) && x.x === undefined && x.y === undefined) ||
   (x.control === undefined && coord(x.x) && coord(x.y))
 
+const returnObs = (x: unknown) => x === undefined || BROWSER_RETURN_OBSERVATIONS.some(mode => mode === x)
 function validateWaitFields(x: Record<string, unknown>): string | null {
   const validState = x.state === undefined || (typeof x.state === 'string' && BROWSER_WAIT_STATES.some(s => s === x.state))
   if (!validState) return `wait.state 仅支持：${BROWSER_WAIT_STATES.join(', ')}`
@@ -108,13 +114,28 @@ export function isBrowserStep(x: unknown): x is BrowserStep {
 export function explainBrowserCommandError(x: unknown): string | null {
   if (!object(x) || !short(x.target, 104) || !target.test(x.target)) return '目标 target 无效，请使用 visible、selected、new、link:N、tab:编号、ref:N 或 page:编号'
   if (x.kind === 'observe') {
-    return only(x, 'kind', 'target', 'picture', 'savePicture', 'diagnostics', 'cursor', 'textOffset') &&
+    return only(x, 'kind', 'target', 'picture', 'savePicture', 'diagnostics', 'aria', 'cursor', 'textOffset') &&
       (x.picture === undefined || typeof x.picture === 'boolean') &&
       (x.savePicture === undefined || typeof x.savePicture === 'boolean') &&
       (x.diagnostics === undefined || typeof x.diagnostics === 'boolean') &&
+      (x.aria === undefined || typeof x.aria === 'boolean') &&
       (x.cursor === undefined || validId(x.cursor)) &&
       (x.textOffset === undefined || (typeof x.textOffset === 'number' && Number.isInteger(x.textOffset) && x.textOffset >= 0 && x.textOffset <= 1_000_000))
-      ? null : '观察参数无效，支持 picture、savePicture、diagnostics、cursor、textOffset'
+      ? null : '观察参数无效，支持 picture、savePicture、diagnostics、aria、cursor、textOffset'
+  }
+  if (x.kind === 'evaluate') {
+    if (!only(x, 'kind', 'target', 'expression', 'awaitPromise', 'isolated', 'timeoutMs')) {
+      return 'evaluate 包含不支持的字段'
+    }
+    if (typeof x.expression !== 'string' || x.expression.trim().length === 0 || new TextEncoder().encode(x.expression).length > 32 * 1024) {
+      return 'evaluate 需要非空 expression 且 UTF-8 不超过 32 KiB'
+    }
+    if (x.awaitPromise !== undefined && typeof x.awaitPromise !== 'boolean') return 'evaluate.awaitPromise 须为布尔值'
+    if (x.isolated !== undefined && typeof x.isolated !== 'boolean') return 'evaluate.isolated 须为布尔值'
+    if (x.timeoutMs !== undefined && !(typeof x.timeoutMs === 'number' && Number.isInteger(x.timeoutMs) && x.timeoutMs >= 100 && x.timeoutMs <= 30000)) {
+      return 'evaluate.timeoutMs 须为 100 到 30000 的整数'
+    }
+    return null
   }
   if (x.kind === 'verify') {
     if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
@@ -133,12 +154,24 @@ export function explainBrowserCommandError(x: unknown): string | null {
   if (x.target === 'new' && x.action !== 'open') return 'target: "new" 仅支持 action: "open"'
   switch (x.action) {
     case 'open':
-      return only(x, 'kind', 'target', 'action', 'url', 'returnObservation') && short(x.url, 2048)
-        ? null : 'open 需要 link:N 目标或有效的 url 参数（1-2048 字符）'
+      if (!only(x, 'kind', 'target', 'action', 'url', 'devServerPort', 'returnObservation')) {
+        return 'open 包含不支持的字段'
+      }
+      if (x.devServerPort !== undefined) {
+        return validPort(x.devServerPort) && validDevPath(x.url)
+          ? null : 'open 指定 devServerPort（1-65535）时 url 须省略或为单个 / 开头的相对路径'
+      }
+      return short(x.url, 2048) ? null : 'open 需要 link:N 目标、devServerPort 或有效的 url 参数（1-2048 字符）'
     case 'navigate':
-      return only(x, 'kind', 'target', 'action', 'url', 'observation', 'returnObservation') && short(x.url, 2048) &&
-        (x.observation === undefined || validId(x.observation))
-        ? null : 'navigate 需要有效的 url 参数（1-2048 字符）'
+      if (!only(x, 'kind', 'target', 'action', 'url', 'devServerPort', 'observation', 'returnObservation') ||
+          (x.observation !== undefined && !validId(x.observation))) {
+        return 'navigate 包含不支持的字段或无效 observation'
+      }
+      if (x.devServerPort !== undefined) {
+        return validPort(x.devServerPort) && validDevPath(x.url)
+          ? null : 'navigate 指定 devServerPort（1-65535）时 url 须省略或为单个 / 开头的相对路径'
+      }
+      return short(x.url, 2048) ? null : 'navigate 需要 devServerPort 或有效的 url 参数（1-2048 字符）'
     case 'display':
       return only(x, 'kind', 'target', 'action', 'returnObservation') ? null : 'display 只接受 returnObservation'
     case 'reveal':
@@ -196,8 +229,12 @@ export function explainBrowserCommandError(x: unknown): string | null {
         (x.control === undefined || (control(x.control) && validId(x.observation))) &&
         modifiers(x.modifiers)
         ? null : 'press 需要 key（如 Enter、Tab、Escape）；若指定 control 则同时需要 observation'
-    case 'follow':
     case 'upload':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'paths', 'returnObservation') &&
+        control(x.control) && validUploadPaths(x.paths)
+        ? null : 'upload 需要 observation、control（1-120）以及可选绝对路径数组 paths（1-10 项）'
+    case 'follow':
     case 'download':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'returnObservation') && control(x.control)
@@ -232,11 +269,19 @@ export function explainBrowserCommandError(x: unknown): string | null {
         ? null : 'dialog 需要 decision（accept 或 dismiss）'
     case 'resize': {
       const mode = x.mode ?? 'viewport'
-      if (mode === 'fill') return only(x, 'kind', 'target', 'action', 'mode', 'returnObservation') ? null : 'resize fill 模式不接受宽高参数'
-      return only(x, 'kind', 'target', 'action', 'mode', 'width', 'height', 'returnObservation') && mode === 'viewport' &&
+      if (mode === 'fill') return only(x, 'kind', 'target', 'action', 'mode', 'returnObservation') ? null : 'resize fill 模式不接受宽高或预设参数'
+      if (mode !== 'viewport') return 'resize mode 仅支持 fill 或 viewport'
+      if (x.preset !== undefined) {
+        const validPreset = typeof x.preset === 'string' && BROWSER_VIEWPORT_PRESETS.some(p => p === x.preset)
+        const validOrientation = x.orientation === undefined || (typeof x.orientation === 'string' && BROWSER_VIEWPORT_ORIENTATIONS.some(o => o === x.orientation))
+        return only(x, 'kind', 'target', 'action', 'mode', 'preset', 'orientation', 'returnObservation') && validPreset && validOrientation
+          ? null : `resize preset 仅支持 ${BROWSER_VIEWPORT_PRESETS.join('/')}，orientation 仅支持 ${BROWSER_VIEWPORT_ORIENTATIONS.join('/')}，且不能与 width/height 混用`
+      }
+      if (x.orientation !== undefined) return 'resize orientation 仅能搭配 preset 使用'
+      return only(x, 'kind', 'target', 'action', 'mode', 'width', 'height', 'returnObservation') &&
         typeof x.width === 'number' && Number.isInteger(x.width) && x.width >= 200 && x.width <= 3840 &&
         typeof x.height === 'number' && Number.isInteger(x.height) && x.height >= 200 && x.height <= 2160
-        ? null : 'resize viewport 模式需要整数 width（200-3840）和 height（200-2160）'
+        ? null : 'resize viewport 模式需要 preset 或整数 width（200-3840）和 height（200-2160）'
     }
     case 'colorScheme':
       return only(x, 'kind', 'target', 'action', 'scheme', 'returnObservation') &&
@@ -260,19 +305,21 @@ export function isBrowserRequest(x: unknown): x is BrowserRequest {
       (op.pending === undefined || object(op.pending) && validId(op.pending.action) && Number.isSafeInteger(op.pending.timestamp))
 }
 
-export function isBrowserReply(x: unknown): x is BrowserReply {
+export function isBrowserReply(x: unknown, options?: { maxDataBytes?: number }): x is BrowserReply {
   if (!object(x)) return false
   if (x.state === 'blocked') return short(x.reason, 400)
   if (x.state === 'prepared') return validId(x.permit) && short(x.summary, 2048) && validId(x.scope) && (x.site === undefined || validId(x.site)) && (x.object === undefined || validId(x.object))
-  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') && short(x.data, 32768) && validPageResult(x.data) &&
+  const maxDataBytes = options?.maxDataBytes ?? 32768
+  return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') &&
+    short(x.data, maxDataBytes) && new TextEncoder().encode(x.data).length <= maxDataBytes && validPageResult(x.data, maxDataBytes) &&
     (x.image === undefined || (short(x.image, 2 * 1024 * 1024) && /^[A-Za-z0-9+/]+=*$/.test(x.image)))
 }
 
-function validPageResult(data: string): boolean {
+function validPageResult(data: string, maxDataBytes = 32768): boolean {
   let x: unknown
   try { x = JSON.parse(data) } catch { return true } // 兼容旧端的文字结果
   if (!object(x) || !['presentation', 'effects', 'dispatch', 'readback', 'sourcePage'].some(key => key in x)) return true
-  if (new TextEncoder().encode(data).length > 32768 ||
+  if (new TextEncoder().encode(data).length > maxDataBytes ||
       x.page !== undefined && !isBrowserPageTarget(x.page) ||
       x.sourcePage !== undefined && !isBrowserPageTarget(x.sourcePage) ||
       x.dispatch !== undefined && !['unsent', 'sent', 'unknown'].includes(x.dispatch as string) ||

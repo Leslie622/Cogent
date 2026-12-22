@@ -290,6 +290,7 @@ export async function runStepSequence(
               } else if (world.session) {
                 await inspector.input(world, 'Input.insertText', { text: step.value })
               } else {
+                inspector.markInput()
                 await guest.insertText(step.value)
               }
             } else if (step.op === 'select') {

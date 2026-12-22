@@ -150,6 +150,15 @@ export async function inspectPage(layout: FrameLayout, target: Target, check: ()
     }
   }
   check()
+  const secretFields = target.tab.secretFields
+  if (secretFields !== undefined && secretFields.document === target.tab.document && secretFields.identities.size > 0) {
+    // 每次检查器都会重建隔离世界 WeakSet；按主进程记录重新关联当前文档内已标记控件。
+    for (const item of controls) {
+      if (isSecretField(target.tab, item.identity)) {
+        await layout.inspector.query(item.space.world, 'markSecret', item.element.id).catch(() => {})
+      }
+    }
+  }
   return { root, controls, truncated, identity: identity.digest(page, controls.map(item => item.identity)) }
 }
 
@@ -283,6 +292,7 @@ export async function buildObservationData(
     offset?: number
     textOffset?: number
     diagnostics?: boolean
+    aria?: boolean
     extra?: Record<string, unknown>
     presentation?: () => Promise<BrowserPresentation>
     displaying?: boolean
@@ -300,7 +310,7 @@ export async function buildObservationData(
   const id = token()
   const items: Array<Record<string, unknown>> = []
   for (const { element, field, identity: controlIdentity } of controls.slice(offset, offset + maxItems)) {
-    const secret = field !== null && isSecretField(target.tab, controlIdentity)
+    const secret = field !== null && (field.sensitive === true || isSecretField(target.tab, controlIdentity))
     const optionSlice: string[] = []
     if (field?.options) {
       let optBytes = 0
@@ -314,6 +324,7 @@ export async function buildObservationData(
     }
     const entry: Record<string, unknown> = {
       control: items.length + 1,
+      ref: `r${id}-${items.length + 1}`,
       role: element.role,
       label: safeLabel(element.name),
       ...(element.nearby && { nearby: safeLabel(element.nearby, options.mode === 'summary' ? 80 : 100) }),
@@ -338,6 +349,32 @@ export async function buildObservationData(
     if (Buffer.byteLength(JSON.stringify([...items, entry])) > itemsBudget) break
     items.push(entry)
   }
+
+  let ariaError: string | undefined
+  let ariaResult: Awaited<ReturnType<typeof layout.inspector.ariaSnapshot>> | undefined
+  if (options.aria && offset === 0 && !target.source) {
+    try {
+      const secretFields = target.tab.secretFields
+      if (secretFields !== undefined && secretFields.document === target.tab.document && secretFields.identities.size > 0) {
+        for (const item of controls) {
+          if (item.space.world.id === root.world.id && isSecretField(target.tab, item.identity)) {
+            await layout.inspector.markPlaywrightSecret(item.space.world, item.element.id).catch(() => {})
+          }
+        }
+      }
+      ariaResult = await layout.inspector.ariaSnapshot(root.world, 200)
+    } catch (err) {
+      ariaError = err instanceof Error ? err.message : String(err)
+    }
+  }
+  const ariaYaml = ariaResult?.yaml
+    ? ariaResult.yaml
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu, '')
+      .replace(/Bearer\s+\S+/gi, 'Bearer [已隐藏]')
+      .replace(/([?&](?:token|secret|password|apikey|api_key|sig|signature|auth|session|cookie)=)[^&\s#]+/gi, '$1[已隐藏]')
+      .slice(0, 12000)
+    : undefined
+  const ariaTruncated = Boolean(ariaResult && ariaYaml !== undefined && ariaYaml.length < ariaResult.yaml.length)
 
   const pageMeta = await layout.inspector.query(root.world, 'pageMeta').catch(() => undefined)
   const textOffset = options.textOffset ?? 0
@@ -368,6 +405,15 @@ export async function buildObservationData(
 
   const dialog = runtime.activePrompt(target.tab)
   const timeline = target.tab.controlTimeline?.filter(entry => entry.document === target.tab.document).slice(-8)
+  const rawDiagnostics = options.diagnostics
+    ? (target.tab.controlDiagnostics?.filter(entry => entry.document === target.tab.document && Date.now() - entry.at < 120000) ?? [])
+    : []
+  const diagnosticsList = rawDiagnostics.map(({ type, level, message, line, url, status, method, durationMs, redirected, resourceType }) => ({
+    type, level, message, line, url, status, method,
+    ...(durationMs !== undefined && { durationMs }),
+    ...(redirected !== undefined && { redirected }),
+    ...(resourceType !== undefined && { resourceType })
+  }))
   const payload: Record<string, unknown> = {
     ...(options.extra ?? {}),
     page: target.page,
@@ -394,19 +440,38 @@ export async function buildObservationData(
       ...(textResult && { textTotalLength: textResult.totalLength }),
       ...(nextTextOffset !== undefined && { nextTextOffset })
     }),
+    ...(ariaYaml && {
+      ariaSnapshot: ariaYaml,
+      ariaTruncated,
+      ...(ariaResult?.iframeRefs.length && { ariaIframeRefs: ariaResult.iframeRefs })
+    }),
+    ...(ariaError && { ariaError }),
     ...(dialog && { dialog }),
     items,
     nextCursor,
     truncated: nextCursor !== undefined || pageTruncated,
     ...(timeline?.length && options.mode === 'full' && { timeline }),
     ...(options.diagnostics && {
-      diagnostics: target.tab.controlDiagnostics?.filter(entry => entry.document === target.tab.document && Date.now() - entry.at < 120000)
-        .map(({ type, level, message, line, url, status, method }) => ({ type, level, message, line, url, status, method })) ?? []
+      diagnostics: diagnosticsList,
+      diagnosticsTotal: diagnosticsList.length
     })
   }
 
   // 总字节严格不超过协议上限，超额时优先裁剪正文与非核心列表项，绝不截断序列化后的 JSON。
   let json = JSON.stringify(payload)
+  if (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && Array.isArray(payload.diagnostics) && payload.diagnostics.length > 32) {
+    while (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && diagnosticsList.length > 32) {
+      diagnosticsList.shift()
+      payload.diagnosticsTruncated = true
+      json = JSON.stringify(payload)
+    }
+  }
+  if (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && typeof payload.ariaSnapshot === 'string') {
+    const allowed = Math.max(200, payload.ariaSnapshot.length - (Buffer.byteLength(json) - REPLY_BYTE_BUDGET) - 200)
+    payload.ariaSnapshot = payload.ariaSnapshot.slice(0, allowed)
+    payload.ariaTruncated = true
+    json = JSON.stringify(payload)
+  }
   if (Buffer.byteLength(json) > REPLY_BYTE_BUDGET && typeof payload.visibleText === 'string') {
     const allowed = Math.max(200, payload.visibleText.length - (Buffer.byteLength(json) - REPLY_BYTE_BUDGET) - 200)
     payload.visibleText = payload.visibleText.slice(0, allowed)
@@ -489,7 +554,7 @@ export async function observe(
         if (command.picture && pngBase64.length <= 2 * 1024 * 1024) image = pngBase64
         else if (command.picture) pictureStatus = '裁图过大'
       } else {
-        const masks = await layout.masks(root, { x: 0, y: 0, width: root.view.surfaceWidth, height: root.view.surfaceHeight }).catch(() => [])
+        const masks = await layout.masks(root, { x: 0, y: 0, width: root.view.surfaceWidth, height: root.view.surfaceHeight })
         check()
         const captured = await captureMaskedFullPagePng(target.tab.guest!, root, masks, layout.inspector.signal)
         if (command.savePicture) {
@@ -508,6 +573,7 @@ export async function observe(
     offset,
     textOffset: command.kind === 'observe' ? command.textOffset : undefined,
     diagnostics: command.kind === 'observe' && command.diagnostics,
+    aria: command.kind === 'observe' && command.aria,
     inspected,
     presentation,
     extra: {

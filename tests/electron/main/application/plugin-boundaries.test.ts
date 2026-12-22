@@ -30,7 +30,7 @@ class ProfileSession extends EventEmitter {
     }),
     unhandle: vi.fn((name: string) => { this.handlers.delete(name) })
   }
-  webRequest = { onBeforeRequest: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
+  webRequest = { onBeforeRequest: vi.fn(), onBeforeRedirect: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
   setPermissionRequestHandler = vi.fn()
   setPermissionCheckHandler = vi.fn()
   setDevicePermissionHandler = vi.fn()

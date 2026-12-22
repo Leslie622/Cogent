@@ -52,6 +52,12 @@ export function verifyUnpackedBundle({
     }
   }
 
+  for (const relMainAsset of ['assets/pw-injected.js', 'assets/pw-injected.meta.json', 'assets/pw-injected.LICENSE']) {
+    if (!existsSync(join(unpackedMainDir, relMainAsset))) {
+      problems.push(`app.asar.unpacked/out/main 缺少浏览器定位资产: ${relMainAsset}`)
+    }
+  }
+
   for (const pkg of requiredExternalPackages) {
     const pkgJson = join(unpackedNodeModules, pkg, 'package.json')
     if (!existsSync(pkgJson)) {

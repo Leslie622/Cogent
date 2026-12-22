@@ -22,6 +22,8 @@ export interface BrowserState {
   active: boolean
   held: boolean
   privateGroupId?: string
+  profileId?: string
+  ephemeral?: boolean
   localFile?: string
   viewport?: { width: number; height: number } | null
 }
@@ -48,7 +50,7 @@ export interface BrowserPreviewTarget { leaseId: string }
 export interface BrowserScreenshot { id: string; path: string; name: string; base64: string }
 type Lease = { lease: string }
 export interface BrowserMethods extends BrowserReferenceMethods {
-  reserve: { params: { scopeId: string; tabId: string; privateGroupId?: string }; result: BrowserReservation }
+  reserve: { params: { scopeId: string; tabId: string; privateGroupId?: string; profileId?: string; ephemeral?: boolean }; result: BrowserReservation }
   attach: { params: Lease & { webContentsId: number }; result: BrowserState }
   navigate: { params: Lease & { url: string }; result: BrowserState }
   back: { params: Lease; result: BrowserState }
