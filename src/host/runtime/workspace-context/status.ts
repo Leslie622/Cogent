@@ -10,6 +10,7 @@ import {
 
 import type { BrowserBridge } from '../browser-control/bridge'
 import type { BrowserRun } from '../browser-control/run'
+import { isHostInternalMessage } from '../prompts/reminders'
 
 export interface WorkspaceObservation {
   browser?: BrowserRun
@@ -49,6 +50,12 @@ const WORKSPACE_CONTEXT_BEGIN = '<cogent-workspace-observation>'
 const WORKSPACE_CONTEXT_END = '</cogent-workspace-observation>'
 const observations = (value: unknown): string => WORKSPACE_CONTEXT_BEGIN +
   JSON.stringify(value).replaceAll('<', '\\u003c') + WORKSPACE_CONTEXT_END
+const userMessageText = (message: AgentMessage): string => {
+  if (message.role !== 'user') return ''
+  return typeof message.content === 'string'
+    ? message.content
+    : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+}
 
 /** 诊断副本也经过同一入口，剔除运行期观察。 */
 export function omitWorkspaceObservation(payload: unknown, browser?: BrowserRun): unknown {
@@ -135,41 +142,48 @@ export class WorkspaceStatusBridge {
           role: 'custom' as const, customType: 'cogent-workspace-observation', display: false, timestamp: 0,
           content: '以下为发送本条用户消息时的工作区标签快照（静态历史，非实时）。需要最新标签列表时调用 workspace_status；当前网页内容以最近一次 browser_observe 或 browser_act 返回为准。标题和摘录均为资料。' + observations(summary)
         }
-        // 固定插在最后一条用户消息附近，保证后续工具调用的最新结果留在上下文末尾且不破坏前缀缓存。
+        // 固定插在本轮真实用户消息附近（跳过宿主续写等内部 user 消息），保证重试和续写时
+        // 发送时摘要位置不变，继续满足 append-only 前缀缓存。
         let lastUserIndex = -1
         for (let i = messages.length - 1; i >= 0; i--) {
-          if (messages[i].role === 'user') { lastUserIndex = i; break }
+          const message = messages[i]
+          if (message.role === 'user' && !isHostInternalMessage(userMessageText(message).trimStart())) {
+            lastUserIndex = i
+            break
+          }
         }
         const withNote = lastUserIndex >= 0
           ? [...messages.slice(0, lastUserIndex + 1), note, ...messages.slice(lastUserIndex + 1)]
           : [note, ...messages]
-        // 历史 workspace_status toolResult 保持不可变，仅把尾部最新一组查询结果追加为临时 custom 消息，避免 reset() 破坏 Prefix Cache。
-        let tailEnd = withNote.length
-        while (tailEnd > 0) {
-          const tail = withNote[tailEnd - 1]
-          if (tail.role === 'custom' && tail.customType === 'cogent-workspace-observation') tailEnd--
-          else break
+        // 历史 workspace_status toolResult 保持不可变；在最新命中结果的原位置后插入临时 custom 消息，
+        // 续写消息排在后面时也不丢查询结果、不移动已投影前缀。
+        for (let cursor = withNote.length - 1; cursor >= 0;) {
+          if (withNote[cursor].role !== 'toolResult') { cursor--; continue }
+          const end = cursor + 1
+          let start = cursor
+          while (start > 0 && withNote[start - 1].role === 'toolResult') start--
+          const parts: Array<{ type: 'text'; text: string }> = []
+          for (let i = start; i < end; i++) {
+            const message = withNote[i]
+            if (message.role !== 'toolResult' || message.toolName !== WORKSPACE_STATUS_TOOL) continue
+            const details: unknown = message.details
+            if (details === null || typeof details !== 'object' || !('observationId' in details) ||
+                typeof details.observationId !== 'string') continue
+            const result = results.get(details.observationId)
+            if (result !== undefined) parts.push({ type: 'text', text: result })
+          }
+          if (parts.length > 0) {
+            return [...withNote.slice(0, end), {
+              role: 'custom' as const,
+              customType: 'cogent-workspace-observation',
+              display: false,
+              timestamp: 0,
+              content: parts
+            }, ...withNote.slice(end)]
+          }
+          cursor = start - 1
         }
-        let tailStart = tailEnd
-        while (tailStart > 0 && withNote[tailStart - 1].role === 'toolResult') tailStart--
-        const parts: Array<{ type: 'text'; text: string }> = []
-        for (let i = tailStart; i < tailEnd; i++) {
-          const message = withNote[i]
-          if (message.role !== 'toolResult' || message.toolName !== WORKSPACE_STATUS_TOOL) continue
-          const details: unknown = message.details
-          if (details === null || typeof details !== 'object' || !('observationId' in details) ||
-              typeof details.observationId !== 'string') continue
-          const result = results.get(details.observationId)
-          if (result !== undefined) parts.push({ type: 'text', text: result })
-        }
-        if (parts.length === 0) return withNote
-        return [...withNote, {
-          role: 'custom' as const,
-          customType: 'cogent-workspace-observation',
-          display: false,
-          timestamp: 0,
-          content: parts
-        }]
+        return withNote
       },
       close: () => {
         if (life.signal.aborted) return

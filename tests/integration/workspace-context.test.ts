@@ -21,6 +21,12 @@ interface Block {
 }
 interface ModelRequest { model: string; messages: Array<{ role: string; tool_call_id?: string; content?: string | Block[] }> }
 
+const messageText = (message: ModelRequest['messages'][number]): string =>
+  typeof message.content === 'string' ? message.content : (message.content ?? []).map(block => block.text ?? '').join('\n')
+const workspaceObservationsIn = (payload: ModelRequest): string[] => payload.messages
+  .filter(message => message.role === 'user')
+  .map(messageText)
+  .filter(text => text.includes('<cogent-workspace-observation>'))
 const imagesIn = (payload: ModelRequest): Block[] => payload.messages.flatMap(message =>
   Array.isArray(message.content) ? message.content.filter(block => block.type === 'image_url') : [])
 
@@ -133,7 +139,10 @@ it('重试和本轮续写保留发送时标签、实时结果、原图关系，�
       expect(body.split(synthetic.after)).toHaveLength(2)
       const toolResults = request.messages.filter(message => message.role === 'tool' && message.tool_call_id === 'sample-live')
       expect(toolResults).toHaveLength(1)
-      expect(JSON.stringify(toolResults[0].content)).toContain(synthetic.after)
+      expect(messageText(toolResults[0])).toBe('标签详情仅在发起查询的回合内提供。')
+      const observations = workspaceObservationsIn(request)
+      expect(observations.some(text => text.includes(synthetic.before))).toBe(true)
+      expect(observations.some(text => text.includes(synthetic.after))).toBe(true)
       expect(imagesIn(request)).toEqual(imagesIn(requests[0]))
     }
     expect(JSON.stringify(engine.events)).not.toContain(synthetic.before)
@@ -332,10 +341,13 @@ it('模型在新一轮复用工具调用 ID 时只回填当前查询的结果', 
     }
     expect(requests).toHaveLength(4)
     const results = (index: number) => requests[index].messages.filter(message => message.role === 'tool')
-    expect(JSON.stringify(results(1))).toContain(titles[0])
+    expect(results(1)).toHaveLength(1)
+    expect(messageText(results(1)[0])).toBe('标签详情仅在发起查询的回合内提供。')
+    expect(workspaceObservationsIn(requests[1]).some(text => text.includes(titles[0]))).toBe(true)
     expect(results(3)).toHaveLength(2)
-    expect(JSON.stringify(results(3)[0].content)).toContain('标签详情仅在发起查询的回合内提供')
-    expect(JSON.stringify(results(3)[1].content)).toContain(titles[1])
+    expect(results(3).every(message => messageText(message) === '标签详情仅在发起查询的回合内提供。')).toBe(true)
+    const current = workspaceObservationsIn(requests[3])
+    expect(current.some(text => text.includes(titles[1]))).toBe(true)
     expect(JSON.stringify(requests[3])).not.toContain(titles[0])
   } finally {
     await engine.stop()

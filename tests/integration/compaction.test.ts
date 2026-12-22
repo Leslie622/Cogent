@@ -12,7 +12,7 @@
  *  S4 手动无可压缩（小会话）→ InvalidRequest
  *  S5 手动成功 + 迭代合并 + 7b 二次连点拒绝
  *  S3 杀引擎重启：历史回查保留式复原 + 5b 请求投影
- *  S6 场景⑨：20000 窗 reserve 线触发（18% 附近而非 90%）
+ *  S6 场景⑨：20000 窗小窗自适应触发线（reserve=5K → 75% 后首个整回合压缩）
  *  S7 场景②：工具轮间压缩（run 不中断、下一请求换轨）
  *  S8 场景⑤：length 停因 toolCall 全 fail → 自愈重发
  *  S9/S10 场景③④(pi 版)：大结果全量进摘要 + pi JSONL 重启复原
@@ -64,8 +64,8 @@ const ws = makeTempDir('cogent-compaction-ws-')
 const TURN_CHARS = 105_000
 // 中回合 40000c → 10000 tok：两回合 20000 恰跨 keep（S5 手动压缩的料）
 const TURN_CHARS_MID = 40_000
-// mock20k（20K 窗 → 触发线 3616；ctx = keep = 20000 → 只有转录超 keep 后
-// 才有整回合可摘要）；5000c → 1250 tok，17 回合 ≈ 21250 过 keep 线
+// mock20k（小窗自适应：keep = min(20000, ctx/2) = 10000，reserve = min(16384, ctx/4) = 5000
+// → 触发线 15000 = 75%；5000c → 1250 tok，触发线后首个整回合即可压缩）
 const TURN_CHARS_20K = 5_000
 // mock 摘要文本的显式标记（断言摘要投影 / 迭代合并靠它，不依赖真实语义）
 const SUMMARY_V1 = 'CHECKPOINT-V1-MARK Goal: verify compaction.'
@@ -429,12 +429,13 @@ describe('上下文压缩集成（S1–S16 场景流，30 项断言）', () => {
       `checkpoints=${checkpointCount} ${probeReq.slice(0, 160)}`
     )
 
-    // ———— S6 场景⑨：20K 窗（ctx = 默认 keep）的触发时机 ————
+    // ———— S6 场景⑨：20K 窗的触发时机 ————
     // pi 默认 keep 固定 20000 → 窗口等于 keep 时只有转录**超出** keep 才有
-    // 整回合可压，前期触发全以「无可压缩」收场、成功占比必然 >80%（旧钉）。
-    // 小窗自适应（adaptCompactionToWindow）：20K 窗 → keep = min(20K,
-    // ctx/2) = 10K、reserve = min(16384, ctx/4) = 5K —— 转录 > 10K 即有可压
-    // 区间，成功压缩显著提前（料过半窗即成，自适应 keep=min(20K,ctx/2)）
+    // 整回合可压，前期触发全以「无可压缩」收场（旧行为）。小窗自适应
+    // （adaptCompactionToWindow）：20K 窗 → keep = min(20K, ctx/2) = 10K、
+    // reserve = min(16384, ctx/4) = 5K → 触发线 15000（75%）。每回合 5000c ≈
+    // 1250 tok（6.25% 窗），故触发后首个成功压缩的 tokensBefore 落在
+    // 75% 与多走一个回合的上界（≈81–82%）之间，不会拖到旧 keep=20K 之后。
     const s3 = await newSession({ cwd: ws })
     let successRatio = 0
     for (let k = 1; k <= 20; k++) {
@@ -458,8 +459,8 @@ describe('上下文压缩集成（S1–S16 场景流，30 项断言）', () => {
       }
     }
     check(
-      '9. 20K 窗成功压缩提前（自适应 keep=10K：占比过半即成，显著低于旧 >80%）',
-      successRatio > 0.5 && successRatio < 0.8,
+      '9. 20K 窗成功压缩提前（自适应触发线 75% 后的首个整回合，约 75–82%；旧 keep=20K 需更晚）',
+      successRatio > 0.75 && successRatio < 0.85,
       `ratio=${(successRatio * 100).toFixed(1)}%`
     )
 

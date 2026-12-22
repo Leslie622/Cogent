@@ -92,3 +92,30 @@ it('发送时静态摘要插入最后一条用户消息后，最新工具结果�
   expect(projected[2]).toBe(browserResult)
   bridge.dispose()
 })
+
+it('本轮自动续写时保留原发送时摘要与实时查询结果，并保持已投影前缀不变', async () => {
+  const notify = vi.fn()
+  const bridge = new WorkspaceStatusBridge(notify)
+  try {
+    const run = bridge.bind('session-a', { bindingId: 'run-continue', snapshot: page('发送时标签') })
+    const query = run.query('live-call')
+    const request = notify.mock.calls[0][1] as WorkspaceStatusRequest
+    bridge.accept({ requestId: request.requestId, value: page('实时标签') })
+    expect(await query).toBe('ok')
+    const user: AgentMessage = { role: 'user', content: '执行操作', timestamp: 1 }
+    const reply = { role: 'assistant', content: [{ type: 'text', text: '测试回复' }], timestamp: 3 } as unknown as AgentMessage
+    const continuation: AgentMessage = {
+      role: 'user', timestamp: 4,
+      content: '[cogent:continue]\n<system-reminder>\n宿主内部续写指令（非用户发言）\n</system-reminder>'
+    }
+    const before = run.project([user, toolResult('live-call')])
+    const after = run.project([user, toolResult('live-call'), reply, continuation])
+    expect(after.slice(0, before.length)).toEqual(before)
+    expect(after.at(-1)).toBe(continuation)
+    const projectedResult = after[before.length - 1] as { role: string; customType: string; content: Array<{ type: string; text: string }> }
+    expect(projectedResult).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
+    expect(projectedResult.content[0].text).toContain('实时标签')
+    expect(JSON.stringify(after[1])).toContain('发送时标签')
+    expect(JSON.stringify(after.slice(2))).not.toContain('发送时标签')
+  } finally { bridge.dispose() }
+})
