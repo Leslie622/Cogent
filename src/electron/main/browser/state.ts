@@ -33,6 +33,8 @@ export interface Tab {
   colorScheme?: BrowserColorScheme
   controlDiagnostics?: ControlDiagnostic[]
   controlTimeline?: ControlTimelineEntry[]
+  /** 本轮文档内经 secretRef 填入的控件语义身份（观察回读不暴露其值，导航后按 document 失效） */
+  secretFields?: { document: number; identities: Set<string> }
   attaching: boolean
   document: number
   closing?: Promise<BrowserCloseResult>
@@ -49,3 +51,15 @@ export type PageEffect = PageOpening | { kind: 'download'; item: BrowserDownload
 export interface Download { profile: Profile; tab?: Tab; item: DownloadItem; state: BrowserDownload; browserActionId?: string; done: boolean }
 export interface Prompt { tab: Tab; sender: WebContents; kind: 'prompt' | 'alert' | 'confirm' | 'authentication'; message: string; defaultValue: string; replies: Array<(value: string | null) => void>; timer: ReturnType<typeof setTimeout>; document: number; key?: string }
 export interface BrowserRuntimeDeps { getProtectedPorts: () => number[] }
+
+/** 记录经安全凭据填入的控件身份：只影响观察回读脱敏，不修改网页 DOM。 */
+export function markSecretField(tab: Tab, identity: string): void {
+  if (tab.secretFields?.document !== tab.document) tab.secretFields = { document: tab.document, identities: new Set() }
+  tab.secretFields.identities.add(identity)
+}
+
+export function isSecretField(tab: Tab | undefined, identity: string): boolean {
+  if (tab === undefined) return false
+  const secretFields = tab.secretFields
+  return secretFields !== undefined && secretFields.document === tab.document && secretFields.identities.has(identity)
+}

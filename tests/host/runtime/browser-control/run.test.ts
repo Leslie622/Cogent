@@ -45,11 +45,12 @@ describe('桌面网页操作', () => {
     })).toBe(true)
     for (const steps of [
       [],
-      [{ ...step, control: 81 }],
+      [{ ...step, control: 121 }],
       [{ op: 'batch', steps: [step] }],
       [{ op: 'wait', state: 'visible' }],
-      Array.from({ length: 9 }, (_, i) => ({ ...step, control: i + 1 }))
+      Array.from({ length: 25 }, (_, i) => ({ ...step, control: i + 1 }))
     ]) expect(isBrowserCommand({ ...batch, steps })).toBe(false)
+    expect(isBrowserCommand({ ...batch, steps: Array.from({ length: 24 }, (_, i) => ({ ...step, control: i + 1 })) })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', ...click, sessionId: 'other' })).toBe(false)
     expect(isBrowserCommand({ kind: 'observe', target: 'visible', textOffset: 500 })).toBe(true)
     expect(isBrowserCommand({ kind: 'observe', target: 'file:///etc' })).toBe(false)
@@ -76,7 +77,12 @@ describe('桌面网页操作', () => {
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'press', key: 'Enter' })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'hover', observation: 'seen', control: 1 })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'drag', observation: 'seen', from: { x: 10, y: 20 }, to: { x: 100, y: 120 } })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'scroll', deltaY: 360 })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'scroll', observation: 'seen', control: 2, deltaY: 360 })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'reload' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'back' })).toBe(true)
+    expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'forward' })).toBe(true)
+    expect(explainBrowserCommandError({ kind: 'act', target: 'visible', action: 'scroll', control: 2, deltaY: 360 })).toContain('observation')
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'wait', text: '武汉', timeoutMs: 5000 })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'dialog', decision: 'accept', promptText: 'ok' })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'viewport', width: 390, height: 844 })).toBe(true)
@@ -206,8 +212,15 @@ describe('桌面网页操作', () => {
     bridge.accept({ requestId: firstId, value: receipt })
     const reply = await first
     expect(reply).toMatchObject({ isError: true })
+    expect(reply.content[0].text).toContain('网页操作结果待确认')
     const message = { ...reply, role: 'toolResult' as const, toolName: 'browser_act', toolCallId: 'call', timestamp: 0 }
-    expect((run.project([message])[0] as { content: unknown }).content).toEqual([{ type: 'text', text: '<cogent-workspace-observation>' + receipt.data + '</cogent-workspace-observation>' }])
+    const projectedFirst = run.project([message])
+    expect(projectedFirst[0]).toBe(message)
+    expect(projectedFirst[1]).toMatchObject({
+      role: 'custom',
+      customType: 'cogent-workspace-observation',
+      content: [{ type: 'text', text: '<cogent-workspace-observation>' + receipt.data + '</cogent-workspace-observation>' }]
+    })
 
     await authorize()
     const second = execute()
@@ -222,6 +235,54 @@ describe('桌面网页操作', () => {
     bridge.accept({ requestId: requests.at(-1)!.requestId, value: receipt })
     expect((await third).details).toBeNull()
     expect(JSON.stringify(run.project([message]))).not.toContain('tab:opened')
+    // 2) pending 回执应把安全步骤原因直接写进不可变短回执，不泄露动态标签；带 observation 句柄时一并透出。
+    const stepFail = { state: 'pending' as const, data: JSON.stringify({ observation: 'obs123abcdef', stoppedAt: 5, reason: '控件为只读或已禁用' }) }
+    await authorize()
+    const fourth = execute()
+    bridge.accept({ requestId: requests.at(-1)!.requestId, value: stepFail })
+    expect((await fourth).content[0].text).toBe('网页操作未完成（第 5 步：控件为只读或已禁用）（observation: obs123abcdef）')
+    const doneObs = { state: 'done' as const, data: JSON.stringify({ observation: 'deadbeef1234' }) }
+    await authorize()
+    const fifth = execute()
+    bridge.accept({ requestId: requests.at(-1)!.requestId, value: doneObs })
+    expect((await fifth).content[0].text).toBe('已完成（observation: deadbeef1234），最新页面观察见下方紧随消息')
+    run.interrupt('stop')
+  })
+
+  it('超过 12 次调用且多次截图时，历史消息前缀严格 append-only 不变（保护 Prefix Cache）', async () => {
+    let seq = 0
+    const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => {
+      if (op.type === 'prepare') return Promise.resolve({ ...prepared, object: undefined })
+      seq++
+      return Promise.resolve({
+        state: 'done',
+        data: JSON.stringify({ seq }),
+        ...(seq % 4 === 0 && { image: `IMG_${seq}` })
+      })
+    }
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'))
+    run.setImageSupport(true)
+    const history: Array<Record<string, unknown>> = [{ role: 'user', content: '填完长表单', timestamp: 1 }]
+    let prevStable: unknown[] = []
+    for (let i = 1; i <= 16; i++) {
+      const callId = `call-${i}`
+      const args = { target: 'visible' }
+      await run.authorize('r', 'browser_observe', callId, args, policy, undefined, allow)
+      const reply = await run.execute('browser_observe', callId, args, policy())
+      history.push({ role: 'assistant', content: [{ type: 'toolCall', id: callId, name: 'browser_observe', arguments: args }], timestamp: i * 2 })
+      history.push({ ...reply, role: 'toolResult', toolName: 'browser_observe', toolCallId: callId, timestamp: i * 2 + 1 })
+      const projected = run.project(history as never[])
+      // 除了末尾那条临时 custom 观察消息，前面所有历史消息必须逐字节保持不变。
+      const tail = projected.at(-1) as { role: string; customType: string; content: Array<{ type: string; text?: string; data?: string }> }
+      expect(tail).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
+      expect(tail.content[0].text).toContain(`"seq":${i}`)
+      if (i % 4 === 0) expect(tail.content[1]).toMatchObject({ type: 'image', data: `IMG_${i}` })
+      const stable = projected.slice(0, -1)
+      if (prevStable.length > 0) {
+        expect(stable.slice(0, prevStable.length)).toEqual(prevStable)
+      }
+      prevStable = stable
+    }
     run.interrupt('stop')
   })
 
@@ -279,4 +340,130 @@ describe('桌面网页操作', () => {
       expect(spec.httpScope).toBeUndefined()
     }
   })
+
+  it('secretRef 仅在批准后消费并二次准备；首轮准备/摘要不含明文，拒绝不烧句柄', async () => {
+    const ref = 'secret-ref:' + 'a'.repeat(32)
+    const operations: BrowserOperation[] = []
+    let n = 0
+    const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => {
+      operations.push(op)
+      if (op.type === 'prepare') {
+        n++
+        return Promise.resolve({ state: 'prepared', permit: 'p' + n, summary: '输入文字 · 脱敏', scope: 's' })
+      }
+      return Promise.resolve({ state: 'done', data: '{}' })
+    }
+    const consume = vi.fn((refs: readonly string[]) => refs.map(() => 'hunter2'))
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), [], consume)
+    const args = { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: ref }
+    const deny = vi.fn(() => Promise.resolve({ block: true, reason: '拒绝本次' }))
+    expect((await run.authorize('r', 'browser_act', 'c1', args, policy, undefined, deny)).block).toBe(true)
+    expect(consume).not.toHaveBeenCalled()
+    expect(operations).toHaveLength(1)
+    expect(JSON.stringify(operations[0])).not.toContain('hunter2')
+
+    operations.length = 0
+    const allow = vi.fn(() => Promise.resolve({ block: false }))
+    expect((await run.authorize('r', 'browser_act', 'c2', args, policy, undefined, allow)).block).toBe(false)
+    expect(consume).toHaveBeenCalledTimes(1)
+    expect(operations).toHaveLength(2)
+    const first = operations[0]
+    const second = operations[1]
+    if (first.type !== 'prepare' || second.type !== 'prepare' || first.command.kind !== 'act' || second.command.kind !== 'act' ||
+        first.command.action !== 'fill' || second.command.action !== 'fill') throw new Error('expected fill prepare')
+    expect(first.command).toMatchObject({ value: '', secret: true })
+    expect(second.command).toMatchObject({ value: 'hunter2', secret: true })
+    expect(JSON.stringify(first.command)).not.toContain('hunter2')
+    const result = await run.execute('browser_act', 'c2', args, policy())
+    expect(result.isError).toBe(false)
+    const execute = operations[2]
+    expect(execute).toEqual({ type: 'execute', permit: 'p3', actionId: undefined, pending: undefined })
+  })
+
+  it('secretRef 格式/组合不合法或消费失败时拒绝，不进入准备', async () => {
+    const request = vi.fn(() => Promise.resolve(prepared))
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), [], () => { throw new Error('secretRef 不可用或已使用，请重新调用 request_secret') })
+    expect((await run.authorize('r', 'browser_act', 'c1', { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: 'bad' }, policy, undefined, allow)).block).toBe(true)
+    expect((await run.authorize('r', 'browser_act', 'c2', { target: 'visible', action: 'fill', observation: 'seen', control: 1, value: 'x', secretRef: 'secret-ref:' + 'b'.repeat(32) }, policy, undefined, allow)).block).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+    const ref = 'secret-ref:' + 'c'.repeat(32)
+    const blocked = await run.authorize('r', 'browser_act', 'c3', { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: ref }, policy, undefined, allow)
+    expect(blocked).toMatchObject({ block: true })
+    expect(blocked.reason).toContain('secretRef')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('secretRef 支持 4096 字符凭据、原子批量校验不误烧句柄，并在 abort/提前退出时覆盖 Main 许可', async () => {
+    const dir = root()
+    const longToken = 't'.repeat(600)
+    const r1 = 'secret-ref:' + '1'.repeat(32)
+    const r2 = 'secret-ref:' + '2'.repeat(32)
+    const store = new Map<string, string>([[r1, longToken], [r2, 'pw-second']])
+    const consume = (refs: readonly string[], validate?: (values: readonly string[]) => string | null): string[] => {
+      const seen = new Set<string>()
+      const values: string[] = []
+      for (const ref of refs) {
+        if (seen.has(ref)) throw new Error('同一批操作不能重复使用同一个 secretRef')
+        seen.add(ref)
+        const v = store.get(ref)
+        if (v === undefined) throw new Error('secretRef 不可用或已使用')
+        values.push(v)
+      }
+      const err = validate?.(values) ?? null
+      if (err !== null) throw new Error(err)
+      for (const ref of seen) store.delete(ref)
+      return values
+    }
+    const calls: Array<{ op: BrowserOperation; aborted: boolean }> = []
+    let n = 0
+    const request = (_: string, op: BrowserOperation, signal: AbortSignal): Promise<BrowserReply> => {
+      calls.push({ op, aborted: signal.aborted })
+      if (op.type === 'prepare') {
+        n++
+        return Promise.resolve({ state: 'prepared', permit: 'p' + n, summary: '输入文字', scope: 's' })
+      }
+      return Promise.resolve({ state: 'done', data: '{}' })
+    }
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(dir, 's'), [], consume)
+    // 1) 超 512 但 <= 4096 的长凭据允许直注；600 字符通过校验并消费。
+    const longArgs = { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: r1 }
+    expect((await run.authorize('r', 'browser_act', 'c1', longArgs, policy, undefined, allow)).block).toBe(false)
+    expect(store.has(r1)).toBe(false)
+    const execOk = await run.execute('browser_act', 'c1', longArgs, policy())
+    expect(execOk.isError).toBe(false)
+    const secondPrepare = calls[1].op
+    expect(secondPrepare.type === 'prepare' && secondPrepare.command.kind === 'act' && secondPrepare.command.action === 'fill' && secondPrepare.command.value === longToken).toBe(true)
+
+    // 2) 超 4096 或含控制字符时 validate 拦截且不得误烧 r2。
+    store.set(r1, 'x'.repeat(4097))
+    const batchArgs = {
+      target: 'visible', action: 'batch', observation: 'seen',
+      steps: [{ op: 'fill', control: 1, secretRef: r2 }, { op: 'fill', control: 2, secretRef: r1 }]
+    }
+    const tooLong = await run.authorize('r', 'browser_act', 'c2', batchArgs, policy, undefined, allow)
+    expect(tooLong.block).toBe(true)
+    expect(store.has(r2)).toBe(true)
+    expect(store.has(r1)).toBe(true)
+
+    // 3) 重复 ref 不得误烧 r2。
+    const dupArgs = {
+      target: 'visible', action: 'batch', observation: 'seen',
+      steps: [{ op: 'fill', control: 1, secretRef: r2 }, { op: 'fill', control: 2, secretRef: r2 }]
+    }
+    expect((await run.authorize('r', 'browser_act', 'c3', dupArgs, policy, undefined, allow)).block).toBe(true)
+    expect(store.has(r2)).toBe(true)
+
+    // 4) execute 提前中止时用未中止信号向 Main 发送脱敏 prepare 清掉许可位。
+    calls.length = 0
+    const singleArgs = { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: r2 }
+    expect((await run.authorize('r', 'browser_act', 'c4', singleArgs, policy, undefined, allow)).block).toBe(false)
+    const aborted = new AbortController()
+    aborted.abort()
+    const cancelled = await run.execute('browser_act', 'c4', singleArgs, policy(), aborted.signal)
+    expect(cancelled.isError).toBe(true)
+    const last = calls.at(-1)!
+    expect(last.aborted).toBe(false)
+    expect(last.op.type === 'prepare' && last.op.command.kind === 'act' && last.op.command.action === 'fill' && last.op.command.value === '').toBe(true)
+  })
+
 })

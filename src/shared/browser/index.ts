@@ -88,13 +88,24 @@ export type BrowserEvent =
   | { type: 'prompt-cancel'; lease: string; scopeId: string; tabId: string; requestId: string }
 
 const LOOPBACK_ADDRESS = /^(?:(?:[a-z\d-]+\.)*localhost|127(?:\.\d+){0,3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i
-const DOMAIN_ADDRESS = /^(?:[^\s/:]+\.)+[^\s/:]+(?::\d+)?(?:[/?#]|$)/
+const DOMAIN_ADDRESS = /^(?:[^\s/:@]+\.)+[^\s/:@]+(?::\d+)?(?:[/?#]|$)/
 const SCHEME_PREFIX = /^[a-z][a-z\d+.-]*:/i
 
 function webAddress(address: string): string {
-  const url = new URL(address)
-  if (url.username || url.password) throw new Error('请使用网站登录表单，不要在地址中携带账号密码')
-  return url.href
+  return new URL(address).href
+}
+
+/** 仅用于历史、观察摘要与日志展示：抹掉 URL 内嵌账密，不影响真实导航。 */
+export function stripUrlCredentials(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl)
+    if (!url.username && !url.password) return rawUrl
+    url.username = ''
+    url.password = ''
+    return url.href
+  } catch {
+    return rawUrl
+  }
 }
 
 /** 仅解析为 http(s) 网址，供工具打开/导航使用；纯句子明确报错而不回退搜索。 */
@@ -127,5 +138,5 @@ export function browserAddress(value: string, search = 'https://www.bing.com/sea
 
 /** HistoryEntry.pageState 含表单值，必须逐项白名单投影后再交客户端存储。 */
 export function publicBrowserHistory(entries: readonly BrowserHistoryEntry[]): BrowserHistoryEntry[] {
-  return entries.filter(entry => /^https?:/i.test(entry.url)).map(entry => ({ url: entry.url, title: entry.title }))
+  return entries.filter(entry => /^https?:/i.test(entry.url)).map(entry => ({ url: stripUrlCredentials(entry.url), title: entry.title }))
 }

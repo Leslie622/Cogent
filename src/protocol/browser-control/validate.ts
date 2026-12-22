@@ -13,7 +13,7 @@ const short = (s: unknown, max: number): s is string => typeof s === 'string' &&
 const safeText = (s: unknown, max: number): s is string => typeof s === 'string' && s.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)
 export const browserTargetPattern = '^(new|visible|selected|ref:[1-9][0-9]{0,2}|page:[a-f0-9]{12}|link:[1-9][0-9]?|tab:[a-zA-Z0-9_-]{1,100})$'
 const target = new RegExp(browserTargetPattern)
-const control = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 80
+const control = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 120
 const coord = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 10000
 const point = (x: unknown) => object(x) && only(x, 'x', 'y') && coord(x.x) && coord(x.y)
 const modifiers = (x: unknown) => x === undefined || (Array.isArray(x) && x.length <= 4 &&
@@ -28,7 +28,7 @@ function validateWaitFields(x: Record<string, unknown>): string | null {
   const validState = x.state === undefined || (typeof x.state === 'string' && BROWSER_WAIT_STATES.some(s => s === x.state))
   if (!validState) return `wait.state 仅支持：${BROWSER_WAIT_STATES.join(', ')}`
   const validControl = x.control === undefined || control(x.control)
-  if (!validControl) return 'wait.control 必须是 1 到 80 的整数'
+  if (!validControl) return 'wait.control 必须是 1 到 120 的整数'
   const validRole = x.role === undefined || (short(x.role, 40) && /^[a-z][a-z0-9-]*$/i.test(x.role))
   const validName = x.name === undefined || short(x.name, 160)
   if (!validRole || !validName) return 'wait.role 或 wait.name 格式无效'
@@ -49,12 +49,16 @@ export function explainBrowserStepError(x: unknown): string | null {
   if (!object(x) || typeof x.op !== 'string') return '批次步骤缺少有效的 op'
   switch (x.op) {
     case 'fill':
+      return only(x, 'op', 'control', 'value', 'secret') && control(x.control) &&
+        safeText(x.value, x.secret === true ? 4096 : 512) &&
+        (x.secret === undefined || typeof x.secret === 'boolean')
+        ? null : 'fill 步骤需要 control（1-120）与有效 value（普通最多 512 字符，安全凭据最多 4096 字符）'
     case 'select':
       return only(x, 'op', 'control', 'value') && control(x.control) && safeText(x.value, 512)
-        ? null : `${x.op} 步骤需要 control（1-80）与 value（最多 512 字符）`
+        ? null : 'select 步骤需要 control（1-120）与 value（最多 512 字符）'
     case 'check':
       return only(x, 'op', 'control', 'checked') && control(x.control) && typeof x.checked === 'boolean'
-        ? null : 'check 步骤需要 control（1-80）与布尔值 checked'
+        ? null : 'check 步骤需要 control（1-120）与布尔值 checked'
     case 'click':
       return only(x, 'op', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers') &&
         hasControlOrPoint(x) &&
@@ -114,7 +118,7 @@ export function explainBrowserCommandError(x: unknown): string | null {
   }
   if (x.kind === 'verify') {
     if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
-    if (!control(x.control)) return '控件编号 control 必须是 1 到 80 的整数'
+    if (!control(x.control)) return '控件编号 control 必须是 1 到 120 的整数'
     if (!short(x.property, 48) || !/^[a-z][a-zA-Z-]*$/.test(x.property)) return '核对属性 property 无效'
     return short(x.expected, 160) ? null : '预期值 expected 须为 1 到 160 字符的字符串'
   }
@@ -142,8 +146,8 @@ export function explainBrowserCommandError(x: unknown): string | null {
     case 'batch':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       if (!only(x, 'kind', 'target', 'action', 'observation', 'steps', 'returnObservation') ||
-          !Array.isArray(x.steps) || x.steps.length === 0 || x.steps.length > 8) {
-        return 'batch 需要 1 到 8 个有序步骤'
+          !Array.isArray(x.steps) || x.steps.length === 0 || x.steps.length > 24) {
+        return 'batch 需要 1 到 24 个有序步骤'
       }
       for (let i = 0; i < x.steps.length; i++) {
         const err = explainBrowserStepError(x.steps[i])
@@ -151,14 +155,19 @@ export function explainBrowserCommandError(x: unknown): string | null {
       }
       return null
     case 'fill':
+      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
+      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'value', 'secret', 'returnObservation') && control(x.control) &&
+        safeText(x.value, x.secret === true ? 4096 : 512) &&
+        (x.secret === undefined || typeof x.secret === 'boolean')
+        ? null : 'fill 需要 observation、control（1-120）与有效 value（普通最多 512 字符，安全凭据最多 4096 字符）'
     case 'select':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'value', 'returnObservation') && control(x.control) && safeText(x.value, 512)
-        ? null : `${x.action} 需要 observation、control（1-80）与 value（最多 512 字符）`
+        ? null : 'select 需要 observation、control（1-120）与 value（最多 512 字符）'
     case 'check':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'checked', 'returnObservation') && control(x.control) && typeof x.checked === 'boolean'
-        ? null : 'check 需要 observation、control（1-80）与布尔值 checked'
+        ? null : 'check 需要 observation、control（1-120）与布尔值 checked'
     case 'click':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers', 'returnObservation') &&
@@ -192,22 +201,23 @@ export function explainBrowserCommandError(x: unknown): string | null {
     case 'download':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'returnObservation') && control(x.control)
-        ? null : `${x.action} 需要 observation 与 control（1-80）`
+        ? null : `${x.action} 需要 observation 与 control（1-120）`
     case 'scroll': {
-      if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       const hasDelta = typeof x.delta === 'number' || typeof x.deltaX === 'number' || typeof x.deltaY === 'number'
       const hasAnchor = x.control === undefined || (x.x === undefined && x.y === undefined)
       const validAnchor = (x.control === undefined || control(x.control)) &&
         ((x.x === undefined && x.y === undefined) || (coord(x.x) && coord(x.y)))
+      const obsOk = x.control !== undefined ? validId(x.observation) : (x.observation === undefined || validId(x.observation))
       return only(x, 'kind', 'target', 'action', 'observation', 'delta', 'deltaX', 'deltaY', 'control', 'x', 'y', 'returnObservation') &&
-        hasDelta && scrollDelta(x.delta) && scrollDelta(x.deltaX) && scrollDelta(x.deltaY) && hasAnchor && validAnchor
-        ? null : 'scroll 需要 observation 与 delta/deltaX/deltaY（像素，绝对值 <= 2400）'
+        obsOk && hasDelta && scrollDelta(x.delta) && scrollDelta(x.deltaX) && scrollDelta(x.deltaY) && hasAnchor && validAnchor
+        ? null : 'scroll 需要 delta/deltaX/deltaY（像素，绝对值 <= 2400）；指定 control 时需要 observation'
     }
     case 'reload':
     case 'back':
     case 'forward':
-      return only(x, 'kind', 'target', 'action', 'observation', 'returnObservation') && validId(x.observation)
-        ? null : `${x.action} 需要有效的观察编号 observation`
+      return only(x, 'kind', 'target', 'action', 'observation', 'returnObservation') &&
+        (x.observation === undefined || validId(x.observation))
+        ? null : `${x.action} 只接受可选的 observation 和 returnObservation`
     case 'wait':
       if (!only(x, 'kind', 'target', 'action', 'observation', 'text', 'urlIncludes', 'state', 'control', 'role', 'name', 'timeoutMs', 'returnObservation')) {
         return 'wait 包含不支持的字段'

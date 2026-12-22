@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { BrowserWindow, OpenDialogOptions, WebContents } from 'electron'
-import { SENSITIVE_FILE_PART } from '../../../../shared/files'
 import { localRealpath } from '../../../../node/local-path'
 import { showOpenDialog } from '../../application/dialogs'
 import { ControlError } from './targets'
@@ -31,9 +30,7 @@ export async function pickUpload(window: BrowserWindow, site: string, accept: st
   if (!selected || choice.filePaths.length !== 1) throw new ControlError('请选择一个文件')
   if (extensions.length && !extensions.includes(extname(selected).slice(1).toLowerCase()))
     throw new ControlError('文件类型与网页要求不一致')
-  const real = await localRealpath(selected, path => {
-    if (path.split(/[\\/]+/u).some(part => SENSITIVE_FILE_PART.test(part))) throw new ControlError('请在网页中手动处理敏感文件')
-  })
+  const real = await localRealpath(selected)
   signal.throwIfAborted()
   const file = await open(real, 'r')
   let cleanup: (() => Promise<void>) | undefined

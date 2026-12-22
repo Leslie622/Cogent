@@ -2,6 +2,7 @@
 export function installDocumentQueries() {
   const ids = new WeakMap();
   const nodes = new Map();
+  const secretNodes = new WeakSet();
   let nextId = 0;
   function id(node) {
     const value = ids.get(node) ?? ++nextId;
@@ -19,7 +20,8 @@ export function installDocumentQueries() {
   const clean = (value, limit) => value.replace(/\s+/gu, " ").trim().slice(0, limit);
   const asBox = ({ x, y, width, height }) => ({ x, y, width, height });
   const isFrame = (element) => element.localName === "iframe" || element.localName === "frame";
-  const sensitive = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[aria-valuetext],[data-cogent-private]';
+  const sensitive = 'input[type="password"],input[type="hidden"],input[autocomplete="one-time-code"],[data-cogent-private]';
+  const privateZone = '[data-cogent-private]';
   const nativeShadowHost = 'article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span';
   const hiddenText = "script,style,noscript,template,svg title,svg desc";
   const action = 'button,a[href],summary,input,label,select,textarea,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="tab"],[role="option"],[role="switch"],[role="searchbox"],[role="combobox"]';
@@ -54,7 +56,17 @@ export function installDocumentQueries() {
   function visible(node) {
     return node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !ancestors(node).some((element) => element.matches('[hidden],[aria-hidden="true"]') || getComputedStyle(element).visibility !== "visible");
   }
-  const protectedNode = (node) => ancestors(node).some((element) => element.matches(sensitive));
+  const isSecretMasked = (node) => {
+    if (!(node instanceof Element)) return false;
+    if (secretNodes.has(node) || node.matches(sensitive)) return true;
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node.isContentEditable) {
+      const security = getComputedStyle(node).getPropertyValue('-webkit-text-security');
+      return security !== '' && security !== 'none';
+    }
+    return false;
+  };
+  const protectedNode = (node) => ancestors(node).some(isSecretMasked);
+  const inPrivateZone = (node) => ancestors(node).some((element) => element.matches(privateZone));
   function readText(root, limit) {
     if (protectedNode(root)) return "";
     let result = "";
@@ -72,10 +84,11 @@ export function installDocumentQueries() {
     return clean(result, limit);
   }
   function name(element, text) {
-    if (protectedNode(element)) return element.localName === 'input' ? '输入框' : '编辑区域';
-    const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 6).map((key) => element.getRootNode().getElementById?.(key)).flatMap((node) => node && visible(node) && !protectedNode(node) ? [readText(node, 160)] : []).join(" ");
+    if (inPrivateZone(element)) return element.localName === 'input' ? '输入框' : '编辑区域';
+    const labelled = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 6).map((key) => element.getRootNode().getElementById?.(key)).flatMap((node) => node && visible(node) && !inPrivateZone(node) ? [readText(node, 160)] : []).join(" ");
     const buttonValue = element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(element.type) ? element.value : '';
-    return clean(labelled || element.getAttribute("aria-label") || element.getAttribute("alt") || buttonValue || text || element.getAttribute("title") || element.getAttribute("placeholder") || "", 160);
+    const safeText = isSecretMasked(element) ? '' : text;
+    return clean(labelled || element.getAttribute("aria-label") || element.getAttribute("alt") || buttonValue || safeText || element.getAttribute("title") || element.getAttribute("placeholder") || "", 160);
   }
   function role(element) {
     const explicit = element.getAttribute("role")?.match(/^[a-z][a-z0-9-]{0,39}(?=\s|$)/u)?.[0];
@@ -99,18 +112,57 @@ export function installDocumentQueries() {
   }
   function details(element, full = true) {
     const chain = ancestors(element);
-    const section = protectedNode(element) ? undefined : chain.find((part) => part.matches(boundary));
-    const heading = section?.querySelector('legend,h1,h2,h3,h4,h5,h6,caption,[role="heading"]');
+    const section = inPrivateZone(element) ? undefined : chain.find((part) => part.matches(boundary));
+    const headingOf = (root) => {
+      if (!root) return "";
+      const node = root.querySelector('legend,h1,h2,h3,h4,h5,h6,caption,[role="heading"]');
+      return node && visible(node) ? readText(node, 120) : "";
+    };
+    const nearestHeading = inPrivateZone(element) ? "" : (() => {
+      for (let i = 0; i < Math.min(chain.length, 6); i++) {
+        const part = chain[i];
+        if (part === document.body || part === document.documentElement) break;
+        const text = headingOf(part);
+        if (text) return text;
+      }
+      return "";
+    })();
     const context = clean([
       section?.getAttribute("aria-label"),
-      heading && visible(heading) ? readText(heading, 120) : "",
+      headingOf(section) || nearestHeading,
       section?.matches('tr,[role="row"],li') ? readText(section, 140) : ""
     ].filter(Boolean).join(" / "), 180);
-    const key = ["id", "data-testid", "data-key", "name"].map((attr) => {
+    const key = ["id", "data-testid", "data-qa", "data-test", "data-cy", "data-key", "name"].map((attr) => {
       const value = element.getAttribute(attr);
       return value ? attr + "=" + value.slice(0, 128) : "";
     }).filter(Boolean).join("|");
-    const row = protectedNode(element) ? undefined : chain.find((part) => part.matches('tr,[role="row"],li'));
+    const form = !inPrivateZone(element) && element.closest ? element.closest('form') : null;
+    const formKey = form ? clean([
+      form.getAttribute("id"),
+      form.getAttribute("name"),
+      form.getAttribute("action")
+    ].filter(Boolean).join("|"), 160) : "";
+    const domPath = (() => {
+      const segs = [];
+      for (let node = element; node && node !== document.documentElement && segs.length < 16; node = parent(node)) {
+        if (!(node instanceof Element)) continue;
+        if (node.id && /^[a-zA-Z][\w-]{0,63}$/.test(node.id)) {
+          segs.unshift(node.localName + "#" + node.id);
+          break;
+        }
+        const host = parent(node);
+        let idx = 1;
+        if (host) {
+          for (const sib of host.children) {
+            if (sib === node) break;
+            if (sib.localName === node.localName) idx++;
+          }
+        }
+        segs.unshift(node.localName + ":nth-of-type(" + idx + ")");
+      }
+      return segs.join(">").slice(0, 320);
+    })();
+    const row = inPrivateZone(element) ? undefined : chain.find((part) => part.matches('tr,[role="row"],li'));
     const rowKey = row
       ? clean([row.getAttribute("data-row-key"), row.getAttribute("data-key"), row.getAttribute("id"), row.querySelector('th,td,[role="rowheader"],[role="cell"]') && readText(row.querySelector('th,td,[role="rowheader"],[role="cell"]'), 80)].filter(Boolean).join("|"), 120)
       : "";
@@ -129,6 +181,8 @@ export function installDocumentQueries() {
       text,
       context,
       key,
+      ...(formKey && { formKey }),
+      ...(domPath && { domPath }),
       rowKey,
       nearby: context || (section ? readText(section, 160) : ""),
       box,
@@ -302,15 +356,15 @@ export function installDocumentQueries() {
     if (!choices.length) return null;
     return choices[current < 0 ? direction > 0 ? 0 : choices.length - 1 : (current + direction + choices.length) % choices.length];
   }
-  // 输入框值仅在 Main 比较。登录、验证及付款控件统一交给用户。
+  // 输入框值仅在 Main 比较。允许操作密码/验证/付款等可见控件；密码明文不回传到观察快照与正文摘要。
+  // 保留 disabled/readOnly 状态字段让模型区分「预填锁定」与「空框」，不直接丢弃控件信息。
   function field(node) {
-    if (!(node instanceof HTMLElement) || !visible(node) || node.matches(':disabled,[aria-disabled="true"],[readonly]') ||
+    if (!(node instanceof HTMLElement) || !visible(node) ||
         ancestors(node).some(part => part.matches('[data-cogent-private],[inert],[hidden]'))) return null;
-    const descriptor = [node.id, node.getAttribute('name'), node.getAttribute('autocomplete'), node.getAttribute('placeholder'),
-      node.getAttribute('aria-label'), node.labels?.length ? readText(node.labels[0], 100) : ''].join(' ');
-    if (/password|passcode|token|secret|otp|one-time|credit|cc-|cvc|cvv|pin\b|密码|验证码|密钥|支付|卡号|口令/iu.test(descriptor)) return null;
     const focused = node.getRootNode().activeElement === node;
-    const common = { focused, value: '', checked: false };
+    const disabled = node.matches(':disabled,[aria-disabled="true"]');
+    const readOnly = (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) && node.readOnly;
+    const common = { focused, value: '', checked: false, ...(disabled && { disabled: true }), ...(readOnly && { readOnly: true }) };
     if (node instanceof HTMLAnchorElement && node.hasAttribute('href')) {
       const target = (node.getAttribute('target') || document.querySelector('base[target]')?.getAttribute('target') || '_self').toLowerCase();
       const linkTarget = target === '_blank' ? 'new-tab' : ['_self', '_parent', '_top'].includes(target) ? 'same-tab' : 'named-window';
@@ -321,10 +375,19 @@ export function installDocumentQueries() {
       return { ...common, type: node.type, checked: node.checked };
     if (node instanceof HTMLInputElement && node.type === 'file')
       return { ...common, type: 'file', accept: node.accept.slice(0, 128), files: node.files.length };
-    if (node instanceof HTMLSelectElement && !node.multiple && node.options.length <= 100)
-      return { ...common, type: 'select', value: node.selectedOptions[0]?.label || '',
-        options: Array.from(node.options).filter(o => !o.matches(':disabled,[hidden]')).map(o => o.label.slice(0, 128)) };
-    if (node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && ['text', 'search', 'url', 'number', 'date', 'email', 'tel'].includes(node.type)))
+    if (node instanceof HTMLSelectElement && !node.multiple) {
+      const enabledOptions = Array.from(node.options).filter(o => !o.matches(':disabled,[hidden]'));
+      const selected = node.options[node.selectedIndex] ?? node.selectedOptions[0];
+      return {
+        ...common,
+        type: 'select',
+        value: selected?.label || selected?.text || node.value || '',
+        selectedValue: selected?.value ?? node.value ?? '',
+        optionCount: enabledOptions.length,
+        options: enabledOptions.slice(0, 150).map(o => (o.label || o.text || o.value).slice(0, 128))
+      };
+    }
+    if (node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && ['text', 'password', 'search', 'url', 'number', 'date', 'email', 'tel'].includes(node.type)))
       return node.value.length <= 4096 ? { ...common, type: node.type, value: node.value } : null;
     if (node.isContentEditable && node.hasAttribute('contenteditable') &&
         !node.querySelector('[data-cogent-private],input,textarea,select,[contenteditable]')) {
@@ -354,28 +417,37 @@ export function installDocumentQueries() {
     },
     focusControl: (value, select) => {
       const node = lookup(value);
-      const state = field(node);
-      if (!state) return false;
+      if (!(node instanceof HTMLElement) || !visible(node) || node.matches(':disabled,[aria-disabled="true"]') ||
+          ancestors(node).some(part => part.matches('[data-cogent-private],[inert],[hidden]'))) return false;
       node.focus({ preventScroll: true });
-      if (select && field(node)?.focused) {
-        if (state.type === 'editable') {
+      const focused = node.getRootNode().activeElement === node;
+      if (select && focused) {
+        if (node.isContentEditable && node.hasAttribute('contenteditable')) {
           const range = document.createRange();
           range.selectNodeContents(node);
           const selection = getSelection();
           selection?.removeAllRanges();
           selection?.addRange(range);
-        } else if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) node.select();
+        } else if ((node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) && !node.readOnly) node.select();
       }
-      return !!field(node)?.focused;
+      return node.getRootNode().activeElement === node;
     },
     setOption: (value, label) => {
       const node = lookup(value);
-      if (!field(node)?.focused || !(node instanceof HTMLSelectElement)) return false;
-      const choices = Array.from(node.options).filter(o => o.label === label && !o.matches(':disabled,[hidden]'));
+      if (!(node instanceof HTMLSelectElement) || node.getRootNode().activeElement !== node || node.matches(':disabled,[aria-disabled="true"]')) return false;
+      const enabled = Array.from(node.options).filter(o => !o.matches(':disabled,[hidden]'));
+      const byLabel = enabled.filter(o => o.label === label || o.text === label);
+      const choices = byLabel.length > 0 ? byLabel : enabled.filter(o => o.value === label);
       if (choices.length !== 1) return false;
       node.selectedIndex = choices[0].index;
       node.dispatchEvent(new Event('input', { bubbles: true }));
       if (node.isConnected) node.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    markSecret: value => {
+      const node = lookup(value);
+      if (!(node instanceof Element)) return false;
+      secretNodes.add(node);
       return true;
     },
     blurControl: value => {
@@ -528,10 +600,11 @@ export function installDocumentQueries() {
       let truncated = false;
       scan((node) => {
         if (!node.matches(action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],h1,h2,h3,[role="status"]') ||
-            node.matches('input[type="password"],input[type="hidden"],input[autocomplete="one-time-code"]') ||
+            node.matches('input[type="hidden"]') ||
             ancestors(node).some(part => part.hasAttribute('data-cogent-private')) || !visible(node)) return;
-        if (!intersects(asBox(node.getBoundingClientRect()), { x: 0, y: 0, width: innerWidth, height: innerHeight })) return;
-        if (elements.length >= 256) { truncated = true; return false; }
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        if (elements.length >= 512) { truncated = true; return false; }
         const item = details(node);
         if (node.labels?.length) item.name = readText(node.labels[0], 80) || item.name;
         if (field(node)?.type === 'editable' && node.hasAttribute('aria-label')) item.name = clean(node.getAttribute('aria-label'), 80);

@@ -6,7 +6,9 @@ import { ReferenceLocator } from '../inspection/locator'
 import type { ElementDetails, FieldState } from '../inspection/document.mjs'
 import { captureMaskedFullPagePng, captureReferencePicture } from '../inspection/picture'
 import type { BrowserCommand, BrowserPresentation, BrowserReply, BrowserReturnObservation } from '../../../../protocol'
+import { stripUrlCredentials } from '../../../../shared/browser'
 import type { BrowserTabRuntime } from '../runtime'
+import { isSecretField } from '../state'
 import { ControlError, token, type Target } from './targets'
 
 export interface ControlAnchor {
@@ -16,6 +18,8 @@ export interface ControlAnchor {
   name: string
   context: string
   key: string
+  formKey?: string
+  domPath?: string
   rowKey: string
   fieldType?: string
   href?: string
@@ -88,26 +92,6 @@ export function compareStyle(actual: string, expected: string) {
   return normalize(actual) === normalize(expected)
 }
 
-async function isVisibleEnough(layout: FrameLayout, root: FrameSpace, space: FrameSpace, element: ElementDetails) {
-  const paths = outlines(space, [element.box], element.clips)
-  if (!paths.length) return false
-  if (await layout.visibleHit(root, space, element, paths)) return true
-  const box = bounds(paths[0])
-  if (box.width < 12 || box.height < 12) return false
-  const dx = Math.min(6, box.width * 0.2), dy = Math.min(6, box.height * 0.2)
-  for (const pt of [
-    { x: box.x + dx, y: box.y + dy },
-    { x: box.x + box.width - dx, y: box.y + dy },
-    { x: box.x + dx, y: box.y + box.height - dy },
-    { x: box.x + box.width - dx, y: box.y + box.height - dy }
-  ]) {
-    const hit = await layout.hit(root, pt, 0)
-    if (hit?.space.world.id === space.world.id &&
-        await layout.inspector.query(space.world, 'contains', element.id, hit.element.id)) return true
-  }
-  return false
-}
-
 export async function inspectPage(layout: FrameLayout, target: Target, check: () => void, reveal = false) {
   const identity = new ReferenceIdentity(target.tab.state.referenceView!)
   const root = await layout.root()
@@ -127,13 +111,15 @@ export async function inspectPage(layout: FrameLayout, target: Target, check: ()
       name: element.name,
       context: element.context,
       key: element.key,
+      ...(element.formKey && { formKey: element.formKey }),
+      ...(element.domPath && { domPath: element.domPath }),
       rowKey: element.rowKey ?? '',
       ...(field?.type && { fieldType: field.type }),
       ...(field?.href && { href: field.href })
     }
     // 语义身份只依赖所属框架、标签、角色、属性和上下文，不混入整页正文或用户正在输入的值。
-    const key = identity.digest(fPath, anchor.tag, anchor.role, anchor.name, anchor.context, anchor.key, anchor.rowKey, anchor.fieldType ?? '')
-    const before = identity.digest(field && [field.type, field.value, field.checked, field.options, field.href, field.accept, field.files])
+    const key = identity.digest(fPath, anchor.tag, anchor.role, anchor.name, anchor.context, anchor.key, anchor.formKey ?? '', anchor.rowKey, anchor.fieldType ?? '')
+    const before = identity.digest(field && [field.type, field.value, field.checked, field.disabled, field.readOnly, field.options, field.href, field.accept, field.files])
     const parsedFrame = new URL(frame.url)
     const frameSite = /^https?:$/u.test(parsedFrame.protocol) ? parsedFrame.origin : target.site
     controls.push({ element, space, anchor, identity: key, frameSite, field, before, identifiable: content !== undefined })
@@ -150,7 +136,7 @@ export async function inspectPage(layout: FrameLayout, target: Target, check: ()
       const list = await layout.inspector.query(space.world, 'controls')
       if (list.truncated || !list.complete) truncated = true
       for (const element of list.elements) {
-        if (await isVisibleEnough(layout, root, space, element)) await add(space, element)
+        if (element.box.width > 0 && element.box.height > 0) await add(space, element)
       }
       const frames = await layout.inspector.query(space.world, 'frames')
       if (!frames) { truncated = true; continue }
@@ -226,23 +212,40 @@ export function resolveControl(
   )
   const checks: Array<() => VisibleControl | 'ambiguous' | undefined> = []
   if (targetAnchor.key) {
+    if (targetAnchor.formKey) {
+      checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && c.anchor.formKey === targetAnchor.formKey && c.anchor.context === targetAnchor.context)))
+      checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && c.anchor.formKey === targetAnchor.formKey)))
+    }
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && c.anchor.context === targetAnchor.context && (!targetAnchor.rowKey || c.anchor.rowKey === targetAnchor.rowKey))))
     checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && c.anchor.context === targetAnchor.context)))
     checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key && (!targetAnchor.rowKey || c.anchor.rowKey === targetAnchor.rowKey))))
     checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.key === targetAnchor.key)))
   }
   if (targetAnchor.name) {
+    if (targetAnchor.formKey) {
+      checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.formKey === targetAnchor.formKey && c.anchor.context === targetAnchor.context)))
+      checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.formKey === targetAnchor.formKey)))
+    }
     checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.context === targetAnchor.context && c.anchor.rowKey === targetAnchor.rowKey)))
     if (targetAnchor.href) {
       checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name && c.anchor.href === targetAnchor.href)))
     }
     checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.name === targetAnchor.name)))
   }
+  if (targetAnchor.domPath) {
+    checks.push(() => uniqueMatch(scoped.filter(c => c.anchor.domPath === targetAnchor.domPath && c.anchor.name === targetAnchor.name && c.anchor.key === targetAnchor.key)))
+  }
+  let sawAmbiguous = false
   for (const check of checks) {
     const matched = check()
     if (matched === 'ambiguous') {
-      throw new ControlError(`控件 ${index}（${prior.label || targetAnchor.role}）存在多个候选匹配，已停止以避免误操作，请重新观察后确认`)
+      sawAmbiguous = true
+      continue
     }
     if (matched) return matched
+  }
+  if (sawAmbiguous) {
+    throw new ControlError(`控件 ${index}（${prior.label || targetAnchor.role}）存在多个候选匹配，已停止以避免误操作，请重新观察后确认`)
   }
   throw new ControlError(`控件 ${index}（${prior.label || targetAnchor.role}）已消失或发生变化，无法唯一确认，请重新观察`)
 }
@@ -291,12 +294,24 @@ export async function buildObservationData(
   const inspected = options.inspected ?? await inspectPage(layout, target, check)
   const { controls, root, truncated: pageTruncated, identity } = inspected
   const offset = options.offset ?? 0
-  const maxItems = options.mode === 'summary' ? 40 : 80
-  const itemsBudget = options.mode === 'summary' ? 9000 : 14000
-  const textLimit = options.mode === 'summary' ? 1800 : 6000
+  const maxItems = options.mode === 'summary' ? 80 : 120
+  const itemsBudget = options.mode === 'summary' ? 16000 : 22000
+  const textLimit = options.mode === 'summary' ? 2200 : 6000
   const id = token()
   const items: Array<Record<string, unknown>> = []
-  for (const { element, field } of controls.slice(offset, offset + maxItems)) {
+  for (const { element, field, identity: controlIdentity } of controls.slice(offset, offset + maxItems)) {
+    const secret = field !== null && isSecretField(target.tab, controlIdentity)
+    const optionSlice: string[] = []
+    if (field?.options) {
+      let optBytes = 0
+      for (const raw of field.options.slice(0, 150)) {
+        const label = safeLabel(raw, 48)
+        const nextBytes = Buffer.byteLength(label) + 4
+        if (optionSlice.length >= 30 && optBytes + nextBytes > 3000) break
+        optionSlice.push(label)
+        optBytes += nextBytes
+      }
+    }
     const entry: Record<string, unknown> = {
       control: items.length + 1,
       role: element.role,
@@ -304,7 +319,10 @@ export async function buildObservationData(
       ...(element.nearby && { nearby: safeLabel(element.nearby, options.mode === 'summary' ? 80 : 100) }),
       ...(field && {
         type: field.type,
-        ...(field.value && !['link', 'download', 'button', 'file'].includes(field.type) && { value: sanitizeText(field.value, 120) }),
+        ...(field.disabled && { disabled: true }),
+        ...(field.readOnly && { readOnly: true }),
+        ...(field.value && !['link', 'download', 'button', 'file', 'password'].includes(field.type) && !secret && { value: sanitizeText(field.value, 120) }),
+        ...((field.type === 'password' || secret) && field.value.length > 0 && { hasValue: true }),
         ...(['checkbox', 'radio'].includes(field.type) && { checked: field.checked }),
         ...(field.accept && { accept: safeLabel(field.accept, 128) }),
         ...(field.files !== undefined && field.type === 'file' && { files: field.files }),
@@ -312,7 +330,8 @@ export async function buildObservationData(
         ...(field.type === 'link' && field.href && runtime.controlUrl(field.href) && {
           followable: true, destinationSite: new URL(field.href).origin
         }),
-        ...(field.options && { options: field.options.slice(0, 30).map(o => safeLabel(o, 48)) })
+        ...(field.options && { options: optionSlice }),
+        ...(field.optionCount !== undefined && field.optionCount > optionSlice.length && { optionCount: field.optionCount })
       }),
       ...(target.source && { box: element.box, styles: Object.fromEntries(Object.entries(element.styles).map(([k, v]) => [k, safeLabel(v)])) })
     }
@@ -356,7 +375,7 @@ export async function buildObservationData(
     ...(presentation && { presentation }),
     ...(options.displaying && { displayed: presentation?.state === 'visible' }),
     ...(pageMeta && {
-      url: pageMeta.url,
+      url: stripUrlCredentials(pageMeta.url),
       title: safeLabel(pageMeta.title, 120),
       readyState: pageMeta.readyState,
       viewport: {

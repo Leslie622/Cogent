@@ -1,7 +1,7 @@
 /** 混合动作序列与条件等待执行器。复用同一检查器连接，在触发动作前记录基线，绝不按旧数组下标错配控件。 */
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserStep } from '../../../../protocol'
-import { FrameLayout } from '../inspection/frames'
+import { FrameLayout, outlines } from '../inspection/frames'
 import type { GuestInspector } from '../inspection/inspector'
 import { watchPageEffects } from './effects'
 import { dispatchClick, dispatchDrag, dispatchHover, formStepSatisfied, supportsFormStep } from './input'
@@ -181,7 +181,8 @@ export async function runStepSequence(
   deadline: number,
   signal: AbortSignal,
   check: () => void,
-  checkWaiting: () => void = check
+  checkWaiting: () => void = check,
+  markSecret?: (item: VisibleControl) => void
 ): Promise<BatchResult> {
   const progress: StepOutcome[] = steps.map((step, i) => ({ step: i + 1, op: step.op, status: '未执行' }))
   const guest = target.tab.guest!
@@ -260,10 +261,21 @@ export async function runStepSequence(
         case 'check': {
           if (!snapshot) return stopWith(i, '未执行', '缺少有效观察编号')
           const item = resolveControl(activePage.controls, snapshot, step.control, inspector.id)
-          if (!supportsFormStep(item, step)) return stopWith(i, '未执行', '控件受保护或不支持此输入')
+          if (!supportsFormStep(item, step)) {
+            const reason = item.field?.disabled || (step.op === 'fill' && item.field?.readOnly)
+              ? '控件为只读或已禁用' : '控件不支持此输入'
+            return stopWith(i, '未执行', reason)
+          }
+          if (step.op === 'fill' && step.secret === true) {
+            markSecret?.(item)
+            await inspector.query(item.space.world, 'markSecret', item.element.id).catch(() => {})
+          }
           if (formStepSatisfied(item, step)) { progress[i].status = '已满足'; continue }
           const { world } = item.space
           const id = item.element.id
+          if (!outlines(item.space, [item.element.box], item.element.clips).length) {
+            await layout.reveal(item.space, id)
+          }
           if (!await inspector.query(world, 'focusControl', id, step.op === 'fill'))
             return stopWith(i, '未执行', '目标控件无法聚焦')
           if (!await inspector.query(world, 'isFocused', id))
@@ -290,7 +302,9 @@ export async function runStepSequence(
             return stopWith(i, progress[i].status === '已派发' ? '结果未知' : '未执行', error instanceof ControlError ? error.message : '输入响应中断')
           }
           const actual = await inspector.query(world, 'field', id).catch(() => null)
-          if (actual && (step.op === 'check' ? actual.checked === step.checked : actual.value === step.value)) {
+          if (actual && (step.op === 'check' ? actual.checked === step.checked
+            : step.op === 'select' ? actual.value === step.value || actual.selectedValue === step.value
+              : actual.value === step.value)) {
             progress[i].status = '已核实'
           } else {
             progress[i].detail = actual ? '当前值与输入值不同（可能被页面改写或联动）' : '控件已随页面变化'
@@ -342,6 +356,9 @@ export async function runStepSequence(
           if (step.control !== undefined) {
             if (!snapshot) return stopWith(i, '未执行', '缺少有效观察编号')
             const item = resolveControl(activePage.controls, snapshot, step.control, inspector.id)
+            if (!outlines(item.space, [item.element.box], item.element.clips).length) {
+              await layout.reveal(item.space, item.element.id)
+            }
             if (!await inspector.query(item.space.world, 'focusControl', item.element.id, false))
               return stopWith(i, '未执行', '目标控件无法聚焦')
             if (!await inspector.query(item.space.world, 'isFocused', item.element.id))

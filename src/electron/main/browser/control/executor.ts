@@ -1,10 +1,10 @@
 /** 主进程内的一次页面操作。观察按作用域保留，单步与混合批次共享执行和回读。 */
 import type { BrowserCommand, BrowserDispatch, BrowserPresentation, BrowserReadback, BrowserReply, BrowserReturnObservation, BrowserStep } from '../../../../protocol'
-import { normalizeBrowserOpenUrl } from '../../../../shared/browser'
+import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../shared/browser'
 import { FrameLayout } from '../inspection/frames'
 import { GuestInspector } from '../inspection/inspector'
 import type { BrowserTabRuntime } from '../runtime'
-import type { PageOpening, Tab } from '../state'
+import { markSecretField, type PageOpening, type Tab } from '../state'
 import { runStepSequence } from './batch'
 import { describeInput, runDownloadAction } from './input'
 import { navigateControl, sameSite } from './navigation'
@@ -172,7 +172,7 @@ export class PageExecutor {
       if (!this.runtime.controlUrl(url)) throw new ControlError('目标地址的协议或受保护端口不允许打开')
       this.reset(lease)
       await navigateControl(this.runtime, tab, { url }, guest.getURL(), writeSignal, inputGuard)
-      return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: guest.getURL() }, signal, guard)
+      return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlCredentials(guest.getURL()) }, signal, guard)
     }
 
     if (guest.debugger.isAttached()) throw new ControlError('调试器正由点选或开发者工具使用')
@@ -221,7 +221,8 @@ export class PageExecutor {
           inputGuard()
           this.runtime.controlContext(owner, lease, scopeId, { requireActive: true, requireIdle: false, allowPrompts: true })
         }
-        const outcome = await runStepSequence(layout, inspector, target, steps, snapshot, actionId, deadline, writeSignal, current, checkWaiting)
+        const outcome = await runStepSequence(layout, inspector, target, steps, snapshot, actionId, deadline, writeSignal, current, checkWaiting,
+          item => markSecretField(target.tab, item.identity))
         if (outcome.navigated) this.reset(lease)
         const dispatch: BrowserDispatch = outcome.openings?.length || outcome.downloads?.length ? 'sent'
           : outcome.progress.some(step => step.op !== 'wait' && step.status === '结果未知') ? 'unknown'
@@ -231,7 +232,7 @@ export class PageExecutor {
           progress: outcome.progress,
           ...(outcome.stoppedAt !== undefined && { stoppedAt: outcome.stoppedAt }),
           ...(outcome.reason && { reason: outcome.reason }),
-          ...(outcome.navigated && { navigated: true, url: guest.isDestroyed() ? undefined : guest.getURL() }),
+          ...(outcome.navigated && { navigated: true, url: guest.isDestroyed() ? undefined : stripUrlCredentials(guest.getURL()) }),
           ...(outcome.windows && { windows: outcome.windows }),
           ...(outcome.downloads && { downloads: outcome.downloads })
         }
@@ -257,7 +258,7 @@ export class PageExecutor {
         }
         close()
         signal.removeEventListener('abort', close)
-        if (outcome.navigated && !guest.isDestroyed() && guest.isLoadingMainFrame()) {
+        if (!guest.isDestroyed() && guest.isLoadingMainFrame()) {
           await this.runtime.waitForOpenedTab(owner, scopeId, tab.state.tabId, signal, Math.min(3500, Math.max(0, deadline - Date.now() - 1000)), true)
         }
         const reply = await this.readbackAfter(target, readbackMode, meta, signal, guard)
@@ -314,13 +315,15 @@ export class PageExecutor {
       if (command.action !== 'follow' && command.action !== 'back' && command.action !== 'forward' && command.action !== 'reload') {
         throw new Error('导航操作类型无效')
       }
-      const snapshot = await inspectPage(layout, target, current)
-      const prior = verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
       if (command.action === 'follow') {
+        const snapshot = await inspectPage(layout, target, current)
+        const prior = verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
         const selected = resolveControl(snapshot.controls, prior, command.control, inspector.id)
         destination = selected.field?.href
         if (selected.field?.type !== 'link' || !destination || destination !== prior.controls[command.control - 1]?.anchor.href || !this.runtime.controlUrl(destination))
           throw new ControlError('链接已变化或目标地址不可打开')
+      } else if (command.observation !== undefined) {
+        verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
       }
       this.reset(lease)
     } finally {
@@ -333,6 +336,6 @@ export class PageExecutor {
     else if (command.action === 'back' || command.action === 'forward' || command.action === 'reload')
       await navigateControl(this.runtime, tab, { command: command.action }, guest.getURL(), writeSignal, inputGuard)
     else throw new Error('导航操作类型无效')
-    return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: guest.getURL(), reloaded: command.action === 'reload' }, signal, guard)
+    return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlCredentials(guest.getURL()), reloaded: command.action === 'reload' }, signal, guard)
   }
 }

@@ -1,10 +1,13 @@
 /** 核对样式比较、无隐藏截断脱敏、唯一目标重定位、按键通道分流、裸域名解析与键位映射。 */
 import { describe, expect, it, vi } from 'vitest'
-import { normalizeBrowserOpenUrl } from '../../../../../src/shared/browser'
-import { compareStyle, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
+import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../../src/shared/browser'
+import { buildObservationData, compareStyle, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
+import { describeInput, supportsFormStep } from '../../../../../src/electron/main/browser/control/input'
 import { dispatchKeyPress, modifierMask, resolveKey } from '../../../../../src/electron/main/browser/control/keyboard'
 import { sameSite } from '../../../../../src/electron/main/browser/control/navigation'
-import { BrowserTargets } from '../../../../../src/electron/main/browser/control/targets'
+import { BrowserTargets, type Target } from '../../../../../src/electron/main/browser/control/targets'
+import { markSecretField, isSecretField } from '../../../../../src/electron/main/browser/state'
+import type { FrameLayout } from '../../../../../src/electron/main/browser/inspection/frames'
 import type { GuestInspector } from '../../../../../src/electron/main/browser/inspection/inspector'
 import type { BrowserTabRuntime } from '../../../../../src/electron/main/browser/runtime'
 import type { WebContents } from 'electron'
@@ -17,12 +20,14 @@ function fakeControl(id: number, overrides: Partial<VisibleControl['anchor']> & 
     name: overrides.name ?? '确定',
     context: overrides.context ?? 'form',
     key: overrides.key ?? '',
+    ...(overrides.formKey && { formKey: overrides.formKey }),
+    ...(overrides.domPath && { domPath: overrides.domPath }),
     rowKey: overrides.rowKey ?? '',
     fieldType: overrides.fieldType ?? 'button',
     ...(overrides.href && { href: overrides.href })
   }
   return {
-    element: { id, tag: anchor.tag, role: anchor.role, name: anchor.name, text: anchor.name, context: anchor.context, key: anchor.key, rowKey: anchor.rowKey, nearby: '', box: { x: 0, y: 0, width: 40, height: 20 }, clips: [], styles: {} },
+    element: { id, tag: anchor.tag, role: anchor.role, name: anchor.name, text: anchor.name, context: anchor.context, key: anchor.key, ...(anchor.formKey && { formKey: anchor.formKey }), ...(anchor.domPath && { domPath: anchor.domPath }), rowKey: anchor.rowKey, nearby: '', box: { x: 0, y: 0, width: 40, height: 20 }, clips: [], styles: {} },
     space: { world: { id: overrides.worldId ?? 'root', contextId: 1 }, view: {} as never, toRoot: p => p, fromRoot: p => p, visible: [] },
     anchor,
     identity: `id-${id}`,
@@ -79,6 +84,28 @@ describe('浏览器控制观察、网址解析与键位', () => {
     const dupA = fakeControl(1, { name: '操作', context: '' })
     const dupB = fakeControl(2, { name: '操作', context: '' })
     expect(() => resolveControl([dupA, dupB], unnamedObs, 1, 'insp-2')).toThrow(/多个候选/)
+    // 同名同 name=email 的两个输入框（登录 vs 注册）：按 formKey / domPath 精确区分。
+    const loginEmail = fakeControl(11, { tag: 'input', role: 'textbox', fieldType: 'email', name: 'Email Address', key: 'name=email', formKey: '/login', domPath: 'div:nth-of-type(1)>form:nth-of-type(1)>input:nth-of-type(1)', context: '' })
+    const signupEmail = fakeControl(17, { tag: 'input', role: 'textbox', fieldType: 'email', name: 'Email Address', key: 'name=email', formKey: '/signup', domPath: 'div:nth-of-type(2)>form:nth-of-type(1)>input:nth-of-type(1)', context: '' })
+    const signupObs: Observation = {
+      ...obs,
+      controls: [{
+        nodeId: 17, worldId: 'root', inspectorId: 'insp-1', anchor: signupEmail.anchor,
+        identity: signupEmail.identity, label: 'Email Address', before: 'b-17', frameSite: signupEmail.frameSite
+      }]
+    }
+    expect(resolveControl([loginEmail, signupEmail], signupObs, 1, 'insp-2').element.id).toBe(17)
+    // 即便无 formKey，只要同页结构 domPath 唯一且未被改动，也可消歧。
+    const loginNoForm = fakeControl(11, { tag: 'input', role: 'textbox', fieldType: 'email', name: 'Email Address', key: 'name=email', domPath: 'div:nth-of-type(1)>input:nth-of-type(1)', context: '' })
+    const signupNoForm = fakeControl(17, { tag: 'input', role: 'textbox', fieldType: 'email', name: 'Email Address', key: 'name=email', domPath: 'div:nth-of-type(2)>input:nth-of-type(1)', context: '' })
+    const noFormObs: Observation = {
+      ...obs,
+      controls: [{
+        nodeId: 17, worldId: 'root', inspectorId: 'insp-1', anchor: signupNoForm.anchor,
+        identity: signupNoForm.identity, label: 'Email Address', before: 'b-17', frameSite: signupNoForm.frameSite
+      }]
+    }
+    expect(resolveControl([loginNoForm, signupNoForm], noFormObs, 1, 'insp-2').element.id).toBe(17)
   })
 
   it('dispatchKeyPress 主框架走 guest.sendInputEvent，跨进程 iframe 走 CDP 子会话', async () => {
@@ -105,7 +132,9 @@ describe('浏览器控制观察、网址解析与键位', () => {
     expect(normalizeBrowserOpenUrl('localhost:5173/app')).toBe('http://localhost:5173/app')
     expect(normalizeBrowserOpenUrl('127.0.0.1:3000')).toBe('http://127.0.0.1:3000/')
     expect(normalizeBrowserOpenUrl('https://www.baidu.com')).toBe('https://www.baidu.com/')
-    for (const invalid of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'https://u:p@example.com', '帮我搜武汉', '']) {
+    expect(normalizeBrowserOpenUrl('https://u:p@example.com')).toBe('https://u:p@example.com/')
+    expect(stripUrlCredentials('https://u:p@example.com/a?x=1')).toBe('https://example.com/a?x=1')
+    for (const invalid of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'foo.bar@evil.com', 'foo.bar:pass@evil.com', '帮我搜武汉', '']) {
       expect(() => normalizeBrowserOpenUrl(invalid)).toThrow()
     }
   })
@@ -129,5 +158,132 @@ describe('浏览器控制观察、网址解析与键位', () => {
     expect(resolveKey('a')).toMatchObject({ key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 })
     expect(modifierMask(['Control', 'Shift'])).toBe(10)
     expect(modifierMask(['Alt'])).toBe(1)
+  })
+
+  it('密码框允许写入，摘要与观察快照不回传明文', async () => {
+    const pw = fakeControl(1, { tag: 'input', role: 'textbox', name: 'Password', fieldType: 'password' })
+    pw.field = { type: 'password', value: 's3cr3t-pass', checked: false, focused: false }
+    const pwEmpty = fakeControl(2, { tag: 'input', role: 'textbox', name: 'Confirm', fieldType: 'password' })
+    pwEmpty.field = { type: 'password', value: '', checked: false, focused: false }
+    const user = fakeControl(3, { tag: 'input', role: 'textbox', name: 'Username', fieldType: 'text' })
+    user.field = { type: 'text', value: 'alice', checked: false, focused: false }
+
+    expect(supportsFormStep(pw, { op: 'fill', control: 1, value: 'new-pass' })).toBe(true)
+
+    const target = {
+      page: 'page:login',
+      site: 'https://example.test',
+      explicit: true,
+      tab: { state: { lease: 'lease-1' }, document: 1 }
+    } as unknown as Target
+    const obs: Observation = {
+      id: 'obs-login', page: 'page:login', scope: 'lease-1:1', lease: 'lease-1', document: 1, identity: 'id', offset: 0,
+      controls: [
+        { nodeId: 1, worldId: 'root', inspectorId: 'insp', anchor: pw.anchor, identity: '1', label: 'Password', before: 'b1', frameSite: 'https://example.test' },
+        { nodeId: 2, worldId: 'root', inspectorId: 'insp', anchor: pwEmpty.anchor, identity: '2', label: 'Confirm', before: 'b2', frameSite: 'https://example.test' },
+        { nodeId: 3, worldId: 'root', inspectorId: 'insp', anchor: user.anchor, identity: '3', label: 'Username', before: 'b3', frameSite: 'https://example.test' }
+      ]
+    }
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 's3cr3t-pass' }, target)).toBe(' · 1 Password → ••••••')
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 3, value: 'alice' }, target)).toBe(' · 3 Username → alice')
+
+    const layout = {
+      inspector: {
+        query: vi.fn((_world: unknown, cmd: string) => {
+          if (cmd === 'pageMeta') return Promise.resolve({ title: 'Sign in', url: 'https://alice:s3cr3t-url@example.test/login', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 600 })
+          if (cmd === 'visibleText') return Promise.resolve({ text: 'Sign in', totalLength: 7, offset: 0, truncated: false })
+          return Promise.resolve(null)
+        })
+      }
+    } as unknown as FrameLayout
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
+    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+      mode: 'summary',
+      inspected: { root: pw.space, controls: [pw, pwEmpty, user], truncated: false, identity: 'id' }
+    }, () => {}, () => {})
+    expect(data).not.toContain('s3cr3t-pass')
+    expect(data).not.toContain('s3cr3t-url')
+    const parsed = JSON.parse(data) as { url: string; items: Array<Record<string, unknown>> }
+    expect(parsed.url).toBe('https://example.test/login')
+    expect(parsed.items[0]).toMatchObject({ type: 'password', hasValue: true })
+    expect(parsed.items[0]).not.toHaveProperty('value')
+    expect(parsed.items[1]).toMatchObject({ type: 'password' })
+    expect(parsed.items[1]).not.toHaveProperty('value')
+    expect(parsed.items[1]).not.toHaveProperty('hasValue')
+    expect(parsed.items[2]).toMatchObject({ type: 'text', value: 'alice' })
+  })
+
+  it('secretRef 填入的普通文本控件按身份脱敏回读，并随文档切换失效', async () => {
+    const user = fakeControl(3, { tag: 'input', role: 'textbox', name: 'Username', fieldType: 'text' })
+    user.field = { type: 'text', value: 'alice', checked: false, focused: false }
+    const target = {
+      page: 'page:login', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1' }, document: 1 }
+    } as unknown as Target
+    const obs: Observation = {
+      id: 'obs-login', page: 'page:login', scope: 'lease-1:1', lease: 'lease-1', document: 1, identity: 'id', offset: 0,
+      controls: [{ nodeId: 3, worldId: 'root', inspectorId: 'insp', anchor: user.anchor, identity: user.identity, label: 'Username', before: 'b3', frameSite: 'https://example.test' }]
+    }
+    markSecretField(target.tab, user.identity)
+    expect(isSecretField(target.tab, user.identity)).toBe(true)
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 'alice', secret: true }, target)).toBe(' · 1 Username → ••••••')
+    const layout = {
+      inspector: {
+        query: vi.fn((_world: unknown, cmd: string) => {
+          if (cmd === 'pageMeta') return Promise.resolve({ title: 'Sign in', url: 'https://example.test/login', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 600 })
+          if (cmd === 'visibleText') return Promise.resolve({ text: 'Sign in', totalLength: 7, offset: 0, truncated: false })
+          return Promise.resolve(null)
+        })
+      }
+    } as unknown as FrameLayout
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
+    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+      mode: 'summary',
+      inspected: { root: user.space, controls: [user], truncated: false, identity: 'id' }
+    }, () => {}, () => {})
+    const parsed = JSON.parse(data) as { items: Array<Record<string, unknown>> }
+    expect(parsed.items[0]).toMatchObject({ type: 'text', hasValue: true })
+    expect(parsed.items[0]).not.toHaveProperty('value')
+    expect(data).not.toContain('alice')
+    target.tab.document = 2
+    expect(isSecretField(target.tab, user.identity)).toBe(false)
+  })
+
+  it('disabled/readOnly 控件保留状态并拒写，超过 100 项的 select 支持按 label 或 value 写入', async () => {
+    const email = fakeControl(1, { tag: 'input', role: 'textbox', name: 'Email', fieldType: 'text' })
+    email.field = { type: 'text', value: 'prefilled@example.com', checked: false, focused: false, disabled: true }
+    const ro = fakeControl(2, { tag: 'input', role: 'textbox', name: 'ReadOnly', fieldType: 'text' })
+    ro.field = { type: 'text', value: 'locked', checked: false, focused: false, readOnly: true }
+    const years = fakeControl(3, { tag: 'select', role: 'select', name: 'Year', fieldType: 'select' })
+    const yearOpts = ['Year', ...Array.from({ length: 122 }, (_, i) => String(2021 - i))]
+    years.field = { type: 'select', value: 'Year', selectedValue: '', checked: false, focused: false, optionCount: 123, options: yearOpts }
+
+    expect(supportsFormStep(email, { op: 'fill', control: 1, value: 'x' })).toBe(false)
+    expect(supportsFormStep(ro, { op: 'fill', control: 2, value: 'x' })).toBe(false)
+    expect(supportsFormStep(years, { op: 'select', control: 3, value: '1990' })).toBe(true)
+
+    const target = {
+      page: 'page:signup', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1' }, document: 1 }
+    } as unknown as Target
+    const layout = {
+      inspector: {
+        query: vi.fn((_world: unknown, cmd: string) => {
+          if (cmd === 'pageMeta') return Promise.resolve({ title: 'Signup', url: 'https://example.test/signup', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 2000 })
+          if (cmd === 'visibleText') return Promise.resolve({ text: 'Signup', totalLength: 6, offset: 0, truncated: false })
+          return Promise.resolve(null)
+        })
+      }
+    } as unknown as FrameLayout
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
+    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+      mode: 'summary',
+      inspected: { root: email.space, controls: [email, ro, years], truncated: false, identity: 'id' }
+    }, () => {}, () => {})
+    const parsed = JSON.parse(data) as { items: Array<Record<string, unknown>> }
+    expect(parsed.items[0]).toMatchObject({ type: 'text', disabled: true, value: 'prefilled@example.com' })
+    expect(parsed.items[1]).toMatchObject({ type: 'text', readOnly: true, value: 'locked' })
+    expect(parsed.items[2].options).toContain('1990')
+    expect((parsed.items[2].options as string[]).length).toBe(123)
   })
 })

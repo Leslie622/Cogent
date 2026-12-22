@@ -18,7 +18,7 @@ export interface Target {
 export const token = () => randomBytes(6).toString('hex')
 export function siteOf(tab: Tab) {
   const url = new URL(tab.guest!.getURL())
-  if (!['https:', 'http:', 'cogent-preview:'].includes(url.protocol) || url.username || url.password)
+  if (!['https:', 'http:', 'cogent-preview:'].includes(url.protocol))
     throw new ControlError('当前页面来源不可用')
   return url.protocol === 'cogent-preview:' ? '本地预览' : url.origin
 }

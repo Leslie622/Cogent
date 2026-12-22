@@ -5,16 +5,27 @@ import { ActionLedger } from './ledger'
 import { BrowserRun } from './run'
 
 type Notify = <K extends keyof BrowserControlEvents>(method: K, value: BrowserControlEvents[K]) => void
+type SecretConsumer = (refs: readonly string[], sessionId: string, validate?: (values: readonly string[]) => string | null) => string[]
 export class BrowserBridge {
   private readonly runs = new Map<string, { sessionId: string; run: BrowserRun }>()
   private readonly pending = new Map<string, (value: BrowserReply) => void>()
+  private secretConsumer?: SecretConsumer
   constructor(private readonly notify: Notify, private readonly root: string) {}
+
+  /** 由 Host 装配层注入会话域凭据消费口（浏览器域不反向依赖会话管理器）。 */
+  setSecretConsumer(consume: SecretConsumer): void {
+    this.secretConsumer = consume
+  }
 
   bind(bindingId: string, sessionId: string, features?: readonly BrowserFeature[]) {
     if (this.runs.has(bindingId)) throw new Error('网页操作已绑定')
     const run = new BrowserRun((runId, operation, signal, timeout) =>
       this.request(bindingId, sessionId, runId, operation, signal, timeout),
-    () => this.runs.delete(bindingId), new ActionLedger(this.root, sessionId), features)
+    () => this.runs.delete(bindingId), new ActionLedger(this.root, sessionId), features, (refs, validate) => {
+      const consume = this.secretConsumer
+      if (consume === undefined) throw new Error('安全凭据不可用，请重新调用 request_secret 或改用 value')
+      return consume(refs, sessionId, validate)
+    })
     this.runs.set(bindingId, { sessionId, run })
     return run
   }

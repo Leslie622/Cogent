@@ -13,7 +13,7 @@ const target = Type.String({
   description: 'visible、selected 固定为发消息时的可见页、选中页。使用返回的 page:… 或 workspace_status 的 target、tab:完整ID 切换目标，勿猜序号。ref:1、link:1 分别是消息引用和链接，new 用于 open'
 })
 const observation = Type.String({ maxLength: 100, description: '本页最新 observation 编号，可从 browser_observe 或上一次 browser_act 的回读结果直接沿用' })
-const control = Type.Integer({ minimum: 1, maximum: 80 })
+const control = Type.Integer({ minimum: 1, maximum: 120 })
 const coord = Type.Number({ minimum: 0, maximum: 10000 })
 const point = Type.Object({ x: coord, y: coord }, { additionalProperties: false })
 const modifiers = Type.Array(Type.Union(BROWSER_MODIFIERS.map(m => Type.Literal(m))), { maxItems: 4 })
@@ -21,6 +21,10 @@ const returnObservation = Type.Union(BROWSER_RETURN_OBSERVATIONS.map(m => Type.L
   description: '动作结束后回读粒度：summary（默认，返回新 observation、控件和正文摘要）、full（完整观察预算）、none（仅返回动作结果）'
 })
 const strict = { additionalProperties: false }
+const secretRef = Type.Optional(Type.String({
+  pattern: '^secret-ref:[0-9a-f]{32}$', maxLength: 44,
+  description: 'request_secret 返回的一次性凭据引用；fill 时与 value 二选一（推荐用于密码/验证码/账号）'
+}))
 
 const batchStep = Type.Object({
   op: Type.Union([
@@ -30,6 +34,7 @@ const batchStep = Type.Object({
   ]),
   control: Type.Optional(control),
   value: Type.Optional(Type.String({ maxLength: 512 })),
+  secretRef,
   checked: Type.Optional(Type.Boolean()),
   x: Type.Optional(coord),
   y: Type.Optional(coord),
@@ -76,14 +81,15 @@ export function createBrowserTools(current: () => BrowserRun | undefined, policy
     ),
     tool(
       'browser_act',
-      '操作当前聊天的内置浏览器。已知连续步骤用 batch（observation、steps，最多 8 步）。例如在搜索框输入并提交：steps=[{op:"fill",control:编号,value:"搜索词"},{op:"press",control:同一编号,key:"Enter"}]。单步 fill/select 传 observation、control、value，check 传 checked，click 传 observation 和 control 或 x/y，press 传 key（指定 control 时同时传 observation）。切换网页内容或导航分类时，优先对 followable 链接执行 follow（observation、control），在原标签保留完整链接参数。需要真实按钮事件、网站脚本或另开页时用 click/press。open 传 url 或 link:N，navigate 传 url。wait 支持 text/urlIncludes/state/control/role/name。动作默认返回新观察和正文摘要，可设 returnObservation 为 full 或 none。看 page、presentation、readback 确认实际目标和展示；新页用 effects 的 target，后台页需要展示时用 display。结果待确认先观察相关页或查实时工作区，勿重复已派发输入。',
+      '操作当前聊天的内置浏览器。观察默认覆盖整页可见控件（含屏外，无需先滚动），操作时会自动滚入视口。已知连续步骤用 batch（observation、steps，最多 24 步），长表单可一次性填完再提交。例如在搜索框输入并提交：steps=[{op:"fill",control:编号,value:"搜索词"},{op:"press",control:同一编号,key:"Enter"}]。单步 fill/select 传 observation、control、value（select 支持选项文本或 value），check 传 checked，click 传 observation 和 control 或 x/y，press 传 key（指定 control 时同时传 observation）。reload/back/forward 和无 control 的全局 scroll 可省略 observation。切换网页内容或导航分类时，优先对 followable 链接执行 follow（observation、control），在原标签保留完整链接参数。需要真实按钮事件、网站脚本或另开页时用 click/press。open 传 url 或 link:N，navigate 传 url。wait 支持 text/urlIncludes/state/control/role/name。动作默认返回新观察和正文摘要，可设 returnObservation 为 full 或 none。看 page、presentation、readback 确认实际目标和展示；新页用 effects 的 target，后台页需要展示时用 display。结果待确认先观察相关页或查实时工作区，勿重复已派发输入。fill 需要用户凭据时传 request_secret 返回的一次性 secretRef（与 value 二选一），明文不出工具摘要与回读。',
       Type.Object({
         target,
         action: Type.Union(BROWSER_ACTIONS.map(a => Type.Literal(a))),
         url: Type.Optional(Type.String({ maxLength: 2048 })),
-        steps: Type.Optional(Type.Array(batchStep, { minItems: 1, maxItems: 8, description: 'batch 的有序操作列表，每项使用 op，例如 fill(control,value) 或 press(control,key)' })),
+        steps: Type.Optional(Type.Array(batchStep, { minItems: 1, maxItems: 24, description: 'batch 的有序操作列表，每项使用 op，例如 fill(control,value) 或 press(control,key)' })),
         control: Type.Optional(control),
         value: Type.Optional(Type.String({ maxLength: 512 })),
+        secretRef,
         checked: Type.Optional(Type.Boolean()),
         x: Type.Optional(coord),
         y: Type.Optional(coord),

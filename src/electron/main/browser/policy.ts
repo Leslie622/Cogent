@@ -2,7 +2,6 @@
 export function allowedBrowserUrl(value: string, protectedPorts: readonly number[], localHosts: ReadonlySet<string> = new Set()): boolean {
   let url: URL
   try { url = new URL(value) } catch { return false }
-  if (url.username || url.password) return false
   if (url.protocol === 'about:') return url.href === 'about:blank' || url.href.startsWith('about:blank#')
   if (url.protocol === 'cogent-preview:') return localHosts.has(url.hostname)
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return false

@@ -1,5 +1,5 @@
 /** 一轮可操作已授权标签；移除接管/交还/暂停机制，观察生命周期与写入占用解耦。 */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
 import { browserBlocked, type BrowserAction, type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserReply, type BrowserRequest } from '../../../../protocol'
@@ -138,6 +138,8 @@ export class BrowserControlSession {
   }
 
   private prepare(command: BrowserCommand): BrowserReply {
+    // 新准备会替换旧许可：先撤销旧许可，失败路径也不能把上一次（可能含已解析凭据值）的许可留在内存里。
+    this.permit = undefined
     const read = command.kind !== 'act'
     if (command.kind === 'act' && !this.actions.includes(command.action))
       return browserBlocked('此桌面版本没有启用该动作')
@@ -159,7 +161,10 @@ export class BrowserControlSession {
     const id = randomUUID()
     this.permit = { id, target, command, document: tab.document, revision: tab.visibilityRevision ?? 0, url: tab.guest!.getURL(),
       ...(command.kind === 'act' && command.action === 'display' && { expectedTabId: this.runtime.visibleControlTab(this.targets.owner, this.targets.input.sessionId)?.state.tabId }) }
-    const scope = [target.page.slice(5), tab.document, command.kind === 'observe' && (command.picture || command.savePicture) ? 'image' : 'text',
+    // 作用域带可见性修订与当前 URL 指纹：决策/二次准备期间切页、切标签或同文档改址都会使许可失效。
+    const urlFingerprint = createHash('sha256').update(tab.guest!.getURL()).digest('hex').slice(0, 16)
+    const scope = [target.page.slice(5), tab.document, tab.visibilityRevision ?? 0, urlFingerprint,
+      command.kind === 'observe' && (command.picture || command.savePicture) ? 'image' : 'text',
       command.kind === 'observe' && command.diagnostics ? 'diagnostics' : 'normal'].join('-')
     const summary = describe(command, target) + this.executor.summary(command, target)
     return { state: 'prepared', permit: id, summary, scope }

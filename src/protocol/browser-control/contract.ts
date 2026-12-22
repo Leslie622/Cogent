@@ -35,7 +35,8 @@ export type BrowserDispatch = 'unsent' | 'sent' | 'unknown'
 export type BrowserReadback = 'ready' | 'pending' | 'unavailable' | 'skipped'
 
 export type BrowserStep =
-  | { op: 'fill' | 'select'; control: number; value: string }
+  | { op: 'fill'; control: number; value: string; secret?: boolean }
+  | { op: 'select'; control: number; value: string }
   | { op: 'check'; control: number; checked: boolean }
   | { op: 'click'; control?: number; x?: number; y?: number; button?: BrowserMouseButton; doubleClick?: boolean; modifiers?: BrowserModifier[] }
   | { op: 'hover'; control?: number; x?: number; y?: number }
@@ -46,7 +47,8 @@ export type BrowserStep =
 
 export type BrowserCommand =
   | { kind: 'act'; target: string; action: 'batch'; observation: string; steps: BrowserStep[]; returnObservation?: BrowserReturnObservation }
-  | { kind: 'act'; target: string; action: 'fill' | 'select'; observation: string; control: number; value: string; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'fill'; observation: string; control: number; value: string; secret?: boolean; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'select'; observation: string; control: number; value: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'check'; observation: string; control: number; checked: boolean; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'open'; url?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'navigate'; url: string; observation?: string; returnObservation?: BrowserReturnObservation }
@@ -57,7 +59,7 @@ export type BrowserCommand =
   | { kind: 'act'; target: string; action: 'upload'; observation: string; control: number; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'download'; observation: string; control: number; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'follow'; observation: string; control: number; returnObservation?: BrowserReturnObservation }
-  | { kind: 'act'; target: string; action: 'scroll'; observation: string; delta?: number; deltaX?: number; deltaY?: number; control?: number; x?: number; y?: number; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'scroll'; observation?: string; delta?: number; deltaX?: number; deltaY?: number; control?: number; x?: number; y?: number; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'wait'; observation?: string; text?: string; urlIncludes?: string; state?: BrowserWaitState; control?: number; role?: string; name?: string; timeoutMs?: number; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'dialog'; decision: BrowserDialogDecision; promptText?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'resize'; mode?: 'fill' | 'viewport'; width?: number; height?: number; returnObservation?: BrowserReturnObservation }
@@ -65,7 +67,7 @@ export type BrowserCommand =
   | { kind: 'observe'; target: string; picture?: boolean; savePicture?: boolean; diagnostics?: boolean; cursor?: string; textOffset?: number }
   | { kind: 'act'; target: string; action: 'display'; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'reveal' }
-  | { kind: 'act'; target: string; action: 'reload' | 'back' | 'forward'; observation: string; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'reload' | 'back' | 'forward'; observation?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'verify'; target: string; observation: string; control: number; property: string; expected: string }
 
 export type BrowserOperation =

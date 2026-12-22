@@ -30,9 +30,15 @@ it('同页并发只采一次，按调用回填同一游标，取消其中一个�
   expect(await Promise.all([first, duplicate])).toEqual(['ok', 'ok'])
   const replies = run.project([toolResult('first'), toolResult('duplicate'), toolResult('cancelled')])
   expect(replies[0]).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
-  expect(replies[1]).toEqual({ ...replies[2], toolCallId: 'first', details: { observationId: 'first' } })
+  // 历史 toolResult 保持不可变，最新一组查询结果追加在末尾 custom 消息里。
+  expect(replies[1]).toEqual(toolResult('first'))
+  expect(replies[2]).toEqual(toolResult('duplicate'))
   expect(replies[3]).toEqual(toolResult('cancelled'))
-  const cursor = /"nextCursor":"([^"]+)"/.exec(JSON.stringify((replies[1] as Extract<AgentMessage, { role: 'toolResult' }>).content[0]).replaceAll('\\"', '"'))?.[1]
+  const tail = replies[4] as { role: string; customType: string; content: Array<{ type: string; text: string }> }
+  expect(tail).toMatchObject({ role: 'custom', customType: 'cogent-workspace-observation' })
+  expect(tail.content).toHaveLength(2)
+  expect(tail.content[0]).toEqual(tail.content[1])
+  const cursor = /"nextCursor":"([^"]+)"/.exec(tail.content[0].text)?.[1]
   expect(cursor).toBeTypeOf('string')
 
   const next = run.query('second', cursor)
