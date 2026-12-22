@@ -95,6 +95,8 @@ export const METHOD_ACCESS = {
   'approval.respond': { httpScope: 'write', rendererAllowed: false },
   'question.respond': { httpScope: 'write', rendererAllowed: false },
   'plan.respond': { httpScope: 'write', rendererAllowed: false },
+  // 凭据输入值只走桌面专属通道；HTTP/WS 与 renderer 通用代理均拒绝
+  'secret.respond': { rendererAllowed: false },
 
   // ———— 观测、MCP 与技能 ————
   'inspect.entries': { httpScope: 'readonly', rendererAllowed: true },

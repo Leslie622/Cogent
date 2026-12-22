@@ -25,6 +25,7 @@ import {
 import type {
   CustomProviderDef,
   ProviderOverrideDef,
+  SecretRespondAnswer,
   SessionSummary
 } from '../../protocol'
 
@@ -208,6 +209,10 @@ const api = {
     options?: { message?: string }
   ): Promise<{ ok: true; summary?: SessionSummary }> =>
     ipcRenderer.invoke(IPC.planRespond, { requestId, approved, ...options }),
+
+  /** 保存或拒绝挂起中的私密凭据卡（通用凭据请求；专属通道，不通用代理） */
+  respondSecret: (requestId: string, answer: SecretRespondAnswer): Promise<{ ok: true }> =>
+    ipcRenderer.invoke(IPC.secretRespond, { requestId, ...answer }),
 
   /** 写入 API key：safeStorage 落盘 + 推给引擎内存（key 明文只此一路出 renderer） */
   setApiKey: (providerId: string, apiKey: string): Promise<{ ok: true }> =>

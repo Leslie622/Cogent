@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RewindComposerInput, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RewindComposerInput, SecretRequestedEvent, SecretRespondAnswer, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -130,6 +130,9 @@ export interface PendingQuestion {
   }>
 }
 
+/** 挂起中的通用凭据请求（通用凭据请求）：secret.requested 建、secret.resolved/respond 收尾；不含任何输入值 */
+export type PendingSecret = Omit<SecretRequestedEvent, 'sessionId'>
+
 /** 挂起中的方案审批（交互座 4c-3，PlanPanel 数据源）：plan.requested 建、respond/abort 收尾 */
 export interface PendingPlan {
   requestId: string
@@ -230,6 +233,8 @@ export interface SessionBucket {
   pendingApprovals: PendingApproval[]
   /** 挂起提问（QuestionPanel 数据源）：question.asked 建、respond/abort 收尾 */
   pendingQuestions: PendingQuestion[]
+  /** 挂起凭据请求（SecretPanel 数据源）：secret.requested 建、secret.resolved/respond 收尾 */
+  pendingSecrets: PendingSecret[]
   /** 挂起方案审批（PlanPanel 数据源）：plan.requested 建、respond/abort 收尾 */
   pendingPlans: PendingPlan[]
   pendingElicitations?: McpElicitationRequest[]
@@ -270,6 +275,8 @@ export interface ChatState {
   setPlanMode: (sessionId: string, enabled: boolean) => Promise<void>
   /** 回答挂起中的 ask_user（交互座 4c-2；QuestionPanel 调用） */
   respondQuestion: (requestId: string, answers: Array<string | string[]>) => Promise<void>
+  /** 保存或拒绝挂起中的私密凭据卡；失败保留卡片供重试（明文仅存组件本地态） */
+  respondSecret: (requestId: string, answer: SecretRespondAnswer) => Promise<void>
   /** 裁决挂起中的 submit_plan（交互座 4c-3；PlanPanel 调用）：批准 = 关计划开关 */
   respondPlan: (requestId: string, approved: boolean, options?: { message?: string }) => Promise<void>
   deleteSession: (sessionId: string) => Promise<void>

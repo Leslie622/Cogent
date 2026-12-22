@@ -2,6 +2,8 @@
 import { homedir } from 'node:os'
 import type {
   PermissionMode,
+  SecretRequestedEvent,
+  SecretRespondParams,
   SessionSummary,
   SubagentOrigin,
   ToolKind
@@ -13,13 +15,18 @@ import type { FileLeaseBridge } from '../file-views/lease-bridge'
 import { resolveToolFilePath } from '../files/paths'
 import { SessionInspector } from '../inspector'
 import {
+  secretOutcomeNote,
   type AskAnswers,
-  type AskQuestion
+  type AskQuestion,
+  type NormalizedSecretRequest,
+  type SecretRequestOutcome
 } from '../interact-tools'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import type { McpElicitationService } from '../mcp/elicitation'
 import { McpRuntimeManager } from '../mcp/runtime'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
+import { SecretRequestError, type SavedSecret, type SecretRequests } from '../secrets/service'
+import { SECRET_VALUE_MAX_CHARS } from '../../../shared/secrets'
 import type { ProjectRegistry } from '../project'
 import type { ChildApprovalSource, ChildChangeTurn } from '../subagents/types'
 import { toolMeta } from '../tool-meta'
@@ -50,7 +57,12 @@ interface InteractionBrokerContext {
   ) => Promise<{ block: boolean; reason?: string }>
   readonly sessions: Map<string, Session>
   readonly writeSession: (session: Session, deleted?: boolean) => void
+  readonly secrets: SecretRequests
 }
+
+type SecretRequestView = Omit<SecretRequestedEvent, 'sessionId' | 'requestId' | 'source'>
+/** 私密凭据卡等待上限：与 T3 Code 的 request_secret 长等待同量级；超时后明确提示不要改用聊天框索要。 */
+const SECRET_PENDING_TIMEOUT_MS = 60 * 60 * 1000
 export class InteractionBroker {
   constructor(private readonly context: InteractionBrokerContext) { }
 
@@ -105,12 +117,32 @@ export class InteractionBroker {
     }
   >()
 
+  /**
+   * 挂起中的通用凭据请求（docs/计划/通用凭据请求.md）：request_secret 的 execute 悬着等
+   * secret.respond。与提问/审批同款三路收尾：保存/拒绝、signal abort、settleInteractions。
+   * 明文只在 respondSecret 进入 SecretRequests 的一刻存在，挂起表与事件只持有展示元数据。
+   */
+  pendingSecrets = new Map<
+    string,
+    {
+      sessionId: string
+      clientRequestId?: string
+      view: SecretRequestView
+      source?: SubagentOrigin
+      promise: Promise<SecretRequestOutcome>
+      resolve: (result: SecretRequestOutcome) => void
+    }
+  >()
+
 
   interactionSnapshot(sessionId: string) {
     return {
       approvals: [...this.pendingApprovals].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, callId: p.callId, toolName: p.toolName, kind: p.kind, summary: p.summary, outsideRoots: !p.withinRoots, ...(p.mcpMeta !== undefined && { mcpMeta: p.mcpMeta }), ...(p.source !== undefined && { source: p.source }) })),
       questions: [...this.pendingQuestions].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, questions: p.questions, ...(p.source !== undefined && { source: p.source }) })),
       plans: [...this.pendingPlans].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, plan: p.plan })),
+      secrets: [...this.pendingSecrets].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({
+        sessionId, requestId, ...p.view, ...(p.source !== undefined && { source: p.source })
+      })),
       elicitations: this.context.mcpElicitation?.list(sessionId) ?? []
     }
   }
@@ -402,6 +434,141 @@ export class InteractionBroker {
   }
 
 
+  // ———— 通用凭据请求（docs/计划/通用凭据请求.md）————
+
+  /**
+   * request_secret 挂起：emit secret.requested（仅元数据）→ 等用户保存/拒绝/abort/会话收尾。
+   * clientRequestId 相同的同会话挂起请求复用同一张卡与同一个 Promise，避免重试弹重复卡。
+   */
+  requestSecret(
+    session: Session,
+    params: NormalizedSecretRequest,
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ): Promise<SecretRequestOutcome> {
+    if (signal?.aborted) return Promise.resolve({ status: 'cancelled', note: secretOutcomeNote('cancelled') })
+    const sessionId = session.summary.id
+    if (params.clientRequestId !== undefined) {
+      for (const pending of this.pendingSecrets.values()) {
+        if (pending.sessionId === sessionId && pending.clientRequestId === params.clientRequestId) return pending.promise
+      }
+    }
+    const requestId = `secret-${crypto.randomUUID()}`
+    const view: SecretRequestView = {
+      label: params.label,
+      reason: params.reason,
+      delivery: params.delivery,
+      ...(params.url !== undefined && { url: params.url }),
+      ...(params.placeholder !== undefined && { placeholder: params.placeholder }),
+      ...(params.fields !== undefined && { fields: params.fields })
+    }
+    let resolveOutcome!: (value: SecretRequestOutcome) => void
+    const promise = new Promise<SecretRequestOutcome>((resolve) => { resolveOutcome = resolve })
+    const finish = (value: SecretRequestOutcome): void => {
+      if (!this.pendingSecrets.delete(requestId)) return
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      this.context.notify('secret.resolved', { sessionId, requestId, status: value.status })
+      resolveOutcome(value)
+    }
+    const onAbort = (): void => finish({ status: 'cancelled', note: secretOutcomeNote('cancelled') })
+    const timer = setTimeout(() => finish({ status: 'timed_out', note: secretOutcomeNote('timed_out') }), SECRET_PENDING_TIMEOUT_MS)
+    timer.unref()
+    this.pendingSecrets.set(requestId, {
+      sessionId,
+      ...(params.clientRequestId !== undefined && { clientRequestId: params.clientRequestId }),
+      view,
+      ...(source !== undefined && { source }),
+      promise,
+      resolve: finish
+    })
+    this.context.notify('secret.requested', {
+      sessionId,
+      requestId,
+      ...view,
+      ...(source !== undefined && { source })
+    })
+    signal?.addEventListener('abort', onAbort, { once: true })
+    return promise
+  }
+
+  /**
+   * 宿主保存/拒绝凭据回流：保存时按字段集合收窄并写入 SecretRequests，再 resolve 工具 Promise。
+   * 保存失败保留挂起卡（可重试）且错误文案不含凭据值。
+   */
+  respondSecret(params: SecretRespondParams): { ok: true } {
+    const pending = this.pendingSecrets.get(params.requestId)
+    if (pending === undefined) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `凭据请求不存在或已处理: ${params.requestId}`)
+    }
+    const session = this.context.requireSession(pending.sessionId)
+    let outcome: SecretRequestOutcome
+    if (params.action === 'decline') {
+      outcome = { status: 'declined', note: secretOutcomeNote('declined') }
+    } else {
+      const request = pending.view
+      let entries: Array<{ field?: string; value: string }>
+      if (request.fields === undefined) {
+        if (!('secret' in params)) throw new ProtocolError(RpcErrorCode.InvalidParams, '单值凭据请求需要用 secret 提交')
+        if (params.secret.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, '凭据不能为空')
+        if (params.secret.length > SECRET_VALUE_MAX_CHARS) throw new ProtocolError(RpcErrorCode.InvalidParams, '凭据长度超出上限')
+        entries = [{ value: params.secret }]
+      } else {
+        if (!('values' in params)) throw new ProtocolError(RpcErrorCode.InvalidParams, '多字段凭据请求需要用 values 提交')
+        const values = params.values
+        const known = new Set(request.fields.map((field) => field.name))
+        if (Object.keys(values).some((name) => !known.has(name))) {
+          throw new ProtocolError(RpcErrorCode.InvalidParams, '凭据字段与请求不匹配')
+        }
+        entries = []
+        for (const field of request.fields) {
+          const value = values[field.name]
+          if (typeof value !== 'string') {
+            if (field.optional === true) continue
+            throw new ProtocolError(RpcErrorCode.InvalidParams, `缺少必填凭据字段：${field.label}`)
+          }
+          if (value.length === 0) {
+            if (field.optional === true) continue
+            throw new ProtocolError(RpcErrorCode.InvalidParams, `缺少必填凭据字段：${field.label}`)
+          }
+          if (value.length > SECRET_VALUE_MAX_CHARS) throw new ProtocolError(RpcErrorCode.InvalidParams, '凭据长度超出上限')
+          entries.push({ field: field.name, value })
+        }
+        if (entries.length === 0) throw new ProtocolError(RpcErrorCode.InvalidParams, '请至少填写一项凭据')
+      }
+      let saved: SavedSecret[]
+      try {
+        saved = this.context.secrets.save({
+          sessionId: pending.sessionId,
+          projectId: this.context.projectIdOf(session),
+          delivery: request.delivery,
+          entries
+        })
+      } catch (error) {
+        if (error instanceof SecretRequestError) {
+          throw new ProtocolError(RpcErrorCode.InternalError, '凭据无法安全保存，请重试')
+        }
+        throw error
+      }
+      if (request.fields === undefined) {
+        const first = saved[0]
+        outcome = first.delivery === 'ref'
+          ? { status: 'saved', delivery: 'ref', secretRef: first.ref }
+          : { status: 'saved', delivery: 'file', file: first.file }
+      } else if (request.delivery === 'ref') {
+        const refs: Record<string, string> = {}
+        for (const item of saved) if (item.delivery === 'ref' && item.field !== undefined) refs[item.field] = item.ref
+        outcome = { status: 'saved', delivery: 'ref', refs }
+      } else {
+        const files: Record<string, string> = {}
+        for (const item of saved) if (item.delivery === 'file' && item.field !== undefined) files[item.field] = item.file
+        outcome = { status: 'saved', delivery: 'file', files }
+      }
+    }
+    pending.resolve(outcome)
+    return { ok: true }
+  }
+
   /** 某会话的全部挂起提问以取消收尾（删除/退出兜底；abort 走桥内 signal listener） */
   settleInteractions(sessionId: string): void {
     for (const [requestId, pending] of this.pendingQuestions) {
@@ -414,6 +581,11 @@ export class InteractionBroker {
       if (pending.sessionId !== sessionId) continue
       this.pendingPlans.delete(requestId)
       pending.resolve({ approved: false })
+    }
+    // 挂起中的凭据请求同批收口（取消：回合/会话结束后返回值也无处可用）
+    for (const pending of [...this.pendingSecrets.values()]) {
+      if (pending.sessionId !== sessionId) continue
+      pending.resolve({ status: 'cancelled', note: secretOutcomeNote('cancelled') })
     }
   }
 

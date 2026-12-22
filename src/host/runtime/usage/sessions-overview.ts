@@ -102,6 +102,7 @@ export function toolCategoryOf(name: string): string {
     case 'TodoWrite':
     case 'todo_write':
     case 'ask_user':
+    case 'request_secret':
     case 'enter_plan':
     case 'submit_plan':
     case 'update_plan':

@@ -11,6 +11,7 @@
  */
 import { handleTrusted } from './trusted'
 import { IPC } from '../../../shared/ipc'
+import { parseSecretRespondParams } from '../../../shared/secrets'
 import type { IpcDeps } from './context'
 
 export function registerApprovalIpc({ host }: IpcDeps): void {
@@ -72,6 +73,17 @@ export function registerApprovalIpc({ host }: IpcDeps): void {
       answers.push(answer)
     }
     return host.request('question.respond', { requestId: payload.requestId, answers })
+  })
+
+  // 通用凭据请求：保存/拒绝挂起中的私密凭据卡。信任边界在此复用共享严格校验，
+  // 凭据值只经本专属通道与私有 stdio 送往 Host，不穿越通用 engine 代理。
+  handleTrusted(IPC.secretRespond, async (_event, raw: unknown) => {
+    let params
+    try { params = parseSecretRespondParams(raw) }
+    catch (error) {
+      throw new Error(`secret:respond 非法调用：${error instanceof Error ? error.message : '载荷无效'}`)
+    }
+    return host.request('secret.respond', params)
   })
 
   // 方案裁决（交互座 4c-3）：同款宿主侧人机裁决通道。信任边界同上

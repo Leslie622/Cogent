@@ -15,6 +15,7 @@ import { useState } from 'react'
 import type { McpToolPresentation } from '@shared/mcp'
 import {
   CircleHelpIcon,
+  KeyRoundIcon,
   FileDiffIcon,
   BanIcon,
   FileTextIcon,
@@ -60,6 +61,7 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
   write: <WrenchIcon />,
   edit: <FileDiffIcon />,
   ask_user: <CircleHelpIcon />,
+  request_secret: <KeyRoundIcon />,
   todo_write: <ListChecksIcon />,
   bash: <TerminalIcon />,
   powershell: <TerminalIcon />,

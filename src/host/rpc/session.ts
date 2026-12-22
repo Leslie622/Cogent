@@ -30,6 +30,7 @@ import {
 } from '../../protocol'
 import { isDirectoryRef } from '../../shared/attachments'
 import { isSessionSelection } from '../../shared/models/selection'
+import { parseSecretRespondParams } from '../../shared/secrets'
 import { defaultsSchema } from '../runtime/business-config'
 import { parseMcpReferences } from '../runtime/mcp/handlers'
 import { validateSearchQuery } from '../runtime/search/validation'
@@ -385,6 +386,16 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
   }
 
 
+  /** secret.respond 入口校验（通用凭据请求）：与 IPC 层共用共享严格校验。 */
+  function handleSecretRespond(params: unknown) {
+    let parsed
+    try { parsed = parseSecretRespondParams(params) }
+    catch (error) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, `secret.respond：${error instanceof Error ? error.message : '参数无效'}`)
+    }
+    return sessions.respondSecret(parsed)
+  }
+
   /** plan.respond 入口校验（交互座 4c-3）：requestId 非空 + approved 布尔 +
       optional message string */
   function handlePlanRespond(params: unknown) {
@@ -633,6 +644,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['approval.respond', handleApprovalRespond],
     ['question.respond', handleQuestionRespond],
     ['plan.respond', handlePlanRespond],
+    ['secret.respond', handleSecretRespond],
     ['session.defaults.get', () => ({ ...sessions.businessConfig.defaults })],
     ['session.defaults.set', params => {
       const parsed = defaultsSchema.safeParse(params)

@@ -19,7 +19,7 @@ import {
   createReadTool,
   createWriteTool
 } from '@earendil-works/pi-coding-agent'
-import { interactToolDeclarations, summarizeAskUserArgs, summarizeTodoWriteArgs } from './interact-tools'
+import { interactToolDeclarations, summarizeAskUserArgs, summarizeRequestSecretArgs, summarizeTodoWriteArgs } from './interact-tools'
 import type { ToolKind } from '../../protocol'
 import { browserLabels, HTML_PREVIEW_TOOL_NAME, HTML_RENDER_TOOL_NAME, WORKSPACE_STATUS_TOOL } from '../../protocol'
 import { attachmentToolDeclaration } from './attachments/read-tool'
@@ -138,6 +138,7 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   ask_user: { kind: 'read', summarize: summarizeAskUserArgs },
   enter_plan: { kind: 'read', summarize: () => 'enter_plan()' },
   submit_plan: { kind: 'read', summarize: () => 'submit_plan(方案)' },
+  request_secret: { kind: 'read', summarize: summarizeRequestSecretArgs },
   // 子会话座（5 件）：委派、发信、中止本身不改文件与进程，风险在各次子调用上逐项过审批
   // → read 档，计划模式下可用（zcode 把 Agent、SendMessage 声明只读，设计 07:650）
   subagent: { kind: 'read', summarize: summarizeSubagentArgs },

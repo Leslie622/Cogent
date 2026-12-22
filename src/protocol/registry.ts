@@ -20,6 +20,7 @@ import type { ModelsDiscoverParams, ModelsDiscoverResult, ModelsListResult, Prov
 import type { InitializeParams, InitializeResult, ToolKind } from './core'
 import type { ProjectCreateParams, ProjectCreateResult, ProjectDeleteParams, ProjectDeleteResult, ProjectRenameParams, ProjectRenameResult, ProjectSetPinnedParams, ProjectSetPinnedResult, ProjectSummary, ProjectUpdateParams, ProjectUpdateResult } from './projects'
 import type { ApprovalRespondParams, ApprovalRespondResult, AskQuestionParam, PlanRespondParams, QuestionRespondParams } from './interactions'
+import type { SecretRequestedEvent, SecretResolvedEvent, SecretRespondParams } from './secrets'
 import type { CredentialsListResult, CredentialsRemoveParams, CredentialsRemoveResult, CredentialsSetParams, CredentialsSetResult } from './credentials'
 import type { SkillDeleteParams, SkillExportParams, SkillImportParams, SkillImportResult, SkillListResult, SkillReadResult, SkillRevealResult, SkillSaveParams, SkillSetEnabledParams, SkillWriteResult } from './skills'
 import type { InspectEntriesParams, InspectEntriesResult, InspectEntryDetail, InspectEntryParams, InspectEntrySummary } from './inspect'
@@ -85,6 +86,8 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
   'question.respond': { params: QuestionRespondParams; result: { ok: true } }
   /** 交互座 4c-3：裁决 plan.requested（批准切档 / 拒绝附反馈）；带回切换后的会话摘要 */
   'plan.respond': { params: PlanRespondParams; result: { ok: true; summary?: SessionSummary } }
+  /** 通用凭据请求：回答挂起中的 secret.requested（仅桌面壳专属 IPC 可调，不开放 HTTP/WS） */
+  'secret.respond': { params: SecretRespondParams; result: { ok: true } }
   'credentials.set': { params: CredentialsSetParams; result: CredentialsSetResult }
   'credentials.remove': { params: CredentialsRemoveParams; result: CredentialsRemoveResult }
   'credentials.list': { params: Record<string, never>; result: CredentialsListResult }
@@ -272,6 +275,10 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
    * plan = 方案全文（markdown，面板预览）。
    */
   'plan.requested': { sessionId: string; requestId: string; plan: string }
+  /** 通用凭据请求：request_secret 挂起时出私密卡片；载荷只含元数据，不含任何输入值 */
+  'secret.requested': SecretRequestedEvent
+  /** 通用凭据请求收尾：只带最终状态，绝不携带凭据值、句柄或文件路径 */
+  'secret.resolved': SecretResolvedEvent
   /**
    * 会话摘要变化广播（正交开关 v3 起）：permissionMode / planEnabled 任何引擎侧
    * 变化（手动切换、enter_plan 工具、plan.respond 批准）即推全量摘要 —— 宿主

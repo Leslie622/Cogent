@@ -305,7 +305,7 @@ export interface SessionMessagesResult {
   /** 桌面私有快照可提供会话创建时绑定的原草稿。 */
   desktopDraftId?: string
   appliedSelection?: AppliedSessionSelection
-  interactions?: { approvals: ProtocolEvents['approval.request'][]; questions: ProtocolEvents['question.asked'][]; plans: ProtocolEvents['plan.requested'][]; elicitations?: ProtocolEvents['mcp.elicitation.request'][] }
+  interactions?: { approvals: ProtocolEvents['approval.request'][]; questions: ProtocolEvents['question.asked'][]; plans: ProtocolEvents['plan.requested'][]; elicitations?: ProtocolEvents['mcp.elicitation.request'][]; secrets?: ProtocolEvents['secret.requested'][] }
   eventWatermark?: number
   runtime?: { running: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending?: boolean }
   messages: ChatMessage[]

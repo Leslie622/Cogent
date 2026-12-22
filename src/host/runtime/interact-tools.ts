@@ -15,10 +15,16 @@
  */
 import { Type } from 'typebox'
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent'
-import type { TodoItem } from '../../protocol'
+import type { SecretDelivery, SecretFieldParam, TodoItem } from '../../protocol'
+import {
+  SECRET_FIELD_COUNT_MAX,
+  SECRET_FIELD_NAME_PATTERN,
+  parseSecretRequestUrl
+} from '../../shared/secrets'
 import {
   ASK_USER_DESCRIPTION,
   ENTER_PLAN_DESCRIPTION,
+  REQUEST_SECRET_DESCRIPTION,
   SUBMIT_PLAN_DESCRIPTION,
   TODO_WRITE_DESCRIPTION
 } from './prompts/tools'
@@ -366,6 +372,181 @@ export function createSubmitPlanTool(
   })
 }
 
+// ———— request_secret（通用凭据请求，docs/计划/通用凭据请求.md）————
+
+/** 规范化后的 request_secret 请求（delivery 归一，校验后交给桥挂起）。 */
+export interface NormalizedSecretRequest {
+  label: string
+  reason: string
+  delivery: SecretDelivery
+  url?: string
+  placeholder?: string
+  fields?: SecretFieldParam[]
+  clientRequestId?: string
+}
+
+export interface SecretRequestInput {
+  label: string
+  reason: string
+  url?: string
+  placeholder?: string
+  delivery?: SecretDelivery
+  fields?: SecretFieldParam[]
+  clientRequestId?: string
+}
+
+export type SavedSecretOutcome =
+  | { status: 'saved'; delivery: 'ref'; secretRef: string }
+  | { status: 'saved'; delivery: 'ref'; refs: Record<string, string> }
+  | { status: 'saved'; delivery: 'file'; file: string }
+  | { status: 'saved'; delivery: 'file'; files: Record<string, string> }
+
+export type SecretRequestOutcome =
+  | SavedSecretOutcome
+  | { status: 'declined' | 'cancelled' | 'timed_out'; note: string }
+
+const SECRET_OUTCOME_NOTES = {
+  declined: '用户拒绝提供凭据。不要改在聊天框向用户索要或猜测凭据；请说明受阻原因并在没有该凭据的情况下继续，或让用户自行处理这一步。',
+  cancelled: '凭据请求已取消（回合中止或会话结束）。不要再在聊天框索要明文；如仍需要，请在新回合重新调用 request_secret。',
+  timed_out: '凭据请求等待超时。不要再在聊天框索要明文；如仍需要，请重新调用 request_secret。'
+} as const
+
+export function secretOutcomeNote(status: keyof typeof SECRET_OUTCOME_NOTES): string {
+  return SECRET_OUTCOME_NOTES[status]
+}
+
+/** 工具入口的业务校验与归一：返回给模型的自查文案（不挂起、不保存）。 */
+export function normalizeSecretRequest(input: SecretRequestInput): { ok: true; value: NormalizedSecretRequest } | { ok: false; error: string } {
+  const label = input.label.trim()
+  if (label.length === 0 || label.length > 120) return { ok: false, error: 'request_secret 的 label 必须是 1-120 字符的短标题。' }
+  const reason = input.reason.trim()
+  if (reason.length === 0 || reason.length > 500) return { ok: false, error: 'request_secret 的 reason 必须是 1-500 字符的用途说明。' }
+  let url: string | undefined
+  if (input.url !== undefined) {
+    if (input.url.length > 2048 || parseSecretRequestUrl(input.url.trim()) === null) {
+      return { ok: false, error: 'request_secret 的 url 必须是无内嵌账密的 http(s) 地址。' }
+    }
+    url = input.url.trim()
+  }
+  const delivery = input.delivery ?? 'ref'
+  let placeholder: string | undefined
+  if (input.placeholder !== undefined) {
+    if (input.placeholder.length > 120) return { ok: false, error: 'request_secret 的 placeholder 最多 120 字符。' }
+    if (input.placeholder !== '') placeholder = input.placeholder
+  }
+  let fields: SecretFieldParam[] | undefined
+  if (input.fields !== undefined) {
+    if (input.fields.length === 0 || input.fields.length > SECRET_FIELD_COUNT_MAX) {
+      return { ok: false, error: `request_secret 的 fields 需要 1-${SECRET_FIELD_COUNT_MAX} 个字段。` }
+    }
+    if (placeholder !== undefined) return { ok: false, error: 'request_secret 多字段模式请在字段里分别设置 placeholder，不要同时传顶层 placeholder。' }
+    const names = new Set<string>()
+    fields = []
+    for (const raw of input.fields) {
+      const name = raw.name
+      if (!SECRET_FIELD_NAME_PATTERN.test(name)) return { ok: false, error: 'request_secret 的字段 name 必须匹配 /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/。' }
+      if (names.has(name)) return { ok: false, error: `request_secret 字段 name 不能重复：${name}。` }
+      names.add(name)
+      const fieldLabel = raw.label.trim()
+      if (fieldLabel.length === 0 || fieldLabel.length > 80) return { ok: false, error: `request_secret 字段 ${name} 的 label 必须是 1-80 字符。` }
+      if (raw.placeholder !== undefined && raw.placeholder.length > 120) {
+        return { ok: false, error: `request_secret 字段 ${name} 的 placeholder 最多 120 字符。` }
+      }
+      fields.push({
+        name,
+        label: fieldLabel,
+        ...(raw.placeholder !== undefined && raw.placeholder !== '' && { placeholder: raw.placeholder }),
+        ...(raw.optional !== undefined && { optional: raw.optional }),
+        ...(raw.secret !== undefined && { secret: raw.secret })
+      })
+    }
+  }
+  let clientRequestId: string | undefined
+  if (input.clientRequestId !== undefined) {
+    if (typeof input.clientRequestId !== 'string' || !/^[\w.:-]{1,100}$/.test(input.clientRequestId)) {
+      return { ok: false, error: 'request_secret 的 clientRequestId 只支持 1-100 位字母、数字、下划线、点、冒号或连字符。' }
+    }
+    clientRequestId = input.clientRequestId
+  }
+  return {
+    ok: true,
+    value: {
+      label,
+      reason,
+      delivery,
+      ...(url !== undefined && { url }),
+      ...(placeholder !== undefined && { placeholder }),
+      ...(fields !== undefined && { fields }),
+      ...(clientRequestId !== undefined && { clientRequestId })
+    }
+  }
+}
+
+/** 模型 facing 结果文本：只出现句柄/文件路径与后续引导，绝不出现用户输入值。 */
+export function formatSecretResult(request: NormalizedSecretRequest, outcome: SecretRequestOutcome): string {
+  if (outcome.status !== 'saved') return SECRET_OUTCOME_NOTES[outcome.status]
+  if (outcome.delivery === 'ref') {
+    if ('secretRef' in outcome) {
+      return `已安全保存凭据「${request.label}」（单值，delivery: ref）。secretRef：${outcome.secretRef}。仅在目标操作执行时一次性使用；填入网页时把它传给 browser_act 的 secretRef（不要用 value），勿在聊天中复述凭据内容。`
+    }
+    const lines = Object.entries(outcome.refs).map(([name, ref]) => `${name}: ${ref}`).join('\n')
+    return `已安全保存凭据「${request.label}」（多字段，delivery: ref）。refs：\n${lines}\n仅在目标操作执行时一次性使用；填入网页时分别把对应 ref 传给 browser_act 的 secretRef（不要用 value），勿在聊天中复述凭据内容。`
+  }
+  if ('file' in outcome) {
+    return `已安全保存凭据「${request.label}」文件：${outcome.file}。该文件在 24 小时内可由当前会话的命令读取，用后勿在聊天中粘贴内容。`
+  }
+  const lines = Object.entries(outcome.files).map(([name, file]) => `${name}: ${file}`).join('\n')
+  return `已安全保存凭据「${request.label}」文件（delivery: file）：\n${lines}\n这些文件在 24 小时内可由当前会话的命令读取，用后勿在聊天中粘贴内容。`
+}
+
+export interface RequestSecretBridge {
+  requestSecret(params: NormalizedSecretRequest, signal: AbortSignal | undefined): Promise<SecretRequestOutcome>
+}
+
+/** tool-meta 参数摘要：request_secret(label) 只显示短标题，不摘要字段值（工具参数本身也不含值）。 */
+export function summarizeRequestSecretArgs(args: unknown): string {
+  const label = typeof args === 'object' && args !== null ? (args as { label?: unknown }).label : undefined
+  return typeof label === 'string' && label.trim() !== '' ? `request_secret(${label.trim().slice(0, 40)})` : 'request_secret()'
+}
+
+const SECRET_FIELD_SCHEMA = Type.Object({
+  name: Type.String({ pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,31}$', description: '字段键名（返回值 refs/files 的键）' }),
+  label: Type.String({ minLength: 1, maxLength: 80, description: '字段标签（卡片上显示）' }),
+  placeholder: Type.Optional(Type.String({ maxLength: 120 })),
+  optional: Type.Optional(Type.Boolean({ description: '可留空（缺省必填）' })),
+  secret: Type.Optional(Type.Boolean({ description: '掩码输入（缺省 true；用户名等可设 false）' }))
+})
+
+const REQUEST_SECRET_PARAMS = Type.Object({
+  label: Type.String({ minLength: 1, maxLength: 120, description: '卡片短标题，如 GitHub 登录凭据、sudo 密码' }),
+  reason: Type.String({ minLength: 1, maxLength: 500, description: '说明用途，展示给用户' }),
+  url: Type.Optional(Type.String({ maxLength: 2048, description: '可选登录地址（http(s)），供用户核对站点' })),
+  placeholder: Type.Optional(Type.String({ maxLength: 120, description: '单值模式输入框占位提示' })),
+  delivery: Type.Optional(Type.Union([Type.Literal('ref'), Type.Literal('file')], { description: "ref（默认）一次性句柄；file 写入 24h 临时文件供命令读取" })),
+  fields: Type.Optional(Type.Array(SECRET_FIELD_SCHEMA, { minItems: 1, maxItems: SECRET_FIELD_COUNT_MAX, description: '多字段模式（如用户名 + 密码）；省略 = 单值' })),
+  clientRequestId: Type.Optional(Type.String({ maxLength: 100, description: '幂等重试键：同一请求挂起期间复用同一张卡' }))
+})
+
+export function createRequestSecretTool(bridge: RequestSecretBridge): ToolDefinition {
+  return defineTool({
+    name: 'request_secret',
+    label: '请求凭据',
+    description: REQUEST_SECRET_DESCRIPTION,
+    parameters: REQUEST_SECRET_PARAMS,
+    execute: async (_callId, params, signal) => {
+      const normalized = normalizeSecretRequest(params)
+      if (!normalized.ok) {
+        return { content: [{ type: 'text' as const, text: normalized.error }], details: {}, isError: true }
+      }
+      const outcome = await bridge.requestSecret(normalized.value, signal)
+      return {
+        content: [{ type: 'text' as const, text: formatSecretResult(normalized.value, outcome) }],
+        details: { ...outcome }
+      }
+    }
+  })
+}
+
 // ———— 声明镜像（token 估算用，与请求里 toolsAdded 同源）————
 
 /** 交互座工具的模型侧声明（tool-meta.toolDeclarations 消费；schema 确定性同源） */
@@ -374,6 +555,7 @@ export function interactToolDeclarations(): Array<{ name: string; description: s
     { name: 'todo_write', description: TODO_DESCRIPTION, parameters: TODO_PARAMS },
     { name: 'ask_user', description: ASK_DESCRIPTION, parameters: ASK_PARAMS },
     { name: 'enter_plan', description: ENTER_PLAN_DESCRIPTION, parameters: ENTER_PLAN_PARAMS },
-    { name: 'submit_plan', description: SUBMIT_PLAN_DESCRIPTION, parameters: SUBMIT_PLAN_PARAMS }
+    { name: 'submit_plan', description: SUBMIT_PLAN_DESCRIPTION, parameters: SUBMIT_PLAN_PARAMS },
+    { name: 'request_secret', description: REQUEST_SECRET_DESCRIPTION, parameters: REQUEST_SECRET_PARAMS }
   ]
 }

@@ -34,6 +34,7 @@ const KIND_LABELS: Record<string, string> = {
   wait_agent: '等待',
   interrupt_agent: '中止',
   ask_user: '提问',
+  request_secret: '凭据',
   enter_plan: '计划',
   submit_plan: '计划',
   list_mcp_resources: 'MCP',

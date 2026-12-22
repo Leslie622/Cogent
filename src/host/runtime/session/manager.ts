@@ -79,7 +79,7 @@ import type {
   ProviderOverrideDef,
   SessionCreateParams,
   SessionPrepareDraftParams, SessionPrepareDraftResult,
-  SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
+  SecretRespondParams, SessionSummary, SubagentOrigin, SubagentState, SubagentUsageSummary, SubmittedSkillRef, TodoItem, ToolKind
 } from '../../../protocol'
 import { htmlRenderOf, ProtocolError, RpcErrorCode, referenceTextSegments } from '../../../protocol'
 import { recoverReferenceInputs } from '../../kernel/reference-recovery'
@@ -103,7 +103,9 @@ import {
   planSectionText,
   todosSectionText,
   type AskAnswers,
-  type AskQuestion
+  type AskQuestion,
+  type NormalizedSecretRequest,
+  type SecretRequestOutcome
 } from '../interact-tools'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import { McpConfigStore } from '../mcp/config'
@@ -116,6 +118,7 @@ import { OfficeCandidates } from '../office/candidates/service'
 import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import type { HtmlRenderService } from '../html-render/service'
 import type { HtmlRenderMetadata } from '../html-render/storage'
+import { SecretRequestError, SecretRequests } from '../secrets/service'
 import { htmlRenderToolDeclarations } from '../html-render/tools'
 import type { ProjectRegistry } from '../project'
 import {
@@ -152,6 +155,7 @@ export class SessionManager implements CogentKernel {
   private readonly selections: SessionSelectionService
 
   private readonly interactions: InteractionBroker
+  private readonly secrets: SecretRequests
 
   private readonly extensions: SessionExtensionBridge
 
@@ -270,6 +274,7 @@ export class SessionManager implements CogentKernel {
         get htmlRenders() { return owner().apps?.htmlRenders },
         decideApproval: (session, toolName, callId, args, signal, child, onPending) => owner().decideApproval(session, toolName, callId, args, signal, child, onPending),
         askUser: (session, questions, signal, source) => owner().askUser(session, questions, signal, source),
+        requestSecret: (session, params, signal, source) => owner().requestSecret(session, params, signal, source),
         // 观测：子会话的请求/响应/分片与轮次记进父会话的时间线（来源标在条目键值位）
         observeChild: (agent, parent, origin) => owner().events.attachSubagentInspector(agent, parent, origin),
         noteChildTurn: (parent, origin, message) => owner().events.noteSubagentTurn(parent, origin, message),
@@ -366,6 +371,7 @@ export class SessionManager implements CogentKernel {
         ensureInspector: owner().ensureInspector.bind(owner())
       })
     }
+    this.secrets = new SecretRequests({ hostRoot })
     {
       const owner = () => this; this.interactions = new InteractionBroker({
         get mcpElicitation() { return owner().mcpElicitation },
@@ -383,7 +389,8 @@ export class SessionManager implements CogentKernel {
         mcpScopeOf: owner().mcpScopeOf.bind(owner()),
         prepareToolChanges: owner().prepareToolChanges.bind(owner()),
         get sessions() { return owner().sessions },
-        writeSession: owner().writeSession.bind(owner())
+        writeSession: owner().writeSession.bind(owner()),
+        get secrets() { return owner().secrets }
       })
     }
     {
@@ -461,6 +468,7 @@ export class SessionManager implements CogentKernel {
         get htmlRenders() { return owner().apps?.htmlRenders },
         get notify() { return owner().notify },
         askUser: owner().askUser.bind(owner()),
+        requestSecret: owner().requestSecret.bind(owner()),
         setPlanMode: owner().setPlanMode.bind(owner()),
         get pendingPlans() { return owner().pendingPlans },
         decideApproval: owner().decideApproval.bind(owner()),
@@ -510,6 +518,7 @@ export class SessionManager implements CogentKernel {
         get streaming() { return owner().streaming },
         settleApprovals: owner().settleApprovals.bind(owner()),
         settleInteractions: owner().settleInteractions.bind(owner()),
+        releaseSecrets: owner().deleteSessionSecrets.bind(owner()),
         forgetFileSources: owner().forgetFileSources.bind(owner()),
         get approvals() { return owner().approvals },
         get apps() { return owner().apps },
@@ -1456,6 +1465,7 @@ export class SessionManager implements CogentKernel {
     this.usage.dispose()
     for (const sessionId of this.titleTasks.keys()) this.cancelTitle(sessionId, '引擎退出')
     this.outputs.dispose()
+    this.secrets.dispose()
     this.apps?.htmlRenders?.dispose()
     void this.officeCandidates?.dispose().catch(error => process.stderr.write(`[office] 候选退出回收失败: ${String(error)}\n`))
     this.changes.dispose()
@@ -1689,6 +1699,26 @@ export class SessionManager implements CogentKernel {
     return this.interactions.askUser(session, questions, signal, source)
   }
 
+  /** request_secret 的挂起（主会话与子会话同一道路）；source 给定时是子会话的凭据请求上浮到父会话面板 */
+  private requestSecret(
+    session: Session,
+    params: NormalizedSecretRequest,
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ): Promise<SecretRequestOutcome> {
+    return this.interactions.requestSecret(session, params, signal, source)
+  }
+
+  /** 浏览器 secretRef 批量原子消费入口：只允许同会话（及同项目）一次消费，校验失败不误烧句柄。 */
+  consumeSecrets(refs: readonly string[], sessionId: string, validate?: (values: readonly string[]) => string | null): string[] {
+    const session = this.sessions.get(sessionId)
+    if (session === undefined) throw new SecretRequestError('unavailable')
+    return this.secrets.consumeMany({ refs, sessionId, projectId: this.projectIdOf(session), validate })
+  }
+
+  /** 会话删除清理该会话的凭据句柄与临时文件（在 store.delete 收口路径调用）。 */
+  private deleteSessionSecrets(sessionId: string): void { this.secrets.deleteSession(sessionId) }
+
   // ———— 子会话座的端口（subagents/service.ts 经它们回借会话运行时的能力；全部以 sessionId 为键）————
 
   private subagentParentState(sessionId: string): 'active' | 'archived' | 'missing' {
@@ -1784,6 +1814,9 @@ export class SessionManager implements CogentKernel {
 
   /** 某会话的全部挂起提问以取消收尾（删除/退出兜底；abort 走桥内 signal listener） */
   private settleInteractions(sessionId: string): void { return this.interactions.settleInteractions(sessionId) }
+
+  /** 通用凭据请求：保存/拒绝挂起中的凭据卡（凭据值仅进入 SecretRequests，不落会话状态） */
+  respondSecret(params: SecretRespondParams): { ok: true } { return this.interactions.respondSecret(params) }
 
   /**
    * 方案裁决回流（交互座 4c-3）：批准 → 关计划开关（permissionMode 不动，

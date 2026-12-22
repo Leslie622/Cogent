@@ -69,6 +69,7 @@ import { ApprovalPanel } from './ApprovalPanel'
 import { PermissionMenu } from './PermissionMenu'
 import { PlanToggle } from './PlanToggle'
 import { QuestionPanel } from './QuestionPanel'
+import { SecretPanel } from './SecretPanel'
 import { PlanPanel } from './PlanPanel'
 import { ElicitationPanel } from './ElicitationPanel'
 import { useEngineStore, type SendShortcut } from '@/stores/engine'
@@ -638,6 +639,9 @@ export function HomeChat() {
   const hasPendingApproval = useChatStore(
     (s) => (s.bySession[s.activeSessionId ?? '']?.pendingApprovals.length ?? 0) > 0
   )
+  const hasPendingSecret = useChatStore(
+    (s) => (s.bySession[s.activeSessionId ?? '']?.pendingSecrets.length ?? 0) > 0
+  )
   const hasPendingQuestion = useChatStore(
     (s) => (s.bySession[s.activeSessionId ?? '']?.pendingQuestions.length ?? 0) > 0
   )
@@ -669,13 +673,15 @@ export function HomeChat() {
   // 面板占位时输入卡卸载、面板接回视口外的输入位；无面板时输入卡停进滚动流末尾。
   const panel = hasPendingApproval
     ? <ApprovalPanel />
-    : hasPendingPlan
-      ? <PlanPanel />
-      : hasPendingElicitation
-        ? <ElicitationPanel />
-        : hasPendingQuestion
-          ? <QuestionPanel />
-          : null
+    : hasPendingSecret
+      ? <SecretPanel />
+      : hasPendingPlan
+        ? <PlanPanel />
+        : hasPendingElicitation
+          ? <ElicitationPanel />
+          : hasPendingQuestion
+            ? <QuestionPanel />
+            : null
   return (
     <div className="home-chat relative flex h-full min-w-0 flex-col" data-chat-session={session.kind === 'chat' ? session.chatId : undefined}
       onDragEnter={(event) => {

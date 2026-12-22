@@ -202,7 +202,7 @@ export function bindEngineEvents(): () => void {
         invalidateHistories()
         messageDeltas.flushAll()
         useChatStore.setState(state => ({ bySession: Object.fromEntries(Object.entries(state.bySession).map(([id, bucket]) => [id, bucket && { ...bucket, historyLoaded: false,
-          pendingApprovals: [], pendingQuestions: [], pendingPlans: [], pendingElicitations: [], runtime: { ...bucket.runtime, running: false, stopping: false, compacting: false,
+          pendingApprovals: [], pendingQuestions: [], pendingSecrets: [], pendingPlans: [], pendingElicitations: [], runtime: { ...bucket.runtime, running: false, stopping: false, compacting: false,
             runRequestId: null, stopRequestId: null, lastRunOutcome: null, lastError: bucket.runtime.running ? '连接已断开，运行结果待确认' : bucket.runtime.lastError } }])) }))
         // 子会话过程直播的桶是缓存：终态可能在断开期间错过，整批回收，重连后由过程页回查
         releaseChildBuckets()
@@ -282,6 +282,28 @@ export function bindEngineEvents(): () => void {
           }))
         )
         if (!replaying) notifyEvent('question', useEngineStore.getState().notify)
+        return
+      }
+      case 'secret.requested': {
+        const { sessionId, requestId, ...view } = event.params
+        useChatStore.setState((state) =>
+          patchBucket(state, sessionId, (bucket) => ({
+            ...bucket,
+            pendingSecrets: [
+              ...bucket.pendingSecrets.filter((p) => p.requestId !== requestId),
+              { requestId, ...view }
+            ]
+          }))
+        )
+        if (!replaying) notifyEvent('question', useEngineStore.getState().notify)
+        return
+      }
+      case 'secret.resolved': {
+        const { sessionId, requestId } = event.params
+        useChatStore.setState((state) => state.bySession[sessionId] === undefined ? state : patchBucket(state, sessionId, (bucket) => ({
+          ...bucket,
+          pendingSecrets: bucket.pendingSecrets.filter((p) => p.requestId !== requestId)
+        })))
         return
       }
       case 'plan.requested': {
@@ -481,6 +503,7 @@ export function bindEngineEvents(): () => void {
                 pendingApprovals: [],
                 pendingElicitations: [],
                 pendingQuestions: [],
+                pendingSecrets: [],
                 pendingPlans: [],
                 runtime: {
                   ...bucket.runtime,
@@ -537,6 +560,7 @@ export function bindEngineEvents(): () => void {
             pendingApprovals: [],
             pendingElicitations: [],
             pendingQuestions: [],
+            pendingSecrets: [],
             pendingPlans: [],
             runtime: resetRuntime,
             turnOutcomes: recordTurnOutcome(reset, wasStopped ? 'stopped' : 'failed')

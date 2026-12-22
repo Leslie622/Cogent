@@ -91,6 +91,7 @@ export function emptyBucket(): SessionBucket {
     },
     pendingApprovals: [],
     pendingQuestions: [],
+    pendingSecrets: [],
     pendingPlans: [],
     pendingElicitations: []
   }
@@ -254,7 +255,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // 发起调用行按目录种子先绑到子会话（与 subagents.updated 同一手术；运行中的调用在快照里还没有绑定记录）
             messages: bindCallRows(flattenSegments(messages), subagents ?? []).map(item => item.type === undefined && item.role === 'assistant' && item.id === runtime?.activeMessageId ? { ...item, placeholder: true } : item), ...(todos !== undefined && { todos }), ...(subagents !== undefined && { subagents }),
             runtime: { ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime), ...runtime, ...(appliedSelection !== undefined && { appliedSelection }) },
-            ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
+            ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingSecrets: interactions.secrets ?? [], pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
         }
       }))
       if (!finishHistory(sessionId, owner, eventWatermark)) {
@@ -656,6 +657,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             runtime,
             pendingApprovals: result.interactions?.approvals.map((p) => ({ ...p, toolKind: p.kind })) ?? [],
             pendingQuestions: result.interactions?.questions ?? [],
+            pendingSecrets: result.interactions?.secrets ?? [],
             pendingPlans: result.interactions?.plans ?? [],
             pendingElicitations: result.interactions?.elicitations ?? []
           })),
@@ -819,6 +821,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return { bySession }
     })
     await window.cogent.respondQuestion(requestId, answers).catch(() => undefined)
+  },
+
+  /** 保存/拒绝挂起中的私密凭据卡：IPC 成功后移除本地挂起；失败抛出由卡片保留输入并显示错误 */
+  respondSecret: async (requestId, answer) => {
+    await window.cogent.respondSecret(requestId, answer)
+    useChatStore.setState((state) => {
+      const bySession = { ...state.bySession }
+      for (const [sid, bucket] of Object.entries(bySession) as Array<[string, SessionBucket]>) {
+        if (!bucket.pendingSecrets.some((p) => p.requestId === requestId)) continue
+        bySession[sid] = { ...bucket, pendingSecrets: bucket.pendingSecrets.filter((p) => p.requestId !== requestId) }
+        break
+      }
+      return { bySession }
+    })
   },
 
   /** 计划模式开关（正交开关）：与 setPermission 同款 —— 引擎判定读活值，

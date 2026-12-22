@@ -47,6 +47,9 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'subagents.originUpdated': 'session',
   'question.asked': 'session',
   'plan.requested': 'session',
+  // 凭据卡片元数据与值都不出桌面壳；网络连接无法读取、也无法响应
+  'secret.requested': 'desktop',
+  'secret.resolved': 'desktop',
   'session.summaryChanged': 'summary',
   'inspect.event': 'session',
   'compaction.started': 'session',
@@ -70,7 +73,7 @@ const ROOT_METHODS = new Set(['initialize', 'models.list', 'session.list', 'sess
 /** Guest 只提交对话本身；资源/技能/命令/目录/附件都是宿主管理能力，不能借 agent.submit 间接读取。 */
 const GUEST_SUBMIT_FIELDS = ['sessionId', 'text', 'model', 'provider', 'thinkingLevel'] as const
 /** 只读 token 不应收到人工裁决类事件：它们要求调用方作出授权决定。 */
-const DECISION_EVENTS = new Set(['approval.request', 'question.asked', 'plan.requested', 'mcp.elicitation.request'])
+const DECISION_EVENTS = new Set(['approval.request', 'question.asked', 'plan.requested', 'mcp.elicitation.request', 'secret.requested'])
 
 export class GuestSessionAccess {
   private readonly owners = new Map<string, string>()

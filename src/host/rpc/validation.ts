@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { ProtocolError, RpcErrorCode } from '../../protocol'
 import { formatZodError } from '../../shared/zod-message'
+import { SECRET_FIELD_COUNT_MAX, SECRET_FIELD_NAME_PATTERN, SECRET_VALUE_MAX_CHARS } from '../../shared/secrets'
 
 const id = z.string().min(1)
 const session = { sessionId: id }
@@ -27,7 +28,15 @@ const schemas: Record<string, z.ZodType> = {
   'project.setPinned': z.object({ ...project, pinned: z.boolean() }),
   'approval.respond': z.object({ requestId: id, approved: z.boolean() }).passthrough(),
   'question.respond': z.object({ requestId: id, answers: z.array(z.unknown()) }).passthrough(),
-  'plan.respond': z.object({ requestId: id, approved: z.boolean(), message: z.string().optional() })
+  'plan.respond': z.object({ requestId: id, approved: z.boolean(), message: z.string().optional() }),
+  'secret.respond': z.object({
+    requestId: id,
+    action: z.enum(['save', 'decline']),
+    secret: z.string().min(1).max(SECRET_VALUE_MAX_CHARS).optional(),
+    values: z.record(z.string().regex(SECRET_FIELD_NAME_PATTERN), z.string().max(SECRET_VALUE_MAX_CHARS))
+      .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= SECRET_FIELD_COUNT_MAX)
+      .optional()
+  }).strict()
 }
 const objectParams = z.record(z.string(), z.unknown())
 export function parseRpcParams(method: string, value: unknown): Record<string, unknown> {

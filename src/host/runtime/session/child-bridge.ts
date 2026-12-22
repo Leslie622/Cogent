@@ -31,7 +31,7 @@ import { buildMcpCatalog } from '../../kernel/cogent-mcp-extension'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { createPiSession, type PiChildOptions } from '../../kernel/pi-session-factory'
 import { PI_AGENT_DIR_NAME, piSubagentsDir } from '../../kernel/transcript'
-import { createAskTool, type AskAnswers, type AskQuestion } from '../interact-tools'
+import { createAskTool, createRequestSecretTool, type AskAnswers, type AskQuestion, type NormalizedSecretRequest, type SecretRequestOutcome } from '../interact-tools'
 import {
   accumulateUsage,
   extractMcpResult,
@@ -108,6 +108,13 @@ export interface ChildBridgeContext {
     signal: AbortSignal | undefined,
     source: SubagentOrigin
   ) => Promise<{ answers: AskAnswers; cancelled?: boolean }>
+  /** 子会话的 request_secret 上浮父会话的凭据面板，secret.requested 带 source */
+  readonly requestSecret: (
+    session: Session,
+    params: NormalizedSecretRequest,
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin
+  ) => Promise<SecretRequestOutcome>
   /** 子会话的模型请求钩进父会话的观测时间线（来源标在条目键值位）；链式包裹，不拆 pi 自己的接线 */
   readonly observeChild: (agent: Agent, parent: Session, origin: SubagentOrigin) => void
   /** 子会话一轮的终态：观测时间线上记本轮的模型与用量（与请求体形成同一条来源下的两相对照） */
@@ -436,6 +443,18 @@ export class SessionChildBridge {
               sink({ type: 'interactionStart', kind: 'question' })
               try {
                 return await this.context.askUser(parent, questions, signal, spec.origin)
+              } finally {
+                sink({ type: 'interactionEnd' })
+              }
+            }
+          })]
+        : []),
+      ...(surface.tools.includes('request_secret')
+        ? [createRequestSecretTool({
+            requestSecret: async (params, signal) => {
+              sink({ type: 'interactionStart', kind: 'question' })
+              try {
+                return await this.context.requestSecret(parent, params, signal, spec.origin)
               } finally {
                 sink({ type: 'interactionEnd' })
               }

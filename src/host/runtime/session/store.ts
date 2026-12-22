@@ -35,6 +35,8 @@ interface SessionStoreContext {
   readonly streaming: Map<string, StreamingState>
   readonly settleApprovals: (sessionId: string, reason: string) => void
   readonly settleInteractions: (sessionId: string) => void
+  /** 会话删除时清理该会话的凭据句柄与已交付临时文件 */
+  readonly releaseSecrets: (sessionId: string) => void
   /** 会话删除后清掉它的文件来源缓存（父会话自己那条，连同它名下子会话改动回合的那几条） */
   readonly forgetFileSources: (sessionId: string) => void
   readonly approvals: ApprovalRegistry
@@ -199,6 +201,7 @@ export class SessionStore {
     // run 正常走完收尾路径（事件转译要能找到会话，先 settle 后删）
     this.context.settleApprovals(sessionId, '会话已删除')
     this.context.settleInteractions(sessionId)
+    this.context.releaseSecrets(sessionId)
     this.sessions.delete(sessionId)
     this.context.forgetFileSources(sessionId)
     this.context.approvals.clearMcp(sessionId)

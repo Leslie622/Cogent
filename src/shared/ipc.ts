@@ -83,6 +83,9 @@ export const IPC = {
   /** renderer → main：裁决方案审批（交互座 4c-3；同款专属通道；载荷
       { requestId, approved, switchMode?, message? }，直达引擎 plan.respond） */
   planRespond: 'plan:respond',
+  /** renderer → main：保存/拒绝挂起中的私密凭据卡（通用凭据请求；专属通道，直达引擎 secret.respond；
+      值仅在本次 IPC 与私有 stdio 中传输，不进通用代理、事件或聊天记录） */
+  secretRespond: 'secret:respond',
   /** renderer → main：写入 API key（safeStorage 落盘 + 推给引擎） */
   credentialsSet: 'credentials:set',
   /** renderer → main：删除单条 API key（壳侧落盘移除 + 引擎内存表移除） */

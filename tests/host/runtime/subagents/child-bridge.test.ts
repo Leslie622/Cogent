@@ -82,6 +82,7 @@ let parentPi: AgentSession
 let context: ChildBridgeContext
 let decideApproval: Mock<ChildBridgeContext['decideApproval']>
 let askUser: Mock<ChildBridgeContext['askUser']>
+let requestSecret: Mock<ChildBridgeContext['requestSecret']>
 let bridge: SessionChildBridge
 let general: AgentDefinition
 let explore: AgentDefinition
@@ -166,6 +167,7 @@ beforeEach(async () => {
     return Promise.resolve({ block: false })
   })
   askUser = vi.fn<ChildBridgeContext['askUser']>(() => Promise.resolve({ answers: [] }))
+  requestSecret = vi.fn<ChildBridgeContext['requestSecret']>(() => Promise.resolve({ status: 'cancelled', note: '' }))
   context = {
     sessions: new Map([[parent.summary.id, parent]]),
     ensurePiSession: async (session) => {
@@ -198,6 +200,7 @@ beforeEach(async () => {
     skillStore: new SkillStore(hostRoot, join(root, 'agents')),
     decideApproval,
     askUser,
+    requestSecret,
     // 观测归属：装配侧经这两个端口把子会话的请求/轮次记进父会话时间线；这里的单测不关心观测
     observeChild: () => {},
     noteChildTurn: () => {}

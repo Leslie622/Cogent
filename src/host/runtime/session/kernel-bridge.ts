@@ -29,12 +29,15 @@ import { createHtmlRenderTools } from '../html-render/tools'
 import {
   createAskTool,
   createEnterPlanTool,
+  createRequestSecretTool,
   createSubmitPlanTool,
   createTodoTool,
   planSectionText,
   todosSectionText,
   type AskAnswers,
-  type AskQuestion
+  type AskQuestion,
+  type NormalizedSecretRequest,
+  type SecretRequestOutcome
 } from '../interact-tools'
 import type { McpAppsOwner } from '../mcp/apps-owner'
 import { McpConfigStore } from '../mcp/config'
@@ -104,6 +107,13 @@ interface SessionKernelBridgeContext {
     signal: AbortSignal | undefined,
     source: SubagentOrigin | undefined
   ) => Promise<{ answers: AskAnswers; cancelled?: boolean }>
+  /** request_secret 的挂起（主会话与子会话同一道路）；source 给定时是子会话的凭据请求上浮 */
+  readonly requestSecret: (
+    session: Session,
+    params: NormalizedSecretRequest,
+    signal: AbortSignal | undefined,
+    source: SubagentOrigin | undefined
+  ) => Promise<SecretRequestOutcome>
   /** 子会话座的两个入口：本回合的类型清单段（null = 撤段）与本会话的委派工具（座未装配或不可委派时为空） */
   readonly agentsSection: (sessionId: string) => string | null
   readonly delegationTools: (sessionId: string) => ChildTool[]
@@ -394,6 +404,9 @@ export class SessionKernelBridge {
         createAskTool({
           // 挂起与三路收尾（respond / abort / 会话收尾）住在 interaction-broker，子会话的 ask_user 走同一道路
           ask: (questions: AskQuestion[], signal) => this.context.askUser(session, questions, signal, undefined)
+        }),
+        createRequestSecretTool({
+          requestSecret: (params, signal) => this.context.requestSecret(session, params, signal, undefined)
         }),
         createEnterPlanTool({
           enterPlan: () => {

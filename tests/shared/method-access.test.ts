@@ -16,6 +16,7 @@ describe('protocol/method-access', () => {
       'approval.respond',
       'question.respond',
       'plan.respond',
+      'secret.respond',
       'credentials.set',
       'credentials.remove',
       'providers.custom.sync',
@@ -55,6 +56,7 @@ describe('protocol/method-access', () => {
     expect(httpMethodMinScope('session.prepareDraft')).toBe('write')
     expect(httpMethodMinScope('agent.abort')).toBe('write')
     expect(httpMethodMinScope('plugins.install')).toBeUndefined()
+    expect(httpMethodMinScope('secret.respond')).toBeUndefined()
     expect(httpMethodMinScope('plugins.list')).toBe('readonly')
     expect(httpMethodMinScope('plugins.trust.decide')).toBeUndefined()
     expect(rendererAllowedMethods().has('plugins.setEnabled')).toBe(true)

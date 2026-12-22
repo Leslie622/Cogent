@@ -8,7 +8,7 @@ import type { McpShellApi } from './mcp-ipc'
 import type { CogentHostApi } from './presentation'
 import type { CogentImApi } from './im'
 import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
-import type { AgentSubmitResult, DesktopSubmissionStatus, DesktopSubmitInput, WorkspaceStatusRequest, WorkspaceStatusResult } from '../protocol'
+import type { AgentSubmitResult, DesktopSubmissionStatus, DesktopSubmitInput, SecretRespondAnswer, WorkspaceStatusRequest, WorkspaceStatusResult } from '../protocol'
 export interface CogentApi {
   /** 新版壳提供；旧版独立壳与外部只读桥可以没有此扩展。 */
   host?: CogentHostApi
@@ -99,6 +99,8 @@ export interface CogentApi {
     approved: boolean,
     options?: { message?: string }
   ) => Promise<{ ok: true; summary?: SessionSummary }>
+  /** 保存或拒绝挂起中的私密凭据卡（专属通道，值不进聊天记录与通用引擎代理） */
+  respondSecret: (requestId: string, answer: SecretRespondAnswer) => Promise<{ ok: true }>
   setApiKey: (providerId: string, apiKey: string) => Promise<{ ok: true }>
   removeApiKey: (providerId: string) => Promise<{ ok: true }>
   getApiKey: (providerId: string) => Promise<string>

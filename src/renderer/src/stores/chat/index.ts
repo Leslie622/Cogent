@@ -15,6 +15,7 @@ export type {
   ApprovalItem,
   PendingApproval,
   PendingQuestion,
+  PendingSecret,
   PendingPlan,
   PrunedEntry,
   PrunedItem,

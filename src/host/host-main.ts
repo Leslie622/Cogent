@@ -301,6 +301,7 @@ export async function startHost(): Promise<ImChatClient> {
     undefined,
     agentRegistry
   )
+  browserBridge.setSecretConsumer((refs, sessionId, validate) => sessions.consumeSecrets(refs, sessionId, validate))
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
   // 对话内 HTML 可视化 owner：Host 是快照、授权、提交与保留的唯一 owner，经端口回借会话运行时的能力

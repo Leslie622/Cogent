@@ -32,6 +32,12 @@ export const ASK_USER_DESCRIPTION =
   '当缺少关键决策信息且无法通过读取本地文件自行确认时，向用户提出结构化问题（每问 2-4 个选项，最多 4 问，一次性问全，避免连环追问）。' +
   '选项不要自带「其他」—— 界面会自动提供自由输入。非阻塞建议改在回复正文提出。'
 
+export const REQUEST_SECRET_DESCRIPTION =
+  '当完成任务必需用户凭据（密码、验证码/2FA、API Key、Token、SSH/ADB 配对码、sudo 口令等）且用户未提供时，立即调用本工具弹出私密卡片收集；不要改用普通文本让用户在聊天框粘贴明文。' +
+  'label 是短标题，reason 说明用途；可选 url 供用户核对登录站点（仅 http(s)）。默认 delivery: ref 返回一次性句柄（单值 secretRef、多字段 refs），供 browser_act 的 secretRef 直接填入网页，明文不进聊天与模型上下文；' +
+  '需要给本机命令读取时才用 delivery: file（写临时文件，24 小时内命令可读，用户卡片会明确告知）。多字段用 fields 一次收齐（如用户名 secret: false、密码默认掩码）。' +
+  '用户拒绝、取消或超时后不得改在聊天框索要明文。'
+
 export const ENTER_PLAN_DESCRIPTION =
   '开启只读计划模式（文件写入与命令执行将被禁止），适用于非平凡的多步骤实现任务：先调研代码并整理实现方案，再调用 submit_plan 请求批准。' +
   '纯问答、小修复与只读调研不需要开启。'

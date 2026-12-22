@@ -3,7 +3,7 @@
  *
  * 三层结构：
  * 1. 系统提示词（system.ts + sections.ts）：静态核心契约 + 工作区/AGENTS.md + 回合动态段；
- * 2. 工具提示词（tools.ts）：宿主工具定义与简洁回执（交互座 6 件 + 子会话座 5 件委派工具 + 对话内 HTML 可视化 2 件）；
+ * 2. 工具提示词（tools.ts）：宿主工具定义与简洁回执（交互座 7 件（含 request_secret）+ 子会话座 5 件委派工具 + 对话内 HTML 可视化 2 件）；
  * 3. 消息流注入（reminders.ts）：<system-reminder> 封装、嵌套标签转义与元数据块。
  */
 export {
@@ -53,6 +53,7 @@ export {
   INTERRUPT_AGENT_TOOL_DESCRIPTION,
   LIST_AGENTS_TOOL_DESCRIPTION,
   READ_ATTACHMENT_DESCRIPTION,
+  REQUEST_SECRET_DESCRIPTION,
   REPORT_OUTPUTS_DESCRIPTION,
   SEND_MESSAGE_TOOL_DESCRIPTION,
   SUBMIT_PLAN_DESCRIPTION,
@@ -103,7 +104,7 @@ export const PROMPT_INVENTORY = {
     'cogent_todos'
   ],
   hostTools: [
-    'report_outputs', 'read_attachment', 'todo_write', 'ask_user', 'enter_plan', 'submit_plan',
+    'report_outputs', 'read_attachment', 'todo_write', 'ask_user', 'enter_plan', 'submit_plan', 'request_secret',
     // 子会话座的五个委派工具（描述同在本层 tools.ts：工具表要取它，不能反向依赖 prompts/subagent.ts）
     'subagent', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent',
     // 对话内 HTML 可视化的两个宿主工具：仅桌面壳注册，随包图表库清单在装配时并入说明

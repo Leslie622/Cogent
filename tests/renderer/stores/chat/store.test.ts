@@ -186,7 +186,9 @@ describe('初载不打开历史会话', () => {
   it('拉会话列表后落新聊天：不选中最近会话、不读历史、不建会话', async () => {
     const recent = { id: 'recent', title: '最近会话', createdAt: 1, updatedAt: 2 }
     engineRequest.mockImplementation((method) =>
-      method === 'session.list' ? Promise.resolve([recent]) : Promise.resolve(undefined))
+      method === 'session.list' ? Promise.resolve([recent])
+        : method === 'session.drafts' ? Promise.resolve([])
+          : Promise.resolve(undefined))
     useHomeStore.setState({ session: { kind: 'new', draftId: 'startup-draft' } })
     await useChatStore.getState().load()
     expect(useChatStore.getState().sessions).toEqual([recent])

@@ -138,6 +138,33 @@ it('MCP会话级工具授权只经专属审批IPC，非法授权档拒绝转发'
   expect(host.request).toHaveBeenCalledOnce()
 })
 
+it('通用凭据请求专属 IPC 校验形状后直达 secret.respond，不接受非法/混淆载荷', async () => {
+  const { host } = setup()
+  registerApprovalIpc({ host: host as unknown as HostManager, getWindow: () => null })
+  const respond = mocks.handlers.get(IPC.secretRespond)!
+  await respond({}, { requestId: 'secret-1', action: 'save', secret: 'pw' })
+  expect(host.request).toHaveBeenLastCalledWith('secret.respond', { requestId: 'secret-1', action: 'save', secret: 'pw' })
+  await respond({}, { requestId: 'secret-2', action: 'save', values: { username: 'alice' } })
+  expect(host.request).toHaveBeenLastCalledWith('secret.respond', { requestId: 'secret-2', action: 'save', values: { username: 'alice' } })
+  await respond({}, { requestId: 'secret-3', action: 'decline' })
+  expect(host.request).toHaveBeenLastCalledWith('secret.respond', { requestId: 'secret-3', action: 'decline' })
+  const calls = host.request.mock.calls.length
+  for (const invalid of [
+    { requestId: '', action: 'save', secret: 'pw' },
+    { requestId: 's', action: 'save' },
+    { requestId: 's', action: 'save', secret: 'pw', values: { a: 'b' } },
+    { requestId: 's', action: 'decline', secret: 'pw' },
+    { requestId: 's', action: 'save', secret: '' },
+    { requestId: 's', action: 'save', secret: 'x'.repeat(4097) },
+    { requestId: 's', action: 'save', values: {} },
+    { requestId: 's', action: 'save', values: { a: 1 } },
+    { requestId: 's', action: 'save', values: { '1bad': 'v' } },
+    { requestId: 's', action: 'save', values: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${i}`, 'v'])) },
+    { requestId: 's', action: 'save', secret: 'pw', extra: true }
+  ]) await expect(respond({}, invalid)).rejects.toThrow()
+  expect(host.request.mock.calls.length).toBe(calls)
+})
+
 it('OAuth状态必须加密落盘成功后才确认，登出删除也走原代确认', () => {
   const { host, store, event } = setup()
   const params = { requestId: 'save-oauth', key: 'b'.repeat(64), state: { serverUrl: 'https://mcp.example', tokens: { access_token: 'synthetic-private' } } }
