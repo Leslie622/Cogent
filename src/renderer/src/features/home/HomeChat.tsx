@@ -35,6 +35,7 @@ import { Hint } from '@/components/Hint'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   InputGroup,
   InputGroupAddon,
@@ -589,8 +590,8 @@ function ChatComposer({
             </div>
           </InputGroupAddon>
           {needsImageChoice && <InputGroupAddon align="block-end" className="flex-wrap">
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={textOnlyPictures} onChange={event => setTextOnlyPictures(event.target.checked)} />
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <Checkbox checked={textOnlyPictures} onCheckedChange={checked => setTextOnlyPictures(checked === true)} />
               本次仅发送文字，配图留在消息历史
             </label>
           </InputGroupAddon>}

@@ -181,7 +181,14 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
     <Hint tip="新建标签页（Ctrl+T）" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} style={NO_DRAG} aria-label="新建标签页" onClick={() => useWorkspaceStore.getState().newTab()}><Plus /></Button></Hint>
     <div className="min-w-0 flex-1" />
     {tools && <>
-      <Hint tip={expanded ? '恢复并排' : '占满内容区'} side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide style={NO_DRAG} aria-label={expanded ? '恢复并排' : '展开工作区'} onClick={() => useWorkspaceStore.getState().setLayout({ expanded: !expanded })}>{expanded ? <Minimize2 /> : <Expand />}</Button></Hint>
+      {expanded ? (
+        <Button variant="ghost" size="sm" className={cn(CHROME_HOVER, 'h-7 gap-1.5 rounded-full bg-foreground/7 px-2.5 text-xs font-medium text-foreground')} data-hover-slide style={NO_DRAG} aria-label="退出全视图" onClick={() => useWorkspaceStore.getState().setLayout({ expanded: false })}>
+          <Minimize2 />
+          退出全视图
+        </Button>
+      ) : (
+        <Hint tip="侧边面板全视图" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide style={NO_DRAG} aria-label="侧边面板全视图" onClick={() => useWorkspaceStore.getState().setLayout({ expanded: true })}><Expand /></Button></Hint>
+      )}
       <Hint tip="收起工作区" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} data-hover-slide style={NO_DRAG} aria-label="收起工作区" onClick={() => useWorkspaceStore.getState().setLayout({ collapsed: true })}><PanelRightClose /></Button></Hint>
     </>}
   </div>

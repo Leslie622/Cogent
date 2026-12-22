@@ -59,7 +59,7 @@
 /* 标准属性让 Chromium 使用原生滚动条，保留系统箭头；不参与滑块自动隐藏。 */
 .scrollbar-native {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--foreground) 12%, transparent) transparent;
+  scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
 }
 
 /* base-luma 空引用补齐第二批：message-scroller 视口引用，滚动条不占布局跳动 */

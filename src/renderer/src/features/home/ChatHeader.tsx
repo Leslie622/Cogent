@@ -164,12 +164,12 @@ export function ChatHeader() {
           </Hint>
         ) : !scope.expanded ? (
           <>
-            <Hint tip="占满内容区" side="bottom">
+            <Hint tip="侧边面板全视图" side="bottom">
               <Button
                 variant="ghost"
                 size="icon-sm"
                 className={CHROME_HOVER}
-                aria-label="展开工作区"
+                aria-label="侧边面板全视图"
                 onClick={() => useWorkspaceStore.getState().setLayout({ expanded: true })}
               >
                 <Expand />

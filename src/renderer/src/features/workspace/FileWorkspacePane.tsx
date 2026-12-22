@@ -1,6 +1,6 @@
 /** 全局文件工作面保留每个文件的内容父树；当前scope只显示一份导航与工具行。 */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { File, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { File, FolderTree } from 'lucide-react'
 import { projectFileRoots, type FileViewRoot } from '@shared/file-views'
 import { Button } from '@/components/ui/button'
 import { RenderErrorBoundary } from '@/components/RenderErrorBoundary'
@@ -116,7 +116,7 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   }, [active, activeTabId, breadcrumbText])
   const toggleLabel = treeVisible ? '收起文件树' : '展开文件树'
   const toggleTree = () => { if (narrow) setCompactOverride({ tabId: activeTabId, visible: !treeVisible }); else setTreeOpen(value => !value) }
-  const toggle = <Hint tip={toggleLabel}><Button variant="disclosure" size="icon-sm" aria-label={toggleLabel} aria-expanded={treeVisible} onClick={toggleTree}>{treeVisible ? <PanelLeftClose /> : <PanelLeftOpen />}</Button></Hint>
+  const toggle = <Hint tip={toggleLabel}><Button variant="disclosure" size="icon-sm" aria-label={toggleLabel} aria-expanded={treeVisible} onClick={toggleTree}><FolderTree /></Button></Hint>
   // 窄宽度选定文件即让预览占满，把目录收起；回宽屏时目录恢复原偏好。
   const openFile = (contextId: string, path: string): void => {
     void useFilePreviewStore.getState().navigate(activeTabId!, { contextId, refs: [], workspaceScopeId: scopeId }, path)

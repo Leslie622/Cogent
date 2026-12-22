@@ -1,6 +1,7 @@
 /** 浮窗展开区内的已选项目清单：可切换配图/样式/附近文字、排序与移除。 */
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import type { SelectedWebReference } from './draft'
 
 interface Props {
@@ -31,9 +32,9 @@ export function SelectionList({ items, update }: Props) {
         {item.picture && preview.png && <img src={'data:image/png;base64,' + preview.png} alt="将加入对话的网页选区" className="max-h-24 max-w-full rounded border bg-background object-contain" />}
         {preview.pictureError && <p className="text-muted-foreground">{preview.pictureError}</p>}
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-          {preview.png && !region && <label className="flex cursor-pointer items-center gap-1"><input type="checkbox" className="accent-primary" checked={item.picture} onChange={event => edit(item.id, { picture: event.target.checked })} />配图</label>}
-          {preview.styles && <label className="flex cursor-pointer items-center gap-1"><input type="checkbox" className="accent-primary" checked={item.styles} onChange={event => edit(item.id, { styles: event.target.checked })} />计算样式</label>}
-          {preview.nearby && <label className="flex cursor-pointer items-center gap-1"><input type="checkbox" className="accent-primary" checked={item.nearby} onChange={event => edit(item.id, { nearby: event.target.checked })} />附近文字</label>}
+          {preview.png && !region && <label className="flex cursor-pointer items-center gap-1.5"><Checkbox checked={item.picture} onCheckedChange={checked => edit(item.id, { picture: checked === true })} />配图</label>}
+          {preview.styles && <label className="flex cursor-pointer items-center gap-1.5"><Checkbox checked={item.styles} onCheckedChange={checked => edit(item.id, { styles: checked === true })} />计算样式</label>}
+          {preview.nearby && <label className="flex cursor-pointer items-center gap-1.5"><Checkbox checked={item.nearby} onCheckedChange={checked => edit(item.id, { nearby: checked === true })} />附近文字</label>}
         </div>
       </li>
     })}

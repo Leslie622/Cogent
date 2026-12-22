@@ -264,7 +264,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
       onKeyUp={() => requestAnimationFrame(updateSelectionPill)}
       onWheel={() => { if (pill !== null) setPill(null) }}
     >
-      <Virtualizer className={codeWrap ? 'scroll-fade-xy scroll-fade-edges h-full overflow-auto' : 'scrollbar-native scroll-fade-xy scroll-fade-edges h-full overflow-auto'} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
+      <Virtualizer className="scrollbar-native h-full overflow-auto" contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
         <File<PierreAnnotationGroup>
           key={view.lineHeight}
           file={file}

@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 
 function WorkspaceFailure({ host, visible, recovery }: { host: HTMLElement; visible: boolean; recovery: RenderRecovery }) {
   useShellPane(WORKSPACE_PANE)
-  return createPortal(<aside data-shell-pane={WORKSPACE_PANE} hidden={!visible} className="shell-pane-width absolute inset-y-0 right-0 z-20 overflow-auto border-l border-border bg-background">
+  return createPortal(<aside data-shell-pane={WORKSPACE_PANE} hidden={!visible} className="shell-pane-width scrollbar-native absolute inset-y-0 right-0 z-20 overflow-auto border-l border-border bg-background">
     <RenderErrorFallback label="工作区" recovery={recovery} />
     <Button type="button" className="mx-4" variant="ghost" size="sm" onClick={() => useWorkspaceStore.getState().setLayout({ expanded: false, collapsed: true })}>收起工作区</Button>
   </aside>, host)

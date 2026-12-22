@@ -101,19 +101,19 @@ describe('标签条及关闭协商', () => {
     await waitFor(() => expect(useWorkspaceStore.getState().scopes.s.tabs.some(tab => tab.id === beta)).toBe(false))
     expect(useWorkspaceStore.getState().scopes.s.activeId).toBe(alpha)
   })
-  it('并排与收起态的开关不在标签头（在对话头，给窗口三钮让位）；占满时标签头右端接管恢复并排与收起', () => {
+  it('并排与收起态的开关不在标签头（在对话头，给窗口三钮让位）；全视图时标签头右端接管退出全视图与收起', () => {
     useWorkspaceStore.getState().newTab()
     render(<Subject />)
-    expect(screen.queryByRole('button', { name: '展开工作区' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '侧边面板全视图' })).toBeNull()
     expect(screen.queryByRole('button', { name: '收起工作区' })).toBeNull()
     cleanup()
     useWorkspaceStore.getState().setLayout({ expanded: true })
     render(<Subject expanded tools />)
     // 两枚开关在标签头右端，排在列表 / 标签 / 新建之后
-    const header = screen.getByRole('button', { name: '恢复并排' }).closest('[data-workspace-header]')!
+    const header = screen.getByRole('button', { name: '退出全视图' }).closest('[data-workspace-header]')!
     expect([...header.querySelectorAll('button[aria-label]')].map((button) => button.getAttribute('aria-label')).slice(-3))
-      .toEqual(['新建标签页', '恢复并排', '收起工作区'])
-    fireEvent.click(screen.getByRole('button', { name: '恢复并排' }))
+      .toEqual(['新建标签页', '退出全视图', '收起工作区'])
+    fireEvent.click(screen.getByRole('button', { name: '退出全视图' }))
     expect(useWorkspaceStore.getState().scopes.s.expanded).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '收起工作区' }))
     expect(useWorkspaceStore.getState().scopes.s.collapsed).toBe(true)
@@ -203,7 +203,7 @@ describe('标签条与头部按钮的悬停滑动装配', () => {
     const expanded = render(<Subject expanded tools />)
     const expandedHeader = expanded.container.querySelector('[data-workspace-header]') as HTMLElement
     expect(expandedHeader.firstElementChild).toHaveClass('hover-slide-pill')
-    expect(expanded.getByRole('button', { name: '恢复并排' })).toHaveAttribute('data-hover-slide')
+    expect(expanded.getByRole('button', { name: '退出全视图' })).toHaveAttribute('data-hover-slide')
     expect(expanded.getByRole('button', { name: '收起工作区' })).toHaveAttribute('data-hover-slide')
     expect(expanded.container.querySelectorAll('.hover-slide-pill')).toHaveLength(2)
   })

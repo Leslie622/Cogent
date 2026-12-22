@@ -370,7 +370,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
               setPillAnchor(null)
             }}
           >
-            <Virtualizer className={cn('cogent-diff-scroll scroll-fade-xy scroll-fade-edges h-full overflow-auto', !codeWrap && 'scrollbar-native')} contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
+            <Virtualizer className="cogent-diff-scroll scrollbar-native h-full overflow-auto" contentClassName={codeWrap ? 'min-h-full' : 'min-h-full w-max min-w-full'}>
               <MultiFileDiff<PierreAnnotationGroup>
                 key={`${diff.revision}:${diffStyle}`}
                 oldFile={oldFile}
