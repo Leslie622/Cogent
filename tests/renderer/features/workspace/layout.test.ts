@@ -16,13 +16,13 @@ describe('工作区手动分栏', () => {
     expect(workspaceWidth(700, false, true, 480)).toBe(700)
     expect(workspaceWidth(700, true, true, 480)).toBe(0)
   })
-  it('可以连续拖窄到200px，越过门槛才折叠', () => {
-    expect(resizeWorkspace(1100, 240)).toEqual({ width: 240 })
-    expect(resizeWorkspace(1100, 200)).toEqual({ width: 200 })
-    expect(resizeWorkspace(1100, 199)).toEqual({ collapsed: true })
+  it('可以连续拖窄到380px，越过门槛才折叠', () => {
+    expect(resizeWorkspace(1100, 420)).toEqual({ width: 420 })
+    expect(resizeWorkspace(1100, 380)).toEqual({ width: 380 })
+    expect(resizeWorkspace(1100, 379)).toEqual({ collapsed: true })
   })
   it('很小视口的临时裁剪不写入不可恢复的宽度', () => {
-    expect(resizeWorkspace(250, 300)).toEqual({ width: 200 })
+    expect(resizeWorkspace(250, 540)).toEqual({ width: 380 })
     expect(workspaceWidth(1100, false, false, 480)).toBe(480)
   })
 })

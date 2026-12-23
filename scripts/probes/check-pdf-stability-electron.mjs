@@ -276,7 +276,7 @@ async function driver(config) {
         return value
       }
       const initial = await breadcrumbGeometry()
-      require(Math.abs(initial.workspaceWidth - 350) < 1 && initial.scrollWidth > initial.clientWidth && initial.currentFullyVisible && initial.current.text === 'external-two-pages.pdf', '350px默认工作区长路径初始滚到末尾且当前文件名完整可见', initial)
+      require(Math.abs(initial.workspaceWidth - 440) < 1 && initial.scrollWidth > initial.clientWidth && initial.currentFullyVisible && initial.current.text === 'external-two-pages.pdf', '440px默认工作区长路径初始滚到末尾且当前文件名完整可见', initial)
       await verifyBreadcrumb('浅色初始末尾', { left: true, right: false })
       // 只操作实际DOM滚动节点，验证长路径可以回看盘符；不注入工作区或文件store。
       await evaluate(() => { document.querySelector('[data-file-workspace]:not([hidden]) [aria-label=文件位置]').scrollLeft = 0 })

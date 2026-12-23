@@ -236,7 +236,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
       tabsSlot
     )}
     {createPortal(<aside ref={root} data-shell-pane={WORKSPACE_PANE} aria-label="多标签工作区" aria-hidden={!isOpen} data-workspace data-home-tabs data-workspace-mode={scope.expanded ? 'expanded' : 'split'} inert={!isOpen} className="shell-pane-width absolute inset-y-0 right-0 z-20 min-h-0 border-l border-border bg-background" style={{ visibility: show ? 'visible' : 'hidden', pointerEvents: isOpen ? 'auto' : 'none' }}>
-    {/* 折叠阈值 100 = 下限之半（组件默认档）：拖到 200px 后先钉住（阻力区），再内拖 100px 才折，
+    {/* 折叠阈值 190 = 下限之半（组件默认档）：拖到 380px 后先钉住（阻力区），再内拖 190px 才折，
         与会话侧栏、文件树、模型设置栏同一手感；此前阈值 = 下限，拖到下限瞬折没有阻力 */}
     {isOpen && !scope.expanded && <SidebarResizeHandle key={scopeId} side="right" label="调整工作区宽度" className="absolute inset-y-0 -left-px z-30" min={WORKSPACE_COLLAPSE_WIDTH} max={() => Math.max(WORKSPACE_COLLAPSE_WIDTH, contentWidth.current - 160)} collapseThreshold={WORKSPACE_COLLAPSE_WIDTH / 2}
       readWidth={() => root.current!.getBoundingClientRect().width}

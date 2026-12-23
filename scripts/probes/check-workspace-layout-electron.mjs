@@ -322,7 +322,7 @@ async function driver(config) {
     await verifySplit('拖动前')
     const drag = await evaluate(() => {
       const handle = document.querySelector('[aria-label=调整工作区宽度]').getBoundingClientRect(), panel = document.querySelector('[data-workspace]').getBoundingClientRect()
-      // 下限 200px 先钉住，再内拖过 100px（阈值 = 下限之半）才折：指针要落到 panel.right − 100 以内
+      // 下限 380px 先钉住，再内拖过 190px（阈值 = 下限之半）才折：指针要落到 panel.right − 190 以内
       return { from: { x: Math.round(handle.x + handle.width / 2), y: Math.round(handle.y + handle.height / 2) }, to: { x: Math.round(panel.right - 80), y: Math.round(handle.y + handle.height / 2) }, before: panel.width, requested: 80 }
     })
     measurements.drag = drag
@@ -337,7 +337,7 @@ async function driver(config) {
     await click('[aria-label=展开标签页区]')
     await verifySplit('拖动折叠后重开')
     await click('[aria-label=调整工作区宽度]', 2)
-    await wait(() => evaluate(() => Math.abs(document.querySelector('[data-workspace]').getBoundingClientRect().width - 350) < 1), '真实双击把手恢复350px默认宽度')
+    await wait(() => evaluate(() => Math.abs(document.querySelector('[data-workspace]').getBoundingClientRect().width - 440) < 1), '真实双击把手恢复440px默认宽度')
     await click('[aria-label=展开工作区]')
     await settlePanes()
     await wait(() => evaluate(() => document.querySelector('[data-workspace]').dataset.workspaceMode === 'expanded'), '手动按钮才占满内容区')
@@ -482,7 +482,7 @@ async function driver(config) {
       const rect = element => { const value = element.getBoundingClientRect(); return { x: value.x, y: value.y, right: value.right, width: value.width, height: value.height, centerY: value.y + value.height / 2 } }
       return { toolbar: rect(outer), group: rect(group), controls: controls.map(element => ({ label: element.getAttribute('aria-label'), text: element.textContent, icon: !!element.querySelector('svg'), title: element.getAttribute('title'), ...rect(element) })), scrollWidth: outer.scrollWidth, clientWidth: outer.clientWidth, flexWrap: getComputedStyle(group).flexWrap, fitCanvasWidth: outer.parentElement.querySelector('canvas').getBoundingClientRect().width }
     }, pdfToolbar)
-    require(measurements.pdf.flexWrap === 'nowrap' && measurements.pdf.controls.every(control => Math.abs(control.centerY - measurements.pdf.controls[0].centerY) < 1) && measurements.pdf.scrollWidth <= measurements.pdf.clientWidth + 1 && measurements.pdf.clientWidth <= 350 && measurements.pdf.group.width <= 280, '窄工作区文件正文内PDF工具栏完整居中单行且无需横滚', measurements.pdf)
+    require(measurements.pdf.flexWrap === 'nowrap' && measurements.pdf.controls.every(control => Math.abs(control.centerY - measurements.pdf.controls[0].centerY) < 1) && measurements.pdf.scrollWidth <= measurements.pdf.clientWidth + 1 && measurements.pdf.clientWidth <= 440 && measurements.pdf.group.width <= 280, '窄工作区文件正文内PDF工具栏完整居中单行且无需横滚', measurements.pdf)
     require(measurements.pdf.controls.filter(control => ['上一页', '下一页', '缩小', '放大'].includes(control.label)).every(control => control.icon && control.title === null) && await evaluate(selector => document.querySelector(selector + ' [aria-label=适配]').textContent === '100%', pdfToolbar), 'PDF翻页缩放为图标，倍率默认显示适配基准100%', measurements.pdf)
     await hint(pdfToolbar + ' [aria-label=下一页]', '下一页')
     await snapshot('pdf-toolbar-light-260')
