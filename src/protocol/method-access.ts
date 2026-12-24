@@ -87,8 +87,6 @@ export const METHOD_ACCESS = {
   'agent.desktopSubmission': { rendererAllowed: false },
   'browser.control.result': { rendererAllowed: false },
   'browser.control.interrupt': { rendererAllowed: false },
-  'browser.control.pending': { rendererAllowed: false },
-  'browser.control.settle': { rendererAllowed: false },
   'workspace.status.result': { rendererAllowed: false },
   'workspace.status.revoke': { rendererAllowed: false },
   'im3.browser.state': { rendererAllowed: false },

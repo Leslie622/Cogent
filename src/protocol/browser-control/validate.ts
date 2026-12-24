@@ -10,6 +10,7 @@ const validId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{1,
 export const isBrowserPageTarget = (x: unknown): x is string => typeof x === 'string' && /^page:[a-f0-9]{12}$/.test(x)
 const object = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x)
 const only = (value: object, ...keys: string[]) => Object.keys(value).every(k => keys.includes(k))
+const extraKeys = (value: object, ...keys: string[]) => Object.keys(value).filter(k => !keys.includes(k))
 const short = (s: unknown, max: number): s is string => typeof s === 'string' && s.length > 0 && s.length <= max
 const safeText = (s: unknown, max: number): s is string => typeof s === 'string' && s.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)
 export const browserTargetPattern = '^(new|visible|selected|ref:[1-9][0-9]{0,2}|page:[a-f0-9]{12}|link:[1-9][0-9]?|tab:[a-zA-Z0-9_-]{1,100})$'
@@ -154,14 +155,33 @@ export function explainBrowserCommandError(x: unknown): string | null {
   if (x.target === 'new' && x.action !== 'open') return 'target: "new" 仅支持 action: "open"'
   switch (x.action) {
     case 'open':
-      if (!only(x, 'kind', 'target', 'action', 'url', 'devServerPort', 'returnObservation')) {
+      if (!only(x, 'kind', 'target', 'action', 'url', 'devServerPort', 'browser', 'environment', 'profile', 'returnObservation')) {
         return 'open 包含不支持的字段'
+      }
+      if (x.browser !== undefined && x.browser !== 'builtin' && x.browser !== 'chrome' && x.browser !== 'edge') {
+        return 'open.browser 仅支持 builtin、chrome 或 edge'
+      }
+      if (x.environment !== undefined && x.environment !== 'default' && x.environment !== 'isolated') {
+        return 'open.environment 仅支持 default 或 isolated'
+      }
+      if (x.profile !== undefined && (typeof x.profile !== 'string' || x.profile.length === 0 || x.profile.length > 64)) {
+        return 'open.profile 须为 1 到 64 字符的字符串'
+      }
+      if (x.environment === 'isolated' && (x.browser === undefined || x.browser === 'builtin')) {
+        return 'open 指定 environment: "isolated" 时须同时指定 browser: "chrome" 或 "edge"'
+      }
+      if (x.profile !== undefined && x.browser === 'builtin') {
+        return '内置浏览器不支持指定外部资料 profile'
       }
       if (x.devServerPort !== undefined) {
         return validPort(x.devServerPort) && validDevPath(x.url)
           ? null : 'open 指定 devServerPort（1-65535）时 url 须省略或为单个 / 开头的相对路径'
       }
-      return short(x.url, 2048) ? null : 'open 需要 link:N 目标、devServerPort 或有效的 url 参数（1-2048 字符）'
+      return x.target.startsWith('link:') ||
+        (x.url === undefined && (x.browser === 'chrome' || x.browser === 'edge')) ||
+        x.url === 'about:blank' ||
+        short(x.url, 2048)
+        ? null : 'open 需要 link:N 目标、devServerPort 或有效的 url 参数（打开外部 Chrome/Edge 可省略或传 about:blank）'
     case 'navigate':
       if (!only(x, 'kind', 'target', 'action', 'url', 'devServerPort', 'observation', 'returnObservation') ||
           (x.observation !== undefined && !validId(x.observation))) {
@@ -176,6 +196,10 @@ export function explainBrowserCommandError(x: unknown): string | null {
       return only(x, 'kind', 'target', 'action', 'returnObservation') ? null : 'display 只接受 returnObservation'
     case 'reveal':
       return only(x, 'kind', 'target', 'action') ? null : `${x.action} 不接受额外参数`
+    case 'close': {
+      const extras = extraKeys(x, 'kind', 'target', 'action')
+      return extras.length === 0 ? null : `close 不支持字段：${extras.join(', ')}`
+    }
     case 'batch':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       if (!only(x, 'kind', 'target', 'action', 'observation', 'steps', 'returnObservation') ||
@@ -201,14 +225,16 @@ export function explainBrowserCommandError(x: unknown): string | null {
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'checked', 'returnObservation') && control(x.control) && typeof x.checked === 'boolean'
         ? null : 'check 需要 observation、control（1-120）与布尔值 checked'
-    case 'click':
+    case 'click': {
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
-      return only(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers', 'returnObservation') &&
-        hasControlOrPoint(x) &&
+      const extras = extraKeys(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'button', 'doubleClick', 'modifiers', 'returnObservation')
+      if (extras.length > 0) return `click 不支持字段：${extras.join(', ')}`
+      return hasControlOrPoint(x) &&
         (x.button === undefined || BROWSER_MOUSE_BUTTONS.some(b => b === x.button)) &&
         (x.doubleClick === undefined || typeof x.doubleClick === 'boolean') &&
         modifiers(x.modifiers)
         ? null : 'click 需要 observation 以及 control 或 (x, y) 坐标'
+    }
     case 'hover':
       if (!validId(x.observation)) return '缺少有效的观察编号 observation，请先调用 browser_observe'
       return only(x, 'kind', 'target', 'action', 'observation', 'control', 'x', 'y', 'returnObservation') && hasControlOrPoint(x)
@@ -303,14 +329,13 @@ export function isBrowserRequest(x: unknown): x is BrowserRequest {
       !validId(x.sessionId) || !Number.isSafeInteger(x.deadline) || !object(x.operation)) return false
   const op = x.operation
   return op.type === 'prepare' ? only(op, 'type', 'command') && isBrowserCommand(op.command)
-    : op.type === 'execute' && only(op, 'type', 'permit', 'pending', 'actionId') && validId(op.permit) && (op.actionId === undefined || validId(op.actionId)) &&
-      (op.pending === undefined || object(op.pending) && validId(op.pending.action) && Number.isSafeInteger(op.pending.timestamp))
+    : op.type === 'execute' && only(op, 'type', 'permit') && validId(op.permit)
 }
 
 export function isBrowserReply(x: unknown, options?: { maxDataBytes?: number }): x is BrowserReply {
   if (!object(x)) return false
   if (x.state === 'blocked') return short(x.reason, 400)
-  if (x.state === 'prepared') return validId(x.permit) && short(x.summary, 2048) && validId(x.scope) && (x.site === undefined || validId(x.site)) && (x.object === undefined || validId(x.object))
+  if (x.state === 'prepared') return validId(x.permit) && short(x.summary, 2048) && validId(x.scope)
   const maxDataBytes = options?.maxDataBytes ?? 32768
   return (x.state === 'done' || x.state === 'conflict' || x.state === 'pending') &&
     short(x.data, maxDataBytes) && new TextEncoder().encode(x.data).length <= maxDataBytes && validPageResult(x.data, maxDataBytes) &&

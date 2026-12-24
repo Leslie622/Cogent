@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Cogent 浏览器连接器</title>
+  <style>
+    body { width: 248px; margin: 0; padding: 12px; font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2328; background: #fff; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .badge { padding: 2px 6px; border-radius: 4px; background: #eaeef2; font-weight: 500; }
+    .badge.ok { background: #dafbe1; color: #1a7f37; }
+    .meta { color: #57606a; margin-bottom: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    button { flex: 1 1 auto; padding: 5px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; color: #1f2328; cursor: pointer; font-size: 12px; }
+    button:hover { background: #eaeef2; }
+    button:disabled { opacity: 0.5; cursor: default; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <strong>Cogent 浏览器连接器</strong>
+    <span id="state" class="badge">检测中</span>
+  </div>
+  <div id="meta" class="meta">正在查询状态…</div>
+  <div class="actions">
+    <button id="reconnect" type="button">重新连接</button>
+    <button id="disconnect" type="button">断开</button>
+    <button id="downloads" type="button">授权下载跟踪</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

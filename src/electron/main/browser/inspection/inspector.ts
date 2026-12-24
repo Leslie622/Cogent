@@ -12,6 +12,7 @@ import {
   type PlaywrightFrameContext,
   type SafeAriaSnapshot
 } from './playwright-runtime'
+import { ElectronCdpTransport, isCdpTransport, type CdpTransport } from './transport'
 
 interface FrameTree { frameTree: { frame: { id: string } } }
 interface Evaluation<T> { result: { value?: T; objectId?: string }; exceptionDetails?: unknown }
@@ -30,6 +31,9 @@ export class GuestInspector {
   private readonly children = new Map<string, ChildSession>()
   private readonly controller = new AbortController()
   private readonly owner = randomUUID()
+  private readonly transport: CdpTransport
+  private unsubEvent?: () => void
+  private unsubDetach?: () => void
   private attached = false
   private revision = 0
   get id() { return this.owner }
@@ -37,19 +41,22 @@ export class GuestInspector {
   get signal() { return this.controller.signal }
 
   constructor(
-    private readonly guest: WebContents,
+    source: WebContents | CdpTransport,
     private readonly invalidated: (reason: string) => void,
     private readonly onInput?: () => void
-  ) {}
+  ) {
+    this.transport = isCdpTransport(source) ? source : new ElectronCdpTransport(source)
+  }
 
   async start(colorScheme?: 'light' | 'dark' | 'system'): Promise<FrameWorld> {
     this.signal.throwIfAborted()
-    const connection = this.guest.debugger
-    if (connection.isAttached()) throw new Error('网页调试器正在使用中，请关闭开发者工具后重试')
-    connection.attach('1.3')
+    if (this.transport.ownsAttachment || !this.transport.isAttached()) {
+      const attaching = this.transport.attach()
+      if (attaching instanceof Promise) await attaching
+    }
     this.attached = true
-    connection.on('message', this.onMessage)
-    connection.on('detach', this.onDetach)
+    this.unsubEvent = this.transport.onEvent(this.onEvent)
+    this.unsubDetach = this.transport.onDetach(this.onDetach)
     await this.send('Page.enable')
     if (colorScheme === 'light' || colorScheme === 'dark') {
       await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }] }).catch(() => {})
@@ -70,7 +77,7 @@ export class GuestInspector {
     this.invalidated('网页调试连接已断开')
   }
 
-  private readonly onMessage = (_event: Electron.Event, method: string, params: Record<string, unknown>, session?: string) => {
+  private readonly onEvent = (method: string, params: Record<string, unknown>, session?: string) => {
     if (method === 'Target.attachedToTarget') {
       const target = params.targetInfo as { type?: unknown; targetId?: unknown }
       if (target.type === 'iframe' && typeof target.targetId === 'string' && typeof params.sessionId === 'string') {
@@ -124,8 +131,8 @@ export class GuestInspector {
       }
       signal.addEventListener('abort', cancel, { once: true })
       try {
-        void this.guest.debugger.sendCommand(method, params, session).then(
-          value => finish(() => resolve(value as T)), error => finish(() => reject(error instanceof Error ? error : new Error(String(error))))
+        void this.transport.send<T>(method, params, session).then(
+          value => finish(() => resolve(value)), error => finish(() => reject(error instanceof Error ? error : new Error(String(error))))
         )
       } catch (error) { finish(() => reject(error instanceof Error ? error : new Error(String(error)))) }
     })
@@ -319,8 +326,8 @@ export class GuestInspector {
     const awaitPromise = options.awaitPromise ?? true
     const worldKind: 'main' | 'isolated' = options.isolated ? 'isolated' : 'main'
     const terminate = () => {
-      if (this.attached && !this.guest.isDestroyed()) {
-        void this.guest.debugger.sendCommand('Runtime.terminateExecution').catch(() => {})
+      if (this.attached && this.transport.isAlive()) {
+        void this.transport.send('Runtime.terminateExecution').catch(() => {})
       }
     }
     const abortSignal = options.signal
@@ -351,7 +358,7 @@ export class GuestInspector {
         this.controller.signal.addEventListener('abort', cancel, { once: true })
         const trimmed = expression.trim()
         const wrapped = trimmed.endsWith(';') ? trimmed : `(${trimmed})`
-        this.guest.debugger.sendCommand('Runtime.evaluate', {
+        this.transport.send<Evaluation<unknown>>('Runtime.evaluate', {
           ...(contextId !== undefined && { contextId }),
           expression: wrapped,
           awaitPromise,
@@ -363,7 +370,7 @@ export class GuestInspector {
             clearTimeout(timer)
             abortSignal?.removeEventListener('abort', cancel)
             this.controller.signal.removeEventListener('abort', cancel)
-            resolve(val as Evaluation<unknown>)
+            resolve(val)
           },
           err => {
             clearTimeout(timer)
@@ -414,11 +421,13 @@ export class GuestInspector {
     this.worlds.clear()
     this.playwrightWorlds.clear()
     this.children.clear()
-    if (this.guest.isDestroyed()) return
-    const connection = this.guest.debugger
-    connection.removeListener('message', this.onMessage)
-    connection.removeListener('detach', this.onDetach)
-    if (this.attached && connection.isAttached()) connection.detach()
+    this.unsubEvent?.()
+    this.unsubDetach?.()
+    this.unsubEvent = undefined
+    this.unsubDetach = undefined
+    if (this.attached && this.transport.ownsAttachment) {
+      void Promise.resolve(this.transport.detach()).catch(() => {})
+    }
     this.attached = false
   }
 }

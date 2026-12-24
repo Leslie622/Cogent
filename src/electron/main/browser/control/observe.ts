@@ -603,13 +603,17 @@ export async function observe(
   const wantPicture = command.kind === 'observe' && (command.picture || command.savePicture)
   if (wantPicture) {
     try {
+      const pictureSource = page.captureFrame
+        ? { key: page, capture: () => page.captureFrame!(layout.inspector.signal) }
+        : page.guest
+      if (!pictureSource) throw new Error('当前页面不支持截图')
       if (page.sourceRef && controls[0]) {
         const item = controls[0]
         const crop = outlines(item.space, [item.element.box], item.element.clips)
         const box = bounds(crop.flat())
         const masks = await layout.masks(root, box)
         check()
-        const pngBase64 = await captureReferencePicture(page.guest, root, crop, masks, layout.inspector.signal)
+        const pngBase64 = await captureReferencePicture(pictureSource, root, crop, masks, layout.inspector.signal)
         if (command.savePicture && page.saveScreenshotPng) {
           const saved = await page.saveScreenshotPng(Buffer.from(pngBase64, 'base64'))
           savedPicturePath = saved.path
@@ -619,7 +623,7 @@ export async function observe(
       } else {
         const masks = await layout.masks(root, { x: 0, y: 0, width: root.view.surfaceWidth, height: root.view.surfaceHeight })
         check()
-        const captured = await captureMaskedFullPagePng(page.guest, root, masks, layout.inspector.signal)
+        const captured = await captureMaskedFullPagePng(pictureSource, root, masks, layout.inspector.signal)
         if (command.savePicture && page.saveScreenshotPng) {
           const saved = await page.saveScreenshotPng(captured.png)
           savedPicturePath = saved.path

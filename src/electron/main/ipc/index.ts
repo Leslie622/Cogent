@@ -3,7 +3,9 @@
  * 入口统一挂载，保持 main 入口干净。
  * 新增域：shared/ipc.ts 加契约 → ipc/ 下加文件 → 在此挂载一行。
  */
+import { app } from 'electron'
 import type { CredentialStore } from '../credentials/store'
+import { sharedExternalBrowserManager } from '../browser/external/manager'
 import { registerAppIpc } from './app'
 import { registerWindowIpc } from './window'
 import { registerConsoleIpc } from './console'
@@ -33,26 +35,32 @@ import type { AppStatus } from '../../../shared/ipc'
 export type { IpcDeps } from './context'
 
 export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () => Promise<AppStatus>, signal: AbortSignal): void {
-  registerAppIpc(deps.host, restart)
+  const externalBrowser = deps.externalBrowser ?? sharedExternalBrowserManager({
+    userData: app.getPath('userData'),
+    channel: app.isPackaged ? 'stable' : 'dev',
+    getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] }
+  })
+  const ipcDeps: IpcDeps = { ...deps, externalBrowser }
+  registerAppIpc(ipcDeps.host, restart)
   registerWindowIpc()
   registerConsoleIpc()
   registerEmbeddedIpc()
-  registerGuestIpc(deps)
-  registerEngineIpc(deps, signal)
-  registerApprovalIpc(deps)
-  registerCredentialsIpc(deps.host, store)
-  registerCustomProvidersIpc(deps.host)
-  registerWorkspaceIpc(deps)
-  registerWorkspaceContextIpc(deps, signal)
+  registerGuestIpc(ipcDeps)
+  registerEngineIpc(ipcDeps, signal)
+  registerApprovalIpc(ipcDeps)
+  registerCredentialsIpc(ipcDeps.host, store)
+  registerCustomProvidersIpc(ipcDeps.host)
+  registerWorkspaceIpc(ipcDeps)
+  registerWorkspaceContextIpc(ipcDeps, signal)
   registerSettingsIpc()
   registerStorageIpc()
-  registerAttachmentIpc(deps)
-  registerSkillsIpc(deps)
-  registerAgentsIpc(deps)
-  registerPluginsIpc(deps)
-  if (deps.mcpApps !== undefined) registerMcpAppsIpc(deps, deps.mcpApps)
-  if (deps.htmlRender !== undefined) registerHtmlRenderIpc(deps, deps.htmlRender)
-  registerFileIpc(deps)
-  registerFileViewsIpc(deps, signal)
-  registerBrowserIpc({ ...deps, resolveBrowserPreview: (source, selectedRoot) => createFileViewPreviewSource(deps, source.leaseId, selectedRoot) })
+  registerAttachmentIpc(ipcDeps)
+  registerSkillsIpc(ipcDeps)
+  registerAgentsIpc(ipcDeps)
+  registerPluginsIpc(ipcDeps)
+  if (ipcDeps.mcpApps !== undefined) registerMcpAppsIpc(ipcDeps, ipcDeps.mcpApps)
+  if (ipcDeps.htmlRender !== undefined) registerHtmlRenderIpc(ipcDeps, ipcDeps.htmlRender)
+  registerFileIpc(ipcDeps)
+  registerFileViewsIpc(ipcDeps, signal)
+  registerBrowserIpc({ ...ipcDeps, resolveBrowserPreview: (source, selectedRoot) => createFileViewPreviewSource(ipcDeps, source.leaseId, selectedRoot) })
 }

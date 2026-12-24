@@ -3,11 +3,12 @@ import { showOpenDialog } from '../../application/dialogs'
 import { FileViewGrants } from '../../file-views/grants'
 import { storageRoot } from '../../storage-root'
 import { handleTrusted, checkCurrentCaller } from '../trusted'
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { z } from 'zod'
 import { BROWSER_CHANNEL, type BrowserMethod } from '../../../../shared/browser'
 import { installBrowserRuntime } from '../../browser/runtime'
 import { sharedBrowserSettings } from '../../browser/settings'
+import { sharedExternalBrowserManager } from '../../browser/external/manager'
 import { Im3Thumbnails } from '../../browser/im3/thumbnails'
 import { IPC, type BrowserSettingsSnapshot, type Im3PagesListResult, type Im3PagesPresentResult } from '../../../../shared/ipc'
 import type { BrowserPreviewSource } from '../../browser/local-preview'
@@ -15,6 +16,7 @@ import type { IpcDeps } from '../context'
 import { nativeWindow } from '../context'
 import { desktopInstance, inDesktopInstance, instanceDisposer } from '../../application/context'
 import { handleBrowserReference, isBrowserReferenceMethod } from './reference'
+import { registerExternalBrowserIpc } from './external'
 import type { BrowserReferenceMethods } from '../../../../shared/browser/reference'
 
 const id = z.string().min(1).max(4096)
@@ -68,11 +70,22 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
   ipcMain.on('cogent:browser:prompt', promptListener)
   instanceDisposer(() => { ipcMain.removeListener('cogent:browser:prompt', promptListener) })
   const settings = sharedBrowserSettings()
+  const externalManager = deps.externalBrowser ?? sharedExternalBrowserManager({
+    userData: app.getPath('userData'),
+    channel: app.isPackaged ? 'stable' : 'dev',
+    getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] }
+  })
+  if (settings.aiControl()) {
+    void externalManager.maybeAutoStart()
+  }
+  registerExternalBrowserIpc(externalManager)
+  instanceDisposer(() => { void externalManager.dispose() })
   const settingsSnapshot = (): BrowserSettingsSnapshot => ({
     aiControlEnabled: settings.aiControl(),
     im3BrowserEnabled: settings.im3Browser(),
     im3PreviewButtonEnabled: settings.im3PreviewButton(),
-    isIm3Plugin: deps.im3Browser !== undefined
+    isIm3Plugin: deps.im3Browser !== undefined,
+    defaultOpenBrowser: settings.defaultOpenBrowser()
   })
   const broadcastSettings = (): void => {
     const win = deps.getWindow()
@@ -94,9 +107,15 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
     const patch = z.object({
       aiControlEnabled: z.boolean().optional(),
       im3BrowserEnabled: z.boolean().optional(),
-      im3PreviewButtonEnabled: z.boolean().optional()
+      im3PreviewButtonEnabled: z.boolean().optional(),
+      defaultOpenBrowser: z.enum(['builtin', 'chrome', 'edge']).optional()
     }).strict().parse(raw)
-    if (patch.aiControlEnabled !== undefined) settings.aiControl(patch.aiControlEnabled)
+    if (patch.aiControlEnabled !== undefined) {
+      settings.aiControl(patch.aiControlEnabled)
+      if (!patch.aiControlEnabled) void externalManager.disconnectAll({ revoke: false })
+      else void externalManager.maybeAutoStart()
+    }
+    if (patch.defaultOpenBrowser !== undefined) settings.defaultOpenBrowser(patch.defaultOpenBrowser)
     if (patch.im3BrowserEnabled !== undefined && deps.im3Browser !== undefined) settings.im3Browser(patch.im3BrowserEnabled)
     // 后写 im3PreviewButtonEnabled：同时传 { im3BrowserEnabled: true, im3PreviewButtonEnabled: false } 时尊重显式选择。
     if (patch.im3PreviewButtonEnabled !== undefined && deps.im3Browser !== undefined) settings.im3PreviewButton(patch.im3PreviewButtonEnabled)

@@ -1,4 +1,4 @@
-/** P5.2 + 终态 A 单元验证：IM3 薄壳复用共享内核后的 ActionLedger 防重提、display blocked、clickable 兜底与隐藏容器诊断。 */
+/** P5.2 + 终态 A 单元验证：IM3 薄壳复用共享内核后的回读失败提示（不锁站）、display blocked、clickable 兜底与隐藏容器诊断。 */
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
 import { BROWSER_FEATURES, isBrowserReply } from '../../../../../src/protocol'
-import { ActionLedger } from '../../../../../src/host/runtime/browser-control/ledger'
 import { BrowserRun } from '../../../../../src/host/runtime/browser-control/run'
 
 const mocks = vi.hoisted(() => ({
@@ -105,7 +104,7 @@ afterEach(() => {
   }]
 })
 
-function makeSetup(root: string, sessionId: string) {
+function makeSetup(_root: string, sessionId: string) {
   const wc = Object.assign(new EventEmitter(), {
     id: 5,
     getURL: () => 'http://127.0.0.1:9081/reimburse?id=BX-42&access_token=SECRET_1',
@@ -169,7 +168,6 @@ function makeSetup(root: string, sessionId: string) {
     signal: ac.signal,
     generation: 1
   })
-  const ledger = new ActionLedger(root, sessionId)
   const run = new BrowserRun(
     async (_runId, op) => {
       const reply = await session.request({
@@ -185,10 +183,9 @@ function makeSetup(root: string, sessionId: string) {
       return reply
     },
     () => {},
-    ledger,
     [...BROWSER_FEATURES]
   )
-  return { run, session, ledger, entry, ac, writeBlockReason, emitExternalOpen, emitPageCreated }
+  return { run, session, entry, ac, writeBlockReason, emitExternalOpen, emitPageCreated }
 }
 
 async function callTool(run: BrowserRun, callId: string, name: 'browser_observe' | 'browser_act', args: Record<string, unknown>) {
@@ -207,7 +204,7 @@ function extractObsId(run: BrowserRun, callId: string, toolName: 'browser_observ
 }
 
 describe('P5.2 + 终态 A 共享内核验证', () => {
-  it('保存回读失败返回 pending 且保留账本，重连后观察提示待确认并阻止盲目重试点击', async () => {
+  it('点击回读失败返回 pending 提示待确认，但不锁站也不阻塞后续只读观察与操作', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-p5-ledger-'))
     tempDirs.push(root)
     const s1 = makeSetup(root, 'sess-recover')
@@ -220,7 +217,7 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     expect(obs1Text).toContain('\\"source\\":\\"im3\\"')
     const observation = /\\"observation\\":\\"([^\\"]+)\\"/.exec(obs1Text)![1]
 
-    // 点击已派发后确定性触发回读断开 -> 返回 pending 并保留未确认账本
+    // 点击已派发后确定性触发回读断开 -> 返回 pending 提示待确认，不设防重提锁
     const origQuery = mocks.controlsCalls
     mocks.throwOnControlsAfterClick = true
     const click1 = await callTool(s1.run, 'c2', 'browser_act', {
@@ -229,6 +226,7 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     expect(mocks.controlsCalls).toBeGreaterThan(origQuery)
     expect(click1.blocked).toBe(false)
     expect(click1.out!.isError).toBe(true)
+    expect(click1.out!.content[0].text).toContain('结果待确认')
     expect(mocks.dispatchedClicks).toBe(1)
     s1.session.close()
     s1.ac.abort()
@@ -239,20 +237,20 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     expect(obs2.blocked).toBe(false)
     const obs2Id = (obs2.out!.details as { observationId: string }).observationId
     const obs2Text = extractObsId(s2.run, 'c3', 'browser_observe', obs2Id)
-    expect(obs2Text).toContain('pendingUnconfirmedAction')
+    expect(obs2Text).not.toContain('pendingUnconfirmedAction')
     const observation2 = /\\"observation\\":\\"([^\\"]+)\\"/.exec(obs2Text)![1]
 
     const click2 = await callTool(s2.run, 'c4', 'browser_act', {
       action: 'click', target: 'page:0123456789ab', observation: observation2, control: 1
     })
-    expect(click2.blocked).toBe(true)
-    expect(click2.reason).toContain('未核实的提交')
-    expect(mocks.dispatchedClicks).toBe(1)
+    expect(click2.blocked).toBe(false)
+    expect(click2.out!.isError).toBe(false)
+    expect(mocks.dispatchedClicks).toBe(2)
     s2.session.close()
     s2.ac.abort()
   })
 
-  it('正常回读确认的点击会结束账本记录，不阻碍后续连续操作', async () => {
+  it('正常回读确认的点击不阻碍后续连续操作', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-p5-ledger-ok-'))
     tempDirs.push(root)
     const s = makeSetup(root, 'sess-seq')
@@ -396,7 +394,7 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     s.ac.abort()
   })
 
-  it('插件遮挡态 writeBlockReason 命中时以 unsent 阻断写操作且不误锁 ActionLedger', async () => {
+  it('插件遮挡态 writeBlockReason 命中时以 unsent 阻断写操作', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-p5-hidden-write-'))
     tempDirs.push(root)
     const s = makeSetup(root, 'sess-hidden-write')
@@ -415,7 +413,7 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     expect(JSON.stringify(blockedClick.out!.content)).toContain('display')
     expect(mocks.dispatchedClicks).toBe(0)
 
-    // 未误锁账本：解除遮挡后直接再次点击应正常派发
+    // 解除遮挡后直接再次点击应正常派发
     const okClick = await callTool(s.run, 'c3', 'browser_act', {
       action: 'click', target: 'page:0123456789ab', observation, control: 1
     })
@@ -426,7 +424,7 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     s.ac.abort()
   })
 
-  it('点击唤起系统外部浏览器时回执携带脱敏 externalOpened、结束账本防重提，并忽略无关页面事件', async () => {
+  it('点击唤起系统外部浏览器时回执携带脱敏 externalOpened 并忽略无关页面事件', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cogent-p5-ext-'))
     tempDirs.push(root)
     const s = makeSetup(root, 'sess-ext')
@@ -453,7 +451,6 @@ describe('P5.2 + 终态 A 共享内核验证', () => {
     expect(projected).not.toContain('SECRET_EXT')
     expect(projected).not.toContain('other.example.com')
     expect(projected).toContain('切勿重复点击')
-    expect(s.ledger.pending('im3-')).toBeUndefined()
     s.session.close()
     s.ac.abort()
   })

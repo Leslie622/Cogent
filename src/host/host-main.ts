@@ -282,7 +282,7 @@ export async function startHost(): Promise<ImChatClient> {
   const htmlLibraries = await loadHtmlRenderLibraryCatalog(HTML_RENDER_DIR)
   for (const problem of htmlLibraries.problems) process.stderr.write(`[html-render] ${problem}\n`)
   const htmlBridge = new HtmlRenderBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), process.env.COGENT_DESKTOP_USER_DATA !== undefined)
-  const browserBridge = new BrowserBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), STORAGE_ROOT)
+  const browserBridge = new BrowserBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]))
   const workspaceBridge = new WorkspaceStatusBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), browserBridge)
   const sessions = new SessionManager(
     credentials,
@@ -534,8 +534,6 @@ export async function startHost(): Promise<ImChatClient> {
     ...sessionRpc.handlers,
     ['browser.control.result', params => browserBridge.accept(params)],
     ['browser.control.interrupt', params => workspaceBridge.interruptBrowser(params)],
-    ['browser.control.pending', params => browserBridge.pendingOf(params)],
-    ['browser.control.settle', params => browserBridge.settleRecord(params)],
     ['workspace.status.result', (params) => workspaceBridge.accept(params)],
     ['workspace.status.revoke', (params) => workspaceBridge.revoke(params)],
     ['im3.browser.state', (params) => {
@@ -629,7 +627,7 @@ export async function startHost(): Promise<ImChatClient> {
       'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
       'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
-      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'browser.control.pending', 'browser.control.settle', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state'
+      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }

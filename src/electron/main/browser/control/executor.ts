@@ -290,6 +290,10 @@ export class PageExecutor {
         return incomplete ? { ...reply, state: 'pending' } : reply
       }
 
+      if (command.action === 'close') {
+        return { state: 'blocked', reason: '内置浏览器请直接在工作区标签上关闭', unsent: true }
+      }
+
       if (command.action === 'download') {
         const prev = verifyObservationHandle(this.findObservation(target, command.observation), pageAdapter, command.observation)
         return await runDownloadAction(layout, this.runtime, target, command, prev, current, actionId)

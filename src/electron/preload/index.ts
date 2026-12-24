@@ -159,9 +159,7 @@ const api = {
       ipcRenderer.on(IPC.browserControlNotice, listener)
       return () => ipcRenderer.removeListener(IPC.browserControlNotice, listener)
     },
-    respond: response => ipcRenderer.invoke(IPC.browserControlResponse, response),
-    pending: (sessionId, lease) => ipcRenderer.invoke(IPC.browserControlPending, { sessionId, lease }),
-    settle: (sessionId, lease, action) => ipcRenderer.invoke(IPC.browserControlSettle, { sessionId, lease, action })
+    respond: response => ipcRenderer.invoke(IPC.browserControlResponse, response)
   },
   browserSettings: {
     get: () => ipcRenderer.invoke(IPC.browserSettingsGet),
@@ -171,6 +169,19 @@ const api = {
       ipcRenderer.on(IPC.browserSettingsChanged, listener)
       return () => ipcRenderer.removeListener(IPC.browserSettingsChanged, listener)
     }
+  },
+  externalBrowser: {
+    status: () => ipcRenderer.invoke(IPC.externalBrowserStatus),
+    connect: browser => ipcRenderer.invoke(IPC.externalBrowserConnect, { browser }),
+    disconnect: (installId, revoke) => ipcRenderer.invoke(IPC.externalBrowserDisconnect, { installId, revoke }),
+    setAlias: (installId, alias) => ipcRenderer.invoke(IPC.externalBrowserSetAlias, { installId, alias }),
+    selectProfile: (browser, installId) => ipcRenderer.invoke(IPC.externalBrowserSelectProfile, { browser, installId }),
+    addEndpoint: (label, url) => ipcRenderer.invoke(IPC.externalBrowserAddEndpoint, { label, url }),
+    removeEndpoint: id => ipcRenderer.invoke(IPC.externalBrowserRemoveEndpoint, { id }),
+    addIsolated: (label, browser) => ipcRenderer.invoke(IPC.externalBrowserAddIsolated, { label, browser }),
+    removeIsolated: id => ipcRenderer.invoke(IPC.externalBrowserRemoveIsolated, { id }),
+    setCustomPath: (browser, path) => ipcRenderer.invoke(IPC.externalBrowserSetCustomPath, { browser, path }),
+    openExtensionDir: () => ipcRenderer.invoke(IPC.externalBrowserOpenExtDir)
   },
   im3Pages: {
     list: params => ipcRenderer.invoke(IPC.im3PagesList, params ?? {}),

@@ -15,6 +15,7 @@ const ENABLED_SETTINGS: BrowserSettingsSnapshot = {
   aiControlEnabled: true,
   im3BrowserEnabled: true,
   im3PreviewButtonEnabled: true,
+  defaultOpenBrowser: 'builtin' as const,
   isIm3Plugin: true
 }
 

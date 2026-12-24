@@ -1,7 +1,6 @@
 /** 本进程唯一的桌面请求表。取消直接发给 Main，不排在待取消的命令后。 */
 import { randomUUID } from 'node:crypto'
 import { browserBlocked, isBrowserReply, isWorkspaceId, type BrowserControlEvents, type BrowserFeature, type BrowserOperation, type BrowserReply } from '../../../protocol'
-import { ActionLedger } from './ledger'
 import { BrowserRun } from './run'
 
 type Notify = <K extends keyof BrowserControlEvents>(method: K, value: BrowserControlEvents[K]) => void
@@ -11,7 +10,7 @@ export class BrowserBridge {
   private readonly pending = new Map<string, { resolve: (value: BrowserReply) => void; maxDataBytes?: number }>()
   private readonly evaluatePermits = new Map<string, string>()
   private secretConsumer?: SecretConsumer
-  constructor(private readonly notify: Notify, private readonly root: string) {}
+  constructor(private readonly notify: Notify) {}
 
   /** 由 Host 装配层注入会话域凭据消费口（浏览器域不反向依赖会话管理器）。 */
   setSecretConsumer(consume: SecretConsumer): void {
@@ -22,7 +21,7 @@ export class BrowserBridge {
     if (this.runs.has(bindingId)) throw new Error('网页操作已绑定')
     const run = new BrowserRun((runId, operation, signal, timeout) =>
       this.request(bindingId, sessionId, runId, operation, signal, timeout),
-    () => this.runs.delete(bindingId), new ActionLedger(this.root, sessionId), features, (refs, validate) => {
+    () => this.runs.delete(bindingId), features, (refs, validate) => {
       const consume = this.secretConsumer
       if (consume === undefined) throw new Error('安全凭据不可用，请重新调用 request_secret 或改用 value')
       return consume(refs, sessionId, validate)
@@ -88,31 +87,11 @@ export class BrowserBridge {
     if (raw !== null && typeof raw === 'object' && 'bindingId' in raw && isWorkspaceId(raw.bindingId) && 'action' in raw) {
       const action = raw.action
       const entry = this.runs.get(raw.bindingId)
-      if (action === 'settle' && 'record' in raw && isWorkspaceId(raw.record)) entry?.run.settle(raw.record)
       if (action === 'cancel' || action === 'stop' || action === 'take' || action === 'resume' || action === 'restrict') {
         if (action === 'stop' || action === 'restrict') this.clearBindingEvaluatePermits(raw.bindingId)
         entry?.run.interrupt(action)
       }
     }
     return { ok: true }
-  }
-
-  pendingOf(raw: unknown) {
-    if (raw === null || typeof raw !== 'object' || !('sessionId' in raw) || !('object' in raw) ||
-        !isWorkspaceId(raw.sessionId) || !isWorkspaceId(raw.object)) return { pending: null }
-    const record = new ActionLedger(this.root, raw.sessionId).pending(raw.object)
-    return { pending: record ? { action: record.action, timestamp: record.timestamp } : null }
-  }
-
-  settleRecord(raw: unknown) {
-    if (raw === null || typeof raw !== 'object' || !('sessionId' in raw) || !('object' in raw) || !('action' in raw) ||
-        !isWorkspaceId(raw.sessionId) || !isWorkspaceId(raw.object) || !isWorkspaceId(raw.action)) return { settled: false }
-    const settled = new ActionLedger(this.root, raw.sessionId).settle(raw.object, raw.action)
-    if (settled) {
-      for (const entry of [...this.runs.values()]) {
-        if (entry.sessionId === raw.sessionId) entry.run.settle(raw.action)
-      }
-    }
-    return { settled }
   }
 }

@@ -70,6 +70,29 @@ test('插件制品携带 Host 可核验的图表库与主题桥，缺随包目�
     'resources/html-render/manifest.json', 'resources/html-render/echarts-6.1.0.min.js', 'resources/html-render/echarts-theme.js'
   ]))
 })
+test('插件制品完整携带外部浏览器扩展（含图标与中文清单）并通过索引校验', async () => {
+  const root = await fixture()
+  const source = await mkdtemp(join(tmpdir(), 'cogent-plugin-ext-')); roots.push(source)
+  await cp(new URL('../../resources/html-render', import.meta.url), join(source, 'resources', 'html-render'), { recursive: true })
+  await cp(new URL('../../resources/browser-extension', import.meta.url), join(source, 'resources', 'browser-extension'), { recursive: true })
+  stagePluginResources(source, root)
+  const manifest = JSON.parse(await readFile(join(root, 'resources/browser-extension/manifest.json'), 'utf8')) as { name: string; version: string }
+  expect(manifest.name).toBe('Cogent 浏览器连接器')
+  expect(manifest.version).toBe('0.1.3')
+  const index = await writeArtifactIndex(root, { id: 'cogent', version: '0.1.0', target: 'win-x64' })
+  expect(Object.keys(index.files)).toEqual(expect.arrayContaining([
+    'resources/browser-extension/manifest.json',
+    'resources/browser-extension/service-worker.js',
+    'resources/browser-extension/popup.html',
+    'resources/browser-extension/popup.js',
+    'resources/browser-extension/icons/icon-16.png',
+    'resources/browser-extension/icons/icon-32.png',
+    'resources/browser-extension/icons/icon-48.png',
+    'resources/browser-extension/icons/icon-128.png'
+  ]))
+  const trusted = await hashFile(join(root, 'artifact-index.json'))
+  expect((await verifyArtifactIndex(root, trusted)).files['resources/browser-extension/manifest.json']).toBeDefined()
+})
 test('篡改包内索引不能替代受信外部摘要', async () => {
   const root = await fixture()
   await writeArtifactIndex(root, { id: 'cogent', version: '0.1.0', target: 'win-x64' })

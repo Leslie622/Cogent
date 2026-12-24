@@ -58,8 +58,7 @@ async function captureBaseline(
   waitStep: Extract<BrowserStep, { op: 'wait' }>,
   controls: VisibleControl[]
 ): Promise<WaitBaseline> {
-  const guest = page.guest
-  const baseline: WaitBaseline = { url: guest.getURL(), document: page.document() }
+  const baseline: WaitBaseline = { url: page.url(), document: page.document() }
   if (waitStep.state === 'changed') {
     const root = await layout.root()
     if (waitStep.control !== undefined && snapshot) {
@@ -93,7 +92,6 @@ async function runWaitStep(
   check: () => void
 ): Promise<{ met: boolean; detail?: string }> {
   const stepDeadline = Math.min(deadline, Date.now() + (step.timeoutMs ?? 5000))
-  const guest = controlledPage.guest
   const inspector = layout.inspector
   let generation = -1
   for (;;) {
@@ -109,7 +107,7 @@ async function runWaitStep(
     }
     const root = await layout.root().catch(() => undefined)
     const meta = root ? await layout.inspector.query(root.world, 'pageMeta').catch(() => undefined) : undefined
-    const currentUrl = meta?.url ?? (guest.isDestroyed() ? '' : guest.getURL())
+    const currentUrl = meta?.url ?? (controlledPage.isAlive() ? controlledPage.url() : '')
     const docChanged = controlledPage.document() !== baseline.document
     const urlChanged = currentUrl !== baseline.url
 
@@ -120,9 +118,9 @@ async function runWaitStep(
 
     if (step.state === 'domcontentloaded') {
       const ready = meta?.readyState === 'interactive' || meta?.readyState === 'complete'
-      stateOk = ready && (docChanged || urlChanged || !guest.isLoadingMainFrame())
+      stateOk = ready && (docChanged || urlChanged || !controlledPage.isLoadingMainFrame())
     } else if (step.state === 'load') {
-      stateOk = meta?.readyState === 'complete' && !guest.isLoadingMainFrame()
+      stateOk = meta?.readyState === 'complete' && !controlledPage.isLoadingMainFrame()
     } else if (step.state === 'changed') {
       if (step.control !== undefined && snapshot && sameDocument && root) {
         const page = await inspectPage(layout, controlledPage, check).catch(() => undefined)
@@ -244,7 +242,6 @@ export async function runStepSequence(
   markSecret?: (item: VisibleControl) => void
 ): Promise<BatchResult> {
   const progress: StepOutcome[] = steps.map((step, i) => ({ step: i + 1, op: step.op, status: '未执行' }))
-  const guest = controlledPage.guest
   let effects: PageEffectWatcher | undefined
   const initialDoc = controlledPage.document()
   let navigated = false
@@ -292,7 +289,7 @@ export async function runStepSequence(
       }
 
       if (step.op === 'wait') {
-        const baseline = pendingBaseline ?? { url: guest.getURL(), document: controlledPage.document() }
+        const baseline = pendingBaseline ?? { url: controlledPage.url(), document: controlledPage.document() }
         pendingBaseline = undefined
         const waited = await runWaitStep(layout, controlledPage, snapshot, step, baseline, deadline, signal, checkWaiting)
         progress[i].status = waited.met ? '已核实' : '结果未知'
@@ -304,7 +301,7 @@ export async function runStepSequence(
 
       const activePage = page!
       const beforeDoc = controlledPage.document()
-      const beforeUrl = guest.getURL()
+      const beforeUrl = controlledPage.url()
       const lateEffect = effects?.read()
       if (lateEffect?.windows.length || lateEffect?.downloads.length) return stopWith(i, '未执行', '已有新窗口或下载，停止后续步骤')
       effects?.close()
@@ -371,11 +368,11 @@ export async function runStepSequence(
               if (item.field?.type === 'date') {
                 if (!await inspector.query(world, 'setDate', id, step.value))
                   return stopWith(i, '结果未知', '日期格式或范围不符合网页要求')
-              } else if (world.session) {
+              } else if (world.session || !controlledPage.insertText) {
                 await inspector.input(world, 'Input.insertText', { text: step.value })
               } else {
                 inspector.markInput()
-                await guest.insertText(step.value)
+                await controlledPage.insertText(step.value)
               }
             } else if (step.op === 'select') {
               if (!await inspector.query(world, 'setOption', id, step.value))
@@ -452,7 +449,7 @@ export async function runStepSequence(
           } else {
             world = await resolveFocusedWorld(layout, activePage.root)
           }
-          await dispatchKeyPress(inspector, guest, world, step.key, step.modifiers, check, markSent)
+          await dispatchKeyPress(inspector, controlledPage.sendKeyEvent, world, step.key, step.modifiers, check, markSent)
           break
         }
         case 'scroll': {
@@ -475,13 +472,13 @@ export async function runStepSequence(
       }
 
       // 浏览器事件先到就直接结束等待。输入 API 的返回只确认派发。
-      if ((step.op === 'click' || step.op === 'press') && controlledPage.document() === beforeDoc && !guest.isDestroyed() && guest.getURL() === beforeUrl)
+      if ((step.op === 'click' || step.op === 'press') && controlledPage.document() === beforeDoc && controlledPage.isAlive() && controlledPage.url() === beforeUrl)
         await currentEffects.wait(signal)
       const seen = currentEffects.read()
       if (seen.windows.length || seen.downloads.length) {
         if (i < steps.length - 1) return stopWith(i, progress[i].status, '已触发新窗口或下载，停止后续步骤')
       }
-      if (controlledPage.document() !== beforeDoc || !guest.isDestroyed() && guest.getURL() !== beforeUrl) {
+      if (controlledPage.document() !== beforeDoc || controlledPage.isAlive() && controlledPage.url() !== beforeUrl) {
         navigated = true
         if (controlledPage.document() !== beforeDoc && nextStep && nextStep.op !== 'wait') {
           return stopWith(i, progress[i].status, '已触发页面导航，停止使用旧观察继续写入')

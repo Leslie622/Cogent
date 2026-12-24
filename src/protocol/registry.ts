@@ -1,5 +1,5 @@
 /** registry领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
-import type { BrowserCapabilities, BrowserControlEvents, BrowserPendingState, BrowserResult, BrowserInterruption } from './browser-control/contract'
+import type { BrowserCapabilities, BrowserControlEvents, BrowserResult, BrowserInterruption } from './browser-control/contract'
 import type { DesktopSubmissionStatus, WorkspaceStatus, WorkspaceContextEvents, WorkspaceStatusResult } from './workspace-context/status'
 import type { McpEvents, McpMethods } from './mcp'
 import type { PluginEvents, PluginMethods } from './plugins'
@@ -36,8 +36,6 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
   'agent.desktopSubmission': { params: { sessionId: string; inputId: string }; result: DesktopSubmissionStatus }
   'browser.control.result': { params: BrowserResult; result: { ok: true } }
   'browser.control.interrupt': { params: BrowserInterruption; result: { ok: true } }
-  'browser.control.pending': { params: { sessionId: string; object: string }; result: { pending: BrowserPendingState } }
-  'browser.control.settle': { params: { sessionId: string; object: string; action: string }; result: { settled: boolean } }
   'workspace.status.result': { params: WorkspaceStatusResult; result: { ok: true } }
   'workspace.status.revoke': { params: { bindingId: string }; result: { ok: true } }
   'im3.browser.state': { params: { enabled: boolean }; result: { ok: true } }

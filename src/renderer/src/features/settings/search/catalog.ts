@@ -206,7 +206,19 @@ export const SETTING_COPY = {
   // 浏览器
   'browser.ai-control': {
     title: '允许 AI 操作浏览器',
-    desc: '关闭后立即停止内置浏览器与 IM3 业务页的全部 AI 控制',
+    desc: '关闭后立即停止内置浏览器、IM3 业务页与外部浏览器的全部 AI 控制',
+  },
+  'browser.default-open': {
+    title: 'AI 新开网页默认使用',
+    desc: '仅决定未指定目标的新开任务（不影响手动点击聊天链接）',
+  },
+  'browser.external-chrome': {
+    title: 'Google Chrome',
+    desc: '连接日常 Chrome 扩展后，可续用原标签或后台打开任务窗口',
+  },
+  'browser.external-edge': {
+    title: 'Microsoft Edge',
+    desc: '连接日常 Edge 扩展后，可接手 IM3 外开审批页或续用原标签',
   },
   'browser.im3-browser': {
     title: '允许 AI 查看与操作 IM3 业务页',
@@ -369,10 +381,13 @@ export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
 
   // 浏览器
   item('browser.ai-control', 'browser', '浏览器控制', ['AI 控制', '浏览器开关', '总开关', '网页操作'], 1),
-  item('browser.im3-browser', 'browser', '浏览器控制', ['IM3', '业务页', '无头', '插件页面', '谙信'], 2, {
+  item('browser.default-open', 'browser', '浏览器控制', ['默认浏览器', '新开网页', 'Chrome', 'Edge', '内置'], 2),
+  item('browser.external-chrome', 'browser', '我的浏览器', ['Chrome', '扩展', '外部浏览器', '连接'], 3),
+  item('browser.external-edge', 'browser', '我的浏览器', ['Edge', '扩展', '外部浏览器', '连接', '审批'], 4),
+  item('browser.im3-browser', 'browser', '浏览器控制', ['IM3', '业务页', '无头', '插件页面', '谙信'], 5, {
     isVisible: (env) => env.presentationMode !== 'standalone',
   }),
-  item('browser.im3-preview', 'browser', '浏览器控制', ['IM3', '预览', '缩略图', '预览墙', '顶部栏', '/im'], 3, {
+  item('browser.im3-preview', 'browser', '浏览器控制', ['IM3', '预览', '缩略图', '预览墙', '顶部栏', '/im'], 6, {
     isVisible: (env) => env.presentationMode !== 'standalone',
   }),
 

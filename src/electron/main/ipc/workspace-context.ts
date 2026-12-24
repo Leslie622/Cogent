@@ -9,6 +9,8 @@ import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS, BROWSER_FEATURES } f
 import { BrowserTargets } from '../browser/control/targets'
 import { BrowserControlSession } from '../browser/control/session'
 import { Im3BrowserControlSession } from '../browser/im3/control'
+import { ExternalBrowserControlSession } from '../browser/external/control'
+import { sharedExternalBrowserManager } from '../browser/external/manager'
 import { sharedBrowserSettings } from '../browser/settings'
 import { currentBrowserRuntime } from '../browser/runtime'
 import { IPC } from '../../../shared/ipc'
@@ -36,13 +38,59 @@ interface Im3Binding {
   control: Im3BrowserControlSession
 }
 
+interface ExternalBinding {
+  id: string
+  sessionId: string
+  runId?: string
+  generation: number
+  control: ExternalBrowserControlSession
+}
+
 export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal): void {
   const { host, im3Browser } = deps
   const settings = sharedBrowserSettings()
+  const externalManager = deps.externalBrowser ?? sharedExternalBrowserManager()
   const bindings = new Map<string, Binding>()
   const im3Bindings = new Map<string, Im3Binding>()
+  const externalBindings = new Map<string, ExternalBinding>()
   const documents = new Map<WebContents, { owners: Set<Binding>; unlisten: () => void }>()
   const queries = new Map<string, { owner: Binding; timer: ReturnType<typeof setTimeout> }>()
+
+  const externalStatus = (): { allowed: boolean; reason?: string } => {
+    if (signal.aborted) return { allowed: false, reason: '应用实例已停止' }
+    if (!settings.aiControl()) return { allowed: false, reason: '已关闭「允许 AI 操作浏览器」，请在设置 → 浏览器中开启' }
+    return { allowed: true }
+  }
+  const dropExternal = (binding: ExternalBinding): void => {
+    if (!externalBindings.delete(binding.id)) return
+    binding.control.close()
+  }
+  const getOrCreateExternal = (bindingId: string, sessionId: string, runId: string | undefined, generation: number): ExternalBinding => {
+    const existing = externalBindings.get(bindingId)
+    if (existing && existing.generation === generation && existing.sessionId === sessionId) {
+      if (runId !== undefined) existing.runId = runId
+      return existing
+    }
+    if (existing) dropExternal(existing)
+    const created: ExternalBinding = {
+      id: bindingId,
+      sessionId,
+      runId,
+      generation,
+      control: new ExternalBrowserControlSession({
+        manager: externalManager,
+        isEnabled: externalStatus,
+        defaultOpenBrowser: () => settings.defaultOpenBrowser(),
+        signal,
+        generation
+      })
+    }
+    externalBindings.set(bindingId, created)
+    return created
+  }
+  const offIm3ExternalOpen = im3Browser?.onExternalOpen(ev => {
+    externalManager.recordExternalOpenIntent(ev.url)
+  })
 
   const im3Status = (): { allowed: boolean; reason?: string } => {
     if (!im3Browser || signal.aborted) return { allowed: false, reason: '当前运行环境不支持 IM3 业务页操作' }
@@ -81,6 +129,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     if (!settings.aiControl()) {
       for (const owner of [...bindings.values()]) drop(owner, true)
       for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
+      for (const ext of [...externalBindings.values()]) dropExternal(ext)
     } else if (!settings.im3Browser()) {
       for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
     }
@@ -130,6 +179,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     if (event.method === 'host.disconnected') {
       for (const owner of bindings.values()) drop(owner, false)
       for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
+      for (const ext of [...externalBindings.values()]) dropExternal(ext)
     } else if (event.method === 'run.started') {
       const p = event.params as { sessionId: string; turnId?: string; runId?: string }
       for (const owner of bindings.values()) if (owner.sessionId === p.sessionId && owner.inputId === p.turnId) owner.runId = p.runId
@@ -137,18 +187,31 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       const p = event.params as { sessionId: string; runId?: string }
       for (const owner of bindings.values()) if (p.runId !== undefined && owner.sessionId === p.sessionId && owner.runId === p.runId) drop(owner, false)
       for (const im3 of [...im3Bindings.values()]) if (p.runId !== undefined && im3.sessionId === p.sessionId && im3.runId === p.runId) dropIm3(im3)
+      for (const ext of [...externalBindings.values()]) if (p.runId !== undefined && ext.sessionId === p.sessionId && ext.runId === p.runId) dropExternal(ext)
     }
   })
   signal.addEventListener('abort', () => {
     unsubscribe()
     unsubscribeSettings()
+    offIm3ExternalOpen?.()
     host.setWorkspaceStatusSink(null)
     for (const owner of bindings.values()) drop(owner, true)
     for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
+    for (const ext of [...externalBindings.values()]) dropExternal(ext)
   }, { once: true })
 
   const answer = (requestId: string, value: WorkspaceStatus, generation: number): void => {
     void host.requestAtGeneration('workspace.status.result', { requestId, value }, generation).catch(() => {})
+  }
+  const shouldRouteToExternal = (request: BrowserRequest, existingExt: ExternalBinding | undefined): boolean => {
+    const op = request.operation
+    if (op.type === 'execute') return existingExt?.control.hasPermit(op.permit) === true
+    if (op.command.kind === 'act' && op.command.action === 'open') {
+      if (op.command.browser === 'chrome' || op.command.browser === 'edge') return true
+      if (op.command.browser === 'builtin' || op.command.target.startsWith('link:')) return false
+      return settings.defaultOpenBrowser() !== 'builtin'
+    }
+    return externalManager.hasPage(op.command.target)
   }
   const shouldRouteToIm3 = (request: BrowserRequest, owner: Binding | undefined, existingIm3: Im3Binding | undefined): boolean => {
     if (im3Browser === undefined) return false
@@ -164,6 +227,21 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       const request = event.params
       const owner = bindings.get(request.bindingId)
       const validDesktop = owner?.generation === generation && owner.sessionId === request.sessionId && owner.runId === request.runId
+      const existingExt = externalBindings.get(request.bindingId)
+      if (validDesktop && shouldRouteToExternal(request, existingExt)) {
+        const enabled = externalStatus()
+        if (!enabled.allowed) {
+          void host.requestAtGeneration('browser.control.result', {
+            requestId: request.requestId, value: browserBlocked(enabled.reason!)
+          }, generation).catch(() => {})
+          return
+        }
+        const ext = getOrCreateExternal(request.bindingId, request.sessionId, request.runId, generation)
+        void Promise.resolve(ext.control.request(request)).then(value => host.requestAtGeneration('browser.control.result', {
+          requestId: request.requestId, value
+        }, generation)).catch(() => dropExternal(ext))
+        return
+      }
       const existingIm3 = im3Bindings.get(request.bindingId)
       if (shouldRouteToIm3(request, owner, existingIm3)) {
         if (generation !== host.getGeneration()) return
@@ -193,6 +271,8 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
         if (owner?.generation === generation) owner.control?.cancel(p.requestId)
         const im3 = im3Bindings.get(p.bindingId)
         if (im3?.generation === generation) im3.control.cancel(p.requestId)
+        const ext = externalBindings.get(p.bindingId)
+        if (ext?.generation === generation) ext.control.cancel(p.requestId)
       }
       return
     }
@@ -202,6 +282,8 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       if (owner?.generation === generation) drop(owner, false)
       const im3 = isWorkspaceId(bindingId) ? im3Bindings.get(bindingId) : undefined
       if (im3?.generation === generation) dropIm3(im3)
+      const ext = isWorkspaceId(bindingId) ? externalBindings.get(bindingId) : undefined
+      if (ext?.generation === generation) dropExternal(ext)
       return
     }
     if (event.method === 'workspace.status.cancel') {
@@ -211,6 +293,18 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     }
     const request = event.params
     if (event.method !== 'workspace.status.request' || !isWorkspaceStatusRequest(request)) return
+    if (request.source === 'external') {
+      const owner = bindings.get(request.bindingId)
+      if (!owner || owner.generation !== generation || owner.sessionId !== request.sessionId || !externalStatus().allowed) {
+        answer(request.requestId, { status: 'disabled' }, generation)
+        return
+      }
+      void externalManager.snapshot(request.offset, request.revision).then(
+        value => answer(request.requestId, value, generation),
+        () => answer(request.requestId, { status: 'unavailable' }, generation)
+      )
+      return
+    }
     if (request.source === 'im3') {
       if (generation !== host.getGeneration()) return
       if (!im3Status().allowed) {
@@ -264,27 +358,28 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     const runtime = status.browserControlVersion === 1 ? currentBrowserRuntime() : undefined
     const window = runtime && nativeWindow(deps)
     const im3Allowed = im3Status().allowed
+    const externalAllowed = settings.aiControl() && status.browserFeatures?.includes('external-browser') === true
     const shared = snapshot !== undefined && snapshot.status !== 'disabled'
     const targets = runtime && window ? new BrowserTargets(runtime, event.sender, input, snapshot) : undefined
-    if (!shared && !targets?.available && !im3Allowed) return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
+    if (!shared && !targets?.available && !im3Allowed && !externalAllowed) return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
 
     const contents = event.sender
     const owner: Binding = {
       id: randomUUID(), sessionId: input.sessionId, inputId: input.inputId, generation, contents,
+      restricted: !shared,
       check: captureCaller(event, ['main'])
     }
     const actions = BROWSER_ACTIONS.filter(action => status.browserActions?.includes(action))
     const features = BROWSER_FEATURES.filter(feature => status.browserFeatures?.includes(feature))
     if (settings.aiControl() && runtime && window && targets && (shared || targets.available) && actions.length) {
-      owner.restricted = !shared
       owner.control = new BrowserControlSession(targets, runtime, window, actions, () => {
         owner.check()
         if (bindings.get(owner.id) !== owner || generation !== host.getGeneration()) throw new Error('桌面绑定已结束')
-      }, (action, record) => {
-        void host.requestAtGeneration('browser.control.interrupt', { bindingId: owner.id, action, record }, generation).catch(() => {})
+      }, (action) => {
+        void host.requestAtGeneration('browser.control.interrupt', { bindingId: owner.id, action }, generation).catch(() => {})
       }, features)
     }
-    const attachBrowser = Boolean((owner.control || im3Allowed) && actions.length)
+    const attachBrowser = Boolean((owner.control || im3Allowed || externalAllowed) && actions.length)
     bind(owner)
     try {
       const result = await host.requestAtGeneration('agent.submitDesktop', { input, workspace: {

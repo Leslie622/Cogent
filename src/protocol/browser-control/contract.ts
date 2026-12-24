@@ -8,11 +8,15 @@ export const BROWSER_ACTIONS = [
   'press', 'hover', 'drag', 'scroll',
   'open', 'navigate', 'follow', 'back', 'forward',
   'upload', 'download', 'wait', 'dialog',
-  'resize', 'colorScheme'
+  'resize', 'colorScheme', 'close'
 ] as const
 export type BrowserAction = typeof BROWSER_ACTIONS[number]
-export const BROWSER_FEATURES = ['mixed-batch', 'action-readback', 'page-results', 'playwright-locator', 'evaluate'] as const
+export const BROWSER_FEATURES = ['mixed-batch', 'action-readback', 'page-results', 'playwright-locator', 'evaluate', 'external-browser'] as const
 export type BrowserFeature = typeof BROWSER_FEATURES[number]
+export const BROWSER_OPEN_TARGETS = ['builtin', 'chrome', 'edge'] as const
+export type BrowserOpenTarget = typeof BROWSER_OPEN_TARGETS[number]
+export const BROWSER_OPEN_ENVIRONMENTS = ['default', 'isolated'] as const
+export type BrowserOpenEnvironment = typeof BROWSER_OPEN_ENVIRONMENTS[number]
 export const BROWSER_MODIFIERS = ['Alt', 'Control', 'ControlOrMeta', 'Meta', 'Shift'] as const
 export type BrowserModifier = typeof BROWSER_MODIFIERS[number]
 export const BROWSER_MOUSE_BUTTONS = ['left', 'right', 'middle'] as const
@@ -82,7 +86,7 @@ export type BrowserCommand =
   | { kind: 'act'; target: string; action: 'fill'; observation: string; control: number; value: string; secret?: boolean; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'select'; observation: string; control: number; value: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'check'; observation: string; control: number; checked: boolean; returnObservation?: BrowserReturnObservation }
-  | { kind: 'act'; target: string; action: 'open'; url?: string; devServerPort?: number; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'open'; url?: string; devServerPort?: number; browser?: BrowserOpenTarget; environment?: BrowserOpenEnvironment; profile?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'navigate'; url?: string; devServerPort?: number; observation?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'click'; observation: string; control?: number; x?: number; y?: number; button?: BrowserMouseButton; doubleClick?: boolean; modifiers?: BrowserModifier[]; returnObservation?: BrowserReturnObservation }
   | { kind: 'act'; target: string; action: 'press'; key: string; observation?: string; control?: number; modifiers?: BrowserModifier[]; returnObservation?: BrowserReturnObservation }
@@ -99,13 +103,14 @@ export type BrowserCommand =
   | { kind: 'observe'; target: string; picture?: boolean; savePicture?: boolean; diagnostics?: boolean; aria?: boolean; cursor?: string; textOffset?: number }
   | { kind: 'evaluate'; target: string; expression: string; awaitPromise?: boolean; isolated?: boolean; timeoutMs?: number }
   | { kind: 'act'; target: string; action: 'display'; returnObservation?: BrowserReturnObservation }
+  | { kind: 'act'; target: string; action: 'close' }
   | { kind: 'act'; target: string; action: 'reveal' }
   | { kind: 'act'; target: string; action: 'reload' | 'back' | 'forward'; observation?: string; returnObservation?: BrowserReturnObservation }
   | { kind: 'verify'; target: string; observation: string; control: number; property: string; expected: string }
 
 export type BrowserOperation =
   | { type: 'prepare'; command: BrowserCommand }
-  | { type: 'execute'; permit: string; actionId?: string; pending?: { action: string; timestamp: number } }
+  | { type: 'execute'; permit: string }
 
 export interface BrowserRequest {
   bindingId: string
@@ -116,7 +121,7 @@ export interface BrowserRequest {
   operation: BrowserOperation
 }
 export type BrowserReply =
-  | { state: 'prepared'; permit: string; summary: string; scope: string; site?: string; object?: string }
+  | { state: 'prepared'; permit: string; summary: string; scope: string }
   | { state: 'done' | 'conflict' | 'pending'; data: string; image?: string }
   | { state: 'blocked'; reason: string; unsent?: true }
 export interface BrowserResult { requestId: string; value: BrowserReply }
@@ -124,8 +129,7 @@ export interface BrowserControlEvents {
   'browser.control.request': BrowserRequest
   'browser.control.cancel': { bindingId: string; requestId: string }
 }
-export interface BrowserInterruption { bindingId: string; action: 'cancel' | 'stop' | 'restrict' | 'settle' | 'take' | 'resume'; record?: string }
-export type BrowserPendingState = { action: string; timestamp: number } | null
+export interface BrowserInterruption { bindingId: string; action: 'cancel' | 'stop' | 'restrict' | 'take' | 'resume' }
 export const isBrowserReadOnlyCommand = (command: BrowserCommand): command is Extract<BrowserCommand, { kind: 'observe' | 'verify' }> =>
   command.kind === 'observe' || command.kind === 'verify'
 export const browserBlocked = (reason: string): BrowserReply => ({ state: 'blocked', reason })

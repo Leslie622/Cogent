@@ -1,5 +1,5 @@
-/** IM3 业务页控制薄壳：复用共享纯页面控制内核（observe/batch/input/verify），仅保留 IM3 发现、账号代次、写互斥、display 与提交防重提账本。 */
-import { createHash, randomUUID } from 'node:crypto'
+/** IM3 业务页控制薄壳：复用共享纯页面控制内核（observe/batch/input/verify），仅保留 IM3 发现、账号代次、写互斥与 display；不设防重提锁。 */
+import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebContents } from 'electron'
 import {
@@ -15,22 +15,12 @@ import type { ControlledPage } from '../control/page-adapter'
 import { ControlError } from '../control/targets'
 import type { Im3PageEntry, Im3PageRegistry } from './discovery'
 
-function pageObjectKey(rawUrl: string): string {
-  return 'im3-' + createHash('sha256').update(stripUrlSensitiveQuery(rawUrl)).digest('hex').slice(0, 24)
-}
-
 function siteOfUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl)
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.origin
   } catch { /* file:// 主窗或无 origin 页面使用固定来源名 */ }
   return 'im3'
-}
-
-function isCommitLikeCommand(command: BrowserCommand): boolean {
-  if (command.kind !== 'act') return false
-  if (command.action === 'click' || command.action === 'press') return true
-  return command.action === 'batch' && command.steps.some(step => step.op === 'click' || step.op === 'press')
 }
 
 interface Im3Permit {
@@ -114,6 +104,11 @@ export class Im3BrowserControlSession {
       referenceView: this.referenceSalt,
       hasNativeBridge: true,
       source: 'im3',
+      url: () => (entry.wc.isDestroyed() ? '' : entry.wc.getURL()),
+      isAlive: () => !entry.wc.isDestroyed(),
+      isLoadingMainFrame: () => !entry.wc.isDestroyed() && entry.wc.isLoadingMainFrame(),
+      insertText: text => entry.wc.insertText(text),
+      sendKeyEvent: event => { entry.wc.sendInputEvent(event) },
       document: () => entry.document,
       isSecret: identity => this.secretState(entry).has(identity),
       markSecret: identity => { this.secretState(entry).add(identity) },
@@ -146,7 +141,7 @@ export class Im3BrowserControlSession {
     if (command.kind === 'act' && command.action === 'open') {
       return browserBlocked('IM3 业务页不支持新开独立标签，请先用 workspace_status({ source: "im3" }) 查找已有页面')
     }
-    if (command.kind === 'act' && ['upload', 'download', 'resize', 'dialog', 'colorScheme', 'follow'].includes(command.action)) {
+    if (command.kind === 'act' && ['upload', 'download', 'resize', 'dialog', 'colorScheme', 'follow', 'close'].includes(command.action)) {
       return browserBlocked(`IM3 业务页暂不支持动作 ${command.action}`)
     }
     const entry = await this.deps.registry.resolve(command.target)
@@ -162,13 +157,8 @@ export class Im3BrowserControlSession {
       command.kind === 'observe' && (command.picture || command.savePicture) ? 'image' : 'text',
       urlKey.length
     ].join('-')
-    const key = pageObjectKey(url)
-    const isObserve = command.kind === 'observe'
-    const isCommit = isCommitLikeCommand(command)
     return {
-      state: 'prepared', permit: id, scope, summary: describeCommand(command, entry),
-      ...((isObserve || isCommit) && { site: key }),
-      ...(isCommit && { object: key })
+      state: 'prepared', permit: id, scope, summary: describeCommand(command, entry)
     }
   }
 
@@ -263,16 +253,7 @@ export class Im3BrowserControlSession {
 
         if (command.kind === 'observe' || command.kind === 'verify' || (command.kind === 'act' && command.action === 'reveal')) {
           const prev = 'observation' in command ? this.findObservation(page, command.observation) : this.findObservation(page)
-          const extra = command.kind === 'observe' && op.pending
-            ? {
-                pendingUnconfirmedAction: {
-                  action: op.pending.action,
-                  timestamp: op.pending.timestamp,
-                  note: '上次该页面操作结果待确认，请先核对业务状态后再决定是否继续，切勿盲目重复提交'
-                }
-              }
-            : undefined
-          return await observe(layout, page, command, prev, inspector.id, current, obs => this.saveObservation(obs), presentation, extra)
+          return await observe(layout, page, command, prev, inspector.id, current, obs => this.saveObservation(obs), presentation)
         }
 
         if (command.kind === 'evaluate') {
@@ -335,7 +316,7 @@ export class Im3BrowserControlSession {
             ? this.findObservation(page)
             : verifyObservationHandle(this.findObservation(page), page, '')
         const deadline = Math.min(request.deadline - 1000, Date.now() + 30000)
-        const actionId = op.actionId ?? request.requestId
+        const actionId = request.requestId
         const externalOpened: Array<{ url: string; kind: string }> = []
         const im3OpenedPages: Array<{ target: string; container: Im3PageEntry['container']; title: string; url: string }> = []
         const stopExternal = this.deps.registry.onExternalOpen((event) => {
@@ -376,7 +357,7 @@ export class Im3BrowserControlSession {
           ...(outcome.navigated && !entry.wc.isDestroyed() && { navigatedUrl: entry.wc.getURL() })
         })
         const openedExternal = externalOpened.length > 0
-        // 尚未派发任何输入即因前置条件中止时，返回 unsent 阻止误锁 ActionLedger 防重提账本。
+        // 尚未派发任何输入即因前置条件中止时，返回 unsent 表明未执行任何交互。
         if (dispatch === 'unsent' && incomplete && !openedExternal) {
           return { state: 'blocked', reason: outcome.reason ?? '操作未执行，请重新观察后重试', unsent: true }
         }
@@ -385,13 +366,13 @@ export class Im3BrowserControlSession {
           ...(openedExternal && {
             dispatch: 'sent',
             externalOpened,
-            note: '本次操作已由 IM3 唤起系统外部浏览器打开目标链接（见 externalOpened）；原 IM3 页面不会跳转，切勿重复点击。当前未接入外部浏览器，无法直接读取该外部网页内容，请如实告知用户。'
+            note: '本次操作已由 IM3 唤起系统外部浏览器打开目标链接（见 externalOpened）；原 IM3 页面不会跳转，切勿重复点击。若已连接对应外部浏览器，可调用 workspace_status({ source: "external" }) 查看标记 openedAfterClick 的候选标签并只读核对单据；未连接时请如实告知用户。'
           }),
           ...(im3OpenedPages.length > 0 && { im3OpenedPages })
         }
         const finalState = openedExternal ? 'done' : (incomplete ? 'pending' : 'done')
-        // P5 §4.3：点击/提交仅证明动作派发，回读失败/断线时返回 pending，让 ActionLedger 保留待确认记录防重提；
-        // 但若已明确观测到 externalOpened，则事实已成立，返回 done 并携带 externalOpened 阻止模型重复点击。
+        // 回读失败/断线时返回 pending 与提示（不锁站、不设账本），提醒模型先核对页面切勿盲目重试；
+        // 若已明确观测到 externalOpened，则事实已成立，返回 done 并携带 externalOpened 阻止模型重复点击。
         if (readbackMode === 'none') {
           page.onObserved?.()
           return {

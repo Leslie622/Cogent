@@ -179,6 +179,7 @@ export function describe(command: BrowserCommand, target: Target) {
       case 'back': label = '返回上一页'; break
       case 'forward': label = '前进一页'; break
       case 'display': label = '展示网页'; break
+      case 'close': label = '关闭网页'; break
       case 'reveal': label = '滚动至引用位置'; break
       case 'reload': label = '刷新网页'; break
     }

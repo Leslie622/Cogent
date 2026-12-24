@@ -1,26 +1,15 @@
 /** 网页能力不从参数或旧调用号取得。写记录和真实执行之间注入中断。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { explainBrowserCommandError, isBrowserCommand, isBrowserReadOnlyCommand, isBrowserReply, METHOD_ACCESS, resolveDevServerUrl, resolveViewportPreset, type BrowserOperation, type BrowserReply, type BrowserRequest } from '../../../../src/protocol'
 import { BrowserRun } from '../../../../src/host/runtime/browser-control/run'
-import { ActionLedger } from '../../../../src/host/runtime/browser-control/ledger'
 import { BrowserBridge } from '../../../../src/host/runtime/browser-control/bridge'
 import { omitWorkspaceObservation } from '../../../../src/host/runtime/workspace-context/status'
 
-const clean: string[] = []
-const root = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cogent-p4-'))
-  clean.push(dir)
-  return dir
-}
 afterEach(() => {
   vi.useRealTimers()
-  for (const dir of clean.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 const click = { target: 'visible', action: 'click', observation: 'seen', control: 1 }
-const prepared = { state: 'prepared', permit: 'once', summary: '网页', object: 'record', scope: 'scope' } as const
+const prepared = { state: 'prepared', permit: 'once', summary: '网页', scope: 'scope' } as const
 const policy = () => 'ask:normal'
 const allow = () => Promise.resolve({ block: false })
 const invoke = (run: BrowserRun) => run.authorize('run', 'browser_act', 'call', click, policy, undefined, allow)
@@ -58,7 +47,7 @@ describe('桌面网页操作', () => {
 
   it('计划拦截，审批后变更参数及重复消费均零派发', async () => {
     const send = vi.fn(() => Promise.resolve(prepared))
-    const run = new BrowserRun(send, vi.fn(), new ActionLedger(root(), 's'))
+    const run = new BrowserRun(send, vi.fn())
     expect((await run.authorize('r', 'browser_act', 'c', click, () => 'auto:plan', undefined, allow)).block).toBe(true)
     expect(send).not.toHaveBeenCalled()
     expect((await invoke(run)).block).toBe(false)
@@ -97,7 +86,7 @@ describe('桌面网页操作', () => {
     const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => Promise.resolve(
       op.type === 'prepare' ? { state: 'prepared', permit: 'p', summary: '操作', scope: 's' } : { state: 'done', data: '{}' }
     )
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'))
+    const run = new BrowserRun(request, vi.fn())
     run.interrupt('take')
     expect((await run.authorize('r', 'browser_act', 'c1', click, policy, undefined, allow)).block).toBe(false)
     expect((await run.authorize('r', 'browser_observe', 'c2', { target: 'visible' }, policy, undefined, allow)).block).toBe(false)
@@ -105,22 +94,25 @@ describe('桌面网页操作', () => {
     expect((await run.authorize('r', 'browser_act', 'c3', click, policy, undefined, allow)).block).toBe(false)
   })
 
-  it('普通操作无 object 时不写入 ActionLedger，不锁整站', async () => {
-    const dir = root()
-    const ledger = new ActionLedger(dir, 'normal')
-    const beginSpy = vi.spyOn(ledger, 'begin')
-    const run = new BrowserRun((_, op): Promise<BrowserReply> => Promise.resolve(
-      op.type === 'prepare'
-        ? { state: 'prepared', permit: 'once', summary: '点击', scope: 's' }
-        : { state: 'done', data: '{"clicked":true}' }
-    ), vi.fn(), ledger)
+  it('结果未知回执仅提示先核对页面，不锁站也不阻塞后续操作', async () => {
+    let calls = 0
+    const run = new BrowserRun((_, op): Promise<BrowserReply> => {
+      if (op.type === 'prepare') return Promise.resolve({ state: 'prepared', permit: `p${++calls}`, summary: '点击', scope: 's' })
+      return Promise.resolve(calls === 1
+        ? { state: 'pending', data: '丢失回执' }
+        : { state: 'done', data: '{"clicked":true}' })
+    }, vi.fn())
     expect((await invoke(run)).block).toBe(false)
-    await run.execute('browser_act', 'call', click, policy())
-    expect(beginSpy).not.toHaveBeenCalled()
+    const first = await run.execute('browser_act', 'call', click, policy())
+    expect(first.isError).toBe(true)
+    expect(first.content[0].text).toContain('结果待确认')
+    expect((await invoke(run)).block).toBe(false)
+    const second = await run.execute('browser_act', 'call', click, policy())
+    expect(second.isError).toBe(false)
   })
 
   it('接管、交还不会复活审批中的请求', async () => {
-    const run = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(root(), 's'))
+    const run = new BrowserRun(() => Promise.resolve(prepared), vi.fn())
     const verdict = await run.authorize('run', 'browser_act', 'call', click, policy, undefined, async (_, signal) => {
       run.interrupt('take')
       run.interrupt('resume')
@@ -130,43 +122,10 @@ describe('桌面网页操作', () => {
     expect(verdict.block).toBe(true)
   })
 
-  it('派发前已有记录，不确定时重启仍拦截，终态不回退', async () => {
-    const dir = root()
-    const ledger = new ActionLedger(dir, 'a')
-    const run = new BrowserRun((_, op): Promise<BrowserReply> => {
-      if (op.type === 'prepare') return Promise.resolve(prepared)
-      expect(new ActionLedger(dir, 'a').pending('record')).toBeDefined()
-      return Promise.resolve({ state: 'pending', data: '丢失回执' })
-    }, vi.fn(), ledger)
-    await invoke(run)
-    await run.execute('browser_act', 'call', click, policy())
-    const after = new ActionLedger(dir, 'a')
-    const action = after.pending('record')!.action
-    expect(after.begin('new', 'record')).toBeUndefined()
-    expect(new ActionLedger(dir, 'b').pending('record')).toBeUndefined()
-    after.finish(action, 'confirmed')
-    after.finish(action, 'unexecuted')
-    const file = join(dir, 'browser-control', 'v1')
-    const path = join(file, readdirSync(file)[0])
-    expect(readFileSync(path, 'utf8')).toContain('confirmed')
-    writeFileSync(path, 'invalid')
-    expect(() => after.begin('new', 'record')).toThrow()
-  })
-
-  it('写盘失败不派发', async () => {
-    const ledger = new ActionLedger(root(), 'a')
-    vi.spyOn(ledger, 'begin').mockImplementation(() => { throw new Error('disk') })
-    const send = vi.fn(() => Promise.resolve(prepared))
-    const run = new BrowserRun(send, vi.fn(), ledger)
-    await invoke(run)
-    expect((await run.execute('browser_act', 'call', click, policy())).content[0].text).toContain('写入失败')
-    expect(send).toHaveBeenCalledTimes(1)
-  })
-
   it('观察内容只进入本轮模型副本，诊断剔除图文，结束后不再展开', async () => {
     const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => Promise.resolve(op.type === 'prepare'
-      ? { ...prepared, object: undefined } : { state: 'done', data: 'PRIVATE_TEXT', image: 'PRIVATE_IMAGE' })
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'))
+      ? prepared : { state: 'done', data: 'PRIVATE_TEXT', image: 'PRIVATE_IMAGE' })
+    const run = new BrowserRun(request, vi.fn())
     run.setImageSupport(true)
     const args = { target: 'visible' }
     await run.authorize('r', 'browser_observe', 'call', args, policy, undefined, allow)
@@ -183,7 +142,7 @@ describe('桌面网页操作', () => {
   it('超时撤销一次，迟到回执不再生效', async () => {
     vi.useFakeTimers()
     const events: string[] = []
-    const bridge = new BrowserBridge(name => events.push(name), root())
+    const bridge = new BrowserBridge(name => events.push(name))
     const run = bridge.bind('b', 's')
     const result = invoke(run)
     await vi.advanceTimersByTimeAsync(5000)
@@ -197,11 +156,11 @@ describe('桌面网页操作', () => {
     const requests: BrowserRequest[] = []
     const bridge = new BrowserBridge((method, value) => {
       if (method === 'browser.control.request') requests.push(value as BrowserRequest)
-    }, root())
+    })
     const run = bridge.bind('b', 's', ['page-results'])
     const authorize = async () => {
       const pending = invoke(run)
-      bridge.accept({ requestId: requests.at(-1)!.requestId, value: { ...prepared, object: undefined } })
+      bridge.accept({ requestId: requests.at(-1)!.requestId, value: prepared })
       expect((await pending).block).toBe(false)
     }
     const execute = () => run.execute('browser_act', 'call', click, policy())
@@ -253,7 +212,7 @@ describe('桌面网页操作', () => {
   it('超过 12 次调用且多次截图时，历史消息前缀严格 append-only 不变（保护 Prefix Cache）', async () => {
     let seq = 0
     const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => {
-      if (op.type === 'prepare') return Promise.resolve({ ...prepared, object: undefined })
+      if (op.type === 'prepare') return Promise.resolve(prepared)
       seq++
       return Promise.resolve({
         state: 'done',
@@ -261,7 +220,7 @@ describe('桌面网页操作', () => {
         ...(seq % 4 === 0 && { image: `IMG_${seq}` })
       })
     }
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'))
+    const run = new BrowserRun(request, vi.fn())
     run.setImageSupport(true)
     const history: Array<Record<string, unknown>> = [{ role: 'user', content: '填完长表单', timestamp: 1 }]
     let prevStable: unknown[] = []
@@ -287,55 +246,8 @@ describe('桌面网页操作', () => {
     run.interrupt('stop')
   })
 
-  it('人工核对将待确认记录标为已核对但不强杀本轮，同回合可继续观察与操作', async () => {
-    const dir = root()
-    const ledger = new ActionLedger(dir, 's')
-    const first = new BrowserRun((_, op): Promise<BrowserReply> => Promise.resolve(op.type === 'prepare'
-      ? prepared : { state: 'pending', data: '回执丢失' }), vi.fn(), ledger)
-    await invoke(first)
-    await first.execute('browser_act', 'call', click, policy())
-    const pending = ledger.pending('record')
-    expect(pending?.state).toBe('pending')
-
-    const seen: BrowserOperation[] = []
-    const second = new BrowserRun((_, op): Promise<BrowserReply> => {
-      seen.push(op)
-      return Promise.resolve(op.type === 'prepare'
-        ? { state: 'prepared', permit: 'obs', summary: '读取', site: 'record', scope: 'obs' }
-        : { state: 'done', data: '{}' })
-    }, vi.fn(), new ActionLedger(dir, 's'))
-    await second.authorize('r2', 'browser_observe', 'o1', { target: 'visible' }, policy, undefined, allow)
-    await second.execute('browser_observe', 'o1', { target: 'visible' }, policy())
-    expect(seen.find(op => op.type === 'execute')).toMatchObject({ pending: { action: pending!.action } })
-    second.settle(pending!.action)
-    expect(ledger.pending('record')).toBeUndefined()
-    expect((await second.authorize('r2', 'browser_observe', 'o2', { target: 'visible' }, policy, undefined, allow)).block).toBe(false)
-  })
-
-  it('回合外 pendingOf 与 settleRecord 绑定站点哈希并停止同会话活跃运行', () => {
-    const dir = root()
-    const bridge = new BrowserBridge(() => {}, dir)
-    const run = bridge.bind('b1', 's1')
-    const ledger = new ActionLedger(dir, 's1')
-    const action = ledger.begin('r1', 'site-a')!
-    expect(bridge.pendingOf({ sessionId: 's1', object: 'site-a' }).pending?.action).toBe(action)
-    expect(bridge.pendingOf({ sessionId: 's1', object: 'site-b' }).pending).toBeNull()
-    expect(bridge.pendingOf({ sessionId: 'other', object: 'site-a' }).pending).toBeNull()
-    // 站点不匹配或会话不匹配时拒绝核销
-    expect(bridge.settleRecord({ sessionId: 's1', object: 'site-b', action }).settled).toBe(false)
-    expect(bridge.settleRecord({ sessionId: 'other', object: 'site-a', action }).settled).toBe(false)
-    expect(bridge.pendingOf({ sessionId: 's1', object: 'site-a' }).pending?.action).toBe(action)
-    // 匹配时核销并幂等
-    expect(bridge.settleRecord({ sessionId: 's1', object: 'site-a', action }).settled).toBe(true)
-    expect(bridge.settleRecord({ sessionId: 's1', object: 'site-a', action }).settled).toBe(false)
-    expect(bridge.pendingOf({ sessionId: 's1', object: 'site-a' }).pending).toBeNull()
-    expect(ledger.finish(action, 'unexecuted')).toBeUndefined()
-    // 核销后仍处于原会话时不再影响后续无未决记录
-    run.interrupt('stop')
-  })
-
   it('全部浏览器控制 RPC 对渲染层通用代理与 HTTP/WS 均不可访问', () => {
-    for (const key of ['browser.control.result', 'browser.control.interrupt', 'browser.control.pending', 'browser.control.settle'] as const) {
+    for (const key of ['browser.control.result', 'browser.control.interrupt'] as const) {
       const spec = METHOD_ACCESS[key] as { rendererAllowed: boolean; httpScope?: string }
       expect(spec.rendererAllowed).toBe(false)
       expect(spec.httpScope).toBeUndefined()
@@ -355,7 +267,7 @@ describe('桌面网页操作', () => {
       return Promise.resolve({ state: 'done', data: '{}' })
     }
     const consume = vi.fn((refs: readonly string[]) => refs.map(() => 'hunter2'))
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), [], consume)
+    const run = new BrowserRun(request, vi.fn(), [], consume)
     const args = { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: ref }
     const deny = vi.fn(() => Promise.resolve({ block: true, reason: '拒绝本次' }))
     expect((await run.authorize('r', 'browser_act', 'c1', args, policy, undefined, deny)).block).toBe(true)
@@ -378,12 +290,12 @@ describe('桌面网页操作', () => {
     const result = await run.execute('browser_act', 'c2', args, policy())
     expect(result.isError).toBe(false)
     const execute = operations[2]
-    expect(execute).toEqual({ type: 'execute', permit: 'p3', actionId: undefined, pending: undefined })
+    expect(execute).toEqual({ type: 'execute', permit: 'p3' })
   })
 
   it('secretRef 格式/组合不合法或消费失败时拒绝，不进入准备', async () => {
     const request = vi.fn(() => Promise.resolve(prepared))
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), [], () => { throw new Error('secretRef 不可用或已使用，请重新调用 request_secret') })
+    const run = new BrowserRun(request, vi.fn(), [], () => { throw new Error('secretRef 不可用或已使用，请重新调用 request_secret') })
     expect((await run.authorize('r', 'browser_act', 'c1', { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: 'bad' }, policy, undefined, allow)).block).toBe(true)
     expect((await run.authorize('r', 'browser_act', 'c2', { target: 'visible', action: 'fill', observation: 'seen', control: 1, value: 'x', secretRef: 'secret-ref:' + 'b'.repeat(32) }, policy, undefined, allow)).block).toBe(true)
     expect(request).not.toHaveBeenCalled()
@@ -395,7 +307,6 @@ describe('桌面网页操作', () => {
   })
 
   it('secretRef 支持 4096 字符凭据、原子批量校验不误烧句柄，并在 abort/提前退出时覆盖 Main 许可', async () => {
-    const dir = root()
     const longToken = 't'.repeat(600)
     const r1 = 'secret-ref:' + '1'.repeat(32)
     const r2 = 'secret-ref:' + '2'.repeat(32)
@@ -425,7 +336,7 @@ describe('桌面网页操作', () => {
       }
       return Promise.resolve({ state: 'done', data: '{}' })
     }
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(dir, 's'), [], consume)
+    const run = new BrowserRun(request, vi.fn(), [], consume)
     // 1) 超 512 但 <= 4096 的长凭据允许直注；600 字符通过校验并消费。
     const longArgs = { target: 'visible', action: 'fill', observation: 'seen', control: 1, secretRef: r1 }
     expect((await run.authorize('r', 'browser_act', 'c1', longArgs, policy, undefined, allow)).block).toBe(false)
@@ -488,9 +399,9 @@ describe('桌面网页操作', () => {
     expect(isBrowserReply(tooBigEval, { maxDataBytes: 65536 })).toBe(false)
 
     // 工具集按 negotiate 暴露 3 或 4 个工具。
-    const noopRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(root(), 's'))
+    const noopRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn())
     expect(noopRun.availableToolNames).toEqual(['browser_observe', 'browser_act', 'browser_verify'])
-    const evalRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), new ActionLedger(root(), 's'), ['evaluate'])
+    const evalRun = new BrowserRun(() => Promise.resolve(prepared), vi.fn(), ['evaluate'])
     expect(evalRun.availableToolNames).toEqual(['browser_observe', 'browser_act', 'browser_verify', 'browser_evaluate'])
     expect((await evalRun.authorize('r', 'browser_evaluate', 'e1', { target: 'visible', expression: '1' }, () => 'auto:plan', undefined, allow)).block).toBe(true)
     evalRun.interrupt('stop')
@@ -500,7 +411,7 @@ describe('桌面网页操作', () => {
     const requests: BrowserRequest[] = []
     const bridge = new BrowserBridge((method, value) => {
       if (method === 'browser.control.request') requests.push(value as BrowserRequest)
-    }, root())
+    })
     const run = bridge.bind('b-eval', 's', ['evaluate'])
     const evalArgs = { target: 'visible', expression: 'returnBig()', timeoutMs: 25000 }
     const pendingAuth = run.authorize('r', 'browser_evaluate', 'c-eval', evalArgs, policy, undefined, allow)
@@ -569,7 +480,7 @@ describe('桌面网页操作', () => {
         ...(seq === 1 && { image: 'IMG_OBS1' })
       })
     }
-    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), ['evaluate'])
+    const run = new BrowserRun(request, vi.fn(), ['evaluate'])
     run.setImageSupport(true)
     const history: Array<Record<string, unknown>> = [{ role: 'user', content: '搜索联系人', timestamp: 1 }]
 

@@ -293,13 +293,13 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
     }
-    // 无头普通 write token（或 stdio）在 IM3 插件态自动挂内部 IM3 绑定；Guest/外部 MCP 的 allowIm3Browser 为 false。
+    // 无头普通 write token（或 stdio）在 IM3 插件态仅自动挂内部 IM3 绑定，绝不继承 external-browser 权限。
     const effectiveWorkspace = workspace ?? (
       allowIm3Browser && workspaceBridge?.canUseIm3Browser()
         ? {
             bindingId: randomUUID(),
             snapshot: { status: 'disabled' as const },
-            browser: { version: 1 as const, actions: [...BROWSER_ACTIONS], features: [...BROWSER_FEATURES] }
+            browser: { version: 1 as const, actions: [...BROWSER_ACTIONS], features: BROWSER_FEATURES.filter(f => f !== 'external-browser') }
           }
         : undefined
     )

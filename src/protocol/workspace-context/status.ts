@@ -5,10 +5,14 @@ export const WORKSPACE_QUERY_TIMEOUT = 2000
 export const WORKSPACE_RUN_BYTES = 64 * 1024
 export const WORKSPACE_STATUS_TOOL = 'workspace_status'
 
-export const WORKSPACE_STATUS_SOURCES = ['workspace', 'im3'] as const
+export const WORKSPACE_STATUS_SOURCES = ['workspace', 'im3', 'external'] as const
 export type WorkspaceStatusSource = typeof WORKSPACE_STATUS_SOURCES[number]
 export const WORKSPACE_IM3_CONTAINERS = ['main', 'tabs-window', 'popup', 'dialog'] as const
 export type WorkspaceIm3Container = typeof WORKSPACE_IM3_CONTAINERS[number]
+export const WORKSPACE_EXTERNAL_BROWSERS = ['chrome', 'edge', 'electron'] as const
+export type WorkspaceExternalBrowser = typeof WORKSPACE_EXTERNAL_BROWSERS[number]
+export const WORKSPACE_EXTERNAL_CONNECTIONS = ['extension', 'isolated', 'direct'] as const
+export type WorkspaceExternalConnection = typeof WORKSPACE_EXTERNAL_CONNECTIONS[number]
 
 const tabKinds = ['start', 'files', 'file', 'diff', 'attachment', 'subagent', 'browser', 'mcp-app'] as const
 const panels = ['visible', 'collapsed', 'background', 'hidden', 'unknown'] as const
@@ -24,6 +28,13 @@ export interface WorkspaceStatusTab {
   active?: boolean
   lastActiveAt?: number
   container?: WorkspaceIm3Container
+  browser?: WorkspaceExternalBrowser
+  profileId?: string
+  profileLabel?: string
+  connection?: WorkspaceExternalConnection
+  windowFocused?: boolean
+  groupId?: number
+  openedAfterClick?: boolean
 }
 
 export interface WorkspaceStatusPage {
@@ -87,6 +98,7 @@ export function parseWorkspaceStatus(value: unknown, limit: { items: number; byt
       p.tabs.length > p.total || p.omitted > p.total - p.tabs.length ||
       (p.status === 'empty') !== (p.total === 0) || (p.visibleTabId !== null && p.panel !== 'visible')) return
   const isIm3 = includeTargets && source === 'im3'
+  const isExternal = includeTargets && source === 'external'
   const tabs: WorkspaceStatusTab[] = []
   for (const raw of p.tabs as unknown[]) {
     if (typeof raw !== 'object' || raw === null) return
@@ -95,20 +107,36 @@ export function parseWorkspaceStatus(value: unknown, limit: { items: number; byt
         t.kind === undefined || !tabKinds.includes(t.kind) || typeof t.title !== 'string' || t.title.length > 320 ||
         (t.loading !== undefined && typeof t.loading !== 'boolean')) return
     if (includeTargets && t.target !== undefined && (t.kind !== 'browser' || !isPageTarget(t.target))) return
-    if (isIm3) {
+    if (isIm3 || isExternal) {
       if ((t.url !== undefined && (typeof t.url !== 'string' || t.url.length > 2048)) ||
           (t.active !== undefined && typeof t.active !== 'boolean') ||
           (t.lastActiveAt !== undefined && !nonnegative(t.lastActiveAt)) ||
           (t.container !== undefined && !WORKSPACE_IM3_CONTAINERS.includes(t.container))) return
     }
+    if (isExternal) {
+      if ((t.browser !== undefined && !WORKSPACE_EXTERNAL_BROWSERS.includes(t.browser)) ||
+          (t.profileId !== undefined && (typeof t.profileId !== 'string' || t.profileId.length > 64)) ||
+          (t.profileLabel !== undefined && (typeof t.profileLabel !== 'string' || t.profileLabel.length > 64)) ||
+          (t.connection !== undefined && !WORKSPACE_EXTERNAL_CONNECTIONS.includes(t.connection)) ||
+          (t.windowFocused !== undefined && typeof t.windowFocused !== 'boolean') ||
+          (t.groupId !== undefined && (typeof t.groupId !== 'number' || !Number.isSafeInteger(t.groupId))) ||
+          (t.openedAfterClick !== undefined && typeof t.openedAfterClick !== 'boolean')) return
+    }
     tabs.push({
       id: t.id, kind: t.kind, title: t.title,
       ...(t.loading !== undefined && { loading: t.loading }),
       ...(includeTargets && t.target !== undefined && { target: t.target }),
-      ...(isIm3 && t.url !== undefined && { url: t.url }),
-      ...(isIm3 && t.active !== undefined && { active: t.active }),
-      ...(isIm3 && t.lastActiveAt !== undefined && { lastActiveAt: t.lastActiveAt }),
-      ...(isIm3 && t.container !== undefined && { container: t.container })
+      ...((isIm3 || isExternal) && t.url !== undefined && { url: t.url }),
+      ...((isIm3 || isExternal) && t.active !== undefined && { active: t.active }),
+      ...((isIm3 || isExternal) && t.lastActiveAt !== undefined && { lastActiveAt: t.lastActiveAt }),
+      ...(isIm3 && t.container !== undefined && { container: t.container }),
+      ...(isExternal && t.browser !== undefined && { browser: t.browser }),
+      ...(isExternal && t.profileId !== undefined && { profileId: t.profileId }),
+      ...(isExternal && t.profileLabel !== undefined && { profileLabel: t.profileLabel }),
+      ...(isExternal && t.connection !== undefined && { connection: t.connection }),
+      ...(isExternal && t.windowFocused !== undefined && { windowFocused: t.windowFocused }),
+      ...(isExternal && t.groupId !== undefined && { groupId: t.groupId }),
+      ...(isExternal && t.openedAfterClick !== undefined && { openedAfterClick: t.openedAfterClick })
     })
   }
   if (includeTargets && p.visibleTarget !== undefined && (!isPageTarget(p.visibleTarget) || (p.visibleTarget !== null && p.visibleTabId === null))) return

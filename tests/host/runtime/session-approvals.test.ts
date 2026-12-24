@@ -17,7 +17,6 @@ import { ProjectRegistry } from '../../../src/host/runtime/project'
 import { SessionManager } from '../../../src/host/runtime/session/manager'
 import { SkillStore } from '../../../src/host/runtime/skills/store'
 import { BrowserRun } from '../../../src/host/runtime/browser-control/run'
-import { ActionLedger } from '../../../src/host/runtime/browser-control/ledger'
 
 vi.mock('../../../src/host/kernel/pi-session-factory', () => ({
   createPiSession: vi.fn(), PI_AGENT_DIR_NAME: 'pi', readPiTranscript: vi.fn()
@@ -209,7 +208,7 @@ it('浏览器工具权限矩阵：非桌面拦截、计划优先、不继承工�
   registry.add([workspace], 'read')
   const browser = new BrowserRun((_runId, op) => Promise.resolve(op.type === 'prepare'
     ? { state: 'prepared', permit: 'p', summary: '读取可见内容', scope: 's-' + op.command.kind }
-    : { state: 'done', data: '{}' }), () => {}, new ActionLedger(root, session.id))
+    : { state: 'done', data: '{}' }), () => {})
   manager.submitInput({ sessionId: session.id, inputId: 'in-1', text: '浏览器权限测试' }, {
     browser, restrict: () => {}, query: () => Promise.resolve('disabled'), project: m => m, close: () => {}
   })

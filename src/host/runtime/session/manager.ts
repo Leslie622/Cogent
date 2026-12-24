@@ -1,4 +1,3 @@
-import { ActionLedger } from '../browser-control/ledger'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { BusinessConfig } from '../business-config'
 import { SessionEventProjector } from './event-projector'
@@ -836,7 +835,6 @@ export class SessionManager implements CogentKernel {
     const observation = this.streaming.get(sessionId)?.workspaceObservation
     const deleted = this.repository.delete(sessionId)
     if (deleted) observation?.close()
-    if (deleted) new ActionLedger(this.hostRoot, sessionId).remove()
     if (deleted) this.subagentService?.onParentDeleted(sessionId)
     return deleted
   }

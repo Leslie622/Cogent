@@ -324,7 +324,7 @@ export function BrowserPane(props: BrowserPaneProps) {
       <Hint tip="关闭网页查找" side="bottom"><Button type="button" variant="ghost" size="icon-sm" aria-label="关闭网页查找" onClick={() => { setFindOpen(false); void request('find', { text: '' }).catch(report) }}><X /></Button></Hint>
     </form>}
     {(error ?? state?.error) && <div role="alert" className="flex items-center gap-2 border-b p-2 text-sm text-destructive"><span className="min-w-0 flex-1 break-words">{error ?? state?.error}</span><Button variant="outline" size="sm" onClick={() => { setError(null); if (!ready) setAttempt(value => value + 1); else void request('reload', {}).catch(report) }}>重试</Button></div>}
-    {props.active && <BrowserControlBar sessionId={props.scopeId} tabId={props.tabId} lease={reservation?.lease} url={state?.url} />}
+    {props.active && <BrowserControlBar lease={reservation?.lease} />}
     <div className={cn('relative min-h-0 flex-1', state?.viewport && 'overflow-auto bg-muted/30')} data-browser-body>
       <div
         ref={host}

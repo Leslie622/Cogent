@@ -96,18 +96,26 @@ export class WorkspaceStatusBridge {
     let summary: WorkspaceStatus | undefined = input.snapshot
     if (this.runs.has(bindingId)) throw new Error('桌面工作区已绑定一轮对话')
     const life = new AbortController()
-    const results = new Map<string, string>()
+    const results = new Map<string, { source: WorkspaceStatusSource; text: string; size: number }>()
     let bytes = 0
     const inFlightBySource: Partial<Record<WorkspaceStatusSource, PageRequest>> = {}
     const nextBySource: Partial<Record<WorkspaceStatusSource, { cursor: string; offset: number; revision: number }>> = {}
     const reset = () => { results.clear(); bytes = 0 }
+    const resetSource = (source: WorkspaceStatusSource) => {
+      for (const [id, entry] of results) {
+        if (entry.source === source) {
+          results.delete(id)
+          bytes -= entry.size
+        }
+      }
+    }
     const start = (source: WorkspaceStatusSource, cursor: string | undefined): PageRequest => {
       const page = cursor === undefined ? undefined : nextBySource[source]
       const offset = page?.offset ?? 0
       const lifetime = new AbortController()
       const result = this.query({ requestId: randomUUID(), bindingId, sessionId, offset,
         ...(page !== undefined && { revision: page.revision }),
-        ...(source === 'im3' && { source }) }, AbortSignal.any([life.signal, lifetime.signal])).then((value): QueryResult => {
+        ...(source !== 'workspace' && { source }) }, AbortSignal.any([life.signal, lifetime.signal])).then((value): QueryResult => {
         if (life.signal.aborted || lifetime.signal.aborted) return { status: 'cancelled' }
         if (value.status !== 'ok' && value.status !== 'empty') {
           if (value.status === 'changed') delete nextBySource[source]
@@ -117,7 +125,7 @@ export class WorkspaceStatusBridge {
           delete nextBySource[source]
           return { status: 'changed' }
         }
-        if (offset === 0 && source === 'workspace') reset()
+        if (offset === 0) resetSource(source)
         const remaining = value.omitted > 0 && value.tabs.length > 0
         if (remaining) nextBySource[source] = { cursor: randomUUID(), offset: offset + value.tabs.length, revision: value.revision }
         else delete nextBySource[source]
@@ -133,6 +141,7 @@ export class WorkspaceStatusBridge {
       return { cursor, lifetime, result, waiters: 0 }
     }
     const cancelled = (signal?: AbortSignal): boolean => life.signal.aborted || signal?.aborted === true
+    const hasExternal = input.browser?.features?.includes('external-browser') === true
     const browser = input.browser ? this.browsers?.bind(bindingId, sessionId, input.browser.features) : undefined
     const run: WorkspaceObservation = {
       browser,
@@ -147,6 +156,7 @@ export class WorkspaceStatusBridge {
         const source: WorkspaceStatusSource = rawSource ?? 'workspace'
         if (source === 'workspace' && (summary === undefined || summary.status === 'disabled')) return 'disabled'
         if (source === 'im3' && !this.im3Available) return 'disabled'
+        if (source === 'external' && !hasExternal) return 'disabled'
         if (cancelled(signal)) return 'cancelled'
         const inflight = inFlightBySource[source]
         const next = nextBySource[source]
@@ -157,7 +167,7 @@ export class WorkspaceStatusBridge {
         if (result.text !== undefined) {
           const size = workspaceJsonBytes(result.text)
           if (bytes + size > WORKSPACE_RUN_BYTES) return 'unavailable'
-          results.set(observationId, result.text)
+          results.set(observationId, { source, text: result.text, size })
           bytes += size
         }
         return result.status
@@ -206,7 +216,7 @@ export class WorkspaceStatusBridge {
             const details: unknown = message.details
             if (details === null || typeof details !== 'object' || !('observationId' in details) ||
                 typeof details.observationId !== 'string') continue
-            const result = results.get(details.observationId)
+            const result = results.get(details.observationId)?.text
             if (result !== undefined) parts.push({ type: 'text', text: result })
           }
           if (parts.length > 0) {
@@ -229,6 +239,7 @@ export class WorkspaceStatusBridge {
         summary = undefined
         delete nextBySource.workspace
         delete nextBySource.im3
+        delete nextBySource.external
         reset()
         if (this.runs.get(bindingId) === run) this.runs.delete(bindingId)
         this.notify('workspace.status.closed', { bindingId })
@@ -284,10 +295,10 @@ export function createWorkspaceStatusTool(current: () => WorkspaceObservation | 
   return defineTool({
     name: WORKSPACE_STATUS_TOOL,
     label: '查看工作区标签',
-    description: '读取本轮所属聊天工作区的实时标签。在 IM3 插件态可传 source: "im3" 读取 IM3 已打开的各种业务页面（消息、通讯录、单据、弹窗等）。浏览器标签可返回 target，visibleTarget 指当前可见网页；复制 target 或 tab:完整原 id 使用，勿猜标签序号。target 为 null 表示网页实例尚不可用。第一页省略 cursor，后续页传 nextCursor。',
+    description: '读取本轮所属聊天工作区的实时标签。在 IM3 插件态可传 source: "im3" 读取 IM3 已打开的各种业务页面；已连接外部 Chrome/Edge/Electron 时可传 source: "external" 读取外部标签（含 openedAfterClick 外开接力线索）。浏览器标签可返回 target，visibleTarget 指当前可见网页；复制 target 或 tab:完整原 id 使用，勿猜标签序号。target 为 null 表示网页实例尚不可用。第一页省略 cursor，后续页传 nextCursor。',
     parameters: Type.Object({
       cursor: Type.Optional(Type.String({ maxLength: 100 })),
-      source: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('im3')], { description: '默认 workspace（Cogent 内置工作区）；IM3 插件态查 IM3 业务页传 im3' }))
+      source: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('im3'), Type.Literal('external')], { description: '默认 workspace（Cogent 内置工作区）；IM3 业务页传 im3；外部 Chrome/Edge/Electron 传 external' }))
     }, { additionalProperties: false }),
     execute: async (_callId, { cursor, source }, signal) => {
       // 供应商可以复用调用 ID。pi 会复制上下文，因此用每次执行的查询键回填结果。

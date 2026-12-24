@@ -7,11 +7,12 @@ import { bounds, project } from './geometry'
 const maxPixels = 40_000_000
 const maxPngBytes = 8 * 1024 * 1024
 const maxScreenshotBytes = 16 * 1024 * 1024
-const pendingCapture = new WeakSet<WebContents>()
+export type FrameCaptureSource = WebContents | { key: object; capture: () => Promise<NativeImage> }
+const pendingCapture = new WeakSet<object>()
 export class ReferencePictureError extends Error {}
 
-export async function captureFullPagePng(guest: WebContents, signal: AbortSignal): Promise<Buffer> {
-  const frame = await captureFrame(guest, signal)
+export async function captureFullPagePng(source: FrameCaptureSource, signal: AbortSignal): Promise<Buffer> {
+  const frame = await captureFrame(source, signal)
   signal.throwIfAborted()
   if (frame.isEmpty()) throw new ReferencePictureError('网页画面不可用，请恢复窗口后重试')
   const scaleFactor = Math.max(1, ...frame.getScaleFactors())
@@ -26,12 +27,12 @@ export async function captureFullPagePng(guest: WebContents, signal: AbortSignal
 
 /** 截取整页视口并遮盖受保护像素；超过模型图片上限时等比缩小，返回 Buffer 与 base64。 */
 export async function captureMaskedFullPagePng(
-  guest: WebContents,
+  source: FrameCaptureSource,
   root: FrameSpace,
   masks: ReferenceOutline[],
   signal: AbortSignal
 ): Promise<{ png: Buffer; base64: string }> {
-  const frame = await captureFrame(guest, signal)
+  const frame = await captureFrame(source, signal)
   signal.throwIfAborted()
   if (frame.isEmpty()) throw new ReferencePictureError('网页画面不可用，请恢复窗口后重试')
   const scaleFactor = Math.max(1, ...frame.getScaleFactors())
@@ -69,9 +70,9 @@ export async function captureMaskedFullPagePng(
   return { png, base64 }
 }
 
-export async function captureReferencePicture(guest: WebContents, root: FrameSpace, outlines: ReferenceOutline[], masks: ReferenceOutline[],
+export async function captureReferencePicture(source: FrameCaptureSource, root: FrameSpace, outlines: ReferenceOutline[], masks: ReferenceOutline[],
   signal: AbortSignal) {
-  const frame = await captureFrame(guest, signal)
+  const frame = await captureFrame(source, signal)
   signal.throwIfAborted()
   if (frame.isEmpty()) throw new ReferencePictureError('网页画面不可用，请恢复窗口后重试')
   const scaleFactor = Math.max(1, ...frame.getScaleFactors())
@@ -115,15 +116,17 @@ export async function captureReferencePicture(guest: WebContents, root: FrameSpa
   return png.toString('base64')
 }
 
-async function captureFrame(guest: WebContents, signal: AbortSignal): Promise<NativeImage> {
+async function captureFrame(source: FrameCaptureSource, signal: AbortSignal): Promise<NativeImage> {
   signal.throwIfAborted()
-  // capturePage 没有取消接口。应用超时返回后，底层未结束前仍占用本 guest。
-  if (pendingCapture.has(guest)) throw new ReferencePictureError('上一次网页截图仍在结束，请稍后重试')
-  pendingCapture.add(guest)
+  const key = 'capture' in source ? source.key : source
+  const take = 'capture' in source ? source.capture : () => source.capturePage()
+  // capturePage 没有取消接口。应用超时返回后，底层未结束前仍占用本目标。
+  if (pendingCapture.has(key)) throw new ReferencePictureError('上一次网页截图仍在结束，请稍后重试')
+  pendingCapture.add(key)
   const capture = Promise.resolve().then(() => {
     signal.throwIfAborted()
-    return guest.capturePage()
-  }).finally(() => { pendingCapture.delete(guest) })
+    return take()
+  }).finally(() => { pendingCapture.delete(key) })
   let timer: ReturnType<typeof setTimeout> | undefined
   let stop = () => {}
   try {

@@ -30,7 +30,7 @@ export function stagePluginResources(projectRoot, artifactRoot) {
   const sourceRoot = join(projectRoot, 'resources')
   const targetRoot = join(artifactRoot, 'resources')
   const options = { recursive: true, dereference: true }
-  for (const directory of ['plugins', 'skills']) {
+  for (const directory of ['plugins', 'skills', 'browser-extension']) {
     const source = join(sourceRoot, directory)
     if (existsSync(source)) cpSync(source, join(targetRoot, directory), options)
   }

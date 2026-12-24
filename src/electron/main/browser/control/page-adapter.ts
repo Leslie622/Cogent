@@ -1,10 +1,16 @@
-/** 纯页面控制契约：解耦 Built-in BrowserTabRuntime/Tab 与共享控制内核，供内置页与 IM3 薄壳共用。 */
-import type { WebContents } from 'electron'
+/** 纯页面控制契约：解耦 Built-in BrowserTabRuntime/Tab 与共享控制内核，供内置页、IM3 薄壳与外部浏览器共用。 */
+import type { NativeImage, WebContents } from 'electron'
 import type { WebReferenceSource } from '../../../../protocol'
 import { watchPageEffects } from './effects'
 import type { BrowserTabRuntime } from '../runtime'
 import { isSecretField, markSecretField, type PageOpening, type Tab } from '../state'
 import type { Target } from './targets'
+
+export type KeyEventPayload = {
+  type: 'keyDown' | 'char' | 'keyUp'
+  keyCode: string
+  modifiers: Array<'alt' | 'control' | 'meta' | 'shift'>
+}
 
 export interface PageEffectSnapshot {
   windows: Array<'tab' | 'popup'>
@@ -24,12 +30,18 @@ export interface ControlledPage {
   readonly site: string
   readonly scope: string
   readonly lease: string
-  readonly guest: WebContents
+  readonly guest?: WebContents
   readonly referenceView: string
   readonly hasNativeBridge: boolean
   readonly colorScheme?: 'light' | 'dark' | 'system'
-  readonly source?: 'im3'
+  readonly source?: 'im3' | 'external'
   readonly sourceRef?: WebReferenceSource
+  url(): string
+  isAlive(): boolean
+  isLoadingMainFrame(): boolean
+  readonly insertText?: (text: string) => Promise<void>
+  readonly sendKeyEvent?: (event: KeyEventPayload) => void
+  readonly captureFrame?: (signal: AbortSignal) => Promise<NativeImage>
   document(): number
   isSecret(identity: string): boolean
   markSecret(identity: string): void
@@ -45,6 +57,7 @@ export interface ControlledPage {
 
 export function fromBrowserTab(target: Target, runtime: BrowserTabRuntime): ControlledPage {
   const { tab } = target
+  const guest = tab.guest!
   const lease = tab.state.lease
   const scope = target.source ? `${lease}:ref:${target.page}` : `${lease}:${tab.document}`
   return {
@@ -52,11 +65,16 @@ export function fromBrowserTab(target: Target, runtime: BrowserTabRuntime): Cont
     site: target.site,
     scope,
     lease,
-    guest: tab.guest!,
+    guest,
     referenceView: tab.state.referenceView!,
     hasNativeBridge: Boolean(tab.hasNativeBridge),
     colorScheme: tab.colorScheme,
     ...(target.source && { sourceRef: target.source }),
+    url: () => (guest.isDestroyed() ? '' : guest.getURL()),
+    isAlive: () => !guest.isDestroyed(),
+    isLoadingMainFrame: () => !guest.isDestroyed() && guest.isLoadingMainFrame(),
+    insertText: text => guest.insertText(text),
+    sendKeyEvent: event => { guest.sendInputEvent(event) },
     document: () => tab.document,
     isSecret: identity => isSecretField(tab, identity),
     markSecret: identity => markSecretField(tab, identity),
@@ -69,6 +87,6 @@ export function fromBrowserTab(target: Target, runtime: BrowserTabRuntime): Cont
     timeline: () => tab.controlTimeline?.filter(entry => entry.document === tab.document).slice(-8) ?? [],
     diagnostics: () => tab.controlDiagnostics?.filter(entry => entry.document === tab.document && Date.now() - entry.at < 120000) ?? [],
     saveScreenshotPng: png => runtime.saveScreenshotPng(tab.owner, lease, png),
-    watchEffects: (actionId, startPaused) => watchPageEffects(tab, tab.guest!, actionId, startPaused)
+    watchEffects: (actionId, startPaused) => watchPageEffects(tab, guest, actionId, startPaused)
   }
 }

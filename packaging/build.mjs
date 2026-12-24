@@ -242,6 +242,14 @@ function createBuilderConfig({
   // 对话内 HTML 可视化的随包图表库：Main 经 COGENT_HTML_RENDER_DIR 传给 Host，按清单核对后内联进页面。
   const htmlRenderSrc = wslMode ? 'resources/html-render' : join(REPO_ROOT, 'resources', 'html-render')
   extraResources.push({ from: htmlRenderSrc, to: 'html-render', filter: ['**/*'] })
+  const browserExtDir = join(REPO_ROOT, 'resources', 'browser-extension')
+  if (existsSync(browserExtDir)) {
+    extraResources.push({
+      from: wslMode ? 'resources/browser-extension' : browserExtDir,
+      to: 'browser-extension',
+      filter: ['**/*']
+    })
+  }
   for (const extra of projectConfig.extraResources) {
     extraResources.push({
       from: resolve(REPO_ROOT, extra.from),
@@ -426,6 +434,10 @@ async function buildDebViaWsl({
     cpSync(bundledSkillsSrc, join(wslStageDir, 'resources', 'skills'), { recursive: true })
   }
   cpSync(join(REPO_ROOT, 'resources', 'html-render'), join(wslStageDir, 'resources', 'html-render'), { recursive: true })
+  const browserExtSrc = join(REPO_ROOT, 'resources', 'browser-extension')
+  if (existsSync(browserExtSrc)) {
+    cpSync(browserExtSrc, join(wslStageDir, 'resources', 'browser-extension'), { recursive: true })
+  }
   mkdirSync(join(wslStageDir, 'linux'), { recursive: true })
   if (projectConfig.deb.afterInstall) {
     cpSync(resolve(REPO_ROOT, projectConfig.deb.afterInstall), join(wslStageDir, 'linux', 'after-install.sh'))

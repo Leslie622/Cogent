@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { BrowserIpcDeps } from '../../../../src/electron/main/ipc/browser'
 const mocks = vi.hoisted(() => ({ handlers: new Map<string, (event: IpcMainInvokeEvent, raw: unknown) => Promise<unknown>>(), pick: vi.fn(), state: vi.fn(), localPreview: vi.fn(), resolve: vi.fn() }))
-vi.mock('electron', () => ({ ipcMain: { on: vi.fn(), handle: (name: string, handler: (event: IpcMainInvokeEvent, raw: unknown) => Promise<unknown>) => mocks.handlers.set(name, handler) }, dialog: { showOpenDialog: mocks.pick } }))
+vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false }, ipcMain: { on: vi.fn(), handle: (name: string, handler: (event: IpcMainInvokeEvent, raw: unknown) => Promise<unknown>) => mocks.handlers.set(name, handler) }, dialog: { showOpenDialog: mocks.pick } }))
 vi.mock('../../../../src/electron/main/browser/runtime', () => ({ installBrowserRuntime: () => ({ state: mocks.state, localPreviewSource: mocks.localPreview }) }))
 import { registerBrowserIpc } from '../../../../src/electron/main/ipc/browser'
 const frame = {}, sender = { mainFrame: frame }, event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent

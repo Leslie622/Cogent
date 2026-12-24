@@ -1,8 +1,11 @@
-/** 键盘映射与通道选择：主框架/同进程框架走 guest.sendInputEvent 防漏进宿主；跨进程 iframe 走 CDP 子会话。 */
+/** 键盘映射与通道选择：主框架/同进程框架优先走可选本地 sendKeyEvent 防漏进宿主；跨进程 iframe 与外部页走 CDP。 */
 import type { WebContents } from 'electron'
 import type { BrowserModifier } from '../../../../protocol'
 import type { FrameLayout, FrameSpace } from '../inspection/frames'
 import type { FrameWorld, GuestInspector } from '../inspection/inspector'
+import type { KeyEventPayload } from './page-adapter'
+
+export type KeyEventSender = (event: KeyEventPayload) => void
 
 const MODIFIER_BITS: Record<BrowserModifier, number> = {
   Alt: 1,
@@ -111,7 +114,7 @@ export async function resolveFocusedWorld(layout: FrameLayout, root: FrameSpace)
 
 export async function dispatchKeyPress(
   inspector: GuestInspector,
-  guest: WebContents,
+  target: WebContents | KeyEventSender | undefined,
   world: FrameWorld,
   rawKey: string,
   modifiers: readonly BrowserModifier[] | undefined,
@@ -121,8 +124,9 @@ export async function dispatchKeyPress(
   const def = resolveKey(rawKey)
   const mask = modifierMask(modifiers)
   const text = keyChar(def, mask)
+  const sendLocal = typeof target === 'function' ? target : target ? (event: KeyEventPayload) => target.sendInputEvent(event) : undefined
 
-  if (world.session) {
+  if (world.session || !sendLocal) {
     const hasShortcut = (mask & (MODIFIER_BITS.Control | MODIFIER_BITS.Alt | MODIFIER_BITS.Meta)) !== 0
     const modParams = mask > 0 ? { modifiers: mask } : {}
     const base = {
@@ -150,13 +154,13 @@ export async function dispatchKeyPress(
   check()
   dispatched?.()
   inspector.markInput()
-  guest.sendInputEvent({ type: 'keyDown', keyCode, modifiers: modNames })
+  sendLocal({ type: 'keyDown', keyCode, modifiers: modNames })
   if (text !== undefined) {
     check()
     inspector.markInput()
-    guest.sendInputEvent({ type: 'char', keyCode: text, modifiers: modNames })
+    sendLocal({ type: 'char', keyCode: text, modifiers: modNames })
   }
   check()
   inspector.markInput()
-  guest.sendInputEvent({ type: 'keyUp', keyCode, modifiers: modNames })
+  sendLocal({ type: 'keyUp', keyCode, modifiers: modNames })
 }

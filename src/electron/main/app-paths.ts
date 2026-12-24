@@ -111,6 +111,11 @@ export function resolveExistingRuntimeResourcesDir(): string | null {
   return resolveExistingResourceDir('runtime')
 }
 
+/** 随包外部浏览器 MV3 扩展目录（P6.1：resources/browser-extension） */
+export function resolveExistingBrowserExtensionDir(): string | null {
+  return resolveExistingResourceDir('browser-extension')
+}
+
 function resolveExistingResourceDir(name: string): string | null {
   const root = desktopInstance()?.resourcesRoot
     ?? resolveResourcesDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, mainDir: import.meta.dirname })

@@ -343,26 +343,17 @@ describe('BrowserPane 工具栏悬停滑动装配', () => {
   })
 })
 
-describe('BrowserPane 回合外人工核对', () => {
-  it('回合结束后仍展示待核对记录，两步内联确认不调用 window.confirm 且解除后收起控制条', async () => {
-    const pending = vi.fn().mockResolvedValue({ action: 'act-1', timestamp: Date.parse('2026-12-20T10:00:00Z') })
-    const settle = vi.fn().mockResolvedValue({ settled: true })
-    const confirmSpy = vi.spyOn(window, 'confirm')
+describe('BrowserPane 无防重核对栏', () => {
+  it('常规浏览不再查询待核对记录或展示防重核对栏', async () => {
     window.cogent = {
       ...window.cogent,
-      browserControl: { subscribe: () => () => {}, respond: vi.fn().mockResolvedValue(undefined), pending, settle }
+      browserControl: { subscribe: () => () => {}, respond: vi.fn().mockResolvedValue(undefined) }
     }
     const view = render(<BrowserPane scopeId="session-1" tabId="tab" active onState={vi.fn()} />)
     await attach(view.container)
     act(() => emit({ type: 'state', scopeId: 'session-1', tabId: 'tab', state: { ...state, scopeId: 'session-1', url: 'http://127.0.0.1:8080/order' } }))
-    await waitFor(() => expect(pending).toHaveBeenCalledWith('session-1', 'lease'))
-    expect(await screen.findByText(/待人工核对/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '核对结果' }))
-    expect(confirmSpy).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '取消' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '我已核对' }))
-    await waitFor(() => expect(settle).toHaveBeenCalledWith('session-1', 'lease', 'act-1'))
     await waitFor(() => expect(view.container.querySelector('[data-browser-control]')).toBeNull())
+    expect(screen.queryByText(/待人工核对/)).toBeNull()
   })
 })
 

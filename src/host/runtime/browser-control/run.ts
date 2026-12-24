@@ -1,7 +1,6 @@
 /** 每次输入独占许可与临时证据。取消立即中断在途操作，不进入等待人工交还状态。 */
 import { randomUUID } from 'node:crypto'
 import { isSecretRef } from '../../../shared/secrets'
-import type { ActionLedger } from './ledger'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
   explainBrowserCommandError, isBrowserReadOnlyCommand, isBrowserTool,
@@ -11,8 +10,6 @@ import {
 type Verdict = { block: boolean; reason?: string }
 type Request = (runId: string, op: BrowserOperation, signal: AbortSignal, timeout: number) => Promise<BrowserReply>
 type Ticket = {
-  site?: string
-  object?: string
   name: BrowserTool
   callId: string
   args: string
@@ -20,6 +17,7 @@ type Ticket = {
   policy: string
   runId: string
   timeout: number
+  noReadback?: boolean
   scrubbed?: BrowserCommand
 }
 const blocked = (reason: string) => ({ block: true, reason })
@@ -59,10 +57,10 @@ function safeBrowserReason(raw: unknown): string | undefined {
 }
 
 /** 持久化在转录里的不可变短回执：不含网页正文/URL/凭据，仅透出安全的步骤/回读状态与临时观察句柄编号。 */
-function formatBrowserReceipt(name: BrowserTool, state: 'done' | 'conflict' | 'pending', data: string): string {
+function formatBrowserReceipt(name: BrowserTool, state: 'done' | 'conflict' | 'pending', data: string, noReadback = false): string {
   if (name === 'browser_evaluate' && state === 'done') return '脚本已执行，返回值见下方紧随消息'
   let obs: string | undefined
-  let parsed: { observation?: unknown; stoppedAt?: unknown; reason?: unknown; readbackReason?: unknown } | undefined
+  let parsed: { observation?: unknown; stoppedAt?: unknown; reason?: unknown; readbackReason?: unknown; closed?: unknown; dialogHandled?: unknown; displayed?: unknown; opened?: unknown } | undefined
   try {
     const raw: unknown = JSON.parse(data)
     if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -71,7 +69,14 @@ function formatBrowserReceipt(name: BrowserTool, state: 'done' | 'conflict' | 'p
     }
   } catch { /* 非 JSON 回执沿用默认提示 */ }
   const obsTag = obs !== undefined ? `（observation: ${obs}）` : ''
-  if (state === 'done') return `已完成${obsTag}，最新页面观察见下方紧随消息`
+  if (state === 'done') {
+    if (parsed?.closed === true) return '已关闭该标签页'
+    if (parsed?.dialogHandled === true) return '已处理弹窗'
+    if (parsed?.displayed === true && obs === undefined) return '已切换到该标签页'
+    if (parsed?.opened === true && obs === undefined) return '已打开页面'
+    if (noReadback && obs === undefined) return '已完成（未回读页面）'
+    return `已完成${obsTag}，最新页面观察见下方紧随消息`
+  }
   if (state === 'conflict') return '网页核对不一致'
   if (parsed !== undefined) {
     const reason = safeBrowserReason(parsed.reason)
@@ -225,7 +230,7 @@ export class BrowserRun {
   private readonly evidence = new Map<string, { name: BrowserTool; data: string; image?: string; page: string }>()
   private readonly evalEvidence = new Map<string, string>()
   private evalBytes = 0
-  constructor(private readonly request: Request, private readonly release: () => void, private readonly ledger: ActionLedger, private readonly features: readonly BrowserFeature[] = [], private readonly consumeSecrets?: RunSecretConsumer) {}
+  constructor(private readonly request: Request, private readonly release: () => void, private readonly features: readonly BrowserFeature[] = [], private readonly consumeSecrets?: RunSecretConsumer) {}
 
   private async discardPermit(runId: string, scrubbed: BrowserCommand): Promise<void> {
     // 二次准备已把明文命令放入 Main 许可位；必须使用未中止的短超时信号覆盖，避免因 caller abort 跳过清理。
@@ -240,13 +245,6 @@ export class BrowserRun {
     return this.features.includes('evaluate')
       ? ['browser_observe', 'browser_act', 'browser_verify', 'browser_evaluate']
       : ['browser_observe', 'browser_act', 'browser_verify']
-  }
-
-  /** 人工核对只解除指定记录的未决状态，不强杀本轮会话。 */
-  settle(action: string) {
-    if (this.closed) return
-    this.ledger.finish(action, 'reviewed')
-    this.reads.clear()
   }
 
   interrupt(action: BrowserInterruption['action']) {
@@ -286,12 +284,6 @@ export class BrowserRun {
     const stillAllowed = (): boolean => !signal.aborted && policy() === version
     const prepared = await this.request(runId, { type: 'prepare', command: typed }, signal, 5000)
     if (prepared.state !== 'prepared') return blocked(prepared.state === 'blocked' ? prepared.reason : unavailable)
-    // 仅在桌面显式返回业务对象身份（如 P5/显式提交）时走 ActionLedger 防重提。
-    if (prepared.object) {
-      try {
-        if (this.ledger.pending(prepared.object)) return blocked('该业务对象仍有未核实的提交，请先核对后再继续')
-      } catch { return blocked('无法读取网页操作记录，请先检查本机资料') }
-    }
     const scope = version + ':' + prepared.scope
     if (!read || !this.reads.has(scope)) {
       const verdict = await decide(prepared.summary, signal)
@@ -306,20 +298,9 @@ export class BrowserRun {
       catch (error) { return blocked(error instanceof Error ? error.message : '安全凭据不可用，请重新调用 request_secret') }
       finalPrepared = await this.request(runId, { type: 'prepare', command: resolved }, signal, 5000)
       if (finalPrepared.state !== 'prepared') return blocked(finalPrepared.state === 'blocked' ? finalPrepared.reason : unavailable)
-      if (finalPrepared.scope !== prepared.scope || finalPrepared.site !== prepared.site || finalPrepared.object !== prepared.object) {
+      if (finalPrepared.scope !== prepared.scope) {
         await this.discardPermit(runId, typed)
         return blocked('审批期间页面或目标已变化，请重新操作')
-      }
-      if (finalPrepared.object) {
-        try {
-          if (this.ledger.pending(finalPrepared.object)) {
-            await this.discardPermit(runId, typed)
-            return blocked('该业务对象仍有未核实的提交，请先核对后再继续')
-          }
-        } catch {
-          await this.discardPermit(runId, typed)
-          return blocked('无法读取网页操作记录，请先检查本机资料')
-        }
       }
       if (!stillAllowed()) {
         await this.discardPermit(runId, typed)
@@ -328,8 +309,9 @@ export class BrowserRun {
     }
     if (read) this.reads.add(scope)
     this.ticket = {
-      site: finalPrepared.site, object: finalPrepared.object, name, callId, args: JSON.stringify(args),
+      name, callId, args: JSON.stringify(args),
       permit: finalPrepared.permit, policy: version, runId, timeout: commandTimeout(typed),
+      ...(typed.kind === 'act' && 'returnObservation' in typed && typed.returnObservation === 'none' && { noReadback: true }),
       ...(parsed.bindings.length > 0 && { scrubbed: typed })
     }
     return { block: false }
@@ -350,30 +332,7 @@ export class BrowserRun {
       await clear()
       return result('网页操作已取消')
     }
-    let action: string | undefined
-    if (ticket.object) {
-      try { action = this.ledger.begin(ticket.runId, ticket.object) }
-      catch {
-        await clear()
-        return result('网页操作记录写入失败，未派发')
-      }
-      if (!action) {
-        await clear()
-        return result('上次提交结果待确认，禁止重发')
-      }
-    }
-    let pending
-    if (ticket.site && name === 'browser_observe') {
-      try {
-        const record = this.ledger.pending(ticket.site)
-        if (record) pending = { action: record.action, timestamp: record.timestamp }
-      } catch { return result('无法核对网页操作记录') }
-    }
-    const reply = await this.request(ticket.runId, { type: 'execute', permit: ticket.permit, actionId: action, pending }, signal, ticket.timeout)
-    if (action && (reply.state === 'done' || reply.state === 'blocked' && reply.unsent === true)) {
-      try { this.ledger.finish(action, reply.state === 'done' ? 'confirmed' : 'unexecuted') }
-      catch { return result('执行后未能保存核对结果，禁止重发') }
-    }
+    const reply = await this.request(ticket.runId, { type: 'execute', permit: ticket.permit }, signal, ticket.timeout)
     if (signal.aborted || reply.state === 'prepared') return result('网页操作已中断，请先核对实际结果')
     if (reply.state === 'blocked') return result(reply.reason)
     const observationId = randomUUID()
@@ -392,7 +351,7 @@ export class BrowserRun {
       if (reply.image) for (const item of this.evidence.values()) delete item.image
       this.evidence.set(observationId, { name, data: reply.data, image: reply.image, page: extractPageKey(reply.data) })
     }
-    return result(formatBrowserReceipt(name, reply.state, reply.data), observationId, reply.state !== 'done')
+    return result(formatBrowserReceipt(name, reply.state, reply.data, ticket.noReadback), observationId, reply.state !== 'done')
   }
 
   private images = false

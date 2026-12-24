@@ -119,3 +119,95 @@ it('本轮自动续写时保留原发送时摘要与实时查询结果，并保�
     expect(JSON.stringify(after.slice(2))).not.toContain('发送时标签')
   } finally { bridge.dispose() }
 })
+
+it('source: external 仅在声明 external-browser 特性时放行，并按独立游标转发', async () => {
+  const notify = vi.fn()
+  const bridge = new WorkspaceStatusBridge(notify)
+  try {
+    const disabledRun = bridge.bind('session-no-ext', { bindingId: 'run-no-ext', snapshot: { status: 'disabled' } })
+    expect(await disabledRun.query('q1', undefined, undefined, 'external')).toBe('disabled')
+    expect(notify).not.toHaveBeenCalled()
+
+    const enabledRun = bridge.bind('session-ext', {
+      bindingId: 'run-ext',
+      snapshot: { status: 'disabled' },
+      browser: { version: 1, actions: ['open'], features: ['external-browser'] }
+    })
+    const query = enabledRun.query('q2', undefined, undefined, 'external')
+    expect(notify).toHaveBeenCalledOnce()
+    const request = notify.mock.calls[0][1] as WorkspaceStatusRequest
+    expect(request.source).toBe('external')
+    bridge.accept({
+      requestId: request.requestId,
+      value: {
+        status: 'ok',
+        source: 'external',
+        observedAt: 10,
+        revision: 3,
+        panel: 'unknown',
+        selectedTabId: null,
+        visibleTabId: null,
+        total: 1,
+        omitted: 0,
+        tabs: [{
+          id: 'abcdef123456',
+          kind: 'browser',
+          title: '打包申请',
+          target: 'page:abcdef123456',
+          url: 'https://dd.dreamdt.cn:8898/pack/detail/10002',
+          browser: 'edge',
+          connection: 'extension',
+          profileLabel: '工作',
+          openedAfterClick: true
+        }]
+      }
+    })
+    expect(await query).toBe('ok')
+    const projected = enabledRun.project([toolResult('q2')])
+    const obsMsg = projected[1] as { role: string; content: Array<{ type: string; text: string }> }
+    expect(obsMsg.role).toBe('custom')
+    expect(obsMsg.content[0].text).toContain('"openedAfterClick":true')
+    expect(obsMsg.content[0].text).toContain('"browser":"edge"')
+    expect(obsMsg.content[0].text).toContain('"source":"external"')
+  } finally {
+    bridge.dispose()
+  }
+})
+
+it('并发查询 im3/external/workspace 且 workspace 最后返回时，不清空同回合其他来源结果', async () => {
+  const notify = vi.fn()
+  const bridge = new WorkspaceStatusBridge(notify)
+  bridge.setIm3BrowserAvailable(true)
+  try {
+    const run = bridge.bind('session-multi', {
+      bindingId: 'run-multi',
+      snapshot: page('初始'),
+      browser: { version: 1, actions: ['open'], features: ['external-browser'] }
+    })
+    const qIm3 = run.query('q-im3', undefined, undefined, 'im3')
+    const qExt = run.query('q-ext', undefined, undefined, 'external')
+    const qWs = run.query('q-ws', undefined, undefined, 'workspace')
+    const reqs = notify.mock.calls.map(c => c[1] as WorkspaceStatusRequest)
+    const rIm3 = reqs.find(r => r.source === 'im3')!
+    const rExt = reqs.find(r => r.source === 'external')!
+    const rWs = reqs.find(r => r.source === undefined)!
+
+    bridge.accept({ requestId: rIm3.requestId, value: { ...page('IM3 页'), source: 'im3' } })
+    expect(await qIm3).toBe('ok')
+    bridge.accept({ requestId: rExt.requestId, value: { ...page('Edge 页'), source: 'external' } })
+    expect(await qExt).toBe('ok')
+    bridge.accept({ requestId: rWs.requestId, value: page('工作区页') })
+    expect(await qWs).toBe('ok')
+
+    const projected = run.project([toolResult('q-im3'), toolResult('q-ext'), toolResult('q-ws')])
+    const tail = projected.at(-1) as { role: string; content: Array<{ type: string; text: string }> }
+    expect(tail.role).toBe('custom')
+    expect(tail.content).toHaveLength(3)
+    const joined = tail.content.map(c => c.text).join('\n')
+    expect(joined).toContain('IM3 页')
+    expect(joined).toContain('Edge 页')
+    expect(joined).toContain('工作区页')
+  } finally {
+    bridge.dispose()
+  }
+})

@@ -11,7 +11,8 @@ const schema = z.object({
   search: z.enum(['bing', 'google', 'duckduckgo']).default('bing'),
   aiControlEnabled: z.boolean().default(true),
   im3BrowserEnabled: z.boolean().default(false),
-  im3PreviewButtonEnabled: z.boolean().default(false)
+  im3PreviewButtonEnabled: z.boolean().default(false),
+  defaultOpenBrowser: z.enum(['builtin', 'chrome', 'edge']).default('builtin')
 })
 
 const sharedByRoot = new Map<string, BrowserSettings>()
@@ -24,7 +25,7 @@ export class BrowserSettings {
     this.path = join(root, 'browser-settings.json')
     this.data = existsSync(this.path)
       ? schema.parse(JSON.parse(readFileSync(this.path, 'utf8')) as unknown)
-      : { version: 1, permissions: {}, search: 'bing', aiControlEnabled: true, im3BrowserEnabled: false, im3PreviewButtonEnabled: false }
+      : { version: 1, permissions: {}, search: 'bing', aiControlEnabled: true, im3BrowserEnabled: false, im3PreviewButtonEnabled: false, defaultOpenBrowser: 'builtin' }
   }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
@@ -74,6 +75,13 @@ export class BrowserSettings {
       this.persist({ ...this.data, im3PreviewButtonEnabled: value }, true)
     }
     return this.data.im3PreviewButtonEnabled
+  }
+  /** AI 新开网页默认使用的浏览器（仅影响未指定目标的新开任务，不影响手动点链接）。 */
+  defaultOpenBrowser(value?: 'builtin' | 'chrome' | 'edge'): 'builtin' | 'chrome' | 'edge' {
+    if (value !== undefined && value !== this.data.defaultOpenBrowser) {
+      this.persist({ ...this.data, defaultOpenBrowser: value }, true)
+    }
+    return this.data.defaultOpenBrowser
   }
 }
 

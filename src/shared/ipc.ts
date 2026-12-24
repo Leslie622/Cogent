@@ -67,11 +67,20 @@ export const IPC = {
   desktopSubmission: 'workspace:submission',
   browserControlNotice: 'browser:control-notice',
   browserControlResponse: 'browser:control-response',
-  browserControlPending: 'browser:control-pending',
-  browserControlSettle: 'browser:control-settle',
   browserSettingsGet: 'browser-settings:get',
   browserSettingsSet: 'browser-settings:set',
   browserSettingsChanged: 'browser-settings:changed',
+  externalBrowserStatus: 'external-browser:status',
+  externalBrowserConnect: 'external-browser:connect',
+  externalBrowserDisconnect: 'external-browser:disconnect',
+  externalBrowserSetAlias: 'external-browser:set-alias',
+  externalBrowserSelectProfile: 'external-browser:select-profile',
+  externalBrowserAddEndpoint: 'external-browser:add-endpoint',
+  externalBrowserRemoveEndpoint: 'external-browser:remove-endpoint',
+  externalBrowserAddIsolated: 'external-browser:add-isolated',
+  externalBrowserRemoveIsolated: 'external-browser:remove-isolated',
+  externalBrowserSetCustomPath: 'external-browser:set-custom-path',
+  externalBrowserOpenExtDir: 'external-browser:open-ext-dir',
   im3PagesList: 'im3-pages:list',
   im3PagesPresent: 'im3-pages:present',
   workspaceStatusRequest: 'workspace:status-request',
@@ -330,12 +339,45 @@ export interface BrowserSettingsSnapshot {
   im3BrowserEnabled: boolean
   im3PreviewButtonEnabled: boolean
   isIm3Plugin: boolean
+  defaultOpenBrowser: 'builtin' | 'chrome' | 'edge'
 }
 
 export interface BrowserSettingsPatch {
   aiControlEnabled?: boolean
   im3BrowserEnabled?: boolean
   im3PreviewButtonEnabled?: boolean
+  defaultOpenBrowser?: 'builtin' | 'chrome' | 'edge'
+}
+
+export interface ExternalBrowserStatusWire {
+  extensionId: string
+  extensionDir: string | null
+  listeningPort: number | null
+  profiles: Array<{
+    installId: string
+    id: string
+    alias: string
+    browser: 'chrome' | 'edge'
+    connected: boolean
+    selected: boolean
+    attachedCount: number
+  }>
+  directEndpoints: Array<{
+    id: string
+    label: string
+    url: string
+    connected: boolean
+    targetCount: number
+    browserLabel?: string
+  }>
+  isolatedProfiles: Array<{
+    id: string
+    label: string
+    browser: 'chrome' | 'edge'
+    running: boolean
+    executableFound: boolean
+  }>
+  customPaths: { chrome?: string; edge?: string }
 }
 
 export type Im3PreviewContainer = 'main' | 'dialog' | 'popup' | 'tabs-window'

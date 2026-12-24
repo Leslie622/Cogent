@@ -27,7 +27,6 @@ export class BrowserControlSession {
   private readonly executor: PageExecutor
   private permit?: Permit | OpenPermit
   private task?: Task
-  private review?: string
   private notice?: ControlNotice
   private ready?: () => void
   private occupied?: Tab
@@ -44,7 +43,7 @@ export class BrowserControlSession {
     private readonly window: BrowserWindow,
     private readonly actions: readonly BrowserAction[],
     private readonly check: () => void,
-    private readonly notify: (action: BrowserInterruption['action'], record?: string) => void,
+    private readonly notify: (action: BrowserInterruption['action']) => void,
     private readonly features: readonly BrowserFeature[] = []
   ) {
     this.executor = new PageExecutor(runtime, features.includes('page-results') ? targets : undefined, tab => this.confirmVisible(tab))
@@ -61,7 +60,6 @@ export class BrowserControlSession {
     this.window.removeListener('minimize', this.owner.cancel)
     this.occupied = undefined
     this.ready = undefined
-    this.review = undefined
     this.permit = undefined
     // 仅在会话彻底关闭时清空全部观察；日常释放占用绝不清空同页有效观察。
     if (clearAllObservations) this.executor.reset()
@@ -112,13 +110,9 @@ export class BrowserControlSession {
     }
     if (key !== this.notice?.key || this.stopped) return
     this.check()
-    if (action === 'settle' && this.review && this.notice.pendingSince && !this.task && this.occupied?.state.active) {
-      this.notify('settle', this.review)
-      this.review = undefined
-      this.send({ ...this.notice, pendingSince: undefined })
-    } else if (action === 'ready') this.ready?.()
+    if (action === 'ready') this.ready?.()
     else if (action === 'hidden') this.stopWriting()
-    else if (action === 'stop') this.interrupt('stop')
+    else this.interrupt('stop')
   }
 
   private confirmVisible(tab: Tab): Promise<boolean> {
@@ -176,7 +170,7 @@ export class BrowserControlSession {
     return { state: 'prepared', permit: id, summary, scope }
   }
 
-  private async ensureVisible(target: Target, command: BrowserCommand, signal: AbortSignal, pendingSince?: number, expectedTabId?: string) {
+  private async ensureVisible(target: Target, command: BrowserCommand, signal: AbortSignal, expectedTabId?: string) {
     const tab = target.tab
     const previous = this.targets.initial
     const show = command.kind === 'act' && command.action === 'display'
@@ -189,7 +183,7 @@ export class BrowserControlSession {
     }
     // 每条写入请求使用新的展示键，旧 hidden 不会取消下一条请求。
     await this.waitForPresentation({
-      key: randomUUID(), pendingSince, expectedTabId, state: show ? 'show' : 'check', title: describe(command, target),
+      key: randomUUID(), expectedTabId, state: show ? 'show' : 'check', title: describe(command, target),
       sessionId: tab.state.scopeId, tabId: tab.state.tabId, lease: tab.state.lease,
       ...(previous && previous !== tab && { previous: { tabId: previous.state.tabId, lease: previous.state.lease } })
     }, signal)
@@ -310,8 +304,7 @@ export class BrowserControlSession {
       const present = !read && (needsActive || (command.kind === 'act' && command.action === 'display'))
       if (present) {
         task.writing = new AbortController()
-        await this.ensureVisible(target, command, AbortSignal.any([signal, task.writing.signal]), op.pending?.timestamp, permit.expectedTabId)
-        this.review = op.pending?.action
+        await this.ensureVisible(target, command, AbortSignal.any([signal, task.writing.signal]), permit.expectedTabId)
         inputGuard()
         if (tab.control !== this.owner || tab.document !== permit.document || tab.guest!.getURL() !== permit.url)
           throw new ControlError('网页已变化，请重新观察')
@@ -322,7 +315,7 @@ export class BrowserControlSession {
       dispatched = true
       const reply = await this.executor.execute(target, command, {
         signal, guard, inputGuard, writeSignal: task.writing ? AbortSignal.any([signal, task.writing.signal]) : signal,
-        actionId: op.actionId ?? request.requestId, deadline: request.deadline
+        actionId: request.requestId, deadline: request.deadline
       })
       signal.throwIfAborted()
       if (command.kind === 'act' || command.kind === 'evaluate') recordTimeline(tab, command.kind === 'evaluate' ? 'evaluate' : command.action, label, reply.state === 'done')
@@ -336,7 +329,7 @@ export class BrowserControlSession {
       clearTimeout(timer)
       this.task = undefined
       this.ready = undefined
-      if (request.operation.type === 'execute' && !this.review) {
+      if (request.operation.type === 'execute') {
         this.releaseOccupancy()
         this.endNotice()
       }

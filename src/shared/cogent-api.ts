@@ -7,7 +7,7 @@ import type { BrowserMethods, BrowserEvent } from './browser'
 import type { McpShellApi } from './mcp-ipc'
 import type { CogentHostApi } from './presentation'
 import type { CogentImApi } from './im'
-import type { AppStatus, BrowserSettingsPatch, BrowserSettingsSnapshot, Im3PagesListParams, Im3PagesListResult, Im3PagesPresentResult, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
+import type { AppStatus, BrowserSettingsPatch, BrowserSettingsSnapshot, ExternalBrowserStatusWire, Im3PagesListParams, Im3PagesListResult, Im3PagesPresentResult, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
 import type { AgentSubmitResult, DesktopSubmissionStatus, DesktopSubmitInput, SecretRespondAnswer, WorkspaceStatusRequest, WorkspaceStatusResult } from '../protocol'
 export interface CogentApi {
   /** 新版壳提供；旧版独立壳与外部只读桥可以没有此扩展。 */
@@ -86,6 +86,19 @@ export interface CogentApi {
     get: () => Promise<BrowserSettingsSnapshot>
     set: (patch: BrowserSettingsPatch) => Promise<BrowserSettingsSnapshot>
     onChanged: (callback: (snapshot: BrowserSettingsSnapshot) => void) => () => void
+  }
+  externalBrowser?: {
+    status: () => Promise<ExternalBrowserStatusWire>
+    connect: (browser: 'chrome' | 'edge') => Promise<ExternalBrowserStatusWire>
+    disconnect: (installId: string, revoke?: boolean) => Promise<ExternalBrowserStatusWire>
+    setAlias: (installId: string, alias: string) => Promise<ExternalBrowserStatusWire>
+    selectProfile: (browser: 'chrome' | 'edge', installId?: string) => Promise<ExternalBrowserStatusWire>
+    addEndpoint: (label: string, url: string) => Promise<ExternalBrowserStatusWire>
+    removeEndpoint: (id: string) => Promise<ExternalBrowserStatusWire>
+    addIsolated: (label: string, browser: 'chrome' | 'edge') => Promise<ExternalBrowserStatusWire>
+    removeIsolated: (id: string) => Promise<ExternalBrowserStatusWire>
+    setCustomPath: (browser: 'chrome' | 'edge', path?: string) => Promise<ExternalBrowserStatusWire>
+    openExtensionDir: () => Promise<{ ok: boolean; dir: string | null }>
   }
   im3Pages?: {
     list: (params?: Im3PagesListParams) => Promise<Im3PagesListResult>
