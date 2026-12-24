@@ -1622,7 +1622,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       'HostManager 定位自带 Node 22 启动 Host，并发送 initialize 握手与加密凭据覆盖。',
       '审批/提问/计划裁决在 preload 与 main 走专属 IPC，进入 Host 后复用同一方法表。',
       '实时工作区查询与内置浏览器控制使用私有帧，由 Main 定向给同代主文档。运行结束后清理关联。',
-      '内置网页动作由 Main 核对实例并执行，可能产生业务结果的动作由 Host 在派发前登记。',
+      '内置网页动作由 Main 核对实例并执行，结果未知时返回提示交模型先核对页面（不设客户端防重提锁）。',
     ],
     sources: [
       { path: 'src/electron/main/host/manager.ts', symbol: 'HostManager' },
@@ -1630,7 +1630,6 @@ export const edgeDetails: Record<string, EdgeDetail> = {
       { path: 'src/electron/main/ipc/workspace-context.ts', symbol: 'registerWorkspaceContextIpc' },
       { path: 'src/electron/main/ipc/browser/control.ts', symbol: 'registerBrowserControlIpc' },
       { path: 'src/electron/main/browser/control/session.ts', symbol: 'BrowserControlSession' },
-      { path: 'src/host/runtime/browser-control/ledger.ts', symbol: 'ActionLedger' },
     ],
   },
   'nativeClients>access.network': {

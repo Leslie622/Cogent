@@ -43,7 +43,7 @@ IM3 把审批限定到具体制品和实例，调用时再次核对文档和账�
 IM3 插件态开启「设置 → 浏览器」总开关与「允许 AI 查看与操作 IM3 业务页」（默认关）后，插件后台挂接 `Im3PageRegistry` 与共享纯页面控制内核薄壳，支持在主窗、业务 `<webview>`、抽屉及独立弹窗上动态发现、后台只读观察与受控写入，不依赖 Cogent 聊天窗，也不改 `im3-plugin` 源码。[发现与互斥](../../src/electron/main/browser/im3/discovery.ts) · [控制薄壳](../../src/electron/main/browser/im3/control.ts) · [缩略图预览](../../src/electron/main/browser/im3/thumbnails.ts)
 
 - 发现清单过滤内部壳页与登录/空白/截图页，保留主窗与 `http(s)` 业务页，按账号作用域隔离旧 guest，并在全部出口清洗敏感查询参数。
-- 插件选中态覆盖活动 `<webview>` 时，`writeBlockReason()` 对写动作先以 `unsent: true` 阻断并提示调用 `display` 无损露出（不误锁 `ActionLedger`）；只读观察与主窗侧栏导航不受阻断。
+- 插件选中态覆盖活动 `<webview>` 时，`writeBlockReason()` 对写动作先以 `unsent: true` 阻断并提示调用 `display` 无损露出；只读观察与主窗侧栏导航不受阻断。
 - 开态同步暴露内置技能 `im3-guide`（关态 `skills.list` 与模型清单均过滤，0 token）、顶部可选预览入口（默认关）及 `/im` 快捷预览墙。
 - IM3 业务页写动作同时观测 `onPageCreated`（回执 `im3OpenedPages`）与宿主可选的 `observeExternalOpen` 端口（新版 `im3-plugin` 注入，回执脱敏 `externalOpened` 并立即以 `done` 收口防重提；旧宿主无该端口时由 `im3-guide` 规则兜底禁止重复点击外链/「查看详情」）。
 

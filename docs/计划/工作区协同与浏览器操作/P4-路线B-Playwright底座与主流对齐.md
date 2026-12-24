@@ -134,7 +134,7 @@ B0.5 在独立探针中锁定 `playwright-core@1.59.1`，不改应用依赖、�
 | 回执 | [Host 接收](../../../src/host/runtime/browser-control/bridge.ts#L43-L60)按挂起请求识别已协商脚本结果。分别处理 [isBrowserReply 的长度检查](../../../src/protocol/browser-control/validate.ts#L263-L268)和 [validPageResult 的条件字节检查](../../../src/protocol/browser-control/validate.ts#L271-L280)，保留普通回执规则。脚本返回 `{ value }`，含包装最多 64 KiB UTF-8。超限返回合法预览及 `truncated: true`。测试多字节、32/64 KiB 边界和不可序列化结果 |
 | 数据边界 | 不接收 `secretRef`，复用现有脱敏与尾部临时投影，不因普通对象键名是 `key`、`token` 或 `password` 就删字段。工具说明写明任意脚本可读取和改写页面，过滤无法保证任意返回值都不含敏感信息 |
 
-**中断后查实际结果。** [ActionLedger](../../../src/host/runtime/browser-control/ledger.ts#L42-L54)仅兼容历史未决记录。[run.ts:336](../../../src/host/runtime/browser-control/run.ts#L335-L342)仍只在观察时查询，不接入脚本。P5 不引入模型自编的持久对象 ID。已派发后断线、丢回执或重启，先标明结果待确认，模型重新观察原页或查询列表、业务回执。无法确定时不自动重发。用服务端写入计数验证恢复过程。
+**中断后查实际结果。** 原 `ActionLedger`（历史 `ledger.ts:42-54`，已于 2026-12-24 全部拆除）退出。已派发后断线、丢回执或重启，先标明结果待确认，模型重新观察原页或查询列表、业务回执。无法确定时不自动重发。用服务端写入计数验证恢复过程。
 
 ### 5.2 无遮罩接管
 
