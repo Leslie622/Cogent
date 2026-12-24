@@ -10,8 +10,9 @@ const repo = resolve(import.meta.dirname, '../..')
 const MAX_SKILL_BYTES = 100_000
 const MAX_DESCRIPTION_LENGTH = 1024
 
-// 技能清单单条描述上限与 when_to_use 合并规则取自运行时 formatter（src/host/runtime/skills/prompt.ts，运行时零依赖）：
-// 经 esbuild 打包后求值，门禁与 <available_skills> 的截断口径恒为同一份实现，不在脚本里另抄常量。
+// 单条描述上限（跟随 Agent Skills 规范 1024）与 when_to_use 合并规则取自运行时 formatter
+// （src/host/runtime/skills/prompt.ts，运行时零依赖）：经 esbuild 打包后求值，门禁与 <available_skills>
+// 的截断口径恒为同一份实现，不在脚本里另抄常量。
 const promptModule = await build({ entryPoints: [join(repo, 'src/host/runtime/skills/prompt.ts')], bundle: true, write: false, format: 'esm', platform: 'neutral' })
 const { combineDescription, MAX_DESCRIPTION_CHARS } = await import(`data:text/javascript;base64,${Buffer.from(promptModule.outputFiles[0].text).toString('base64')}`)
 
@@ -111,7 +112,7 @@ function validateMarkdownCodeBlocks(file, text) {
   }
 }
 
-/** 随包发布的内置技能：清单展示口径的描述（含 when_to_use 合并）必须完整落在截断线内，尾部的触发词与工具分流提示不得被静默切掉。 */
+/** 随包发布的内置技能：清单展示口径的描述（含 when_to_use 合并）必须落在规范上限 1024 内，尾部的触发词与工具分流提示不得被截断。 */
 function validateListingDescription(file, text) {
   const fm = parseFrontmatterSimple(text)
   if (!fm?.description) return
@@ -123,7 +124,7 @@ function validateListingDescription(file, text) {
     ...(when.trim() !== '' && { whenToUse: when })
   })
   if (combined.length > MAX_DESCRIPTION_CHARS) {
-    throw new Error(`${file} 的 description（含 when_to_use）共 ${combined.length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}：清单展示会静默截断尾部，请精简描述`)
+    throw new Error(`${file} 的 description（含 when_to_use）共 ${combined.length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}：清单展示会截断尾部，请精简描述`)
   }
 }
 

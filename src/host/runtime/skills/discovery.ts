@@ -184,12 +184,13 @@ export function discoverSkills(roots: SkillDiscoveryRoots, cwds: readonly string
         }
       }
       const ext = extractExtendedMeta(skill.filePath)
-      // 清单单条描述超限会在 <available_skills> 里被静默截断，尾部的触发词与分流提示直接丢失（2026-12-08 对照：
-      // 四套内置办公技能均超限）。仅模型可调用的技能才进清单，逐枚给出通用告警，让内置/插件/用户技能同一口径可见。
+      // 单条描述仅在超出 Agent Skills 规范上限 1024 时才会在 <available_skills> 里被截断：
+      // description 自身超限已由 pi 校验给出诊断，这里只补「description 合规但合并 when_to_use 后超限」
+      // 的情况，避免同一超限重复告警。仅模型可调用的技能才进清单；生态技能按规范书写（≤1024）时零告警。
       if (!skill.disableModelInvocation) {
         const length = combineDescription({ ...skill, ...ext }).length
-        if (length > MAX_DESCRIPTION_CHARS) {
-          const message = `描述（含 when_to_use）共 ${length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}，清单展示时尾部会被截断；请精简 description / when_to_use`
+        if (length > MAX_DESCRIPTION_CHARS && skill.description.length <= MAX_DESCRIPTION_CHARS) {
+          const message = `描述与 when_to_use 合并后共 ${length} 字符，超出技能清单单条上限 ${MAX_DESCRIPTION_CHARS}，清单展示时尾部会被截断；请精简 when_to_use`
           if (!skillDiagnostics.some((item) => item.message === message)) skillDiagnostics.push({ severity: 'warning', message })
         }
       }

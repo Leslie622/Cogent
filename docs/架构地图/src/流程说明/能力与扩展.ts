@@ -428,11 +428,11 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
   },
   'flow.skills.budget': {
     name: '3. 清单预算三级降级',
-    kind: '20K 预算 / 250 字截断 · 超限纯 names-only',
+    kind: '20K 预算 / 规范 1024 上限 · 超限纯 names-only',
     runtimeOwner: 'Cogent Host',
     codeKind: 'formatSkillsSection · DEFAULT_SECTION_BUDGET',
     cardPoints: [
-      '过滤仅手动技能，合并 when_to_use 后单条限 250 字、总预算 20K',
+      '过滤仅手动技能，合并 when_to_use 后单条上限跟随规范 1024 字、总预算 20K',
       '模型按名调 skill 工具，清单不再暴露磁盘 location 路径',
       '超 20K 降级纯 names-only，仍超限截断条目，空集自动撤段',
     ],

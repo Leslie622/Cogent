@@ -6,17 +6,18 @@
  * 专用 `skill` 工具落地后的清单升级：
  * - 导语明确指引模型调用 `skill` 工具按名加载（不再提示用 read 硬读路径）；
  * - 移除 `<location>` 暴露，省 token 且收敛盘面路径泄露；
- * - 支持可选 `whenToUse` 合并展示，单条描述恒截断 MAX_DESCRIPTION_CHARS；
+ * - 支持可选 `whenToUse` 合并展示；单条仅在超出 Agent Skills 规范上限 1024 字符时截断
+ *   （不再做 250 字符的产品级裁剪，生态技能按规范书写即可完整入清单）；
  * - 20k 总预算：超限降级纯 `names-only`（仅 `<name>`），再超截条目 + 省略计数；
  * - 空集返回 null —— 调用方以缺键/空墓碑撤下该段。
  *
  * 单一常量源：MAX_DESCRIPTION_CHARS 与合并规则 combineDescription 同时供技能发现诊断
- * （超长描述告警）和内置技能构建门禁消费，三处口径一致，不再各抄一个魔数。
+ * （超规范上限告警）和内置技能构建门禁消费，三处口径一致，不再各抄一个魔数。
  */
 import type { Skill } from '@earendil-works/pi-coding-agent'
 
-/** 清单单条描述（含 whenToUse 合并后）的展示上限；超出部分在清单里静默截断，故发现期要告警 */
-export const MAX_DESCRIPTION_CHARS = 250
+/** 单条描述（含 whenToUse 合并后）上限，取 Agent Skills 规范允许的最大值 1024；超出才截断并在发现期告警 */
+export const MAX_DESCRIPTION_CHARS = 1024
 /** IM3 主窗与业务页认知技能名：仅在 IM3 业务页操作开关联通时注入清单（关态 0 token） */
 export const IM3_GUIDE_SKILL_NAME = 'im3-guide'
 const DEFAULT_SECTION_BUDGET = 20_000
@@ -53,7 +54,7 @@ function headerLines(): string[] {
 
 /**
  * 清单展示口径的完整描述：description 与可选 whenToUse 合并（已包含时不重复拼）。
- * 截断判定与诊断都按它的长度算。
+ * 规范上限判定与诊断都按它的长度算。
  */
 export function combineDescription(skill: PromptSkillEntry): string {
   const when = skill.whenToUse?.trim()
@@ -62,7 +63,7 @@ export function combineDescription(skill: PromptSkillEntry): string {
     : skill.description
 }
 
-/** 合并描述超过 MAX_DESCRIPTION_CHARS 时截断并带省略号（总长不超限） */
+/** 合并描述超过规范上限 MAX_DESCRIPTION_CHARS 时才截断并带省略号（总长不超限） */
 function formatDescription(skill: PromptSkillEntry): string {
   const combined = combineDescription(skill)
   return combined.length > MAX_DESCRIPTION_CHARS

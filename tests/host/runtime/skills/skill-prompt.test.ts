@@ -1,6 +1,6 @@
 /**
  * skill-prompt.ts 单元测试（docs/模块/测试.md）—— formatter 的预算模型：
- * 专用 `skill` 工具导语、无 <location> 暴露、whenToUse 合并、单条 250 截断、
+ * 专用 `skill` 工具导语、无 <location> 暴露、whenToUse 合并、单条仅按规范上限 1024 截断、
  * 总预算降级纯 names-only、条目截断兜底、manualOnly 过滤、XML 转义。
  */
 import { describe, expect, it } from 'vitest'
@@ -33,20 +33,20 @@ describe('formatSkillsSection', () => {
     expect(formatSkillsSection([skill('m', '手动态', { disableModelInvocation: true })])).toBeNull()
   })
 
-  it('单条 description 超 250 截断（带省略号，总长不超限）', () => {
-    const long = 'x'.repeat(300)
+  it('生态长描述（≤1024）完整入清单不截断：942 字符官方技能原文保留', () => {
+    const long = 'x'.repeat(942)
     const section = formatSkillsSection([skill('big', long)])
-    expect(section).toContain(`<description>${'x'.repeat(249)}…</description>`)
-    expect(section).not.toContain('x'.repeat(250))
+    expect(section).toContain(`<description>${long}</description>`)
+    expect(section).not.toContain('…')
   })
 
-  it('MAX_DESCRIPTION_CHARS 单一常量源与边界：恰好 250 不截断，251 截为 249 + 省略号', () => {
-    expect(MAX_DESCRIPTION_CHARS).toBe(250)
+  it('MAX_DESCRIPTION_CHARS 跟随规范为 1024：恰好 1024 不截断，1025 截为 1023 + 省略号', () => {
+    expect(MAX_DESCRIPTION_CHARS).toBe(1024)
     const exact = formatSkillsSection([skill('edge', 'y'.repeat(MAX_DESCRIPTION_CHARS))])
-    expect(exact).toContain(`<description>${'y'.repeat(250)}</description>`)
+    expect(exact).toContain(`<description>${'y'.repeat(1024)}</description>`)
     expect(exact).not.toContain('…')
     const over = formatSkillsSection([skill('edge', 'y'.repeat(MAX_DESCRIPTION_CHARS + 1))])
-    expect(over).toContain(`<description>${'y'.repeat(249)}…</description>`)
+    expect(over).toContain(`<description>${'y'.repeat(1023)}…</description>`)
   })
 
   it('combineDescription：whenToUse 合并、已包含不重复、空白 whenToUse 不拼（诊断与门禁共用同一口径）', () => {
@@ -54,10 +54,12 @@ describe('formatSkillsSection', () => {
     expect(combineDescription(skill('b', '做事乙（遇到乙任务时）', { whenToUse: '遇到乙任务时' }))).toBe('做事乙（遇到乙任务时）')
     expect(combineDescription(skill('c', '做事丙', { whenToUse: '   ' }))).toBe('做事丙')
     expect(combineDescription(skill('d', '做事丁'))).toBe('做事丁')
-    // 合并后的长度才是截断判定依据：description 与 whenToUse 各自不超限，合起来超限仍会被截
-    const merged = combineDescription(skill('e', 'x'.repeat(230), { whenToUse: 'y'.repeat(30) }))
+    // 合并后的长度才是截断判定依据：description 与 whenToUse 各自不超限，合起来超规范上限仍会被截
+    const merged = combineDescription(skill('e', 'x'.repeat(1000), { whenToUse: 'y'.repeat(30) }))
     expect(merged.length).toBeGreaterThan(MAX_DESCRIPTION_CHARS)
-    expect(formatSkillsSection([skill('e', 'x'.repeat(230), { whenToUse: 'y'.repeat(30) })])).toContain(`<description>${'x'.repeat(230)} (When to use: ${'y'.repeat(4)}…</description>`)
+    const rendered = formatSkillsSection([skill('e', 'x'.repeat(1000), { whenToUse: 'y'.repeat(30) })])
+    expect(rendered).toContain('x'.repeat(1000))
+    expect(rendered).toContain('…</description>')
   })
 
   it('XML 特殊字符转义', () => {
