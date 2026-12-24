@@ -8,6 +8,7 @@ import type { BrowserTabRuntime } from '../runtime'
 import { watchPageEffects } from './effects'
 import { modifierMask } from './keyboard'
 import { inspectPage, resolveControl, safeLabel, verifyObservationHandle, type Observation, type VisibleControl } from './observe'
+import { fromBrowserTab, type ControlledPage } from './page-adapter'
 import { ControlError, type Target } from './targets'
 
 type InputCommand = Extract<BrowserCommand, { action: 'batch' | 'fill' | 'select' | 'check' | 'click' | 'hover' | 'drag' | 'download' | 'upload' | 'press' | 'scroll' | 'wait' }>
@@ -39,14 +40,14 @@ function describeStepSummary(step: BrowserStep, observation: Observation | undef
   }
 }
 
-export function describeInput(observation: Observation | undefined, command: InputCommand, target: Target): string {
+export function describeInput(observation: Observation | undefined, command: InputCommand, page: Pick<ControlledPage, 'lease' | 'document'>): string {
   const needsObs = command.action === 'batch' || command.action === 'fill' || command.action === 'select' ||
     command.action === 'check' || command.action === 'click' || command.action === 'hover' ||
     command.action === 'drag' || command.action === 'upload' || command.action === 'download' ||
     (command.action === 'scroll' && command.control !== undefined) ||
     (command.action === 'press' && command.control !== undefined) ||
     (command.action === 'wait' && command.control !== undefined)
-  if (needsObs && (!observation || observation.id !== command.observation || observation.lease !== target.tab.state.lease || observation.document !== target.tab.document)) {
+  if (needsObs && (!observation || observation.id !== command.observation || observation.lease !== page.lease || observation.document !== page.document())) {
     throw new ControlError('操作需要本页最新观察编号')
   }
   switch (command.action) {
@@ -99,6 +100,7 @@ async function resolveControlPoint(layout: FrameLayout, root: FrameSpace, item: 
   let paths = outlines(item.space, [element.box], element.clips)
   if (!paths.length) {
     await layout.reveal(item.space, element.id)
+    if (item.space.ancestor) item.space = await layout.refresh(item.space).catch(() => item.space)
     const fresh = await layout.inspector.query(item.space.world, 'inspect', element.id)
     if (fresh) {
       element = fresh
@@ -107,8 +109,29 @@ async function resolveControlPoint(layout: FrameLayout, root: FrameSpace, item: 
     }
   }
   if (!paths.length) throw new ControlError('目标不在可见区域内')
-  const visiblePt = await layout.visiblePoint(root, item.space, element, paths)
-  const rootPt = visiblePt ?? center(bounds(paths[0]))
+  let visiblePt = await layout.visiblePoint(root, item.space, element, paths)
+  if (!visiblePt) {
+    // 首次按 nearest 滚入可能被 sticky 顶栏/底栏遮挡，改用 center 居中重试一次。
+    await layout.reveal(item.space, element.id, 'center')
+    if (item.space.ancestor) item.space = await layout.refresh(item.space).catch(() => item.space)
+    const fresh = await layout.inspector.query(item.space.world, 'inspect', element.id)
+    if (fresh) {
+      element = fresh
+      item.element = fresh
+      paths = outlines(item.space, [fresh.box], fresh.clips)
+    }
+    if (!paths.length) throw new ControlError('目标不在可见区域内')
+    visiblePt = await layout.visiblePoint(root, item.space, element, paths)
+    if (!visiblePt) {
+      const centerPt = center(bounds(paths[0]))
+      const blocker = await layout.hit(root, centerPt, 0).catch(() => null)
+      const desc = blocker && blocker.element.id !== element.id
+        ? `（被 ${blocker.element.tag}${blocker.element.name ? `「${safeLabel(blocker.element.name, 24)}」` : ''} 遮挡）`
+        : ''
+      throw new ControlError(`目标被页面元素遮挡，无法点击${desc}`)
+    }
+  }
+  const rootPt = visiblePt
   const targetFrame = item.space.world.session
     ? framePath(item.space).find(frame => frame.world.session === item.space.world.session)!
     : root
@@ -222,8 +245,9 @@ export async function runDownloadAction(
   check: () => void,
   actionId: string
 ): Promise<BrowserReply> {
-  const snapshot = verifyObservationHandle(previous, target, command.observation)
-  const page = await inspectPage(layout, target, check)
+  const pageAdapter = fromBrowserTab(target, runtime)
+  const snapshot = verifyObservationHandle(previous, pageAdapter, command.observation)
+  const page = await inspectPage(layout, pageAdapter, check)
   const item = resolveControl(page.controls, snapshot, command.control, layout.inspector.id)
   const url = item.field?.href
   if (!url || !runtime.controlUrl(url)) throw new ControlError('目标不是可下载的 http(s) 链接')

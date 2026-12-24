@@ -1,13 +1,38 @@
 /** 混合动作序列与条件等待执行器。复用同一检查器连接，在触发动作前记录基线，绝不按旧数组下标错配控件。 */
 import { setTimeout as delay } from 'node:timers/promises'
-import type { BrowserStep } from '../../../../protocol'
-import { FrameLayout, outlines } from '../inspection/frames'
+import type { BrowserCommand, BrowserDispatch, BrowserStep } from '../../../../protocol'
+import { stripUrlSensitiveQuery } from '../../../../shared/browser'
+import { FrameLayout, framePath, outlines } from '../inspection/frames'
 import type { GuestInspector } from '../inspection/inspector'
-import { watchPageEffects } from './effects'
 import { dispatchClick, dispatchDrag, dispatchHover, formStepSatisfied, supportsFormStep } from './input'
 import { dispatchKeyPress, resolveFocusedWorld } from './keyboard'
 import { describeMatches, inspectPage, resolveControl, type Observation, type VisibleControl } from './observe'
-import { ControlError, type Target } from './targets'
+import type { ControlledPage, PageEffectSnapshot, PageEffectWatcher } from './page-adapter'
+import { ControlError } from './targets'
+
+export function commandToSteps(command: BrowserCommand): BrowserStep[] | undefined {
+  if (command.kind !== 'act') return undefined
+  switch (command.action) {
+    case 'batch': return command.steps
+    case 'fill': return [{ op: 'fill', control: command.control, value: command.value, ...(command.secret === true && { secret: true }) }]
+    case 'select': return [{ op: 'select', control: command.control, value: command.value }]
+    case 'check': return [{ op: 'check', control: command.control, checked: command.checked }]
+    case 'click': return [{ op: 'click', control: command.control, x: command.x, y: command.y, button: command.button, doubleClick: command.doubleClick, modifiers: command.modifiers }]
+    case 'hover': return [{ op: 'hover', control: command.control, x: command.x, y: command.y }]
+    case 'drag': return [{ op: 'drag', fromControl: command.fromControl, toControl: command.toControl, from: command.from, to: command.to, steps: command.steps, modifiers: command.modifiers }]
+    case 'press': return [{ op: 'press', key: command.key, control: command.control, modifiers: command.modifiers }]
+    case 'scroll': return [{ op: 'scroll', delta: command.delta, deltaX: command.deltaX, deltaY: command.deltaY, control: command.control, x: command.x, y: command.y }]
+    case 'wait': return [{ op: 'wait', text: command.text, urlIncludes: command.urlIncludes, state: command.state, control: command.control, role: command.role, name: command.name, timeoutMs: command.timeoutMs }]
+    default: return undefined
+  }
+}
+
+const NOOP_EFFECTS: PageEffectWatcher = {
+  arm() {},
+  read: () => ({ windows: [], openings: [], downloads: [] }),
+  wait: () => Promise.resolve(),
+  close() {}
+}
 
 export type StepStatus = '已满足' | '已派发' | '已核实' | '未执行' | '结果未知'
 export interface StepOutcome {
@@ -28,13 +53,13 @@ const textSampleLimit = 12000
 
 async function captureBaseline(
   layout: FrameLayout,
-  target: Target,
+  page: ControlledPage,
   snapshot: Observation | undefined,
   waitStep: Extract<BrowserStep, { op: 'wait' }>,
   controls: VisibleControl[]
 ): Promise<WaitBaseline> {
-  const guest = target.tab.guest!
-  const baseline: WaitBaseline = { url: guest.getURL(), document: target.tab.document }
+  const guest = page.guest
+  const baseline: WaitBaseline = { url: guest.getURL(), document: page.document() }
   if (waitStep.state === 'changed') {
     const root = await layout.root()
     if (waitStep.control !== undefined && snapshot) {
@@ -59,7 +84,7 @@ async function captureBaseline(
 
 async function runWaitStep(
   layout: FrameLayout,
-  target: Target,
+  controlledPage: ControlledPage,
   snapshot: Observation | undefined,
   step: Extract<BrowserStep, { op: 'wait' }>,
   baseline: WaitBaseline,
@@ -68,12 +93,12 @@ async function runWaitStep(
   check: () => void
 ): Promise<{ met: boolean; detail?: string }> {
   const stepDeadline = Math.min(deadline, Date.now() + (step.timeoutMs ?? 5000))
-  const guest = target.tab.guest!
+  const guest = controlledPage.guest
   const inspector = layout.inspector
   let generation = -1
   for (;;) {
     check()
-    const sameDocument = !snapshot || target.tab.document === snapshot.document
+    const sameDocument = !snapshot || controlledPage.document() === snapshot.document
     if (step.control !== undefined && !sameDocument) return { met: false, detail: '网页已导航，旧控件编号不再适用' }
     if (generation !== inspector.generation) {
       const world = await inspector.mainWorld().catch(() => undefined)
@@ -85,7 +110,7 @@ async function runWaitStep(
     const root = await layout.root().catch(() => undefined)
     const meta = root ? await layout.inspector.query(root.world, 'pageMeta').catch(() => undefined) : undefined
     const currentUrl = meta?.url ?? (guest.isDestroyed() ? '' : guest.getURL())
-    const docChanged = target.tab.document !== baseline.document
+    const docChanged = controlledPage.document() !== baseline.document
     const urlChanged = currentUrl !== baseline.url
 
     const urlOk = step.urlIncludes === undefined || currentUrl.includes(step.urlIncludes)
@@ -100,7 +125,7 @@ async function runWaitStep(
       stateOk = meta?.readyState === 'complete' && !guest.isLoadingMainFrame()
     } else if (step.state === 'changed') {
       if (step.control !== undefined && snapshot && sameDocument && root) {
-        const page = await inspectPage(layout, target, check).catch(() => undefined)
+        const page = await inspectPage(layout, controlledPage, check).catch(() => undefined)
         if (!page) stateOk = false
         else {
           try {
@@ -121,7 +146,7 @@ async function runWaitStep(
         stateOk = false
       }
     } else if (step.state === 'visible' || step.state === 'hidden') {
-      const page = await inspectPage(layout, target, check).catch(() => undefined)
+      const page = await inspectPage(layout, controlledPage, check).catch(() => undefined)
       if (!page) {
         stateOk = false
       } else if (step.control !== undefined && snapshot && sameDocument) {
@@ -147,7 +172,7 @@ async function runWaitStep(
     }
 
     if ((step.role !== undefined || step.name !== undefined) && step.state !== 'visible' && step.state !== 'hidden') {
-      const page = await inspectPage(layout, target, check).catch(() => undefined)
+      const page = await inspectPage(layout, controlledPage, check).catch(() => undefined)
       targetOk = Boolean(page && describeMatches(page.controls, step.role, step.name).length > 0)
     }
 
@@ -167,14 +192,48 @@ export interface BatchResult {
   reason?: string
   navigated: boolean
   windows?: Array<'tab' | 'popup'>
-  openings?: ReturnType<ReturnType<typeof watchPageEffects>['read']>['openings']
-  downloads?: ReturnType<ReturnType<typeof watchPageEffects>['read']>['downloads']
+  openings?: PageEffectSnapshot['openings']
+  downloads?: PageEffectSnapshot['downloads']
+}
+
+/** 统一汇总单步/批次执行结果，供内置页执行器与 IM3 薄壳共用，避免重复维护派发与未完成判据。 */
+export function summarizeStepOutcome(
+  outcome: BatchResult,
+  options: { sourcePage?: string; navigatedUrl?: string } = {}
+): {
+  dispatch: BrowserDispatch
+  incomplete: boolean
+  meta: Record<string, unknown>
+} {
+  const dispatch: BrowserDispatch = outcome.openings?.length || outcome.downloads?.length
+    ? 'sent'
+    : outcome.progress.some(step => step.op !== 'wait' && step.status === '结果未知')
+      ? 'unknown'
+      : outcome.progress.some(step => step.op !== 'wait' && (step.status === '已派发' || step.status === '已核实'))
+        ? 'sent'
+        : 'unsent'
+  const incomplete = outcome.progress.some(
+    step => step.status === '未执行' || step.status === '结果未知' || (Boolean(step.detail) && step.status === '已派发')
+  )
+  const meta: Record<string, unknown> = {
+    ...(options.sourcePage !== undefined && { sourcePage: options.sourcePage, dispatch }),
+    progress: outcome.progress,
+    ...(outcome.stoppedAt !== undefined && { stoppedAt: outcome.stoppedAt }),
+    ...(outcome.reason && { reason: outcome.reason }),
+    ...(outcome.navigated && {
+      navigated: true,
+      url: options.navigatedUrl !== undefined ? stripUrlSensitiveQuery(options.navigatedUrl) : undefined
+    }),
+    ...(outcome.windows && { windows: outcome.windows }),
+    ...(outcome.downloads && { downloads: outcome.downloads })
+  }
+  return { dispatch, incomplete, meta }
 }
 
 export async function runStepSequence(
   layout: FrameLayout,
   inspector: GuestInspector,
-  target: Target,
+  controlledPage: ControlledPage,
   steps: BrowserStep[],
   snapshot: Observation | undefined,
   actionId: string,
@@ -185,9 +244,9 @@ export async function runStepSequence(
   markSecret?: (item: VisibleControl) => void
 ): Promise<BatchResult> {
   const progress: StepOutcome[] = steps.map((step, i) => ({ step: i + 1, op: step.op, status: '未执行' }))
-  const guest = target.tab.guest!
-  let effects: ReturnType<typeof watchPageEffects> | undefined
-  const initialDoc = target.tab.document
+  const guest = controlledPage.guest
+  let effects: PageEffectWatcher | undefined
+  const initialDoc = controlledPage.document()
   let navigated = false
   let pendingBaseline: WaitBaseline | undefined
   let activeIndex = 0
@@ -196,7 +255,7 @@ export async function runStepSequence(
     const seen = effects?.read()
     return {
       progress,
-      navigated: navigated || target.tab.document !== initialDoc,
+      navigated: navigated || controlledPage.document() !== initialDoc,
       ...(seen?.windows.length && { windows: seen.windows, openings: seen.openings }),
       ...(seen?.downloads.length && { downloads: seen.downloads })
     }
@@ -215,7 +274,7 @@ export async function runStepSequence(
       else check()
       if (Date.now() >= deadline) return stopWith(i, '未执行', '序列总超时')
       const nextStep = steps.at(i + 1)
-      const sameDoc = target.tab.document === initialDoc
+      const sameDoc = controlledPage.document() === initialDoc
       const previous = effects?.read()
       if (previous?.windows.length || previous?.downloads.length) return stopWith(i, '未执行', '已有新窗口或下载，停止后续步骤')
 
@@ -225,31 +284,31 @@ export async function runStepSequence(
 
       const page = step.op === 'wait'
         ? undefined
-        : await inspectPage(layout, target, check)
+        : await inspectPage(layout, controlledPage, check)
 
       // 在触发动作前记录下一步 wait 的基线，确保同步 DOM 更新或快速跳转也不会漏检。
       if (nextStep?.op === 'wait' && step.op !== 'wait') {
-        pendingBaseline = await captureBaseline(layout, target, snapshot, nextStep, page?.controls ?? [])
+        pendingBaseline = await captureBaseline(layout, controlledPage, snapshot, nextStep, page?.controls ?? [])
       }
 
       if (step.op === 'wait') {
-        const baseline = pendingBaseline ?? { url: guest.getURL(), document: target.tab.document }
+        const baseline = pendingBaseline ?? { url: guest.getURL(), document: controlledPage.document() }
         pendingBaseline = undefined
-        const waited = await runWaitStep(layout, target, snapshot, step, baseline, deadline, signal, checkWaiting)
+        const waited = await runWaitStep(layout, controlledPage, snapshot, step, baseline, deadline, signal, checkWaiting)
         progress[i].status = waited.met ? '已核实' : '结果未知'
         if (waited.detail) progress[i].detail = waited.detail
         if (!waited.met) return stopWith(i, '结果未知', waited.detail ?? '等待超时')
-        if (target.tab.document !== initialDoc) navigated = true
+        if (controlledPage.document() !== initialDoc) navigated = true
         continue
       }
 
       const activePage = page!
-      const beforeDoc = target.tab.document
+      const beforeDoc = controlledPage.document()
       const beforeUrl = guest.getURL()
       const lateEffect = effects?.read()
       if (lateEffect?.windows.length || lateEffect?.downloads.length) return stopWith(i, '未执行', '已有新窗口或下载，停止后续步骤')
       effects?.close()
-      const currentEffects = effects = watchPageEffects(target.tab, guest, actionId, true)
+      const currentEffects = effects = controlledPage.watchEffects?.(actionId, true) ?? NOOP_EFFECTS
       const markSent = () => {
         currentEffects.arm()
         progress[i].status = '已派发'
@@ -275,11 +334,36 @@ export async function runStepSequence(
           const id = item.element.id
           if (!outlines(item.space, [item.element.box], item.element.clips).length) {
             await layout.reveal(item.space, id)
+            if (item.space.ancestor) item.space = await layout.refresh(item.space).catch(() => item.space)
+            const fresh = await inspector.query(world, 'inspect', id).catch(() => null)
+            if (fresh) item.element = fresh
+          }
+          if (step.op === 'fill' && item.field?.type !== 'date') {
+            // 许多搜索框/自动补全/下拉输入面板绑定在 click/mousedown 而非仅 focus；
+            // 控件可见且未被遮挡时先派发真实点击激活，再聚焦全选并输入，遮挡或不可点时平滑回落仅聚焦。
+            const paths = outlines(item.space, [item.element.box], item.element.clips)
+            const visiblePt = paths.length > 0
+              ? await layout.visiblePoint(activePage.root, item.space, item.element, paths).catch(() => null)
+              : null
+            if (visiblePt) {
+              const targetFrame = item.space.world.session
+                ? framePath(item.space).find(frame => frame.world.session === item.space.world.session)!
+                : activePage.root
+              const pt = targetFrame.fromRoot(visiblePt)
+              const clickWorld = item.space.world.session ? targetFrame.world : activePage.root.world
+              check()
+              markSent()
+              await inspector.input(clickWorld, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y })
+              check()
+              await inspector.input(clickWorld, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 })
+              check()
+              await inspector.input(clickWorld, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 })
+            }
           }
           if (!await inspector.query(world, 'focusControl', id, step.op === 'fill'))
-            return stopWith(i, '未执行', '目标控件无法聚焦')
+            return stopWith(i, progress[i].status === '已派发' ? '结果未知' : '未执行', '目标控件无法聚焦')
           if (!await inspector.query(world, 'isFocused', id))
-            return stopWith(i, '未执行', '目标控件未持有焦点，已停止')
+            return stopWith(i, progress[i].status === '已派发' ? '结果未知' : '未执行', '目标控件未持有焦点，已停止')
           check()
           try {
             if (step.op !== 'check') markSent()
@@ -391,15 +475,15 @@ export async function runStepSequence(
       }
 
       // 浏览器事件先到就直接结束等待。输入 API 的返回只确认派发。
-      if ((step.op === 'click' || step.op === 'press') && target.tab.document === beforeDoc && !guest.isDestroyed() && guest.getURL() === beforeUrl)
+      if ((step.op === 'click' || step.op === 'press') && controlledPage.document() === beforeDoc && !guest.isDestroyed() && guest.getURL() === beforeUrl)
         await currentEffects.wait(signal)
       const seen = currentEffects.read()
       if (seen.windows.length || seen.downloads.length) {
         if (i < steps.length - 1) return stopWith(i, progress[i].status, '已触发新窗口或下载，停止后续步骤')
       }
-      if (target.tab.document !== beforeDoc || !guest.isDestroyed() && guest.getURL() !== beforeUrl) {
+      if (controlledPage.document() !== beforeDoc || !guest.isDestroyed() && guest.getURL() !== beforeUrl) {
         navigated = true
-        if (target.tab.document !== beforeDoc && nextStep && nextStep.op !== 'wait') {
+        if (controlledPage.document() !== beforeDoc && nextStep && nextStep.op !== 'wait') {
           return stopWith(i, progress[i].status, '已触发页面导航，停止使用旧观察继续写入')
         }
       }
@@ -407,7 +491,11 @@ export async function runStepSequence(
 
     return finish()
   } catch (error) {
-    const reason = error instanceof ControlError ? error.message : '操作已中断'
+    const reason = error instanceof ControlError
+      ? error.message
+      : error instanceof Error && error.name !== 'AbortError' && error.message
+        ? `操作已中断（${error.message.slice(0, 100)}）`
+        : '操作已中断'
     return stopWith(activeIndex, progress[activeIndex].status === '已派发' ? '结果未知' : '未执行', reason)
   } finally {
     effects?.close()

@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
 import { browserBlocked, isBrowserReadOnlyCommand, resolveDevServerUrl, type BrowserAction, type BrowserCommand, type BrowserFeature, type BrowserInterruption, type BrowserReply, type BrowserRequest } from '../../../../protocol'
 import type { ControlNotice, ControlResponse } from '../../../../shared/browser/control'
+import { stripUrlSensitiveQuery } from '../../../../shared/browser'
 import { IPC } from '../../../../shared/ipc'
 import type { BrowserTabRuntime } from '../runtime'
 import type { Tab } from '../state'
@@ -157,7 +158,7 @@ export class BrowserControlSession {
     const { tab } = target
     if (!read && tab.control && tab.control !== this.owner) throw new ControlError('当前网页已有操作正在执行')
     const needsActive = command.kind === 'act'
-      ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
+      ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize' && command.action !== 'dialog'
       : command.kind === 'evaluate' ? true
         : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
     if (needsActive && !tab.state.active) {
@@ -246,7 +247,7 @@ export class BrowserControlSession {
           recordTimeline(tab, 'open', target.site, true)
           this.send({ ...this.notice!, state: 'check', lease: tab.state.lease })
           return await this.executor.readbackAfter(target, returnObservation, {
-            page: target.page, opened: true, url: tab.guest.getURL()
+            page: target.page, opened: true, url: stripUrlSensitiveQuery(tab.guest.getURL())
           }, signal, check)
         } finally {
           this.owner.busy = false
@@ -288,7 +289,7 @@ export class BrowserControlSession {
       label = describe(command, target)
       const read = isBrowserReadOnlyCommand(command)
       const needsActive = command.kind === 'act'
-        ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
+        ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize' && command.action !== 'dialog'
         : command.kind === 'evaluate' ? true
           : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
       const guard = () => {

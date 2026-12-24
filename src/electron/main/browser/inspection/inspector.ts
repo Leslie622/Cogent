@@ -304,7 +304,7 @@ export class GuestInspector {
   async checkActionable(
     frame: FrameWorld,
     locator: string,
-    options?: { reveal?: boolean; needsEnabled?: boolean; needsEditable?: boolean; needsStable?: boolean; needsHitTarget?: boolean }
+    options?: { reveal?: boolean; needsEnabled?: boolean; needsEditable?: boolean; needsStable?: boolean; needsHitTarget?: boolean; expectedTag?: string; expectedName?: string }
   ): Promise<ActionableCheckResult> {
     const ctx = await this.playwrightWorld(frame)
     return checkPlaywrightActionable(this.cdpSender(), ctx, locator, options)

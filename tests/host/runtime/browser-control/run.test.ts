@@ -85,6 +85,7 @@ describe('桌面网页操作', () => {
     expect(explainBrowserCommandError({ kind: 'act', target: 'visible', action: 'scroll', control: 2, deltaY: 360 })).toContain('observation')
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'wait', text: '武汉', timeoutMs: 5000 })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'dialog', decision: 'accept', promptText: 'ok' })).toBe(true)
+    expect(explainBrowserCommandError({ kind: 'act', target: 'visible', action: 'dialog', decision: 'accept', observation: 'obs1' })).toContain('多余字段')
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'viewport', width: 390, height: 844 })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'resize', mode: 'fill' })).toBe(true)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'colorScheme', scheme: 'dark' })).toBe(true)
@@ -553,6 +554,71 @@ describe('桌面网页操作', () => {
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: [] })).toBe(false)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: ['relative/a.txt'] })).toBe(false)
     expect(isBrowserCommand({ kind: 'act', target: 'visible', action: 'upload', observation: 'o', control: 1, paths: Array.from({ length: 11 }, (_, i) => `/tmp/f${i}.txt`) })).toBe(false)
+  })
+
+  it('browser_evaluate 与 browser_observe 交替调用时不丢失脚本返回值、保留最近页面观察，且前缀严格 append-only', async () => {
+    let seq = 0
+    const request = (_: string, op: BrowserOperation): Promise<BrowserReply> => {
+      if (op.type === 'prepare') return Promise.resolve({ state: 'prepared', permit: `p-${++seq}`, summary: '网页', scope: 's' })
+      return Promise.resolve({
+        state: 'done',
+        data: seq === 1 ? JSON.stringify({ page: 'page:aaaaaaaaaaaa', observation: 'obs1', items: [{ control: 1 }] })
+          : seq === 2 ? JSON.stringify({ page: 'page:aaaaaaaaaaaa', value: 'EVAL_CHUNK_ONE' })
+            : seq === 3 ? JSON.stringify({ page: 'page:aaaaaaaaaaaa', value: 'EVAL_CHUNK_TWO' })
+              : JSON.stringify({ page: 'page:aaaaaaaaaaaa', observation: 'obs2', items: [{ control: 1 }] }),
+        ...(seq === 1 && { image: 'IMG_OBS1' })
+      })
+    }
+    const run = new BrowserRun(request, vi.fn(), new ActionLedger(root(), 's'), ['evaluate'])
+    run.setImageSupport(true)
+    const history: Array<Record<string, unknown>> = [{ role: 'user', content: '搜索联系人', timestamp: 1 }]
+
+    const step = async (name: 'browser_observe' | 'browser_evaluate', callId: string, args: Record<string, unknown>) => {
+      await run.authorize('r', name, callId, args, policy, undefined, allow)
+      const reply = await run.execute(name, callId, args, policy())
+      history.push({ role: 'assistant', content: [{ type: 'toolCall', id: callId, name, arguments: args }], timestamp: seq * 2 })
+      history.push({ ...reply, role: 'toolResult', toolName: name, toolCallId: callId, timestamp: seq * 2 + 1 })
+      return { reply, projected: run.project(history as never[]) }
+    }
+
+    // Turn 1: observe -> 尾部含 obs1 和截图
+    const t1 = await step('browser_observe', 'c1', { target: 'visible' })
+    expect(JSON.stringify(t1.projected)).toContain('obs1')
+    expect(JSON.stringify(t1.projected)).toContain('IMG_OBS1')
+
+    // Turn 2: evaluate #1 -> 独立回执提示脚本返回值；eval #1 内联在 c2 后，且尾部仍保留 obs1（不重发历史截图）
+    const t2 = await step('browser_evaluate', 'c2', { target: 'visible', expression: 'chunk1()' })
+    expect(t2.reply.content[0].text).toContain('脚本已执行')
+    const s2 = JSON.stringify(t2.projected)
+    expect(s2).toContain('EVAL_CHUNK_ONE')
+    expect(s2).toContain('obs1')
+    expect(s2).not.toContain('IMG_OBS1')
+    const stable2 = t2.projected.slice(0, -1)
+
+    // Turn 3: evaluate #2 -> eval #1 与 eval #2 均保留，且 stable2 为 stable3 严格前缀
+    const t3 = await step('browser_evaluate', 'c3', { target: 'visible', expression: 'chunk2()' })
+    const s3 = JSON.stringify(t3.projected)
+    expect(s3).toContain('EVAL_CHUNK_ONE')
+    expect(s3).toContain('EVAL_CHUNK_TWO')
+    expect(s3).toContain('obs1')
+    const stable3 = t3.projected.slice(0, -1)
+    expect(stable3.slice(0, stable2.length)).toEqual(stable2)
+
+    // Turn 4: observe #2 -> 尾部替换为 obs2，eval #1/#2 仍在原位不丢失，stable3 为 stable4 严格前缀
+    const t4 = await step('browser_observe', 'c4', { target: 'visible' })
+    const s4 = JSON.stringify(t4.projected)
+    expect(s4).toContain('EVAL_CHUNK_ONE')
+    expect(s4).toContain('EVAL_CHUNK_TWO')
+    const tail4 = JSON.stringify(t4.projected.at(-1))
+    expect(tail4).toContain('obs2')
+    expect(tail4).not.toContain('obs1')
+    const stable4 = t4.projected.slice(0, -1)
+    expect(stable4.slice(0, stable3.length)).toEqual(stable3)
+
+    // 诊断脱敏与 stop 后均不泄露脚本输出
+    expect(JSON.stringify(omitWorkspaceObservation(t4.projected, run))).not.toContain('EVAL_CHUNK')
+    run.interrupt('stop')
+    expect(JSON.stringify(run.project(history as never[]))).not.toContain('EVAL_CHUNK')
   })
 
 })

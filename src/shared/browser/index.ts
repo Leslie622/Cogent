@@ -110,6 +110,41 @@ export function stripUrlCredentials(rawUrl: string): string {
   }
 }
 
+const SENSITIVE_QUERY_KEYS = new Set([
+  'access_token', 'token', 'auth_token', 'id_token', 'refresh_token',
+  'ticket', 'code', 'secret', 'password', 'apikey', 'api_key',
+  'sig', 'signature', 'auth', 'session', 'sessionid', 'cookie'
+])
+
+/** 抹掉 URL 内嵌账密及敏感 query/hash 参数（如 IM3 的 access_token），仅供模型回读与诊断输出，不影响真实导航。 */
+export function stripUrlSensitiveQuery(rawUrl: string): string {
+  const scrubbed = stripUrlCredentials(rawUrl)
+  try {
+    const url = new URL(scrubbed)
+    let changed = false
+    for (const key of [...new Set(url.searchParams.keys())]) {
+      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+        url.searchParams.delete(key)
+        changed = true
+      }
+    }
+    if (url.hash && url.hash.includes('=')) {
+      const hashBody = url.hash.slice(1)
+      const nextHash = hashBody.replace(
+        /(^|[&?])(access_token|token|auth_token|id_token|refresh_token|ticket|code|secret|password|apikey|api_key|sig|signature|auth|session|sessionid|cookie)=[^&#]*/gi,
+        (_m, sep: string) => { changed = true; return `${sep}` }
+      ).replace(/^&+|&+(?=&)|&+$/g, '')
+      if (changed) url.hash = nextHash ? `#${nextHash}` : ''
+    }
+    return changed ? url.href : scrubbed
+  } catch {
+    return scrubbed.replace(
+      /([?&#](?:access_token|token|auth_token|id_token|refresh_token|ticket|code|secret|password|apikey|api_key|sig|signature|auth|session|sessionid|cookie)=)[^&#\s]+/gi,
+      '$1[已隐藏]'
+    )
+  }
+}
+
 /** 仅解析为 http(s) 网址，供工具打开/导航使用；纯句子明确报错而不回退搜索。 */
 export function normalizeBrowserOpenUrl(value: string): string {
   const input = value.trim()
@@ -136,6 +171,11 @@ export function browserAddress(value: string, search = 'https://www.bing.com/sea
     return webAddress(url.href)
   }
   return search + encodeURIComponent(input)
+}
+
+/** 判断 URL 是否指向 IM3 主窗口壳页（app/main/index.html），供主进程发现与渲染层预览标题共用。 */
+export function isIm3MainShellUrl(rawUrl: string): boolean {
+  return rawUrl.replace(/\\/g, '/').toLowerCase().includes('/app/main/index.html')
 }
 
 /** HistoryEntry.pageState 含表单值，必须逐项白名单投影后再交客户端存储。 */

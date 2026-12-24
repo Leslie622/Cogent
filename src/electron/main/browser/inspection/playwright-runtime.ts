@@ -248,6 +248,15 @@ const IN_WORLD_HELPERS = `
     const first = resolve();
     if (!first.element) return { count: first.count, actionable: false, reason: first.ambiguous ? undefined : 'detached' };
     let el = first.element;
+    if (typeof opts.expectedTag === 'string' && opts.expectedTag && el.localName !== opts.expectedTag) {
+      return { count: 0, actionable: false, reason: 'detached' };
+    }
+    if (typeof opts.expectedName === 'string' && opts.expectedName) {
+      const actual = clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || el.textContent || '', 100);
+      if (!actual || (!actual.includes(opts.expectedName) && !opts.expectedName.includes(actual))) {
+        return { count: 0, actionable: false, reason: 'detached' };
+      }
+    }
     const states = ['visible'];
     if (opts.needsEnabled !== false) states.push('enabled');
     if (opts.needsEditable) states.push('editable');
@@ -267,8 +276,14 @@ const IN_WORLD_HELPERS = `
     }
     const raf = () => new Promise(r => {
       const v = el.ownerDocument?.defaultView;
-      if (typeof v?.requestAnimationFrame === 'function') v.requestAnimationFrame(() => r());
-      else setTimeout(r, 0);
+      if (el.ownerDocument?.hidden || typeof v?.requestAnimationFrame !== 'function') {
+        setTimeout(r, 16);
+        return;
+      }
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; clearTimeout(timer); r(); } };
+      const timer = setTimeout(done, 50);
+      v.requestAnimationFrame(done);
     });
     let rect = el.getBoundingClientRect();
     if (opts.needsStable) {
@@ -369,7 +384,7 @@ export async function checkPlaywrightActionable(
   sender: PlaywrightCdpSender,
   frame: PlaywrightFrameContext,
   locator: string,
-  options: { reveal?: boolean; needsEnabled?: boolean; needsEditable?: boolean; needsStable?: boolean; needsHitTarget?: boolean } = {}
+  options: { reveal?: boolean; needsEnabled?: boolean; needsEditable?: boolean; needsStable?: boolean; needsHitTarget?: boolean; expectedTag?: string; expectedName?: string } = {}
 ): Promise<ActionableCheckResult> {
   const selector = toPlaywrightSelector(locator)
   const res = await sender.send<{ result?: { value?: ActionableCheckResult }; exceptionDetails?: unknown }>('Runtime.evaluate', {

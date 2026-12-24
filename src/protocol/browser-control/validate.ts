@@ -263,8 +263,10 @@ export function explainBrowserCommandError(x: unknown): string | null {
       if (x.control !== undefined && !validId(x.observation)) return 'wait 指定 control 时需要有效的 observation'
       return validateWaitFields(x)
     case 'dialog':
-      return only(x, 'kind', 'target', 'action', 'decision', 'promptText', 'returnObservation') &&
-        BROWSER_DIALOG_DECISIONS.some(d => d === x.decision) &&
+      if (!only(x, 'kind', 'target', 'action', 'decision', 'promptText', 'returnObservation')) {
+        return 'dialog 不接受多余字段（如 observation），仅接受 decision、promptText、returnObservation'
+      }
+      return BROWSER_DIALOG_DECISIONS.some(d => d === x.decision) &&
         (x.promptText === undefined || safeText(x.promptText, 1000))
         ? null : 'dialog 需要 decision（accept 或 dismiss）'
     case 'resize': {

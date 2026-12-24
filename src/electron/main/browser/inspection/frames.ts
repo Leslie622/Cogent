@@ -19,6 +19,7 @@ export interface FrameHit {
   level: number
   outlines: ReferenceOutline[]
 }
+export class HiddenViewportError extends Error {}
 const maxDepth = 8
 const visual = (view: Viewport): ReferenceBox => ({ x: view.offsetX, y: view.offsetY, width: view.visibleWidth, height: view.visibleHeight })
 const points = (quad: number[]) => Array.from({ length: 4 }, (_, i) => ({ x: quad[2 * i], y: quad[2 * i + 1] }))
@@ -50,7 +51,10 @@ export class FrameLayout {
 
   async root(): Promise<FrameSpace> {
     const view = await this.inspector.query(this.rootWorld, 'viewport')
-    if (view.locked || view.visibleWidth <= 0 || view.visibleHeight <= 0) throw new Error('请退出网页全屏或指针锁定后再选取')
+    if (view.locked) throw new Error('请退出网页全屏或指针锁定后再选取')
+    if (view.visibleWidth <= 0 || view.visibleHeight <= 0) {
+      throw new HiddenViewportError('目标页面当前处于隐藏折叠态，无可见几何布局，可先切回该页后再执行点击/输入')
+    }
     return { world: this.rootWorld, view, toRoot: identity, fromRoot: identity, visible: corners(visual(view)) }
   }
 
@@ -151,12 +155,25 @@ export class FrameLayout {
     return match
   }
 
-  async reveal(space: FrameSpace, id: number) {
+  async reveal(space: FrameSpace, id: number, block: 'nearest' | 'center' = 'nearest') {
     for (const part of framePath(space).slice(1)) {
       const { space: parent, owner } = part.ancestor!
       if (!await this.inspector.query(parent.world, 'reveal', owner.id)) return false
     }
-    return this.inspector.query(space.world, 'reveal', id)
+    return this.inspector.query(space.world, 'reveal', id, block)
+  }
+
+  /** 滚动父 iframe 后重新计算祖先链可见区域，避免沿用滚动前的空 visible 裁剪。 */
+  async refresh(space: FrameSpace): Promise<FrameSpace> {
+    const chain = framePath(space)
+    if (chain.length <= 1) return this.root()
+    let current = await this.root()
+    for (const part of chain.slice(1)) {
+      const next = await this.child(current, part.ancestor!.owner.id)
+      if (!next) return current
+      current = next
+    }
+    return current
   }
 
   /** 二次命中校验针对本框架的目标或其后代。 */

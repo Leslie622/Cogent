@@ -1,7 +1,8 @@
 /** 核对样式比较、无隐藏截断脱敏、唯一目标重定位、按键通道分流、裸域名解析与键位映射。 */
 import { describe, expect, it, vi } from 'vitest'
 import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../../src/shared/browser'
-import { buildObservationData, compareStyle, observe, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
+import { buildObservationData, compareStyle, inspectPage, observe, resolveControl, safeLabel, sanitizeText, type Observation, type VisibleControl } from '../../../../../src/electron/main/browser/control/observe'
+import { fromBrowserTab } from '../../../../../src/electron/main/browser/control/page-adapter'
 import { describeInput, supportsFormStep } from '../../../../../src/electron/main/browser/control/input'
 import { dispatchKeyPress, modifierMask, resolveKey } from '../../../../../src/electron/main/browser/control/keyboard'
 import { sameSite } from '../../../../../src/electron/main/browser/control/navigation'
@@ -186,8 +187,8 @@ describe('浏览器控制观察、网址解析与键位', () => {
         { nodeId: 3, worldId: 'root', inspectorId: 'insp', anchor: user.anchor, identity: '3', label: 'Username', before: 'b3', frameSite: 'https://example.test' }
       ]
     }
-    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 's3cr3t-pass' }, target)).toBe(' · 1 Password → ••••••')
-    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 3, value: 'alice' }, target)).toBe(' · 3 Username → alice')
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 's3cr3t-pass' }, fromBrowserTab(target, {} as BrowserTabRuntime))).toBe(' · 1 Password → ••••••')
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 3, value: 'alice' }, fromBrowserTab(target, {} as BrowserTabRuntime))).toBe(' · 3 Username → alice')
 
     const layout = {
       inspector: {
@@ -199,7 +200,7 @@ describe('浏览器控制观察、网址解析与键位', () => {
       }
     } as unknown as FrameLayout
     const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
-    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+    const { data } = await buildObservationData(layout, fromBrowserTab(target, runtime), 'insp', {
       mode: 'summary',
       inspected: { root: pw.space, controls: [pw, pwEmpty, user], truncated: false, identity: 'id' }
     }, () => {}, () => {})
@@ -230,7 +231,7 @@ describe('浏览器控制观察、网址解析与键位', () => {
     }
     markSecretField(target.tab, user.identity)
     expect(isSecretField(target.tab, user.identity)).toBe(true)
-    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 'alice', secret: true }, target)).toBe(' · 1 Username → ••••••')
+    expect(describeInput(obs, { kind: 'act', target: 'page:login', action: 'fill', observation: 'obs-login', control: 1, value: 'alice', secret: true }, fromBrowserTab(target, {} as BrowserTabRuntime))).toBe(' · 1 Username → ••••••')
     const layout = {
       inspector: {
         query: vi.fn((_world: unknown, cmd: string) => {
@@ -241,7 +242,7 @@ describe('浏览器控制观察、网址解析与键位', () => {
       }
     } as unknown as FrameLayout
     const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
-    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+    const { data } = await buildObservationData(layout, fromBrowserTab(target, runtime), 'insp', {
       mode: 'summary',
       inspected: { root: user.space, controls: [user, otp], truncated: false, identity: 'id' }
     }, () => {}, () => {})
@@ -283,7 +284,7 @@ describe('浏览器控制观察、网址解析与键位', () => {
       }
     } as unknown as FrameLayout
     const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
-    const { data } = await buildObservationData(layout, runtime, target, 'insp', {
+    const { data } = await buildObservationData(layout, fromBrowserTab(target, runtime), 'insp', {
       mode: 'summary',
       inspected: { root: email.space, controls: [email, ro, years], truncated: false, identity: 'id' }
     }, () => {}, () => {})
@@ -320,7 +321,7 @@ describe('浏览器控制观察、网址解析与键位', () => {
       }
     } as unknown as FrameLayout
     const runtime = { activePrompt: () => undefined, controlUrl: () => true, saveScreenshotPng } as unknown as BrowserTabRuntime
-    const reply = await observe(layout, runtime, target, { kind: 'observe', target: 'page:login', picture: true, savePicture: true }, undefined, 'insp', () => {}, () => {})
+    const reply = await observe(layout, fromBrowserTab(target, runtime), { kind: 'observe', target: 'page:login', picture: true, savePicture: true }, undefined, 'insp', () => {}, () => {})
     expect(reply.state).toBe('done')
     if (reply.state === 'done') {
       expect(reply.image).toBeUndefined()
@@ -354,5 +355,137 @@ describe('浏览器控制观察、网址解析与键位', () => {
 
     ;(inspector.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ masks: [], frames: [], possibleShadowHosts: [], complete: false })
     await expect(layout.masks(root, { x: 0, y: 0, width: 800, height: 600 })).rejects.toThrow('无法完整核实')
+  })
+
+  it('inspectPage 消除 N+1 往返，summary 长正文保留头尾摘录', async () => {
+    const view = { width: 800, height: 600, surfaceWidth: 800, surfaceHeight: 600, offsetX: 0, offsetY: 0, visibleWidth: 800, visibleHeight: 600, locked: false }
+    const rootSpace = { world: { id: 'root', contextId: 1 }, view, toRoot: (p: unknown) => p, fromRoot: (p: unknown) => p, visible: [] }
+    const elements = Array.from({ length: 10 }, (_, i) => ({
+      id: i + 1, tag: 'button', role: 'button', name: `Btn-${i}`, text: `Btn-${i}`, context: '', key: `id=b${i}`, nearby: '',
+      box: { x: 10, y: i * 30, width: 60, height: 24 }, clips: [], styles: {},
+      field: { type: 'button', value: '', checked: false, focused: false }
+    }))
+    const query = vi.fn((_world: unknown, cmd: string) => {
+      if (cmd === 'address') return Promise.resolve({ url: 'https://example.test/list', timeOrigin: 1 })
+      if (cmd === 'headings') return Promise.resolve(['List'])
+      if (cmd === 'visibleContent') return Promise.resolve('List')
+      if (cmd === 'controls') return Promise.resolve({ elements, complete: true, truncated: false })
+      if (cmd === 'frames') return Promise.resolve([])
+      if (cmd === 'pageMeta') return Promise.resolve({ title: 'Chat', url: 'https://example.test/list', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 2000 })
+      if (cmd === 'visibleText') {
+        return Promise.resolve({
+          text: 'HEAD_START_' + '甲'.repeat(2189),
+          tail: '乙'.repeat(580) + '_TAIL_MSG_2238',
+          totalLength: 3600, offset: 0, nextOffset: 2200, truncated: true
+        })
+      }
+      return Promise.resolve(null)
+    })
+    const layout = { root: () => Promise.resolve(rootSpace), inspector: { id: 'insp', query } } as unknown as FrameLayout
+    const target = {
+      page: 'page:chat', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1', referenceView: 'view-1' }, document: 1, guest: {} }
+    } as unknown as Target
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
+    const page = fromBrowserTab(target, runtime)
+
+    const inspected = await inspectPage(layout, page, () => {})
+    expect(inspected.controls).toHaveLength(10)
+    const calls = query.mock.calls.map(c => c[1])
+    // 10 个控件：零逐控件 field 查询，帧级 address/visibleContent 各仅 1 次
+    expect(calls.filter(c => c === 'field')).toHaveLength(0)
+    expect(calls.filter(c => c === 'address')).toHaveLength(2) // identity.page + loadFrameMeta
+    expect(calls.filter(c => c === 'visibleContent')).toHaveLength(1)
+
+    const { data } = await buildObservationData(layout, page, 'insp', { mode: 'summary', inspected }, () => {}, () => {})
+    const parsed = JSON.parse(data) as { visibleText: string; textTruncated: boolean }
+    expect(parsed.textTruncated).toBe(true)
+    expect(parsed.visibleText).toContain('HEAD_START_')
+    expect(parsed.visibleText).toContain('已省略中间部分')
+    expect(parsed.visibleText).toContain('_TAIL_MSG_2238')
+  })
+
+  it('inspectPage 将跨帧原生控件排在主帧 clickable 兜底之前，防止子帧编辑器被 summary 80 项截断', async () => {
+    const view = { width: 800, height: 600, surfaceWidth: 800, surfaceHeight: 600, offsetX: 0, offsetY: 0, visibleWidth: 800, visibleHeight: 600, locked: false }
+    const ownerEl = { id: 99, tag: 'iframe', role: 'iframe', name: '聊天输入框', text: '', context: '', key: 'id=LAY_layedit_2', nearby: '', box: { x: 10, y: 100, width: 500, height: 100 }, clips: [], styles: {} }
+    const rootSpace = { world: { id: 'root', contextId: 1 }, view, toRoot: (p: unknown) => p, fromRoot: (p: unknown) => p, visible: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 600 }, { x: 0, y: 600 }] }
+    const childSpace = { world: { id: 'child', contextId: 2 }, ancestor: { space: rootSpace, owner: ownerEl }, view, toRoot: (p: unknown) => p, fromRoot: (p: unknown) => p, visible: [{ x: 10, y: 100 }, { x: 510, y: 100 }, { x: 510, y: 200 }, { x: 10, y: 200 }] }
+    const mainNative = Array.from({ length: 45 }, (_, i) => ({
+      id: i + 1, tag: 'button', role: 'button', name: `Btn-${i}`, text: `Btn-${i}`, context: '', key: `id=b${i}`, nearby: '',
+      box: { x: 10, y: 10, width: 60, height: 24 }, clips: [], styles: {},
+      field: { type: 'button', value: '', checked: false, focused: false }
+    }))
+    const mainClickable = Array.from({ length: 40 }, (_, i) => ({
+      id: 100 + i, tag: 'div', role: 'div', name: `Card-${i}`, text: `Card-${i}`, context: '', key: `id=c${i}`, nearby: '',
+      clickable: true, box: { x: 10, y: 10, width: 60, height: 24 }, clips: [], styles: {}, field: null
+    }))
+    const childEditor = [{
+      id: 201, tag: 'body', role: 'textbox', name: '', text: '', context: '', key: 'id=editor', nearby: '',
+      box: { x: 0, y: 0, width: 480, height: 80 }, clips: [], styles: {},
+      field: { type: 'editable', value: '', checked: false, focused: false }
+    }]
+    const query = vi.fn((world: { id: string }, cmd: string) => {
+      if (cmd === 'address') return Promise.resolve({ url: 'https://example.test/chat', timeOrigin: 1 })
+      if (cmd === 'headings') return Promise.resolve(['Chat'])
+      if (cmd === 'visibleContent') return Promise.resolve('Chat')
+      if (cmd === 'controls') return Promise.resolve({ elements: world.id === 'root' ? [...mainNative, ...mainClickable] : childEditor, complete: true, truncated: false })
+      if (cmd === 'frames') return Promise.resolve(world.id === 'root' ? [{ id: 99, box: { x: 10, y: 100, width: 500, height: 100 } }] : [])
+      if (cmd === 'inspect') return Promise.resolve({ id: 99, tag: 'iframe', role: 'iframe', name: '聊天输入框', key: 'id=LAY_layedit_2', box: { x: 10, y: 100, width: 500, height: 100 }, clips: [], styles: {} })
+      if (cmd === 'pageMeta') return Promise.resolve({ title: 'Chat', url: 'https://example.test/chat', readyState: 'complete', scrollX: 0, scrollY: 0, scrollWidth: 800, scrollHeight: 600 })
+      if (cmd === 'visibleText') return Promise.resolve({ text: 'Chat', totalLength: 4, offset: 0, truncated: false })
+      return Promise.resolve(null)
+    })
+    const layout = {
+      root: () => Promise.resolve(rootSpace),
+      child: () => Promise.resolve(childSpace),
+      inspector: { id: 'insp', query }
+    } as unknown as FrameLayout
+    const target = {
+      page: 'page:chat', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1', referenceView: 'view-1' }, document: 1, guest: {} }
+    } as unknown as Target
+    const runtime = { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime
+    const page = fromBrowserTab(target, runtime)
+
+    const inspected = await inspectPage(layout, page, () => {})
+    const { data } = await buildObservationData(layout, page, 'insp', { mode: 'summary', inspected }, () => {}, () => {})
+    const parsed = JSON.parse(data) as { items: Array<{ control: number; label: string; type?: string }> }
+    const editor = parsed.items.find(item => item.type === 'editable')
+    expect(editor).toBeDefined()
+    expect(editor!.control).toBe(46)
+    expect(editor!.label).toBe('聊天输入框')
+  })
+
+  it('inspectPage 即使 iframe 在当前视口外（box 位于 y=5191）仍会递归展开子帧控件', async () => {
+    const view = { width: 800, height: 600, surfaceWidth: 800, surfaceHeight: 600, offsetX: 0, offsetY: 0, visibleWidth: 800, visibleHeight: 600, locked: false }
+    const ownerEl = { id: 99, tag: 'iframe', role: 'iframe', name: '聊天输入框', text: '', context: '', key: 'id=LAY_layedit_2', nearby: '', box: { x: 10, y: 5191, width: 480, height: 90 }, clips: [], styles: {} }
+    const rootSpace = { world: { id: 'root', contextId: 1 }, view, toRoot: (p: unknown) => p, fromRoot: (p: unknown) => p, visible: [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 600 }, { x: 0, y: 600 }] }
+    const childSpace = { world: { id: 'child', contextId: 2 }, ancestor: { space: rootSpace, owner: ownerEl }, view, toRoot: (p: unknown) => p, fromRoot: (p: unknown) => p, visible: [] }
+    const childEditor = [{
+      id: 201, tag: 'body', role: 'textbox', name: '', text: '', context: '', key: 'id=editor', nearby: '',
+      box: { x: 0, y: 0, width: 480, height: 80 }, clips: [], styles: {},
+      field: { type: 'editable', value: '', checked: false, focused: false }
+    }]
+    const query = vi.fn((world: { id: string }, cmd: string) => {
+      if (cmd === 'address') return Promise.resolve({ url: 'https://example.test/chat', timeOrigin: 1 })
+      if (cmd === 'headings') return Promise.resolve(['Chat'])
+      if (cmd === 'visibleContent') return Promise.resolve('Chat')
+      if (cmd === 'controls') return Promise.resolve({ elements: world.id === 'root' ? [] : childEditor, complete: true, truncated: false })
+      if (cmd === 'frames') return Promise.resolve(world.id === 'root' ? [{ id: 99, box: { x: 10, y: 5191, width: 480, height: 90 } }] : [])
+      return Promise.resolve(null)
+    })
+    const layout = {
+      root: () => Promise.resolve(rootSpace),
+      child: () => Promise.resolve(childSpace),
+      inspector: { id: 'insp', query }
+    } as unknown as FrameLayout
+    const target = {
+      page: 'page:chat', site: 'https://example.test', explicit: true,
+      tab: { state: { lease: 'lease-1', referenceView: 'view-1' }, document: 1, guest: {} }
+    } as unknown as Target
+    const page = fromBrowserTab(target, { activePrompt: () => undefined, controlUrl: () => true } as unknown as BrowserTabRuntime)
+    const inspected = await inspectPage(layout, page, () => {})
+    expect(inspected.controls).toHaveLength(1)
+    expect(inspected.controls[0].element.name).toBe('聊天输入框')
   })
 })

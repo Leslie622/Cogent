@@ -1,15 +1,16 @@
 /** 主进程内的一次页面操作。观察按作用域保留，单步与混合批次共享执行和回读。 */
 import { setTimeout as delay } from 'node:timers/promises'
-import { isBrowserReadOnlyCommand, resolveDevServerUrl, resolveViewportPreset, type BrowserCommand, type BrowserDispatch, type BrowserPresentation, type BrowserReadback, type BrowserReply, type BrowserReturnObservation, type BrowserStep } from '../../../../protocol'
-import { normalizeBrowserOpenUrl, stripUrlCredentials } from '../../../../shared/browser'
+import { isBrowserReadOnlyCommand, resolveDevServerUrl, resolveViewportPreset, type BrowserCommand, type BrowserPresentation, type BrowserReadback, type BrowserReply, type BrowserReturnObservation } from '../../../../protocol'
+import { normalizeBrowserOpenUrl, stripUrlSensitiveQuery } from '../../../../shared/browser'
 import { FrameLayout } from '../inspection/frames'
 import { GuestInspector } from '../inspection/inspector'
 import type { BrowserTabRuntime } from '../runtime'
-import { markSecretField, type PageOpening, type Tab } from '../state'
-import { runStepSequence } from './batch'
+import { type PageOpening, type Tab } from '../state'
+import { commandToSteps, runStepSequence, summarizeStepOutcome } from './batch'
 import { describeInput, runDownloadAction } from './input'
 import { navigateControl, sameSite } from './navigation'
 import { buildObservationData, inspectPage, observationScope, observe, resolveControl, verifyObservationHandle, type Observation } from './observe'
+import { fromBrowserTab } from './page-adapter'
 import { ControlError, type BrowserTargets, type Target } from './targets'
 import { pickUpload, retainUpload, stageDirectUpload } from './upload'
 
@@ -36,11 +37,12 @@ export class PageExecutor {
   }
 
   private findObservation(target: Target, id?: string): Observation | undefined {
-    const scope = observationScope(target)
+    const page = fromBrowserTab(target, this.runtime)
+    const scope = observationScope(page)
     const obs = this.observations.get(scope)
     if (!obs) return undefined
     if (id !== undefined && obs.id !== id) return undefined
-    if (obs.lease !== target.tab.state.lease || obs.document !== target.tab.document) {
+    if (obs.lease !== page.lease || obs.document !== page.document()) {
       this.observations.delete(scope)
       return undefined
     }
@@ -50,7 +52,7 @@ export class PageExecutor {
   summary(command: BrowserCommand, target: Target) {
     if (command.kind === 'act' && ['batch', 'fill', 'select', 'check', 'click', 'hover', 'drag', 'upload', 'download', 'press', 'scroll', 'wait'].includes(command.action)) {
       const obsId = 'observation' in command ? command.observation : undefined
-      return describeInput(this.findObservation(target, obsId), command as Parameters<typeof describeInput>[1], target)
+      return describeInput(this.findObservation(target, obsId), command as Parameters<typeof describeInput>[1], fromBrowserTab(target, this.runtime))
     }
     return ''
   }
@@ -77,11 +79,21 @@ export class PageExecutor {
         requireActive: false, requireFocused: false, requireIdle: false, allowPrompts: true
       })
       if (guest.isLoadingMainFrame()) return receipt('pending', '主文档仍在加载')
+      const activeDialog = this.runtime.activePrompt(tab)
+      if (activeDialog) {
+        return {
+          state: 'done',
+          data: JSON.stringify({
+            ...extra, page: target.page, dialog: activeDialog, readback: 'unavailable',
+            note: '页面已弹出同步对话框（alert/confirm/prompt），请先调用 browser_act({ action: "dialog", decision: "accept"|"dismiss", promptText }) 处理后再观察'
+          })
+        }
+      }
       if (guest.debugger.isAttached()) return receipt('unavailable', '网页调试连接正在使用')
       inspector = new GuestInspector(guest, close)
       const layout = new FrameLayout(inspector, await inspector.start(tab.colorScheme))
       const current = () => { signal.throwIfAborted(); guard(); check() }
-      const { data, presentation: visible } = await buildObservationData(layout, this.runtime, target, inspector.id, {
+      const { data, presentation: visible } = await buildObservationData(layout, fromBrowserTab(target, this.runtime), inspector.id, {
         mode, extra: { ...extra, ...(presentation && { readback: 'ready' }) }, presentation, displaying
       }, current, obs => this.saveObservation(obs))
       return { state: !displaying || visible?.state === 'visible' ? 'done' : 'pending', data }
@@ -137,7 +149,7 @@ export class PageExecutor {
     const { owner, state: { lease, scopeId } } = tab
     const readOnly = isBrowserReadOnlyCommand(command)
     const needsActive = command.kind === 'act'
-      ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize'
+      ? command.action !== 'display' && command.action !== 'colorScheme' && command.action !== 'resize' && command.action !== 'dialog'
       : command.kind === 'evaluate' ? true
         : Boolean(command.kind === 'observe' && (command.picture || command.savePicture))
     const { guest, window, check } = this.runtime.controlContext(owner, lease, scopeId, {
@@ -152,7 +164,11 @@ export class PageExecutor {
 
     if (command.kind === 'act' && command.action === 'display') {
       const presentation = this.presentation(target)
-      if (!presentation) return { state: tab.state.active ? 'done' : 'pending', data: JSON.stringify({ page: target.page, displayed: tab.state.active }) }
+      if (!presentation) {
+        return tab.state.active
+          ? { state: 'done', data: JSON.stringify({ page: target.page, displayed: true }) }
+          : { state: 'blocked', reason: '目标页面当前未处于活动显示状态，未能自动前置', unsent: true }
+      }
       return this.readbackAfter(target, readbackMode, {}, signal, guard, true)
     }
     if (command.kind === 'act' && command.action === 'resize') {
@@ -167,11 +183,12 @@ export class PageExecutor {
     }
     if (command.kind === 'act' && command.action === 'colorScheme') {
       tab.colorScheme = command.scheme
-      return { state: 'done', data: JSON.stringify({ page: target.page, scheme: command.scheme, note: '将在后续观察、核对与截图中应用该配色偏好' }) }
+      return { state: 'done', data: JSON.stringify({ page: target.page, scheme: command.scheme, note: '将在后续观察、核对与截图中（单次 attach 期间）应用该配色偏好；detach 后恢复系统配色' }) }
     }
     if (command.kind === 'act' && command.action === 'dialog') {
       const answered = this.runtime.replyActivePrompt(tab, command.decision, command.promptText)
       if (!answered.answered) return { state: 'blocked', reason: '当前没有可由工具应答的 alert/confirm/prompt 弹窗（HTTP 认证需手动处理）', unsent: true }
+      await delay(50, undefined, { signal })
       return this.readbackAfter(target, readbackMode, { dialog: answered.kind, decision: command.decision }, signal, guard)
     }
     if (command.kind === 'act' && command.action === 'navigate') {
@@ -181,7 +198,7 @@ export class PageExecutor {
       if (!this.runtime.controlUrl(url)) throw new ControlError('目标地址的协议或受保护端口不允许打开')
       this.reset(lease)
       await navigateControl(this.runtime, tab, { url }, guest.getURL(), writeSignal, inputGuard)
-      return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlCredentials(guest.getURL()) }, signal, guard)
+      return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlSensitiveQuery(guest.getURL()) }, signal, guard)
     }
 
     if (guest.debugger.isAttached()) throw new ControlError('调试器正由点选或开发者工具使用')
@@ -221,59 +238,35 @@ export class PageExecutor {
         }
       }
 
+      const pageAdapter = fromBrowserTab(target, this.runtime)
       if (readOnly || command.action === 'reveal') {
         const prev = 'observation' in command ? this.findObservation(target, command.observation) : this.findObservation(target)
-        return await observe(layout, this.runtime, target, command, prev, inspector.id, current, obs => this.saveObservation(obs), this.presentation(target))
+        return await observe(layout, pageAdapter, command, prev, inspector.id, current, obs => this.saveObservation(obs), this.presentation(target))
       }
 
-      const toSequence = (): BrowserStep[] | undefined => {
-        switch (command.action) {
-          case 'batch': return command.steps
-          case 'fill': return [{ op: 'fill', control: command.control, value: command.value, ...(command.secret === true && { secret: true }) }]
-          case 'select': return [{ op: 'select', control: command.control, value: command.value }]
-          case 'check': return [{ op: 'check', control: command.control, checked: command.checked }]
-          case 'click': return [{ op: 'click', control: command.control, x: command.x, y: command.y, button: command.button, doubleClick: command.doubleClick, modifiers: command.modifiers }]
-          case 'hover': return [{ op: 'hover', control: command.control, x: command.x, y: command.y }]
-          case 'drag': return [{ op: 'drag', fromControl: command.fromControl, toControl: command.toControl, from: command.from, to: command.to, steps: command.steps, modifiers: command.modifiers }]
-          case 'press': return [{ op: 'press', key: command.key, control: command.control, modifiers: command.modifiers }]
-          case 'scroll': return [{ op: 'scroll', delta: command.delta, deltaX: command.deltaX, deltaY: command.deltaY, control: command.control, x: command.x, y: command.y }]
-          case 'wait': return [{ op: 'wait', text: command.text, urlIncludes: command.urlIncludes, state: command.state, control: command.control, role: command.role, name: command.name, timeoutMs: command.timeoutMs }]
-          default: return undefined
-        }
-      }
-
-      const steps = toSequence()
+      const steps = commandToSteps(command)
       if (steps) {
         const obsId = 'observation' in command ? command.observation : undefined
         const snapshot = obsId !== undefined
-          ? verifyObservationHandle(this.findObservation(target, obsId), target, obsId)
+          ? verifyObservationHandle(this.findObservation(target, obsId), pageAdapter, obsId)
           : this.findObservation(target)
         const deadline = Math.min(execution.deadline - 1000, Date.now() + 30000)
         const checkWaiting = () => {
           inputGuard()
           this.runtime.controlContext(owner, lease, scopeId, { requireActive: true, requireIdle: false, allowPrompts: true })
         }
-        const outcome = await runStepSequence(layout, inspector, target, steps, snapshot, actionId, deadline, writeSignal, current, checkWaiting,
-          item => markSecretField(target.tab, item.identity))
+        const outcome = await runStepSequence(layout, inspector, pageAdapter, steps, snapshot, actionId, deadline, writeSignal, current, checkWaiting,
+          item => pageAdapter.markSecret(item.identity))
         if (outcome.navigated) this.reset(lease)
-        const dispatch: BrowserDispatch = outcome.openings?.length || outcome.downloads?.length ? 'sent'
-          : outcome.progress.some(step => step.op !== 'wait' && step.status === '结果未知') ? 'unknown'
-            : outcome.progress.some(step => step.op !== 'wait' && (step.status === '已派发' || step.status === '已核实')) ? 'sent' : 'unsent'
-        const meta = {
-          ...(this.targets && { sourcePage: target.page, dispatch }),
-          progress: outcome.progress,
-          ...(outcome.stoppedAt !== undefined && { stoppedAt: outcome.stoppedAt }),
-          ...(outcome.reason && { reason: outcome.reason }),
-          ...(outcome.navigated && { navigated: true, url: guest.isDestroyed() ? undefined : stripUrlCredentials(guest.getURL()) }),
-          ...(outcome.windows && { windows: outcome.windows }),
-          ...(outcome.downloads && { downloads: outcome.downloads })
-        }
+        const { incomplete, meta } = summarizeStepOutcome(outcome, {
+          ...(this.targets && { sourcePage: target.page }),
+          ...(outcome.navigated && !guest.isDestroyed() && { navigatedUrl: guest.getURL() })
+        })
         signal.throwIfAborted()
         if (outcome.openings?.length && this.targets) {
           close()
           return this.openingResult(this.targets, target, outcome.openings, readbackMode, meta, execution)
         }
-        const incomplete = outcome.progress.some(step => step.status === '未执行' || step.status === '结果未知' || Boolean(step.detail) && step.status === '已派发')
         if (readbackMode === 'none') {
           const reply = await this.readbackAfter(target, 'none', meta, signal, guard)
           return incomplete ? { ...reply, state: 'pending' } : reply
@@ -281,7 +274,7 @@ export class PageExecutor {
         // 若仍在同文档且连接健康，直接复用当前检查器生成回读；跨文档则重新连接。
         if (!outcome.navigated && !writeSignal.aborted && !inspector.signal.aborted && inspector.generation === generation) {
           try {
-            const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
+            const { data } = await buildObservationData(layout, pageAdapter, inspector.id, {
               mode: readbackMode,
               extra: { ...meta, ...(this.targets && { readback: 'ready' }) }, presentation: this.presentation(target)
             }, current, obs => this.saveObservation(obs))
@@ -298,14 +291,14 @@ export class PageExecutor {
       }
 
       if (command.action === 'download') {
-        const prev = verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
+        const prev = verifyObservationHandle(this.findObservation(target, command.observation), pageAdapter, command.observation)
         return await runDownloadAction(layout, this.runtime, target, command, prev, current, actionId)
       }
 
       if (command.action === 'upload') {
-        const snapshot = verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
+        const snapshot = verifyObservationHandle(this.findObservation(target, command.observation), pageAdapter, command.observation)
         const read = async () => {
-          const page = await inspectPage(layout, target, current)
+          const page = await inspectPage(layout, pageAdapter, current)
           const selected = resolveControl(page.controls, snapshot, command.control, inspector.id)
           if (!selected.identifiable || selected.field?.type !== 'file')
             throw new ControlError('文件控件已变化或不可操作')
@@ -341,7 +334,7 @@ export class PageExecutor {
               if (matched) {
                 const extra = { selected: true, count: batch.files.length, bytes: batch.totalBytes, files: batch.files.map(f => ({ name: f.name, size: f.size })) }
                 if (readbackMode === 'none') return { state: 'done', data: JSON.stringify(extra) }
-                const { data } = await buildObservationData(layout, this.runtime, target, inspector.id, {
+                const { data } = await buildObservationData(layout, pageAdapter, inspector.id, {
                   mode: readbackMode, extra
                 }, current, obs => this.saveObservation(obs))
                 return { state: 'done', data }
@@ -360,14 +353,14 @@ export class PageExecutor {
         throw new Error('导航操作类型无效')
       }
       if (command.action === 'follow') {
-        const snapshot = await inspectPage(layout, target, current)
-        const prior = verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
+        const snapshot = await inspectPage(layout, pageAdapter, current)
+        const prior = verifyObservationHandle(this.findObservation(target, command.observation), pageAdapter, command.observation)
         const selected = resolveControl(snapshot.controls, prior, command.control, inspector.id)
         destination = selected.field?.href
         if (selected.field?.type !== 'link' || !destination || destination !== prior.controls[command.control - 1]?.anchor.href || !this.runtime.controlUrl(destination))
           throw new ControlError('链接已变化或目标地址不可打开')
       } else if (command.observation !== undefined) {
-        verifyObservationHandle(this.findObservation(target, command.observation), target, command.observation)
+        verifyObservationHandle(this.findObservation(target, command.observation), pageAdapter, command.observation)
       }
       this.reset(lease)
     } finally {
@@ -380,6 +373,6 @@ export class PageExecutor {
     else if (command.action === 'back' || command.action === 'forward' || command.action === 'reload')
       await navigateControl(this.runtime, tab, { command: command.action }, guest.getURL(), writeSignal, inputGuard)
     else throw new Error('导航操作类型无效')
-    return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlCredentials(guest.getURL()), reloaded: command.action === 'reload' }, signal, guard)
+    return this.readbackAfter(target, readbackMode, { page: target.page, navigated: true, url: stripUrlSensitiveQuery(guest.getURL()), reloaded: command.action === 'reload' }, signal, guard)
   }
 }

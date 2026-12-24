@@ -420,7 +420,8 @@ export function installDocumentQueries() {
     }
     if (node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && ['text', 'password', 'search', 'url', 'number', 'date', 'email', 'tel'].includes(node.type)))
       return node.value.length <= 4096 ? { ...common, type: node.type, value: node.value } : null;
-    if (node.isContentEditable && node.hasAttribute('contenteditable') &&
+    const isEditableBody = node.localName === 'body' && node.ownerDocument?.designMode === 'on';
+    if ((isEditableBody || (node.isContentEditable && node.hasAttribute('contenteditable'))) &&
         !node.querySelector('[data-cogent-private],input,textarea,select,[contenteditable]')) {
       const value = node.innerText.replace(/\r\n/g, '\n');
       return value.length <= 4096 ? { ...common, type: 'editable', value } : null;
@@ -454,7 +455,8 @@ export function installDocumentQueries() {
       node.focus({ preventScroll: true });
       const focused = node.getRootNode().activeElement === node;
       if (select && focused) {
-        if (node.isContentEditable && node.hasAttribute('contenteditable')) {
+        const isEditableBody = node.localName === 'body' && node.ownerDocument?.designMode === 'on';
+        if (isEditableBody || (node.isContentEditable && node.hasAttribute('contenteditable'))) {
           const range = document.createRange();
           range.selectNodeContents(node);
           const selection = getSelection();
@@ -548,14 +550,20 @@ export function installDocumentQueries() {
       scrollWidth: document.documentElement?.scrollWidth ?? innerWidth,
       scrollHeight: document.documentElement?.scrollHeight ?? innerHeight
     }),
-    visibleText: (limit = 6000, offset = 0) => {
+    visibleText: (limit = 6000, offset = 0, tailLimit = 0) => {
       const blocks = new Set(['address', 'article', 'aside', 'blockquote', 'dd', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'td', 'th', 'tr', 'ul']);
       const parts = [];
       let total = 0, collected = 0, hasMore = false, prevBreak = true;
+      let tailBuf = '';
+      const tailCap = tailLimit > 0 ? Math.min(tailLimit, 1200) : 0;
       const push = (piece) => {
         if (!piece) return;
         const pieceStart = total;
         total += piece.length;
+        if (tailCap > 0) {
+          tailBuf += piece;
+          if (tailBuf.length > tailCap * 3) tailBuf = tailBuf.slice(-tailCap * 2);
+        }
         if (pieceStart >= offset + limit) {
           hasMore = true;
           return;
@@ -572,7 +580,7 @@ export function installDocumentQueries() {
       const maxVisited = 12000;
       let visited = 0;
       for (; queue.length > 0 && visited < maxVisited; visited++) {
-        if (total > offset + limit + 2048) { hasMore = true; break; }
+        if (tailCap === 0 && total > offset + limit + 2048) { hasMore = true; break; }
         const node = queue.pop();
         if (!node) continue;
         if (node === '\n') {
@@ -598,7 +606,10 @@ export function installDocumentQueries() {
       if (queue.length > 0 && !hasMore) hasMore = true;
       const text = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
       const truncated = hasMore || offset + collected < total;
-      return { text, totalLength: total, offset, ...(truncated && { nextOffset: offset + collected }), truncated };
+      const tail = tailCap > 0 && offset === 0 && total > limit + 40
+        ? tailBuf.slice(-tailCap).replace(/\n{3,}/g, '\n\n').trim()
+        : '';
+      return { text, ...(tail && { tail }), totalLength: total, offset, ...(truncated && { nextOffset: offset + collected }), truncated };
     },
     scrollContainer: (value, x, y) => {
       const node = lookup(value);
@@ -627,21 +638,73 @@ export function installDocumentQueries() {
           node.selectedIndex === Math.max(0, index);
       }
     }),
-    controls: () => {
+    controls: (options) => {
+      const includeFields = Boolean(options && options.includeFields);
       const elements = [];
+      const seen = new Set();
       let truncated = false;
+      const primarySelector = action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],h1,h2,h3,[role="status"]';
+      const hardSkip = new Set(['html', 'body', 'script', 'style', 'noscript', 'template', 'svg', 'path', 'g', 'defs', 'use']);
+      const skipContainer = new Set([...hardSkip, 'ul', 'ol', 'dl', 'nav', 'main', 'header', 'footer', 'aside', 'section', 'article', 'table', 'thead', 'tbody', 'tfoot', 'form', 'fieldset']);
+      const isOversized = (rect) => {
+        const vpArea = Math.max(0, innerWidth * innerHeight);
+        return vpArea > 0 && rect.width * rect.height > vpArea * 0.4;
+      };
       scan((node) => {
-        if (!node.matches(action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],h1,h2,h3,[role="status"]') ||
+        const isDesignBody = node.localName === 'body' && node.ownerDocument?.designMode === 'on';
+        if ((!isDesignBody && !node.matches(primarySelector)) ||
             node.matches('input[type="hidden"]') ||
             ancestors(node).some(part => part.hasAttribute('data-cogent-private')) || !visible(node)) return;
         const rect = node.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         if (elements.length >= 512) { truncated = true; return false; }
         const item = details(node);
+        const f = includeFields || isDesignBody ? field(node) : undefined;
         if (node.labels?.length) item.name = readText(node.labels[0], 80) || item.name;
-        if (field(node)?.type === 'editable' && node.hasAttribute('aria-label')) item.name = clean(node.getAttribute('aria-label'), 80);
+        if ((f ?? field(node))?.type === 'editable' && node.hasAttribute('aria-label')) item.name = clean(node.getAttribute('aria-label'), 80);
+        if (includeFields) item.field = f;
+        seen.add(node);
         elements.push(item);
       });
+      const maxFallbacks = Math.min(40, Math.max(0, 512 - elements.length));
+      if (maxFallbacks > 0) {
+        const fallbacks = new Set();
+        const nativeInteractive = action + ',[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="spinbutton"]';
+        let added = 0;
+        scan((node) => {
+          if (added >= maxFallbacks) return false;
+          if (seen.has(node) || hardSkip.has(node.localName) || node.matches(nativeInteractive + ',input[type="hidden"]')) return;
+          const chain = ancestors(node);
+          if (chain.slice(1).some(part => fallbacks.has(part) || part.matches(nativeInteractive))) return;
+          const tabAttr = node.getAttribute('tabindex');
+          const explicitClickable = node.hasAttribute('onclick') || (tabAttr !== null && tabAttr.trim() !== '' && Number.isInteger(Number(tabAttr)) && Number(tabAttr) >= 0);
+          const css = getComputedStyle(node);
+          if (css.pointerEvents === 'none') return;
+          let visualClickable = false;
+          if (!explicitClickable && !skipContainer.has(node.localName) && css.cursor === 'pointer') {
+            const p = parent(node);
+            if (!(p instanceof Element)) visualClickable = true;
+            else {
+              const pcss = getComputedStyle(p);
+              visualClickable = pcss.cursor !== 'pointer' || skipContainer.has(p.localName) || isOversized(p.getBoundingClientRect());
+            }
+          }
+          if (!explicitClickable && !visualClickable) return;
+          if (protectedNode(node) || !visible(node)) return;
+          if (node.querySelector?.(nativeInteractive)) return;
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0 || isOversized(rect)) return;
+          const rawLabel = clean(node.getAttribute('aria-label') || node.getAttribute('title') || node.getAttribute('alt') || readText(node, 81), 81);
+          if (!rawLabel || rawLabel.length > 80) return;
+          fallbacks.add(node);
+          const item = details(node);
+          item.name = rawLabel;
+          item.clickable = true;
+          if (includeFields) item.field = null;
+          elements.push(item);
+          added++;
+        });
+      }
       return { elements, complete: !truncated, truncated };
     },
     address: () => ({ url: location.href, timeOrigin: performance.timeOrigin }),
@@ -708,10 +771,10 @@ export function installDocumentQueries() {
       scrollBy({ left: x, top: y, behavior: "instant" });
       return left !== scrollX || top !== scrollY;
     },
-    reveal: (value) => {
+    reveal: (value, block = 'nearest') => {
       const node = lookup(value);
       if (!(node instanceof Element)) return false;
-      node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      node.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
       return true;
     }
   };

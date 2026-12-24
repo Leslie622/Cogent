@@ -129,4 +129,4 @@ export type BrowserPendingState = { action: string; timestamp: number } | null
 export const isBrowserReadOnlyCommand = (command: BrowserCommand): command is Extract<BrowserCommand, { kind: 'observe' | 'verify' }> =>
   command.kind === 'observe' || command.kind === 'verify'
 export const browserBlocked = (reason: string): BrowserReply => ({ state: 'blocked', reason })
-export const browserLabels = { browser_act: '操作内置网页', browser_observe: '查看内置网页', browser_verify: '核对网页效果', browser_evaluate: '执行网页脚本' } as const
+export const browserLabels = { browser_act: '操作网页', browser_observe: '查看网页', browser_verify: '核对网页效果', browser_evaluate: '执行网页脚本' } as const

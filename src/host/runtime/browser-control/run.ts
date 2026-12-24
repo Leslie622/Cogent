@@ -59,7 +59,8 @@ function safeBrowserReason(raw: unknown): string | undefined {
 }
 
 /** 持久化在转录里的不可变短回执：不含网页正文/URL/凭据，仅透出安全的步骤/回读状态与临时观察句柄编号。 */
-function formatBrowserReceipt(state: 'done' | 'conflict' | 'pending', data: string): string {
+function formatBrowserReceipt(name: BrowserTool, state: 'done' | 'conflict' | 'pending', data: string): string {
+  if (name === 'browser_evaluate' && state === 'done') return '脚本已执行，返回值见下方紧随消息'
   let obs: string | undefined
   let parsed: { observation?: unknown; stoppedAt?: unknown; reason?: unknown; readbackReason?: unknown } | undefined
   try {
@@ -81,6 +82,18 @@ function formatBrowserReceipt(state: 'done' | 'conflict' | 'pending', data: stri
     if (readbackReason !== undefined) return `网页操作结果待确认（${readbackReason}）${obsTag}`
   }
   return `网页操作结果待确认，请先核对页面${obsTag}`
+}
+
+function extractPageKey(data: string): string {
+  try {
+    const raw: unknown = JSON.parse(data)
+    if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+      const rec = raw as { page?: unknown; sourcePage?: unknown }
+      if (typeof rec.page === 'string' && rec.page) return rec.page
+      if (typeof rec.sourcePage === 'string' && rec.sourcePage) return rec.sourcePage
+    }
+  } catch { /* 非 JSON 回执使用默认页键 */ }
+  return 'default'
 }
 
 function isObservationMessage(message: AgentMessage): boolean {
@@ -202,11 +215,16 @@ function applySecretBindings(
 }
 
 export class BrowserRun {
+  private static readonly MAX_EVAL_RUN_BYTES = 256 * 1024
+  private static readonly MAX_RETAINED_PAGES = 2
+  private static readonly MAX_RETAINED_PAGE_BYTES = 32 * 1024
   private controller = new AbortController()
   private ticket?: Ticket
   private closed = false
   private reads = new Set<string>()
-  private readonly evidence = new Map<string, { name: BrowserTool; data: string; image?: string }>()
+  private readonly evidence = new Map<string, { name: BrowserTool; data: string; image?: string; page: string }>()
+  private readonly evalEvidence = new Map<string, string>()
+  private evalBytes = 0
   constructor(private readonly request: Request, private readonly release: () => void, private readonly ledger: ActionLedger, private readonly features: readonly BrowserFeature[] = [], private readonly consumeSecrets?: RunSecretConsumer) {}
 
   private async discardPermit(runId: string, scrubbed: BrowserCommand): Promise<void> {
@@ -235,7 +253,11 @@ export class BrowserRun {
     if (this.closed) return
     this.ticket = undefined
     this.reads.clear()
-    if (action === 'stop' || action === 'restrict') this.evidence.clear()
+    if (action === 'stop' || action === 'restrict') {
+      this.evidence.clear()
+      this.evalEvidence.clear()
+      this.evalBytes = 0
+    }
     this.controller.abort()
     if (action === 'stop') {
       this.closed = true
@@ -355,42 +377,121 @@ export class BrowserRun {
     if (signal.aborted || reply.state === 'prepared') return result('网页操作已中断，请先核对实际结果')
     if (reply.state === 'blocked') return result(reply.reason)
     const observationId = randomUUID()
-    if (this.evidence.size >= 12) this.evidence.delete(this.evidence.keys().next().value!)
-    if (reply.image) for (const item of this.evidence.values()) delete item.image
-    this.evidence.set(observationId, { name, data: reply.data, image: reply.image })
-    return result(formatBrowserReceipt(reply.state, reply.data), observationId, reply.state !== 'done')
+    if (name === 'browser_evaluate') {
+      const bytes = Buffer.byteLength(reply.data, 'utf8')
+      if (this.evalBytes + bytes <= BrowserRun.MAX_EVAL_RUN_BYTES) {
+        this.evalEvidence.set(observationId, reply.data)
+        this.evalBytes += bytes
+      } else {
+        // 单轮脚本总字节超限时退回尾部槽位，不淘汰已内联的历史脚本结果以保住 Prefix Cache。
+        if (this.evidence.size >= 12) this.evidence.delete(this.evidence.keys().next().value!)
+        this.evidence.set(observationId, { name, data: reply.data, page: `eval:${observationId}` })
+      }
+    } else {
+      if (this.evidence.size >= 12) this.evidence.delete(this.evidence.keys().next().value!)
+      if (reply.image) for (const item of this.evidence.values()) delete item.image
+      this.evidence.set(observationId, { name, data: reply.data, image: reply.image, page: extractPageKey(reply.data) })
+    }
+    return result(formatBrowserReceipt(name, reply.state, reply.data), observationId, reply.state !== 'done')
   }
 
   private images = false
   setImageSupport(supported: boolean) { this.images = supported }
 
   /**
-   * 保持同轮运行内历史 messages 前缀严格 append-only（永不回改旧 toolResult 或删除旧图），
-   * 仅把最新一组 toolResult 的观察内容与截图追加在请求体末尾的临时 custom 消息中，避免打穿模型 Prefix Cache。
+   * 保持同轮运行内历史 messages 前缀严格 append-only（永不回改旧 toolResult 或删除旧图）：
+   * - browser_evaluate 结果固定内联在其 toolResult 组之后（不落盘 .jsonl、不淘汰旧项），避免跨轮失忆与重复查同一脚本；
+   * - browser_observe / browser_act / browser_verify 页面观察投影在尾部，跨工具保留最多 2 个最近页面的最新快照（不重发历史截图）。
    */
   project(messages: AgentMessage[]): AgentMessage[] {
     const images = this.images
-    if (!this.evidence.size || messages.length === 0) return messages
+    if ((!this.evidence.size && !this.evalEvidence.size) || messages.length === 0) return messages
+
+    const observationIdOf = (message: AgentMessage): string | undefined => {
+      if (message.role !== 'toolResult' || !isBrowserTool(message.toolName)) return undefined
+      const details: unknown = message.details
+      if (!details || typeof details !== 'object' || !('observationId' in details) || typeof details.observationId !== 'string') return undefined
+      return details.observationId
+    }
+
+    let withEval: AgentMessage[] = messages
+    if (this.evalEvidence.size > 0) {
+      const next: AgentMessage[] = []
+      for (let i = 0; i < messages.length;) {
+        if (messages[i].role !== 'toolResult') {
+          next.push(messages[i++])
+          continue
+        }
+        const groupStart = i
+        while (i < messages.length && messages[i].role === 'toolResult') next.push(messages[i++])
+        while (i < messages.length && isObservationMessage(messages[i])) next.push(messages[i++])
+        const evalParts: Array<{ type: 'text'; text: string }> = []
+        for (let j = groupStart; j < i; j++) {
+          const msg = messages[j]
+          if (msg.role !== 'toolResult' || msg.toolName !== 'browser_evaluate') continue
+          const id = observationIdOf(msg)
+          const data = id !== undefined ? this.evalEvidence.get(id) : undefined
+          if (data !== undefined) {
+            evalParts.push({ type: 'text', text: '<cogent-workspace-observation>' + data.replaceAll('<', '\\u003c') + '</cogent-workspace-observation>' })
+          }
+        }
+        if (evalParts.length > 0) {
+          next.push({
+            role: 'custom' as const,
+            customType: 'cogent-workspace-observation',
+            display: false,
+            timestamp: 0,
+            content: evalParts
+          })
+        }
+      }
+      withEval = next
+    }
+
+    if (!this.evidence.size) return withEval
+
     let tailEnd = messages.length
     while (tailEnd > 0 && isObservationMessage(messages[tailEnd - 1])) tailEnd--
     let tailStart = tailEnd
     while (tailStart > 0 && messages[tailStart - 1].role === 'toolResult') tailStart--
-    if (tailStart === tailEnd) return messages
-    const parts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = []
+
+    const latestIds = new Set<string>()
+    const latestParts: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = []
+    const coveredPages = new Set<string>()
     for (let i = tailStart; i < tailEnd; i++) {
       const message = messages[i]
       if (message.role !== 'toolResult' || !isBrowserTool(message.toolName)) continue
-      const details: unknown = message.details
-      if (!details || typeof details !== 'object' || !('observationId' in details) || typeof details.observationId !== 'string') continue
-      const item = this.evidence.get(details.observationId)
+      const id = observationIdOf(message)
+      if (!id) continue
+      const item = this.evidence.get(id)
       if (!item || item.name !== message.toolName) continue
+      latestIds.add(id)
+      coveredPages.add(item.page)
       const text = '<cogent-workspace-observation>' + item.data.replaceAll('<', '\\u003c') + '</cogent-workspace-observation>' +
         (item.image && !images ? '当前模型不支持图片，已省略截图。' : '')
-      parts.push({ type: 'text', text })
-      if (item.image && images) parts.push({ type: 'image', data: item.image, mimeType: 'image/png' })
+      latestParts.push({ type: 'text', text })
+      if (item.image && images) latestParts.push({ type: 'image', data: item.image, mimeType: 'image/png' })
     }
-    if (parts.length === 0) return messages
-    return [...messages, {
+
+    const retainedParts: Array<{ type: 'text'; text: string }> = []
+    let retainedBytes = 0
+    for (let i = tailStart - 1; i >= 0 && coveredPages.size < BrowserRun.MAX_RETAINED_PAGES; i--) {
+      const message = messages[i]
+      if (message.role !== 'toolResult' || !isBrowserTool(message.toolName)) continue
+      const id = observationIdOf(message)
+      if (!id || latestIds.has(id)) continue
+      const item = this.evidence.get(id)
+      if (!item || item.name !== message.toolName || item.name === 'browser_evaluate' || coveredPages.has(item.page)) continue
+      const bytes = Buffer.byteLength(item.data, 'utf8')
+      if (retainedBytes + bytes > BrowserRun.MAX_RETAINED_PAGE_BYTES) continue
+      coveredPages.add(item.page)
+      retainedBytes += bytes
+      retainedParts.unshift({ type: 'text', text: '<cogent-workspace-observation>' + item.data.replaceAll('<', '\\u003c') + '</cogent-workspace-observation>' })
+    }
+
+    const parts = [...retainedParts, ...latestParts]
+    if (parts.length === 0) return withEval
+    return [...withEval, {
       role: 'custom' as const,
       customType: 'cogent-workspace-observation',
       display: false,

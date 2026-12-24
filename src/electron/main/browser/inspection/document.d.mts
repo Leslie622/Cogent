@@ -12,6 +12,8 @@ export interface ElementDetails {
   formKey?: string
   domPath?: string
   rowKey?: string
+  clickable?: boolean
+  field?: FieldState | null
   nearby: string
   box: ReferenceBox
   clips: ReferenceBox[]
@@ -46,13 +48,13 @@ interface DocumentCommands {
   isFocused: { args: [number]; result: boolean }
   focusedElement: { args: []; result: { id: number; tag: string; frame: boolean; editable: boolean; multiline: boolean } | null }
   pageMeta: { args: []; result: { title: string; url: string; readyState: string; scrollX: number; scrollY: number; scrollWidth: number; scrollHeight: number } }
-  visibleText: { args: [number?, number?]; result: { text: string; totalLength: number; offset: number; nextOffset?: number; truncated: boolean } }
+  visibleText: { args: [number?, number?, number?]; result: { text: string; tail?: string; totalLength: number; offset: number; nextOffset?: number; truncated: boolean } }
   scrollContainer: { args: [number, number, number]; result: boolean }
   receipt: { args: []; result: string }
   viewport: { args: []; result: Viewport }
   headings: { args: []; result: string[] }
   dirty: { args: []; result: boolean }
-  controls: { args: []; result: { elements: ElementDetails[]; complete: boolean; truncated?: boolean } }
+  controls: { args: [{ includeFields?: boolean }?]; result: { elements: ElementDetails[]; complete: boolean; truncated?: boolean } }
   visibleContent: { args: []; result: string | null }
   address: { args: []; result: { url: string; timeOrigin: number } }
   hit: { args: [ReferencePoint, number]; result: { element: ElementDetails; depth: number; level: number; frame?: number } | null }
@@ -67,7 +69,7 @@ interface DocumentCommands {
   inspect: { args: [number]; result: ElementDetails | null }
   contains: { args: [number, number]; result: boolean }
   scroll: { args: [ReferencePoint, number, number]; result: boolean }
-  reveal: { args: [number]; result: boolean }
+  reveal: { args: [number, ('nearest' | 'center')?]; result: boolean }
 }
 export type DocumentCommand = keyof DocumentCommands
 export type DocumentArgs<K extends DocumentCommand> = DocumentCommands[K]['args']
