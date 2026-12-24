@@ -81,7 +81,7 @@ export function SettingsMain({ sidebarCollapsed = false }: { sidebarCollapsed?: 
         <SettingsSearchResults />
       ) : !activeHasSection ? (
         <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-          {item ? `${item.label} —— 分区内容属后续件` : null}
+          {item ? `${item.label} —— 即将上线` : null}
         </div>
       ) : null}
       {visited.map((id) => {
