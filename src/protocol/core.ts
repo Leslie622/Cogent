@@ -108,6 +108,10 @@ export interface InitializeParams {
   credentials?: Record<string, { apiKey: string }>
   mcpOAuthStates?: Record<string, unknown>
   imSession?: ImSessionState
+  /** stdio 宿主声明当前运行在 IM3 插件态，可按开关挂载 IM3 业务页操作能力。 */
+  im3BrowserAvailable?: boolean
+  /** stdio 宿主同步当前 IM3 操作开关实值（总开关 && IM3 子开关），用于联动 im3-guide 技能与提示词。 */
+  im3BrowserEnabled?: boolean
 }
 
 export interface InitializeResult {

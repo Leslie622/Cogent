@@ -33,7 +33,7 @@ export interface ActiveTrigger {
 
 export type SlashCommandExecution =
   /** 选中即执行 UI/会话动作：删除触发词，保留已有正文、技能与附件，不自动发送 */
-  | { kind: 'action'; action: 'plan' | 'new' | 'mode-ask' | 'mode-auto' | 'mode-autonomous' | 'rename' | 'settings' }
+  | { kind: 'action'; action: 'plan' | 'new' | 'mode-ask' | 'mode-auto' | 'mode-autonomous' | 'rename' | 'settings' | 'im' }
   /** 只能单独发送的会话控制命令：在输入区插入独占命令实体，提交时走专用控制 RPC */
   | { kind: 'standalone'; name: 'compact' | 'continue'; acceptsArgs: boolean }
   /** 可随正文/技能一起发送的 Prompt 型命令：在输入区插入命令实体，提交时随 agent.submit 展开 */

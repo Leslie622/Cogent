@@ -13,6 +13,7 @@ import { GeneralSection } from './GeneralSection'
 import { AppearanceSection } from './appearance/AppearanceSection'
 import { NotificationsSection } from './NotificationsSection'
 import { ModelsSection } from './models/ModelsSection'
+import { BrowserSection } from './BrowserSection'
 import { ArchivedChatsSection } from './archive/ArchivedChatsSection'
 import { StorageSection } from './storage/StorageSection'
 import { UsageSection } from './usage/UsageSection'
@@ -31,6 +32,7 @@ const SECTIONS: Partial<Record<SettingsSectionId, ComponentType>> = {
   appearance: AppearanceSection,
   notifications: NotificationsSection,
   models: ModelsSection,
+  browser: BrowserSection,
   'archived-chats': ArchivedChatsSection,
   storage: StorageSection,
   usage: UsageSection,

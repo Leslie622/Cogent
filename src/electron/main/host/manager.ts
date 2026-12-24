@@ -97,6 +97,8 @@ export interface HostOptions {
   /** MCP 凭据由壳侧加密存储，重启时现读，明文仅经同代 stdio 交接。 */
   readMcpCredentials?: () => McpCredentialSnapshot
   imSession?: Pick<ImSessionSource, 'state' | 'read'>
+  im3BrowserAvailable?: boolean
+  readIm3BrowserEnabled?: () => boolean
   /**
    * 开引擎 HTTP 门（阶段 3a 起默认开：webview 页面消费者需要；loopback +
    * 恒鉴权，见 模块/HTTP通道.md）。注入 COGENT_HTTP_RPC=1，随机端口经
@@ -374,7 +376,11 @@ export class HostManager {
         protocolVersion: PROTOCOL_VERSION,
         ...(snapshot ? { credentials: snapshot } : {}),
         ...(mcpSnapshot !== undefined && { mcpOAuthStates: mcpSnapshot.oauthStates }),
-        ...(this.opts.imSession && { imSession: this.opts.imSession.state() })
+        ...(this.opts.imSession && { imSession: this.opts.imSession.state() }),
+        ...(this.opts.im3BrowserAvailable && {
+          im3BrowserAvailable: true,
+          im3BrowserEnabled: this.opts.readIm3BrowserEnabled?.() === true
+        })
       }),
       this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS,
       () => `引擎握手超时（${this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS}ms）；最后阶段：${startupStage}`
@@ -530,6 +536,11 @@ export class HostManager {
   updateImSession(snapshot: ImSessionState): void {
     if (!this.child || this.closed || this.shutdownPromise) return
     void this.send('im.session.state', snapshot).catch(() => console.error('[main] IM 会话状态交接失败'))
+  }
+
+  updateIm3BrowserEnabled(enabled: boolean): void {
+    if (!this.child || this.closed || this.shutdownPromise) return
+    void this.send('im3.browser.state', { enabled }).catch(() => console.error('[main] IM3 开关状态交接失败'))
   }
 
   private deliverImSession({ requestId, revision }: ImSessionRequest, generation: number): void {

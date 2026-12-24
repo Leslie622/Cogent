@@ -301,6 +301,7 @@ export async function startHost(): Promise<ImChatClient> {
     undefined,
     agentRegistry
   )
+  sessions.isIm3GuideEnabled = () => workspaceBridge.isIm3GuideEnabled()
   browserBridge.setSecretConsumer((refs, sessionId, validate) => sessions.consumeSecrets(refs, sessionId, validate))
   const files = new FileService((sessionId, turnId) => sessions.fileContext(sessionId, turnId), undefined,
     [STORAGE_ROOT, ...(process.env.COGENT_DESKTOP_USER_DATA === undefined ? [] : [process.env.COGENT_DESKTOP_USER_DATA])])
@@ -471,6 +472,12 @@ export async function startHost(): Promise<ImChatClient> {
     if (p.imSession !== undefined && transport !== 'stdio') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'IM 会话只接受宿主管道')
     }
+    if (p.im3BrowserAvailable !== undefined && transport !== 'stdio') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'IM3 页面能力声明只接受宿主管道')
+    }
+    if (p.im3BrowserEnabled !== undefined && transport !== 'stdio') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'IM3 页面开关状态只接受宿主管道')
+    }
     // optional 凭据注入：宿主持久化的 key 灌进引擎内存表（老宿主可不带）。
     // 同步 runtime overlay 后再回握手响应 —— 全部 key 已在 pi 运行时生效
     if (p.credentials !== undefined) {
@@ -488,6 +495,8 @@ export async function startHost(): Promise<ImChatClient> {
     }
     if (transport === 'stdio') {
       if (p.imSession !== undefined) im.update(p.imSession)
+      workspaceBridge.setIm3BrowserAvailable(p.im3BrowserAvailable === true)
+      workspaceBridge.setIm3BrowserEnabled(p.im3BrowserAvailable === true && p.im3BrowserEnabled === true)
       startup('initialize 完成')
       // 等握手帧发出再预热 SDK；全量校验对 stdio 与 HTTP 都要跑，且办公作业会等待它。
       setImmediate(prewarmProviderApis)
@@ -506,7 +515,7 @@ export async function startHost(): Promise<ImChatClient> {
   const projectRpc = createProjectRpc({ sessions, projects, notify })
   const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey, onConfigured: providerId => sessions.retryPendingSelections(providerId) })
   const modelsRpc = createModelsRpc({ sessions, notify })
-  const skillsRpc = createSkillsRpc({ skillStore })
+  const skillsRpc = createSkillsRpc({ skillStore, isIm3GuideEnabled: () => workspaceBridge.isIm3GuideEnabled() })
   const agentsRpc = createAgentsRpc({ agentRegistry, sessions })
   const mcpAppsRpc = createMcpAppsRpc({ mcpApps })
   const pluginsRpc = createPluginsRpc({ mcpRuntime, pluginStore })
@@ -529,6 +538,11 @@ export async function startHost(): Promise<ImChatClient> {
     ['browser.control.settle', params => browserBridge.settleRecord(params)],
     ['workspace.status.result', (params) => workspaceBridge.accept(params)],
     ['workspace.status.revoke', (params) => workspaceBridge.revoke(params)],
+    ['im3.browser.state', (params) => {
+      const enabled = (params as { enabled?: unknown }).enabled === true
+      workspaceBridge.setIm3BrowserEnabled(enabled)
+      return { ok: true as const }
+    }],
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
     ...modelsRpc.handlers,
@@ -584,7 +598,7 @@ export async function startHost(): Promise<ImChatClient> {
    * stdio 丢弃 + 已记诊断日志，HTTP 门转 400）。两个传输门共用这一入口，
    * 保证守卫与分发路径唯一（决定 22 注册表单一）。
    */
-  async function handleFrame(raw: string, transport: 'stdio' | 'network', allowedSessionIds?: string[], searchSource?: string): Promise<RpcResponse | null> {
+  async function handleFrame(raw: string, transport: 'stdio' | 'network', allowedSessionIds?: string[], searchSource?: string, allowIm3Browser = transport === 'stdio'): Promise<RpcResponse | null> {
     let frame: unknown
     try {
       frame = JSON.parse(raw)
@@ -615,7 +629,7 @@ export async function startHost(): Promise<ImChatClient> {
       'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
       'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
-      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'browser.control.pending', 'browser.control.settle', 'workspace.status.result', 'workspace.status.revoke'
+      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'browser.control.pending', 'browser.control.settle', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }
@@ -624,9 +638,10 @@ export async function startHost(): Promise<ImChatClient> {
     }
     const handler = frame.method === 'initialize'
       ? (params: unknown) => handleInitialize(params, transport)
-      : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
-        : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)
-          : handlers.get(frame.method)
+      : frame.method === 'agent.submit' ? (params: unknown) => sessionRpc.submit(params, allowIm3Browser)
+        : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
+          : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)
+            : handlers.get(frame.method)
     if (!handler) {
       return {
         jsonrpc: '2.0',
@@ -659,7 +674,7 @@ export async function startHost(): Promise<ImChatClient> {
     // fail-closed）。恒鉴权仍在 —— 非 loopback 下每一请求都过 token（zcode
     // 对非 loopback 直接 throw 是因为它有匿名档，本项目无匿名档）
     const hostname = process.env.COGENT_HTTP_HOST ?? '127.0.0.1'
-    const http = await startHttpRpc((raw, context) => handleFrame(raw, 'network', context?.allowedSessionIds, context?.searchSource), {
+    const http = await startHttpRpc((raw, context) => handleFrame(raw, 'network', context?.allowedSessionIds, context?.searchSource, context?.allowIm3Browser === true), {
       port,
       hostname,
       rootSecret: createRootSecret(),

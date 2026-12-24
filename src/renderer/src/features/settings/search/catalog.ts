@@ -203,6 +203,20 @@ export const SETTING_COPY = {
     desc: '等待回答时的提示音',
   },
 
+  // 浏览器
+  'browser.ai-control': {
+    title: '允许 AI 操作浏览器',
+    desc: '关闭后立即停止内置浏览器与 IM3 业务页的全部 AI 控制',
+  },
+  'browser.im3-browser': {
+    title: '允许 AI 查看与操作 IM3 业务页',
+    desc: '开启后允许 AI（含后台无头对话）发现、读取并操作 IM3 中打开的业务页面；默认关闭',
+  },
+  'browser.im3-preview': {
+    title: '在顶部栏显示 IM 页面预览入口',
+    desc: '仅控制顶部栏常驻预览按钮的显隐；关闭后仍可通过 /im 命令随时唤出预览墙',
+  },
+
   // 存储
   'storage.usage': {
     title: '空间占用',
@@ -352,6 +366,15 @@ export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
   item('notifications.sound-turn-done', 'notifications', '提示音', ['自定义音效', '完成提示音'], 9),
   item('notifications.sound-approval', 'notifications', '提示音', ['自定义音效', '授权提示音'], 10),
   item('notifications.sound-question', 'notifications', '提示音', ['自定义音效', '回答提示音'], 11),
+
+  // 浏览器
+  item('browser.ai-control', 'browser', '浏览器控制', ['AI 控制', '浏览器开关', '总开关', '网页操作'], 1),
+  item('browser.im3-browser', 'browser', '浏览器控制', ['IM3', '业务页', '无头', '插件页面', '谙信'], 2, {
+    isVisible: (env) => env.presentationMode !== 'standalone',
+  }),
+  item('browser.im3-preview', 'browser', '浏览器控制', ['IM3', '预览', '缩略图', '预览墙', '顶部栏', '/im'], 3, {
+    isVisible: (env) => env.presentationMode !== 'standalone',
+  }),
 
   // 存储
   item('storage.usage', 'storage', '空间占用', ['磁盘空间', '容量', '重新统计'], 1),

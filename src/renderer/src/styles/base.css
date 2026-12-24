@@ -340,10 +340,11 @@ html[data-popover-glass] > body:has(> [data-base-ui-portal] > [data-hosted-setti
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-/* 输入卡、交互卡与聊天滚动视口保持常态轮廓，内部控件各自表达键盘位置。 */
+/* 输入卡、交互卡、聊天滚动视口与浮层容器保持常态轮廓，内部控件各自表达键盘位置。 */
 [data-slot='input-group'][data-variant='composer'],
 [data-slot='interaction-panel'],
-[data-slot='message-scroller-viewport'] {
+[data-slot='message-scroller-viewport'],
+[data-slot='popover-content'] {
   outline: none;
 }
 
@@ -352,7 +353,8 @@ html[data-popover-glass] > body:has(> [data-base-ui-portal] > [data-hosted-setti
   input,
   [data-slot='input-group'][data-variant='composer'],
   [data-slot='interaction-panel'],
-  [data-slot='message-scroller-viewport']
+  [data-slot='message-scroller-viewport'],
+  [data-slot='popover-content']
 )),
 input[data-slot='input']:not([data-variant='embedded']):focus-visible,
 [data-slot='input-group']:not([data-variant='composer']):has([data-slot='input-group-control']:focus-visible),

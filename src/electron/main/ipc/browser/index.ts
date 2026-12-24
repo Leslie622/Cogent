@@ -7,6 +7,9 @@ import { ipcMain } from 'electron'
 import { z } from 'zod'
 import { BROWSER_CHANNEL, type BrowserMethod } from '../../../../shared/browser'
 import { installBrowserRuntime } from '../../browser/runtime'
+import { sharedBrowserSettings } from '../../browser/settings'
+import { Im3Thumbnails } from '../../browser/im3/thumbnails'
+import { IPC, type BrowserSettingsSnapshot, type Im3PagesListResult, type Im3PagesPresentResult } from '../../../../shared/ipc'
 import type { BrowserPreviewSource } from '../../browser/local-preview'
 import type { IpcDeps } from '../context'
 import { nativeWindow } from '../context'
@@ -64,6 +67,54 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
   })
   ipcMain.on('cogent:browser:prompt', promptListener)
   instanceDisposer(() => { ipcMain.removeListener('cogent:browser:prompt', promptListener) })
+  const settings = sharedBrowserSettings()
+  const settingsSnapshot = (): BrowserSettingsSnapshot => ({
+    aiControlEnabled: settings.aiControl(),
+    im3BrowserEnabled: settings.im3Browser(),
+    im3PreviewButtonEnabled: settings.im3PreviewButton(),
+    isIm3Plugin: deps.im3Browser !== undefined
+  })
+  const broadcastSettings = (): void => {
+    const win = deps.getWindow()
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
+    win.webContents.send(IPC.browserSettingsChanged, settingsSnapshot())
+  }
+  const unsubscribeSettings = settings.subscribe(broadcastSettings)
+  instanceDisposer(unsubscribeSettings)
+  const thumbnails = deps.im3Browser
+    ? new Im3Thumbnails({
+      registry: deps.im3Browser,
+      settings,
+      isEnabled: () => settings.aiControl() && settings.im3Browser()
+    })
+    : undefined
+  if (thumbnails) instanceDisposer(() => thumbnails.dispose())
+  handleTrusted(IPC.browserSettingsGet, () => settingsSnapshot())
+  handleTrusted(IPC.browserSettingsSet, (_event, raw: unknown) => {
+    const patch = z.object({
+      aiControlEnabled: z.boolean().optional(),
+      im3BrowserEnabled: z.boolean().optional(),
+      im3PreviewButtonEnabled: z.boolean().optional()
+    }).strict().parse(raw)
+    if (patch.aiControlEnabled !== undefined) settings.aiControl(patch.aiControlEnabled)
+    if (patch.im3BrowserEnabled !== undefined && deps.im3Browser !== undefined) settings.im3Browser(patch.im3BrowserEnabled)
+    // 后写 im3PreviewButtonEnabled：同时传 { im3BrowserEnabled: true, im3PreviewButtonEnabled: false } 时尊重显式选择。
+    if (patch.im3PreviewButtonEnabled !== undefined && deps.im3Browser !== undefined) settings.im3PreviewButton(patch.im3PreviewButtonEnabled)
+    return settingsSnapshot()
+  })
+  handleTrusted(IPC.im3PagesList, (_event, raw: unknown): Promise<Im3PagesListResult> => {
+    if (!thumbnails) return Promise.resolve({ allowed: false, reason: '当前运行环境不支持 IM3 页面预览', items: [] })
+    const parsed = z.object({
+      refresh: z.string().min(1).max(128).optional(),
+      refreshAll: z.boolean().optional()
+    }).strict().parse(raw ?? {})
+    return thumbnails.list(parsed)
+  })
+  handleTrusted(IPC.im3PagesPresent, (_event, raw: unknown): Promise<Im3PagesPresentResult> => {
+    if (!thumbnails) return Promise.resolve({ displayed: false, reason: '当前运行环境不支持 IM3 页面预览' })
+    const parsed = z.object({ page: z.string().min(1).max(128) }).strict().parse(raw)
+    return thumbnails.present(parsed.page)
+  })
   handleTrusted(BROWSER_CHANNEL.request, async (event, raw: unknown) => {
     const window = deps.getWindow()
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('浏览器操作仅允许主窗口顶层页面')

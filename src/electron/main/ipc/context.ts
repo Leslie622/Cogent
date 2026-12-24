@@ -2,6 +2,7 @@ import type { BrowserWindow } from 'electron'
 import type { HostManager } from '../host/manager'
 import type { McpAppsSandbox } from '../sandbox-protocol'
 import type { HtmlRenderDisplay } from '../html-render/display-protocol'
+import type { Im3PageRegistry } from '../browser/im3/discovery'
 
 export interface IpcDeps {
   host: HostManager
@@ -13,6 +14,8 @@ export interface IpcDeps {
   mcpApps?: McpAppsSandbox
   /** 对话内 HTML 可视化的展示授权与协议源（缺省 = 未装配，相关 IPC 不注册） */
   htmlRender?: HtmlRenderDisplay
+  /** IM3 插件态业务页发现注册表（缺省 = 独立版，不挂载 IM3 页面能力） */
+  im3Browser?: Im3PageRegistry
 }
 export function nativeWindow(deps: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'>): BrowserWindow | null {
   // Standalone supplies a real BrowserWindow; plugins supply the distinct port.

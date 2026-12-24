@@ -69,6 +69,7 @@ import { ProjectPicker } from './ProjectPicker'
 import { ApprovalPanel } from './ApprovalPanel'
 import { PermissionMenu } from './PermissionMenu'
 import { PlanToggle } from './PlanToggle'
+import { ensureIm3PreviewSync, isIm3PagesAvailable, useIm3PreviewStore } from '@/stores/im3-preview'
 import { QuestionPanel } from './QuestionPanel'
 import { SecretPanel } from './SecretPanel'
 import { PlanPanel } from './PlanPanel'
@@ -263,6 +264,9 @@ function ChatComposer({
   const scopeId = workspaceScope(session)
   const abort = useChatStore((s) => s.abort)
   const sendShortcut = useEngineStore((s) => s.sendShortcut)
+  const im3Settings = useIm3PreviewStore((s) => s.settings)
+  const hasIm3Pages = isIm3PagesAvailable(im3Settings)
+  useEffect(() => { ensureIm3PreviewSync() }, [])
   const selected = useSessionSelection(session)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [textOnlyPictures, setTextOnlyPictures] = useState(false)
@@ -319,9 +323,10 @@ function ChatComposer({
       running,
       compacting,
       truncated,
-      hasWorkspace: primaryCwd !== undefined
+      hasWorkspace: primaryCwd !== undefined,
+      hasIm3Pages
     }),
-    [session.kind, hasMessages, running, compacting, truncated, primaryCwd]
+    [session.kind, hasMessages, running, compacting, truncated, primaryCwd, hasIm3Pages]
   )
 
   const executeLocalAction = (action: LocalSlashAction): void => {
@@ -341,6 +346,10 @@ function ChatComposer({
     }
     if (action === 'settings') {
       useUiStore.getState().setView('settings')
+      return
+    }
+    if (action === 'im') {
+      useIm3PreviewStore.getState().requestOpen()
       return
     }
     if (action === 'rename') {

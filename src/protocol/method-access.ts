@@ -91,6 +91,7 @@ export const METHOD_ACCESS = {
   'browser.control.settle': { rendererAllowed: false },
   'workspace.status.result': { rendererAllowed: false },
   'workspace.status.revoke': { rendererAllowed: false },
+  'im3.browser.state': { rendererAllowed: false },
   'agent.abort': { httpScope: 'write', rendererAllowed: true },
   'approval.respond': { httpScope: 'write', rendererAllowed: false },
   'question.respond': { httpScope: 'write', rendererAllowed: false },

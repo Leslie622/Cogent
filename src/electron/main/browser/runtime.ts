@@ -15,7 +15,7 @@ import { captureFullPagePng } from './inspection/picture'
 import { edgeExternalUrl } from './external-url'
 import { BrowserLocalPreview, type BrowserPreviewSource } from './local-preview'
 import { allowedBrowserUrl } from './policy'
-import { BrowserSettings } from './settings'
+import { BrowserSettings, sharedBrowserSettings } from './settings'
 import { desktopInstance, inDesktopInstance, instanceDisposer, type DesktopInstance } from '../application/context'
 import { createShutdownTask } from '../../../node/shutdown'
 import { BrowserReferenceOperations } from './reference/operations'
@@ -79,7 +79,7 @@ export class BrowserTabRuntime {
       onNetworkDiagnostic: (guestId, entry) => this.recordNetworkDiagnostic(guestId, entry)
     })
 
-    try { this.settings = new BrowserSettings() } catch (error) { this.settings = error instanceof Error ? error : new Error(String(error)) }
+    try { this.settings = sharedBrowserSettings() } catch (error) { this.settings = error instanceof Error ? error : new Error(String(error)) }
     app.on('will-quit', this.onQuit)
     instanceDisposer(() => this.dispose())
   }

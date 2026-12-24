@@ -11,6 +11,7 @@ import type { IpcDeps } from '../ipc/context'
 import { installApplicationPermissionHandlers } from '../app-permissions'
 import { IM3_HOST_IPC, type PresentationState } from '../../../shared/presentation'
 import { IPC } from '../../../shared/ipc'
+import { Im3PageRegistry, type Im3ExternalOpenEvent } from '../browser/im3/discovery'
 import { createImAdapter } from './im-adapter'
 
 export async function activate(ctx: NativeDelayedWorkspaceContext<WebContents, BrowserWindow, Session>): Promise<() => Promise<void>> {
@@ -77,7 +78,16 @@ export async function activate(ctx: NativeDelayedWorkspaceContext<WebContents, B
         registerTrustedContents(contents, isPrimary ? 'main' : role === 'console' ? 'console' : 'embedded', url)
       })))
       const im = createImAdapter(ctx.im, instance.signal)
-      application = createApplicationRuntime({ getWindow, getNativeWindow: () => ctx.views.getContainer(), imSession: im.session })
+      const observeExternalOpen = (ctx as { observeExternalOpen?: (listener: (event: Im3ExternalOpenEvent) => void) => () => void }).observeExternalOpen
+      const im3Browser = new Im3PageRegistry({
+        accountScope: ctx.identity.accountScope,
+        signal: instance.signal,
+        isExcluded: wc => instance.contents.has(wc) || wc === getPrimary(),
+        rendererUrl: ctx.development?.rendererUrl,
+        ...(typeof observeExternalOpen === 'function' && { observeExternalOpen })
+      })
+      instance.disposers.push(() => im3Browser.dispose())
+      application = createApplicationRuntime({ getWindow, getNativeWindow: () => ctx.views.getContainer(), imSession: im.session, im3Browser })
       im.bindPage(getPrimary)
       const runtime = application
       if (ctx.development) instance.disposers.push(ctx.development.registerReloadHandler(async update => {

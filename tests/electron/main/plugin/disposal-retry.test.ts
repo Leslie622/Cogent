@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
   disposed: vi.fn(() => Promise.resolve()), revoke: vi.fn(), start: vi.fn(() => Promise.resolve()),
   releaseContents: vi.fn(), releasePresentation: vi.fn()
 }))
-vi.mock('electron', () => ({ BrowserWindow: class {} }))
+vi.mock('electron', () => ({
+  BrowserWindow: class {},
+  app: { on: vi.fn(), removeListener: vi.fn() },
+  webContents: { getAllWebContents: () => [] }
+}))
 vi.mock('../../../../src/electron/main/application/runtime', () => ({
   createApplicationRuntime: () => ({ host: {}, start: mocks.start, dispose: mocks.disposed, revoke: mocks.revoke })
 }))

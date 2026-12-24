@@ -163,6 +163,19 @@ const api = {
     pending: (sessionId, lease) => ipcRenderer.invoke(IPC.browserControlPending, { sessionId, lease }),
     settle: (sessionId, lease, action) => ipcRenderer.invoke(IPC.browserControlSettle, { sessionId, lease, action })
   },
+  browserSettings: {
+    get: () => ipcRenderer.invoke(IPC.browserSettingsGet),
+    set: patch => ipcRenderer.invoke(IPC.browserSettingsSet, patch),
+    onChanged: callback => {
+      const listener = (_event: unknown, snapshot: import('../../shared/ipc').BrowserSettingsSnapshot): void => callback(snapshot)
+      ipcRenderer.on(IPC.browserSettingsChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.browserSettingsChanged, listener)
+    }
+  },
+  im3Pages: {
+    list: params => ipcRenderer.invoke(IPC.im3PagesList, params ?? {}),
+    present: page => ipcRenderer.invoke(IPC.im3PagesPresent, { page })
+  },
   workspaceContext: {
     submit: params => ipcRenderer.invoke(IPC.desktopSubmit, params),
     submission: params => ipcRenderer.invoke(IPC.desktopSubmission, params),

@@ -5,13 +5,36 @@ import { z } from 'zod'
 import { ensureRoot, storageRoot, writeFileAtomic } from '../storage-root'
 import type { BrowserPermissionDecision, BrowserSitePermission } from '../../../shared/browser'
 
-const schema = z.object({ version: z.literal(1), permissions: z.record(z.string(), z.enum(['allow', 'deny'])), search: z.enum(['bing', 'google', 'duckduckgo']).default('bing') })
+const schema = z.object({
+  version: z.literal(1),
+  permissions: z.record(z.string(), z.enum(['allow', 'deny'])),
+  search: z.enum(['bing', 'google', 'duckduckgo']).default('bing'),
+  aiControlEnabled: z.boolean().default(true),
+  im3BrowserEnabled: z.boolean().default(false),
+  im3PreviewButtonEnabled: z.boolean().default(false)
+})
+
+const sharedByRoot = new Map<string, BrowserSettings>()
+
 export class BrowserSettings {
   private data: z.infer<typeof schema>
   private readonly path: string
+  private readonly listeners = new Set<() => void>()
   constructor(root = storageRoot()) {
     this.path = join(root, 'browser-settings.json')
-    this.data = existsSync(this.path) ? schema.parse(JSON.parse(readFileSync(this.path, 'utf8')) as unknown) : { version: 1, permissions: {}, search: 'bing' }
+    this.data = existsSync(this.path)
+      ? schema.parse(JSON.parse(readFileSync(this.path, 'utf8')) as unknown)
+      : { version: 1, permissions: {}, search: 'bing', aiControlEnabled: true, im3BrowserEnabled: false, im3PreviewButtonEnabled: false }
+  }
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  private persist(next: z.infer<typeof schema>, notify = false): void {
+    ensureRoot()
+    writeFileAtomic(this.path, JSON.stringify(next, null, 2))
+    this.data = next
+    if (notify) for (const listener of [...this.listeners]) listener()
   }
   get(origin: string, permission: string, mediaTypes: readonly string[] = []): BrowserPermissionDecision {
     if (permission === 'media' && mediaTypes.length) {
@@ -27,13 +50,39 @@ export class BrowserSettings {
     const permissions = { ...this.data.permissions }
     const keys = permission === 'media' && mediaTypes.length ? mediaTypes.map(type => `${origin}|media|${type}`) : [`${origin}|${permission}`]
     for (const key of keys) { if (decision === 'ask') delete permissions[key]; else permissions[key] = decision }
-    const next = { ...this.data, permissions }
-    ensureRoot()
-    writeFileAtomic(this.path, JSON.stringify(next, null, 2))
-    this.data = next
+    this.persist({ ...this.data, permissions })
   }
   search(value?: 'bing' | 'google' | 'duckduckgo'): 'bing' | 'google' | 'duckduckgo' {
-    if (value !== undefined) { const next = { ...this.data, search: value }; ensureRoot(); writeFileAtomic(this.path, JSON.stringify(next, null, 2)); this.data = next }
+    if (value !== undefined) this.persist({ ...this.data, search: value })
     return this.data.search
   }
+  /** 总开关：允许 AI 操作浏览器（默认开）。关闭后停止内置与 IM3 全部浏览器控制。 */
+  aiControl(value?: boolean): boolean {
+    if (value !== undefined && value !== this.data.aiControlEnabled) this.persist({ ...this.data, aiControlEnabled: value }, true)
+    return this.data.aiControlEnabled
+  }
+  /** IM3 子开关：允许 AI 查看与操作 IM3 业务页（默认关）。仅影响 IM3，不影响内置页。 */
+  im3Browser(value?: boolean): boolean {
+    if (value !== undefined && value !== this.data.im3BrowserEnabled) {
+      this.persist({ ...this.data, im3BrowserEnabled: value }, true)
+    }
+    return this.data.im3BrowserEnabled
+  }
+  /** 顶部栏 IM 页面预览按钮开关（默认关；仅影响 UI 常驻入口，不影响 AI 工具、im3-guide 或 /im 命令）。 */
+  im3PreviewButton(value?: boolean): boolean {
+    if (value !== undefined && value !== this.data.im3PreviewButtonEnabled) {
+      this.persist({ ...this.data, im3PreviewButtonEnabled: value }, true)
+    }
+    return this.data.im3PreviewButtonEnabled
+  }
+}
+
+/** Main 单写共享实例（按 storageRoot 隔离，适配独立版与 IM3 多账号实例）。 */
+export function sharedBrowserSettings(root = storageRoot()): BrowserSettings {
+  let instance = sharedByRoot.get(root)
+  if (!instance) {
+    instance = new BrowserSettings(root)
+    sharedByRoot.set(root, instance)
+  }
+  return instance
 }

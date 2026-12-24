@@ -17,6 +17,7 @@ const schemas: Record<string, z.ZodType> = {
   'session.setPinned': z.object({ ...session, pinned: z.boolean() }),
   'session.archive': z.object({ ...session, archived: z.boolean() }),
   'session.setPlanMode': z.object({ ...session, enabled: z.boolean() }),
+  'im3.browser.state': z.object({ enabled: z.boolean() }),
   'session.setPermission': z.object({ ...session, mode: z.enum(['ask', 'auto', 'autonomous']) }),
   'session.continue': z.object(session),
   'session.rewind': z.object({ ...session, entryId: id, draftId: id.optional() }),

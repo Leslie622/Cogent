@@ -45,7 +45,7 @@ import {
 import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../mcp/runtime'
 import { buildChildSections, buildChildSystemPrompt } from '../prompts/subagent'
 import { buildWorkspaceEnvironmentSection, buildWorkspaceInstructionsSection } from '../prompts/system'
-import { formatSkillsSection } from '../skills/prompt'
+import { filterIm3GuideSkills, formatSkillsSection } from '../skills/prompt'
 import { SkillStore, type DiscoveredSkill, type LoadedSkillResult } from '../skills/store'
 import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
 import { canDelegate, resolveChildPermission, resolveChildToolSurface } from '../subagents/policy'
@@ -82,6 +82,7 @@ export interface ChildBridgeContext {
   readonly hostRoot: string
   /** 托管工具链摘要段；与父会话同值，null = 不设段 */
   readonly runtimeSection: string | null
+  readonly isIm3GuideEnabled?: () => boolean
   readonly skillStore: SkillStore
   readonly officeServices?: { office: OfficeRuntimeOwner; candidates: OfficeCandidates; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge }
   /** 对话内 HTML 可视化 owner：子会话用自己的工具实例，快照归父会话的树；缺省或无桌面执行器时不注册 */
@@ -671,7 +672,7 @@ export class SessionChildBridge {
 
   /** 子会话可用技能（每回合活算，与父会话同源的热刷新）；allowed 给定时按名单过滤 */
   private childSkills(roots: readonly string[], allowed: readonly string[] | undefined): DiscoveredSkill[] {
-    const skills = this.context.skillStore.snapshotMany(roots).skills
+    const skills = filterIm3GuideSkills(this.context.skillStore.snapshotMany(roots).skills, this.context.isIm3GuideEnabled?.() ?? false)
     return allowed === undefined ? skills : skills.filter((skill) => allowed.includes(skill.name))
   }
 

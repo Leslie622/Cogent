@@ -22,6 +22,7 @@ export interface CommandAvailabilityContext {
   compacting: boolean
   truncated: boolean
   hasWorkspace: boolean
+  hasIm3Pages?: boolean
 }
 
 const COMPACT_INSTRUCTIONS_MAX_CHARS = 2_000
@@ -102,6 +103,14 @@ const COMMAND_DEFS: readonly (SlashCommandDef & { available: (ctx: CommandAvaila
     keywords: ['rename', 'name', '重命名', '标题'],
     execution: { kind: 'action', action: 'rename' },
     available: (ctx) => ctx.isExistingSession && !ctx.running
+  },
+  {
+    id: 'cmd:im',
+    label: '/im',
+    description: '打开 IM3 页面缩略图预览墙',
+    keywords: ['im', 'im3', '页面', '预览', '缩略图', '预览墙', '谙信'],
+    execution: { kind: 'action', action: 'im' },
+    available: (ctx) => ctx.hasIm3Pages === true
   },
   {
     id: 'cmd:settings',

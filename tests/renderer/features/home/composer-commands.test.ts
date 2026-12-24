@@ -60,6 +60,18 @@ describe('buildCommandSuggestions', () => {
     expect(ids).toContain('cmd:continue')
     expect(ids).toContain('cmd:rename')
     expect(ids).toContain('cmd:init')
+    expect(ids).not.toContain('cmd:im')
+
+    const withIm = buildCommandSuggestions({
+      isExistingSession: true,
+      hasMessages: true,
+      running: false,
+      compacting: false,
+      truncated: false,
+      hasWorkspace: false,
+      hasIm3Pages: true
+    }).map((item) => item.id)
+    expect(withIm).toContain('cmd:im')
   })
 })
 

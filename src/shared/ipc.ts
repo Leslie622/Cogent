@@ -69,6 +69,11 @@ export const IPC = {
   browserControlResponse: 'browser:control-response',
   browserControlPending: 'browser:control-pending',
   browserControlSettle: 'browser:control-settle',
+  browserSettingsGet: 'browser-settings:get',
+  browserSettingsSet: 'browser-settings:set',
+  browserSettingsChanged: 'browser-settings:changed',
+  im3PagesList: 'im3-pages:list',
+  im3PagesPresent: 'im3-pages:present',
   workspaceStatusRequest: 'workspace:status-request',
   workspaceStatusResult: 'workspace:status-result',
   /** main → renderer：引擎事件流转发（载荷 = protocol RpcEvent） */
@@ -318,3 +323,49 @@ export interface SettingsFile {
 
 /** 壳内普通设置可写字段，文件授权和出口配置有各自的所有者。 */
 export type RendererSettingsPatch = Partial<Omit<SettingsFile, 'version' | 'fileEditor' | 'externalMcp' | SoundFileField>>
+
+/** 浏览器控制设置快照（browser-settings:get / browser-settings:set 返回） */
+export interface BrowserSettingsSnapshot {
+  aiControlEnabled: boolean
+  im3BrowserEnabled: boolean
+  im3PreviewButtonEnabled: boolean
+  isIm3Plugin: boolean
+}
+
+export interface BrowserSettingsPatch {
+  aiControlEnabled?: boolean
+  im3BrowserEnabled?: boolean
+  im3PreviewButtonEnabled?: boolean
+}
+
+export type Im3PreviewContainer = 'main' | 'dialog' | 'popup' | 'tabs-window'
+
+export interface Im3PagePreviewItem {
+  page: string
+  title: string
+  url: string
+  container: Im3PreviewContainer
+  state: 'visible' | 'background'
+  busy: boolean
+  capturedAt?: number
+  stale?: boolean
+  jpeg?: Uint8Array
+}
+
+export interface Im3PagesListParams {
+  /** 指定单页刷新（例如悬停或点击刷新按钮）；省略时只刷当前可见与 AI 操作中的页 */
+  refresh?: string
+  /** 是否同时刷新全部页面（点击顶部全部刷新按钮时使用） */
+  refreshAll?: boolean
+}
+
+export interface Im3PagesListResult {
+  allowed: boolean
+  reason?: string
+  items: Im3PagePreviewItem[]
+}
+
+export interface Im3PagesPresentResult {
+  displayed: boolean
+  reason?: string
+}

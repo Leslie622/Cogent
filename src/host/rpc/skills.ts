@@ -14,7 +14,10 @@ import {
   type SkillWriteResult
 } from '../../protocol'
 import type { RuntimeRpcContext } from './context'
-export function createSkillsRpc(context: Pick<RuntimeRpcContext, "skillStore">) {
+import { filterIm3GuideSkills } from '../runtime/skills/prompt'
+export function createSkillsRpc(
+  context: Pick<RuntimeRpcContext, 'skillStore'> & { readonly isIm3GuideEnabled?: () => boolean }
+) {
   const { skillStore } = context
 
 
@@ -88,7 +91,11 @@ export function createSkillsRpc(context: Pick<RuntimeRpcContext, "skillStore">) 
     if (p.cwd !== undefined && (typeof p.cwd !== 'string' || p.cwd.length === 0)) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'skills.list 的 cwd 必须是非空 string')
     }
-    return skillStore.list(p.cwd)
+    const result = skillStore.list(p.cwd)
+    return {
+      ...result,
+      skills: filterIm3GuideSkills(result.skills, context.isIm3GuideEnabled?.() ?? false)
+    }
   }
 
 

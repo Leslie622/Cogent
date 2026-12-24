@@ -41,6 +41,7 @@ function assertSelectionRevision(value: unknown): asserts value is number | unde
     throw new ProtocolError(RpcErrorCode.InvalidParams, 'expectedSelectionRevision 必须是非负整数')
   }
 }
+import { randomUUID } from 'node:crypto'
 import { BROWSER_ACTIONS, BROWSER_FEATURES } from '../../protocol'
 
 export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">, workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge) {
@@ -200,7 +201,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       optional 字段逐个独立守卫（TS 控制流只在独立 if 中窄化，复合 || 不窄化）。
       thinkingLevel 值域与协议 ThinkingLevelWithOff 对齐（satisfies 钉住，防白名单与
       枚举漂移）——'off' 是 pi 原生档（关闭思考），漏收它会把滑杆默认档拒之门外 */
-  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false) {
+  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false, allowIm3Browser = false) {
     const p = params as Partial<{
       sessionId: unknown
       text: unknown
@@ -292,7 +293,17 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '正文和附件不能同时为空')
     }
-    const observation = workspace === undefined ? undefined : workspaceBridge?.bind(p.sessionId, workspace)
+    // 无头普通 write token（或 stdio）在 IM3 插件态自动挂内部 IM3 绑定；Guest/外部 MCP 的 allowIm3Browser 为 false。
+    const effectiveWorkspace = workspace ?? (
+      allowIm3Browser && workspaceBridge?.canUseIm3Browser()
+        ? {
+            bindingId: randomUUID(),
+            snapshot: { status: 'disabled' as const },
+            browser: { version: 1 as const, actions: [...BROWSER_ACTIONS], features: [...BROWSER_FEATURES] }
+          }
+        : undefined
+    )
+    const observation = effectiveWorkspace === undefined ? undefined : workspaceBridge?.bind(p.sessionId, effectiveWorkspace)
     try {
       const run = sessions.submitInput({
         sessionId: p.sessionId, text: p.text, model: p.model, thinkingLevel: p.thinkingLevel, provider: p.provider,
@@ -654,6 +665,9 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       return result
     }],
     ['inspect.entries', handleInspectEntries],
-    ['inspect.entry', handleInspectEntry]]), search: handleSessionSearch, messages: handleSessionMessages
+    ['inspect.entry', handleInspectEntry]]),
+    search: handleSessionSearch,
+    messages: handleSessionMessages,
+    submit: (params: unknown, allowIm3Browser = false) => handleAgentSubmit(params, undefined, false, allowIm3Browser)
   }
 }

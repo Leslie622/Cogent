@@ -4,9 +4,13 @@ import { IconBook2, IconPlugConnected, IconPuzzle } from '@tabler/icons-react'
 import { cn } from 'cn'
 import type { CapabilityIconKind } from '@/lib/capability-presentation'
 
-const assets = import.meta.glob<string>('../../../../resources/design-assets/capability-icons/*.svg', {
+const assets = import.meta.glob<string>('../../../../resources/design-assets/capability-icons/*.{svg,png}', {
   eager: true, import: 'default', query: '?url&no-inline'
 })
+const PNG_ALIASES: Partial<Record<CapabilityIconKind, string>> = {
+  'im3-guide': 'im3-logo.png',
+  'im3-mark': 'im3-logo.png'
+}
 const fallback = {
   plugin: { Icon: IconPuzzle, style: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
   mcp: { Icon: IconPlugConnected, style: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
@@ -18,5 +22,6 @@ export function CapabilityIcon({ kind, className }: { kind: CapabilityIconKind; 
     const { Icon, style } = fallback[kind]
     return <span aria-hidden="true" data-capability-icon={kind} className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', style, className)}><Icon className="size-5" stroke={1.75} /></span>
   }
-  return <img aria-hidden="true" data-capability-icon={kind} src={assets[`../../../../resources/design-assets/capability-icons/${kind}.svg`]} alt="" draggable={false} className={cn('size-10 shrink-0 select-none', className)} />
+  const file = PNG_ALIASES[kind] ?? `${kind}.svg`
+  return <img aria-hidden="true" data-capability-icon={kind} src={assets[`../../../../resources/design-assets/capability-icons/${file}`]} alt="" draggable={false} className={cn('size-10 shrink-0 select-none object-contain', className)} />
 }

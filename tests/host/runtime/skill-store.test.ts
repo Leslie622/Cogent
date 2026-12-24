@@ -531,10 +531,10 @@ describe('SkillStore', () => {
       ]
     })
 
-    // 随包内置技能层（skill-creator）与四包办公技能走同一条清单预算：合并描述完整落在截断线内，零截断告警
+    // 随包内置技能层（skill-creator、im3-guide）与四包办公技能走同一条清单预算：合并描述完整落在截断线内，零截断告警
     const bundled = new SkillStore(root, join(root, 'agents'), { bundledDir: join(process.cwd(), 'resources', 'skills') })
     const listed = [...store.list().skills, ...bundled.list().skills]
-    expect(listed.length).toBe(9)
+    expect(listed.length).toBe(10)
     for (const summary of listed) {
       const combined = combineDescription({ name: summary.name, description: summary.description, disableModelInvocation: summary.manualOnly, ...(summary.whenToUse !== undefined && { whenToUse: summary.whenToUse }) })
       expect(combined.length, summary.name).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS)

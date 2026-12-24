@@ -24,9 +24,12 @@ import { runShutdownSteps } from '../../../node/shutdown'
 import { nativeWindow, type IpcDeps } from '../ipc/context'
 import { ApplicationHostLifecycle } from './host-lifecycle'
 import { HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME } from '../../../protocol'
+import { sharedBrowserSettings } from '../browser/settings'
+import type { Im3PageRegistry } from '../browser/im3/discovery'
 
 export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'> & {
   imSession?: ImSessionSource
+  im3Browser?: Im3PageRegistry
 }): {
   host: HostManager
   start(): Promise<void>
@@ -59,6 +62,11 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     htmlRenderDir: resolveExistingHtmlRenderDir() ?? undefined,
     enableHttpRpc: true,
     imSession: options.imSession,
+    im3BrowserAvailable: options.im3Browser !== undefined,
+    readIm3BrowserEnabled: () => options.im3Browser !== undefined && inDesktopInstance(instance, () => {
+      const settings = sharedBrowserSettings()
+      return settings.aiControl() && settings.im3Browser()
+    }),
   })
   const unsubscribeIm = options.imSession?.subscribe(snapshot => host.updateImSession(snapshot))
   const printer = new StaticHtmlPrinter()
@@ -94,7 +102,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     await lifecycle.restart()
     return host.getStatus()
   }
-  registerIpc({ ...options, host, mcpApps: sandbox, htmlRender }, credentials, restart, lifetime.signal)
+  registerIpc({ ...options, host, mcpApps: sandbox, htmlRender, im3Browser: options.im3Browser }, credentials, restart, lifetime.signal)
   registerMcpIpc(host, mcpCredentials)
   registerNotifyIpc({ getWindow: () => nativeWindow(options) })
   hardenWebviewAttachment()

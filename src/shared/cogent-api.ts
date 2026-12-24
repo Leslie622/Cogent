@@ -7,7 +7,7 @@ import type { BrowserMethods, BrowserEvent } from './browser'
 import type { McpShellApi } from './mcp-ipc'
 import type { CogentHostApi } from './presentation'
 import type { CogentImApi } from './im'
-import type { AppStatus, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
+import type { AppStatus, BrowserSettingsPatch, BrowserSettingsSnapshot, Im3PagesListParams, Im3PagesListResult, Im3PagesPresentResult, RendererSettingsPatch, DirectoryOpenTarget, McpAppsOpenPanel, McpAppsPageTool, StorageUsageResult, NotifyToastPayload, HtmlRenderView, HtmlRenderThemeWire, HtmlRenderLost } from './ipc'
 import type { AgentSubmitResult, DesktopSubmissionStatus, DesktopSubmitInput, SecretRespondAnswer, WorkspaceStatusRequest, WorkspaceStatusResult } from '../protocol'
 export interface CogentApi {
   /** 新版壳提供；旧版独立壳与外部只读桥可以没有此扩展。 */
@@ -82,6 +82,15 @@ export interface CogentApi {
   ) => Promise<EngineMethodResult[M]>
   onEngineEvent: (callback: (event: EngineEvent) => void) => () => void
   browserControl?: import('./browser/control').ControlApi
+  browserSettings?: {
+    get: () => Promise<BrowserSettingsSnapshot>
+    set: (patch: BrowserSettingsPatch) => Promise<BrowserSettingsSnapshot>
+    onChanged: (callback: (snapshot: BrowserSettingsSnapshot) => void) => () => void
+  }
+  im3Pages?: {
+    list: (params?: Im3PagesListParams) => Promise<Im3PagesListResult>
+    present: (page: string) => Promise<Im3PagesPresentResult>
+  }
   workspaceContext?: {
     submit: (params: DesktopSubmitInput) => Promise<AgentSubmitResult>
     submission: (params: { sessionId: string; inputId: string }) => Promise<DesktopSubmissionStatus>

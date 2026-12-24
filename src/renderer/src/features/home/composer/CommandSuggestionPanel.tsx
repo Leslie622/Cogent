@@ -9,6 +9,7 @@ import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { SubagentFace } from '@/components/agent/subagent-face'
+import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { SUGGESTION_GROUPS, SUGGESTION_GROUP_ORDER, type ComposerSuggestionItem, type TriggerKind } from '../../../lib/composer/types'
 
 interface CommandSuggestionPanelProps {
@@ -126,13 +127,13 @@ export function CommandSuggestionPanel({
       >
         <span
           className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-lg border transition-colors',
+            'flex size-6 shrink-0 items-center justify-center transition-colors',
             isSkill
-              ? 'border-violet-500/20 bg-violet-500/10 text-violet-600 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300'
-              : 'border-border/60 bg-background/60 text-foreground/80 dark:border-white/10 dark:bg-white/[0.06]'
+              ? 'rounded-lg border border-violet-500/20 bg-violet-500/10 text-violet-600 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-300'
+              : 'text-foreground/80'
           )}
         >
-          {item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : agent !== undefined ? <SubagentFace state="waiting" name={agent.name} color={agent.color} className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
+          {item.id === 'cmd:im' ? <CapabilityIcon kind="im3-mark" className="size-4" /> : item.group === 'mcp-resource' ? <IconDatabase className="size-3.5" /> : item.group === 'mcp-prompt' ? <IconPlug className="size-3.5" /> : agent !== undefined ? <SubagentFace state="waiting" name={agent.name} color={agent.color} className="size-3.5" /> : isSkill ? <IconWand className="size-3.5" /> : <IconTerminal2 className="size-3.5" />}
         </span>
 
         <div className="flex min-w-0 flex-1 items-baseline gap-2">

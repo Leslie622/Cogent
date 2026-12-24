@@ -17,7 +17,14 @@ import type { Skill } from '@earendil-works/pi-coding-agent'
 
 /** 清单单条描述（含 whenToUse 合并后）的展示上限；超出部分在清单里静默截断，故发现期要告警 */
 export const MAX_DESCRIPTION_CHARS = 250
+/** IM3 主窗与业务页认知技能名：仅在 IM3 业务页操作开关联通时注入清单（关态 0 token） */
+export const IM3_GUIDE_SKILL_NAME = 'im3-guide'
 const DEFAULT_SECTION_BUDGET = 20_000
+
+/** IM3 开关关闭或非 IM3 插件态时剔除 im3-guide，确保零清单 token 占用。 */
+export function filterIm3GuideSkills<T extends { name: string }>(skills: readonly T[], enabled: boolean): T[] {
+  return enabled ? [...skills] : skills.filter((skill) => skill.name !== IM3_GUIDE_SKILL_NAME)
+}
 
 /** 供清单展示的技能摘要（兼容 pi Skill 与 SkillStore 扩展元信息） */
 export type PromptSkillEntry = Pick<Skill, 'name' | 'description' | 'disableModelInvocation'> & {

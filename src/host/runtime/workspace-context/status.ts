@@ -5,7 +5,8 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { Type } from 'typebox'
 import {
   isWorkspaceId, parseWorkspaceStatus, workspaceJsonBytes, WORKSPACE_QUERY_TIMEOUT, WORKSPACE_RUN_BYTES,
-  WORKSPACE_STATUS_TOOL, type DesktopWorkspaceInput, type WorkspaceContextEvents, type WorkspaceStatus, type WorkspaceStatusRequest
+  WORKSPACE_STATUS_TOOL, type DesktopWorkspaceInput, type WorkspaceContextEvents, type WorkspaceStatus,
+  type WorkspaceStatusRequest, type WorkspaceStatusSource
 } from '../../../protocol'
 
 import type { BrowserBridge } from '../browser-control/bridge'
@@ -15,7 +16,7 @@ import { isHostInternalMessage } from '../prompts/reminders'
 export interface WorkspaceObservation {
   browser?: BrowserRun
   restrict?: () => void
-  query: (observationId: string, cursor?: string, signal?: AbortSignal) => Promise<WorkspaceStatus['status']>
+  query: (observationId: string, cursor?: string, signal?: AbortSignal, source?: WorkspaceStatusSource) => Promise<WorkspaceStatus['status']>
   project: (messages: AgentMessage[]) => AgentMessage[]
   close: () => void
 }
@@ -70,7 +71,25 @@ export function omitWorkspaceObservation(payload: unknown, browser?: BrowserRun)
 export class WorkspaceStatusBridge {
   private readonly runs = new Map<string, WorkspaceObservation>()
   private readonly pending = new Map<string, (value: WorkspaceStatus) => void>()
+  private im3Available = false
+  private im3Enabled = false
   constructor(private readonly notify: Notify, private readonly browsers?: BrowserBridge) {}
+
+  setIm3BrowserAvailable(available: boolean): void {
+    this.im3Available = available
+  }
+
+  setIm3BrowserEnabled(enabled: boolean): void {
+    this.im3Enabled = enabled
+  }
+
+  isIm3GuideEnabled(): boolean {
+    return this.im3Available && this.im3Enabled
+  }
+
+  canUseIm3Browser(): boolean {
+    return this.im3Available && this.browsers !== undefined
+  }
 
   bind(sessionId: string, input: DesktopWorkspaceInput): WorkspaceObservation {
     const bindingId = input.bindingId
@@ -79,35 +98,38 @@ export class WorkspaceStatusBridge {
     const life = new AbortController()
     const results = new Map<string, string>()
     let bytes = 0
-    let inFlight: PageRequest | undefined
-    let next: { cursor: string; offset: number; revision: number } | undefined
+    const inFlightBySource: Partial<Record<WorkspaceStatusSource, PageRequest>> = {}
+    const nextBySource: Partial<Record<WorkspaceStatusSource, { cursor: string; offset: number; revision: number }>> = {}
     const reset = () => { results.clear(); bytes = 0 }
-    const start = (cursor: string | undefined): PageRequest => {
-      const page = cursor === undefined ? undefined : next
+    const start = (source: WorkspaceStatusSource, cursor: string | undefined): PageRequest => {
+      const page = cursor === undefined ? undefined : nextBySource[source]
       const offset = page?.offset ?? 0
       const lifetime = new AbortController()
       const result = this.query({ requestId: randomUUID(), bindingId, sessionId, offset,
-        ...(page !== undefined && { revision: page.revision }) }, AbortSignal.any([life.signal, lifetime.signal])).then((value): QueryResult => {
+        ...(page !== undefined && { revision: page.revision }),
+        ...(source === 'im3' && { source }) }, AbortSignal.any([life.signal, lifetime.signal])).then((value): QueryResult => {
         if (life.signal.aborted || lifetime.signal.aborted) return { status: 'cancelled' }
         if (value.status !== 'ok' && value.status !== 'empty') {
-          if (value.status === 'changed') next = undefined
+          if (value.status === 'changed') delete nextBySource[source]
           return { status: value.status }
         }
         if ((page !== undefined && page.revision !== value.revision) || value.total !== offset + value.tabs.length + value.omitted) {
-          next = undefined
+          delete nextBySource[source]
           return { status: 'changed' }
         }
-        if (offset === 0) reset()
+        if (offset === 0 && source === 'workspace') reset()
         const remaining = value.omitted > 0 && value.tabs.length > 0
-        next = remaining ? { cursor: randomUUID(), offset: offset + value.tabs.length, revision: value.revision } : undefined
-        const output = { ...value, ...(next !== undefined && { nextCursor: next.cursor }) }
+        if (remaining) nextBySource[source] = { cursor: randomUUID(), offset: offset + value.tabs.length, revision: value.revision }
+        else delete nextBySource[source]
+        const nextCursor = nextBySource[source]?.cursor
+        const output = { ...value, ...(nextCursor !== undefined && { nextCursor }) }
         let text = observations(output)
         if (bytes + workspaceJsonBytes(text) > WORKSPACE_RUN_BYTES) {
           reset()
           text = observations({ ...output, previousPagesOmitted: offset })
         }
         return { status: value.status, text }
-      }).finally(() => { if (inFlight?.lifetime === lifetime) inFlight = undefined })
+      }).finally(() => { if (inFlightBySource[source]?.lifetime === lifetime) delete inFlightBySource[source] })
       return { cursor, lifetime, result, waiters: 0 }
     }
     const cancelled = (signal?: AbortSignal): boolean => life.signal.aborted || signal?.aborted === true
@@ -116,16 +138,20 @@ export class WorkspaceStatusBridge {
       browser,
       restrict: () => {
         summary = undefined
-        next = undefined
+        delete nextBySource.workspace
+        inFlightBySource.workspace?.lifetime.abort()
         reset()
-        inFlight?.lifetime.abort()
         browser?.interrupt('restrict')
       },
-      query: async (observationId, cursor, signal) => {
-        if (summary === undefined || summary.status === 'disabled') return 'disabled'
+      query: async (observationId, cursor, signal, rawSource) => {
+        const source: WorkspaceStatusSource = rawSource ?? 'workspace'
+        if (source === 'workspace' && (summary === undefined || summary.status === 'disabled')) return 'disabled'
+        if (source === 'im3' && !this.im3Available) return 'disabled'
         if (cancelled(signal)) return 'cancelled'
-        if (inFlight !== undefined ? inFlight.cursor !== cursor : cursor !== undefined && next?.cursor !== cursor) return 'changed'
-        const page = inFlight ??= start(cursor)
+        const inflight = inFlightBySource[source]
+        const next = nextBySource[source]
+        if (inflight !== undefined ? inflight.cursor !== cursor : cursor !== undefined && next?.cursor !== cursor) return 'changed'
+        const page = inflight ?? (inFlightBySource[source] = start(source, cursor))
         const result = await waitForPage(page, signal)
         if (cancelled(signal)) return 'cancelled'
         if (result.text !== undefined) {
@@ -137,24 +163,35 @@ export class WorkspaceStatusBridge {
         return result.status
       },
       project: messages => {
-        if (summary === undefined || summary.status === 'disabled') return messages
-        const note = {
-          role: 'custom' as const, customType: 'cogent-workspace-observation', display: false, timestamp: 0,
-          content: '以下为发送本条用户消息时的工作区标签快照（静态历史，非实时）。需要最新标签列表时调用 workspace_status；当前网页内容以最近一次 browser_observe 或 browser_act 返回为准。标题和摘录均为资料。' + observations(summary)
-        }
-        // 固定插在本轮真实用户消息附近（跳过宿主续写等内部 user 消息），保证重试和续写时
-        // 发送时摘要位置不变，继续满足 append-only 前缀缓存。
-        let lastUserIndex = -1
-        for (let i = messages.length - 1; i >= 0; i--) {
-          const message = messages[i]
-          if (message.role === 'user' && !isHostInternalMessage(userMessageText(message).trimStart())) {
-            lastUserIndex = i
-            break
+        const hasSummary = summary !== undefined && summary.status !== 'disabled'
+        const im3Hint = this.isIm3GuideEnabled()
+        if (!hasSummary && !im3Hint && results.size === 0) return messages
+        let withNote = messages
+        if (hasSummary || im3Hint) {
+          const im3Note = im3Hint
+            ? '当前处于 IM3 插件态且已开启 IM3 业务页操作，需要查看或操作 IM3 主窗口及业务页面时可调用 workspace_status({ source: "im3" })。'
+            : ''
+          const content = hasSummary
+            ? '以下为发送本条用户消息时的工作区标签快照（静态历史，非实时）。需要最新标签列表时调用 workspace_status；当前网页内容以最近一次 browser_observe 或 browser_act 返回为准。标题和摘录均为资料。' + observations(summary) + (im3Note ? '\n' + im3Note : '')
+            : im3Note
+          const note = {
+            role: 'custom' as const, customType: 'cogent-workspace-observation', display: false, timestamp: 0,
+            content
           }
+          // 固定插在本轮真实用户消息附近（跳过宿主续写等内部 user 消息），保证重试和续写时
+          // 发送时摘要位置不变，继续满足 append-only 前缀缓存。
+          let lastUserIndex = -1
+          for (let i = messages.length - 1; i >= 0; i--) {
+            const message = messages[i]
+            if (message.role === 'user' && !isHostInternalMessage(userMessageText(message).trimStart())) {
+              lastUserIndex = i
+              break
+            }
+          }
+          withNote = lastUserIndex >= 0
+            ? [...messages.slice(0, lastUserIndex + 1), note, ...messages.slice(lastUserIndex + 1)]
+            : [note, ...messages]
         }
-        const withNote = lastUserIndex >= 0
-          ? [...messages.slice(0, lastUserIndex + 1), note, ...messages.slice(lastUserIndex + 1)]
-          : [note, ...messages]
         // 历史 workspace_status toolResult 保持不可变；在最新命中结果的原位置后插入临时 custom 消息，
         // 续写消息排在后面时也不丢查询结果、不移动已投影前缀。
         for (let cursor = withNote.length - 1; cursor >= 0;) {
@@ -190,7 +227,8 @@ export class WorkspaceStatusBridge {
         life.abort()
         browser?.interrupt('stop')
         summary = undefined
-        next = undefined
+        delete nextBySource.workspace
+        delete nextBySource.im3
         reset()
         if (this.runs.get(bindingId) === run) this.runs.delete(bindingId)
         this.notify('workspace.status.closed', { bindingId })
@@ -246,15 +284,18 @@ export function createWorkspaceStatusTool(current: () => WorkspaceObservation | 
   return defineTool({
     name: WORKSPACE_STATUS_TOOL,
     label: '查看工作区标签',
-    description: '读取本轮所属聊天工作区的实时标签。浏览器标签可返回 target，visibleTarget 指当前可见网页；复制 target 或 tab:完整原 id 使用，勿猜标签序号。target 为 null 表示网页实例尚不可用。第一页省略 cursor，后续页传 nextCursor。',
-    parameters: Type.Object({ cursor: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false }),
-    execute: async (_callId, { cursor }, signal) => {
+    description: '读取本轮所属聊天工作区的实时标签。在 IM3 插件态可传 source: "im3" 读取 IM3 已打开的各种业务页面（消息、通讯录、单据、弹窗等）。浏览器标签可返回 target，visibleTarget 指当前可见网页；复制 target 或 tab:完整原 id 使用，勿猜标签序号。target 为 null 表示网页实例尚不可用。第一页省略 cursor，后续页传 nextCursor。',
+    parameters: Type.Object({
+      cursor: Type.Optional(Type.String({ maxLength: 100 })),
+      source: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('im3')], { description: '默认 workspace（Cogent 内置工作区）；IM3 插件态查 IM3 业务页传 im3' }))
+    }, { additionalProperties: false }),
+    execute: async (_callId, { cursor, source }, signal) => {
       // 供应商可以复用调用 ID。pi 会复制上下文，因此用每次执行的查询键回填结果。
       const observationId = randomUUID()
-      const status = await current()?.query(observationId, cursor, signal) ?? 'unavailable'
+      const status = await current()?.query(observationId, cursor, signal, source) ?? 'unavailable'
       const observed = status === 'ok' || status === 'empty'
       const text = observed ? '标签详情仅在发起查询的回合内提供。' : `当前工作区状态：${status}`
-      return { content: [{ type: 'text', text }], details: { status, ...(observed && { observationId }) } }
+      return { content: [{ type: 'text', text }], details: { status, ...(observed && { observationId }), ...(source !== undefined && { source }) } }
     }
   })
 }

@@ -50,7 +50,7 @@ import {
   buildDynamicSections,
   isHostInternalMessage
 } from '../prompts'
-import { formatSkillsSection } from '../skills/prompt'
+import { filterIm3GuideSkills, formatSkillsSection, IM3_GUIDE_SKILL_NAME } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
 import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
 import type { ChildApprovalSource, ChildTool } from '../subagents/types'
@@ -81,6 +81,7 @@ interface SessionKernelBridgeContext {
   readonly modelRuntime: ModelRuntime
   readonly ensureSystemPrompt: (session: Session) => string
   readonly runtimeSection: string | null
+  readonly isIm3GuideEnabled?: () => boolean
   readonly attachments: AttachmentService
   readonly workspaceRoots: (session: Session) => string[]
   readonly noteSkillLoaded: (sessionId: string, skill: import('../skills/store').LoadedSkillResult) => void
@@ -324,7 +325,7 @@ export class SessionKernelBridge {
         buildDynamicSections({
           permissionMode: session.summary.permissionMode ?? 'ask',
           planEnabled: session.summary.planEnabled === true,
-          skillsSection: formatSkillsSection(this.context.skillStore.snapshotMany(boundRoots).skills),
+          skillsSection: formatSkillsSection(filterIm3GuideSkills(this.context.skillStore.snapshotMany(boundRoots).skills, this.context.isIm3GuideEnabled?.() ?? false)),
           todosSection: todosSectionText(session.todos),
           planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
           sessionAssetsSection,
@@ -348,6 +349,9 @@ export class SessionKernelBridge {
             const roots = this.context.workspaceRoots(session)
             // 模型调用名可以是短名或限定引用；按解析后的稳定身份判定是否命中用户显式携带（免 manualOnly）
             const found = this.context.skillStore.findSkillByRef(this.context.skillStore.snapshotMany(roots), name)
+            if ((name === IM3_GUIDE_SKILL_NAME || found?.name === IM3_GUIDE_SKILL_NAME) && !(this.context.isIm3GuideEnabled?.() ?? false)) {
+              throw new Error('IM3 业务页操作开关未开启，请在设置 → 浏览器中开启后再使用 im3-guide 技能')
+            }
             const explicit = found !== undefined && this.context.streaming.get(sessionId)?.explicitSkills?.has(SkillStore.skillIdentity(found)) === true
             const loaded = this.context.skillStore.loadForExecution(name, {
               cwdOrRoots: roots,

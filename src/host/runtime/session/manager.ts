@@ -126,7 +126,7 @@ import {
   isHostInternalMessage,
   renderPromptWithSections
 } from '../prompts'
-import { formatSkillsSection } from '../skills/prompt'
+import { filterIm3GuideSkills, formatSkillsSection } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
 import { buildContextView, CONTEXT_TEXT_STEP, toWirePiece } from '../context/view'
 import { loadContextSnapshot } from '../context/snapshot'
@@ -212,6 +212,8 @@ export class SessionManager implements CogentKernel {
   readonly fileRoots: FileRootRegistry
   /** 托管工具链摘要段（host-main 装配工具链后赋值；null = 不设段） */
   runtimeSection: string | null = null
+  /** IM3 业务页操作开关读取器（host-main 接线至 WorkspaceStatusBridge；默认关 = im3-guide 0 token） */
+  isIm3GuideEnabled: () => boolean = () => false
 
   constructor(
     private credentials: CredentialRegistry,
@@ -269,6 +271,7 @@ export class SessionManager implements CogentKernel {
         get mcpRuntime() { return owner().mcpRuntime },
         get hostRoot() { return owner().hostRoot },
         get runtimeSection() { return owner().runtimeSection },
+        get isIm3GuideEnabled() { return owner().isIm3GuideEnabled },
         get skillStore() { return owner().skillStore },
         get officeServices() { const apps = owner().apps, candidates = owner().officeCandidates; return apps === undefined || candidates === undefined ? undefined : { office: apps.office, leaseBridge: apps.leaseBridge, candidates, htmlPrinter: apps.htmlPrinter } },
         get htmlRenders() { return owner().apps?.htmlRenders },
@@ -461,6 +464,7 @@ export class SessionManager implements CogentKernel {
         get modelRuntime() { return owner().modelRuntime },
         ensureSystemPrompt: owner().ensureSystemPrompt.bind(owner()),
         get runtimeSection() { return owner().runtimeSection },
+        get isIm3GuideEnabled() { return owner().isIm3GuideEnabled },
         get attachments() { return owner().attachments },
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         noteSkillLoaded: owner().noteSkillLoaded.bind(owner()),
@@ -915,7 +919,7 @@ export class SessionManager implements CogentKernel {
       buildDynamicSections({
         permissionMode: session.summary.permissionMode ?? 'ask',
         planEnabled: session.summary.planEnabled === true,
-        skillsSection: formatSkillsSection(this.skillStore.snapshotMany(roots).skills),
+        skillsSection: formatSkillsSection(filterIm3GuideSkills(this.skillStore.snapshotMany(roots).skills, this.isIm3GuideEnabled())),
         todosSection: todosSectionText(session.todos),
         planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
         runtimeSection: this.runtimeSection

@@ -23,6 +23,7 @@ import { useHomeStore } from '@/stores/home'
 import { useProjectStore } from '@/stores/project'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
 import { SessionStatePopover } from './SessionStatePopover'
+import { Im3PagesPopover } from './Im3PagesPopover'
 
 /** 相对时间文案（信息卡「最近活动」行用）：刚刚 / N 分钟前 / N 小时前 /
     N 天前，更久落本地日期 —— 会话 updatedAt 随消息推进（chat store），
@@ -143,6 +144,8 @@ export function ChatHeader() {
       {/* 两簇之间留给窗口拖拽（头部行是拖拽区，这里不标 no-drag） */}
       <div className="min-w-0 flex-1" />
       <div className="flex shrink-0 items-center gap-2" style={NO_DRAG}>
+        {/* IM3 页面预览入口（仅 IM3 插件态且设置页开启时显按钮；关按钮时保留零宽锚点供 /im 命令唤出） */}
+        <Im3PagesPopover />
         {/* 会话状态（子会话座）：子智能体与待办同属会话状态，收在这一处浮窗里；
             原「更多」占位钮在此位，换钮后头部布局不横跳（2026-12-05 用户定调） */}
         <SessionStatePopover />

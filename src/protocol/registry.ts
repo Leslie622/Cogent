@@ -40,6 +40,7 @@ export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, M
   'browser.control.settle': { params: { sessionId: string; object: string; action: string }; result: { settled: boolean } }
   'workspace.status.result': { params: WorkspaceStatusResult; result: { ok: true } }
   'workspace.status.revoke': { params: { bindingId: string }; result: { ok: true } }
+  'im3.browser.state': { params: { enabled: boolean }; result: { ok: true } }
   'host.shutdown': { params: Record<string, never>; result: { ok: true } }
   'providers.custom.get': { params: Record<string, never>; result: ProvidersCustomSyncParams }
   initialize: { params: InitializeParams; result: InitializeResult }

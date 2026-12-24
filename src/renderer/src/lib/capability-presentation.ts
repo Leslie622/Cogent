@@ -1,6 +1,6 @@
 /** 设置页的内置能力名称与分组；只按完整来源身份命中，用户同名插件保持自己的名称。 */
 import type { McpServerSummary } from '@shared/mcp'
-export type CapabilityIconKind = 'documents' | 'pdf' | 'presentations' | 'spreadsheets' | 'skill-creator' | 'files' | 'browser' | 'browser-mark' | 'browser-globe' | 'plugin' | 'mcp' | 'skill'
+export type CapabilityIconKind = 'documents' | 'pdf' | 'presentations' | 'spreadsheets' | 'skill-creator' | 'im3-guide' | 'im3-mark' | 'files' | 'browser' | 'browser-mark' | 'browser-globe' | 'plugin' | 'mcp' | 'skill'
 
 const BUILTIN_PLUGINS: Partial<Record<string, { name: string; description: string; icon: CapabilityIconKind }>> = {
   'bundled:documents': { name: 'Word 文档', description: '创建、编辑与审阅 Word 文档', icon: 'documents' },
@@ -15,7 +15,9 @@ export function pluginPresentation(pluginId: string, name: string, description?:
 
 export function capabilityIcon(pluginId: string | undefined, fallback: 'mcp' | 'skill', builtinName?: string): CapabilityIconKind {
   if (pluginId !== undefined) return BUILTIN_PLUGINS[pluginId]?.icon ?? fallback
-  return builtinName === 'skill-creator' ? 'skill-creator' : fallback
+  if (builtinName === 'skill-creator') return 'skill-creator'
+  if (builtinName === 'im3-guide') return 'im3-guide'
+  return fallback
 }
 
 const BUILTIN_MCP_NAMES: Partial<Record<string, string>> = {

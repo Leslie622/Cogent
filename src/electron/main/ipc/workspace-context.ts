@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
   isWorkspaceId, isWorkspaceStatusRequest, parseReferenceInput, parseWorkspaceStatus, supportedReferenceSources, WORKSPACE_QUERY_TIMEOUT,
-  WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type WorkspaceStatus
+  WORKSPACE_SUMMARY_LIMIT, type AgentSubmitParams, type BrowserRequest, type WorkspaceStatus
 } from '../../../protocol'
 import { isBrowserRequest, browserBlocked, BROWSER_ACTIONS, BROWSER_FEATURES } from '../../../protocol'
 import { BrowserTargets } from '../browser/control/targets'
 import { BrowserControlSession } from '../browser/control/session'
+import { Im3BrowserControlSession } from '../browser/im3/control'
+import { sharedBrowserSettings } from '../browser/settings'
 import { currentBrowserRuntime } from '../browser/runtime'
 import { IPC } from '../../../shared/ipc'
 import { nativeWindow, type IpcDeps } from './context'
@@ -26,11 +28,63 @@ interface Binding {
   restricted?: boolean
 }
 
+interface Im3Binding {
+  id: string
+  sessionId: string
+  runId?: string
+  generation: number
+  control: Im3BrowserControlSession
+}
+
 export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal): void {
-  const { host } = deps
+  const { host, im3Browser } = deps
+  const settings = sharedBrowserSettings()
   const bindings = new Map<string, Binding>()
+  const im3Bindings = new Map<string, Im3Binding>()
   const documents = new Map<WebContents, { owners: Set<Binding>; unlisten: () => void }>()
   const queries = new Map<string, { owner: Binding; timer: ReturnType<typeof setTimeout> }>()
+
+  const im3Status = (): { allowed: boolean; reason?: string } => {
+    if (!im3Browser || signal.aborted) return { allowed: false, reason: '当前运行环境不支持 IM3 业务页操作' }
+    if (!settings.aiControl()) return { allowed: false, reason: '已关闭「允许 AI 操作浏览器」，请在设置 → 浏览器中开启' }
+    if (!settings.im3Browser()) return { allowed: false, reason: '已关闭「允许 AI 查看与操作 IM3 业务页」，请在设置 → 浏览器中开启' }
+    return { allowed: true }
+  }
+  const dropIm3 = (binding: Im3Binding): void => {
+    if (!im3Bindings.delete(binding.id)) return
+    binding.control.close()
+  }
+  const getOrCreateIm3 = (bindingId: string, sessionId: string, runId: string | undefined, generation: number): Im3Binding => {
+    const existing = im3Bindings.get(bindingId)
+    if (existing && existing.generation === generation && existing.sessionId === sessionId) {
+      if (runId !== undefined) existing.runId = runId
+      return existing
+    }
+    if (existing) dropIm3(existing)
+    const created: Im3Binding = {
+      id: bindingId,
+      sessionId,
+      runId,
+      generation,
+      control: new Im3BrowserControlSession({
+        registry: im3Browser!,
+        isEnabled: im3Status,
+        signal,
+        generation
+      })
+    }
+    im3Bindings.set(bindingId, created)
+    return created
+  }
+  const unsubscribeSettings = settings.subscribe(() => {
+    if (im3Browser !== undefined) host.updateIm3BrowserEnabled(im3Status().allowed)
+    if (!settings.aiControl()) {
+      for (const owner of [...bindings.values()]) drop(owner, true)
+      for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
+    } else if (!settings.im3Browser()) {
+      for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
+    }
+  })
   function take(requestId: string): Binding | undefined {
     const pending = queries.get(requestId)
     if (pending === undefined) return
@@ -75,29 +129,58 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
   const unsubscribe = host.subscribeEvents(event => {
     if (event.method === 'host.disconnected') {
       for (const owner of bindings.values()) drop(owner, false)
+      for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
     } else if (event.method === 'run.started') {
       const p = event.params as { sessionId: string; turnId?: string; runId?: string }
       for (const owner of bindings.values()) if (owner.sessionId === p.sessionId && owner.inputId === p.turnId) owner.runId = p.runId
     } else if (event.method === 'run.completed' || event.method === 'run.failed') {
       const p = event.params as { sessionId: string; runId?: string }
       for (const owner of bindings.values()) if (p.runId !== undefined && owner.sessionId === p.sessionId && owner.runId === p.runId) drop(owner, false)
+      for (const im3 of [...im3Bindings.values()]) if (p.runId !== undefined && im3.sessionId === p.sessionId && im3.runId === p.runId) dropIm3(im3)
     }
   })
   signal.addEventListener('abort', () => {
     unsubscribe()
+    unsubscribeSettings()
     host.setWorkspaceStatusSink(null)
     for (const owner of bindings.values()) drop(owner, true)
+    for (const im3 of [...im3Bindings.values()]) dropIm3(im3)
   }, { once: true })
 
   const answer = (requestId: string, value: WorkspaceStatus, generation: number): void => {
     void host.requestAtGeneration('workspace.status.result', { requestId, value }, generation).catch(() => {})
   }
+  const shouldRouteToIm3 = (request: BrowserRequest, owner: Binding | undefined, existingIm3: Im3Binding | undefined): boolean => {
+    if (im3Browser === undefined) return false
+    if (!owner) return true
+    const op = request.operation
+    if (op.type === 'execute') return existingIm3?.control.hasPermit(op.permit) === true
+    if (op.command.kind === 'act' && op.command.action === 'open') return false
+    const { target } = op.command
+    return im3Browser.hasPage(target) || (!owner.control && (target === 'visible' || target === 'selected'))
+  }
   host.setWorkspaceStatusSink((event, generation) => {
     if (event.method === 'browser.control.request' && isBrowserRequest(event.params)) {
       const request = event.params
       const owner = bindings.get(request.bindingId)
-      const valid = owner?.generation === generation && owner.sessionId === request.sessionId && owner.runId === request.runId
-      const result = valid ? owner.control?.request(request) : undefined
+      const validDesktop = owner?.generation === generation && owner.sessionId === request.sessionId && owner.runId === request.runId
+      const existingIm3 = im3Bindings.get(request.bindingId)
+      if (shouldRouteToIm3(request, owner, existingIm3)) {
+        if (generation !== host.getGeneration()) return
+        const enabled = im3Status()
+        if (!enabled.allowed) {
+          void host.requestAtGeneration('browser.control.result', {
+            requestId: request.requestId, value: browserBlocked(enabled.reason!)
+          }, generation).catch(() => {})
+          return
+        }
+        const im3 = getOrCreateIm3(request.bindingId, request.sessionId, request.runId, generation)
+        void Promise.resolve(im3.control.request(request)).then(value => host.requestAtGeneration('browser.control.result', {
+          requestId: request.requestId, value
+        }, generation)).catch(() => dropIm3(im3))
+        return
+      }
+      const result = validDesktop ? owner.control?.request(request) : undefined
       void Promise.resolve(result).then(value => host.requestAtGeneration('browser.control.result', {
         requestId: request.requestId, value: value ?? browserBlocked('本轮桌面绑定已失效')
       }, generation)).catch(() => owner?.control?.close())
@@ -108,6 +191,8 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       if (p && typeof p === 'object' && 'bindingId' in p && 'requestId' in p && isWorkspaceId(p.bindingId) && isWorkspaceId(p.requestId)) {
         const owner = bindings.get(p.bindingId)
         if (owner?.generation === generation) owner.control?.cancel(p.requestId)
+        const im3 = im3Bindings.get(p.bindingId)
+        if (im3?.generation === generation) im3.control.cancel(p.requestId)
       }
       return
     }
@@ -115,6 +200,8 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
       const bindingId = (event.params as { bindingId?: unknown } | null)?.bindingId
       const owner = isWorkspaceId(bindingId) ? bindings.get(bindingId) : undefined
       if (owner?.generation === generation) drop(owner, false)
+      const im3 = isWorkspaceId(bindingId) ? im3Bindings.get(bindingId) : undefined
+      if (im3?.generation === generation) dropIm3(im3)
       return
     }
     if (event.method === 'workspace.status.cancel') {
@@ -124,6 +211,18 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     }
     const request = event.params
     if (event.method !== 'workspace.status.request' || !isWorkspaceStatusRequest(request)) return
+    if (request.source === 'im3') {
+      if (generation !== host.getGeneration()) return
+      if (!im3Status().allowed) {
+        answer(request.requestId, { status: 'disabled' }, generation)
+        return
+      }
+      void im3Browser!.snapshot(request.offset, request.revision).then(
+        value => answer(request.requestId, value, generation),
+        () => answer(request.requestId, { status: 'unavailable' }, generation)
+      )
+      return
+    }
     const owner = bindings.get(request.bindingId)
     if (!owner || owner.restricted || signal.aborted || owner.generation !== generation || owner.sessionId !== request.sessionId) {
       answer(request.requestId, { status: 'unavailable' }, generation)
@@ -164,9 +263,10 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     }
     const runtime = status.browserControlVersion === 1 ? currentBrowserRuntime() : undefined
     const window = runtime && nativeWindow(deps)
+    const im3Allowed = im3Status().allowed
     const shared = snapshot !== undefined && snapshot.status !== 'disabled'
     const targets = runtime && window ? new BrowserTargets(runtime, event.sender, input, snapshot) : undefined
-    if (!shared && !targets?.available) return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
+    if (!shared && !targets?.available && !im3Allowed) return host.requestAtGeneration('agent.submitDesktop', { input }, generation)
 
     const contents = event.sender
     const owner: Binding = {
@@ -175,7 +275,7 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
     }
     const actions = BROWSER_ACTIONS.filter(action => status.browserActions?.includes(action))
     const features = BROWSER_FEATURES.filter(feature => status.browserFeatures?.includes(feature))
-    if (runtime && window && targets && (shared || targets.available) && actions.length) {
+    if (settings.aiControl() && runtime && window && targets && (shared || targets.available) && actions.length) {
       owner.restricted = !shared
       owner.control = new BrowserControlSession(targets, runtime, window, actions, () => {
         owner.check()
@@ -184,11 +284,12 @@ export function registerWorkspaceContextIpc(deps: IpcDeps, signal: AbortSignal):
         void host.requestAtGeneration('browser.control.interrupt', { bindingId: owner.id, action, record }, generation).catch(() => {})
       }, features)
     }
+    const attachBrowser = Boolean((owner.control || im3Allowed) && actions.length)
     bind(owner)
     try {
       const result = await host.requestAtGeneration('agent.submitDesktop', { input, workspace: {
         bindingId: owner.id, snapshot: snapshot ?? { status: 'disabled' },
-        ...(owner.control && { browser: { version: 1 as const, actions, ...(features.length && { features }) } })
+        ...(attachBrowser && { browser: { version: 1 as const, actions, ...(features.length && { features }) } })
       } }, generation)
       // 幂等回执可能没有 run.started，此次创建的绑定没有被运行消费。
       if (owner.runId !== result.runId) drop(owner, true)
