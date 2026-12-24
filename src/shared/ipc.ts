@@ -78,6 +78,7 @@ export const IPC = {
   externalBrowserAddEndpoint: 'external-browser:add-endpoint',
   externalBrowserRemoveEndpoint: 'external-browser:remove-endpoint',
   externalBrowserAddIsolated: 'external-browser:add-isolated',
+  externalBrowserLaunchIsolated: 'external-browser:launch-isolated',
   externalBrowserRemoveIsolated: 'external-browser:remove-isolated',
   externalBrowserSetCustomPath: 'external-browser:set-custom-path',
   externalBrowserOpenExtDir: 'external-browser:open-ext-dir',

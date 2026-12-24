@@ -100,10 +100,16 @@ describe('validateLoopbackCdpEndpoint', () => {
     await expect(validateLoopbackCdpEndpoint('19000', [19000])).rejects.toThrow('受保护端口')
   })
 
-  it('拒绝 /json/version 返回的跨主机或跨端口 WebSocket 地址', async () => {
+  it('拒绝 /json/version 返回的跨主机或跨端口 WebSocket 地址，允许 localhost 与回环 IP 互通', async () => {
     const mock = await startMockCdpServer({ overrideWsUrl: 'ws://evil.example.com:9222/devtools/browser/1' })
     const validated = await validateLoopbackCdpEndpoint(String(mock.port))
     await expect(DirectCdpClient.connect(validated, { ownsInstance: false })).rejects.toThrow('不一致')
+
+    const mockLocal = await startMockCdpServer()
+    const viaLocalhost = await validateLoopbackCdpEndpoint(`http://localhost:${mockLocal.port}`)
+    const localClient = await DirectCdpClient.connect(viaLocalhost, { ownsInstance: false })
+    clients.push(localClient)
+    expect(localClient.isAlive).toBe(true)
   })
 })
 

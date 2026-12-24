@@ -122,7 +122,7 @@ export interface LaunchOptions {
 export async function launchIsolatedBrowser(options: LaunchOptions): Promise<LaunchedIsolatedBrowser> {
   const exe = discoverBrowserExecutable(options.brand, options.customPath)
   if (!exe) {
-    throw new Error(`未在本机找到 ${options.brand === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'}，请先安装或在高阶设置中指定可执行文件路径`)
+    throw new Error(`未在本机找到 ${options.brand === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'}，请先安装或在高级设置中指定可执行文件路径`)
   }
   const ephemeral = options.userDataDir === undefined
   const userDataDir = ephemeral ? mkdtempSync(join(tmpdir(), 'cogent-browser-')) : options.userDataDir!

@@ -711,6 +711,13 @@ export class ExternalBrowserManager {
       await iso.close()
     }
     const removed = this.store.removeIsolatedProfile(id)
+    for (const [pkey, entry] of [...this.physicalToEntry.entries()]) {
+      if (entry.sourceKey === `isolated:${id}`) {
+        this.physicalToEntry.delete(pkey)
+        this.handleToEntry.delete(entry.page)
+        this.writeLocks.delete(pkey)
+      }
+    }
     if (removed) {
       const dir = join(this.store.storageDir, 'browser-profiles', id)
       try { rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }

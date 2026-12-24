@@ -96,6 +96,7 @@ export interface CogentApi {
     addEndpoint: (label: string, url: string) => Promise<ExternalBrowserStatusWire>
     removeEndpoint: (id: string) => Promise<ExternalBrowserStatusWire>
     addIsolated: (label: string, browser: 'chrome' | 'edge') => Promise<ExternalBrowserStatusWire>
+    launchIsolated: (id: string) => Promise<ExternalBrowserStatusWire>
     removeIsolated: (id: string) => Promise<ExternalBrowserStatusWire>
     setCustomPath: (browser: 'chrome' | 'edge', path?: string) => Promise<ExternalBrowserStatusWire>
     openExtensionDir: () => Promise<{ ok: boolean; dir: string | null }>

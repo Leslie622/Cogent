@@ -62,6 +62,15 @@ export function registerExternalBrowserIpc(manager: ExternalBrowserManager): voi
     return getStatus()
   })
 
+  handleTrusted(IPC.externalBrowserLaunchIsolated, async (_event, raw: unknown) => {
+    const parsed = z.object({ id: shortId }).strict().parse(raw)
+    if (!settings.aiControl()) throw new Error('请先开启「允许 AI 操作浏览器」总开关')
+    const record = manager.store.listIsolatedProfiles().find(item => item.id === parsed.id)
+    if (!record) throw new Error('未找到对应的隔离资料')
+    await manager.openBlankInIsolated(record.browser, record.id)
+    return getStatus()
+  })
+
   handleTrusted(IPC.externalBrowserRemoveIsolated, async (_event, raw: unknown) => {
     const parsed = z.object({ id: shortId }).strict().parse(raw)
     await manager.removeIsolatedProfile(parsed.id)

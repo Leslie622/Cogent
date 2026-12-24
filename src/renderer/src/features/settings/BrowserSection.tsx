@@ -357,8 +357,18 @@ function ExternalBrowserRows() {
             </div>
             {(status?.isolatedProfiles ?? []).map((iso) => (
               <div key={iso.id} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs">
-                <span className="truncate">{iso.label} · {iso.browser}（{iso.running ? '运行中' : '空闲'}{iso.executableFound ? '' : ' · 未找到浏览器'}）</span>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => runAction(() => api.removeIsolated(iso.id), '已删除隔离资料')}>删除</Button>
+                <span className="truncate">{iso.label} · {iso.browser === 'edge' ? 'Edge' : 'Chrome'}（{iso.running ? '运行中' : '空闲'}{iso.executableFound ? '' : ' · 未找到浏览器'}）</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !aiEnabled || !iso.executableFound}
+                    onClick={() => runAction(() => api.launchIsolated(iso.id), iso.running ? '已打开新空白标签' : '已启动隔离浏览器')}
+                  >
+                    {iso.running ? '新开空白页' : '启动'}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => runAction(() => api.removeIsolated(iso.id), '已删除隔离资料')}>删除</Button>
+                </div>
               </div>
             ))}
           </div>

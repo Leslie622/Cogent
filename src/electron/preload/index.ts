@@ -179,6 +179,7 @@ const api = {
     addEndpoint: (label, url) => ipcRenderer.invoke(IPC.externalBrowserAddEndpoint, { label, url }),
     removeEndpoint: id => ipcRenderer.invoke(IPC.externalBrowserRemoveEndpoint, { id }),
     addIsolated: (label, browser) => ipcRenderer.invoke(IPC.externalBrowserAddIsolated, { label, browser }),
+    launchIsolated: id => ipcRenderer.invoke(IPC.externalBrowserLaunchIsolated, { id }),
     removeIsolated: id => ipcRenderer.invoke(IPC.externalBrowserRemoveIsolated, { id }),
     setCustomPath: (browser, path) => ipcRenderer.invoke(IPC.externalBrowserSetCustomPath, { browser, path }),
     openExtensionDir: () => ipcRenderer.invoke(IPC.externalBrowserOpenExtDir)

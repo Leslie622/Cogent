@@ -159,9 +159,10 @@ export class DirectCdpClient {
       }
       if (typeof version.Browser === 'string' && !options.browserLabel) browserLabel = version.Browser
       const discovered = new URL(version.webSocketDebuggerUrl)
-      const discoveredHost = normalizeHost(discovered.hostname)
+      const discoveredHost = normalizeHost(discovered.hostname).replace(/^\[|\]$/g, '')
       const expectedHost = endpoint.host.replace(/^\[|\]$/g, '')
-      if (discovered.protocol !== 'ws:' || discoveredHost !== expectedHost || Number(discovered.port) !== endpoint.port) {
+      const hostMatches = discoveredHost === expectedHost || (expectedHost === 'localhost' && isLoopbackIp(discoveredHost))
+      if (discovered.protocol !== 'ws:' || !hostMatches || Number(discovered.port) !== endpoint.port) {
         throw new Error('CDP 发现返回的 WebSocket 地址与已验证的回环端点不一致')
       }
       wsUrl = discovered.href
