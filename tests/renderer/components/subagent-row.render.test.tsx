@@ -61,8 +61,10 @@ it('结束态跟随快照（完成/失败/失联），目录里没有记录时�
   })
   const view = render(<SubagentRow record={RECORD} sessionId={SESSION} />)
   expect(screen.getByText('已完成')).toBeTruthy()
-  // 完成的脸带绿勾
-  expect(document.querySelector('[data-agent-face="completed"] img')?.getAttribute('src')).toContain('completed.svg')
+  // 完成的搭扣默认静帧（悬停时覆动图），右下角叠绿勾徽标
+  const completedImages = [...document.querySelectorAll('[data-agent-face="completed"] img')]
+  expect(completedImages[0]?.getAttribute('src')).toContain('/mascots/buckle-still.png')
+  expect(completedImages.some((img) => img.getAttribute('src')?.includes('badge-completed.svg'))).toBe(true)
   view.unmount()
   seed({
     id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动',

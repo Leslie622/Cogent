@@ -53,8 +53,8 @@ export function SubagentRow({
       className="group flex w-full min-w-0 items-center rounded-md py-0.5 text-left outline-none focus-visible:bg-muted"
     >
       <TraceLine status={subagent !== undefined && subagent.status === 'running' ? 'running' : undefined} className="w-full">
-        <TraceIcon>
-          <SubagentFace state={subagent === undefined ? 'completed' : subagentFaceState(subagent)} color={subagent?.color} name={type} className="size-4" />
+        <TraceIcon className="size-5">
+          <SubagentFace state={subagent === undefined ? 'completed' : subagentFaceState(subagent)} color={subagent?.color} name={type} className="size-5" />
         </TraceIcon>
         <TraceTitle className="shrink-0">{subagentTypeLabel(type)}</TraceTitle>
         {description !== '' && <span className="min-w-0 truncate font-mono text-xs">{description}</span>}

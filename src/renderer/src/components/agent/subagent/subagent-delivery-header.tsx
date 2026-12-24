@@ -48,14 +48,13 @@ export function SubagentDeliveryHeader({ origin, sessionId }: { origin: Subagent
       {faces.length > 1 ? (
         <div className="flex shrink-0 items-center -space-x-1.5" aria-hidden="true">
           {faces.map((item, index) => (
-            <span key={item?.id ?? index} className="inline-flex rounded-full ring-2 ring-background">
-              <SubagentFace
-                state={faceStateFor(item)}
-                color={item?.color}
-                name={item?.type ?? 'general'}
-                className="size-5"
-              />
-            </span>
+            <SubagentFace
+              key={item?.id ?? index}
+              state={faceStateFor(item)}
+              color={item?.color}
+              name={item?.type ?? 'general'}
+              className="size-5"
+            />
           ))}
         </div>
       ) : (

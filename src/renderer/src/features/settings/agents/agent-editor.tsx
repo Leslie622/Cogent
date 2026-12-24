@@ -97,8 +97,8 @@ export function AgentEditor({ initial, scope, location, saving, error, onSave, o
           <Input id={`${id}-name`} className="mt-1.5" value={name} onChange={event => setName(event.target.value)} placeholder="code-reviewer" disabled={editing || saving} autoFocus={!editing} maxLength={64} />
         </div>
         <div className="min-w-0">
-          <span id={`${id}-color`} className="text-sm">颜色标记</span>
-          <RadioGroup value={color} onValueChange={value => { setColor(value); setColorTouched(true) }} disabled={saving} aria-labelledby={`${id}-color`} className="mt-1.5 flex flex-wrap gap-0.5">
+          <span id={`${id}-role`} className="text-sm">选择角色</span>
+          <RadioGroup value={color} onValueChange={value => { setColor(value); setColorTouched(true) }} disabled={saving} aria-labelledby={`${id}-role`} className="mt-1.5 flex flex-wrap gap-0.5">
             {AGENT_COLORS.map(value => <RadioGroupSwatch key={value} value={value} label={COLORS[value]}>
               <SubagentFace state="waiting" tinted color={value} name={value} className="size-5" />
             </RadioGroupSwatch>)}
@@ -152,7 +152,7 @@ export function AgentEditor({ initial, scope, location, saving, error, onSave, o
         </div></CollapsibleContent>
       </Collapsible>
       {(validation ?? error) !== null && <p role="alert" className="text-sm text-destructive">{validation ?? error}</p>}
-      <div className="flex justify-end gap-2 border-t border-border pt-4">
+      <div className="flex justify-end gap-2">
         <SettingsAction type="button" disabled={saving} onClick={onClose}>取消</SettingsAction>
         <Button type="submit" disabled={saving || name.trim() === '' || description.trim() === '' || body.trim() === ''}>{saving ? '保存中…' : '保存'}</Button>
       </div>

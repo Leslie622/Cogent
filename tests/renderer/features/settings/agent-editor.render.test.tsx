@@ -33,7 +33,7 @@ it('只改说明不重写手放 tools: []、模型与高级字段', async () => 
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({ name: 'review', description: '新说明', body: '正文' }))
 })
 
-it('八色标记可选择并随定义提交，不改变模型或工具配置', async () => {
+it('角色可选择并随定义提交，不改变模型或工具配置', async () => {
   const save = vi.fn(() => Promise.resolve())
   const user = userEvent.setup()
   render(<AgentEditor initial={{ name: 'review', description: '审查', body: '正文' }} scope="user" location="本机 · 用户" saving={false} error={null} onSave={save} onClose={vi.fn()} />)

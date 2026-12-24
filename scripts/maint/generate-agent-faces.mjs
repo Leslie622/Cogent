@@ -26,11 +26,20 @@ const arch = (cx) => {
   return `<path d="M${n(x0)} ${n(EYE.top + EYE.height)} V${n(spring)} A${EYE.width / 2} ${EYE.width / 2} 0 0 1 ${n(x1)} ${n(spring)} V${n(EYE.top + EYE.height)} Z"/>`
 }
 
-const badge = (mark) => `<circle cx="${BADGE.cx}" cy="${BADGE.cy}" r="${BADGE.r}" fill="#FFFFFF"/>${mark}`
+const badge = (mark) => `<circle cx="${BADGE.cx}" cy="${BADGE.cy}" r="${BADGE.r}" fill="${mark.fill}"/>${mark.glyph}`
 const marks = {
-  check: `<path d="M12.9 15.5 14.7 17.3 18 13.9" fill="none" stroke="${INK.check}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
-  alert: `<rect x="14.7" y="12.8" width="1.4" height="3.6" rx="0.7" fill="${INK.alert}"/><circle cx="15.4" cy="18" r="0.8" fill="${INK.alert}"/>`,
-  stop: `<rect x="13.7" y="13.7" width="3.4" height="3.4" rx="0.7" fill="${INK.stop}"/>`
+  check: {
+    fill: INK.check,
+    glyph: `<path d="M12.9 15.5 14.7 17.3 18 13.9" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`
+  },
+  alert: {
+    fill: INK.alert,
+    glyph: `<rect x="14.7" y="12.8" width="1.4" height="3.6" rx="0.7" fill="#FFFFFF"/><circle cx="15.4" cy="18" r="0.8" fill="#FFFFFF"/>`
+  },
+  stop: {
+    fill: INK.stop,
+    glyph: `<rect x="13.7" y="13.7" width="3.4" height="3.4" rx="0.7" fill="#FFFFFF"/>`
+  }
 }
 
 // 运行中：双眼同步左右看 + 周期眨眼。闭眼用整组纵向缩放（圆角端被压成横线，正是闭眼的形状）。
@@ -48,9 +57,9 @@ const states = [
     id: 'running', label: '运行中', note: '眼睛左右看并眨眼；系统开了「减少动态效果」时静止',
     eyes: `<g fill="#FFFFFF" fill-opacity="0.96"><g class="look"><g class="lids">${EYE.centers.map((cx) => capsule(cx, 1)).join('')}</g></g></g>`, motion: true
   },
-  { id: 'completed', label: '已完成', note: '笑眼，右下白底绿勾', eyes: `<g fill="#FFFFFF">${EYE.centers.map((cx) => arch(cx)).join('')}</g>`, badge: marks.check },
-  { id: 'failed', label: '失败', note: '愁眉（两只眼的上端向中间靠），红色感叹号', eyes: `<g fill="#FFFFFF">${capsule(EYE.centers[0], 0.96, 22)}${capsule(EYE.centers[1], 0.96, -22)}</g>`, badge: marks.alert },
-  { id: 'stopped', label: '已停止', note: '中止、达轮数上限或失联；暗眼，灰色停止块', eyes: `<g fill="#FFFFFF">${EYE.centers.map((cx) => capsule(cx, 0.42)).join('')}</g>`, badge: marks.stop }
+  { id: 'completed', label: '已完成', note: '笑眼，右下绿底白勾', eyes: `<g fill="#FFFFFF">${EYE.centers.map((cx) => arch(cx)).join('')}</g>`, badge: marks.check },
+  { id: 'failed', label: '失败', note: '愁眉（两只眼的上端向中间靠），红底白感叹号', eyes: `<g fill="#FFFFFF">${capsule(EYE.centers[0], 0.96, 22)}${capsule(EYE.centers[1], 0.96, -22)}</g>`, badge: marks.alert },
+  { id: 'stopped', label: '已停止', note: '中止、达轮数上限或失联；暗眼，灰底白停止块', eyes: `<g fill="#FFFFFF">${EYE.centers.map((cx) => capsule(cx, 0.42)).join('')}</g>`, badge: marks.stop }
 ]
 
 function faceSvg(state) {
@@ -59,6 +68,12 @@ function faceSvg(state) {
 
 const source = Object.fromEntries(states.map((state) => [state.id, faceSvg(state)]))
 for (const [id, svg] of Object.entries(source)) fs.writeFileSync(path.join(assetDir, `${id}.svg`), `${svg}\n`)
+
+// 徽标单独一份：像素角色只借用结果徽标，不叠通用眼睛（角色自带五官）。
+const badgeSource = Object.fromEntries(states
+  .filter((state) => state.badge !== undefined)
+  .map((state) => [state.id, `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none">${badge(state.badge)}</svg>`]))
+for (const [id, svg] of Object.entries(badgeSource)) fs.writeFileSync(path.join(assetDir, `badge-${id}.svg`), `${svg}\n`)
 
 const escape = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
@@ -103,7 +118,7 @@ const html = `<!doctype html>
 <div class="card"><h3>标签页与过程页页头</h3><div class="tabs" id="tabs"></div><div class="pane"><div class="pane-head" id="pane-head"></div><div style="height:46px"></div></div></div>
 <div class="card"><h3>设置页头像（浅底同色眼睛）</h3><div id="settings"></div></div>
 </div>
-<div class="bottom"><b>20 格画布 · 只画眼睛与徽标 · 机身颜色由界面给</b><p class="note">等待：排队等执行闸门或等你裁决，眼睛半透明。运行中：左右看并眨眼，系统开了「减少动态效果」时静止。已完成：笑眼加白底绿勾。失败：愁眉加红色感叹号。已停止：中止、达轮数上限或失联，暗眼加灰色停止块。</p></div>
+<div class="bottom"><b>20 格画布 · 只画眼睛与徽标 · 机身颜色由界面给</b><p class="note">等待：排队等执行闸门或等你裁决，眼睛半透明。运行中：左右看并眨眼，系统开了「减少动态效果」时静止。已完成：笑眼加绿底白勾。失败：愁眉加红底白感叹号。已停止：中止、达轮数上限或失联，暗眼加灰底白停止块。</p></div>
 <script>
 const source=${JSON.stringify(source)};
 const palette=${JSON.stringify(palette)};
@@ -133,4 +148,4 @@ document.getElementById('palette-button').addEventListener('click',()=>{paletteN
 render();
 </script></body></html>`
 fs.writeFileSync(path.join(assetDir, '预览.html'), html)
-console.log(JSON.stringify({ preview: path.join(assetDir, '预览.html'), assets: assetDir, svgFiles: states.length }))
+console.log(JSON.stringify({ preview: path.join(assetDir, '预览.html'), assets: assetDir, svgFiles: states.length, badgeFiles: Object.keys(badgeSource).length }))

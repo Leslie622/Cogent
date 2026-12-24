@@ -102,9 +102,9 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
       <header className="flex min-w-0 items-center gap-2 px-3 py-2 select-none">
         <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-xs text-muted-foreground">
           {resolvedSubagent !== undefined ? (
-            <SubagentFace state={subagentFaceState(resolvedSubagent)} color={resolvedSubagent.color} name={resolvedSubagent.type} className="size-4 shrink-0" />
+            <SubagentFace state={subagentFaceState(resolvedSubagent)} color={resolvedSubagent.color} name={resolvedSubagent.type} className="size-5 shrink-0" />
           ) : (
-            <SubagentFace state="waiting" name={tab.title} className="size-4 shrink-0 opacity-50" />
+            <SubagentFace state="waiting" name={tab.title} className="size-5 shrink-0 opacity-50" />
           )}
           <CornerDownRightIcon className="size-3 shrink-0" aria-hidden="true" />
           <span className="truncate">隶属于 · {parentTitle ?? '主会话'}</span>

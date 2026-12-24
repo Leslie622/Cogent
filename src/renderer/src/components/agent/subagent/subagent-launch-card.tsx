@@ -93,16 +93,14 @@ export function SubagentLaunchCard({ calls, sessionId }: { calls: readonly Bound
     <div data-subagent-launch-card className="select-none rounded-xl bg-muted/35">
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left outline-none transition-colors hover:bg-muted/55 focus-visible:bg-muted/55">
-          <div className="flex shrink-0 items-center -space-x-1.5" aria-hidden="true">
+          <div className="flex shrink-0 items-center -space-x-2" aria-hidden="true">
             {faces.map((entry) => {
               const faceState = entry.state !== undefined
                 ? subagentFaceState(entry.state)
                 : subagentFaceState({ status: entry.status })
               const type = entry.state?.type ?? entry.tool.subagent.type
               return (
-                <span key={entry.tool.id} className="inline-flex rounded-full ring-2 ring-background">
-                  <SubagentFace state={faceState} color={entry.state?.color} name={type} className="size-5" />
-                </span>
+                <SubagentFace key={entry.tool.id} state={faceState} color={entry.state?.color} name={type} className="size-6" />
               )
             })}
           </div>

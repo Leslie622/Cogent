@@ -25,7 +25,7 @@ export function AgentRow({ agent, busy, onToggle, onEdit, onRemove, onModelChang
   const source = agentSourceLabel(agent)
   const hasDetails = (agent.diagnostics?.length ?? 0) > 0 || (agent.unsupportedFields?.length ?? 0) > 0
   const declared = agentDefinitionModelLabel(agent.definitionModel)
-  return <Collapsible open={expanded} onOpenChange={setExpanded} className="min-w-0 py-4" data-agent-row={agent.name}>
+  return <Collapsible open={expanded} onOpenChange={setExpanded} className="group min-w-0 py-4" data-agent-row={agent.name}>
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 @min-[34rem]/settings:grid-cols-[minmax(0,1fr)_auto_auto]">
       <div className="flex min-w-0 items-center gap-3">
         {/* 定义头像：脸谱的浅底档，身份色与对话里同一个求值（声明色优先，否则按类型名取缺省） */}
