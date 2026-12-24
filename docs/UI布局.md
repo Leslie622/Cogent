@@ -441,7 +441,7 @@ Windows/Electron 40 的细轨道实测为 10px，尺寸及箭头形态由系统�
 静止时透明且 `pointer-events: none`，移入不显形、不可抓；滚动中的 600ms 窗口内显形、可拖拽，显形时移入挂
 `data-hover` 保活（`data-scrolling` 到期不消失），移出后延时同 600ms 再摘；抓住时挂 `data-dragging`，停手不打断拖拽。
 滑块盒 13px 用 4px 透明 border + padding-box 裁切，命中区整条 13px。与 tabs / 面包屑 / 模型页的
-彻底隐藏不同：那是不要滚动条，这是要滚动提示和可抓滑块、只是不要轨道宽度。
+彻底隐藏不同：那是不要滚动条，这是要滚动提示和可抓滑块、只是不要轨道宽度；侧栏视口不挂 `scroll-fade-*`，滚动边界不做渐隐遮罩。
 滑块位置不用 CSS `animation-timeline: scroll()`，原因同 `lib/scroll-fade.ts` 头注。
 
 `scrollbar-width/color` 非 auto 会让 Chromium 绕过 webkit 定制；会话列表有意使用这条原生路径，

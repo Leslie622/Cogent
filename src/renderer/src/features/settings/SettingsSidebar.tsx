@@ -36,7 +36,7 @@ export function SettingsSidebar() {
 
       <OverlayScrollArea
         className="flex-1"
-        viewportClassName="scroll-fade-y scroll-fade-edges px-2 pb-3"
+        viewportClassName="px-2 pb-3"
       >
         <SettingsSearchBox />
 
