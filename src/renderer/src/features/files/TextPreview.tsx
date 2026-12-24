@@ -4,6 +4,8 @@ import { File, Virtualizer, type FileOptions } from '@pierre/diffs/react'
 import type { LineAnnotation, SelectedLineRange } from '@pierre/diffs'
 import { IconMessageCircle, IconQuote } from '@tabler/icons-react'
 import type { FileLocation } from '@shared/files'
+import { matchesShortcut } from '@shared/shortcuts'
+import { useEngineStore } from '@/stores/engine'
 import { useAppearanceStore, useIsDarkMode } from '@/stores/appearance'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { removeComposerReference } from '@/lib/composer/insert-bus'
@@ -253,7 +255,7 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
   }), [draft, draftId, quote.busy, quote.enabled, quote.error])
 
   return <div className="flex h-full min-h-0 flex-col select-text" data-code-preview onKeyDown={event => {
-    if (active && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); setSearchOpen(true) }
+    if (active && matchesShortcut('file.find', event, useEngineStore.getState().shortcutOverrides)) { event.preventDefault(); setSearchOpen(true) }
   }}>
     {status !== null && <p role="status" className="px-3 py-2 text-xs">{status}</p>}
     {searchOpen && active && <CodeSearch query={query} onChange={changeQuery} count={result.matches.length} index={matchIndex} truncated={result.truncated} error={result.error} onMove={move} onClose={() => setSearchOpen(false)} />}

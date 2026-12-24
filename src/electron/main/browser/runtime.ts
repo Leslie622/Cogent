@@ -19,6 +19,8 @@ import { BrowserSettings, sharedBrowserSettings } from './settings'
 import { desktopInstance, inDesktopInstance, instanceDisposer, type DesktopInstance } from '../application/context'
 import { createShutdownTask } from '../../../node/shutdown'
 import { BrowserReferenceOperations } from './reference/operations'
+import { matchesShortcut } from '../../../shared/shortcuts'
+import { readSettingsFile } from '../ipc/settings'
 
 export class BrowserTabRuntime {
   private readonly historyController: HistoryController
@@ -576,12 +578,30 @@ export class BrowserTabRuntime {
     guest.on('before-input-event', (event, input) => {
       if (this.referenceOperations.ownsInput(tab)) return
       if (input.type !== 'keyDown' || !tab.state.active) return
-      const key = input.key.toLowerCase(), primary = input.control || input.meta
-      const command = primary && !input.alt ? key === 't' ? input.shift ? 'reopen' : 'new' : key === 'w' ? 'close' : key === 'l' ? 'address' : key === 'f' ? 'find' : key === 'tab' ? input.shift ? 'previous' : 'next' : undefined : undefined
+      const shortcutEvent = { key: input.key, ctrlKey: input.control, metaKey: input.meta, shiftKey: input.shift, altKey: input.alt }
+      // 只有可能命中浏览器快捷键的按键才读 settings.json（普通打字不反复读盘）
+      const shortcutCandidate = input.control || input.meta || input.alt || /^f(?:[1-9]|1[0-9]|2[0-4])$/i.test(input.key)
+      const overrides = shortcutCandidate ? readSettingsFile().shortcuts : undefined
+      const command = matchesShortcut('workspace.reopenTab', shortcutEvent, overrides) ? 'reopen'
+        : matchesShortcut('workspace.newTab', shortcutEvent, overrides) ? 'new'
+        : matchesShortcut('workspace.closeTab', shortcutEvent, overrides) ? 'close'
+        : matchesShortcut('browser.address', shortcutEvent, overrides) ? 'address'
+        : matchesShortcut('browser.find', shortcutEvent, overrides) ? 'find'
+        : matchesShortcut('workspace.previousTab', shortcutEvent, overrides) ? 'previous'
+        : matchesShortcut('workspace.nextTab', shortcutEvent, overrides) ? 'next'
+        : undefined
       if (command) { tab.control?.cancel('用户快捷键'); event.preventDefault(); tab.owner.focus(); this.send(tab, { type: 'shortcut', lease: tab.state.lease, scopeId: tab.state.scopeId, tabId: tab.state.tabId, command }) }
-      else if (primary && key === 'r') { tab.control?.cancel('用户刷新'); event.preventDefault(); this.command(tab.owner, tab.state.lease, 'reload') }
-      else if (input.alt && ['arrowleft', 'arrowright'].includes(key)) { tab.control?.cancel('用户导航'); event.preventDefault(); this.command(tab.owner, tab.state.lease, key === 'arrowleft' ? 'back' : 'forward') }
-      else if (primary && ['+', '=', '-', '0'].includes(key)) { tab.control?.cancel('用户缩放'); event.preventDefault(); this.zoom(tab.owner, tab.state.lease, key === '0' ? 1 : Math.max(0.25, Math.min(5, guest.getZoomFactor() + (key === '-' ? -0.1 : 0.1)))) }
+      else if (matchesShortcut('browser.reload', shortcutEvent, overrides)) { tab.control?.cancel('用户刷新'); event.preventDefault(); this.command(tab.owner, tab.state.lease, 'reload') }
+      else if (matchesShortcut('browser.back', shortcutEvent, overrides) || matchesShortcut('browser.forward', shortcutEvent, overrides)) {
+        tab.control?.cancel('用户导航'); event.preventDefault()
+        this.command(tab.owner, tab.state.lease, matchesShortcut('browser.back', shortcutEvent, overrides) ? 'back' : 'forward')
+      }
+      else if (matchesShortcut('browser.zoomReset', shortcutEvent, overrides) || matchesShortcut('browser.zoomIn', shortcutEvent, overrides) || matchesShortcut('browser.zoomOut', shortcutEvent, overrides)) {
+        tab.control?.cancel('用户缩放'); event.preventDefault()
+        const zoomReset = matchesShortcut('browser.zoomReset', shortcutEvent, overrides)
+        const zoom = zoomReset ? 1 : guest.getZoomFactor() + (matchesShortcut('browser.zoomOut', shortcutEvent, overrides) ? -0.1 : 0.1)
+        this.zoom(tab.owner, tab.state.lease, zoomReset ? zoom : Math.max(0.25, Math.min(5, zoom)))
+      }
       else if (tab.control?.busy && (tab.control.agentInputUntil ?? 0) < Date.now()) {
         tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
         tab.control.cancel('用户键盘输入接管网页，已停止当前操作')

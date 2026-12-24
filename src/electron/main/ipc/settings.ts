@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { IPC, type RendererSettingsPatch, type SettingsFile } from '../../../shared/ipc'
+import { isValidShortcutOverrides, sanitizeShortcutOverrides, type ShortcutOverrides } from '../../../shared/shortcuts'
 import { storageRoot, ensureRoot, writeFileAtomic } from '../storage-root'
 import { managedSoundFileName } from '../sound-files'
 
@@ -43,6 +44,8 @@ function readAll(): SettingsFile {
         raw.sendShortcut === 'enter' || raw.sendShortcut === 'shift+enter' || raw.sendShortcut === 'ctrl+enter'
           ? raw.sendShortcut
           : undefined,
+      // 键盘快捷键覆盖：逐项丢弃非法 / 固定项 / 冲突组合，合法项保留
+      shortcuts: raw.shortcuts === undefined ? undefined : sanitizeShortcutOverrides(raw.shortcuts),
       // 关闭行为：同上按可再生偏好归缺省（quit 由消费侧补）
       closeBehavior:
         raw.closeBehavior === 'minimize' || raw.closeBehavior === 'quit' || raw.closeBehavior === 'ask'
@@ -102,6 +105,7 @@ const rendererPatch = z.strictObject({
   activeProviderId: z.string(),
   thinkingLevel: z.string(),
   sendShortcut: z.enum(['enter', 'shift+enter', 'ctrl+enter']),
+  shortcuts: z.custom<ShortcutOverrides>(isValidShortcutOverrides, '快捷键配置无效'),
   closeBehavior: z.enum(['minimize', 'quit', 'ask']),
   hardwareAcceleration: z.boolean(),
   turnDoneNotify: z.enum(['always', 'never', 'unfocused']),

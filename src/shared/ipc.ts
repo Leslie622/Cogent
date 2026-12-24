@@ -5,6 +5,7 @@
  * 注意分界：这是"壳内部"的契约；跨项目复用的引擎协议在 src/protocol/，
  * 两者不要混用 —— 引擎换宿主时壳契约不受影响。
  */
+import type { ShortcutOverrides } from './shortcuts'
 
 export const IPC = {
   filesAction: 'files:action',
@@ -296,6 +297,8 @@ export interface SettingsFile {
   defaultPermissionMode?: 'ask' | 'auto'
   /** 聊天输入框的发送组合键（其余 Enter 组合换行）；缺省 = 'enter'（首发行为） */
   sendShortcut?: 'enter' | 'shift+enter' | 'ctrl+enter'
+  /** 键盘快捷键覆盖（动作 id → 组合 token，缺省走共享登记表默认键位） */
+  shortcuts?: ShortcutOverrides
   /** 关闭最后一个窗口的行为（main 侧 close 拦截消费）：minimize = 隐藏到
       系统托盘（托盘点击恢复/右键退出）、quit = 直接退出、ask = 每次询问；
       缺省 = 'ask'（用户拍板：首启即问一次，「不再询问」把选择固化下来） */

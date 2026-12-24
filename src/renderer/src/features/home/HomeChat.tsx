@@ -49,6 +49,7 @@ import { bindChatDraft, chatDraftId, EMPTY_DRAFT, useAttachmentStore, useChatDra
 import { AttachmentRejections } from './composer/AttachmentRejections'
 import { AttachmentMenu } from './composer/AttachmentMenu'
 import { ATTACHMENT_LIMITS, formatAttachmentBytes } from '@shared/attachments'
+import { matchesSendShortcut } from '@shared/shortcuts'
 import { AttachmentCards, isReferenceOnlyAttachment } from './composer/AttachmentCards'
 import { unwrapIpcError } from '@/lib/ipc'
 import { showErrorToast } from '@/components/ui/sonner'
@@ -215,10 +216,8 @@ export function isSendKey(
   event: { key: string; shiftKey: boolean; ctrlKey: boolean; nativeEvent: { isComposing: boolean } },
   shortcut: SendShortcut
 ): boolean {
-  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return false
-  if (shortcut === 'enter') return !event.shiftKey
-  if (shortcut === 'shift+enter') return event.shiftKey && !event.ctrlKey
-  return event.ctrlKey && !event.shiftKey
+  if (event.nativeEvent.isComposing) return false
+  return matchesSendShortcut(event, shortcut)
 }
 
 /**

@@ -22,7 +22,6 @@ import { getAppDisplayName } from '@shared/brand'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
-import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
 import { useChatStore, type SessionSummary } from '@/stores/chat'
 import { useHomeStore } from '@/stores/home'
@@ -33,6 +32,7 @@ import {
   IconMessagePlus
 } from '@tabler/icons-react'
 import { SearchIcon } from 'lucide-react'
+import { ShortcutKeys } from '@/components/ShortcutKeys'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
@@ -226,14 +226,15 @@ export function HomeSidebar() {
       {/* 头部：路由标题（首页 = 应用名）+ 搜索钮（行为空位） */}
       <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-2.5">
         <span className="text-base font-semibold">{getAppDisplayName()}</span>
-        <Hint tip={<span className="flex items-center gap-2">搜索<KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>K</Kbd></KbdGroup></span>} side="bottom">
+        <Hint tip={<span className="flex items-center gap-2">搜索<ShortcutKeys shortcut="search.open" /></span>} side="bottom">
           <Button
             variant="ghost-soft"
-            size="icon-xs"
-            className="size-7"
+            size="sm"
+            className="gap-1.5 px-2"
             aria-label="搜索"
             onClick={() => useSearchStore.getState().setOpen(true)}
           >
+            <ShortcutKeys shortcut="search.open" />
             <SearchIcon className="size-4" />
           </Button>
         </Hint>

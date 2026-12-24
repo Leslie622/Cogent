@@ -16,6 +16,7 @@ import { readSettingsFile } from './ipc/settings'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
 import { GPU_COMPOSITING_TIMING, appGpuCompositingSource, awaitGpuCompositing, isAcrylicCandidate, supportsAcrylicBackdrop } from './window-backdrop'
 import { IPC } from '../../shared/ipc'
+import { matchesShortcut } from '../../shared/shortcuts'
 import { installApplicationPermissionHandlers } from './app-permissions'
 
 // app.commandLine.appendSwitch('disable-lcd-text')
@@ -118,7 +119,10 @@ function createWindow(): void {
   // 显式 openDevTools({ mode: 'detach' }) 而非 toggleDevTools()：后者无参数，
   // 会沿用 Chromium 默认的右停靠（吃掉应用窗口宽度）——这里始终开成独立窗口
   win.webContents.on('before-input-event', (_event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'F12') return
+    if (input.type !== 'keyDown') return
+    const shortcutCandidate = input.control || input.meta || input.alt || /^f(?:[1-9]|1[0-9]|2[0-4])$/i.test(input.key)
+    const overrides = shortcutCandidate ? readSettingsFile().shortcuts : undefined
+    if (!matchesShortcut('devtools.toggle', { key: input.key, ctrlKey: input.control, metaKey: input.meta, shiftKey: input.shift, altKey: input.alt }, overrides)) return
     if (win.isDestroyed()) return
     const wc = win.webContents
     if (wc.isDevToolsOpened()) {

@@ -1,5 +1,5 @@
 /** 聊天编辑器 editor-draft 职责模块；公开组件负责节点与插件装配。 */
-import type { SendShortcut } from '@/stores/engine'
+import { matchesSendShortcut, type SendShortcut } from '@shared/shortcuts'
 import {
   $createLineBreakNode,
   $createParagraphNode,
@@ -23,10 +23,7 @@ import {
 } from './ComposerEntityNode'
 export function isSendKeyEvent(event: KeyboardEvent, shortcut: SendShortcut): boolean {
   if (event.isComposing || event.keyCode === 229) return false
-  if (event.key !== 'Enter') return false
-  if (shortcut === 'enter') return !event.shiftKey
-  if (shortcut === 'shift+enter') return event.shiftKey && !event.ctrlKey
-  return event.ctrlKey && !event.shiftKey
+  return matchesSendShortcut(event, shortcut)
 }
 export function readDraftFromEditorState(editorState: EditorState): { text: string; entities: ComposerEntity[] } {
   return editorState.read(() => $readDraft())

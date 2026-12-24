@@ -24,8 +24,9 @@ const keysSaved = new Map<string, Promise<void>>()
 /** 防止较慢的初始化回包覆盖已确认的新默认选择。 */
 let defaultSelectionRevision = 0
 
-/** 发送组合键三档（与 settings.json 的 SettingsFile.sendShortcut 同域） */
-export type SendShortcut = 'enter' | 'shift+enter' | 'ctrl+enter'
+/** 发送组合键三档（与 settings.json 的 SettingsFile.sendShortcut 同域，定义与键帽取自共享快捷键表） */
+import type { ShortcutCombo, ShortcutId, ShortcutOverrides, SendShortcut } from '@shared/shortcuts'
+export type { SendShortcut } from '@shared/shortcuts'
 
 /** 关闭最后一个窗口的行为（main 侧 close 拦截消费；ask 的弹窗在 renderer） */
 export type CloseBehavior = 'minimize' | 'quit' | 'ask'
@@ -138,6 +139,8 @@ interface EngineState {
   /** 聊天输入框发送组合键（设置页「发送快捷键」；HomeChat keydown 消费，
    *  选中组合发送、其余 Enter 组合换行；缺省 = enter 即首发行为） */
   sendShortcut: SendShortcut
+  /** 键盘快捷键用户覆盖（设置页「键盘快捷键」写入；renderer / main 共用 settings.json） */
+  shortcutOverrides: ShortcutOverrides
   /** 关闭最后一个窗口的行为（设置页「关闭窗口时」；真正消费在 main 的
    *  close 拦截器 —— 这里只撑 UI 显示与落盘，ask 的「不再询问」固化也走本 setter） */
   closeBehavior: CloseBehavior
@@ -166,6 +169,10 @@ interface EngineState {
   setDefaultPermissionMode: (mode: 'ask' | 'auto') => Promise<void>
   /** 设置页「发送快捷键」下拉：落盘 + 内存态（输入框 keydown 即时随动） */
   setSendShortcut: (shortcut: EngineState['sendShortcut']) => void
+  /** 键盘快捷键：写入单个动作覆盖（null = 恢复默认）并落 settings.json */
+  setShortcutOverride: (id: ShortcutId, combo: ShortcutCombo | null) => void
+  /** 键盘快捷键：清空全部覆盖并落 settings.json */
+  resetShortcutOverrides: () => void
   /** 设置页「关闭窗口时」下拉 / 询问弹窗「不再询问」固化：落盘 + 内存态 */
   setCloseBehavior: (behavior: CloseBehavior) => void
   /** 设置页「Chrome 硬件加速」开关：落盘 + 内存态（main 重启后才生效） */
@@ -203,6 +210,7 @@ interface AppSettings {
   defaultThinkingLevel?: string
   defaultPermissionMode?: 'ask' | 'auto'
   sendShortcut?: 'enter' | 'shift+enter' | 'ctrl+enter'
+  shortcuts?: ShortcutOverrides
   closeBehavior?: 'minimize' | 'quit' | 'ask'
   hardwareAcceleration?: boolean
   turnDoneNotify?: 'always' | 'never' | 'unfocused'
@@ -226,6 +234,7 @@ async function loadSettings(): Promise<AppSettings> {
     defaultThinkingLevel: file.thinkingLevel,
     defaultPermissionMode: file.defaultPermissionMode,
     sendShortcut: file.sendShortcut,
+    shortcuts: file.shortcuts,
     closeBehavior: file.closeBehavior,
     hardwareAcceleration: file.hardwareAcceleration,
     turnDoneNotify: file.turnDoneNotify,
@@ -290,6 +299,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   defaultThinkingLevel: 'off',
   defaultPermissionMode: 'ask',
   sendShortcut: 'enter',
+  shortcutOverrides: {},
   closeBehavior: 'ask',
   hardwareAcceleration: true,
   notify: defaultNotify(),
@@ -329,6 +339,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
           defaultProviderId: resolvedProviderId, defaultThinkingLevel: resolvedThinkingLevel }),
         defaultPermissionMode: defaults.defaultPermissionMode,
         sendShortcut: settings.sendShortcut ?? 'enter',
+        shortcutOverrides: settings.shortcuts ?? {},
         closeBehavior: settings.closeBehavior ?? 'ask',
         hardwareAcceleration: settings.hardwareAcceleration ?? true,
         notify: normalizeNotify(settings),
@@ -399,6 +410,17 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   setSendShortcut: (sendShortcut) => {
     set({ sendShortcut })
     void window.cogent.saveSettings({ sendShortcut })
+  },
+  setShortcutOverride: (id, combo) => {
+    const next: Partial<Record<ShortcutId, ShortcutCombo>> = { ...get().shortcutOverrides }
+    if (combo === null) delete next[id]
+    else next[id] = combo
+    set({ shortcutOverrides: next })
+    void window.cogent.saveSettings({ shortcuts: next })
+  },
+  resetShortcutOverrides: () => {
+    set({ shortcutOverrides: {} })
+    void window.cogent.saveSettings({ shortcuts: {} })
   },
   setCloseBehavior: (closeBehavior) => {
     set({ closeBehavior })

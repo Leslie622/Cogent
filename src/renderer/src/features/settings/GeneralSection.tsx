@@ -3,8 +3,9 @@
  * 对话显示偏好复用 appearance store，仅由 renderer 消费。
  * 页头/卡片/行全部来自 SettingsParts 通用件（SettingsPage 骨架）。
  */
-import { Fragment } from 'react'
-import { Kbd, KbdGroup } from '@/components/ui/kbd'
+import { SEND_SHORTCUT_OPTIONS, type SendShortcut } from '@shared/shortcuts'
+import { KeyCombo } from '@/components/ShortcutKeys'
+import { comboLabels, comboText } from '@/lib/shortcut-display'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -14,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { useEngineStore, type CloseBehavior, type SendShortcut } from '@/stores/engine'
+import { useEngineStore, type CloseBehavior } from '@/stores/engine'
 import { useAppearanceStore, type OutputVerbosity } from '@/stores/appearance'
 import type { DurationPrecision } from '@/lib/format-duration'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsParts'
@@ -23,12 +24,12 @@ import { SETTING_COPY } from './search/catalog'
 import { usePresentation } from '@/hooks/use-presentation'
 import { ImAccountSetting } from './ImAccountSetting'
 
-/** 发送组合键三档（keys 供 kbd 键帽渲染；label 是兜底文案） */
-const SEND_SHORTCUTS: Array<{ value: SendShortcut; label: string; keys: string[] }> = [
-  { value: 'enter', label: 'Enter', keys: ['Enter'] },
-  { value: 'shift+enter', label: 'Shift + Enter', keys: ['Shift', 'Enter'] },
-  { value: 'ctrl+enter', label: 'Ctrl + Enter', keys: ['Ctrl', 'Enter'] }
-]
+/** 发送组合键三档：值域与键帽组合来自共享快捷键表，label 仅作选择器兜底文案 */
+const SEND_SHORTCUTS: Array<{ value: SendShortcut; label: string; keys: readonly string[] }> = SEND_SHORTCUT_OPTIONS.map((option) => ({
+  value: option.value,
+  label: comboText(option.keys),
+  keys: comboLabels(option.keys),
+}))
 
 /** 关闭行为三档（纯文本选项；ask 档的「不再询问」在询问弹窗里固化） */
 const CLOSE_BEHAVIORS: Array<{ value: CloseBehavior; label: string }> = [
@@ -47,20 +48,6 @@ const DURATION_PRECISIONS: Array<{ value: DurationPrecision; label: string }> = 
   { value: 1, label: '1 位小数' },
   { value: 2, label: '2 位小数' },
 ]
-
-/** 组合键键帽（触发器与菜单项共用）：键帽间以弱色 + 相连，组合读法一目了然 */
-function ShortcutKbd({ keys }: { keys: string[] }) {
-  return (
-    <KbdGroup>
-      {keys.map((k, index) => (
-        <Fragment key={k}>
-          {index > 0 && <span className="text-xs text-muted-foreground">+</span>}
-          <Kbd>{k}</Kbd>
-        </Fragment>
-      ))}
-    </KbdGroup>
-  )
-}
 
 export function GeneralSection() {
   const presentation = usePresentation()
@@ -192,13 +179,13 @@ export function GeneralSection() {
           >
             <SelectTrigger aria-label="发送快捷键" className="w-40">
               {/* children 覆盖默认 label 渲染，键帽显示当前组合 */}
-              <SelectValue>{current && <ShortcutKbd keys={current.keys} />}</SelectValue>
+              <SelectValue>{current && <KeyCombo keys={current.keys} />}</SelectValue>
             </SelectTrigger>
             <SelectContent align="end">
               <SelectGroup>
                 {SEND_SHORTCUTS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
-                    <ShortcutKbd keys={option.keys} />
+                    <KeyCombo keys={option.keys} />
                   </SelectItem>
                 ))}
               </SelectGroup>

@@ -21,6 +21,7 @@ import { McpSection } from './mcp/McpSection'
 import { SkillSection } from './skills/SkillSection'
 import { AgentSection } from './agents/AgentSection'
 import { PluginsSection } from './plugins/PluginsSection'
+import { ShortcutsSection } from './ShortcutsSection'
 import { findSettingsItem } from './data'
 import { useSettingsStore, type SettingsSectionId } from '@/stores/settings'
 import { BackToSearchResultsButton, SettingsSearchBox } from './search/SettingsSearchBox'
@@ -33,6 +34,7 @@ const SECTIONS: Partial<Record<SettingsSectionId, ComponentType>> = {
   notifications: NotificationsSection,
   models: ModelsSection,
   browser: BrowserSection,
+  shortcuts: ShortcutsSection,
   'archived-chats': ArchivedChatsSection,
   storage: StorageSection,
   usage: UsageSection,

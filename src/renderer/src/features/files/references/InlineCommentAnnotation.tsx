@@ -4,6 +4,9 @@ import { IconMessageCircle, IconMessagePlus, IconQuote, IconTrash } from '@table
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Hint } from '@/components/Hint'
+import { matchesShortcut } from '@shared/shortcuts'
+import { shortcutText } from '@/lib/shortcut-display'
+import { useEngineStore } from '@/stores/engine'
 
 export interface InlineCommentEntry {
   id: string
@@ -11,9 +14,6 @@ export interface InlineCommentEntry {
   rangeLabel: string
   text: string
 }
-
-const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
-const submitHint = `${isMac ? '⌘' : 'Ctrl'} + Enter 发送`
 
 export function InlineCommentAnnotation({
   entry,
@@ -39,6 +39,8 @@ export function InlineCommentAnnotation({
   const [text, setText] = useState(initialDraft)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const trimmed = text.trim()
+  const shortcutOverrides = useEngineStore((state) => state.shortcutOverrides)
+  const submitHint = `${shortcutText('inlineComment.submit', shortcutOverrides)} 发送`
 
   useLayoutEffect(() => {
     if (entry.kind !== 'draft') return
@@ -120,7 +122,7 @@ export function InlineCommentAnnotation({
               event.stopPropagation()
               return
             }
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && trimmed.length > 0 && !busy) {
+            if (matchesShortcut('inlineComment.submit', event, useEngineStore.getState().shortcutOverrides) && trimmed.length > 0 && !busy) {
               event.preventDefault()
               onComment?.(trimmed)
             }

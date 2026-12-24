@@ -25,6 +25,7 @@ import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { closeWorkspaceTab, closeWorkspaceTabs } from '../../lib/workspace-runtime'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { CHROME_HOVER, NO_DRAG } from '@/lib/chrome'
+import { ShortcutKeys } from '@/components/ShortcutKeys'
 
 /** 子会话标签的图标是它的脸谱：状态与身份色跟随目录里的那条记录（整棵树的快照都在根会话的桶里） */
 function SubagentTabFace({ tab }: { tab: Extract<WorkspaceTab, { kind: 'subagent' }> }) {
@@ -178,7 +179,7 @@ export function WorkspaceTabs({ tabs, activeId, expanded = false, tools = false,
         </SortableContext>
       </DndContext>
     </Tabs>
-    <Hint tip="新建标签页（Ctrl+T）" side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} style={NO_DRAG} aria-label="新建标签页" onClick={() => useWorkspaceStore.getState().newTab()}><Plus /></Button></Hint>
+    <Hint tip={<span className="flex items-center gap-1.5">新建标签页<ShortcutKeys shortcut="workspace.newTab" /></span>} side="bottom"><Button variant="ghost" size="icon-sm" className={CHROME_HOVER} style={NO_DRAG} aria-label="新建标签页" onClick={() => useWorkspaceStore.getState().newTab()}><Plus /></Button></Hint>
     <div className="min-w-0 flex-1" />
     {tools && <>
       {expanded ? (

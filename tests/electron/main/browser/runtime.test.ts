@@ -526,6 +526,20 @@ it('下载取消失败仍清理其余资源，重试实际取消且不重置成�
   expect(profile.closeAllConnections).toHaveBeenCalledOnce()
 })
 
+
+it('浏览器快捷键读取 settings.json 覆盖并在命中后阻止默认行为', () => {
+  const { runtime, owner, ownerCalls, reservation, guest } = ready()
+  runtime.visibility(owner, reservation.lease, true)
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ version: 1, shortcuts: { 'browser.address': ['primary', 'shift', 'a'] } }))
+  const preventDefault = vi.fn()
+  guest.emit('before-input-event', { preventDefault }, { type: 'keyDown', key: 'l', control: true, meta: false, shift: false, alt: false })
+  expect(preventDefault).not.toHaveBeenCalled()
+  guest.emit('before-input-event', { preventDefault }, { type: 'keyDown', key: 'a', control: true, meta: false, shift: true, alt: false })
+  expect(preventDefault).toHaveBeenCalled()
+  const shortcuts = ownerCalls.map(call => call[1] as BrowserEvent).filter(event => event.type === 'shortcut')
+  expect(shortcuts.at(-1)).toMatchObject({ command: 'address', tabId: 'tab' })
+})
+
 it('B2 无遮罩接管：Agent 窗口内不自取消，用户键鼠滚轮立即中断且不 preventDefault', () => {
   const { runtime, owner, reservation, guest, profile } = ready()
   runtime.visibility(owner, reservation.lease, true)

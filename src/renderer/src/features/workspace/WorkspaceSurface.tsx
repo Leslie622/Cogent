@@ -1,4 +1,6 @@
 import { indexed } from '@shared/indexed'
+import { matchesShortcut } from '@shared/shortcuts'
+import { useEngineStore } from '@/stores/engine'
 import { onEngineEvent } from '@/lib/engine-events'
 /** AppShell 常驻的唯一内容父节点；面板 portal 到静止主卡，避开侧栏动画中移动的 Frame 绘制原点。
  *  切会话、路由与布局只改变可见性，不搬动查看器父树。
@@ -190,14 +192,22 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
       const focused = target instanceof Node && (root.current?.contains(target) || tabsHeader.current?.contains(target))
       if (!focused) return
       const workspace = useWorkspaceStore.getState(), current = indexed(workspace.scopes, workspace.activeScopeId)
-      if (event.key === 'Escape' && current?.expanded && !document.querySelector('[role=dialog][data-open], [role=alertdialog], [role=menu][data-open], [data-slot=popover-content][data-open], [role=listbox]')) {
-        event.preventDefault(); workspace.setLayout({ collapsed: true }); return
+      const shortcuts = useEngineStore.getState().shortcutOverrides
+      if (matchesShortcut('workspace.collapse', event, shortcuts)) {
+        if (current?.expanded && !document.querySelector('[role=dialog][data-open], [role=alertdialog], [role=menu][data-open], [data-slot=popover-content][data-open], [role=listbox]')) {
+          event.preventDefault(); workspace.setLayout({ collapsed: true })
+        }
+        return
       }
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-      if (event.key.toLowerCase() === 't') { event.preventDefault(); if (event.shiftKey) { const t = workspace.reopen(); if (t?.kind === 'file') void useFilePreviewStore.getState().loadTab(t.id) } else workspace.newTab() }
-      else if (event.key.toLowerCase() === 'w' && current?.activeId != null) { event.preventDefault(); void closeWorkspaceTab(current.activeId).catch(showError) }
-      else if (event.key === 'Tab') { event.preventDefault(); cycleWorkspaceTab(event.shiftKey ? -1 : 1) }
-      else if (/^[1-9]$/.test(event.key) && current !== undefined) { event.preventDefault(); const tab = event.key === '9' ? current.tabs.at(-1) : current.tabs[Number(event.key) - 1]; if (tab !== undefined) workspace.activate(tab.id) }
+      if (matchesShortcut('workspace.newTab', event, shortcuts)) { event.preventDefault(); workspace.newTab(); return }
+      if (matchesShortcut('workspace.reopenTab', event, shortcuts)) { event.preventDefault(); const t = workspace.reopen(); if (t?.kind === 'file') void useFilePreviewStore.getState().loadTab(t.id); return }
+      if (matchesShortcut('workspace.closeTab', event, shortcuts) && current?.activeId != null) { event.preventDefault(); void closeWorkspaceTab(current.activeId).catch(showError); return }
+      if (matchesShortcut('workspace.nextTab', event, shortcuts)) { event.preventDefault(); cycleWorkspaceTab(1); return }
+      if (matchesShortcut('workspace.previousTab', event, shortcuts)) { event.preventDefault(); cycleWorkspaceTab(-1); return }
+      if (current !== undefined) {
+        if (matchesShortcut('workspace.switchLastTab', event, shortcuts)) { event.preventDefault(); if (current.tabs.length > 0) workspace.activate(current.tabs[current.tabs.length - 1].id); return }
+        if (matchesShortcut('workspace.switchTabRange', event, shortcuts)) { event.preventDefault(); const index = Number(event.key) - 1; if (index < current.tabs.length) workspace.activate(current.tabs[index].id); return }
+      }
     }
     window.addEventListener('keydown', command)
     const offBrowser = window.cogent.onBrowserEvent(event => {
