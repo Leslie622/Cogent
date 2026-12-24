@@ -76,7 +76,7 @@ import { SecretPanel } from './panels/SecretPanel'
 import { PlanPanel } from './panels/PlanPanel'
 import { ElicitationPanel } from './panels/ElicitationPanel'
 import { useEngineStore, type SendShortcut } from '@/stores/engine'
-import { useSessionSelection } from '@/stores/chat/selection/use-selection'
+import { isSelectionSaving, useComposerSelection, useSelectionBusy } from '@/stores/chat/selection/use-selection'
 import { SearchNavigator } from './search/SearchNavigator'
 import { ConversationStream } from './ConversationStream'
 import { RewindDialog } from './dialogs/RewindDialog'
@@ -101,10 +101,43 @@ export type { MessageLike } from './MessageRow'
     共用同一条渲染链；本组件只挂主会话专属的三件。截断动作条挂在消息末尾
     （stopReason=length 是正常结束的附属信息，不是错误）；运行/操作失败
     （lastError）不进对话流，App 层 useErrorToast 弹 toast 呈现 */
+/** 截断动作条：只在横幅出现时挂载并自行订阅选择 busy，不把 saving 波动挂在整条消息流上。 */
+function TruncatedBanner({ activeSessionId }: { activeSessionId: string | null }) {
+  const bannerSlide = useHoverSlide()
+  const blocked = useSelectionBusy(activeSessionId === null ? { kind: 'new' } : { kind: 'chat', chatId: activeSessionId })
+  return (
+    <div ref={bannerSlide.containerRef} className={cn(bannerSlide.containerClassName, 'flex items-center justify-center gap-1.5 text-xs text-warning')}>
+      {bannerSlide.pill}
+      <span>回复被输出长度上限截断</span>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-hover-slide
+        className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
+        onClick={() => void useChatStore.getState().continueGeneration()}
+        disabled={blocked}
+      >
+        <IconPlayerPlayFilled className="size-3" aria-hidden="true" />
+        继续生成
+      </Button>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-hover-slide
+        className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
+        onClick={() => void useChatStore.getState().compactNow()}
+        disabled={blocked}
+      >
+        <IconStack2Filled className="size-3" aria-hidden="true" />
+        立即压缩
+      </Button>
+    </div>
+  )
+}
+
 // dock：停在滚动流末尾的输入卡（HomeChat 传入）；面板占位时不传。
 const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) {
   const activeSessionId = useChatStore((s) => s.activeSessionId)
-  const selectionState = useSessionSelection(activeSessionId === null ? { kind: 'new' } : { kind: 'chat', chatId: activeSessionId })
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
@@ -114,8 +147,6 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const compacting = useChatStore(selectCompacting)
   const rewinding = useChatStore(selectRewinding)
   const outputHistoryError = useChatStore((state) => activeSessionId === null ? undefined : state.bySession[activeSessionId]?.outputErrors.history)
-  // 截断动作条两个按钮之间的悬停滑动（2026-11-28）；由外观「开启滑动动画」全局控制
-  const bannerSlide = useHoverSlide()
   // 回退入口与确认框由本件持有：消息流、草稿身份与滚动 API 都在这一层。
   const [rewindTarget, setRewindTarget] = useState<MessageLike | null>(null)
   const { scrollToEnd } = useMessageScroller()
@@ -168,34 +199,7 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
           （3 次）仍截断时交还用户 ——「继续生成」走 session.continue（引擎注入
           续写指令并再给满预算），「立即压缩」走 session.compact（腾地后重发更
           稳）。流式中隐藏（续写中 truncated 已被乐观清位，双保险） */}
-      {truncated && !running && (
-        <div ref={bannerSlide.containerRef} className={cn(bannerSlide.containerClassName, 'flex items-center justify-center gap-1.5 text-xs text-warning')}>
-          {bannerSlide.pill}
-          <span>回复被输出长度上限截断</span>
-          <Button
-            variant="ghost"
-            size="xs"
-            data-hover-slide
-            className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
-            onClick={() => void useChatStore.getState().continueGeneration()}
-            disabled={selectionState.issue !== undefined || selectionState.saving}
-          >
-            <IconPlayerPlayFilled className="size-3" aria-hidden="true" />
-            继续生成
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            data-hover-slide
-            className="h-6 gap-1 rounded-lg px-2 text-warning hover:bg-warning/10 hover:text-warning"
-            onClick={() => void useChatStore.getState().compactNow()}
-            disabled={selectionState.issue !== undefined || selectionState.saving}
-          >
-            <IconStack2Filled className="size-3" aria-hidden="true" />
-            立即压缩
-          </Button>
-        </div>
-      )}
+      {truncated && !running && <TruncatedBanner activeSessionId={activeSessionId} />}
       {outputHistoryError !== undefined && <p role="alert" className="text-sm">产物记录读取失败：{outputHistoryError}</p>}
     </ConversationStream>
     {rewindTarget !== null && (
@@ -266,7 +270,7 @@ function ChatComposer({
   const im3Settings = useIm3PreviewStore((s) => s.settings)
   const hasIm3Pages = isIm3PagesAvailable(im3Settings)
   useEffect(() => { ensureIm3PreviewSync() }, [])
-  const selected = useSessionSelection(session)
+  const selection = useComposerSelection(session)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [textOnlyPictures, setTextOnlyPictures] = useState(false)
   const [oldEngine, setOldEngine] = useState(window.cogent.workspaceContext === undefined)
@@ -279,39 +283,40 @@ function ChatComposer({
   const toolSlide = useHoverSlide()
   const actionSlide = useHoverSlide()
   // 图片能力与本会话下次选择同源；实际请求仍由 Host 校验。
-  const imageInput = selected.model?.input?.includes('image') === true
+  const imageInput = selection.imageInput
   const pictureKeys = referencePictureKeys(entities)
   const imageIds = referenceImageIds(entities)
   const items = draft.items.filter(item => item.picture === undefined || pictureKeys.has(item.key))
   const visibleItems = items.filter(item => item.picture === undefined && (item.ref === undefined || !imageIds.has(item.ref.id)))
   const hasReferencePictures = pictureKeys.size > 0 || imageIds.size > 0
-  const needsImageChoice = hasReferencePictures && selected.model !== undefined && !imageInput
+  const needsImageChoice = hasReferencePictures && selection.hasModel && !imageInput
   const referenceOnly = items.some((item) => item.ref !== undefined && isReferenceOnlyAttachment(item.ref, imageInput))
   const overCapacity = items.reduce((n, item) => n + item.size, 0) > ATTACHMENT_LIMITS.messageBytes
   const editable = draft.loaded && !draft.composerUnavailable
   const blocked = !editable || draft.receipt !== undefined || items.some((item) => item.status !== 'ready') ||
-    overCapacity || selected.issue !== undefined || selected.saving
+    overCapacity || selection.issue !== undefined
   const sendLabel = referenceOnly ? '作为文件发送' : '发送'
   const reportError = (error: unknown): void => {
     useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, error: unwrapIpcError(error) } } }))
   }
   const add = (files: import('@shared/attachments').AttachmentSource[]): void => useAttachmentStore.getState().add(draftId, files)
   const projects = useProjectStore((s) => s.projects)
-  const sessions = useChatStore((s) => s.sessions)
+  // 只订阅信息区用到的两个标量：选档保存会换 sessions 数组与摘要对象，全数组订阅会让整张输入卡重绘。
+  const sessionProjectId = useChatStore((s) => session.kind === 'new'
+    ? session.projectId
+    : s.sessions.find((item) => item.id === session.chatId)?.projectId)
+  const sessionCwd = useChatStore((s) => session.kind === 'chat'
+    ? s.sessions.find((item) => item.id === session.chatId)?.cwd
+    : undefined)
   const { scrollToEnd } = useMessageScroller()
 
   // 信息区回显：发起时带 projectId → 项目卡（project store）；已有会话按
   // projectId 反查项目。目录胶囊 = 主根（cwds[0]）basename，悬停 title 看全路径；
   // 多根项目其余目录收在工作区面板（后续件），信息区只露主根不挤占。git 分支
   // 胶囊暂缺——分支属会话级动态信息（引擎协议无通道），工作区面板 后续件补
-  const projectId =
-    session.kind === 'new'
-      ? session.projectId
-      : sessions.find((s) => s.id === session.chatId)?.projectId
+  const projectId = sessionProjectId
   const project = projectId ? projects.find((p) => p.id === projectId) : undefined
-  const primaryCwd =
-    project?.cwds[0] ??
-    (session.kind === 'chat' ? sessions.find((s) => s.id === session.chatId)?.cwd : undefined)
+  const primaryCwd = project?.cwds[0] ?? sessionCwd
   const cwdBasename =
     primaryCwd !== undefined ? (primaryCwd.split(/[\\/]/).filter(Boolean).at(-1) ?? primaryCwd) : undefined
 
@@ -384,7 +389,7 @@ function ChatComposer({
   }
 
   const send = (plain = false) => {
-    if (running || rewinding || blocked) return
+    if (running || rewinding || blocked || isSelectionSaving(session)) return
     // 同一事件批次的连按可能尚未重绘；先核对store的同步预约，避免替换首个提交身份。
     if (isChatSubmissionPending()) return
     const resolved = entities.map(entity => {
@@ -564,37 +569,14 @@ function ChatComposer({
               {/* 发送/停止双态：流式中变方块停止钮（abort 后 store 由 run.* 事件复位）。
                   图标按钮沿用 icon-sm 圆角档；空输入置灰；cursor-pointer（2026-11-16 用户定调，
                   Button 原语默认 cursor-default）；Hint 文案按双态切换 */}
-              {running ? (
-                <Hint tip="停止" side="top">
-                  <Button
-                    size="icon-sm"
-                    data-hover-slide
-                    className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground"
-                    aria-label="停止"
-                    onClick={() => void abort()}
-                  >
-                    <IconSquare className="size-3 fill-current" />
-                  </Button>
-                </Hint>
-              ) : (
-                <Hint tip={sendLabel} side="top">
-                  <Button
-                    size="icon-sm"
-                    /* 禁用态 cursor-not-allowed（2026-11-16 用户定调）：原语
-                       disabled:pointer-events-none 会把光标回落成父层的 default
-                       （Hint 外层接住 pointer 事件），显式声明禁用光标；允许
-                       pointer 事件穿透到钮上是安全的 —— button disabled 属性
-                       本身就不派发 click */
-                    data-hover-slide
-                    className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-foreground/85"
-                    aria-label={sendLabel}
-                    disabled={blocked || rewinding || !hasSubmittableContent}
-                    onClick={() => send()}
-                  >
-                    <IconArrowUp className="size-3.5" />
-                  </Button>
-                </Hint>
-              )}
+              <ComposerSendButton
+                session={session}
+                running={running}
+                disabled={blocked || rewinding || !hasSubmittableContent}
+                sendLabel={sendLabel}
+                onSend={() => send()}
+                onAbort={() => void abort()}
+              />
             </div>
           </InputGroupAddon>
           {needsImageChoice && <InputGroupAddon align="block-end" className="flex-wrap">
@@ -630,6 +612,59 @@ function ChatComposer({
         </InputGroup>
       </div>
     </div>
+  )
+}
+
+/** 发送/停止钮：独立订阅选择 busy，等待保存时只禁用本钮，不让整张输入卡随 saving 重绘。 */
+function ComposerSendButton({
+  session,
+  running,
+  disabled,
+  sendLabel,
+  onSend,
+  onAbort,
+}: {
+  session: HomeSession
+  running: boolean
+  disabled: boolean
+  sendLabel: string
+  onSend: () => void
+  onAbort: () => void
+}) {
+  const busy = useSelectionBusy(session)
+  if (running) {
+    return (
+      <Hint tip="停止" side="top">
+        <Button
+          size="icon-sm"
+          data-hover-slide
+          className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground"
+          aria-label="停止"
+          onClick={onAbort}
+        >
+          <IconSquare className="size-3 fill-current" />
+        </Button>
+      </Hint>
+    )
+  }
+  return (
+    <Hint tip={sendLabel} side="top">
+      <Button
+        size="icon-sm"
+        /* 禁用态 cursor-not-allowed（2026-11-16 用户定调）：原语
+           disabled:pointer-events-none 会把光标回落成父层的 default
+           （Hint 外层接住 pointer 事件），显式声明禁用光标；允许
+           pointer 事件穿透到钮上是安全的 —— button disabled 属性
+           本身就不派发 click */
+        data-hover-slide
+        className="size-7 cursor-pointer bg-foreground/85 hover:bg-foreground disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-foreground/85"
+        aria-label={sendLabel}
+        disabled={disabled || busy}
+        onClick={onSend}
+      >
+        <IconArrowUp className="size-3.5" />
+      </Button>
+    </Hint>
   )
 }
 
@@ -674,9 +709,10 @@ export function HomeChat() {
   useEffect(() => { void useAttachmentStore.getState().load(draftId) }, [draftId])
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
+  const hasActiveSession = activeSessionSummary !== undefined
   const requestRename = useCallback(() => {
-    if (activeSessionSummary !== undefined) setRenaming(true)
-  }, [activeSessionSummary])
+    if (hasActiveSession) setRenaming(true)
+  }, [hasActiveSession])
   // 元素引用保持稳定：HomeChat 因拖拽态、草稿加载重渲染时，ChatMessages 的 memo 仍有效。
   const composer = useMemo(() => <ConnectedComposer session={session} draftId={draftId} onRequestRename={requestRename} />, [session, draftId, requestRename])
   // 面板占位时输入卡卸载、面板接回视口外的输入位；无面板时输入卡停进滚动流末尾。
