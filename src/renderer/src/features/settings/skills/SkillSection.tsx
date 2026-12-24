@@ -343,9 +343,6 @@ void runAction(async () => {
               {s.pluginId === undefined && s.scope !== 'bundled' && originTag !== null && <span className={BADGE}>{originTag}</span>}
               {!userScope && s.scope === 'project' && <span className={BADGE}>项目定义</span>}
               {s.override !== undefined && <span className={BADGE}>项目覆盖</span>}
-              {s.resourceCount !== undefined && s.resourceCount > 0 && (
-                <span className={BADGE}>{s.resourceCount} 个附带文件</span>
-              )}
               {s.fork === true && <span className={BADGE}>独立子会话</span>}
             </div>
             {s.description.length > 0 && (
