@@ -144,7 +144,9 @@ function readEntries(session: Session, input: LoadInput): SessionEntry[] {
 function modelOf(messages: readonly AgentMessage[]): { provider: string; id: string } | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i]
-    if (message.role === 'assistant') return { provider: message.provider, id: message.responseModel ?? message.model }
+    // 目录身份是请求时配置的 model；responseModel 是网关返回的上游模型名，
+    // 可能是别名（如 group/auto-…），拿它回查窗口会落空，也会把实报误判成旧模型估算。
+    if (message.role === 'assistant') return { provider: message.provider, id: message.model }
   }
   return null
 }

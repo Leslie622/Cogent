@@ -1,8 +1,12 @@
 /** 历史请求快照：叶子落在该请求条目本身，投影含这次回复，已用与回复都取自这一条。 */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, UserMessage } from '@earendil-works/pi-ai'
 import { SessionManager as PiSessionManager } from '@earendil-works/pi-coding-agent'
+import { piSessionDir } from '../../../src/host/kernel/transcript'
 import { loadContextSnapshot } from '../../../src/host/runtime/context/snapshot'
 import type { Session } from '../../../src/host/runtime/session/state'
 
@@ -54,6 +58,32 @@ describe('loadContextSnapshot', () => {
     expect(snapshot.window).toBe(200000)
     expect(snapshot.counted).toBe(true)
   })
+  it('重启后的惰性会话按配置模型回查窗口，网关 responseModel 不当作目录身份', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cogent-ctx-snapshot-'))
+    try {
+      const id = 'lazy-gateway'
+      const tree = PiSessionManager.create(root, piSessionDir(root, join(root, 'pi')), { id })
+      tree.appendMessage(user('问题'))
+      tree.appendMessage({
+        ...assistant('回答', 120, 20),
+        provider: 'custom/p-96fafd6a',
+        model: 'auto/deepseek-v4.1-flash',
+        responseModel: 'group/auto-deepseek-v4-1-flash'
+      })
+      const lazy = { summary: { id, title: '快照' } } as unknown as Session
+      const snapshot = loadContextSnapshot({
+        session: lazy, cwd: root, hostRoot: root, systemPromptOf: () => '', toolDeclarations: () => [],
+        windowOf: model => model.provider === 'custom/p-96fafd6a' && model.id === 'auto/deepseek-v4.1-flash' ? 1000000 : null
+      })
+      expect(snapshot.model).toEqual({ provider: 'custom/p-96fafd6a', id: 'auto/deepseek-v4.1-flash' })
+      expect(snapshot.window).toBe(1000000)
+      expect(snapshot.counted).toBe(true)
+      expect(snapshot.tokens).toBe(140)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('当前上下文：消息取活投影，已用是末条实报，不带请求回复', () => {
     const tree = PiSessionManager.inMemory(cwd)
     tree.appendMessage(user('问一'))
