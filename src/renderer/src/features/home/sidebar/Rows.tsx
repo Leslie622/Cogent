@@ -115,6 +115,9 @@ export const ChatRow = memo(function ChatRow({
     return draft?.loaded === true ? draftHasContent(draft) : s.hostDraftSessions[chat.id] !== undefined
   })
 
+  // 当前会话的草稿就在输入框里可见，不再用侧栏标记重复提示
+  const showDraft = hasDraft && !active
+
   return (
     // 行 div 即右键菜单 trigger（render 注入保留原元素与类）：右键行内任意处
     // （含标题钮/hover 钮）都在指针处弹出；菜单开着 trigger 挂 data-popup-open，
@@ -125,9 +128,10 @@ export const ChatRow = memo(function ChatRow({
           <div
             data-hover-slide
             data-active={active || undefined}
+            data-draft={showDraft || undefined}
             className={cn(
               'sidebar-row group relative flex h-8 items-center rounded-md [content-visibility:auto] [contain-intrinsic-size:auto_2rem]',
-              hasDraft && 'bg-warning/15'
+              showDraft && 'bg-warning/15'
             )}
           />
         }
@@ -138,7 +142,7 @@ export const ChatRow = memo(function ChatRow({
           type="button"
           className={cn(
             'relative flex h-full min-w-0 flex-1 items-center gap-1.5 pr-4 text-sm text-foreground transition-[padding,outline-color] duration-100',
-            indent ? 'pl-8' : hasDraft ? 'pl-7' : 'pl-2',
+            indent ? 'pl-8' : showDraft ? 'pl-7' : 'pl-2',
             'group-hover:pr-14 group-focus-within:pr-14 group-data-popup-open:pr-14 group-has-[[data-popup-open]]:pr-14',
             working && 'pr-10',
             waitingApproval && 'pr-2!'
@@ -146,7 +150,7 @@ export const ChatRow = memo(function ChatRow({
           aria-current={active ? 'true' : undefined}
           onClick={() => onSelect(chat.id)}
         >
-          {hasDraft && (
+          {showDraft && (
             <IconEdit
               className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-warning"
               aria-hidden="true"

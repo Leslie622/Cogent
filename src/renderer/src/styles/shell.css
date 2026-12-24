@@ -223,10 +223,12 @@ html[data-backdrop] [data-sidebar-clip] {
   transition: background-color var(--hover-transition-duration, 150ms) ease-out;
 }
 
-:where(.sidebar-row[data-active='true']),
-:where(.sidebar-row[data-popup-open]),
-:where(.sidebar-row:has([data-popup-open])),
-:where(.sidebar-row:hover) {
+/* data-draft 行（草稿编辑状态）的警告底色不被悬停 / 选中 / 菜单底色覆盖；
+   悬停不改底色时 hover-slide 胶囊也把它当缝隙，不会盖上来。 */
+:where(.sidebar-row[data-active='true']:not([data-draft])),
+:where(.sidebar-row[data-popup-open]:not([data-draft])),
+:where(.sidebar-row:has([data-popup-open]):not([data-draft])),
+:where(.sidebar-row:not([data-draft]):hover) {
   background-color: color-mix(in oklab, var(--accent-foreground) 5%, transparent);
 }
 

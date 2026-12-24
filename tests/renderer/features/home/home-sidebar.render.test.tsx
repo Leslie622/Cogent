@@ -194,6 +194,21 @@ describe('会话草稿标记', () => {
     })
     expect(container.querySelector('[data-draft-indicator]')).toBeNull()
     expect(row).not.toHaveClass('bg-warning/15')
+    expect(row).not.toHaveAttribute('data-draft')
+    await waitFor(() => expect(useProjectStore.getState().loaded).toBe(true))
+  })
+
+  it('当前已 active 的会话不显示草稿编辑状态', async () => {
+    useChatStore.setState({ sessions: [oldSession], activeSessionId: oldSession.id })
+    useHomeStore.getState().openChat(oldSession.id)
+    const draftId = `chat-${oldSession.id}`
+    useAttachmentStore.setState({ drafts: { [draftId]: { ...EMPTY_DRAFT, loaded: true, text: '当前草稿' } } })
+    const { container } = render(<HomeSidebar />)
+    const button = await screen.findByRole('button', { name: '已有聊天' })
+    const row = button.parentElement!
+    expect(container.querySelector('[data-draft-indicator]')).toBeNull()
+    expect(row).not.toHaveClass('bg-warning/15')
+    expect(row).not.toHaveAttribute('data-draft')
     await waitFor(() => expect(useProjectStore.getState().loaded).toBe(true))
   })
 
