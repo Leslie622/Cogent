@@ -8,7 +8,7 @@
  * 权限、下载、弹窗与页面自己发起的导航全拒；ICE 套接字不经网络层，另设 WebRTC 策略并在新文档前删掉构造器——
  * 首发不据此声称零出网。
  *
- * 窗口用离屏渲染。以下为 Electron 40.9.3 / Windows 的实测结论（scripts/probes/check-html-render-electron.mjs 复核）：
+ * 窗口用离屏渲染。以下为 Electron 40.9.3 / Windows 的实测结论（scripts/probes/electron/check-html-render-electron.mjs 复核）：
  * - 普通 show:false 的窗口约每秒才出一次帧，rAF 成串迟到，CDP 的 Page.captureScreenshot 不返回；
  * - 离屏窗口按 60fps 出帧，字体与两帧约 30ms 走完；
  * - 离屏下 CDP 截图会丢掉全部加速画布（2D canvas 与 WebGL，正是图表库落笔的地方），所以用

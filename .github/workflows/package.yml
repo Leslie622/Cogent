@@ -91,7 +91,7 @@ jobs:
             dpkg-deb -c "$deb" | grep -E "hicolor|applications|resources/runtime" | awk 'NR <= 30 { print }'
           done
           node scripts/toolchain.mjs check --runtime --target linux-x64
-          node tests/run-tests.mjs run tests/host/runtime/office-scripts.test.ts
+          node tests/run-tests.mjs run tests/host/runtime/office/office-scripts.test.ts
       - uses: actions/upload-artifact@v4
         with:
           name: cogent-linux-deb

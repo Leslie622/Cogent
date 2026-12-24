@@ -6,7 +6,7 @@
  */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { formatDuration, liveDurationPrecision } from '@/lib/format-duration'
 import { subagentElapsedMs, subagentFaceState, subagentTitle } from '@/lib/subagents'

@@ -8,7 +8,7 @@ import { IconDatabase, IconInfoCircle, IconPlug, IconTerminal2, IconWand } from 
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { SUGGESTION_GROUPS, SUGGESTION_GROUP_ORDER, type ComposerSuggestionItem, type TriggerKind } from '../../../lib/composer/types'
 

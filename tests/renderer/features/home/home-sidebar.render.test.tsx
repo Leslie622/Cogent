@@ -8,7 +8,7 @@ import { useProjectStore } from '@/stores/project'
 import { HomeSidebar } from '@/features/home/HomeSidebar'
 import { EMPTY_DRAFT, useAttachmentStore } from '@/stores/attachments'
 
-vi.mock('@/features/home/ProjectDialog', () => ({ ProjectDialog: () => null }))
+vi.mock('@/features/home/dialogs/ProjectDialog', () => ({ ProjectDialog: () => null }))
 
 // 类型化 mock（hoisted：vi.mock 工厂提升到 import 前，普通 const 引用不到）
 const { toastSuccess } = vi.hoisted(() => ({

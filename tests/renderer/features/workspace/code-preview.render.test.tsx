@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { File as PierreFile, FileContents, FileOptions, VirtualFileMetrics } from '@pierre/diffs'
 import type { CSSProperties, ReactNode } from 'react'
-import { findCodeMatches } from '@/features/files/visual/code-text'
+import { findCodeMatches } from '@/features/files/visual/code/code-text'
 import TextPreview from '@/features/files/TextPreview'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import { useWorkspaceStore } from '@/stores/workspace'

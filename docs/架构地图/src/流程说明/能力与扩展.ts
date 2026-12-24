@@ -57,7 +57,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "按项目身份、真实来源文件和精确字节摘要核授权；所有仍贡献配置的来源均需受信，待审候选遮蔽基础服务。",
     responsibilities: ["提交授权前再次核路径和摘要，同目录另一项目不能借用授权。", "普通探测须整份规范化定义相同；修改命令、参数、环境或地址即拒绝。"],
     boundary: "持久信任先于池复用和模型能力暴露；桌面确认仅授予本次临时测试，不写入项目文件信任。",
-    sources: [{"path": "src/host/runtime/mcp/trust.ts", "symbol": "McpTrustStore · isTrusted"}, {"path": "src/host/runtime/mcp/handlers.ts", "symbol": "validateMcpScope"}, {"path": "src/shared/mcp-probe.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "tests/host/runtime/mcp-handlers.test.ts", "symbol": "普通探测拒绝同名stdio定义的改写"}],
+    sources: [{"path": "src/host/runtime/mcp/trust.ts", "symbol": "McpTrustStore · isTrusted"}, {"path": "src/host/runtime/mcp/handlers.ts", "symbol": "validateMcpScope"}, {"path": "src/shared/mcp-probe.ts", "symbol": "normalizedMcpProbeDefinition"}, {"path": "tests/host/runtime/mcp/mcp-handlers.test.ts", "symbol": "普通探测拒绝同名stdio定义的改写"}],
   },
   'flow.mcpFlow.client.connect': {
     name: "共享连接与按需工具",
@@ -70,7 +70,7 @@ export const capabilitiesHooksModules: Record<string, ModuleDetail> = {
     summary: "Host复用协议客户端，维护连接、能力修订与诊断；会话桥将当前工具和资源注册到pi。",
     responsibilities: ["配置、登录、服务通知刷新目录；执行前再次核当前策略。", "临时测试强制过滤宿主敏感环境后再展开变量；未改动插件保留原来源上下文，结束即回收。"],
     boundary: "共享连接不共享项目授权；测试池键不改变OAuth与根目录作用域；元数据客户端登录需要发行方真实公开文档。",
-    sources: [{"path": "src/host/runtime/mcp/runtime.ts", "symbol": "McpRuntimeManager · ensureScope"}, {"path": "src/host/runtime/mcp/env.ts", "symbol": "contextForEntry · sanitizeMcpHostEnvironment"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}, {"path": "tests/host/runtime/mcp-runtime.test.ts", "symbol": "临时探测强制过滤宿主敏感环境"}],
+    sources: [{"path": "src/host/runtime/mcp/runtime.ts", "symbol": "McpRuntimeManager · ensureScope"}, {"path": "src/host/runtime/mcp/env.ts", "symbol": "contextForEntry · sanitizeMcpHostEnvironment"}, {"path": "src/host/kernel/cogent-mcp-extension.ts", "symbol": "createCogentMcpExtension"}, {"path": "tests/host/runtime/mcp/mcp-runtime.test.ts", "symbol": "临时探测强制过滤宿主敏感环境"}],
   },
   'flow.mcpFlow.client.guard': {
     name: "工具分级与交互回填",
@@ -1353,7 +1353,7 @@ export const capabilitiesHooksViews: Record<
     ],
     sources: [
       { path: 'docs/模块/MCP座.md', symbol: '配置、存储与生效' },
-      { path: 'docs/技术笔记/MCP座.md', symbol: '探测的独立授权与连接寿命 · 2026-12实读' },
+      { path: 'docs/技术笔记/能力与通道/MCP座.md', symbol: '探测的独立授权与连接寿命 · 2026-12实读' },
       { path: 'tests/electron/main/ipc/mcp.test.ts', symbol: '原生确认与代次边界' },
       { path: 'reference/deepseek-harness/packages/mcp/mcp-client/src/probe.ts', symbol: '841f76d3c · probeServer:65–140' },
       { path: 'reference/zcode/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/mcp.ts', symbol: 'a4b444514 · setWorkspaceMcpTrust:292–321' },
@@ -1375,7 +1375,7 @@ export const capabilitiesHooksViews: Record<
       { path: 'src/host/runtime/mcp/config.ts', symbol: 'McpConfigStore' },
       { path: 'src/electron/main/ipc/mcp.ts', symbol: 'registerMcpIpc · requestAtGeneration' },
       { path: 'src/protocol/method-access.ts', symbol: 'METHOD_ACCESS' },
-      { path: 'tests/host/runtime/mcp-runtime.test.ts', symbol: '探测环境隔离及插件来源回归' },
+      { path: 'tests/host/runtime/mcp/mcp-runtime.test.ts', symbol: '探测环境隔离及插件来源回归' },
       { path: 'docs/计划/全项目架构审查与修复方案.md', symbol: 'MCP探测授权 · 已通过与待验边界' },
       { path: 'src/host/mcp-server/host-client.ts', symbol: 'callHost · subscribeRun' },
     ],

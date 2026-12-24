@@ -1,6 +1,6 @@
 /** 引用高亮独立于搜索与原生选区，寿命跟随当前查看器。 */
 import { useCallback, useId, useLayoutEffect, useRef } from 'react'
-import { clearCodeHighlights, updateCodeHighlights } from '../../visual/code-dom'
+import { clearCodeHighlights, updateCodeHighlights } from '../../visual/code/code-dom'
 
 export function useTextHighlight(active: boolean) {
   const name = 'cogent-file-' + useId().replace(/\W/g, '')

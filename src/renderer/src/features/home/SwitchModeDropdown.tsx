@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import type { PermissionMode } from '@/env.d'
-import { FullAccessConfirm } from './FullAccessConfirm'
+import { FullAccessConfirm } from './panels/FullAccessConfirm'
 import { MODES, ModeItem } from './PermissionMenu'
 
 export function SwitchModeDropdown({

@@ -67,7 +67,7 @@ Host 启动（main/index.ts start 后）
   capability.issue 是提权面；删除缺少预览/revision 契约，文件读取缺少公共 HostApi
   与根约束。compact/continue 与 inspect 详情未映射，当前出口提供 messages 轮询
   和 inspect 摘要，不据此宣称这些内部能力不可对外提供。
-  出口依赖、安全边界与对照见[对外MCP笔记](../技术笔记/对外MCP.md#5-出口范围为什么小于-hostapi)。
+  出口依赖、安全边界与对照见[对外MCP笔记](../技术笔记/能力与通道/对外MCP.md#5-出口范围为什么小于-hostapi)。
 
 - 验收：write 凭据 tools/list 14 个、readonly 6 个（写组零注册）；
   submit waitMs 拿终答 finalText；ask 档写工具 → `cogent_inspect_entries`

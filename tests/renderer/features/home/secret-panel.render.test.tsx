@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBucket, useChatStore, type PendingSecret } from '@/stores/chat'
-import { SecretPanel } from '@/features/home/SecretPanel'
+import { SecretPanel } from '@/features/home/panels/SecretPanel'
 
 const SID = 's-secret-panel'
 const initialState = { ...useChatStore.getState() }

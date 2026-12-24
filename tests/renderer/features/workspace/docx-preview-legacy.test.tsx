@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocModel, DocxEditorViewerProps } from '@extend-ai/react-docx'
-import DocxPreview from '@/features/files/visual/DocxSurface'
+import DocxPreview from '@/features/files/visual/office/DocxSurface'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
 

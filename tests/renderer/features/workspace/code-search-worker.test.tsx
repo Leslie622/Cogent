@@ -1,7 +1,7 @@
 /** 防抖、超时与取消必须终止执行，已终止worker迟到回包不能发布旧结果。 */
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useCodeSearch } from '@/features/files/visual/use-code-search'
+import { useCodeSearch } from '@/features/files/visual/code/use-code-search'
 const workers: FakeWorker[] = []
 class FakeWorker {
   onmessage?: (event: MessageEvent) => void

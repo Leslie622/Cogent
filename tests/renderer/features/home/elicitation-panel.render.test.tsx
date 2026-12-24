@@ -1,7 +1,7 @@
 /** MCP 交互响应失败保留表单；resolved事件配对请求，跨会话结果不误清当前面板。 */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ElicitationPanel } from '@/features/home/ElicitationPanel'
+import { ElicitationPanel } from '@/features/home/panels/ElicitationPanel'
 import { emptyBucket, useChatStore } from '@/stores/chat'
 import { bindEngineEvents } from '@/stores/chat/events'
 import type { EngineEvent, McpElicitationRequest } from '@/env.d'

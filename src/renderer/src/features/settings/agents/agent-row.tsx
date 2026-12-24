@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { SettingsAction, SettingsActions } from '@/features/settings/SettingsAction'
 import { Switch } from '@/components/ui/switch'
 import { Hint } from '@/components/Hint'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import type { AgentDefinitionSummary, AgentModelOverride } from '@/env.d'
 import { AgentModelFields } from './agent-model-fields'
 import { agentDefinitionModelLabel, agentDisplayName, agentSourceLabel, agentToolsLabel, editableAgent } from './agent-presentation'

@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { showErrorToast } from '@/components/ui/sonner'
-import { ProjectDialog } from '@/features/home/ProjectDialog'
+import { ProjectDialog } from '@/features/home/dialogs/ProjectDialog'
 import { useProjectStore } from '@/stores/project'
 
 vi.mock('@/components/ui/sonner', () => ({ showErrorToast: vi.fn() }))

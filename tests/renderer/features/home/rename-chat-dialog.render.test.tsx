@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { RenameChatDialog } from '@/features/home/RenameChatDialog'
+import { RenameChatDialog } from '@/features/home/dialogs/RenameChatDialog'
 import { useChatStore } from '@/stores/chat'
 
 // 类型化 mock（hoisted：vi.mock 工厂提升到 import 前，普通 const 引用不到）

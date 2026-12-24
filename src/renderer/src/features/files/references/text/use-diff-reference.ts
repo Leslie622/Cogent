@@ -9,7 +9,7 @@ import { focusComposer } from '@/lib/composer/focus-bus'
 import { fileReferenceDigest, referenceFileLabel } from '@/lib/files/reference-identity'
 import { bindFileReferenceView, waitForReferenceView } from '@/lib/files/reference-views'
 import { unwrapIpcError } from '@/lib/ipc'
-import { codeDocument } from '../../visual/code-text'
+import { codeDocument } from '../../visual/code/code-text'
 import { findQuotedText, selectedText } from './text-reference'
 
 const sideOf = (side: SelectionSide): DiffReferenceSource['side'] => side === 'deletions' ? 'before' : 'after'

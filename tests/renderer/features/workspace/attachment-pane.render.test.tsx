@@ -7,7 +7,7 @@ import type { WorkspaceTab } from '@/stores/workspace'
 
 // 重查看器各自有专测；附件页只验类型分流与容量门，不引入 react-pdf/Office 的模块期依赖。
 vi.mock('@/features/files/PdfPreview', () => ({ default: () => null }))
-vi.mock('@/features/files/visual/OfficePreview', () => ({ default: () => null }))
+vi.mock('@/features/files/visual/office/OfficePreview', () => ({ default: () => null }))
 
 const tab = (patch: Partial<Extract<WorkspaceTab, { kind: 'attachment' }>>): Extract<WorkspaceTab, { kind: 'attachment' }> => ({
   id: 'tab-1', scopeId: 's', createdAt: 1, kind: 'attachment',

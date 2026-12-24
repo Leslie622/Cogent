@@ -10,7 +10,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBucket, useChatStore, type PendingQuestion } from '@/stores/chat'
-import { QuestionPanel } from '@/features/home/QuestionPanel'
+import { QuestionPanel } from '@/features/home/panels/QuestionPanel'
 
 const SID = 's-question-panel'
 const initialState = { ...useChatStore.getState() }

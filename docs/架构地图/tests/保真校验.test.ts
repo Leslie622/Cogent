@@ -212,10 +212,21 @@ describe('图码保真校验', () => {
     expect(promptNotes).toContain(`${reminderCount} 类提醒源`)
     expect(promptNotes).not.toContain('4 类提醒源')
 
-    // 4. 已退役上下文旧符号不回流
+    // 4. 已退役上下文与浏览器旧符号不回流
     for (const { file, text } of allTexts) {
       expect(text, `${file} 不应再使用已退役的 estimateContext`).not.toContain('estimateContext')
+      expect(text, `${file} 不应再引用已删除的 BrowserControlShield`).not.toContain('BrowserControlShield')
     }
+    const workspaceNotes = readFileSync(resolve(mapRoot, 'src/流程说明/工作区协同.ts'), 'utf8')
+    const mainNotes = readFileSync(resolve(mapRoot, 'src/模块说明.ts'), 'utf8')
+    expect(mainNotes).not.toContain('不开放 CDP')
+    const extManifest = JSON.parse(
+      readFileSync(resolve(repoRoot, 'resources/browser-extension/manifest.json'), 'utf8'),
+    ) as { version?: string }
+    expect(extManifest.version).toBeDefined()
+    expect(workspaceNotes).toContain(extManifest.version!)
+    const flowModelText = readFileSync(resolve(mapRoot, '模型/流程.c4'), 'utf8')
+    expect(flowModelText).toContain(`MV3 扩展 ${extManifest.version!}`)
 
     // 5. @im3/plugin-sdk 版本与 package.json 对齐，并在相邻 im3-plugin 可用时核对跨仓真实符号
     const rootPkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as {

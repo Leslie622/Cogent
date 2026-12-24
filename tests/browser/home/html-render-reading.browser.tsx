@@ -1,7 +1,7 @@
 /**
  * 对话内可视化块的真壳阅读检查页（对话内 HTML 可视化）：真实的滚动壳、对话流与块组件，装在还原的外壳
  * （皮肤渐变、工作区主面）里。页面字节与展示授权来自 Electron 驱动里的 Host 替身，展示协议、IPC 与 preload
- * 都是真的；驱动经 window.htmlRenderReading 驱动并取样（scripts/probes/check-html-render-reading.mjs）。
+ * 都是真的；驱动经 window.htmlRenderReading 驱动并取样（scripts/probes/electron/check-html-render-reading.mjs）。
  * 全部数据只留此页内存，不接真实 Host，不写真实会话。
  * 性能对照（实施方案 §10）也在这一页里做：去掉全部可视化块就是无本功能的基线，帧间隔、长任务与内存由驱动记录。
  */
@@ -52,7 +52,7 @@ const published = (index: number, title: string): ToolItem => ({
 })
 
 // 第一回合：图表页（可展开）+ 长答复；第二回合：带图片的页与一张普通页；其后 22 个回合各一张历史页。
-// 标题与驱动一致（scripts/probes/html-render-reading.app.mjs 的 titleOf）
+// 标题与驱动一致（scripts/probes/electron/html-render-reading.app.mjs 的 titleOf）
 add(user('u1', '画一张季度销量的图'))
 add(published(1, '季度销量'))
 add(answer('a1', 8))

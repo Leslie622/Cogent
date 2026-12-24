@@ -43,7 +43,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppearanceStore } from '@/stores/appearance'
 import { ApprovalMark, type ApprovalStatus } from '@/components/agent/approval-mark'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { askUserSummary, diffCount, mcpDisplayName, parseToolSummary, toolKindLabel, type ToolDisplayStatus } from './tool-display'
 
 export type ToolStatus = ToolDisplayStatus

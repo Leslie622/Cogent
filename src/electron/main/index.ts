@@ -28,7 +28,7 @@ app.commandLine.appendSwitch('disable-component-update')
 
 // Windows 实测 GPU 栅格化使 SVG path 在 16–128px 下出现明显阶梯；
 // 仅将栅格绘制交给 CPU，保留 GPU 合成。须在 ready 前应用，原理与证据见
-// docs/技术笔记/SVG图标栅格化.md；硬件加速总开关关闭时仍由下方完整禁用。
+// docs/技术笔记/呈现与调研/SVG图标栅格化.md；硬件加速总开关关闭时仍由下方完整禁用。
 if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-gpu-rasterization')
 }

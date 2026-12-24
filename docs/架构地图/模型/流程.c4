@@ -566,57 +566,61 @@ model {
 
     // 11a. 工作区协同与浏览器操作（逻辑版）
     workspace = system '工作区协同与浏览器操作' {
-      sources = system '1. 三路感知与选取' {
-        technology '按会话隔离 · 来源带位置与版本'
-        status = component '工作区感知' { technology '发送时摘要 · 实时查可见状态' }
-        files = component '文件与办公选区' { technology '代码 / 差异 / 文档 / 媒体 / 表格' }
-        web = component '网页元素标注' { technology '四模式浮窗 · 元素描述与裁图' }
+      sources = system '1. P1 感知与 P2/P3 引用' {
+        technology 'P1 状态查询 · P2 文件 · P3 网页'
+        status = component 'P1 工作区状态' { technology '发送摘要 + 按需 workspace_status' }
+        files = component 'P2 文件与办公选区' { technology '代码 / 差异 / 文档 / 媒体 / 表格' }
+        web = component 'P3 网页元素标注' { technology '四模式浮窗 · 元素描述与裁图' }
       }
       intake = component '2. 统一引用与受理' { technology '版本协商 · 配额上限 · 原子入草稿' }
       consume = system '3. 双路消费' {
-        technology '历史只读回看 · 模型脱敏投影'
+        technology '历史只读回看 · 本轮模型上下文'
         reveal = component '历史回看与高亮原处' { technology '只读快照 · 按需复核回跳' }
-        project = component '脱敏投影给本轮模型' { technology '仅传确认内容 · 隔离本机细节' }
+        project = component '本轮模型上下文' { technology 'P1 摘要查询 + P2/P3 脱敏投影' }
       }
-      targets = system '4. 执行目标' {
-        technology '内置浏览器已落地 · 其余两路规划中'
-        builtin = component '内置浏览器同屏' { technology '直连原标签 · 跨进程子会话' }
-        im3 = component 'IM3 业务页面' { technology '规划 · 宿主列账与账号授权' }
-        external = component '外部浏览器接入' { technology '规划 · 独立启动或接手专用窗' }
+      toolPrepare = component '4. 准备目标（prepare）' { technology '按来源分流 · 内置 / IM3 / 外部' }
+      approve = component '5. 权限裁决与凭据' { technology '权限档裁决 · secretRef 二次准备' }
+      targets = system '6. 三来源执行薄壳' {
+        technology '共用控制内核 · 各管寿命与取消'
+        builtin = component 'P4 内置浏览器同屏' { technology '原标签直连 · 键鼠直接接手中断' }
+        im3 = component 'P5 IM3 业务页面' { technology '宿主页面发现 · 可选外开事件基线' }
+        external = component 'P6.1/P6.2 外部浏览器' { technology 'MV3 扩展桥 / 直连回环 CDP 与隔离启动' }
       }
-      control = component '5. 单控、接管与停止' { technology '单页单控 · 接管即停' }
-      verify = component '6. 核对与回执防重' { technology '提交复核 · 断线查回执' }
+      verify = component '7. 回读与结果不明' { technology '执行/回读区分 · pending 先只读核对' }
 
-      sources.status -[call]-> intake '工作区摘要'
+      sources.status -[call]-> consume.project '摘要与实时查询'
       sources.files -[call]-> intake '文件与办公引用'
       sources.web -[call]-> intake '网页元素与裁图'
       intake -[call]-> consume.reveal '历史快照与定位'
       intake -[call]-> consume.project '确认引用入消息'
       consume.reveal -[call]-> targets.builtin '原页回跳高亮'
-      consume.project -[call]-> targets.builtin '主对话同屏操作'
-      consume.project -[call]-> targets.im3 '规划选业务页' { #planned }
-      consume.project -[call]-> targets.external '规划接外部页' { #planned }
-      targets.builtin -[call]-> control '单控与接管'
-      targets.im3 -[call]-> control '切号回收控制' { #planned }
-      targets.external -[call]-> control '撤销即断开' { #planned }
-      control -[call]-> verify '提交复核与防重'
+      consume.project -[call]-> toolPrepare '调用网页工具'
+      toolPrepare -[call]-> approve '待裁决操作'
+      approve -[call]-> targets.builtin '持许可执行'
+      approve -[call]-> targets.im3 '持许可执行'
+      approve -[call]-> targets.external '持许可执行'
+      targets.builtin -[call]-> verify '回读或接手中止'
+      targets.im3 -[call]-> verify '回读或外开线索'
+      targets.external -[call]-> verify '回读或取消中止'
     }
 
     // 11b. 工作区协同与浏览器操作（源码调用图）
     workspaceCode = system '工作区协同与浏览器操作（源码调用图）' {
       proto = component 'workspace-context/* · browser-control/*' { technology 'src/protocol · ReferenceSource · BrowserCommand' }
-      pickers = component 'FileReferenceContext · BrowserReferencePicker' { technology 'pierre-annotations · useSelectionSession · office-frame' }
-      composer = component 'insertConfirmedReferences · serializeReferences' { technology 'stores/reference-insertion · lib/composer/references' }
-      revealUi = component 'ReferencePreview · revealReference' { technology 'stores/reference-source · stores/reference-navigation' }
-      controlUi = component 'BrowserControlBar · BrowserControlShield' { technology 'stores/browser-control · useBrowserControl' }
+      pickers = component 'FileReferenceContext · BrowserReferencePicker' { technology 'pierre-annotations · office-frame' }
+      composer = component 'insertConfirmedReferences · serializeReferences' { technology 'stores/reference-insertion · lib/composer' }
+      revealUi = component 'ReferencePreview · revealReference' { technology 'stores/reference-source · navigation' }
+      controlUi = component 'BrowserControlBar · useBrowserControl' { technology 'stores/browser-control · 无透明遮罩' }
 
       refMain = component 'BrowserReferenceOperations · SelectionReader' { technology 'ipc/browser/reference · captureReferenceRect' }
-      ctxIpc = component 'registerWorkspaceContextIpc · registerBrowserControlIpc' { technology 'ipc/workspace-context · ipc/browser/control' }
-      browserRuntime = component 'BrowserTabRuntime · BrowserControlSession' { technology 'ipc/browser/index · PageExecutor · observe' }
+      ctxIpc = component 'registerWorkspaceContextIpc · registerExternalBrowserIpc' { technology 'ipc/workspace-context · ipc/browser/*' }
+      coreEngine = component 'ControlledPage · CdpTransport · playwright-runtime' { technology 'control/page-adapter · inspection/*' }
+      shells = component 'BrowserTabRuntime · Im3 · External Sessions' { technology 'runtime.ts · im3/control · external/*' }
 
       statusHost = component 'WorkspaceStatusBridge · createWorkspaceStatusTool' { technology 'runtime/workspace-context/status' }
-      encodingHost = component 'formatReferenceDetails · recoverReferenceInputs' { technology 'kernel/reference-encoding · reference-recovery' }
-      runHost = component 'createBrowserTools · BrowserRun' { technology 'runtime/browser-control/tools · run' }
+      encodingHost = component 'formatReferenceDetails · recoverReferenceInputs' { technology 'kernel/reference-encoding · recovery' }
+      runHost = component 'createBrowserTools · BrowserRun' { technology 'secretRef 二次 prepare · 尾观察投影' }
+      extPeer = component 'MV3 扩展 0.1.3 · DirectCdp · observeExternalOpen' { technology 'WS 19420–19429 · 回环 CDP · IM3 旁路' }
 
       proto -[configuration]-> pickers '类型与解析复用'
       proto -[configuration]-> refMain '几何与命令校验'
@@ -625,13 +629,15 @@ model {
       refMain -[call]-> ctxIpc '会话与代次联动'
       composer -[call]-> revealUi '历史快照还原'
       composer -[call]-> ctxIpc '发送绑定与采样'
-      ctxIpc -[call]-> statusHost '私有观察查询帧'
-      ctxIpc -[call]-> browserRuntime '控制权应答与待决'
-      revealUi -[call]-> browserRuntime '按需回跳高亮'
-      statusHost -[call]-> encodingHost '本轮观察与引用合并'
+      ctxIpc -[call]-> statusHost '分来源状态查询'
+      ctxIpc -[call]-> shells '准备/执行/设置'
+      revealUi -[call]-> shells '按需回跳高亮'
+      statusHost -[call]-> encodingHost '摘要与引用投影'
       encodingHost -[call]-> runHost '目标上下文输入'
-      runHost -[call]-> browserRuntime '执行与回读核对'
-      browserRuntime -[call]-> controlUi '控制态与护盾推送'
+      runHost -[call]-> ctxIpc 'prepare / execute'
+      shells -[call]-> coreEngine '共用控制内核'
+      coreEngine -[call]<-> extPeer 'CDP / 扩展桥'
+      shells -[call]-> controlUi '控制态推送'
     }
   }
 }

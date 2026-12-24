@@ -1,6 +1,6 @@
 /**
  * 流式逐词淡入的挂载语义测试（Markdown + stream-reveal 插件走真 Streamdown
- * 管线，docs/技术笔记/流式呈现动效.md 验收 2）：
+ * 管线，docs/技术笔记/呈现与调研/流式呈现动效.md 验收 2）：
  * - 首帧：单元逐个包 span[data-reveal=new] 带排期延迟；
  * - 追加帧：新单元 new、旧单元 settled 但 span 保留 —— 只包新单元时下一帧
  *   新词复用旧词 DOM 节点、动画不播（zcode 关键 bugfix 的回归钉）；

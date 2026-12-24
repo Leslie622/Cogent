@@ -36,9 +36,9 @@ import { SearchIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
-import { ProjectDialog } from './ProjectDialog'
-import { RemoveProjectDialog } from './RemoveProjectDialog'
-import { RenameChatDialog } from './RenameChatDialog'
+import { ProjectDialog } from './dialogs/ProjectDialog'
+import { RemoveProjectDialog } from './dialogs/RemoveProjectDialog'
+import { RenameChatDialog } from './dialogs/RenameChatDialog'
 
 export function HomeSidebar() {
   const slide = useHoverSlide()

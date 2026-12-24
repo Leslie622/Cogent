@@ -54,7 +54,7 @@ automation 使用自己的 Node 目录和依赖闭包。准备脚本只从显式
 
 隔离收据在本机 `tmp/r1r7-python-cache-quarantine/receipt.json`。恢复后 19,475 个运行时文件逐项核对通过；正式安装布局的完整 `auditOfficeBundle` 通过；触发污染的真实引擎集成测试 7 项通过。旧失败构建目录没有修改，新产品仍须另目录重新完整构建。
 
-临时运行时探针已推广为 `scripts/probes/check-im3-plugin-runtime.mjs <plugin-root> <index-sha256> <report-json>`。它先验证外部摘要，隔离 PATH 和资料目录，调用随包 Node/Python 与四个办公 MCP 的 initialize/tools.list，执行后再核完整制品未改写。探针始终使用 `-B` / 无字节码环境，不要求开发机 Python、Node 或临时脚本存在。
+临时运行时探针已推广为 `scripts/probes/runtime/check-im3-plugin-runtime.mjs <plugin-root> <index-sha256> <report-json>`。它先验证外部摘要，隔离 PATH 和资料目录，调用随包 Node/Python 与四个办公 MCP 的 initialize/tools.list，执行后再核完整制品未改写。探针始终使用 `-B` / 无字节码环境，不要求开发机 Python、Node 或临时脚本存在。
 
 ## 6. 最终双仓开发回归
 

@@ -154,7 +154,7 @@ B0.5 在独立探针中锁定 `playwright-core@1.59.1`，不改应用依赖、�
 
 ## 6. 自动化评测与长期对照
 
-以[真壳探针](../../../scripts/probes/check-browser-reference-electron.mjs#L1075-L1096)、[双构建复跑](../../测试用例/多标签工作区.md#L154-L158)和[既有盲测](../../测试用例/多标签工作区.md#L205-L216)为入口。脚本负责准备数据、启动隔离实例、执行、核验与清理。题目、数据生成器和判定逻辑入库，报告与可重建数据放 `tmp/browser-bench/`。下列命令均为拟建入口。
+以[真壳探针](../../../scripts/probes/electron/check-browser-reference-electron.mjs#L1075-L1096)、[双构建复跑](../../测试用例/多标签工作区.md#L154-L158)和[既有盲测](../../测试用例/多标签工作区.md#L205-L216)为入口。脚本负责准备数据、启动隔离实例、执行、核验与清理。题目、数据生成器和判定逻辑入库，报告与可重建数据放 `tmp/browser-bench/`。下列命令均为拟建入口。
 
 ### 6.1 Tier 1 离线核心集
 
@@ -166,7 +166,7 @@ B0 只建下列 9 组。拟用 `node scripts/probes/browser-bench/tier1-determin
 | 02 响应式双 DOM、登录与注册同名框 | 切换视口后只操作正确表单，隐藏副本与另一表单原值不变 | B1 |
 | 03 凭据与截图 | 单步和批量、跨调用、密码及普通框、OTP、私密子树、聚焦动画、滤镜和扫描异常。用合成值核对文本、图像、保存文件、转录和请求体，普通字段可读 | B0 修复，B0.5 / B1 复验 |
 | 04 Shadow DOM、遮挡、动画、节点替换 | 比较实际事件目标、最终控件值和派发次数 | B1 |
-| 05 同进程与跨进程嵌套 iframe、重复原生 ref | [开启站点隔离](../../../scripts/probes/check-browser-reference-electron.mjs#L351-L356)，用 [127.0.0.1 与 localhost](../../../scripts/probes/check-browser-reference-electron.mjs#L682-L685) 跨站加载，断言进程 ID 不同、CDP 子会话与收件 frame 一致。只换端口不足以证明跨进程，未形成拓扑判夹具失败 | B0.5 / B1 |
+| 05 同进程与跨进程嵌套 iframe、重复原生 ref | [开启站点隔离](../../../scripts/probes/electron/check-browser-reference-electron.mjs#L351-L356)，用 [127.0.0.1 与 localhost](../../../scripts/probes/electron/check-browser-reference-electron.mjs#L682-L685) 跨站加载，断言进程 ID 不同、CDP 子会话与收件 frame 一致。只换端口不足以证明跨进程，未形成拓扑判夹具失败 | B0.5 / B1 |
 | 06 延迟响应、SPA 同 URL 换页、慢子帧 | 实际选中分类、首个可用结果、遗漏帧标注和导航后旧引用失效 | B1 |
 | 07 万行虚拟列表与排序重排 | 复用 DOM 节点后仍命中指定行，其他行零改写 | B1 |
 | 08 自定义组合框 | 实际选择与重新加载后的字段一致，日期和富文本随扩展题库验证 | B1 |

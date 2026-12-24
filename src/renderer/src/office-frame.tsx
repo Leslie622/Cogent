@@ -1,9 +1,9 @@
 /** opaque Office文档入口：只消费单个MessagePort上的字节/显隐，无preload、路径、token或主窗存储访问。 */
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
-import DocxSurface from './features/files/visual/DocxSurface'
-import PptxSurface from './features/files/visual/PptxSurface'
-import XlsxSurface from './features/files/visual/XlsxPreview'
+import DocxSurface from './features/files/visual/office/DocxSurface'
+import PptxSurface from './features/files/visual/office/PptxSurface'
+import XlsxSurface from './features/files/visual/office/XlsxPreview'
 import { useFileViewStateStore, type FileViewState } from './stores/file-view-state'
 import type { OfficeReferenceControls, VisualPreviewProps } from './features/files/visual/types'
 import { OfficeReferenceSurface } from './features/files/references/office/channel'

@@ -12,7 +12,7 @@
 | 引用高亮色与 `+` 重叠 | `StyledDiffCodeView.tsx` 用 `color-mix` 柔和蓝底 + 左侧 4px 指示条标示选中行；评论卡片为 `border-s-2 border-primary/55 bg-primary/[0.045]` | [TextPreview.tsx:96](../../../src/renderer/src/features/files/TextPreview.tsx#L96) 与 [DiffPreview.tsx:138](../../../src/renderer/src/features/files/DiffPreview.tsx#L138) 直接用系统色 `Highlight` / `HighlightText`；且 `@pierre/diffs` 默认 `[data-utility-button]` 的 `margin-right: calc(1ch - 1lh)` 会让 `+` 按钮压到代码首字符（如第 11 行 `}`） |
 | 引用内容预览板 | 主按钮统一主色，操作同排整齐，代码按语言高亮 | [reference-preview.tsx](../../../src/renderer/src/components/agent/reference-preview.tsx) 存在三处问题：① 代码/MD 原文用无高亮 `<blockquote>` 纯文本；② 按钮文案为「回到原处」且全为 `variant="outline"`；③ [reference-history.tsx:43](../../../src/renderer/src/features/home/ReferenceHistory.tsx#L43)、[reference-history.tsx:81](../../../src/renderer/src/features/home/ReferenceHistory.tsx#L81) 各自包 `<div>` 导致「回到原处 / 一起查看 / 再次引用」竖排错乱 |
 | Markdown 预览态 | `apps/web/src/components/files/filePreviewMode.ts` 区分渲染预览，行评论/引用（`fileCommentAnnotations.ts`）只挂在 `@pierre/diffs` 源码与 Diff 视图上，不挂在 MD 渲染预览态 | [DocumentMarkdown.tsx:77](../../../src/renderer/src/features/files/visual/DocumentMarkdown.tsx) 在渲染态顶部常驻一条「引用到对话」栏 |
-| PDF / 视觉查看器引用入口 | 工具栏紧凑集成，无常驻堆叠条 | [PdfPreview.tsx:237-247](../../../src/renderer/src/features/files/PdfPreview.tsx#L237-L247) 在工具行下方堆了 3 个整行按钮（`引用所选文字`、`框选引用`、`引用文字和配图`）；而 [ImagePreview.tsx:236](../../../src/renderer/src/features/files/visual/ImagePreview.tsx#L236) 已有 `popover-glass` 浮动控制条可复用 |
+| PDF / 视觉查看器引用入口 | 工具栏紧凑集成，无常驻堆叠条 | [PdfPreview.tsx:237-247](../../../src/renderer/src/features/files/PdfPreview.tsx#L237-L247) 在工具行下方堆了 3 个整行按钮（`引用所选文字`、`框选引用`、`引用文字和配图`）；而 [ImagePreview.tsx:236](../../../src/renderer/src/features/files/visual/image/ImagePreview.tsx#L236) 已有 `popover-glass` 浮动控制条可复用 |
 | 浏览器标注浮窗 | `apps/desktop/src/preview/PickPreload.ts`：`toolbar` 为顶部居中悬浮胶囊（`Select` / `Region` / `Draw` / `Erase`，快捷键 `V/R/D/E`）；元素悬停/选中框带 `tag#id.class` 标签徽章；`editor` 为智能贴边浮窗（展开调样式按钮 + `Describe the change…` + 语音/拖拽 + `Attach` 主色钮），**不撑开或推动网页布局** | [picker.tsx:60-90](../../../src/renderer/src/features/workspace/browser-reference/picker.tsx#L60-L90) 通过 `createPortal(..., tools)` 往 [BrowserPane.tsx:280](../../../src/renderer/src/features/workspace/BrowserPane.tsx#L280) 的文档流插入多行工具栏与 `<details>` 列表，把整个网页往下挤；只有 `元素 / 文字 / 区域` 三模式，没有 `画笔 / 橡皮`；按钮与层级排版粗糙 |
 
 ## 2. 五项改造方案
@@ -53,7 +53,7 @@
 - **PDF 工具栏集成**：在 [PdfPreview.tsx](../../../src/renderer/src/features/files/PdfPreview.tsx) 的 `[data-pdf-toolbar]` 中，缩放控制右侧加 `Separator` + 紧凑 **「框选引用」** 图标/文字按钮（`Hint` 提示）。
 - **移除三行堆叠按钮**：不再在 PDF 工具栏下方常驻 `引用所选文字` / `框选引用` / `引用文字和配图` 三行。
 - **PDF 选字浮条**：选中 PDF 文字后，在选区上方弹出 `popover-glass` 浮动操作条：`引用` | `引用并配图`；框选预览窗也改为悬浮在视口底部居中的 `popover-glass` 卡片（不撑开文档流）。
-- **同域顺带收口**：`ImagePreview` 的「框选引用」移入它已有的底部 `popover-glass` 浮动控制条（[ImagePreview.tsx:236](../../../src/renderer/src/features/files/visual/ImagePreview.tsx#L236)）；`MediaPreview` 的时间/当前帧引用收成紧凑单行图标按钮。
+- **同域顺带收口**：`ImagePreview` 的「框选引用」移入它已有的底部 `popover-glass` 浮动控制条（[ImagePreview.tsx:236](../../../src/renderer/src/features/files/visual/image/ImagePreview.tsx#L236)）；`MediaPreview` 的时间/当前帧引用收成紧凑单行图标按钮。
 
 ### ⑤ 内置浏览器：浮窗化 + 四模式标注（选择 / 区域 / 画笔 / 橡皮）
 

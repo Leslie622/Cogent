@@ -1,4 +1,4 @@
-/** 隐藏预览执行器：纯规则直接驱动，窗口、Session 与 CDP 用桩代替；真壳里的绘制、截图与网络层另由 scripts/probes/check-html-render-electron.mjs 核对。 */
+/** 隐藏预览执行器：纯规则直接驱动，窗口、Session 与 CDP 用桩代替；真壳里的绘制、截图与网络层另由 scripts/probes/electron/check-html-render-electron.mjs 核对。 */
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {

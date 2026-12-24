@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionSummary } from '@/env.d'
-import { PlanToggle } from '@/features/home/PlanToggle'
+import { PlanToggle } from '@/features/home/composer/PlanToggle'
 import { useChatStore } from '@/stores/chat'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 

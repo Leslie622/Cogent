@@ -29,8 +29,8 @@ import { promptsEdges, promptsModules, promptsViews } from './流程说明/提�
 import { pluginEdges, pluginModules, pluginViews } from './流程说明/插件系统'
 import { subagentEdges, subagentModules, subagentViews } from './流程说明/子会话座'
 import { workspaceEdges, workspaceModules, workspaceViews } from './流程说明/工作区协同'
-import { officeEdges, officeModules } from './办公插件说明'
-import { htmlRenderEdges, htmlRenderModules } from './对话内可视化说明'
+import { officeEdges, officeModules } from './流程说明/办公插件说明'
+import { htmlRenderEdges, htmlRenderModules } from './流程说明/对话内可视化说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
 
 export const moduleDetails: Record<string, ModuleDetail> = {
@@ -158,7 +158,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/renderer/src/features/shell/AppShell.tsx', symbol: 'AppShell' },
       { path: 'src/renderer/src/features/home/HomeChat.tsx', symbol: 'HomeChat' },
-      { path: 'src/renderer/src/features/home/ApprovalPanel.tsx', symbol: 'ApprovalPanel' },
+      { path: 'src/renderer/src/features/home/panels/ApprovalPanel.tsx', symbol: 'ApprovalPanel' },
     ],
     relatedFlows: ['flowApproval'],
   },
@@ -269,18 +269,19 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   },
   'desktop.main.browser': {
     name: '浏览器与 Webview 硬化',
-    kind: 'BrowserTabRuntime · 策略隔离',
+    kind: 'BrowserTabRuntime · 受控会话',
     icon: ShieldCheckIcon,
     status: 'implemented',
-    summary: '托管普通浏览器标签实例、站点权限策略与 will-attach-webview 安全重建。',
+    summary: '托管普通浏览器标签实例、站点权限策略与 will-attach-webview 安全重建；受控操作按来源隔离调试生命周期。',
     responsibilities: [
       '推倒重建 webPreferences，强制沙箱、隔离 Session Partition 与来源白名单。',
-      '普通网页无 Host SDK，不开放 CDP，且保护本机 Host 端口不被探测。',
+      '普通浏览无 Host SDK 且保护本机 Host 端口；受控操作经按需 CDP 附着，内置/IM3 由检查器持有范围，外部仅经授权与回环桥/直连接入并在回合收尾释放。',
     ],
-    boundary: 'webview 附加参数完全由 main 覆写，不信任 renderer 传入的 preload。',
+    boundary: 'webview 附加参数完全由 main 覆写，不信任 renderer 传入的 preload；普通网页与受控会话的调试授权分开。',
     sources: [
       { path: 'src/electron/main/browser/runtime.ts', symbol: 'BrowserTabRuntime' },
       { path: 'src/electron/main/webview-policy.ts', symbol: 'hardenWebviewAttachment' },
+      { path: 'src/electron/main/browser/external/control.ts', symbol: 'ExternalBrowserControlSession' },
     ],
   },
   'desktop.main.credentials': {
@@ -804,17 +805,21 @@ export const moduleDetails: Record<string, ModuleDetail> = {
     ],
   },
   'storageRoot.shellPrefs': {
-    name: '壳偏好与授权',
-    kind: 'settings · grants · browser',
+    name: '壳偏好与外部授权',
+    kind: 'settings · grants · browser-settings · external-browser · browser-profiles/',
     icon: DatabaseIcon,
     status: 'implemented',
-    summary: 'Main 独占写入的界面设置、文件目录授权（grant ID 映射）与浏览器站点权限。',
-    responsibilities: ['renderer 仅存 grant ID，无法伪造本地读取权限。'],
+    summary: 'Main 独占原子写的界面设置、文件目录授权（grant ID 映射）、浏览器偏好（含 defaultOpenBrowser）、外部浏览器授权与端点（0o600），具名隔离资料位于 browser-profiles/<id>/。',
+    responsibilities: [
+      'renderer 仅存 grant ID，无法伪造本地读取权限。',
+      'external-browser.json 按 storageRoot() 隔离保存扩展 token、资料别名、默认资料选择、回环端点与具名隔离资料元数据，与普通偏好 browser-settings.json 分开。',
+    ],
     boundary: '由 Main 原子写盘，Host 只读或经租约消费。',
     sources: [
       { path: 'src/electron/main/ipc/settings.ts', symbol: 'filePath' },
       { path: 'src/electron/main/file-views/grants.ts', symbol: 'FileViewGrants' },
       { path: 'src/electron/main/browser/settings.ts', symbol: 'BrowserSettings' },
+      { path: 'src/electron/main/browser/external/store.ts', symbol: 'ExternalBrowserStore' },
     ],
   },
   'storageRoot.credentials': {
@@ -1902,11 +1907,14 @@ export const edgeDetails: Record<string, EdgeDetail> = {
     ],
   },
   'desktop.main>storageRoot.shellPrefs': {
-    title: 'Electron 主进程 → 壳偏好与授权',
-    kind: 'Main 独占原子写（settings · grants · browser）',
-    contract: '界面配置、文件目录授权（file-view-grants.json）与浏览器站点策略（browser-settings.json）仅允许 Main 进程原子写入。',
+    title: 'Electron 主进程 → 壳偏好与外部授权',
+    kind: 'Main 独占原子写（settings · grants · browser · external-browser）',
+    contract: '界面配置、文件目录授权（file-view-grants.json）、浏览器偏好（browser-settings.json，含 defaultOpenBrowser）与外部授权/端点（external-browser.json，0o600；具名隔离资料在 browser-profiles/）仅允许 Main 进程原子写入。',
     rules: ['写同目录 .tmp 文件后再 rename 替换，Host 只消费授权语义不反向写盘。'],
-    sources: [{ path: 'src/electron/main/storage-root.ts', symbol: 'storageRoot · writeFileAtomic' }],
+    sources: [
+      { path: 'src/electron/main/storage-root.ts', symbol: 'storageRoot · writeFileAtomic' },
+      { path: 'src/electron/main/browser/external/store.ts', symbol: 'ExternalBrowserStore' },
+    ],
   },
   'desktop.main>storageRoot.credentials': {
     title: 'Electron 主进程 → 加密凭据',
@@ -2262,7 +2270,7 @@ const baseOverview: ModuleDetail = {
   sources: [
     { path: 'docs/架构.md', symbol: '进程与依赖边界' },
     { path: 'docs/模块/索引.md', symbol: '按任务追链' },
-    { path: 'docs/技术笔记/架构地图.md', symbol: '为什么保留 LikeC4 管模型、改用自研网格布局' },
+    { path: 'docs/技术笔记/呈现与调研/架构地图.md', symbol: '为什么保留 LikeC4 管模型、改用自研网格布局' },
   ],
 }
 
@@ -2330,7 +2338,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
       },
     ],
     sources: [
-      { path: 'docs/技术笔记/上下文压缩.md', symbol: '总体方案设计' },
+      { path: 'docs/技术笔记/内核与存储/上下文压缩.md', symbol: '总体方案设计' },
       { path: 'docs/模块/上下文压缩.md', symbol: 'pi 内置内核' },
       { path: 'src/host/runtime/compaction.ts', symbol: 'planStaleToolResultPrunes · adaptCompactionToWindow' },
       { path: 'src/host/runtime/tool-spill.ts', symbol: 'spillMcpToolResult' },

@@ -10,7 +10,8 @@
     "skipLibCheck": true,
     "types": [],
     "noEmit": true,
-    "composite": true
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.protocol.tsbuildinfo"
   },
   "include": ["src/protocol/**/*.ts"]
 }

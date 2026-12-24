@@ -9,7 +9,7 @@ import { ChevronLeftIcon, ChevronRightIcon, CornerDownRightIcon, SquareIcon } fr
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/Hint'
 import { MessageScrollerProvider } from '@/components/agent/message-scroller'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { ConversationStream } from '@/features/home/ConversationStream'
 import { bindCallRows, flattenSegments, patchBucket, stopSubagent, useChatStore, watchSubagent, type MessageItem } from '@/stores/chat'
 import { subagentFaceState, subagentTitle } from '@/lib/subagents'

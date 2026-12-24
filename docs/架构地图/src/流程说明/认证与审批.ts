@@ -603,8 +603,8 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     ],
     boundary: '独立审批通道不经通用引擎代理；矛盾载荷在入口直接拒绝。',
     sources: [
-      { path: 'src/renderer/src/features/home/ApprovalPanel.tsx', symbol: 'ApprovalPanel' },
-      { path: 'src/renderer/src/features/home/FullAccessConfirm.tsx', symbol: 'FullAccessConfirm' },
+      { path: 'src/renderer/src/features/home/panels/ApprovalPanel.tsx', symbol: 'ApprovalPanel' },
+      { path: 'src/renderer/src/features/home/panels/FullAccessConfirm.tsx', symbol: 'FullAccessConfirm' },
       { path: 'src/electron/main/ipc/approval.ts', symbol: 'registerApprovalIpc' },
     ],
   },
@@ -753,9 +753,9 @@ export const authApprovalModules: Record<string, ModuleDetail> = {
     responsibilities: ['切 auto 必弹 FullAccessConfirm 勾选确认；越界隐藏工作区始终允许。'],
     boundary: '提交后乐观移出挂起并在对应 callId 前插入痕迹行。',
     sources: [
-      { path: 'src/renderer/src/features/home/ApprovalPanel.tsx', symbol: 'ApprovalPanel · PendingApprovalCard' },
+      { path: 'src/renderer/src/features/home/panels/ApprovalPanel.tsx', symbol: 'ApprovalPanel · PendingApprovalCard' },
       { path: 'src/renderer/src/features/home/SwitchModeDropdown.tsx', symbol: 'SwitchModeDropdown' },
-      { path: 'src/renderer/src/features/home/FullAccessConfirm.tsx', symbol: 'FullAccessConfirm' },
+      { path: 'src/renderer/src/features/home/panels/FullAccessConfirm.tsx', symbol: 'FullAccessConfirm' },
     ],
   },
   'flow.approvalCode.approvalIpc': {
@@ -1038,7 +1038,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: '弹出审批卡片',
     contract: 'Host 广播审批请求后，前端以审批面板替换底部输入区呈现并行队列。',
     rules: ['草稿仓独立保字不丢。'],
-    sources: [{ path: 'src/renderer/src/features/home/ApprovalPanel.tsx', symbol: 'ApprovalPanel' }],
+    sources: [{ path: 'src/renderer/src/features/home/panels/ApprovalPanel.tsx', symbol: 'ApprovalPanel' }],
   },
   'flow.approval.allowFast>flow.approval.settle': {
     title: '直接放行执行 → 工具落定与权威终态',
@@ -1130,7 +1130,7 @@ export const authApprovalEdges: Record<string, EdgeDetail> = {
     kind: 'approval.request',
     contract: '推送挂起请求到前端，替换底部输入区展示审批选项与越界警示。',
     rules: ['支持并行工具多条审批排队。'],
-    sources: [{ path: 'src/renderer/src/features/home/ApprovalPanel.tsx', symbol: 'ApprovalPanel' }],
+    sources: [{ path: 'src/renderer/src/features/home/panels/ApprovalPanel.tsx', symbol: 'ApprovalPanel' }],
   },
   'flow.approvalCode.panelUi>flow.approvalCode.approvalIpc': {
     title: 'ApprovalPanel → registerApprovalIpc · respondApproval',

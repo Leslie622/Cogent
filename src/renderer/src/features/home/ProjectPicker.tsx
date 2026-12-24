@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button'
 import { useProjectStore } from '@/stores/project'
 import { useHomeStore } from '@/stores/home'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
-import { ProjectDialog } from './ProjectDialog'
+import { ProjectDialog } from './dialogs/ProjectDialog'
 
 /** 行 hover 底：全局黑 5% 软叠配方（同侧栏行） */
 const ROW_HOVER = 'hover:bg-accent-foreground/5'

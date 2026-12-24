@@ -197,7 +197,7 @@ model {
       caps = system '3. 受控宿主能力交互' {
         technology '私有子桥鉴权 · 专用回包防串台'
         request = component 'Cogent 窄能力发起与鉴权' { technology '校验角色顶层与代次 · 跨异步复核' }
-        exec = component 'IM3 原生能力执行与回包' { technology '文件 · 截图 · 选人 · 跳会话四项' }
+        exec = component 'IM3 原生能力执行与回包' { technology '四项窄能力 · 可选外开事件通知' }
       }
       drain = system '4. 切号与退出逆序排空' {
         technology '冻结新激活 · 排空后才交还写锁'
@@ -220,7 +220,7 @@ model {
     interactCode = system 'IM3 ⇄ Cogent 交互闭环（源码调用图）' {
       imBoot = component 'publishAccount · openView' { technology 'PluginManager · ViewManager' }
       imView = component 'detach / attach · ShellOverlay' { technology 'setBorderRadius · restack' }
-      imCaps = component 'host-capabilities.callAction' { technology 'screenshots · OwnedDialogReturn' }
+      imCaps = component 'host-capabilities.callAction' { technology 'screenshots · observeExternalOpen' }
       imDrain = component 'exit-flow · accountGeneration' { technology '冻结激活 · wait destroyed' }
 
       cgBoot = component 'plugin-entry.activate' { technology 'acquireStorageLease · HostManager' }

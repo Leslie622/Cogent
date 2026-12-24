@@ -10,8 +10,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBucket, useChatStore, type PendingApproval, type PendingPlan } from '@/stores/chat'
-import { ApprovalPanel } from '@/features/home/ApprovalPanel'
-import { PlanPanel } from '@/features/home/PlanPanel'
+import { ApprovalPanel } from '@/features/home/panels/ApprovalPanel'
+import { PlanPanel } from '@/features/home/panels/PlanPanel'
 
 const SID = 's-approval'
 const initialState = { ...useChatStore.getState() }

@@ -1,6 +1,6 @@
 # MCP 座手动验收
 
-机制见[MCP座](../模块/MCP座.md)，原理及上游源码见[技术笔记](../技术笔记/MCP座.md)。
+机制见[MCP座](../模块/MCP座.md)，原理及上游源码见[技术笔记](../技术笔记/能力与通道/MCP座.md)。
 本册操作是待执行预期，不能由 mock 自动回归推断真实厂商、浏览器或多平台进程已通过。
 
 ## 环境与前置
@@ -70,7 +70,7 @@
 Windows 损坏凭据启动与实际加密读写证据，见[实施方案验收记录](../模块/MCP座.md)。
 
 2026-11-28（验收后修复）：缺省 `COGENT_HOME` 下，用户主目录会话把用户级服务读成未受信项目定义（MCP-08）。
-修复后 `tests/host/runtime/mcp-config.test.ts`、`mcp-runtime.test.ts` 含回归（去掉去重即失败）；
+修复后 `tests/host/runtime/mcp/mcp-config.test.ts`、`mcp-runtime.test.ts` 含回归（去掉去重即失败）；
 `tests/integration/mcp.test.ts` 与真实 Host 复验 `tmp/mcp-real/home-collision-verify.mjs` 13/13（mock stdio、
 mock 模型）。仅定向验证，未重跑完整四关。
 

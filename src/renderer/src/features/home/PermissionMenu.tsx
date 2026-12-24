@@ -25,7 +25,7 @@ import type { PermissionMode } from '@/env.d'
 import { useEngineStore } from '@/stores/engine'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 import { useChatStore } from '@/stores/chat'
-import { FullAccessConfirm } from './FullAccessConfirm'
+import { FullAccessConfirm } from './panels/FullAccessConfirm'
 
 /** 档位元数据：名称 / 图标 / 一行说明 —— 全 app 档位呈现的单一视觉真源
     （权限菜单本体 + 审批面板的 SwitchModeDropdown 档位下拉共用；计划是

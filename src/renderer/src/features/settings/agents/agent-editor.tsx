@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { SettingsAction } from '@/features/settings/SettingsAction'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { defaultAgentColor } from '@/lib/subagents'
 import { AGENT_COLORS, AGENT_DEFINITION_NAME_PATTERN, AGENT_MAX_TURNS_CAP } from '@shared/renderer-contracts'
 import type { AgentDefinitionScope, AgentReadResult, AgentSaveParams } from '@/env.d'

@@ -9,7 +9,7 @@
  * 「仅未聚焦」同源，避免 main/renderer 两处判焦不一致）。
  *
  * 内置音通过 Vite 资源导入随应用分发，不依赖用户数据目录；素材与授权见
- * docs/技术笔记/通知与提醒.md。自定义文件走 cogent-sound:// 协议，由 main
+ * docs/技术笔记/呈现与调研/通知与提醒.md。自定义文件走 cogent-sound:// 协议，由 main
  * 代理读 ~/.cogent/sounds/（开发页面不能直读 file://）。两类音源共用
  * AudioContext 与已解码缓冲，首次输出预留唤醒时间，避免短音先于蓝牙输出播完。
  */

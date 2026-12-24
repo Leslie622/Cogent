@@ -22,14 +22,14 @@
  * ③ animated 关：块入场动画主流均无，克制；
  * ④ 流式逐词淡入：每个真实 Block 实例分别保存进度与插件，追加到 Streamdown
  *    传入的 rehype 管线末尾；消息只共享排期时钟。同文段落也有独立身份，
- *    具体接法见 docs/技术笔记/流式呈现动效.md。
+ *    具体接法见 docs/技术笔记/呈现与调研/流式呈现动效.md。
  * ⑤ codeBlockMaxHeight=0：代码块不限高（Streamdown 默认 400px 内滚）。同步 zcode
  *    聊天代码块（reference/zcode message.tsx → CodeBlock 不传 contentClassName，
  *    正文全展开，仅对话框/通知行自行限高）；长块随消息流滚动，横向 overflow-x-auto
  *    保留。工具卡输出（tool.tsx max-h-64，折叠卡内）不在此列。
  *    tableMaxHeight=0 同理：表格默认 300px 纵向内滚（2026-12-10 用户反馈
  *    不要垂直滚动条），长表格随消息流展开，只保横向滚动。
- * md-body 作用域隔离主题；Themd 基准和用户最高优先层见 docs/技术笔记/对话内容主题.md。
+ * md-body 作用域隔离主题；Themd 基准和用户最高优先层见 docs/技术笔记/呈现与调研/对话内容主题.md。
  */
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { Block, Streamdown, defaultComponents, defaultRehypePlugins, defaultRemarkPlugins, parseMarkdownIntoBlocks, type BlockProps, type Components } from 'streamdown'
@@ -139,7 +139,7 @@ const components: Components = {
 }
 
 /** streaming只表示业务仍在输出；终态的既有Block树短暂保留到真实过渡结束，再恢复原生static语义。
- * 字号/行高由主题基础样式消费，收尾设计见docs/技术笔记/流式呈现动效.md。 */
+ * 字号/行高由主题基础样式消费，收尾设计见docs/技术笔记/呈现与调研/流式呈现动效.md。 */
 interface MarkdownProps {
   content: string
   streaming?: boolean

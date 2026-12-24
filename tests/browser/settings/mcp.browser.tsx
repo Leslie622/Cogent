@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { McpSection } from '@/features/settings/mcp/McpSection'
-import { ElicitationPanel } from '@/features/home/ElicitationPanel'
+import { ElicitationPanel } from '@/features/home/panels/ElicitationPanel'
 import { ToolCard } from '@/components/agent/tool'
 import { Button } from '@/components/ui/button'
 import { emptyBucket, useChatStore } from '@/stores/chat'

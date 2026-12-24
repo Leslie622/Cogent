@@ -42,7 +42,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Electron 产品冒烟
-        run: node scripts/probes/check-workspace-close-electron.mjs --smoke
+        run: node scripts/probes/electron/check-workspace-close-electron.mjs --smoke
       - name: 上传 Electron 冒烟报告
         if: failure()
         uses: actions/upload-artifact@v4

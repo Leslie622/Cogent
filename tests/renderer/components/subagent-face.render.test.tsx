@@ -4,7 +4,7 @@
  */
 import { render } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { SubagentFace } from '@/components/agent/subagent-face'
+import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { SUBAGENT_FACE_TILE } from '@/lib/subagents'
 
 const face = (state: string) => document.querySelector<HTMLElement>(`[data-agent-face="${state}"]`)

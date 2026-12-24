@@ -1,4 +1,4 @@
-/** 展示授权登记与 cogent-html: 协议响应。真实 iframe 的沙箱、CSP、导航与权限另由 scripts/probes/check-html-render-electron.mjs 在真壳核对。 */
+/** 展示授权登记与 cogent-html: 协议响应。真实 iframe 的沙箱、CSP、导航与权限另由 scripts/probes/electron/check-html-render-electron.mjs 在真壳核对。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { HTML_RENDER_LIMITS, HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME } from '../../../../src/protocol'

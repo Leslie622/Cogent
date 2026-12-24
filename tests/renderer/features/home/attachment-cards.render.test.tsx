@@ -1,8 +1,8 @@
 /** 图片卡不显示文件详情，历史按图片/文件分行并保持用户消息的右侧对齐。 */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AttachmentCards, isReferenceOnlyAttachment } from '@/features/home/AttachmentCards'
-import { AttachmentRejections } from '@/features/home/AttachmentRejections'
+import { AttachmentCards, isReferenceOnlyAttachment } from '@/features/home/composer/AttachmentCards'
+import { AttachmentRejections } from '@/features/home/composer/AttachmentRejections'
 import { MessageRow } from '@/features/home/MessageRow'
 import type { DraftAttachment } from '@/stores/attachments'
 import { useWorkspaceStore } from '@/stores/workspace'

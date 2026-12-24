@@ -5,7 +5,7 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { SubagentRow } from '@/components/agent/subagent-row'
+import { SubagentRow } from '@/components/agent/subagent/subagent-row'
 import { SUBAGENT_FACE_TILE, defaultAgentColor } from '@/lib/subagents'
 import { emptyBucket, useChatStore } from '@/stores/chat'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'

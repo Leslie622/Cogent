@@ -1,7 +1,7 @@
 /**
  * 子会话过程页真渲染夹具（子会话座）：独立内存，不连接用户 Host。内容经真实的直播转译
  * （consumeSubagentStream）落进子会话自己的会话桶，覆盖直播中、终态、失败与回查种子四种相位；
- * 面板宽度与主题由验收脚本驱动（scripts/probes/check-subagent-tab-electron.mjs）。
+ * 面板宽度与主题由验收脚本驱动（scripts/probes/electron/check-subagent-tab-electron.mjs）。
  * jsdom 不提供实际裁切、槽宽或换行证据——正文列宽按容器单位算，面板挂在主页容器之外时
  * 列宽按视口解析、比面板还宽，这种溢出只能在这里验。
  */

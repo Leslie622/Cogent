@@ -21,11 +21,11 @@ vi.mock('@/features/home/ConversationIndex', () => ({ ConversationIndex: () => n
 vi.mock('@/features/home/ContextIndicator', () => ({ ContextIndicator: () => null }))
 vi.mock('@/features/home/ModelMenu', () => ({ ModelMenu: () => null }))
 vi.mock('@/features/home/PermissionMenu', () => ({ PermissionMenu: () => null }))
-vi.mock('@/features/home/PlanToggle', () => ({ PlanToggle: () => null }))
+vi.mock('@/features/home/composer/PlanToggle', () => ({ PlanToggle: () => null }))
 vi.mock('@/features/home/ProjectPicker', () => ({ ProjectPicker: () => null }))
-vi.mock('@/features/home/ApprovalPanel', () => ({ ApprovalPanel: () => null }))
-vi.mock('@/features/home/QuestionPanel', () => ({ QuestionPanel: () => null }))
-vi.mock('@/features/home/PlanPanel', () => ({ PlanPanel: () => null }))
+vi.mock('@/features/home/panels/ApprovalPanel', () => ({ ApprovalPanel: () => null }))
+vi.mock('@/features/home/panels/QuestionPanel', () => ({ QuestionPanel: () => null }))
+vi.mock('@/features/home/panels/PlanPanel', () => ({ PlanPanel: () => null }))
 
 const SID = 'slot-session'
 const initialChat = { ...useChatStore.getState() }

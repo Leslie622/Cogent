@@ -212,7 +212,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '页面重载、导航或崩溃属于文档重建，必须撤销旧文档身份与权限，不得按移窗复用。',
     sources: [
       { path: 'docs/计划/IM3插件化/G3-本地侧栏与宿主窗口.md', symbol: '呈现与迁移' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
     ],
   },
   'plugin.platform.ui.overlay': {
@@ -514,7 +514,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     sources: [
       { path: 'docs/计划/IM3插件化/G4-Cogent双入口与插件制品.md', symbol: '先拆装配与所有权' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '要解决的问题' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '要解决的问题' },
     ],
   },
   'plugin.im3.entries.standalone': {
@@ -608,7 +608,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/electron/main/application/context.ts', symbol: 'inDesktopInstance · DesktopInstance' },
       { path: 'src/node/storage-lease.ts', symbol: 'acquireStorageLease · closeStorageLease' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '为什么按实例传递环境' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '为什么按实例传递环境' },
     ],
   },
   'plugin.im3.uiBridge': {
@@ -675,7 +675,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/electron/preload/host-bridge.ts', symbol: 'createHostBridge' },
       { path: 'src/shared/presentation.ts', symbol: 'IM3_HOST_IPC · initialPresentation' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '设置页绘制开销' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '设置页绘制开销' },
     ],
   },
   'plugin.im3.engine': {
@@ -745,7 +745,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'scripts/plugin/dev.mjs', symbol: 'preparePluginRenderer' },
       { path: 'scripts/plugin/renderer-warmup.mjs', symbol: 'preparePluginRenderer' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '开发首开的模块准备' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '开发首开的模块准备' },
     ],
   },
   'plugin.im3.delivery.sdk': {
@@ -977,7 +977,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     sources: [
       { path: 'docs/模块/插件座.md', symbol: '入口与所有权' },
-      { path: 'docs/技术笔记/插件座.md', symbol: '规范与参照落点' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '规范与参照落点' },
     ],
   },
   'plugin.seat.discover.sources': {
@@ -1023,7 +1023,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '严格校验所有包内相对路径与真实路径，拒绝越界与符号链接逃逸。',
     sources: [
       { path: 'src/host/runtime/plugins/manifest.ts', symbol: 'parsePluginManifest' },
-      { path: 'docs/技术笔记/插件座.md', symbol: '规范与参照落点' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '规范与参照落点' },
     ],
   },
   'plugin.seat.tx': {
@@ -1047,7 +1047,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '缺归档线程时明确报错绝不回退主线程解压；索引损坏时跳过清扫保护现场，不误删缓存。',
     sources: [
       { path: 'docs/模块/插件座.md', symbol: '安装事务与崩溃恢复' },
-      { path: 'docs/技术笔记/插件座.md', symbol: 'ZIP 安装后台化（2026-12 实读）' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: 'ZIP 安装后台化（2026-12 实读）' },
     ],
   },
   'plugin.seat.project': {
@@ -1085,7 +1085,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '技能属只读知识文本，不受外部服务摘要信任门阻塞。',
     sources: [
       { path: 'src/host/runtime/skills/store.ts', symbol: 'SkillStore · pluginRoots' },
-      { path: 'docs/技术笔记/插件座.md', symbol: '限定引用按最后一个冒号拆分' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '限定引用按最后一个冒号拆分' },
     ],
     relatedFlows: ['flowSkills'],
   },
@@ -1106,7 +1106,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '子智能体定义仅可收紧工具或权限面，绝不可越过主会话权限档位。',
     sources: [
       { path: 'src/host/runtime/subagents/service.ts', symbol: 'SubagentService' },
-      { path: 'docs/技术笔记/插件座.md', symbol: '插件携带子智能体（2026-12 实读）' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '插件携带子智能体（2026-12 实读）' },
     ],
   },
   'plugin.seat.project.mcp': {
@@ -1431,7 +1431,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     sources: [
       { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' },
       { path: 'src/node/storage-lease.ts', symbol: 'acquireStorageLease' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '正式首屏的后台任务调度' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '正式首屏的后台任务调度' },
     ],
   },
   'plugin.interact.window': {
@@ -1450,7 +1450,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     boundary: '内嵌主页面严禁对 IM3 主窗发起关闭、最小化或最大化操作。',
     sources: [
       { path: 'docs/模块/IM3插件接入.md', symbol: '页面、窗口与宿主能力' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
     ],
   },
   'plugin.interact.window.move': {
@@ -1542,25 +1542,28 @@ export const pluginModules: Record<string, ModuleDetail> = {
   },
   'plugin.interact.caps.exec': {
     name: 'IM3 原生能力执行与回包',
-    kind: '文件 · 截图 · 选人 · 跳会话四项',
+    kind: '四项窄能力 · 可选外开事件通知',
     tone: 'services',
     runtimeOwner: 'IM3 宿主能力服务',
-    codeKind: 'host-capabilities.callAction · routeOwnedDialogReturn',
+    codeKind: 'host-capabilities.callAction · observeExternalOpen',
     cardPoints: [
       '挑文件、截图、选人与跳会话四项',
       '选人按专用窗口回包防全局串台',
-      '跳会话自动切回 IM 聊天并前置主窗',
+      '可选发布外开请求事件供 Cogent 记基线',
     ],
     icon: PlugIcon,
     status: 'implemented',
-    summary: '宿主校验声明、支持与本地授权三齐备后执行原生动作，并把窄投影结果精准回传给唯一发起文档。',
+    summary: '宿主校验声明、支持与本地授权三齐备后执行原生动作，并把窄投影结果精准回传给唯一发起文档；支持可选外开事件总线（external-open-events.js）供插件订阅。',
     responsibilities: [
       '选人回包按真实窗口身份定向分流不走 IM 全局广播；窗口已被占用时明确返回忙碌。',
+      '收到外开请求（window-open / openExternal / 深链）时可选通知已授权插件；Cogent 据此记录已有标签基线并提示候选页（openedAfterClick），外开通知与单据核对分属独立证据层。',
     ],
-    boundary: '不回传完整 IM 用户对象、登录令牌或未知字段；跨异步重核登录态与文档存活。',
+    boundary: '不回传完整 IM 用户对象、登录令牌或未知字段；跨异步重核登录态与文档存活；旧宿主无外开事件时保持停止连点规则。',
     sources: [
       { path: 'docs/计划/IM3插件化/G5-双仓联调与完整工作区.md', symbol: '宿主能力' },
       { path: 'docs/模块/IM3插件接入.md', symbol: '页面、窗口与宿主能力' },
+      { path: 'src/electron/main/ipc/workspace-context.ts', symbol: 'recordExternalOpenIntent' },
+      { path: 'src/electron/main/browser/external/manager.ts', symbol: 'openedAfterClick' },
     ],
   },
   'plugin.interact.drain': {
@@ -1600,7 +1603,7 @@ export const pluginModules: Record<string, ModuleDetail> = {
     ],
     boundary: '账号清理失败将阻断新账号继续激活受损插件，同时保证 IM 原主业务仍可正常使用。',
     sources: [
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '第二轮修订的实测边界' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '第二轮修订的实测边界' },
       { path: 'docs/模块/IM3插件接入.md', symbol: '联调与验收' },
     ],
   },
@@ -1656,15 +1659,18 @@ export const pluginModules: Record<string, ModuleDetail> = {
   },
   'plugin.interactCode.imCaps': {
     name: 'host-capabilities.callAction',
-    kind: 'screenshots · OwnedDialogReturn',
+    kind: 'screenshots · observeExternalOpen',
     tone: 'services',
     runtimeOwner: 'IM3 宿主能力分发',
     icon: PlugIcon,
     status: 'implemented',
-    summary: '四个具名 IM 动作由 callAction 执行，经 routeOwnedDialogReturn 隔离选人回包。',
-    responsibilities: ['跨 await 重核 owner、登录态与文档存活，并发占用返回 BUSY。'],
-    boundary: '窗口动作只返回约定结果，后台按审批从 ctx.im.auth 读取 Token。',
-    sources: [{ path: 'docs/计划/IM3插件化/G5-双仓联调与完整工作区.md', symbol: '宿主能力' }],
+    summary: '四个具名 IM 动作由 callAction 执行，经 routeOwnedDialogReturn 隔离选人回包；可选 external-open-events.js 经 observeExternalOpen 向 Cogent 转发外开请求，衔接 recordExternalOpenIntent 与 openedAfterClick。',
+    responsibilities: ['跨 await 重核 owner、登录态与文档存活，并发占用返回 BUSY。', '外开通知只提供候选线索，实际业务核单由模型只读确认。'],
+    boundary: '窗口动作只返回约定结果，后台按审批从 ctx.im.auth 读取 Token；旧宿主无 observeExternalOpen 时优雅降级。',
+    sources: [
+      { path: 'docs/计划/IM3插件化/G5-双仓联调与完整工作区.md', symbol: '宿主能力' },
+      { path: 'src/electron/main/ipc/workspace-context.ts', symbol: 'recordExternalOpenIntent' },
+    ],
   },
   'plugin.interactCode.imDrain': {
     name: 'exit-flow · accountGeneration',
@@ -1804,7 +1810,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     kind: '停用、切号、崩溃与退出资源回收',
     contract: '视图销毁、副窗关闭与实例释放统一纳入去重关停链，全部确认销毁后再释放记录与写锁。',
     rules: ['单次清理失败保留重试归属并阻断后续切号或重启复用，防止新旧状态冲突。'],
-    sources: [{ path: 'docs/技术笔记/IM3插件接入.md', symbol: '第二轮修订的实测边界' }],
+    sources: [{ path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '第二轮修订的实测边界' }],
   },
 
   // 10b. IM3 宿主插件平台（源码调用图）
@@ -1869,7 +1875,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     kind: '等待主视图、副窗与文档销毁',
     contract: '停用或退出时去重等待所有已登记 WebContents 触发 destroyed 并清除实例记录。',
     rules: ['保留创建时的 WebContents 引用，避免销毁后再读取失效 getter。'],
-    sources: [{ path: 'docs/技术笔记/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' }],
+    sources: [{ path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' }],
   },
   'plugin.platCode.platform>plugin.platCode.sidecar': {
     title: 'platform.js → PluginHost',
@@ -2106,7 +2112,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     kind: '按启用状态输出子智能体定义目录',
     contract: '向子会话座提供启用插件的定义目录，同时复用注入的解析器在管理页展示一致描述与诊断。',
     rules: ['插件子智能体只能收紧工具权限，不能突破会话当前安全档位。'],
-    sources: [{ path: 'docs/技术笔记/插件座.md', symbol: '插件携带子智能体（2026-12 实读）' }],
+    sources: [{ path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '插件携带子智能体（2026-12 实读）' }],
   },
   'plugin.seat.tx>plugin.seat.project.mcp': {
     title: '单提交点事务 → MCP 定义投影与摘要信任',
@@ -2252,7 +2258,7 @@ export const pluginEdges: Record<string, EdgeDetail> = {
     kind: '移窗状态切换与浮层层级同步',
     contract: '弹出后恢复 IM 右侧业务区与常规浮层坐标；收回后重新应用内容卡圆角并维持共享浮层置顶。',
     rules: ['原生模态操作进行期间禁止触发移窗。'],
-    sources: [{ path: 'docs/技术笔记/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' }],
+    sources: [{ path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' }],
   },
   'plugin.interact.window.move>plugin.interact.caps.request': {
     title: '工作区视图 → Cogent 窄能力发起与鉴权',
@@ -2450,7 +2456,7 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     ],
     sources: [
       { path: 'docs/模块/IM3插件接入.md', symbol: '入口与进程归属' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '要解决的问题' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '要解决的问题' },
       { path: 'docs/计划/IM3插件化/G4-Cogent双入口与插件制品.md', symbol: '先拆装配与所有权' },
       { path: 'docs/计划/IM3插件化/G5-双仓联调与完整工作区.md', symbol: '建立开发入口' },
     ],
@@ -2508,7 +2514,7 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     ],
     sources: [
       { path: 'docs/模块/插件座.md', symbol: '入口与所有权' },
-      { path: 'docs/技术笔记/插件座.md', symbol: '规范与参照落点' },
+      { path: 'docs/技术笔记/能力与通道/插件座.md', symbol: '规范与参照落点' },
       { path: 'docs/模块/MCPApps.md', symbol: '边界' },
       { path: 'docs/模块/办公运行时.md', symbol: '工具链发布与生效' },
     ],
@@ -2566,7 +2572,7 @@ export const pluginViews: Record<PluginViewId, ModuleDetail> = {
     sources: [
       { path: 'docs/模块/IM3插件接入.md', symbol: '页面、窗口与宿主能力' },
       { path: 'docs/计划/IM3插件化/跨仓接口与制品合同.md', symbol: '两条调用链的时序' },
-      { path: 'docs/技术笔记/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
+      { path: 'docs/技术笔记/能力与通道/IM3插件接入.md', symbol: '呈现事务与公共端口的修订' },
       { path: 'src/electron/main/plugin/plugin-entry.ts', symbol: 'activate' },
       { path: 'src/electron/preload/host-bridge.ts', symbol: 'createHostBridge' },
     ],

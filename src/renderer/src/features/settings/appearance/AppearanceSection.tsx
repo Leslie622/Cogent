@@ -4,7 +4,7 @@
  * 显示代码行号 / 长行自动换行）三组。
  * 偏好落 localStorage（appearance/theme 两个 persist store——
  * 纯渲染端视觉偏好不进 settings.json，theme store 先例定调）。
- * 对话内容主题（首个落地件，docs/技术笔记/对话内容主题.md）：下拉（内置
+ * 对话内容主题（首个落地件，docs/技术笔记/呈现与调研/对话内容主题.md）：下拉（内置
  * 「默认」+ 已导入）+ 导入（file picker 选 .themd.json，parseThemeFile
  * 校验，坏包行内报错不落库）+ 删除（仅用户主题）。
  * 导入失败反馈用行内错误文案而非 toast：全仓无 toast 基建，不为单一

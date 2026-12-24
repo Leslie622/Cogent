@@ -243,7 +243,7 @@ inline 页面仍处于主窗所属 Session 的 frame 中，不虚称为独立 El
 外链只可通过有限消息请求宿主打开合法 HTTP(S) URL；核当前 frame、焦点和近期用户激活，再走现有链接策略。此检查不被描述为能证明脚本请求的具体用户意图。
 
 **首发隔离与 MCP Apps 同级（2026-12-10 用户裁决，见 §11）。** 展示 iframe 沿用主窗默认 Session 的现有三层：不给同源的沙箱 iframe、响应头 CSP、原生权限默认全拒；可视化页面的 CSP 更严，不放开任何外部域名。
-验收深度也同级：以真实壳检查沙箱、CSP、导航与权限，与 `scripts/probes/check-mcp-apps-electron.mjs` 对 MCP Apps 的做法相同，不做零出网证明。
+验收深度也同级：以真实壳检查沙箱、CSP、导航与权限，与 `scripts/probes/electron/check-mcp-apps-electron.mjs` 对 MCP Apps 的做法相同，不做零出网证明。
 默认 Session 没有网络层卡点，`connect-src 'none'` 与 `webRequest` 管不到 WebRTC 的 STUN/ICE 套接字。`setWebRTCIPHandlingPolicy` 是 Session 级 API，设在默认 Session 会同时作用于 MCP Apps；现有 MCP Apps 沙箱同样没有这项约束，`src/` 里目前没有任何调用，数据能否真的发出未经实测。
 因此 WebRTC 探针单列为两项功能共用的后续项，不作为本功能的开工门槛，也不计入本功能验收。探针以 T3 的 live 测试为底：本地 HTTP 与 UDP 计数，页面同时尝试 img、iframe、speculation-rules 预取、fetch、WebSocket、STUN、弹窗与自导航；另补 TCP ICE、`dns-prefetch` 与 `preconnect`、`<meta refresh>`、下载。隐藏预览器与内嵌 iframe 两端都要通过，且不许像 T3 那样跳过。
 T3 的参照：预览浏览器靠 SOCKS 代理卡点，另加 WebRTC 策略与构造器删除（`headlessChrome.ts:204–208、457–467`）；它的展示路径不做外联限制，「展示端零出网」在 T3 里没有先例。
@@ -388,7 +388,7 @@ M5 是本计划明确的完整验收节点，执行 `npm run lint`、`npm run ty
 
 ### M2 桌面执行
 
-真壳环境：Electron 40.9.3 / Chrome 144.0.7559.236，Windows，显示缩放 1.3125。证据由 `scripts/probes/check-html-render-electron.mjs` 产出，渲染模式用 `COGENT_HTML_RENDER_PROBE_ACCEL` 选择。
+真壳环境：Electron 40.9.3 / Chrome 144.0.7559.236，Windows，显示缩放 1.3125。证据由 `scripts/probes/electron/check-html-render-electron.mjs` 产出，渲染模式用 `COGENT_HTML_RENDER_PROBE_ACCEL` 选择。
 
 **执行器的绘制与截图**（`src/electron/main/html-render/executor.ts`）
 
@@ -437,7 +437,7 @@ M5 是本计划明确的完整验收节点，执行 `npm run lint`、`npm run ty
 
 ### M3 对话与阅读
 
-真壳环境同 M2。证据由 `npm run test:html-render-reading`（`scripts/probes/check-html-render-reading.mjs`）产出：起夹具服务供真实的滚动壳、对话流、展示块、专属 IPC 与 preload，Host 换成按引用发放冻结页面的替身；离屏窗口 1400×1000，25 个回合各一块。输入走 CDP：滚轮与移动从主文档会话发，按下、松开与按键要发给每张页面自己的调试会话（`sendInputEvent` 到不了跨站 frame）。
+真壳环境同 M2。证据由 `npm run test:html-render-reading`（`scripts/probes/electron/check-html-render-reading.mjs`）产出：起夹具服务供真实的滚动壳、对话流、展示块、专属 IPC 与 preload，Host 换成按引用发放冻结页面的替身；离屏窗口 1400×1000，25 个回合各一块。输入走 CDP：滚轮与移动从主文档会话发，按下、松开与按键要发给每张页面自己的调试会话（`sendInputEvent` 到不了跨站 frame）。
 
 **透明底与主题**
 
@@ -531,7 +531,7 @@ M5 是本计划明确的完整验收节点，执行 `npm run lint`、`npm run ty
 **明暗切换的一帧不透明底（已修）**
 
 - 现象：单次切换的逐帧检查，此前 9 次运行里失败 3 次；2026-12-12 修复前最后 3 次运行 3 次失败，各 1 帧（逐帧记录里对上的那一帧缝内是 `18+18+18` 或 `255+255+255`，前后两帧都正常）。切到暗色时块已是 `#121212`、宿主还是浅色；切回浅色时块是白色、宿主还是暗色。此前记的「都出现在机器忙的时候」没有证据（当时没有记录负载），在此更正。
-- 定因（按 Electron 40.9.3 所用的 Chromium 144.0.7559.236 发行标签实读，出处见[技术笔记](../技术笔记/对话内HTML可视化.md#验收方法上的取舍)）：页面根的取用明暗与嵌入它的 iframe 元素的取用明暗不一致时，Chromium 在子帧画布下铺一层按页面根明暗取的不透明底。原先页面根写死主题的明暗，与 iframe 元素各是各的来路：元素随宿主的样式重算变，页面根等主题消息走到才变；子帧先合成的那一帧两边对不上。
+- 定因（按 Electron 40.9.3 所用的 Chromium 144.0.7559.236 发行标签实读，出处见[技术笔记](../技术笔记/能力与通道/对话内HTML可视化.md#验收方法上的取舍)）：页面根的取用明暗与嵌入它的 iframe 元素的取用明暗不一致时，Chromium 在子帧画布下铺一层按页面根明暗取的不透明底。原先页面根写死主题的明暗，与 iframe 元素各是各的来路：元素随宿主的样式重算变，页面根等主题消息走到才变；子帧先合成的那一帧两边对不上。
 - 修法：展示实例的页面根写 `light dark`（`bootstrap.ts` 的主题应用段，按「不铺底色」标记区分）。嵌入文档的首选明暗就是 iframe 元素的取用明暗，根的取用明暗等于首选，两边恒一致，铺底的条件不成立。`light-dark()` 与装载不白闪都不受影响。预览与导出不在帧内，照旧写死主题的明暗。T3 在固定提交上也是两边各写各的，这是有意的本地调整（出处见技术笔记）。
 - 改后（`npm run test:html-render-reading` 在最终构建上连续 3 轮，18 项全过）：单次切换 6 次（两个方向各 3 次），连拍都跨过切换，不透明底 0 帧；压力项 60 次切换、360 帧，连拍全部跨过切换，不透明底 0 帧。
 - 残留（只记录、不判失败）：页面自己画的部分比宿主早一帧换成新配色的，60 次切换里 5 次、每次 1 帧；宿主晚的一帧没有出现。两个文档各自提交，谁先被合成不由产品决定；把消息延后只会把偶发的「早一帧」换成每次都有的「晚一帧」。
