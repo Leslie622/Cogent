@@ -13,7 +13,7 @@ beforeEach(() => {
     interfaceSkin: 'mint',
     shellOpacity: 65,
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
   })
@@ -33,7 +33,7 @@ afterEach(() => {
     hoverTransition: true,
     hoverTransitionMs: 150,
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
   })
@@ -275,7 +275,7 @@ it('浮层毛玻璃总开关与不透明度 / 模糊度 / 饱和度独立调节�
   expect(resetOpacity).toBeDisabled()
   expect(resetBlur).toBeDisabled()
   expect(resetSaturate).toBeDisabled()
-  expect(screen.getByText('60%')).toBeInTheDocument()
+  expect(screen.getByText('70%')).toBeInTheDocument()
   expect(screen.getByText('10px')).toBeInTheDocument()
   expect(screen.getByText('140%')).toBeInTheDocument()
 
@@ -311,7 +311,7 @@ it('浮层毛玻璃总开关与不透明度 / 模糊度 / 饱和度独立调节�
   fireEvent.click(resetSaturate)
   expect(useAppearanceStore.getState()).toMatchObject({
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
   })

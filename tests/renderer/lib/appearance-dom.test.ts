@@ -18,7 +18,7 @@ beforeEach(() => {
     interfaceSkin: 'mint',
     shellOpacity: 65,
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
     codeWrap: false,
@@ -135,7 +135,7 @@ it('浮层毛玻璃三维度独立投影到 CSS 变量，总开关关闭清空�
   unbind = bindAppearanceDom()
   const root = document.documentElement
   expect(root.hasAttribute('data-popover-glass')).toBe(true)
-  expect(root.style.getPropertyValue('--popover-glass')).toBe('oklch(1 0 0 / 0.6)')
+  expect(root.style.getPropertyValue('--popover-glass')).toBe('oklch(1 0 0 / 0.7)')
   expect(root.style.getPropertyValue('--popover-glass-blur')).toBe('10px')
   expect(root.style.getPropertyValue('--popover-glass-saturate')).toBe('1.4')
 
@@ -157,7 +157,7 @@ it('浮层毛玻璃三维度独立投影到 CSS 变量，总开关关闭清空�
   await Promise.resolve()
   expect(useAppearanceStore.getState()).toMatchObject({
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
   })
@@ -177,7 +177,7 @@ it('浮层毛玻璃三维度独立投影到 CSS 变量，总开关关闭清空�
   await useAppearanceStore.persist.rehydrate()
   expect(useAppearanceStore.getState()).toMatchObject({
     popoverGlass: true,
-    popoverGlassOpacity: 60,
+    popoverGlassOpacity: 70,
     popoverGlassBlur: 10,
     popoverGlassSaturate: 140,
   })

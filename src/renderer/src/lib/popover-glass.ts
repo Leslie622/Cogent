@@ -1,7 +1,7 @@
 /** 轻量浮层毛玻璃独立维度（不透明度 / 模糊半径 / 饱和度）与明暗 CSS 变量投影。 */
 export const POPOVER_GLASS_OPACITY_MIN = 0
 export const POPOVER_GLASS_OPACITY_MAX = 100
-export const DEFAULT_POPOVER_GLASS_OPACITY = 60
+export const DEFAULT_POPOVER_GLASS_OPACITY = 70
 
 export const POPOVER_GLASS_BLUR_MIN = 0
 export const POPOVER_GLASS_BLUR_MAX = 32

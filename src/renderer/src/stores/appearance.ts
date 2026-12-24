@@ -115,7 +115,7 @@ interface AppearanceState {
   shellOpacity: number
   /** 轻量浮层（Select / 菜单 / Popover 等）毛玻璃总开关（默认开启） */
   popoverGlass: boolean
-  /** 轻量浮层毛玻璃面纱不透明度（0–100%，默认 60%） */
+  /** 轻量浮层毛玻璃面纱不透明度（0–100%，默认 70%） */
   popoverGlassOpacity: number
   /** 轻量浮层毛玻璃模糊半径（0–32px，默认 10px） */
   popoverGlassBlur: number
