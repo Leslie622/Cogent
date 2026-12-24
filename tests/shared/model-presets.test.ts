@@ -61,11 +61,11 @@ describe('model-presets', () => {
   it('formatThinkingSummary 区分允许关闭与必思考模型', () => {
     expect(formatThinkingSummary(['off', 'low', 'high'])).toEqual({
       badge: '思考 · 2 档',
-      tooltip: '支持档位：Off / Low / High'
+      tooltip: '支持档位：关闭 / 低 / 高'
     })
     expect(formatThinkingSummary(['low', 'medium', 'high'])).toEqual({
       badge: '思考 · 3 档 · 必思考',
-      tooltip: '支持档位：Low / Medium / High'
+      tooltip: '支持档位：低 / 中 / 高'
     })
   })
 })

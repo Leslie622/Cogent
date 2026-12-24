@@ -8,7 +8,7 @@ const model = (provider: string, id: string): ModelSummary => ({ provider, id, n
 it('「恢复定义默认」的说明文字取定义自己声明的模型，只声明档位时给档位名，没声明就没有这一行', () => {
   expect(agentDefinitionModelLabel(undefined)).toBeUndefined()
   expect(agentDefinitionModelLabel({ model: 'original/llm', thoughtLevel: 'low' })).toBe('original/llm')
-  expect(agentDefinitionModelLabel({ thoughtLevel: 'low' })).toBe('Low')
+  expect(agentDefinitionModelLabel({ thoughtLevel: 'low' })).toBe('低')
   expect(agentDefinitionModelLabel({ thoughtLevel: 'ultra' })).toBe('ultra')
 })
 
@@ -18,7 +18,7 @@ it('思考档位停靠点以「继承」打头；定义里的档位不受模型�
   expect(agentThinkingStops(reasoner, 'high').some(stop => stop.invalid)).toBe(false)
   const unsupported = agentThinkingStops(reasoner, 'medium')
   expect(unsupported.map(stop => stop.id)).toEqual([AGENT_THOUGHT_INHERIT, 'off', 'low', 'high', 'max', 'medium'])
-  expect(unsupported.at(-1)).toMatchObject({ label: 'Medium', invalid: true })
+  expect(unsupported.at(-1)).toMatchObject({ label: '中', invalid: true })
   expect(agentThinkingStops(reasoner, undefined).map(stop => stop.id)).toEqual([AGENT_THOUGHT_INHERIT, 'off', 'low', 'high', 'max'])
 })
 

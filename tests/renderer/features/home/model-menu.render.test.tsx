@@ -107,7 +107,7 @@ describe('输入框模型菜单', () => {
     expect(screen.queryByText(/输入：|模型声明/)).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: new RegExp(model.id) })).toBeInTheDocument()
     expect(screen.queryByText('视觉') !== null).toBe(input?.includes('image') === true)
-    expect(screen.getByRole('group', { name: '思考力度Off' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '思考力度关闭' })).toBeInTheDocument()
   })
 
   it('模型设置行和展开菜单共用有效能力，关闭后标签立即消失', () => {
@@ -170,7 +170,7 @@ describe('输入框模型菜单', () => {
     render(<ModelMenu />)
     fireEvent.click(screen.getByRole('button', { name: `选择模型：${mandatory.id}` }))
 
-    expect(screen.getByRole('group', { name: '思考力度Off' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '思考力度关闭' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: `选择模型：${mandatory.id}` })).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: `选择模型：${mandatory.id}` })).toHaveAccessibleDescription('思考档 off 已不可用，请重新选择')
     expect(screen.queryByText(/思考档 off 已不可用/)).not.toBeInTheDocument()

@@ -1,7 +1,7 @@
 /**
  * 思考力度共享常量与主流模型家族预设（零运行时依赖，renderer / host / tests 共用）。
  *
- * 1. 英文显示档位与 pi/OpenAI/Anthropic 事实枚举 1:1 对齐，消除中文翻译歧义；
+ * 1. 显示档位用中文（关闭 / 极低 / 低 / 中 / 高 / 极高 / 最高），协议值仍与 pi/OpenAI/Anthropic 英文枚举 1:1 对应；
  * 2. 模型家族预设表用于在新增自定义模型或从端点拉取裸 ID 时智能填充窗口、视觉、思考档位与 compat 提示；
  * 3. thinkingLevelMap 规范化纯函数保证未启用档位显式落 null，避免 pi 默认放行 minimal。
  */
@@ -53,15 +53,15 @@ export const NON_OFF_THINKING_LEVELS: readonly ThinkingLevel[] = [
   'max'
 ]
 
-/** 主流编程客户端事实标准的英文思考档位标签 */
+/** 面向用户的思考档位中文标签；协议值仍用英文枚举 id */
 export const THINKING_LEVEL_LABELS: Record<ThinkingLevelWithOff, string> = {
-  off: 'Off',
-  minimal: 'Minimal',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'XHigh',
-  max: 'Max'
+  off: '关闭',
+  minimal: '极低',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最高'
 }
 
 export interface ThinkingPreset {
@@ -100,31 +100,31 @@ export const THINKING_PRESETS: readonly ThinkingPreset[] = [
   {
     id: 'standard',
     label: 'Standard',
-    description: 'Off / Low / Medium / High（通用兼容）',
+    description: '关闭 / 低 / 中 / 高（通用兼容）',
     map: DEFAULT_REASONING_MAP
   },
   {
     id: 'mandatory',
     label: 'Always On',
-    description: 'Low / Medium / High（禁 Off，适合 o1/o3 等纯思考模型）',
+    description: '低 / 中 / 高（禁用关闭，适合 o1/o3 等纯思考模型）',
     map: buildClosedThinkingMap({ low: 'low', medium: 'medium', high: 'high' }, false)
   },
   {
     id: 'gpt-5-2',
     label: 'GPT-5.2+',
-    description: 'Off(none) / Low / Medium / High / XHigh',
+    description: '关闭（协议 none）/ 低 / 中 / 高 / 极高',
     map: buildClosedThinkingMap({ off: 'none', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' }, true)
   },
   {
     id: 'claude-4-6',
     label: 'Claude 4.6+',
-    description: 'Off / Low / Medium / High / Max',
+    description: '关闭 / 低 / 中 / 高 / 最高',
     map: buildClosedThinkingMap({ low: 'low', medium: 'medium', high: 'high', max: 'max' }, true)
   },
   {
     id: 'claude-4-7',
     label: 'Claude 4.7+',
-    description: 'Off / Low / Medium / High / XHigh / Max',
+    description: '关闭 / 低 / 中 / 高 / 极高 / 最高',
     map: buildClosedThinkingMap(
       { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
       true
@@ -133,13 +133,13 @@ export const THINKING_PRESETS: readonly ThinkingPreset[] = [
   {
     id: 'deepseek-v4',
     label: 'DeepSeek V4',
-    description: 'Off / Low / High / Max（无 Minimal/Medium）',
+    description: '关闭 / 低 / 高 / 最高（无 极低/中）',
     map: buildClosedThinkingMap({ low: 'low', high: 'high', max: 'max' }, true)
   },
   {
     id: 'gemini-3',
     label: 'Gemini 3',
-    description: 'Off / Minimal / Low / Medium / High',
+    description: '关闭 / 极低 / 低 / 中 / 高',
     map: buildClosedThinkingMap(
       { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high' },
       true

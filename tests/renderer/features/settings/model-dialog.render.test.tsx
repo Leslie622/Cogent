@@ -55,12 +55,12 @@ describe('模型输入声明与思考档位编辑', () => {
     render(<ModelDialog open onClose={() => {}} initial={{ id: reasonerModel.id, reasoning: true }} catalog={catalog} onSave={save} />)
 
     fireEvent.click(screen.getByRole('tab', { name: '思考配置' }))
-    expect(screen.getByRole('switch', { name: '允许 Off 档位' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('button', { name: 'Minimal' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Low' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'High' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Max' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('switch', { name: '允许关闭思考' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('button', { name: '极低' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '低' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '中' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '高' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '最高' })).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(save.mock.calls[0][0].thinkingLevelMap).toEqual({
@@ -82,18 +82,18 @@ describe('模型输入声明与思考档位编辑', () => {
     fireEvent.click(screen.getByRole('tab', { name: '思考配置' }))
     fireEvent.click(screen.getByRole('switch', { name: '支持思考' }))
 
-    expect(screen.getByRole('switch', { name: '允许 Off 档位' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('button', { name: 'Minimal' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Low' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('switch', { name: '允许关闭思考' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('button', { name: '极低' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '低' })).toHaveAttribute('aria-pressed', 'true')
 
     // 关闭「允许关闭思考」→ 保存 off: null
-    fireEvent.click(screen.getByRole('switch', { name: '允许 Off 档位' }))
-    expect(screen.getByRole('switch', { name: '允许 Off 档位' })).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(screen.getByRole('switch', { name: '允许关闭思考' }))
+    expect(screen.getByRole('switch', { name: '允许关闭思考' })).toHaveAttribute('aria-checked', 'false')
 
     // 取消全部非 Off 档 → 阻止保存
-    fireEvent.click(screen.getByRole('button', { name: 'Low' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Medium' }))
-    fireEvent.click(screen.getByRole('button', { name: 'High' }))
+    fireEvent.click(screen.getByRole('button', { name: '低' }))
+    fireEvent.click(screen.getByRole('button', { name: '中' }))
+    fireEvent.click(screen.getByRole('button', { name: '高' }))
     expect(screen.getByText(/请至少启用一个思考档位/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
 
@@ -124,8 +124,8 @@ describe('模型输入声明与思考档位编辑', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '思考配置' }))
     expect(screen.getByRole('switch', { name: '支持思考' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('switch', { name: '允许 Off 档位' })).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByRole('button', { name: 'Low' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('switch', { name: '允许关闭思考' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('button', { name: '低' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(save.mock.calls[0][0].thinkingLevelMap?.off).toBeNull()
   })
@@ -138,8 +138,8 @@ describe('模型输入声明与思考档位编辑', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '最大输出 Token' }), { target: { value: '12288' } })
     fireEvent.click(screen.getByRole('tab', { name: '思考配置' }))
     fireEvent.click(screen.getByRole('button', { name: '高级设置' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Off 协议值' }), { target: { value: 'none' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'High 思考预算' }), { target: { value: '6000' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '思考档位「关闭」的协议值' }), { target: { value: 'none' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '思考档位「高」的思考预算' }), { target: { value: '6000' } })
 
     fireEvent.click(screen.getByRole('tab', { name: '端点兼容' }))
     await user.click(screen.getByRole('combobox', { name: '最大输出字段' }))
@@ -149,8 +149,8 @@ describe('模型输入声明与思考档位编辑', () => {
     fireEvent.click(screen.getByRole('tab', { name: '基础设置' }))
     expect(screen.getByRole('textbox', { name: '最大输出 Token' })).toHaveValue('12288')
     fireEvent.click(screen.getByRole('tab', { name: '思考配置' }))
-    expect(screen.getByRole('textbox', { name: 'Off 协议值' })).toHaveValue('none')
-    expect(screen.getByRole('textbox', { name: 'High 思考预算' })).toHaveValue('6000')
+    expect(screen.getByRole('textbox', { name: '思考档位「关闭」的协议值' })).toHaveValue('none')
+    expect(screen.getByRole('textbox', { name: '思考档位「高」的思考预算' })).toHaveValue('6000')
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(save.mock.calls[0][0]).toMatchObject({
       contextWindow: 1000000,

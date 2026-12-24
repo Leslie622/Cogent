@@ -1,9 +1,9 @@
 /**
  * 模型添加/编辑对话框（2026-11-10 从 ModelsSection.tsx 拆出，2026-11-28 对标主流升级）：
  * 被自定义与内置两个 provider 详情共用。
- * - 支持全 7 档（含 Off 禁关）与协议值自定义映射（thinkingLevelMap）；
+ * - 支持全 7 档（可禁用「关闭」档）与协议值自定义映射（thinkingLevelMap）；
  * - 编辑内置模型时从 catalog ModelSummary 无损回显有效档位与能力；
- * - 新增时按「内置目录 → 主流模型家族预设 → 保守基线（Off/Low/Medium/High）」智能预填；
+ * - 新增时按「内置目录 → 主流模型家族预设 → 保守基线（关闭/低/中/高）」智能预填；
  * - 基础 / 思考 / 兼容分区复用 shadcn Tabs；思考高级项共用轻量折叠入口。
  */
 import { useEffect, useId, useState } from 'react'
@@ -429,8 +429,8 @@ export function ModelDialog({
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <label htmlFor={`${fieldId}-off`} className={FIELD_LABEL}>允许 Off 档位</label>
-                      {lockOffDisabled && <p className="mt-1 text-xs text-muted-foreground">此内置模型不支持 Off</p>}
+                      <label htmlFor={`${fieldId}-off`} className={FIELD_LABEL}>允许关闭思考</label>
+                      {lockOffDisabled && <p className="mt-1 text-xs text-muted-foreground">此内置模型不支持关闭思考</p>}
                     </div>
                     <Switch
                       id={`${fieldId}-off`}
@@ -446,7 +446,7 @@ export function ModelDialog({
                     </div>
                     <div role="group" aria-labelledby={`${fieldId}-levels`} className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                       {NON_OFF_THINKING_LEVELS.map((level) => (
-                        <Hint key={level} tip={`启用后允许下发 ${level}`} side="bottom">
+                        <Hint key={level} tip={`启用后允许「${THINKING_LEVEL_LABELS[level]}」档思考`} side="bottom">
                           <Toggle variant="outline" size="sm" pressed={thinking.enabled[level]} onPressedChange={(on) => toggleLevel(level, on)} className="min-w-0">
                             {thinking.enabled[level] && <IconCheck aria-hidden="true" />}
                             {THINKING_LEVEL_LABELS[level]}
@@ -454,7 +454,7 @@ export function ModelDialog({
                         </Hint>
                       ))}
                     </div>
-                    {missingThinkingLevel && <p className="text-xs text-destructive">请至少启用一个思考档位（Minimal ~ Max）。</p>}
+                    {missingThinkingLevel && <p className="text-xs text-destructive">请至少启用一个思考档位（极低 ~ 最高）。</p>}
                   </div>
                   <Collapsible>
                     <div className="flex items-center gap-2">
@@ -471,7 +471,7 @@ export function ModelDialog({
                           {enabledLevels.map((level) => (
                             <div key={level} className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3">
                               <label htmlFor={`${fieldId}-wire-${level}`} className="text-xs text-muted-foreground">{THINKING_LEVEL_LABELS[level]}</label>
-                              <Input id={`${fieldId}-wire-${level}`} value={thinking.wire[level]} onChange={(event) => updateWire(level, event.target.value)} placeholder={level === 'off' ? '留空，按默认方式关闭' : level} aria-label={`${THINKING_LEVEL_LABELS[level]} 协议值`} autoComplete="off" />
+                              <Input id={`${fieldId}-wire-${level}`} value={thinking.wire[level]} onChange={(event) => updateWire(level, event.target.value)} placeholder={level === 'off' ? '留空，按默认方式关闭' : level} aria-label={`思考档位「${THINKING_LEVEL_LABELS[level]}」的协议值`} autoComplete="off" />
                             </div>
                           ))}
                         </section>
@@ -481,11 +481,11 @@ export function ModelDialog({
                             {BUDGET_LEVELS.map((level) => (
                               <div key={level} className="flex flex-col gap-1.5">
                                 <label htmlFor={`${fieldId}-budget-${level}`} className="text-xs text-muted-foreground">{THINKING_LEVEL_LABELS[level]}</label>
-                                <Input id={`${fieldId}-budget-${level}`} value={budgets[level]} onChange={(event) => setBudgets((current) => ({ ...current, [level]: event.target.value }))} placeholder={BUDGET_PLACEHOLDER[level]} aria-label={`${THINKING_LEVEL_LABELS[level]} 思考预算`} inputMode="numeric" autoComplete="off" />
+                                <Input id={`${fieldId}-budget-${level}`} value={budgets[level]} onChange={(event) => setBudgets((current) => ({ ...current, [level]: event.target.value }))} placeholder={BUDGET_PLACEHOLDER[level]} aria-label={`思考档位「${THINKING_LEVEL_LABELS[level]}」的思考预算`} inputMode="numeric" autoComplete="off" />
                               </div>
                             ))}
                           </div>
-                          <p className="text-xs text-muted-foreground">XHigh / Max 沿用 High 预算。</p>
+                          <p className="text-xs text-muted-foreground">极高 / 最高沿用「高」档位的思考预算。</p>
                         </section>
                       </div>
                     </CollapsibleContent>

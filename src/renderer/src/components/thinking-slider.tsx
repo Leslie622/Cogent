@@ -12,7 +12,7 @@ import { Slider } from '@/components/ui/slider'
 import { THINKING_LEVEL_LABELS, THINKING_ORDER } from '@shared/model-presets'
 import type { ThinkingLevel, ThinkingLevelWithOff } from '@/env.d'
 
-/** 思考力度选项（业界通用英文档位：Off / Minimal / Low / Medium / High / XHigh / Max） */
+/** 思考力度选项（中文显示档位，内部 id 仍为协议枚举 off / minimal / low / medium / high / xhigh / max） */
 const THINKING_OPTIONS: ReadonlyArray<{ id: 'off' | ThinkingLevel; label: string }> = THINKING_ORDER.map((id) => ({
   id,
   label: THINKING_LEVEL_LABELS[id]
@@ -100,7 +100,7 @@ export interface ThinkingStop {
 
 /** 模型支持的档位 → 停靠点：按档位在可用档中的相对位置（而非绝对档名）取坡道色 ——
  *  模型只支持部分档位时，可用档仍铺满整条坡道，"力度递进"不失真。
- *  单档非 off 模型（如仅 High 的纯推理模型）仍取对应力度色并保留呼吸动效，仅 Off 为灰蓝。
+ *  单档非 off 模型（如仅「高」的纯推理模型）仍取对应力度色并保留呼吸动效，仅「关闭」为灰蓝。
  *  缺省 = 全档可用（无模型/旧数据兼容）。 */
 export function thinkingStops(supportedLevels?: ReadonlyArray<'off' | ThinkingLevel>): ThinkingStop[] {
   const options =

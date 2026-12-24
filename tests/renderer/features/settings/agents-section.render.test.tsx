@@ -121,7 +121,7 @@ it('定义里的档位不受所选模型支持时保留原档并提示，拖到�
   expect(await screen.findByText('原思考档位不受此模型支持，请重新选择。')).toBeInTheDocument()
   expect(request.mock.calls.some(([method]) => method === 'agents.setModelOverride')).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'general 模型' }))
-  expect(await screen.findByRole('group', { name: '思考力度Medium' })).toBeInTheDocument()
+  expect(await screen.findByRole('group', { name: '思考力度中' })).toBeInTheDocument()
   fireEvent.keyDown(thinkingSlider(), { key: 'ArrowLeft' })
   await waitFor(() => expect(request).toHaveBeenCalledWith('agents.setModelOverride', { name: 'general', model: 'custom/gateway/reasoner', thoughtLevel: 'max' }))
 })

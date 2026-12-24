@@ -11,13 +11,13 @@ it('多档按相对位置铺满坡道；单档里只有 Off 是灰蓝；缺省�
 
 it('当前值不在停靠点里时按首个停靠点呈现，滑杆与标签都不展示模型不支持的档', () => {
   const stops = thinkingStops(['low', 'high'])
-  expect(thinkingVisuals(stops, 'off')).toMatchObject({ index: 0, label: 'Low' })
-  expect(thinkingVisuals(stops, 'high')).toMatchObject({ index: 1, label: 'High' })
+  expect(thinkingVisuals(stops, 'off')).toMatchObject({ index: 0, label: '低' })
+  expect(thinkingVisuals(stops, 'high')).toMatchObject({ index: 1, label: '高' })
 })
 
 it('不可用停靠点保留原档名并取警示色，光晕与动效关闭', () => {
-  const stops = [...thinkingStops(['off', 'high']), { id: 'max', label: 'Max', tone: 0, invalid: true }]
+  const stops = [...thinkingStops(['off', 'high']), { id: 'max', label: '最高', tone: 0, invalid: true }]
   const visuals = thinkingVisuals(stops, 'max')
-  expect(visuals).toMatchObject({ index: 2, t: 0, label: 'Max', text: 'var(--warning)' })
+  expect(visuals).toMatchObject({ index: 2, t: 0, label: '最高', text: 'var(--warning)' })
   expect(visuals.vars).toMatchObject({ '--think-to': 'var(--warning)', '--think-glow-alpha': '0', '--think-pulse-anim': 'none' })
 })
