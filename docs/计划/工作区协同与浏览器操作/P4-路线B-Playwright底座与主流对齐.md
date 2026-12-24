@@ -1,6 +1,6 @@
 # P4 路线 B：Playwright 定位、JS 执行与浏览器自动化评测
 
-**已批准范围：B0–B3 已完成实现、真壳验证与 Tier 3 `n=3` 真实模型 A/B 对照（暂缓 P5/P6 与 B4；`n=5` 正式替换对照与 Linux 复测待补）。** 2026-12-22，Cogent 基线 `785075f570`。本文记录 B0–B3 实施范围、P5/P6 兼容约束、实测结果及后续挂起项。
+**已结案（2026-12-23）：B0–B3 能力保留，原“待 `n=5` 删除 `document.mjs` 枚举”过渡态已由[终态 A 统一收口方案](浏览器控制内核统一收口方案.md)正式结案。** 2026-12-22，Cogent 基线 `785075f570`。全仓唯一主控制内核固定为 `document.mjs` + `FrameLayout` + `ControlAnchor` + `control/`，Playwright 1.59.1 收窄为 `aria: true` 脱敏语义树与 `checkActionable` 增强组件。Linux 复测与 P6 外部浏览器按各自阶段验证。
 
 [总纲](README.md#p4-内置浏览器同屏操作) · [当前实现](../../模块/多标签工作区.md#内置浏览器操作) · [P3 网页引用](P3-网页元素会话交互.md) · [凭据交付](../通用凭据请求.md) · [对照规则](浏览器操作优化记录.md#怎样判断对齐或超越)
 
@@ -198,7 +198,7 @@ B1 复用中文搜索切分类和 [AutomationExercise](https://automationexercis
 | --- | --- | --- | --- |
 | B0 | **已完成（离线 9/9）** | 冻结 `785075f570` 构建和题集，复现并修复单步凭据标记、`sensitive` 敏感字段（`OTP-MARKER-66`）与整页截图遮盖/局部扩框，建立 9 组离线用例 | 原版 `s03` 实测泄露 `OTP-MARKER-66`，修复后 `s01`–`s09` 全部 9/9 通过。Gitea 可选未部署 |
 | B0.5 | **已完成（仅内置）** | 验证 `playwright-core@1.59.1`（`sha256: ee122c6b...`，300,331 B，Apache-2.0）在 Electron 40.9.3 隔离世界注入、快照、定位、敏感字段与输入。未改 IM3 与外部 Electron 探针**暂缓至 P5/P6** | 注入 21ms、首拍 15ms、复拍 2ms；实测原版 `incrementalAriaSnapshot` 泄露密码/OTP/CSS 遮蔽/私密区（解码行 3964、6567–6588），故 B1 在隔离世界内剥离敏感值 |
-| B1 | **已完成（保留 `document.mjs` 回退）** | 正式引入精确锁定 `devDependencies` `playwright-core@1.59.1` 与构建资产 `assets/pw-injected.{js,meta.json,LICENSE}`，新增解耦 `playwright-runtime.ts`，接入 `browser_observe({ aria: true })`、跨帧唯一 `ref` 与 P5/P6 兼容约束 | 真实 Electron `b123` 探针通过（零敏感泄露、`iframeRefs: 1`、唯一 `ref`）；`document.mjs` 暂留用于 P3 拾取/高亮/遮盖与回退，待有模型密钥补齐 `n=5` 实测对照后再决定清理 P4 旧枚举逻辑 |
+| B1 | **已结案（由终态 A 定型）** | 正式引入精确锁定 `devDependencies` `playwright-core@1.59.1` 与构建资产 `assets/pw-injected.{js,meta.json,LICENSE}`，新增解耦 `playwright-runtime.ts` 与 `browser_observe({ aria: true })`、跨帧唯一 `ref`。2026-12-23 经[终态 A 统一收口方案](浏览器控制内核统一收口方案.md)结案：保留 `document.mjs` 作为全仓唯一主控制内核（服务 P3/P4/P5/未来 P6），精简 `playwright-runtime.ts` 专职 `aria: true` 脱敏语义树与 `checkActionable` | 真实 Electron `b123` 探针与 Tier 1 9/9 通过（零敏感泄露、`iframeRefs: 1`、唯一 `ref`）；不再追求替换/删除 `document.mjs` |
 | B2 | **已完成** | `browser_evaluate`（协议/校验/协商裁剪/`tool-meta` `exec`/64 KiB 回执/主与隔离世界/死循环与慢 Promise 终止）、无遮罩人工中断（`agentInputUntil` 防自取消）、console 与网络诊断（128 条环形上限、重定向/慢请求/HTTP 错误/资源类型） | 单测与真实 Electron 探针通过；人工键鼠滚轮中断与防自取消由 `runtime.test.ts` 验证 |
 | B3 | **已完成** | `upload` 显式 `paths`（`FileViewGrants.containsPath` 边界复核）与多文件直传、`resize` 预设/方向/自定义/恢复、`devServerPort` 回环跳转、`ProfileManager` 具名持久与临时资料隔离 | 单测与真实 Electron 探针通过（越界拦截、双文件字节与清理、真实视口 `842/766`、资料 Cookie 隔离） |
 | B4（P5/P6） | **暂缓，未授权** | IM3 业务页动态发现与操作（P5）、外部 Chrome/Edge/Electron 接入（P6） | 等用户明确启动 P5/P6 后另开执行与验收 |

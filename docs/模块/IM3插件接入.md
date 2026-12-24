@@ -38,6 +38,17 @@ Cogent 在首个可信文档导航前绑定 IPC、角色和窗控。宿主给私
 IM3 把审批限定到具体制品和实例，调用时再次核对文档和账号。客户配置用 `plugin` 数组选择插件。
 纯网页插件、独立服务插件与受信原生应用的通用合同由 IM3 工程维护；旧 Agent 入口不再选择或激活提供者。
 
+## IM3 业务页操作（P5）
+
+IM3 插件态开启「设置 → 浏览器」总开关与「允许 AI 查看与操作 IM3 业务页」（默认关）后，插件后台挂接 `Im3PageRegistry` 与共享纯页面控制内核薄壳，支持在主窗、业务 `<webview>`、抽屉及独立弹窗上动态发现、后台只读观察与受控写入，不依赖 Cogent 聊天窗，也不改 `im3-plugin` 源码。[发现与互斥](../../src/electron/main/browser/im3/discovery.ts) · [控制薄壳](../../src/electron/main/browser/im3/control.ts) · [缩略图预览](../../src/electron/main/browser/im3/thumbnails.ts)
+
+- 发现清单过滤内部壳页与登录/空白/截图页，保留主窗与 `http(s)` 业务页，按账号作用域隔离旧 guest，并在全部出口清洗敏感查询参数。
+- 插件选中态覆盖活动 `<webview>` 时，`writeBlockReason()` 对写动作先以 `unsent: true` 阻断并提示调用 `display` 无损露出（不误锁 `ActionLedger`）；只读观察与主窗侧栏导航不受阻断。
+- 开态同步暴露内置技能 `im3-guide`（关态 `skills.list` 与模型清单均过滤，0 token）、顶部可选预览入口（默认关）及 `/im` 快捷预览墙。
+- IM3 业务页写动作同时观测 `onPageCreated`（回执 `im3OpenedPages`）与宿主可选的 `observeExternalOpen` 端口（新版 `im3-plugin` 注入，回执脱敏 `externalOpened` 并立即以 `done` 收口防重提；旧宿主无该端口时由 `im3-guide` 规则兜底禁止重复点击外链/「查看详情」）。
+
+验收：Windows 真实 IM3 联调（P5.0–P5.3）及 10 场景仿真宿主真实模型评测（`m01`–`m10`）通过，详见 [P5 方案](../计划/工作区协同与浏览器操作/P5-IM3业务页面操作.md) 与 [优化记录](../计划/工作区协同与浏览器操作/浏览器操作优化记录.md)；企业复杂 OA 与 Linux 待验。
+
 ## Cogent 后台请求
 
 两个入口向共享运行时提供同一种会话来源。插件适配器跟随 IM3 授权和 `chatServer`。独立入口默认以空会话启动，本地功能照常运行。独立 Main 可以成对更新服务地址和 Token、撤销会话，并在应用退出时清除内存值。[插件适配器](../../src/electron/main/plugin/im-adapter.ts) · [独立入口装配](../../src/electron/main/index.ts#L165)
