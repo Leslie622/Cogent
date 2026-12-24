@@ -2,13 +2,12 @@
  * 输入框上方活跃子智能体状态条（ActiveSubagentsBar）组件测试：
  * - 无活跃子智能体 / 无 sessionId 时不挂载 DOM；
  * - running / queued / 等待确认与回答按优先级选中主状态项并逐 100ms 更新计时（活计时最多 1 位小数）；
- * - 条是无边框的浅底卡片，左侧是主子智能体的脸谱（运行中即左右看的动画态），不再是通用 spinner；
+ * - 条是无边框的浅底卡片，左侧是主子智能体当前状态的脸谱；
  * - 点击「详情」打开对应过程页，点击「停止」触发 session.subagentInterrupt；全部落定后自动收起。
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ActiveSubagentsBar } from '@/features/home/ActiveSubagentsBar'
-import { SUBAGENT_FACE_TILE } from '@/lib/subagents'
 import { emptyBucket, useChatStore } from '@/stores/chat'
 import { EMPTY_WORKSPACE, useWorkspaceStore } from '@/stores/workspace'
 import type { SubagentState } from '@/env.d'
@@ -82,7 +81,7 @@ it('展示运行中子智能体与计数、实时走字；可点详情与停止�
         ...emptyBucket(),
         subagents: [
           subagent('c1', 'queued', { name: 'worker-queued', createdAt: 8_000 }),
-          subagent('c2', 'running', { name: 'disk-audit', description: '磁盘审计', color: 'purple', startedAt: 5_000 })
+          subagent('c2', 'running', { name: 'disk-audit', type: 'bundled:spreadsheets:sheet-agent', description: '磁盘审计', startedAt: 5_000 })
         ]
       }
     }
@@ -91,12 +90,11 @@ it('展示运行中子智能体与计数、实时走字；可点详情与停止�
 
   const bar = document.querySelector('[data-active-subagents-bar]')
   expect(bar).not.toBeNull()
-  // 无边框的浅底卡片；左侧是主子智能体的脸谱（运行态、取身份色），不再用通用 spinner
+  // 无边框的浅底卡片；左侧是正在运行的 Sheet-agent 角色。
   expect(bar?.className).toContain('bg-muted/60')
   expect(bar?.className).not.toMatch(/\bborder/)
-  const face = bar?.querySelector<HTMLElement>('[data-agent-face="running"]')
-  expect(face).not.toBeNull()
-  expect(face?.className).toContain(SUBAGENT_FACE_TILE.purple)
+  const face = bar?.querySelector('[data-agent-face="running"] img')
+  expect(face?.getAttribute('src')).toContain('/mascots/paper-loading.png')
   expect(bar?.querySelector('.working-spinner')).toBeNull()
   // 标题是任务概要，不是模型面的名字
   expect(bar?.textContent).toContain('运行中 · 磁盘审计')

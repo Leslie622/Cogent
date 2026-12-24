@@ -1,6 +1,6 @@
 # 子智能体脸谱
 
-本项目原创素材，是子智能体的身份图形：机身是身份色圆角方块，加一对眼睛；状态只换眼睛与右下角的徽标。完成态在右下角给一枚白底绿勾。
+本项目原创素材，包含三套像素角色和通用脸谱。通用脸谱由身份色圆角方块、眼睛与状态徽标组成，完成态的右下角显示白底绿勾。
 
 ## 目录与规格
 
@@ -20,12 +20,22 @@
 | `failed` | 失败 | 愁眉（两眼上端向中间靠） | 白底红色感叹号 |
 | `stopped` | 已中止、达轮数上限、失联 | 暗眼 | 白底灰色停止块 |
 
-运行中的动画写在 `running.svg` 内部，是 SVG 文档自己的 `@keyframes`；系统开了「减少动态效果」时静止。徽标用白底而不是主题色描边，明暗两套主题共用同一份文件。
+通用运行态的动画在 `running.svg` 内，系统开启「减少动态效果」时静止。明暗两套主题共用同一份状态文件。
+
+## 像素角色
+
+| 角色 | 子智能体类型 | 文件名前缀 | 帧数 | 一轮时长 |
+| --- | --- | --- | --- | --- |
+| 纸签 | `bundled:spreadsheets:sheet-agent` | `paper` | 54 | 1.6 秒 |
+| 搭扣 | `general` | `buckle` | 43 | 1.44 秒 |
+| 雾鲸 | `explore` | `whale` | 51 | 2 秒 |
+
+`mascots/` 中的 `*-loading.png` 是 96 × 96 的透明循环 APNG 原稿，仅在对应子智能体运行时挂载。`*-still.png` 是同一动画的首帧，供开启「减少动态效果」时选用。更新动图时同步导出首帧。
 
 ## 使用与维护
 
-`SubagentFace`（`src/renderer/src/components/agent/subagent-face.tsx`）是唯一消费组件。实底档是 CSS 机身加 `<img>` 叠加层，用于对话里的行、会话状态浮窗、标签页与过程页页头；浅底档是浅色机身加同色眼睛，眼睛以 `waiting.svg` 作 mask 呈现，用于设置页 40px 头像。机身的调色板与缺省色求值在 `src/renderer/src/lib/subagents.ts`，与 `AGENT_COLORS` 八色预设同集。
+`SubagentFace`（`src/renderer/src/components/agent/subagent/subagent-face.tsx`）在对话行、会话状态浮窗、标签页与过程页页头共用。设置页 40px 头像用浅色机身加同色眼睛，眼睛以 `waiting.svg` 作 mask 呈现。机身的调色板与缺省色求值在 `src/renderer/src/lib/subagents.ts`，与 `AGENT_COLORS` 八色预设同集。
 
-在仓库根运行 `node scripts/maint/generate-agent-faces.mjs`，会重新生成 5 个 SVG 与预览。唯一生成源为 [generate-agent-faces.mjs](../../../scripts/maint/generate-agent-faces.mjs)，修改造型或徽标时先修改它，再重新生成；不要手改生成文件。README 独立维护。
+通用脸谱的 SVG 与预览由生成器统一维护。在仓库根运行 `node scripts/maint/generate-agent-faces.mjs` 重新生成。 [generate-agent-faces.mjs](../../../scripts/maint/generate-agent-faces.mjs)
 
 这套脸谱由本项目设计会话制作，未引入第三方素材。

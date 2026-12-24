@@ -1,7 +1,7 @@
 /**
  * 对话里的子智能体行（子会话座）：一行（脸谱 + 类型 + 任务概要 + 状态），状态跟随**子会话**——
  * 后台形态下工具调用早已返回，行仍显示运行到第几轮；点击打开该子会话的过程页。
- * 脸谱（素材库 agent-faces）随子会话状态换眼睛与徽标，机身取身份色（声明色，否则按类型求缺省）。
+ * 脸谱（素材库 agent-faces）随子会话状态更新。
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -33,7 +33,7 @@ beforeEach(() => {
   useWorkspaceStore.setState({ activeScopeId: 'scope-1', scopes: { 'scope-1': { ...EMPTY_WORKSPACE } } })
 })
 
-it('运行中：行尾是子会话的状态（第几轮、当前工具），不跟工具调用的执行态；脸谱跟随状态与身份色', () => {
+it('运行中：行尾是子会话的状态（第几轮、当前工具），不跟工具调用的执行态；General 显示搭扣', () => {
   seed({
     id: 'c1', parentSessionId: SESSION, name: 'reviewer', type: 'general', description: '审查改动', color: 'purple',
     status: 'running', depth: 1, fork: false, background: true, activations: 1, createdAt: 1, startedAt: 1
@@ -42,10 +42,8 @@ it('运行中：行尾是子会话的状态（第几轮、当前工具），不�
   expect(screen.getByText('General')).toBeTruthy()
   expect(screen.getByText('审查改动')).toBeTruthy()
   expect(screen.getByText('第 1 轮 · 正在执行 grep')).toBeTruthy()
-  // 运行中的脸：左右看的眼睛；机身取定义声明的身份色
-  const face = document.querySelector<HTMLElement>('[data-agent-face="running"]')
-  expect(face).not.toBeNull()
-  expect(face?.className).toContain(SUBAGENT_FACE_TILE.purple)
+  const face = document.querySelector('[data-agent-face="running"] img')
+  expect(face?.getAttribute('src')).toContain('/mascots/buckle-loading.png')
   view.unmount()
   // 等你裁决：眼睛回到静态的等待态
   seed({
