@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cogent Evals · 2026-12-25_tb41-cpu-10x4-900s</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 24px; max-width: 1280px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b !important; border-color: #334155 !important; }
+    th { background: #0f172a !important; }
+    td, th { border-color: #334155 !important; }
+    .cell-pass { background: #14532d !important; color: #dcfce7; }
+    .cell-to { background: #78350f !important; color: #fef3c7; }
+    .cell-env { background: #334155 !important; color: #e2e8f0; }
+    .cell-fail { background: #450a0a !important; color: #fee2e2; }
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .meta { font-size: 13px; color: #64748b; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; white-space: nowrap; }
+  .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .bar-bg { height: 6px; background: #cbd5e155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .bar-fg { height: 100%; border-radius: 99px; }
+  .cell-pass { background: #dcfce7; }
+  .cell-fail { background: #fee2e2; }
+  .cell-to { background: #fef3c7; }
+  .cell-env { background: #e2e8f0; }
+  .tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid #0002; }
+  .notes { font-size: 12px; color: #475569; margin: 0; padding-left: 18px; }
+  input[type=search] { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 260px; margin-bottom: 10px; background: transparent; color: inherit; }
+</style>
+</head>
+<body>
+  <h1>Cogent Evals 离线报告 · <code>2026-12-25_tb41-cpu-10x4-900s</code></h1>
+  <div class="meta">
+    Git <code>aa648cf968c9</code> · 数据集 <code>terminal-bench/terminal-bench-cpu-only</code> · 模型 <code>workbuddy/deepseek-v4.1-flash</code> · 超时 <code>900s</code> · 试验 <strong>40</strong> · 估价上界 <strong>$12.1032</strong>
+  </div>
+  <div class="card">
+    <h2>口径与限制</h2>
+    <ul class="notes">
+      <li>Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)</li>
+      <li>Uniform 900s agent execution cap (not comparable to TB 4.1 official 28800s leaderboard).</li>
+      <li>Harbor built-in zcode adapter does not expose reasoning_effort (model default); cogent, pi, and deepseek-harness pass off.</li>
+      <li>原始轨迹留存在本机：<code>evals/runs/harbor-pilot/pilot-tb-cpu-10x4-900s</code>（未入 Git）。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>四组总览（含有效分母 / 全分母 / 子项得分）</h2>
+    <table>
+      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>超时 / 环境错</th><th>总输入（含缓存）</th><th>估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
+      <tbody><tr><td><code>cogent</code><div class='sub'>aa648cf968c9-pi1.5.2</div></td><td><strong>1/9</strong> (11.1%)<div class="bar-bg"><div class="bar-fg" style="width:11.1%;background:#16a34a"></div></div><div class='sub'>全分母 1/10</div></td><td>84/135 (62.2%)<div class="bar-bg"><div class="bar-fg" style="width:62.2%;background:#2563eb"></div></div></td><td>3 / 1</td><td>23,661,032<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#7c3aed"></div></div><div class='sub'>未缓存 479,720 · 命中 98.0%</div></td><td>$3.9589*<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#ea580c"></div></div></td><td>22.7s</td><td>615.3s</td></tr><tr><td><code>deepseek-harness</code><div class='sub'>0.3.0-rc.4</div></td><td><strong>2/8</strong> (25.0%)<div class="bar-bg"><div class="bar-fg" style="width:25.0%;background:#16a34a"></div></div><div class='sub'>全分母 2/10</div></td><td>54/93 (58.1%)<div class="bar-bg"><div class="bar-fg" style="width:58.1%;background:#2563eb"></div></div></td><td>4 / 2</td><td>16,839,023<div class="bar-bg"><div class="bar-fg" style="width:71.2%;background:#7c3aed"></div></div><div class='sub'>未缓存 468,719 · 命中 97.2%</div></td><td>$2.9331*<div class="bar-bg"><div class="bar-fg" style="width:74.1%;background:#ea580c"></div></div></td><td>286.6s</td><td>752.4s</td></tr><tr><td><code>pi</code><div class='sub'>1.5.2</div></td><td><strong>1/9</strong> (11.1%)<div class="bar-bg"><div class="bar-fg" style="width:11.1%;background:#16a34a"></div></div><div class='sub'>全分母 1/10</div></td><td>102/135 (75.6%)<div class="bar-bg"><div class="bar-fg" style="width:75.6%;background:#2563eb"></div></div></td><td>2 / 1</td><td>12,109,247<div class="bar-bg"><div class="bar-fg" style="width:51.2%;background:#7c3aed"></div></div><div class='sub'>未缓存 445,887 · 命中 96.3%</div></td><td>$2.1798*<div class="bar-bg"><div class="bar-fg" style="width:55.1%;background:#ea580c"></div></div></td><td>69.3s</td><td>442.4s</td></tr><tr><td><code>zcode</code><div class='sub'>0.18.4</div></td><td><strong>2/9</strong> (22.2%)<div class="bar-bg"><div class="bar-fg" style="width:22.2%;background:#16a34a"></div></div><div class='sub'>全分母 2/10</div></td><td>110/135 (81.5%)<div class="bar-bg"><div class="bar-fg" style="width:81.5%;background:#2563eb"></div></div></td><td>3 / 1</td><td>17,659,052<div class="bar-bg"><div class="bar-fg" style="width:74.6%;background:#7c3aed"></div></div><div class='sub'>未缓存 714,796 · 命中 96.0%</div></td><td>$3.0314*<div class="bar-bg"><div class="bar-fg" style="width:76.6%;background:#ea580c"></div></div></td><td>308.4s</td><td>417.4s</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>逐题矩阵（绿色=通过，红色=未通过，黄色=超时，灰色=环境/安装错误）</h2>
+    <input id="q" type="search" placeholder="过滤题名..." />
+    <table id="matrix">
+      <thead><tr><th>Task</th><th><code>cogent</code></th><th><code>deepseek-harness</code></th><th><code>pi</code></th><th><code>zcode</code></th></tr></thead>
+      <tbody><tr><td><code>bun-sourcemap-leak</code></td><td class='cell-fail' title='completed' data-agent='cogent'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 28/37 · 225s · $0.071</div></td><td class='cell-fail' title='completed' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 28/37 · 254s · $0.042</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 28/37 · 88s · $0.035</div></td><td class='cell-fail' title='completed' data-agent='zcode'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 33/37 · 244s · $0.109</div></td></tr><tr><td><code>cargo-flight-dispatch</code></td><td class='cell-fail' title='completed' data-agent='cogent'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 33/42 · 144s · $0.063</div></td><td class='cell-env' title='Agent setup timed out after 360.0 seconds' data-agent='deepseek-harness'><strong>-</strong> <span class='tag'>ENV</span><div class='sub'>子项 - · ? · ?</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 33/42 · 226s · $0.047</div></td><td class='cell-fail' title='completed' data-agent='zcode'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 33/42 · 248s · $0.137</div></td></tr><tr><td><code>embedding-drift-monitor</code></td><td class='cell-pass' title='completed' data-agent='cogent'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 11/11 · 253s · $0.178</div></td><td class='cell-pass' title='completed' data-agent='deepseek-harness'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 11/11 · 463s · $0.210</div></td><td class='cell-pass' title='completed' data-agent='pi'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 11/11 · 352s · $0.221</div></td><td class='cell-pass' title='completed' data-agent='zcode'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 11/11 · 417s · $0.157</div></td></tr><tr><td><code>foodstuff-beta-activity</code></td><td class='cell-fail' title='completed' data-agent='cogent'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 - · 615s · $0.226</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.197</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 - · 476s · $0.189</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='zcode'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.105</div></td></tr><tr><td><code>nextjs-performance</code></td><td class='cell-fail' title='completed' data-agent='cogent'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 2/7 · 872s · $0.613</div></td><td class='cell-fail' title='completed' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 3/7 · 605s · $0.447</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 2/7 · 656s · $0.437</div></td><td class='cell-fail' title='completed' data-agent='zcode'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 3/7 · 837s · $0.870</div></td></tr><tr><td><code>production-planning</code></td><td class='cell-to' title='timeout' data-agent='cogent'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 1/20 · 900s · $0.153</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 1/20 · 900s · $0.169</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 19/20 · 323s · $0.180</div></td><td class='cell-pass' title='completed' data-agent='zcode'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 347s · $0.354</div></td></tr><tr><td><code>risk-scorer-replay</code></td><td class='cell-env' title='Failed to install Node 24 in container (rc=1): E: List directory /var/lib/apt/lists/partial is missing. - Acquire (13: Permission denied)' data-agent='cogent'><strong>-</strong> <span class='tag'>ENV</span><div class='sub'>子项 - · ? · ?</div></td><td class='cell-env' title='Agent setup timed out after 360.0 seconds' data-agent='deepseek-harness'><strong>-</strong> <span class='tag'>ENV</span><div class='sub'>子项 - · ? · ?</div></td><td class='cell-env' title='Command failed (exit 1): chmod 600 /tmp/harbor-pi-agent/models.json' data-agent='pi'><strong>0</strong> <span class='tag'>ENV</span><div class='sub'>子项 2/5 · 0s · ?</div></td><td class='cell-env' title='Command failed (exit 1): export PATH=&quot;$HOME/.local/bin:$PATH&quot;; chmod 600 /tmp/harbor-zcode-feaef0a68d224d1ba3f10a46ec59a096/provider_config.json &amp;&amp; unset ZCODE_API_KEY ZCODE_MODEL ' data-agent='zcode'><strong>0</strong> <span class='tag'>ENV</span><div class='sub'>子项 2/5 · 1s · ?</div></td></tr><tr><td><code>session-window-debug</code></td><td class='cell-fail' title='completed' data-agent='cogent'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 7/9 · 318s · $0.087</div></td><td class='cell-pass' title='completed' data-agent='deepseek-harness'><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 9/9 · 370s · $0.120</div></td><td class='cell-fail' title='completed' data-agent='pi'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 7/9 · 442s · $0.091</div></td><td class='cell-fail' title='completed' data-agent='zcode'><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 8/9 · 409s · $0.116</div></td></tr><tr><td><code>shadow-relay</code></td><td class='cell-to' title='timeout' data-agent='cogent'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 2/9 · 900s · $2.018</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 2/9 · 900s · $1.089</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='pi'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 2/9 · 900s · $0.564</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='zcode'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 2/9 · 900s · $0.856</div></td></tr><tr><td><code>sound-change-cascade</code></td><td class='cell-to' title='timeout' data-agent='cogent'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.549</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='deepseek-harness'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.659</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='pi'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.417</div></td><td class='cell-to' title='Agent execution timed out after 900.0 seconds' data-agent='zcode'><strong>0</strong> <span class='tag'>TO</span><div class='sub'>子项 - · 900s · $0.326</div></td></tr></tbody>
+    </table>
+  </div>
+  <script>
+    const q = document.getElementById('q');
+    q.addEventListener('input', () => {
+      const s = q.value.trim().toLowerCase();
+      for (const tr of document.querySelectorAll('#matrix tbody tr')) {
+        tr.style.display = !s || tr.cells[0].textContent.toLowerCase().includes(s) ? '' : 'none';
+      }
+    });
+  </script>
+</body>
+</html>
