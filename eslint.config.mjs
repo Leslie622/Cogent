@@ -107,6 +107,8 @@ export default tseslint.config(
       'resources/runtime/**',
       // 独立文档的单文件产物含打包依赖，源码继续参与根目录 lint。
       'docs/架构地图/dist/**',
+      // 独立评测工程（M0+），有自己的 tsconfig.json 与 Vitest 套件，避免混入主应用项目检查。
+      'evals/**',
       'node_modules/**',
       'eslint.config.mjs',
       'scripts/**/*.mjs',

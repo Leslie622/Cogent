@@ -24,3 +24,8 @@ resources/runtime/
 
 # 四个内置办公包由 scripts/build/build-office-plugins.mjs 从 src/plugins/office 构建
 resources/plugins/
+
+# 评测工程构建产物与跑批大体积证据目录
+evals/dist/
+evals/runs/
+evals/.venv*/

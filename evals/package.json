@@ -1,0 +1,13 @@
+{
+  "name": "@cogent/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cogent-harness-benchmark runner, billing truth, statistical evaluator, and report generator",
+  "scripts": {
+    "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "build": "node ../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node ../node_modules/vitest/vitest.mjs run --config vitest.config.ts",
+    "runner": "node dist/cogent-runner.js"
+  }
+}
