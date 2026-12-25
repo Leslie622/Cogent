@@ -1,0 +1,66 @@
+// Cogent 评测蓝图逻辑模型：专注 Agent 能力评测，沿 6 列 3 行主中轴对称推进。
+model {
+  ev = system 'Cogent 评测蓝图' {
+    s = system '1. 能力题源' {
+      technology '内部回归与公开基准'
+      priv = component '内部评测' { #planned }
+      pub = component '公开无头基准' { #planned }
+      web = component '公开网页基准' { #planned }
+    }
+
+    gate = component '隔离与分配' { #planned }
+
+    t = system '2. 被测系统' {
+      technology '保留各自原生工具'
+      ho = component 'Cogent 无头引擎'
+      pr = component '主流产品对照' { #planned }
+      dk = component 'Cogent 桌面与浏览器'
+    }
+
+    g = system '3. 证据与判分' {
+      technology '同题共用口径'
+      e = component '证据收集与计量' { #planned }
+      c = component '独立判分' { #planned }
+    }
+
+    results = component '逐题结果表' { #planned }
+
+    l = system '4. 报告与闭环' {
+      technology '输出结论与复测'
+      internal = component '内部改善报告' { #planned }
+      public = component '公开横评报告' { #planned }
+      fx = component '归因与复测' { #planned }
+    }
+
+    s.priv -[call]-> gate '定向微批 / 回归' { #planned }
+    s.pub -[call]-> gate '无头公开套件' { #planned }
+    s.web -[call]-> gate '网页公开套件' { #planned }
+
+    gate -[call]-> t.ho '无头管道驱动' { #planned }
+    gate -[call]-> t.pr '原生对照入口' { #planned }
+    gate -[call]-> t.dk '隔离真实窗口' { #planned }
+
+    t.ho -[call]-> g.e '引擎证据与用量' { #planned }
+    t.pr -[call]-> g.e '对照证据与用量' { #planned }
+    t.dk -[call]-> g.e '桌面证据与用量' { #planned }
+
+    g.e -[call]<-> g.c '交付约束 / 判分费' { #planned }
+
+    g.e -[call]-> results '全量证据与开销' { #planned }
+    g.c -[call]-> results '原生分与附检' { #planned }
+
+    results -[call]-> l.internal '版本对照' { #planned }
+    results -[call]-> l.public '合规可比项' { #planned }
+    results -[call]-> l.fx '异常与抽检' { #planned }
+
+    l.fx -[configuration]-> g.c '冻结证据离线复评' { #planned }
+    l.fx -[configuration]-> s '产品修复按来源复跑' { #planned }
+  }
+}
+
+views {
+  view harnessBenchmark {
+    title 'Cogent 评测蓝图'
+    include ev.*, ev.s.*, ev.t.*, ev.g.*, ev.l.*
+  }
+}

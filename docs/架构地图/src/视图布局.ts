@@ -776,4 +776,27 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
       1: 'Cogent 插件侧（src/electron）',
     },
   },
+
+  // 纯 Agent 能力评测：6 列 3 行全满对称布局，中轴直线推进，离线复评直连，产品修复回流题源。
+  harnessBenchmark: {
+    slots: {
+      'ev.s.priv': { col: 0, lane: 0 },
+      'ev.s.pub': { col: 0, lane: 1 },
+      'ev.s.web': { col: 0, lane: 2 },
+      'ev.gate': { col: 1, lane: 1 },
+      'ev.t.ho': { col: 2, lane: 0 },
+      'ev.t.pr': { col: 2, lane: 1 },
+      'ev.t.dk': { col: 2, lane: 2 },
+      'ev.g.e': { col: 3, lane: 1 },
+      'ev.g.c': { col: 3, lane: 2 },
+      'ev.results': { col: 4, lane: 1 },
+      'ev.l.internal': { col: 5, lane: 0 },
+      'ev.l.public': { col: 5, lane: 1 },
+      'ev.l.fx': { col: 5, lane: 2 },
+    },
+    notes: {
+      'ev.t': '仅 Cogent 两张产品卡已实现',
+      'ev.g': '原始转录真源 · 未知不记零',
+    },
+  },
 }

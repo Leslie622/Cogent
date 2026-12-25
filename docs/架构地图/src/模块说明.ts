@@ -29,6 +29,7 @@ import { promptsEdges, promptsModules, promptsViews } from './流程说明/提�
 import { pluginEdges, pluginModules, pluginViews } from './流程说明/插件系统'
 import { subagentEdges, subagentModules, subagentViews } from './流程说明/子会话座'
 import { workspaceEdges, workspaceModules, workspaceViews } from './流程说明/工作区协同'
+import { evalEdges, evalModules, evalViews } from './流程说明/评测蓝图'
 import { officeEdges, officeModules } from './流程说明/办公插件说明'
 import { htmlRenderEdges, htmlRenderModules } from './流程说明/对话内可视化说明'
 export type { EdgeDetail, ModuleDetail, ModuleFeature, PeerComparison, SourceRef } from './说明类型'
@@ -39,6 +40,7 @@ export const moduleDetails: Record<string, ModuleDetail> = {
   ...pluginModules,
   ...subagentModules,
   ...workspaceModules,
+  ...evalModules,
   // ———— 总览与外部角色 ————
   desktop: {
     name: '主 UI 桌面壳',
@@ -2014,6 +2016,7 @@ export const edgeDetails: Record<string, EdgeDetail> = {
   ...pluginEdges,
   ...subagentEdges,
   ...workspaceEdges,
+  ...evalEdges,
 
   // 6a. 上下文工程与压缩转录（逻辑版）
   'flow.compaction.entering>flow.compaction.check': {
@@ -2311,6 +2314,7 @@ export const viewDetails: Record<ViewId, ModuleDetail> = {
   ...pluginViews,
   ...subagentViews,
   ...workspaceViews,
+  ...evalViews,
   flowCompaction: {
     name: '上下文工程与压缩转录',
     kind: '逻辑版 · 看图即懂全流程（顶部可切换「源码版」调用图）',

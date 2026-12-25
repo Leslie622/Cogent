@@ -32,12 +32,14 @@ export const flowCodeViewIds = [
 export const pluginViewIds = ['pluginPlatform', 'pluginIm3Bridge', 'pluginIm3Interaction'] as const
 /** IM3 插件系统对应的源码级详细视图（通过顶部「逻辑版 / 源码版」切换）。 */
 export const pluginCodeViewIds = ['pluginPlatformCode', 'pluginIm3BridgeCode', 'pluginIm3InteractionCode'] as const
+export const evalViewIds = ['harnessBenchmark'] as const
 export const viewIds = [
   ...architectureViewIds,
   ...flowViewIds,
   ...flowCodeViewIds,
   ...pluginViewIds,
   ...pluginCodeViewIds,
+  ...evalViewIds,
 ] as const
 
 export type ViewId = typeof viewIds[number]
@@ -78,6 +80,7 @@ export const viewNames: Record<ViewId, string> = {
   pluginIm3BridgeCode: 'Cogent 接入 IM3（源码调用图）',
   pluginIm3Interaction: 'IM3 ⇄ Cogent 交互闭环',
   pluginIm3InteractionCode: 'IM3 ⇄ Cogent 交互闭环（源码调用图）',
+  harnessBenchmark: 'Cogent 评测蓝图',
 }
 
 export const flowCodeViewMap: Partial<Record<ViewId, ViewId>> = {
@@ -102,6 +105,7 @@ export const viewGroups: readonly { title: string; ids: readonly ViewId[] }[] = 
   { title: '架构地图', ids: architectureViewIds },
   { title: '专题流程', ids: flowViewIds },
   { title: 'IM3 插件系统', ids: pluginViewIds },
+  { title: '评测蓝图', ids: evalViewIds },
 ]
 
 export const drilldownViewIds = new Set<ViewId>(['desktopShell', 'services', 'capabilities'])

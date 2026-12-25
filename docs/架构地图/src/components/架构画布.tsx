@@ -12,13 +12,14 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from '@xyflow/react'
-import { useLikeC4Model } from 'likec4:single-project'
+import { useLayoutedView } from 'virtual:architecture-views'
 import {
   projectLayout,
   type ArchitectureEdge,
   type ArchitectureNode,
   type ViewFilterMode,
 } from '../网格布局'
+import type { RouteHighlightState } from '../路线配置'
 import type { ViewId } from '../视图'
 import { CheckIcon, MinusIcon, PlusIcon, ScanIcon, Undo2Icon } from './图标'
 import { IconButton } from './图标按钮'
@@ -32,6 +33,8 @@ const canvasPadding = { top: 120, bottom: 80, left: 32, right: 32 }
 export function ArchitectureCanvas({
   viewId,
   filter,
+  routeHighlight,
+  onSelectRoute,
   selectedId,
   selectedEdgeId,
   onSelect,
@@ -41,6 +44,8 @@ export function ArchitectureCanvas({
 }: {
   viewId: ViewId
   filter: ViewFilterMode
+  routeHighlight?: RouteHighlightState
+  onSelectRoute?: (routeId: string | null) => void
   selectedId: string | null
   selectedEdgeId: string | null
   onSelect: (id: string | null) => void
@@ -48,9 +53,8 @@ export function ArchitectureCanvas({
   returnFocusId: string | null
   onReturnFocus: () => void
 }) {
-  const model = useLikeC4Model()
-  const layout = model.view(viewId).$layouted
-  const graph = useMemo(() => projectLayout(layout, filter), [layout, filter])
+  const layout = useLayoutedView(viewId)
+  const graph = useMemo(() => projectLayout(layout, filter, routeHighlight), [layout, filter, routeHighlight])
   const nodes = useMemo(
     () =>
       graph.nodes.map((node) => ({
@@ -132,6 +136,20 @@ export function ArchitectureCanvas({
           <marker id="architecture-arrow-open" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </marker>
+          {(['route1', 'route2', 'route3'] as const).map((tone) => (
+            <marker
+              key={tone}
+              id={`architecture-arrow-route-${tone}`}
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={`var(--route-${tone})`} />
+            </marker>
+          ))}
         </defs>
       </svg>
       <ReactFlow<ArchitectureNode, ArchitectureEdge>
@@ -205,48 +223,96 @@ export function ArchitectureCanvas({
         </div>
       )}
 
-      <ul className="canvas-legend text-xs text-muted-foreground" aria-label="连线图例">
-        {[
-          ['调用流程', undefined, 'normal'],
-          ['配置 / 装配', '5 4', 'open'],
-          ['适配依赖', '1 5', 'open'],
-        ].map(([name, dash, head]) => (
-          <li key={name}>
-            <svg viewBox="0 0 40 12" className="h-3 w-10 shrink-0" aria-hidden="true">
-              <path
-                d="M 0 6 H 38"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeDasharray={dash}
-                strokeLinecap={dash === '1 5' ? 'round' : undefined}
-                markerEnd={`url(#architecture-arrow-${head})`}
-              />
-            </svg>
-            <span>{name}</span>
+      {routeHighlight !== undefined && filter !== 'implemented' ? (
+        <div className="route-legend" role="group" aria-label="路线高亮选择">
+          <div className="route-legend-pills">
+            <button
+              type="button"
+              className="route-pill text-xs"
+              data-active={routeHighlight.activeRouteId === null}
+              aria-pressed={routeHighlight.activeRouteId === null}
+              onClick={() => onSelectRoute?.(null)}
+            >
+              全部路线
+            </button>
+            {routeHighlight.plan.routes.map((route) => {
+              const active = routeHighlight.activeRouteId === route.id
+              const dash = route.dash === 'dotted' ? '3 4' : route.dash === 'dashed' ? '7 4' : undefined
+              return (
+                <button
+                  key={route.id}
+                  type="button"
+                  className="route-pill text-xs"
+                  data-route-tone={route.tone}
+                  data-active={active}
+                  aria-pressed={active}
+                  onClick={() => onSelectRoute?.(active ? null : route.id)}
+                >
+                  <svg viewBox="0 0 28 10" className="h-2.5 w-7 shrink-0" aria-hidden="true">
+                    <path
+                      d="M 1 5 H 27"
+                      fill="none"
+                      stroke={`var(--route-${route.tone})`}
+                      strokeWidth="3"
+                      strokeDasharray={active ? undefined : dash}
+                      strokeLinecap={route.dash === 'dotted' && !active ? 'round' : undefined}
+                    />
+                  </svg>
+                  <span>{route.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="route-legend-summary text-xs text-muted-foreground">
+            {routeHighlight.activeRouteId === null
+              ? routeHighlight.plan.title
+              : routeHighlight.plan.routes.find((r) => r.id === routeHighlight.activeRouteId)?.summary}
+          </p>
+        </div>
+      ) : (
+        <ul className="canvas-legend text-xs text-muted-foreground" aria-label="连线图例">
+          {[
+            ['调用流程', undefined, 'normal'],
+            ['配置 / 装配', '5 4', 'open'],
+            ['适配依赖', '1 5', 'open'],
+          ].map(([name, dash, head]) => (
+            <li key={name}>
+              <svg viewBox="0 0 40 12" className="h-3 w-10 shrink-0" aria-hidden="true">
+                <path
+                  d="M 0 6 H 38"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeDasharray={dash}
+                  strokeLinecap={dash === '1 5' ? 'round' : undefined}
+                  markerEnd={`url(#architecture-arrow-${head})`}
+                />
+              </svg>
+              <span>{name}</span>
+            </li>
+          ))}
+          <li>
+            <CheckIcon className="size-3.5 text-green-600 dark:text-green-500" aria-hidden="true" />
+            <span>已实现</span>
           </li>
-        ))}
-        <li>
-          <CheckIcon className="size-3.5 text-green-600 dark:text-green-500" aria-hidden="true" />
-          <span>已实现</span>
-        </li>
-        <li>
-          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-            <span className="size-1.5 rounded-full bg-green-600 dark:bg-green-500" />
-            <span className="size-1.5 rounded-full bg-orange-600 dark:bg-orange-400" />
-          </span>
-          <span>部分完成</span>
-        </li>
-        <li>
-          <span className="size-2 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true" />
-          <span>未实现 / 规划</span>
-        </li>
-        {(graph.hiddenPlannedCount.nodes > 0 || graph.hiddenPlannedCount.edges > 0) && (
-          <li className="rounded-full border border-border bg-muted/70 px-2 py-0.5 text-[11px] text-foreground">
-            已隐藏 {graph.hiddenPlannedCount.nodes} 节点 / {graph.hiddenPlannedCount.edges} 规划连线
+          <li>
+            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+              <span className="size-1.5 rounded-full bg-green-600 dark:bg-green-500" />
+              <span className="size-1.5 rounded-full bg-orange-600 dark:bg-orange-400" />
+            </span>
+            <span>部分完成</span>
           </li>
-        )}
-      </ul>
+          <li>
+            <span className="size-2 rounded-full bg-orange-600 dark:bg-orange-400" aria-hidden="true" />
+            <span>未实现 / 规划</span>
+          </li>
+          {(graph.hiddenPlannedCount.nodes > 0 || graph.hiddenPlannedCount.edges > 0) && (
+            <li className="rounded-full border border-border bg-muted/70 px-2 py-0.5 text-xs text-foreground">
+              已隐藏 {graph.hiddenPlannedCount.nodes} 节点 / {graph.hiddenPlannedCount.edges} 规划连线
+            </li>
+          )}
+        </ul>
+      )}
 
       <div className="canvas-controls" role="group" aria-label="画布操作">
         <IconButton label="缩小" onClick={() => { void flow.zoomOut({ duration }) }} disabled={zoom <= 0.05}>

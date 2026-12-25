@@ -39,6 +39,9 @@ export function ModuleNode({ id, data, selected }: NodeProps<ArchitectureNode>) 
       data-tone={data.tone}
       data-dimmed={data.dimmed}
       data-highlighted={data.highlighted}
+      data-route-tone={data.routeTone}
+      data-route-dimmed={data.routeDimmed === true ? 'true' : undefined}
+      data-route-focused={data.routeFocused === true ? 'true' : undefined}
     >
       <Handle type="target" position={Position.Left} />
       <Card size="sm" className="h-full">
@@ -122,16 +125,23 @@ export function BoundaryNode({ id, data }: NodeProps<ArchitectureNode>) {
 }
 
 export function RelationshipEdge({ id, data, label, selected }: EdgeProps<ArchitectureEdge>) {
-  const { path, labelBox, crossings, bidirectional, planned, dimmed, highlighted, line, kind, head, tail } = data!
+  const { path, labelBox, crossings, bidirectional, planned, dimmed, highlighted, routeTone, routeDash, routeDimmed, routeFocused, line, kind, head, tail } = data!
+  const effectiveLine = routeTone !== undefined && routeDash !== undefined ? routeDash : line
+  const routeStroke = routeTone !== undefined ? `var(--route-${routeTone})` : undefined
+  const activeRouteEdge = routeTone !== undefined && routeDimmed !== true
+  const arrowMarker = routeTone !== undefined ? `architecture-arrow-route-${routeTone}` : `architecture-arrow-${head ?? 'normal'}`
+  const tailMarker = routeTone !== undefined ? `architecture-arrow-route-${routeTone}` : `architecture-arrow-${tail}`
   return (
     <g
       className="architecture-relationship"
       data-planned={planned}
       data-bidirectional={bidirectional}
-      data-line={line}
+      data-line={effectiveLine}
       data-kind={kind}
       data-dimmed={dimmed}
       data-highlighted={highlighted}
+      data-route-tone={routeTone}
+      data-route-dimmed={routeDimmed === true ? 'true' : undefined}
       data-selected={selected}
     >
       {crossings.map((point) => (
@@ -148,17 +158,28 @@ export function RelationshipEdge({ id, data, label, selected }: EdgeProps<Archit
           strokeWidth="6"
         />
       )}
+      {activeRouteEdge && (routeFocused === true || routeTone === 'route1') && (
+        <path
+          d={path}
+          fill="none"
+          pointerEvents="none"
+          stroke={`color-mix(in srgb, var(--route-${routeTone}) ${routeFocused === true ? '28%' : '20%'}, transparent)`}
+          strokeWidth={routeFocused === true ? '14' : '11'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
       <path
         id={id}
         d={path}
         fill="none"
         pointerEvents="none"
-        stroke={selected === true ? 'var(--foreground)' : highlighted ? '#d97706' : 'currentColor'}
-        strokeWidth={selected === true ? '2.25' : '1.5'}
-        strokeDasharray={line === 'dotted' ? '1 5' : line === 'dashed' ? '5 4' : undefined}
-        strokeLinecap={line === 'dotted' ? 'round' : undefined}
-        markerEnd={head === 'none' ? undefined : `url(#architecture-arrow-${head ?? 'normal'})`}
-        markerStart={tail === undefined || tail === 'none' ? undefined : `url(#architecture-arrow-${tail})`}
+        stroke={selected === true ? 'var(--foreground)' : routeStroke ?? (highlighted ? '#d97706' : 'currentColor')}
+        strokeWidth={selected === true ? '2.25' : activeRouteEdge ? (routeFocused === true || routeTone === 'route1' ? '3.6' : '2.8') : '1.5'}
+        strokeDasharray={effectiveLine === 'dotted' ? '4 6' : effectiveLine === 'dashed' ? '10 7' : undefined}
+        strokeLinecap={effectiveLine === 'dotted' ? 'round' : undefined}
+        markerEnd={head === 'none' ? undefined : `url(#${arrowMarker})`}
+        markerStart={tail === undefined || tail === 'none' ? undefined : `url(#${tailMarker})`}
       />
       {labelBox !== null && label && (
         <g pointerEvents="all" transform={`translate(${labelBox.x + labelBox.width / 2}, ${labelBox.y + labelBox.height / 2})`}>

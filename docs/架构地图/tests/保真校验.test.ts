@@ -6,6 +6,7 @@ import { LikeC4 } from 'likec4'
 import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { edgeDetails, moduleDetails, viewDetails, type SourceRef } from '../src/模块说明'
+import { viewRoutePlans } from '../src/路线配置'
 import { viewIds } from '../src/视图'
 import { viewLayouts } from '../src/视图布局'
 
@@ -150,6 +151,34 @@ describe('图码保真校验', () => {
     }
     for (const key of Object.keys(edgeDetails)) {
       expect(seenEdges.has(key), `edgeDetails 存在未在任何视图中出现的孤立连线: ${key}`).toBe(true)
+    }
+  })
+
+  it('所有登记的路线高亮配置引用的视图、叶子节点与连线真实存在且单条路线内不重复', async () => {
+    const model = await instance.layoutedModel()
+    for (const [viewId, plan] of Object.entries(viewRoutePlans)) {
+      expect((viewIds as readonly string[]).includes(viewId), `viewRoutePlans 存在未注册视图: ${viewId}`).toBe(true)
+      const view = model.view(viewId).$layouted
+      const leafIds = new Set<string>(view.nodes.filter((n) => n.children.length === 0).map((n) => n.id))
+      const edgeKeys = new Set(view.edges.map((e) => `${e.source}>${e.target}`))
+      const seenRouteIds = new Set<string>()
+
+      for (const route of plan!.routes) {
+        expect(seenRouteIds.has(route.id), `${viewId} 存在重复路线 ID: ${route.id}`).toBe(false)
+        seenRouteIds.add(route.id)
+        const routeNodes = new Set<string>()
+        for (const nodeId of route.nodes) {
+          expect(leafIds.has(nodeId), `${viewId} 路线 ${route.id} 引用了非叶子或不存在节点: ${nodeId}`).toBe(true)
+          expect(routeNodes.has(nodeId), `${viewId} 路线 ${route.id} 内节点重复: ${nodeId}`).toBe(false)
+          routeNodes.add(nodeId)
+        }
+        const routeEdges = new Set<string>()
+        for (const edgeKey of route.edges) {
+          expect(edgeKeys.has(edgeKey), `${viewId} 路线 ${route.id} 引用了不存在连线: ${edgeKey}`).toBe(true)
+          expect(routeEdges.has(edgeKey), `${viewId} 路线 ${route.id} 内连线重复: ${edgeKey}`).toBe(false)
+          routeEdges.add(edgeKey)
+        }
+      }
     }
   })
 

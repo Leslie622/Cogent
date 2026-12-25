@@ -1,4 +1,4 @@
-/** 用真实 Chrome 验证离线架构地图；检查 20 个左侧视图、15 个源码调用图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
+/** 用真实 Chrome 验证离线架构地图；检查 21 个左侧视图、15 个源码调用图、下钻返回、连线契约、状态筛选、无裁切与单文件体积。 */
 import assert from 'node:assert/strict'
 import { mkdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -30,6 +30,7 @@ const views = [
   { name: 'IM3 宿主插件平台', id: 'pluginPlatform', nodes: 13, edges: 9 },
   { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3Bridge', nodes: 13, edges: 12 },
   { name: 'IM3 ⇄ Cogent 交互闭环', id: 'pluginIm3Interaction', nodes: 12, edges: 9 },
+  { name: 'Cogent 评测蓝图', id: 'harnessBenchmark', nodes: 17, edges: 17 },
 ]
 
 await mkdir(output, { recursive: true })
@@ -106,7 +107,7 @@ try {
     await reset()
   }
 
-  // 1. 验证三栏基础布局与左侧三分组导航（5 架构视图 + 12 专题流程 + 3 IM3 插件系统 = 20 项）
+  // 1. 验证三栏基础布局与左侧四分组导航（5 架构视图 + 12 专题流程 + 3 IM3 插件系统 + 1 评测蓝图 = 21 项）
   assert.equal(await nav.getByRole('button').count(), views.length)
   const left = await page.getByRole('complementary', { name: '架构目录' }).boundingBox()
   const center = await page.locator('.architecture-canvas').boundingBox()
@@ -117,7 +118,7 @@ try {
   assert.equal(right.x + right.width, 1600)
   await neutral('.architecture-sidebar')
 
-  // 2. 遍历全部 20 个左侧视图验证节点数、边数、无溢出、适应画布与小地图收放
+  // 2. 遍历全部 21 个左侧视图验证节点数、边数、无溢出、适应画布与小地图收放
   for (const current of views) {
     await switchView(current.name)
     assert.equal(await page.locator('.react-flow__node').count(), current.nodes, `${current.name} 节点数`)
@@ -164,6 +165,28 @@ try {
     await screenshot(`视图-${current.id}.png`)
     await page.getByRole('group', { name: '逻辑版与源码版切换', exact: true }).getByRole('button', { name: '逻辑版', exact: true }).click()
   }
+
+  // 2c. 验证通用「路线高亮」功能：未配置视图不显示，已配置视图支持全路线与单条端到端路线聚焦且零裁切
+  await switchView('架构总览')
+  assert.equal(await page.getByRole('button', { name: '路线高亮', exact: true }).count(), 0, '未配置路线的视图不应显示路线高亮按钮')
+  await switchView('Cogent 评测蓝图')
+  const routeButton = page.getByRole('button', { name: '路线高亮', exact: true })
+  await routeButton.click()
+  const routeGroup = page.getByRole('group', { name: '路线高亮选择', exact: true })
+  await routeGroup.waitFor()
+  await noOverflow()
+  await fitDiagram()
+  await screenshot('视图-harnessBenchmark-routes.png')
+  await routeGroup.getByRole('button', { name: '公开网页横评', exact: true }).click()
+  assert.equal(await page.locator('.react-flow__node[data-id="ev.s.priv"] .architecture-node').getAttribute('data-route-dimmed'), 'true')
+  assert.equal(await page.locator('.react-flow__node[data-id="ev.gate"] .architecture-node').getAttribute('data-route-tone'), 'route3')
+  assert.equal(await page.locator('.react-flow__node[data-id="ev.l.public"] .architecture-node').getAttribute('data-route-focused'), 'true')
+  await screenshot('视图-harnessBenchmark-route-focus.png')
+  await routeGroup.getByRole('button', { name: '全部路线', exact: true }).click()
+  await page.getByRole('button', { name: '切换深色', exact: true }).click()
+  await screenshot('视图-harnessBenchmark-routes-dark.png')
+  await page.getByRole('button', { name: '切换浅色', exact: true }).click()
+  await routeButton.click()
 
   // 3. 总览：阶段标题、KernelRunner、下钻桌面壳与返回、连线契约、状态筛选
   await switchView('架构总览')

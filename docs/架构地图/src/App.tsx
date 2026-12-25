@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { DetailMode, ViewFilterMode } from './网格布局'
 import { getEdgeDetail, moduleDetails, viewDetails, type EdgeDetail } from './模块说明'
+import { viewRoutePlans } from './路线配置'
 import { drilldownViewIds, flowCodeViewMap, viewGroups, viewIds, viewNames, type ViewId } from './视图'
 import { ArchitectureCanvas } from './components/架构画布'
 import { IconButton } from './components/图标按钮'
@@ -11,10 +12,12 @@ import {
   ArrowLeftIcon,
   BlocksIcon,
   LayersIcon,
+  ListChecksIcon,
   MoonIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PanelRightOpenIcon,
+  RouteIcon,
   SunIcon,
   WorkflowIcon,
 } from './components/图标'
@@ -71,6 +74,8 @@ export function App() {
   const [viewId, setViewId] = useState<ViewId>(initialView)
   const [filter, setFilter] = useState<ViewFilterMode>('all')
   const [detailMode, setDetailMode] = useState<DetailMode>('logic')
+  const [routeEnabled, setRouteEnabled] = useState(false)
+  const [activeRouteId, setActiveRouteId] = useState<string | null>(null)
   const [origin, setOrigin] = useState<{ view: ViewId; node: string | null } | null>(null)
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
   const compact = useWindowMediaQuery('(max-width: 999px)')
@@ -118,6 +123,7 @@ export function App() {
     setSelectedId(null)
     setSelectedEdge(null)
     setReturnFocusId(null)
+    setActiveRouteId(null)
     setViewId(id)
     if (narrow) {
       setLeftOpen(false)
@@ -198,6 +204,10 @@ export function App() {
 
   const codeViewId = flowCodeViewMap[viewId]
   const activeViewId: ViewId = detailMode === 'code' && codeViewId !== undefined ? codeViewId : viewId
+  const routePlan = viewRoutePlans[activeViewId]
+  const routeHighlight = routeEnabled && routePlan !== undefined
+    ? { plan: routePlan, activeRouteId }
+    : undefined
   const activeDetail = selectedId === null ? viewDetails[activeViewId] : moduleDetails[selectedId]
   const activeEdgeDetail: EdgeDetail | null = selectedEdge === null
     ? null
@@ -242,7 +252,9 @@ export function App() {
                       ? WorkflowIcon
                       : group.title === 'IM3 插件系统'
                         ? BlocksIcon
-                        : LayersIcon
+                        : group.title === '评测蓝图'
+                          ? ListChecksIcon
+                          : LayersIcon
                     const active = viewId === id
                     return (
                       <Button
@@ -270,6 +282,8 @@ export function App() {
             <ArchitectureCanvas
               viewId={activeViewId}
               filter={filter}
+              routeHighlight={routeHighlight}
+              onSelectRoute={setActiveRouteId}
               selectedId={selectedId}
               selectedEdgeId={selectedEdge?.id ?? null}
               onSelect={selectModule}
@@ -335,6 +349,7 @@ export function App() {
                     onClick={() => {
                       setFilter(mode)
                       if (mode === 'implemented') {
+                        setRouteEnabled(false)
                         if (selectedId !== null && moduleDetails[selectedId].status === 'planned') {
                           setSelectedId(null)
                         }
@@ -346,6 +361,25 @@ export function App() {
                   </Button>
                 ))}
               </div>
+              {routePlan !== undefined && (
+                <>
+                  <Separator orientation="vertical" className="mx-0.5 h-4" />
+                  <Button
+                    variant={routeEnabled ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={routeEnabled}
+                    onClick={() => {
+                      const next = !routeEnabled
+                      setRouteEnabled(next)
+                      setActiveRouteId(null)
+                      if (next && filter === 'implemented') setFilter('all')
+                    }}
+                  >
+                    <RouteIcon className="size-3.5" />
+                    路线高亮
+                  </Button>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-1">

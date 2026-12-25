@@ -4,6 +4,7 @@ import type { Edge, Node } from '@xyflow/react'
 import type { LayoutedView } from 'likec4/model'
 import type { ImplementationStatus } from './实现状态'
 import { moduleDetails } from './模块说明'
+import type { RouteDash, RouteHighlightState, RouteTone } from './路线配置'
 import type { ViewId } from './视图'
 import { viewLayouts, type GridSlot, type ViewLayoutSpec } from './视图布局'
 
@@ -22,6 +23,9 @@ export type ArchitectureNode = Node<{
   tone: NodeTone
   dimmed: boolean
   highlighted: boolean
+  routeTone?: RouteTone
+  routeDimmed?: boolean
+  routeFocused?: boolean
   detailMode?: DetailMode
   onReturnFocus?: () => void
   boundaryNote?: string
@@ -38,6 +42,10 @@ export type ArchitectureEdge = Edge<{
   planned: boolean
   dimmed: boolean
   highlighted: boolean
+  routeTone?: RouteTone
+  routeDash?: RouteDash
+  routeDimmed?: boolean
+  routeFocused?: boolean
   line: 'solid' | 'dashed' | 'dotted'
   kind: LayoutedView['edges'][number]['kind']
   head: LayoutedView['edges'][number]['head']
@@ -141,6 +149,7 @@ function isBoundaryNode(node: LayoutedView['nodes'][number], spec: ViewLayoutSpe
 export function projectLayout(
   view: LayoutedView,
   filter: ViewFilterMode = 'all',
+  routeHighlight?: RouteHighlightState,
 ): {
   nodes: ArchitectureNode[]
   edges: ArchitectureEdge[]
@@ -359,6 +368,26 @@ export function projectLayout(
 
   const hiddenNodesCount = ordered.filter((b) => !b.compound && !visibleBoxIds.has(b.id)).length
 
+  const nodeRouteMap = new Map<string, { tone: RouteTone }>()
+  const edgeRouteMap = new Map<string, { tone: RouteTone; dash: RouteDash }>()
+  const activeRoute = filter === 'implemented' ? undefined : routeHighlight
+  if (activeRoute !== undefined) {
+    const selectedRoutes = activeRoute.activeRouteId === null
+      ? activeRoute.plan.routes
+      : activeRoute.plan.routes.filter((route) => route.id === activeRoute.activeRouteId)
+    const singleFocus = activeRoute.activeRouteId !== null
+    for (const route of selectedRoutes) {
+      for (const nid of route.nodes) {
+        if (!nodeRouteMap.has(nid)) nodeRouteMap.set(nid, { tone: route.tone })
+      }
+      for (const ekey of route.edges) {
+        if (!edgeRouteMap.has(ekey)) {
+          edgeRouteMap.set(ekey, { tone: route.tone, dash: singleFocus ? 'solid' : route.dash })
+        }
+      }
+    }
+  }
+
   const nodes: ArchitectureNode[] = ordered
     .filter((box) => visibleBoxIds.has(box.id))
     .map((box) => {
@@ -366,6 +395,9 @@ export function projectLayout(
       const detail = moduleDetails[box.id]
       const status = detail.status
       const { dimmed, highlighted } = nodeFilterState(status, box.compound, filter)
+      const routeEntry = !box.compound ? nodeRouteMap.get(box.id) : undefined
+      const routeDimmed = activeRoute !== undefined && !box.compound && routeEntry === undefined
+      const routeFocused = activeRoute !== undefined && activeRoute.activeRouteId !== null && routeEntry !== undefined
       const stages = (spec.stages?.[box.id] ?? []).map((stage) => {
         const visibleStageNodes = stage.nodes.filter((nid) => visibleBoxIds.has(nid))
         const stageBox = enclosingBounds((visibleStageNodes.length > 0 ? visibleStageNodes : stage.nodes).map((nid) => boxes.get(nid)!))
@@ -389,6 +421,9 @@ export function projectLayout(
           tone: nodeTone(box.id, status, box.compound),
           dimmed,
           highlighted,
+          routeTone: routeEntry?.tone,
+          routeDimmed,
+          routeFocused,
           boundaryNote: spec.notes?.[box.id],
           stages,
           laneLabels: [],
@@ -427,12 +462,15 @@ export function projectLayout(
     const box = labels.get(edge.id)
     const labelBox = box === undefined ? null : { x: box.x + 6, y: box.y + 6, width: box.width - 12, height: box.height - 12 }
     const { dimmed, highlighted } = edgeFilterState(planned, filter)
+    const routeEntry = edgeRouteMap.get(`${edge.source}>${edge.target}`)
+    const routeDimmed = activeRoute !== undefined && routeEntry === undefined
+    const routeFocused = activeRoute !== undefined && activeRoute.activeRouteId !== null && routeEntry !== undefined
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
       type: 'relationship',
-      zIndex: 1,
+      zIndex: routeEntry !== undefined ? 3 : 1,
       label: edge.label,
       data: {
         path: roundedPath(route),
@@ -446,6 +484,10 @@ export function projectLayout(
         planned,
         dimmed,
         highlighted,
+        routeTone: routeEntry?.tone,
+        routeDash: routeEntry === undefined ? undefined : (edge.line !== 'solid' ? edge.line : routeEntry.dash),
+        routeDimmed,
+        routeFocused,
         line: edge.line,
         kind: edge.kind,
         head: edge.head,
@@ -527,6 +569,9 @@ function routeAllEdges(
     const [nodeId, side] = key.split(':') as [string, Side]
     const box = boxes.get(nodeId)!
     const isHorizontal = side === 'left' || side === 'right'
+    // 同一底边向左回流的多条线，近端占左侧内圈，远端依次沿外圈返回。
+    const returningLeft = side === 'bottom' && indices.every(i =>
+      edges[i].source === nodeId && sideChoices[i].tSide === 'bottom' && boxes.get(edges[i].target)!.x < box.x)
     const sorted = [...indices].sort((a, b) => {
       const aOtherId = edges[a].source === nodeId ? edges[a].target : edges[a].source
       const bOtherId = edges[b].source === nodeId ? edges[b].target : edges[b].source
@@ -541,7 +586,7 @@ function routeAllEdges(
         if (fromLeft) return fromAbove ? centerX(bOther) - centerX(aOther) : centerX(aOther) - centerX(bOther)
         return fromAbove ? centerX(aOther) - centerX(bOther) : centerX(bOther) - centerX(aOther)
       }
-      return centerX(aOther) - centerX(bOther)
+      return returningLeft ? centerX(bOther) - centerX(aOther) : centerX(aOther) - centerX(bOther)
     })
 
     const spanStart = (isHorizontal ? box.y : box.x) + portCornerMargin

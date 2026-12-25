@@ -5,6 +5,7 @@ import type { LayoutedView } from 'likec4/model'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { projectLayout } from '../src/网格布局'
 import { moduleDetails } from '../src/模块说明'
+import { viewRoutePlans } from '../src/路线配置'
 import { viewIds, type ViewId } from '../src/视图'
 
 let instance: LikeC4
@@ -95,6 +96,67 @@ describe('总览结构与状态筛选', () => {
     for (const item of baseLeft) {
       expect(secondRun.nodeBounds.get(item.id)).toEqual(item.box)
     }
+  })
+})
+
+describe('评测蓝图的任务分流与结果汇合', () => {
+  function expectPath(...steps: string[]): void {
+    const { edges } = projectLayout(views.harnessBenchmark)
+    for (let i = 1; i < steps.length; i++) {
+      const from = steps[i - 1]
+      const to = steps[i]
+      const edge = edges.find(e => e.source === `ev.${from}` && e.target === `ev.${to}`)
+      expect(edge?.data?.planned, `缺少规划连线 ${from} → ${to}`).toBe(true)
+    }
+  }
+
+  it('三路共用证据计量与独立判分，所有尝试入表，异常分流不阻断出报', () => {
+    expectPath('s.web', 'gate', 't.dk', 'g.e')
+    expectPath('s.pub', 'gate', 't.pr', 'g.e')
+    expectPath('s.priv', 'gate', 't.ho', 'g.e')
+    expectPath('g.e', 'g.c', 'results', 'l.public')
+    expectPath('g.e', 'results', 'l.internal')
+    expectPath('g.e', 'results', 'l.fx')
+    const { edges } = projectLayout(views.harnessBenchmark)
+    const scoringLink = edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.g.c')
+    expect(scoringLink?.data?.bidirectional).toBe(true)
+    const implemented = projectLayout(views.harnessBenchmark, 'implemented')
+    expect(implemented.nodes.filter(n => !n.data.compound).map(n => n.id).sort()).toEqual(['ev.t.dk', 'ev.t.ho'])
+    expect(implemented.edges).toHaveLength(0)
+  })
+
+  it('判分修正横穿离线复评，产品修复按来源回流能力题源，全图零交叉', () => {
+    expectPath('l.fx', 'g.c', 'results')
+    expectPath('l.fx', 's')
+    const { edges } = projectLayout(views.harnessBenchmark)
+    const returns = edges.filter(e => e.source === 'ev.l.fx')
+    expect(returns).toHaveLength(2)
+    expect(returns.every(e => e.data?.kind === 'configuration')).toBe(true)
+    expect(edges.flatMap(e => e.data!.crossings)).toEqual([])
+  })
+
+  it('通用路线高亮不改变节点坐标与路由，并支持高亮单条完整端到端路线', () => {
+    const plan = viewRoutePlans.harnessBenchmark!
+    const base = projectLayout(views.harnessBenchmark)
+    const allRoutes = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: null })
+    const webRoute = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: 'web-public' })
+
+    expect(allRoutes.nodeBounds).toEqual(base.nodeBounds)
+    expect(allRoutes.edges.map(e => e.data!.route)).toEqual(base.edges.map(e => e.data!.route))
+    expect(allRoutes.nodes.filter(n => !n.data.compound).every(n => !n.data.routeDimmed)).toBe(true)
+
+    // 聚焦「公开网页横评」时，整条端到端链路（含共享中间节点）统一用 route3 实线高亮，无关节点淡出。
+    for (const id of ['ev.s.web', 'ev.gate', 'ev.t.dk', 'ev.g.e', 'ev.g.c', 'ev.results', 'ev.l.public']) {
+      const node = webRoute.nodes.find(n => n.id === id)
+      expect(node?.data.routeTone, `${id} 应高亮`).toBe('route3')
+      expect(node?.data.routeFocused, `${id} 应处于聚焦态`).toBe(true)
+      expect(node?.data.routeDimmed, `${id} 不应淡出`).toBe(false)
+    }
+    expect(webRoute.nodes.find(n => n.id === 'ev.s.priv')?.data.routeDimmed).toBe(true)
+    expect(webRoute.nodes.find(n => n.id === 'ev.t.ho')?.data.routeDimmed).toBe(true)
+    expect(webRoute.edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.results')?.data?.routeTone).toBe('route3')
+    expect(webRoute.edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.results')?.data?.routeDash).toBe('solid')
+    expect(webRoute.edges.find(e => e.source === 'ev.s.priv' && e.target === 'ev.gate')?.data?.routeDimmed).toBe(true)
   })
 })
 
