@@ -435,6 +435,56 @@ class GateCReportTests(unittest.TestCase):
         self.assertNotIn("+100.0pp", md)
         self.assertIn("BAD", md)
 
+    def test_setup_network_error_with_invalid_reward_flag_stays_setup_error(self) -> None:
+        raw_setup = {
+            "exception_info": {
+                "exception_type": "NetworkConnectionError",
+                "exception_message": "curl: (18) HTTP/2 stream 1 was not closed cleanly",
+            },
+            "agent_setup": {"started_at": "2026-12-26T09:47:00Z", "finished_at": "2026-12-26T09:51:54Z"},
+            "agent_execution": None,
+            "agent_result": None,
+            "reward_valid": False,
+        }
+        self.assertEqual(sum_mod.classify_error_kind(raw_setup), "setup_error")
+
+        setup_row = _trial(
+            trial_id="setup-net",
+            task="t1",
+            agent="pi",
+            reward=None,
+            reward_valid=False,
+            sub_passed=None,
+            sub_total=None,
+            error_kind="setup_error",
+            exception="NetworkConnectionError",
+            n_in=None,
+            n_cache=None,
+            n_out=None,
+        )
+        stats = sum_mod._agent_stats([setup_row])[0]
+        self.assertEqual(stats["n_valid"], 0)
+        self.assertEqual(stats["setup_err"], 1)
+        self.assertEqual(stats["invalid_rew"], 0)
+
+        md_sum = sum_mod.render_markdown(_snap("s", [setup_row]))
+        self.assertIn("(ENV,", md_sum)
+        self.assertNotIn("(BAD,", md_sum)
+
+        base_row = _trial(trial_id="base-pi", task="t1", agent="pi", reward=1.0, reward_valid=True, error_kind="none")
+        md_cmp = cmp_mod.compare(_snap("b", [base_row]), _snap("c", [setup_row]))
+        self.assertIn("| `pi` | 0 → 0 | - → -  | - | 0→0 (+0) | 0→1 | 0→0 | 0→0 |", md_cmp)
+        self.assertIn("→ ENV", md_cmp)
+
+        # Mid-run failure with reward_valid=False still stays invalid_reward.
+        raw_mid_run = {
+            "exception_info": {"exception_type": "NetworkConnectionError", "exception_message": "reset"},
+            "agent_execution": {"started_at": "2026-12-26T09:47:00Z"},
+            "agent_result": {"n_input_tokens": 500},
+            "reward_valid": False,
+        }
+        self.assertEqual(sum_mod.classify_error_kind(raw_mid_run), "invalid_reward")
+
     def test_reconcile_detects_stale_job_and_stamps_verified_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             job = Path(td) / "job"

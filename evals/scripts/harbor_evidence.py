@@ -54,6 +54,22 @@ def normalize_model_id(model_name: str | None) -> str | None:
     return model_name
 
 
+def effective_error_kind(row: dict[str, Any]) -> str:
+    """Resolve canonical error kind from an archived trial row without overriding setup failures."""
+    ek = row.get("error_kind")
+    if ek == "setup_error" or (ek is None and row.get("is_setup_error")):
+        return "setup_error"
+    if row.get("reward_valid") is False:
+        return "invalid_reward"
+    if ek:
+        return str(ek)
+    if row.get("is_timeout"):
+        return "timeout"
+    if row.get("exception"):
+        return "runtime_error"
+    return "none"
+
+
 def trace_response_usage(
     trial_dir: Path, agent: str,
 ) -> tuple[dict[str, int | None], list[ResponseUsage]]:

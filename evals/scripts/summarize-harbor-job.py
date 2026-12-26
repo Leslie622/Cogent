@@ -25,7 +25,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from harbor_evidence import normalize_model_id, verify_execution_count, verify_trial_evidence
+from harbor_evidence import effective_error_kind, normalize_model_id, verify_execution_count, verify_trial_evidence
 
 SCHEMA_VERSION = 2
 INPUT_USD_PER_M = 0.15
@@ -117,23 +117,25 @@ def classify_error_kind(r: dict[str, Any]) -> str:
     exc_info = r.get("exception_info") or {}
     exc = exc_info.get("exception_type")
     meta = (r.get("agent_result") or {}).get("metadata") or {}
+    exec_block = r.get("agent_execution") or {}
+    exec_started = bool(exec_block.get("started_at"))
+    msg = str(exc_info.get("exception_message") or "")
+    n_in = (r.get("agent_result") or {}).get("n_input_tokens")
+    # Setup failures never reach agent execution or verifier; Harbor marks
+    # reward_valid=False with reward=None, which must stay setup_error (not invalid_reward).
+    if exc == "AgentSetupTimeoutError":
+        return "setup_error"
+    if exc is not None and not exec_started and exc != "AgentTimeoutError":
+        return "setup_error"
+    if exc == "NonZeroAgentExitCodeError" and n_in in (None, 0) and (
+        "Operation not permitted" in msg or "Permission denied" in msg
+    ):
+        return "setup_error"
     if r.get("reward_valid") is False:
         return "invalid_reward"
     if meta.get("cogentRunStatus") == "timeout" or exc == "AgentTimeoutError":
         return "timeout"
-    if exc == "AgentSetupTimeoutError":
-        return "setup_error"
     if exc is not None:
-        exec_block = r.get("agent_execution") or {}
-        exec_started = bool(exec_block.get("started_at"))
-        msg = str(exc_info.get("exception_message") or "")
-        n_in = (r.get("agent_result") or {}).get("n_input_tokens")
-        if exc == "RuntimeError" and not exec_started:
-            return "setup_error"
-        if exc == "NonZeroAgentExitCodeError" and n_in in (None, 0) and (
-            "Operation not permitted" in msg or "Permission denied" in msg
-        ):
-            return "setup_error"
         return "runtime_error"
     return "none"
 
@@ -460,16 +462,15 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         valid_items = [
             x
             for x in items
-            if x.get("reward_valid") is not False
-            and x.get("error_kind", "setup_error" if x.get("is_setup_error") else "none") in ("none", "timeout")
+            if effective_error_kind(x) in ("none", "timeout")
         ]
         n_all = len(items)
         n_valid = len(valid_items)
         passed = sum(1 for x in valid_items if x["reward"] == 1.0)
         timeouts = sum(1 for x in items if x.get("is_timeout"))
-        setup_err = sum(1 for x in items if x.get("reward_valid") is not False and (x.get("error_kind") == "setup_error" or (x.get("error_kind") is None and x.get("is_setup_error"))))
-        runtime_err = sum(1 for x in items if x.get("reward_valid") is not False and x.get("error_kind") == "runtime_error")
-        invalid_rew = sum(1 for x in items if x.get("error_kind") == "invalid_reward" or x.get("reward_valid") is False)
+        setup_err = sum(1 for x in items if effective_error_kind(x) == "setup_error")
+        runtime_err = sum(1 for x in items if effective_error_kind(x) == "runtime_error")
+        invalid_rew = sum(1 for x in items if effective_error_kind(x) == "invalid_reward")
 
         tok_items = [x for x in items if x.get("n_input_tokens") is not None and x.get("n_output_tokens") is not None]
         tok_missing = n_all - len(tok_items)

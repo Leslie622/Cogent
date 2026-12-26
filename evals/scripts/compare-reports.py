@@ -20,6 +20,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from harbor_evidence import effective_error_kind
+
 
 def _load_snap(path: Path) -> dict[str, Any]:
     target = path / "runs.json" if path.is_dir() else path
@@ -41,17 +43,7 @@ def _dedupe_trials(trials: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
 
 
 def _err_kind(x: dict[str, Any]) -> str:
-    if x.get("reward_valid") is False:
-        return "invalid_reward"
-    if x.get("error_kind"):
-        return str(x["error_kind"])
-    if x.get("is_timeout"):
-        return "timeout"
-    if x.get("is_setup_error"):
-        return "setup_error"
-    if x.get("exception"):
-        return "runtime_error"
-    return "none"
+    return effective_error_kind(x)
 
 
 def _is_valid_attempt(x: dict[str, Any]) -> bool:

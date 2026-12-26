@@ -1,0 +1,60 @@
+schema_version: 2
+job_name: production-planning-r1
+jobs_dir: D:\Desktop\Cogent\evals\runs\harbor-retest\m1-low-3x3x3\jobs
+n_samples: 1
+debug: false
+n_concurrent_trials: 1
+retry:
+  max_retries: 0
+environment:
+  type: docker
+  force_build: false
+  delete: true
+agents:
+- import_path: evals.harbor.cogent_agent:CogentAgent
+  model_name: openai/workbuddy/deepseek-v4.1-flash
+  base_url: http://host.docker.internal:3426/tag/m1-low-3x3x3.production-planning-r1.cogent/v1
+  override_timeout_sec: 1880.0
+  override_setup_timeout_sec: 900.0
+  kwargs:
+    max_wall_sec: 1800
+    cleanup_sec: 20
+    reasoning_effort: low
+    context_window: 1000000
+    max_tokens: 128000
+    auto_title: false
+    offline: true
+    price_input_per_m: 0.15
+    price_cache_read_per_m: 0.003
+    price_output_per_m: 0.6
+    price_version: magpie-2026-12-26-with-cache-read
+    bundle_path: D:/Desktop/Cogent/evals/runs/runtime-cache/cogent-linux-bundle.tar.gz
+  env:
+    COGENT_EVAL_API_KEY: ${COGENT_EVAL_API_KEY:-magpie-local-no-auth}
+- import_path: evals.harbor.pi_agent:PiEvalAgent
+  model_name: openai/workbuddy/deepseek-v4.1-flash
+  base_url: http://host.docker.internal:3426/tag/m1-low-3x3x3.production-planning-r1.pi/v1
+  override_timeout_sec: 1800.0
+  override_setup_timeout_sec: 900.0
+  kwargs:
+    version: 1.5.2
+    model_api: openai-completions
+    context_window: 1000000
+    max_output_tokens: 128000
+    reasoning_effort: low
+  env:
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-magpie-local-no-auth}
+- name: deepseek-harness
+  model_name: openai/workbuddy/deepseek-v4.1-flash
+  base_url: http://host.docker.internal:3426/tag/m1-low-3x3x3.production-planning-r1.deepseek-harness/v1
+  override_timeout_sec: 1800.0
+  override_setup_timeout_sec: 900.0
+  kwargs:
+    reasoning_effort: low
+    version: 0.3.0-rc.4
+    context_window: 1000000
+    max_tokens: 128000
+  env:
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-magpie-local-no-auth}
+tasks:
+- path: D:\Desktop\Cogent\evals\datasets\terminal-bench-cpu-only\production-planning
