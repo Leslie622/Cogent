@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, NamedTuple
 
 
 def read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
@@ -23,55 +23,84 @@ def _tokens(value: Any) -> int:
     return value
 
 
-def _sum_usage(records: list[dict[str, Any]], keys: tuple[str, str, str, str, str],
-               cache_defaults_to_zero: bool = False) -> dict[str, int | None]:
-    if not records:
-        raise ValueError("no metered responses in client trace")
-    inp, read, write, out, thinking = keys
-    uncached = sum(_tokens(r[inp]) for r in records)
-    cached = sum(
-        _tokens(r.get(read, 0) if cache_defaults_to_zero else r[read])
-        + _tokens(r.get(write, 0) if cache_defaults_to_zero else r[write])
-        for r in records
-    )
-    return {
-        "n_input_tokens": uncached + cached,
-        "n_cache_tokens": cached,
-        "n_output_tokens": sum(_tokens(r[out]) for r in records),
-        "n_reasoning_tokens": (
-            sum(_tokens(r[thinking]) for r in records)
-            if all(r.get(thinking) is not None for r in records) else None
-        ),
-    }
+def verify_execution_count(job_dir: Path, count: int) -> None:
+    result = job_dir / "result.json"
+    planned = json.loads(result.read_text(encoding="utf-8")).get("n_total_trials") if result.is_file() else None
+    if type(planned) is not int or planned < 1:
+        raise ValueError("missing or invalid Harbor job n_total_trials")
+    if count != planned:
+        raise ValueError(f"batch count differs: {count} unique execution trial results for {planned} planned")
 
 
-def trace_usage(trial_dir: Path, agent: str) -> dict[str, int | None]:
+class ResponseUsage(NamedTuple):
+    prompt: int
+    cached: int
+    output: int
+    reasoning: int | None
+    response_id: str | None = None
+
+
+def _optional_tokens(value: Any) -> int | None:
+    return _tokens(value) if value is not None else None
+
+
+def normalize_model_id(model_name: str | None) -> str | None:
+    if not model_name:
+        return None
+    if "/" in model_name:
+        head, tail = model_name.split("/", 1)
+        if head in ("openai", "openai-responses", "anthropic", "deepseek", "google", "zai"):
+            return tail
+    return model_name
+
+
+def trace_response_usage(
+    trial_dir: Path, agent: str,
+) -> tuple[dict[str, int | None], list[ResponseUsage]]:
     root = trial_dir / "agent"
+    responses: list[ResponseUsage] = []
     if agent in ("cogent", "pi"):
         folder = root / ("cogent-evidence/transcripts" if agent == "cogent" else "pi/sessions")
-        records = [
-            entry["message"]["usage"]
-            for path in sorted(folder.glob("*.jsonl"))
-            for entry in read_jsonl(path)
-            if entry.get("type") == "message"
-            and (entry.get("message") or {}).get("role") == "assistant"
-            and entry["message"].get("usage") is not None
-        ]
-        return _sum_usage(records, ("input", "cacheRead", "cacheWrite", "output", "reasoning"))
-    if agent == "deepseek-harness":
-        records = [
-            entry["usage"] for entry in read_jsonl(root / "dsh-events.jsonl")
-            if entry.get("type") == "status" and entry.get("usage") is not None
-        ]
-        return _sum_usage(
-            records, ("inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens", "reasoningTokens"),
-            cache_defaults_to_zero=True,
-        )
-    if agent == "zcode":
-        results = [
-            entry["usage"] for entry in read_jsonl(root / "zcode.jsonl")
-            if entry.get("type") == "result" and entry.get("usage") is not None
-        ]
+        for path in sorted(folder.glob("*.jsonl")):
+            for entry in read_jsonl(path):
+                message = entry.get("message") or {}
+                if entry.get("type") != "message" or message.get("role") != "assistant":
+                    continue
+                usage = message.get("usage")
+                if usage is None:
+                    continue
+                cached = _tokens(usage["cacheRead"]) + _tokens(usage["cacheWrite"])
+                responses.append(ResponseUsage(
+                    _tokens(usage["input"]) + cached, cached, _tokens(usage["output"]),
+                    _optional_tokens(usage.get("reasoning")), message.get("responseId"),
+                ))
+    elif agent == "deepseek-harness":
+        for entry in read_jsonl(root / "dsh-events.jsonl"):
+            if entry.get("type") != "status" or entry.get("usage") is None:
+                continue
+            usage = entry["usage"]
+            cached = _tokens(usage.get("cacheReadTokens", 0)) + _tokens(usage.get("cacheWriteTokens", 0))
+            responses.append(ResponseUsage(
+                _tokens(usage["inputTokens"]) + cached, cached, _tokens(usage["outputTokens"]),
+                _optional_tokens(usage.get("reasoningTokens")),
+            ))
+    elif agent == "zcode":
+        results = []
+        for entry in read_jsonl(root / "zcode.jsonl"):
+            if entry.get("type") == "result" and entry.get("usage") is not None:
+                results.append(entry["usage"])
+            # 同一笔用量还会出现在会话快照中。只取请求完成事件。
+            payload = entry.get("payload") or {}
+            if entry.get("type") != "session.updated" or payload.get("type") != "model_request_completed":
+                continue
+            usage = payload.get("usage")
+            if usage is None:
+                continue
+            responses.append(ResponseUsage(
+                _tokens(usage["inputTokens"]),
+                _tokens(usage.get("cacheReadTokens", 0)) + _tokens(usage.get("cacheWriteTokens", 0)),
+                _tokens(usage["outputTokens"]), _optional_tokens(usage.get("reasoningTokens")),
+            ))
         if len(results) != 1:
             raise ValueError(f"expected one ZCode final usage record, found {len(results)}")
         usage = results[0]
@@ -79,15 +108,35 @@ def trace_usage(trial_dir: Path, agent: str) -> dict[str, int | None]:
         total_input = _tokens(usage["inputTokens"])
         if cached > total_input:
             raise ValueError("cached tokens exceed total input")
+        # 老版只有最终账单，保留原有总量校验口径。
         return {
             "n_input_tokens": total_input,
             "n_cache_tokens": cached,
             "n_output_tokens": _tokens(usage["outputTokens"]),
-            "n_reasoning_tokens": (
-                _tokens(usage["reasoningTokens"]) if usage.get("reasoningTokens") is not None else None
-            ),
-        }
-    raise ValueError(f"unsupported client trace format: {agent}")
+            "n_reasoning_tokens": _optional_tokens(usage.get("reasoningTokens")),
+            "metered_count": _optional_tokens(usage.get("modelRequestCount")),
+        }, responses
+    else:
+        raise ValueError(f"unsupported client trace format: {agent}")
+    if not responses:
+        raise ValueError("no metered responses in client trace")
+    reasoning = [r.reasoning for r in responses if r.reasoning is not None]
+    return {
+        "n_input_tokens": sum(r.prompt for r in responses),
+        "n_cache_tokens": sum(r.cached for r in responses),
+        "n_output_tokens": sum(r.output for r in responses),
+        "n_reasoning_tokens": sum(reasoning) if len(reasoning) == len(responses) else None,
+        "metered_count": len(responses),
+    }, responses
+
+
+def trace_response_stats(trial_dir: Path, agent: str) -> dict[str, int | None]:
+    return trace_response_usage(trial_dir, agent)[0]
+
+
+def trace_usage(trial_dir: Path, agent: str) -> dict[str, int | None]:
+    stats = trace_response_stats(trial_dir, agent)
+    return {k: v for k, v in stats.items() if k != "metered_count"}
 
 
 def verify_trial_evidence(trial_dir: Path, row: dict[str, Any]) -> None:

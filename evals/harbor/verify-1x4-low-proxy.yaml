@@ -1,6 +1,8 @@
 # Step 3 single-task real-run verification via sanitized metadata-only loopback tee proxy.
 # Start proxy first on host:
 #   evals\.venv-harbor\Scripts\python.exe evals\scripts\magpie-metadata-proxy.py --upstream http://127.0.0.1:3425 --listen-host 0.0.0.0 --port 3426 --log evals\runs\harbor-verify\proxy-meta.jsonl
+# Reconcile proxy telemetry after the job finishes:
+#   evals\.venv-harbor\Scripts\python.exe evals\scripts\reconcile-proxy-usage.py evals\runs\harbor-verify\verify-production-planning-1x4-low-proxy-1800s --proxy-log evals\runs\harbor-verify\proxy-meta.jsonl
 # Scope: 1 task (production-planning) x 4 agents x 1 sample, effort=low, 1800s uniform cap.
 # NOT the 200-trial full batch. Estimated real USD: ~$0.33 (with cache_read), upper ~$1.30.
 

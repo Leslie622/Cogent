@@ -44,6 +44,22 @@
   --verify-traces
 ```
 
+## 代理用量对账
+
+经 Magpie 元数据代理运行的单题四组验收，每个作业使用独立的新日志，每次执行使用唯一的路径标签。代理序号从 1 起，日志按完成顺序写入。结束后先核对代理日志，成功后再按上面的流程核验评分和归档。旧批次只有客户端记录时，仅能复核已留存的证据。
+
+```powershell
+.\evals\.venv-harbor\Scripts\python.exe evals\scripts\reconcile-proxy-usage.py `
+  evals\runs\harbor-verify\verify-production-planning-1x4-low-proxy-1800s `
+  --proxy-log evals\runs\harbor-verify\proxy-meta.jsonl
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+```
+
+- `response_id` 按响应 ID 匹配用量，允许并发导致的完成顺序变化。Cogent、pi 的试水转录提供该字段。
+- `usage_multiset` 比较每种输入、缓存、输出和双方可核验的推理用量组合出现的次数。DSH 使用状态事件，ZCode 使用请求完成事件。相同用量的多个请求无法靠此确定先后顺序或身份。
+- `totals_only` 表示仅有汇总账单，能核对合计和已有的请求数，逐轮归因仍待验证。报告单列代理缺少缓存值的请求数，客户端缺少推理用量时注明来源。
+- 计时起点为代理开始向上游发请求。`first_response_ms` 是收到响应头的时间，`first_sse_data_ms` 可包含角色声明，`first_token_ms` 取首次思考内容、正文或工具调用数据中最早的一项，正文延迟看 `first_content_ms`。这些是代理侧观测值。
+
 ## 跨次对比
 
 ```powershell

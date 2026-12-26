@@ -1,11 +1,13 @@
-"""Offline tests for the sanitized metadata-only Magpie tee proxy."""
+"""Offline tests for the sanitized metadata-only Magpie tee proxy and proxy-usage reconciliation."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,19 +16,139 @@ from urllib.request import Request, urlopen
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "evals" / "scripts"))
 
-import importlib.util
 
-_spec = importlib.util.spec_from_file_location("magpie_metadata_proxy", REPO_ROOT / "evals" / "scripts" / "magpie-metadata-proxy.py")
-assert _spec and _spec.loader
-proxy_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(proxy_mod)
+def _load_script(name: str, filename: str):
+    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "evals" / "scripts" / filename)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+proxy_mod = _load_script("magpie_metadata_proxy", "magpie-metadata-proxy.py")
+reconcile_mod = _load_script("reconcile_proxy_usage", "reconcile-proxy-usage.py")
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+
+
+def _make_trial(
+    job_dir: Path,
+    name: str,
+    *,
+    agent: str,
+    tag: str,
+    effort: str = "low",
+    model_name: str = "openai/workbuddy/deepseek-v4.1-flash",
+    n_in: int,
+    n_cache: int,
+    n_out: int,
+    source_trial: dict | None = None,
+) -> Path:
+    tdir = job_dir / name
+    cfg: dict = {
+        "task": {"path": f"/tasks/{name}"},
+        "agent": {
+            "name": agent,
+            "model_name": model_name,
+            "base_url": f"http://host.docker.internal:3426/tag/{tag}/v1",
+            "kwargs": {"reasoning_effort": effort},
+        },
+        "verifier": {},
+        "environment": {},
+    }
+    if source_trial is not None:
+        cfg["source_trial"] = source_trial
+    _write_json(tdir / "config.json", cfg)
+    _write_json(
+        tdir / "result.json",
+        {
+            "id": name,
+            "task_name": name,
+            "agent_info": {"name": agent},
+            "agent_result": {
+                "n_input_tokens": n_in,
+                "n_cache_tokens": n_cache,
+                "n_output_tokens": n_out,
+            },
+            "config": cfg,
+        },
+    )
+    return tdir
+
+
+def _proxy_rec(
+    *,
+    seq: int,
+    tag: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    cached_tokens: int | None,
+    reasoning_tokens: int | None,
+    effort: str | None = "low",
+    model: str = "workbuddy/deepseek-v4.1-flash",
+    http_status: int = 200,
+    stream_done: bool | None = True,
+    has_error_payload: bool = False,
+    error: str | None = None,
+    usage_events: int = 1,
+    path: str = "/v1/chat/completions",
+    method: str = "POST",
+    first_sse_data_ms: float | None = 15.0,
+    first_token_ms: float | None = 210.0,
+) -> dict:
+    has_usage = http_status == 200 and error is None and not has_error_payload
+    usage = (
+        {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "cached_tokens": cached_tokens,
+            "cache_write_tokens": None,
+            "reasoning_tokens": reasoning_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        }
+        if has_usage
+        else None
+    )
+    return {
+        "seq": seq,
+        "tag": tag,
+        "method": method,
+        "path": path,
+        "model": model,
+        "reasoning_effort": effort,
+        "http_status": http_status,
+        "first_response_ms": 10.0,
+        "first_sse_data_ms": first_sse_data_ms,
+        "first_reasoning_ms": first_token_ms,
+        "first_content_ms": None,
+        "first_tool_call_ms": None,
+        "first_token_ms": first_token_ms,
+        "total_ms": 300.0,
+        "stream_done": stream_done,
+        "usage_events": usage_events if has_usage else 0,
+        "has_usage": has_usage,
+        "has_error_payload": has_error_payload,
+        "finish_reasons": ["stop"],
+        "usage": usage,
+        "error": error,
+    }
 
 
 class MagpieMetadataProxyTests(unittest.TestCase):
-    def test_streams_sse_records_sanitized_metadata_only(self) -> None:
+    def test_streams_sse_records_sanitized_metadata_and_distinguishes_preamble_from_tokens(self) -> None:
         secret_key = "CANARY_SECRET_KEY_123456"
         secret_prompt = "PRIVATE_PROMPT_SENTINEL"
         secret_reasoning = "PRIVATE_REASONING_SENTINEL"
+        secret_tool_arg = "PRIVATE_TOOL_ARG_SENTINEL"
         seen_paths: list[str] = []
 
         class MockUpstream(BaseHTTPRequestHandler):
@@ -40,22 +162,38 @@ class MagpieMetadataProxyTests(unittest.TestCase):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                chunks = [
-                    {"id": "1", "choices": [{"delta": {"reasoning_content": secret_reasoning}}]},
-                    {
-                        "id": "1",
-                        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}],
-                        "usage": {
-                            "prompt_tokens": 123,
-                            "completion_tokens": 9,
-                            "total_tokens": 132,
-                            "prompt_tokens_details": {"cached_tokens": 64},
-                            "completion_tokens_details": {"reasoning_tokens": 5},
-                        },
+
+                def send(obj: dict) -> None:
+                    self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+
+                # Role-only, empty content, and skeleton tool_calls must NOT trigger first_token_ms.
+                send({"id": "resp_1", "choices": [{"delta": {"role": "assistant"}}]})
+                send({"id": "resp_1", "choices": [{"delta": {"content": ""}}]})
+                send({"id": "resp_1", "choices": [{"delta": {"tool_calls": [{"index": 0}]}}]})
+                time.sleep(0.18)
+                send({"id": "resp_1", "choices": [{"delta": {"reasoning_content": secret_reasoning}}]})
+                time.sleep(0.10)
+                send({"id": "resp_1", "choices": [{"delta": {"content": "ok"}}]})
+                time.sleep(0.08)
+                send({
+                    "id": "resp_1",
+                    "choices": [{
+                        "delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "bash", "arguments": secret_tool_arg}}]},
+                        "finish_reason": "tool_calls",
+                    }],
+                })
+                send({
+                    "id": "resp_1",
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 123,
+                        "completion_tokens": 9,
+                        "total_tokens": 132,
+                        "prompt_tokens_details": {"cached_tokens": 64},
+                        "completion_tokens_details": {"reasoning_tokens": 5},
                     },
-                ]
-                for c in chunks:
-                    self.wfile.write(f"data: {json.dumps(c)}\n\n".encode("utf-8"))
+                })
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
 
@@ -72,7 +210,7 @@ class MagpieMetadataProxyTests(unittest.TestCase):
                 )
                 try:
                     req = Request(
-                        f"http://127.0.0.1:{proxy.server_address[1]}/tag/cogent-pp/v1/chat/completions",
+                        f"http://127.0.0.1:{proxy.server_address[1]}/tag/cogent-pp/v1/chat/completions?trace=PRIVATE_QUERY",
                         data=json.dumps({
                             "model": "workbuddy/deepseek-v4.1-flash",
                             "stream": True,
@@ -86,20 +224,35 @@ class MagpieMetadataProxyTests(unittest.TestCase):
                     with urlopen(req, timeout=10) as resp:
                         body = resp.read().decode("utf-8")
                     self.assertIn("data: [DONE]", body)
-                    self.assertEqual(seen_paths, ["/v1/chat/completions"])
+                    self.assertEqual(seen_paths, ["/v1/chat/completions?trace=PRIVATE_QUERY"])
 
                     raw_log = log_path.read_text(encoding="utf-8")
+                    self.assertNotIn("PRIVATE_QUERY", raw_log)
                     self.assertNotIn(secret_key, raw_log)
                     self.assertNotIn(secret_prompt, raw_log)
                     self.assertNotIn(secret_reasoning, raw_log)
+                    self.assertNotIn(secret_tool_arg, raw_log)
+                    self.assertNotIn("ttft_ms", raw_log)
+
                     rec = json.loads(raw_log.strip())
                     self.assertEqual(rec["tag"], "cogent-pp")
                     self.assertEqual(rec["path"], "/v1/chat/completions")
+                    self.assertEqual(rec["response_id"], "resp_1")
                     self.assertEqual(rec["http_status"], 200)
                     self.assertEqual(rec["reasoning_effort"], "low")
                     self.assertEqual(rec["tool_count"], 1)
-                    self.assertIsNotNone(rec["ttft_ms"])
-                    self.assertIsNotNone(rec["total_ms"])
+                    self.assertTrue(rec["stream_done"])
+                    self.assertTrue(rec["has_usage"])
+                    self.assertFalse(rec["has_error_payload"])
+                    self.assertEqual(rec["usage_events"], 1)
+                    self.assertEqual(rec["sse_data_events"], 7)
+                    self.assertEqual(rec["finish_reasons"], ["tool_calls"])
+                    self.assertLessEqual(rec["first_response_ms"], rec["first_sse_data_ms"])
+                    self.assertGreaterEqual(rec["first_reasoning_ms"] - rec["first_sse_data_ms"], 150.0)
+                    self.assertEqual(rec["first_token_ms"], rec["first_reasoning_ms"])
+                    self.assertGreaterEqual(rec["first_content_ms"] - rec["first_reasoning_ms"], 70.0)
+                    self.assertGreaterEqual(rec["first_tool_call_ms"] - rec["first_content_ms"], 50.0)
+                    self.assertGreaterEqual(rec["total_ms"], rec["first_tool_call_ms"])
                     self.assertEqual(rec["usage"]["prompt_tokens"], 123)
                     self.assertEqual(rec["usage"]["cached_tokens"], 64)
                     self.assertEqual(rec["usage"]["reasoning_tokens"], 5)
@@ -109,6 +262,224 @@ class MagpieMetadataProxyTests(unittest.TestCase):
         finally:
             upstream.shutdown()
             upstream.server_close()
+
+    def test_non_sse_records_header_and_total_without_fake_token_latency(self) -> None:
+        class MockUpstream(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                payload = json.dumps({
+                    "id": "sync_1",
+                    "choices": [{"message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+                    "usage": {
+                        "prompt_tokens": 20,
+                        "completion_tokens": 2,
+                        "total_tokens": 22,
+                        "prompt_cache_hit_tokens": 12,
+                    },
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), MockUpstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                log_path = Path(td) / "sync.jsonl"
+                proxy, _ = proxy_mod.start_proxy(
+                    upstream_url=f"http://127.0.0.1:{upstream.server_address[1]}",
+                    log_path=log_path,
+                    listen_host="127.0.0.1",
+                    listen_port=0,
+                )
+                try:
+                    req = Request(
+                        f"http://127.0.0.1:{proxy.server_address[1]}/tag/pi-pp/v1/chat/completions",
+                        data=json.dumps({"model": "workbuddy/deepseek-v4.1-flash", "stream": False, "messages": []}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urlopen(req, timeout=10) as resp:
+                        self.assertEqual(resp.status, 200)
+                        _ = resp.read()
+                    rec = json.loads(log_path.read_text(encoding="utf-8").strip())
+                    self.assertIsNotNone(rec["first_response_ms"])
+                    self.assertIsNotNone(rec["total_ms"])
+                    self.assertIsNone(rec["first_sse_data_ms"])
+                    self.assertIsNone(rec["first_token_ms"])
+                    self.assertIsNone(rec["stream_done"])
+                    self.assertEqual(rec["usage"]["cached_tokens"], 12)
+                    self.assertEqual(rec["finish_reasons"], ["stop"])
+                finally:
+                    proxy.shutdown()
+                    proxy.server_close()
+        finally:
+            upstream.shutdown()
+            upstream.server_close()
+
+    def test_reconcile_proxy_job_matches_all_four_clients_and_skips_regrade(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            job = root / "job"
+            _write_json(job / "result.json", {"n_total_trials": 4})
+            pi = _make_trial(job, "t-pi", agent="pi", tag="pi-pp", n_in=35, n_cache=5, n_out=7)
+            _write_jsonl(pi / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "responseId": "pi1", "usage": {
+                    "input": 30, "cacheRead": 5, "cacheWrite": 0, "output": 7, "reasoning": 2,
+                }}},
+            ])
+            # Cogent (2 requests)
+            t_cogent = _make_trial(job, "t-cogent", agent="cogent", tag="cogent-pp", n_in=300, n_cache=150, n_out=40)
+            _write_jsonl(t_cogent / "agent/cogent-evidence/transcripts/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "usage": {"input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 15, "reasoning": 10}}},
+                {"type": "message", "message": {"role": "assistant", "usage": {"input": 50, "cacheRead": 150, "cacheWrite": 0, "output": 25, "reasoning": 12}}},
+            ])
+            # DSH (Turn 1 omits cacheReadTokens, no reasoningTokens at all)
+            t_dsh = _make_trial(job, "t-dsh", agent="deepseek-harness", tag="dsh-pp", n_in=220, n_cache=100, n_out=30)
+            _write_jsonl(t_dsh / "agent/dsh-events.jsonl", [
+                {"type": "status", "usage": {"inputTokens": 80, "outputTokens": 10}},
+                {"type": "status", "usage": {"inputTokens": 40, "cacheReadTokens": 100, "outputTokens": 20}},
+            ])
+            # ZCode (reports modelRequestCount=2)
+            t_zcode = _make_trial(job, "t-zcode", agent="zcode", tag="zcode-pp", n_in=500, n_cache=300, n_out=50)
+            _write_jsonl(t_zcode / "agent/zcode.jsonl", [
+                {"type": "session.updated", "payload": {"type": "model_request_completed", "usage": {
+                    "inputTokens": 200, "cacheReadTokens": 100, "outputTokens": 20, "reasoningTokens": 8,
+                }}},
+                {"type": "session.updated", "payload": {"usage": {"inputTokens": 200, "outputTokens": 20}}},
+                {"type": "session.updated", "payload": {"type": "model_request_completed", "usage": {
+                    "inputTokens": 300, "cacheReadTokens": 200, "outputTokens": 30, "reasoningTokens": 12,
+                }}},
+                {"type": "result", "usage": {"modelRequestCount": 2, "inputTokens": 500, "cacheReadTokens": 300, "cacheWriteTokens": 0, "outputTokens": 50, "reasoningTokens": 20}},
+            ])
+            # Regrade row must be skipped
+            _make_trial(
+                job,
+                "t-cogent-regrade",
+                agent="cogent",
+                tag="cogent-pp",
+                n_in=300,
+                n_cache=150,
+                n_out=40,
+                source_trial={
+                    "type": "local",
+                    "action": "regrade",
+                    "trial_id": "fe98606e-a440-4621-99f2-1201c3336db0",
+                    "path": str(t_cogent),
+                },
+            )
+
+            log_path = root / "proxy-meta.jsonl"
+            _write_jsonl(log_path, [
+                _proxy_rec(seq=1, tag="cogent-pp", prompt_tokens=100, completion_tokens=15, cached_tokens=0, reasoning_tokens=10),
+                _proxy_rec(seq=2, tag="cogent-pp", prompt_tokens=200, completion_tokens=25, cached_tokens=150, reasoning_tokens=12),
+                _proxy_rec(seq=3, tag="cogent-pp", prompt_tokens=0, completion_tokens=0, cached_tokens=0, reasoning_tokens=0, path="/v1/models", method="GET"),
+                _proxy_rec(seq=4, tag="dsh-pp", prompt_tokens=80, completion_tokens=10, cached_tokens=None, reasoning_tokens=5),
+                _proxy_rec(seq=5, tag="dsh-pp", prompt_tokens=140, completion_tokens=20, cached_tokens=100, reasoning_tokens=9),
+                _proxy_rec(seq=6, tag="zcode-pp", prompt_tokens=200, completion_tokens=20, cached_tokens=100, reasoning_tokens=8),
+                _proxy_rec(seq=7, tag="zcode-pp", prompt_tokens=300, completion_tokens=30, cached_tokens=200, reasoning_tokens=12),
+                dict(_proxy_rec(seq=8, tag="pi-pp", prompt_tokens=35, completion_tokens=7, cached_tokens=5,
+                                reasoning_tokens=2), response_id="pi1"),
+            ])
+
+            report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertTrue(report["ok"], report)
+            by_agent = {t["agent"]: t for t in report["trials"]}
+            self.assertEqual(len(report["trials"]), 4)
+            self.assertEqual(by_agent["pi"]["response_check"], "response_id")
+            self.assertEqual(by_agent["zcode"]["response_check"], "usage_multiset")
+            self.assertEqual(by_agent["cogent"]["reasoning_status"], "matched")
+            self.assertEqual(by_agent["cogent"]["proxy_other_requests"], 1)
+            self.assertEqual(by_agent["cogent"]["timings"]["preamble_gap_ge_50ms_count"], 2)
+            self.assertEqual(by_agent["deepseek-harness"]["reasoning_status"], "proxy_only_client_omitted")
+            self.assertEqual(by_agent["deepseek-harness"]["proxy_usage"]["cache_missing"], 1)
+            self.assertEqual(by_agent["zcode"]["reasoning_status"], "matched")
+
+    def test_per_response_reconciliation_and_trial_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            job = Path(td) / "job"
+            log = Path(td) / "proxy.jsonl"
+            _write_json(job / "result.json", {"n_total_trials": 1})
+            trial = _make_trial(job, "pi", agent="pi", tag="pi", n_in=200, n_cache=0, n_out=20)
+            _write_jsonl(trial / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "responseId": rid, "usage": {
+                    "input": prompt, "cacheRead": 0, "cacheWrite": 0, "output": 10, "reasoning": 4,
+                }}} for rid, prompt in (("a", 90), ("b", 110))
+            ])
+
+            def request(seq: int, rid: str, prompt: int) -> dict:
+                rec = _proxy_rec(seq=seq, tag="pi", prompt_tokens=prompt, completion_tokens=10,
+                                 cached_tokens=0, reasoning_tokens=4)
+                return dict(rec, stream=True, response_id=rid)
+
+            first, second = request(1, "a", 90), request(2, "b", 110)
+            _write_jsonl(log, [second, first])
+            self.assertTrue(reconcile_mod.reconcile_proxy_job(job, log)["ok"])
+            cases = [
+                ([request(1, "a", 91), request(2, "b", 109)], "response usage mismatch"),
+                ([request(1, "b", 90), request(2, "a", 110)], "response usage mismatch"),
+                ([first, dict(second, response_id="a")], "duplicate proxy response ID"),
+                ([first, dict(second, seq=1)], "duplicate proxy sequence"),
+                ([first, dict(second, stream_done=None)], "failed/incomplete"),
+                ([first, dict(second, usage_events=2)], "multiple usage payloads"),
+                ([first, dict(second, usage=dict(second["usage"], cached_tokens="0"))], "failed/incomplete"),
+                ([first], "metered request count"),
+            ]
+            for records, expected in cases:
+                with self.subTest(expected=expected):
+                    _write_jsonl(log, records)
+                    report = reconcile_mod.reconcile_proxy_job(job, log)
+                    self.assertFalse(report["ok"])
+                    self.assertIn(expected, reconcile_mod.render_summary(report))
+
+            _write_jsonl(log, [first, second])
+            _write_json(job / "result.json", {"n_total_trials": 2})
+            report = reconcile_mod.reconcile_proxy_job(job, log)
+            self.assertFalse(report["ok"])
+            self.assertIn("batch count differs", reconcile_mod.render_summary(report))
+
+    def test_reconcile_proxy_job_rejects_drift_errors_incomplete_streams_and_orphans(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            job = root / "job"
+            _write_json(job / "result.json", {"n_total_trials": 1})
+            t_pi = _make_trial(job, "t-pi", agent="pi", tag="pi-pp", n_in=100, n_cache=0, n_out=10)
+            _write_jsonl(t_pi / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "usage": {"input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 10, "reasoning": 4}}},
+            ])
+            log_path = root / "proxy-meta.jsonl"
+            _write_jsonl(log_path, [
+                _proxy_rec(seq=1, tag="pi-pp", prompt_tokens=99, completion_tokens=10, cached_tokens=0, reasoning_tokens=4, effort=None, stream_done=False),
+                _proxy_rec(seq=2, tag="stale-tag", prompt_tokens=1, completion_tokens=1, cached_tokens=0, reasoning_tokens=0),
+            ])
+            report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertFalse(report["ok"])
+            joined = "\n".join(report["job_mismatches"] + report["trials"][0]["mismatches"])
+            self.assertIn("failed/incomplete/no-usage", joined)
+            self.assertIn("reasoning_effort mismatch", joined)
+            self.assertIn("n_input_tokens: proxy=None vs client=100", joined)
+            self.assertIn("orphan proxy tag", joined)
+
+            # Complete SSE stream with 1-token drift and model mismatch must also fail.
+            _write_json(job / "result.json", {"n_total_trials": 2})
+            t_drift = _make_trial(job, "t-drift", agent="pi", tag="drift-pp", n_in=100, n_cache=0, n_out=10)
+            _write_jsonl(t_drift / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "usage": {"input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 10, "reasoning": 4}}},
+            ])
+            _write_jsonl(log_path, [
+                _proxy_rec(seq=1, tag="pi-pp", prompt_tokens=100, completion_tokens=10, cached_tokens=0, reasoning_tokens=4),
+                _proxy_rec(seq=2, tag="drift-pp", prompt_tokens=99, completion_tokens=10, cached_tokens=0, reasoning_tokens=4, model="other/model"),
+            ])
+            drift_report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertFalse(drift_report["ok"])
+            drift_msgs = "\n".join(next(t for t in drift_report["trials"] if t["tag"] == "drift-pp")["mismatches"])
+            self.assertIn("model mismatch", drift_msgs)
+            self.assertIn("n_input_tokens: proxy=99 vs client=100", drift_msgs)
 
 
 if __name__ == "__main__":

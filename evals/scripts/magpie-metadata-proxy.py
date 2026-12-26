@@ -5,9 +5,18 @@ zero tool arguments, zero reasoning content, zero response body text):
 - timestamp, seq, method, path, upstream HTTP status
 - model, stream, reasoning_effort, has_tools, tool_count, max_tokens / max_completion_tokens
 - message count, last message role, request UTF-8 byte length
-- TTFT (ms to first non-empty SSE data frame or response headers), total latency (ms)
-- provider-reported usage (prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens)
-- optional ``X-Eval-Agent`` / ``X-Eval-Trial`` correlation label derived from path prefix
+- Latency milestones (ms from request dispatch, monotonic clock):
+  - ``first_response_ms``: HTTP response headers received from upstream
+  - ``first_sse_data_ms``: SSE only — first non-``[DONE]`` ``data:`` event (incl. role-only/empty preambles)
+  - ``first_reasoning_ms``: SSE only — first non-empty ``delta.reasoning_content`` or ``delta.reasoning``
+  - ``first_content_ms``: SSE only — first non-empty ``delta.content``
+  - ``first_tool_call_ms``: SSE only — first non-empty ``delta.tool_calls`` or ``delta.function_call`` payload
+  - ``first_token_ms``: SSE only — earliest of reasoning/content/tool_call (never role-only/empty/usage frames)
+  - ``total_ms``: full response body or SSE stream received from upstream
+- Stream integrity flags: ``sse_data_events``, ``stream_done``, ``usage_events``, ``has_usage``,
+  ``has_error_payload``, ``finish_reasons``, ``response_id``
+- provider-reported usage (prompt_tokens, completion_tokens, cached_tokens, cache_write_tokens, reasoning_tokens)
+- optional trial label derived from path prefix
   ``/tag/<label>/v1/...`` (strips ``/tag/<label>`` before forwarding to Magpie).
 """
 
@@ -38,15 +47,78 @@ def _extract_usage_from_json(payload: Any) -> dict[str, Any] | None:
     usage = payload.get("usage")
     if not isinstance(usage, dict):
         return None
-    ptd = usage.get("prompt_tokens_details") or {}
-    ctd = usage.get("completion_tokens_details") or {}
+    ptd = usage.get("prompt_tokens_details")
+    ctd = usage.get("completion_tokens_details")
+    cached = ptd.get("cached_tokens") if isinstance(ptd, dict) and ptd.get("cached_tokens") is not None else usage.get("prompt_cache_hit_tokens")
+    cache_write = (
+        ptd.get("cache_write_tokens")
+        if isinstance(ptd, dict) and ptd.get("cache_write_tokens") is not None
+        else usage.get("prompt_cache_creation_tokens")
+    )
     return {
         "prompt_tokens": usage.get("prompt_tokens"),
         "completion_tokens": usage.get("completion_tokens"),
-        "cached_tokens": ptd.get("cached_tokens") if isinstance(ptd, dict) else None,
+        "cached_tokens": cached,
+        "cache_write_tokens": cache_write,
         "reasoning_tokens": ctd.get("reasoning_tokens") if isinstance(ctd, dict) else None,
         "total_tokens": usage.get("total_tokens"),
     }
+
+
+def _classify_sse_delta(payload: dict[str, Any]) -> tuple[bool, bool, bool]:
+    """Return (has_reasoning, has_content, has_tool_call) for an SSE chunk without storing any text."""
+    has_reasoning = False
+    has_content = False
+    has_tool_call = False
+    choices = payload.get("choices")
+    if not isinstance(choices, list):
+        return (False, False, False)
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        delta = choice.get("delta")
+        if not isinstance(delta, dict):
+            continue
+        r_text = delta.get("reasoning_content")
+        if not (isinstance(r_text, str) and r_text != ""):
+            r_text = delta.get("reasoning")
+        if isinstance(r_text, str) and r_text != "":
+            has_reasoning = True
+        c_text = delta.get("content")
+        if isinstance(c_text, str) and c_text != "":
+            has_content = True
+        tool_calls = delta.get("tool_calls")
+        if isinstance(tool_calls, list):
+            for tc in tool_calls:
+                if not isinstance(tc, dict):
+                    continue
+                fn = tc.get("function")
+                if (
+                    (isinstance(tc.get("id"), str) and tc["id"] != "")
+                    or (isinstance(fn, dict) and isinstance(fn.get("name"), str) and fn["name"] != "")
+                    or (isinstance(fn, dict) and isinstance(fn.get("arguments"), str) and fn["arguments"] != "")
+                ):
+                    has_tool_call = True
+        fn_call = delta.get("function_call")
+        if isinstance(fn_call, dict) and (
+            (isinstance(fn_call.get("name"), str) and fn_call["name"] != "")
+            or (isinstance(fn_call.get("arguments"), str) and fn_call["arguments"] != "")
+        ):
+            has_tool_call = True
+    return (has_reasoning, has_content, has_tool_call)
+
+
+def _extract_finish_reasons(payload: dict[str, Any]) -> list[str]:
+    choices = payload.get("choices")
+    if not isinstance(choices, list):
+        return []
+    out: list[str] = []
+    for choice in choices:
+        if isinstance(choice, dict):
+            fr = choice.get("finish_reason")
+            if isinstance(fr, str) and fr != "":
+                out.append(fr)
+    return out
 
 
 def sanitize_request_meta(body: dict[str, Any], raw_bytes: int, path: str, tag: str | None) -> dict[str, Any]:
@@ -55,7 +127,7 @@ def sanitize_request_meta(body: dict[str, Any], raw_bytes: int, path: str, tag: 
     tools = body.get("tools") or []
     return {
         "tag": tag,
-        "path": path,
+        "path": urlsplit(path).path,
         "request_bytes": raw_bytes,
         "model": body.get("model"),
         "stream": body.get("stream"),
@@ -99,8 +171,6 @@ def start_proxy(
             return
 
         def _forward(self, method: str) -> None:
-            t0 = time.monotonic()
-            started_iso = datetime.now(timezone.utc).isoformat()
             raw_path = self.path
             tag: str | None = None
             fwd_path = raw_path
@@ -132,37 +202,67 @@ def start_proxy(
             conn_cls = http.client.HTTPSConnection if up_scheme == "https" else http.client.HTTPConnection
             conn = conn_cls(up_host, up_port, timeout=600)
             status = 502
-            ttft_ms: float | None = None
+            first_response_ms: float | None = None
+            first_sse_data_ms: float | None = None
+            first_reasoning_ms: float | None = None
+            first_content_ms: float | None = None
+            first_tool_call_ms: float | None = None
+            sse_data_events: int | None = None
+            stream_done: bool | None = None
+            usage_events = 0
+            has_error_payload = False
+            finish_reasons: set[str] = set()
+            response_id: str | None = None
             usage: dict[str, Any] | None = None
             err_kind: str | None = None
             resp_bytes = 0
             recorded = False
+
+            def elapsed_ms() -> float:
+                return round((time.monotonic() - t0) * 1000.0, 1)
 
             def flush_record() -> None:
                 nonlocal recorded
                 if recorded:
                     return
                 recorded = True
-                total_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                token_times = [t for t in (first_reasoning_ms, first_content_ms, first_tool_call_ms) if t is not None]
+                first_token_ms = min(token_times) if token_times else None
+                total_ms = elapsed_ms()
                 meta = sanitize_request_meta(req_body, len(req_bytes), fwd_path, tag)
                 meta.update({
                     "seq": seq,
                     "timestamp": started_iso,
                     "method": method,
                     "http_status": status,
-                    "ttft_ms": ttft_ms,
+                    "response_id": response_id,
+                    "first_response_ms": first_response_ms,
+                    "first_sse_data_ms": first_sse_data_ms,
+                    "first_reasoning_ms": first_reasoning_ms,
+                    "first_content_ms": first_content_ms,
+                    "first_tool_call_ms": first_tool_call_ms,
+                    "first_token_ms": first_token_ms,
                     "total_ms": total_ms,
+                    "sse_data_events": sse_data_events,
+                    "stream_done": stream_done,
+                    "usage_events": usage_events,
+                    "has_usage": usage is not None,
+                    "has_error_payload": has_error_payload,
+                    "finish_reasons": sorted(finish_reasons),
                     "response_bytes": resp_bytes,
                     "usage": usage,
                     "error": err_kind,
                 })
                 write_record(meta)
 
+            # 上游计时排除代理接收、解析请求体的开销。
+            started_iso = datetime.now(timezone.utc).isoformat()
+            t0 = time.monotonic()
             try:
                 conn.request(method, fwd_path, body=req_bytes if req_bytes else None, headers=fwd_headers)
                 resp = conn.getresponse()
+                first_response_ms = elapsed_ms()
                 status = resp.status
-                ttft_ms = round((time.monotonic() - t0) * 1000.0, 1) if "text/event-stream" not in (resp.getheader("Content-Type") or "").lower() else None
                 ctype = resp.getheader("Content-Type") or ""
                 is_sse = "text/event-stream" in ctype.lower()
 
@@ -175,7 +275,17 @@ def start_proxy(
                     resp_bytes = len(data)
                     if data:
                         try:
-                            usage = _extract_usage_from_json(json.loads(data.decode("utf-8", errors="ignore")))
+                            payload = json.loads(data.decode("utf-8", errors="ignore"))
+                            if isinstance(payload, dict):
+                                if isinstance(payload.get("id"), str) and payload["id"]:
+                                    response_id = payload["id"]
+                                if payload.get("error") is not None:
+                                    has_error_payload = True
+                                finish_reasons.update(_extract_finish_reasons(payload))
+                                u = _extract_usage_from_json(payload)
+                                if u is not None:
+                                    usage = u
+                                    usage_events = 1
                         except Exception:
                             pass
                     flush_record()
@@ -185,6 +295,8 @@ def start_proxy(
                     self.wfile.write(data)
                     self.wfile.flush()
                 else:
+                    sse_data_events = 0
+                    stream_done = False
                     self.send_header("Transfer-Encoding", "chunked")
                     self.send_header("Connection", "close")
                     self.end_headers()
@@ -193,15 +305,34 @@ def start_proxy(
                         if not line:
                             break
                         resp_bytes += len(line)
-                        if ttft_ms is None and line.startswith(b"data:") and line.strip() != b"data: [DONE]":
-                            ttft_ms = round((time.monotonic() - t0) * 1000.0, 1)
                         if line.startswith(b"data:"):
                             payload_s = line[5:].strip()
-                            if payload_s and payload_s != b"[DONE]":
+                            if payload_s == b"[DONE]":
+                                stream_done = True
+                            elif payload_s:
+                                now_ms = elapsed_ms()
+                                sse_data_events += 1
+                                if first_sse_data_ms is None:
+                                    first_sse_data_ms = now_ms
                                 try:
-                                    u = _extract_usage_from_json(json.loads(payload_s.decode("utf-8", errors="ignore")))
-                                    if u is not None:
-                                        usage = u
+                                    payload = json.loads(payload_s.decode("utf-8", errors="ignore"))
+                                    if isinstance(payload, dict):
+                                        if response_id is None and isinstance(payload.get("id"), str) and payload["id"]:
+                                            response_id = payload["id"]
+                                        if payload.get("error") is not None:
+                                            has_error_payload = True
+                                        finish_reasons.update(_extract_finish_reasons(payload))
+                                        has_r, has_c, has_tc = _classify_sse_delta(payload)
+                                        if has_r and first_reasoning_ms is None:
+                                            first_reasoning_ms = now_ms
+                                        if has_c and first_content_ms is None:
+                                            first_content_ms = now_ms
+                                        if has_tc and first_tool_call_ms is None:
+                                            first_tool_call_ms = now_ms
+                                        u = _extract_usage_from_json(payload)
+                                        if u is not None:
+                                            usage = u
+                                            usage_events += 1
                                 except Exception:
                                     pass
                         self.wfile.write(f"{len(line):x}\r\n".encode("ascii") + line + b"\r\n")

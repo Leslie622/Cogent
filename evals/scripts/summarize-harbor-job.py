@@ -25,7 +25,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from harbor_evidence import verify_trial_evidence
+from harbor_evidence import normalize_model_id, verify_execution_count, verify_trial_evidence
 
 SCHEMA_VERSION = 2
 INPUT_USD_PER_M = 0.15
@@ -761,13 +761,7 @@ def _task_plan_name(task_cfg: Any) -> str:
 
 
 def _normalize_model_id(model_name: str | None) -> str | None:
-    if not model_name:
-        return None
-    if "/" in model_name:
-        head, tail = model_name.split("/", 1)
-        if head in ("openai", "openai-responses", "anthropic", "deepseek", "google", "zai"):
-            return tail
-    return model_name
+    return normalize_model_id(model_name)
 
 
 def verify_evidence(
@@ -786,15 +780,7 @@ def verify_evidence(
     if duplicates:
         raise ValueError(f"duplicate trial IDs: {duplicates} result records")
     exec_rows = [r for r in rows if not r.get("is_regrade")]
-    job_result = job_dir / "result.json"
-    planned = (
-        json.loads(job_result.read_text(encoding="utf-8")).get("n_total_trials")
-        if job_result.is_file() else None
-    )
-    if type(planned) is not int or planned < 1:
-        raise ValueError("missing or invalid Harbor job n_total_trials")
-    if len(exec_rows) != planned:
-        raise ValueError(f"batch count differs: {len(exec_rows)} unique execution trial results for {planned} planned")
+    verify_execution_count(job_dir, len(exec_rows))
 
     job_cfg_path = job_dir / "config.json"
     if not job_cfg_path.is_file():
