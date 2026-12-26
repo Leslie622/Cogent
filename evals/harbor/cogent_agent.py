@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
+from evals.harbor.offline_nvm_cache import install_cached_nvm, resolve_cached_tarball
 from harbor.agents.agent_auth_resolution import (
     ModelConnectionSpec,
     ProviderAccess,
@@ -154,27 +155,47 @@ class CogentAgent(BaseAgent):
         )
         res = await environment.exec(command=check_cmd, user="root")
         if "NODE_OK:" not in (res.stdout or ""):
-            install_node_cmd = (
-                "set -e; "
-                "if ! command -v curl >/dev/null 2>&1; then "
-                "  if command -v apt-get >/dev/null 2>&1; then "
-                "    apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null; "
-                "  elif command -v apk >/dev/null 2>&1; then "
-                "    apk add --no-cache curl ca-certificates nodejs npm; "
-                "  fi; "
-                "fi; "
-                "if command -v node >/dev/null 2>&1; then "
-                f'  maj=$(node -p "process.versions.node.split(\'.\')[0]" 2>/dev/null || echo 0); '
-                f'  [ "$maj" -ge {_CONTAINER_NODE_MIN_MAJOR} ] && exit 0; '
-                "fi; "
-                f"{nvm_node_install_snippet(_CONTAINER_NODE_MIN_MAJOR)}"
+            installed_from_cache = False
+            node_tarball = resolve_cached_tarball(
+                f"node-{_CONTAINER_NODE_MIN_MAJOR}-nvm-linux-x64.tar.gz",
+                disable_env="COGENT_EVAL_DISABLE_NODE_CACHE",
             )
-            install_res = await environment.exec(command=install_node_cmd, user="root")
-            if install_res.return_code != 0:
-                raise RuntimeError(
-                    f"Failed to install Node {_CONTAINER_NODE_MIN_MAJOR} in container "
-                    f"(rc={install_res.return_code}): {install_res.stderr or install_res.stdout}"
+            if node_tarball is not None:
+                installed_from_cache = await install_cached_nvm(
+                    self,
+                    environment,
+                    node_tarball,
+                    remote_tmp_name=f"node-{_CONTAINER_NODE_MIN_MAJOR}-nvm-cache.tar.gz",
+                    verify_cmd=(
+                        'set -euo pipefail; . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1; '
+                        f'maj=$(node -p "process.versions.node.split(\'.\')[0]"); '
+                        f'test "$maj" -ge {_CONTAINER_NODE_MIN_MAJOR} && node -v'
+                    ),
+                    as_root=True,
+                    world_readable=True,
                 )
+            if not installed_from_cache:
+                install_node_cmd = (
+                    "set -e; "
+                    "if ! command -v curl >/dev/null 2>&1; then "
+                    "  if command -v apt-get >/dev/null 2>&1; then "
+                    "    apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null; "
+                    "  elif command -v apk >/dev/null 2>&1; then "
+                    "    apk add --no-cache curl ca-certificates nodejs npm; "
+                    "  fi; "
+                    "fi; "
+                    "if command -v node >/dev/null 2>&1; then "
+                    f'  maj=$(node -p "process.versions.node.split(\'.\')[0]" 2>/dev/null || echo 0); '
+                    f'  [ "$maj" -ge {_CONTAINER_NODE_MIN_MAJOR} ] && exit 0; '
+                    "fi; "
+                    f"{nvm_node_install_snippet(_CONTAINER_NODE_MIN_MAJOR)}"
+                )
+                install_res = await environment.exec(command=install_node_cmd, user="root")
+                if install_res.return_code != 0:
+                    raise RuntimeError(
+                        f"Failed to install Node {_CONTAINER_NODE_MIN_MAJOR} in container "
+                        f"(rc={install_res.return_code}): {install_res.stderr or install_res.stdout}"
+                    )
             # Make nvm-installed node executable by non-root task users regardless of HOME (/root or /tmp).
             await environment.exec(
                 command=(

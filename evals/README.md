@@ -74,3 +74,15 @@ node evals/dist/cogent-runner.js --spec=path/to/trial.json
 2. 使用 `reconcile-proxy-usage.py` 按作业对账，再用 `summarize-harbor-job.py --verify-traces` 校验判分并归档。归档参数使用该作业的原 YAML、`--timeout-sec 1800 --reasoning-effort low` 及唯一编号。复核归档中的题目校验和、版本和试验数与清单一致。逐请求确认档位、模型、输出上限、流结束与用量。
 3. 有安装、判分、配置或对账异常时先保留证据并暂停后续作业。记录原尝试，补跑使用新编号、新代理标签和新日志。有效的答题超时或有效零分按原判分计入。因中途取消而缺少最终用量的请求在计量记录中标记为不完整。
 4. 保留批次 `plan.json`、各作业精简档案和成功对账的脱敏摘要。按题和客户端统计三次尝试的通过数、耗时和用量，并标明覆盖率。推送后从远端核验档案；原始会话、命令参数、产物和完整代理日志保存在受控的原始证据目录。[归档与中断对账](reports/README.md#归档与中断对账) · [代理用量对账](reports/README.md#代理用量对账)
+
+## 离线运行依赖缓存与脱离会话托管
+
+每次试验依然创建干净的 Docker 容器（不挂载可写共享目录），运行时依赖改为从本地 `evals/runs/runtime-cache/` 校验 `.sha256` 后解包到容器 `$HOME/.nvm`，避免反复联网下载：
+
+```powershell
+# 首次或升级版本时构建（Debian 12 GLIBC 2.36 x86_64）：
+.\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\build-nvm-cache.py node24 pi-1.5.2 dsh-0.3.0-rc.4
+```
+
+- 共享实现：[offline_nvm_cache.py](harbor/offline_nvm_cache.py)，被 `cogent_agent.py`（`node24`）、`pi_agent.py`（`pi-1.5.2`）和 `dsh_agent.py`（`dsh-0.3.0-rc.4`）复用；设 `EVAL_DISABLE_OFFLINE_CACHE=1` 可显式回退联网安装。
+- 长批次使用 [detached-harbor-runner.py](scripts/detached-harbor-runner.py) 托管：Windows 下通过 `Win32_Process.Create` 脱离聊天会话进程树启动，状态原子写入 `<state-dir>/state.json`，日志写入 `runner.log`，可用 `status` 查进度、`stop` 写 `stop.flag` 优雅停机（`--kill` 强制终止）。
