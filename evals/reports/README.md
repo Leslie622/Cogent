@@ -9,6 +9,7 @@
 - [`2026-12-26_gate-a-effort-wire/`](2026-12-26_gate-a-effort-wire/summary.md)：Gate A 四组思考档位脱敏抓包证据（确认 `low` 档逐轮一致）。
 - [`2026-12-26_gate-b-oracle-nop-10x2/`](2026-12-26_gate-b-oracle-nop-10x2/summary.md)：Gate B 全部 10 题官方参考解 / 空白对照验证（Oracle 10/10，Nop 0/10）。
 - [`2026-12-26_tb41-2x4-low-check-1800s/`](2026-12-26_tb41-2x4-low-check-1800s/summary.md)：M1 复测计划 §3.1 小规模 `low` 档验收试水（2 题 × 4 组，1800s 上限；含 2 条主机取消后从容器恢复并经官方镜像补评的记录）。
+- [生产排程首轮请求诊断](2026-12-26_production-planning-turn1/summary.md)保存 Cogent 与 pi 的脱敏回放数据及原始试验引用。
 
 | 层级 | 目录 | 是否入 Git | 存什么 |
 | --- | --- | --- | --- |
@@ -25,12 +26,22 @@
 .\evals\.venv-harbor\Scripts\python.exe evals\scripts\summarize-harbor-job.py `
   evals\runs\harbor-trial\<job-name> `
   --archive <yyyy-mm-dd_short-label> `
+  --verify-traces `
   --config-path evals\harbor\<config>.yaml `
   --dataset terminal-bench/terminal-bench-cpu-only `
   --timeout-sec 1800 `
   --reasoning-effort low `
   --budget-note "<预算说明>" `
   --alignment-note "<对齐说明>"
+```
+
+正式归档使用 `--verify-traces`。脚本核对 Harbor 计划次数、试验 ID、配置档位、原始轨迹用量和判分文件。试验 ID 重复、有资格进入有效分母的记录缺少分数，或核对发现差异时，脚本在写入报告前退出。逐轮实际发送的思考档位与请求耗时由实跑的脱敏网关记录验证。对已有归档可用下列命令，只读核对结果和重新生成的报告。旧报告使用历史渲染与分类规则时，应以其归档版本复查。
+
+```powershell
+.\evals\.venv-harbor\Scripts\python.exe evals\scripts\summarize-harbor-job.py `
+  evals\runs\harbor-trial\trial-tb-cpu-2x4-low-1800s `
+  --verify-archive evals\reports\2026-12-26_tb41-2x4-low-check-1800s `
+  --verify-traces
 ```
 
 ## 跨次对比
@@ -44,10 +55,27 @@
 
 `compare-reports.py`（v2）将同题多次尝试按列表保留（不覆盖先成功再失败），按 `trial_id` 去重，并与汇总脚本严格保持同一有效性规则（`reward_valid=false` 永不计入通过或有效分母，即使同时超时）。当 `dataset`、`timeoutSec`、`models`、`reasoningEffort` 不一致时会阻止严格配对差值；单题 `task_checksum` **变化或缺失**都会将该题移出严格配对统计；`agentVersions` 变化允许配对并显式标注。任一侧用量/费用不完整时屏蔽百分比节省；含恢复补评记录时会显式披露。
 
+## 数据核验与汇报纪律
+
+每次分析跑批结果或定位开销/失败根因，必须遵守以下规则，未通过核验的数据禁止写入结论：
+
+1. **原始真源复算，拒绝凭记忆或转述**：汇报的每个数字必须能回溯到原始日志路径与字段（如 pi/Cogent JSONL 的 `message.usage`、`dsh-events.jsonl` 的 `status.usage`、`zcode.jsonl` 的 `result.usage` 与 `session.updated.payload.usage`、`verifier/reward-details.json`），并核对与 `runs.json` 一致（断言误差为 0）。
+2. **跨产品严格同口径**：比较“末轮上下文”时只比纯输入（`input + cacheRead + cacheWrite`，不含 `output`），禁止拿某一方的 `contextUsed`（含输出）去比另一方的纯输入；比较“单步增长”时必须列出上一轮全部工具调用与返回字符数（注意并行工具调用的叠加效应）。
+3. **结论必须标注四级证据等级**：
+   - **已观测**：有原始日志路径和可复算数值；
+   - **待验证**：存在合理解释，但未做抓包拆分或对照实验；
+   - **已证实**：经原始请求抓包、模型实测分词或控制变量对照实验复现因果；
+   - **可优化**：已证实收益，且验证未损害现有产品能力（如无头模式交付事件 `outputs.updated`、桌面 UI 协作能力等）。
+4. **前缀与开销归因必须实测请求体**：禁止仅凭首轮总 Token 差值就下结论说“来自某提示词/某工具”。必须先捕获真实发出的 `/v1/chat/completions` 请求体（如 `evals/scripts/measure-turn1-payload.py`），分别测出字节/字符与同一目标模型的实测 `prompt_tokens` 消融差值；代理分词器仅作标注参考，不能冒充目标模型真实 Token。
+5. **不得为跑分削减产品能力**：无头模式仍需保留完整产品语义（产物申报、保存、事件通知与恢复）；如要评估开销，只能区分“可无损收口的冗余”与“有产品价值的成本”，并用真实对照实验决定取舍。
+
 ## 打开本地看板
 
-- **单次离线报告**（双击即开，无须服务）：`evals/reports/<run-id>/dashboard.html`
-- **Harbor 轨迹浏览服务**（仅限本机 `127.0.0.1`）：
+- **日常查看优先使用 Harbor Viewer**。从作业下钻到单次试验，查看判分明细、产物和可用的 ATIF 轨迹。以下命令在本机 `127.0.0.1` 打开试水作业。
+
   ```powershell
-  .\evals\.venv-harbor\Scripts\harbor.exe view D:\Desktop\Cogent\evals\runs\harbor-trial
+  .\evals\.venv-harbor\Scripts\harbor.exe view evals\runs\harbor-trial
   ```
+
+- **历史单次离线报告**位于 `evals/reports/<run-id>/dashboard.html`，可直接打开。
+- **已知兼容状态（2026-12-26 复核）**：`trial-tb-cpu-2x4-low-1800s` 的两条恢复记录（`h8AnffH`、`siopAbn`）已由 `reconcile-harbor-job.py --stamp-recovered` 按 Harbor `TrialResult` 修复为合法 UUIDv5 + 完整元字段（保留 `legacyRecoveredTrialId`）；8 条试水记录全部具备通过 `Trajectory.model_validate` 的 ATIF `trajectory.json`（含两条 Cogent 转录，由 [cogent_atif.py](../harbor/cogent_atif.py) 复用 Harbor `pi` 转换器生成）。跨批正式比较仍须走 `compare-reports.py` 核对档位、时限与校验和；`regrade` 衍生行已自动排除出执行数/Token/费用合计。详见[原生能力与验收证据](../../docs/计划/Cogent-harness-benchmark调研与证据.md#8-harbor-0310-原生能力核验2026-12-26)。

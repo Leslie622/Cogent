@@ -1,0 +1,83 @@
+# M1 small acceptance trial (retest plan §3.1): 2 tasks x 4 agents x 1 sample, effort=low.
+# NOT the 200-trial full batch.
+# Timeout: 1800s (30 min) uniform execution budget (2x the old 900s pilot cap to let
+# production-planning finish cleanly while bounding runaway loops during smoke testing;
+# still NOT comparable to Terminal-Bench 4.1 official 28800s leaderboard).
+# Model: openai/workbuddy/deepseek-v4.1-flash via local Magpie (http://host.docker.internal:3425/v1).
+# Magpie /v1/models pricing (2026-12-26): prompt=$0.15/1M, input_cache_read=$0.003/1M, completion=$0.60/1M.
+
+schema_version: 1
+job_name: trial-tb-cpu-2x4-low-1800s
+jobs_dir: D:/Desktop/Cogent/evals/runs/harbor-trial
+n_samples: 1
+n_concurrent_trials: 2
+debug: false
+
+environment:
+  type: docker
+  force_build: false
+  delete: true
+
+agents:
+  # Cogent aborts model execution at 1800s (max_wall_sec=1800); extra 80s on Harbor's outer
+  # timeout matches cogent_agent.py inner timeout (max_wall_sec + cleanup_sec + 60) so cleanup
+  # and evidence.json flush cleanly.
+  - import_path: evals.harbor.cogent_agent:CogentAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1880
+    kwargs:
+      max_wall_sec: 1800
+      cleanup_sec: 20
+      reasoning_effort: "low"
+      context_window: 1000000
+      max_tokens: 128000
+      auto_title: false
+      offline: true
+      price_input_per_m: 0.15
+      price_cache_read_per_m: 0.003
+      price_output_per_m: 0.60
+      price_version: magpie-2026-12-26-with-cache-read
+    env:
+      COGENT_EVAL_API_KEY: "${COGENT_EVAL_API_KEY:-magpie-local-no-auth}"
+
+  - import_path: evals.harbor.pi_agent:PiEvalAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1800
+    kwargs:
+      version: "1.5.2"
+      model_api: openai-completions
+      context_window: 1000000
+      max_output_tokens: 128000
+      reasoning_effort: "low"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - name: deepseek-harness
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1800
+    kwargs:
+      reasoning_effort: "low"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - import_path: evals.harbor.zcode_agent:ZCodeEvalAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_setup_timeout_sec: 1800
+    override_timeout_sec: 1800
+    kwargs:
+      reasoning_effort: "low"
+    env:
+      ZCODE_API_KEY: "${ZCODE_API_KEY:-magpie-local-no-auth}"
+
+tasks:
+  # 1. Previously all-pass sanity path (ML)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/embedding-drift-monitor
+  # 2. Divergent artifact / timing / sub-criteria path (Operations)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/production-planning

@@ -98,7 +98,7 @@ class CogentAgent(BaseAgent):
 
     capabilities: ClassVar[AgentCapabilities] = AgentCapabilities(
         base_url=True,
-        atif=False,
+        atif=True,
         reasoning_effort=True,
     )
     options_model: ClassVar[type[AgentOptions] | None] = CogentAgentOptions
@@ -362,12 +362,26 @@ class CogentAgent(BaseAgent):
         except Exception as exc:
             self.logger.warning("Failed to download cogent-evidence: %s", exc)
         self._apply_evidence_to_context(context, local_ev_dir / "evidence.json")
+        self._write_atif_trajectory()
 
     @override
     def populate_context_post_run(self, context: AgentContext) -> None:
         self._apply_evidence_to_context(
             context, self.logs_dir / "cogent-evidence" / "evidence.json"
         )
+        self._write_atif_trajectory()
+
+    def _write_atif_trajectory(self) -> None:
+        try:
+            from evals.harbor.cogent_atif import write_cogent_trajectory
+
+            write_cogent_trajectory(
+                self.logs_dir,
+                agent_version=self.version() or "dev",
+                model_name=self._parsed_model_name or self.model_name,
+            )
+        except Exception as exc:
+            self.logger.warning("Failed to convert Cogent transcripts to ATIF: %s", exc)
 
     def _apply_evidence_to_context(self, context: AgentContext, ev_path: Path) -> None:
         if not ev_path.is_file():

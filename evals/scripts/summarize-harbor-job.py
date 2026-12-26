@@ -19,11 +19,13 @@ import json
 import re
 import shutil
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
+
+from harbor_evidence import verify_trial_evidence
 
 SCHEMA_VERSION = 2
 INPUT_USD_PER_M = 0.15
@@ -297,15 +299,22 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
         est_upper = _est_usd(n_in, n_out)
         pricing_status = "reported" if native_cost is not None else ("estimated" if est_upper is not None else "unknown")
 
-        cfg_agent = ((r.get("config") or {}).get("agent") or {})
-        cfg_kwargs = cfg_agent.get("kwargs") or {}
-        req_effort = cfg_kwargs.get("reasoning_effort")
-        if req_effort is None and (d / "config.json").is_file():
+        disk_cfg: dict[str, Any] = {}
+        if (d / "config.json").is_file():
             try:
                 disk_cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
-                req_effort = ((disk_cfg.get("agent") or {}).get("kwargs") or {}).get("reasoning_effort")
             except Exception:
-                pass
+                disk_cfg = {}
+        cfg = r.get("config") or disk_cfg
+        cfg_agent = (cfg.get("agent") or {})
+        cfg_kwargs = cfg_agent.get("kwargs") or {}
+        req_effort = cfg_kwargs.get("reasoning_effort")
+        if req_effort is None:
+            req_effort = ((disk_cfg.get("agent") or {}).get("kwargs") or {}).get("reasoning_effort")
+        source_trial = cfg.get("source_trial")
+        is_regrade = isinstance(source_trial, dict) and source_trial.get("action") == "regrade"
+        source_trial_id = str(source_trial["trial_id"]) if is_regrade and source_trial.get("trial_id") else None
+        source_trial_path = str(source_trial["path"]) if is_regrade and source_trial.get("path") else None
         recovered = bool(meta.get("recoveredAfterHostCancel"))
         recovery_note = meta.get("recoveryNote") if recovered else None
 
@@ -333,6 +342,10 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
                 "verifier_mode": r.get("verifier_environment_mode"),
                 "recovered_after_host_cancel": recovered,
                 "recovery_note": recovery_note,
+                "is_regrade": is_regrade,
+                "product_executed": not is_regrade,
+                "source_trial_id": source_trial_id,
+                "source_trial_path": source_trial_path,
                 "n_input_tokens": n_in,
                 "n_cache_tokens": n_cache,
                 "n_uncached_tokens": uncached,
@@ -345,7 +358,7 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
                 "agent_setup_sec": _dur_sec(r.get("agent_setup")),
                 "agent_exec_sec": exec_sec,
                 "verifier_sec": _dur_sec(r.get("verifier")),
-                "retry_of": (r.get("config") or {}).get("source_trial"),
+                "retry_of": source_trial,
                 "cogent_auto_continue": meta.get("cogentAutoContinueCount"),
                 "cogent_turns": meta.get("cogentBillingEventCount"),
                 "cogent_missing_reasons": meta.get("cogentMissingReasons"),
@@ -380,9 +393,11 @@ def build_snapshot(
         ag: sorted({r["agent_version"] for r in rows if r["agent"] == ag and r.get("agent_version")})
         for ag in agents
     }
-    known_upper = round(sum(r["est_upper_usd"] for r in rows if r.get("est_upper_usd") is not None), 4)
-    missing_cost = sum(1 for r in rows if r.get("est_upper_usd") is None and r.get("native_cost_usd") is None)
-    recovered_count = sum(1 for r in rows if r.get("recovered_after_host_cancel"))
+    exec_rows = [r for r in rows if not r.get("is_regrade")]
+    regrade_count = sum(1 for r in rows if r.get("is_regrade"))
+    known_upper = round(sum(r["est_upper_usd"] for r in exec_rows if r.get("est_upper_usd") is not None), 4)
+    missing_cost = sum(1 for r in exec_rows if r.get("est_upper_usd") is None and r.get("native_cost_usd") is None)
+    recovered_count = sum(1 for r in exec_rows if r.get("recovered_after_host_cancel"))
     job_stats = job_meta.get("stats") or {}
     job_stats_warning: str | None = None
     if job_meta:
@@ -423,6 +438,7 @@ def build_snapshot(
         "knownEstUpperUsd": known_upper,
         "missingCostCount": missing_cost,
         "duplicateCount": duplicate_count,
+        "regradeCount": regrade_count,
         "recoveredCount": recovered_count,
         "jobStatsWarning": job_stats_warning,
         "trialCount": len(rows),
@@ -436,7 +452,11 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         by_agent[r["agent"]].append(r)
     stats: list[dict[str, Any]] = []
     for ag in sorted(by_agent):
-        items = by_agent[ag]
+        all_items = by_agent[ag]
+        regrade_items = [x for x in all_items if x.get("is_regrade")]
+        # Regrade rows copy original trial token counts and create new UUIDs; exclude them
+        # from execution counts, token sums, cost sums, and timing medians to avoid double-counting.
+        items = [x for x in all_items if not x.get("is_regrade")]
         valid_items = [
             x
             for x in items
@@ -474,9 +494,11 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         stats.append(
             {
                 "agent": ag,
-                "version": items[0].get("agent_version") or "?",
+                "version": (items[0] if items else all_items[0]).get("agent_version") or "?",
                 "n_all": n_all,
                 "n_valid": n_valid,
+                "regrade_count": len(regrade_items),
+                "inherited_regrade_t_in": sum(int(x["n_input_tokens"]) for x in regrade_items if x.get("n_input_tokens") is not None) if regrade_items else None,
                 "passed": passed,
                 "valid_rate": (passed / n_valid) if n_valid else None,
                 "all_rate": (passed / n_all) if n_all else None,
@@ -520,6 +542,8 @@ def render_markdown(snap: dict[str, Any]) -> str:
         f"- **Alignment note**: {snap['alignmentNote']}",
         f"- **Raw evidence (local)**: `{snap['jobDirRef']}`",
     ]
+    if snap.get("regradeCount"):
+        lines.append(f"- **Regrade rows excluded from execution/token/cost totals**: **{snap['regradeCount']}** (never double-counted)")
     if snap.get("recoveredCount"):
         lines.append(f"- **Recovered trials**: **{snap['recoveredCount']}** (finished in container after host cancel; graded offline with official verifier image)")
     if snap.get("jobStatsWarning"):
@@ -727,10 +751,207 @@ def render_html(snap: dict[str, Any]) -> str:
 """
 
 
+def _agent_plan_key(agent_cfg: Any) -> tuple[str | None, str | None]:
+    return (agent_cfg.name or None, agent_cfg.import_path or None)
+
+
+def _task_plan_name(task_cfg: Any) -> str:
+    raw = task_cfg.name or (Path(str(task_cfg.path)).name if task_cfg.path else "")
+    return str(raw).split("/")[-1]
+
+
+def _normalize_model_id(model_name: str | None) -> str | None:
+    if not model_name:
+        return None
+    if "/" in model_name:
+        head, tail = model_name.split("/", 1)
+        if head in ("openai", "openai-responses", "anthropic", "deepseek", "google", "zai"):
+            return tail
+    return model_name
+
+
+def verify_evidence(
+    job_dir: Path,
+    rows: list[dict[str, Any]],
+    duplicates: int,
+    reasoning_effort: str,
+    *,
+    timeout_sec: int | None = None,
+) -> None:
+    from harbor.models.job.config import JobConfig
+    from harbor.models.trial.config import TrialConfig
+
+    if not rows:
+        raise ValueError("no trial results found")
+    if duplicates:
+        raise ValueError(f"duplicate trial IDs: {duplicates} result records")
+    exec_rows = [r for r in rows if not r.get("is_regrade")]
+    job_result = job_dir / "result.json"
+    planned = (
+        json.loads(job_result.read_text(encoding="utf-8")).get("n_total_trials")
+        if job_result.is_file() else None
+    )
+    if type(planned) is not int or planned < 1:
+        raise ValueError("missing or invalid Harbor job n_total_trials")
+    if len(exec_rows) != planned:
+        raise ValueError(f"batch count differs: {len(exec_rows)} unique execution trial results for {planned} planned")
+
+    job_cfg_path = job_dir / "config.json"
+    if not job_cfg_path.is_file():
+        raise ValueError("missing Harbor job config.json (cannot verify planned matrix/budget)")
+    job_cfg = JobConfig.model_validate_json(job_cfg_path.read_bytes())
+
+    expected_pairs: Counter[tuple[tuple[str | None, str | None], str]] | None = None
+    if job_cfg.tasks:
+        expected_pairs = Counter(
+            (_agent_plan_key(a), _task_plan_name(t))
+            for a in job_cfg.agents
+            for t in job_cfg.tasks
+            for _ in range(job_cfg.n_samples)
+        )
+    actual_pairs: Counter[tuple[tuple[str | None, str | None], str]] = Counter()
+    checksums_by_task: dict[str, set[str]] = defaultdict(set)
+    versions_by_agent: dict[str, set[str]] = defaultdict(set)
+
+    check_effort = reasoning_effort not in ("unverified", "n/a")
+    check_timeout = timeout_sec is not None and timeout_sec > 0
+    for row in exec_rows:
+        trial_dir = job_dir / row["trial_dir"]
+        try:
+            disk_config = trial_dir / "config.json"
+            if not disk_config.is_file():
+                raise ValueError("missing trial config.json")
+            trial_cfg = TrialConfig.model_validate_json(disk_config.read_bytes())
+            cfg_task = _task_plan_name(trial_cfg.task)
+            if row["task"] != cfg_task:
+                raise ValueError(f"result task {row['task']!r} differs from config.json task {cfg_task!r}")
+            actual_pairs[(_agent_plan_key(trial_cfg.agent), cfg_task)] += 1
+
+            cs = str(row.get("task_checksum") or "").strip()
+            if not cs:
+                raise ValueError("missing task_checksum")
+            checksums_by_task[row["task"]].add(cs)
+
+            av = str(row.get("agent_version") or "").strip()
+            if av:
+                versions_by_agent[row["agent"]].add(av)
+
+            if trial_cfg.agent.model_name:
+                expected_model = _normalize_model_id(trial_cfg.agent.model_name)
+                if row.get("model") != expected_model:
+                    raise ValueError(
+                        f"result model {row.get('model')!r} differs from config.json model {expected_model!r}"
+                    )
+
+            if check_effort:
+                configured = row["requested_reasoning_effort"]
+                if configured != reasoning_effort:
+                    raise ValueError(
+                        f"configured reasoning effort {configured!r} differs from report {reasoning_effort!r}"
+                    )
+                disk_effort = (trial_cfg.agent.kwargs or {}).get("reasoning_effort")
+                if disk_effort != configured:
+                    raise ValueError(
+                        f"config.json reasoning effort {disk_effort!r} differs from result {configured!r}"
+                    )
+
+            if check_timeout:
+                mult = (
+                    trial_cfg.agent_timeout_multiplier
+                    if trial_cfg.agent_timeout_multiplier is not None
+                    else trial_cfg.timeout_multiplier
+                ) or 1.0
+                max_wall = (trial_cfg.agent.kwargs or {}).get("max_wall_sec")
+                override = trial_cfg.agent.override_timeout_sec
+                if max_wall is not None:
+                    effective_timeout = float(max_wall)
+                    if override is not None and float(override) * float(mult) < effective_timeout:
+                        raise ValueError(
+                            f"override_timeout_sec ({override}) * {mult} is below max_wall_sec ({max_wall})"
+                        )
+                elif override is not None:
+                    effective_timeout = float(override) * float(mult)
+                else:
+                    raise ValueError("trial config has no explicit agent execution timeout")
+                if int(round(effective_timeout)) != int(timeout_sec):
+                    raise ValueError(
+                        f"configured timeout {effective_timeout:g}s differs from report timeoutSec {timeout_sec}s"
+                    )
+
+            verify_trial_evidence(trial_dir, row)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{row['trial_dir']}: {exc}") from exc
+
+    if expected_pairs is not None and actual_pairs != expected_pairs:
+        missing = expected_pairs - actual_pairs
+        extra = actual_pairs - expected_pairs
+        raise ValueError(
+            f"planned (agent, task) matrix mismatch: missing={dict(missing)}, unexpected={dict(extra)}"
+        )
+    for task_name, cs_set in sorted(checksums_by_task.items()):
+        if len(cs_set) > 1:
+            raise ValueError(f"inconsistent task_checksum within job for {task_name}: {sorted(cs_set)}")
+    for agent_name, ver_set in sorted(versions_by_agent.items()):
+        if len(ver_set) > 1:
+            raise ValueError(f"inconsistent agent_version within job for {agent_name}: {sorted(ver_set)}")
+
+
+def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_traces: bool) -> int:
+    snap = json.loads((archive / "runs.json").read_text(encoding="utf-8"))
+    if snap.get("schemaVersion") != SCHEMA_VERSION:
+        raise ValueError(f"expected archive schema {SCHEMA_VERSION}")
+    rows, duplicates = load_trials(job_dir, repo_root)
+    if not rows:
+        raise ValueError("no trial results found")
+    rebuilt = build_snapshot(
+        run_id=snap["runId"], job_dir=job_dir, repo_root=repo_root, rows=rows,
+        duplicate_count=duplicates, dataset=snap["dataset"], timeout_sec=snap["timeoutSec"],
+        reasoning_effort=snap["reasoningEffort"], budget_note=snap["budgetNote"],
+        alignment_note=snap["alignmentNote"], config_ref=snap["configRef"],
+        rescore_of=snap["rescoreOf"], grader_version=snap["graderVersion"],
+    )
+    # 重算时的归档时间、脚本版本及本机路径会因复查环境变化。
+    local_fields = {"archivedAt", "archiverGitSha", "jobDirRef", "trials"}
+    fields = [key for key in rebuilt if key not in local_fields and rebuilt[key] != snap.get(key)]
+    if fields:
+        raise ValueError(f"runs.json batch fields differ: {', '.join(fields)}")
+    original = snap["trials"]
+    if len(original) != len(rows):
+        raise ValueError("runs.json trial count differs from raw results")
+    for expected, actual in zip(rows, original, strict=True):
+        fields = [
+            name for name in expected
+            if name != "raw_trial_ref" and expected[name] != actual.get(name)
+        ]
+        if fields:
+            raise ValueError(f"runs.json {expected['trial_dir']} differs: {', '.join(fields)}")
+    for name, rendered in (("summary.md", render_markdown(snap)), ("dashboard.html", render_html(snap))):
+        if (archive / name).read_text(encoding="utf-8") != rendered:
+            raise ValueError(f"{name} differs from runs.json rendering")
+    if verify_traces:
+        verify_evidence(
+            job_dir,
+            rows,
+            duplicates,
+            snap["reasoningEffort"],
+            timeout_sec=snap["timeoutSec"],
+        )
+    return len(rows)
+
+
 def main() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     ap = argparse.ArgumentParser()
     ap.add_argument("job_dir", type=Path)
+    ap.add_argument("--verify-archive", type=Path, help="Verify an existing archive without writing any files.")
+    ap.add_argument(
+        "--verify-traces", action="store_true",
+        help="Verify plan matrix, budgets, checksums, reasoning effort, raw client usage, and verifier scores (enabled automatically for --archive unless --no-verify-traces is passed).",
+    )
+    ap.add_argument(
+        "--no-verify-traces", action="store_true",
+        help="Explicitly bypass automatic trace/plan verification when writing an archive.",
+    )
     ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--archive", type=str, default=None, help="Save lightweight Git-trackable archive under evals/reports/<run-id>/.")
     ap.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing archive dir (disabled by default).")
@@ -747,9 +968,19 @@ def main() -> None:
     ap.add_argument(
         "--alignment-note",
         type=str,
-        default="Harbor built-in zcode adapter does not expose reasoning_effort (model default); cogent, pi, and deepseek-harness pass configured effort.",
+        default="Reasoning effort records the adapter configuration. Verify outgoing requests separately.",
     )
     args = ap.parse_args()
+    job_dir = args.job_dir.resolve()
+    if args.verify_archive:
+        if args.archive or args.out_dir or args.overwrite:
+            ap.error("--verify-archive cannot be combined with archive write options")
+        try:
+            count = verify_archive(job_dir, args.verify_archive, repo_root, verify_traces=args.verify_traces)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            raise SystemExit(f"Verification failed: {exc}") from exc
+        print(f"Verified {count} trial records and both report files.")
+        return
 
     if args.archive:
         arch_dir = repo_root / "evals" / "reports" / args.archive
@@ -758,10 +989,20 @@ def main() -> None:
                 f"Refusing to overwrite existing archive: {arch_dir}. Use a new --archive id (e.g. *_rescore-v2) or pass --overwrite explicitly."
             )
 
-    job_dir = args.job_dir.resolve()
     out_dir = (args.out_dir or job_dir).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
     rows, dupes = load_trials(job_dir, repo_root)
+    should_verify = args.verify_traces or (bool(args.archive) and not args.no_verify_traces)
+    if should_verify:
+        try:
+            verify_evidence(
+                job_dir,
+                rows,
+                dupes,
+                args.reasoning_effort,
+                timeout_sec=args.timeout_sec,
+            )
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            raise SystemExit(f"Verification failed: {exc}") from exc
     run_id = args.archive or job_dir.name
     config_ref = _repo_rel(args.config_path, repo_root) if args.config_path else None
     snap = build_snapshot(
@@ -781,6 +1022,7 @@ def main() -> None:
     md = render_markdown(snap)
     html_text = render_html(snap)
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "summary.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
 

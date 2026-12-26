@@ -21,6 +21,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -98,6 +99,75 @@ def _list_docker_containers(prefixes: list[str]) -> list[str]:
     return hits
 
 
+def _is_valid_uuid(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        UUID(value)
+        return True
+    except ValueError:
+        return False
+
+
+def repair_recovered_trial_result(
+    trial_dir: Path,
+    res: dict[str, Any],
+    cfg: dict[str, Any],
+    *,
+    verifier_mode: str = "separate",
+) -> tuple[dict[str, Any], bool]:
+    """Normalize a recovered trial result to satisfy Harbor's TrialResult schema.
+
+    Preserves any prior non-UUID id in ``agent_result.metadata.legacyRecoveredTrialId``
+    and validates the result through ``harbor.models.trial.result.TrialResult``.
+    """
+    from harbor.models.trial.result import TrialResult
+
+    changed = False
+    ar = res.setdefault("agent_result", {})
+    meta = ar.setdefault("metadata", {})
+
+    if not _is_valid_uuid(res.get("id")):
+        old_id = res.get("id")
+        if old_id is not None and "legacyRecoveredTrialId" not in meta:
+            meta["legacyRecoveredTrialId"] = str(old_id)
+        res["id"] = str(uuid5(NAMESPACE_URL, f"cogent-eval-recovered:{trial_dir.name}"))
+        changed = True
+    if res.get("schema_version") != 1:
+        res["schema_version"] = 1
+        changed = True
+    uri = trial_dir.resolve().as_uri()
+    if res.get("trial_uri") != uri:
+        res["trial_uri"] = uri
+        changed = True
+    if "source" not in res:
+        res["source"] = None
+        changed = True
+    if not res.get("config") and cfg:
+        res["config"] = cfg
+        changed = True
+    if not res.get("started_at"):
+        setup_start = (res.get("agent_setup") or {}).get("started_at")
+        if setup_start:
+            res["started_at"] = setup_start
+            changed = True
+    if not res.get("finished_at"):
+        exec_end = (res.get("agent_execution") or {}).get("finished_at")
+        if exec_end:
+            res["finished_at"] = exec_end
+            changed = True
+    if res.get("reward_valid") is None:
+        res["reward_valid"] = True
+        changed = True
+    if not res.get("verifier_environment_mode"):
+        res["verifier_environment_mode"] = verifier_mode
+        changed = True
+
+    # Validate strictly against Harbor's native TrialResult schema (raises if incompatible).
+    TrialResult.model_validate(res)
+    return res, changed
+
+
 def reconcile_job(
     job_dir: Path,
     *,
@@ -136,17 +206,23 @@ def reconcile_job(
         if not v_ok:
             mismatched.append(td.name)
 
+        schema_valid: bool | None = None
         if stamp_recovered and recovered and v_ok:
-            changed = False
-            if res.get("reward_valid") is None:
-                res["reward_valid"] = True
-                changed = True
-            if not res.get("verifier_environment_mode"):
-                res["verifier_environment_mode"] = verifier_mode
-                changed = True
+            res, changed = repair_recovered_trial_result(
+                td, res, cfg, verifier_mode=verifier_mode
+            )
+            schema_valid = True
             if changed:
                 res_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
                 stamped.append(td.name)
+        else:
+            try:
+                from harbor.models.trial.result import TrialResult
+
+                TrialResult.model_validate(res)
+                schema_valid = True
+            except Exception:
+                schema_valid = False
 
         req_effort = (((res.get("config") or {}).get("agent") or {}).get("kwargs") or {}).get("reasoning_effort")
         if req_effort is None:
@@ -163,6 +239,7 @@ def reconcile_job(
                 "recovered_after_host_cancel": recovered,
                 "reward_valid": res.get("reward_valid"),
                 "verifier_environment_mode": res.get("verifier_environment_mode"),
+                "harbor_schema_valid": schema_valid,
                 "verifier_consistent": v_ok,
                 "verifier_issues": v_issues,
             }

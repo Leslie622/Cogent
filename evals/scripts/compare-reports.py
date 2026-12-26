@@ -73,6 +73,10 @@ def _fmt_pct_delta(a: float | None, b: float | None, complete: bool) -> str:
 def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
     base_trials, base_dupes = _dedupe_trials(base.get("trials", []))
     curr_trials, curr_dupes = _dedupe_trials(curr.get("trials", []))
+    base_regrades = sum(1 for x in base_trials if x.get("is_regrade"))
+    curr_regrades = sum(1 for x in curr_trials if x.get("is_regrade"))
+    base_trials = [x for x in base_trials if not x.get("is_regrade")]
+    curr_trials = [x for x in curr_trials if not x.get("is_regrade")]
 
     lines: list[str] = [
         f"# Comparison: `{base['runId']}` → `{curr['runId']}`",
@@ -146,6 +150,9 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
         lines.append("")
     if only_base or only_curr:
         lines.append(f"> Task sets differ: common={len(common_tasks)}, only_base={len(only_base)}, only_curr={len(only_curr)}.")
+        lines.append("")
+    if base_regrades or curr_regrades:
+        lines.append(f"> **Regrade Rows Excluded From Execution/Token/Cost Pairing**: base={base_regrades}, curr={curr_regrades} (inherited usage never double-counted).")
         lines.append("")
     b_rec = sum(1 for x in base_trials if x.get("recovered_after_host_cancel"))
     c_rec = sum(1 for x in curr_trials if x.get("recovered_after_host_cancel"))

@@ -1,0 +1,433 @@
+{
+  "schemaVersion": 2,
+  "task": "production-planning",
+  "image": "harborframework/terminal-bench:production-planning-environment-c5889431f3076fed@sha256:51110ff01e23ca0a0c96394f0d56dbc2e32c86569b6475f3c7a0a7641cedf828",
+  "errors": {},
+  "agents": {
+    "cogent": {
+      "raw_bytes": 35188,
+      "raw_chars": 24306,
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "request_fields": [
+        "max_completion_tokens",
+        "messages",
+        "model",
+        "reasoning_effort",
+        "store",
+        "stream",
+        "stream_options",
+        "tools"
+      ],
+      "reasoning_effort": "low",
+      "message_count": 2,
+      "system_chars": 2021,
+      "system_bytes": 4913,
+      "reminder_count": 0,
+      "reminder_chars": 0,
+      "reminder_bytes": 0,
+      "reminder_blocks": [],
+      "user_clean_chars": 2844,
+      "user_clean_bytes": 2844,
+      "tool_count": 28,
+      "tools_json_chars": 20149,
+      "tools_json_bytes": 28139,
+      "tools": [
+        {
+          "name": "request_secret",
+          "canonical_sha256": "d4db80d032eae76e13a6e631d46f0b80068053e38c7bd0c01321fc68e48e6f50",
+          "total_chars": 1726,
+          "total_bytes": 2480,
+          "desc_chars": 370,
+          "params_chars": 1261
+        },
+        {
+          "name": "subagent",
+          "canonical_sha256": "836cfde3330167b5d2f5061001772a4dbb52627a40ad3844194bf83106cee6fa",
+          "total_chars": 1396,
+          "total_bytes": 2536,
+          "desc_chars": 480,
+          "params_chars": 822
+        },
+        {
+          "name": "edit",
+          "canonical_sha256": "9292fca7c7e78c663f4745c726b4e9e9e835ed11765f355b8609ec7e9d2034a0",
+          "total_chars": 1219,
+          "total_bytes": 1219,
+          "desc_chars": 326,
+          "params_chars": 808
+        },
+        {
+          "name": "grep",
+          "canonical_sha256": "08a8ee9f2fb1a58eb65881c1647fa11ccbe8382c7a65f80453242d2359db5ef6",
+          "total_chars": 1174,
+          "total_bytes": 1174,
+          "desc_chars": 221,
+          "params_chars": 868
+        },
+        {
+          "name": "office_render",
+          "canonical_sha256": "75fbb7cf30871bc0f12bf71f13aa84343acca0be245818eaa8fe3d5038137dda",
+          "total_chars": 914,
+          "total_bytes": 1364,
+          "desc_chars": 161,
+          "params_chars": 659
+        },
+        {
+          "name": "ask_user",
+          "canonical_sha256": "fbc5c2d5307a0ac9e477a7d66d929d97f8e8586f9b4b974475ef75983526002a",
+          "total_chars": 902,
+          "total_bytes": 1190,
+          "desc_chars": 108,
+          "params_chars": 705
+        },
+        {
+          "name": "office_convert",
+          "canonical_sha256": "293c2e93147ec4c810182d46beb1ad875a7bf149ed3d93f99fc32d3f4f26343c",
+          "total_chars": 877,
+          "total_bytes": 1245,
+          "desc_chars": 147,
+          "params_chars": 635
+        },
+        {
+          "name": "office_print_html",
+          "canonical_sha256": "bd756e2eb03c7e0770c9fd0a0965ea71b2d62cef26f3ba76f9649a6d797727b5",
+          "total_chars": 779,
+          "total_bytes": 1173,
+          "desc_chars": 156,
+          "params_chars": 525
+        },
+        {
+          "name": "office_review",
+          "canonical_sha256": "86f596ff462a23e70c072014583ae4e325a2430ddbf8d9c9522ab7d57a60e293",
+          "total_chars": 777,
+          "total_bytes": 951,
+          "desc_chars": 119,
+          "params_chars": 564
+        },
+        {
+          "name": "office_update_fields",
+          "canonical_sha256": "3de5735f34485700c45cb272c8cd97b0bc43cfbf26772b82fe942f5dcdecad9f",
+          "total_chars": 741,
+          "total_bytes": 1121,
+          "desc_chars": 149,
+          "params_chars": 491
+        },
+        {
+          "name": "workspace_status",
+          "canonical_sha256": "910ce9f5457bce029930a4c50a332a46f97708598861329ed5b91e390026d06f",
+          "total_chars": 719,
+          "total_bytes": 987,
+          "desc_chars": 270,
+          "params_chars": 348
+        },
+        {
+          "name": "office_recalculate",
+          "canonical_sha256": "a6fa5decbdc84bc6663eb2d5be2b5ac523b50bc002cd3907174fab8ace2e397c",
+          "total_chars": 717,
+          "total_bytes": 1075,
+          "desc_chars": 127,
+          "params_chars": 491
+        },
+        {
+          "name": "read",
+          "canonical_sha256": "6d64790b3287d3f4cba0f79cf1360b2ee2f707b6f263acc99793ab7ed45083bf",
+          "total_chars": 711,
+          "total_bytes": 711,
+          "desc_chars": 303,
+          "params_chars": 323
+        },
+        {
+          "name": "send_message",
+          "canonical_sha256": "82f081708e396d36d0a4a680ce46ccec530596c9a14701ee9a179aa44ebca94b",
+          "total_chars": 707,
+          "total_bytes": 1199,
+          "desc_chars": 241,
+          "params_chars": 369
+        },
+        {
+          "name": "todo_write",
+          "canonical_sha256": "b2c817da64e05fc2c18cfe1136a8c87ef1de621313c6149d78c9480d345d1b88",
+          "total_chars": 669,
+          "total_bytes": 955,
+          "desc_chars": 171,
+          "params_chars": 407
+        },
+        {
+          "name": "report_outputs",
+          "canonical_sha256": "e3cc4621b0b8f161379465f4f52e5728d5498faccee35a74959c4de134822276",
+          "total_chars": 652,
+          "total_bytes": 1106,
+          "desc_chars": 264,
+          "params_chars": 293
+        },
+        {
+          "name": "find",
+          "canonical_sha256": "4ab583c1f30d5e1b79109c03c90e26ba5b675ac615663b9a2c4ca347e8c86316",
+          "total_chars": 643,
+          "total_bytes": 643,
+          "desc_chars": 186,
+          "params_chars": 372
+        },
+        {
+          "name": "read_attachment",
+          "canonical_sha256": "c15b1bda0f189b13037dbc9900782a8d26ddbcf27333e3def527d4d44a897199",
+          "total_chars": 599,
+          "total_bytes": 971,
+          "desc_chars": 188,
+          "params_chars": 315
+        },
+        {
+          "name": "bash",
+          "canonical_sha256": "4ef5b35395e8258cd960b902307fef05660ddbf39c97114d8bdde15a7076074f",
+          "total_chars": 565,
+          "total_bytes": 565,
+          "desc_chars": 248,
+          "params_chars": 232
+        },
+        {
+          "name": "skill",
+          "canonical_sha256": "e2dd0c49393200358c9b0e981659d3a5f264ff28f943e4cc8a464045ce49ab96",
+          "total_chars": 551,
+          "total_bytes": 1077,
+          "desc_chars": 274,
+          "params_chars": 191
+        },
+        {
+          "name": "ls",
+          "canonical_sha256": "13d75db26debefaf277c765d289cc6f39881baca155af40d791f8bb43164194c",
+          "total_chars": 492,
+          "total_bytes": 492,
+          "desc_chars": 184,
+          "params_chars": 225
+        },
+        {
+          "name": "office_prepare",
+          "canonical_sha256": "efc112b00f5e4a10bed1ded0d756c75c95a8fe25f7de84df2049f13af302636b",
+          "total_chars": 478,
+          "total_bytes": 624,
+          "desc_chars": 114,
+          "params_chars": 269
+        },
+        {
+          "name": "write",
+          "canonical_sha256": "01fc472a2d7cd4a1d93c51050ba1ea2eca9129e91bbec81031c0954b75fdbd0f",
+          "total_chars": 453,
+          "total_bytes": 453,
+          "desc_chars": 127,
+          "params_chars": 240
+        },
+        {
+          "name": "wait_agent",
+          "canonical_sha256": "3297e2b2a04b67c2629078c515956c264f26b0809ae2790ed990973d84237529",
+          "total_chars": 418,
+          "total_bytes": 692,
+          "desc_chars": 171,
+          "params_chars": 153
+        },
+        {
+          "name": "submit_plan",
+          "canonical_sha256": "5c922f8d03e9a636c3e492a928de258b1fad67bd974c1ae29df4e03d27378ab8",
+          "total_chars": 372,
+          "total_bytes": 606,
+          "desc_chars": 124,
+          "params_chars": 156
+        },
+        {
+          "name": "interrupt_agent",
+          "canonical_sha256": "e88d412ceada2f0fdde21c55f701070db69dd357636d2b1a4779a32f4485303e",
+          "total_chars": 343,
+          "total_bytes": 565,
+          "desc_chars": 119,
+          "params_chars": 126
+        },
+        {
+          "name": "list_agents",
+          "canonical_sha256": "4f4f326cadf97d94bedb5dcb5f536391d3018ba5b4ba99883cbfa83abcb6445e",
+          "total_chars": 281,
+          "total_bytes": 535,
+          "desc_chars": 151,
+          "params_chars": 36
+        },
+        {
+          "name": "enter_plan",
+          "canonical_sha256": "c84577af41b649ce6a8f4513ecd98bb08b7d95086fb0faaf049934fb7971e243",
+          "total_chars": 218,
+          "total_bytes": 374,
+          "desc_chars": 91,
+          "params_chars": 36
+        }
+      ],
+      "provider_replay": {
+        "output_limit_field": "max_completion_tokens",
+        "output_limit": 1,
+        "reasoning_effort": "low",
+        "stream": true,
+        "removed_tool_fields": [
+          "tools"
+        ]
+      },
+      "provider_ablation": {
+        "full": {
+          "prompt_tokens": 9087,
+          "completion_tokens": 1,
+          "cached_tokens": 0
+        },
+        "no_tools": {
+          "prompt_tokens": 1814,
+          "completion_tokens": 1,
+          "cached_tokens": 1024
+        },
+        "no_system_no_tools": {
+          "prompt_tokens": 687,
+          "completion_tokens": 1,
+          "cached_tokens": 0
+        },
+        "bare_user_only": {
+          "prompt_tokens": 687,
+          "completion_tokens": 1,
+          "cached_tokens": 512
+        },
+        "no_reminder_with_sys_tools": {
+          "prompt_tokens": 9087,
+          "completion_tokens": 1,
+          "cached_tokens": 8704
+        }
+      }
+    },
+    "pi": {
+      "raw_bytes": 8312,
+      "raw_chars": 8312,
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "request_fields": [
+        "max_completion_tokens",
+        "messages",
+        "model",
+        "reasoning_effort",
+        "store",
+        "stream",
+        "stream_options",
+        "tools"
+      ],
+      "reasoning_effort": "low",
+      "message_count": 2,
+      "system_chars": 2313,
+      "system_bytes": 2313,
+      "reminder_count": 0,
+      "reminder_chars": 0,
+      "reminder_bytes": 0,
+      "reminder_blocks": [],
+      "user_clean_chars": 2843,
+      "user_clean_bytes": 2843,
+      "tool_count": 4,
+      "tools_json_chars": 2956,
+      "tools_json_bytes": 2956,
+      "tools": [
+        {
+          "name": "edit",
+          "canonical_sha256": "9292fca7c7e78c663f4745c726b4e9e9e835ed11765f355b8609ec7e9d2034a0",
+          "total_chars": 1219,
+          "total_bytes": 1219,
+          "desc_chars": 326,
+          "params_chars": 808
+        },
+        {
+          "name": "read",
+          "canonical_sha256": "6d64790b3287d3f4cba0f79cf1360b2ee2f707b6f263acc99793ab7ed45083bf",
+          "total_chars": 711,
+          "total_bytes": 711,
+          "desc_chars": 303,
+          "params_chars": 323
+        },
+        {
+          "name": "bash",
+          "canonical_sha256": "4ef5b35395e8258cd960b902307fef05660ddbf39c97114d8bdde15a7076074f",
+          "total_chars": 565,
+          "total_bytes": 565,
+          "desc_chars": 248,
+          "params_chars": 232
+        },
+        {
+          "name": "write",
+          "canonical_sha256": "01fc472a2d7cd4a1d93c51050ba1ea2eca9129e91bbec81031c0954b75fdbd0f",
+          "total_chars": 453,
+          "total_bytes": 453,
+          "desc_chars": 127,
+          "params_chars": 240
+        }
+      ],
+      "provider_replay": {
+        "output_limit_field": "max_completion_tokens",
+        "output_limit": 1,
+        "reasoning_effort": "low",
+        "stream": true,
+        "removed_tool_fields": [
+          "tools"
+        ]
+      },
+      "provider_ablation": {
+        "full": {
+          "prompt_tokens": 2138,
+          "completion_tokens": 1,
+          "cached_tokens": 256
+        },
+        "no_tools": {
+          "prompt_tokens": 1231,
+          "completion_tokens": 1,
+          "cached_tokens": 512
+        },
+        "no_system_no_tools": {
+          "prompt_tokens": 687,
+          "completion_tokens": 1,
+          "cached_tokens": 512
+        },
+        "bare_user_only": {
+          "prompt_tokens": 687,
+          "completion_tokens": 1,
+          "cached_tokens": 512
+        },
+        "no_reminder_with_sys_tools": {
+          "prompt_tokens": 2138,
+          "completion_tokens": 1,
+          "cached_tokens": 1792
+        }
+      }
+    }
+  },
+  "trial_archive": "2026-12-26_tb41-2x4-low-check-1800s",
+  "source_trials": {
+    "cogent": {
+      "trial_id": "5bb554f3-d070-4d3b-b01d-b5f30d388eab",
+      "agent_version": "68b99a300ccb-pi1.5.2",
+      "task_checksum": "8f0ad6d3c29ecf564d43cb9bc5cefbf756592ef07138d03b20463746d049090d",
+      "original_first_input_tokens": 9087
+    },
+    "pi": {
+      "trial_id": "fe98606e-a440-4621-99f2-1201c3336db0",
+      "agent_version": "1.5.2",
+      "task_checksum": "8f0ad6d3c29ecf564d43cb9bc5cefbf756592ef07138d03b20463746d049090d",
+      "original_first_input_tokens": 2138
+    }
+  },
+  "instruction_control": {
+    "low_stream_without_marker": {
+      "prompt_tokens": 687,
+      "completion_tokens": 1,
+      "cached_tokens": 512
+    },
+    "legacy_without_marker": {
+      "prompt_tokens": 662,
+      "completion_tokens": 1,
+      "cached_tokens": 0
+    },
+    "low_stream_with_marker": {
+      "prompt_tokens": 719,
+      "completion_tokens": 1,
+      "cached_tokens": 0
+    },
+    "legacy_with_marker": {
+      "prompt_tokens": 694,
+      "completion_tokens": 1,
+      "cached_tokens": 512
+    }
+  }
+}

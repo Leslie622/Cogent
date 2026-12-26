@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
 
 
 def _load_mod(name: str, filename: str):
@@ -99,6 +100,201 @@ def _snap(run_id: str, trials: list[dict], **overrides) -> dict:
 
 
 class GateCReportTests(unittest.TestCase):
+    def test_archive_verifies_rendered_files_and_independent_trial_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            job = repo / "job"
+            trial = job / "trial"
+            verifier = trial / "verifier"
+            verifier.mkdir(parents=True)
+            reward = verifier / "reward.json"
+            reward.write_text('{"reward": 1}', encoding="utf-8")
+            (job / "result.json").write_text('{"n_total_trials": 1}', encoding="utf-8")
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "job",
+                "jobs_dir": str(repo),
+                "n_samples": 1,
+                "agents": [{"name": "pi", "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}}],
+                "tasks": [{"path": str(repo / "planning")}],
+            }), encoding="utf-8")
+            (trial / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(repo / "planning")},
+                "trial_name": "trial",
+                "trials_dir": str(job),
+                "agent": {"name": "pi", "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
+            (trial / "result.json").write_text(json.dumps({
+                "id": "trial",
+                "task_name": "planning",
+                "task_checksum": "checksum",
+                "agent_info": {"name": "pi", "model_info": {"name": "m", "provider": "openai"}},
+                "agent_result": {"n_input_tokens": 15, "n_cache_tokens": 5, "n_output_tokens": 2},
+                "verifier_result": {"rewards": {"reward": 1}},
+                "reward_valid": True,
+                "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}},
+            }), encoding="utf-8")
+            transcript = trial / "agent" / "pi" / "sessions" / "session.jsonl"
+            transcript.parent.mkdir(parents=True)
+            event = {"type": "message", "message": {"role": "assistant", "usage": {
+                "input": 10, "cacheRead": 5, "cacheWrite": 0, "output": 2, "reasoning": 1,
+            }}}
+            transcript.write_text(json.dumps(event), encoding="utf-8")
+            rows, duplicates = sum_mod.load_trials(job, repo)
+            archive = repo / "archive"
+            archive.mkdir()
+            snapshot = sum_mod.build_snapshot(
+                run_id="example", job_dir=job, repo_root=repo, rows=rows,
+                duplicate_count=duplicates, dataset="example", timeout_sec=60,
+                reasoning_effort="low", budget_note="", alignment_note="", config_ref=None,
+            )
+            data = archive / "runs.json"
+            data.write_text(json.dumps(snapshot), encoding="utf-8")
+            (archive / "summary.md").write_text(sum_mod.render_markdown(snapshot), encoding="utf-8")
+            dashboard = archive / "dashboard.html"
+            html = sum_mod.render_html(snapshot)
+            dashboard.write_text(html, encoding="utf-8")
+            self.assertEqual(sum_mod.verify_archive(job, archive, repo, verify_traces=True), 1)
+
+            dashboard.write_text(html + "altered", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "dashboard.html differs"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=True)
+            dashboard.write_text(html, encoding="utf-8")
+            reward.write_text('{"reward": 0}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "verifier/reward.json differs"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=True)
+            reward.write_text('{"reward": 1}', encoding="utf-8")
+            event["message"]["usage"]["cacheRead"] = 4
+            transcript.write_text(json.dumps(event), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "n_input_tokens"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=True)
+            snapshot["trials"][0]["n_output_tokens"] = 3
+            data.write_text(json.dumps(snapshot), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "runs.json trial differs: n_output_tokens"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=True)
+
+    def test_strict_verification_rejects_incomplete_or_inconsistent_trial_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            job = Path(temp)
+            plan = job / "result.json"
+            trial_dir = job / "trial"
+            trial_dir.mkdir()
+            row = _trial(trial_id="trial", agent="nop", n_in=None, n_cache=None, n_out=None)
+            row.update(reward=None, requested_reasoning_effort="low", task="t1", model="m")
+            with self.assertRaisesRegex(ValueError, "missing or invalid Harbor job n_total_trials"):
+                sum_mod.verify_evidence(job, [row], 0, "low")
+            for planned in (0, 2):
+                plan.write_text(json.dumps({"n_total_trials": planned}), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    sum_mod.verify_evidence(job, [row], 0, "low")
+            plan.write_text('{"n_total_trials": 1}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate trial IDs"):
+                sum_mod.verify_evidence(job, [row], 1, "low")
+            with self.assertRaisesRegex(ValueError, "missing Harbor job config.json"):
+                sum_mod.verify_evidence(job, [row], 0, "low")
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "j",
+                "jobs_dir": str(job.parent),
+                "n_samples": 1,
+                "agents": [{"name": "nop", "model_name": "openai/m", "override_timeout_sec": 1800, "kwargs": {"reasoning_effort": "low"}}],
+                "tasks": [{"path": str(job.parent / "t1")}],
+            }), encoding="utf-8")
+            (trial_dir / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(job.parent / "t1")},
+                "trial_name": "trial",
+                "trials_dir": str(job),
+                "agent": {"name": "nop", "model_name": "openai/m", "override_timeout_sec": 1800, "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "configured reasoning effort"):
+                sum_mod.verify_evidence(job, [row], 0, "off")
+            with self.assertRaisesRegex(ValueError, "configured timeout 1800s differs from report timeoutSec 900s"):
+                sum_mod.verify_evidence(job, [row], 0, "low", timeout_sec=900)
+            with self.assertRaisesRegex(ValueError, "no verifier score"):
+                sum_mod.verify_evidence(job, [row], 0, "low", timeout_sec=1800)
+            row_bad_model = dict(row, model="wrong-model")
+            with self.assertRaisesRegex(ValueError, "differs from config.json model"):
+                sum_mod.verify_evidence(job, [row_bad_model], 0, "low", timeout_sec=1800)
+            row_no_cs = dict(row, task_checksum="")
+            with self.assertRaisesRegex(ValueError, "missing task_checksum"):
+                sum_mod.verify_evidence(job, [row_no_cs], 0, "low", timeout_sec=1800)
+            (trial_dir / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(job.parent / "t1")},
+                "trial_name": "trial",
+                "trials_dir": str(job),
+                "agent": {"name": "nop", "model_name": "openai/m", "override_timeout_sec": 1800, "kwargs": {"reasoning_effort": "off"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "config.json reasoning effort"):
+                sum_mod.verify_evidence(job, [row], 0, "low", timeout_sec=1800)
+
+    def test_verify_evidence_rejects_task_substitution_and_checksum_mix(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            job = Path(temp)
+            (job / "result.json").write_text('{"n_total_trials": 2}', encoding="utf-8")
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "j",
+                "jobs_dir": str(job.parent),
+                "n_samples": 1,
+                "agents": [{"name": "nop", "model_name": None, "override_timeout_sec": 1800, "kwargs": {}}],
+                "tasks": [{"path": str(job.parent / "t1")}, {"path": str(job.parent / "t2")}],
+            }), encoding="utf-8")
+            rows = []
+            for dname, task_name, cs in (("d1", "t1", "sha-1"), ("d2", "t1", "sha-1")):
+                td = job / dname
+                (td / "verifier").mkdir(parents=True)
+                (td / "verifier" / "reward.json").write_text('{"reward": 0}', encoding="utf-8")
+                (td / "config.json").write_text(json.dumps({
+                    "schema_version": 1,
+                    "task": {"path": str(job.parent / task_name)},
+                    "trial_name": dname,
+                    "trials_dir": str(job),
+                    "agent": {"name": "nop", "model_name": None, "override_timeout_sec": 1800, "kwargs": {}},
+                    "environment": {"type": "docker"},
+                    "verifier": {},
+                }), encoding="utf-8")
+                r = _trial(trial_id=dname, task=task_name, agent="nop", reward=0.0, checksum=cs, n_in=None, n_cache=None, n_out=None)
+                r["trial_dir"] = dname
+                rows.append(r)
+
+            with self.assertRaisesRegex(ValueError, "planned \\(agent, task\\) matrix mismatch"):
+                sum_mod.verify_evidence(job, rows, 0, "n/a", timeout_sec=1800)
+
+            # Fix task plan match, then mix checksums for same task across two agents.
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "j",
+                "jobs_dir": str(job.parent),
+                "n_samples": 1,
+                "agents": [
+                    {"name": "nop", "model_name": None, "override_timeout_sec": 1800, "kwargs": {}},
+                    {"name": "oracle", "model_name": None, "override_timeout_sec": 1800, "kwargs": {}},
+                ],
+                "tasks": [{"path": str(job.parent / "t1")}],
+            }), encoding="utf-8")
+            (job / "d2" / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(job.parent / "t1")},
+                "trial_name": "d2",
+                "trials_dir": str(job),
+                "agent": {"name": "oracle", "model_name": None, "override_timeout_sec": 1800, "kwargs": {}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
+            rows[1]["agent"] = "oracle"
+            rows[1]["task_checksum"] = "sha-DIFFERENT"
+            with self.assertRaisesRegex(ValueError, "inconsistent task_checksum within job"):
+                sum_mod.verify_evidence(job, rows, 0, "n/a", timeout_sec=1800)
+
     def test_grouped_components_criteria_extracted(self) -> None:
         grouped = {
             "reward": {
@@ -249,7 +445,15 @@ class GateCReportTests(unittest.TestCase):
             )
             tr = job / "task__abc"
             (tr / "verifier").mkdir(parents=True)
-            (tr / "config.json").write_text(json.dumps({"agent": {"kwargs": {"reasoning_effort": "low"}}}), encoding="utf-8")
+            (tr / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(Path(td) / "task")},
+                "trial_name": "task__abc",
+                "trials_dir": str(job),
+                "agent": {"name": "zcode", "model_name": "openai/m", "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
             (tr / "verifier" / "reward.json").write_text(json.dumps({"reward": 1.0}), encoding="utf-8")
             (tr / "verifier" / "reward.txt").write_text("1\n", encoding="utf-8")
             (tr / "verifier" / "reward-details.json").write_text(json.dumps({"reward": {"score": 1.0}}), encoding="utf-8")
@@ -257,8 +461,10 @@ class GateCReportTests(unittest.TestCase):
                 json.dumps({
                     "id": "r1",
                     "task_name": "ns/task",
+                    "trial_name": "task__abc",
+                    "task_id": {"path": str(Path(td) / "task")},
                     "task_checksum": "sha-1",
-                    "agent_info": {"name": "zcode"},
+                    "agent_info": {"name": "zcode", "version": "0.18.4"},
                     "agent_result": {"metadata": {"recoveredAfterHostCancel": True}},
                     "verifier_result": {"rewards": {"reward": 1.0}},
                 }),
@@ -275,6 +481,117 @@ class GateCReportTests(unittest.TestCase):
             (tr / "verifier" / "reward.txt").write_text("0\n", encoding="utf-8")
             rep_bad = rec_mod.reconcile_job(job, check_docker=False, stamp_recovered=False)
             self.assertEqual(rep_bad["onDisk"]["verifier_issues"], ["task__abc"])
+
+    def test_regrade_rows_never_double_count_executions_tokens_or_cost(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            job = repo / "job"
+            orig_dir = job / "production-planning__orig"
+            reg_dir = job / "production-planning__regrade"
+            orig_dir.mkdir(parents=True)
+            reg_dir.mkdir(parents=True)
+            (orig_dir / "result.json").write_text(json.dumps({
+                "id": "fe98606e-a440-4621-99f2-1201c3336db0",
+                "task_name": "terminal-bench/production-planning",
+                "task_checksum": "sha-pp",
+                "agent_info": {"name": "pi", "version": "1.5.2"},
+                "agent_result": {"n_input_tokens": 863984, "n_cache_tokens": 802048, "n_output_tokens": 86213},
+                "agent_execution": {"started_at": "2026-12-26T01:00:00Z", "finished_at": "2026-12-26T01:08:14Z"},
+                "verifier_result": {"rewards": {"reward": 0.0}},
+                "reward_valid": True,
+                "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}, "source_trial": None},
+            }), encoding="utf-8")
+            (reg_dir / "result.json").write_text(json.dumps({
+                "id": "513cf085-1ad4-4e95-b414-53fbbf103ac2",
+                "task_name": "terminal-bench/production-planning",
+                "task_checksum": "sha-pp",
+                "agent_info": {"name": "pi", "version": "1.5.2"},
+                "agent_result": {"n_input_tokens": 863984, "n_cache_tokens": 802048, "n_output_tokens": 86213},
+                "agent_execution": None,
+                "verifier_result": {"rewards": {"reward": 0.0}},
+                "reward_valid": True,
+                "config": {
+                    "agent": {"kwargs": {"reasoning_effort": "low"}},
+                    "source_trial": {
+                        "action": "regrade",
+                        "type": "local",
+                        "trial_id": "fe98606e-a440-4621-99f2-1201c3336db0",
+                        "path": str(orig_dir),
+                    },
+                },
+            }), encoding="utf-8")
+
+            rows, dupes = sum_mod.load_trials(job, repo)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(dupes, 0)
+            stats = sum_mod._agent_stats(rows)[0]
+            self.assertEqual(stats["n_all"], 1)
+            self.assertEqual(stats["n_valid"], 1)
+            self.assertEqual(stats["regrade_count"], 1)
+            self.assertEqual(stats["t_in"], 863984)
+            self.assertEqual(stats["t_out"], 86213)
+            self.assertEqual(stats["inherited_regrade_t_in"], 863984)
+
+            snap_mixed = sum_mod.build_snapshot(
+                run_id="mixed", job_dir=job, repo_root=repo, rows=rows, duplicate_count=dupes,
+                dataset="d", timeout_sec=1800, reasoning_effort="low", budget_note="", alignment_note="", config_ref=None,
+            )
+            self.assertEqual(snap_mixed["regradeCount"], 1)
+            self.assertAlmostEqual(snap_mixed["knownEstUpperUsd"], round(sum_mod._est_usd(863984, 86213), 4), places=4)
+
+            # Standalone regrade-only must never report inherited usage as new execution spend.
+            only_reg = [r for r in rows if r["is_regrade"]]
+            reg_stats = sum_mod._agent_stats(only_reg)[0]
+            self.assertEqual(reg_stats["n_all"], 0)
+            self.assertIsNone(reg_stats["t_in"])
+            self.assertEqual(reg_stats["inherited_regrade_t_in"], 863984)
+
+            # compare-reports must exclude regrade rows from paired execution/token/cost sums.
+            md = cmp_mod.compare(snap_mixed, snap_mixed)
+            self.assertIn("Regrade Rows Excluded From Execution/Token/Cost Pairing", md)
+            self.assertIn("| `pi` | 1 → 1 |", md)
+
+    def test_reconcile_repairs_recovered_trial_to_valid_harbor_trial_result(self) -> None:
+        from harbor.models.trial.result import TrialResult
+
+        with tempfile.TemporaryDirectory() as td:
+            job = Path(td) / "job"
+            tr = job / "task__rec"
+            (tr / "verifier").mkdir(parents=True)
+            cfg = {
+                "schema_version": 1,
+                "task": {"path": str(Path(td) / "task")},
+                "trial_name": "task__rec",
+                "trials_dir": str(job),
+                "agent": {"name": "deepseek-harness", "model_name": "openai/m", "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }
+            (tr / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+            (tr / "verifier" / "reward.json").write_text('{"reward": 1.0}', encoding="utf-8")
+            (tr / "verifier" / "reward.txt").write_text("1\n", encoding="utf-8")
+            (tr / "verifier" / "reward-details.json").write_text('{"reward": {"score": 1.0}}', encoding="utf-8")
+            (tr / "result.json").write_text(json.dumps({
+                "id": "not-a-uuid-dsh",
+                "task_name": "ns/task",
+                "trial_name": "task__rec",
+                "task_id": {"path": str(Path(td) / "task")},
+                "task_checksum": "sha-1",
+                "agent_info": {"name": "deepseek-harness", "version": "0.3.0-rc.4", "model_info": {"name": "m", "provider": "openai"}},
+                "agent_setup": {"started_at": "2026-12-26T01:00:00Z", "finished_at": "2026-12-26T01:05:00Z"},
+                "agent_execution": {"started_at": "2026-12-26T01:05:00Z", "finished_at": "2026-12-26T01:10:00Z"},
+                "agent_result": {"n_input_tokens": 10, "n_cache_tokens": 0, "n_output_tokens": 2, "metadata": {"recoveredAfterHostCancel": True}},
+                "verifier_result": {"rewards": {"reward": 1.0}},
+                "exception_info": None,
+            }), encoding="utf-8")
+
+            rep = rec_mod.reconcile_job(job, check_docker=False, stamp_recovered=True)
+            self.assertEqual(rep["onDisk"]["stamped_recovered"], ["task__rec"])
+            self.assertTrue(rep["trials"][0]["harbor_schema_valid"])
+            repaired = json.loads((tr / "result.json").read_text(encoding="utf-8"))
+            parsed = TrialResult.model_validate(repaired)
+            self.assertTrue(parsed.reward_valid)
+            self.assertEqual(repaired["agent_result"]["metadata"]["legacyRecoveredTrialId"], "not-a-uuid-dsh")
 
 
 if __name__ == "__main__":

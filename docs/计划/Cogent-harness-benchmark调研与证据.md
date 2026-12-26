@@ -67,7 +67,7 @@
 
 ### 4.1 编排框架与方法论选型
 
-- **Harbor**（Terminal-Bench 官方底座）：任务包规范（`instruction.md` / `task.toml` / Dockerfile / 独立 verifier），支持本地 Docker 及云沙箱并发，内置 [已注册 Agent 适配器](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/agents/factory.py#L63-L123)（Claude Code、Codex、OpenHands、pi、deepseek-harness、ZCode）与 [ATIF](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/models/trajectories/trajectory.py#L12-L39) 轨迹格式。需注意：Harbor 0.31.0 的 `pi` 适配器要求 MCP 版本 `>=0.84.1,<0.86.0`（不含 Cogent 锁定的 `1.5.2`），且 [判分环境配置](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/models/task/config.py#L587-L595)可能默认共享容器，须按题核查。
+- **Harbor**（Terminal-Bench 官方底座）提供任务包规范（`instruction.md` / `task.toml` / Dockerfile / verifier）、本地 Docker 与云沙箱编排、内置 Agent 适配器和 ATIF 轨迹格式。pi 的 `>=0.84.1,<0.86.0` 限制用于有 MCP 服务的任务。这次无 MCP 的终端试水已运行 pi 1.5.2。判分环境可能默认共享容器，须按题核查。[适配器注册](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/agents/factory.py#L63-L123) · [ATIF](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/models/trajectories/trajectory.py#L12-L39) · [判分环境配置](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/models/task/config.py#L587-L595)
 - **Inspect AI**（英国 AISI）：纯 Python 组合式研究/安全评测框架（`Task` / `Solver` / `Scorer`）及本地 `inspect view` 审计工具，适合开放交付物裁判校准与轨迹审阅；首期不强绑，需要时再核验日志兼容性。
 - **行业工程实践依据**：
   - [Anthropic《Demystifying evals for AI agents》](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) 与 [基础设施噪声实测](https://www.anthropic.com/engineering/infrastructure-noise)：Outcome-first、三类 Grader 分层、能力集与回归集分轨、从 20–50 道真实故障起步。
@@ -113,3 +113,47 @@
 - **尚未安装**：WSL2 发行版尚未启用，本机 PATH 未检测到 `docker`、`podman`、`harbor`；远端 CI 与云沙箱配额尚未核验。
 - **本机磁盘空间**：`C:` 盘仅余 **20.2 GB**（总 100 GB），`D:` 盘空余 **701.6 GB**（总 852.9 GB）。后续若在本机安装 Docker Desktop / WSL2，**严禁使用 C 盘默认镜像目录**，须在安装或设置中将 WSL2 数据与 Docker 虚拟磁盘指定到 `D:` 盘。
 - **阶段结论**：当前零新增软件即可启动**离线 M0（`Cogent/evals/`，纯本地 Node 24 + 模拟端点）**及连接本机 Magpie 的轻量无头回归；进入公开容器套件实跑（M1+）前再配置 D 盘 Docker 或 Linux 容器机。
+
+## 8. Harbor 0.31.0 原生能力核验（2026-12-26）
+
+早期接入检查了安装、执行和判分，随后直接扩写本地汇总与看板，遗漏了拿同一批作业验证原生查看、对比、轨迹转换和重评。补评时也绕过了 Harbor 的 `TrialResult`，使两条可核对的评分无法被原生比较读取。以已归档的 40 条探索试验和 8 条试水试验重新验证。本次重评只运行官方判分器。
+
+### 8.1 实测结果与采用范围
+
+| 能力 | 已核验结果 | 采用范围 |
+| --- | --- | --- |
+| 查作业、单次记录、判分明细和产物 | 在进程内调用原生 Viewer。两批合计 46/48 条详情返回原试验 ID。试水 8/8 份判分明细与 `reward-details.json` 一致 | 日常排查用 `harbor view`。精简归档保存跨版本复查所需的配置与逐次指标。 [Viewer 入口](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/view.py#L341) · [判分明细接口](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/viewer/server.py#L2523) |
+| 跨作业对比 | 原生 `/api/compare` 将两个作业同时纳入，即使配置中的档位和时限不同。试水的两个恢复样本被显示为未完成且无平均分。两份补评 `result.json` 的 ID 无法解析为 UUID，且缺 `trial_uri` 与 `config` | 原生矩阵用于浏览。正式差值沿用同条件与共同题目校验。后续用 Harbor 模型写恢复记录，覆盖原始试验身份、产物与恢复出处。 [原生矩阵](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/viewer/comparison.py#L12) · [试验校验](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/viewer/scanner.py#L105) |
+| 查看和导出标准轨迹 | 旧批 26 份、试水 6 份现有 ATIF 均通过 Harbor 模型校验。离线复用 Harbor 的 pi 转换器处理两份 Cogent 试水 JSONL，得到 19、30 步。两份转换结果均通过 ATIF 校验、可由原生轨迹接口读取，输入、缓存与输出 Token 合计均与原试验一致 | 接入时先复用上游转换逻辑。验证多会话、恢复、截断及 Cogent 自有事件。这个试验调用了上游私有方法，正式接线需评估接口稳定性。导出只实测到原生会话提取层，当前环境缺 HF 与 OTel 导出所需的可选依赖。 [pi 转换入口](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/agents/installed/pi.py#L639) · [轨迹导出](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/traces.py#L11) |
+| 用原产物重新判分 | `harbor trial regrade` 将 pi 的生产排程试验重评到新目录。三份 SQL 哈希逐份一致，重评与原判分明细完全一致，仍为 0 分、19/20 项通过，唯一失败项为 `sales_order_coverage_and_dates` | 具备独立判分环境与完整产物清单时优先用 `trial regrade` 或 `job regrade`。缺件、共享容器判分、从仍运行的容器取回产物这几个场景需各自验证。 [重评命令](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/trials.py#L1130) · [重评前置检查](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/trial/regrade.py#L418) |
+| 恢复和异地留档 | 源码确认 `job resume` 会按配置筛掉失败记录后续跑，默认筛选 `CancelledError`。`harbor upload` / `job download` 提供 Hub 存取入口，上传包含原始材料 | 先固化原记录，再用原生恢复运行。现有异地目标优先保留经过脱敏的精简档案。完整证据的存储位置、访问权限和取回能力仍待验证，当前仅核对了上传和下载的接口。 [续跑](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/jobs.py#L2834) · [上传范围](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/upload/uploader.py#L80) |
+
+判分文件已正确、汇总读错时，从已有证据重算报告。判分实现变化或需复验产物时，使用 Harbor 重新运行判分。0.31.0 的 `job summarize` 已移除。它提示的 `harbor analyze` 会另启 Agent 按 rubric 审阅轨迹，确定性核对使用原生结果、ATIF 模型及判分文件。 [命令行为](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/jobs.py#L3078) · [轨迹审阅实现](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/cli/analyze.py#L247)
+
+原生比较的平均耗时取单次试验 `finished_at - started_at`。排查 Agent 执行开销时用 `agent_execution` 或 Cogent 自身的执行计时，报告注明取值。 [Viewer 聚合](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/viewer/server.py#L1861) · [当前归档取值](../../evals/scripts/summarize-harbor-job.py#L292)
+
+从仓库根目录复验 pi 的生产排程判分，输出到新目录。
+
+```powershell
+$regradeSource = 'evals/runs/harbor-trial/trial-tb-cpu-2x4-low-1800s/production-planning__6BHMJ2p'
+$regradeOutput = "evals/runs/harbor-regrade-audit-$([guid]::NewGuid().ToString('N'))"
+& .\evals\.venv-harbor\Scripts\harbor.exe trial regrade $regradeSource `
+  --task-path evals/datasets/terminal-bench-cpu-only/production-planning `
+  --env docker --trials-dir $regradeOutput --trial-name production-planning-pi
+```
+
+### 8.2 本地实现的取舍
+
+- **直接用原生入口**。平时先用 Viewer 查逐题结果、错误、判分子项和轨迹。历史 HTML 供离线查阅，其新功能由原生 Viewer 覆盖。重评优先用 Harbor、任务原版判分器及已保存产物。标准轨迹校验走 Harbor 模型。
+- **保留产品特有的接线与核验**。保留 Cogent 无头驱动、`report_outputs`、`outputs.updated`、恢复以及原生日志。归档层负责核对计划与落盘试验、比较条件、计量覆盖，以及脱敏精简留档。对 `reward_valid` 和输入、缓存、输出总量先用 Harbor 模型已有语义。用量需要独立对账时追到客户端或网关原记录。
+- **真实网关诊断逐项确认**。ATIF 能表达配置档位、时间戳、工具和用量，适配器决定哪些字段落盘。公开文档与仓库检索（`github.com/yetone/magpie`）确认：Magpie 默认在 `127.0.0.1:3425` 仅公开标准模型协议入口（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1/models`）与健康检查（`/api/hello`）；内部 `requests.db` / `usage.jsonl` 虽供其 UI/TUI 展示路由尝试、Token、缓存、TTFT 与 `reasoning_effort`，但**未提供已文档化的公开按试验查询 REST API**，且公开 issue 显示思考+工具调用轮次曾出现 TTFT/速度显示 `—` 的边界情况。因此不直接读取未文档化内部库；下一阶段若要对单题实跑做逐请求核验，应在 `127.0.0.1:3425` 前挂载可选、仅记录脱敏元数据（实际出站档位、状态码、重试、TTFT、总耗时与 `usage`）的回环透传代理。
+
+### 8.4 2026-12-26 收敛与离线验收结果
+
+- **两条恢复记录已对齐 Harbor `TrialResult`**：[reconcile-harbor-job.py](../../evals/scripts/reconcile-harbor-job.py) 新增 `repair_recovered_trial_result()`（保留原非 UUID 至 `legacyRecoveredTrialId`，生成确定性 UUIDv5，补齐 `schema_version` / `trial_uri` / `config` / `started_at` / `finished_at` / `reward_valid` / `verifier_environment_mode` 并过 `TrialResult.model_validate`）。实测两批 48/48 条试验通过 `JobScanner.get_trial_result()`。
+- **Cogent ATIF 复用 Harbor `pi` 转换器已接线**：新增 [cogent_atif.py](../../evals/harbor/cogent_atif.py) 并开启 [cogent_agent.py](../../evals/harbor/cogent_agent.py) 的 `atif=True`（附 [test_cogent_atif.py](../../evals/tests/test_cogent_atif.py) 覆盖超时/中止/截断行、`custom` 事件、多会话子 Agent `trajectory_id` 不重复计入 `final_metrics`，以及两条历史 Cogent 试水转录）。
+- **已修复 `regrade` 重复计费缺陷**：[summarize-harbor-job.py](../../evals/scripts/summarize-harbor-job.py) 与 [compare-reports.py](../../evals/scripts/compare-reports.py) 识别 `config.source_trial.action == "regrade"` 并排除出执行次数、Token、费用与耗时统计（单独记 `regrade_count` 与 `inherited_regrade_t_in`），附真实数据结构回归测试。
+
+### 8.3 已知返工范围
+
+`dd87a8e2` 引入汇总与对比，`a8ad206c` 又修了分组子项、异常和配对统计。以 `a8ad206c` 时的源码计，汇总、对比和中断对账共 1,360 行，其中 HTML 渲染函数所在区段 144 行。原生 Viewer 已覆盖日常浏览和对比展示，严格配对、离线精简留档与异常对账仍各有用途。900 秒探索批的作业首尾相隔约 4 小时 3 分钟。这是从 Harbor 记录复算的批次历时，额外工时、可避免的运行时间和模型费用尚无足够记录可单独核算。
