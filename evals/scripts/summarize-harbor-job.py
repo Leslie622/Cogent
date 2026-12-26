@@ -1,9 +1,14 @@
 """Aggregate a Harbor job directory into durable, comparable JSON, Markdown, and offline HTML reports.
 
-Preserves Harbor native rewards/exceptions verbatim, separates setup/env errors from model
-failures (reporting both valid and full denominators), extracts sub-criteria pass counts,
-aligns input tokens (includes cache), and computes a unified Magpie upper-bound cost estimate
-(no cache discount assumed) when providers do not return cost_usd.
+Fixes implemented per M1 reliability plan (Gate C):
+- Recursively extracts sub-criteria from both ``reward.criteria`` and grouped
+  ``reward.components[].detail.criteria``.
+- Tracks unique ``trial_id`` and deduplicates repeated submissions without double-counting.
+- Distinguishes setup/env errors, runtime errors, invalid rewards, and valid timeouts
+  using phase timestamps + message evidence (never classifying all RuntimeErrors as setup).
+- Reports token/cost coverage honestly; never treats missing tokens as zero or computes
+  savings percentages from incomplete/unknown usage.
+- Refuses to silently overwrite an existing ``evals/reports/<run-id>/`` archive.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 INPUT_USD_PER_M = 0.15
 OUTPUT_USD_PER_M = 0.60
 PRICE_NOTE = "Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)"
@@ -52,16 +57,43 @@ def _classify_status(r: dict[str, Any]) -> str:
     return "completed"
 
 
+def extract_subcriteria_from_data(data: Any) -> tuple[int | None, int | None]:
+    """Extract (passed, total) from flat or grouped Harbor reward-details JSON."""
+    if not isinstance(data, dict):
+        return None, None
+    reward = data.get("reward") if isinstance(data.get("reward"), dict) else data
+    crit = reward.get("criteria")
+    if isinstance(crit, list) and crit:
+        passed = sum(1 for c in crit if isinstance(c, dict) and (c.get("value", 0) == 1.0 or c.get("raw") is True))
+        return passed, len(crit)
+    components = reward.get("components")
+    if isinstance(components, list) and components:
+        total_p = 0
+        total_c = 0
+        for comp in components:
+            if not isinstance(comp, dict):
+                continue
+            detail = comp.get("detail")
+            if isinstance(detail, dict) and isinstance(detail.get("criteria"), list):
+                items = detail["criteria"]
+                total_c += len(items)
+                total_p += sum(
+                    1 for c in items if isinstance(c, dict) and (c.get("value", 0) == 1.0 or c.get("raw") is True)
+                )
+        if total_c > 0:
+            return total_p, total_c
+    return None, None
+
+
 def _extract_subcriteria(trial_dir: Path) -> tuple[int | None, int | None]:
     rd = trial_dir / "verifier" / "reward-details.json"
     so = trial_dir / "verifier" / "test-stdout.txt"
     if rd.is_file():
         try:
             data = json.loads(rd.read_text(encoding="utf-8"))
-            crit = ((data.get("reward") or {}).get("criteria")) or data.get("criteria") or []
-            if isinstance(crit, list) and crit:
-                passed = sum(1 for c in crit if c.get("value", 0) == 1.0 or c.get("raw") is True)
-                return passed, len(crit)
+            p, t = extract_subcriteria_from_data(data)
+            if t is not None:
+                return p, t
         except Exception:
             pass
     if so.is_file():
@@ -78,14 +110,130 @@ def _extract_subcriteria(trial_dir: Path) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _is_setup_error(r: dict[str, Any], exc: str | None) -> bool:
-    if exc in ("AgentSetupTimeoutError", "RuntimeError"):
-        return True
-    if exc == "NonZeroAgentExitCodeError":
-        msg = str((r.get("exception_info") or {}).get("exception_message") or "")
-        if "Operation not permitted" in msg or "Permission denied" in msg:
-            return True
-    return False
+def classify_error_kind(r: dict[str, Any]) -> str:
+    """Return one of: none | timeout | setup_error | runtime_error | invalid_reward."""
+    exc_info = r.get("exception_info") or {}
+    exc = exc_info.get("exception_type")
+    meta = (r.get("agent_result") or {}).get("metadata") or {}
+    if r.get("reward_valid") is False:
+        return "invalid_reward"
+    if meta.get("cogentRunStatus") == "timeout" or exc == "AgentTimeoutError":
+        return "timeout"
+    if exc == "AgentSetupTimeoutError":
+        return "setup_error"
+    if exc is not None:
+        exec_block = r.get("agent_execution") or {}
+        exec_started = bool(exec_block.get("started_at"))
+        msg = str(exc_info.get("exception_message") or "")
+        n_in = (r.get("agent_result") or {}).get("n_input_tokens")
+        if exc == "RuntimeError" and not exec_started:
+            return "setup_error"
+        if exc == "NonZeroAgentExitCodeError" and n_in in (None, 0) and (
+            "Operation not permitted" in msg or "Permission denied" in msg
+        ):
+            return "setup_error"
+        return "runtime_error"
+    return "none"
+
+
+def _extract_reasoning_tokens(trial_dir: Path, agent_name: str, meta: dict[str, Any]) -> int | None:
+    """Return total reasoning tokens when explicitly reported by raw logs/evidence, else None."""
+    if agent_name == "cogent":
+        if meta.get("cogentReasoningTokens") is not None:
+            return int(meta["cogentReasoningTokens"])
+        ev_path = trial_dir / "agent" / "cogent-evidence" / "evidence.json"
+        if ev_path.is_file():
+            try:
+                ev = json.loads(ev_path.read_text(encoding="utf-8"))
+                vals = [
+                    int(e["reasoningTokens"])
+                    for e in (ev.get("billingEvents") or [])
+                    if isinstance(e, dict) and e.get("reasoningTokens") is not None
+                ]
+                if vals:
+                    return sum(vals)
+            except Exception:
+                pass
+        tdir = trial_dir / "agent" / "cogent-evidence" / "transcripts"
+        if tdir.is_dir():
+            vals = []
+            for f in sorted(tdir.glob("*.jsonl")):
+                for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        entry = json.loads(line)
+                    except Exception:
+                        continue
+                    usage = (entry.get("message") or {}).get("usage") if isinstance(entry.get("message"), dict) else None
+                    if isinstance(usage, dict) and isinstance(usage.get("reasoning"), (int, float)) and usage["reasoning"] >= 0:
+                        vals.append(int(usage["reasoning"]))
+            if vals:
+                return sum(vals)
+        return None
+    if agent_name == "pi":
+        traj_path = trial_dir / "agent" / "trajectory.json"
+        if traj_path.is_file():
+            try:
+                extra = ((json.loads(traj_path.read_text(encoding="utf-8")).get("final_metrics") or {}).get("extra") or {})
+                if isinstance(extra.get("reasoning_tokens"), (int, float)) and extra["reasoning_tokens"] >= 0:
+                    return int(extra["reasoning_tokens"])
+            except Exception:
+                pass
+        sdir = trial_dir / "agent" / "pi" / "sessions"
+        if sdir.is_dir():
+            vals = []
+            for f in sorted(sdir.glob("*.jsonl")):
+                for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        entry = json.loads(line)
+                    except Exception:
+                        continue
+                    usage = (entry.get("message") or {}).get("usage") if isinstance(entry.get("message"), dict) else None
+                    if isinstance(usage, dict) and isinstance(usage.get("reasoning"), (int, float)) and usage["reasoning"] >= 0:
+                        vals.append(int(usage["reasoning"]))
+            if vals:
+                return sum(vals)
+        return None
+    if agent_name == "zcode":
+        if meta.get("zcodeReasoningTokens") is not None:
+            return int(meta["zcodeReasoningTokens"])
+        zf = trial_dir / "agent" / "zcode.jsonl"
+        if zf.is_file():
+            try:
+                for line in reversed(zf.read_text(encoding="utf-8", errors="ignore").splitlines()):
+                    if not line.strip():
+                        continue
+                    ev = json.loads(line)
+                    if ev.get("type") == "result" and isinstance(ev.get("usage"), dict):
+                        rt = ev["usage"].get("reasoningTokens")
+                        if isinstance(rt, (int, float)) and rt >= 0:
+                            return int(rt)
+                        break
+            except Exception:
+                pass
+        return None
+    if agent_name == "deepseek-harness":
+        df = trial_dir / "agent" / "dsh-events.jsonl"
+        if df.is_file():
+            vals = []
+            for line in df.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+                if ev.get("type") == "status" and isinstance(ev.get("usage"), dict):
+                    rt = ev["usage"].get("reasoningTokens")
+                    if isinstance(rt, (int, float)) and rt >= 0:
+                        vals.append(int(rt))
+            if vals:
+                return sum(vals)
+        return None
+    return None
 
 
 def _git_sha(repo_root: Path) -> str:
@@ -106,13 +254,22 @@ def _repo_rel(path: Path, repo_root: Path) -> str:
         return path.as_posix()
 
 
-def load_trials(job_dir: Path, repo_root: Path) -> list[dict[str, Any]]:
+def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], int]:
+    """Load trials deduplicated by unique trial_id. Returns (rows, duplicate_count)."""
     rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    duplicates = 0
     for d in sorted(p for p in job_dir.iterdir() if p.is_dir()):
         rf = d / "result.json"
         if not rf.is_file():
             continue
         r = json.loads(rf.read_text(encoding="utf-8"))
+        trial_id = str(r.get("id") or d.name)
+        if trial_id in seen_ids:
+            duplicates += 1
+            continue
+        seen_ids.add(trial_id)
+
         ai = r.get("agent_info") or {}
         ar = r.get("agent_result") or {}
         vr = r.get("verifier_result") or {}
@@ -126,16 +283,35 @@ def load_trials(job_dir: Path, repo_root: Path) -> list[dict[str, Any]]:
         task_name = str(r.get("task_name") or d.name).split("/")[-1]
         agent_name = str(ai.get("name") or "unknown")
         status = _classify_status(r)
-        is_timeout = status == "timeout"
-        is_setup_err = _is_setup_error(r, exc)
         meta = ar.get("metadata") or {}
+        err_kind = classify_error_kind(r)
+        is_timeout = bool(meta.get("cogentRunStatus") == "timeout" or exc == "AgentTimeoutError")
+        is_setup_err = err_kind == "setup_error"
         exec_sec = _dur_sec(r.get("agent_execution"))
         if meta.get("cogentElapsedMs") is not None:
             exec_sec = round(float(meta["cogentElapsedMs"]) / 1000.0, 2)
         sub_passed, sub_total = _extract_subcriteria(d)
-        uncached = (n_in - (n_cache or 0)) if n_in is not None else None
+        n_reasoning = _extract_reasoning_tokens(d, agent_name, meta)
+        uncached = (n_in - (n_cache or 0)) if (n_in is not None and n_cache is not None) else None
+        native_cost = ar.get("cost_usd")
+        est_upper = _est_usd(n_in, n_out)
+        pricing_status = "reported" if native_cost is not None else ("estimated" if est_upper is not None else "unknown")
+
+        cfg_agent = ((r.get("config") or {}).get("agent") or {})
+        cfg_kwargs = cfg_agent.get("kwargs") or {}
+        req_effort = cfg_kwargs.get("reasoning_effort")
+        if req_effort is None and (d / "config.json").is_file():
+            try:
+                disk_cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
+                req_effort = ((disk_cfg.get("agent") or {}).get("kwargs") or {}).get("reasoning_effort")
+            except Exception:
+                pass
+        recovered = bool(meta.get("recoveredAfterHostCancel"))
+        recovery_note = meta.get("recoveryNote") if recovered else None
+
         rows.append(
             {
+                "trial_id": trial_id,
                 "trial_dir": d.name,
                 "raw_trial_ref": _repo_rel(d, repo_root),
                 "task": task_name,
@@ -143,7 +319,9 @@ def load_trials(job_dir: Path, repo_root: Path) -> list[dict[str, Any]]:
                 "agent": agent_name,
                 "agent_version": ai.get("version"),
                 "model": (ai.get("model_info") or {}).get("name"),
+                "requested_reasoning_effort": req_effort,
                 "status": status,
+                "error_kind": err_kind,
                 "is_timeout": is_timeout,
                 "is_setup_error": is_setup_err,
                 "reward": float(reward) if reward is not None else None,
@@ -153,23 +331,28 @@ def load_trials(job_dir: Path, repo_root: Path) -> list[dict[str, Any]]:
                 "exception": exc,
                 "exception_summary": str(exc_info.get("exception_message") or "").splitlines()[0][:180] if exc else None,
                 "verifier_mode": r.get("verifier_environment_mode"),
+                "recovered_after_host_cancel": recovered,
+                "recovery_note": recovery_note,
                 "n_input_tokens": n_in,
                 "n_cache_tokens": n_cache,
                 "n_uncached_tokens": uncached,
                 "n_output_tokens": n_out,
-                "native_cost_usd": ar.get("cost_usd"),
-                "est_upper_usd": _est_usd(n_in, n_out),
+                "n_reasoning_tokens": n_reasoning,
+                "native_cost_usd": native_cost,
+                "est_upper_usd": est_upper,
+                "pricing_status": pricing_status,
                 "env_setup_sec": _dur_sec(r.get("environment_setup")),
                 "agent_setup_sec": _dur_sec(r.get("agent_setup")),
                 "agent_exec_sec": exec_sec,
                 "verifier_sec": _dur_sec(r.get("verifier")),
+                "retry_of": (r.get("config") or {}).get("source_trial"),
                 "cogent_auto_continue": meta.get("cogentAutoContinueCount"),
                 "cogent_turns": meta.get("cogentBillingEventCount"),
                 "cogent_missing_reasons": meta.get("cogentMissingReasons"),
                 "cogent_leaked_markers": meta.get("cogentLeakedMarkers"),
             }
         )
-    return rows
+    return rows, duplicates
 
 
 def build_snapshot(
@@ -178,11 +361,15 @@ def build_snapshot(
     job_dir: Path,
     repo_root: Path,
     rows: list[dict[str, Any]],
+    duplicate_count: int,
     dataset: str,
     timeout_sec: int,
+    reasoning_effort: str,
     budget_note: str,
     alignment_note: str,
     config_ref: str | None,
+    rescore_of: str | None = None,
+    grader_version: str = "harbor-native-v2",
 ) -> dict[str, Any]:
     job_res = job_dir / "result.json"
     job_meta = json.loads(job_res.read_text(encoding="utf-8")) if job_res.is_file() else {}
@@ -193,18 +380,37 @@ def build_snapshot(
         ag: sorted({r["agent_version"] for r in rows if r["agent"] == ag and r.get("agent_version")})
         for ag in agents
     }
-    total_upper = round(sum(r["est_upper_usd"] or 0.0 for r in rows), 4)
+    known_upper = round(sum(r["est_upper_usd"] for r in rows if r.get("est_upper_usd") is not None), 4)
+    missing_cost = sum(1 for r in rows if r.get("est_upper_usd") is None and r.get("native_cost_usd") is None)
+    recovered_count = sum(1 for r in rows if r.get("recovered_after_host_cancel"))
+    job_stats = job_meta.get("stats") or {}
+    job_stats_warning: str | None = None
+    if job_meta:
+        n_comp = job_stats.get("n_completed_trials")
+        n_run = job_stats.get("n_running_trials")
+        if (n_comp is not None and n_comp != len(rows)) or (n_run not in (None, 0)):
+            job_stats_warning = (
+                f"Harbor job result.json stale: n_completed_trials={n_comp}, n_running_trials={n_run}, "
+                f"finished_at={job_meta.get('finished_at')} (on-disk trial result.json count={len(rows)})"
+            )
     return {
         "schemaVersion": SCHEMA_VERSION,
         "runId": run_id,
+        "graderVersion": grader_version,
+        "rescoreOf": rescore_of,
         "archivedAt": datetime.now(timezone.utc).isoformat(),
-        "gitSha": _git_sha(repo_root),
+        "runtimeGitSha": next(
+            (str(r["agent_version"]).split("-")[0] for r in rows if r["agent"] == "cogent" and r.get("agent_version")),
+            "unknown",
+        ),
+        "archiverGitSha": _git_sha(repo_root),
         "dataset": dataset,
         "jobDirRef": _repo_rel(job_dir, repo_root),
         "configRef": config_ref,
         "startedAt": job_meta.get("started_at"),
         "finishedAt": job_meta.get("finished_at"),
         "timeoutSec": timeout_sec,
+        "reasoningEffort": reasoning_effort,
         "models": models,
         "tasks": tasks,
         "agents": agents,
@@ -214,7 +420,11 @@ def build_snapshot(
         "alignmentNote": alignment_note,
         "inputUsdPerM": INPUT_USD_PER_M,
         "outputUsdPerM": OUTPUT_USD_PER_M,
-        "totalEstUpperUsd": total_upper,
+        "knownEstUpperUsd": known_upper,
+        "missingCostCount": missing_cost,
+        "duplicateCount": duplicate_count,
+        "recoveredCount": recovered_count,
+        "jobStatsWarning": job_stats_warning,
         "trialCount": len(rows),
         "trials": rows,
     }
@@ -227,24 +437,40 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     stats: list[dict[str, Any]] = []
     for ag in sorted(by_agent):
         items = by_agent[ag]
-        valid_items = [x for x in items if not x["is_setup_error"]]
+        valid_items = [
+            x
+            for x in items
+            if x.get("reward_valid") is not False
+            and x.get("error_kind", "setup_error" if x.get("is_setup_error") else "none") in ("none", "timeout")
+        ]
         n_all = len(items)
         n_valid = len(valid_items)
-        passed = sum(1 for x in items if x["reward"] == 1.0 and x["reward_valid"] is not False)
-        timeouts = sum(1 for x in items if x["is_timeout"])
-        setup_err = sum(1 for x in items if x["is_setup_error"])
-        other_err = sum(1 for x in items if x["exception"] and x["exception"] != "AgentTimeoutError" and not x["is_setup_error"])
-        t_in = sum(x["n_input_tokens"] or 0 for x in items)
-        t_cache = sum(x["n_cache_tokens"] or 0 for x in items)
-        t_unc = t_in - t_cache
-        t_out = sum(x["n_output_tokens"] or 0 for x in items)
-        hit = (100.0 * t_cache / t_in) if t_in else 0.0
-        missing_tok = sum(1 for x in items if x["n_input_tokens"] is None)
-        est = sum(x["est_upper_usd"] or 0.0 for x in items)
-        sub_p = sum(x["sub_passed"] for x in valid_items if x["sub_passed"] is not None and x["sub_total"] is not None)
-        sub_t = sum(x["sub_total"] for x in valid_items if x["sub_passed"] is not None and x["sub_total"] is not None)
-        setups = [x["agent_setup_sec"] for x in items if x["agent_setup_sec"] is not None]
-        execs = [x["agent_exec_sec"] for x in valid_items if x["agent_exec_sec"] is not None]
+        passed = sum(1 for x in valid_items if x["reward"] == 1.0)
+        timeouts = sum(1 for x in items if x.get("is_timeout"))
+        setup_err = sum(1 for x in items if x.get("reward_valid") is not False and (x.get("error_kind") == "setup_error" or (x.get("error_kind") is None and x.get("is_setup_error"))))
+        runtime_err = sum(1 for x in items if x.get("reward_valid") is not False and x.get("error_kind") == "runtime_error")
+        invalid_rew = sum(1 for x in items if x.get("error_kind") == "invalid_reward" or x.get("reward_valid") is False)
+
+        tok_items = [x for x in items if x.get("n_input_tokens") is not None and x.get("n_output_tokens") is not None]
+        tok_missing = n_all - len(tok_items)
+        t_in = sum(x["n_input_tokens"] for x in tok_items) if tok_items else None
+        t_cache = sum(x["n_cache_tokens"] or 0 for x in tok_items) if tok_items else None
+        t_unc = (t_in - t_cache) if (t_in is not None and t_cache is not None) else None
+        t_out = sum(x["n_output_tokens"] for x in tok_items) if tok_items else None
+        hit = (100.0 * t_cache / t_in) if (t_in and t_cache is not None) else None
+        rt_items = [x for x in items if x.get("n_reasoning_tokens") is not None]
+        t_rt = sum(int(x["n_reasoning_tokens"]) for x in rt_items) if rt_items else None
+        rec_n = sum(1 for x in items if x.get("recovered_after_host_cancel"))
+
+        cost_items = [x for x in items if x.get("est_upper_usd") is not None]
+        est_known = sum(x["est_upper_usd"] for x in cost_items) if cost_items else None
+        est_missing = n_all - len(cost_items)
+
+        sub_items = [x for x in valid_items if x.get("sub_passed") is not None and x.get("sub_total") is not None]
+        sub_p = sum(x["sub_passed"] for x in sub_items)
+        sub_t = sum(x["sub_total"] for x in sub_items)
+        setups = [x["agent_setup_sec"] for x in items if x.get("agent_setup_sec") is not None]
+        execs = [x["agent_exec_sec"] for x in valid_items if x.get("agent_exec_sec") is not None]
         stats.append(
             {
                 "agent": ag,
@@ -256,14 +482,20 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "all_rate": (passed / n_all) if n_all else None,
                 "timeouts": timeouts,
                 "setup_err": setup_err,
-                "other_err": other_err,
+                "runtime_err": runtime_err,
+                "invalid_rew": invalid_rew,
+                "tok_covered": len(tok_items),
+                "tok_missing": tok_missing,
                 "t_in": t_in,
                 "t_cache": t_cache,
                 "t_unc": t_unc,
                 "cache_hit_pct": hit,
                 "t_out": t_out,
-                "missing_tok": missing_tok,
-                "est_upper_usd": est,
+                "t_reasoning": t_rt,
+                "rt_covered": len(rt_items),
+                "recovered_n": rec_n,
+                "est_known": est_known,
+                "est_missing": est_missing,
                 "sub_passed": sub_p,
                 "sub_total": sub_t,
                 "med_setup": median(setups) if setups else None,
@@ -276,55 +508,76 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def render_markdown(snap: dict[str, Any]) -> str:
     rows = snap["trials"]
     stats = _agent_stats(rows)
+    rescore_line = f" · **Rescore of**: `{snap['rescoreOf']}`" if snap.get("rescoreOf") else ""
     lines: list[str] = [
         f"# Benchmark Archive: `{snap['runId']}`",
         "",
-        f"- **Git SHA**: `{snap['gitSha']}` · **Dataset**: `{snap['dataset']}` · **Timeout**: `{snap['timeoutSec']}s`",
-        f"- **Models**: {', '.join(f'`{m}`' for m in snap['models'])} · **Trials**: **{len(rows)}** · **Est. Upper Total**: **`${snap['totalEstUpperUsd']:.4f}`**",
+        f"- **Grader**: `{snap['graderVersion']}`{rescore_line} · **Runtime SHA**: `{snap['runtimeGitSha']}` · **Archiver SHA**: `{snap['archiverGitSha']}`",
+        f"- **Dataset**: `{snap['dataset']}` · **Timeout**: `{snap['timeoutSec']}s` · **Reasoning**: `{snap['reasoningEffort']}`",
+        f"- **Models**: {', '.join(f'`{m}`' for m in snap['models'])} · **Trials**: **{len(rows)}** (deduped {snap.get('duplicateCount', 0)}) · **Known Est. Upper**: **`${snap['knownEstUpperUsd']:.4f}`** (missing cost: {snap['missingCostCount']})",
         f"- **Pricing**: {snap['priceNote']}",
         f"- **Budget note**: {snap['budgetNote']}",
         f"- **Alignment note**: {snap['alignmentNote']}",
         f"- **Raw evidence (local)**: `{snap['jobDirRef']}`",
+    ]
+    if snap.get("recoveredCount"):
+        lines.append(f"- **Recovered trials**: **{snap['recoveredCount']}** (finished in container after host cancel; graded offline with official verifier image)")
+    if snap.get("jobStatsWarning"):
+        lines.append(f"- **Job reconciliation warning**: {snap['jobStatsWarning']}")
+    lines.extend([
         "",
         "## Agent Summary",
         "",
-        "| Agent | Version | Valid Pass | Full Pass | Sub-Criteria | Timeouts | Setup Err | Total Input (incl. cache) | Uncached | Cache Hit | Output | Est. Upper USD | Med Setup (s) | Med Exec (s) |",
+        "| Agent | Version | Valid Pass | Full Pass | Sub-Criteria | TO / Setup / RunErr / BadRew | Input (incl. cache) | Tok Cov | Cache Hit | Output | Reasoning Tok (cov) | Known Est. Upper USD | Med Setup (s) | Med Exec (s) |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
+    ])
     for s in stats:
         vr = f"{s['passed']}/{s['n_valid']} ({100*s['valid_rate']:.1f}%)" if s["valid_rate"] is not None else "-"
         ar = f"{s['passed']}/{s['n_all']} ({100*s['all_rate']:.1f}%)" if s["all_rate"] is not None else "-"
         sub = f"{s['sub_passed']}/{s['sub_total']}" if s["sub_total"] else "-"
-        est = f"${s['est_upper_usd']:.4f}" + ("*" if s["missing_tok"] else "")
+        t_in = f"{s['t_in']:,}" + ("*" if s["tok_missing"] else "") if s["t_in"] is not None else "unknown"
+        t_out = f"{s['t_out']:,}" + ("*" if s["tok_missing"] else "") if s["t_out"] is not None else "unknown"
+        t_rt = f"{s['t_reasoning']:,} ({s['rt_covered']}/{s['n_all']})" if s["t_reasoning"] is not None else f"unknown (0/{s['n_all']})"
+        hit = f"{s['cache_hit_pct']:.1f}%" if s["cache_hit_pct"] is not None else "-"
+        est = f"${s['est_known']:.4f}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
         ms = f"{s['med_setup']:.1f}" if s["med_setup"] is not None else "-"
         me = f"{s['med_exec']:.1f}" if s["med_exec"] is not None else "-"
+        err_col = f"{s['timeouts']} / {s['setup_err']} / {s['runtime_err']} / {s['invalid_rew']}"
         lines.append(
-            f"| `{s['agent']}` | `{s['version']}` | **{vr}** | {ar} | {sub} | {s['timeouts']} | {s['setup_err']} | {s['t_in']:,} | {s['t_unc']:,} | {s['cache_hit_pct']:.1f}% | {s['t_out']:,} | {est} | {ms} | {me} |"
+            f"| `{s['agent']}` | `{s['version']}` | **{vr}** | {ar} | {sub} | {err_col} | {t_in} | {s['tok_covered']}/{s['n_all']} | {hit} | {t_out} | {t_rt} | {est} | {ms} | {me} |"
         )
     lines.append("")
-    if any(r["n_input_tokens"] is None for r in rows):
-        lines.append("> `*` Some trials missed token usage (setup/env errors); totals are lower bounds.")
+    if any(r.get("n_input_tokens") is None for r in rows):
+        lines.append("> `*` Incomplete token/cost coverage; unknown entries are excluded from known sums and never treated as zero.")
         lines.append("")
 
     agents = snap["agents"]
     tasks = snap["tasks"]
-    by_key = {(r["task"], r["agent"]): r for r in rows}
+    by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        by_key[(r["task"], r["agent"])].append(r)
+
     lines.extend(["## Per-Task Matrix", ""])
     lines.append("| Task | " + " | ".join(f"`{a}`" for a in agents) + " |")
     lines.append("| --- | " + " | ".join("---" for _ in agents) + " |")
     for t in tasks:
         cells = []
         for a in agents:
-            r = by_key.get((t, a))
-            if not r:
+            items = by_key.get((t, a), [])
+            if not items:
                 cells.append("missing")
                 continue
-            rew = "-" if r["reward"] is None else f"{r['reward']:.2g}"
-            st = "ENV" if r["is_setup_error"] else ("TO" if r["is_timeout"] else ("OK" if r["status"] == "completed" else r["status"]))
-            sub = f" {r['sub_passed']}/{r['sub_total']}" if r["sub_total"] is not None else ""
-            ex = f"{r['agent_exec_sec']:.0f}s" if r["agent_exec_sec"] is not None else "?"
-            cost = f"${r['est_upper_usd']:.3f}" if r["est_upper_usd"] is not None else "?"
-            cells.append(f"**{rew}** ({st}{sub}, {ex}, {cost})")
+            parts = []
+            for r in items:
+                rew = "-" if r["reward"] is None else f"{r['reward']:.2g}"
+                ek = r.get("error_kind", "none")
+                tag = {"setup_error": "ENV", "runtime_error": "ERR", "invalid_reward": "BAD", "timeout": "TO"}.get(ek, "OK")
+                sub = f" {r['sub_passed']}/{r['sub_total']}" if r.get("sub_total") is not None else ""
+                ex = f"{r['agent_exec_sec']:.0f}s" if r.get("agent_exec_sec") is not None else "?"
+                cost = f"${r['est_upper_usd']:.3f}" if r.get("est_upper_usd") is not None else "unk"
+                rec = " REC" if r.get("recovered_after_host_cancel") else ""
+                parts.append(f"**{rew}** ({tag}{rec}{sub}, {ex}, {cost})")
+            cells.append("<br>".join(parts))
         lines.append(f"| `{t}` | " + " | ".join(cells) + " |")
     lines.append("")
     return "\n".join(lines)
@@ -333,10 +586,12 @@ def render_markdown(snap: dict[str, Any]) -> str:
 def render_html(snap: dict[str, Any]) -> str:
     esc = html.escape
     stats = _agent_stats(snap["trials"])
-    max_in = max((s["t_in"] for s in stats), default=1) or 1
-    max_cost = max((s["est_upper_usd"] for s in stats), default=1.0) or 1.0
+    max_in = max((s["t_in"] or 0 for s in stats), default=1) or 1
+    max_cost = max((s["est_known"] or 0.0 for s in stats), default=1.0) or 1.0
     agents = snap["agents"]
-    by_key = {(r["task"], r["agent"]): r for r in snap["trials"]}
+    by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in snap["trials"]:
+        by_key[(r["task"], r["agent"])].append(r)
 
     def bar(pct: float, color: str) -> str:
         w = max(0.0, min(100.0, pct))
@@ -346,6 +601,11 @@ def render_html(snap: dict[str, Any]) -> str:
     for s in stats:
         vr_pct = (100.0 * s["valid_rate"]) if s["valid_rate"] is not None else 0.0
         sub_pct = (100.0 * s["sub_passed"] / s["sub_total"]) if s["sub_total"] else 0.0
+        in_val = s["t_in"] or 0
+        cost_val = s["est_known"] or 0.0
+        in_str = f"{s['t_in']:,}{'*' if s['tok_missing'] else ''}" if s["t_in"] is not None else "unknown"
+        hit_str = f"{s['cache_hit_pct']:.1f}%" if s["cache_hit_pct"] is not None else "-"
+        cost_str = f"${s['est_known']:.4f}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
         med_setup_str = f"{s['med_setup']:.1f}s" if s["med_setup"] is not None else "-"
         med_exec_str = f"{s['med_exec']:.1f}s" if s["med_exec"] is not None else "-"
         summary_rows.append(
@@ -353,9 +613,9 @@ def render_html(snap: dict[str, Any]) -> str:
             f"<td><code>{esc(s['agent'])}</code><div class='sub'>{esc(str(s['version']))}</div></td>"
             f"<td><strong>{s['passed']}/{s['n_valid']}</strong> ({vr_pct:.1f}%){bar(vr_pct, '#16a34a')}<div class='sub'>全分母 {s['passed']}/{s['n_all']}</div></td>"
             f"<td>{s['sub_passed']}/{s['sub_total']} ({sub_pct:.1f}%){bar(sub_pct, '#2563eb')}</td>"
-            f"<td>{s['timeouts']} / {s['setup_err']}</td>"
-            f"<td>{s['t_in']:,}{bar(100*s['t_in']/max_in, '#7c3aed')}<div class='sub'>未缓存 {s['t_unc']:,} · 命中 {s['cache_hit_pct']:.1f}%</div></td>"
-            f"<td>${s['est_upper_usd']:.4f}{'*' if s['missing_tok'] else ''}{bar(100*s['est_upper_usd']/max_cost, '#ea580c')}</td>"
+            f"<td>{s['timeouts']} / {s['setup_err']} / {s['runtime_err']} / {s['invalid_rew']}</td>"
+            f"<td>{in_str}{bar(100*in_val/max_in, '#7c3aed')}<div class='sub'>覆盖 {s['tok_covered']}/{s['n_all']} · 命中 {hit_str}</div></td>"
+            f"<td>{cost_str}{bar(100*cost_val/max_cost, '#ea580c')}</td>"
             f"<td>{med_setup_str}</td>"
             f"<td>{med_exec_str}</td>"
             f"</tr>"
@@ -365,22 +625,25 @@ def render_html(snap: dict[str, Any]) -> str:
     for t in snap["tasks"]:
         tds = [f"<td><code>{esc(t)}</code></td>"]
         for a in agents:
-            r = by_key.get((t, a))
-            if not r:
+            items = by_key.get((t, a), [])
+            if not items:
                 tds.append("<td class='cell-miss'>missing</td>")
                 continue
-            cls = "cell-pass" if r["reward"] == 1.0 else ("cell-env" if r["is_setup_error"] else ("cell-to" if r["is_timeout"] else "cell-fail"))
-            rew = "-" if r["reward"] is None else f"{r['reward']:.2g}"
-            st = "ENV" if r["is_setup_error"] else ("TO" if r["is_timeout"] else "OK")
-            sub = f"{r['sub_passed']}/{r['sub_total']}" if r["sub_total"] is not None else "-"
-            ex = f"{r['agent_exec_sec']:.0f}s" if r["agent_exec_sec"] is not None else "?"
-            cost = f"${r['est_upper_usd']:.3f}" if r["est_upper_usd"] is not None else "?"
+            r = items[0]
+            any_pass = any(x["reward"] == 1.0 and x.get("reward_valid") is not False for x in items)
+            cls = "cell-pass" if any_pass else ("cell-env" if all(x.get("error_kind") == "setup_error" for x in items) else ("cell-to" if all(x.get("error_kind") == "timeout" for x in items) else "cell-fail"))
+            body_parts = []
+            for x in items:
+                rew = "-" if x["reward"] is None else f"{x['reward']:.2g}"
+                ek = x.get("error_kind", "none")
+                tag = {"setup_error": "ENV", "runtime_error": "ERR", "invalid_reward": "BAD", "timeout": "TO"}.get(ek, "OK")
+                sub = f"{x['sub_passed']}/{x['sub_total']}" if x.get("sub_total") is not None else "-"
+                ex = f"{x['agent_exec_sec']:.0f}s" if x.get("agent_exec_sec") is not None else "?"
+                cost = f"${x['est_upper_usd']:.3f}" if x.get("est_upper_usd") is not None else "unk"
+                rec_badge = " <span class='tag'>REC</span>" if x.get("recovered_after_host_cancel") else ""
+                body_parts.append(f"<div><strong>{rew}</strong> <span class='tag'>{tag}</span>{rec_badge}<div class='sub'>子项 {sub} · {ex} · {cost}</div></div>")
             title = esc(r.get("exception_summary") or r["status"])
-            tds.append(
-                f"<td class='{cls}' title='{title}' data-agent='{esc(a)}'>"
-                f"<strong>{rew}</strong> <span class='tag'>{st}</span>"
-                f"<div class='sub'>子项 {sub} · {ex} · {cost}</div></td>"
-            )
+            tds.append(f"<td class='{cls}' title='{title}' data-agent='{esc(a)}'>{''.join(body_parts)}</td>")
         matrix_rows.append("<tr>" + "".join(tds) + "</tr>")
 
     return f"""<!doctype html>
@@ -391,7 +654,7 @@ def render_html(snap: dict[str, Any]) -> str:
 <title>Cogent Evals · {esc(snap['runId'])}</title>
 <style>
   :root {{ color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }}
-  body {{ margin: 0; padding: 24px; max-width: 1280px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }}
+  body {{ margin: 0; padding: 24px; max-width: 1320px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }}
   @media (prefers-color-scheme: dark) {{
     body {{ background: #0f172a; color: #e2e8f0; }}
     .card {{ background: #1e293b !important; border-color: #334155 !important; }}
@@ -424,7 +687,7 @@ def render_html(snap: dict[str, Any]) -> str:
 <body>
   <h1>Cogent Evals 离线报告 · <code>{esc(snap['runId'])}</code></h1>
   <div class="meta">
-    Git <code>{esc(snap['gitSha'])}</code> · 数据集 <code>{esc(snap['dataset'])}</code> · 模型 <code>{esc(', '.join(snap['models']))}</code> · 超时 <code>{snap['timeoutSec']}s</code> · 试验 <strong>{snap['trialCount']}</strong> · 估价上界 <strong>${snap['totalEstUpperUsd']:.4f}</strong>
+    Grader <code>{esc(snap['graderVersion'])}</code> · Runtime <code>{esc(snap['runtimeGitSha'])}</code> · 数据集 <code>{esc(snap['dataset'])}</code> · 模型 <code>{esc(', '.join(snap['models']))}</code> · 超时 <code>{snap['timeoutSec']}s</code> · 思考 <code>{esc(snap['reasoningEffort'])}</code> · 试验 <strong>{snap['trialCount']}</strong> · 已知估价上界 <strong>${snap['knownEstUpperUsd']:.4f}</strong>（缺失 {snap['missingCostCount']}）
   </div>
   <div class="card">
     <h2>口径与限制</h2>
@@ -436,14 +699,14 @@ def render_html(snap: dict[str, Any]) -> str:
     </ul>
   </div>
   <div class="card">
-    <h2>四组总览（含有效分母 / 全分母 / 子项得分）</h2>
+    <h2>四组总览（含有效分母 / 全分母 / 分组子项得分）</h2>
     <table>
-      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>超时 / 环境错</th><th>总输入（含缓存）</th><th>估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
+      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>TO / 安装 / 运行错 / 坏分</th><th>总输入（含缓存）</th><th>已知估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
       <tbody>{''.join(summary_rows)}</tbody>
     </table>
   </div>
   <div class="card">
-    <h2>逐题矩阵（绿色=通过，红色=未通过，黄色=超时，灰色=环境/安装错误）</h2>
+    <h2>逐题矩阵（绿色=有通过，红色=未通过，黄色=全超时，灰色=全环境错）</h2>
     <input id="q" type="search" placeholder="过滤题名..." />
     <table id="matrix">
       <thead><tr><th>Task</th>{''.join(f'<th><code>{esc(a)}</code></th>' for a in agents)}</tr></thead>
@@ -470,9 +733,12 @@ def main() -> None:
     ap.add_argument("job_dir", type=Path)
     ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--archive", type=str, default=None, help="Save lightweight Git-trackable archive under evals/reports/<run-id>/.")
+    ap.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing archive dir (disabled by default).")
+    ap.add_argument("--rescore-of", type=str, default=None, help="Optional base run-id if this archive is an offline rescore.")
     ap.add_argument("--config-path", type=Path, default=None, help="Optional YAML config file to freeze alongside the archive.")
     ap.add_argument("--dataset", type=str, default="terminal-bench/terminal-bench-cpu-only")
     ap.add_argument("--timeout-sec", type=int, default=900)
+    ap.add_argument("--reasoning-effort", type=str, default="unverified")
     ap.add_argument(
         "--budget-note",
         type=str,
@@ -481,14 +747,21 @@ def main() -> None:
     ap.add_argument(
         "--alignment-note",
         type=str,
-        default="Harbor built-in zcode adapter does not expose reasoning_effort (model default); cogent, pi, and deepseek-harness pass off.",
+        default="Harbor built-in zcode adapter does not expose reasoning_effort (model default); cogent, pi, and deepseek-harness pass configured effort.",
     )
     args = ap.parse_args()
+
+    if args.archive:
+        arch_dir = repo_root / "evals" / "reports" / args.archive
+        if arch_dir.exists() and not args.overwrite:
+            raise SystemExit(
+                f"Refusing to overwrite existing archive: {arch_dir}. Use a new --archive id (e.g. *_rescore-v2) or pass --overwrite explicitly."
+            )
 
     job_dir = args.job_dir.resolve()
     out_dir = (args.out_dir or job_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = load_trials(job_dir, repo_root)
+    rows, dupes = load_trials(job_dir, repo_root)
     run_id = args.archive or job_dir.name
     config_ref = _repo_rel(args.config_path, repo_root) if args.config_path else None
     snap = build_snapshot(
@@ -496,11 +769,14 @@ def main() -> None:
         job_dir=job_dir,
         repo_root=repo_root,
         rows=rows,
+        duplicate_count=dupes,
         dataset=args.dataset,
         timeout_sec=args.timeout_sec,
+        reasoning_effort=args.reasoning_effort,
         budget_note=args.budget_note,
         alignment_note=args.alignment_note,
         config_ref=config_ref,
+        rescore_of=args.rescore_of,
     )
     md = render_markdown(snap)
     html_text = render_html(snap)

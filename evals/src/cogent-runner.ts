@@ -459,6 +459,23 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
     })
     if (credRes.error !== undefined) throw new Error(`注入内存凭据失败: ${credRes.error.message}`)
 
+    const effectiveApi = spec.model.api ?? 'openai-completions'
+    const enableReasoning = spec.model.reasoning ?? (spec.model.thinkingLevel !== undefined)
+    const thinkingLevelMap = spec.model.thinkingLevelMap ?? (enableReasoning ? {
+      off: 'none',
+      minimal: null,
+      low: 'low',
+      medium: null,
+      high: 'high',
+      xhigh: null,
+      max: 'max',
+    } : undefined)
+    const compat = spec.model.compat ?? (
+      enableReasoning && effectiveApi === 'openai-completions'
+        ? { supportsReasoningEffort: true }
+        : undefined
+    )
+
     const providerRes = await client.send('providers.custom.sync', {
       providers: [{
         id: spec.model.providerId,
@@ -472,6 +489,9 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
           contextWindow: spec.model.contextWindow ?? 128_000,
           maxTokens: spec.model.maxTokens ?? 4_096,
           input: ['text', 'image'],
+          ...(enableReasoning ? { reasoning: true } : {}),
+          ...(thinkingLevelMap !== undefined ? { thinkingLevelMap } : {}),
+          ...(compat !== undefined ? { compat } : {}),
         }],
       }],
       overrides: [],

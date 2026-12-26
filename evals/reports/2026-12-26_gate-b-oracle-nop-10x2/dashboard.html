@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cogent Evals · 2026-12-26_gate-b-oracle-nop-10x2</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 24px; max-width: 1320px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b !important; border-color: #334155 !important; }
+    th { background: #0f172a !important; }
+    td, th { border-color: #334155 !important; }
+    .cell-pass { background: #14532d !important; color: #dcfce7; }
+    .cell-to { background: #78350f !important; color: #fef3c7; }
+    .cell-env { background: #334155 !important; color: #e2e8f0; }
+    .cell-fail { background: #450a0a !important; color: #fee2e2; }
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .meta { font-size: 13px; color: #64748b; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; white-space: nowrap; }
+  .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .bar-bg { height: 6px; background: #cbd5e155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .bar-fg { height: 100%; border-radius: 99px; }
+  .cell-pass { background: #dcfce7; }
+  .cell-fail { background: #fee2e2; }
+  .cell-to { background: #fef3c7; }
+  .cell-env { background: #e2e8f0; }
+  .tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid #0002; }
+  .notes { font-size: 12px; color: #475569; margin: 0; padding-left: 18px; }
+  input[type=search] { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 260px; margin-bottom: 10px; background: transparent; color: inherit; }
+</style>
+</head>
+<body>
+  <h1>Cogent Evals 离线报告 · <code>2026-12-26_gate-b-oracle-nop-10x2</code></h1>
+  <div class="meta">
+    Grader <code>harbor-native-v2</code> · Runtime <code>unknown</code> · 数据集 <code>terminal-bench/terminal-bench-cpu-only</code> · 模型 <code></code> · 超时 <code>0s</code> · 思考 <code>n/a</code> · 试验 <strong>20</strong> · 已知估价上界 <strong>$0.0000</strong>（缺失 20）
+  </div>
+  <div class="card">
+    <h2>口径与限制</h2>
+    <ul class="notes">
+      <li>Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)</li>
+      <li>Gate B environment/verifier check: Oracle must pass (1.0), Nop must fail (0.0).</li>
+      <li>Zero LLM calls; official reference solutions and empty nop baselines.</li>
+      <li>原始轨迹留存在本机：<code>evals/runs/harbor-gate-b/gate-b-oracle-nop-10x2</code>（未入 Git）。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>四组总览（含有效分母 / 全分母 / 分组子项得分）</h2>
+    <table>
+      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>TO / 安装 / 运行错 / 坏分</th><th>总输入（含缓存）</th><th>已知估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
+      <tbody><tr><td><code>nop</code><div class='sub'>1.0.0</div></td><td><strong>0/10</strong> (0.0%)<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#16a34a"></div></div><div class='sub'>全分母 0/10</div></td><td>48/160 (30.0%)<div class="bar-bg"><div class="bar-fg" style="width:30.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 0/10 · 命中 -</div></td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#ea580c"></div></div></td><td>0.0s</td><td>0.0s</td></tr><tr><td><code>oracle</code><div class='sub'>1.0.0</div></td><td><strong>10/10</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 10/10</div></td><td>160/160 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 0/10 · 命中 -</div></td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#ea580c"></div></div></td><td>0.0s</td><td>1.2s</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>逐题矩阵（绿色=有通过，红色=未通过，黄色=全超时，灰色=全环境错）</h2>
+    <input id="q" type="search" placeholder="过滤题名..." />
+    <table id="matrix">
+      <thead><tr><th>Task</th><th><code>nop</code></th><th><code>oracle</code></th></tr></thead>
+      <tbody><tr><td><code>bun-sourcemap-leak</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 15/37 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 37/37 · 1s · unk</div></div></td></tr><tr><td><code>cargo-flight-dispatch</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 19/42 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 42/42 · 1s · unk</div></div></td></tr><tr><td><code>embedding-drift-monitor</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 3/11 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 11/11 · 1s · unk</div></div></td></tr><tr><td><code>foodstuff-beta-activity</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/13 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 13/13 · 15s · unk</div></div></td></tr><tr><td><code>nextjs-performance</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 2/7 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 7/7 · 1s · unk</div></div></td></tr><tr><td><code>production-planning</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 1/20 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 14s · unk</div></div></td></tr><tr><td><code>risk-scorer-replay</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 2/5 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 5/5 · 1s · unk</div></div></td></tr><tr><td><code>session-window-debug</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 4/9 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 9/9 · 1s · unk</div></div></td></tr><tr><td><code>shadow-relay</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 2/9 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 9/9 · 1s · unk</div></div></td></tr><tr><td><code>sound-change-cascade</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/7 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 7/7 · 1s · unk</div></div></td></tr></tbody>
+    </table>
+  </div>
+  <script>
+    const q = document.getElementById('q');
+    q.addEventListener('input', () => {
+      const s = q.value.trim().toLowerCase();
+      for (const tr of document.querySelectorAll('#matrix tbody tr')) {
+        tr.style.display = !s || tr.cells[0].textContent.toLowerCase().includes(s) ? '' : 'none';
+      }
+    });
+  </script>
+</body>
+</html>

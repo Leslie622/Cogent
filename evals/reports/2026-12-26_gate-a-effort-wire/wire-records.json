@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "runId": "2026-12-26_gate-a-effort-wire",
+  "purpose": "Gate A zero-token wire-capture verification across all 4 Harbor adapters (turn 1 HTTP 500, turn 1 retry HTTP 200, turn 2 tool-result HTTP 200).",
+  "targetModel": "workbuddy/deepseek-v4.1-flash",
+  "primaryAlignedEffort": "low",
+  "adapters": {
+    "cogent": {
+      "adapter": "evals.harbor.cogent_agent:CogentAgent",
+      "bundle": "cogent-linux-bundle.tar.gz (git=68b99a300ccb, pi=1.5.2)",
+      "environment": "node:24-slim",
+      "sourceRun": "evals/runs/gate-a-cogent-zcode.json"
+    },
+    "pi": {
+      "adapter": "evals.harbor.pi_agent:PiEvalAgent",
+      "version": "1.5.2",
+      "environment": "node:24-slim",
+      "sourceRun": "evals/runs/gate-a-pi.json"
+    },
+    "dsh": {
+      "adapter": "deepseek-harness (Harbor 0.31.0 built-in)",
+      "version": "0.3.0-rc.4",
+      "environment": "node:24-slim",
+      "sourceRun": "evals/runs/gate-a-wire-probe.json"
+    },
+    "zcode": {
+      "adapter": "evals.harbor.zcode_agent:ZCodeEvalAgent",
+      "commit": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
+      "version": "0.18.4",
+      "environment": "zcode-probe-cache:local (pre-built same commit)",
+      "sourceRun": "evals/runs/gate-a-zcode.json"
+    }
+  },
+  "sanitizedNote": "No API keys, prompt text, or reasoning content stored.",
+  "records": [
+    {"label": "cogent:off", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "cogent:off", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "cogent:off", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "cogent:low", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "cogent:low", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "cogent:low", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 28},
+    {"label": "pi:off", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "pi:off", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "pi:off", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "pi:low", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "pi:low", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "pi:low", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 4},
+    {"label": "dsh:off", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": null, "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "dsh:off", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": null, "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "dsh:off", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": null, "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "dsh:low", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "dsh:low", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "dsh:low", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 23},
+    {"label": "zcode:off", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20},
+    {"label": "zcode:off", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20},
+    {"label": "zcode:off", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "none", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20},
+    {"label": "zcode:low", "seq": 1, "path": "/v1/chat/completions", "http_status": 500, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20},
+    {"label": "zcode:low", "seq": 2, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20},
+    {"label": "zcode:low", "seq": 3, "path": "/v1/chat/completions", "http_status": 200, "model": "workbuddy/deepseek-v4.1-flash", "stream": true, "reasoning_effort": "low", "reasoning": null, "thinking": null, "enable_thinking": null, "has_tools": true, "tool_count": 20}
+  ]
+}

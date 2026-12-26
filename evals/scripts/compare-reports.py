@@ -1,14 +1,21 @@
 """Compare two archived evals/reports/<run-id>/runs.json snapshots fairly.
 
-Pairs strictly on the common (task, agent) intersection, warns about any change in model,
-timeout, dataset, agent version, or task_checksum, and reports deltas in pass count,
-sub-criteria pass count, timeouts, setup errors, tokens, upper-bound USD, and median runtime.
+Fixes implemented per M1 reliability plan (Gate C):
+- Groups repeated trials per (task, agent) as lists (NEVER overwriting an earlier pass/fail).
+- Deduplicates identical records by ``trial_id`` so re-submitted rows never double-count cost.
+- Distinguishes setup errors, runtime errors, invalid rewards, and valid timeouts.
+- Checks dataset, timeoutSec, models, reasoningEffort, and per-task task_checksum;
+  excludes mismatched tasks from strict paired deltas (agentVersions are reported as the
+  declared change variable).
+- Reports token/cost coverage honestly; suppresses misleading % savings deltas whenever
+  either side has missing/unknown token usage or cost.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections import defaultdict
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -19,115 +26,251 @@ def _load_snap(path: Path) -> dict[str, Any]:
     return json.loads(target.read_text(encoding="utf-8"))
 
 
-def _fmt_delta(a: float | int, b: float | int, fmt: str = "+d") -> str:
-    d = b - a
-    if fmt == "+d":
-        return f"{int(d):+d}"
-    return f"{d:+.1f}"
+def _dedupe_trials(trials: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    dupes = 0
+    for idx, t in enumerate(trials):
+        key = str(t.get("trial_id") or t.get("trial_dir") or f"row-{idx}")
+        if key in seen:
+            dupes += 1
+            continue
+        seen.add(key)
+        out.append(t)
+    return out, dupes
 
 
-def _fmt_pct_delta(a: float, b: float) -> str:
+def _err_kind(x: dict[str, Any]) -> str:
+    if x.get("reward_valid") is False:
+        return "invalid_reward"
+    if x.get("error_kind"):
+        return str(x["error_kind"])
+    if x.get("is_timeout"):
+        return "timeout"
+    if x.get("is_setup_error"):
+        return "setup_error"
+    if x.get("exception"):
+        return "runtime_error"
+    return "none"
+
+
+def _is_valid_attempt(x: dict[str, Any]) -> bool:
+    return _err_kind(x) in ("none", "timeout") and x.get("reward_valid") is not False
+
+
+def _is_valid_pass(x: dict[str, Any]) -> bool:
+    return _is_valid_attempt(x) and x.get("reward") == 1.0
+
+
+def _fmt_pct_delta(a: float | None, b: float | None, complete: bool) -> str:
+    if not complete or a is None or b is None:
+        return "n/a (incomplete)"
     if a == 0:
         return "n/a" if b else "0.0%"
     return f"{100.0 * (b - a) / a:+.1f}%"
 
 
 def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
+    base_trials, base_dupes = _dedupe_trials(base.get("trials", []))
+    curr_trials, curr_dupes = _dedupe_trials(curr.get("trials", []))
+
     lines: list[str] = [
         f"# Comparison: `{base['runId']}` → `{curr['runId']}`",
         "",
-        f"- Base: Git `{base.get('gitSha')}` · `{base.get('dataset')}` · timeout `{base.get('timeoutSec')}s` · models `{base.get('models')}`",
-        f"- Curr: Git `{curr.get('gitSha')}` · `{curr.get('dataset')}` · timeout `{curr.get('timeoutSec')}s` · models `{curr.get('models')}`",
+        f"- Base: runtime `{base.get('runtimeGitSha', base.get('gitSha'))}` · `{base.get('dataset')}` · timeout `{base.get('timeoutSec')}s` · effort `{base.get('reasoningEffort', 'unspecified')}` · models `{base.get('models')}` (deduped {base_dupes})",
+        f"- Curr: runtime `{curr.get('runtimeGitSha', curr.get('gitSha'))}` · `{curr.get('dataset')}` · timeout `{curr.get('timeoutSec')}s` · effort `{curr.get('reasoningEffort', 'unspecified')}` · models `{curr.get('models')}` (deduped {curr_dupes})",
         "",
     ]
 
-    warnings: list[str] = []
+    global_mismatches: list[str] = []
     if base.get("dataset") != curr.get("dataset"):
-        warnings.append(f"Dataset changed: `{base.get('dataset')}` → `{curr.get('dataset')}`")
+        global_mismatches.append(f"Dataset changed: `{base.get('dataset')}` → `{curr.get('dataset')}`")
     if base.get("timeoutSec") != curr.get("timeoutSec"):
-        warnings.append(f"Timeout changed: `{base.get('timeoutSec')}s` → `{curr.get('timeoutSec')}s`")
+        global_mismatches.append(f"Timeout changed: `{base.get('timeoutSec')}s` → `{curr.get('timeoutSec')}s`")
     if base.get("models") != curr.get("models"):
-        warnings.append(f"Models changed: `{base.get('models')}` → `{curr.get('models')}`")
-    for ag in sorted(set(base.get("agents", [])) & set(curr.get("agents", []))):
+        global_mismatches.append(f"Models changed: `{base.get('models')}` → `{curr.get('models')}`")
+    if base.get("reasoningEffort", "unspecified") != curr.get("reasoningEffort", "unspecified"):
+        global_mismatches.append(
+            f"Reasoning effort changed: `{base.get('reasoningEffort', 'unspecified')}` → `{curr.get('reasoningEffort', 'unspecified')}`"
+        )
+
+    notes: list[str] = []
+    common_agents = sorted(set(base.get("agents", [])) & set(curr.get("agents", [])))
+    for ag in common_agents:
         bv = (base.get("agentVersions") or {}).get(ag)
         cv = (curr.get("agentVersions") or {}).get(ag)
         if bv != cv:
-            warnings.append(f"Agent `{ag}` version changed: `{bv}` → `{cv}`")
+            notes.append(f"Declared agent version change for `{ag}`: `{bv}` → `{cv}`")
 
-    base_map = {(r["task"], r["agent"]): r for r in base["trials"]}
-    curr_map = {(r["task"], r["agent"]): r for r in curr["trials"]}
-    common_tasks = sorted(set(base["tasks"]) & set(curr["tasks"]))
-    only_base = sorted(set(base["tasks"]) - set(curr["tasks"]))
-    only_curr = sorted(set(curr["tasks"]) - set(base["tasks"]))
-    common_agents = sorted(set(base["agents"]) & set(curr["agents"]))
+    base_map: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    curr_map: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in base_trials:
+        base_map[(r["task"], r["agent"])].append(r)
+    for r in curr_trials:
+        curr_map[(r["task"], r["agent"])].append(r)
 
-    checksum_diffs = []
+    common_tasks = sorted(set(base.get("tasks", [])) & set(curr.get("tasks", [])))
+    only_base = sorted(set(base.get("tasks", [])) - set(curr.get("tasks", [])))
+    only_curr = sorted(set(curr.get("tasks", [])) - set(base.get("tasks", [])))
+
+    checksum_diffs: list[str] = []
+    checksum_missing: list[str] = []
+    strict_tasks: list[str] = []
     for t in common_tasks:
-        b_cs = {base_map[(t, a)]["task_checksum"] for a in common_agents if (t, a) in base_map and base_map[(t, a)].get("task_checksum")}
-        c_cs = {curr_map[(t, a)]["task_checksum"] for a in common_agents if (t, a) in curr_map and curr_map[(t, a)].get("task_checksum")}
-        if b_cs and c_cs and b_cs != c_cs:
+        b_rows = [x for a in common_agents for x in base_map.get((t, a), [])]
+        c_rows = [x for a in common_agents for x in curr_map.get((t, a), [])]
+        b_has_missing = (not b_rows) or any(not str(x.get("task_checksum") or "").strip() for x in b_rows)
+        c_has_missing = (not c_rows) or any(not str(x.get("task_checksum") or "").strip() for x in c_rows)
+        b_cs = {str(x["task_checksum"]).strip() for x in b_rows if str(x.get("task_checksum") or "").strip()}
+        c_cs = {str(x["task_checksum"]).strip() for x in c_rows if str(x.get("task_checksum") or "").strip()}
+        if b_has_missing or c_has_missing:
+            checksum_missing.append(t)
+        elif len(b_cs) != 1 or len(c_cs) != 1 or b_cs != c_cs:
             checksum_diffs.append(t)
-    if checksum_diffs:
-        warnings.append(f"Task checksum changed on: {', '.join(f'`{t}`' for t in checksum_diffs)}")
-    if only_base or only_curr:
-        warnings.append(f"Task sets differ (common={len(common_tasks)}, only_base={len(only_base)}, only_curr={len(only_curr)}); summary uses common tasks only.")
+        elif not global_mismatches:
+            strict_tasks.append(t)
 
-    if warnings:
-        lines.append("> **Comparability Warnings**")
-        for w in warnings:
+    if global_mismatches:
+        lines.append("> **Strict Pairing Blocked (Global Condition Mismatch)**")
+        for w in global_mismatches:
             lines.append(f"> - {w}")
+        lines.append("> - Tasks are shown below for diagnostics only; strict Δ summary is suppressed.")
         lines.append("")
-    else:
-        lines.append("> Comparability check: dataset, timeout, models, agent versions, and task checksums all match.")
+    if checksum_missing:
+        lines.append("> **Excluded From Strict Pairing (Task Checksum Missing)**")
+        lines.append(f"> - {', '.join(f'`{t}`' for t in checksum_missing)}")
+        lines.append("")
+    if checksum_diffs:
+        lines.append("> **Excluded From Strict Pairing (Task Checksum Changed)**")
+        lines.append(f"> - {', '.join(f'`{t}`' for t in checksum_diffs)}")
+        lines.append("")
+    if only_base or only_curr:
+        lines.append(f"> Task sets differ: common={len(common_tasks)}, only_base={len(only_base)}, only_curr={len(only_curr)}.")
+        lines.append("")
+    b_rec = sum(1 for x in base_trials if x.get("recovered_after_host_cancel"))
+    c_rec = sum(1 for x in curr_trials if x.get("recovered_after_host_cancel"))
+    if b_rec or c_rec:
+        lines.append(f"> **Recovered Trials Disclosure**: base={b_rec}, curr={c_rec} trial(s) recovered after host cancel and graded offline with official verifier image.")
+        lines.append("")
+    if notes:
+        lines.append("> **Agent Version Changes (allowed pairing variable)**")
+        for n in notes:
+            lines.append(f"> - {n}")
+        lines.append("")
+    if not global_mismatches and not checksum_missing and not checksum_diffs and not only_base and not only_curr:
+        lines.append("> Comparability check: dataset, timeout, models, reasoning effort, and task checksums all match.")
+        lines.append("")
+
+    if strict_tasks:
+        lines.extend([
+            f"## Per-Agent Delta (strictly paired on {len(strict_tasks)} matching tasks)",
+            "",
+            "| Agent | Valid Attempts (base → curr) | Equal-Weight Pass Rate | Sub-Criteria Avg (per-task) | TO (base→curr) | SetupErr | RunErr | BadRew | Input Δ | Output Δ | Est. Upper USD Δ | Med Exec s Δ |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ])
+
+        for ag in common_agents:
+            b_rates: list[float] = []
+            c_rates: list[float] = []
+            b_sub_rates: list[float] = []
+            c_sub_rates: list[float] = []
+            b_valid_n = c_valid_n = 0
+            b_to = c_to = b_se = c_se = b_re = c_re = b_ir = c_ir = 0
+            b_in_vals: list[int] = []
+            c_in_vals: list[int] = []
+            b_out_vals: list[int] = []
+            c_out_vals: list[int] = []
+            b_usd_vals: list[float] = []
+            c_usd_vals: list[float] = []
+            b_ex: list[float] = []
+            c_ex: list[float] = []
+            tok_complete = True
+            cost_complete = True
+
+            for t in strict_tasks:
+                b_list = base_map.get((t, ag), [])
+                c_list = curr_map.get((t, ag), [])
+                if not b_list or not c_list:
+                    continue
+                b_valid = [x for x in b_list if _is_valid_attempt(x)]
+                c_valid = [x for x in c_list if _is_valid_attempt(x)]
+                b_to += sum(1 for x in b_list if _err_kind(x) == "timeout" or (x.get("is_timeout") and _err_kind(x) == "invalid_reward"))
+                c_to += sum(1 for x in c_list if _err_kind(x) == "timeout" or (x.get("is_timeout") and _err_kind(x) == "invalid_reward"))
+                b_se += sum(1 for x in b_list if _err_kind(x) == "setup_error")
+                c_se += sum(1 for x in c_list if _err_kind(x) == "setup_error")
+                b_re += sum(1 for x in b_list if _err_kind(x) == "runtime_error")
+                c_re += sum(1 for x in c_list if _err_kind(x) == "runtime_error")
+                b_ir += sum(1 for x in b_list if _err_kind(x) == "invalid_reward")
+                c_ir += sum(1 for x in c_list if _err_kind(x) == "invalid_reward")
+                if not b_valid or not c_valid:
+                    continue
+                b_valid_n += len(b_valid)
+                c_valid_n += len(c_valid)
+                b_rates.append(sum(1 for x in b_valid if _is_valid_pass(x)) / len(b_valid))
+                c_rates.append(sum(1 for x in c_valid if _is_valid_pass(x)) / len(c_valid))
+
+                b_sub = [x["sub_passed"] / x["sub_total"] for x in b_valid if x.get("sub_passed") is not None and x.get("sub_total")]
+                c_sub = [x["sub_passed"] / x["sub_total"] for x in c_valid if x.get("sub_passed") is not None and x.get("sub_total")]
+                if b_sub and c_sub:
+                    b_sub_rates.append(sum(b_sub) / len(b_sub))
+                    c_sub_rates.append(sum(c_sub) / len(c_sub))
+
+                for x in b_valid:
+                    if x.get("n_input_tokens") is None or x.get("n_output_tokens") is None:
+                        tok_complete = False
+                    else:
+                        b_in_vals.append(int(x["n_input_tokens"]))
+                        b_out_vals.append(int(x["n_output_tokens"]))
+                    if x.get("est_upper_usd") is None:
+                        cost_complete = False
+                    else:
+                        b_usd_vals.append(float(x["est_upper_usd"]))
+                    if x.get("agent_exec_sec") is not None:
+                        b_ex.append(float(x["agent_exec_sec"]))
+                for x in c_valid:
+                    if x.get("n_input_tokens") is None or x.get("n_output_tokens") is None:
+                        tok_complete = False
+                    else:
+                        c_in_vals.append(int(x["n_input_tokens"]))
+                        c_out_vals.append(int(x["n_output_tokens"]))
+                    if x.get("est_upper_usd") is None:
+                        cost_complete = False
+                    else:
+                        c_usd_vals.append(float(x["est_upper_usd"]))
+                    if x.get("agent_exec_sec") is not None:
+                        c_ex.append(float(x["agent_exec_sec"]))
+
+            b_pass_str = f"{100*sum(b_rates)/len(b_rates):.1f}%" if b_rates else "-"
+            c_pass_str = f"{100*sum(c_rates)/len(c_rates):.1f}%" if c_rates else "-"
+            d_pass_str = f"({100*(sum(c_rates)-sum(b_rates))/len(b_rates):+.1f}pp)" if b_rates else ""
+            sub_str = (
+                f"{100*sum(b_sub_rates)/len(b_sub_rates):.1f}% → {100*sum(c_sub_rates)/len(c_sub_rates):.1f}% ({100*(sum(c_sub_rates)-sum(b_sub_rates))/len(b_sub_rates):+.1f}pp)"
+                if b_sub_rates
+                else "-"
+            )
+            b_usd = sum(b_usd_vals) if cost_complete and b_usd_vals else None
+            c_usd = sum(c_usd_vals) if cost_complete and c_usd_vals else None
+            usd_cell = (
+                f"${b_usd:.3f} → ${c_usd:.3f} ({_fmt_pct_delta(b_usd, c_usd, True)})"
+                if b_usd is not None and c_usd is not None
+                else "unknown (incomplete)"
+            )
+            med_cell = (
+                f"{median(b_ex):.0f}s → {median(c_ex):.0f}s ({median(c_ex) - median(b_ex):+.0f}s)"
+                if b_ex and c_ex
+                else "-"
+            )
+            lines.append(
+                f"| `{ag}` | {b_valid_n} → {c_valid_n} | {b_pass_str} → {c_pass_str} {d_pass_str} | {sub_str} | "
+                f"{b_to}→{c_to} ({c_to-b_to:+d}) | {b_se}→{c_se} | {b_re}→{c_re} | {b_ir}→{c_ir} | "
+                f"{_fmt_pct_delta(sum(b_in_vals) if b_in_vals else None, sum(c_in_vals) if c_in_vals else None, tok_complete)} | "
+                f"{_fmt_pct_delta(sum(b_out_vals) if b_out_vals else None, sum(c_out_vals) if c_out_vals else None, tok_complete)} | "
+                f"{usd_cell} | {med_cell} |"
+            )
         lines.append("")
 
     lines.extend([
-        f"## Per-Agent Delta (paired on {len(common_tasks)} common tasks)",
-        "",
-        "| Agent | Valid Pairs | Pass (base → curr, Δ) | Sub-Criteria Δ | TO Δ | Env Err Δ | Input Tokens Δ | Output Tokens Δ | Est. Upper USD Δ | Med Exec s Δ |",
-        "| --- | ---: | --- | --- | ---: | ---: | --- | --- | --- | --- |",
-    ])
-
-    for ag in common_agents:
-        pairs = [
-            (base_map[(t, ag)], curr_map[(t, ag)])
-            for t in common_tasks
-            if (t, ag) in base_map and (t, ag) in curr_map
-        ]
-        valid_pairs = [(b, c) for b, c in pairs if not b["is_setup_error"] and not c["is_setup_error"]]
-        bp = sum(1 for b, _ in valid_pairs if b["reward"] == 1.0)
-        cp = sum(1 for _, c in valid_pairs if c["reward"] == 1.0)
-        bsub_pairs = [(b, c) for b, c in valid_pairs if b["sub_passed"] is not None and c["sub_passed"] is not None and b["sub_total"] == c["sub_total"]]
-        b_sp = sum(b["sub_passed"] for b, _ in bsub_pairs)
-        c_sp = sum(c["sub_passed"] for _, c in bsub_pairs)
-        c_st = sum(c["sub_total"] for _, c in bsub_pairs)
-        sub_cell = f"{b_sp}/{c_st} → {c_sp}/{c_st} ({c_sp - b_sp:+d})" if bsub_pairs else "-"
-        b_to = sum(1 for b, _ in pairs if b["is_timeout"])
-        c_to = sum(1 for _, c in pairs if c["is_timeout"])
-        b_er = sum(1 for b, _ in pairs if b["is_setup_error"])
-        c_er = sum(1 for _, c in pairs if c["is_setup_error"])
-        b_in = sum(b["n_input_tokens"] or 0 for b, _ in valid_pairs)
-        c_in = sum(c["n_input_tokens"] or 0 for _, c in valid_pairs)
-        b_out = sum(b["n_output_tokens"] or 0 for b, _ in valid_pairs)
-        c_out = sum(c["n_output_tokens"] or 0 for _, c in valid_pairs)
-        b_usd = sum(b["est_upper_usd"] or 0.0 for b, _ in valid_pairs)
-        c_usd = sum(c["est_upper_usd"] or 0.0 for _, c in valid_pairs)
-        b_ex = [b["agent_exec_sec"] for b, _ in valid_pairs if b["agent_exec_sec"] is not None]
-        c_ex = [c["agent_exec_sec"] for _, c in valid_pairs if c["agent_exec_sec"] is not None]
-        med_cell = (
-            f"{median(b_ex):.0f}s → {median(c_ex):.0f}s ({median(c_ex) - median(b_ex):+.0f}s)"
-            if b_ex and c_ex
-            else "-"
-        )
-        lines.append(
-            f"| `{ag}` | {len(valid_pairs)}/{len(pairs)} | {bp} → {cp} ({cp - bp:+d}) | {sub_cell} | "
-            f"{c_to - b_to:+d} | {c_er - b_er:+d} | {_fmt_pct_delta(b_in, c_in)} | {_fmt_pct_delta(b_out, c_out)} | "
-            f"${b_usd:.3f} → ${c_usd:.3f} ({_fmt_pct_delta(b_usd, c_usd)}) | {med_cell} |"
-        )
-    lines.append("")
-
-    lines.extend([
-        "## Per-Task Matrix (base → curr)",
+        "## Per-Task Matrix (base → curr, all attempts retained)",
         "",
         "| Task | " + " | ".join(f"`{a}`" for a in common_agents) + " |",
         "| --- | " + " | ".join("---" for _ in common_agents) + " |",
@@ -135,25 +278,31 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
     for t in common_tasks:
         cells = []
         for a in common_agents:
-            b = base_map.get((t, a))
-            c = curr_map.get((t, a))
-            if not b or not c:
+            bl = base_map.get((t, a), [])
+            cl = curr_map.get((t, a), [])
+            if not bl or not cl:
                 cells.append("unpaired")
                 continue
-            def fmt_one(x: dict[str, Any]) -> str:
-                rew = "-" if x["reward"] is None else f"{x['reward']:.2g}"
-                sub = f"({x['sub_passed']}/{x['sub_total']})" if x["sub_total"] is not None else ""
-                if x["is_setup_error"]:
-                    return "ENV"
-                if x["is_timeout"]:
-                    return f"{rew}{sub} TO"
-                return f"{rew}{sub}"
-            mark = ""
-            if b["reward"] != c["reward"] and None not in (b["reward"], c["reward"]):
-                mark = " ↑" if c["reward"] > b["reward"] else " ↓"
-            elif b["sub_passed"] is not None and c["sub_passed"] is not None and b["sub_total"] == c["sub_total"] and b["sub_passed"] != c["sub_passed"]:
-                mark = f" ({c['sub_passed'] - b['sub_passed']:+d})"
-            cells.append(f"{fmt_one(b)} → {fmt_one(c)}{mark}")
+
+            def fmt_group(items: list[dict[str, Any]]) -> str:
+                valid = [x for x in items if _is_valid_attempt(x)]
+                if not valid:
+                    tags = "/".join(sorted({{"setup_error": "ENV", "runtime_error": "ERR", "invalid_reward": "BAD"}.get(_err_kind(x), "?") for x in items}))
+                    return tags
+                wins = sum(1 for x in valid if _is_valid_pass(x))
+                if len(valid) == 1:
+                    x = valid[0]
+                    sub = f"({x['sub_passed']}/{x['sub_total']})" if x.get("sub_total") is not None else ""
+                    to = " TO" if _err_kind(x) == "timeout" else ""
+                    rec = " REC" if x.get("recovered_after_host_cancel") else ""
+                    return f"{wins}{sub}{to}{rec}"
+                to_n = sum(1 for x in valid if _err_kind(x) == "timeout")
+                to_str = f" {to_n}TO" if to_n else ""
+                rec_n = sum(1 for x in valid if x.get("recovered_after_host_cancel"))
+                rec_str = f" {rec_n}REC" if rec_n else ""
+                return f"{wins}/{len(valid)}{to_str}{rec_str}"
+
+            cells.append(f"{fmt_group(bl)} → {fmt_group(cl)}")
         lines.append(f"| `{t}` | " + " | ".join(cells) + " |")
     lines.append("")
     return "\n".join(lines)

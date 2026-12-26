@@ -10,6 +10,7 @@ interface RawUsage {
   output?: number
   cacheRead?: number
   cacheWrite?: number
+  reasoning?: number
   cost?: {
     total?: number
     totalFromProvider?: boolean
@@ -38,6 +39,10 @@ function num(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
+function optNum(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
 function extractText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -63,6 +68,8 @@ export function classifyUsageCost(
   const cacheReadTokens = num(usage.cacheRead)
   const cacheWriteTokens = num(usage.cacheWrite)
   const outputTokens = num(usage.output)
+  const reasoningTokens = optNum(usage.reasoning)
+  const reasoningField = reasoningTokens !== undefined ? { reasoningTokens } : {}
   const totalTokens = inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens
 
   const reported = usage.cost
@@ -75,6 +82,7 @@ export function classifyUsageCost(
       cacheReadTokens,
       cacheWriteTokens,
       outputTokens,
+      ...reasoningField,
       providerReportedCost: reported.total,
       pricingStatus: 'reported',
       currency: 'USD',
@@ -96,6 +104,7 @@ export function classifyUsageCost(
       cacheReadTokens,
       cacheWriteTokens,
       outputTokens,
+      ...reasoningField,
       estimatedCost,
       pricingStatus: 'estimated',
       currency: priceTable.currency,
@@ -114,6 +123,7 @@ export function classifyUsageCost(
     cacheReadTokens,
     cacheWriteTokens,
     outputTokens,
+    ...reasoningField,
     pricingStatus: 'unknown',
     isZeroPlaceholder,
     note: isZeroPlaceholder ? '账本占位 0（端点未实报且无价表），禁止计作免费' : '缺少端点实报金额与价表',

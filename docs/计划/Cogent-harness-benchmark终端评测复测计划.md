@@ -19,16 +19,16 @@
 
 ### A. 验证思考档位
 
-拟用 **High** 做主对照。用显式 `none` 验证开关，再用 `high` 验证正式配置。保持题目、模型、端点、工具定义和输出上限相同。关闭思考只用于诊断。
+拟用 **Low** 做主对照（节省 Token）。用显式 `none` 验证开关，再用 `low` 验证正式配置；`high`/`max` 仅按需作后续专项对照。保持题目、模型、端点、工具定义和输出上限相同。关闭思考只用于诊断。
 
 | 产品 | 已知差距与待办 |
 | --- | --- |
-| Cogent | [评测驱动](../../evals/src/cogent-runner.ts#L462-L478)没有声明推理能力，[自定义模型](../../src/host/runtime/models/custom-providers.ts#L127-L128)默认回落到关闭。补齐能力与档位映射，覆盖 `off → none` 和 `high → high`，只改评测所用定义 |
+| Cogent | [评测驱动](../../evals/src/cogent-runner.ts#L462-L478)没有声明推理能力，[自定义模型](../../src/host/runtime/models/custom-providers.ts#L127-L128)默认回落到关闭。补齐能力与档位映射，覆盖 `off → none` 和 `low → low`（兼容保留 `high`），只改评测所用定义 |
 | pi 1.5.2 | 保留上游 CLI 作为诊断对照。核对 [Harbor 适配器](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/agents/installed/pi.py#L332-L337)生成的模型定义和最终请求 |
 | deepseek-harness 0.3.0-rc.4 | 核对 [Harbor 的路由分支](https://github.com/harbor-framework/harbor/blob/v0.31.0/src/harbor/agents/installed/deepseek_harness.py#L736-L756)在本机兼容端点上的实际映射 |
-| ZCode 0.18.4 | 内置适配器未暴露同名开关。先验证客户端原生配置能否传递 High。无法核实时单列默认配置，报告四组同档验收未通过 |
+| ZCode 0.18.4 | 内置适配器未暴露同名开关。先验证客户端原生配置能否传递 Low。无法核实时单列默认配置，报告四组同档验收未通过 |
 
-已做的小实验只覆盖 pi 1.5.2 请求构造与 Magpie。相同算术题下，原模型定义省略档位、显式 `none`、显式 `high` 分别返回 89、0、115 个推理 Token，三次都正确调用工具。单次用量仅作观察，不能用大小反推档位。尚未完成四个真实入口的端到端验证。
+已做的小实验只覆盖 pi 1.5.2 请求构造与 Magpie。相同算术题下，原模型定义省略档位、显式 `none`、显式 `high` 分别返回 89、0、115 个推理 Token，三次都正确调用工具。单次用量仅作观察，不能用大小反推档位。`low` 档与四个真实入口的端到端验证均待完成。
 
 **验收**　每组从实际容器发起含工具调用和结果回填的多轮探针。逐请求核对目标档位、实际发送字段、网关可核验的转发信息、响应模型和用量。覆盖首轮、后续轮次和重试。只保存脱敏元数据，不存凭据、提示正文或思考内容。档位遗漏、路由漂移或无法证实时，标为未对齐，暂停同档横评。
 

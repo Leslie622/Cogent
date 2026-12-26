@@ -1,0 +1,85 @@
+# Pre-registered M1 pilot: Terminal-Bench 4.1 CPU-only 10-task stratified subset x 4 agents.
+# Timeout: 900s (15 min) uniform execution budget across all 4 arms (restricted budget —
+# NOT directly comparable to Terminal-Bench 4.1 official 28800s leaderboard).
+# Model: openai/workbuddy/deepseek-v4.1-flash via local Magpie (http://host.docker.internal:3425/v1).
+# Known alignment caveat: Harbor's built-in zcode adapter does not expose reasoning_effort,
+# so zcode runs with model default effort while cogent/pi/deepseek-harness explicitly pass "off".
+
+schema_version: 1
+job_name: pilot-tb-cpu-10x4-900s
+jobs_dir: D:/Desktop/Cogent/evals/runs/harbor-pilot
+n_samples: 1
+n_concurrent_trials: 2
+debug: false
+
+environment:
+  type: docker
+  force_build: false
+  delete: true
+
+agents:
+  # Cogent aborts model execution at exactly 900s (max_wall_sec=900); the extra 60s on
+  # Harbor's outer timeout allows cleanup + evidence.json flush without losing billing logs.
+  - import_path: evals.harbor.cogent_agent:CogentAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_timeout_sec: 960
+    kwargs:
+      max_wall_sec: 900
+      cleanup_sec: 20
+      reasoning_effort: "off"
+      context_window: 1000000
+      max_tokens: 128000
+      auto_title: false
+      offline: true
+      price_input_per_m: 0.15
+      price_output_per_m: 0.60
+      price_version: magpie-2026-12-25-no-cache-discount
+    env:
+      COGENT_EVAL_API_KEY: "${COGENT_EVAL_API_KEY:-magpie-local-no-auth}"
+
+  - name: pi
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_timeout_sec: 900
+    kwargs:
+      version: "1.5.2"
+      model_api: openai-completions
+      context_window: 1000000
+      max_output_tokens: 128000
+      reasoning_effort: "off"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - name: deepseek-harness
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_timeout_sec: 900
+    kwargs:
+      reasoning_effort: "off"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - name: zcode
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3425/v1
+    override_timeout_sec: 900
+    env:
+      ZCODE_API_KEY: "${ZCODE_API_KEY:-magpie-local-no-auth}"
+
+tasks:
+  # Software (3)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/session-window-debug
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/nextjs-performance
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/bun-sourcemap-leak
+  # Operations (2)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/production-planning
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/cargo-flight-dispatch
+  # ML (2)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/risk-scorer-replay
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/embedding-drift-monitor
+  # Science (2)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/foodstuff-beta-activity
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/sound-change-cascade
+  # Security (1)
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/shadow-relay

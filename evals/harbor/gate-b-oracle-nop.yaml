@@ -1,0 +1,28 @@
+# Gate B: Official Oracle & Nop verification across all 10 pre-registered TB 4.1 CPU-only tasks.
+schema_version: 1
+job_name: gate-b-oracle-nop-10x2
+jobs_dir: D:/Desktop/Cogent/evals/runs/harbor-gate-b
+n_samples: 1
+n_concurrent_trials: 2
+debug: false
+
+environment:
+  type: docker
+  force_build: false
+  delete: true
+
+agents:
+  - name: oracle
+  - name: nop
+
+tasks:
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/session-window-debug
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/nextjs-performance
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/bun-sourcemap-leak
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/production-planning
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/cargo-flight-dispatch
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/risk-scorer-replay
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/embedding-drift-monitor
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/foodstuff-beta-activity
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/sound-change-cascade
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/shadow-relay

@@ -269,4 +269,57 @@ describe('M0 离线退出清单（真实 Host 构建 + 本地模拟端点）', (
     expect(r2.productExecutions).toBe(1)
     expect(r2.cost.knownGraderEnvCost).toBe(0.02)
   })
+
+  it('显式声明推理能力后，off/low/high 在首轮与工具回填次轮均下发对应 reasoning_effort', async () => {
+    const cases: Array<{ thinkingLevel: 'off' | 'low' | 'high'; expected: string }> = [
+      { thinkingLevel: 'off', expected: 'none' },
+      { thinkingLevel: 'low', expected: 'low' },
+      { thinkingLevel: 'high', expected: 'high' },
+    ]
+    for (const { thinkingLevel, expected } of cases) {
+      const server = await startMockEndpoint((_req, index) => {
+        if (index === 0) {
+          return {
+            toolCalls: [{ id: `tc-${thinkingLevel}`, name: 'bash', arguments: { command: 'echo hi' } }],
+            usage: { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50 },
+          }
+        }
+        return {
+          text: `done-${thinkingLevel}`,
+          usage: { prompt_tokens: 60, completion_tokens: 5, total_tokens: 65 },
+        }
+      })
+      servers.push(server)
+
+      const ev = await runCogentTrial(baseSpec({
+        trialId: `effort-${thinkingLevel}`,
+        baseUrl: server.baseUrl,
+        workspaceDir: makeDir(`cogent-effort-ws-${thinkingLevel}-`),
+        artifactDir: makeDir(`cogent-effort-art-${thinkingLevel}-`),
+        model: {
+          providerId: 'custom/mock',
+          modelId: 'mock',
+          baseUrl: server.baseUrl,
+          api: 'openai-completions',
+          thinkingLevel,
+          apiKey: 'sk-eval-memory-only',
+        },
+        policy: {
+          permissionMode: 'autonomous',
+          allowWrite: true,
+          askSkipLimit: 3,
+          autoTitle: false,
+          maxWallMs: 15_000,
+          cleanupMs: 3_000,
+          offline: true,
+        },
+      }))
+
+      expect(ev.runStatus).toBe('completed')
+      expect(server.requests.length).toBeGreaterThanOrEqual(2)
+      for (const req of server.requests) {
+        expect(req.body.reasoning_effort).toBe(expected)
+      }
+    }
+  })
 })

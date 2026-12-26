@@ -143,7 +143,8 @@ class CogentAgent(BaseAgent):
                 "Run `node evals/scripts/build-cogent-linux-bundle.mjs` first."
             )
 
-        # 1. Ensure Node.js >= 24 is available (reuse existing compatible node first).
+        # 1. Ensure Node.js >= 24 is available (run as root so non-root task images
+        #    can install system curl/node without altering the task's runtime user).
         check_cmd = (
             f"{_CONTAINER_NODE_PREFIX}"
             "if command -v node >/dev/null 2>&1; then "
@@ -151,7 +152,7 @@ class CogentAgent(BaseAgent):
             f'if [ "$maj" -ge {_CONTAINER_NODE_MIN_MAJOR} ]; then echo "NODE_OK:$(node -v)"; exit 0; fi; '
             "fi; echo NODE_MISSING"
         )
-        res = await environment.exec(command=check_cmd)
+        res = await environment.exec(command=check_cmd, user="root")
         if "NODE_OK:" not in (res.stdout or ""):
             install_node_cmd = (
                 "set -e; "
@@ -168,14 +169,32 @@ class CogentAgent(BaseAgent):
                 "fi; "
                 f"{nvm_node_install_snippet(_CONTAINER_NODE_MIN_MAJOR)}"
             )
-            install_res = await environment.exec(command=install_node_cmd)
+            install_res = await environment.exec(command=install_node_cmd, user="root")
             if install_res.return_code != 0:
                 raise RuntimeError(
                     f"Failed to install Node {_CONTAINER_NODE_MIN_MAJOR} in container "
                     f"(rc={install_res.return_code}): {install_res.stderr or install_res.stdout}"
                 )
+            # Make nvm-installed node executable by non-root task users regardless of HOME (/root or /tmp).
+            await environment.exec(
+                command=(
+                    'for d in /root/.nvm /tmp/.nvm "$HOME/.nvm"; do '
+                    '  if [ -d "$d" ]; then '
+                    '    chmod -R a+rX "$d" 2>/dev/null || true; '
+                    '    node_bin=$(bash -lc "NVM_DIR=$d; . $d/nvm.sh >/dev/null 2>&1 && command -v node" 2>/dev/null || true); '
+                    '    if [ -n "$node_bin" ] && [ -x "$node_bin" ]; then '
+                    '      ln -sf "$node_bin" /usr/local/bin/node; '
+                    '      chmod a+rx "$(dirname "$node_bin")/.." 2>/dev/null || true; '
+                    '      break; '
+                    '    fi; '
+                    '  fi; '
+                    'done'
+                ),
+                user="root",
+            )
 
-        # 2. Upload and unpack Cogent Linux runtime bundle into /opt/cogent.
+        # 2. Upload and unpack Cogent Linux runtime bundle into /opt/cogent (world-readable
+        #    so non-root task users run cogent-runner without changing container user).
         remote_tar = "/tmp/cogent-linux-bundle.tar.gz"
         await environment.upload_file(bp, remote_tar)
         unpack_cmd = (
@@ -183,10 +202,11 @@ class CogentAgent(BaseAgent):
             f"mkdir -p {shlex.quote(_CONTAINER_COGENT_DIR)} && "
             f"tar -xzf {shlex.quote(remote_tar)} -C {shlex.quote(_CONTAINER_COGENT_DIR)} && "
             f"rm -f {shlex.quote(remote_tar)} && "
+            f"chmod -R a+rX {shlex.quote(_CONTAINER_COGENT_DIR)} && "
             f"test -f {shlex.quote(_CONTAINER_COGENT_DIR + '/out/main/host.js')} && "
             f"test -f {shlex.quote(_CONTAINER_COGENT_DIR + '/evals/dist/cogent-runner.js')}"
         )
-        unpack_res = await environment.exec(command=unpack_cmd)
+        unpack_res = await environment.exec(command=unpack_cmd, user="root")
         if unpack_res.return_code != 0:
             raise RuntimeError(
                 f"Failed to unpack Cogent runtime bundle "
@@ -363,6 +383,8 @@ class CogentAgent(BaseAgent):
         cache_read = sum(int(e.get("cacheReadTokens", 0)) for e in events)
         cache_write = sum(int(e.get("cacheWriteTokens", 0)) for e in events)
         output_tokens = sum(int(e.get("outputTokens", 0)) for e in events)
+        reasoning_vals = [int(e["reasoningTokens"]) for e in events if e.get("reasoningTokens") is not None]
+        reasoning_tokens = sum(reasoning_vals) if reasoning_vals else None
 
         # Harbor AgentContext.n_input_tokens INCLUDES cache tokens.
         context.n_input_tokens = raw_input + cache_read + cache_write
@@ -395,6 +417,7 @@ class CogentAgent(BaseAgent):
             "cogentMissingReasons": ev.get("missingReasons", []),
             "cogentLeakedMarkers": ev.get("leakedMarkers", []),
             "cogentBillingEventCount": len(events),
+            "cogentReasoningTokens": reasoning_tokens,
             "cogentHasUnknownCost": has_unknown,
             "cogentKnownPartialCostUsd": known_cost if events else None,
         }

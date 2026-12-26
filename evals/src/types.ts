@@ -32,6 +32,12 @@ export interface ModelEndpointSpec {
   baseUrl: string
   api?: 'openai-completions' | 'openai-responses' | 'anthropic-messages'
   thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'max'
+  /** 是否声明模型支持推理（未显式传时，只要配置了 thinkingLevel 即默认 true，避免 Host 丢弃档位参数）。 */
+  reasoning?: boolean
+  /** 协议思考档位映射（默认 off→none、low→low、high→high、max→max）。 */
+  thinkingLevelMap?: Partial<Record<'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max', string | null>>
+  /** 端点兼容覆盖（openai-completions 声明推理时默认 { supportsReasoningEffort: true }）。 */
+  compat?: Record<string, unknown>
   contextWindow?: number
   maxTokens?: number
   /** 仅通过一次性 stdin 握手传入内存，不落盘、不进环境变量或命令行。 */
@@ -102,6 +108,8 @@ export interface BillingEvent {
   cacheReadTokens: number
   cacheWriteTokens: number
   outputTokens: number
+  /** 推理思考 Token（仅在原始 usage 显式上报时记录，缺失时留 undefined，不按 0 计）。 */
+  reasoningTokens?: number
   /** 端点实报金额（仅当 totalFromProvider === true 时有效，含真实零价）。 */
   providerReportedCost?: number
   /** 依据已锁定价表估算的金额。 */
