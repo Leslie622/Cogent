@@ -119,6 +119,37 @@ def _spawn_detached(cmd: list[str], *, cwd: Path, log_path: Path) -> int:
         return proc.pid
 
 
+def verify_trial_versions_and_atif(
+    job_dir: Path,
+    entry: dict[str, Any],
+    rows: list[dict[str, Any]],
+) -> None:
+    """Enforce planned agent versions and valid ATIF trajectories for executed trials."""
+    from harbor.models.trajectories.trajectory import Trajectory
+
+    expected_versions = {
+        t["agent"]: t["version"] for t in entry.get("trials", []) if t.get("version") is not None
+    }
+    for row in rows:
+        agent = row["agent"]
+        if expected_versions:
+            if agent not in expected_versions:
+                raise RuntimeError(f"unexpected agent {agent!r} in {row['trial_dir']}")
+            if row.get("agent_version") != expected_versions[agent]:
+                raise RuntimeError(
+                    f"agent_version mismatch for {agent} in {row['trial_dir']}: "
+                    f"{row.get('agent_version')!r} != {expected_versions[agent]!r}"
+                )
+        traj_p = job_dir / row["trial_dir"] / "agent/trajectory.json"
+        if not traj_p.is_file():
+            if row.get("error_kind") in ("none", "timeout"):
+                raise RuntimeError(f"missing ATIF trajectory.json for {row['trial_dir']}")
+            print(f"  ATIF {agent}: missing ({row.get('error_kind')})", flush=True)
+            continue
+        tr = Trajectory.model_validate_json(traj_p.read_bytes())
+        print(f"  ATIF {agent}: valid (steps={len(tr.steps)})", flush=True)
+
+
 def _run_one_job(
     *,
     plan: dict[str, Any],
@@ -129,7 +160,6 @@ def _run_one_job(
     install_only: bool,
     listen_port: int,
 ) -> dict[str, Any]:
-    from harbor.models.trajectories.trajectory import Trajectory
 
     proxy_mod = _load_script("magpie_metadata_proxy", "magpie-metadata-proxy.py")
     reconcile_mod = _load_script("reconcile_proxy_usage", "reconcile-proxy-usage.py")
@@ -256,10 +286,7 @@ def _run_one_job(
         for row in snap["trials"]:
             if row["task_checksum"] != expected_cs:
                 raise RuntimeError(f"task_checksum mismatch in {job_name}/{row['trial_dir']}")
-    for row in snap["trials"]:
-        traj_p = job_dir / row["trial_dir"] / "agent/trajectory.json"
-        if traj_p.is_file():
-            Trajectory.model_validate_json(traj_p.read_bytes())
+    verify_trial_versions_and_atif(job_dir, entry, snap["trials"])
 
     print(f"=== [{_now_iso()}] PASS JOB {job_name} -> {archive_id} ===", flush=True)
     return {"job": job_name, "archive": archive_id, "trials": expected_n, "ok": True}

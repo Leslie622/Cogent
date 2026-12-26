@@ -102,6 +102,24 @@ class DetachedRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Refusing to overwrite"):
                 runner_mod.cmd_launch(args)
 
+    def test_verify_trial_versions_and_atif_rejects_mismatch_and_missing_trajectory(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            job_dir = Path(td)
+            tdir = job_dir / "t1"
+            (tdir / "agent").mkdir(parents=True)
+            entry = {"trials": [{"agent": "pi", "version": "1.5.2"}]}
+            row = {"trial_dir": "t1", "agent": "pi", "agent_version": "1.5.1", "error_kind": "none"}
+            with self.assertRaisesRegex(RuntimeError, "agent_version mismatch"):
+                runner_mod.verify_trial_versions_and_atif(job_dir, entry, [row])
+
+            row_ok_ver = {**row, "agent_version": "1.5.2"}
+            with self.assertRaisesRegex(RuntimeError, "missing ATIF trajectory.json"):
+                runner_mod.verify_trial_versions_and_atif(job_dir, entry, [row_ok_ver])
+
+            # Setup error has no execution trajectory and is allowed to lack trajectory.json.
+            row_setup = {**row_ok_ver, "error_kind": "setup_error"}
+            runner_mod.verify_trial_versions_and_atif(job_dir, entry, [row_setup])
+
 
 if __name__ == "__main__":
     unittest.main()
