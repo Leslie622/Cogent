@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "runId": "2026-12-26_m1-low-3x3x3_production-planning-r1-pi-retry1",
+  "graderVersion": "harbor-native-v2",
+  "rescoreOf": null,
+  "archivedAt": "2026-12-26T11:30:21.703801+00:00",
+  "runtimeGitSha": "unknown",
+  "archiverGitSha": "1b38425d03f7",
+  "dataset": "terminal-bench/terminal-bench-cpu-only",
+  "jobDirRef": "evals/runs/harbor-retest/m1-low-3x3x3/jobs/production-planning-r1-pi-retry1",
+  "configRef": "evals/reports/2026-12-26_m1-low-3x3x3_production-planning-r1-pi-retry1/config.yaml",
+  "startedAt": "2026-12-26T19:10:01.298540",
+  "finishedAt": "2026-12-26T19:30:18.656591",
+  "timeoutSec": 1800,
+  "reasoningEffort": "low",
+  "models": [
+    "workbuddy/deepseek-v4.1-flash"
+  ],
+  "tasks": [
+    "production-planning"
+  ],
+  "agents": [
+    "pi"
+  ],
+  "agentVersions": {
+    "pi": [
+      "1.5.2"
+    ]
+  },
+  "priceNote": "Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)",
+  "budgetNote": "m1-low-3x3x3 serial retest (production-planning-r1-pi-retry1, n_concurrent_trials=1, max_retries=0); uniform 1800s agent execution cap; NOT comparable to TB 4.1 official 28800s leaderboard. Magpie pricing 2026-12-26: prompt=USD 0.15/1M, input_cache_read=USD 0.003/1M, completion=USD 0.60/1M.",
+  "alignmentNote": "Routed via sanitized metadata-only loopback tee proxy (127.0.0.1:3426 -> 127.0.0.1:3425) with unique per-trial /tag/<label> and fresh per-job proxy log; reasoning_effort, model, stream integrity, latencies, and per-response usage verified by reconcile-proxy-usage.py.",
+  "inputUsdPerM": 0.15,
+  "outputUsdPerM": 0.6,
+  "knownEstUpperUsd": 0.2152,
+  "missingCostCount": 0,
+  "duplicateCount": 0,
+  "regradeCount": 0,
+  "recoveredCount": 0,
+  "jobStatsWarning": null,
+  "trialCount": 1,
+  "trials": [
+    {
+      "trial_id": "57d0e414-cc02-4edb-9352-df651c3b1ade",
+      "trial_dir": "production-planning__KWwMJhU",
+      "raw_trial_ref": "evals/runs/harbor-retest/m1-low-3x3x3/jobs/production-planning-r1-pi-retry1/production-planning__KWwMJhU",
+      "task": "production-planning",
+      "task_checksum": "8f0ad6d3c29ecf564d43cb9bc5cefbf756592ef07138d03b20463746d049090d",
+      "agent": "pi",
+      "agent_version": "1.5.2",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "requested_reasoning_effort": "low",
+      "status": "completed",
+      "error_kind": "none",
+      "is_timeout": false,
+      "is_setup_error": false,
+      "reward": 1.0,
+      "reward_valid": true,
+      "sub_passed": 20,
+      "sub_total": 20,
+      "exception": null,
+      "exception_summary": null,
+      "verifier_mode": "separate",
+      "recovered_after_host_cancel": false,
+      "recovery_note": null,
+      "is_regrade": false,
+      "product_executed": true,
+      "source_trial_id": null,
+      "source_trial_path": null,
+      "n_input_tokens": 1081192,
+      "n_cache_tokens": 784896,
+      "n_uncached_tokens": 296296,
+      "n_output_tokens": 88312,
+      "n_reasoning_tokens": 78416,
+      "native_cost_usd": null,
+      "est_upper_usd": 0.215166,
+      "pricing_status": "estimated",
+      "env_setup_sec": 5.25,
+      "agent_setup_sec": 3.33,
+      "agent_exec_sec": 1187.87,
+      "verifier_sec": 14.68,
+      "retry_of": null,
+      "cogent_auto_continue": null,
+      "cogent_turns": null,
+      "cogent_missing_reasons": null,
+      "cogent_leaked_markers": null
+    }
+  ]
+}
