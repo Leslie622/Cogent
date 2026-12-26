@@ -1,0 +1,77 @@
+# Step 3 single-task real-run verification via sanitized metadata-only loopback tee proxy.
+# Start proxy first on host:
+#   evals\.venv-harbor\Scripts\python.exe evals\scripts\magpie-metadata-proxy.py --upstream http://127.0.0.1:3425 --listen-host 0.0.0.0 --port 3426 --log evals\runs\harbor-verify\proxy-meta.jsonl
+# Reconcile proxy telemetry after the job finishes:
+#   evals\.venv-harbor\Scripts\python.exe evals\scripts\reconcile-proxy-usage.py evals\runs\harbor-verify\verify-production-planning-1x4-low-proxy-1800s --proxy-log evals\runs\harbor-verify\proxy-meta.jsonl
+# Scope: 1 task (production-planning) x 4 agents x 1 sample, effort=low, 1800s uniform cap.
+# NOT the 200-trial full batch. Estimated real USD: ~$0.33 (with cache_read), upper ~$1.30.
+
+schema_version: 1
+job_name: verify-production-planning-1x4-low-proxy-1800s
+jobs_dir: D:/Desktop/Cogent/evals/runs/harbor-verify
+n_samples: 1
+n_concurrent_trials: 2
+debug: false
+
+environment:
+  type: docker
+  force_build: false
+  delete: true
+
+agents:
+  - import_path: evals.harbor.cogent_agent:CogentAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3426/tag/cogent-pp/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1880
+    kwargs:
+      max_wall_sec: 1800
+      cleanup_sec: 20
+      reasoning_effort: "low"
+      context_window: 1000000
+      max_tokens: 128000
+      auto_title: false
+      offline: true
+      price_input_per_m: 0.15
+      price_cache_read_per_m: 0.003
+      price_output_per_m: 0.60
+      price_version: magpie-2026-12-26-with-cache-read
+    env:
+      COGENT_EVAL_API_KEY: "${COGENT_EVAL_API_KEY:-magpie-local-no-auth}"
+
+  - import_path: evals.harbor.pi_agent:PiEvalAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3426/tag/pi-pp/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1800
+    kwargs:
+      version: "1.5.2"
+      model_api: openai-completions
+      context_window: 1000000
+      max_output_tokens: 128000
+      reasoning_effort: "low"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - name: deepseek-harness
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3426/tag/dsh-pp/v1
+    override_setup_timeout_sec: 900
+    override_timeout_sec: 1800
+    kwargs:
+      reasoning_effort: "low"
+    env:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-magpie-local-no-auth}"
+
+  - import_path: evals.harbor.zcode_agent:ZCodeEvalAgent
+    model_name: openai/workbuddy/deepseek-v4.1-flash
+    base_url: http://host.docker.internal:3426/tag/zcode-pp/v1
+    override_setup_timeout_sec: 1800
+    override_timeout_sec: 1800
+    kwargs:
+      reasoning_effort: "low"
+    env:
+      ZCODE_API_KEY: "${ZCODE_API_KEY:-magpie-local-no-auth}"
+
+tasks:
+  - path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/production-planning

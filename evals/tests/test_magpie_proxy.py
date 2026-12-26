@@ -144,6 +144,16 @@ def _proxy_rec(
 
 
 class MagpieMetadataProxyTests(unittest.TestCase):
+    def test_existing_log_is_preserved_when_proxy_refuses_to_start(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "meta.jsonl"
+            log_path.write_bytes(b"previous records\n")
+            with self.assertRaises(FileExistsError):
+                proxy_mod.start_proxy(
+                    upstream_url="http://127.0.0.1:1", log_path=log_path, listen_host="127.0.0.1",
+                )
+            self.assertEqual(log_path.read_bytes(), b"previous records\n")
+
     def test_streams_sse_records_sanitized_metadata_and_distinguishes_preamble_from_tokens(self) -> None:
         secret_key = "CANARY_SECRET_KEY_123456"
         secret_prompt = "PRIVATE_PROMPT_SENTINEL"

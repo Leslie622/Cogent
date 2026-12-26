@@ -57,3 +57,20 @@ node evals/dist/cogent-runner.js --spec=path/to/trial.json
    Docker 容器内通过 `http://host.docker.internal:<port>/v1` 访问宿主机回环上的 Magpie 固定模型 ID（禁用动态路由）。
 
 大体积跑批证据与虚拟环境不入库（已由根目录 `.gitignore` 忽略 `evals/dist/`、`evals/runs/`）。
+
+## 三组重复性复测准备
+
+从仓库根运行配置准备脚本。脚本用 Harbor 0.31.0 验证配置和本地任务，核对 Gate B 的题目校验和、Oracle/Nop 结果以及 Cogent 运行包摘要，然后生成配置和清单。这个命令只写本地计划，不启动 Docker、代理或模型请求。
+
+```powershell
+.\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-retest.py m1-low-3x3x3
+```
+
+`evals/runs/harbor-retest/<batch>/plan.json` 记录任务、执行顺序、预期版本、代理标签和运行包摘要。Cogent 使用本轮核对过的 `68b99a300ccb-pi1.5.2` 运行包，pi 固定 `1.5.2`，DeepSeek Harness 固定 `0.3.0-rc.4`。三组配置同一个模型和 `low` 档，声明 100 万上下文、12.8 万输出上限和 1800 秒答题预算。Cogent 外层额外 80 秒用于退出和写证据。实际出站参数和使用量以逐请求对账为准。
+
+获准开跑后按 `plan.json` 的 `jobs` 顺序派发。每个原生 Harbor 作业只含一题一轮，三组串行执行。每次试验有独立代理标签，每个作业也分配一份新的代理日志。保持源任务和运行包不变。
+
+1. 从仓库根执行 Harbor CLI 时，将仓库根加入当前进程的 `PYTHONPATH`，供 Harbor 导入本地 Cogent 与 pi 适配器。启动现有元数据代理，将单个作业的日志写入 `<batch>/<job>.proxy.jsonl`，监听 3426，转发本机 Magpie 3425。使用 `harbor job start --config <job>.yaml` 执行该作业，结束后关闭代理。
+2. 使用 `reconcile-proxy-usage.py` 按作业对账，再用 `summarize-harbor-job.py --verify-traces` 校验判分并归档。归档参数使用该作业的原 YAML、`--timeout-sec 1800 --reasoning-effort low` 及唯一编号。复核归档中的题目校验和、版本和试验数与清单一致。逐请求确认档位、模型、输出上限、流结束与用量。
+3. 有安装、判分、配置或对账异常时先保留证据并暂停后续作业。记录原尝试，补跑使用新编号、新代理标签和新日志。有效的答题超时或有效零分按原判分计入。因中途取消而缺少最终用量的请求在计量记录中标记为不完整。
+4. 保留批次 `plan.json`、各作业精简档案和成功对账的脱敏摘要。按题和客户端统计三次尝试的通过数、耗时和用量，并标明覆盖率。推送后从远端核验档案；原始会话、命令参数、产物和完整代理日志保存在受控的原始证据目录。[归档与中断对账](reports/README.md#归档与中断对账) · [代理用量对账](reports/README.md#代理用量对账)

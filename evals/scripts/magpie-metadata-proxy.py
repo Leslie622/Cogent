@@ -365,6 +365,12 @@ def start_proxy(
             self._forward("POST")
 
     server = ThreadingHTTPServer((listen_host, listen_port), ProxyHandler)
+    try:
+        # 每个代理实例的序号从 1 开始，复用日志会混入旧试验。
+        log_path.touch(exist_ok=False)
+    except OSError:
+        server.server_close()
+        raise
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread

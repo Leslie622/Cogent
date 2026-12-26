@@ -10,6 +10,7 @@
 - [`2026-12-26_gate-b-oracle-nop-10x2/`](2026-12-26_gate-b-oracle-nop-10x2/summary.md)：Gate B 全部 10 题官方参考解 / 空白对照验证（Oracle 10/10，Nop 0/10）。
 - [`2026-12-26_tb41-2x4-low-check-1800s/`](2026-12-26_tb41-2x4-low-check-1800s/summary.md)：M1 复测计划 §3.1 小规模 `low` 档验收试水（2 题 × 4 组，1800s 上限；含 2 条主机取消后从容器恢复并经官方镜像补评的记录）。
 - [生产排程首轮请求诊断](2026-12-26_production-planning-turn1/summary.md)保存 Cogent 与 pi 的脱敏回放数据及原始试验引用。
+- [生产排程单题四组验收](2026-12-26_verify-pp-1x4-low-proxy-1800s/summary.md)保存真实运行的逐次评分、用量和离线看板，附[脱敏对账摘要](2026-12-26_verify-pp-1x4-low-proxy-1800s/proxy-reconcile.json)。
 
 | 层级 | 目录 | 是否入 Git | 存什么 |
 | --- | --- | --- | --- |
@@ -46,7 +47,7 @@
 
 ## 代理用量对账
 
-经 Magpie 元数据代理运行的单题四组验收，每个作业使用独立的新日志，每次执行使用唯一的路径标签。代理序号从 1 起，日志按完成顺序写入。结束后先核对代理日志，成功后再按上面的流程核验评分和归档。旧批次只有客户端记录时，仅能复核已留存的证据。
+经 Magpie 元数据代理运行的评测，每个作业使用独立的新日志，每次执行使用唯一的路径标签。代理拒绝复用已有日志，序号从 1 起，按完成顺序写入。结束后先核对代理日志，成功后再按上面的流程核验评分和归档。精简档案可附成功的 `proxy-reconcile.json`，其中的作业和代理日志路径用仓库相对路径。旧批次只有客户端记录时，仅能复核已留存的证据。
 
 ```powershell
 .\evals\.venv-harbor\Scripts\python.exe evals\scripts\reconcile-proxy-usage.py `

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cogent Evals · 2026-12-26_verify-pp-1x4-low-proxy-1800s</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 24px; max-width: 1320px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b !important; border-color: #334155 !important; }
+    th { background: #0f172a !important; }
+    td, th { border-color: #334155 !important; }
+    .cell-pass { background: #14532d !important; color: #dcfce7; }
+    .cell-to { background: #78350f !important; color: #fef3c7; }
+    .cell-env { background: #334155 !important; color: #e2e8f0; }
+    .cell-fail { background: #450a0a !important; color: #fee2e2; }
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .meta { font-size: 13px; color: #64748b; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; white-space: nowrap; }
+  .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .bar-bg { height: 6px; background: #cbd5e155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .bar-fg { height: 100%; border-radius: 99px; }
+  .cell-pass { background: #dcfce7; }
+  .cell-fail { background: #fee2e2; }
+  .cell-to { background: #fef3c7; }
+  .cell-env { background: #e2e8f0; }
+  .tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid #0002; }
+  .notes { font-size: 12px; color: #475569; margin: 0; padding-left: 18px; }
+  input[type=search] { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 260px; margin-bottom: 10px; background: transparent; color: inherit; }
+</style>
+</head>
+<body>
+  <h1>Cogent Evals 离线报告 · <code>2026-12-26_verify-pp-1x4-low-proxy-1800s</code></h1>
+  <div class="meta">
+    Grader <code>harbor-native-v2</code> · Runtime <code>68b99a300ccb</code> · 数据集 <code>terminal-bench/terminal-bench-cpu-only</code> · 模型 <code>workbuddy/deepseek-v4.1-flash</code> · 超时 <code>1800s</code> · 思考 <code>low</code> · 试验 <strong>4</strong> · 已知估价上界 <strong>$0.9476</strong>（缺失 0）
+  </div>
+  <div class="card">
+    <h2>口径与限制</h2>
+    <ul class="notes">
+      <li>Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)</li>
+      <li>1x4 single-task proxy verification (production-planning); uniform 1800s agent execution cap; NOT comparable to TB 4.1 official 28800s leaderboard. Magpie pricing 2026-12-26: prompt=USD 0.15/1M, input_cache_read=USD 0.003/1M, completion=USD 0.60/1M.</li>
+      <li>Routed via sanitized metadata-only loopback tee proxy (127.0.0.1:3426 -&gt; 127.0.0.1:3425) with per-agent /tag/&lt;label&gt; isolation; reasoning_effort, model, stream integrity, latencies, and per-response usage verified by reconcile-proxy-usage.py.</li>
+      <li>原始轨迹留存在本机：<code>evals/runs/harbor-verify/verify-production-planning-1x4-low-proxy-1800s</code>（未入 Git）。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>四组总览（含有效分母 / 全分母 / 分组子项得分）</h2>
+    <table>
+      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>TO / 安装 / 运行错 / 坏分</th><th>总输入（含缓存）</th><th>已知估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
+      <tbody><tr><td><code>cogent</code><div class='sub'>68b99a300ccb-pi1.5.2</div></td><td><strong>1/1</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 1/1</div></td><td>20/20 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>1,412,767<div class="bar-bg"><div class="bar-fg" style="width:99.1%;background:#7c3aed"></div></div><div class='sub'>覆盖 1/1 · 命中 94.9%</div></td><td>$0.2571<div class="bar-bg"><div class="bar-fg" style="width:95.6%;background:#ea580c"></div></div></td><td>23.4s</td><td>471.0s</td></tr><tr><td><code>deepseek-harness</code><div class='sub'>0.3.0-rc.4</div></td><td><strong>1/1</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 1/1</div></td><td>20/20 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>1,425,422<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 1/1 · 命中 78.8%</div></td><td>$0.2690<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#ea580c"></div></div></td><td>344.1s</td><td>671.9s</td></tr><tr><td><code>pi</code><div class='sub'>1.5.2</div></td><td><strong>1/1</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 1/1</div></td><td>20/20 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>1,225,883<div class="bar-bg"><div class="bar-fg" style="width:86.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 1/1 · 命中 94.1%</div></td><td>$0.2308<div class="bar-bg"><div class="bar-fg" style="width:85.8%;background:#ea580c"></div></div></td><td>67.4s</td><td>471.0s</td></tr><tr><td><code>zcode</code><div class='sub'>0.18.4</div></td><td><strong>1/1</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 1/1</div></td><td>20/20 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>919,885<div class="bar-bg"><div class="bar-fg" style="width:64.5%;background:#7c3aed"></div></div><div class='sub'>覆盖 1/1 · 命中 84.1%</div></td><td>$0.1906<div class="bar-bg"><div class="bar-fg" style="width:70.9%;background:#ea580c"></div></div></td><td>299.7s</td><td>426.6s</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>逐题矩阵（绿色=有通过，红色=未通过，黄色=全超时，灰色=全环境错）</h2>
+    <input id="q" type="search" placeholder="过滤题名..." />
+    <table id="matrix">
+      <thead><tr><th>Task</th><th><code>cogent</code></th><th><code>deepseek-harness</code></th><th><code>pi</code></th><th><code>zcode</code></th></tr></thead>
+      <tbody><tr><td><code>production-planning</code></td><td class='cell-pass' title='completed' data-agent='cogent'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 471s · $0.257</div></div></td><td class='cell-pass' title='completed' data-agent='deepseek-harness'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 672s · $0.269</div></div></td><td class='cell-pass' title='completed' data-agent='pi'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 471s · $0.231</div></div></td><td class='cell-pass' title='completed' data-agent='zcode'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 20/20 · 427s · $0.191</div></div></td></tr></tbody>
+    </table>
+  </div>
+  <script>
+    const q = document.getElementById('q');
+    q.addEventListener('input', () => {
+      const s = q.value.trim().toLowerCase();
+      for (const tr of document.querySelectorAll('#matrix tbody tr')) {
+        tr.style.display = !s || tr.cells[0].textContent.toLowerCase().includes(s) ? '' : 'none';
+      }
+    });
+  </script>
+</body>
+</html>
