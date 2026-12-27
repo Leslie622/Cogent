@@ -98,6 +98,7 @@ def extract_subcriteria_from_data(data: Any) -> tuple[int | None, int | None]:
 
 def _extract_subcriteria(trial_dir: Path) -> tuple[int | None, int | None]:
     rd = trial_dir / "verifier" / "reward-details.json"
+    ctrf = trial_dir / "verifier" / "ctrf.json"
     so = trial_dir / "verifier" / "test-stdout.txt"
     if rd.is_file():
         try:
@@ -105,6 +106,23 @@ def _extract_subcriteria(trial_dir: Path) -> tuple[int | None, int | None]:
             p, t = extract_subcriteria_from_data(data)
             if t is not None:
                 return p, t
+        except Exception:
+            pass
+    if ctrf.is_file():
+        try:
+            cdata = json.loads(ctrf.read_text(encoding="utf-8"))
+            results = cdata.get("results") if isinstance(cdata, dict) else None
+            if isinstance(results, dict):
+                summary = results.get("summary")
+                if isinstance(summary, dict):
+                    tot = summary.get("tests")
+                    pas = summary.get("passed")
+                    if isinstance(tot, int) and tot > 0 and isinstance(pas, int) and 0 <= pas <= tot:
+                        return pas, tot
+                tests = results.get("tests")
+                if isinstance(tests, list) and tests:
+                    pas = sum(1 for item in tests if isinstance(item, dict) and item.get("status") == "passed")
+                    return pas, len(tests)
         except Exception:
             pass
     if so.is_file():

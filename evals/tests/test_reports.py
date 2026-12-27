@@ -843,6 +843,25 @@ class GateCReportTests(unittest.TestCase):
         self.assertEqual(sum_mod.classify_error_kind(raw), "runtime_error")
         self.assertEqual(sum_mod.classify_error_kind({**raw, "reward_valid": False}), "invalid_reward")
 
+    def test_extract_subcriteria_uses_ctrf_before_stdout_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            trial = Path(td)
+            vdir = trial / "verifier"
+            vdir.mkdir(parents=True)
+            # Early stdout line says "3 passed", while merged CTRF has 97/97.
+            (vdir / "test-stdout.txt").write_text("3 passed in 0.1s\n", encoding="utf-8")
+            (vdir / "ctrf.json").write_text(json.dumps({
+                "reportFormat": "CTRF",
+                "results": {"summary": {"tests": 97, "passed": 95, "failed": 2}},
+            }), encoding="utf-8")
+            self.assertEqual(sum_mod._extract_subcriteria(trial), (95, 97))
+
+            # reward-details.json still takes precedence over ctrf.json when present.
+            (vdir / "reward-details.json").write_text(json.dumps({
+                "reward": {"criteria": [{"value": 1.0}, {"value": 0.0}]},
+            }), encoding="utf-8")
+            self.assertEqual(sum_mod._extract_subcriteria(trial), (1, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

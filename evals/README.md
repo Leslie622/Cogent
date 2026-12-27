@@ -64,6 +64,8 @@ node evals/dist/cogent-runner.js --spec=path/to/trial.json
 
 ```powershell
 .\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-retest.py m1-low-3x3x3
+# 12 题扩展批（6 能力方向 × 2 题，6 dev + 6 holdout，按预检并发策略生成 36 作业 / 108 标签）：
+.\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-expansion.py m1-low-12x3x3
 ```
 
 `evals/runs/harbor-retest/<batch>/plan.json` 记录任务、执行顺序、预期版本、代理标签和运行包摘要。Cogent 使用本轮核对过的 `68b99a300ccb-pi1.5.2` 运行包，pi 固定 `1.5.2`，DeepSeek Harness 固定 `0.3.0-rc.4`。三组配置同一个模型和 `low` 档，声明 100 万上下文、12.8 万输出上限和 1800 秒答题预算。Cogent 外层额外 80 秒用于退出和写证据。实际出站参数和使用量以逐请求对账为准。
