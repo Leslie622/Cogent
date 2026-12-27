@@ -491,6 +491,35 @@ class MagpieMetadataProxyTests(unittest.TestCase):
             self.assertIn("model mismatch", drift_msgs)
             self.assertIn("n_input_tokens: proxy=99 vs client=100", drift_msgs)
 
+    def test_reconcile_ignores_unmetered_pi_error_stubs_on_failed_trial(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            job = root / "job"
+            _write_json(job / "result.json", {"n_total_trials": 1})
+            t_pi = _make_trial(job, "t-pi-err", agent="pi", tag="pi-err", n_in=0, n_cache=0, n_out=0)
+            _write_jsonl(t_pi / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {
+                    "role": "assistant", "stopReason": "error", "errorMessage": "WorkBuddy: ECONNRESET (502)",
+                    "usage": {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0, "totalTokens": 0},
+                }},
+                {"type": "message", "message": {
+                    "role": "assistant", "stopReason": "error", "errorMessage": "WorkBuddy: ECONNRESET (502)",
+                    "usage": {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0, "totalTokens": 0},
+                }},
+            ])
+            log_path = root / "proxy.jsonl"
+            _write_jsonl(log_path, [
+                _proxy_rec(seq=1, tag="pi-err", prompt_tokens=0, completion_tokens=0, cached_tokens=None, reasoning_tokens=None, stream_done=False, has_error_payload=True),
+                _proxy_rec(seq=2, tag="pi-err", prompt_tokens=0, completion_tokens=0, cached_tokens=None, reasoning_tokens=None, stream_done=False, has_error_payload=True),
+            ])
+            report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertFalse(report["ok"])
+            tr = report["trials"][0]
+            self.assertIsNone(tr["client_usage"])
+            joined = "\n".join(tr["mismatches"])
+            self.assertIn("2 failed/incomplete/no-usage proxy inference request(s)", joined)
+            self.assertIn("no metered responses in client trace", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

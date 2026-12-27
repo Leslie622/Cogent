@@ -419,12 +419,17 @@ class CogentAgent(BaseAgent):
         cache_write = sum(int(e.get("cacheWriteTokens", 0)) for e in events)
         output_tokens = sum(int(e.get("outputTokens", 0)) for e in events)
         reasoning_vals = [int(e["reasoningTokens"]) for e in events if e.get("reasoningTokens") is not None]
-        reasoning_tokens = sum(reasoning_vals) if reasoning_vals else None
+        reasoning_tokens = sum(reasoning_vals) if (events and len(reasoning_vals) == len(events)) else None
 
-        # Harbor AgentContext.n_input_tokens INCLUDES cache tokens.
-        context.n_input_tokens = raw_input + cache_read + cache_write
-        context.n_cache_tokens = cache_read + cache_write
-        context.n_output_tokens = output_tokens
+        # Harbor AgentContext.n_input_tokens INCLUDES cache tokens; keep None when zero metered events ran.
+        if events:
+            context.n_input_tokens = raw_input + cache_read + cache_write
+            context.n_cache_tokens = cache_read + cache_write
+            context.n_output_tokens = output_tokens
+        else:
+            context.n_input_tokens = None
+            context.n_cache_tokens = None
+            context.n_output_tokens = None
 
         has_unknown = any(e.get("pricingStatus") == "unknown" for e in events)
         known_cost = 0.0

@@ -55,7 +55,34 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest().lower()
 
 
-def is_pid_alive(pid: int | None) -> bool:
+class _FileTime(ctypes.Structure):
+    _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+
+def _win_process_info(handle: int) -> tuple[float | None, str | None]:
+    """Return (creation_unix_sec, exe_basename_lower) for an open Windows process handle."""
+    created_sec: float | None = None
+    c_time, e_time, k_time, u_time = _FileTime(), _FileTime(), _FileTime(), _FileTime()
+    if ctypes.windll.kernel32.GetProcessTimes(
+        handle, ctypes.byref(c_time), ctypes.byref(e_time), ctypes.byref(k_time), ctypes.byref(u_time)
+    ):
+        ticks = (c_time.dwHighDateTime << 32) | c_time.dwLowDateTime
+        # Windows FILETIME epoch (1601-01-01) -> Unix epoch (1970-01-01)
+        created_sec = (ticks / 10_000_000.0) - 11_644_473_600.0
+    exe_name: str | None = None
+    buf_len = ctypes.c_uint32(1024)
+    buf = ctypes.create_unicode_buffer(buf_len.value)
+    if ctypes.windll.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(buf_len)):
+        exe_name = Path(buf.value).name.lower()
+    return created_sec, exe_name
+
+
+def is_pid_alive(
+    pid: int | None,
+    *,
+    expected_started_at: str | None = None,
+    expected_exe_names: tuple[str, ...] | None = None,
+) -> bool:
     if not pid or pid <= 0:
         return False
     if os.name == "nt":
@@ -68,7 +95,24 @@ def is_pid_alive(pid: int | None) -> bool:
             code = ctypes.c_ulong()
             if not ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
                 return False
-            return code.value == still_active
+            if code.value != still_active:
+                return False
+            if expected_started_at is not None or expected_exe_names is not None:
+                created_sec, exe_name = _win_process_info(handle)
+                if expected_exe_names is not None and exe_name is not None:
+                    if exe_name not in expected_exe_names:
+                        return False
+                if expected_started_at is not None and created_sec is not None:
+                    try:
+                        expected_ts = datetime.fromisoformat(
+                            str(expected_started_at).replace("Z", "+00:00")
+                        ).timestamp()
+                        # Reject Windows PID reuse when the live process was created long after recorded start.
+                        if created_sec - expected_ts > 120.0:
+                            return False
+                    except ValueError:
+                        pass
+            return True
         finally:
             ctypes.windll.kernel32.CloseHandle(handle)
     try:
@@ -76,6 +120,22 @@ def is_pid_alive(pid: int | None) -> bool:
         return True
     except OSError:
         return False
+
+
+def _state_process_alive(state: dict[str, Any]) -> bool:
+    if is_pid_alive(
+        state.get("worker_pid"),
+        expected_started_at=state.get("started_at"),
+        expected_exe_names=("python.exe", "python3.exe"),
+    ):
+        return True
+    if state.get("status") == "launching":
+        return is_pid_alive(
+            state.get("launcher_pid"),
+            expected_started_at=state.get("launched_at"),
+            expected_exe_names=("cmd.exe", "python.exe", "python3.exe"),
+        )
+    return False
 
 
 def _spawn_detached(cmd: list[str], *, cwd: Path, log_path: Path) -> int:
@@ -353,7 +413,7 @@ def cmd_launch(args: argparse.Namespace) -> None:
     state_path = state_dir / "state.json"
     if state_path.exists():
         old = json.loads(state_path.read_text(encoding="utf-8"))
-        if is_pid_alive(old.get("worker_pid")) or is_pid_alive(old.get("launcher_pid")):
+        if _state_process_alive(old):
             raise SystemExit(f"Active runner already present in {state_dir}: {old}")
         if not args.force_new_state:
             raise SystemExit(f"Refusing to overwrite existing state.json in {state_dir}; use a new --state-dir.")
@@ -406,9 +466,7 @@ def cmd_status(args: argparse.Namespace) -> None:
     if not state_path.is_file():
         raise SystemExit(f"No state.json found at {state_path}")
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    wpid = state.get("worker_pid")
-    lpid = state.get("launcher_pid")
-    alive = is_pid_alive(wpid) or is_pid_alive(lpid)
+    alive = _state_process_alive(state)
     print(json.dumps({**state, "process_alive": alive}, indent=2, ensure_ascii=False))
     log_path = state_dir / "runner.log"
     if log_path.is_file():
@@ -429,7 +487,7 @@ def cmd_stop(args: argparse.Namespace) -> None:
         if state_path.is_file():
             state = json.loads(state_path.read_text(encoding="utf-8"))
             pid = state.get("worker_pid") or state.get("launcher_pid")
-            if pid and is_pid_alive(pid):
+            if pid and _state_process_alive(state):
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], check=False)
                 else:

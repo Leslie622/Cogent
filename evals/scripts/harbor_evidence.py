@@ -3,8 +3,20 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Iterator, NamedTuple
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from evals.harbor.pi_trace import (
+    classify_pi_error_name,
+    inspect_pi_terminal_error,
+    is_unmetered_pi_error_message,
+    pi_session_has_metered_usage,
+)
 
 
 def read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
@@ -83,7 +95,7 @@ def trace_response_usage(
                 if entry.get("type") != "message" or message.get("role") != "assistant":
                     continue
                 usage = message.get("usage")
-                if usage is None:
+                if usage is None or is_unmetered_pi_error_message(message):
                     continue
                 cached = _tokens(usage["cacheRead"]) + _tokens(usage["cacheWrite"])
                 responses.append(ResponseUsage(

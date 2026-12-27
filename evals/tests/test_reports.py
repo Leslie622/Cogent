@@ -643,6 +643,206 @@ class GateCReportTests(unittest.TestCase):
             self.assertTrue(parsed.reward_valid)
             self.assertEqual(repaired["agent_result"]["metadata"]["legacyRecoveredTrialId"], "not-a-uuid-dsh")
 
+    def test_pi_silent_stream_error_and_missing_reasoning_never_coerced_to_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            job = repo / "job"
+            trial = job / "edm__pi_err"
+            (trial / "verifier").mkdir(parents=True)
+            (trial / "agent" / "pi" / "sessions").mkdir(parents=True)
+            (trial / "verifier" / "reward.json").write_text('{"reward": 0.0}', encoding="utf-8")
+            (job / "result.json").write_text('{"n_total_trials": 1}', encoding="utf-8")
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "job",
+                "jobs_dir": str(repo),
+                "n_samples": 1,
+                "agents": [{"name": "pi", "model_name": "openai/m", "override_timeout_sec": 1800, "kwargs": {"reasoning_effort": "low"}}],
+                "tasks": [{"path": str(repo / "edm")}],
+            }), encoding="utf-8")
+            (trial / "config.json").write_text(json.dumps({
+                "schema_version": 1,
+                "task": {"path": str(repo / "edm")},
+                "trial_name": "edm__pi_err",
+                "trials_dir": str(job),
+                "agent": {"name": "pi", "model_name": "openai/m", "override_timeout_sec": 1800, "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"},
+                "verifier": {},
+            }), encoding="utf-8")
+            # Raw Harbor result.json when pi exited 0 after upstream ECONNRESET.
+            (trial / "result.json").write_text(json.dumps({
+                "id": "pi-err-id",
+                "task_name": "edm",
+                "task_checksum": "sha-edm",
+                "agent_info": {"name": "pi", "version": "1.5.2", "model_info": {"name": "m", "provider": "openai"}},
+                "agent_result": {"n_input_tokens": 0, "n_cache_tokens": 0, "n_output_tokens": 0, "cost_usd": None},
+                "agent_execution": {"started_at": "2026-12-26T17:36:31Z", "finished_at": "2026-12-26T17:37:26Z"},
+                "verifier_result": {"rewards": {"reward": 0.0}},
+                "exception_info": None,
+                "reward_valid": True,
+                "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}},
+            }), encoding="utf-8")
+            # Harbor's trajectory.json coerces absent reasoning to 0.
+            (trial / "agent" / "trajectory.json").write_text(json.dumps({
+                "final_metrics": {"extra": {"reasoning_tokens": 0}},
+            }), encoding="utf-8")
+            err_msg = "WorkBuddy: ECONNRESET: The socket connection was closed unexpectedly (502: you can retry your request)"
+            (trial / "agent" / "pi" / "sessions" / "s1.jsonl").write_text(
+                "\n".join(json.dumps(x) for x in [
+                    {"type": "message", "id": "m1", "message": {
+                        "role": "assistant", "content": [], "stopReason": "error", "errorMessage": err_msg,
+                        "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0},
+                    }},
+                    {"type": "context_edit", "id": "c1", "targetId": "m1", "replacement": None},
+                    {"type": "message", "id": "m2", "message": {
+                        "role": "assistant", "content": [], "stopReason": "error", "errorMessage": err_msg,
+                        "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0},
+                    }},
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (trial / "agent" / "pi.txt").write_text(
+                "\n".join(json.dumps(x) for x in [
+                    {"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "errorMessage": err_msg}},
+                    {"type": "auto_retry_end", "success": False, "attempt": 3, "finalError": err_msg},
+                    {"type": "agent_settled", "aborted": False},
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            rows, dupes = sum_mod.load_trials(job, repo)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["error_kind"], "invalid_reward")
+            self.assertFalse(row["reward_valid"])
+            self.assertEqual(row["exception"], "ApiConnectionClosedError")
+            self.assertEqual(row["status"], "error:ApiConnectionClosedError")
+            self.assertIn("ECONNRESET", row["exception_summary"])
+            self.assertIsNone(row["n_input_tokens"])
+            self.assertIsNone(row["n_cache_tokens"])
+            self.assertIsNone(row["n_output_tokens"])
+            self.assertIsNone(row["n_reasoning_tokens"])
+            self.assertIsNone(row["est_upper_usd"])
+            self.assertEqual(row["pricing_status"], "unknown")
+
+            stats = sum_mod._agent_stats(rows)[0]
+            self.assertEqual(stats["n_valid"], 0)
+            self.assertEqual(stats["invalid_rew"], 1)
+            self.assertEqual(stats["tok_covered"], 0)
+
+            archive = repo / "archive"
+            archive.mkdir()
+            snap = sum_mod.build_snapshot(
+                run_id="pi-err", job_dir=job, repo_root=repo, rows=rows, duplicate_count=dupes,
+                dataset="d", timeout_sec=1800, reasoning_effort="low", budget_note="", alignment_note="", config_ref=None,
+            )
+            self.assertEqual(snap["missingCostCount"], 1)
+            (archive / "runs.json").write_text(json.dumps(snap), encoding="utf-8")
+            (archive / "summary.md").write_text(sum_mod.render_markdown(snap), encoding="utf-8")
+            (archive / "dashboard.html").write_text(sum_mod.render_html(snap), encoding="utf-8")
+            self.assertEqual(sum_mod.verify_archive(job, archive, repo, verify_traces=True), 1)
+
+            base_snap = _snap("base", [_trial(trial_id="base-pi", task="edm", agent="pi", checksum="sha-edm")])
+            md_cmp = cmp_mod.compare(base_snap, snap)
+            self.assertIn("→ BAD", md_cmp)
+
+    def test_pi_missing_reasoning_and_recovered_retry_trace_consistency(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            job = repo / "job"
+            job.mkdir()
+            (job / "result.json").write_text('{"n_total_trials": 2}', encoding="utf-8")
+            (job / "config.json").write_text(json.dumps({
+                "schema_version": 2,
+                "job_name": "job",
+                "jobs_dir": str(repo),
+                "n_samples": 1,
+                "agents": [{"name": "pi", "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}}],
+                "tasks": [{"path": str(repo / "t_no_rt")}, {"path": str(repo / "t_retry_ok")}],
+            }), encoding="utf-8")
+
+            # Trial 1: valid pi run omitting reasoning in raw session while trajectory.json reports 0.
+            t1 = job / "t_no_rt__1"
+            (t1 / "verifier").mkdir(parents=True)
+            (t1 / "agent" / "pi" / "sessions").mkdir(parents=True)
+            (t1 / "verifier" / "reward.json").write_text('{"reward": 1.0}', encoding="utf-8")
+            (t1 / "config.json").write_text(json.dumps({
+                "schema_version": 1, "task": {"path": str(repo / "t_no_rt")}, "trial_name": "t_no_rt__1",
+                "trials_dir": str(job), "agent": {"name": "pi", "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"}, "verifier": {},
+            }), encoding="utf-8")
+            (t1 / "result.json").write_text(json.dumps({
+                "id": "t1-id", "task_name": "t_no_rt", "task_checksum": "sha1",
+                "agent_info": {"name": "pi", "version": "1.5.2", "model_info": {"name": "m", "provider": "openai"}},
+                "agent_result": {"n_input_tokens": 120, "n_cache_tokens": 20, "n_output_tokens": 15},
+                "verifier_result": {"rewards": {"reward": 1.0}}, "reward_valid": True,
+                "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}},
+            }), encoding="utf-8")
+            (t1 / "agent" / "trajectory.json").write_text(json.dumps({"final_metrics": {"extra": {"reasoning_tokens": 0}}}), encoding="utf-8")
+            (t1 / "agent" / "pi" / "sessions" / "s1.jsonl").write_text(json.dumps({
+                "type": "message", "message": {
+                    "role": "assistant", "stopReason": "stop",
+                    "usage": {"input": 100, "cacheRead": 20, "cacheWrite": 0, "output": 15},
+                },
+            }) + "\n", encoding="utf-8")
+
+            # Trial 2: one transient error stub followed by a recovered turn with reasoning=6.
+            t2 = job / "t_retry_ok__2"
+            (t2 / "verifier").mkdir(parents=True)
+            (t2 / "agent" / "pi" / "sessions").mkdir(parents=True)
+            (t2 / "verifier" / "reward.json").write_text('{"reward": 1.0}', encoding="utf-8")
+            (t2 / "config.json").write_text(json.dumps({
+                "schema_version": 1, "task": {"path": str(repo / "t_retry_ok")}, "trial_name": "t_retry_ok__2",
+                "trials_dir": str(job), "agent": {"name": "pi", "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}},
+                "environment": {"type": "docker"}, "verifier": {},
+            }), encoding="utf-8")
+            (t2 / "result.json").write_text(json.dumps({
+                "id": "t2-id", "task_name": "t_retry_ok", "task_checksum": "sha2",
+                "agent_info": {"name": "pi", "version": "1.5.2", "model_info": {"name": "m", "provider": "openai"}},
+                "agent_result": {"n_input_tokens": 100, "n_cache_tokens": 20, "n_output_tokens": 10},
+                "verifier_result": {"rewards": {"reward": 1.0}}, "reward_valid": True,
+                "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}},
+            }), encoding="utf-8")
+            (t2 / "agent" / "pi" / "sessions" / "s1.jsonl").write_text(
+                "\n".join(json.dumps(x) for x in [
+                    {"type": "message", "message": {
+                        "role": "assistant", "stopReason": "error", "errorMessage": "transient 502",
+                        "usage": {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0},
+                    }},
+                    {"type": "message", "message": {
+                        "role": "assistant", "stopReason": "stop",
+                        "usage": {"input": 80, "cacheRead": 20, "cacheWrite": 0, "output": 10, "reasoning": 6},
+                    }},
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (t2 / "agent" / "pi.txt").write_text(
+                "\n".join(json.dumps(x) for x in [
+                    {"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "errorMessage": "transient 502"}},
+                    {"type": "auto_retry_end", "success": True, "attempt": 1},
+                    {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop"}},
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            rows, dupes = sum_mod.load_trials(job, repo)
+            by_task = {r["task"]: r for r in rows}
+            self.assertIsNone(by_task["t_no_rt"]["n_reasoning_tokens"])
+            self.assertEqual(by_task["t_no_rt"]["error_kind"], "none")
+            self.assertEqual(by_task["t_retry_ok"]["n_reasoning_tokens"], 6)
+            self.assertEqual(by_task["t_retry_ok"]["error_kind"], "none")
+            self.assertTrue(by_task["t_retry_ok"]["reward_valid"])
+            sum_mod.verify_evidence(job, rows, dupes, "low", timeout_sec=60)
+
+    def test_cogent_driver_error_classified_as_runtime_error(self) -> None:
+        raw = {
+            "agent_execution": {"started_at": "2026-12-26T00:00:00Z"},
+            "agent_result": {"metadata": {"cogentRunStatus": "driver_error"}},
+            "reward_valid": True,
+        }
+        self.assertEqual(sum_mod.classify_error_kind(raw), "runtime_error")
+        self.assertEqual(sum_mod.classify_error_kind({**raw, "reward_valid": False}), "invalid_reward")
+
 
 if __name__ == "__main__":
     unittest.main()

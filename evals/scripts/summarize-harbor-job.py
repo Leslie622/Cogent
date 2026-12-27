@@ -25,7 +25,16 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from harbor_evidence import effective_error_kind, normalize_model_id, verify_execution_count, verify_trial_evidence
+from harbor_evidence import (
+    classify_pi_error_name,
+    effective_error_kind,
+    inspect_pi_terminal_error,
+    normalize_model_id,
+    pi_session_has_metered_usage,
+    trace_usage,
+    verify_execution_count,
+    verify_trial_evidence,
+)
 
 SCHEMA_VERSION = 2
 INPUT_USD_PER_M = 0.15
@@ -135,13 +144,25 @@ def classify_error_kind(r: dict[str, Any]) -> str:
         return "invalid_reward"
     if meta.get("cogentRunStatus") == "timeout" or exc == "AgentTimeoutError":
         return "timeout"
+    if meta.get("cogentRunStatus") in ("driver_error", "aborted", "ask_skip_limit"):
+        return "runtime_error"
     if exc is not None:
         return "runtime_error"
     return "none"
 
 
 def _extract_reasoning_tokens(trial_dir: Path, agent_name: str, meta: dict[str, Any]) -> int | None:
-    """Return total reasoning tokens when explicitly reported by raw logs/evidence, else None."""
+    """Return total reasoning tokens when explicitly reported for EVERY metered turn, else None.
+
+    Reads directly from the raw client trace truth source (``harbor_evidence.trace_usage``)
+    so absent reasoning fields are never coerced to 0 (e.g. Harbor's Pi ATIF
+    ``final_metrics.extra.reasoning_tokens`` defaults missing values to 0).
+    """
+    if agent_name in ("cogent", "pi", "zcode", "deepseek-harness"):
+        try:
+            return trace_usage(trial_dir, agent_name).get("n_reasoning_tokens")
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
     if agent_name == "cogent":
         if meta.get("cogentReasoningTokens") is not None:
             return int(meta["cogentReasoningTokens"])
@@ -149,93 +170,16 @@ def _extract_reasoning_tokens(trial_dir: Path, agent_name: str, meta: dict[str, 
         if ev_path.is_file():
             try:
                 ev = json.loads(ev_path.read_text(encoding="utf-8"))
-                vals = [
-                    int(e["reasoningTokens"])
-                    for e in (ev.get("billingEvents") or [])
-                    if isinstance(e, dict) and e.get("reasoningTokens") is not None
-                ]
-                if vals:
+                events = [e for e in (ev.get("billingEvents") or []) if isinstance(e, dict)]
+                vals = [int(e["reasoningTokens"]) for e in events if e.get("reasoningTokens") is not None]
+                if events and len(vals) == len(events):
                     return sum(vals)
             except Exception:
                 pass
-        tdir = trial_dir / "agent" / "cogent-evidence" / "transcripts"
-        if tdir.is_dir():
-            vals = []
-            for f in sorted(tdir.glob("*.jsonl")):
-                for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    if not line.strip():
-                        continue
-                    try:
-                        entry = json.loads(line)
-                    except Exception:
-                        continue
-                    usage = (entry.get("message") or {}).get("usage") if isinstance(entry.get("message"), dict) else None
-                    if isinstance(usage, dict) and isinstance(usage.get("reasoning"), (int, float)) and usage["reasoning"] >= 0:
-                        vals.append(int(usage["reasoning"]))
-            if vals:
-                return sum(vals)
-        return None
-    if agent_name == "pi":
-        traj_path = trial_dir / "agent" / "trajectory.json"
-        if traj_path.is_file():
-            try:
-                extra = ((json.loads(traj_path.read_text(encoding="utf-8")).get("final_metrics") or {}).get("extra") or {})
-                if isinstance(extra.get("reasoning_tokens"), (int, float)) and extra["reasoning_tokens"] >= 0:
-                    return int(extra["reasoning_tokens"])
-            except Exception:
-                pass
-        sdir = trial_dir / "agent" / "pi" / "sessions"
-        if sdir.is_dir():
-            vals = []
-            for f in sorted(sdir.glob("*.jsonl")):
-                for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    if not line.strip():
-                        continue
-                    try:
-                        entry = json.loads(line)
-                    except Exception:
-                        continue
-                    usage = (entry.get("message") or {}).get("usage") if isinstance(entry.get("message"), dict) else None
-                    if isinstance(usage, dict) and isinstance(usage.get("reasoning"), (int, float)) and usage["reasoning"] >= 0:
-                        vals.append(int(usage["reasoning"]))
-            if vals:
-                return sum(vals)
         return None
     if agent_name == "zcode":
         if meta.get("zcodeReasoningTokens") is not None:
             return int(meta["zcodeReasoningTokens"])
-        zf = trial_dir / "agent" / "zcode.jsonl"
-        if zf.is_file():
-            try:
-                for line in reversed(zf.read_text(encoding="utf-8", errors="ignore").splitlines()):
-                    if not line.strip():
-                        continue
-                    ev = json.loads(line)
-                    if ev.get("type") == "result" and isinstance(ev.get("usage"), dict):
-                        rt = ev["usage"].get("reasoningTokens")
-                        if isinstance(rt, (int, float)) and rt >= 0:
-                            return int(rt)
-                        break
-            except Exception:
-                pass
-        return None
-    if agent_name == "deepseek-harness":
-        df = trial_dir / "agent" / "dsh-events.jsonl"
-        if df.is_file():
-            vals = []
-            for line in df.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    ev = json.loads(line)
-                except Exception:
-                    continue
-                if ev.get("type") == "status" and isinstance(ev.get("usage"), dict):
-                    rt = ev["usage"].get("reasoningTokens")
-                    if isinstance(rt, (int, float)) and rt >= 0:
-                        vals.append(int(rt))
-            if vals:
-                return sum(vals)
         return None
     return None
 
@@ -289,6 +233,31 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
         status = _classify_status(r)
         meta = ar.get("metadata") or {}
         err_kind = classify_error_kind(r)
+        reward_valid = r.get("reward_valid")
+        exc_summary = str(exc_info.get("exception_message") or "").splitlines()[0][:180] if exc else None
+
+        # Detect silent Pi upstream stream failures (pi exited 0 after auto_retry_end(success=false)
+        # / stopReason="error") and clear zero-token placeholders when zero metered calls completed.
+        if agent_name == "pi":
+            agent_dir = d / "agent"
+            if exc is None:
+                pi_err = inspect_pi_terminal_error(agent_dir)
+                if pi_err is not None:
+                    exc = classify_pi_error_name(pi_err)
+                    status = f"error:{exc}"
+                    exc_summary = pi_err.splitlines()[0][:180]
+                    reward_valid = False
+                    err_kind = "invalid_reward"
+            if (
+                pi_session_has_metered_usage(agent_dir) is False
+                and n_in in (None, 0)
+                and n_cache in (None, 0)
+                and n_out in (None, 0)
+            ):
+                n_in = None
+                n_cache = None
+                n_out = None
+
         is_timeout = bool(meta.get("cogentRunStatus") == "timeout" or exc == "AgentTimeoutError")
         is_setup_err = err_kind == "setup_error"
         exec_sec = _dur_sec(r.get("agent_execution"))
@@ -297,7 +266,7 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
         sub_passed, sub_total = _extract_subcriteria(d)
         n_reasoning = _extract_reasoning_tokens(d, agent_name, meta)
         uncached = (n_in - (n_cache or 0)) if (n_in is not None and n_cache is not None) else None
-        native_cost = ar.get("cost_usd")
+        native_cost = ar.get("cost_usd") if (n_in is not None or n_out is not None) else None
         est_upper = _est_usd(n_in, n_out)
         pricing_status = "reported" if native_cost is not None else ("estimated" if est_upper is not None else "unknown")
 
@@ -336,11 +305,11 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
                 "is_timeout": is_timeout,
                 "is_setup_error": is_setup_err,
                 "reward": float(reward) if reward is not None else None,
-                "reward_valid": r.get("reward_valid"),
+                "reward_valid": reward_valid,
                 "sub_passed": sub_passed,
                 "sub_total": sub_total,
                 "exception": exc,
-                "exception_summary": str(exc_info.get("exception_message") or "").splitlines()[0][:180] if exc else None,
+                "exception_summary": exc_summary,
                 "verifier_mode": r.get("verifier_environment_mode"),
                 "recovered_after_host_cancel": recovered,
                 "recovery_note": recovery_note,

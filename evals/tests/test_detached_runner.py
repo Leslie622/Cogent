@@ -120,6 +120,23 @@ class DetachedRunnerTests(unittest.TestCase):
             row_setup = {**row_ok_ver, "error_kind": "setup_error"}
             runner_mod.verify_trial_versions_and_atif(job_dir, entry, [row_setup])
 
+    def test_windows_pid_reuse_guard_rejects_mismatched_exe_and_late_creation(self) -> None:
+        import os
+
+        if os.name != "nt":
+            self.skipTest("Windows PID reuse guard test")
+        pid = os.getpid()
+        self.assertTrue(runner_mod.is_pid_alive(pid))
+        self.assertFalse(runner_mod.is_pid_alive(pid, expected_exe_names=("msedge.exe",)))
+        self.assertFalse(
+            runner_mod.is_pid_alive(pid, expected_started_at="2020-01-01T00:00:00+00:00")
+        )
+        self.assertFalse(
+            runner_mod._state_process_alive(
+                {"status": "failed", "worker_pid": pid, "started_at": "2020-01-01T00:00:00+00:00"}
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

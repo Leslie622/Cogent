@@ -85,4 +85,5 @@ node evals/dist/cogent-runner.js --spec=path/to/trial.json
 ```
 
 - 共享实现：[offline_nvm_cache.py](harbor/offline_nvm_cache.py)，被 `cogent_agent.py`（`node24`）、`pi_agent.py`（`pi-1.5.2`）和 `dsh_agent.py`（`dsh-0.3.0-rc.4`）复用；设 `EVAL_DISABLE_OFFLINE_CACHE=1` 可显式回退联网安装。
-- 长批次使用 [detached-harbor-runner.py](scripts/detached-harbor-runner.py) 托管：Windows 下通过 `Win32_Process.Create` 脱离聊天会话进程树启动，状态原子写入 `<state-dir>/state.json`，日志写入 `runner.log`，可用 `status` 查进度、`stop` 写 `stop.flag` 优雅停机（`--kill` 强制终止）。
+- Pi 上游断流与未计量错误存根判定共享实现：[pi_trace.py](harbor/pi_trace.py)，被 `pi_agent.py`（运行态抛出 Harbor `ApiError` 并清理零请求占位用量）和 `harbor_evidence.py` / `summarize-harbor-job.py`（离线归档与对账）共同复用。
+- 长批次使用 [detached-harbor-runner.py](scripts/detached-harbor-runner.py) 托管：Windows 下通过 `Win32_Process.Create` 脱离聊天会话进程树启动，状态原子写入 `<state-dir>/state.json`（存活检查核对进程创建时间与可执行文件名，避免 Windows PID 复用误报），日志写入 `runner.log`，可用 `status` 查进度、`stop` 写 `stop.flag` 优雅停机（`--kill` 强制终止）。
