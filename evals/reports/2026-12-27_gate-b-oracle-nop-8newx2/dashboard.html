@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cogent Evals · 2026-12-27_gate-b-oracle-nop-8newx2</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 24px; max-width: 1320px; margin-inline: auto; background: #f8fafc; color: #0f172a; line-height: 1.45; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0f172a; color: #e2e8f0; }
+    .card { background: #1e293b !important; border-color: #334155 !important; }
+    th { background: #0f172a !important; }
+    td, th { border-color: #334155 !important; }
+    .cell-pass { background: #14532d !important; color: #dcfce7; }
+    .cell-to { background: #78350f !important; color: #fef3c7; }
+    .cell-env { background: #334155 !important; color: #e2e8f0; }
+    .cell-fail { background: #450a0a !important; color: #fee2e2; }
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .meta { font-size: 13px; color: #64748b; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; white-space: nowrap; }
+  .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .bar-bg { height: 6px; background: #cbd5e155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+  .bar-fg { height: 100%; border-radius: 99px; }
+  .cell-pass { background: #dcfce7; }
+  .cell-fail { background: #fee2e2; }
+  .cell-to { background: #fef3c7; }
+  .cell-env { background: #e2e8f0; }
+  .tag { font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid #0002; }
+  .notes { font-size: 12px; color: #475569; margin: 0; padding-left: 18px; }
+  input[type=search] { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 260px; margin-bottom: 10px; background: transparent; color: inherit; }
+</style>
+</head>
+<body>
+  <h1>Cogent Evals 离线报告 · <code>2026-12-27_gate-b-oracle-nop-8newx2</code></h1>
+  <div class="meta">
+    Grader <code>harbor-native-v2</code> · Runtime <code>unknown</code> · 数据集 <code>terminal-bench/terminal-bench-cpu-only</code> · 模型 <code></code> · 超时 <code>0s</code> · 思考 <code>n/a</code> · 试验 <strong>16</strong> · 已知估价上界 <strong>$0.0000</strong>（缺失 16）
+  </div>
+  <div class="card">
+    <h2>口径与限制</h2>
+    <ul class="notes">
+      <li>Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)</li>
+      <li>Gate B environment/verifier check for 8 newly selected expansion tasks: Oracle must pass (1.0), Nop must fail (0.0).</li>
+      <li>Zero LLM calls; official reference solutions and empty nop baselines.</li>
+      <li>原始轨迹留存在本机：<code>evals/runs/harbor-gate-b/gate-b-oracle-nop-8newx2</code>（未入 Git）。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>四组总览（含有效分母 / 全分母 / 分组子项得分）</h2>
+    <table>
+      <thead><tr><th>Agent</th><th>有效通过率</th><th>子项汇总</th><th>TO / 安装 / 运行错 / 坏分</th><th>总输入（含缓存）</th><th>已知估价上界</th><th>中位安装</th><th>中位执行</th></tr></thead>
+      <tbody><tr><td><code>nop</code><div class='sub'>1.0.0</div></td><td><strong>0/8</strong> (0.0%)<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#16a34a"></div></div><div class='sub'>全分母 0/8</div></td><td>87/259 (33.6%)<div class="bar-bg"><div class="bar-fg" style="width:33.6%;background:#2563eb"></div></div></td><td>0 / 0 / 0 / 0</td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 0/8 · 命中 -</div></td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#ea580c"></div></div></td><td>0.0s</td><td>0.0s</td></tr><tr><td><code>oracle</code><div class='sub'>1.0.0</div></td><td><strong>7/7</strong> (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#16a34a"></div></div><div class='sub'>全分母 7/8</div></td><td>187/187 (100.0%)<div class="bar-bg"><div class="bar-fg" style="width:100.0%;background:#2563eb"></div></div></td><td>0 / 0 / 1 / 0</td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#7c3aed"></div></div><div class='sub'>覆盖 0/8 · 命中 -</div></td><td>unknown<div class="bar-bg"><div class="bar-fg" style="width:0.0%;background:#ea580c"></div></div></td><td>0.0s</td><td>4.5s</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>逐题矩阵（绿色=有通过，红色=未通过，黄色=全超时，灰色=全环境错）</h2>
+    <input id="q" type="search" placeholder="过滤题名..." />
+    <table id="matrix">
+      <thead><tr><th>Task</th><th><code>nop</code></th><th><code>oracle</code></th></tr></thead>
+      <tbody><tr><td><code>batched-eval-parity</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/5 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 5/5 · 1s · unk</div></div></td></tr><tr><td><code>freight-dispatch-shift</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/9 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 9/9 · 1s · unk</div></div></td></tr><tr><td><code>intrastat-meldung</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/47 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 47/47 · 7s · unk</div></div></td></tr><tr><td><code>mp-checkpoint-consolidation</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/4 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 4/4 · 5s · unk</div></div></td></tr><tr><td><code>mvcc-lsm-compaction</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 3/15 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 15/15 · 10s · unk</div></div></td></tr><tr><td><code>react-lead-form</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 83/167 · 0s · unk</div></div></td><td class='cell-pass' title='Oracle solution exited with code 1' data-agent='oracle'><div><strong>1</strong> <span class='tag'>ERR</span><div class='sub'>子项 167/167 · 1s · unk</div></div></td></tr><tr><td><code>telecom-entity-resolution</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 0/10 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 10/10 · 49s · unk</div></div></td></tr><tr><td><code>wal-recovery-ordering</code></td><td class='cell-fail' title='completed' data-agent='nop'><div><strong>0</strong> <span class='tag'>OK</span><div class='sub'>子项 1/2 · 0s · unk</div></div></td><td class='cell-pass' title='completed' data-agent='oracle'><div><strong>1</strong> <span class='tag'>OK</span><div class='sub'>子项 97/97 · 1s · unk</div></div></td></tr></tbody>
+    </table>
+  </div>
+  <script>
+    const q = document.getElementById('q');
+    q.addEventListener('input', () => {
+      const s = q.value.trim().toLowerCase();
+      for (const tr of document.querySelectorAll('#matrix tbody tr')) {
+        tr.style.display = !s || tr.cells[0].textContent.toLowerCase().includes(s) ? '' : 'none';
+      }
+    });
+  </script>
+</body>
+</html>

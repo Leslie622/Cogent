@@ -8,6 +8,7 @@
 - [`2026-12-25_tb41-cpu-10x4-900s_rescore-v2/`](2026-12-25_tb41-cpu-10x4-900s_rescore-v2/summary.md)：同一 40 次原始记录的离线 v2 复评（恢复嵌套 `components[].detail.criteria`，按真实阶段区分故障，不覆盖原档）。
 - [`2026-12-26_gate-a-effort-wire/`](2026-12-26_gate-a-effort-wire/summary.md)：Gate A 四组思考档位脱敏抓包证据（确认 `low` 档逐轮一致）。
 - [`2026-12-26_gate-b-oracle-nop-10x2/`](2026-12-26_gate-b-oracle-nop-10x2/summary.md)：Gate B 全部 10 题官方参考解 / 空白对照验证（Oracle 10/10，Nop 0/10）。
+- [`2026-12-27_gate-b-oracle-nop-8newx2/`](2026-12-27_gate-b-oracle-nop-8newx2/summary.md)：M1 扩测 8 道全新题目的 Gate B 官方参考解 / 空白对照验证（Oracle 8/8 `reward=1.0`，Nop 0/8；详见[12 题扩测方案与零 Token 预检](../../docs/计划/Cogent-harness-benchmark扩测12题方案与预检.md)）。
 - [`2026-12-26_tb41-2x4-low-check-1800s/`](2026-12-26_tb41-2x4-low-check-1800s/summary.md)：M1 复测计划 §3.1 小规模 `low` 档验收试水（2 题 × 4 组，1800s 上限；含 2 条主机取消后从容器恢复并经官方镜像补评的记录）。
 - [生产排程首轮请求诊断](2026-12-26_production-planning-turn1/summary.md)保存 Cogent 与 pi 的脱敏回放数据及原始试验引用。
 - [生产排程单题四组验收](2026-12-26_verify-pp-1x4-low-proxy-1800s/summary.md)保存真实运行的逐次评分、用量和离线看板，附[脱敏对账摘要](2026-12-26_verify-pp-1x4-low-proxy-1800s/proxy-reconcile.json)。

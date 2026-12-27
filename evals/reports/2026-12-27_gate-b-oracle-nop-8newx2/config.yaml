@@ -1,0 +1,24 @@
+schema_version: 2
+job_name: gate-b-oracle-nop-8newx2
+jobs_dir: D:/Desktop/Cogent/evals/runs/harbor-gate-b
+n_samples: 1
+n_concurrent_trials: 2
+debug: false
+retry:
+  max_retries: 0
+environment:
+  type: docker
+  force_build: false
+  delete: true
+agents:
+- name: oracle
+- name: nop
+tasks:
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/batched-eval-parity
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/mvcc-lsm-compaction
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/react-lead-form
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/freight-dispatch-shift
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/mp-checkpoint-consolidation
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/telecom-entity-resolution
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/intrastat-meldung
+- path: D:/Desktop/Cogent/evals/datasets/terminal-bench-cpu-only/wal-recovery-ordering
