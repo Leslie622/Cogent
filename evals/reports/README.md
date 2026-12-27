@@ -12,6 +12,7 @@
 - [生产排程首轮请求诊断](2026-12-26_production-planning-turn1/summary.md)保存 Cogent 与 pi 的脱敏回放数据及原始试验引用。
 - [生产排程单题四组验收](2026-12-26_verify-pp-1x4-low-proxy-1800s/summary.md)保存真实运行的逐次评分、用量和离线看板，附[脱敏对账摘要](2026-12-26_verify-pp-1x4-low-proxy-1800s/proxy-reconcile.json)。
 - [M1 三组重复性基线汇总（3 题 × 3 产品 × 3 轮）](2026-12-27_m1-low-3x3x3_baseline/summary.md)（结构化数据 [baseline.json](2026-12-27_m1-low-3x3x3_baseline/baseline.json)）汇总全部 11 份 `m1-low-3x3x3` 单作业精简档案（27 次有效试验、446 次逐请求代理对账通过、3 次已排除并补跑的故障原样留档；全部 11 份均通过严格 `--verify-traces`）。
+- M1 并发摸底（2 题 × 3 并发 × 3 产品 = 18 次有效试验、296 次逐请求代理对账通过、0 错、`c=3` 较 `c=1` 省 59.0% 墙钟耗时，`2989.8s → 1226.3s`）：[swd-c1](2026-12-27_m1-low-concurrency-2x3_swd-c1/summary.md)、[swd-c2](2026-12-27_m1-low-concurrency-2x3_swd-c2/summary.md)、[swd-c3](2026-12-27_m1-low-concurrency-2x3_swd-c3/summary.md)、[edm-c1](2026-12-27_m1-low-concurrency-2x3_edm-c1/summary.md)、[edm-c2](2026-12-27_m1-low-concurrency-2x3_edm-c2/summary.md)、[edm-c3](2026-12-27_m1-low-concurrency-2x3_edm-c3/summary.md)（6/6 通过严格 `--verify-traces`）。
 
 | 层级 | 目录 | 是否入 Git | 存什么 |
 | --- | --- | --- | --- |
