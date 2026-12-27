@@ -1,0 +1,199 @@
+{
+  "job_dir": "evals/runs/harbor-retest/m1-low-12x3x3/jobs/intrastat-meldung-r1",
+  "proxy_log": "evals/runs/harbor-retest/m1-low-12x3x3/intrastat-meldung-r1.proxy.jsonl",
+  "proxy_total_records": 113,
+  "orphan_tags": [],
+  "job_mismatches": [],
+  "trials": [
+    {
+      "trial_dir": "intrastat-meldung__2aLktL3",
+      "agent": "deepseek-harness",
+      "tag": "m1-low-12x3x3.intrastat-meldung-r1.deepseek-harness",
+      "proxy_inference_requests": 39,
+      "proxy_ok_metered": 39,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 0,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": true,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 3082176,
+        "prompt_missing": 0,
+        "output_tokens": 34623,
+        "output_missing": 0,
+        "cached_tokens_known": 2988160,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 2988160,
+        "cache_missing": 0,
+        "reasoning_tokens": 23585,
+        "reasoning_tokens_known": 23585,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 3082176,
+        "n_cache_tokens": 2988160,
+        "n_output_tokens": 34623,
+        "n_reasoning_tokens": null,
+        "metered_count": 39
+      },
+      "result_usage": {
+        "n_input_tokens": 3082176,
+        "n_cache_tokens": 2988160,
+        "n_output_tokens": 34623
+      },
+      "reasoning_status": "proxy_only_client_omitted",
+      "response_check": "usage_multiset",
+      "timings": {
+        "median_first_response_ms": 1283.2,
+        "median_first_sse_data_ms": 1283.3,
+        "median_first_reasoning_ms": 1284.9,
+        "median_first_content_ms": 3191.7,
+        "median_first_tool_call_ms": 1719.5,
+        "median_first_token_ms": 1283.4,
+        "median_total_ms": 2621.9,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "intrastat-meldung__5mTXDcf",
+      "agent": "cogent",
+      "tag": "m1-low-12x3x3.intrastat-meldung-r1.cogent",
+      "proxy_inference_requests": 36,
+      "proxy_ok_metered": 36,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 0,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": true,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 3375572,
+        "prompt_missing": 0,
+        "output_tokens": 31782,
+        "output_missing": 0,
+        "cached_tokens_known": 3246464,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 3246464,
+        "cache_missing": 0,
+        "reasoning_tokens": 21072,
+        "reasoning_tokens_known": 21072,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 3375572,
+        "n_cache_tokens": 3246464,
+        "n_output_tokens": 31782,
+        "n_reasoning_tokens": 21072,
+        "metered_count": 36
+      },
+      "result_usage": {
+        "n_input_tokens": 3375572,
+        "n_cache_tokens": 3246464,
+        "n_output_tokens": 31782
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 1175.4,
+        "median_first_sse_data_ms": 1175.5,
+        "median_first_reasoning_ms": 1188.8,
+        "median_first_content_ms": 1682.9,
+        "median_first_tool_call_ms": 1544.2,
+        "median_first_token_ms": 1175.6,
+        "median_total_ms": 2641.5,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "intrastat-meldung__KcaRDVs",
+      "agent": "pi",
+      "tag": "m1-low-12x3x3.intrastat-meldung-r1.pi",
+      "proxy_inference_requests": 38,
+      "proxy_ok_metered": 38,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 0,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": true,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 3424184,
+        "prompt_missing": 0,
+        "output_tokens": 47670,
+        "output_missing": 0,
+        "cached_tokens_known": 3312384,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 3312384,
+        "cache_missing": 0,
+        "reasoning_tokens": 34890,
+        "reasoning_tokens_known": 34890,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 3424184,
+        "n_cache_tokens": 3312384,
+        "n_output_tokens": 47670,
+        "n_reasoning_tokens": 34890,
+        "metered_count": 38
+      },
+      "result_usage": {
+        "n_input_tokens": 3424184,
+        "n_cache_tokens": 3312384,
+        "n_output_tokens": 47670
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 1770.2,
+        "median_first_sse_data_ms": 1770.3,
+        "median_first_reasoning_ms": 1784.3,
+        "median_first_content_ms": 4718.8,
+        "median_first_tool_call_ms": 2541.2,
+        "median_first_token_ms": 1770.3,
+        "median_total_ms": 4057.0,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    }
+  ],
+  "ok": true
+}
