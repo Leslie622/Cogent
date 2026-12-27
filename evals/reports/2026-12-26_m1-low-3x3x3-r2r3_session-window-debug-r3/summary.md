@@ -1,0 +1,23 @@
+# Benchmark Archive: `2026-12-26_m1-low-3x3x3-r2r3_session-window-debug-r3`
+
+- **Grader**: `harbor-native-v2` · **Runtime SHA**: `68b99a300ccb` · **Archiver SHA**: `be7ae9bf6603`
+- **Dataset**: `terminal-bench/terminal-bench-cpu-only` · **Timeout**: `1800s` · **Reasoning**: `low`
+- **Models**: `workbuddy/deepseek-v4.1-flash` · **Trials**: **3** (deduped 0) · **Known Est. Upper**: **`$0.3353`** (missing cost: 0)
+- **Pricing**: Magpie 2026-12-25 prompt=$0.15/1M output=$0.60/1M (no cache discount; upper bound)
+- **Budget note**: m1-low-3x3x3-r2r3 detached serial retest (session-window-debug-r3, n_concurrent_trials=1, max_retries=0); uniform 1800s agent execution cap; NOT comparable to TB 4.1 official 28800s leaderboard. Magpie pricing 2026-12-26: prompt=USD 0.15/1M, input_cache_read=USD 0.003/1M, completion=USD 0.60/1M.
+- **Alignment note**: Routed via sanitized metadata-only loopback tee proxy with unique per-trial /tag/<label> and fresh per-job proxy log; reasoning_effort, model, stream integrity, latencies, and per-response usage verified by reconcile-proxy-usage.py.
+- **Raw evidence (local)**: `evals/runs/harbor-retest/m1-low-3x3x3-r2r3/jobs/session-window-debug-r3`
+
+## Agent Summary
+
+| Agent | Version | Valid Pass | Full Pass | Sub-Criteria | TO / Setup / RunErr / BadRew | Input (incl. cache) | Tok Cov | Cache Hit | Output | Reasoning Tok (cov) | Known Est. Upper USD | Med Setup (s) | Med Exec (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cogent` | `68b99a300ccb-pi1.5.2` | **1/1 (100.0%)** | 1/1 (100.0%) | 9/9 | 0 / 0 / 0 / 0 | 669,983 | 1/1 | 97.8% | 69,670 | 63,787 (1/1) | $0.1423 | 4.1 | 490.3 |
+| `deepseek-harness` | `0.3.0-rc.4` | **0/1 (0.0%)** | 0/1 (0.0%) | 8/9 | 0 / 0 / 0 / 0 | 670,669 | 1/1 | 89.5% | 85,585 | unknown (0/1) | $0.1520 | 7.7 | 560.4 |
+| `pi` | `1.5.2` | **0/1 (0.0%)** | 0/1 (0.0%) | 8/9 | 0 / 0 / 0 / 0 | 131,373 | 1/1 | 44.6% | 35,597 | 32,448 (1/1) | $0.0411 | 3.2 | 147.1 |
+
+## Per-Task Matrix
+
+| Task | `cogent` | `deepseek-harness` | `pi` |
+| --- | --- | --- | --- |
+| `session-window-debug` | **1** (OK 9/9, 490s, $0.142) | **0** (OK 8/9, 560s, $0.152) | **0** (OK 8/9, 147s, $0.041) |

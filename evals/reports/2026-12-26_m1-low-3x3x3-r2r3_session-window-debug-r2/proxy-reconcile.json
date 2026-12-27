@@ -1,0 +1,187 @@
+{
+  "job_dir": "evals/runs/harbor-retest/m1-low-3x3x3-r2r3/jobs/session-window-debug-r2",
+  "proxy_log": "evals/runs/harbor-retest/m1-low-3x3x3-r2r3/session-window-debug-r2.proxy.jsonl",
+  "proxy_total_records": 28,
+  "orphan_tags": [],
+  "job_mismatches": [],
+  "trials": [
+    {
+      "trial_dir": "session-window-debug__cTEndMc",
+      "agent": "pi",
+      "tag": "m1-low-3x3x3-r2r3.session-window-debug-r2.pi",
+      "proxy_inference_requests": 8,
+      "proxy_ok_metered": 8,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 159220,
+        "prompt_missing": 0,
+        "output_tokens": 35071,
+        "output_missing": 0,
+        "cached_tokens_known": 55680,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 55680,
+        "cache_missing": 0,
+        "reasoning_tokens": 31428,
+        "reasoning_tokens_known": 31428,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "client_usage": {
+        "n_input_tokens": 159220,
+        "n_cache_tokens": 55680,
+        "n_output_tokens": 35071,
+        "n_reasoning_tokens": 31428,
+        "metered_count": 8
+      },
+      "result_usage": {
+        "n_input_tokens": 159220,
+        "n_cache_tokens": 55680,
+        "n_output_tokens": 35071
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 1565.4,
+        "median_first_sse_data_ms": 1565.5,
+        "median_first_reasoning_ms": 1718.9,
+        "median_first_content_ms": 6123.0,
+        "median_first_tool_call_ms": 9640.2,
+        "median_first_token_ms": 1565.6,
+        "median_total_ms": 9584.0,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "session-window-debug__EibHQGP",
+      "agent": "deepseek-harness",
+      "tag": "m1-low-3x3x3-r2r3.session-window-debug-r2.deepseek-harness",
+      "proxy_inference_requests": 9,
+      "proxy_ok_metered": 9,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 274305,
+        "prompt_missing": 0,
+        "output_tokens": 53552,
+        "output_missing": 0,
+        "cached_tokens_known": 267776,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 267776,
+        "cache_missing": 0,
+        "reasoning_tokens": 50345,
+        "reasoning_tokens_known": 50345,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "client_usage": {
+        "n_input_tokens": 274305,
+        "n_cache_tokens": 267776,
+        "n_output_tokens": 53552,
+        "n_reasoning_tokens": null,
+        "metered_count": 9
+      },
+      "result_usage": {
+        "n_input_tokens": 274305,
+        "n_cache_tokens": 267776,
+        "n_output_tokens": 53552
+      },
+      "reasoning_status": "proxy_only_client_omitted",
+      "response_check": "usage_multiset",
+      "timings": {
+        "median_first_response_ms": 2235.9,
+        "median_first_sse_data_ms": 2236.0,
+        "median_first_reasoning_ms": 2236.1,
+        "median_first_content_ms": 129797.9,
+        "median_first_tool_call_ms": 5637.7,
+        "median_first_token_ms": 2236.1,
+        "median_total_ms": 8444.5,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "session-window-debug__EyjYpjD",
+      "agent": "cogent",
+      "tag": "m1-low-3x3x3-r2r3.session-window-debug-r2.cogent",
+      "proxy_inference_requests": 11,
+      "proxy_ok_metered": 11,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 415768,
+        "prompt_missing": 0,
+        "output_tokens": 53971,
+        "output_missing": 0,
+        "cached_tokens_known": 408832,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 408832,
+        "cache_missing": 0,
+        "reasoning_tokens": 48248,
+        "reasoning_tokens_known": 48248,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "client_usage": {
+        "n_input_tokens": 415768,
+        "n_cache_tokens": 408832,
+        "n_output_tokens": 53971,
+        "n_reasoning_tokens": 48248,
+        "metered_count": 11
+      },
+      "result_usage": {
+        "n_input_tokens": 415768,
+        "n_cache_tokens": 408832,
+        "n_output_tokens": 53971
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 1881.2,
+        "median_first_sse_data_ms": 1881.4,
+        "median_first_reasoning_ms": 1945.0,
+        "median_first_content_ms": 2236.5,
+        "median_first_tool_call_ms": 9368.0,
+        "median_first_token_ms": 1881.5,
+        "median_total_ms": 14590.1,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    }
+  ],
+  "ok": true
+}

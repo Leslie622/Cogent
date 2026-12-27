@@ -11,6 +11,7 @@
 - [`2026-12-26_tb41-2x4-low-check-1800s/`](2026-12-26_tb41-2x4-low-check-1800s/summary.md)：M1 复测计划 §3.1 小规模 `low` 档验收试水（2 题 × 4 组，1800s 上限；含 2 条主机取消后从容器恢复并经官方镜像补评的记录）。
 - [生产排程首轮请求诊断](2026-12-26_production-planning-turn1/summary.md)保存 Cogent 与 pi 的脱敏回放数据及原始试验引用。
 - [生产排程单题四组验收](2026-12-26_verify-pp-1x4-low-proxy-1800s/summary.md)保存真实运行的逐次评分、用量和离线看板，附[脱敏对账摘要](2026-12-26_verify-pp-1x4-low-proxy-1800s/proxy-reconcile.json)。
+- [M1 三组重复性基线汇总（3 题 × 3 产品 × 3 轮）](2026-12-27_m1-low-3x3x3_baseline/summary.md)（结构化数据 [baseline.json](2026-12-27_m1-low-3x3x3_baseline/baseline.json)）汇总全部 11 份 `m1-low-3x3x3` 单作业精简档案（27 次有效试验、446 次逐请求代理对账通过、3 次已排除并补跑的故障原样留档；全部 11 份均通过严格 `--verify-traces`）。
 
 | 层级 | 目录 | 是否入 Git | 存什么 |
 | --- | --- | --- | --- |
@@ -21,7 +22,7 @@
 
 `reconcile-harbor-job.py` 用于中断/取消/重启后的对账（**不篡改** Harbor 原生 `result.json`）：核对磁盘目录与作业统计差异、检查残余容器、校验 `verifier/reward.json`、`reward.txt` 与 `reward-details.json` 一致性，并在 `--stamp-recovered` 时仅为校验通过的恢复记录补写 `reward_valid` 与 `verifier_environment_mode`，输出 `<job-dir>/reconciliation.json`。
 
-`summarize-harbor-job.py`（v2）默认**拒绝覆盖**已存在的 `evals/reports/<run-id>/`（除非显式传 `--overwrite`），会按唯一 `trial_id` 去重、解析嵌套 `components[].detail.criteria`、优先将 `reward_valid=false` 判为 `invalid_reward`（即使同时超时）、采集显式上报的 `reasoningTokens`（缺失时标 `unknown`，不按零计）、显式标记 `recovered_after_host_cancel` 与作业统计陈旧告警。
+`summarize-harbor-job.py`（v2）默认**拒绝覆盖**已存在的 `evals/reports/<run-id>/`（除非显式传 `--overwrite`），会按唯一 `trial_id` 去重、解析嵌套 `components[].detail.criteria`、优先将 `reward_valid=false` 判为 `invalid_reward`（即使同时超时；仅 `setup_error` 保留为环境故障）、直接从客户端原始轨迹复算 `reasoningTokens`（不信任被归零的 `trajectory.json` 汇总，缺失时标 `unknown`、绝不按零计）、自动识别 `pi` 断流退出码 0 导致的未恢复上游错误并清除零请求占位 0 用量、显式标记 `recovered_after_host_cancel` 与作业统计陈旧告警。
 
 ```powershell
 .\evals\.venv-harbor\Scripts\python.exe evals\scripts\summarize-harbor-job.py `
