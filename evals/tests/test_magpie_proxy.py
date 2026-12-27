@@ -522,6 +522,76 @@ class MagpieMetadataProxyTests(unittest.TestCase):
             self.assertIn("2 failed/incomplete/no-usage proxy inference request(s)", joined)
             self.assertIn("no metered responses in client trace", joined)
 
+    def test_reconcile_allows_clean_terminal_timeout_abort_and_post_timeout_unflushed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            job = root / "job"
+            _write_json(job / "result.json", {"n_total_trials": 2})
+
+            # Trial 1: Cogent valid timeout with terminal in-flight ConnectionAbortedError.
+            t_cog = _make_trial(job, "t-cog-to", agent="cogent", tag="cog-to", n_in=100, n_cache=50, n_out=10)
+            res_cog = json.loads((t_cog / "result.json").read_text(encoding="utf-8"))
+            res_cog["reward_valid"] = True
+            res_cog["agent_result"]["metadata"] = {"cogentRunStatus": "timeout"}
+            res_cog["agent_execution"] = {"started_at": "2026-12-27T10:00:00Z", "finished_at": "2026-12-27T10:30:00Z"}
+            _write_json(t_cog / "result.json", res_cog)
+            _write_jsonl(t_cog / "agent/cogent-evidence/transcripts/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "responseId": "c1", "usage": {
+                    "input": 50, "cacheRead": 50, "cacheWrite": 0, "output": 10, "reasoning": 4,
+                }}},
+            ])
+
+            # Trial 2: Pi valid AgentTimeoutError where final proxy response finished 3s after kill.
+            t_pi = _make_trial(job, "t-pi-to", agent="pi", tag="pi-to", n_in=200, n_cache=100, n_out=20)
+            res_pi = json.loads((t_pi / "result.json").read_text(encoding="utf-8"))
+            res_pi["reward_valid"] = True
+            res_pi["exception_info"] = {"exception_type": "AgentTimeoutError"}
+            res_pi["agent_execution"] = {"started_at": "2026-12-27T10:00:00Z", "finished_at": "2026-12-27T10:30:00Z"}
+            _write_json(t_pi / "result.json", res_pi)
+            _write_jsonl(t_pi / "agent/pi/sessions/s1.jsonl", [
+                {"type": "message", "message": {"role": "assistant", "responseId": "p1", "usage": {
+                    "input": 100, "cacheRead": 100, "cacheWrite": 0, "output": 20, "reasoning": 8,
+                }}},
+            ])
+
+            log_path = root / "proxy.jsonl"
+            _write_jsonl(log_path, [
+                dict(_proxy_rec(seq=1, tag="cog-to", prompt_tokens=100, completion_tokens=10, cached_tokens=50, reasoning_tokens=4),
+                     response_id="c1", timestamp="2026-12-27T10:28:00+00:00", total_ms=5000.0),
+                dict(_proxy_rec(seq=2, tag="cog-to", prompt_tokens=0, completion_tokens=0, cached_tokens=None, reasoning_tokens=None,
+                                stream_done=False, error="ConnectionAbortedError"),
+                     timestamp="2026-12-27T10:29:00+00:00", total_ms=59000.0),
+                dict(_proxy_rec(seq=3, tag="pi-to", prompt_tokens=200, completion_tokens=20, cached_tokens=100, reasoning_tokens=8),
+                     response_id="p1", timestamp="2026-12-27T10:28:00+00:00", total_ms=5000.0),
+                dict(_proxy_rec(seq=4, tag="pi-to", prompt_tokens=300, completion_tokens=30, cached_tokens=200, reasoning_tokens=12),
+                     response_id="p2", timestamp="2026-12-27T10:29:10+00:00", total_ms=53000.0),
+                dict(_proxy_rec(seq=5, tag="pi-to", prompt_tokens=310, completion_tokens=15, cached_tokens=200, reasoning_tokens=5),
+                     response_id="p3", timestamp="2026-12-27T10:30:01+00:00", total_ms=4000.0),
+            ])
+            report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertTrue(report["ok"], report)
+            by_ag = {t["agent"]: t for t in report["trials"]}
+            self.assertEqual(by_ag["cogent"]["proxy_timeout_aborted"], 1)
+            self.assertFalse(by_ag["cogent"]["usage_complete"])
+            self.assertEqual(by_ag["pi"]["proxy_post_timeout_unflushed"], 2)
+            self.assertEqual(by_ag["pi"]["proxy_post_timeout_usage"]["prompt_tokens"], 610)
+            self.assertFalse(by_ag["pi"]["usage_complete"])
+
+            # Upstream error payload even at timeout must still FAIL.
+            _write_jsonl(log_path, [
+                dict(_proxy_rec(seq=1, tag="cog-to", prompt_tokens=100, completion_tokens=10, cached_tokens=50, reasoning_tokens=4),
+                     response_id="c1", timestamp="2026-12-27T10:28:00+00:00", total_ms=5000.0),
+                dict(_proxy_rec(seq=2, tag="cog-to", prompt_tokens=0, completion_tokens=0, cached_tokens=None, reasoning_tokens=None,
+                                stream_done=False, has_error_payload=True),
+                     timestamp="2026-12-27T10:29:00+00:00", total_ms=59000.0),
+                dict(_proxy_rec(seq=3, tag="pi-to", prompt_tokens=200, completion_tokens=20, cached_tokens=100, reasoning_tokens=8),
+                     response_id="p1", timestamp="2026-12-27T10:28:00+00:00", total_ms=5000.0),
+                dict(_proxy_rec(seq=4, tag="pi-to", prompt_tokens=300, completion_tokens=30, cached_tokens=200, reasoning_tokens=12),
+                     response_id="p2", timestamp="2026-12-27T10:29:10+00:00", total_ms=53000.0),
+            ])
+            bad_report = reconcile_mod.reconcile_proxy_job(job, log_path)
+            self.assertFalse(bad_report["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

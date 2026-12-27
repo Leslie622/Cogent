@@ -220,7 +220,49 @@ def _repo_rel(path: Path, repo_root: Path) -> str:
         return path.as_posix()
 
 
-def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], int]:
+def _proxy_reconcile_by_trial(proxy_reconcile: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not proxy_reconcile:
+        return {}
+    if proxy_reconcile.get("ok") is not True:
+        raise ValueError("proxy-reconcile JSON reports ok != true")
+    by_trial: dict[str, dict[str, Any]] = {}
+    for item in proxy_reconcile.get("trials") or []:
+        if isinstance(item, dict) and item.get("trial_dir"):
+            by_trial[str(item["trial_dir"])] = item
+    return by_trial
+
+
+def _apply_proxy_completeness(
+    rows: list[dict[str, Any]], proxy_reconcile: dict[str, Any] | None
+) -> None:
+    by_trial = _proxy_reconcile_by_trial(proxy_reconcile)
+    if not by_trial:
+        return
+    for row in rows:
+        if row.get("is_regrade"):
+            continue
+        rec = by_trial.get(row["trial_dir"])
+        if rec is None:
+            raise ValueError(f"proxy-reconcile missing trial entry for {row['trial_dir']}")
+        aborted = int(rec.get("proxy_timeout_aborted") or 0)
+        unflushed = int(rec.get("proxy_post_timeout_unflushed") or 0)
+        failed = int(rec.get("proxy_failed_or_incomplete") or 0)
+        if "usage_complete" in rec:
+            complete = bool(rec["usage_complete"])
+        else:
+            complete = (aborted == 0 and unflushed == 0 and failed == 0)
+        row["usage_complete"] = complete
+        row["proxy_timeout_aborted"] = aborted
+        row["proxy_post_timeout_unflushed"] = unflushed
+        row["proxy_post_timeout_usage"] = rec.get("proxy_post_timeout_usage")
+
+
+def load_trials(
+    job_dir: Path,
+    repo_root: Path,
+    *,
+    proxy_reconcile: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
     """Load trials deduplicated by unique trial_id. Returns (rows, duplicate_count)."""
     rows: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -354,6 +396,7 @@ def load_trials(job_dir: Path, repo_root: Path) -> tuple[list[dict[str, Any]], i
                 "cogent_leaked_markers": meta.get("cogentLeakedMarkers"),
             }
         )
+    _apply_proxy_completeness(rows, proxy_reconcile)
     return rows, duplicates
 
 
@@ -372,6 +415,7 @@ def build_snapshot(
     config_ref: str | None,
     rescore_of: str | None = None,
     grader_version: str = "harbor-native-v2",
+    proxy_reconcile_ref: str | None = None,
 ) -> dict[str, Any]:
     job_res = job_dir / "result.json"
     job_meta = json.loads(job_res.read_text(encoding="utf-8")) if job_res.is_file() else {}
@@ -397,7 +441,7 @@ def build_snapshot(
                 f"Harbor job result.json stale: n_completed_trials={n_comp}, n_running_trials={n_run}, "
                 f"finished_at={job_meta.get('finished_at')} (on-disk trial result.json count={len(rows)})"
             )
-    return {
+    snap: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
         "runId": run_id,
         "graderVersion": grader_version,
@@ -433,6 +477,16 @@ def build_snapshot(
         "trialCount": len(rows),
         "trials": rows,
     }
+    if any("usage_complete" in r for r in exec_rows):
+        snap["usageCompleteCount"] = sum(1 for r in exec_rows if r.get("usage_complete") is True)
+        snap["usageIncompleteCount"] = sum(1 for r in exec_rows if r.get("usage_complete") is False)
+        snap["proxyTimeoutAbortedCount"] = sum(int(r.get("proxy_timeout_aborted") or 0) for r in exec_rows)
+        snap["proxyPostTimeoutUnflushedCount"] = sum(
+            int(r.get("proxy_post_timeout_unflushed") or 0) for r in exec_rows
+        )
+        if proxy_reconcile_ref is not None:
+            snap["proxyReconcileRef"] = proxy_reconcile_ref
+    return snap
 
 
 def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -461,6 +515,8 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         tok_items = [x for x in items if x.get("n_input_tokens") is not None and x.get("n_output_tokens") is not None]
         tok_missing = n_all - len(tok_items)
+        usage_incomplete_n = sum(1 for x in items if x.get("usage_complete") is False)
+        usage_complete_n = sum(1 for x in tok_items if x.get("usage_complete") is not False)
         t_in = sum(x["n_input_tokens"] for x in tok_items) if tok_items else None
         t_cache = sum(x["n_cache_tokens"] or 0 for x in tok_items) if tok_items else None
         t_unc = (t_in - t_cache) if (t_in is not None and t_cache is not None) else None
@@ -496,6 +552,8 @@ def _agent_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "invalid_rew": invalid_rew,
                 "tok_covered": len(tok_items),
                 "tok_missing": tok_missing,
+                "usage_complete_n": usage_complete_n,
+                "usage_incomplete_n": usage_incomplete_n,
                 "t_in": t_in,
                 "t_cache": t_cache,
                 "t_unc": t_unc,
@@ -534,6 +592,14 @@ def render_markdown(snap: dict[str, Any]) -> str:
         lines.append(f"- **Regrade rows excluded from execution/token/cost totals**: **{snap['regradeCount']}** (never double-counted)")
     if snap.get("recoveredCount"):
         lines.append(f"- **Recovered trials**: **{snap['recoveredCount']}** (finished in container after host cancel; graded offline with official verifier image)")
+    if snap.get("usageIncompleteCount"):
+        exec_n = sum(1 for r in rows if not r.get("is_regrade"))
+        lines.append(
+            f"- **Usage completeness**: **{snap.get('usageCompleteCount', exec_n - snap['usageIncompleteCount'])}/{exec_n}** complete"
+            f" (**{snap['usageIncompleteCount']}** incomplete at timeout boundary: "
+            f"{snap.get('proxyTimeoutAbortedCount', 0)} aborted in-flight, "
+            f"{snap.get('proxyPostTimeoutUnflushedCount', 0)} post-timeout unflushed; see `proxy-reconcile.json`)"
+        )
     if snap.get("jobStatsWarning"):
         lines.append(f"- **Job reconciliation warning**: {snap['jobStatsWarning']}")
     lines.extend([
@@ -547,20 +613,29 @@ def render_markdown(snap: dict[str, Any]) -> str:
         vr = f"{s['passed']}/{s['n_valid']} ({100*s['valid_rate']:.1f}%)" if s["valid_rate"] is not None else "-"
         ar = f"{s['passed']}/{s['n_all']} ({100*s['all_rate']:.1f}%)" if s["all_rate"] is not None else "-"
         sub = f"{s['sub_passed']}/{s['sub_total']}" if s["sub_total"] else "-"
-        t_in = f"{s['t_in']:,}" + ("*" if s["tok_missing"] else "") if s["t_in"] is not None else "unknown"
-        t_out = f"{s['t_out']:,}" + ("*" if s["tok_missing"] else "") if s["t_out"] is not None else "unknown"
-        t_rt = f"{s['t_reasoning']:,} ({s['rt_covered']}/{s['n_all']})" if s["t_reasoning"] is not None else f"unknown (0/{s['n_all']})"
+        tok_flag = ("*" if s["tok_missing"] else "") + ("†" if s["usage_incomplete_n"] else "")
+        t_in = f"{s['t_in']:,}{tok_flag}" if s["t_in"] is not None else "unknown"
+        t_out = f"{s['t_out']:,}{tok_flag}" if s["t_out"] is not None else "unknown"
+        t_rt = f"{s['t_reasoning']:,}{('†' if s['usage_incomplete_n'] else '')} ({s['rt_covered']}/{s['n_all']})" if s["t_reasoning"] is not None else f"unknown (0/{s['n_all']})"
+        tok_cov_col = (
+            f"{s['usage_complete_n']}/{s['n_all']} ({s['usage_incomplete_n']} partial)"
+            if s["usage_incomplete_n"]
+            else f"{s['tok_covered']}/{s['n_all']}"
+        )
         hit = f"{s['cache_hit_pct']:.1f}%" if s["cache_hit_pct"] is not None else "-"
-        est = f"${s['est_known']:.4f}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
+        est = f"${s['est_known']:.4f}{('†' if s['usage_incomplete_n'] else '')}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
         ms = f"{s['med_setup']:.1f}" if s["med_setup"] is not None else "-"
         me = f"{s['med_exec']:.1f}" if s["med_exec"] is not None else "-"
         err_col = f"{s['timeouts']} / {s['setup_err']} / {s['runtime_err']} / {s['invalid_rew']}"
         lines.append(
-            f"| `{s['agent']}` | `{s['version']}` | **{vr}** | {ar} | {sub} | {err_col} | {t_in} | {s['tok_covered']}/{s['n_all']} | {hit} | {t_out} | {t_rt} | {est} | {ms} | {me} |"
+            f"| `{s['agent']}` | `{s['version']}` | **{vr}** | {ar} | {sub} | {err_col} | {t_in} | {tok_cov_col} | {hit} | {t_out} | {t_rt} | {est} | {ms} | {me} |"
         )
     lines.append("")
     if any(r.get("n_input_tokens") is None for r in rows):
         lines.append("> `*` Incomplete token/cost coverage; unknown entries are excluded from known sums and never treated as zero.")
+        lines.append("")
+    if any(r.get("usage_complete") is False for r in rows):
+        lines.append("> `†` Client-flushed usage matches proxy for completed turns, but timeout boundary request(s) were aborted in-flight or arrived post-timeout without flushing to client JSONL; totals reflect client-recorded turns only and are NOT complete (see `proxy-reconcile.json`).")
         lines.append("")
 
     agents = snap["agents"]
@@ -587,8 +662,11 @@ def render_markdown(snap: dict[str, Any]) -> str:
                 sub = f" {r['sub_passed']}/{r['sub_total']}" if r.get("sub_total") is not None else ""
                 ex = f"{r['agent_exec_sec']:.0f}s" if r.get("agent_exec_sec") is not None else "?"
                 cost = f"${r['est_upper_usd']:.3f}" if r.get("est_upper_usd") is not None else "unk"
+                if r.get("usage_complete") is False and r.get("est_upper_usd") is not None:
+                    cost += "†"
                 rec = " REC" if r.get("recovered_after_host_cancel") else ""
-                parts.append(f"**{rew}** ({tag}{rec}{sub}, {ex}, {cost})")
+                partial = "†" if r.get("usage_complete") is False else ""
+                parts.append(f"**{rew}** ({tag}{partial}{rec}{sub}, {ex}, {cost})")
             cells.append("<br>".join(parts))
         lines.append(f"| `{t}` | " + " | ".join(cells) + " |")
     lines.append("")
@@ -615,9 +693,15 @@ def render_html(snap: dict[str, Any]) -> str:
         sub_pct = (100.0 * s["sub_passed"] / s["sub_total"]) if s["sub_total"] else 0.0
         in_val = s["t_in"] or 0
         cost_val = s["est_known"] or 0.0
-        in_str = f"{s['t_in']:,}{'*' if s['tok_missing'] else ''}" if s["t_in"] is not None else "unknown"
+        tok_flag = ("*" if s["tok_missing"] else "") + ("†" if s["usage_incomplete_n"] else "")
+        in_str = f"{s['t_in']:,}{tok_flag}" if s["t_in"] is not None else "unknown"
         hit_str = f"{s['cache_hit_pct']:.1f}%" if s["cache_hit_pct"] is not None else "-"
-        cost_str = f"${s['est_known']:.4f}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
+        cost_str = f"${s['est_known']:.4f}{('†' if s['usage_incomplete_n'] else '')}" + (f" (+{s['est_missing']} unk)" if s["est_missing"] else "") if s["est_known"] is not None else "unknown"
+        cov_sub = (
+            f"完整 {s['usage_complete_n']}/{s['n_all']}（{s['usage_incomplete_n']} 不完整） · 命中 {hit_str}"
+            if s["usage_incomplete_n"]
+            else f"覆盖 {s['tok_covered']}/{s['n_all']} · 命中 {hit_str}"
+        )
         med_setup_str = f"{s['med_setup']:.1f}s" if s["med_setup"] is not None else "-"
         med_exec_str = f"{s['med_exec']:.1f}s" if s["med_exec"] is not None else "-"
         summary_rows.append(
@@ -626,7 +710,7 @@ def render_html(snap: dict[str, Any]) -> str:
             f"<td><strong>{s['passed']}/{s['n_valid']}</strong> ({vr_pct:.1f}%){bar(vr_pct, '#16a34a')}<div class='sub'>全分母 {s['passed']}/{s['n_all']}</div></td>"
             f"<td>{s['sub_passed']}/{s['sub_total']} ({sub_pct:.1f}%){bar(sub_pct, '#2563eb')}</td>"
             f"<td>{s['timeouts']} / {s['setup_err']} / {s['runtime_err']} / {s['invalid_rew']}</td>"
-            f"<td>{in_str}{bar(100*in_val/max_in, '#7c3aed')}<div class='sub'>覆盖 {s['tok_covered']}/{s['n_all']} · 命中 {hit_str}</div></td>"
+            f"<td>{in_str}{bar(100*in_val/max_in, '#7c3aed')}<div class='sub'>{cov_sub}</div></td>"
             f"<td>{cost_str}{bar(100*cost_val/max_cost, '#ea580c')}</td>"
             f"<td>{med_setup_str}</td>"
             f"<td>{med_exec_str}</td>"
@@ -652,11 +736,26 @@ def render_html(snap: dict[str, Any]) -> str:
                 sub = f"{x['sub_passed']}/{x['sub_total']}" if x.get("sub_total") is not None else "-"
                 ex = f"{x['agent_exec_sec']:.0f}s" if x.get("agent_exec_sec") is not None else "?"
                 cost = f"${x['est_upper_usd']:.3f}" if x.get("est_upper_usd") is not None else "unk"
+                if x.get("usage_complete") is False and x.get("est_upper_usd") is not None:
+                    cost += "†"
+                partial = "†" if x.get("usage_complete") is False else ""
                 rec_badge = " <span class='tag'>REC</span>" if x.get("recovered_after_host_cancel") else ""
-                body_parts.append(f"<div><strong>{rew}</strong> <span class='tag'>{tag}</span>{rec_badge}<div class='sub'>子项 {sub} · {ex} · {cost}</div></div>")
+                body_parts.append(f"<div><strong>{rew}</strong> <span class='tag'>{tag}{partial}</span>{rec_badge}<div class='sub'>子项 {sub} · {ex} · {cost}</div></div>")
             title = esc(r.get("exception_summary") or r["status"])
             tds.append(f"<td class='{cls}' title='{title}' data-agent='{esc(a)}'>{''.join(body_parts)}</td>")
         matrix_rows.append("<tr>" + "".join(tds) + "</tr>")
+
+    usage_meta_html = ""
+    usage_note_html = ""
+    if snap.get("usageIncompleteCount"):
+        exec_n = sum(1 for r in snap["trials"] if not r.get("is_regrade"))
+        complete_n = snap.get("usageCompleteCount", exec_n - snap["usageIncompleteCount"])
+        usage_meta_html = f" · 完整用量 <strong>{complete_n}/{exec_n}</strong>（不完整 {snap['usageIncompleteCount']}）"
+        usage_note_html = (
+            f"\n      <li>† 超时边界用量不完整：{snap['usageIncompleteCount']} 次试验存在被切断的在途请求（"
+            f"{snap.get('proxyTimeoutAbortedCount', 0)}）或超时后未落盘响应（"
+            f"{snap.get('proxyPostTimeoutUnflushedCount', 0)}）；表中数字仅含客户端已落盘轮次，详见 <code>proxy-reconcile.json</code>。</li>"
+        )
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -699,14 +798,14 @@ def render_html(snap: dict[str, Any]) -> str:
 <body>
   <h1>Cogent Evals 离线报告 · <code>{esc(snap['runId'])}</code></h1>
   <div class="meta">
-    Grader <code>{esc(snap['graderVersion'])}</code> · Runtime <code>{esc(snap['runtimeGitSha'])}</code> · 数据集 <code>{esc(snap['dataset'])}</code> · 模型 <code>{esc(', '.join(snap['models']))}</code> · 超时 <code>{snap['timeoutSec']}s</code> · 思考 <code>{esc(snap['reasoningEffort'])}</code> · 试验 <strong>{snap['trialCount']}</strong> · 已知估价上界 <strong>${snap['knownEstUpperUsd']:.4f}</strong>（缺失 {snap['missingCostCount']}）
+    Grader <code>{esc(snap['graderVersion'])}</code> · Runtime <code>{esc(snap['runtimeGitSha'])}</code> · 数据集 <code>{esc(snap['dataset'])}</code> · 模型 <code>{esc(', '.join(snap['models']))}</code> · 超时 <code>{snap['timeoutSec']}s</code> · 思考 <code>{esc(snap['reasoningEffort'])}</code> · 试验 <strong>{snap['trialCount']}</strong> · 已知估价上界 <strong>${snap['knownEstUpperUsd']:.4f}</strong>（缺失 {snap['missingCostCount']}）{usage_meta_html}
   </div>
   <div class="card">
     <h2>口径与限制</h2>
     <ul class="notes">
       <li>{esc(snap['priceNote'])}</li>
       <li>{esc(snap['budgetNote'])}</li>
-      <li>{esc(snap['alignmentNote'])}</li>
+      <li>{esc(snap['alignmentNote'])}</li>{usage_note_html}
       <li>原始轨迹留存在本机：<code>{esc(snap['jobDirRef'])}</code>（未入 Git）。</li>
     </ul>
   </div>
@@ -874,7 +973,17 @@ def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_trac
     snap = json.loads((archive / "runs.json").read_text(encoding="utf-8"))
     if snap.get("schemaVersion") != SCHEMA_VERSION:
         raise ValueError(f"expected archive schema {SCHEMA_VERSION}")
-    rows, duplicates = load_trials(job_dir, repo_root)
+    use_proxy_reconcile = (
+        "usageIncompleteCount" in snap
+        or any("usage_complete" in t for t in snap.get("trials", []))
+    )
+    proxy_reconcile: dict[str, Any] | None = None
+    if use_proxy_reconcile:
+        pr_path = archive / "proxy-reconcile.json"
+        if not pr_path.is_file():
+            raise ValueError("missing proxy-reconcile.json required to verify usage completeness fields")
+        proxy_reconcile = json.loads(pr_path.read_text(encoding="utf-8"))
+    rows, duplicates = load_trials(job_dir, repo_root, proxy_reconcile=proxy_reconcile)
     if not rows:
         raise ValueError("no trial results found")
     rebuilt = build_snapshot(
@@ -883,6 +992,7 @@ def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_trac
         reasoning_effort=snap["reasoningEffort"], budget_note=snap["budgetNote"],
         alignment_note=snap["alignmentNote"], config_ref=snap["configRef"],
         rescore_of=snap["rescoreOf"], grader_version=snap["graderVersion"],
+        proxy_reconcile_ref=snap.get("proxyReconcileRef"),
     )
     # 重算时的归档时间、脚本版本及本机路径会因复查环境变化。
     local_fields = {"archivedAt", "archiverGitSha", "jobDirRef", "trials"}
@@ -931,6 +1041,12 @@ def main() -> None:
     ap.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing archive dir (disabled by default).")
     ap.add_argument("--rescore-of", type=str, default=None, help="Optional base run-id if this archive is an offline rescore.")
     ap.add_argument("--config-path", type=Path, default=None, help="Optional YAML config file to freeze alongside the archive.")
+    ap.add_argument(
+        "--proxy-reconcile",
+        type=Path,
+        default=None,
+        help="Optional passing proxy-reconcile.json to record per-trial usage completeness (aborted/post-timeout unflushed requests).",
+    )
     ap.add_argument("--dataset", type=str, default="terminal-bench/terminal-bench-cpu-only")
     ap.add_argument("--timeout-sec", type=int, default=900)
     ap.add_argument("--reasoning-effort", type=str, default="unverified")
@@ -964,7 +1080,18 @@ def main() -> None:
             )
 
     out_dir = (args.out_dir or job_dir).resolve()
-    rows, dupes = load_trials(job_dir, repo_root)
+    proxy_reconcile: dict[str, Any] | None = None
+    proxy_reconcile_ref: str | None = None
+    if args.proxy_reconcile is not None:
+        pr_path = args.proxy_reconcile.resolve()
+        proxy_reconcile = json.loads(pr_path.read_text(encoding="utf-8"))
+        if proxy_reconcile.get("ok") is not True:
+            raise SystemExit(f"Verification failed: proxy-reconcile reports ok != true: {pr_path}")
+        if args.archive:
+            proxy_reconcile_ref = f"evals/reports/{args.archive}/proxy-reconcile.json"
+        else:
+            proxy_reconcile_ref = _repo_rel(pr_path, repo_root)
+    rows, dupes = load_trials(job_dir, repo_root, proxy_reconcile=proxy_reconcile)
     should_verify = args.verify_traces or (bool(args.archive) and not args.no_verify_traces)
     if should_verify:
         try:
@@ -992,6 +1119,7 @@ def main() -> None:
         alignment_note=args.alignment_note,
         config_ref=config_ref,
         rescore_of=args.rescore_of,
+        proxy_reconcile_ref=proxy_reconcile_ref,
     )
     md = render_markdown(snap)
     html_text = render_html(snap)

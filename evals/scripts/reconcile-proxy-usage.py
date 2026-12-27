@@ -17,6 +17,7 @@ import argparse
 import json
 import re
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -42,6 +43,61 @@ def _is_nonneg_int(value: Any) -> bool:
 
 def _median_or_none(values: list[float]) -> float | None:
     return round(median(values), 1) if values else None
+
+
+def _parse_iso(ts: Any) -> datetime | None:
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    try:
+        return datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _proxy_req_window(rec: dict[str, Any]) -> tuple[datetime, datetime] | None:
+    start = _parse_iso(rec.get("timestamp"))
+    total_ms = rec.get("total_ms")
+    if start is None or not isinstance(total_ms, (int, float)) or isinstance(total_ms, bool):
+        return None
+    return start, start + timedelta(milliseconds=float(total_ms))
+
+
+def _is_valid_timeout_trial(res: dict[str, Any]) -> tuple[bool, datetime | None, datetime | None]:
+    if res.get("reward_valid") is not True:
+        return False, None, None
+    exc_type = (res.get("exception_info") or {}).get("exception_type")
+    meta = (res.get("agent_result") or {}).get("metadata") or {}
+    if exc_type != "AgentTimeoutError" and meta.get("cogentRunStatus") != "timeout":
+        return False, None, None
+    ae_end = _parse_iso((res.get("agent_execution") or {}).get("finished_at"))
+    trial_end = _parse_iso(res.get("finished_at")) or (
+        ae_end + timedelta(seconds=60.0) if ae_end is not None else None
+    )
+    return (ae_end is not None), ae_end, trial_end
+
+
+def _is_terminal_timeout_abort(rec: dict[str, Any], ae_end: datetime, trial_end: datetime) -> bool:
+    """True when an unmetered terminal request was cleanly severed by a valid wall-clock timeout."""
+    if rec.get("has_error_payload") is True or rec.get("has_usage") is True:
+        return False
+    if rec.get("http_status") not in (None, 200):
+        return False
+    if rec.get("error") not in (None, "ConnectionAbortedError", "BrokenPipeError", "ConnectionResetError"):
+        return False
+    win = _proxy_req_window(rec)
+    if win is None:
+        return False
+    req_start, req_end = win
+    return req_start <= trial_end + timedelta(seconds=5.0) and req_end >= ae_end - timedelta(seconds=25.0)
+
+
+def _is_post_timeout_unflushed(rec: dict[str, Any], ae_end: datetime, trial_end: datetime) -> bool:
+    """True when a trailing metered proxy response finished at/after container timeout cutoff."""
+    win = _proxy_req_window(rec)
+    if win is None:
+        return False
+    req_start, req_end = win
+    return req_start <= trial_end + timedelta(seconds=5.0) and req_end >= ae_end - timedelta(seconds=2.0)
 
 
 def _sum_proxy_usage(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -231,6 +287,9 @@ def reconcile_proxy_job(
 
         ok_metered: list[dict[str, Any]] = []
         failed_or_incomplete: list[dict[str, Any]] = []
+        timeout_aborted: list[dict[str, Any]] = []
+        post_timeout_unflushed: list[dict[str, Any]] = []
+        is_valid_timeout, ae_end, trial_end = _is_valid_timeout_trial(res)
         response_ids: set[str] = set()
         for rec in inference_recs:
             response_id = rec.get("response_id")
@@ -261,6 +320,20 @@ def reconcile_proxy_job(
                 ok_metered.append(rec)
             else:
                 failed_or_incomplete.append(rec)
+
+        # Valid 1800s timeout boundary: allow at most one terminal in-flight request cleanly
+        # severed by client/Harbor timeout (never an upstream error payload or mid-run failure).
+        if (
+            is_valid_timeout
+            and ae_end is not None
+            and trial_end is not None
+            and len(failed_or_incomplete) == 1
+            and inference_recs
+            and failed_or_incomplete[0] is inference_recs[-1]
+            and _is_terminal_timeout_abort(failed_or_incomplete[0], ae_end, trial_end)
+        ):
+            timeout_aborted = failed_or_incomplete
+            failed_or_incomplete = []
 
         if tag and not inference_recs:
             mismatches.append(f"no proxy inference requests logged for tag {tag!r}")
@@ -296,24 +369,40 @@ def reconcile_proxy_job(
                     f"expected {expected_model!r}, observed {observed_models}"
                 )
 
-        proxy_usage = _sum_proxy_usage(ok_metered)
-        if proxy_usage["dup_usage_events"]:
-            mismatches.append(f"{proxy_usage['dup_usage_events']} SSE response(s) emitted multiple usage payloads")
-
         client_stats: dict[str, int | None] | None = None
+        responses: list[ResponseUsage] = []
         response_check = "incomplete"
         try:
             client_stats, responses = trace_response_usage(trial_dir, agent)
         except (OSError, KeyError, TypeError, ValueError) as exc:
             mismatches.append(f"client trace error: {exc}")
 
+        reconciled_metered = ok_metered
+        if (
+            is_valid_timeout
+            and ae_end is not None
+            and trial_end is not None
+            and client_stats is not None
+            and client_stats["metered_count"] is not None
+            and len(ok_metered) > client_stats["metered_count"]
+        ):
+            extra_n = len(ok_metered) - client_stats["metered_count"]
+            tail_recs = ok_metered[-extra_n:]
+            if all(_is_post_timeout_unflushed(rec, ae_end, trial_end) for rec in tail_recs):
+                reconciled_metered = ok_metered[:-extra_n]
+                post_timeout_unflushed = tail_recs
+
+        proxy_usage = _sum_proxy_usage(reconciled_metered)
+        if proxy_usage["dup_usage_events"]:
+            mismatches.append(f"{proxy_usage['dup_usage_events']} SSE response(s) emitted multiple usage payloads")
+
         reasoning_status = "unknown"
         if client_stats is not None:
             if proxy_usage["prompt_tokens"] is not None and proxy_usage["output_tokens"] is not None:
-                response_check = _compare_responses(ok_metered, responses, mismatches)
-            if client_stats["metered_count"] is not None and len(ok_metered) != client_stats["metered_count"]:
+                response_check = _compare_responses(reconciled_metered, responses, mismatches)
+            if client_stats["metered_count"] is not None and len(reconciled_metered) != client_stats["metered_count"]:
                 mismatches.append(
-                    f"metered request count: proxy={len(ok_metered)} vs client={client_stats['metered_count']}"
+                    f"metered request count: proxy={len(reconciled_metered)} vs client={client_stats['metered_count']}"
                 )
             if proxy_usage["prompt_tokens"] != client_stats["n_input_tokens"]:
                 mismatches.append(
@@ -340,7 +429,7 @@ def reconcile_proxy_job(
             else:
                 reasoning_status = (
                     "unknown"
-                    if not ok_metered
+                    if not reconciled_metered
                     else ("proxy_only_client_omitted" if proxy_usage["reasoning_missing"] == 0 else "partial_or_absent")
                 )
 
@@ -357,6 +446,9 @@ def reconcile_proxy_job(
             "proxy_inference_requests": len(inference_recs),
             "proxy_ok_metered": len(ok_metered),
             "proxy_failed_or_incomplete": len(failed_or_incomplete),
+            "proxy_timeout_aborted": len(timeout_aborted),
+            "proxy_post_timeout_unflushed": len(post_timeout_unflushed),
+            "usage_complete": len(timeout_aborted) == 0 and len(post_timeout_unflushed) == 0,
             "proxy_other_requests": len(other_recs),
             "expected_reasoning_effort": expected_effort,
             "observed_reasoning_efforts": observed_efforts,
@@ -365,6 +457,7 @@ def reconcile_proxy_job(
             "observed_models": observed_models,
             "model_mismatches": model_mismatches,
             "proxy_usage": proxy_usage,
+            "proxy_post_timeout_usage": _sum_proxy_usage(post_timeout_unflushed) if post_timeout_unflushed else None,
             "client_usage": client_stats,
             "result_usage": {
                 "n_input_tokens": ar.get("n_input_tokens"),

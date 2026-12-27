@@ -180,6 +180,27 @@ def _verify_gate_b(spec: dict[str, Any], task_path: Path) -> str:
     return checksum
 
 
+def rotated_agents(identities: list[str], base_task_index: int, round_index: int) -> list[str]:
+    """Rotate agent order from canonical task index so task-shift never cancels agent-shift."""
+    shift = (base_task_index + round_index) % len(identities)
+    return identities[shift:] + identities[:shift]
+
+
+def verify_schedule_balance(jobs: list[dict[str, Any]], identities_count: int, rounds: int) -> None:
+    by_task: dict[str, list[list[str]]] = {}
+    for entry in jobs:
+        by_task.setdefault(entry["task"], []).append([t["agent"] for t in entry["trials"]])
+    for task, orders in by_task.items():
+        if len(orders) != rounds:
+            raise ValueError(f"{task}: expected {rounds} rounds, got {len(orders)}")
+        if rounds == identities_count:
+            for pos, col in enumerate(zip(*orders, strict=True)):
+                if len(set(col)) != identities_count:
+                    raise ValueError(
+                        f"{task}: unbalanced agent order at position {pos}: {orders}"
+                    )
+
+
 def _build_agent_templates() -> dict[str, Any]:
     template = JobConfig.model_validate(
         migrate_legacy_job_config(load_config_source(EVALS / "harbor/verify-1x4-low-proxy.yaml"))
@@ -230,18 +251,18 @@ async def prepare(batch: str) -> Path:
     jobs: list[dict[str, Any]] = []
     tags: set[str] = set()
 
+    canonical_index = {spec["task"]: idx for idx, spec in enumerate(EXPANSION_TASKS)}
     for round_index in range(ROUNDS):
-        # 每轮轮换任务顺序与起始产品顺序，避免固定时段/排序偏置。
+        # 每轮轮换任务顺序，并基于题目固定索引轮换产品顺序，避免两处偏移在 mod 3 下相互抵消。
         shift_task = (round_index * 4) % len(EXPANSION_TASKS)
         ordered_specs = EXPANSION_TASKS[shift_task:] + EXPANSION_TASKS[:shift_task]
-        for task_pos, spec in enumerate(ordered_specs):
+        for spec in ordered_specs:
             task = spec["task"]
             n_conc = int(spec["concurrency"])
             job = f"{task}-r{round_index + 1}"
-            shift_agent = (round_index + task_pos) % len(identities)
             selected = []
             trials = []
-            for identity in identities[shift_agent:] + identities[:shift_agent]:
+            for identity in rotated_agents(identities, canonical_index[task], round_index):
                 name, agent_version = AGENTS[identity]
                 tag = f"{batch}.{job}.{name}"
                 agent = agent_templates[identity].model_copy(deep=True)
@@ -288,6 +309,7 @@ async def prepare(batch: str) -> Path:
                 "trials": trials,
             })
 
+    verify_schedule_balance(jobs, len(identities), ROUNDS)
     output.mkdir(parents=True, exist_ok=False)
     for job, config in configs:
         (output / f"{job}.yaml").write_text(

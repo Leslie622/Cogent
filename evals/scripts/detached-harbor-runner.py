@@ -319,6 +319,7 @@ def _run_one_job(
             "--archive", archive_id,
             "--verify-traces",
             "--config-path", str(yaml_path),
+            "--proxy-reconcile", str(reconcile_out),
             "--timeout-sec", timeout_sec,
             "--reasoning-effort", effort,
             "--budget-note", budget_note,

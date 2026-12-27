@@ -862,6 +862,84 @@ class GateCReportTests(unittest.TestCase):
             }), encoding="utf-8")
             self.assertEqual(sum_mod._extract_subcriteria(trial), (1, 2))
 
+    def test_proxy_reconcile_surfaces_incomplete_timeout_usage_and_verifies_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            job = repo / "job"
+            t_aborted = job / "t_aborted"
+            t_unflushed = job / "t_unflushed"
+            for td, ag, exc in ((t_aborted, "cogent", None), (t_unflushed, "pi", "AgentTimeoutError")):
+                (td / "verifier").mkdir(parents=True)
+                (td / "verifier" / "reward.json").write_text('{"reward": 0.0}', encoding="utf-8")
+                (td / "config.json").write_text(json.dumps({
+                    "schema_version": 1, "task": {"path": str(repo / "task1")}, "trial_name": td.name,
+                    "trials_dir": str(job), "agent": {"name": ag, "model_name": "openai/m", "override_timeout_sec": 60, "kwargs": {"reasoning_effort": "low"}},
+                    "environment": {"type": "docker"}, "verifier": {},
+                }), encoding="utf-8")
+                meta = {"cogentRunStatus": "timeout"} if ag == "cogent" else {}
+                (td / "result.json").write_text(json.dumps({
+                    "id": td.name, "task_name": "task1", "task_checksum": "sha1",
+                    "agent_info": {"name": ag, "version": "v1", "model_info": {"name": "m", "provider": "openai"}},
+                    "agent_result": {"n_input_tokens": 100, "n_cache_tokens": 50, "n_output_tokens": 10, "metadata": meta},
+                    "verifier_result": {"rewards": {"reward": 0.0}}, "reward_valid": True,
+                    "exception_info": {"exception_type": exc, "exception_message": "timed out"} if exc else None,
+                    "config": {"agent": {"kwargs": {"reasoning_effort": "low"}}},
+                }), encoding="utf-8")
+            (job / "result.json").write_text('{"n_total_trials": 2}', encoding="utf-8")
+            reconcile = {
+                "ok": True,
+                "trials": [
+                    {
+                        "trial_dir": "t_aborted", "usage_complete": False,
+                        "proxy_timeout_aborted": 1, "proxy_post_timeout_unflushed": 0,
+                        "proxy_failed_or_incomplete": 0, "proxy_post_timeout_usage": None,
+                    },
+                    {
+                        "trial_dir": "t_unflushed", "usage_complete": False,
+                        "proxy_timeout_aborted": 0, "proxy_post_timeout_unflushed": 2,
+                        "proxy_failed_or_incomplete": 0,
+                        "proxy_post_timeout_usage": {"prompt_tokens": 50, "output_tokens": 5},
+                    },
+                ],
+            }
+            rows, dupes = sum_mod.load_trials(job, repo, proxy_reconcile=reconcile)
+            snap = sum_mod.build_snapshot(
+                run_id="to-test", job_dir=job, repo_root=repo, rows=rows,
+                duplicate_count=dupes, dataset="ds", timeout_sec=60,
+                reasoning_effort="low", budget_note="b", alignment_note="a",
+                config_ref=None, proxy_reconcile_ref="archive/proxy-reconcile.json",
+            )
+            self.assertEqual(snap["usageCompleteCount"], 0)
+            self.assertEqual(snap["usageIncompleteCount"], 2)
+            self.assertEqual(snap["proxyTimeoutAbortedCount"], 1)
+            self.assertEqual(snap["proxyPostTimeoutUnflushedCount"], 2)
+
+            md = sum_mod.render_markdown(snap)
+            self.assertIn("**0/2** complete (**2** incomplete at timeout boundary: 1 aborted in-flight, 2 post-timeout unflushed", md)
+            self.assertIn("0/1 (1 partial)", md)
+            self.assertIn("TO†", md)
+            html_out = sum_mod.render_html(snap)
+            self.assertIn("完整用量 <strong>0/2</strong>（不完整 2）", html_out)
+            self.assertIn("TO†", html_out)
+
+            archive = repo / "archive"
+            archive.mkdir()
+            (archive / "runs.json").write_text(json.dumps(snap), encoding="utf-8")
+            (archive / "summary.md").write_text(md, encoding="utf-8")
+            (archive / "dashboard.html").write_text(html_out, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing proxy-reconcile.json"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=False)
+            (archive / "proxy-reconcile.json").write_text(json.dumps(reconcile), encoding="utf-8")
+            self.assertEqual(sum_mod.verify_archive(job, archive, repo, verify_traces=False), 2)
+
+            # Tampering proxy-reconcile.json must fail verify_archive.
+            bad = copy.deepcopy(reconcile)
+            bad["trials"][0]["proxy_timeout_aborted"] = 0
+            bad["trials"][0]["usage_complete"] = True
+            (archive / "proxy-reconcile.json").write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "usageCompleteCount|usageIncompleteCount|proxyTimeoutAbortedCount"):
+                sum_mod.verify_archive(job, archive, repo, verify_traces=False)
+
 
 if __name__ == "__main__":
     unittest.main()
