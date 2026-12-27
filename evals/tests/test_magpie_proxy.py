@@ -218,6 +218,7 @@ class MagpieMetadataProxyTests(unittest.TestCase):
                     listen_host="127.0.0.1",
                     listen_port=0,
                 )
+                self.assertTrue(proxy.daemon_threads)
                 try:
                     req = Request(
                         f"http://127.0.0.1:{proxy.server_address[1]}/tag/cogent-pp/v1/chat/completions?trace=PRIVATE_QUERY",
@@ -307,6 +308,7 @@ class MagpieMetadataProxyTests(unittest.TestCase):
                     listen_host="127.0.0.1",
                     listen_port=0,
                 )
+                self.assertTrue(proxy.daemon_threads)
                 try:
                     req = Request(
                         f"http://127.0.0.1:{proxy.server_address[1]}/tag/pi-pp/v1/chat/completions",

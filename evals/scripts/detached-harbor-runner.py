@@ -298,9 +298,11 @@ def _run_one_job(
 
     timeout_sec = str(plan.get("timeout_sec", 1800))
     effort = str(plan.get("reasoning_effort", "low"))
+    n_concurrent = int(entry.get("n_concurrent_trials", plan.get("n_concurrent_trials", 1)))
+    mode_label = "serial" if n_concurrent == 1 else f"concurrent(c={n_concurrent})"
     budget_note = (
-        f"{plan.get('batch', batch_dir.name)} detached serial retest ({job_name}, "
-        f"n_concurrent_trials=1, max_retries=0); uniform {timeout_sec}s agent execution cap; "
+        f"{plan.get('batch', batch_dir.name)} detached {mode_label} run ({job_name}, "
+        f"n_concurrent_trials={n_concurrent}, max_retries=0); uniform {timeout_sec}s agent execution cap; "
         "NOT comparable to TB 4.1 official 28800s leaderboard. "
         "Magpie pricing 2026-12-26: prompt=USD 0.15/1M, input_cache_read=USD 0.003/1M, completion=USD 0.60/1M."
     )
