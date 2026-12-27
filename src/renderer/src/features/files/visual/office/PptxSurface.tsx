@@ -1,5 +1,5 @@
 /** PPTX只在独立leaf里交第三方绘制；隐藏释放页资源，懒页模型与本tab阅读状态继续保留。 */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react'
 import { IconCrop, IconQuote } from '@tabler/icons-react'
 import { renderSlide, searchPresentation } from '@aiden0z/pptx-renderer/browser'
@@ -17,6 +17,7 @@ import { waitForReferenceView } from '@/lib/wait-for-view'
 import { useOfficeTextReference } from '../../references/office/use-office-text'
 import type { OfficeReferenceView } from '../../references/office/channel'
 import { intersection } from '../../references/region-geometry'
+import { OfficeLoadingState } from './OfficeLoadingState'
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const pdfjsOptions = () => ({
@@ -24,13 +25,13 @@ const pdfjsOptions = () => ({
   workerUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs', window.location.href).href
 })
 
-function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, onSelect }: {
+const PptxThumbnail = memo(function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, onSelectPage }: {
   presentation: PresentationData
   pageIndex: number
   selected: boolean
   active: boolean
   scrollRoot: HTMLElement | null
-  onSelect: () => void
+  onSelectPage: (pageNumber: number) => void
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const mountRef = useRef<HTMLDivElement>(null)
@@ -65,9 +66,11 @@ function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, 
   }, [selected, active])
 
   const scale = width > 0 ? width / presentation.width : 0
+  const hasScale = scale > 0
+  // scale 仅用于外层 CSS transform，缩略图列宽变化不应销毁并重建幻灯片 DOM。
   useEffect(() => {
     const mount = mountRef.current
-    if (!active || !visible || scale <= 0 || mount === null) return
+    if (!active || !visible || !hasScale || mount === null) return
     let handle: SlideHandle | undefined
     try {
       handle = renderSlide(presentation, presentation.slides[pageIndex], { pdfjs: pdfjsOptions() })
@@ -78,7 +81,7 @@ function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, 
       if (handle !== undefined) disposePptxSlide(handle)
       mount.replaceChildren()
     }
-  }, [active, visible, presentation, pageIndex, scale])
+  }, [active, visible, presentation, pageIndex, hasScale])
 
   return (
     <button
@@ -90,7 +93,7 @@ function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, 
       className={selected
         ? 'flex w-full flex-col items-center gap-1 rounded-lg border border-border bg-muted p-1.5 text-xs text-foreground outline-none transition-colors'
         : 'flex w-full flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground'}
-      onClick={onSelect}
+      onClick={() => onSelectPage(pageIndex + 1)}
     >
       <div
         className="relative w-full overflow-hidden rounded-xs bg-white shadow-xs ring-1 ring-black/5"
@@ -106,9 +109,9 @@ function PptxThumbnail({ presentation, pageIndex, selected, active, scrollRoot, 
       <span className="tabular-nums">{pageIndex + 1}</span>
     </button>
   )
-}
+})
 
-export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps) {
+export default function PptxPreview({ buffer, name, tabId, active, loadingElapsed, onOpenUrl, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps) {
   const saved = useFileViewStateStore<FileViewState | undefined>(state => state.views[tabId])
   const [loaded, setLoaded] = useState<{ buffer: ArrayBuffer; presentation: PresentationData } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -119,6 +122,8 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
   const [pageInput, setPageInput] = useState(String(saved?.page ?? 1))
   const [size, setSize] = useState({ width: 0, height: 0 })
   const mount = useRef<HTMLDivElement>(null)
+  const slideFrameRef = useRef<HTMLDivElement>(null)
+  const slideTransformRef = useRef<HTMLDivElement>(null)
   const [thumbnailRoot, setThumbnailRoot] = useState<HTMLElement | null>(null)
   const drawn = useRef<{ presentation: PresentationData; page: number; element: HTMLElement } | null>(null)
   const currentOpenUrl = useRef(onOpenUrl); currentOpenUrl.current = onOpenUrl
@@ -130,6 +135,8 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
   const zoomPercent = Math.min(PPTX_MAX_ZOOM, Math.max(PPTX_MIN_ZOOM, Math.round((saved?.zoom ?? 1) * 100)))
   const measurable = size.width > 0 && size.height > 0
   const scale = presentation === null || !measurable ? 1 : Math.min(Math.max(1, size.width - 32) / presentation.width, Math.max(1, size.height - 32) / presentation.height) * zoomPercent / 100
+  const scaleContextRef = useRef({ presentation, zoomPercent, measurable })
+  scaleContextRef.current = { presentation, zoomPercent, measurable }
 
   useEffect(() => {
     let cancelled = false
@@ -148,11 +155,43 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
   useLayoutEffect(() => {
     if (!active) return
     const element = viewport.current!
-    const measure = () => { if (element.clientWidth > 0 && element.clientHeight > 0) setSize({ width: element.clientWidth, height: element.clientHeight }) }
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const measure = () => {
+      const width = element.clientWidth, height = element.clientHeight
+      if (width <= 0 || height <= 0) return
+      const current = scaleContextRef.current
+      if (!current.measurable) {
+        setSize(previous => previous.width === width && previous.height === height ? previous : { width, height })
+        return
+      }
+      // 拖拽分栏宽度时直写幻灯片舞台的尺寸与 CSS transform，停顿后再同步 state，避免逐帧重渲染主组件与缩略图列表。
+      if (current.presentation !== null) {
+        const liveScale = Math.min(Math.max(1, width - 32) / current.presentation.width, Math.max(1, height - 32) / current.presentation.height) * current.zoomPercent / 100
+        if (slideFrameRef.current !== null) {
+          slideFrameRef.current.style.width = `${current.presentation.width * liveScale}px`
+          slideFrameRef.current.style.height = `${current.presentation.height * liveScale}px`
+          slideFrameRef.current.dataset.pptxScale = String(liveScale)
+        }
+        if (slideTransformRef.current !== null) {
+          slideTransformRef.current.style.transform = `scale(${liveScale})`
+        }
+      }
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        const latestW = element.clientWidth, latestH = element.clientHeight
+        if (latestW > 0 && latestH > 0) {
+          setSize(previous => previous.width === latestW && previous.height === latestH ? previous : { width: latestW, height: latestH })
+        }
+      }, 150)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      observer.disconnect()
+    }
   }, [active, viewport])
 
   const goToPage = useCallback((target: number) => {
@@ -273,6 +312,9 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
   const error = loadError ?? renderError
   return <div className="relative flex h-full min-h-0 gap-2 bg-muted/30 p-2" tabIndex={0} onKeyDown={onKeyDown} aria-label={'PPTX 幻灯片：' + name} data-pptx-preview data-pptx-ready={active && ready}>
     {referenceView !== undefined && <style>{highlight}</style>}
+    {presentation === null && error === null && (
+      <OfficeLoadingState name={name} scopeKey={tabId} initialElapsedMs={loadingElapsed} label="正在解析幻灯片" className="pointer-events-none absolute inset-0 z-20" />
+    )}
     {presentation !== null && pageCount > 0 && (
       <aside ref={setThumbnailRoot} aria-label="幻灯片缩略图" data-pptx-thumbnails className="scrollbar-native w-24 shrink-0 overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-xs sm:w-28">
         <div className="flex flex-col gap-2">
@@ -284,7 +326,7 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
               selected={index + 1 === page}
               active={active}
               scrollRoot={thumbnailRoot}
-              onSelect={() => goToPage(index + 1)}
+              onSelectPage={goToPage}
             />
           ))}
         </div>
@@ -294,9 +336,9 @@ export default function PptxPreview({ buffer, name, tabId, active, onOpenUrl, re
       {error !== null && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">无法预览幻灯片：{error}</p>}
       {warning !== null && <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">部分内容未能呈现：{warning}</p>}
       <div ref={viewport} onScroll={onScroll} className="scrollbar-native min-h-0 flex-1 overflow-auto rounded-lg" data-pptx-viewport>
-        {presentation === null ? error === null && <p role="status" className="p-3 text-sm text-muted-foreground">正在解析幻灯片…</p> : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4">
-          <div className="relative shrink-0 overflow-hidden bg-white shadow-sm ring-1 ring-black/5 [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
-            <div className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface className="select-text" /></div>
+        {presentation === null ? null : pageCount === 0 ? <p className="p-3 text-sm text-muted-foreground">此演示文稿没有幻灯片</p> : <div className="grid min-h-full min-w-full place-items-center p-4">
+          <div ref={slideFrameRef} className="relative shrink-0 overflow-hidden bg-white shadow-sm ring-1 ring-black/5 [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden" style={{ width: presentation.width * scale, height: presentation.height * scale }} data-pptx-slide data-pptx-page={page} data-pptx-scale={scale}>
+            <div ref={slideTransformRef} className="absolute top-0 left-0 origin-top-left" style={{ width: presentation.width, height: presentation.height, transform: `scale(${scale})` }}><div ref={mount} data-pptx-surface className="select-text" /></div>
           </div>
         </div>}
       </div>

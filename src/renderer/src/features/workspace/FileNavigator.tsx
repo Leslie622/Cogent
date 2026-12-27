@@ -1,6 +1,6 @@
 import { onEngineEvent } from '@/lib/engine-events'
 /** 文件工作面的导航；数据所有者跨标签保留，视图只承担树与搜索结果的虚拟化。 */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type HTMLAttributes, type RefAttributes } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type HTMLAttributes, type RefAttributes } from 'react'
 import { useTree } from '@headless-tree/react'
 import {
   buildProxiedInstance, hotkeysCoreFeature, propMemoizationFeature, syncDataLoaderFeature,
@@ -54,6 +54,74 @@ function itemPath(item: NavigatorItem): string | undefined {
   return item.type === 'root' ? item.root.path : item.type === 'entry' ? item.entry.path : undefined
 }
 
+const TREE_FEATURES = [syncDataLoaderFeature, hotkeysCoreFeature, propMemoizationFeature]
+const TREE_HOTKEYS = {
+  customOpenFile: {
+    hotkey: 'Enter',
+    handler: (_event: KeyboardEvent, instance: TreeInstance<NavigatorItem>) => instance.getFocusedItem().primaryAction()
+  }
+}
+const getTreeItemName = (item: ItemInstance<NavigatorItem>): string => itemLabel(item.getItemData())
+const isTreeItemFolder = (item: ItemInstance<NavigatorItem>): boolean => itemFolder(item.getItemData())
+
+type TreeRowDomProps = HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>
+interface FileTreeRowProps {
+  itemProps: TreeRowDomProps
+  label: string
+  path: string | undefined
+  folder: boolean
+  expanded: boolean
+  focused: boolean
+  activeItem: boolean
+  control: boolean
+  symlink: boolean
+  loading: boolean
+  level: number
+  start: number
+}
+
+function sameTreeRowProps(a: FileTreeRowProps, b: FileTreeRowProps): boolean {
+  if (
+    a.label !== b.label || a.path !== b.path || a.folder !== b.folder ||
+    a.expanded !== b.expanded || a.focused !== b.focused || a.activeItem !== b.activeItem ||
+    a.control !== b.control || a.symlink !== b.symlink || a.loading !== b.loading ||
+    a.level !== b.level || a.start !== b.start
+  ) return false
+  // @headless-tree 的 propMemoizationFeature 复用 ref/onClick 函数但每次返回新外壳对象；逐键浅比较即可跳过未变化行的协调。
+  const ap = a.itemProps as Record<string, unknown>
+  const bp = b.itemProps as Record<string, unknown>
+  const keysA = Object.keys(ap)
+  if (keysA.length !== Object.keys(bp).length) return false
+  for (const key of keysA) if (ap[key] !== bp[key]) return false
+  return true
+}
+
+const FileTreeRow = memo(function FileTreeRow({
+  itemProps, label, path, folder, expanded, focused, activeItem, control, symlink, loading, level, start
+}: FileTreeRowProps) {
+  return (
+    <Hint tip={<span className="break-all">{path ?? label}</span>} side="right"><div
+      {...itemProps}
+      ref={itemProps.ref}
+      data-focused={focused}
+      data-hover-slide
+      aria-current={activeItem ? 'page' : undefined}
+      className={cn(
+        'absolute inset-x-0 flex h-8 min-w-0 cursor-default items-center gap-1.5 rounded-md pr-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[focused=true]:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground',
+        control && 'text-muted-foreground'
+      )}
+      style={{ transform: `translateY(${start}px)`, paddingLeft: `${8 + level * 8}px` }}
+    >
+      {folder ? expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
+      {control ? null : folder ? <Folder className="size-4 shrink-0" /> : <FileIcon path={path!} />}
+      <span className="min-w-0 truncate">{label}</span>
+      {symlink && <span aria-label="符号链接" className="shrink-0 text-xs text-muted-foreground">↗</span>}
+      {/* 子目录读取中：spinner 靠父行最右侧，不在下方合成「正在加载」行；祖先与后代同时读取时只提示最深一层 */}
+      {loading && <Spinner aria-label="正在加载" className="ml-auto shrink-0 text-muted-foreground" />}
+    </div></Hint>
+  )
+}, sameTreeRowProps)
+
 function FileTree({ owner, snapshot, onOpen, selectedPath }: {
   owner: FileNavigatorOwner
   snapshot: NavigatorSnapshot
@@ -65,7 +133,8 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
   // 树行之间的悬停滑动：虚拟化的行是容器内绝对定位 + translateY，胶囊按视口盒子落位；
   // 焦点行 / 当前文件行自带底色，不停上去
   const treeSlide = useHoverSlide()
-  const activate = (item: NavigatorItem): void => {
+  const activateRef = useRef<(item: NavigatorItem) => void>(() => undefined)
+  activateRef.current = (item: NavigatorItem): void => {
     if (item.type === 'control') {
       if (item.action !== 'none') void owner.loadDirectory(item.directoryId, item.action === 'retry')
       return
@@ -76,21 +145,22 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
     }
     if (!itemFolder(item)) onOpen(snapshot.context!.contextId, itemPath(item)!)
   }
+  const onPrimaryAction = useCallback((item: ItemInstance<NavigatorItem>) => activateRef.current(item.getItemData()), [])
+  const scrollToItem = useCallback((item: ItemInstance<NavigatorItem>) => scrollToIndex.current(item.getItemMeta().index), [])
+  const dataLoader = useMemo(() => ({ getItem: owner.getItem, getChildren: owner.getChildren }), [owner])
   const tree = useTree<NavigatorItem>({
     rootItemId: NAVIGATOR_ROOT,
     state: { expandedItems: snapshot.expandedItems, focusedItem: snapshot.focusedItem },
     setExpandedItems: owner.setExpandedItems,
     setFocusedItem: owner.setFocusedItem,
-    getItemName: (item) => itemLabel(item.getItemData()),
-    isItemFolder: (item) => itemFolder(item.getItemData()),
-    onPrimaryAction: (item) => activate(item.getItemData()),
-    scrollToItem: (item: ItemInstance<NavigatorItem>) => scrollToIndex.current(item.getItemMeta().index),
-    dataLoader: { getItem: owner.getItem, getChildren: owner.getChildren },
+    getItemName: getTreeItemName,
+    isItemFolder: isTreeItemFolder,
+    onPrimaryAction,
+    scrollToItem,
+    dataLoader,
     instanceBuilder: buildProxiedInstance,
-    features: [syncDataLoaderFeature, hotkeysCoreFeature, propMemoizationFeature],
-    hotkeys: {
-      customOpenFile: { hotkey: 'Enter', handler: (_event, instance: TreeInstance<NavigatorItem>) => instance.getFocusedItem().primaryAction() }
-    }
+    features: TREE_FEATURES,
+    hotkeys: TREE_HOTKEYS
   })
   const items = useMemo(() => {
     // 先使库的扁平视图失效，再读取同一批目录快照；提交后才重建会短暂引用已删除的控制行。
@@ -156,29 +226,25 @@ function FileTree({ owner, snapshot, onOpen, selectedPath }: {
           if (item === undefined) return null
           const data = item.getItemData()
           // getProps 的 ref 必须在卸载前捕获；被回收的虚拟项不能在 ref(null) 时再次读取元数据。
-          const props = item.getProps() as HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>
+          const props = item.getProps() as TreeRowDomProps
           const folder = itemFolder(data)
-          const activeItem = sameNavigatorPath(itemPath(data), selectedPath)
+          const path = itemPath(data)
           return (
-            <Hint key={item.getId()} tip={<span className="break-all">{itemPath(data) ?? itemLabel(data)}</span>} side="right"><div
-              {...props}
-              ref={props.ref}
-              data-focused={item.isFocused()}
-              data-hover-slide
-              aria-current={activeItem ? 'page' : undefined}
-              className={cn(
-                'absolute inset-x-0 flex h-8 min-w-0 cursor-default items-center gap-1.5 rounded-md pr-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[focused=true]:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground',
-                data.type === 'control' && 'text-muted-foreground'
-              )}
-              style={{ transform: `translateY(${row.start}px)`, paddingLeft: `${8 + item.getItemMeta().level * 8}px` }}
-            >
-              {folder ? item.isExpanded() ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
-              {data.type === 'control' ? null : folder ? <Folder className="size-4 shrink-0" /> : <FileIcon path={itemPath(data)!} />}
-              <span className="min-w-0 truncate">{itemLabel(data)}</span>
-              {data.type === 'entry' && data.entry.symlink && <span aria-label="符号链接" className="shrink-0 text-xs text-muted-foreground">↗</span>}
-              {/* 子目录读取中：spinner 靠父行最右侧，不在下方合成「正在加载」行；祖先与后代同时读取时只提示最深一层 */}
-              {folder && snapshot.directories.get(data.id)?.status === 'loading' && !loadingAncestors.has(data.id) && <Spinner aria-label="正在加载" className="ml-auto shrink-0 text-muted-foreground" />}
-            </div></Hint>
+            <FileTreeRow
+              key={item.getId()}
+              itemProps={props}
+              label={itemLabel(data)}
+              path={path}
+              folder={folder}
+              expanded={folder && item.isExpanded()}
+              focused={item.isFocused()}
+              activeItem={sameNavigatorPath(path, selectedPath)}
+              control={data.type === 'control'}
+              symlink={data.type === 'entry' && data.entry.symlink}
+              loading={folder && snapshot.directories.get(data.id)?.status === 'loading' && !loadingAncestors.has(data.id)}
+              level={item.getItemMeta().level}
+              start={row.start}
+            />
           )
         })}
       </div>
@@ -279,14 +345,21 @@ function RootMenu({ contextId, root, retainedRoot }: {
   )
 }
 
-export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active = true, title, selectedPath, onOpen, onContextChange }: FileNavigatorProps) {
+export const FileNavigator = memo(function FileNavigator({ scopeId, projectId, sessionId, grantIds, active = true, title, selectedPath, onOpen, onContextChange }: FileNavigatorProps) {
   const rootsKey = useProjectStore(state => JSON.stringify(state.projects.find(project => project.id === projectId)?.cwds))
   const owner = useMemo(() => getFileNavigatorOwner({ scopeId, projectId, sessionId, grantIds }), [scopeId, projectId, sessionId, grantIds, rootsKey])
   const snapshot = useSyncExternalStore(owner.subscribe, owner.getSnapshot)
   const contextCallback = useRef(onContextChange)
   contextCallback.current = onContextChange
+  const openCallback = useRef(onOpen)
+  openCallback.current = onOpen
   useEffect(() => { void activateFileNavigatorOwner(owner).then(() => owner.initialize()).catch(error => console.error('文件导航交接失败', error)) }, [owner])
   const revealedTarget = useRef<string>('')
+  // 树内直接点击的文件本身已展开且可见；记录已定位键避免重复走一遍 revealPath 扫描。
+  const handleTreeOpen = useCallback((contextId: string, targetPath: string) => {
+    revealedTarget.current = `${contextId}:${targetPath}`
+    openCallback.current(contextId, targetPath)
+  }, [])
   useEffect(() => {
     if (!active || selectedPath === undefined || snapshot.context === null || snapshot.roots.length === 0 || snapshot.query.trim() !== '') return
     const key = `${snapshot.context.contextId}:${selectedPath}`
@@ -344,10 +417,10 @@ export function FileNavigator({ scopeId, projectId, sessionId, grantIds, active 
       ) : snapshot.query.trim() !== '' ? (
         <SearchResults owner={owner} snapshot={snapshot} onOpen={onOpen} />
       ) : (
-        <FileTree owner={owner} snapshot={snapshot} onOpen={onOpen} selectedPath={selectedPath} />
+        <FileTree owner={owner} snapshot={snapshot} onOpen={handleTreeOpen} selectedPath={selectedPath} />
       )}
     </section>
   )
-}
+})
 
 export { releaseFileNavigatorScope, invalidateFileNavigators, bindFileNavigatorScope } from '../../lib/files/navigator-owner'

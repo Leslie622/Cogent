@@ -181,3 +181,105 @@
     opacity: 0.25;
   }
 }
+
+/* ── 文件加载图标扫光（FileLoadingIcon，方案 A：纯图标垂直居中斜向光掠）──
+   静态 SVG mask-image 仅光栅化一次（~20 KB 纹理），扫光条只动画 transform: translate3d()，
+   底图仅做轻微 opacity 呼吸，100% 跑在 GPU 合成线程，零主线程重绘；大文件/PDF/Office 解析
+   期间主线程满载也不掉帧。不做 scale()，保持整数像素锐利。
+   快文件防闪烁：外层挂 .file-loading-delayed 时前 180ms 保持 opacity: 0，随后 160ms ease-out
+   顺滑淡入；多阶段慢文件通过 --file-loading-delay / --file-loading-phase 跨阶段续接，不闪烁不跳相位。
+   节奏沿用 Cogent 扫停呼吸感（扫 1.16s + 静停 0.84s = 2.0s），不随系统「减少动画」停摆
+   （同 WorkingSpinner / StartupOverlay：Windows 虚拟机或远程桌面关闭系统动画时静止易被误判卡死）。 */
+.file-loading-delayed {
+  animation: file-loading-enter 160ms ease-out var(--file-loading-delay, 180ms) both;
+}
+.file-loading-icon {
+  position: relative;
+  width: 4.5rem;
+  height: 4.5rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  contain: layout paint;
+  --file-loading-sheen-hi: rgb(255 255 255 / 0.92);
+  --file-loading-sheen-mid: rgb(255 255 255 / 0.36);
+}
+.dark .file-loading-icon {
+  --file-loading-sheen-hi: rgb(255 255 255 / 0.86);
+  --file-loading-sheen-mid: rgb(255 255 255 / 0.28);
+}
+.file-loading-base {
+  position: absolute;
+  inset: 0;
+  background-image: var(--file-loading-icon-light);
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.84;
+  will-change: opacity;
+  animation: file-loading-breathe 2s ease-in-out var(--file-loading-phase, 0ms) infinite;
+}
+.dark .file-loading-base {
+  background-image: var(--file-loading-icon-dark);
+}
+.file-loading-mask {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: var(--file-loading-icon-light);
+  mask-image: var(--file-loading-icon-light);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+.dark .file-loading-mask {
+  -webkit-mask-image: var(--file-loading-icon-dark);
+  mask-image: var(--file-loading-icon-dark);
+}
+.file-loading-sheen {
+  position: absolute;
+  inset: -32%;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    var(--file-loading-sheen-mid) 42%,
+    var(--file-loading-sheen-hi) 50%,
+    var(--file-loading-sheen-mid) 58%,
+    transparent 70%
+  );
+  will-change: transform;
+  animation: file-loading-sweep 2s cubic-bezier(0.36, 0, 0.24, 1) var(--file-loading-phase, 0ms) infinite;
+}
+@keyframes file-loading-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes file-loading-sweep {
+  0% {
+    transform: translate3d(-115%, 0, 0);
+  }
+  58%,
+  100% {
+    transform: translate3d(115%, 0, 0);
+  }
+}
+@keyframes file-loading-breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  30% {
+    opacity: 0.96;
+  }
+  62% {
+    opacity: 0.78;
+  }
+}

@@ -1,11 +1,12 @@
 /** 工作区冻结 Diff 查看器：按需加载回合首尾文本并在 Pierre MultiFileDiff 中渲染统一/双栏对比。 */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MultiFileDiff, Virtualizer, type MultiFileDiffProps } from '@pierre/diffs/react'
 import type { DiffLineAnnotation, SelectedLineRange, VirtualizedFileDiff } from '@pierre/diffs'
 import { Columns2, ExternalLink, RotateCw, Rows3, WrapText } from 'lucide-react'
 import { IconMessageCircle, IconQuote } from '@tabler/icons-react'
 import type { TurnFileDiff } from '@shared/changes'
 import { FileIcon } from '@/components/FileIcon'
+import { FileLoadingState } from '@/components/FileLoadingState'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -65,7 +66,7 @@ function nonTextCopy(diff: TurnFileDiff): { title: string; description: string }
   }
 }
 
-export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boolean }) {
+export default memo(function DiffPreview({ tab, active }: { tab: DiffTab; active: boolean }) {
   const [diff, setDiff] = useState<TurnFileDiff | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -148,7 +149,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
   }
 
   const resolveDiffScroll = useCallback((root: HTMLElement) => root.querySelector<HTMLElement>('.cogent-diff-scroll'), [])
-  useAnnotationViewportWidth(scrollerRef, resolveDiffScroll, diff)
+  useAnnotationViewportWidth(scrollerRef, resolveDiffScroll, lineAnnotations.length > 0, diff)
 
   const renderAnnotation = useCallback((annotation: DiffLineAnnotation<PierreAnnotationGroup>) => renderPierreAnnotationEntries({
     entries: annotation.metadata.entries,
@@ -315,7 +316,7 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
       </header>
 
       {loading && (
-        <div className="p-4 text-sm text-muted-foreground">正在加载差异…</div>
+        <FileLoadingState path={tab.path} scopeKey={tab.id} label="正在加载差异" className="min-h-0 flex-1" />
       )}
       {!loading && error !== null && (
         <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
@@ -430,4 +431,4 @@ export default function DiffPreview({ tab, active }: { tab: DiffTab; active: boo
       )}
     </div>
   )
-}
+})

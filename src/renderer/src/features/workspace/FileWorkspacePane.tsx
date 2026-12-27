@@ -1,7 +1,9 @@
 /** 全局文件工作面保留每个文件的内容父树；当前scope只显示一份导航与工具行。 */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { File, FolderTree } from 'lucide-react'
 import { projectFileRoots, type FileViewRoot } from '@shared/file-views'
+import { indexed } from '@shared/indexed'
+import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/button'
 import { RenderErrorBoundary } from '@/components/RenderErrorBoundary'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty'
@@ -14,7 +16,7 @@ import { useProjectStore } from '@/stores/project'
 import type { WorkspaceTab } from '@/stores/workspace'
 import { FileNavigator, type FileNavigatorProps } from './FileNavigator'
 import { useContentTheme } from '@/lib/theme/content-theme'
-import { activateFileNavigatorOwner, getFileNavigatorOwner, type NavigatorSnapshot } from '../../lib/files/navigator-owner'
+import { activateFileNavigatorOwner, getFileNavigatorOwner } from '../../lib/files/navigator-owner'
 
 export type FileWorkspaceTab = Extract<WorkspaceTab, { kind: 'file' | 'files' }>
 export interface FileWorkspacePaneProps {
@@ -31,7 +33,7 @@ export interface FileWorkspacePaneProps {
 const normalizedPath = (path: string): string => path.replaceAll('\\', '/').replace(/\/+$/, '')
 const comparedPath = (path: string): string => /^[a-z]:/i.test(path) ? path.toLowerCase() : path
 const subscribeEmpty = (): (() => void) => () => undefined
-const emptySnapshot = (): null => null
+const EMPTY_ROOTS: FileViewRoot[] = []
 const FILE_SIDEBAR_DEFAULT_WIDTH = 224
 const FILE_SIDEBAR_MIN_WIDTH = 140
 const FILE_SIDEBAR_MAX_WIDTH = 480
@@ -55,7 +57,7 @@ export function fileBreadcrumbs(projectName: string | undefined, roots: FileView
   return [projectName ?? root.name, ...relative.split('/').filter(Boolean)]
 }
 
-export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantIds, active, activeTabId, onContextChange }: FileWorkspacePaneProps) {
+export const FileWorkspacePane = memo(function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantIds, active, activeTabId, onContextChange }: FileWorkspacePaneProps) {
   /* 内容主题挂预览容器（与聊天消息流同一 hook）：Markdown 渲染页的 .md-body 与
      源码页 .code-typography 消费 --t-* 变量，否则回落系统字体栈；工具行/面包屑/
      文件树在容器外不受影响。diff 标签走 WorkspacePanel，不在此挂载范围。 */
@@ -66,45 +68,64 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   const [compactOverride, setCompactOverride] = useState<{ tabId: string | null; visible: boolean } | null>(null)
   const compactTree = compactOverride?.tabId === activeTabId ? compactOverride.visible : null
   const [sidebarWidth, setSidebarWidth] = useState(FILE_SIDEBAR_DEFAULT_WIDTH)
-  const [maxSidebarWidth, setMaxSidebarWidth] = useState(FILE_SIDEBAR_MAX_WIDTH)
   const bodyRef = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const breadcrumbRef = useRef<HTMLElement>(null)
+  // 文件树最大宽度直接由 CSS max-width 钳位、拖拽上限在手势时现读；拖拽工作区宽度时不再逐帧 setState 重渲染整棵工作面。
+  const readMaxSidebarWidth = useCallback((): number => {
+    const width = bodyRef.current?.clientWidth ?? 0
+    return width > 0
+      ? Math.max(FILE_SIDEBAR_MIN_WIDTH, Math.min(FILE_SIDEBAR_MAX_WIDTH, width - FILE_PREVIEW_MIN_WIDTH))
+      : FILE_SIDEBAR_MAX_WIDTH
+  }, [])
   useEffect(() => {
     const node = bodyRef.current
     if (node === null || typeof ResizeObserver === 'undefined') return
-    // 只存影响文件树的上限：宽屏开合侧栏时上限不变，查看器无需逐帧重渲染。
-    const measure = () => setMaxSidebarWidth(node.clientWidth > 0
-      ? Math.max(FILE_SIDEBAR_MIN_WIDTH, Math.min(FILE_SIDEBAR_MAX_WIDTH, node.clientWidth - FILE_PREVIEW_MIN_WIDTH))
-      : FILE_SIDEBAR_MAX_WIDTH)
     const observer = new ResizeObserver(entries => {
-      measure()
       // 窄宽只切布尔值，同一侧内不重建树也不卸载预览。
       const width = entries[0].contentRect.width
       if (width > 0) setNarrow(width < FILE_NARROW_WIDTH)
     })
-    measure()
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-  const effectiveSidebarWidth = Math.min(sidebarWidth, maxSidebarWidth)
   useEffect(() => { if (!narrow) setCompactOverride(null) }, [narrow])
   const hasScopeFiles = tabs.some(tab => tab.scopeId === scopeId)
   const project = useProjectStore(state => state.projects.find(project => project.id === projectId))
   // 最后逻辑tab关闭会销毁registry中的owner；常驻面板重开时必须读取新owner。
   const owner = hasScopeFiles ? getFileNavigatorOwner({ scopeId, projectId, sessionId, grantIds }) : null
   useEffect(() => { if (owner !== null) void activateFileNavigatorOwner(owner).catch(error => console.error('文件导航交接失败', error)) }, [owner])
-  const snapshot = useSyncExternalStore<NavigatorSnapshot | null>(owner?.subscribe ?? subscribeEmpty, owner?.getSnapshot ?? emptySnapshot)
+  // 仅订阅面包屑与打开按钮所需的根列表与 opening 态，树内焦点/展开/搜索变化不驱动整棵工作面重渲染。
+  const navMetaRef = useRef<{ roots: FileViewRoot[]; opening: boolean }>({ roots: EMPTY_ROOTS, opening: false })
+  const getNavMeta = useCallback(() => {
+    const snap = owner?.getSnapshot()
+    const roots = snap?.context?.roots ?? EMPTY_ROOTS
+    const opening = snap?.opening ?? false
+    const previous = navMetaRef.current
+    if (previous.roots === roots && previous.opening === opening) return previous
+    const next = { roots, opening }
+    navMetaRef.current = next
+    return next
+  }, [owner])
+  const navMeta = useSyncExternalStore(owner?.subscribe ?? subscribeEmpty, getNavMeta)
   const projectName = project?.name
   const selected = tabs.find(tab => tab.id === activeTabId && tab.scopeId === scopeId)
   const file = selected?.kind === 'file' ? selected : undefined
-  const preview = useFilePreviewStore(state => file === undefined ? undefined : state.byTab[file.id])
-  const descriptor = preview?.descriptor
-  const path = descriptor?.delivery?.sourcePath ?? descriptor?.path ?? file?.source.target
-  const roots = projectFileRoots(snapshot?.context?.roots ?? [])
-  const parts = path === undefined
+  // 只订阅面包屑与错误边界需要的元信息，预览加载中/字节写入/touchedAt 不再级联重渲染文件树。
+  const previewMeta = useFilePreviewStore(useShallow(state => {
+    if (file === undefined) return { path: undefined, name: undefined, generation: undefined }
+    const entry = indexed(state.byTab, file.id)
+    return {
+      path: entry?.descriptor?.delivery?.sourcePath ?? entry?.descriptor?.path,
+      name: entry?.descriptor?.name,
+      generation: entry?.generation
+    }
+  }))
+  const path = previewMeta.path ?? file?.source.target
+  const roots = useMemo(() => projectFileRoots(navMeta.roots), [navMeta.roots])
+  const parts = useMemo(() => path === undefined
     ? [projectName ?? roots.find(root => root.kind === 'directory')?.name ?? '文件']
-    : fileBreadcrumbs(projectName, roots, path, descriptor?.name ?? file!.title)
+    : fileBreadcrumbs(projectName, roots, path, previewMeta.name ?? file!.title), [path, projectName, roots, previewMeta.name, file])
   const breadcrumbText = parts.join(' / ')
   /* 窄布局单列：有文件时预览撑满、目录折叠；空白标签（无可预览文件）仍先给目录选择。
      宽布局仍按用户的开合偏好并排。 */
@@ -117,21 +138,27 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
   const toggleLabel = treeVisible ? '收起文件树' : '展开文件树'
   const toggleTree = () => { if (narrow) setCompactOverride({ tabId: activeTabId, visible: !treeVisible }); else setTreeOpen(value => !value) }
   const toggle = <Hint tip={toggleLabel}><Button variant="disclosure" size="icon-sm" aria-label={toggleLabel} aria-expanded={treeVisible} onClick={toggleTree}><FolderTree /></Button></Hint>
+  // 稳定回调引用：切换文件或窄屏折叠态变化时不破坏 FileNavigator 的 memo 边界。
+  const navContextRef = useRef({ activeTabId, narrow, scopeId, owner })
+  navContextRef.current = { activeTabId, narrow, scopeId, owner }
   // 窄宽度选定文件即让预览占满，把目录收起；回宽屏时目录恢复原偏好。
-  const openFile = (contextId: string, path: string): void => {
-    void useFilePreviewStore.getState().navigate(activeTabId!, { contextId, refs: [], workspaceScopeId: scopeId }, path)
-    if (narrow) setCompactOverride({ tabId: activeTabId, visible: false })
-  }
-  const chooseFile = async (): Promise<void> => {
-    const targetTabId = activeTabId!
-    const context = await owner!.openContext('file')
-    if (narrow && context !== null) setCompactOverride({ tabId: targetTabId, visible: false })
-    if (context !== null) context.selectedPaths.forEach((path, index) => {
-      const source = { contextId: context.contextId, refs: [], workspaceScopeId: scopeId }
-      if (index === 0) void useFilePreviewStore.getState().navigate(targetTabId, source, path)
-      else void useFilePreviewStore.getState().open(source, path)
+  const openFile = useCallback((contextId: string, targetPath: string): void => {
+    const current = navContextRef.current
+    void useFilePreviewStore.getState().navigate(current.activeTabId!, { contextId, refs: [], workspaceScopeId: current.scopeId }, targetPath)
+    if (current.narrow) setCompactOverride({ tabId: current.activeTabId, visible: false })
+  }, [])
+  const chooseFile = useCallback(async (): Promise<void> => {
+    const { activeTabId: targetTabId, narrow: isNarrow, scopeId: currentScopeId, owner: currentOwner } = navContextRef.current
+    if (targetTabId === null || currentOwner === null) return
+    const context = await currentOwner.openContext('file')
+    if (isNarrow && context !== null) setCompactOverride({ tabId: targetTabId, visible: false })
+    if (context !== null) context.selectedPaths.forEach((selectedPath, index) => {
+      const source = { contextId: context.contextId, refs: [], workspaceScopeId: currentScopeId }
+      if (index === 0) void useFilePreviewStore.getState().navigate(targetTabId, source, selectedPath)
+      else void useFilePreviewStore.getState().open(source, selectedPath)
     })
-  }
+  }, [])
+  const handleChooseFile = useCallback(() => { void chooseFile() }, [chooseFile])
   const breadcrumb = <Breadcrumb ref={breadcrumbRef} variant="scroll" aria-label="文件位置" className="min-w-0">
     <BreadcrumbList className="w-max flex-nowrap whitespace-nowrap">
       {parts.map((part, index) => <Fragment key={index}>
@@ -141,22 +168,22 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
     </BreadcrumbList>
   </Breadcrumb>
   return <div data-file-workspace className="flex h-full min-h-0 min-w-0 flex-col" hidden={!active} inert={!active} style={{ display: active ? 'flex' : 'none' }}>
-    <RenderErrorBoundary label="文件工具栏" resetKey={file === undefined ? 'files' : file.id + ':' + preview?.generation}>
-      <FileToolbar key={file === undefined ? 'files' : file.id + ':' + preview?.generation} tabId={file?.id ?? null} active={active} leading={toggle} label={breadcrumb} onChooseFile={owner === null ? undefined : () => void chooseFile()} choosingFile={snapshot?.opening} />
+    <RenderErrorBoundary label="文件工具栏" resetKey={file === undefined ? 'files' : file.id + ':' + previewMeta.generation}>
+      <FileToolbar key={file === undefined ? 'files' : file.id} tabId={file?.id ?? null} active={active} leading={toggle} label={breadcrumb} onChooseFile={owner === null ? undefined : handleChooseFile} choosingFile={navMeta.opening} />
     </RenderErrorBoundary>
     <div ref={bodyRef} data-file-workspace-body className="flex min-h-0 min-w-0 flex-1">
-      <div ref={sidebarRef} data-file-sidebar data-file-workspace-sidebar hidden={!treeVisible} inert={!treeVisible} className="shrink-0 overflow-hidden" style={{ display: treeVisible ? 'block' : 'none', width: narrow ? '100%' : effectiveSidebarWidth }}>
-        {hasScopeFiles && <RenderErrorBoundary label="文件目录" resetKey={scopeId}>
-          <FileNavigator key={scopeId} scopeId={scopeId} projectId={projectId} sessionId={sessionId} grantIds={grantIds} active={active} title={projectName} selectedPath={path} onContextChange={onContextChange}
+      <div ref={sidebarRef} data-file-sidebar data-file-workspace-sidebar hidden={!treeVisible} inert={!treeVisible} className="shrink-0 overflow-hidden" style={{ display: treeVisible ? 'block' : 'none', width: narrow ? '100%' : sidebarWidth, maxWidth: narrow ? undefined : `max(${FILE_SIDEBAR_MIN_WIDTH}px, calc(100% - ${FILE_PREVIEW_MIN_WIDTH}px))` }}>
+        {owner !== null && <RenderErrorBoundary label="文件目录" resetKey={owner.id}>
+          <FileNavigator key={owner.id} scopeId={scopeId} projectId={projectId} sessionId={sessionId} grantIds={grantIds} active={active} title={projectName} selectedPath={path} onContextChange={onContextChange}
             onOpen={openFile} />
         </RenderErrorBoundary>}
       </div>
       {!narrow && treeOpen && (
         <SidebarResizeHandle
           min={FILE_SIDEBAR_MIN_WIDTH}
-          max={maxSidebarWidth}
+          max={readMaxSidebarWidth}
           label="调整文件树宽度"
-          readWidth={() => sidebarRef.current?.getBoundingClientRect().width || effectiveSidebarWidth}
+          readWidth={() => sidebarRef.current?.getBoundingClientRect().width || sidebarWidth}
           writeWidth={(px) => {
             if (px === 0) {
               setTreeOpen(false)
@@ -184,4 +211,4 @@ export function FileWorkspacePane({ tabs, scopeId, projectId, sessionId, grantId
       </div>
     </div>
   </div>
-}
+})

@@ -1,6 +1,6 @@
 import { indexed } from '../../../../shared/indexed'
 /** 每个文件标签显式消费自己的预览和查看状态；容器显隐不再拥有全局单槽。 */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WorkspaceAnimatingContext } from '@/lib/workspace-motion'
 import { AppWindow, File, Image, FileText, FileSpreadsheet, FileX, Music, Video, Folder, ChevronDown, Globe, ExternalLink, X, FolderOpen, Eye, Code, WrapText } from 'lucide-react'
 import { useFileApplications } from '@/components/files/open-with/use-file-applications'
@@ -13,7 +13,7 @@ import { toast } from 'sonner'
 import { showErrorToast } from '@/components/ui/sonner'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
-import { Spinner } from '@/components/ui/spinner'
+import { FileLoadingState } from '@/components/FileLoadingState'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Hint } from '@/components/Hint'
 import { cn } from 'cn'
@@ -169,7 +169,7 @@ function FileViewer({ preview, active }: { preview: Preview; active: boolean }) 
   }
   if (preview.url !== null) {
     if (file.kind === 'image') return <ImagePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} onSave={saveImage} />
-    if (file.kind === 'pdf') return <PdfPreview url={preview.url} tabId={preview.tabId} active={active} />
+    if (file.kind === 'pdf') return <PdfPreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} />
     if (file.kind === 'audio' || file.kind === 'video') return <MediaPreview preview={preview} active={active} />
     if (file.kind === 'office') return <OfficePreview url={preview.url} name={file.name} tabId={preview.tabId} active={active} leaseId={preview.leaseId ?? undefined} version={file.version} onOpenUrl={openDocumentUrl} />
   }
@@ -215,6 +215,8 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
 }) {
   const preview = useFilePreviewStore((state) => tabId === null ? undefined : indexed(state.byTab, tabId))
   const [menuOpen, setMenuOpen] = useState(false)
+  // 复用工具行节点跨文件导航时同步收起旧菜单，无需靠 key 整块卸载重挂。
+  useEffect(() => { setMenuOpen(false) }, [tabId, preview?.generation])
   // 「打开 + 文件操作」按钮组两钮之间的悬停滑动（同差异视图切换）
   const openSlide = useHoverSlide()
   const file = preview?.descriptor ?? null
@@ -319,8 +321,15 @@ export function FileToolbar({ tabId, active, leading, label, showClose = false, 
   </>
 }
 
-export function FilePanel({ tabId, active, showHeader = true }: { tabId: string; active: boolean; showHeader?: boolean }) {
+export const FilePanel = memo(function FilePanel({ tabId, active, showHeader = true }: { tabId: string; active: boolean; showHeader?: boolean }) {
   const preview = useFilePreviewStore((state) => indexed(state.byTab, tabId))
+  const tabTitle = useWorkspaceStore((state) => {
+    for (const scope of Object.values(state.scopes)) {
+      const tab = scope.tabs.find((item) => item.id === tabId)
+      if (tab !== undefined) return tab.title
+    }
+    return undefined
+  })
   const animating = useContext(WorkspaceAnimatingContext)
   const [renderedOnce, setRenderedOnce] = useState(false)
   useEffect(() => {
@@ -331,7 +340,15 @@ export function FilePanel({ tabId, active, showHeader = true }: { tabId: string;
   useEffect(() => {
     if (showContent && !renderedOnce) setRenderedOnce(true)
   }, [showContent, renderedOnce])
-  if (preview === undefined) return <div className="p-3 text-sm" role="status">正在准备文件…</div>
+  const loadingPath = preview?.descriptor?.name ?? preview?.rawTarget ?? tabTitle ?? ''
+  if (preview === undefined) {
+    return (
+      <aside className="flex h-full min-h-0 min-w-0 flex-col" aria-label="文件预览" data-file-preview data-file-tab-id={tabId}>
+        {showHeader && <FileToolbar tabId={tabId} active={active} />}
+        <FileLoadingState path={loadingPath} scopeKey={tabId} label="正在准备文件" className="min-h-0 flex-1" />
+      </aside>
+    )
+  }
   const file = preview.descriptor
   return <aside className="flex h-full min-h-0 min-w-0 flex-col" aria-label="文件预览" data-file-preview data-file-tab-id={tabId} data-file-delivery={file?.delivery === undefined ? 'current' : 'saved'}>
     {showHeader && <FileToolbar tabId={tabId} active={active} />}
@@ -346,18 +363,15 @@ export function FilePanel({ tabId, active, showHeader = true }: { tabId: string;
         </EmptyContent>
       </Empty>
     )}
-    {/* 首读占满正文区：转圈与文案在剩余空间里正中对齐，不再贴顶留一条孤零零的文字。
-        已有正文时（重新加载/翻页）才退回行内状态条，避免挤掉正在阅读的内容。 */}
     {preview.loading && !showContent && (
-      <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-        <Spinner aria-label="正在读取当前文件" className="size-5" />
-        正在读取当前文件…
-      </div>
+      <FileLoadingState path={loadingPath} scopeKey={tabId} label="正在读取当前文件" className="min-h-0 flex-1" />
     )}
-    {preview.loading && showContent && <p role="status" className="p-3 text-sm">正在读取当前文件…</p>}
     {preview.evicted && !preview.loading && <div className="p-3 text-sm"><p>预览内容已回收，阅读位置仍保留。</p><Button variant="ghost" size="sm" onClick={() => void useFilePreviewStore.getState().loadTab(tabId)}>恢复预览</Button></div>}
-    {preview.error === null && showContent && <div className="min-h-0 flex-1 overflow-hidden">
+    {preview.error === null && showContent && <div className="relative min-h-0 flex-1 overflow-hidden">
       <FileContent key={preview.generation} preview={preview} active={active} />
+      {preview.loading && (
+        <FileLoadingState path={loadingPath} scopeKey={tabId} label="正在读取当前文件" className="pointer-events-none absolute inset-0 z-20 bg-background/60" />
+      )}
     </div>}
   </aside>
-}
+})

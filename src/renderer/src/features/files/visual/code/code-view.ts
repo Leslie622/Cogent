@@ -184,15 +184,20 @@ export function useCodeView(source: CodeDocument, tabId: string | undefined, act
     scroll.addEventListener('wheel', onWheel, { passive: true })
     scroll.addEventListener('copy', onCopy)
     window.addEventListener('workspace:save-view-state', save)
-    const resize = new ResizeObserver(measure)
-    resize.observe(container.current!)
+    // 行高只受主题/字号与字体加载影响，不受水平拖拽宽度影响；不再挂 ResizeObserver 避免拖拽每帧调用 getComputedStyle 强制样式刷新。
     const appearance = new MutationObserver(measure)
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+    const contentTheme = container.current!.closest<HTMLElement>('[data-content-theme]')
+    if (contentTheme !== null) appearance.observe(contentTheme, { attributes: true, attributeFilter: ['style', 'data-code-size', 'data-code-font'] })
+    let alive = true
+    const fonts = (document as Partial<Pick<Document, 'fonts'>>).fonts
+    if (fonts !== undefined) void fonts.ready.then(() => { if (alive) measure() }, () => {})
     measure()
     refreshRef.current()
     return () => {
+      alive = false
       save()
-      resize.disconnect(); appearance.disconnect()
+      appearance.disconnect()
       scroll.removeEventListener('scroll', onScroll)
       scroll.removeEventListener('pointerdown', onPointerDown)
       scroll.removeEventListener('wheel', onWheel)

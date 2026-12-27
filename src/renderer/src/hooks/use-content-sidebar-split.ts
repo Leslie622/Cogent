@@ -15,7 +15,7 @@
  * —— 布局记忆丢了只是回到默认最小宽/展开，不值得按「报错而非静默重建」炸整个应用。
  */
 import { useRef, useState } from 'react'
-import { SIDEBAR_PANE, writeShellPane } from '@/lib/shell-panes'
+import { SIDEBAR_PANE, writeShellPaneDrag } from '@/lib/shell-panes'
 
 /** 侧栏宽度夹值区间；SidebarResizeHandle 的 min/max 同源取这两个常量 */
 export const SIDEBAR_WIDTH_MIN = 240
@@ -67,7 +67,7 @@ export function useContentSidebarSplit() {
   /** 拖拽/键盘实时写：内联写宽度（裁剪窗与应用头部左块一起）。折叠（0）只写宽度 —— 内容层
       保住上次宽度，展开时原样回来（与 RRP 时代「内容保形被裁」同一视觉） */
   const writeWidth = (px: number) => {
-    writeShellPane(SIDEBAR_PANE, px)
+    writeShellPaneDrag(SIDEBAR_PANE, px)
     if (px > 0 && contentRef.current) contentRef.current.style.width = `${px}px`
   }
 

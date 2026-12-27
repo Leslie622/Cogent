@@ -40,6 +40,8 @@ import { ProjectDialog } from './dialogs/ProjectDialog'
 import { RemoveProjectDialog } from './dialogs/RemoveProjectDialog'
 import { RenameChatDialog } from './dialogs/RenameChatDialog'
 
+const EMPTY_SESSIONS: SessionSummary[] = []
+
 export function HomeSidebar() {
   const slide = useHoverSlide()
   const [pinnedOpen, setPinnedOpen] = useState(true)
@@ -113,17 +115,19 @@ export function HomeSidebar() {
   // 对齐 ChatGPT）：被置顶的会话/项目从原分区消失，只在置顶分区出现——置顶是
   // "把最常用的东西放到最上面"，原处重复反而噪音；取消置顶即回原分区。
   // 置顶分区 = 会话 + 项目混合，各自按 pinnedAt 倒序（新置顶在上）
-  const pinnedChats = sessions
-    .filter((s) => s.pinnedAt !== undefined)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0))
-  const pinnedProjects = projects
-    .filter((p) => p.pinnedAt !== undefined)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0))
+  const pinnedChats = useMemo(
+    () => sessions.filter((s) => s.pinnedAt !== undefined).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
+    [sessions]
+  )
+  const pinnedProjects = useMemo(
+    () => projects.filter((p) => p.pinnedAt !== undefined).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
+    [projects]
+  )
   // 项目分区排除已置顶（移动语义）；子会话按归属过滤 + updatedAt 倒序。
   // byProject 做成 useMemo 的查表 Map：此前是每次 render 调用的函数，返回新数组
   // 引用 → ProjectRow/ChatRow 的 memo 全部失效（props 每次都"变"），任何一次
   // setExpanded 都让整棵列表树重渲染（闪动的参与因子之一）
-  const listedProjects = projects.filter((p) => p.pinnedAt === undefined)
+  const listedProjects = useMemo(() => projects.filter((p) => p.pinnedAt === undefined), [projects])
   // 编辑弹窗的目标（菜单打开时行在渲染 = store 必有；编辑中项目被删则 undefined
   // → 弹窗条件渲染自然消失）
   const editingProject = editProjectId !== null ? projects.find((p) => p.id === editProjectId) : undefined
@@ -138,16 +142,18 @@ export function HomeSidebar() {
     }
     return map
   }, [projects, sessions])
-  const byProject = (projectId: string) => chatsByProject.get(projectId) ?? []
+  const byProject = (projectId: string) => chatsByProject.get(projectId) ?? EMPTY_SESSIONS
   // 最近 = 无归属且未置顶的会话（移动语义下不重复）。项目删除不级联（悬挂
   // projectId 保留），悬空归属的会话按契约（project.ts / 归档视图恢复路径
   // archive-view.ts）也落「最近」——否则项目一移除，会话从侧栏消失却仍在盘
   // 上，看不见删不掉，重启还会被 load() 自动选中成"幽灵聊天"。项目表未
   // 加载完不猜归属：避免项目会话先闪进「最近」再跳回项目分区。
-  const knownProjectIds = new Set(projects.map((p) => p.id))
-  const recent = sessions
-    .filter((s) => (s.projectId === undefined || (projectsLoaded && !knownProjectIds.has(s.projectId))) && s.pinnedAt === undefined)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+  const recent = useMemo(() => {
+    const knownProjectIds = new Set(projects.map((p) => p.id))
+    return sessions
+      .filter((s) => (s.projectId === undefined || (projectsLoaded && !knownProjectIds.has(s.projectId))) && s.pinnedAt === undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+  }, [projects, projectsLoaded, sessions])
 
   // 新聊天入口只回到同一份未发送草稿；首条提交才创建引擎会话和侧栏列表项。
   const startNew = useCallback(

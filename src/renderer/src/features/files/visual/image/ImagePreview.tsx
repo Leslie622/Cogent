@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { ChevronDown, Copy, Crop, Download, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Hint } from '@/components/Hint'
+import { FileLoadingState } from '@/components/FileLoadingState'
 import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
@@ -49,6 +50,8 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
   const [dragging, setDragging] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const image = useRef<HTMLImageElement>(null)
+  const zoomTriggerRef = useRef<HTMLButtonElement>(null)
+  const zoomLabelRef = useRef<HTMLSpanElement>(null)
   const anchor = useRef<Anchor | null>(null)
   const drag = useRef<Drag | null>(null)
   const operation = useRef<object | null>(null)
@@ -58,9 +61,11 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
   const currentFailure = failure?.url === url ? failure.text : null
   const { ref: viewport, onScroll } = useVisualScroll(tabId, active, ready, scrollMode === 'render')
   // 视口高扣掉浮动控件条，适配与拖动都不让图像压到条下面。
-  const geometry = imagePreviewGeometry(ready ? natural : EMPTY_SIZE, { width: viewportSize.width, height: Math.max(1, viewportSize.height - CONTROLS_SPACE) }, name, saved?.zoom ?? null)
+  const zoom = saved?.zoom ?? null
+  const geometry = imagePreviewGeometry(ready ? natural : EMPTY_SIZE, { width: viewportSize.width, height: Math.max(1, viewportSize.height - CONTROLS_SPACE) }, name, zoom)
   const canPan = ready && (geometry.width + 32 > viewportSize.width || geometry.height + 32 > viewportSize.height)
-  const latest = useRef({ geometry, onScroll, ready }); latest.current = { geometry, onScroll, ready }
+  const latest = useRef({ geometry, onScroll, ready, zoom, natural, name, viewportSize })
+  latest.current = { geometry, onScroll, ready, zoom, natural, name, viewportSize }
 
   useEffect(() => {
     alive.current = true
@@ -79,16 +84,55 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
   useLayoutEffect(() => {
     if (!active) return
     const element = viewport.current!
-    // 尺寸只用于读数、上下限与可否拖动；图像尺寸由 CSS 承担，同尺寸重报不再重渲染。
+    let timer: ReturnType<typeof setTimeout> | null = null
+    // 适配态由 CSS object-contain 逐帧承接图像尺寸：拖拽分栏时直接更新倍率读数与最新 geometry ref，
+    // 停顿后再同步 React 状态，避免拖拽过程每帧重渲染控件条、菜单与 RegionReference。
     const measure = () => {
       const width = element.clientWidth, height = element.clientHeight
       if (width <= 0 || height <= 0) return
-      setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height })
+      const state = latest.current
+      if (state.zoom !== null || state.viewportSize.width === 0 || state.viewportSize.height === 0) {
+        setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height })
+        return
+      }
+      if (state.viewportSize.width === width && state.viewportSize.height === height) return
+      const nextGeometry = imagePreviewGeometry(
+        state.ready && state.natural !== null ? state.natural : EMPTY_SIZE,
+        { width, height: Math.max(1, height - CONTROLS_SPACE) },
+        state.name,
+        null
+      )
+      const prevAtMin = state.geometry.scale <= state.geometry.minScale
+      const prevAtMax = state.geometry.scale >= state.geometry.maxScale
+      const nextAtMin = nextGeometry.scale <= nextGeometry.minScale
+      const nextAtMax = nextGeometry.scale >= nextGeometry.maxScale
+      state.geometry = nextGeometry
+      if (state.ready) {
+        const percent = Math.round(nextGeometry.scale * 100)
+        if (zoomLabelRef.current !== null) zoomLabelRef.current.textContent = `${percent}%`
+        if (zoomTriggerRef.current !== null) zoomTriggerRef.current.setAttribute('aria-label', `图片缩放倍率 ${percent}%`)
+      }
+      if (prevAtMin !== nextAtMin || prevAtMax !== nextAtMax) {
+        if (timer !== null) { clearTimeout(timer); timer = null }
+        setViewportSize({ width, height })
+        return
+      }
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        const latestW = element.clientWidth, latestH = element.clientHeight
+        if (latestW > 0 && latestH > 0) {
+          setViewportSize(previous => previous.width === latestW && previous.height === latestH ? previous : { width: latestW, height: latestH })
+        }
+      }, 150)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      observer.disconnect()
+    }
   }, [active, viewport])
   useEffect(() => {
     if (active) return
@@ -176,7 +220,6 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
     viewport.current!.scrollTop = 0; viewport.current!.scrollLeft = 0
   }
   // 倍率读数即菜单触发器：适配、实际大小与标准档都在这里，不再并排重复两个按钮。
-  const zoom = saved?.zoom ?? null
   const zoomValue = zoom === null ? 'fit' : ZOOM_PRESETS.find(preset => Math.abs(zoom - preset / 100) < 0.001)?.toString() ?? 'custom'
   const pickZoom = (value: string) => {
     if (!ready) return
@@ -209,6 +252,7 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
   const regionRef = useRef<RegionReferenceHandle | null>(null)
   const [regionState, setRegionState] = useState<{ enabled: boolean; busy: boolean; picking: boolean; error?: string }>({ enabled: false, busy: false, picking: false })
   return <div className="@container relative flex h-full min-h-0 flex-col" data-image-preview aria-busy={busy}>
+    {!ready && currentFailure === null && <FileLoadingState path={name} scopeKey={tabId} label="正在解码图片" className="pointer-events-none absolute inset-0 z-20" />}
     <RegionReference active={active} surface="image" hideTrigger handleRef={regionRef} onStateChange={setRegionState} getFrame={() => {
       if (!ready || image.current === null || viewport.current === null) return
       return { source: image.current, viewport: viewport.current, page: 1, revision: url }
@@ -217,7 +261,6 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
     <ContextMenu open={active && menuOpen} onOpenChange={setMenuOpen}>
       <ContextMenuTrigger render={<div ref={viewport} tabIndex={0} aria-label={'图片画布：' + name} className="scroll-fade-xy scroll-fade-edges relative min-h-0 flex-1 touch-none overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{ ...CHECKERBOARD, cursor: canPan ? dragging ? 'grabbing' : 'grab' : 'default' }} onScroll={onScroll} onKeyDown={keyboard} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd} data-image-preview-viewport />}>
         <div className="grid min-h-full min-w-full place-items-center p-4" data-image-preview-stage style={stageStyle}>
-          {!ready && currentFailure === null && <span role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">正在解码图片…</span>}
           <img key={url} ref={image} src={url} alt={name} draggable={false} decoding="async" data-image-preview-image {...imageProps} style={ready ? imageProps.style : { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} onLoad={event => {
             if (current.current.url !== url) return
             const { naturalWidth: width, naturalHeight: height } = event.currentTarget
@@ -241,9 +284,9 @@ export default function ImagePreview({ url, name, tabId, active, scrollMode = 's
         {zoomSlide.pill}
         <Hint tip="缩小图片"><Button variant="ghost" size="icon-sm" className="hidden @min-[15rem]:inline-flex" data-hover-slide aria-label="缩小图片" disabled={disabled || geometry.scale <= geometry.minScale} onClick={() => zoomTo.current(liveScale() / 1.25)}><Minus /></Button></Hint>
         <DropdownMenu>
-          <Hint tip="缩放倍率"><DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="justify-center" data-hover-slide aria-label={ready ? `图片缩放倍率 ${Math.round(geometry.scale * 100)}%` : '图片缩放倍率'} disabled={disabled} data-image-preview-zoom />}>
+          <Hint tip="缩放倍率"><DropdownMenuTrigger render={<Button ref={zoomTriggerRef} variant="ghost" size="sm" className="justify-center" data-hover-slide aria-label={ready ? `图片缩放倍率 ${Math.round(geometry.scale * 100)}%` : '图片缩放倍率'} disabled={disabled} data-image-preview-zoom />}>
             {/* 字宽固定：9%↔100%↔1000% 不改变按钮宽度，右侧 + 与复制/下载不会跟着移。 */}
-            <span className="min-w-12 text-center tabular-nums">{ready ? `${Math.round(geometry.scale * 100)}%` : '—'}</span>
+            <span ref={zoomLabelRef} className="min-w-12 text-center tabular-nums">{ready ? `${Math.round(geometry.scale * 100)}%` : '—'}</span>
             <ChevronDown className="opacity-60" />
           </DropdownMenuTrigger></Hint>
           <DropdownMenuContent side="top" align="start">

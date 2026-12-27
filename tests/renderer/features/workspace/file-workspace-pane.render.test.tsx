@@ -195,11 +195,30 @@ describe('文件工作面组合', () => {
     expect(view.container.querySelector(`[data-file-tab-id="${a}"] img`)).toBe(image)
     expect(request.mock.calls.filter(([method]) => method === 'fileViews.openContext')).toHaveLength(2)
     act(() => { useWorkspaceStore.getState().bindDraft(scope, 'session-stable') })
+    const navigatorBeforeBind = view.container.querySelector('[data-file-navigator]')
     view.rerender(<FileWorkspacePane {...props('session-stable', a)} />)
+    expect(view.container.querySelector('[data-file-navigator]')).toBe(navigatorBeforeBind)
     expect(view.container.querySelector(`[data-workspace-panel="${a}"]`)).toBe(panel)
     expect(view.container.querySelector(`[data-file-tab-id="${a}"] img`)).toBe(image)
     expect(request.mock.calls.filter(([method]) => method === 'fileViews.openContext')).toHaveLength(2)
     expect(request.mock.calls.some(([method]) => method === 'fileViews.release')).toBe(false)
+  })
+
+  it('宽屏区间拖拽宽度只交由 CSS max-width 钳位，不触发工作面和文件树逐帧重渲染', async () => {
+    const scope = 'draft:wide-drag-stable'
+    useWorkspaceStore.getState().setScope(scope)
+    const id = seed(scope, '预览.png')
+    const view = render(<FileWorkspacePane {...props(scope, id)} />)
+    await screen.findByRole('tree', { name: '项目文件' })
+    const sidebar = view.container.querySelector<HTMLElement>('[data-file-workspace-sidebar]')!
+    expect(sidebar.style.width).toBe('224px')
+    expect(sidebar.style.maxWidth).toContain('calc(100% - 160px)')
+    const navNode = view.container.querySelector('[data-file-navigator]')
+    resizePane(420)
+    resizePane(500)
+    resizePane(620)
+    expect(sidebar.style.width).toBe('224px')
+    expect(view.container.querySelector('[data-file-navigator]')).toBe(navNode)
   })
 
   it('树打开文件仍经原store取得独立lease，顶部打开动作使用该lease', async () => {

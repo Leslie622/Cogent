@@ -5,6 +5,7 @@ import { useFilePreviewStore, type FileViewState } from '@/stores/file-preview'
 import ImagePreview from './ImagePreview'
 import TextPreview from '../../TextPreview'
 import { readViewMode } from '../../view-mode'
+import { FileLoadingState } from '@/components/FileLoadingState'
 
 export default function SvgPreview({ text, name, tabId, active, location, onSave }: {
   text: string; name: string; tabId: string; active: boolean; location?: FileLocation
@@ -23,7 +24,9 @@ export default function SvgPreview({ text, name, tabId, active, location, onSave
   // 两页都保活（隐藏不卸载），图像缩放/源码选区在模式往返间不丢。
   return <div className="flex h-full min-h-0 flex-col" data-svg-preview data-svg-mode={mode}>
     <div hidden={mode !== 'render'} className="min-h-0 flex-1">
-      {image?.text === text && <ImagePreview url={image.url} name={name} tabId={tabId} active={active && mode === 'render'} onSave={onSave} scrollMode="render" />}
+      {image?.text === text
+        ? <ImagePreview url={image.url} name={name} tabId={tabId} active={active && mode === 'render'} onSave={onSave} scrollMode="render" />
+        : <FileLoadingState path={name} scopeKey={tabId} label="正在解码图片" className="h-full" />}
     </div>
     <div hidden={mode !== 'source'} className="min-h-0 flex-1">
       <TextPreview text={text} name={name} location={location} tabId={tabId} active={active && mode === 'source'} />

@@ -12,6 +12,7 @@ import { useVisualScroll } from '../use-visual-scroll'
 import type { OfficeReferenceControls, VisualPreviewProps } from '../types'
 import { selectionViewportRect, useSheetReference } from '../../references/office/use-sheet-reference'
 import { SelectionActionPill } from '../../references/SelectionActionPill'
+import { OfficeLoadingState } from './OfficeLoadingState'
 
 // 绝对URL也能从生产file协议的module worker加载，不能相对worker目录再拼一次assets。
 setWasmSource(new URL(wasmUrl, document.baseURI).href)
@@ -74,7 +75,7 @@ function SheetTabs({ controller, select, referenceControls, onReferenceAction }:
   </div>
 }
 
-function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps & { dark: boolean }) {
+function WorkbookPreview({ buffer, name, tabId, active, loadingElapsed, onOpenUrl, dark, referenceView, referenceControls, onReferenceAction }: VisualPreviewProps & { dark: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const controller = useXlsxViewerController({ file: buffer, fileName: name, readOnly: true, maxFileSizeBytes: MAX_BYTES })
   // 只在新字节/标签开始时截取恢复目标，后续默认第一表不能覆盖尚待恢复的表名。
@@ -154,7 +155,7 @@ function WorkbookPreview({ buffer, name, tabId, active, onOpenUrl, dark, referen
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden border border-border bg-card shadow-xs">
       <XlsxViewer controller={controller} height="100%" isDark={dark} readOnly rounded={false} showDefaultToolbar={false}
         toolbar={null} renderScroller={scroller} onOpenLink={openLink}
-        loadingState={<div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">正在加载电子表格…</div>}
+        loadingState={<OfficeLoadingState name={name} scopeKey={tabId} initialElapsedMs={loadingElapsed} label="正在加载电子表格" className="h-full w-full" />}
         errorState={error => <div role="alert" className="p-3 text-sm text-destructive">无法显示电子表格：{error.message}</div>}
         fileTooLargeState={<div role="alert" className="p-3 text-sm text-destructive">电子表格超过25 MiB，无法预览，请使用系统打开。</div>}
       />

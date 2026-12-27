@@ -9,6 +9,8 @@ import { SheetReferenceReview } from '../../references/office/sheet-review'
 import { RegionReference, type RegionReferenceHandle } from '../../references/RegionReference'
 import { measureSlideRegion } from '../../references/office/slide-capture'
 import { waitForReferenceView } from '@/lib/wait-for-view'
+import { readFileLoadingElapsed } from '@/components/FileLoadingIcon'
+import { OfficeLoadingState } from './OfficeLoadingState'
 
 export type OfficeKind = 'docx' | 'pptx' | 'xlsx'
 /** 开发态也把查看器放到另一个 loopback 源：生产是 cogent-document://，不能因 DEV 与主窗同源而让文档摸到 window.cogent。 */
@@ -33,6 +35,7 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
   const referenceContext = useContext(FileReferenceContext)
   const latest = useRef(props); latest.current = props
   const [failure, setFailure] = useState(false)
+  const [frameReady, setFrameReady] = useState(false)
   const view = useFilePreviewStore.getState().views[props.tabId]
   const initial = useRef(view)
   const kind = props.kind === 'xlsx' ? 'cells' : props.kind === 'docx' ? 'office-text' : 'slide-text'
@@ -105,7 +108,17 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
           window.clearTimeout(deadline)
           appearance()
           const bytes = latest.current.buffer.slice(0)
-          channel.port1.postMessage({ type: 'document', kind: latest.current.kind, name: latest.current.name, buffer: bytes, view: initial.current, active: latest.current.active }, [bytes])
+          const loadingElapsed = readFileLoadingElapsed(latest.current.tabId, latest.current.name)
+          channel.port1.postMessage({
+            type: 'document',
+            kind: latest.current.kind,
+            name: latest.current.name,
+            buffer: bytes,
+            view: initial.current,
+            active: latest.current.active,
+            ...(loadingElapsed !== undefined ? { loadingElapsed } : {})
+          }, [bytes])
+          if (!disposed) setFrameReady(true)
         } else if (data.type === 'view' && data.view !== null && typeof data.view === 'object') {
           const patch: FileViewState = {}
           for (const [key, value] of Object.entries(data.view)) {
@@ -174,6 +187,9 @@ function FrameDocument(props: VisualPreviewProps & { kind: OfficeKind }) {
       // DOCX/PPTX 保持 opaque；XLSX 的模块 Worker 需要真实 origin 才能加载 cogent-document 资产。
       // 该 origin 只提供本查看器的 HTML/资产、无 preload/Node，CSP 仍禁外联，且与主窗不同源。
       sandbox={props.kind === 'xlsx' ? 'allow-scripts allow-same-origin' : 'allow-scripts'} allow="" referrerPolicy="no-referrer" title={props.name} className="min-h-0 w-full flex-1 border-0" onError={() => setFailure(true)} />}
+    {!failure && !frameReady && (
+      <OfficeLoadingState name={props.name} scopeKey={props.tabId} label="正在准备文档视图" className="pointer-events-none absolute inset-0 z-20 bg-muted/30" />
+    )}
     {!failure && activeError !== undefined && (
       <div role="alert" className="popover-glass absolute right-3 bottom-12 z-20 max-w-[min(calc(100%-24px),24rem)] truncate rounded-lg bg-popover px-3 py-1 text-xs text-destructive shadow-md ring-1 ring-destructive/20">
         {activeError}

@@ -77,6 +77,7 @@ function restingBackground(row: HTMLElement, container: HTMLElement, mode: Hover
     }
   }
   const probe = row.cloneNode(false) as HTMLElement
+  probe.dataset.hoverSlideProbe = ''
   probe.style.position = 'absolute'
   probe.style.visibility = 'hidden'
   // 副本会连高亮属性一起克隆（data-selected / data-highlighted），摘掉才是静息态
@@ -160,6 +161,7 @@ export function useHoverSlide({
     let hideTimer: number | undefined
     let clearTimer: number | undefined
     let scrollRaf: number | undefined
+    let resizeTransitionRaf: number | undefined
     const pointer = { x: 0, y: 0, inside: false }
     let lastBox: { row: HTMLElement; x: number; y: number; w: number; h: number } | null = null
     let observedRow: HTMLElement | null = null
@@ -261,14 +263,22 @@ export function useHoverSlide({
       pill.style.setProperty('--pill-bg', paint.background)
       pill.style.borderRadius = paint.radius
     }
+    const isProbeNode = (node: Node) => node instanceof HTMLElement && node.hasAttribute('data-hover-slide-probe')
     const onRowsChange = (records: MutationRecord[]) => {
+      // 忽略 restingBackground 临时探测副本的插入/移除，避免每次悬停都重入 MutationObserver。
+      const relevant = records.filter((record) =>
+        record.type !== 'childList' ||
+        Array.from(record.addedNodes).some((node) => !isProbeNode(node)) ||
+        Array.from(record.removedNodes).some((node) => !isProbeNode(node))
+      )
+      if (relevant.length === 0) return
       // 透明胶囊仍会计入滚动溢出。标签删除后清掉旧坐标与尺寸（也包括先离开再删除），
       // 否则只剩一枚标签时，旧胶囊仍在第二枚的位置把标签条撑出一段空白滚动区。
       if (lastBox !== null && !container.contains(lastBox.row)) {
         hideImmediate()
         clearGeometry()
       }
-      if (activeRow !== null && records.some((record) => record.target === activeRow)) repaintRow()
+      if (activeRow !== null && relevant.some((record) => record.target === activeRow)) repaintRow()
     }
     const classObserver = new MutationObserver(onRowsChange)
     classObserver.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
@@ -332,10 +342,14 @@ export function useHoverSlide({
         return
       }
       if (lastBox !== null && lastBox.row === currentRow && sameBox(lastBox, box)) return
+      // 连续拖拽分栏时不靠 void pill.offsetWidth 逐帧强制同步回流：关闭过渡跟手定位，下一帧再恢复过渡。
       pill.style.transition = 'none'
       place(currentRow, box)
-      void pill.offsetWidth
-      pill.style.transition = ''
+      if (resizeTransitionRaf !== undefined) window.cancelAnimationFrame(resizeTransitionRaf)
+      resizeTransitionRaf = window.requestAnimationFrame(() => {
+        resizeTransitionRaf = undefined
+        pill.style.transition = ''
+      })
     }
     resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncOnResize)
     resizeObserver?.observe(container)
@@ -389,6 +403,10 @@ export function useHoverSlide({
     }
 
     const cleanupCommon = () => {
+      if (resizeTransitionRaf !== undefined) {
+        window.cancelAnimationFrame(resizeTransitionRaf)
+        resizeTransitionRaf = undefined
+      }
       resizeObserver?.disconnect()
       classObserver.disconnect()
       hideImmediate()

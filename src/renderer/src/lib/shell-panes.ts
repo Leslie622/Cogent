@@ -18,16 +18,24 @@ export type ShellPane = typeof SIDEBAR_PANE | typeof WORKSPACE_PANE
 
 /** 各分栏最近一次写入的宽度：晚挂的消费端照它补写 */
 const widths = new Map<ShellPane, number>()
+/** 拖拽高频写入时复用的消费端缓存，避免每帧 querySelectorAll 扫整棵 DOM。 */
+const cachedTargets = new Map<ShellPane, HTMLElement[]>()
 
-/** 写全一条分栏的消费端。元素上的标记：
- *  data-shell-pane        所属分栏
- *  data-shell-pane-prop   写哪条内联样式，缺省 width；只有应用头部中块写变量 --shell-workspace-w（让位公式带 max()）
- *  data-shell-pane-offset 在分栏宽上加的常量（应用头部左块 = 图标栏 + 两道 1px 边）
- *  data-shell-pane-preserve 内层只跟随非零宽，收起时保宽，不参与过渡
- *  resizing 表示容器尺寸变化，消费端即时跟随；下一次开合写入恢复过渡 */
-export function writeShellPane(name: ShellPane, px: number, resizing = false) {
+function resolveTargets(name: ShellPane, useCache: boolean): HTMLElement[] {
+  if (useCache) {
+    const cached = cachedTargets.get(name)
+    if (cached !== undefined && cached.length > 0 && cached.every(element => element.isConnected)) {
+      return cached
+    }
+  }
+  const fresh = Array.from(document.querySelectorAll<HTMLElement>(`[data-shell-pane='${name}']`))
+  cachedTargets.set(name, fresh)
+  return fresh
+}
+
+function applyShellPane(name: ShellPane, px: number, resizing: boolean, useCache: boolean) {
   widths.set(name, px)
-  for (const element of document.querySelectorAll<HTMLElement>(`[data-shell-pane='${name}']`)) {
+  for (const element of resolveTargets(name, useCache)) {
     // 内层在收起时保宽；它不播放宽度过渡，只由外层裁剪。容器尺寸变化则即时跟随，
     // 不能逐帧重新启动开合过渡，否则面板与内容会相互追赶。
     const preserve = element.hasAttribute('data-shell-pane-preserve')
@@ -41,8 +49,26 @@ export function writeShellPane(name: ShellPane, px: number, resizing = false) {
   }
 }
 
+/** 写全一条分栏的消费端。元素上的标记：
+ *  data-shell-pane        所属分栏
+ *  data-shell-pane-prop   写哪条内联样式，缺省 width；只有应用头部中块写变量 --shell-workspace-w（让位公式带 max()）
+ *  data-shell-pane-offset 在分栏宽上加的常量（应用头部左块 = 图标栏 + 两道 1px 边）
+ *  data-shell-pane-preserve 内层只跟随非零宽，收起时保宽，不参与过渡
+ *  resizing 表示容器尺寸变化，消费端即时跟随；下一次开合写入恢复过渡 */
+export function writeShellPane(name: ShellPane, px: number, resizing = false) {
+  applyShellPane(name, px, resizing, false)
+}
+
+/** 拖拽手势期间逐帧直写：复用已登记的消费端列表，避免 60fps 下重复扫描整棵文档。 */
+export function writeShellPaneDrag(name: ShellPane, px: number) {
+  applyShellPane(name, px, false, true)
+}
+
 /** 消费端组件调用：挂载后补写一次当前宽度 —— 晚于上一次写入才挂上的元素（懒加载的工作区面板）
  *  不至于停在 0。写入的是各处已有的数，不会起过渡。 */
 export function useShellPane(name: ShellPane) {
-  useLayoutEffect(() => { writeShellPane(name, widths.get(name) ?? 0) }, [name])
+  useLayoutEffect(() => {
+    cachedTargets.delete(name)
+    writeShellPane(name, widths.get(name) ?? 0)
+  }, [name])
 }

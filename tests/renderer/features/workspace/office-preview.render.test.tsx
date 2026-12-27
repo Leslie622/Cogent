@@ -25,7 +25,9 @@ describe('Office视觉入口', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(archive())))
     render(<OfficePreview {...props} url="blob:validating" />)
     await waitFor(() => expect(ArchiveWorkerFake.instances).toHaveLength(1))
-    expect(screen.getByRole('status')).toHaveTextContent('正在读取文档')
+    const loading = screen.getByRole('status', { name: '正在读取文档' })
+    expect(loading).toHaveAttribute('data-file-icon', 'word')
+    expect(loading).toHaveTextContent('')
     expect(screen.queryByText(/文档字节/)).toBeNull()
     const worker = ArchiveWorkerFake.instances[0]
     expect(worker.transfers).toEqual([worker.request!.buffer])

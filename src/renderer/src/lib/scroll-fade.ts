@@ -139,6 +139,7 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
     if (node.matches(SELECTOR)) fn(node)
     if (node.firstElementChild !== null) node.querySelectorAll(SELECTOR).forEach(fn)
   }
+  const isHoverSlideProbe = (node: Node): boolean => node instanceof HTMLElement && node.hasAttribute('data-hover-slide-probe')
   const observer = new MutationObserver((records) => {
     const dirty = new Set<HTMLElement>()
     for (const record of records) {
@@ -151,8 +152,18 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
         detach(target); attach(target)
         continue
       }
-      record.removedNodes.forEach((node) => visit(node, detach))
-      record.addedNodes.forEach((node) => visit(node, attach))
+      let structuralChange = false
+      for (const node of record.removedNodes) {
+        if (isHoverSlideProbe(node)) continue
+        structuralChange = true
+        visit(node, detach)
+      }
+      for (const node of record.addedNodes) {
+        if (isHoverSlideProbe(node)) continue
+        structuralChange = true
+        visit(node, attach)
+      }
+      if (!structuralChange) continue
       // 子树变动（列表过滤、折叠展开、整批替换）后让最近的受管容器重新量边；同批合并去重
       const owner = target.closest(SELECTOR)
       if (owner !== null && managed.has(owner as HTMLElement)) dirty.add(owner as HTMLElement)

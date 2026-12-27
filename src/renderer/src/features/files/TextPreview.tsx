@@ -1,5 +1,5 @@
 /** 源码预览以 Pierre File + Virtualizer 渲染；支持行号 +、选区浮条、视口宽度锁定与多处行内评论（按真实文件身份隔离）。 */
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { File, Virtualizer, type FileOptions } from '@pierre/diffs/react'
 import type { LineAnnotation, SelectedLineRange } from '@pierre/diffs'
 import { IconMessageCircle, IconQuote } from '@tabler/icons-react'
@@ -55,11 +55,11 @@ function selectionRect(root: ShadowRoot | null): { x: number; y: number; width: 
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
 }
 
-export default function TextPreview(props: TextPreviewProps) {
+export default memo(function TextPreview(props: TextPreviewProps) {
   // 内容版本变化重新创建行模型；隐藏/明暗切换保留 File 实例。
   const identity = useMemo(() => crypto.randomUUID(), [props.text, props.name, props.tabId])
   return <CodeDocument key={identity} {...props} />
-}
+})
 
 function CodeDocument({ text, name, location, tabId, active = true }: TextPreviewProps) {
   const source = useMemo(() => codeDocument(text), [text])
@@ -96,9 +96,8 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     return () => { alive = false }
   }, [preview])
 
-  // 同步可见滚动视口宽度给 Pierre CSS 变量，横向滚动时行内评论框不会溢出到右侧视口外或压住滚动条。
+  // 同步可见滚动视口宽度给 Pierre CSS 变量，仅在存在行内评论或草稿时激活，避免无评论时拖拽触发整棵子树重算样式。
   const resolveCodeScroll = useCallback((root: HTMLElement) => root.firstElementChild as HTMLElement | null, [])
-  useAnnotationViewportWidth(view.container, resolveCodeScroll)
 
   const quote = useFileReference('code', active, async (target, signal, material) => {
     if (target.kind !== 'code') throw new Error('引用类型与源码视图不符')
@@ -218,6 +217,8 @@ function CodeDocument({ text, name, location, tabId, active = true }: TextPrevie
     }
     return items
   }, [draft, fileIdentity, references])
+
+  useAnnotationViewportWidth(view.container, resolveCodeScroll, lineAnnotations.length > 0)
 
   const options = useMemo<FileOptions<PierreAnnotationGroup>>(() => ({
     disableFileHeader: true,

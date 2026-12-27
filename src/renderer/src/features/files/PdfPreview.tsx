@@ -1,5 +1,5 @@
 /** react-pdf与PDF.js同版；隐藏卸载活动Page，文档与文字层交由库管理。 */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Crop, ImageIcon, Quote, ZoomIn, ZoomOut } from 'lucide-react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Hint } from '@/components/Hint'
+import { FileLoadingState } from '@/components/FileLoadingState'
 import { useFilePreviewStore, type Preview } from '@/stores/file-preview'
 import { useVisualScroll } from './visual/use-visual-scroll'
 import { fileReferenceDigest } from '@/lib/files/reference-identity'
@@ -58,12 +59,60 @@ function findPdfRange(layer: HTMLElement, canvas: HTMLCanvasElement, target: Tex
   return match
 }
 
-export default function PdfPreview({ url, tabId, active = true, derived = false }: { url: string; tabId?: string; active?: boolean; derived?: boolean }) {
+export default function PdfPreview({ url, name = 'document.pdf', tabId, active = true, derived = false }: { url: string; name?: string; tabId?: string; active?: boolean; derived?: boolean }) {
   // 换版文件拥有新的Document代次；旧文件异步完成不能写入新文件页数与尺寸。
-  return <PdfDocumentPreview key={url} url={url} tabId={tabId} active={active} derived={derived} />
+  return <PdfDocumentPreview key={url} url={url} name={name} tabId={tabId} active={active} derived={derived} />
 }
 
-function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabId?: string; active: boolean; derived: boolean }) {
+const RESIZE_COMMIT_DELAY_MS = 180
+
+/** 双缓冲位图覆盖层（借鉴 zcode usePdfZoomOverlay）：缩放或拖拽重栅格化期间保持旧画面，避免 react-pdf 闪白。 */
+function usePdfRenderOverlay() {
+  const pageBoxRef = useRef<HTMLDivElement | null>(null)
+  const overlayRef = useRef<HTMLCanvasElement | null>(null)
+
+  const clearOverlay = useCallback(() => {
+    overlayRef.current?.remove()
+    overlayRef.current = null
+  }, [])
+
+  const stageOverlay = useCallback((targetWidth: number, targetHeight: number) => {
+    const box = pageBoxRef.current
+    if (box === null || targetWidth <= 0 || targetHeight <= 0) return
+    let overlay = overlayRef.current
+    if (overlay === null) {
+      const sourceCanvas = box.querySelector<HTMLCanvasElement>('.react-pdf__Page__canvas')
+      if (sourceCanvas === null || sourceCanvas.style.visibility === 'hidden') return
+      if (sourceCanvas.offsetWidth === 0 || sourceCanvas.offsetHeight === 0 || sourceCanvas.width === 0 || sourceCanvas.height === 0) return
+      overlay = window.document.createElement('canvas')
+      overlay.width = sourceCanvas.width
+      overlay.height = sourceCanvas.height
+      overlay.style.position = 'absolute'
+      overlay.style.inset = '0'
+      overlay.style.zIndex = '1'
+      overlay.style.display = 'block'
+      overlay.style.pointerEvents = 'none'
+      overlay.style.userSelect = 'none'
+      overlay.setAttribute('aria-hidden', 'true')
+      const context = overlay.getContext('2d')
+      if (context === null) return
+      context.drawImage(sourceCanvas, 0, 0)
+      box.appendChild(overlay)
+      overlayRef.current = overlay
+    }
+    overlay.style.width = `${targetWidth}px`
+    overlay.style.height = `${targetHeight}px`
+  }, [])
+
+  useEffect(() => () => {
+    overlayRef.current?.remove()
+    overlayRef.current = null
+  }, [])
+
+  return { pageBoxRef, stageOverlay, clearOverlay }
+}
+
+function PdfDocumentPreview({ url, name, tabId, active, derived }: { url: string; name: string; tabId?: string; active: boolean; derived: boolean }) {
   const generation = useRef(tabId === undefined ? undefined : (useFilePreviewStore.getState().byTab[tabId] as Preview | undefined)?.generation).current
   const saved = useFilePreviewStore(state => tabId === undefined ? undefined : state.views[tabId])
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null)
@@ -73,17 +122,119 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
   const [natural, setNatural] = useState<{ page: number; width: number; height: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const viewport = useRef<HTMLDivElement>(null)
+  const pageTransformRef = useRef<HTMLDivElement | null>(null)
+  const { pageBoxRef, stageOverlay, clearOverlay } = usePdfRenderOverlay()
   const page = saved?.page ?? localPage, zoom = saved?.zoom ?? localZoom
   const [pageDraft, setPageDraft] = useState(String(page))
   useEffect(() => { setPageDraft(String(page)) }, [page])
-  const setPage = (value: number) => { setLocalPage(value); if (tabId !== undefined) useFilePreviewStore.getState().setView(tabId, { page: value }, generation) }
-  const setZoom = (value: number) => { setLocalZoom(value); if (tabId !== undefined) useFilePreviewStore.getState().setView(tabId, { zoom: value }, generation) }
+  const scale = natural === null ? 1 : Math.max(0.1, (width - 24) / natural.width) * zoom
+  const pixels = natural === null ? 0 : natural.width * natural.height * scale ** 2 * window.devicePixelRatio ** 2
+  const ready = active && width > 0 && natural?.page === page && pixels <= 40_000_000
+  const layoutRef = useRef({ width, zoom, natural, scale, active })
+  layoutRef.current = { width, zoom, natural, scale, active }
+
+  const resetPreviewTransform = useCallback(() => {
+    const transformNode = pageTransformRef.current
+    if (transformNode !== null) {
+      transformNode.style.transform = ''
+    }
+    const box = pageBoxRef.current
+    const current = layoutRef.current
+    if (box !== null && current.natural !== null && current.width > 0) {
+      box.style.width = `${Math.floor(current.natural.width * current.scale)}px`
+      box.style.height = `${Math.floor(current.natural.height * current.scale)}px`
+    }
+  }, [pageBoxRef])
+
+  const setPage = (value: number) => {
+    clearOverlay()
+    setLocalPage(value)
+    if (tabId !== undefined) useFilePreviewStore.getState().setView(tabId, { page: value }, generation)
+  }
+  const setZoom = (value: number) => {
+    const current = layoutRef.current
+    if (current.natural !== null && current.width > 0) {
+      const nextScale = Math.max(0.1, (current.width - 24) / current.natural.width) * value
+      const nextPixels = current.natural.width * current.natural.height * nextScale ** 2 * window.devicePixelRatio ** 2
+      if (nextPixels <= 40_000_000) {
+        stageOverlay(Math.floor(current.natural.width * nextScale), Math.floor(current.natural.height * nextScale))
+      } else {
+        clearOverlay()
+      }
+    }
+    setLocalZoom(value)
+    if (tabId !== undefined) useFilePreviewStore.getState().setView(tabId, { zoom: value }, generation)
+  }
   useEffect(() => {
     const node = viewport.current!
-    const measure = () => { if (node.clientWidth > 0) setWidth(node.clientWidth) }
-    const observer = new ResizeObserver(measure); observer.observe(node); measure()
-    return () => observer.disconnect()
-  }, [])
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let committedWidth = layoutRef.current.width
+    const commitWidth = (nextWidth: number) => {
+      committedWidth = nextWidth
+      const current = layoutRef.current
+      if (current.natural !== null && current.active) {
+        const nextScale = Math.max(0.1, (nextWidth - 24) / current.natural.width) * current.zoom
+        const nextPixels = current.natural.width * current.natural.height * nextScale ** 2 * window.devicePixelRatio ** 2
+        if (nextPixels <= 40_000_000) {
+          stageOverlay(Math.floor(current.natural.width * nextScale), Math.floor(current.natural.height * nextScale))
+        } else {
+          clearOverlay()
+        }
+      }
+      setWidth(nextWidth)
+    }
+    const measure = () => {
+      const nextWidth = node.clientWidth
+      if (nextWidth <= 0) return
+      // 首次获得可用宽度或 Page 尚未挂载时立刻提交，首屏与切回标签零延迟。
+      if (committedWidth === 0 || pageBoxRef.current === null) {
+        committedWidth = nextWidth
+        setWidth(nextWidth)
+        return
+      }
+      if (nextWidth === committedWidth) {
+        if (timer !== null) { clearTimeout(timer); timer = null }
+        resetPreviewTransform()
+        return
+      }
+      // 拖拽分栏宽度期间仅直写 CSS transform 与外框尺寸，不触发 React 重渲染与 PDF.js 逐帧重光栅化；
+      // 拖拽停顿后一次性提交真实宽度并叠加双缓冲旧图覆盖层，做到 60fps 零闪烁缩放。
+      const current = layoutRef.current
+      if (current.natural !== null && current.scale > 0) {
+        const liveScale = Math.max(0.1, (nextWidth - 24) / current.natural.width) * current.zoom
+        const ratio = liveScale / current.scale
+        const targetW = Math.floor(current.natural.width * liveScale)
+        const targetH = Math.floor(current.natural.height * liveScale)
+        const box = pageBoxRef.current
+        box.style.width = `${targetW}px`
+        box.style.height = `${targetH}px`
+        const transformNode = pageTransformRef.current
+        if (transformNode !== null) {
+          transformNode.style.transform = Math.abs(ratio - 1) < 1e-4 ? '' : `scale(${ratio})`
+        }
+      }
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        const latestWidth = node.clientWidth
+        if (latestWidth > 0 && latestWidth !== committedWidth) commitWidth(latestWidth)
+        else resetPreviewTransform()
+      }, RESIZE_COMMIT_DELAY_MS)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    measure()
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [clearOverlay, pageBoxRef, resetPreviewTransform, stageOverlay])
+  useLayoutEffect(() => {
+    resetPreviewTransform()
+  }, [page, scale, natural, resetPreviewTransform])
+  useEffect(() => {
+    if (!active || !ready) clearOverlay()
+  }, [active, ready, clearOverlay])
   useEffect(() => {
     if (document === null || !active) return
     let current = true
@@ -93,17 +244,19 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
     }, (cause: unknown) => { if (current) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { current = false }
   }, [document, page, active])
-  const scale = natural === null ? 1 : Math.max(0.1, (width - 24) / natural.width) * zoom
-  const pixels = natural === null ? 0 : natural.width * natural.height * scale ** 2 * window.devicePixelRatio ** 2
-  const ready = active && width > 0 && natural?.page === page && pixels <= 40_000_000
   const renderGeneration = useMemo(() => crypto.randomUUID(), [page, scale, active])
   const latestRender = useRef(renderGeneration); latestRender.current = renderGeneration
   const [rendered, setRendered] = useState<string | null>(null)
+  const [paintedPage, setPaintedPage] = useState<number | null>(null)
   const [textRendered, setTextRendered] = useState<string | null>(null)
   // react-pdf 会在回调身份变化时重绘。普通父层刷新需要保留已核实的文本节点。
   const onPaint = useCallback(() => {
-    if (latestRender.current === renderGeneration) setRendered(renderGeneration)
-  }, [renderGeneration])
+    if (latestRender.current === renderGeneration) {
+      clearOverlay()
+      setRendered(renderGeneration)
+      setPaintedPage(page)
+    }
+  }, [renderGeneration, page, clearOverlay])
   const onPaintText = useCallback(() => {
     if (latestRender.current === renderGeneration) setTextRendered(renderGeneration)
   }, [renderGeneration])
@@ -223,12 +376,21 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
   useEffect(() => {
     if (!active || regionState.picking) setPillAnchor(null)
   }, [active, page, regionState.picking])
+  const showLoading = active && error === null && pixels <= 40_000_000 && (document === null || !ready || paintedPage !== page)
   return <div className="relative flex h-full min-h-0 flex-col gap-2 bg-muted/30 p-2" onKeyDown={event => {
     if (!active || event.target instanceof HTMLInputElement) return
     if (event.key === 'ArrowLeft' && page > 1) { event.preventDefault(); setPage(page - 1) }
     if (event.key === 'ArrowRight' && document !== null && page < document.numPages) { event.preventDefault(); setPage(page + 1) }
   }}>
     {quote.enabled && <style>{highlight.css}</style>}
+    {showLoading && (
+      <FileLoadingState
+        path={name}
+        scopeKey={tabId}
+        label={document === null ? '正在加载 PDF' : '正在加载页面'}
+        className="pointer-events-none absolute inset-0 z-20"
+      />
+    )}
     <RegionReference active={active && (!derived || rendering !== undefined)} surface="pdf" hideTrigger handleRef={regionRef} onStateChange={setRegionState} readText={() => {
       const layer = textLayer(), selection = layer && readSurfaceSelection(layer)
       if (selection) return { excerpt: selection.text.slice(selection.start, selection.end), rects: Array.from(selection.range.getClientRects()) }
@@ -248,11 +410,27 @@ function PdfDocumentPreview({ url, tabId, active, derived }: { url: string; tabI
       onPointerUp={() => requestAnimationFrame(measureTextSelection)}
       onKeyUp={() => requestAnimationFrame(measureTextSelection)}
       className="scrollbar-native scrollbar-gutter-stable min-h-0 flex-1 overflow-auto rounded-lg p-3 select-text" data-pdf-viewport>
-      <Document file={url} options={options} onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }} onLoadError={cause => setError(cause.message)} loading={<p role="status" className="text-sm">正在加载PDF…</p>}>
-        {ready && <Page key={page} pageNumber={page} scale={scale} canvasRef={canvas} renderAnnotationLayer={false} renderTextLayer loading={<p role="status" className="text-sm">正在加载页面…</p>}
-          onRenderSuccess={onPaint}
-          onRenderTextLayerSuccess={onPaintText}
-          onRenderError={cause => setError(cause.message)} />}
+      <Document
+        file={url}
+        options={options}
+        onLoadSuccess={value => { setDocument(value); if (page > value.numPages) setPage(value.numPages) }}
+        onLoadError={cause => setError(cause.message)}
+        loading={null}
+      >
+        {ready && (
+          <div
+            ref={pageBoxRef}
+            className="relative mx-auto"
+            style={{ width: Math.floor(natural.width * scale), height: Math.floor(natural.height * scale) }}
+          >
+            <div ref={pageTransformRef} className="origin-top-left">
+              <Page key={page} pageNumber={page} scale={scale} canvasRef={canvas} renderAnnotationLayer={false} renderTextLayer loading={null}
+                onRenderSuccess={onPaint}
+                onRenderTextLayerSuccess={onPaintText}
+                onRenderError={cause => { clearOverlay(); setError(cause.message) }} />
+            </div>
+          </div>
+        )}
       </Document>
     </div>
     <div className="flex h-11 shrink-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto rounded-lg border border-border bg-card px-3 py-1 text-sm shadow-xs" data-pdf-toolbar>

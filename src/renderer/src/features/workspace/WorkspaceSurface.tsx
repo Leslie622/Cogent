@@ -7,7 +7,7 @@ import { onEngineEvent } from '@/lib/engine-events'
  *  面板宽度不在本组件：WorkspaceFrame 按状态写入，拖拽时这里直写（面板与应用头部中块/右块经
  *  shell-panes.ts，对话留位写 padding-right）。标签头因此 portal
  *  进头部，React 归属仍在本组件 —— 开合寿命、错误上报、焦点交接都留在这里。 */
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { isWorkspacePanelOpen } from '@shared/workspace-context'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { RenderErrorBoundary, RenderErrorFallback } from '@/components/RenderErr
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { useWorkspaceStore, EMPTY_WORKSPACE, type WorkspaceTab } from '@/stores/workspace'
 import { useFilePreviewStore } from '@/stores/file-preview'
-import { WORKSPACE_PANE, useShellPane, writeShellPane } from '@/lib/shell-panes'
+import { WORKSPACE_PANE, useShellPane, writeShellPaneDrag } from '@/lib/shell-panes'
 import { FileWorkspacePane } from './FileWorkspacePane'
 import { BrowserPane } from './BrowserPane'
 import { WorkspaceTabs } from './WorkspaceTabs'
@@ -233,8 +233,21 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
   const clipWidth = Math.max(0, contentSize - 1)
   useLayoutEffect(() => { if (tabsSlot !== null) tabsSlot.style.width = `${clipWidth}px` }, [tabsSlot, clipWidth])
   // 排序头与内容次序解耦，包括草稿迁移与 DownloadHold；React 始终复用同一 keyed 节点。
-  const all = [...new Map([...Object.values(scopes).flatMap(s => s.tabs), ...Object.values(held)].map(tab => [tab.id, tab])).values()]
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const { fileTabs, otherTabs } = useMemo(() => {
+    const all = [...new Map([...Object.values(scopes).flatMap(s => s.tabs), ...Object.values(held)].map(tab => [tab.id, tab])).values()]
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const files: Extract<WorkspaceTab, { kind: 'file' | 'files' }>[] = []
+    const others: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'attachment' }>[] = []
+    for (const tab of all) {
+      if (tab.kind === 'file' || tab.kind === 'files') files.push(tab)
+      else others.push(tab)
+    }
+    return { fileTabs: files, otherTabs: others }
+  }, [scopes, held])
+  const handleFileContextChange = useCallback(
+    ({ grantIds }: { grantIds: string[] }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds),
+    [scopeId]
+  )
   const show = visible && (isOpen || present)
   const activeTab = scope.tabs.find(tab => tab.id === scope.activeId)
   const fileVisible = show && (activeTab?.kind === 'file' || activeTab?.kind === 'files')
@@ -256,12 +269,10 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
           useWorkspaceStore.getState().setLayout({ width: root.current!.getBoundingClientRect().width, collapsed: true }, scopeId)
           return
         }
-        // 拖拽期间过渡已由外壳关闭：直写即跟手（面板与头部中块/右块一起，对话留位同步）；
-        // 头部裁剪窗与面板内容保持同一内层宽度
-        writeShellPane(WORKSPACE_PANE, px)
+        // 拖拽期间过渡已由外壳关闭：复用消费端缓存一次写全（面板、内层 content 与头部中块/右块），再同步对话留位与标签头裁剪窗。
+        writeShellPaneDrag(WORKSPACE_PANE, px)
         chat.current!.style.paddingRight = `${px}px`
         if (tabsSlot !== null) tabsSlot.style.width = `${Math.max(0, px - 1)}px`
-        content.current!.style.width = `${Math.max(0, px - 1)}px`
       }}
       onCommit={px => useWorkspaceStore.getState().setLayout(resizeWorkspace(contentWidth.current, px), scopeId)}
       onReset={() => useWorkspaceStore.getState().setLayout({ width: WORKSPACE_DEFAULT_WIDTH })} />}
@@ -272,11 +283,11 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
       <WorkspaceAnimatingContext.Provider value={animating}>
         {/* 文件工作面自身失败也只替换该区域；其他作用域的网页/MCP实例继续保活。 */}
         <RenderErrorBoundary label="文件工作区" resetKey={scopeId} fallback={(recovery) => fileVisible ? <RenderErrorFallback label="文件工作区" recovery={recovery} /> : null}>
-        <FileWorkspacePane tabs={all.filter(tab => tab.kind === 'file' || tab.kind === 'files')} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={fileVisible} activeTabId={scope.activeId}
-          onContextChange={({ grantIds }) => useWorkspaceStore.getState().setGrants(scopeId, grantIds)} />
+        <FileWorkspacePane tabs={fileTabs} scopeId={scopeId} projectId={scope.projectId} sessionId={scopeId.startsWith('draft:') ? undefined : scopeId} grantIds={scope.grantIds} active={fileVisible} activeTabId={scope.activeId}
+          onContextChange={handleFileContextChange} />
         </RenderErrorBoundary>
       </WorkspaceAnimatingContext.Provider>
-      {all.filter(tab => tab.kind === 'start' || tab.kind === 'browser' || tab.kind === 'diff' || tab.kind === 'mcp-app' || tab.kind === 'subagent' || tab.kind === 'attachment').map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && indexed(held, tab.id) === undefined} />)}
+      {otherTabs.map(tab => <WorkspacePanel key={tab.id} tab={tab} active={show && tab.scopeId === scopeId && tab.id === scope.activeId && indexed(held, tab.id) === undefined} />)}
     </div>
     </div></div>
   </aside>, workspaceHost)}

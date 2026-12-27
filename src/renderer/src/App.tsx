@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { HintProvider } from '@/components/Hint'
 import { Toaster } from '@/components/ui/sonner'
 import { StartupOverlay } from '@/components/StartupOverlay'
 import { useErrorToast } from '@/hooks/use-error-toast'
@@ -110,12 +111,12 @@ export default function App() {
           顶部居中（2026-11-20 用户定调，跟 shadcn 文档 demo） */}
       <Toaster position="top-center" />
     </>
-  return <>
+  return <HintProvider>
     {/* 事件/初始化 owner 留在边界外；显示失败期间继续消费真实终态，重试不重发任务或初载。 */}
     <RootErrorBoundary onCaught={() => setPresentationFailed(true)}>
       {presentationFailed ? presentation : <StartupOverlay loading={startupPending}>{presentation}</StartupOverlay>}
     </RootErrorBoundary>
     {/* 关窗订阅独立于显示树，根错误期间仍可裁决 main 的 asking 状态。 */}
     <CloseAskDialog />
-  </>
+  </HintProvider>
 }

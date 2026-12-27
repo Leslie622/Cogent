@@ -400,4 +400,27 @@ describe('多标签文件资源', () => {
       wired.dispose()
     }
   })
+
+  it('目录监听忽略普通文件内容改写（change），仅在目录项增删改名（rename）时推送变更', async () => {
+    const f = await fixture()
+    const changed = vi.fn()
+    const engine = new FileScanEngine()
+    const service = new FileViewsService(f.files, f.outputs, { run: (request, signal) => engine.run(request, signal), dispose: () => {} }, changed)
+    try {
+      const context = await service.registerContext(1, 'session', [{ id: 'r', path: f.root, name: '根', kind: 'directory' }])
+      await service.listDirectory({ windowId: 1, contextId: context.contextId, directoryId: context.roots[0].id, operationId: 'list' })
+      // 仅修改既有文件内容，不改变目录条目清单。
+      await writeFile(join(f.root, 'a.txt'), '改写后的内容')
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(changed).not.toHaveBeenCalled()
+      // 新增文件属于目录结构变化，应触发目录变更通知。
+      await writeFile(join(f.root, 'brand-new.txt'), 'new')
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({
+        contextId: context.contextId,
+        directoryId: context.roots[0].id
+      })), { timeout: 2000 })
+    } finally {
+      service.dispose()
+    }
+  })
 })

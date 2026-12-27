@@ -5,11 +5,11 @@
  */
 import { useEffect, useState } from 'react'
 import { indexed } from '../../../../../../shared/indexed'
-import { Spinner } from '@/components/ui/spinner'
 import { useFilePreviewStore } from '@/stores/file-preview'
 import PdfPreview from '../../PdfPreview'
 import { readDocxViewMode } from '../../view-mode'
 import { OfficeFrame } from './OfficeFrame'
+import { OfficeLoadingState } from './OfficeLoadingState'
 import type { VisualPreviewProps } from '../types'
 
 interface PdfRenderState {
@@ -78,7 +78,7 @@ export default function DocxPreview(props: VisualPreviewProps) {
 
   const current = pdf.key === requestKey ? pdf : null
   if (current?.url != null) {
-    return <PdfPreview url={current.url} tabId={props.tabId} active={props.active} derived />
+    return <PdfPreview url={current.url} name={props.name} tabId={props.tabId} active={props.active} derived />
   }
   if (current?.fallbackReason != null) {
     return <div className="flex h-full min-h-0 flex-col">
@@ -86,8 +86,5 @@ export default function DocxPreview(props: VisualPreviewProps) {
       <div className="min-h-0 flex-1"><OfficeFrame {...props} kind="docx" /></div>
     </div>
   }
-  return <div role="status" aria-busy="true" className="flex h-full min-h-0 flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-    <Spinner aria-label="正在生成保真分页预览" className="size-5" />
-    正在生成保真分页预览…
-  </div>
+  return <OfficeLoadingState name={props.name} scopeKey={props.tabId} label="正在生成保真分页预览" className="h-full" />
 }

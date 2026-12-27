@@ -8,6 +8,7 @@ import { useFileViewStateStore, type FileViewState } from './stores/file-view-st
 import type { OfficeReferenceControls, VisualPreviewProps } from './features/files/visual/types'
 import { OfficeReferenceSurface } from './features/files/references/office/channel'
 import { RenderErrorBoundary } from './components/RenderErrorBoundary'
+import { HintProvider } from './components/Hint'
 import './globals.css'
 
 let connected = false
@@ -45,13 +46,13 @@ window.addEventListener('message', event => {
     updateAppearance = setDark
     updateControls = setControls
     const onReferenceAction = (action: 'quote' | 'region') => port.postMessage({ type: 'reference-action', action })
-    return <RenderErrorBoundary label="文档预览">
+    return <HintProvider><RenderErrorBoundary label="文档预览">
       {input.kind === 'xlsx'
         ? <XlsxSurface {...input} active={active} dark={dark} referenceControls={controls} onReferenceAction={onReferenceAction} />
         : input.kind === 'docx'
           ? <DocxSurface {...input} active={active} referenceControls={controls} onReferenceAction={onReferenceAction} />
           : <PptxSurface {...input} active={active} referenceControls={controls} onReferenceAction={onReferenceAction} />}
-    </RenderErrorBoundary>
+    </RenderErrorBoundary></HintProvider>
   }
   useFileViewStateStore.setState({ setView: (id, patch) => {
     useFileViewStateStore.setState(state => ({ views: { [id]: { ...state.views[id], ...patch } } }))
@@ -64,7 +65,8 @@ window.addEventListener('message', event => {
       received = true
       useFileViewStateStore.setState({ views: { document: (data.view as FileViewState | undefined) ?? {} } })
       references.setActive(data.active)
-      root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', referenceView: references,
+      const loadingElapsed = typeof data.loadingElapsed === 'number' && Number.isFinite(data.loadingElapsed) && data.loadingElapsed >= 0 ? data.loadingElapsed : undefined
+      root.render(<Document input={{ kind: data.kind, name: data.name, buffer: data.buffer, active: data.active, tabId: 'document', loadingElapsed, referenceView: references,
         onOpenUrl: url => port.postMessage({ type: 'open', url }) }} />)
     } else if (data.type === 'active' && typeof data.active === 'boolean') {
       references.setActive(data.active)

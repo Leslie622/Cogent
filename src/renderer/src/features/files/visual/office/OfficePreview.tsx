@@ -5,6 +5,7 @@ import { XlsxFrame as Xlsx } from './OfficeFrame'
 import Pptx from './PptxPreview'
 import type { VisualPreviewProps } from '../types'
 import { readOfficeResponse, validateOfficeArchiveInWorker } from './office-archive-client'
+import { OfficeLoadingState } from './OfficeLoadingState'
 export { validateOfficeArchive } from './office-archive-profile'
 
 export default function OfficePreview({ url, ...props }: Omit<VisualPreviewProps, 'buffer'> & { url: string }) {
@@ -24,7 +25,7 @@ export default function OfficePreview({ url, ...props }: Omit<VisualPreviewProps
     return () => controller.abort()
   }, [url, props.name])
   if (error !== null) return <p role="alert" className="p-3 text-sm text-destructive">{error}</p>
-  if (loaded?.url !== url || loaded.name !== props.name) return <p role="status" className="p-3 text-sm text-muted-foreground">正在读取文档…</p>
+  if (loaded?.url !== url || loaded.name !== props.name) return <OfficeLoadingState name={props.name} scopeKey={props.tabId} label="正在读取文档" className="h-full" />
   const Viewer = /\.(xlsx|xlsm|xls)$/i.test(props.name) ? Xlsx : /\.pptx$/i.test(props.name) ? Pptx : Docx
   return <Viewer {...props} buffer={loaded.buffer} />
 }

@@ -6,27 +6,49 @@ export interface PierreAnnotationGroup {
   entries: InlineCommentEntry[]
 }
 
-/** 同步可见滚动视口宽度给 Pierre CSS 变量，避免横向滚动时行内评论框溢出右侧或压住滚动条。 */
+/** 同步可见滚动视口宽度给 Pierre CSS 变量，避免横向滚动时行内评论框溢出右侧或压住滚动条。
+ *  仅在存在行内评论/草稿（enabled=true）时才写自定义属性：在大型 Shadow DOM 祖先上逐帧写 CSS 变量会触发整棵子树重算样式。 */
 export function useAnnotationViewportWidth(
   containerRef: RefObject<HTMLElement | null>,
   resolveScrollEl: (root: HTMLElement) => HTMLElement | null,
+  enabled = true,
   key?: unknown
 ): void {
   useEffect(() => {
     const root = containerRef.current
-    if (root === null || typeof ResizeObserver === 'undefined') return
-    const sync = () => {
+    if (root === null) return
+    if (!enabled) {
+      root.style.removeProperty('--cogent-annotation-max-width')
+      return
+    }
+    if (typeof ResizeObserver === 'undefined') return
+    let lastWidth = -1
+    let frame: number | null = null
+    const syncNow = () => {
       const scroll = resolveScrollEl(root)
       const width = scroll?.clientWidth || root.clientWidth
-      if (width > 0) root.style.setProperty('--cogent-annotation-max-width', `${width}px`)
+      if (width > 0 && width !== lastWidth) {
+        lastWidth = width
+        root.style.setProperty('--cogent-annotation-max-width', `${width}px`)
+      }
     }
-    const observer = new ResizeObserver(sync)
+    const schedule = () => {
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        syncNow()
+      })
+    }
+    const observer = new ResizeObserver(schedule)
     observer.observe(root)
     const inner = resolveScrollEl(root)
     if (inner !== null) observer.observe(inner)
-    sync()
-    return () => observer.disconnect()
-  }, [containerRef, resolveScrollEl, key])
+    syncNow()
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [containerRef, resolveScrollEl, enabled, key])
 }
 
 export function renderPierreAnnotationEntries({
