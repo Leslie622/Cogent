@@ -124,8 +124,7 @@ it.skipIf(!existsSync(join(runtime, 'fonts/Carlito-Regular.ttf')))('共用字体
   await expect(fonts.resolveFontRole('Calibri', { fontsDir: join(runtime, 'fonts'), text: '中文' })).rejects.toThrow('MISSING_GLYPHS')
 }, 90_000)
 
-it('Python生产库：跨run窄补丁/模板沙箱/公式三态/复杂部件保真正反例', () => {
-  if (!existsSync(python)) return
+it.skipIf(!existsSync(python))('Python生产库：跨run窄补丁/模板沙箱/公式三态/复杂部件保真正反例', () => {
   const result = spawnSync(python, [resolve('tests/fixtures/office-kit-regressions.py')], { windowsHide: true, encoding: 'utf8', timeout: 60_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...(existsSync(office) && { COGENT_OFFICE: office }), COGENT_NODE: nativeNode, COGENT_OFFICE_WORKER: resolve('out/main/office-worker.js'), COGENT_OFFICE_FONTS_DIR: join(runtime, 'fonts') } })
   expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
   expect(JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1)!)).toMatchObject({ status: 'pass' })

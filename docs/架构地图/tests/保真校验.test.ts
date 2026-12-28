@@ -157,13 +157,13 @@ describe('图码保真校验', () => {
   it('所有登记的路线高亮配置引用的视图、叶子节点与连线真实存在且单条路线内不重复', async () => {
     const model = await instance.layoutedModel()
     for (const [viewId, plan] of Object.entries(viewRoutePlans)) {
-      expect((viewIds as readonly string[]).includes(viewId), `viewRoutePlans 存在未注册视图: ${viewId}`).toBe(true)
+      expect(viewIds.some((id) => id === viewId), `viewRoutePlans 存在未注册视图: ${viewId}`).toBe(true)
       const view = model.view(viewId).$layouted
       const leafIds = new Set<string>(view.nodes.filter((n) => n.children.length === 0).map((n) => n.id))
       const edgeKeys = new Set(view.edges.map((e) => `${e.source}>${e.target}`))
       const seenRouteIds = new Set<string>()
 
-      for (const route of plan!.routes) {
+      for (const route of plan.routes) {
         expect(seenRouteIds.has(route.id), `${viewId} 存在重复路线 ID: ${route.id}`).toBe(false)
         seenRouteIds.add(route.id)
         const routeNodes = new Set<string>()

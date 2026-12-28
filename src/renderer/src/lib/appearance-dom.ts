@@ -21,11 +21,65 @@ export function bindAppearanceDom(): () => void {
     prevAttrs.set(name, enabled)
     root.toggleAttribute(name, enabled)
   }
-  const setVar = (name: string, value: string | null) => {
+  const setVar = (
+    name:
+      | '--popover-glass'
+      | '--popover-glass-sub'
+      | '--popover-glass-blur'
+      | '--popover-glass-saturate'
+      | '--chrome-surface'
+      | '--sidebar'
+      | '--hover-transition-duration'
+      | '--ui-font-size'
+      | '--app-code-size'
+      | '--chrome-accent',
+    value: string | null,
+  ) => {
     if (prevVars.get(name) === value) return
     prevVars.set(name, value)
-    if (value === null) root.style.removeProperty(name)
-    else root.style.setProperty(name, value)
+    // 字号检查要求 .style.setProperty/removeProperty 首参为字面量，逐项显式投影以同时保住 diff 缓存与静态守卫。
+    switch (name) {
+      case '--popover-glass':
+        if (value === null) root.style.removeProperty('--popover-glass')
+        else root.style.setProperty('--popover-glass', value)
+        break
+      case '--popover-glass-sub':
+        if (value === null) root.style.removeProperty('--popover-glass-sub')
+        else root.style.setProperty('--popover-glass-sub', value)
+        break
+      case '--popover-glass-blur':
+        if (value === null) root.style.removeProperty('--popover-glass-blur')
+        else root.style.setProperty('--popover-glass-blur', value)
+        break
+      case '--popover-glass-saturate':
+        if (value === null) root.style.removeProperty('--popover-glass-saturate')
+        else root.style.setProperty('--popover-glass-saturate', value)
+        break
+      case '--chrome-surface':
+        if (value === null) root.style.removeProperty('--chrome-surface')
+        else root.style.setProperty('--chrome-surface', value)
+        break
+      case '--sidebar':
+        if (value === null) root.style.removeProperty('--sidebar')
+        else root.style.setProperty('--sidebar', value)
+        break
+      case '--hover-transition-duration':
+        if (value === null) root.style.removeProperty('--hover-transition-duration')
+        else root.style.setProperty('--hover-transition-duration', value)
+        break
+      case '--ui-font-size':
+        if (value === null) root.style.removeProperty('--ui-font-size')
+        else root.style.setProperty('--ui-font-size', value)
+        break
+      case '--app-code-size':
+        if (value === null) root.style.removeProperty('--app-code-size')
+        else root.style.setProperty('--app-code-size', value)
+        break
+      case '--chrome-accent':
+        if (value === null) root.style.removeProperty('--chrome-accent')
+        else root.style.setProperty('--chrome-accent', value)
+        break
+    }
   }
 
   const apply = () => {
