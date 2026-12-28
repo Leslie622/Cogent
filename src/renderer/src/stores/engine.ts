@@ -409,30 +409,30 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   },
   setSendShortcut: (sendShortcut) => {
     set({ sendShortcut })
-    void window.cogent.saveSettings({ sendShortcut })
+    void window.cogent.saveSettings({ sendShortcut }).catch((error: unknown) => console.error('保存发送快捷键失败', error))
   },
   setShortcutOverride: (id, combo) => {
     const next: Partial<Record<ShortcutId, ShortcutCombo>> = { ...get().shortcutOverrides }
     if (combo === null) delete next[id]
     else next[id] = combo
     set({ shortcutOverrides: next })
-    void window.cogent.saveSettings({ shortcuts: next })
+    void window.cogent.saveSettings({ shortcuts: next }).catch((error: unknown) => console.error('保存快捷键覆盖失败', error))
   },
   resetShortcutOverrides: () => {
     set({ shortcutOverrides: {} })
-    void window.cogent.saveSettings({ shortcuts: {} })
+    void window.cogent.saveSettings({ shortcuts: {} }).catch((error: unknown) => console.error('重置快捷键失败', error))
   },
   setCloseBehavior: (closeBehavior) => {
     set({ closeBehavior })
-    void window.cogent.saveSettings({ closeBehavior })
+    void window.cogent.saveSettings({ closeBehavior }).catch((error: unknown) => console.error('保存关闭行为失败', error))
   },
   setHardwareAcceleration: (hardwareAcceleration) => {
     set({ hardwareAcceleration })
-    void window.cogent.saveSettings({ hardwareAcceleration })
+    void window.cogent.saveSettings({ hardwareAcceleration }).catch((error: unknown) => console.error('保存硬件加速设置失败', error))
   },
   setNotifySetting: (patch) => {
     set((state) => ({ notify: { ...state.notify, ...patch } }))
-    void window.cogent.saveSettings(patch)
+    void window.cogent.saveSettings(patch).catch((error: unknown) => console.error('保存通知设置失败', error))
   },
   setNotifySoundFile: (kind, file) => {
     set((state) => ({ notify: { ...state.notify, [NOTIFY_SOUND_FILE_FIELDS[kind]]: file } }))

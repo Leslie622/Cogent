@@ -86,40 +86,48 @@ export function UsageSection() {
     [provider, model, projectId]
   )
 
+  const requestSeqRef = useRef(0)
+
   const fetchSummary = useCallback(async () => {
+    const seq = ++requestSeqRef.current
     setLoading(true)
     try {
       const data = await window.cogent.engineRequest('usage.summary', {
         from: selected.from, to: selected.to, bucket: selected.bucket, filters, includeRetryOmissions: includeOmissions
       })
+      if (seq !== requestSeqRef.current) return
       setSummary(data)
       setError(null)
     } catch (cause) {
+      if (seq !== requestSeqRef.current) return
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setLoading(false)
+      if (seq === requestSeqRef.current) setLoading(false)
     }
   }, [selected.from, selected.to, selected.bucket, filters, includeOmissions])
 
   const fetchSessions = useCallback(async () => {
+    const seq = ++requestSeqRef.current
     setLoading(true)
     try {
       const data = await window.cogent.engineRequest('usage.sessions', {
         from: selected.from, to: selected.to, filters, includeRetryOmissions: includeOmissions
       })
+      if (seq !== requestSeqRef.current) return
       setSessionsData(data)
       setError(null)
     } catch (cause) {
+      if (seq !== requestSeqRef.current) return
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setLoading(false)
+      if (seq === requestSeqRef.current) setLoading(false)
     }
   }, [selected.from, selected.to, filters, includeOmissions])
 
   useEffect(() => {
     if (tab === 'stats') void fetchSummary()
     else void fetchSessions()
-  }, [tab, fetchSummary, fetchSessions])
+  }, [tab, tick, fetchSummary, fetchSessions])
 
   // 筛选只列已配置 key 的供应商与模型（同聊天模型下拉）；配置被移除后把失效筛选收回全部。
   const usable = useMemo(() => usableModels(engineModels, keyConfigured), [engineModels, keyConfigured])
@@ -229,7 +237,7 @@ export function UsageSection() {
             </Popover>
           </TabsList>
         </Tabs>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setTick((value) => value + 1); if (tab === 'stats') void fetchSummary(); else void fetchSessions() }}>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setTick((value) => value + 1)}>
           <RotateCw className={cn(loading && 'animate-spin')} />
           刷新
         </Button>
@@ -390,7 +398,9 @@ function Stats({
   const success = totals.stopped >= totals.requests ? null : (1 - totals.failures / Math.max(1, totals.requests - totals.stopped)) * 100
   const cachePct = totals.cacheRead + totals.input + totals.cacheWrite > 0 ? (totals.cacheRead / (totals.cacheRead + totals.input + totals.cacheWrite)) * 100 : null
   const rank = rankRows(summary, split, metric)
-  const maxRank = Math.max(1, ...rank.map((row) => row.tokens))
+  const maxRank = Math.max(metric === 'cost' ? 0.0001 : 1, ...rank.map((row) => row.value))
+  const formatRankValue = (value: number) =>
+    metric === 'cost' ? formatCost(value) : metric === 'requests' ? String(Math.round(value)) : formatTokens(value)
 
   return (
     <>
@@ -447,10 +457,10 @@ function Stats({
                 <div className="flex items-center gap-2 text-sm">
                   <span className="size-2 shrink-0 rounded-[3px]" style={{ background: row.color }} />
                   <span className="min-w-0 flex-1 truncate font-medium">{row.label}</span>
-                  <span className="shrink-0 font-semibold tabular-nums">{formatTokens(row.tokens)}</span>
+                  <span className="shrink-0 font-semibold tabular-nums">{formatRankValue(row.value)}</span>
                 </div>
                 <div className="ml-4 h-1 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full" style={{ width: `${Math.max(1, (row.tokens / maxRank) * 100)}%`, background: row.color }} />
+                  <div className="h-full rounded-full" style={{ width: `${Math.max(1, (row.value / maxRank) * 100)}%`, background: row.color }} />
                 </div>
                 <span className="ml-4 truncate text-xs text-muted-foreground">{row.meta}</span>
               </div>
@@ -594,7 +604,7 @@ function Heatmap({ summary }: { summary: UsageSummaryResult }) {
         </div>
         <HeatLegend className="-mb-1 mt-2 justify-end" />
       </div>
-      <SideHoverPortal hover={hover}>
+      <SideHoverPortal hover={hover} onDismiss={() => setHover(null)}>
         {(day) => (
           <>
             <div className="font-medium">{usageDayLabel(day.day)}</div>
@@ -619,8 +629,8 @@ function rankRows(summary: UsageSummaryResult, split: Split, metric: Metric) {
     return {
       key: group.key,
       label: group.label,
-      tokens: metric === 'tokens' ? totalTokens : metric === 'cost' ? totalCost : totalRequests,
+      value: metric === 'tokens' ? totalTokens : metric === 'cost' ? totalCost : totalRequests,
       meta: `${totalRequests} 请求 · ${formatCost(totalCost)}`
     }
-  }).sort((a, b) => b.tokens - a.tokens).slice(0, 7).map((row, index) => ({ ...row, color: seriesColor(index) }))
+  }).sort((a, b) => b.value - a.value).slice(0, 7).map((row, index) => ({ ...row, color: seriesColor(index) }))
 }

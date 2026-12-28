@@ -22,7 +22,7 @@ import { useDeleteConfirmation } from '@/components/DeleteConfirmation'
  *   （凭据降级横幅，见 CredentialsBanner），ApiKeyField 增「清除」动作
  *   （removeApiKey）。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconChevronDown, IconPlus, IconRefresh } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { useHoverSlide } from '@/hooks/use-hover-slide'
@@ -170,12 +170,18 @@ export function ModelsSection() {
   // 左栏两层各自的悬停滑动：清单层（供应商行 + 折叠触发）与图标栏层；当前供应商行自带底色，不停上去
   const listSlide = useHoverSlide()
   const iconSlide = useHoverSlide()
-  // 凭据链路健康位：挂载查一次（error 非 null → 页头下方横幅；恢复动作是
-  // 重存 key，横幅不提供按钮，等下一次 setApiKey 后用户手动刷新即可见）
+  // 凭据链路健康位：挂载、刷新按钮或 Key 配置变化后重查，避免重存 Key 后仍残留旧降级横幅。
   const [credentialsError, setCredentialsError] = useState<string | null>(null)
-  useEffect(() => {
-    void window.cogent.getCredentialsStatus().then((status) => setCredentialsError(status.error))
+  const addingProviderRef = useRef(false)
+  const refreshCredentialsStatus = useCallback(() => {
+    void window.cogent.getCredentialsStatus().then(
+      (status) => setCredentialsError(status.error),
+      (error: unknown) => setCredentialsError(error instanceof Error ? error.message : String(error))
+    )
   }, [])
+  useEffect(() => {
+    refreshCredentialsStatus()
+  }, [refreshCredentialsStatus, keyConfigured])
 
   const extraBuiltinProviders = useMemo(() => {
     const pinned = new Set(BUILTIN_PROVIDERS.map((p) => p.id))
@@ -225,6 +231,7 @@ void save(
   }
 
   const addProvider = (): void => {
+    if (addingProviderRef.current) return
     // 已有未动过的空壳时不再叠新条目：连点「添加」只会跳到那条空壳上（空壳 =
     // 与新建初始态逐字段相等；zcode 官方是模板弹窗选完才建，本页是行内编辑流，
     // 取最小修 —— 复用空壳，避免左栏堆一排「新 Provider」）
@@ -245,9 +252,10 @@ void save(
     }
     // id 即刻生成后不再随改名变化（key/覆盖绑定在 id 上，漂移等于换 provider）
     const id = `custom/p-${crypto.randomUUID().slice(0, 8)}`
+    addingProviderRef.current = true
     void save(
       (current) => [...current, { id, name: '新 Provider', baseUrl: '', models: [], apiFormat: 'openai-completions' }]
-    ).then(saved => { if (saved) setSelectedId(id) })
+    ).then(saved => { if (saved) setSelectedId(id) }).finally(() => { addingProviderRef.current = false })
   }
 
   /** 内置 provider 的调整写回：next = null 表示撤掉整条 override（还原原实例） */
@@ -275,8 +283,9 @@ void save(
               <SettingsAction icon
                 aria-label="刷新"
                 onClick={() => {
-                  void refreshKeys()
-                  void refreshModels()
+                  refreshCredentialsStatus()
+                  void refreshKeys().catch((error: unknown) => setSaveError(error instanceof Error ? error.message : String(error)))
+                  void refreshModels().catch((error: unknown) => setSaveError(error instanceof Error ? error.message : String(error)))
                 }}
               >
                 <IconRefresh className="size-4" />

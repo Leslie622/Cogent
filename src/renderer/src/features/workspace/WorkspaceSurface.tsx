@@ -166,7 +166,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     }
     if (!isOpen && wasOpen.current && visible) {
       const target = opener.current?.isConnected && opener.current.closest('[inert]') === null && opener.current.getClientRects().length > 0
-        ? opener.current : document.querySelector<HTMLElement>('[data-chat-header] [aria-label="展开标签页区"]') ?? chat.current?.querySelector<HTMLElement>('textarea')
+        ? opener.current : document.querySelector<HTMLElement>('[data-chat-header] [aria-label="展开标签页区"]') ?? chat.current?.querySelector<HTMLElement>('[contenteditable="true"]')
       target?.focus({ preventScroll: true })
     }
     wasOpen.current = isOpen

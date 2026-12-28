@@ -9,6 +9,7 @@
  * 侧栏折叠（sidebarCollapsed）时在主内容顶部提供同源搜索框与返回入口。
  */
 import { Activity, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
+import { RenderErrorBoundary } from '@/components/RenderErrorBoundary'
 import { GeneralSection } from './GeneralSection'
 import { AppearanceSection } from './appearance/AppearanceSection'
 import { NotificationsSection } from './NotificationsSection'
@@ -91,7 +92,9 @@ export function SettingsMain({ sidebarCollapsed = false }: { sidebarCollapsed?: 
         if (!Section) return null
         return (
           <Activity key={id} mode={!showResults && section === id ? 'visible' : 'hidden'}>
-            <Section />
+            <RenderErrorBoundary label={findSettingsItem(id)?.label ?? '设置分区'} resetKey={id}>
+              <Section />
+            </RenderErrorBoundary>
           </Activity>
         )
       })}

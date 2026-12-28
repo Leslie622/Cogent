@@ -28,7 +28,11 @@ export function SessionSearchDialog() {
   const identity = useRef(0)
   useEffect(() => {
     const current = ++identity.current
-    if (!open || composing) return
+    if (!open) {
+      setLoading(false)
+      return
+    }
+    if (composing) return
     setLoading(true); setPage(undefined); setError(undefined)
     const timer = setTimeout(() => {
       void window.cogent.engineRequest('session.search', { query }).then((result) => {
@@ -36,7 +40,7 @@ export function SessionSearchDialog() {
       }, (cause: unknown) => { if (identity.current === current) { setError(unwrapIpcError(cause)); setLoading(false) } })
     }, query.trim() === '' ? 0 : 180)
     return () => { clearTimeout(timer); identity.current++ }
-  }, [open, query, composing, revision, summaries])
+  }, [open, query, composing, revision])
   const more = async () => {
     const current = identity.current
     setLoading(true)
@@ -66,13 +70,14 @@ export function SessionSearchDialog() {
         {!loading && error === undefined && page?.items.length === 0 && <div role="status" className="pointer-events-none absolute inset-0 grid place-items-center">{query.trim() === '' ? '还没有聊天' : '没有找到匹配的聊天'}</div>}
         {page !== undefined && page.items.length > 0 && <CommandGroup heading="聊天">
           {page.items.map((item) => {
+          const liveTitle = summaries.find((summary) => summary.id === item.session.id)?.title ?? item.session.title
           const projectName = projects.find((project) => project.id === item.session.projectId)?.name
           const hit = item.hits.at(0)
           return <CommandItem key={item.session.id} variant="search" value={`session:${item.session.id}`} disabled={selecting || loading} onSelect={() => { void useSearchStore.getState().select(item, query, hit) }}>
             <MessageSquareIcon />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-3">
-                <span className="min-w-0 flex-1 truncate"><SearchHighlight text={item.session.title} ranges={item.titleRanges} /></span>
+                <span className="min-w-0 flex-1 truncate"><SearchHighlight text={liveTitle} ranges={liveTitle === item.session.title ? item.titleRanges : []} /></span>
                 {projectName !== undefined && <span className="text-xs max-w-1/2 truncate">{projectName}</span>}
               </div>
               {hit !== undefined && <div className="truncate"><SearchHighlight text={hit.snippet} ranges={hit.ranges} /></div>}

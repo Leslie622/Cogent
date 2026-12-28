@@ -5,6 +5,8 @@ let replay: ((event: EngineEvent) => void) | undefined
 export function setHistoryReplay(handler: (event: EngineEvent) => void): void { replay = handler }
 export function beginHistory(sessionId: string, owner: symbol): void { loads.set(sessionId, { owner, events: [], overflow: false }) }
 export function rememberDuringHistory(event: EngineEvent): void {
+  // subagents.stream 的信封挂父 sessionId，但父会话历史重放直接跳过它；不入暂存队列以免子会话高频流式冲爆 4096 上限。
+  if (event.method === 'subagents.stream') return
   if (!('sessionId' in event.params)) return
   const load = loads.get(event.params.sessionId)
   if (!load) return

@@ -18,6 +18,7 @@ import { HomeSidebar } from '@/features/home/HomeSidebar'
 import { HomeMain } from '@/features/home/HomeMain'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { DialogErrorBoundary } from '@/components/DialogErrorBoundary'
+import { RenderErrorBoundary } from '@/components/RenderErrorBoundary'
 
 import {
   SIDEBAR_WIDTH_MAX,
@@ -58,7 +59,7 @@ export function AppShell() {
   // 侧栏内容与路由内容只随底层路由变：外壳因侧栏开合、宽度记忆、设置弹窗开合重渲染时，这两棵
   // 树拿到的是同一条元素引用，React 直接跳过，不再从外壳这一侧把整棵对话树协调一遍。
   const sidebarContent = useMemo(() => contentView === 'home' ? (
-    <HomeSidebar />
+    <RenderErrorBoundary label="侧栏"><HomeSidebar /></RenderErrorBoundary>
   ) : (
     <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
       {VIEW_LABELS[contentView]}
@@ -76,7 +77,7 @@ export function AppShell() {
     <div className="shell-panes chrome-surface flex h-dvh flex-col text-sidebar-foreground">
       <SessionSearch />
       {settingsMounted && <DialogErrorBoundary label="设置" open={settingsOpen} onClose={() => setView('home')}><SettingsDialog open={settingsOpen} onClose={() => setView('home')} /></DialogErrorBoundary>}
-      <AppHeader view={contentView} sidebarCollapsed={sidebarCollapsed} sidebarToggleDisabled={sidebarAutoCollapsed} onToggleSidebar={sidebar.toggle} tabsHeaderRef={tabsHeader} />
+      <RenderErrorBoundary label="窗口头部"><AppHeader view={contentView} sidebarCollapsed={sidebarCollapsed} sidebarToggleDisabled={sidebarAutoCollapsed} onToggleSidebar={sidebar.toggle} tabsHeaderRef={tabsHeader} /></RenderErrorBoundary>
       <div className="flex min-h-0 flex-1">
         {/* 应用侧栏：上/下两组路由钮（chrome 底色与 header 融合） */}
         <AppSidebar />

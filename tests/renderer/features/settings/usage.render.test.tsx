@@ -363,3 +363,64 @@ it('会话看板展示 KPI、项目/模型点击筛选、按时段、最耗会�
     expect(engineRequest).toHaveBeenCalledWith('session.context', { sessionId: 's2' })
   )
 })
+
+it('趋势排行按所选指标格式化（费用/请求/Token），刷新按钮只发一次请求且忽略过期慢响应，sparkline 语法正确', async () => {
+  const user = userEvent.setup()
+  const t0 = new Date(2026, 11, 7, 10).getTime()
+  const makeSummary = (label: string, tokens: number, cost: number, requests: number): UsageSummaryResult => ({
+    ...summary,
+    from: t0,
+    to: t0 + 3_600_000,
+    bucket: 'hour',
+    totals: { ...summary.totals, requests, input: tokens, tokens, cost },
+    buckets: [{ t: t0, requests, failures: 0, stopped: 0, input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, tokens, cost, unpriced: 0, timed: 0, ttftSum: 0, speed: null }],
+    series: [{ key: `model:${label}`, label, kind: 'model', points: [{ t: t0, tokens, cost, requests }] }]
+  })
+  let summaryCalls = 0
+  let resolveSlow!: (value: UsageSummaryResult) => void
+  const engineRequest = vi.fn((method: string) => {
+    if (method === 'usage.summary') {
+      summaryCalls++
+      if (summaryCalls === 1) return Promise.resolve(makeSummary('primary-model', 1200, 1.25, 7))
+      if (summaryCalls === 2) return new Promise<UsageSummaryResult>((resolve) => { resolveSlow = resolve })
+      return Promise.resolve(makeSummary('fresh-model', 2400, 2.5, 9))
+    }
+    if (method === 'usage.sessions') {
+      return Promise.resolve({
+        pending: 0,
+        sessions: [{
+          sessionId: 'sp1', title: 'spark会话', tokens: 100, cost: 0.1, requests: 2, peak: 50, window: 1000,
+          series: [{ t: t0, tokens: 50 }, { t: t0 + 1000, tokens: 100 }]
+        }]
+      })
+    }
+    return Promise.resolve({})
+  })
+  window.cogent = { ...bridge, onEngineEvent: () => () => {}, engineRequest: engineRequest as unknown as typeof window.cogent.engineRequest }
+
+  render(<UsageSection />)
+  expect(await screen.findByText('primary-model')).toBeVisible()
+  const metricTabs = within(screen.getByRole('tablist', { name: '趋势指标' }))
+  const rankRow = () => within(screen.getByText('primary-model').parentElement!)
+  await user.click(metricTabs.getByRole('tab', { name: '费用' }))
+  await waitFor(() => expect(rankRow().getByText('$1.25')).toBeVisible())
+  await user.click(metricTabs.getByRole('tab', { name: '请求' }))
+  await waitFor(() => expect(rankRow().getByText('7')).toBeVisible())
+
+  const beforeRefresh = summaryCalls
+  await user.click(screen.getByRole('button', { name: '刷新' }))
+  await waitFor(() => expect(summaryCalls).toBe(beforeRefresh + 1))
+  // 再点一次刷新，让更早的慢请求晚到时不得覆盖新结果
+  await user.click(screen.getByRole('button', { name: '刷新' }))
+  expect(await screen.findByText('fresh-model')).toBeVisible()
+  resolveSlow(makeSummary('stale-model', 1, 0.01, 1))
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(screen.queryByText('stale-model')).not.toBeInTheDocument()
+  expect(screen.getByText('fresh-model')).toBeVisible()
+
+  await user.click(screen.getByRole('tab', { name: '会话' }))
+  await screen.findByText('spark会话')
+  const polyline = document.querySelector('polyline')
+  expect(polyline?.getAttribute('points')).not.toContain('L')
+  expect(polyline?.getAttribute('points')).toMatch(/^\d+\.\d+,\d+\.\d+ \d+\.\d+,\d+\.\d+$/)
+})

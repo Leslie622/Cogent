@@ -25,10 +25,12 @@ const ZOOM_MIN = 0.5
 const ZOOM_MAX = 2
 const ZOOM_STEP = 0.25
 
-export function HtmlRenderFullscreen({ view, initialTheme, reference, onClose }: {
+export function HtmlRenderFullscreen({ view, initialTheme, reference, onOpenLink, onOpenImage, onClose }: {
   view: HtmlRenderView
   initialTheme: HtmlRenderTheme
   reference: HtmlRenderReference
+  onOpenLink?: HtmlRenderFrameHandlers['onOpenLink']
+  onOpenImage?: HtmlRenderFrameHandlers['onOpenImage']
   onClose: () => void
 }) {
   const [zoom, setZoom] = useState(1)
@@ -51,12 +53,17 @@ export function HtmlRenderFullscreen({ view, initialTheme, reference, onClose }:
 
   // 缩放把页面的排版宽度除以 zoom：每一档都排满弹窗，帧高贴合该宽度下的内容
   const height = htmlRenderFrameHeight(reference, measured / zoom, contentHeight)
-  // 页面的处理器必须是稳定引用（换了引用页面就重挂）：关闭回调经 ref 读最新值
-  const latest = useRef({ onClose })
+  // 页面的处理器必须是稳定引用（换了引用页面就重挂）：关闭/外链/看图回调经 ref 读最新值
+  const latest = useRef({ onClose, onOpenLink, onOpenImage })
   useLayoutEffect(() => {
-    latest.current = { onClose }
+    latest.current = { onClose, onOpenLink, onOpenImage }
   })
-  const handlers = useMemo<HtmlRenderFrameHandlers>(() => ({ onHeight: setContentHeight, onEscape: () => latest.current.onClose() }), [])
+  const handlers = useMemo<HtmlRenderFrameHandlers>(() => ({
+    onHeight: setContentHeight,
+    onEscape: () => latest.current.onClose(),
+    onOpenLink: (request) => latest.current.onOpenLink?.(request),
+    onOpenImage: (index) => latest.current.onOpenImage?.(index),
+  }), [])
   const theme = projection?.theme
 
   return (

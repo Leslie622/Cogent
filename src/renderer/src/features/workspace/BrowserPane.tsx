@@ -85,6 +85,7 @@ export function BrowserPane(props: BrowserPaneProps) {
   const showPicker = picking && props.active && !sleeping && reservation !== null && !prompt
   useEffect(() => {
     if (!props.active || sleeping || reservation === null) { setPicking(false); setScreenshot(null); setCopiedPath(false) }
+    if (!props.active) { setMenuOpen(false); setPermissionsOpen(false); setClear(null); setSleepConfirm(false) }
   }, [props.active, sleeping, reservation])
   useEffect(() => () => { clearTimeout(copyTimer.current) }, [])
   const report = (value: unknown) => setError(value instanceof Error ? value.message : String(value))
@@ -103,7 +104,7 @@ export function BrowserPane(props: BrowserPaneProps) {
     try {
       const saved = await request('screenshot', {})
       if (reservationRef.current === item) setScreenshot(saved)
-    } catch (cause) { report(cause) }
+    } catch (cause) { if (reservationRef.current === item) report(cause) }
     finally { setCapturing(false) }
   }
   const copyScreenshotPath = async () => {
@@ -312,12 +313,12 @@ export function BrowserPane(props: BrowserPaneProps) {
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => sleeping ? setSleeping(false) : setSleepConfirm(true)}>{sleeping ? '恢复此网页' : '休眠此网页…'}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setClear('cache')}>清除浏览缓存</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setClear('all')}>清除全部站点数据…</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onClick={() => setClear('all')}>清除全部站点数据…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
     {findOpen && <form className="flex items-center gap-1 border-b p-2" onSubmit={event => { event.preventDefault(); void request('find', { text: findText, forward: true, findNext: true }).catch(report) }}>
-      <Input aria-label="在网页中查找" autoFocus value={findText} onChange={event => { setFindText(event.target.value); void request('find', { text: event.target.value, findNext: false }).catch(report) }} />
+      <Input aria-label="在网页中查找" autoFocus value={findText} onChange={event => { setFindText(event.target.value); void request('find', { text: event.target.value, findNext: false }).catch(report) }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setFindOpen(false); void request('find', { text: '' }).catch(report) } }} />
       <span className="shrink-0 text-xs">{found.active}/{found.matches}</span>
       <Hint tip="上一处匹配" side="bottom"><Button type="button" variant="ghost" size="icon-sm" aria-label="上一处匹配" onClick={() => void request('find', { text: findText, forward: false, findNext: true }).catch(report)}><ArrowLeft /></Button></Hint>
       <Hint tip="下一处匹配" side="bottom"><Button type="submit" variant="ghost" size="icon-sm" aria-label="下一处匹配"><ArrowRight /></Button></Hint>
@@ -389,7 +390,7 @@ export function BrowserPane(props: BrowserPaneProps) {
     <Dialog open={props.active && prompt !== null} onOpenChange={open => { if (!open && props.active) void replyPrompt(null) }}>
       <DialogContent><DialogHeader><DialogTitle>{prompt?.kind === 'authentication' ? '网站或代理身份验证' : prompt?.kind === 'alert' ? '网页提示' : prompt?.kind === 'confirm' ? '网页请求确认' : '网页请求输入'}</DialogTitle><DialogDescription className="whitespace-pre-wrap">{prompt?.message}</DialogDescription></DialogHeader><form onSubmit={event => { event.preventDefault(); void replyPrompt(prompt?.kind === 'authentication' ? JSON.stringify({ username: authUsername, password: authPassword }) : prompt?.kind === 'prompt' || prompt?.kind === undefined ? promptValue : 'accepted') }}>{prompt?.kind === 'authentication' ? <div className="grid gap-2"><Input autoFocus autoComplete="off" aria-label="身份验证用户名" placeholder="用户名" value={authUsername} onChange={event => setAuthUsername(event.target.value)} /><Input type="password" autoComplete="off" aria-label="身份验证密码" placeholder="密码" value={authPassword} onChange={event => setAuthPassword(event.target.value)} /></div> : (prompt?.kind === 'prompt' || prompt?.kind === undefined) && <Input autoFocus aria-label="网页输入内容" value={promptValue} onChange={event => setPromptValue(event.target.value)} />}<DialogFooter className="mt-3">{prompt?.kind !== 'alert' && <Button type="button" variant="outline" onClick={() => void replyPrompt(null)}>取消</Button>}<Button type="submit">确定</Button></DialogFooter></form></DialogContent>
     </Dialog>
-    <Dialog open={props.active && clear !== null} onOpenChange={open => { if (!open && props.active) setClear(null) }}><DialogContent><DialogHeader><DialogTitle>{clear === 'all' ? '清除全部站点数据？' : '清除浏览缓存？'}</DialogTitle><DialogDescription>{clear === 'all' ? '将退出此浏览组中的网站登录，网页和用户文件不会删除。' : '只删除网页缓存，保留登录 Cookie 和站点数据。'}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setClear(null)}>取消</Button><Button onClick={() => void request('clearData', { all: clear === 'all' }).then(() => setClear(null)).catch(report)}>清除</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={props.active && clear !== null} onOpenChange={open => { if (!open && props.active) setClear(null) }}><DialogContent><DialogHeader><DialogTitle>{clear === 'all' ? '清除全部站点数据？' : '清除浏览缓存？'}</DialogTitle><DialogDescription>{clear === 'all' ? '将退出此浏览组中的网站登录，网页和用户文件不会删除。' : '只删除网页缓存，保留登录 Cookie 和站点数据。'}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setClear(null)}>取消</Button><Button variant={clear === 'all' ? 'destructive' : 'default'} onClick={() => void request('clearData', { all: clear === 'all' }).then(() => setClear(null)).catch(report)}>清除</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={props.active && sleepConfirm} onOpenChange={open => { if (props.active) setSleepConfirm(open) }}><DialogContent><DialogHeader><DialogTitle>休眠此网页？</DialogTitle><DialogDescription>休眠会释放网页实例，未保存的表单与正在进行的下载将丢失。标签和浏览历史仍保留，恢复时重新载入。</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setSleepConfirm(false)}>取消</Button><Button onClick={() => void sleep()}>休眠</Button></DialogFooter></DialogContent></Dialog>
   </div>
 }

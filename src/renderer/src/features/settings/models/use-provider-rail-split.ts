@@ -63,7 +63,8 @@ export function useProviderRailSplit() {
   const listRef = useRef<HTMLDivElement | null>(null)
 
   const persist = (layout: RailLayout) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)) }
+    catch { /* 配额或权限限制不阻塞分栏交互。 */ }
   }
 
   /** 拖拽/键盘实时写：直写 DOM。展开区间两层同写（清单随拖动逐帧回流）；

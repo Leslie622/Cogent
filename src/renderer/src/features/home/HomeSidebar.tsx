@@ -27,7 +27,6 @@ import { useChatStore, type SessionSummary } from '@/stores/chat'
 import { useHomeStore } from '@/stores/home'
 import { useProjectStore } from '@/stores/project'
 import {
-  IconDots,
   IconFolderPlus,
   IconMessagePlus
 } from '@tabler/icons-react'
@@ -88,7 +87,7 @@ export function HomeSidebar() {
       ChatRow/ProjectRow memo 生效的前提 —— 内联闭包会让浅比较每次必败 */
   const openSession = useCallback(
     (chatId: string) => {
-      void selectSession(chatId)
+      void selectSession(chatId).catch((error: unknown) => console.error('打开会话失败', error))
       useHomeStore.getState().openChat(chatId)
     },
     [selectSession]
@@ -186,7 +185,10 @@ export function HomeSidebar() {
                 if (!wasActive) return
                 await useChatStore.getState().selectSession(chatId)
                 useHomeStore.getState().openChat(chatId)
-              })()
+              })().catch((error: unknown) => {
+                console.error('[archive] 撤销归档失败', error)
+                toast.error('撤销归档失败')
+              })
             }
           }
         })
@@ -197,7 +199,7 @@ export function HomeSidebar() {
 
   /** 会话置顶二值切换（id 签名直传 ChatRow） */
   const toggleChatPin = useCallback((chatId: string, pinned: boolean) => {
-    void useChatStore.getState().setPinned(chatId, pinned)
+    void useChatStore.getState().setPinned(chatId, pinned).catch((error: unknown) => console.error('切换会话置顶失败', error))
   }, [])
 
   /** 双菜单入口只打开确认层，移除请求由弹窗在用户确认后发起。 */
@@ -213,7 +215,7 @@ export function HomeSidebar() {
   const toggleProjectPin = useCallback(
     (projectId: string) => {
       const target = useProjectStore.getState().projects.find((p) => p.id === projectId)
-      void setPinnedProject(projectId, target?.pinnedAt === undefined)
+      void setPinnedProject(projectId, target?.pinnedAt === undefined).catch((error: unknown) => console.error('切换项目置顶失败', error))
     },
     [setPinnedProject]
   )
@@ -319,19 +321,14 @@ export function HomeSidebar() {
               title="项目"
               open={projectsOpen}
               actions={
-                <>
-                  <Button variant="ghost" size="icon-xs" aria-label="更多">
-                    <IconDots className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="创建项目"
-                    onClick={() => setCreateOpen(true)}
-                  >
-                    <IconFolderPlus className="size-4" />
-                  </Button>
-                </>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="创建项目"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <IconFolderPlus className="size-4" />
+                </Button>
               }
             />
             <CollapsibleContent variant="navigation" inert={!projectsOpen}>
@@ -368,20 +365,15 @@ export function HomeSidebar() {
               title="最近"
               open={recentOpen}
               actions={
-                <>
-                  <Button variant="ghost" size="icon-xs" aria-label="更多">
-                    <IconDots className="size-4" />
-                  </Button>
-                  {/* 最近无项目归属：同顶部"新聊天" = 无项目发起 */}
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="新建聊天"
-                    onClick={() => startNew()}
-                  >
-                    <IconMessagePlus className="size-4" />
-                  </Button>
-                </>
+                /* 最近无项目归属：同顶部"新聊天" = 无项目发起 */
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="新建聊天"
+                  onClick={() => startNew()}
+                >
+                  <IconMessagePlus className="size-4" />
+                </Button>
               }
             />
             <CollapsibleContent variant="navigation" inert={!recentOpen}>

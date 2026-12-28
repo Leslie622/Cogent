@@ -12,19 +12,24 @@ import { useWorkspaceStore } from './workspace'
 
 function newDraftId(): string {
   const id = crypto.randomUUID()
-  localStorage.setItem('cogent.new-draft', id)
+  try { localStorage.setItem('cogent.new-draft', id) }
+  catch { /* 本地存储不可用或配额满时仍继续使用内存中的草稿身份。 */ }
   return id
 }
 
 /** 旧版本可能把已绑定聊天的身份留在新聊天入口；保留原聊天草稿，只轮换入口身份。 */
 export function restoreNewDraftId(): string {
-  const id = localStorage.getItem('cogent.new-draft')
-  if (id === null) return newDraftId()
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index)
-    if (key !== null && key.startsWith('cogent.chat-draft.') && localStorage.getItem(key) === `new-${id}`) return newDraftId()
+  try {
+    const id = localStorage.getItem('cogent.new-draft')
+    if (id === null) return newDraftId()
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key !== null && key.startsWith('cogent.chat-draft.') && localStorage.getItem(key) === `new-${id}`) return newDraftId()
+    }
+    return id
+  } catch {
+    return crypto.randomUUID()
   }
-  return id
 }
 
 export type HomeSession =

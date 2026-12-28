@@ -26,7 +26,10 @@ const PAGE_ROWS = 6
 
 export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
   const [at, setAt] = useState<string | null>(null)
-  const [look, setLook] = useState<'map' | 'grid'>(() => (localStorage.getItem('cogent.ctxLook') === 'grid' ? 'grid' : 'map'))
+  const [look, setLook] = useState<'map' | 'grid'>(() => {
+    try { return localStorage.getItem('cogent.ctxLook') === 'grid' ? 'grid' : 'map' }
+    catch { return 'map' }
+  })
   const [focus, setFocus] = useState<ContextPartKind | null>(null)
   const [highlight, setHighlight] = useState<ContextPartKind | 'free' | null>(null)
   const [page, setPage] = useState<{ kind: ContextPartKind; item: string | null } | null>(null)
@@ -35,7 +38,8 @@ export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
 
   const changeLook = (next: 'map' | 'grid') => {
     setLook(next)
-    localStorage.setItem('cogent.ctxLook', next)
+    try { localStorage.setItem('cogent.ctxLook', next) }
+    catch { /* 视图偏好写入失败不影响当次切换。 */ }
   }
 
   const parts = useMemo(() => {
@@ -79,7 +83,7 @@ export function ContextDialog({ open, onOpenChange, sessionId }: Props) {
       }}
     >
       <DialogContent
-        className="h-[904px] w-[896px] gap-0 p-6 sm:max-w-none"
+        className="flex h-[min(904px,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] w-[896px] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-6 sm:max-w-none"
         scrollFade={false}
         showCloseButton={page === null}
       >
@@ -193,7 +197,7 @@ function Overview({
   const cachePct = data.cache !== null ? (data.cache.read / data.cache.total) * 100 : null
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">
       <div className="flex min-w-0 items-center gap-2 pr-6">
         <span className="text-base font-semibold">上下文窗口</span>
         {/* 右侧留出弹窗自带关闭钮的位置：p-6 内距下它会伸进内容区 12px，不留会与这里的按钮贴死 */}

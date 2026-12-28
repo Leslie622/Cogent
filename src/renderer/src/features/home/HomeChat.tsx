@@ -147,14 +147,21 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const compacting = useChatStore(selectCompacting)
   const rewinding = useChatStore(selectRewinding)
   const outputHistoryError = useChatStore((state) => activeSessionId === null ? undefined : state.bySession[activeSessionId]?.outputErrors.history)
-  // 回退入口与确认框由本件持有：消息流、草稿身份与滚动 API 都在这一层。
-  const [rewindTarget, setRewindTarget] = useState<MessageLike | null>(null)
+  // 回退入口与确认框由本件持有：打开时锁定目标会话身份，切换会话时清掉待确认弹窗以免跨会话误回退。
+  const [rewindTarget, setRewindTarget] = useState<{ sessionId: string; message: MessageLike } | null>(null)
+  useEffect(() => {
+    setRewindTarget((current) => (current !== null && current.sessionId !== activeSessionId ? null : current))
+  }, [activeSessionId])
   const { scrollToEnd } = useMessageScroller()
-  const onRewind = useCallback((message: MessageLike) => setRewindTarget(message), [])
-  const confirmRewind = (message: MessageLike): void => {
-    const sessionId = activeSessionId
+  const onRewind = useCallback((message: MessageLike) => {
+    const sessionId = useChatStore.getState().activeSessionId
+    if (sessionId === null) return
+    setRewindTarget({ sessionId, message })
+  }, [])
+  const confirmRewind = (target: { sessionId: string; message: MessageLike }): void => {
+    const { sessionId, message } = target
     const entryId = message.sources?.[0]?.id
-    if (sessionId === null || entryId === undefined) return
+    if (entryId === undefined) return
     setRewindTarget(null)
     const draftId = chatDraftId(sessionId)
     void (async () => {
@@ -175,10 +182,10 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
       }
     })()
   }
-  // 只在确认框打开时读一次当前桶，不订阅消息流（避免逐 token 重渲染外层）。
-  const discardedTurns = rewindTarget === null || activeSessionId === null ? 0 : (() => {
-    const messages = useChatStore.getState().bySession[activeSessionId]?.messages ?? []
-    const index = messages.findIndex((item) => item.type === undefined && item.id === rewindTarget.id)
+  // 只在确认框打开时读一次目标会话桶，不订阅消息流（避免逐 token 重渲染外层）。
+  const discardedTurns = rewindTarget === null ? 0 : (() => {
+    const messages = useChatStore.getState().bySession[rewindTarget.sessionId]?.messages ?? []
+    const index = messages.findIndex((item) => item.type === undefined && item.id === rewindTarget.message.id)
     return index < 0 ? 1 : messages.slice(index).filter((item) =>
       item.type === undefined && item.role === 'user' && item.hidden !== true).length
   })()
@@ -273,6 +280,10 @@ function ChatComposer({
   const selection = useComposerSelection(session)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [textOnlyPictures, setTextOnlyPictures] = useState(false)
+  useEffect(() => {
+    setCommandError(null)
+    setTextOnlyPictures(false)
+  }, [draftId])
   const [oldEngine, setOldEngine] = useState(window.cogent.workspaceContext === undefined)
   const [verifyingSubmission, setVerifyingSubmission] = useState(false)
   // 命令候选面板的停靠槽（输入卡外侧、与卡片同宽），见下方 JSX 注释
@@ -297,7 +308,9 @@ function ChatComposer({
     overCapacity || selection.issue !== undefined
   const sendLabel = referenceOnly ? '作为文件发送' : '发送'
   const reportError = (error: unknown): void => {
-    useAttachmentStore.setState((state) => ({ drafts: { ...state.drafts, [draftId]: { ...state.drafts[draftId]!, error: unwrapIpcError(error) } } }))
+    useAttachmentStore.setState((state) => ({
+      drafts: { ...state.drafts, [draftId]: { ...(state.drafts[draftId] ?? EMPTY_DRAFT), error: unwrapIpcError(error) } }
+    }))
   }
   const add = (files: import('@shared/attachments').AttachmentSource[]): void => useAttachmentStore.getState().add(draftId, files)
   const projects = useProjectStore((s) => s.projects)
@@ -458,6 +471,7 @@ function ChatComposer({
         if (acceptedSessionId === false) return
         const consumed = useAttachmentStore.getState().consume(draftId, draft, token)
         if (!consumed) return
+        setTextOnlyPictures(false)
         if (view.kind === 'new') {
           bindChatDraft(acceptedSessionId, draftId)
           useHomeStore.getState().finishNewChat(view.draftId ?? 'default', acceptedSessionId)

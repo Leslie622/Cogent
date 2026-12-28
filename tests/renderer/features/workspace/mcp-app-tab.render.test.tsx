@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { McpAppTab } from '@/features/workspace/McpAppTab'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { useChatStore } from '@/stores/chat'
+import { useAttachmentStore } from '@/stores/attachments'
 import { useHomeStore } from '@/stores/home'
 
 const bridge = vi.hoisted(() => ({ connect: vi.fn(() => Promise.resolve()), close: vi.fn(() => Promise.resolve()), setNotificationHandler: vi.fn(), getAppCapabilities: vi.fn(() => undefined),
@@ -48,7 +49,14 @@ it.each([false, true])('面板消息按绑定会话或草稿提交，不借用�
     await screen.findByTitle('发送面板')
     await waitFor(() => expect(bridge.onmessage).toBeTypeOf('function'))
     await bridge.onmessage!({ content: [{ type: 'text', text: '面板输入' }] })
-    expect(submitInput).toHaveBeenCalledWith({ text: '面板输入', target: isDraft ? draft : { kind: 'chat', chatId: 'bound-session' } })
+    expect(submitInput).toHaveBeenCalledWith(isDraft
+      ? { text: '面板输入', target: draft, draftId: 'new-panel-draft' }
+      : { text: '面板输入', target: { kind: 'chat', chatId: 'bound-session' } })
+    if (isDraft) {
+      expect(useAttachmentStore.getState().chatDrafts['bound-session']).toBe('new-panel-draft')
+      expect(useHomeStore.getState().newDraft.draftId).not.toBe('panel-draft')
+      expect(useWorkspaceStore.getState().scopes['bound-session']).toBeDefined()
+    }
     expect(useChatStore.getState().activeSessionId).toBe('different-session')
   } finally { useChatStore.setState(original, true); useHomeStore.setState(originalHome, true) }
 })

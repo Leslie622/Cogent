@@ -263,7 +263,7 @@ export const ProjectRow = memo(function ProjectRow({
   // 子会话置顶回调：行内 useCallback —— ProjectRow 自身少渲染，但真渲染时
   // 也不能让全部子 ChatRow 因新闭包而陪跑
   const handleToggleChatPin = useCallback((chatId: string, next: boolean) => {
-    void useChatStore.getState().setPinned(chatId, next)
+    void useChatStore.getState().setPinned(chatId, next).catch((error: unknown) => console.error('切换子会话置顶失败', error))
   }, [])
 
   /** 项目动作清单：「更多」dropdown 与右键 context menu 双入口同权同项 ——
@@ -271,7 +271,13 @@ export const ProjectRow = memo(function ProjectRow({
       归档仍是空位，接线时改这里即可；「编辑」= 改名弹窗（引擎只有 rename，
       目录增删无通道）；「在资源管理器中打开」走 main 侧 shell.openPath
       （renderer 不碰文件系统，contextIsolation 纪律） */
-  const actions = [
+  const actions: Array<{
+    key: string
+    icon: ReactNode
+    label: string
+    variant?: 'default' | 'destructive'
+    onClick?: () => void
+  }> = [
     {
       key: 'pin',
       icon: pinned ? <IconPinFilled className="size-[17px]" /> : <IconPin className="size-[17px]" />,
@@ -290,12 +296,14 @@ export const ProjectRow = memo(function ProjectRow({
         if (project !== undefined) {
           void window.cogent.openPath({ kind: 'project', projectId: project.id, rootIndex: 0 }).then((error) => {
             if (error !== null) console.error(`打开项目目录失败：${error}`)
+          }, (error: unknown) => {
+            console.error('打开项目目录失败', error)
           })
         }
       }
     },
     { key: 'archive', icon: <IconArchive className="size-[17px]" />, label: '归档聊天' },
-    { key: 'remove', icon: <IconTrash className="size-[17px]" />, label: '移除项目', onClick: () => onDeleteProject(projectId) }
+    { key: 'remove', icon: <IconTrash className="size-[17px]" />, label: '移除项目', variant: 'destructive' as const, onClick: () => onDeleteProject(projectId) }
   ]
 
   return (
@@ -345,8 +353,8 @@ export const ProjectRow = memo(function ProjectRow({
                   则菜单钉在 min-w-32 地板、长项折行）；min-w-36 与右键菜单地板
                   对齐 —— 双入口同项同宽 */}
               <DropdownMenuContent align="start" sideOffset={2} className="w-auto min-w-36">
-                {actions.map(({ key, icon, label, onClick }) => (
-                  <DropdownMenuItem key={key} onClick={onClick}>
+                {actions.map(({ key, icon, label, variant, onClick }) => (
+                  <DropdownMenuItem key={key} variant={variant} onClick={onClick}>
                     {icon}
                     {label}
                   </DropdownMenuItem>
@@ -368,8 +376,8 @@ export const ProjectRow = memo(function ProjectRow({
         {/* 右键菜单：与「更多」dropdown 同一组动作（actions 数据源），双入口同权；
             行距随原语统一放大档 */}
         <ContextMenuContent>
-          {actions.map(({ key, icon, label, onClick }) => (
-            <ContextMenuItem key={key} onClick={onClick}>
+          {actions.map(({ key, icon, label, variant, onClick }) => (
+            <ContextMenuItem key={key} variant={variant} onClick={onClick}>
               {icon}
               {label}
             </ContextMenuItem>

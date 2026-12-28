@@ -363,16 +363,19 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
   // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，
   // 相同命令并行也不猜归属，旧事件或缺卡仍可独立查阅。
-  const toolIds = new Set(turn.items.filter((item) => item.type === 'tool').map((item) => item.id))
-  const approvals = new Map<string, ApprovalItem>()
-  for (const item of turn.items) {
-    if (item.type === 'approval' && item.callId !== undefined && toolIds.has(item.callId)) {
-      approvals.set(item.callId, item)
+  const { approvals, items, split } = useMemo(() => {
+    const toolIds = new Set(turn.items.filter((item) => item.type === 'tool').map((item) => item.id))
+    const approvalsMap = new Map<string, ApprovalItem>()
+    for (const item of turn.items) {
+      if (item.type === 'approval' && item.callId !== undefined && toolIds.has(item.callId)) {
+        approvalsMap.set(item.callId, item)
+      }
     }
-  }
-  const items = turn.items.filter((item) =>
-    item.type !== 'approval' || item.callId === undefined || approvals.get(item.callId) !== item
-  )
+    const filtered = turn.items.filter((item) =>
+      item.type !== 'approval' || item.callId === undefined || approvalsMap.get(item.callId) !== item
+    )
+    return { approvals: approvalsMap, items: filtered, split: splitTurn(filtered) }
+  }, [turn.items])
   // 可视化块由 html_render 的成功结果派生（写入转录后才带引用），按调用顺序排列、排在最终答复之前。
   // 常驻外层、不进过程折叠，挂在回合的列里（下面每个分支都是）：直播到终态它是同一个实例，页面不重载。
   // 直播态末尾正在流式的那段正文排在块之后 —— 与终态「块在终答之前」同一个次序，换相时块和它都不动
@@ -479,7 +482,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
       </>
     )
   }
-  const { process, answer, answerOriginal } = splitTurn(items)
+  const { process, answer, answerOriginal } = split
   const launchedCalls: BoundSubagentTool[] = []
   const traceProcess: MessageItem[] = []
   for (const item of process) {
@@ -504,9 +507,9 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
         <div className="flex min-w-0 flex-col gap-3">
           <RunTrace key="trace" phase="done" durationMs={turnDurationMs(turn)} />
           {renderBlocks}
-          {answerOriginal !== undefined && (
-            <MessageScrollerItem key={tailKey} messageId={answerOriginal.id}>
-              <MessageRow message={{ ...answerOriginal, usage: undefined, durationMs: undefined }} />
+          {answer !== undefined && (
+            <MessageScrollerItem key={tailKey} messageId={answer.id}>
+              <MessageRow message={answer} />
             </MessageScrollerItem>
           )}
         </div>
@@ -561,16 +564,28 @@ function TurnGroupImpl(props: {
   onRewind?: (message: MessageLike) => void
   rewindDisabled?: boolean
 }) {
-  const source = props.turn.items.find((item): item is ChatMessage => item.type === undefined && item.turnId !== undefined)
+  const stableItemsRef = useRef(props.turn.items)
+  if (
+    stableItemsRef.current.length !== props.turn.items.length ||
+    props.turn.items.some((item, index) => item !== stableItemsRef.current[index])
+  ) {
+    stableItemsRef.current = props.turn.items
+  }
+  const stableItems = stableItemsRef.current
+  const stableTurn = useMemo(
+    () => ({ ...props.turn, items: stableItems }),
+    [props.turn.user, props.turn.startedAt, stableItems]
+  )
+  const source = stableItems.find((item): item is ChatMessage => item.type === undefined && item.turnId !== undefined)
   const turnId = props.turn.user?.turnId ?? source?.turnId
   const outputs = useChatStore((state) => props.sessionId === undefined || turnId === undefined ? undefined : state.bySession[props.sessionId]?.outputs[turnId])
   const outputRefs = useMemo(() => (outputs?.active ?? []).map(item => ({ path: item.sourcePath, turnId })), [outputs?.active, turnId])
-  const candidates = [...props.turn.items.flatMap(item => item.type === 'tool' ? item.fileRefs ?? [] : []), ...outputRefs]
+  const candidates = [...stableItems.flatMap(item => item.type === 'tool' ? item.fileRefs ?? [] : []), ...outputRefs]
   const stable = useRef<FileReference[]>([])
   if (stable.current.length !== candidates.length || candidates.some((item, index) => item !== stable.current[index])) stable.current = candidates
   const refs = stable.current
   const scope = useMemo(() => props.sessionId === undefined ? null : { sessionId: props.sessionId, turnId, refs }, [props.sessionId, turnId, refs])
-  return <FileLinkContext.Provider value={scope}><TurnGroupBody {...props} /></FileLinkContext.Provider>
+  return <FileLinkContext.Provider value={scope}><TurnGroupBody {...props} turn={stableTurn} /></FileLinkContext.Provider>
 }
 
 export const TurnGroup = memo(

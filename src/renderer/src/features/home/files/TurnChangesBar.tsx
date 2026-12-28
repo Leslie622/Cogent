@@ -125,7 +125,7 @@ function TurnChangeRow({ item, doc, relativeAnchor, onOpen, onOpenOriginal }: {
       <ButtonGroup ref={buttonSlide.containerRef} className={buttonSlide.containerClassName + ' shrink-0'} aria-label={`${item.path} 打开操作`}>
         {buttonSlide.pill}
         <Hint tip={item.kind === 'deleted' ? '定位原文件路径' : '打开当前原文件'}>
-          <Button variant="outline" size="sm" data-hover-slide aria-label={`打开原文件 ${item.path}`} onClick={onOpenOriginal}>打开</Button>
+          <Button variant="outline" size="sm" data-hover-slide aria-label={`打开原文件 ${item.path}`} onClick={() => (item.kind === 'deleted' ? void runAction('reveal') : onOpenOriginal())}>打开</Button>
         </Hint>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <Hint tip="更多打开操作"><DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" data-hover-slide aria-label={`更多打开操作 ${item.path}`} />}><ChevronDown /></DropdownMenuTrigger></Hint>

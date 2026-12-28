@@ -5,7 +5,7 @@
  * store（状态与动作）/ events（引擎事件转译）/ subagent-stream（子会话过程
  * 直播的事件转译与桶回收），职责见各文件头。
  */
-export { useChatStore, isChatSubmissionPending, projectDefaultMode, emptyBucket, patchBucket } from './store'
+export { useChatStore, isChatSubmissionPending, messageDeltas, projectDefaultMode, emptyBucket, patchBucket } from './store'
 export { bindEngineEvents } from './events'
 export { watchSubagent, stopSubagent } from './subagent-stream'
 export { selectRunning, selectStopping, selectLastRunOutcome, selectLastError, selectTruncated, selectCompacting, selectRewinding, EMPTY_MESSAGES } from './selectors'

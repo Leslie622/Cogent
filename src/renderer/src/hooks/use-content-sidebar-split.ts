@@ -61,7 +61,8 @@ export function useContentSidebarSplit() {
   const contentRef = useRef<HTMLDivElement | null>(null)
 
   const persist = (layout: SidebarLayout) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)) }
+    catch { /* 配额或权限限制不阻塞分栏交互。 */ }
   }
 
   /** 拖拽/键盘实时写：内联写宽度（裁剪窗与应用头部左块一起）。折叠（0）只写宽度 —— 内容层

@@ -8,7 +8,8 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
-  $isTextNode
+  $isTextNode,
+  UNDO_COMMAND
 } from 'lexical'
 import { ComposerLexicalEditor } from '@/features/home/composer/ComposerLexicalEditor'
 import { ENTITY_SENTINEL, type ComposerEntity } from '@/lib/composer/types'
@@ -71,6 +72,7 @@ const mount = async (props: Props = {}): Promise<HTMLElement> => {
 
 type LexicalEditorish = {
   update: (fn: () => void, opts?: Record<string, unknown>) => void
+  dispatchCommand: (command: unknown, payload: unknown) => boolean
 }
 
 const editorOf = (el: HTMLElement): LexicalEditorish => {
@@ -236,4 +238,38 @@ describe('composer 的 /agent: 点名（子会话座）', () => {
       engineRequest.mockImplementation(previous!)
     }
   })
+})
+
+it('切换 draftId 时清空 Lexical 撤销栈，Ctrl+Z 不会把会话 A 的草稿带入会话 B', async () => {
+  const sharedProps = {
+    disabled: false,
+    sendShortcut: 'enter' as const,
+    commandContext: {
+      isExistingSession: false,
+      hasMessages: false,
+      running: false,
+      compacting: false,
+      truncated: false,
+      hasWorkspace: false
+    },
+    onChange: () => {},
+    onSend: () => {},
+    onExecuteAction: () => {},
+    onPasteFiles: () => {},
+    onPasteError: () => {}
+  }
+  const view = render(<ComposerLexicalEditor {...sharedProps} draftId="draft-a" text="" entities={[]} />)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  const el = view.container.querySelector('[contenteditable]') as HTMLElement
+  typeInto(el, '会话A秘密草稿')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(el.textContent).toBe('会话A秘密草稿')
+
+  view.rerender(<ComposerLexicalEditor {...sharedProps} draftId="draft-b" text="会话B草稿" entities={[]} />)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(el.textContent).toBe('会话B草稿')
+
+  act(() => { editorOf(el).dispatchCommand(UNDO_COMMAND, undefined) })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(el.textContent).toBe('会话B草稿')
 })
