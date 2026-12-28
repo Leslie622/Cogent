@@ -125,7 +125,8 @@ def outline_pages(pdf_path: str, page_count: int):
         return {}
     try:
         reader = PdfReader(pdf_path)
-    except Exception:
+    except Exception as exc:
+        print(f"WARNING: failed to open PDF outline for {pdf_path}: {exc}", file=sys.stderr)
         return {}
     found = {}
     titles = Counter()
@@ -147,7 +148,8 @@ def outline_pages(pdf_path: str, page_count: int):
 
     try:
         walk(reader.outline)
-    except Exception:
+    except Exception as exc:
+        print(f"WARNING: failed to read PDF outline entries for {pdf_path}: {exc}", file=sys.stderr)
         return {}
     return found
 

@@ -38,6 +38,19 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
+# 独立导出的 xlsx 技能将 cogent_archive.py 放在 sibling lib/；源码运行回到固定 office/python。
+_here = Path(__file__).resolve()
+_archive_dir = _here.parent
+if not (_archive_dir / "cogent_archive.py").is_file() and (_archive_dir.parent / "lib" / "cogent_archive.py").is_file():
+    _archive_dir = _archive_dir.parent / "lib"
+elif not (_archive_dir / "cogent_archive.py").is_file() and len(_here.parents) > 3:
+    _archive_dir = _here.parents[3] / "python"
+if not (_archive_dir / "cogent_archive.py").is_file():
+    raise ImportError("Bundled cogent_archive.py is missing")
+if str(_archive_dir) not in sys.path:
+    sys.path.insert(0, str(_archive_dir))
+from cogent_archive import validate_zip
+
 
 def _resolve_cogent_office() -> str:
     env_bin = os.environ.get("COGENT_OFFICE")
@@ -284,20 +297,22 @@ def _recalc_to_temp_copy(filepath: str, timeout: int = 30) -> Tuple[str, Optiona
     try:
         _invoke_cogent_office_recalc(src, dst, timeout=timeout)
         return str(dst), tmp_dir
-    except Exception:
+    except Exception as exc:
+        print(f"WARNING: workbook recalculation to temp copy failed for {filepath}: {exc}", file=sys.stderr)
         tmp_dir.cleanup()
         return filepath, None
 
 
 def _recalc_new_deliverable_via_temp(output_path: Path, timeout: int = 30) -> None:
     """Populate cached values on a newly-created output workbook (never called on user originals)."""
-    tmp_dir = tempfile.TemporaryDirectory(prefix="cogent-xlsx-pivot-")
+    # 临时目录与目标同文件系统，保证 os.replace 原子替换不破坏原件。
+    tmp_dir = tempfile.TemporaryDirectory(prefix="cogent-xlsx-pivot-", dir=str(output_path.parent))
     try:
         recalc_copy = Path(tmp_dir.name) / f"recalc{output_path.suffix}"
         _invoke_cogent_office_recalc(output_path, recalc_copy, timeout=timeout)
-        shutil.copy2(recalc_copy, output_path)
-    except Exception:
-        pass
+        os.replace(recalc_copy, output_path)
+    except Exception as exc:
+        print(f"WARNING: failed to populate recalculated caches for {output_path}: {exc}", file=sys.stderr)
     finally:
         tmp_dir.cleanup()
 
@@ -1074,8 +1089,8 @@ def cmd_chart_verify(argv: Sequence[str]) -> int:
         try:
             if tmp_dir is not None:
                 ok_charts, empty_charts = _check_charts(eval_path)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"WARNING: chart re-verification after recalculation failed for {path}: {exc}", file=sys.stderr)
         finally:
             if tmp_dir is not None:
                 tmp_dir.cleanup()
@@ -1181,6 +1196,7 @@ def cmd_validate(argv: Sequence[str]) -> int:
 
     # Check for absolute paths / local file references in .rels
     try:
+        validate_zip(path)
         with zipfile.ZipFile(str(path), "r") as zf:
             for name in zf.namelist():
                 if name.endswith(".rels"):
@@ -1197,8 +1213,12 @@ def cmd_validate(argv: Sequence[str]) -> int:
                             "file": name,
                             "detail": "Local file:// reference in .rels — may cause security warning",
                         })
-    except Exception:
-        pass  # zipfile inspection is best-effort
+    except Exception as exc:
+        issues.append({
+            "type": "archive_or_rels_check_error",
+            "file": path.name,
+            "detail": f"Failed to validate ZIP archive or inspect .rels entries: {exc}",
+        })
 
     wb.close()
 

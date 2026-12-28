@@ -29,8 +29,8 @@ Usage:
 import html
 import random
 import shutil
+import sys
 import tempfile
-import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,6 +38,19 @@ import defusedxml.minidom
 from defusedxml import minidom
 
 from .utilities import XMLEditor
+
+# 独立导出技能携带同目录 helper；源码运行回到固定 office/python，不从用户 cwd 找实现。
+_here = Path(__file__).resolve()
+_archive_dir = _here.parent
+if not (_archive_dir / "cogent_archive.py").is_file() and (_archive_dir.parent / "lib" / "cogent_archive.py").is_file():
+    _archive_dir = _archive_dir.parent / "lib"
+elif not (_archive_dir / "cogent_archive.py").is_file() and len(_here.parents) > 3:
+    _archive_dir = _here.parents[3] / "python"
+if not (_archive_dir / "cogent_archive.py").is_file():
+    raise ImportError("Bundled cogent_archive.py is missing")
+if str(_archive_dir) not in sys.path:
+    sys.path.insert(0, str(_archive_dir))
+from cogent_archive import atomic_pack_zip
 
 # ---------------------------------------------------------------------------
 # Inline pack utility (replaces former ooxml.scripts.pack dependency)
@@ -72,10 +85,7 @@ def _pack_document(input_dir, output_file):
             for xml_file in temp_content_dir.rglob(pattern):
                 _condense_xml(xml_file)
         output_file.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(output_file, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in temp_content_dir.rglob("*"):
-                if f.is_file():
-                    zf.write(f, f.relative_to(temp_content_dir))
+        atomic_pack_zip(temp_content_dir, output_file)
 
 # Path to template files
 TEMPLATE_DIR = Path(__file__).parent / "templates"
@@ -94,14 +104,14 @@ class DocxXMLEditor(XMLEditor):
     """
 
     def __init__(
-        self, xml_path, rsid: str, author: str = "Z.AI", initials: str = "Z"
+        self, xml_path, rsid: str, author: str = "Cogent", initials: str = "C"
     ):
         """Initialize with required RSID and optional author.
 
         Args:
             xml_path: Path to XML file to edit
             rsid: RSID to automatically apply to new elements
-            author: Author name for tracked changes and comments (default: "Z.AI")
+            author: Author name for tracked changes and comments (default: "Cogent")
             initials: Author initials (default: "C")
         """
         super().__init__(xml_path)
@@ -654,7 +664,7 @@ class Document:
         unpacked_dir,
         rsid=None,
         track_revisions=False,
-        author="Z.AI",
+        author="Cogent",
         initials="C",
     ):
         """
@@ -665,7 +675,7 @@ class Document:
             unpacked_dir: Path to unpacked DOCX directory (must contain word/ subdirectory)
             rsid: Optional RSID to use for all comment elements. If not provided, one will be generated.
             track_revisions: If True, enables track revisions in settings.xml (default: False)
-            author: Default author name for comments (default: "Z.AI")
+            author: Default author name for comments (default: "Cogent")
             initials: Default author initials for comments (default: "C")
         """
         self.original_path = Path(unpacked_dir)
@@ -867,10 +877,25 @@ class Document:
         self.next_comment_id += 1
         return comment_id
 
+    def close(self) -> None:
+        """Clean up temporary workspace directory."""
+        temp_dir = getattr(self, "temp_dir", None)
+        if temp_dir and Path(temp_dir).exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        self.temp_dir = None
+
+    def __enter__(self) -> "Document":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
     def __del__(self):
         """Clean up temporary directory on deletion."""
-        if hasattr(self, "temp_dir") and Path(self.temp_dir).exists():
-            shutil.rmtree(self.temp_dir)
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def validate(self) -> None:
         """

@@ -52,6 +52,22 @@ if not (_archive_dir / 'cogent_archive.py').is_file():
 sys.path.insert(0, str(_archive_dir))
 from cogent_archive import atomic_pack_zip, atomic_zip_output, safe_extract_zip, validate_zip
 
+
+def _safe_parse_xml_lxml(data: bytes):
+    """禁用 DTD/实体解析与外部网络访问，防止 OOXML 注入 XXE 或实体膨胀。"""
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", data, re.IGNORECASE):
+        raise ValueError("XML_DTD_FORBIDDEN")
+    from lxml import etree
+    return etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False))
+
+
+def _safe_parse_xml_et(data: bytes) -> ET.Element:
+    """使用 defusedxml 并拒绝 DTD/ENTITY 声明解析 OOXML。"""
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", data, re.IGNORECASE):
+        raise ValueError("XML_DTD_FORBIDDEN")
+    from defusedxml import ElementTree as DefusedET
+    return DefusedET.fromstring(data)
+
 # ---------------------------------------------------------------------------
 # XML namespace constants
 # ---------------------------------------------------------------------------
@@ -119,10 +135,14 @@ def parse_docx_xml(docx_path: str) -> ET.Element | None:
     Returns the root Element or None if extraction fails.
     """
     try:
+        from defusedxml.common import DefusedXmlException
+    except ImportError:
+        DefusedXmlException = ValueError
+    try:
         validate_zip(docx_path)
         with zipfile.ZipFile(docx_path, 'r') as z, z.open('word/document.xml') as f:
-            return ET.parse(f).getroot()
-    except (zipfile.BadZipFile, KeyError, ET.ParseError):
+            return _safe_parse_xml_et(f.read())
+    except (zipfile.BadZipFile, KeyError, ET.ParseError, ValueError, DefusedXmlException):
         return None
 
 
@@ -1875,10 +1895,11 @@ def fix_docx_accurate_pages(fixed_docx_path: str, pass1_pdf_path: str, output_pa
         heading_page_map[h_text] = orig_page + offset
 
     # --- Step 4: Update PAGEREF placeholder text in the DOCX XML ---
+    validate_zip(fixed_docx_path)
     with zf_mod.ZipFile(fixed_docx_path, 'r') as zf:
         doc_xml = zf.read('word/document.xml')
 
-    root = etree.fromstring(doc_xml)
+    root = _safe_parse_xml_lxml(doc_xml)
     nsmap = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
     w_ns = nsmap['w']
 

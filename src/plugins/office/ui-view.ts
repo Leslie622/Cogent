@@ -135,7 +135,7 @@ export class OfficeViewer {
   }
   private layoutCurrentSurface(): void {
     const current = this.activeSurface
-    if (current === undefined || !current.element.isConnected) return
+    if (current === undefined || !current.element.isConnected || current.naturalWidth <= 0 || current.naturalHeight <= 0) return
     const width = Math.max(1, this.viewport.clientWidth - 32)
     const height = Math.max(1, this.viewport.clientHeight - 84)
     const fit = this.model?.format === 'pptx'
@@ -288,7 +288,7 @@ export class OfficeViewer {
       surface.append(image)
       if (model.format === 'pdf' || model.format === 'pptx') {
         const size = indexed(model.pages, this.page)
-        if (size !== undefined)
+        if (size !== undefined && size.width > 0 && size.height > 0 && image.naturalWidth > 0 && image.naturalHeight > 0)
           for (const block of model.blocks.filter(block => block.page === this.page + 1)) {
             if (block.box === undefined)
               continue
@@ -542,7 +542,6 @@ export class OfficeViewer {
     const generation = this.generation
     await drawing
     if (generation !== this.generation) throw new Error('定位期间视图已变化')
-    this.main.querySelectorAll('.selected,mark').forEach(element => element.classList.remove('selected'))
     const targets = new Set(blocks.map(block => block.anchor))
     const elements = [...this.main.querySelectorAll<HTMLElement>('[data-anchor]')].filter(element => targets.has(element.dataset.anchor!))
     if (quote === undefined)

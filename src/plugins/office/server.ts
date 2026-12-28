@@ -30,6 +30,11 @@ interface View {
   model?: DocumentModel
 }
 const views = new Map<string, View>()
+function touchView(view: View): View {
+  views.delete(view.id)
+  views.set(view.id, view)
+  return view
+}
 const server = new Server({ name: `cogent-${format}`, version: '1.1.0' }, { capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/ui': {} } } })
 const selector = { viewId: z.string().max(100).optional() }, location = { anchor: z.string().min(1).max(1000).optional() }
 const specs = {
@@ -128,7 +133,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const existing = views.get(instanceId)
       if (existing !== undefined && existing.handle === file.grantHandle) {
         await fetchGrant(existing, 'stat')
-        return result(existing)
+        return result(touchView(existing))
       }
       if (views.size >= 64)
         views.delete(views.keys().next().value!)
@@ -152,7 +157,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       candidates = candidates.filter(view => view.report?.active === true)
     if (candidates.length !== 1)
       throw new Error(candidates.length === 0 ? '当前会话没有此文档的存活视图，请先打开文件' : `多个文档视图，请明确 viewId：${candidates.map(view => `${view.id} (${view.name})`).join(', ')}`)
-    const view = candidates[0]
+    const view = touchView(candidates[0])
     if (name === 'report_view') {
       const report = specs.report_view.schema.parse(args)
       if (report.seq > (view.report?.seq ?? -1)) {
@@ -171,7 +176,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const blocks = selectDocumentBlocks(model, location.anchor)
       if (location.anchor !== undefined && blocks.length === 0 && model.format !== 'xlsx')
         throw new Error('锚点超出文档范围')
-      if (location.quote !== undefined && !blocks.map(block => block.text).join('').includes(location.quote) && !blocks.some(block => block.text.includes(location.quote!)))
+      if (location.quote !== undefined && !blocks.map(block => block.text).join('').includes(location.quote))
         throw new Error('此锚点没有精确匹配的 quote，请先读取正文')
       view.anchor = location.anchor
       view.quote = location.quote
@@ -207,9 +212,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const query = specs.search_document.schema.parse(args), identity = queryIdentity(view, 'search', anchor, query.query)
       const normalized = normalizeDocumentText(query.query), offset = pageOffset(query.cursor, identity)
       const matches = selected.flatMap(block => {
-        const index = normalizeDocumentText(block.text).indexOf(normalized)
-        return index < 0 ? [] : [{
-          anchor: block.anchor, snippet: block.text.slice(Math.max(0, index - 60), index + query.query.length + 100), ...(block.formula !== undefined && { formula: block.formula, cached: block.cached })
+        const normalizedFull = normalizeDocumentText(block.text)
+        const index = normalizedFull.indexOf(normalized)
+        if (index < 0) return []
+        // 逐码点映射 NFKC 归一偏移回原文区间（避免 ﬁ、㈱ 等扩缩字符导致片段错位）；异常组合序列退回归一文本切片。
+        const spanMap: Array<{ start: number; end: number }> = []
+        let normalizedMapped = ''
+        let codeOffset = 0
+        for (const ch of block.text) {
+          const piece = normalizeDocumentText(ch)
+          for (let i = 0; i < piece.length; i++) spanMap.push({ start: codeOffset, end: codeOffset + ch.length })
+          normalizedMapped += piece
+          codeOffset += ch.length
+        }
+        const mappedIndex = normalizedMapped.indexOf(normalized)
+        const snippet = mappedIndex >= 0 && normalized.length > 0 && mappedIndex + normalized.length <= spanMap.length
+          ? block.text.slice(Math.max(0, spanMap[mappedIndex].start - 60), spanMap[mappedIndex + normalized.length - 1].end + 100)
+          : normalizedFull.slice(Math.max(0, index - 60), index + normalized.length + 100)
+        return [{
+          anchor: block.anchor, snippet, ...(block.formula !== undefined && { formula: block.formula, cached: block.cached })
         }]
       })
       const hits = matches.slice(offset, offset + query.limit)
@@ -235,6 +256,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const view = match === null ? undefined : views.get(match[1])
   if (view === undefined || match === null)
     throw new Error('文档资源不存在或已关闭')
+  touchView(view)
   const response = await fetchGrant(view, match[2] === 'text.txt' ? 'text' : match[2] === 'structure.json' ? 'structure' : `image?index=${match[3]}`)
   const bytes = Buffer.from(await response.arrayBuffer())
   if (bytes.byteLength > 8 * 1024 * 1024)
