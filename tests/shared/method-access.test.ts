@@ -27,6 +27,7 @@ describe('protocol/method-access', () => {
       'attachments.importPath',
       'attachments.registerDirectory',
       'attachments.directoryTarget',
+      'attachments.resolve',
       'fileViews.acquire',
       'skills.import',
       'skills.export',
@@ -47,6 +48,7 @@ describe('protocol/method-access', () => {
     expect(httpMethodMinScope('attachments.draft')).toBeUndefined()
     expect(rendererAllowedMethods().has('changes.get')).toBe(true)
     expect(rendererAllowedMethods().has('changes.diff')).toBe(true)
+    expect(rendererAllowedMethods().has('attachments.exists')).toBe(true)
     expect(httpMethodMinScope('nonexistent.method')).toBeUndefined()
     expect(httpMethodMinScope('capability.issue')).toBe('admin')
     expect(httpMethodMinScope('capability.revoke')).toBeUndefined()

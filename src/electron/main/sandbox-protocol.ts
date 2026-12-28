@@ -81,7 +81,12 @@ export function shellCsp(): string {
 
 /** 代理壳：自取初始 HTML、注入 CSP/base 后以 srcdoc 装载内层沙箱；中继 parent ↔ app 的 JSON-RPC */
 export function proxyShellHtml(csp: string): string {
-  const metaCsp = csp.replaceAll('"', '&quot;')
+  const metaCsp = csp
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${shellCsp()}"><title>MCP App</title>
 <style>html,body{margin:0;height:100%;background:transparent}iframe{border:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe id="app" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer"></iframe>

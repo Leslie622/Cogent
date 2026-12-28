@@ -65,8 +65,10 @@ it('containsPath 严格按真实目录/文件边界校验，拒绝兄弟前缀�
   const singleFile = join(root, 'single.txt')
   await mkdir(allowedDir); await mkdir(siblingDir)
   const insideFile = join(allowedDir, 'a.txt')
+  const dotdotFile = join(allowedDir, '..config')
   const siblingFile = join(siblingDir, 'b.txt')
   await writeFile(insideFile, 'ok')
+  await writeFile(dotdotFile, 'ok-dotdot')
   await writeFile(siblingFile, 'no')
   await writeFile(singleFile, 'one')
 
@@ -74,6 +76,7 @@ it('containsPath 严格按真实目录/文件边界校验，拒绝兄弟前缀�
   await grants.add(allowedDir)
   await grants.add(singleFile)
   expect(await grants.containsPath(insideFile)).toBe(true)
+  expect(await grants.containsPath(dotdotFile)).toBe(true)
   expect(await grants.containsPath(singleFile)).toBe(true)
   expect(await grants.containsPath(siblingFile)).toBe(false)
 })

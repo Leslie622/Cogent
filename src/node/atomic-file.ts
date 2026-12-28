@@ -1,5 +1,5 @@
 /** 同目录随机候选、文件fsync后原子替换；Windows短暂占用有限重试，失败保留原件并清候选。 */
-import { randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open, rename, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,7 +8,7 @@ export interface AtomicFileOptions { mode?: number }
 const retryable = (error: unknown): boolean => process.platform === 'win32' && ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
 
 export function writeAtomicFileSync(path: string, content: string | Uint8Array, { mode = 0o600 }: AtomicFileOptions = {}): void {
-  const candidate = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const candidate = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   try {
     const fd = openSync(candidate, 'wx', mode)
     try { writeFileSync(fd, content); fsyncSync(fd) } finally { closeSync(fd) }
@@ -24,7 +24,7 @@ export function writeAtomicFileSync(path: string, content: string | Uint8Array, 
 }
 
 export async function writeAtomicFile(path: string, content: string | Uint8Array, { mode = 0o600 }: AtomicFileOptions = {}): Promise<void> {
-  const candidate = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const candidate = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   try {
     const file = await open(candidate, 'wx', mode)
     try { await file.writeFile(content); await file.sync(); if (process.platform !== 'win32') await file.chmod(mode) }

@@ -13,7 +13,7 @@ export function reserveInternalEndpoint(port: number): () => void {
 }
 const forbidden = new BlockList()
 for (const [address, bits] of [['0.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) forbidden.addSubnet(address, bits, 'ipv4')
-for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96], ['64:ff9b:1::', 48]] as const) forbidden.addSubnet(address, bits, 'ipv6')
+for (const [address, bits] of [['::', 128], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2002::', 16]] as const) forbidden.addSubnet(address, bits, 'ipv6')
 forbidden.addAddress('100.100.100.200', 'ipv4')
 forbidden.addAddress('fd00:ec2::254', 'ipv6')
 const loopback = new BlockList(); loopback.addSubnet('127.0.0.0', 8, 'ipv4'); loopback.addAddress('::1', 'ipv6')
@@ -38,12 +38,13 @@ const ipv6Groups = (value: string): number[] | undefined => {
   }
   return left.length === 8 ? left : undefined
 }
-/** IPv4-mapped / translated（::ffff:…、::ffff:0:…）按内嵌 IPv4 判定：换写法不能绕过元数据拦截，也不误伤映射的公网地址。 */
+/** IPv4-mapped / translated / deprecated IPv4-compatible（::a.b.c.d，排除 :: 与 ::1）按内嵌 IPv4 判定。 */
 const mappedIPv4 = (value: string): string | undefined => {
   const groups = ipv6Groups(value)
   if (groups === undefined) return undefined
+  const isV4Compatible = groups.slice(0, 6).every(part => part === 0) && !(groups[6] === 0 && groups[7] <= 1)
   const prefixes = [[0, 0, 0, 0, 0, 0xffff], [0, 0, 0, 0, 0xffff, 0], [0, 0, 0, 0xffff, 0, 0]]
-  if (!prefixes.some(prefix => prefix.every((part, index) => groups[index] === part))) return undefined
+  if (!isV4Compatible && !prefixes.some(prefix => prefix.every((part, index) => groups[index] === part))) return undefined
   const high = groups[6], low = groups[7]
   return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`
 }

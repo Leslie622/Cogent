@@ -12,12 +12,29 @@
 import { createConnection, createServer, type Server } from 'node:net'
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync, type BigIntStats } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 
 type Owner = 'host' | 'shell'
 
-/** macOS `sun_path` 104 字节含结尾 NUL。超出时 libuv 会静默截断成另一个路径（不同根会误判同锁），必须在 listen 前拒绝。 */
-const DARWIN_SUN_PATH_LIMIT = 103
+/** Unix `sun_path` 字节上限（macOS 104 含 NUL，Linux 108 含 NUL）；取更严的 103 防止 libuv 截断。 */
+const UNIX_SUN_PATH_LIMIT = 103
+
+function attachRuntimeErrorHandler(server: Server): void {
+  // 监听成功后再发生的运行时错误不可变成未捕获异常打崩进程。
+  server.on('error', error => {
+    process.stderr.write(`[storage-lease] 运行期端点异常：${String(error)}\n`)
+  })
+}
+
+function currentUserTag(): string {
+  try {
+    const info = userInfo()
+    return process.platform === 'win32' ? info.username.toLowerCase() : String(info.uid)
+  } catch {
+    return (process.env.USERNAME ?? process.env.USER ?? String(process.getuid?.() ?? 'unknown')).toLowerCase()
+  }
+}
 
 const occupied = (owner: Owner, real: string, detail: string): Error =>
   new Error(`数据目录已被其他 ${owner} 占用，或无法取得独占权（${real}）: ${detail}`)
@@ -59,9 +76,9 @@ function probeDarwin(endpoint: string): Promise<'live' | 'stale' | 'gone'> {
   })
 }
 
-async function listenDarwin(endpoint: string, owner: Owner, real: string): Promise<Server> {
-  if (Buffer.byteLength(endpoint) > DARWIN_SUN_PATH_LIMIT)
-    throw new Error(`macOS 独占 socket 路径超过 ${DARWIN_SUN_PATH_LIMIT} 字节：${endpoint}；请把 COGENT_HOME 指到更短的目录`)
+async function listenFileSocket(endpoint: string, owner: Owner, real: string): Promise<Server> {
+  if (Buffer.byteLength(endpoint) > UNIX_SUN_PATH_LIMIT)
+    throw new Error(`独占 socket 路径超过 ${UNIX_SUN_PATH_LIMIT} 字节：${endpoint}；请把 COGENT_HOME 指到更短的目录`)
   let server = createServer(socket => socket.destroy())
   try {
     await listen(server, endpoint)
@@ -72,16 +89,27 @@ async function listenDarwin(endpoint: string, owner: Owner, real: string): Promi
     catch (statError) { if ((statError as NodeJS.ErrnoException).code !== 'ENOENT') throw statError }
     if (identity !== undefined && !identity.isSocket()) throw occupied(owner, real, '端点路径不是 socket，拒绝清理')
     let probe: 'live' | 'stale' | 'gone'
-    try {
-      probe = await probeDarwin(endpoint)
-    } catch (probeError) {
-      throw occupied(owner, real, `探测 ${endpoint} 失败: ${(probeError as Error).message}`)
+    if (identity === undefined) {
+      probe = 'gone'
+    } else {
+      try {
+        probe = await probeDarwin(endpoint)
+      } catch (probeError) {
+        throw occupied(owner, real, `探测 ${endpoint} 失败: ${(probeError as Error).message}`)
+      }
     }
     if (probe === 'live') throw occupied(owner, real, (error as Error).message)
     if (probe === 'stale') {
-      const current = lstatSync(endpoint, { bigint: true })
-      if (identity === undefined || current.dev !== identity.dev || current.ino !== identity.ino || !current.isSocket()) throw occupied(owner, real, '探测期间端点身份已变化，拒绝清理')
-      unlinkSync(endpoint)
+      let current: BigIntStats | undefined
+      try { current = lstatSync(endpoint, { bigint: true }) }
+      catch (statError) { if ((statError as NodeJS.ErrnoException).code !== 'ENOENT') throw statError }
+      if (current !== undefined) {
+        if (identity === undefined || current.dev !== identity.dev || current.ino !== identity.ino || !current.isSocket()) {
+          throw occupied(owner, real, '探测期间端点身份已变化，拒绝清理')
+        }
+        try { unlinkSync(endpoint) }
+        catch (unlinkError) { if ((unlinkError as NodeJS.ErrnoException).code !== 'ENOENT') throw unlinkError }
+      }
     }
     server = createServer(socket => socket.destroy())
     try {
@@ -90,6 +118,8 @@ async function listenDarwin(endpoint: string, owner: Owner, real: string): Promi
       throw occupied(owner, real, (retryError as Error).message)
     }
   }
+  attachRuntimeErrorHandler(server)
+  if (process.platform !== 'win32') { try { chmodSync(endpoint, 0o600) } catch { /* 不支持 chmod 的挂载 */ } }
   // 正常退出/关闭时删掉自己的 socket 文件，崩溃残留交给下一次取得的 stale 判定。
   // 只删 inode 仍属于自己的：并发启动中路径被后继者接管时不能误删对方的端点。
   const { dev, ino } = lstatSync(endpoint, { bigint: true })
@@ -125,22 +155,25 @@ export async function acquireStorageLease(root: string, owner: Owner): Promise<S
   if (process.platform !== 'win32') { try { chmodSync(root, 0o700) } catch { /* 不支持 chmod 的挂载 */ } }
   const real = realpathSync.native(root)
   const canonical = process.platform === 'win32' ? real.toLowerCase() : real
-  const digest = createHash('sha256').update(`${owner}:${canonical}`).digest('hex')
+  const userTag = currentUserTag()
+  const digest = createHash('sha256').update(`${owner}:${userTag}:${canonical}`).digest('hex')
   const platform = process.platform
   if (platform !== 'win32' && platform !== 'linux' && platform !== 'darwin')
     throw new Error(`存储独占不支持 ${platform}：当前支持 Windows、Linux，macOS 仅开发态`)
-  // Windows/Linux 的端点名由 owner + 规范化真实根的摘要派生，路径别名自然同锁；
-  // macOS 直接落在已规范化的根下，别名经 realpath 收敛到同一文件。
-  const endpoint = platform === 'win32' ? `\\\\.\\pipe\\cogent-${digest}`
-    : platform === 'linux' ? `\0cogent-${digest}`
-    : join(real, `.cogent-${owner}.sock`)
-  if (platform === 'darwin') return listenDarwin(endpoint, owner, real)
+  // Windows 命名管道带当前用户标识避免多用户抢占；POSIX 优先落在 0700 的规范化根下，
+  // 仅 Linux 路径超过 sun_path 上限时回退到带 uid 摘要的抽象命名空间。
+  const fileSocket = join(real, `.cogent-${owner}.sock`)
+  if (platform === 'darwin' || (platform === 'linux' && Buffer.byteLength(fileSocket) <= UNIX_SUN_PATH_LIMIT)) {
+    return listenFileSocket(fileSocket, owner, real)
+  }
+  const endpoint = platform === 'win32' ? `\\\\.\\pipe\\cogent-${digest}` : `\0cogent-${digest}`
   const server = createServer(socket => socket.destroy())
   try {
     await listen(server, endpoint)
   } catch (error) {
     throw occupied(owner, real, (error as Error).message)
   }
+  attachRuntimeErrorHandler(server)
   // 不用心跳猜死亡，不允许活进程被抢锁；保持引用直到调用方完成清理。
   return server
 }

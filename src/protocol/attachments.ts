@@ -63,6 +63,7 @@ export interface AttachmentMethods {
   'attachments.finish': { params: { id: string }; result: AttachmentRef }
   'attachments.cancel': { params: { id: string }; result: { ok: true } }
   'attachments.release': { params: { id: string }; result: { ok: true } }
+  'attachments.exists': { params: { id: string }; result: { ref: AttachmentRef } }
   'attachments.resolve': { params: { id: string }; result: { ref: AttachmentRef; path: string } }
   'attachments.copyToDraft': { params: { id: string; draftId: string; sessionId: string }; result: AttachmentRef }
   'attachments.draft': { params: { id: string }; result: AttachmentDraft }

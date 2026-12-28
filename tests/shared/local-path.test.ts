@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 describe('本机字面路径', () => {
-  it.each(['malware.exe', 'shortcut.lnk', 'script.js', 'script.py', 'start.desktop', 'app.AppImage', 'no-extension'])('预览系统打开不执行程序/脚本：%s', name => {
+  it.each(['malware.exe', 'shortcut.lnk', 'script.js', 'mod.mjs', 'mod.cjs', 'mod.mts', 'mod.cts', 'script.py', 'start.desktop', 'app.AppImage', 'no-extension'])('预览系统打开不执行程序/脚本：%s', name => {
     expect(() => assertSystemOpenAllowed(name, 'text')).toThrow('不能通过文件预览执行')
   })
   it('普通文档、归档与目录仍可交给系统，未知二进制只可另存', () => {
