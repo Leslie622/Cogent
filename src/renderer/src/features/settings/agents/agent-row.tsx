@@ -54,7 +54,7 @@ export function AgentRow({ agent, busy, onToggle, onEdit, onRemove, onModelChang
         {(editable || hasDetails) && <SettingsActions>
           {editable && <>
             <Hint tip="编辑"><SettingsAction icon disabled={busy} onClick={onEdit} aria-label={`编辑 ${agent.name}`}><IconPencil className="size-4" /></SettingsAction></Hint>
-            <Hint tip="删除"><SettingsAction icon disabled={busy} onClick={onRemove} aria-label={`删除 ${agent.name}`}><IconTrash className="size-4" /></SettingsAction></Hint>
+            <Hint tip="删除"><SettingsAction icon destructive disabled={busy} onClick={onRemove} aria-label={`删除 ${agent.name}`}><IconTrash className="size-4" /></SettingsAction></Hint>
           </>}
           {hasDetails && <CollapsibleTrigger render={<SettingsAction icon aria-label={`${expanded ? '收起' : '配置提示'} ${agent.name}`} />}>
             <IconChevronRight className="size-4 transition-transform duration-(--hover-transition-duration) group-aria-expanded/button:rotate-90" />

@@ -13,7 +13,6 @@ import {
   IconFolder,
   IconFolderPlus,
   IconSearch,
-  IconXFilled,
 } from '@tabler/icons-react'
 import { cn } from 'cn'
 import { Hint } from '@/components/Hint'
@@ -128,7 +127,7 @@ export function ProjectPicker({
                 variant="project"
                 data-empty={projectId === undefined}
                 size="xs"
-                className="group gap-1.5 px-1.5 font-normal text-sm"
+                className="group h-6 gap-1.5 px-1.5 py-0 font-normal text-sm"
               />
             }
           >
@@ -149,21 +148,25 @@ export function ProjectPicker({
                 <span
                   role="button"
                   aria-label="移除该项目"
-                  className="absolute inset-0 flex items-center justify-center rounded-full bg-muted-foreground text-background opacity-0 transition-opacity duration-(--hover-transition-duration) group-hover:opacity-100"
+                  className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-(--hover-transition-duration) group-hover:opacity-100"
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
                     event.stopPropagation()
                     void unbindProject()
                   }}
                 >
-                  {/* 实心 X（IconXFilled）12px：① 描边 IconX 缩到 10px 笔画仅
-                      0.83px，两条对角线抗锯齿落点不对称（\ 向碎成断点），视觉上
-                      "不居中"（实心 fill 栅格化干净）；② 10px 下 IconXFilled 的
-                      path 只覆盖 viewBox 56%，墨迹仅 6px 占圆 30% 太小——12px
-                      墨迹占圆 38%（参考图 44%），且 12 设备像素（125% 缩放下
-                      15px）栅格对称性实测完美（canvas 逐像素验证，中心与圆心
-                      严格重合） */}
-                  <IconXFilled className="size-3" />
+                  {/* 圆底与实心 X 合在同一个 24×24 SVG 内共享圆心 (12, 12)：
+                      先前外层 rounded-full span 与内嵌 12px SVG 是两个独立 DOM 盒，
+                      在 Windows 125% 等分数 DPR 下各自独立取整（实测圆底 21px、X 10px，
+                      X 相对圆心偏移 -0.64px 肉眼可见不居中）；合并为单 SVG 后由 Skia
+                      在同一亚像素矩阵内共绘，任意 DPR 下圆心与 X 中心严格重合。 */}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4">
+                    <circle cx="12" cy="12" r="12" className="fill-muted-foreground" />
+                    <path
+                      d="M8.03 6.97a.75.75 0 0 0-1.06 1.06L10.94 12l-3.97 3.97a.75.75 0 1 0 1.06 1.06L12 13.06l3.97 3.97a.75.75 0 1 0 1.06-1.06L13.06 12l3.97-3.97a.75.75 0 0 0-1.06-1.06L12 10.94 8.03 6.97Z"
+                      className="fill-background"
+                    />
+                  </svg>
                 </span>
               )}
             </span>

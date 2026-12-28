@@ -488,6 +488,7 @@ export function AppearanceSection() {
               导入
             </SettingsAction>
             <SettingsAction
+              destructive
               aria-label="删除当前主题"
               // 默认主题不可删（内置常量，不占用户存储）
               disabled={activeThemeId === DEFAULT_THEME_ID}

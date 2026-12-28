@@ -430,7 +430,7 @@ void runAction(async () => {
               )
             )}
             {isWritableDir && (
-              <SettingsAction icon
+              <SettingsAction icon destructive
                 disabled={busy}
                 onClick={() => remove(s)}
                 aria-label={`删除 ${s.name}`}

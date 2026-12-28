@@ -117,7 +117,7 @@ function ModelRowActions({
         <IconPencil className="size-4" />
       </SettingsAction>
       {onDelete && (
-        <SettingsAction icon
+        <SettingsAction icon destructive
           aria-label={`删除模型 ${modelId}`}
           onClick={onDelete}
         >
