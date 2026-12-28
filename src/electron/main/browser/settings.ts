@@ -1,8 +1,9 @@
 /** 浏览器站点策略由 main 单写，初始化失败不悄悄覆盖旧数据。 */
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { ensureRoot, storageRoot, writeFileAtomic } from '../storage-root'
+import { ensureDir, storageRoot, writeFileAtomic } from '../storage-root'
+import { desktopInstance, instanceDisposer } from '../application/context'
 import type { BrowserPermissionDecision, BrowserSitePermission } from '../../../shared/browser'
 
 const schema = z.object({
@@ -32,7 +33,7 @@ export class BrowserSettings {
     return () => { this.listeners.delete(listener) }
   }
   private persist(next: z.infer<typeof schema>, notify = false): void {
-    ensureRoot()
+    ensureDir(dirname(this.path))
     writeFileAtomic(this.path, JSON.stringify(next, null, 2))
     this.data = next
     if (notify) for (const listener of [...this.listeners]) listener()
@@ -91,6 +92,10 @@ export function sharedBrowserSettings(root = storageRoot()): BrowserSettings {
   if (!instance) {
     instance = new BrowserSettings(root)
     sharedByRoot.set(root, instance)
+    if (desktopInstance() !== undefined) {
+      const created = instance
+      instanceDisposer(() => { if (sharedByRoot.get(root) === created) sharedByRoot.delete(root) })
+    }
   }
   return instance
 }

@@ -22,7 +22,7 @@ interface Context {
 }
 export class ProfileManager {
   private readonly instance = desktopInstance()
-  private readonly handlers = new Map<Profile, { preview: () => Promise<void>; download: (event: Electron.Event, item: DownloadItem, guest: WebContents) => void }>()
+  private readonly handlers = new Map<Profile, { preview: () => Promise<void>; download: (event: Electron.Event, item: DownloadItem, guest: WebContents) => void; requestStarts: Map<number, number> }>()
   // 退役中的私密分区可与同一逻辑 ID 的新分区并存，重试必须认原 Session。
   private readonly closing = new Map<Profile, () => Promise<void>>()
   constructor(private readonly context: Context) { }
@@ -48,11 +48,24 @@ export class ProfileManager {
     const preview = this.context.preview.install(profile.session, profile.partition)
     this.profiles.set(id, profile)
     const requestStarts = new Map<number, number>()
+    const MAX_TRACKED_REQUESTS = 4096
+    const REQUEST_STALE_MS = 5 * 60_000
     profile.session.webRequest.onBeforeRequest((details, callback) => {
       try {
         const url = new URL(details.url)
         const allowed = ['data:', 'blob:'].includes(url.protocol) || this.context.allowed(details.url)
-        if (allowed && !profile.private) requestStarts.set(details.id, Date.now())
+        if (allowed && !profile.private) {
+          const now = Date.now()
+          if (requestStarts.size >= MAX_TRACKED_REQUESTS) {
+            for (const [id, startedAt] of requestStarts) {
+              if (now - startedAt >= REQUEST_STALE_MS || requestStarts.size >= MAX_TRACKED_REQUESTS) {
+                requestStarts.delete(id)
+                if (requestStarts.size < MAX_TRACKED_REQUESTS - 256) break
+              }
+            }
+          }
+          requestStarts.set(details.id, now)
+        }
         callback({ cancel: !allowed })
       } catch { callback({ cancel: true }) }
     })
@@ -136,7 +149,7 @@ export class ProfileManager {
       else this.context.trackDownload(profile, item, guest)
     })
     profile.session.on('will-download', download)
-    this.handlers.set(profile, { preview, download })
+    this.handlers.set(profile, { preview, download, requestStarts })
     return profile
   }
 
@@ -150,6 +163,7 @@ export class ProfileManager {
     profile.grants.clear(); profile.decisions.clear(); profile.certificates.clear(); profile.inflight.clear()
     const handlers = this.handlers.get(profile)!
     this.handlers.delete(profile)
+    handlers.requestStarts.clear()
     const close = createShutdownTask([
       { name: '下载监听', close: () => { profile.session.removeListener('will-download', handlers.download) } },
       { name: '网络过滤', close: () => {

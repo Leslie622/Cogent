@@ -24,11 +24,11 @@ export function isTrustedAppGuest(guest: WebContents): boolean { return trustedG
 
 export function hardenWebviewAttachment(): void {
   const instance = desktopInstance()
+  const attachedCleanups = new Set<() => void>()
   const attach = (_event: Electron.Event, contents: WebContents): void => {
     if (instance && contents.session !== instance.uiSession) return
     const pending = new Map<Session, { generation: number; timer: NodeJS.Timeout }>()
-    contents.once('destroyed', () => { for (const binding of pending.values()) clearTimeout(binding.timer); pending.clear() })
-    contents.on('will-attach-webview', (event, webPreferences, params) => {
+    const onWillAttach = (event: Electron.Event, webPreferences: Electron.WebPreferences, params: Record<string, string>): void => {
       if (!isTrustedContents(contents, ['main', 'embedded'])) { event.preventDefault(); return }
       const browser = inDesktopInstance(instance, () => configureBrowserAttachment(contents, webPreferences, params))
       if (browser !== undefined) { if (!browser) event.preventDefault(); return }
@@ -57,8 +57,8 @@ export function hardenWebviewAttachment(): void {
       const timer = setTimeout(() => pending.delete(guestSession), 15000)
       timer.unref()
       pending.set(guestSession, { generation: documentGeneration(contents), timer })
-    })
-    contents.on('did-attach-webview', (_event, guest) => {
+    }
+    const onDidAttach = (_event: Electron.Event, guest: WebContents): void => {
       // 实际 Session 对应本次 will-attach；取消或交错附加不会消费别人的槽位。
       const binding = pending.get(guest.session)
       if (binding === undefined) return
@@ -69,9 +69,26 @@ export function hardenWebviewAttachment(): void {
         trustedGuests.add(guest)
         inDesktopInstance(instance, () => registerTrustedContents(guest, 'guest', appDocument('demo.html'), contents))
       }
-    })
+    }
+    const detach = (): void => {
+      for (const binding of pending.values()) clearTimeout(binding.timer)
+      pending.clear()
+      attachedCleanups.delete(detach)
+      if (!contents.isDestroyed()) {
+        contents.removeListener('will-attach-webview', onWillAttach)
+        contents.removeListener('did-attach-webview', onDidAttach)
+        contents.removeListener('destroyed', detach)
+      }
+    }
+    attachedCleanups.add(detach)
+    contents.once('destroyed', detach)
+    contents.on('will-attach-webview', onWillAttach)
+    contents.on('did-attach-webview', onDidAttach)
   }
   app.on('web-contents-created', attach)
   if (instance) for (const contents of instance.contents) attach({} as Electron.Event, contents)
-  instanceDisposer(() => { app.removeListener('web-contents-created', attach) })
+  instanceDisposer(() => {
+    app.removeListener('web-contents-created', attach)
+    for (const detach of [...attachedCleanups]) detach()
+  })
 }

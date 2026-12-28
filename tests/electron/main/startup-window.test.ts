@@ -24,7 +24,7 @@ function startup() {
   const windows: TestWindow[] = []
   class TestWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {
-      session: {}, setWindowOpenHandler: noop, isCrashed: () => false, send: noop
+      session: {}, setWindowOpenHandler: noop, setWebRTCIPHandlingPolicy: noop, isCrashed: () => false, send: noop, reload: noop
     })
     constructor(readonly options: BrowserWindowConstructorOptions) {
       super()
@@ -54,13 +54,14 @@ function startup() {
   const closeLease = vi.fn()
   const consoleError = vi.fn()
   const modules: Record<string, unknown> = {
-    'electron': { app, BrowserWindow: TestWindow, shell: {}, protocol: { registerSchemesAsPrivileged } },
+    'electron': { app, BrowserWindow: TestWindow, dialog: { showMessageBox: vi.fn(() => Promise.resolve({ response: 1 })) }, shell: {}, protocol: { registerSchemesAsPrivileged } },
     'node:os': { release: () => '10.0.22631' },
     'node:path': path,
     '../../node/storage-lease': { acquireStorageLease: () => Promise.resolve({}), closeStorageLease: closeLease },
     '../../node/shutdown': { runShutdownSteps },
     '../../shared/brand': { getAppDisplayName: () => 'Cogent' },
     '../../shared/ipc': { IPC },
+    '../../shared/shortcuts': { matchesShortcut: () => false },
     './storage-root': { storageRoot: () => '/isolated-home', migrateFromUserData: noop },
     './application/runtime': { createApplicationRuntime: createRuntime },
     './application/im-session': { StandaloneImSession },
@@ -105,7 +106,7 @@ function startup() {
         if (!(specifier in modules)) throw new Error(`未隔离的启动依赖：${specifier}`)
         return modules[specifier]
       },
-      process: { platform: 'win32', env: {}, execPath: process.execPath },
+      process: { platform: 'win32', env: {}, execPath: process.execPath, on: noop },
       console: { log: noop, error: consoleError }, setTimeout, clearTimeout
     }, { filename })
     return module.exports as T

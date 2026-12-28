@@ -83,7 +83,7 @@ export class Im3PageRegistry {
   private readonly byPage = new Map<string, Im3PageEntry>()
   private readonly observed = new WeakSet<WebContents>()
   private readonly owners = accountOwnersMap()
-  private readonly cleanups: Array<() => void> = []
+  private readonly cleanups = new Set<() => void>()
   private revision = 1
   private activeWriter?: string
   private activeWritePage?: string
@@ -99,7 +99,7 @@ export class Im3PageRegistry {
     // 对齐 IM3 platform.js:113-114 顺序：先挂监听，再 getAllWebContents() 补扫。
     const onCreated = (_event: Electron.Event, wc: WebContents) => { this.track(wc) }
     app.on('web-contents-created', onCreated)
-    this.cleanups.push(() => app.removeListener('web-contents-created', onCreated))
+    this.cleanups.add(() => app.removeListener('web-contents-created', onCreated))
     if (options.observeExternalOpen) {
       const stopExternal = options.observeExternalOpen((event) => {
         if (this.disposed) return
@@ -107,13 +107,13 @@ export class Im3PageRegistry {
           try { listener(event) } catch { /* 观测订阅异常不影响主流程 */ }
         }
       })
-      this.cleanups.push(stopExternal)
+      this.cleanups.add(stopExternal)
     }
     for (const wc of webContents.getAllWebContents()) this.track(wc)
     this.initialized = true
     const onAbort = () => this.dispose()
     options.signal.addEventListener('abort', onAbort, { once: true })
-    this.cleanups.push(() => options.signal.removeEventListener('abort', onAbort))
+    this.cleanups.add(() => options.signal.removeEventListener('abort', onAbort))
   }
 
   private isDisposed(): boolean {
@@ -215,7 +215,18 @@ export class Im3PageRegistry {
         this.bump()
       }
     }
+    const cleanupWc = () => {
+      if (wc.isDestroyed()) return
+      wc.removeListener('did-attach-webview', onAttach)
+      wc.removeListener('did-navigate', onNavigate)
+      wc.removeListener('did-navigate-in-page', onInPage)
+      wc.removeListener('page-title-updated', onTitle)
+      wc.removeListener('focus', onFocus)
+      wc.removeListener('destroyed', onDestroyed)
+    }
     const onDestroyed = () => {
+      // 及时移除已销毁 WebContents 的清理闭包，防止长生命周期下持有闭包引用。
+      this.cleanups.delete(cleanupWc)
       const entry = this.byWc.get(wc)
       if (entry) {
         this.byWc.delete(wc)
@@ -232,15 +243,7 @@ export class Im3PageRegistry {
     wc.on('page-title-updated', onTitle)
     wc.on('focus', onFocus)
     wc.once('destroyed', onDestroyed)
-    this.cleanups.push(() => {
-      if (wc.isDestroyed()) return
-      wc.removeListener('did-attach-webview', onAttach)
-      wc.removeListener('did-navigate', onNavigate)
-      wc.removeListener('did-navigate-in-page', onInPage)
-      wc.removeListener('page-title-updated', onTitle)
-      wc.removeListener('focus', onFocus)
-      wc.removeListener('destroyed', onDestroyed)
-    })
+    this.cleanups.add(cleanupWc)
   }
 
   private findShell(): WebContents | undefined {
@@ -598,7 +601,9 @@ export class Im3PageRegistry {
     this.disposed = true
     this.activeWriter = undefined
     this.activeWritePage = undefined
-    for (const cleanup of this.cleanups.splice(0).reverse()) cleanup()
+    const cleanups = [...this.cleanups].reverse()
+    this.cleanups.clear()
+    for (const cleanup of cleanups) cleanup()
     this.pageCreatedListeners.clear()
     this.pageDestroyedListeners.clear()
     this.frameHintListeners.clear()

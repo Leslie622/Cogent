@@ -19,6 +19,14 @@ function render(status) {
     stateEl.textContent = '已断开'
     stateEl.className = 'badge'
     metaEl.textContent = '已手动断开，不会自动重连'
+  } else if (status.lastError === 'auth-failed') {
+    stateEl.textContent = '认证失败'
+    stateEl.className = 'badge'
+    metaEl.textContent = '重连凭证不匹配，请撤销后重新连接'
+  } else if (status.lastError === 'protocol-mismatch') {
+    stateEl.textContent = '版本不匹配'
+    stateEl.className = 'badge'
+    metaEl.textContent = '请更新 Cogent 桌面端或重新加载随包扩展'
   } else {
     stateEl.textContent = '未连接'
     stateEl.className = 'badge'

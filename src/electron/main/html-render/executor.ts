@@ -269,6 +269,7 @@ export class HtmlRenderExecutor {
   private readonly profiles = new Map<number, Electron.Session>()
   private readonly jobs = new Map<string, Job>()
   private readonly active = new Set<Job>()
+  private readonly running = new Set<Promise<void>>()
   private readonly queue: Job[] = []
   private disposed = false
 
@@ -303,10 +304,11 @@ export class HtmlRenderExecutor {
     else this.queue.push(job)
   }
 
-  /** 退出：在途与排队的任务全部撤销，窗口收回，Session 数据清掉。 */
+  /** 退出：在途与排队的任务全部撤销，等待收尾完成后再收回协议源与 Session 数据。 */
   async dispose(): Promise<void> {
     this.disposed = true
     for (const job of [...this.jobs.values()]) this.cancel(job)
+    await Promise.allSettled([...this.running])
     this.display.dispose()
     const profiles = [...this.profiles.values()]
     this.profiles.clear()
@@ -346,16 +348,18 @@ export class HtmlRenderExecutor {
     job.slot = this.busy.indexOf(false)
     if (job.slot === -1) { job.slot = this.busy.length; this.busy.push(true) } else this.busy[job.slot] = true
     this.active.add(job)
-    void this.run(job)
+    const task: Promise<void> = this.run(job)
       .catch(() => {})
       .finally(() => {
         // 窗口、授权与 Session 数据都收回之后名额才空出来
+        this.running.delete(task)
         this.active.delete(job)
         this.jobs.delete(job.requestId)
         this.busy[job.slot] = false
         const next = this.queue.shift()
         if (next !== undefined) this.start(next)
       })
+    this.running.add(task)
   }
 
   private async run(job: Job): Promise<void> {
@@ -498,6 +502,9 @@ export class HtmlRenderExecutor {
     contents.on('will-redirect', guard)
     contents.on('will-frame-navigate', (event) => guard(event, event.url))
     contents.on('console-message', (details) => job.console.push(details.level, details.message))
+    contents.on('render-process-gone', (_event, details) => {
+      this.halt(job, new Error(`渲染进程已退出（${details.reason}）`))
+    })
     window.once('closed', () => { job.pages.delete(page) })
     return page
   }
@@ -537,22 +544,26 @@ export class HtmlRenderExecutor {
     if (profile !== undefined) await within(profile.clearStorageData(), CLEAR_TIMEOUT_MS)
   }
 
-  /** 停止任务：每个在途等待立刻失败，窗口先收回。 */
+  /** 停止任务：每个在途等待立刻失败，窗口先收回；排队任务直接摘队并立刻回执失败。 */
   private halt(job: Job, error: Error): void {
+    clearTimeout(job.timer)
+    job.timer = undefined
     job.stop(error)
     for (const page of job.pages) page.destroy()
-  }
-
-  private cancel(job: Job): void {
-    job.cancelled = true
-    this.halt(job, new Error('预览已取消'))
-    // 还在排队的：直接摘掉并退还授权，它没有窗口要收
     if (job.slot < 0) {
       const at = this.queue.indexOf(job)
       if (at >= 0) this.queue.splice(at, 1)
       this.display.grants.release(job.leaseId)
       this.jobs.delete(job.requestId)
+      if (!job.cancelled) {
+        void this.deliver(failed(job.kind, job.requestId, stripHtmlRenderPageAddress(htmlRenderErrorText(error), job.origin) || '预览执行失败'), job.generation)
+      }
     }
+  }
+
+  private cancel(job: Job): void {
+    job.cancelled = true
+    this.halt(job, new Error('预览已取消'))
   }
 
   /** 回执绑定发起时的 Host 代次：换代或已关闭就没有归属，丢下即可（窗口与授权随后由 release 收回）。 */

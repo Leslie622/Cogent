@@ -48,7 +48,10 @@ function createEmbeddedWindow(): void {
 
   // 外部链接走系统浏览器（与主窗口/console 同策略）
   embeddedWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http:') || url.startsWith('https:')) void shell.openExternal(url)
+    try {
+      const target = new URL(url)
+      if (target.protocol === 'http:' || target.protocol === 'https:') void shell.openExternal(target.href)
+    } catch { /* 非法 URL 拒绝外开 */ }
     return { action: 'deny' }
   })
 

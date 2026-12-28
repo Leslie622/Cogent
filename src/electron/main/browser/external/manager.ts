@@ -128,6 +128,7 @@ export class ExternalBrowserManager {
   private readonly getProtectedPorts: () => readonly number[]
   private readonly directClients = new Map<string, DirectCdpClient>()
   private readonly isolatedInstances = new Map<string, LaunchedIsolatedBrowser>()
+  private readonly inFlightIsolated = new Map<string, Promise<LaunchedIsolatedBrowser>>()
   private readonly physicalToEntry = new Map<string, ExternalPageEntry>()
   private readonly handleToEntry = new Map<string, ExternalPageEntry>()
   private readonly extTabsCache = new Map<string, Map<number, ExtensionTabSummary>>()
@@ -539,38 +540,76 @@ export class ExternalBrowserManager {
     return { browser, profileLabel: meta.alias || (browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome') }
   }
 
-  /** 启动隔离浏览器并打开 about:blank。 */
-  async openBlankInIsolated(browser: ExternalBrowserBrand, profileQuery?: string): Promise<{ browser: ExternalBrowserBrand; profileLabel: string }> {
-    let userDataDir: string | undefined
-    let instanceKey: string
+  private dropEntriesBySource(sourceKey: string): void {
+    for (const [pkey, entry] of [...this.physicalToEntry.entries()]) {
+      if (entry.sourceKey === sourceKey) {
+        this.physicalToEntry.delete(pkey)
+        this.handleToEntry.delete(entry.page)
+        this.writeLocks.delete(pkey)
+      }
+    }
+  }
+
+  private resolveIsolatedTarget(browser: ExternalBrowserBrand, profileQuery?: string): { instanceKey: string; userDataDir?: string } {
     if (profileQuery) {
       const record = this.store.listIsolatedProfiles().find(p => p.browser === browser && (p.id === profileQuery || p.label === profileQuery))
       if (!record) throw new Error(`未找到具名隔离资料「${profileQuery}」，请先在设置 → 浏览器 → 高级中创建`)
-      userDataDir = join(this.store.storageDir, 'browser-profiles', record.id)
-      instanceKey = record.id
-    } else {
-      instanceKey = `ephemeral-${randomBytes(6).toString('hex')}`
+      return { instanceKey: record.id, userDataDir: join(this.store.storageDir, 'browser-profiles', record.id) }
     }
-    let active = this.isolatedInstances.get(instanceKey)
-    if (!active || !active.client.isAlive) {
-      active = await launchIsolatedBrowser({
-        brand: browser,
-        customPath: this.store.getCustomPath(browser),
-        userDataDir,
-        initialUrl: 'about:blank',
-        protectedPorts: this.getProtectedPorts()
-      })
-      const launched = active
+    return { instanceKey: `ephemeral-${randomBytes(6).toString('hex')}` }
+  }
+
+  /** 按 instanceKey 加在途启动锁，避免并发请求对同一 userDataDir 重复拉起浏览器。 */
+  private async getOrLaunchIsolated(
+    browser: ExternalBrowserBrand,
+    instanceKey: string,
+    userDataDir: string | undefined,
+    initialUrl: string
+  ): Promise<{ launched: LaunchedIsolatedBrowser; freshlyLaunched: boolean }> {
+    const active = this.isolatedInstances.get(instanceKey)
+    if (active && active.client.isAlive) {
+      return { launched: active, freshlyLaunched: false }
+    }
+    const existingLaunch = this.inFlightIsolated.get(instanceKey)
+    if (existingLaunch) {
+      return { launched: await existingLaunch, freshlyLaunched: false }
+    }
+    const launchPromise = launchIsolatedBrowser({
+      brand: browser,
+      customPath: this.store.getCustomPath(browser),
+      userDataDir,
+      initialUrl,
+      protectedPorts: this.getProtectedPorts()
+    }).then(launched => {
       this.isolatedInstances.set(instanceKey, launched)
       launched.client.onClose(() => {
         if (this.isolatedInstances.get(instanceKey) === launched) {
           this.isolatedInstances.delete(instanceKey)
+          this.dropEntriesBySource(`isolated:${instanceKey}`)
+          this.revision++
+        }
+        if (launched.ephemeral) {
+          void launched.close().catch(() => {})
         }
       })
-    } else {
-      await active.client.createTarget('about:blank')
+      return launched
+    }).finally(() => {
+      if (this.inFlightIsolated.get(instanceKey) === launchPromise) {
+        this.inFlightIsolated.delete(instanceKey)
+      }
+    })
+    this.inFlightIsolated.set(instanceKey, launchPromise)
+    return { launched: await launchPromise, freshlyLaunched: true }
+  }
+
+  /** 启动隔离浏览器并打开 about:blank。 */
+  async openBlankInIsolated(browser: ExternalBrowserBrand, profileQuery?: string): Promise<{ browser: ExternalBrowserBrand; profileLabel: string }> {
+    const { instanceKey, userDataDir } = this.resolveIsolatedTarget(browser, profileQuery)
+    const { launched, freshlyLaunched } = await this.getOrLaunchIsolated(browser, instanceKey, userDataDir, 'about:blank')
+    if (!freshlyLaunched) {
+      await launched.client.createTarget('about:blank')
     }
-    return { browser, profileLabel: active.client.browserLabel }
+    return { browser, profileLabel: launched.client.browserLabel }
   }
 
   /** 切换并聚焦单个外部标签页（扩展走 tabs.reveal，直连/隔离走 Target.activateTarget）。 */
@@ -615,35 +654,8 @@ export class ExternalBrowserManager {
   }
 
   async openInIsolated(browser: ExternalBrowserBrand, url: string, profileQuery?: string): Promise<ExternalPageEntry> {
-    let userDataDir: string | undefined
-    let instanceKey: string
-    if (profileQuery) {
-      const record = this.store.listIsolatedProfiles().find(p => p.browser === browser && (p.id === profileQuery || p.label === profileQuery))
-      if (!record) throw new Error(`未找到具名隔离资料「${profileQuery}」，请先在设置 → 浏览器 → 高级中创建`)
-      userDataDir = join(this.store.storageDir, 'browser-profiles', record.id)
-      instanceKey = record.id
-    } else {
-      instanceKey = `ephemeral-${randomBytes(6).toString('hex')}`
-    }
-    let active = this.isolatedInstances.get(instanceKey)
-    const freshlyLaunched = !active || !active.client.isAlive
-    if (freshlyLaunched) {
-      active = await launchIsolatedBrowser({
-        brand: browser,
-        customPath: this.store.getCustomPath(browser),
-        userDataDir,
-        initialUrl: url,
-        protectedPorts: this.getProtectedPorts()
-      })
-      const launched = active
-      this.isolatedInstances.set(instanceKey, launched)
-      launched.client.onClose(() => {
-        if (this.isolatedInstances.get(instanceKey) === launched) {
-          this.isolatedInstances.delete(instanceKey)
-        }
-      })
-    }
-    const launched = active!
+    const { instanceKey, userDataDir } = this.resolveIsolatedTarget(browser, profileQuery)
+    const { launched, freshlyLaunched } = await this.getOrLaunchIsolated(browser, instanceKey, userDataDir, url)
     const urlPrefix = url.split('#')[0]
     let targets = launched.client.listTargets()
     if (freshlyLaunched && !targets.some(t => t.url.startsWith(urlPrefix))) {

@@ -6,6 +6,7 @@
 import { app } from 'electron'
 import type { CredentialStore } from '../credentials/store'
 import { sharedExternalBrowserManager } from '../browser/external/manager'
+import { desktopInstance } from '../application/context'
 import { registerAppIpc } from './app'
 import { registerWindowIpc } from './window'
 import { registerConsoleIpc } from './console'
@@ -36,7 +37,7 @@ export type { IpcDeps } from './context'
 
 export function registerIpc(deps: IpcDeps, store: CredentialStore, restart: () => Promise<AppStatus>, signal: AbortSignal): void {
   const externalBrowser = deps.externalBrowser ?? sharedExternalBrowserManager({
-    userData: app.getPath('userData'),
+    userData: desktopInstance()?.desktopUserData ?? app.getPath('userData'),
     channel: app.isPackaged ? 'stable' : 'dev',
     getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] }
   })

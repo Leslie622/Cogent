@@ -1,9 +1,9 @@
 /** P6 外部浏览器账号隔离存储（按 storageRoot() 分文件持久化，不含任何运行态句柄或网页正文）。 */
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { ensureRoot, storageRoot, writeFileAtomic } from '../../storage-root'
+import { ensureDir, storageRoot, writeFileAtomic } from '../../storage-root'
 import type { ExtensionAuthStore, ExternalBrowserBrand } from './extension-bridge'
 
 const profileMetaSchema = z.object({
@@ -86,7 +86,7 @@ export class ExternalBrowserStore implements ExtensionAuthStore {
   }
 
   private save(next: StoreData): void {
-    if (this.root === storageRoot()) ensureRoot()
+    ensureDir(dirname(this.filePath))
     writeFileAtomic(this.filePath, JSON.stringify(next, null, 2), { mode: 0o600 })
     this.data = next
   }

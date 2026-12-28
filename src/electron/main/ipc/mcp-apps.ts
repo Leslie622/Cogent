@@ -5,6 +5,7 @@
  */
 import { IPC, type McpAppsOpenPanel, type McpAppsPageTool } from '../../../shared/ipc'
 import { checkCurrentCaller, documentGeneration, handleTrusted } from './trusted'
+import { instanceDisposer } from '../application/context'
 import { requireFileWindow } from './files'
 import type { McpAppsSandbox } from '../sandbox-protocol'
 import { nativeWindow, type IpcDeps } from './context'
@@ -43,16 +44,30 @@ export function registerMcpAppsIpc(deps: IpcDeps, sandbox: McpAppsSandbox): void
     return { data: bytes.toString('base64'), mimeType: 'image/png' as const }
   })
   const tracked = new WeakSet<Electron.WebContents>()
+  const listenerCleanups = new Set<() => void>()
+  instanceDisposer(() => { for (const cleanup of [...listenerCleanups]) cleanup() })
   handleTrusted(IPC.mcpAppsPrepare, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     if (!tracked.has(event.sender)) {
-      tracked.add(event.sender)
+      const sender = event.sender
+      tracked.add(sender)
       const closeWindow = (): void => {
-        for (const instanceId of sandbox.revokeWindow(event.sender.id)) void deps.host.request('mcpApps.close', { instanceId, reason: 'reload' }).catch(() => {})
+        for (const instanceId of sandbox.revokeWindow(sender.id)) void deps.host.request('mcpApps.close', { instanceId, reason: 'reload' }).catch(() => {})
       }
-      event.sender.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) closeWindow() })
-      event.sender.on('render-process-gone', closeWindow)
-      event.sender.once('destroyed', closeWindow)
+      const onStartNavigation = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => { if (mainFrame && !inPlace) closeWindow() }
+      const onDestroyed = (): void => { cleanup(); closeWindow() }
+      const cleanup = (): void => {
+        listenerCleanups.delete(cleanup)
+        if (!sender.isDestroyed()) {
+          sender.removeListener('did-start-navigation', onStartNavigation)
+          sender.removeListener('render-process-gone', closeWindow)
+          sender.removeListener('destroyed', onDestroyed)
+        }
+      }
+      listenerCleanups.add(cleanup)
+      sender.on('did-start-navigation', onStartNavigation)
+      sender.on('render-process-gone', closeWindow)
+      sender.once('destroyed', onDestroyed)
     }
     const p = raw as Partial<{ projectId: unknown; sessionId: unknown; serverName: unknown; resourceUri: unknown; launchMode: unknown; pluginId: unknown; surfaceId: unknown; fileLeaseId: unknown; toolInput: unknown }> | null | undefined
     if (p === null || p === undefined || typeof p !== 'object') throw new Error('mcpApps.prepare 需要对象参数')

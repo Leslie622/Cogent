@@ -169,6 +169,8 @@ export async function launchIsolatedBrowser(options: LaunchOptions): Promise<Lau
       const cleanup = () => {
         clearTimeout(timer)
         proc.stderr.removeListener('data', onData)
+        // 排空 stderr，防止子进程写满管道缓冲后阻塞死锁。
+        proc.stderr.resume()
         proc.removeListener('exit', onExit)
         proc.removeListener('error', onError)
       }

@@ -23,7 +23,7 @@ const LOCAL_IMAGE_PATTERN = new RegExp(
 const NETWORK_PATH = /^\/\/|^[\\/]{2}(?:[?.]\\)?/
 const EXTENSION_ONLY = /^\.[a-z0-9]+$/i
 const REMOTE = /^[a-z][a-z0-9+.-]+:|^\/\//i
-const CSS_URL = /url\(\s*(?:"([^"]*)(?:"|$)|'[^']*(?:'|$)|([^\s"'()]*))/gi
+const CSS_URL = /url\(\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s"'()]*))/gi
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:(["'])([^"'\n]*)\1|([^\s"';()]+))/gi
 const MODULE_IMPORT = /(?:^|[^\w$.])(?:import\s*\(\s*|import\s*(?:[\w*{}\s,]+\s+from\s*)?)(["'])([^"'\n]+)\1/g
 const EMBEDDED = new Set(['iframe', 'embed', 'object', 'video', 'audio', 'source', 'track'])
@@ -112,7 +112,7 @@ export function analyzePageResources(html: string, acceptLibrary: (url: string) 
   }
   const checkCss = (css: string, at: number): void => {
     for (const match of groupMatches(css, CSS_URL)) {
-      const value = match[1] ?? match[2] ?? ''
+      const value = match[1] ?? match[2] ?? match[3] ?? ''
       checkUrl(value, at + match.index + (match[0] ?? '').indexOf(value, 4), '样式引用的资源')
     }
     for (const match of groupMatches(css, CSS_IMPORT)) unsupported.push(`样式导入 ${match[2] ?? match[3] ?? ''}：请内联 <style>`)

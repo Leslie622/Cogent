@@ -60,7 +60,10 @@ function createConsoleWindow(): void {
 
   // 外部链接走系统浏览器（与主窗口同策略）
   consoleWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http:') || url.startsWith('https:')) void shell.openExternal(url)
+    try {
+      const target = new URL(url)
+      if (target.protocol === 'http:' || target.protocol === 'https:') void shell.openExternal(target.href)
+    } catch { /* 非法 URL 拒绝外开 */ }
     return { action: 'deny' }
   })
 

@@ -5,7 +5,7 @@ const mock = vi.hoisted(() => ({
   windows: [] as Array<{ loadedUrl?: string; preferences: unknown; destroyed: boolean; view: EventEmitter & { printToPDF: ReturnType<typeof vi.fn>; setWindowOpenHandler: ReturnType<typeof vi.fn> }; emit: (name: string) => boolean }>,
   profiles: [] as Array<{
     permission: ReturnType<typeof vi.fn>; check: ReturnType<typeof vi.fn>; before: ReturnType<typeof vi.fn>; clear: ReturnType<typeof vi.fn>;
-    protocolHandle: ReturnType<typeof vi.fn>; handlers: Map<string, (req: Request) => Promise<Response> | Response>
+    protocolHandle: ReturnType<typeof vi.fn>; protocolUnhandle: ReturnType<typeof vi.fn>; handlers: Map<string, (req: Request) => Promise<Response> | Response>
   }>,
   gate: undefined as Promise<void> | undefined
 }))
@@ -17,12 +17,13 @@ vi.mock('electron', () => ({
       const profile = {
         permission: vi.fn(), check: vi.fn(), before: vi.fn(), clear: vi.fn(() => Promise.resolve()),
         protocolHandle: vi.fn((scheme: string, fn: (req: Request) => Promise<Response> | Response) => handlers.set(scheme, fn)),
+        protocolUnhandle: vi.fn((scheme: string) => handlers.delete(scheme)),
         handlers
       }
       mock.profiles.push(profile)
       return {
         setPermissionRequestHandler: profile.permission, setPermissionCheckHandler: profile.check, on: vi.fn(),
-        protocol: { handle: profile.protocolHandle },
+        protocol: { handle: profile.protocolHandle, unhandle: profile.protocolUnhandle },
         webRequest: { onBeforeRequest: profile.before }, clearStorageData: profile.clear
       }
     })
@@ -77,4 +78,17 @@ it('取消与窗口关闭中止打印，窗口和会话数据均收回', async (
   controller.abort(new Error('用户取消'))
   await expect(pending).rejects.toThrow()
   expect(mock.windows[0].destroyed).toBe(true); expect(mock.profiles[0].clear).toHaveBeenCalledOnce()
+})
+
+it('渲染进程崩溃立即失败，dispose 卸载协议并清空 webRequest 与存储', async () => {
+  mock.gate = new Promise(() => {})
+  const printer = new StaticHtmlPrinter()
+  const pending = printer.print(request())
+  mock.windows[0].view.emit('render-process-gone', {}, { reason: 'killed' })
+  await expect(pending).rejects.toThrow('静态打印渲染进程已退出（killed）')
+  expect(mock.windows[0].destroyed).toBe(true)
+  await printer.dispose()
+  expect(mock.profiles[0].protocolUnhandle).toHaveBeenCalledWith(STATIC_PRINT_SCHEME)
+  expect(mock.profiles[0].before).toHaveBeenLastCalledWith(null)
+  expect(mock.profiles[0].clear).toHaveBeenCalledTimes(2)
 })

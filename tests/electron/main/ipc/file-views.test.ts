@@ -13,7 +13,7 @@ const frame = {}; const sender = Object.assign(new EventEmitter(), { id: 11, mai
 const event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 const request = vi.fn()
 let lifetime: AbortController
-beforeEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); sender.removeAllListeners(); mocks.handlers.clear(); request.mockResolvedValue({ ok: true }); lifetime = new AbortController(); registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps, lifetime.signal) })
+beforeEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); sender.removeAllListeners(); mocks.handlers.clear(); request.mockResolvedValue({ ok: true }); lifetime = new AbortController(); registerFileViewsIpc({ host: { request }, getWindow: () => ({ webContents: sender, isDestroyed: () => false }) } as unknown as IpcDeps, lifetime.signal) })
 describe('文件视图IPC边界', () => {
   it('Host 已复核的 lease 仍不能用系统打开执行脚本或快捷方式', async () => {
     const invoke = mocks.handlers.get('fileViews:request')!

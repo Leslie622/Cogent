@@ -1,7 +1,6 @@
 import { showOpenDialog } from '../../application/dialogs'
 /** 主窗口顶层的浏览器白名单；网页和子 frame 无权请求 lease 或桌面文件资源。 */
-import { FileViewGrants } from '../../file-views/grants'
-import { storageRoot } from '../../storage-root'
+import { sharedFileViewGrants } from '../../file-views/grants'
 import { handleTrusted, checkCurrentCaller } from '../trusted'
 import { app, ipcMain } from 'electron'
 import { z } from 'zod'
@@ -49,7 +48,7 @@ export interface BrowserIpcDeps extends IpcDeps {
   resolveBrowserPreview?: (source: { leaseId: string }, selectedRoot?: string) => Promise<BrowserPreviewSource>
 }
 export function registerBrowserIpc(deps: BrowserIpcDeps): void {
-  const grants = new FileViewGrants(storageRoot())
+  const grants = sharedFileViewGrants()
   const runtime = installBrowserRuntime({
     getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] },
     authorizeUploadPaths: async (paths) => {
@@ -71,7 +70,7 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
   instanceDisposer(() => { ipcMain.removeListener('cogent:browser:prompt', promptListener) })
   const settings = sharedBrowserSettings()
   const externalManager = deps.externalBrowser ?? sharedExternalBrowserManager({
-    userData: app.getPath('userData'),
+    userData: desktopInstance()?.desktopUserData ?? app.getPath('userData'),
     channel: app.isPackaged ? 'stable' : 'dev',
     getProtectedPorts: () => { const port = deps.host.getHttpPort(); return port === undefined ? [] : [port] }
   })
@@ -79,7 +78,7 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
     void externalManager.maybeAutoStart()
   }
   registerExternalBrowserIpc(externalManager)
-  instanceDisposer(() => { void externalManager.dispose() })
+  if (!deps.externalBrowser) instanceDisposer(() => externalManager.dispose())
   const settingsSnapshot = (): BrowserSettingsSnapshot => ({
     aiControlEnabled: settings.aiControl(),
     im3BrowserEnabled: settings.im3Browser(),
@@ -171,7 +170,9 @@ export function registerBrowserIpc(deps: BrowserIpcDeps): void {
         runtime.state(owner, p.lease)
         let selectedRoot: string | undefined
         if (p.pickRoot) {
-          const selected = await showOpenDialog(nativeWindow(deps)!, { title: '选择HTML资源目录', properties: ['openDirectory'] })
+          const parent = nativeWindow(deps)
+          const openOpts: Electron.OpenDialogOptions = { title: '选择HTML资源目录', properties: ['openDirectory'] }
+          const selected = await (parent && !parent.isDestroyed() ? showOpenDialog(parent, openOpts) : showOpenDialog(openOpts))
           checkCurrentCaller()
           runtime.state(owner, p.lease) // 原生选择框可跨重载/关页存活；迟到结果不重新授权。
           if (selected.canceled) return runtime.state(owner, p.lease)

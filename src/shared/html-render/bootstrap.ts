@@ -165,7 +165,10 @@ export const HTML_RENDER_BOOTSTRAP_SCRIPT = [
   // 展示实例的页面根不铺底色：主题每次应用都带上这一份
   `var b=K?Y:o;`,
   // 独立版和 IM3 的展示授权都提供字库路由，导出文件按系统字体栈回退。
-  `var F=(location.protocol===${JSON.stringify(`${HTML_RENDER_SCHEME}:`)}||(location.protocol===${JSON.stringify(`${HTML_RENDER_PLUGIN_SCHEME}:`)}&&location.hostname.endsWith(${JSON.stringify(`.${HTML_RENDER_PLUGIN_DOMAIN}`)})))?${JSON.stringify(HTML_RENDER_FONT_FACES)}:"";if(F)s.textContent=F+s.textContent;`,
+  `var L=location.protocol===${JSON.stringify(`${HTML_RENDER_SCHEME}:`)}||(location.protocol===${JSON.stringify(`${HTML_RENDER_PLUGIN_SCHEME}:`)}&&location.hostname.endsWith(${JSON.stringify(`.${HTML_RENDER_PLUGIN_DOMAIN}`)}));`,
+  // 展示 iframe 的 ICE 套接字不经 webRequest：在受控协议源下收掉 WebRTC 构造器（不波及导出文件与 IM3 宿主会话）。
+  `if(L){try{delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;delete window.mozRTCPeerConnection}catch(e){}}`,
+  `var F=L?${JSON.stringify(HTML_RENDER_FONT_FACES)}:"";if(F)s.textContent=F+s.textContent;`,
   THEME_BRIDGE,
   THEME_APPLIER,
   // 片段里没有主题时没人改写样式表：把注入时那一份换成不铺底色的
