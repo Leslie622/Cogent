@@ -54,6 +54,14 @@ def _is_valid_pass(x: dict[str, Any]) -> bool:
     return _is_valid_attempt(x) and x.get("reward") == 1.0
 
 
+def _is_usage_complete(x: dict[str, Any]) -> bool:
+    return (
+        x.get("usage_complete") is not False
+        and int(x.get("proxy_timeout_aborted") or 0) == 0
+        and int(x.get("proxy_post_timeout_unflushed") or 0) == 0
+    )
+
+
 def _fmt_pct_delta(a: float | None, b: float | None, complete: bool) -> str:
     if not complete or a is None or b is None:
         return "n/a (incomplete)"
@@ -151,6 +159,14 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
     if b_rec or c_rec:
         lines.append(f"> **Recovered Trials Disclosure**: base={b_rec}, curr={c_rec} trial(s) recovered after host cancel and graded offline with official verifier image.")
         lines.append("")
+    b_inc = sum(1 for x in base_trials if _is_valid_attempt(x) and not _is_usage_complete(x))
+    c_inc = sum(1 for x in curr_trials if _is_valid_attempt(x) and not _is_usage_complete(x))
+    if b_inc or c_inc:
+        lines.append(
+            f"> **Incomplete Usage Disclosure**: base={b_inc}, curr={c_inc} valid trial(s) in archive have incomplete "
+            "timeout-boundary usage (`†`); token/cost % deltas are suppressed for affected agents."
+        )
+        lines.append("")
     if notes:
         lines.append("> **Agent Version Changes (allowed pairing variable)**")
         for n in notes:
@@ -215,6 +231,9 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
                     c_sub_rates.append(sum(c_sub) / len(c_sub))
 
                 for x in b_valid:
+                    if not _is_usage_complete(x):
+                        tok_complete = False
+                        cost_complete = False
                     if x.get("n_input_tokens") is None or x.get("n_output_tokens") is None:
                         tok_complete = False
                     else:
@@ -227,6 +246,9 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
                     if x.get("agent_exec_sec") is not None:
                         b_ex.append(float(x["agent_exec_sec"]))
                 for x in c_valid:
+                    if not _is_usage_complete(x):
+                        tok_complete = False
+                        cost_complete = False
                     if x.get("n_input_tokens") is None or x.get("n_output_tokens") is None:
                         tok_complete = False
                     else:
@@ -293,13 +315,16 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
                     x = valid[0]
                     sub = f"({x['sub_passed']}/{x['sub_total']})" if x.get("sub_total") is not None else ""
                     to = " TO" if _err_kind(x) == "timeout" else ""
+                    partial = "†" if not _is_usage_complete(x) else ""
                     rec = " REC" if x.get("recovered_after_host_cancel") else ""
-                    return f"{wins}{sub}{to}{rec}"
+                    return f"{wins}{sub}{to}{partial}{rec}"
                 to_n = sum(1 for x in valid if _err_kind(x) == "timeout")
                 to_str = f" {to_n}TO" if to_n else ""
+                inc_n = sum(1 for x in valid if not _is_usage_complete(x))
+                inc_str = f" {inc_n}†" if inc_n else ""
                 rec_n = sum(1 for x in valid if x.get("recovered_after_host_cancel"))
                 rec_str = f" {rec_n}REC" if rec_n else ""
-                return f"{wins}/{len(valid)}{to_str}{rec_str}"
+                return f"{wins}/{len(valid)}{to_str}{inc_str}{rec_str}"
 
             cells.append(f"{fmt_group(bl)} → {fmt_group(cl)}")
         lines.append(f"| `{t}` | " + " | ".join(cells) + " |")

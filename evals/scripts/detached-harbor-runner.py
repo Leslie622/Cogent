@@ -255,6 +255,7 @@ def _run_one_job(
 
     print(f"\n=== [{_now_iso()}] START JOB {job_name} (install_only={install_only}) ===", flush=True)
     srv = None
+    proxy_remaining = 0
     try:
         if use_proxy and not install_only:
             proxy_log.parent.mkdir(parents=True, exist_ok=True)
@@ -273,11 +274,19 @@ def _run_one_job(
         print(f"Harbor exit code for {job_name}: {proc.returncode}", flush=True)
     finally:
         if srv is not None:
-            srv.shutdown()
-            srv.server_close()
+            proxy_remaining = proxy_mod.stop_proxy(srv, drain_timeout=60.0)
+            if proxy_remaining:
+                print(
+                    f"WARNING: proxy still had {proxy_remaining} in-flight request(s) after 60s drain for {job_name}",
+                    flush=True,
+                )
 
     if proc.returncode != 0:
         raise RuntimeError(f"Harbor job {job_name} failed with rc={proc.returncode}")
+    if proxy_remaining:
+        raise RuntimeError(
+            f"Proxy still had {proxy_remaining} in-flight request(s) after drain timeout for {job_name}"
+        )
 
     if install_only:
         res_dirs = sorted(p for p in job_dir.iterdir() if p.is_dir() and (p / "result.json").is_file())

@@ -592,6 +592,147 @@ class MagpieMetadataProxyTests(unittest.TestCase):
             bad_report = reconcile_mod.reconcile_proxy_job(job, log_path)
             self.assertFalse(bad_report["ok"])
 
+    def test_stop_proxy_drains_inflight_sse_and_reports_drain_timeout(self) -> None:
+        started = threading.Event()
+        release = threading.Event()
+
+        class SlowUpstream(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"id":"slow_1","choices":[]}\n\n')
+                self.wfile.flush()
+                started.set()
+                release.wait(timeout=5.0)
+                try:
+                    self.wfile.write(
+                        b'data: {"id":"slow_1","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}\n\n'
+                        b"data: [DONE]\n\n"
+                    )
+                    self.wfile.flush()
+                except OSError:
+                    pass
+
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), SlowUpstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                log_path = Path(td) / "drain.jsonl"
+                proxy, _ = proxy_mod.start_proxy(
+                    upstream_url=f"http://127.0.0.1:{upstream.server_address[1]}",
+                    log_path=log_path,
+                    listen_host="127.0.0.1",
+                    listen_port=0,
+                )
+                resp_box: dict[str, bytes | Exception] = {}
+
+                def do_req() -> None:
+                    req = Request(
+                        f"http://127.0.0.1:{proxy.server_address[1]}/tag/slow/v1/chat/completions",
+                        data=json.dumps({"model": "workbuddy/deepseek-v4.1-flash", "stream": True, "messages": []}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    try:
+                        with urlopen(req, timeout=10) as resp:
+                            resp_box["body"] = resp.read()
+                    except Exception as exc:
+                        resp_box["err"] = exc
+
+                req_thread = threading.Thread(target=do_req, daemon=True)
+                req_thread.start()
+                self.assertTrue(started.wait(timeout=5.0))
+
+                # Short drain timeout must report the active in-flight request rather than claiming clean flush.
+                remaining_early = proxy_mod.stop_proxy(proxy, drain_timeout=0.05)
+                self.assertEqual(remaining_early, 1)
+                self.assertEqual(log_path.read_text(encoding="utf-8"), "")
+
+                # Releasing upstream allows the lingering request to finish and flush cleanly.
+                release.set()
+                self.assertEqual(proxy.wait_for_drain(timeout=5.0), 0)
+                req_thread.join(timeout=5.0)
+                self.assertNotIn("err", resp_box)
+                rows = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(len(rows), 1)
+                self.assertTrue(rows[0]["stream_done"])
+                self.assertTrue(rows[0]["has_usage"])
+                self.assertEqual(rows[0]["usage"]["prompt_tokens"], 12)
+        finally:
+            release.set()
+            upstream.shutdown()
+            upstream.server_close()
+
+    def test_stop_proxy_waits_for_late_completion_automatically(self) -> None:
+        started = threading.Event()
+        release = threading.Event()
+
+        class DelayedUpstream(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"id":"late_1","choices":[]}\n\n')
+                self.wfile.flush()
+                started.set()
+                release.wait(timeout=5.0)
+                self.wfile.write(
+                    b'data: {"id":"late_1","choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9}}\n\n'
+                    b"data: [DONE]\n\n"
+                )
+                self.wfile.flush()
+
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), DelayedUpstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                log_path = Path(td) / "late.jsonl"
+                proxy, _ = proxy_mod.start_proxy(
+                    upstream_url=f"http://127.0.0.1:{upstream.server_address[1]}",
+                    log_path=log_path,
+                    listen_host="127.0.0.1",
+                    listen_port=0,
+                )
+                req_thread = threading.Thread(
+                    target=lambda: urlopen(
+                        Request(
+                            f"http://127.0.0.1:{proxy.server_address[1]}/tag/late/v1/chat/completions",
+                            data=json.dumps({"model": "workbuddy/deepseek-v4.1-flash", "stream": True, "messages": []}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        ),
+                        timeout=10,
+                    ).read(),
+                    daemon=True,
+                )
+                req_thread.start()
+                self.assertTrue(started.wait(timeout=5.0))
+                timer = threading.Timer(0.25, release.set)
+                timer.start()
+                try:
+                    remaining = proxy_mod.stop_proxy(proxy, drain_timeout=5.0)
+                finally:
+                    timer.cancel()
+                self.assertEqual(remaining, 0)
+                req_thread.join(timeout=5.0)
+                rows = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertEqual(len(rows), 1)
+                self.assertTrue(rows[0]["stream_done"])
+                self.assertEqual(rows[0]["usage"]["completion_tokens"], 2)
+        finally:
+            release.set()
+            upstream.shutdown()
+            upstream.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

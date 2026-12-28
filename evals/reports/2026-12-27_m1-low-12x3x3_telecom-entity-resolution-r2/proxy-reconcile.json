@@ -1,0 +1,199 @@
+{
+  "job_dir": "evals/runs/harbor-retest/m1-low-12x3x3/jobs/telecom-entity-resolution-r2",
+  "proxy_log": "evals/runs/harbor-retest/m1-low-12x3x3/telecom-entity-resolution-r2.proxy.jsonl",
+  "proxy_total_records": 295,
+  "orphan_tags": [],
+  "job_mismatches": [],
+  "trials": [
+    {
+      "trial_dir": "telecom-entity-resolution__8g272Jm",
+      "agent": "deepseek-harness",
+      "tag": "m1-low-12x3x3.telecom-entity-resolution-r2.deepseek-harness",
+      "proxy_inference_requests": 112,
+      "proxy_ok_metered": 111,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 1,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": false,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 22399385,
+        "prompt_missing": 0,
+        "output_tokens": 270616,
+        "output_missing": 0,
+        "cached_tokens_known": 22221824,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 22221824,
+        "cache_missing": 0,
+        "reasoning_tokens": 174494,
+        "reasoning_tokens_known": 174494,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 22399385,
+        "n_cache_tokens": 22221824,
+        "n_output_tokens": 270616,
+        "n_reasoning_tokens": null,
+        "metered_count": 111
+      },
+      "result_usage": {
+        "n_input_tokens": 22399385,
+        "n_cache_tokens": 22221824,
+        "n_output_tokens": 270616
+      },
+      "reasoning_status": "proxy_only_client_omitted",
+      "response_check": "usage_multiset",
+      "timings": {
+        "median_first_response_ms": 1797.9,
+        "median_first_sse_data_ms": 1798.1,
+        "median_first_reasoning_ms": 1798.2,
+        "median_first_content_ms": null,
+        "median_first_tool_call_ms": 7149.5,
+        "median_first_token_ms": 1798.2,
+        "median_total_ms": 10808.0,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "telecom-entity-resolution__ARZy8z2",
+      "agent": "cogent",
+      "tag": "m1-low-12x3x3.telecom-entity-resolution-r2.cogent",
+      "proxy_inference_requests": 127,
+      "proxy_ok_metered": 126,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 1,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": false,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 23036987,
+        "prompt_missing": 0,
+        "output_tokens": 192857,
+        "output_missing": 0,
+        "cached_tokens_known": 22756352,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 22756352,
+        "cache_missing": 0,
+        "reasoning_tokens": 121595,
+        "reasoning_tokens_known": 121595,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 23036987,
+        "n_cache_tokens": 22756352,
+        "n_output_tokens": 192857,
+        "n_reasoning_tokens": 121595,
+        "metered_count": 126
+      },
+      "result_usage": {
+        "n_input_tokens": 23036987,
+        "n_cache_tokens": 22756352,
+        "n_output_tokens": 192857
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 1796.9,
+        "median_first_sse_data_ms": 1797.1,
+        "median_first_reasoning_ms": 1799.7,
+        "median_first_content_ms": 1375.0,
+        "median_first_tool_call_ms": 5466.4,
+        "median_first_token_ms": 1797.2,
+        "median_total_ms": 8083.2,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    },
+    {
+      "trial_dir": "telecom-entity-resolution__whRMn5a",
+      "agent": "pi",
+      "tag": "m1-low-12x3x3.telecom-entity-resolution-r2.pi",
+      "proxy_inference_requests": 56,
+      "proxy_ok_metered": 55,
+      "proxy_failed_or_incomplete": 0,
+      "proxy_timeout_aborted": 1,
+      "proxy_post_timeout_unflushed": 0,
+      "usage_complete": false,
+      "proxy_other_requests": 0,
+      "expected_reasoning_effort": "low",
+      "observed_reasoning_efforts": [
+        "low"
+      ],
+      "effort_mismatches": 0,
+      "expected_model": "workbuddy/deepseek-v4.1-flash",
+      "observed_models": [
+        "workbuddy/deepseek-v4.1-flash"
+      ],
+      "model_mismatches": 0,
+      "proxy_usage": {
+        "prompt_tokens": 6960268,
+        "prompt_missing": 0,
+        "output_tokens": 122376,
+        "output_missing": 0,
+        "cached_tokens_known": 6698496,
+        "cache_write_tokens_known": 0,
+        "cache_tokens_total_known": 6698496,
+        "cache_missing": 0,
+        "reasoning_tokens": 83179,
+        "reasoning_tokens_known": 83179,
+        "reasoning_missing": 0,
+        "dup_usage_events": 0
+      },
+      "proxy_post_timeout_usage": null,
+      "client_usage": {
+        "n_input_tokens": 6960268,
+        "n_cache_tokens": 6698496,
+        "n_output_tokens": 122376,
+        "n_reasoning_tokens": 83179,
+        "metered_count": 55
+      },
+      "result_usage": {
+        "n_input_tokens": 6960268,
+        "n_cache_tokens": 6698496,
+        "n_output_tokens": 122376
+      },
+      "reasoning_status": "matched",
+      "response_check": "response_id",
+      "timings": {
+        "median_first_response_ms": 2291.2,
+        "median_first_sse_data_ms": 2291.5,
+        "median_first_reasoning_ms": 2291.7,
+        "median_first_content_ms": null,
+        "median_first_tool_call_ms": 12472.7,
+        "median_first_token_ms": 2291.7,
+        "median_total_ms": 17983.1,
+        "preamble_gap_ge_50ms_count": 0
+      },
+      "mismatches": [],
+      "ok": true
+    }
+  ],
+  "ok": true
+}

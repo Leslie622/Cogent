@@ -143,13 +143,72 @@ def sanitize_request_meta(body: dict[str, Any], raw_bytes: int, path: str, tag: 
     }
 
 
+class _DrainingThreadingHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that tracks accepted requests so shutdown can drain log flushes."""
+
+    daemon_threads = True
+
+    def __init__(self, server_address: Any, RequestHandlerClass: Any) -> None:
+        self._drain_cond = threading.Condition()
+        self._active_requests = 0
+        super().__init__(server_address, RequestHandlerClass)
+
+    @property
+    def active_requests(self) -> int:
+        with self._drain_cond:
+            return self._active_requests
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        # Increment on the serve_forever thread before spawning the worker so
+        # shutdown() cannot return between accept() and counter increment.
+        with self._drain_cond:
+            self._active_requests += 1
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            with self._drain_cond:
+                self._active_requests -= 1
+                if self._active_requests == 0:
+                    self._drain_cond.notify_all()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._drain_cond:
+                self._active_requests -= 1
+                if self._active_requests == 0:
+                    self._drain_cond.notify_all()
+
+    def wait_for_drain(self, timeout: float = 60.0) -> int:
+        deadline = time.monotonic() + max(0.0, timeout)
+        with self._drain_cond:
+            while self._active_requests > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return self._active_requests
+                self._drain_cond.wait(timeout=remaining)
+            return 0
+
+
+def stop_proxy(server: ThreadingHTTPServer, *, drain_timeout: float = 60.0) -> int:
+    """Stop accepting connections, close the listener, and wait for in-flight requests to flush logs."""
+    server.shutdown()
+    server.server_close()
+    wait_fn = getattr(server, "wait_for_drain", None)
+    if callable(wait_fn):
+        return int(wait_fn(timeout=drain_timeout))
+    return 0
+
+
 def start_proxy(
     *,
     upstream_url: str,
     log_path: Path,
     listen_host: str = "0.0.0.0",
     listen_port: int = 0,
-) -> tuple[ThreadingHTTPServer, threading.Thread]:
+) -> tuple[_DrainingThreadingHTTPServer, threading.Thread]:
     parsed_up = urlsplit(upstream_url)
     up_scheme = parsed_up.scheme or "http"
     up_host = parsed_up.hostname or "127.0.0.1"
@@ -364,8 +423,7 @@ def start_proxy(
         def do_POST(self) -> None:  # noqa: N802
             self._forward("POST")
 
-    server = ThreadingHTTPServer((listen_host, listen_port), ProxyHandler)
-    server.daemon_threads = True
+    server = _DrainingThreadingHTTPServer((listen_host, listen_port), ProxyHandler)
     try:
         # 每个代理实例的序号从 1 开始，复用日志会混入旧试验。
         log_path.touch(exist_ok=False)
@@ -396,8 +454,7 @@ def main() -> None:
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
-        srv.shutdown()
-        srv.server_close()
+        stop_proxy(srv, drain_timeout=10.0)
 
 
 if __name__ == "__main__":

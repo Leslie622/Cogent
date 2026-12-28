@@ -940,6 +940,26 @@ class GateCReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "usageCompleteCount|usageIncompleteCount|proxyTimeoutAbortedCount"):
                 sum_mod.verify_archive(job, archive, repo, verify_traces=False)
 
+    def test_compare_suppresses_deltas_for_incomplete_usage_flag(self) -> None:
+        base_ok = _trial(trial_id="b1", task="t1", n_in=1000, n_cache=800, n_out=100, error_kind="timeout")
+        base_ok["usage_complete"] = True
+        curr_inc = _trial(trial_id="c1", task="t1", n_in=2000, n_cache=1600, n_out=200, error_kind="timeout")
+        curr_inc["usage_complete"] = False
+        curr_inc["proxy_post_timeout_unflushed"] = 1
+        md = cmp_mod.compare(_snap("b", [base_ok]), _snap("c", [curr_inc]))
+        self.assertIn("Incomplete Usage Disclosure", md)
+        self.assertIn("n/a (incomplete)", md)
+        self.assertIn("unknown (incomplete)", md)
+        self.assertIn("TO†", md)
+        self.assertNotIn("+100.0%", md)
+
+        # Even if usage_complete is omitted, non-zero proxy_timeout_aborted must suppress deltas.
+        curr_ab = _trial(trial_id="c2", task="t1", n_in=2000, n_cache=1600, n_out=200, error_kind="timeout")
+        curr_ab["proxy_timeout_aborted"] = 1
+        md_ab = cmp_mod.compare(_snap("b", [base_ok]), _snap("c", [curr_ab]))
+        self.assertIn("n/a (incomplete)", md_ab)
+        self.assertIn("unknown (incomplete)", md_ab)
+
 
 if __name__ == "__main__":
     unittest.main()
