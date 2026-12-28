@@ -295,6 +295,7 @@ export class SessionManager implements CogentKernel {
           notifyStream: (params) => owner().notify('subagents.stream', params),
           parentState: (sessionId) => owner().subagentParentState(sessionId),
           parentBusy: (sessionId) => owner().streaming.has(sessionId) || owner().compacting.has(sessionId) || owner().rewinding.has(sessionId),
+          isParentRewinding: (sessionId) => owner().rewinding.has(sessionId),
           parentRun: (sessionId) => owner().streaming.get(sessionId),
           steerParent: (sessionId, text, origin) => owner().steerParent(sessionId, text, origin),
           pendingInput: (sessionId) => owner().pendingHostInput(sessionId),
@@ -329,7 +330,8 @@ export class SessionManager implements CogentKernel {
         ...(subagents !== undefined && {
           subagents: {
             discardedChildren: (sessionId, removedCallIds) => subagents.discardedChildren(sessionId, removedCallIds),
-            onParentRewound: (sessionId, removedCallIds) => subagents.onParentRewound(sessionId, removedCallIds)
+            onParentRewound: (sessionId, removedCallIds) => subagents.onParentRewound(sessionId, removedCallIds),
+            onRewindEnded: (sessionId) => subagents.onParentRunEnded(sessionId)
           }
         })
       })
@@ -370,7 +372,8 @@ export class SessionManager implements CogentKernel {
         get sessions() { return owner().sessions },
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         get skillStore() { return owner().skillStore },
-        ensureInspector: owner().ensureInspector.bind(owner())
+        ensureInspector: owner().ensureInspector.bind(owner()),
+        delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? []
       })
     }
     this.secrets = new SecretRequests({ hostRoot })
@@ -431,7 +434,8 @@ export class SessionManager implements CogentKernel {
         takeHostPrefix: (sessionId) => owner().subagentService?.takeHostPrefix(sessionId) ?? [],
         // 没装配子会话座的 Host（嵌入与测试）没有 subagent 工具：点名只能拒绝，不能把原文当普通输入发给模型
         resolveNamedAgent: (session, requested) => owner().subagentService?.resolveNamedAgent(session.summary.id, requested)
-          ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' }
+          ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
+        syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi)
       })
     }
     {
@@ -478,6 +482,7 @@ export class SessionManager implements CogentKernel {
         // 子会话座：本回合的类型清单段与委派工具（座未装配时撤段、不注册工具）
         agentsSection: (sessionId) => owner().subagentService?.agentsSection(sessionId) ?? null,
         delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? [],
+        hasSubagents: this.subagentService !== undefined,
         // 主会话里 skill 工具的 fork 入口：根会话身份（名字 main、深度 0、本回合的类型快照）
         forkSkill: (session, request, signal, callId) =>
           owner().subagentService?.forkFromRoot(session.summary.id, request, signal, callId)
@@ -523,6 +528,7 @@ export class SessionManager implements CogentKernel {
         settleInteractions: owner().settleInteractions.bind(owner()),
         releaseSecrets: owner().deleteSessionSecrets.bind(owner()),
         forgetFileSources: owner().forgetFileSources.bind(owner()),
+        onParentDeleted: (sessionId) => owner().subagentService?.stopParentForDelete(sessionId) ?? Promise.resolve(),
         get approvals() { return owner().approvals },
         get apps() { return owner().apps },
         releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
@@ -665,6 +671,8 @@ export class SessionManager implements CogentKernel {
     const affected = [...this.sessions.values()].filter(session => session.summary.projectId === projectId)
     if (affected.some(session => this.streaming.has(session.summary.id) || this.compacting.has(session.summary.id) || this.rewinding.has(session.summary.id) || session.piBuilding !== undefined))
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话正在工作，请先停止或等待完成后再修改目录')
+    if (affected.some(session => this.subagentService?.hasActive(session.summary.id) === true))
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话仍有运行中的子智能体，请先停止或等待完成后再修改目录')
     this.changingProjects.add(projectId)
     try {
       for (const session of affected) {
@@ -687,7 +695,16 @@ export class SessionManager implements CogentKernel {
       if (failed?.status === 'rejected') throw failed.reason
       if (this.shuttingDown) throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，项目目录未切换')
       return commit()
-    } finally { this.changingProjects.delete(projectId) }
+    } finally {
+      this.changingProjects.delete(projectId)
+      // 换根窗口期间到达的子会话通知此时再路由一次，避免滞留在结算队列里
+      if (!this.shuttingDown) {
+        for (const session of affected) {
+          try { this.subagentService?.onParentRunEnded(session.summary.id) }
+          catch (error) { process.stderr.write(`[host] 项目目录变更后的子会话通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
+        }
+      }
+    }
   }
 
   private transcriptCwd(session: Session): string {
@@ -828,14 +845,13 @@ export class SessionManager implements CogentKernel {
     return summary
   }
 
-  /** 彻底删除：子会话目录与待送达的通知一并级联清理。回退在途拒绝删除（清理会删转录） */
+  /** 彻底删除：子会话目录与待送达的通知一并级联清理（由 store.onParentDeleted 等待子会话收尾后再删盘）。回退在途拒绝删除（清理会删转录） */
   delete(sessionId: string): boolean {
     if (this.streaming.get(sessionId)?.workspaceObservation?.browser) throw new ProtocolError(RpcErrorCode.InvalidRequest, '请停止网页操作后再删除会话')
     if (this.rewinding.has(sessionId)) throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话正在回退对话，请稍后再删除')
     const observation = this.streaming.get(sessionId)?.workspaceObservation
     const deleted = this.repository.delete(sessionId)
     if (deleted) observation?.close()
-    if (deleted) this.subagentService?.onParentDeleted(sessionId)
     return deleted
   }
 

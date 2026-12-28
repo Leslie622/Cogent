@@ -54,6 +54,7 @@ import {
   planContextGovernance
 } from '../runtime/compaction'
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
+import { DELEGATION_TOOLS } from '../runtime/subagents/types'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
 import { createCogentBashTool } from '../runtime/bash-execution'
@@ -197,6 +198,8 @@ export interface PiSessionOptions {
     logPath: string
     updateConfig: (entry: McpServerEntry, patch: McpSettingsPatch) => void
   }
+  /** 是否允许主会话后续动态注册委派工具（仅在挂载子会话座时放行白名单，初始禁用时不预注册 schema） */
+  allowDelegationTools?: boolean
   /** 子会话分支（子会话座）。缺省 = 主会话装配；给定时按 PiChildOptions 的快照装配 */
   child?: PiChildOptions
 }
@@ -449,7 +452,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // _isAllowedTool 过滤，不列名 = 注册不激活）
     customTools: [createCogentBashTool(opts.cwd), ...(opts.customTools ?? [])],
     ...(child === undefined
-      ? { tools: [...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.customTools?.map((t) => t.name) ?? [])] }
+      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
       // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
       : { tools: child.toolNames, excludeTools: child.excludeTools })
   })

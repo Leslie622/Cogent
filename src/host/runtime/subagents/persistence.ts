@@ -178,9 +178,14 @@ export class SubagentPersistence {
     this.diagnostics.delete(parentSessionId)
   }
 
-  /** 彻底删除父会话时级联：整个目录连同子转录 */
+  /** 彻底删除父会话时级联：整个目录连同子转录（带重试防 Windows 文件句柄瞬态占用） */
   remove(parentSessionId: string): void {
-    rmSync(this.dir(parentSessionId), { recursive: true, force: true })
+    try {
+      rmSync(this.dir(parentSessionId), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    } catch (error) {
+      // 内存态已删除，磁盘残留（如 Windows EBUSY/EPERM）只记诊断不炸 session.delete
+      process.stderr.write(`[host] 子会话目录清理失败（${parentSessionId}）: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
     this.diagnostics.delete(parentSessionId)
   }
 

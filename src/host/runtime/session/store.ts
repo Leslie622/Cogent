@@ -38,6 +38,8 @@ interface SessionStoreContext {
   /** 会话删除时清理该会话的凭据句柄与已交付临时文件 */
   readonly releaseSecrets: (sessionId: string) => void
   /** 会话删除后清掉它的文件来源缓存（父会话自己那条，连同它名下子会话改动回合的那几条） */
+  /** 会话删除后通知子会话座封闭并等待运行中子会话释放后再做磁盘清理 */
+  readonly onParentDeleted?: (sessionId: string) => Promise<void>
   readonly forgetFileSources: (sessionId: string) => void
   readonly approvals: ApprovalRegistry
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
@@ -211,7 +213,8 @@ export class SessionStore {
     this.context.officeSkillsLoaded.delete(sessionId)
     this.context.streaming.delete(sessionId)
     this.context.compacting.delete(sessionId)
-    this.trackDeletion(sessionId, closing.then(() => this.cleanupDeleted(sessionId, this.context.transcriptCwd(session))))
+    const subagentsClosing = this.context.onParentDeleted?.(sessionId) ?? Promise.resolve()
+    this.trackDeletion(sessionId, Promise.all([closing, subagentsClosing]).then(() => this.cleanupDeleted(sessionId, this.context.transcriptCwd(session))))
     return true
   }
 

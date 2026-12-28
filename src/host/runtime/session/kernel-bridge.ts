@@ -118,6 +118,7 @@ interface SessionKernelBridgeContext {
   /** 子会话座的两个入口：本回合的类型清单段（null = 撤段）与本会话的委派工具（座未装配或不可委派时为空） */
   readonly agentsSection: (sessionId: string) => string | null
   readonly delegationTools: (sessionId: string) => ChildTool[]
+  readonly hasSubagents?: boolean
   /** skill 工具对 `context: fork` 技能的执行入口（子会话座提供）；座未装配时缺省，技能只能在会话内加载 */
   readonly forkSkill?: (session: Session, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
   readonly messageSources: WeakMap<AgentMessage, string>
@@ -220,7 +221,9 @@ export class SessionKernelBridge {
       },
       onContextGovernance: metrics => session.inspector?.contextGovernance(metrics),
       mcpRuntime: this.context.mcpRuntime,
-      ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps, onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi) }),
+      allowDelegationTools: this.context.hasSubagents === true,
+      onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi),
+      ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps }),
       projectId: this.context.projectIdOf(session),
       onBeforeUserEntry: (message) => {
         if (session.pi === undefined) return
@@ -377,8 +380,10 @@ export class SessionKernelBridge {
           })
         }),
         createReportOutputsTool((callId, declarations, cwd, signal) => {
-          const run = this.context.streaming.get(sessionId)!
-          const context = run.fileContext!
+          const run = this.context.streaming.get(sessionId)
+          if (run === undefined) throw new Error('当轮运行已结束，无法申报交付产物')
+          const context = run.fileContext
+          if (context === undefined) throw new Error('当前回合缺少文件来源上下文（旧会话历史），请发送新消息后再申报交付产物')
           return this.context.outputs.stage(sessionId, { ...context, cwd }, run, callId, declarations, signal)
         }),
         // 对话内 HTML 可视化：主会话的自己就是根会话；回合身份与文件来源取当轮运行，cwd 取工具上下文

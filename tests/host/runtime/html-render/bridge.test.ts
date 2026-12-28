@@ -157,3 +157,24 @@ it('Host 退出：排队的与在途的请求一并作废，在途的发出撤�
   expect(f.of('html.preview.cancel')).toHaveLength(2)
   await expect(f.bridge.preview(request)).rejects.toThrow()
 })
+
+it('连续多次排队交接后名额计数不泄漏，后续并发请求仍可正常获取', async () => {
+  const f = fixture()
+  const total = HTML_RENDER_LIMITS.previews + 5
+  const pending = Array.from({ length: total }, () => f.bridge.preview(request))
+  for (let i = 0; i < total; i++) {
+    await flush()
+    const frame = f.of('html.preview.request')[i]
+    expect(frame).toBeDefined()
+    f.bridge.acceptPreview({ requestId: String(frame.requestId), pngBase64: PNG })
+  }
+  await Promise.all(pending)
+  // 若 active 泄漏，这里两个请求都会卡死在排队中发不出
+  const nextA = f.bridge.preview(request)
+  const nextB = f.bridge.preview(request)
+  await flush()
+  const issued = f.of('html.preview.request').slice(total)
+  expect(issued).toHaveLength(2)
+  for (const frame of issued) f.bridge.acceptPreview({ requestId: String(frame.requestId), pngBase64: PNG })
+  await Promise.all([nextA, nextB])
+})

@@ -383,10 +383,15 @@ export class HtmlRenderService {
 
   private ready(): Promise<void> {
     if (this.indexed === undefined) {
-      this.indexed = this.storage.list().then((listing) => {
+      const task = this.storage.list().then((listing) => {
         for (const entry of listing.entries) this.index.set(entry.meta.renderId, entry)
         if (listing.problems.length > 0) note(`快照登记异常，相关目录保留现场：\n${listing.problems.join('\n')}`)
+      }).catch((error: unknown) => {
+        // 瞬态文件系统错误不能永久毒化索引 Promise，清除后允许后续请求重试
+        if (this.indexed === task) this.indexed = undefined
+        throw error
       })
+      this.indexed = task
     }
     return this.indexed
   }

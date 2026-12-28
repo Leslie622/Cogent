@@ -943,4 +943,176 @@ describe('执行闸门与并发边界回归', () => {
     expect(runs[1].spec.prompt).toContain('继续修第二处')
     expect(service.states(PARENT)[0].activations).toBe(2)
   })
+
+  it('parentCallId 锁定首次启动调用：续聊与兄弟互发都不改写回退归属', async () => {
+    const harness = setup()
+    const first = await launchBackground(harness, { name: 'alpha' })
+    expect(harness.service.states(PARENT)[0].parentCallId).toBe('call-1')
+    await completeRun(harness, first.run)
+
+    // Turn 2 主会话续聊（call-2）：parentCallId 必须保持 call-1
+    harness.service.send(harness.rootCaller(), { to: 'alpha', message: '续聊指令' }, 'call-2')
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    expect(harness.service.states(PARENT)[0].parentCallId).toBe('call-1')
+    expect(harness.runs[1].spec.origin.parentCallId).toBe('call-1')
+    await completeRun(harness, harness.runs[1])
+
+    // 兄弟子会话 beta 发送消息（call-sib）：alpha 的 parentCallId 仍保持 call-1
+    const beta = await harness.service.launch(harness.rootCaller(), { description: '兄弟', prompt: 'p', name: 'beta' }, undefined, 'call-beta')
+    expect(beta.isError).toBeUndefined()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(3))
+    harness.service.send(harness.childCaller('beta', harness.runs[2].spec.childId), { to: 'alpha', message: '兄弟问候' }, 'call-sib')
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(4))
+    expect(harness.service.states(PARENT).find((s) => s.name === 'alpha')?.parentCallId).toBe('call-1')
+    await completeRun(harness, harness.runs[3])
+
+    // 回退 Turn 2（call-2）不得丢弃或删除 Turn 1 启动的 alpha
+    expect(harness.service.discardedChildren(PARENT, new Set(['call-2']))).toEqual([])
+    expect(harness.service.onParentRewound(PARENT, new Set(['call-2']))).toEqual([])
+    expect(harness.service.states(PARENT).map((s) => s.name)).toContain('alpha')
+    expect(harness.service.discardedChildren(PARENT, new Set(['call-1'])).map((c) => c.name)).toEqual(['alpha'])
+  })
+
+  it('退出与归档窗口内结算不投递根会话、不唤醒子启动方，也不把状态改成 queued', async () => {
+    // 场景 A：父会话归档后，二级子会话自然完成 -> 结算落入一级子会话 inbox，不新起激活
+    const archivedHarness = setup()
+    archivedHarness.registry.updateConfig({ limits: { maxDepth: 2 } })
+    const parentChild = await launchBackground(archivedHarness, { name: 'lead' })
+    const leaf = await archivedHarness.service.launch(
+      archivedHarness.childCaller('lead', parentChild.run.spec.childId),
+      { description: '叶子任务', prompt: 'run leaf', name: 'leaf' },
+      undefined,
+      'call-leaf'
+    )
+    expect(leaf.isError).toBeUndefined()
+    await vi.waitFor(() => expect(archivedHarness.runs).toHaveLength(2))
+    const leafRun = archivedHarness.runs[1]
+    await completeRun(archivedHarness, parentChild.run)
+    archivedHarness.state.parent = 'archived'
+    archivedHarness.service.onParentArchived(PARENT, true)
+    leafRun.emit({ type: 'turnStart' }, { type: 'turnEnd', text: '叶子完成', toolCalls: 0, stopReason: 'stop', usage: usage(5) }, { type: 'settled', aborted: false })
+    leafRun.finish()
+    await vi.waitFor(() => expect(archivedHarness.service.states(PARENT).find((s) => s.name === 'leaf')?.status).toBe('interrupted'))
+    expect(archivedHarness.runs).toHaveLength(2)
+    const leadStored = archivedHarness.persistence.read(PARENT)?.subagents.find((s) => s.name === 'lead')
+    expect(leadStored?.status).toBe('completed')
+    expect(leadStored?.inbox?.some((item) => item.includes('叶子完成'))).toBe(true)
+
+    // 场景 B：shutdown() 进行中，自然完成的后台子会话不向根会话投递通知
+    const shutdownHarness = setup()
+    const running = await launchBackground(shutdownHarness, { name: 'closing' })
+    const shutdownPromise = shutdownHarness.service.shutdown()
+    await vi.waitFor(() => expect(running.run.aborted).toBe(true))
+    running.run.emit({ type: 'turnStart' }, { type: 'turnEnd', text: '刚巧做完', toolCalls: 0, stopReason: 'stop', usage: usage(4) }, { type: 'settled', aborted: false })
+    running.run.finish()
+    await shutdownPromise
+    expect(shutdownHarness.log.delivered).toEqual([])
+  })
+
+  it('lost-wakeup 竞态：自然完成时未消费的 undelivered 或优雅拒收的 steer 立刻唤醒子会话；主动中止则保留在收件箱', async () => {
+    // 场景 A：done.undelivered 在自然完成时返回 -> 自动再起一轮消费
+    const h1 = setup()
+    const first = await launchBackground(h1, { name: 'depth1' })
+    first.run.emit({ type: 'turnStart' }, { type: 'turnEnd', text: '第一轮完成', toolCalls: 0, stopReason: 'stop', usage: usage(5) }, { type: 'settled', aborted: false })
+    first.run.finish({ delivered: true, undelivered: ['[来自智能体 depth2 的消息]\n晚到的结算'] })
+    await vi.waitFor(() => expect(h1.runs).toHaveLength(2))
+    expect(h1.runs[1].spec.prompt).toBe('[来自智能体 depth2 的消息]\n晚到的结算')
+    await completeRun(h1, h1.runs[1], '已处理晚到结算')
+
+    // 场景 B：优雅拒收（steer 返回 false）且运行自然完成 -> 自动唤醒
+    const root = mkdtempSync(join(tmpdir(), 'cogent-subagent-missed-steer-'))
+    roots.push(root)
+    const registry = new AgentRegistry(root)
+    const persistence = new SubagentPersistence(join(root, 'subagents'))
+    const runs: Array<{ spec: ChildRunSpec; emit: (...events: ChildEvent[]) => void; finish: (done?: { delivered: boolean; undelivered: string[] }) => void }> = []
+    let rejectNext = true
+    const service = new SubagentService({
+      registry, persistence,
+      ports: {
+        notify: () => {}, notifyActivity: () => {}, notifyStream: () => {},
+        parentState: () => 'active', parentBusy: () => false, parentRun: () => undefined,
+        steerParent: () => Promise.resolve(true), pendingInput: () => false,
+        deliver: () => 'started', noteUsage: () => {},
+        startChild: (spec, sink) => {
+          let done!: (d: { aborted: boolean; delivered: boolean; undelivered: string[] }) => void
+          const entry = {
+            spec,
+            emit: (...events: ChildEvent[]) => { for (const event of events) sink(event) },
+            finish: (d: { delivered: boolean; undelivered: string[] } = { delivered: true, undelivered: [] }) => done({ aborted: false, ...d })
+          }
+          runs.push(entry)
+          return Promise.resolve({
+            childId: spec.childId, transcriptFile: undefined,
+            steer: () => {
+              if (rejectNext) { rejectNext = false; return Promise.resolve(false) }
+              return Promise.resolve(true)
+            },
+            abort: () => Promise.resolve(),
+            done: new Promise((resolve) => { done = resolve })
+          })
+        },
+        changes: { begin: () => {}, finishEmpty: () => true, finalize: () => Promise.resolve() },
+        workspaceOf: () => ({ cwd: root, roots: [root] }),
+        readChildMessages: () => [], noteStarted: () => {}, noteSettled: () => {}
+      }
+    })
+    const caller: DelegationCaller = { parentSessionId: PARENT, selfName: 'main', depth: 0, definitions: registry.snapshot([root]).agents }
+    await service.launch(caller, { description: '任务', prompt: '首轮', name: 'w' }, undefined, 'call-1')
+    await vi.waitFor(() => expect(runs).toHaveLength(1))
+    service.send(caller, { to: 'w', message: '收尾瞬间抵达' }, 'call-2')
+    runs[0].emit({ type: 'turnStart' }, { type: 'turnEnd', text: '结束', toolCalls: 0, stopReason: 'stop', usage: usage(2) }, { type: 'settled', aborted: false })
+    runs[0].finish()
+    await vi.waitFor(() => expect(runs).toHaveLength(2))
+    expect(runs[1].spec.prompt).toBe('[来自智能体 main 的消息]\n收尾瞬间抵达')
+
+    // 场景 C：被主动中止时，undelivered 留在 inbox，不得擅自重启
+    const h3 = setup()
+    const cancelled = await launchBackground(h3, { name: 'stopped' })
+    h3.service.interruptFromUser(PARENT, cancelled.run.spec.childId)
+    await vi.waitFor(() => expect(cancelled.run.aborted).toBe(true))
+    cancelled.run.emit({ type: 'settled', aborted: true })
+    cancelled.run.finish({ delivered: true, undelivered: ['[来自智能体 main 的消息]\n中止时未消费'] })
+    await vi.waitFor(() => expect(h3.service.states(PARENT)[0].status).toBe('interrupted'))
+    expect(h3.runs).toHaveLength(1)
+    expect(h3.persistence.read(PARENT)?.subagents[0].inbox).toEqual(['[来自智能体 main 的消息]\n中止时未消费'])
+  })
+
+  it('stopParentForDelete 等待运行中子会话收尾后再删盘；回退中拒绝新准入', async () => {
+    const harness = setup()
+    const { run } = await launchBackground(harness, { name: 'draining' })
+    let resolved = false
+    const deleting = harness.service.stopParentForDelete(PARENT, 5_000).then(() => { resolved = true })
+    await vi.waitFor(() => expect(run.aborted).toBe(true))
+    // 子会话尚未落定时，磁盘目录不能提前删除
+    expect(resolved).toBe(false)
+    expect(harness.persistence.read(PARENT)?.subagents).toHaveLength(1)
+    run.emit({ type: 'settled', aborted: true })
+    run.finish()
+    await deleting
+    expect(harness.persistence.read(PARENT)).toBeUndefined()
+
+    // 回退窗口内准入被拒绝
+    const root = mkdtempSync(join(tmpdir(), 'cogent-subagent-rewind-'))
+    roots.push(root)
+    const registry = new AgentRegistry(root)
+    const persistence = new SubagentPersistence(join(root, 'subagents'))
+    const rewinding = { value: true }
+    const service = new SubagentService({
+      registry, persistence,
+      ports: {
+        notify: () => {}, notifyActivity: () => {}, notifyStream: () => {},
+        parentState: () => 'active', parentBusy: () => rewinding.value, isParentRewinding: () => rewinding.value,
+        parentRun: () => undefined, steerParent: () => Promise.resolve(true), pendingInput: () => false,
+        deliver: () => 'started', noteUsage: () => {},
+        startChild: () => Promise.reject(new Error('不应启动')),
+        changes: { begin: () => {}, finishEmpty: () => true, finalize: () => Promise.resolve() },
+        workspaceOf: () => ({ cwd: root, roots: [root] }),
+        readChildMessages: () => [], noteStarted: () => {}, noteSettled: () => {}
+      }
+    })
+    const caller: DelegationCaller = { parentSessionId: PARENT, selfName: 'main', depth: 0, definitions: registry.snapshot([root]).agents }
+    const rejected = await service.launch(caller, { description: '回退中', prompt: 'p', name: 'x' }, undefined, 'call-r')
+    expect(rejected.isError).toBe(true)
+    expect(rejected.text).toContain('回退对话')
+  })
 })

@@ -4,6 +4,7 @@
  */
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { UsageRequestRow } from '../../../protocol'
+import { isHostInternalMessage } from '../prompts/reminders'
 
 export interface UsagePromptRow {
   sessionId: string
@@ -77,7 +78,7 @@ const textOf = (content: unknown): string => {
 const isInternalUserMessage = (content: unknown): boolean => {
   const trimmed = textOf(content).trim()
   if (trimmed === '') return true
-  if (trimmed.startsWith('[cogent:continue]')) return true
+  if (isHostInternalMessage(trimmed)) return true
   return trimmed.startsWith('<system-reminder>') && trimmed.endsWith('</system-reminder>')
 }
 
@@ -147,7 +148,27 @@ function initialModelOf(entries: readonly SessionEntry[]): { provider: string | 
   return { provider: null, model: null, requestedModel: null }
 }
 
-export function extractSessionUsage(sessionId: string, entries: readonly SessionEntry[], windows: Record<string, number>): ExtractedSessionUsage {
+export interface ExtractSessionUsageOptions {
+  /** 子会话条目 id 前缀，防止并入父会话账本时与父或其他子会话撞主键 */
+  entryIdPrefix?: string
+  /** 子会话 assistant 请求类型映射（默认 'main'，子会话记为 'subagent' 避免虚增主回复数） */
+  mainKind?: string
+  /** 是否提取用户提示词（子会话的用户条目是父模型指令，默认 true，子会话传 false） */
+  includePrompts?: boolean
+  /** 是否提取活跃时段（子会话可能与父会话并发，默认 true，子会话传 false 避免重复累加墙钟） */
+  includeActive?: boolean
+}
+
+export function extractSessionUsage(
+  sessionId: string,
+  entries: readonly SessionEntry[],
+  windows: Record<string, number>,
+  options: ExtractSessionUsageOptions = {}
+): ExtractedSessionUsage {
+  const entryIdPrefix = options.entryIdPrefix ?? ''
+  const mainKind = options.mainKind ?? 'main'
+  const includePrompts = options.includePrompts ?? true
+  const includeActive = options.includeActive ?? true
   const omitted = new Set<string>()
   for (const entry of entries) {
     if (entry.type === 'context_edit' && entry.replacement === null) omitted.add(entry.targetId)
@@ -181,10 +202,12 @@ export function extractSessionUsage(sessionId: string, entries: readonly Session
     skillBuckets.set(key, { sessionId, ts, name, count: 1, provider, model, requestedModel })
   }
 
+  const reqIdOf = (entryId: string): string => (entryIdPrefix === '' ? entryId : `${entryIdPrefix}${entryId}`)
+
   for (const entry of entries) {
     const ts = tsOf(entry)
     if (ts > 0) {
-      if (prevTs > 0 && ts > prevTs && ts - prevTs < IDLE_GAP_MS) {
+      if (includeActive && prevTs > 0 && ts > prevTs && ts - prevTs < IDLE_GAP_MS) {
         const bucketTs = Math.floor(ts / ACTIVE_BUCKET_MS) * ACTIVE_BUCKET_MS
         const key = `${bucketTs}\u0000${currentProvider ?? ''}\u0000${currentModel ?? ''}\u0000${currentRequestedModel ?? ''}`
         const existing = activeBuckets.get(key)
@@ -208,8 +231,8 @@ export function extractSessionUsage(sessionId: string, entries: readonly Session
     if (entry.type === 'message') {
       const message = entry.message
       if (message.role === 'user') {
-        if (!isInternalUserMessage(message.content)) {
-          prompts.push({ sessionId, entryId: entry.id, ts, provider: currentProvider, model: currentModel, requestedModel: currentRequestedModel })
+        if (includePrompts && !isInternalUserMessage(message.content)) {
+          prompts.push({ sessionId, entryId: reqIdOf(entry.id), ts, provider: currentProvider, model: currentModel, requestedModel: currentRequestedModel })
         }
         continue
       }
@@ -222,7 +245,8 @@ export function extractSessionUsage(sessionId: string, entries: readonly Session
         currentRequestedModel = reqModel
         const msgThinking = (message as { thinkingLevel?: unknown }).thinkingLevel
         if (typeof msgThinking === 'string' && msgThinking !== '') thinkingLevel = msgThinking
-        requests.push({ ...rowOf(entry, 'main', message.provider, message.responseModel ?? message.model, reqModel, message.usage, message.stopReason, message.durationMs ?? null, omitted, windows), sessionId })
+        const row = rowOf(entry, mainKind, message.provider, message.responseModel ?? message.model, reqModel, message.usage, message.stopReason, message.durationMs ?? null, omitted, windows)
+        requests.push({ ...row, sessionId, entryId: reqIdOf(row.entryId) })
         if (!omitted.has(entry.id) && Array.isArray(message.content)) {
           for (const block of message.content as Array<{ type?: unknown; name?: unknown; arguments?: unknown }>) {
             if (block.type !== 'toolCall' || typeof block.name !== 'string' || block.name === '') continue
@@ -240,7 +264,8 @@ export function extractSessionUsage(sessionId: string, entries: readonly Session
       }
       if (message.role === 'toolResult') {
         if (message.usage !== undefined) {
-          requests.push({ ...rowOf(entry, 'tool', currentProvider ?? '', currentModel ?? '', currentRequestedModel, message.usage, null, message.durationMs ?? null, omitted, windows), sessionId })
+          const row = rowOf(entry, 'tool', currentProvider ?? '', currentModel ?? '', currentRequestedModel, message.usage, null, message.durationMs ?? null, omitted, windows)
+          requests.push({ ...row, sessionId, entryId: reqIdOf(row.entryId) })
         }
         const nested = (message as { nestedCalls?: { calls?: Array<{ name?: unknown }> } }).nestedCalls
         if (!omitted.has(entry.id) && Array.isArray(nested?.calls)) {
@@ -255,15 +280,18 @@ export function extractSessionUsage(sessionId: string, entries: readonly Session
     }
     if (entry.type === 'usage') {
       const reqModel = entry.model || null
-      requests.push({ ...rowOf(entry, entry.kind, entry.provider, entry.model, reqModel, entry.usage, null, null, omitted, windows), sessionId })
+      const row = rowOf(entry, entry.kind, entry.provider, entry.model, reqModel, entry.usage, null, null, omitted, windows)
+      requests.push({ ...row, sessionId, entryId: reqIdOf(row.entryId) })
       continue
     }
     if (entry.type === 'compaction' && entry.usage !== undefined) {
-      requests.push({ ...rowOf(entry, 'compaction', currentProvider ?? '', currentModel ?? '', currentRequestedModel, entry.usage, null, null, omitted, windows), sessionId })
+      const row = rowOf(entry, 'compaction', currentProvider ?? '', currentModel ?? '', currentRequestedModel, entry.usage, null, null, omitted, windows)
+      requests.push({ ...row, sessionId, entryId: reqIdOf(row.entryId) })
       continue
     }
     if (entry.type === 'branch_summary' && entry.usage !== undefined) {
-      requests.push({ ...rowOf(entry, 'summary', currentProvider ?? '', currentModel ?? '', currentRequestedModel, entry.usage, null, null, omitted, windows), sessionId })
+      const row = rowOf(entry, 'summary', currentProvider ?? '', currentModel ?? '', currentRequestedModel, entry.usage, null, null, omitted, windows)
+      requests.push({ ...row, sessionId, entryId: reqIdOf(row.entryId) })
     }
   }
 
