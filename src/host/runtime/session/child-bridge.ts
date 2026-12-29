@@ -24,6 +24,8 @@ import {
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
 import { HTML_RENDER_TOOL_NAME, htmlRenderOf, type HtmlRenderReference, type MessageUsage, type SubagentOrigin } from '../../../protocol'
+import { SessionRetryController } from '../resilience/retry-state'
+import { extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
 import type { FileContext, FileReference } from '../../../shared/files'
 import type { HtmlRenderService } from '../html-render/service'
 import { createHtmlRenderTools } from '../html-render/tools'
@@ -338,13 +340,33 @@ export class SessionChildBridge {
       officeRegistered = true
     }
 
+    let activeSession: AgentSession | undefined
+    const loopGuard = new LoopSoftReminderGuard()
+    const turnToolObservations = new Map<string, {
+      name: string
+      arguments: unknown
+      isError?: boolean
+      resultText?: string
+      uncertain?: boolean
+      userRejectedOrAborted?: boolean
+    }>()
+    const retryController = new SessionRetryController({
+      sessionId: spec.childId,
+      dialogueScope: 'subagent',
+      emit: (next) => sink({ type: 'retryChanged', state: next }),
+      recordTelemetry: (snapshot) => parent.inspector?.retryTelemetry(snapshot, spec.origin)
+    })
     const fold = (event: AgentSessionEvent): void => {
       switch (event.type) {
         case 'turn_start':
+          turnToolObservations.clear()
+          fileReferences.clear()
+          retryController.onTurnStart(spec.changeTurn.turnId)
           sink({ type: 'turnStart' })
           return
         case 'message_update': {
           const delta = event.assistantMessageEvent
+          retryController.onMessageUpdate(delta, spec.changeTurn.turnId)
           if (delta.type === 'text_delta') sink({ type: 'textDelta', delta: delta.delta })
           else if (delta.type === 'thinking_delta') sink({ type: 'thinkingDelta', delta: delta.delta })
           return
@@ -354,6 +376,25 @@ export class SessionChildBridge {
           state.usage = accumulateUsage(state.usage, projectUsage(event.message.usage))
           // 观测：本轮的模型与用量记进父会话时间线（来源 = 这次激活），并冲刷该子会话的 SSE 分片档
           this.context.noteChildTurn(parent, spec.origin, event.message)
+          if (event.message.stopReason !== 'error' && event.message.stopReason !== 'aborted') {
+            const calls: ToolTurnCallObservation[] = []
+            for (const block of event.message.content) {
+              if (block.type !== 'toolCall') continue
+              const obs = turnToolObservations.get(block.id)
+              if (obs === undefined || obs.isError === undefined || obs.resultText === undefined) continue
+              calls.push({
+                name: obs.name,
+                arguments: obs.arguments,
+                isError: obs.isError,
+                resultText: obs.resultText,
+                ...(obs.uncertain === true && { uncertain: true }),
+                ...(obs.userRejectedOrAborted === true && { userRejectedOrAborted: true })
+              })
+            }
+            if (calls.length > 0) loopGuard.recordTurn({ calls })
+          }
+          turnToolObservations.clear()
+          retryController.onTurnEnd(event.message, spec.changeTurn.turnId, state.abortRequested)
           sink({
             type: 'turnEnd',
             text: assistantText(event.message),
@@ -367,6 +408,10 @@ export class SessionChildBridge {
           const meta = toolMeta(event.toolName)
           // 种类与摘要跟主会话的事件转译同一求值（event-projector 的 tool_execution_start）
           const mcp = event.toolName.startsWith('mcp__') ? this.context.mcpRuntime.getToolMeta(scope, event.toolName) : undefined
+          turnToolObservations.set(event.toolCallId, { name: event.toolName, arguments: event.args })
+          for (const key of [...fileReferences.keys()]) {
+            if (key === event.toolCallId || key.startsWith(event.toolCallId + '/')) fileReferences.delete(key)
+          }
           sink({
             type: 'toolStart',
             callId: event.toolCallId,
@@ -382,6 +427,10 @@ export class SessionChildBridge {
         case 'tool_execution_end': {
           // 直播字段与主会话的 tool.completed 同一组；嵌套的子会话调用（subagent、技能 fork）同样带绑定记录，
           // 过程页里孙代的行据此跟随它自己的状态
+          const obs = turnToolObservations.get(event.toolCallId)
+          if (obs !== undefined) {
+            Object.assign(obs, extractToolObservation(event.result, event.isError, state.abortRequested))
+          }
           const summary = summarizeToolResult(event.result, event.toolName)
           const htmlRender = event.isError ? undefined : htmlRenderOf(event.toolName, (event.result as { details?: unknown }).details)
           // 引用要等子转录真正写入（onMessageCommitted）才发布：这次完成先暂存
@@ -389,9 +438,13 @@ export class SessionChildBridge {
             heldHtmlRenders.set(event.toolCallId, { summary, htmlRender })
             return
           }
-          const fileRefs = [...fileReferences]
-            .filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/'))
-            .flatMap(([, refs]) => refs)
+          const fileRefs: FileReference[] = []
+          for (const [id, refs] of [...fileReferences]) {
+            if (id === event.toolCallId || id.startsWith(event.toolCallId + '/')) {
+              fileRefs.push(...refs)
+              fileReferences.delete(id)
+            }
+          }
           const nested = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
           sink({
             type: 'toolEnd',
@@ -411,10 +464,38 @@ export class SessionChildBridge {
           if (event.message.role === 'user') {
             state.delivered = true
             sink({ type: 'inputDelivered', text: userMessageText(event.message.content), timestamp: event.message.timestamp })
+          } else if (event.message.role === 'assistant') {
+            retryController.onMessageEnd(event.message, spec.changeTurn.turnId, state.abortRequested)
           }
+          return
+        case 'compaction_start':
+          retryController.onCompactionStart(event.reason, undefined, state.abortRequested)
+          return
+        case 'compaction_end':
+          retryController.onCompactionEnd(event, state.abortRequested)
+          return
+        case 'auto_retry_start':
+          retryController.onAutoRetryStart(spec.changeTurn.turnId, event, state.abortRequested)
+          return
+        case 'auto_retry_end':
+          retryController.onAutoRetryEnd(spec.changeTurn.turnId, event, state.abortRequested)
+          return
+        case 'summarization_retry_scheduled':
+          retryController.onSummarizationScheduled(event, undefined, state.abortRequested)
+          return
+        case 'summarization_retry_attempt_start':
+          retryController.onSummarizationAttemptStart(event.source === 'compaction' ? event.reason : 'manual')
+          return
+        case 'summarization_retry_finished':
           return
         case 'agent_settled':
           state.aborted = event.aborted
+          turnToolObservations.clear()
+          retryController.onSettled(spec.changeTurn.turnId, {
+            aborted: event.aborted,
+            stopRequested: state.abortRequested,
+            errorMessage: event.aborted ? undefined : activeSession?.agent.state.errorMessage
+          })
           return
         default:
       }
@@ -578,6 +659,10 @@ export class SessionChildBridge {
       onFileReferences: (callId, refs) => { fileReferences.set(callId, refs) },
       // 观测：子会话的模型请求/响应/分片挂到父会话的时间线上，来源标在条目键值位（链式包裹 pi 的钩子）
       observe: (agent) => this.context.observeChild(agent, parent, spec.origin),
+      loopReminder: () => loopGuard.consumePendingReminder(),
+      onCompactionRetry: (retryEvent) => {
+        retryController.onCompactionRetry(retryEvent, undefined, state.abortRequested)
+      },
       child: {
         sessionDir: join(piSubagentsDir(join(this.context.hostRoot, PI_AGENT_DIR_NAME)), spec.parentSessionId),
         parentSessionId: spec.parentSessionId,
@@ -590,6 +675,7 @@ export class SessionChildBridge {
         thinkingLevel
       } satisfies PiChildOptions
       }))
+      activeSession = session
     } catch (error) {
       lifetime.abort(); skillGuard.clear()
       await services?.candidates.releaseChild(spec.childId, childRun, false)
@@ -651,6 +737,7 @@ export class SessionChildBridge {
       abort: async () => {
         if (isFinished()) return
         state.abortRequested = true
+        retryController.markStopped()
         lifetime.abort()
         await session.abort()
       },

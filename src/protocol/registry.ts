@@ -26,6 +26,7 @@ import type { SkillDeleteParams, SkillExportParams, SkillImportParams, SkillImpo
 import type { InspectEntriesParams, InspectEntriesResult, InspectEntryDetail, InspectEntryParams, InspectEntrySummary } from './inspect'
 import type { CapabilityIssueParams, CapabilityIssueResult, CapabilityRevokeParams } from './auth'
 import type { AgentEvents, AgentMethods, SubagentOrigin, SubagentTurnOrigin } from './agents'
+import type { RetryState } from './guardrails'
 import type { AppliedSessionSelection, SessionSetSelectionParams } from './session'
 
 /**
@@ -327,6 +328,11 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
     summaryUsage?: MessageUsage
     error?: string
   }
+  /**
+   * M0a 重试状态变更（稳定 itemId 原地流转 waiting/retrying/recovered/failed/stopped）。
+   * 子会话重试经 subagents.stream 转发，不混用父会话 id。
+   */
+  'session.retry.changed': RetryState
   /**
    * L1 工具结果裁剪（additive）：检查点内 L2 摘要前的确定性降载 ——
    * 全转录超限（8192 code point）的 toolResult 原位改写为保头 4096 / 保尾

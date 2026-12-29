@@ -10,6 +10,7 @@ import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { formatDuration, liveDurationPrecision } from '@/lib/format-duration'
 import { subagentElapsedMs, subagentFaceState, subagentTitle } from '@/lib/subagents'
+import { formatRetryLine } from '@/lib/retry-display'
 import { useAppearanceStore } from '@/stores/appearance'
 import { stopSubagent, useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -41,9 +42,11 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
   const active = sortActive(subagents.filter((item) => item.status === 'running' || item.status === 'queued'))
   const now = useLiveNow(sessionId !== undefined && active.length > 0)
 
-  if (sessionId === undefined || active.length === 0) return null
+  const primary = active.at(0)
+  const bucketRetry = useChatStore((s) => (primary === undefined ? undefined : s.bySession[primary.id]?.runtime.retry ?? s.bySession[primary.id]?.runtime.compactionRetry))
+  const primaryRetry = bucketRetry ?? primary?.retries?.find((item) => item.status === 'waiting' || item.status === 'retrying')
 
-  const primary = active[0]
+  if (sessionId === undefined || primary === undefined) return null
   const title = subagentTitle(primary)
   const elapsedMs = subagentElapsedMs(primary, now)
   const isStopping = stoppingId === primary.id
@@ -56,7 +59,7 @@ export function ActiveSubagentsBar({ sessionId }: { sessionId?: string }) {
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <SubagentFace state={subagentFaceState(primary)} color={primary.color} name={primary.type} className="size-4 shrink-0" />
         <span className="min-w-0 truncate text-foreground/85">
-          {statusWord(primary)} · {title}
+          {statusWord(primary)} · {title}{primaryRetry !== undefined ? ` · ${formatRetryLine(primaryRetry)}` : ''}
         </span>
         {active.length > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground">等 {active.length} 个</span>

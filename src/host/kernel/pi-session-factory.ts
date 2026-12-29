@@ -156,6 +156,8 @@ export interface PiSessionOptions {
   attachmentPath?: (id: string) => string | undefined
   /** before_agent_start 段注入完成后的完整系统提示词观测回调。 */
   onSystemPromptRendered?: (systemPrompt: string) => void
+  /** M0a：压缩摘要重试与自定义路径失败回落观测回调（不改变请求次数或策略）。 */
+  onCompactionRetry?: (event: import('../runtime/resilience/retry-state').CompactionRetryCallbackEvent) => void
   /**
    * 交互座（4c）：Host 特有工具（todo_write / ask_user / submit_plan…）。
    * pi 的 customTools 配置期注入（agent-session.ts:276）—— 名称自动并入
@@ -176,6 +178,8 @@ export interface PiSessionOptions {
   /** Office 候选只在完整扩展链最终确认后记录送图/审阅；不从 execute 提前认领。 */
   settleOfficeTool?: (callId: string, name: string, successful: boolean, content: import('@earendil-works/pi-agent-core').AgentToolResult['content'], normalization?: { autoResizeImages: boolean; resizeOptions?: import('@earendil-works/pi-ai').ModelImageResizeOptions }) => Promise<void | OfficePreviewEvent[]>
   outputReminder?: () => Promise<string | undefined>
+  /** M1a：在下一次逻辑请求前取出待注入的隐藏循环软提醒文本（不落盘、不生成用户气泡）。 */
+  loopReminder?: () => string | undefined
   browserToolsAvailable?: () => readonly string[]
   projectWorkspaceContext?: (messages: AgentMessage[]) => AgentMessage[]
   approval: ApprovalBridge
@@ -406,27 +410,60 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
                 )
               : undefined
           const mergedInstructions = buildCompactionInstructions(event.customInstructions)
-          const compaction = await compact(
-            event.preparation,
-            requestModel,
-            authResult.auth.apiKey,
-            headers,
-            mergedInstructions,
-            event.signal,
-            sessionRef.current?.thinkingLevel,
-            sessionRef.current?.agent.streamFunction,
-            authResult.env,
-            settingsManager.getRetrySettings()
-          )
-          return { compaction }
+          try {
+            const compaction = await compact(
+              event.preparation,
+              requestModel,
+              authResult.auth.apiKey,
+              headers,
+              mergedInstructions,
+              event.signal,
+              sessionRef.current?.thinkingLevel,
+              sessionRef.current?.agent.streamFunction,
+              authResult.env,
+              settingsManager.getRetrySettings(),
+              opts.onCompactionRetry === undefined
+                ? undefined
+                : {
+                    onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) => {
+                      opts.onCompactionRetry?.({ phase: 'scheduled', reason: event.reason, attempt, maxAttempts, delayMs, errorMessage })
+                    },
+                    onRetryAttemptStart: () => {
+                      opts.onCompactionRetry?.({ phase: 'attemptStart', reason: event.reason })
+                    },
+                    onRetryFinished: (success, attempt, finalError) => {
+                      opts.onCompactionRetry?.({ phase: 'finished', reason: event.reason, success, attempt, errorMessage: finalError })
+                    }
+                  },
+              // 第 12 参 sessionId 必须保持 undefined，让 pi 生成独立路由 ID，避免与对话会话混流。
+              undefined
+            )
+            return { compaction }
+          } catch (error) {
+            // pi 扩展运行器吞异常后会继续回落默认压缩；这里只留同一操作回退观测后原样重抛。
+            opts.onCompactionRetry?.({
+              phase: 'finished',
+              reason: event.reason,
+              fallback: true,
+              errorMessage: error instanceof Error ? error.message : String(error)
+            })
+            throw error
+          }
         },
-        ...((opts.outputReminder !== undefined || opts.projectWorkspaceContext !== undefined) && {
+        ...((opts.outputReminder !== undefined || opts.loopReminder !== undefined || opts.projectWorkspaceContext !== undefined) && {
           context: async (messages) => {
             const reminder = await opts.outputReminder?.()
+            const loopHint = opts.loopReminder?.()
             const projected = opts.projectWorkspaceContext?.(messages) ?? messages
-            return reminder === undefined
-              ? projected
-              : [...projected, { role: 'custom', customType: 'cogent-output-reminder', content: reminder, display: false, timestamp: Date.now() }]
+            const extras: AgentMessage[] = []
+            const now = Date.now()
+            if (reminder !== undefined) {
+              extras.push({ role: 'custom', customType: 'cogent-output-reminder', content: reminder, display: false, timestamp: now })
+            }
+            if (loopHint !== undefined) {
+              extras.push({ role: 'custom', customType: 'cogent-loop-reminder', content: loopHint, display: false, timestamp: now })
+            }
+            return extras.length === 0 ? projected : [...projected, ...extras]
           }
         })
       }),

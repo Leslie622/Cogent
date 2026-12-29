@@ -46,3 +46,13 @@ export function selectCompacting(state: ChatState): boolean {
 export function selectRewinding(state: ChatState): boolean {
   return state.bySession[state.activeSessionId ?? '']?.runtime.rewinding === true
 }
+
+/** 活动会话当前活跃对话重试状态（无 = undefined） */
+export function selectRetry(state: ChatState): SessionRuntime['retry'] {
+  return state.bySession[state.activeSessionId ?? '']?.runtime.retry
+}
+
+/** 活动会话当前活跃压缩重试状态（无 = undefined） */
+export function selectCompactionRetry(state: ChatState): SessionRuntime['compactionRetry'] {
+  return state.bySession[state.activeSessionId ?? '']?.runtime.compactionRetry
+}

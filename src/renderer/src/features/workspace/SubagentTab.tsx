@@ -51,8 +51,10 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
   const [seedSubagent, setSeedSubagent] = useState<SubagentState | null>(null)
   const resolvedSubagent = subagent ?? (seedSubagent?.id === tab.subagentId ? seedSubagent : undefined)
   const historyLoaded = bucket?.historyLoaded === true
-  // 直播的运行位（桶里）与目录/回查里的状态取并：run.started 还没到、目录或回查已说在跑，也要按直播呈现
-  const running = bucket?.runtime.running === true
+  const snapshotRetry = resolvedSubagent?.retries?.find((item) => item.status === 'waiting' || item.status === 'retrying')
+  const retry = bucket?.runtime.retry ?? bucket?.runtime.compactionRetry ?? snapshotRetry
+  // 重载时直播桶尚未建立运行态，结合快照中的活跃重试状态恢复 live 相位与 WorkingLine。
+  const running = bucket?.runtime.running === true || retry !== undefined
   const live = running || resolvedSubagent?.status === 'running' || resolvedSubagent?.status === 'queued'
 
   // 观看登记：在跑的桶保留，卸载时没人看又不在跑即回收
@@ -163,6 +165,7 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
           catalogSessionId={tab.sessionId}
           running={running}
           stopping={bucket?.runtime.stopping === true}
+          retry={retry}
           lastRunOutcome={bucket?.runtime.lastRunOutcome ?? null}
           empty={active ? <p className="text-sm text-muted-foreground">还没有消息。</p> : undefined}
         />

@@ -346,3 +346,30 @@ it('种子回查落桶前先冲刷在途流式增量，不丢尚未落桶的文�
     vi.useRealTimers()
   }
 })
+
+it('重载后直播桶尚未建运行态时，过程页依据快照中的活跃重试状态显示重试文案', async () => {
+  const retry = {
+    sessionId: CHILD,
+    itemId: `retry:${RUN}:r1`,
+    operationId: RUN,
+    runId: RUN,
+    requestId: 'r1',
+    revision: 1,
+    scope: 'subagent' as const,
+    retryIndex: 1,
+    maxRetries: 2,
+    retryDelayMs: 5000,
+    category: 'rate_limit' as const,
+    status: 'waiting' as const,
+    canRetryNow: false as const,
+    updatedAt: 10
+  }
+  engineRequest.mockImplementation((method) => Promise.resolve(
+    method === 'session.subagentMessages'
+      ? { subagent: state({ id: CHILD, status: 'running', retries: [retry] }), messages: [{ id: 'u1', role: 'user', content: '查文件', timestamp: 1 }] }
+      : { ok: true }
+  ))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  expect(await within(content()).findByText('正在重试（1/2）· 限流，约 5s 后重试')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
+})

@@ -54,6 +54,10 @@ export const KINDS: Record<InspectEntryKind, KindPresentation> = {
     icon: IconFileText, layer: 'api', label: '标题 · 辅助结果',
     explain: '标题生成、保存或取消的结果。辅助用量单独记账，不增加聊天消息用量；缺少定价的自定义模型成本显示未知。',
   },
+  'retry.state': {
+    icon: IconArrowsExchange, layer: 'engine', label: '引擎 · 重试统计',
+    explain: '脱敏记录对话、子会话或压缩的重试次数、计划与实际等待、是否部分输出后重试、压缩回退及最终结果；不含响应头、错误体原文与工具输入。',
+  },
   'run.started': {
     icon: IconPlayerTrackNext,
     layer: 'session',

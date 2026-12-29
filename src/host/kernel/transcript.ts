@@ -231,7 +231,6 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
   const agentInputs = new Map<string, AgentInput>()
   const origins = new Map<string, SubagentOriginInput>()
   const contexts = new Map<string, FileContext>()
-  const references: Record<string, FileReference[]> = {}
   for (const entry of branch) {
     if (entry.type === 'custom' && entry.customType === REFERENCE_MEDIA_ENTRY) {
       const data = entry.data as { version?: unknown; userEntryId?: unknown } | null
@@ -268,7 +267,6 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
       if (typeof data.callId !== 'string' || !Array.isArray(data.refs) || !data.refs.every((ref: unknown): ref is FileReference =>
         typeof ref === 'object' && ref !== null && 'path' in ref && typeof ref.path === 'string' &&
         (!('turnId' in ref) || typeof ref.turnId === 'string'))) throw new Error('工具文件引用元数据损坏')
-      references[data.callId] = data.refs
     }
     if (entry.type === 'custom' && entry.customType === 'cogent.attachment-input.v1') {
       const data = entry.data as Partial<AttachmentInput>
@@ -304,8 +302,22 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
     }
   }
   let context: FileContext | undefined
+  // 文件引用按所属 assistant 局部收集，防止跨轮次复用 toolCallId 时后轮引用覆盖前轮。
+  let currentRefs: Record<string, FileReference[]> | undefined
   for (const entry of branch) {
+    if (entry.type === 'custom' && entry.customType === 'cogent.file-refs.v1') {
+      if (currentRefs !== undefined) {
+        const data = entry.data as { callId: string; refs: FileReference[] }
+        currentRefs[data.callId] = data.refs
+      }
+      continue
+    }
     if (entry.type === 'message') {
+      if (entry.message.role === 'assistant') {
+        currentRefs = {}
+      } else if (entry.message.role === 'user') {
+        currentRefs = undefined
+      }
       const input = inputs.get(entry.id)
       const skillInput = skillInputs.get(entry.id)
       const referenceInput = referenceInputs.get(entry.id)
@@ -329,9 +341,10 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
         ...(agentInputs.has(entry.id) && { agentInput: agentInputs.get(entry.id) }),
         ...(origins.has(entry.id) && { subagentOrigin: origins.get(entry.id) }),
         ...(context !== undefined && { fileContext: context }),
-        toolFileRefs: references
+        ...(entry.message.role === 'assistant' && currentRefs !== undefined && { toolFileRefs: currentRefs })
       })
     } else if (entry.type === 'compaction') {
+      currentRefs = undefined
       const bar: CompactionBarSource = {
         role: 'compactionSummary',
         summary: entry.summary,

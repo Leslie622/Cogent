@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RewindComposerInput, SecretRequestedEvent, SecretRespondAnswer, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RetryState, RewindComposerInput, SecretRequestedEvent, SecretRespondAnswer, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -201,6 +201,15 @@ export interface SessionRuntime {
   /** run 进行中的轮终实报（context.updated）：指示器实时分子 —— run 终态随
       segments 落账清除，compaction.completed 弃置（旧值让位 tokensAfter 估算） */
   contextLive: MessageUsage | null
+  /** M0a：当前活跃对话重试状态（同 itemId 原地更新；仅保留 waiting/retrying） */
+  retry?: RetryState
+  /** M0a：当前活跃压缩重试状态（手动/自动共用 operationId） */
+  compactionRetry?: RetryState
+  /** 终态也保留的版本水位，防旧版 waiting 事件在 recovered/stopped/failed 后复活重试条 */
+  retryWatermark?: {
+    dialogue?: { itemId: string; operationId: string; revision: number }
+    compaction?: { itemId: string; operationId: string; revision: number }
+  }
 }
 
 /**

@@ -126,6 +126,7 @@ interface SessionKernelBridgeContext {
   /** 工具结果写入转录后的回调（事件投影据此放出暂存的 HTML 完成投影） */
   readonly onToolResultCommitted?: (sessionId: string, message: AgentMessage) => void
   readonly attachInspector: (agent: Agent, session: Session) => void
+  readonly onCompactionRetry?: (session: Session, event: import('../resilience/retry-state').CompactionRetryCallbackEvent) => void
   readonly onContinuingTurnEnd?: (sessionId: string) => Promise<void> | void
 }
 export class SessionKernelBridge {
@@ -318,7 +319,15 @@ export class SessionKernelBridge {
           })
         }
       },
-      onFileReferences: (callId, refs) => { this.context.streaming.get(sessionId)?.fileReferences.set(callId, refs) },
+      onFileReferences: (callId, refs) => {
+        const run = this.context.streaming.get(sessionId)
+        if (run === undefined) return
+        // 整回合 fileReferences 用于文件授权（追加不覆盖）；executionFileReferences 按当前工具执行隔离呈现引用。
+        const prev = run.fileReferences.get(callId)
+        run.fileReferences.set(callId, prev === undefined ? refs : [...prev, ...refs])
+        run.executionFileReferences ??= new Map()
+        run.executionFileReferences.set(callId, refs)
+      },
       modelRuntime: this.context.modelRuntime,
       systemPrompt: this.context.ensureSystemPrompt(session),
       // 自定义段每回合活算（factory 的 before_agent_start 钩子消费）：权限
@@ -454,6 +463,7 @@ export class SessionKernelBridge {
         const run = this.context.streaming.get(sessionId)
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
+      loopReminder: () => this.context.streaming.get(sessionId)?.loopGuard?.consumePendingReminder(),
       browserToolsAvailable: () => browser()?.availableToolNames ?? [],
       projectWorkspaceContext: messages => {
         const observation = this.context.streaming.get(sessionId)?.workspaceObservation
@@ -494,6 +504,9 @@ export class SessionKernelBridge {
       },
       onEvent: (event) => this.context.translateEvent(session, event),
       observe: (agent) => this.context.attachInspector(agent, session),
+      ...(this.context.onCompactionRetry !== undefined && {
+        onCompactionRetry: (event) => this.context.onCompactionRetry!(session, event)
+      }),
       ...(this.context.onContinuingTurnEnd !== undefined && {
         onContinuingTurnEnd: () => this.context.onContinuingTurnEnd!(sessionId)
       }),

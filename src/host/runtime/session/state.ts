@@ -88,6 +88,8 @@ export interface StreamingState {
   turnId?: string
   fileContext?: FileContext
   fileReferences: Map<string, FileReference[]>
+  /** 当前工具执行窗口的文件引用（与整回合 fileReferences 授权集合分离，防同回合复用 toolCallId 串文件）。 */
+  executionFileReferences?: Map<string, FileReference[]>
   attachmentInput?: { inputId: string; text: string; attachments: AttachmentRef[]; directories?: DirectoryRef[]; bound: boolean }
   skillInput?: { text: string; skills?: SubmittedSkillRef[]; command?: { name: 'init' }; bound: boolean }
   mcpInput?: { text: string; resources: McpResourceRef[]; prompts: McpPromptRef[]; bound: boolean }
@@ -148,6 +150,8 @@ export interface StreamingState {
    * （与历史投影同则：转录里用量记在宿主消息之后的首条 assistant 上）
    */
   turnHostUsage?: SubagentUsageSummary
+  /** M1a：本回合的循环防呆软提醒状态（随用户 submit 新建、auto-continue 复用，不触发硬熔断）。 */
+  loopGuard?: import('./guardrails').LoopSoftReminderGuard
   /**
    * 宿主消息在本回合的投递账（子会话座经 steer 合流进来的消息；没有就缺省）。
    * delivered = 已合流条数；seen 在每个 turn_start 对齐 delivered——turn_start 即上一步的 steering

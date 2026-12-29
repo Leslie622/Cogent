@@ -324,4 +324,35 @@ describe('停止钮', () => {
     const delivered = child()?.messages.at(-1)
     expect(delivered !== undefined && delivered.type === undefined ? delivered.turnId : 'invalid').toBeUndefined()
   })
+
+  it('子会话完成后（无论是否有人观看），迟到的 retry.changed 不得重新标记为运行中', async () => {
+    const lateRetry = {
+      itemId: `retry:${RUN}:r1`,
+      operationId: RUN,
+      runId: RUN,
+      requestId: 'r1',
+      revision: 2,
+      scope: 'subagent' as const,
+      retryIndex: 1,
+      maxRetries: 3,
+      retryDelayMs: 1000,
+      category: 'rate_limit' as const,
+      status: 'waiting' as const,
+      canRetryNow: false as const,
+      updatedAt: 10
+    }
+    const unwatch = watchSubagent(CHILD)
+    stream({ method: 'run.started', params: { runId: RUN, messages: HISTORY } })
+    stream({ method: 'run.completed', params: { runId: RUN, messages: HISTORY } })
+    expect(child()?.runtime.running).toBe(false)
+    stream({ method: 'retry.changed', params: lateRetry })
+    expect(child()?.runtime.running).toBe(false)
+    expect(child()?.runtime.retry).toBeUndefined()
+    unwatch()
+    await Promise.resolve()
+
+    // 无人观看、桶已回收后再来迟到重试事件，也不得新建运行中的桶
+    stream({ method: 'retry.changed', params: { ...lateRetry, revision: 3 } })
+    expect(child()).toBeUndefined()
+  })
 })

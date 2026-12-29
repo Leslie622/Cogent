@@ -235,33 +235,6 @@ export function mergeSubagentTurnOrigin(
  * 内调用点不变。
  */
 export function toChatMessages(messages: Array<AttachmentMessage | CompactionBarSource>): ChatMessage[] {
-  // toolCallId → 执行结果（状态 + 摘要 + 起止）：转录里 toolResult 消息跟在
-  // 发起它的 assistant 消息之后；先扫一遍建索引，投影时 O(1) 配对。
-  // 起止重建自 pi 转录原生字段（timestamp = 结果创建时刻 ≈ 执行终点，
-  // durationMs 反推起点）—— 历史回查与流式打点两条来源同一形状，重启不漂移
-  const results = new Map<
-    string,
-    { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts; htmlRender?: HtmlRenderReference }
-  >()
-  for (const message of messages) {
-    if (message.role === 'toolResult') {
-      // 可视化引用只认 html_render 的成功结果：转录里有了它，就是 Host 签发并已持久发布的页面
-      const htmlRender = message.isError ? undefined : htmlRenderOf(message.toolName, message.details)
-      results.set(message.toolCallId, {
-        isError: message.isError,
-        text: summarizeToolResult({ content: message.content }, message.toolName),
-        diff: extractResultDiff({ details: message.details }),
-        kind: message.toolName.startsWith('mcp__') ? persistedMcpKind(message.details) : undefined,
-        mcpResult: extractMcpResult(message, message.toolName),
-        // 与事件路径同一形状：extractSubagentDetails 读的是「工具结果的 details.subagent」
-        subagent: extractSubagentDetails({ details: message.details }),
-        ...(htmlRender !== undefined && { htmlRender }),
-        endedAt: message.timestamp,
-        startedAt: message.durationMs !== undefined ? message.timestamp - message.durationMs : undefined
-      })
-    }
-  }
-
   const result: ChatMessage[] = []
   // 宿主消息（子会话座）开启的合成回合：其后的首条 assistant 带 origin 与这次结算的子会话用量，
   // 与事件路径（run.started.origin、段上的 usage.subagents）同形
@@ -284,7 +257,8 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       pendingBar = undefined
     }
   }
-  for (const message of messages) {
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
     // pi Message 联合类型按 role 收窄
     if (message.role === 'compactionSummary') {
       flushBar()
@@ -380,22 +354,56 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
           if (end === 0) break
         }
       }
+      // 局部轮次配对：只扫描本条 assistant 之后、下一条 assistant/user 之前的 toolResult，
+      // 防止跨轮次复用同一 toolCallId 时把后续轮次的结果倒填给前面未执行的调用。
+      const localResults = new Map<
+        string,
+        { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts; htmlRender?: HtmlRenderReference }
+      >()
+      for (let j = i + 1; j < messages.length; j++) {
+        const follower = messages[j]
+        if (follower.role === 'assistant' || follower.role === 'user') break
+        if (follower.role !== 'toolResult') continue
+        // 可视化引用只认 html_render 的成功结果：转录里有了它，就是 Host 签发并已持久发布的页面
+        const htmlRender = follower.isError ? undefined : htmlRenderOf(follower.toolName, follower.details)
+        localResults.set(follower.toolCallId, {
+          isError: follower.isError,
+          text: summarizeToolResult({ content: follower.content }, follower.toolName),
+          diff: extractResultDiff({ details: follower.details }),
+          kind: follower.toolName.startsWith('mcp__') ? persistedMcpKind(follower.details) : undefined,
+          mcpResult: extractMcpResult(follower, follower.toolName),
+          subagent: extractSubagentDetails({ details: follower.details }),
+          ...(htmlRender !== undefined && { htmlRender }),
+          endedAt: follower.timestamp,
+          startedAt: follower.durationMs !== undefined ? follower.timestamp - follower.durationMs : undefined
+        })
+      }
       // 前台 subagent 调用与技能 fork（skill 工具）的报告用量：随工具结果 details 落在转录里，归到这次调用所在的这条消息
       let toolUsage: SubagentUsageSummary | undefined
       for (const block of message.content) {
         if (block.type !== 'toolCall') continue
         const meta = toolMeta(block.name)
-        const paired = results.get(block.id)
+        const paired = localResults.get(block.id)
         const subagent = block.name === 'subagent' || block.name === 'skill' ? paired?.subagent : undefined
         if (subagent?.usage !== undefined) toolUsage = addSubagentUsageSummary(toolUsage, { ...subagent.usage, calls: 1 })
+        const status: ToolCallRecord['status'] = paired !== undefined
+          ? (paired.isError ? 'error' : 'ok')
+          : 'error'
+        const resultSummary = paired?.text ?? (
+          message.stopReason === 'aborted'
+            ? '未执行（已停止）'
+            : message.stopReason === 'error'
+              ? '未执行（回答中断）'
+              : '未执行（缺少工具结果）'
+        )
         toolCalls.push({
           callId: block.id,
           fileRefs: refsByCall.get(block.id) ?? [],
           name: block.name,
           kind: paired?.kind ?? meta?.kind ?? 'read',
           summary: meta !== undefined ? meta.summarize(block.arguments) : `${block.name}(?)`,
-          status: paired?.isError ? 'error' : 'ok',
-          resultSummary: paired?.text,
+          status,
+          resultSummary,
           ...(paired?.mcpResult !== undefined && { mcpResult: paired.mcpResult }),
           ...(paired?.htmlRender !== undefined && { htmlRender: paired.htmlRender }),
           ...(subagent !== undefined && { subagent: { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type } }),

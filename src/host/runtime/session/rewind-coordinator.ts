@@ -33,7 +33,7 @@ interface RewindCoordinatorContext {
   readonly sessions: Map<string, Session>
   readonly requireSession: (sessionId: string) => Session
   readonly streaming: Map<string, StreamingState>
-  readonly compacting: Map<string, { stopRequested: boolean }>
+  readonly compacting: Map<string, { operationId: string; stopRequested: boolean }>
   /** 回退预约（与 streaming/compacting 同一忙账本；run-coordinator 与删除/换根也查它） */
   readonly rewinding: Set<string>
   readonly projectBusy: (session: Session) => boolean

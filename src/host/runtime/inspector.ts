@@ -28,7 +28,7 @@
  * 绝不许炸掉用户的一次对话 —— safeStringify 内部兜底记 stderr，其余逻辑
  * （数组推送 / notify）与既有代码同待遇不再包 try。
  */
-import type { InspectBinaryBlob, InspectEntryDetail, InspectEntryKind, InspectEntrySummary, SubagentOrigin } from '../../protocol'
+import type { InspectBinaryBlob, InspectEntryDetail, InspectEntryKind, InspectEntrySummary, RetryTelemetrySnapshot, SubagentOrigin } from '../../protocol'
 import type { InspectRecord } from '../storage'
 import type { ProviderResponse } from '@earendil-works/pi-ai'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
@@ -686,6 +686,28 @@ export class SessionInspector {
     }
     if (this.summaries.some((e) => e.seq === seq && !e.hasDetail)) return { seq, blocks: [] }
     return undefined
+  }
+
+  /** M0a 脱敏重试分布埋点：仅记录分类、次数、计划/实际等待、部分输出与回退计数，不含响应头/错误原文/工具输入。 */
+  retryTelemetry(snapshot: RetryTelemetrySnapshot, origin?: SubagentOrigin): void {
+    const scopeLabel = snapshot.scope === 'compaction'
+      ? `压缩(${snapshot.reason ?? 'unknown'})`
+      : snapshot.scope === 'subagent'
+        ? '子会话'
+        : '对话'
+    const outcomeLabel = snapshot.outcome === 'recovered' ? '已恢复' : snapshot.outcome === 'stopped' ? '已停止' : '失败'
+    const overview: Array<{ label: string; value: string }> = [
+      ...(origin !== undefined ? subagentSource(origin) : []),
+      { label: '范围', value: scopeLabel },
+      { label: '类别', value: snapshot.category },
+      { label: '结果', value: outcomeLabel },
+      { label: '重试次数', value: String(snapshot.retryCount) },
+      { label: '计划等待', value: `${snapshot.plannedDelayMs} ms` },
+      { label: '实际等待', value: `${snapshot.actualWaitMs} ms` },
+      { label: '部分输出后重试', value: snapshot.partialOutputBeforeRetry ? '是' : '否' },
+      ...(snapshot.compactionFallbackCount > 0 ? [{ label: '压缩回退默认', value: `${snapshot.compactionFallbackCount} 次` }] : [])
+    ]
+    this.record('retry.state', `重试 · ${scopeLabel} ${outcomeLabel}（${snapshot.retryCount} 次）`, overview)
   }
 
   // ———— 内部 ————

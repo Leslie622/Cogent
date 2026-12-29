@@ -47,6 +47,14 @@ Cogent 采用“请求窗口与最终结果分开”的分工。Host 发布完�
 该快照，不把本地尾占位再补一次；回合结果按 user.id 保留，操作错误条不冒充回合失败。
 完整 owner 和顺序由模块页维护，笔记不复制状态表。
 
+### 重试与循环护栏
+
+2026-12 源码对照。重试、工具结果配对和循环提醒见[会话与对话](../../模块/会话与对话.md#运行时重试与软提醒)。
+
+- **重试交给 pi，停止结果由 Host 核对。** pi 1.12.0（`145f6b3a1f92`）在[结束重试](../../../reference/pi/packages/coding-agent/src/core/agent-session.ts#L1297-L1306)时只排除 `error`，中止也可能收到成功事件。Cogent 优先处理停止意图和实际中止状态，保留 pi 对历史过长引起的 [413 单次压缩恢复](../../../reference/pi/packages/coding-agent/src/core/agent-session.ts#L3293-L3320)。
+- **等待时间显示本次计划值。** [pi 会话重试](../../../reference/pi/packages/coding-agent/src/core/agent-session.ts#L4059-L4075)用自身配置算出延迟。参照 T3 Code（`fd46a5b5e356`）的[重试展示](../../../reference/t3code/apps/web/src/session-logic.ts#L368-L431)，同一行更新次数、原因和预计等待时间，避免逐秒刷新。
+- **长任务可能仍在推进。** 参考 deepseek-harness（`841f76d3c519`）的[重复调用提醒](../../../reference/deepseek-harness/packages/guard/repeat-tool-reminder/src/index.ts#L198-L240)，Cogent 还比较工具结果，区分同参数下的进展和重复。达到 40 轮只提醒模型，单回合最多提醒 3 次。费用硬上限由服务商管理。
+
 ## 3. 准备期取消为什么需要接力
 
 pi 输入与鉴权 preflight 早于 active run，这时直接 `abort()` 不能保存停止意图；

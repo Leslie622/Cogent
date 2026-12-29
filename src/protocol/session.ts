@@ -307,7 +307,7 @@ export interface SessionMessagesResult {
   appliedSelection?: AppliedSessionSelection
   interactions?: { approvals: ProtocolEvents['approval.request'][]; questions: ProtocolEvents['question.asked'][]; plans: ProtocolEvents['plan.requested'][]; elicitations?: ProtocolEvents['mcp.elicitation.request'][]; secrets?: ProtocolEvents['secret.requested'][] }
   eventWatermark?: number
-  runtime?: { running: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending?: boolean }
+  runtime?: { running: boolean; compacting?: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending?: boolean; retries?: import('./guardrails').RetryState[] }
   messages: ChatMessage[]
   /**
    * 当前任务清单（交互座 4c，additive）：todo_write 维护的活清单 —— 打开

@@ -20,6 +20,7 @@ import { invalidateProjectNavigators } from '@/lib/files/navigator-owner'
 import type { ChatMessage } from '@/env.d'
 import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime } from './types'
 import { mergeSelection, resetSelectionActions } from './selection/actions'
+import { applyRetryUpdate } from '@/lib/retry-display'
 import { sameSelection } from '@shared/models/selection'
 
 export function bindEngineEvents(): () => void {
@@ -136,7 +137,7 @@ export function bindEngineEvents(): () => void {
                 : input && turnId
                   ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp, references: input.references, attachments: input.attachments, directories: input.directories }]
                   : bucket.messages
-          return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false } }
+          return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false, retry: undefined } }
         }))
         return
       }
@@ -203,7 +204,7 @@ export function bindEngineEvents(): () => void {
         messageDeltas.flushAll()
         useChatStore.setState(state => ({ bySession: Object.fromEntries(Object.entries(state.bySession).map(([id, bucket]) => [id, bucket && { ...bucket, historyLoaded: false,
           pendingApprovals: [], pendingQuestions: [], pendingSecrets: [], pendingPlans: [], pendingElicitations: [], runtime: { ...bucket.runtime, running: false, stopping: false, compacting: false,
-            runRequestId: null, stopRequestId: null, lastRunOutcome: null, lastError: bucket.runtime.running ? '连接已断开，运行结果待确认' : bucket.runtime.lastError } }])) }))
+            runRequestId: null, stopRequestId: null, lastRunOutcome: null, retry: undefined, compactionRetry: undefined, retryWatermark: undefined, lastError: bucket.runtime.running ? '连接已断开，运行结果待确认' : bucket.runtime.lastError } }])) }))
         // 子会话过程直播的桶是缓存：终态可能在断开期间错过，整批回收，重连后由过程页回查
         releaseChildBuckets()
         return
@@ -338,6 +339,24 @@ export function bindEngineEvents(): () => void {
         })
         return
       }
+      case 'session.retry.changed': {
+        const incoming = event.params
+        useChatStore.setState((state) => patchBucket(state, incoming.sessionId, (bucket) => {
+          const slot = incoming.scope === 'compaction' ? 'compaction' : 'dialogue'
+          const current = slot === 'compaction' ? bucket.runtime.compactionRetry : bucket.runtime.retry
+          const watermark = bucket.runtime.retryWatermark?.[slot]
+          const next = applyRetryUpdate(current, watermark, incoming, { activeRunId: bucket.runtime.runId })
+          return {
+            ...bucket,
+            runtime: {
+              ...bucket.runtime,
+              ...(slot === 'compaction' ? { compactionRetry: next.state } : { retry: next.state }),
+              retryWatermark: { ...bucket.runtime.retryWatermark, [slot]: next.watermark }
+            }
+          }
+        }))
+        return
+      }
       case 'compaction.started': {
         // 压缩进行中：置状态条判别位，completed 分支回落。
         // 自动路发生在 run 事件间隙（submit 前 / 工具轮间），状态条与流式占位并存
@@ -390,7 +409,15 @@ export function bindEngineEvents(): () => void {
               ...state.bySession,
               [sessionId]: {
                 ...bucket,
-                runtime: { ...bucket.runtime, compacting: false, contextLive: null, contextPending: false }
+                runtime: {
+                  ...bucket.runtime,
+                  compacting: false,
+                  compactionRetry: undefined,
+                  stopping: bucket.runtime.running ? bucket.runtime.stopping : false,
+                  stopRequestId: bucket.runtime.running ? bucket.runtime.stopRequestId : null,
+                  contextLive: null,
+                  contextPending: false
+                }
               }
             }
           }
@@ -515,6 +542,13 @@ export function bindEngineEvents(): () => void {
                   runRequestId: null,
                   lastRunOutcome: 'completed',
                   lastError: null,
+                  retry: undefined,
+                  ...(runId !== undefined && {
+                    retryWatermark: {
+                      ...bucket.runtime.retryWatermark,
+                      dialogue: { itemId: '', operationId: runId, revision: Number.MAX_SAFE_INTEGER }
+                    }
+                  }),
                   truncated: stopReason === 'length',
                   // 轮终 live 值随终态清除（segments 内 usage 为准）
                   contextLive: null
@@ -552,6 +586,13 @@ export function bindEngineEvents(): () => void {
             stopRequestId: null,
             runRequestId: null,
             lastRunOutcome: wasStopped ? 'stopped' : 'failed',
+            retry: undefined,
+            ...(runId !== undefined && {
+              retryWatermark: {
+                ...reset.runtime.retryWatermark,
+                dialogue: { itemId: '', operationId: runId, revision: Number.MAX_SAFE_INTEGER }
+              }
+            }),
             truncated: false,
             contextLive: null,
             lastError: wasStopped ? null : message

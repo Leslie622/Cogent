@@ -40,6 +40,7 @@ export function ConversationStream({
   catalogSessionId = sessionId ?? undefined,
   running,
   stopping,
+  retry,
   lastRunOutcome,
   lastError = null,
   empty,
@@ -54,6 +55,8 @@ export function ConversationStream({
   catalogSessionId?: string
   running: boolean
   stopping: boolean
+  /** 活跃重试状态（仅用于末回合唯一 WorkingLine 原地展示，无每秒倒计时） */
+  retry?: import('@/env.d').RetryState
   lastRunOutcome: SessionBucket['runtime']['lastRunOutcome']
   /** 最近一次失败/操作拒绕的错误文案；只给末回合的 failed 头条折叠体 */
   lastError?: string | null
@@ -136,6 +139,7 @@ export function ConversationStream({
                     : turn === turns.at(-1) ? lastRunOutcome : undefined)}
                 error={turn === turns.at(-1) ? lastError : undefined}
                 stopping={turn === turns.at(-1) && stopping}
+                retry={turn === turns.at(-1) ? retry : undefined}
                 onRewind={onRewind}
                 rewindDisabled={rewindDisabled}
               />

@@ -89,7 +89,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 function makeCoordinator(options: {
   session?: Session
   streaming?: Map<string, never>
-  compacting?: Map<string, { stopRequested: boolean }>
+  compacting?: Map<string, { operationId: string; stopRequested: boolean }>
   rewinding?: Set<string>
   projectBusy?: boolean
   shuttingDown?: boolean
@@ -111,7 +111,7 @@ function makeCoordinator(options: {
     sessions,
     requireSession: () => target,
     streaming: (options.streaming ?? new Map()) as never,
-    compacting: options.compacting ?? new Map<string, { stopRequested: boolean }>(),
+    compacting: options.compacting ?? new Map<string, { operationId: string; stopRequested: boolean }>(),
     rewinding,
     projectBusy: () => options.projectBusy === true,
     shuttingDown: () => options.shuttingDown === true,
@@ -138,7 +138,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe('忙账本', () => {
   it.each([
     ['streaming', () => ({ streaming: new Map([[ID, {}]]) as never })],
-    ['compacting', () => ({ compacting: new Map([[ID, { stopRequested: false }]]) })],
+    ['compacting', () => ({ compacting: new Map([[ID, { operationId: 'op-1', stopRequested: false }]]) })],
     ['rewinding', () => ({ rewinding: new Set([ID]) })],
     ['piBuilding', () => ({ session: makeSession({ piBuilding: Promise.resolve(fakePi() as unknown as AgentSession) }) })]
   ] as const)('%s 在途时同步拒绝，且不进入转录手术', async (_why, make) => {

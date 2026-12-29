@@ -15,6 +15,7 @@
  * 直播事件对所有订阅者推送、不做按需订阅，回收只在渲染层这一侧。
  */
 import type { EngineEvent, SubagentState } from '@/env.d'
+import { applyRetryUpdate } from '@/lib/retry-display'
 import { appendInput, appendToolStart, bindCallRows, completeTool, flattenSegments, progressTool, replaceSubagentTranscript } from './flatten'
 import { dropBucket, messageDeltas, patchBucket, recordTurnOutcome, useChatStore } from './store'
 import type { MessageItem, RunOutcome, ToolItem } from './types'
@@ -30,6 +31,9 @@ const watchers = new Map<string, number>()
 /** 每个子会话本次运行的改动回合 id（run.started 给，终态清）：直播期的输入气泡据此带回合身份——
  *  过程页的本轮改动条、产物与文件入口的作用域都按它查父会话的桶，直播中与结束后同一套 */
 const runs = new Map<string, string>()
+
+/** 已结束的运行 id（按子会话登记）：防止终态后的迟到 retry.changed 重新调用 ensureLive 把 running 复活 */
+const finishedRuns = new Map<string, Set<string>>()
 
 /** 已知子会话桶键集合（含尚未写进父会话目录快照的孤立直播桶与过程页回查桶），供断线统一回收 */
 const childBuckets = new Set<string>()
@@ -66,6 +70,7 @@ export function releaseChildBuckets(): void {
     for (const subagent of bucket?.subagents ?? []) ids.add(subagent.id)
   }
   runs.clear()
+  finishedRuns.clear()
   childBuckets.clear()
   for (const id of ids) dropBucket(id)
 }
@@ -77,7 +82,7 @@ function begin(childId: string, messages: MessageItem[] | undefined, markLoaded:
     ...bucket,
     ...(messages !== undefined && { messages }),
     ...(markLoaded && { historyLoaded: true }),
-    runtime: { ...bucket.runtime, running: true, stopping: false, lastRunOutcome: null, lastError: null }
+    runtime: { ...bucket.runtime, running: true, stopping: false, lastRunOutcome: null, lastError: null, retry: undefined, compactionRetry: undefined }
   })))
 }
 
@@ -124,12 +129,28 @@ function finish(childId: string, event: Terminal, outcome: RunOutcome): void {
             // 停止与终态赛跑（终态先到）：停止位一并消费
             stopping: false,
             lastRunOutcome: outcome,
+            retry: undefined,
+            compactionRetry: undefined,
+            retryWatermark: {
+              ...bucket.runtime.retryWatermark,
+              dialogue: { itemId: '', operationId: event.params.runId, revision: Number.MAX_SAFE_INTEGER }
+            },
             lastError: event.method === 'run.failed' && event.params.reason === 'error' ? event.params.message : null
           }
         }
       }
     }
   })
+  let ended = finishedRuns.get(childId)
+  if (ended === undefined) {
+    ended = new Set()
+    finishedRuns.set(childId, ended)
+  }
+  ended.add(event.params.runId)
+  if (ended.size > 32) {
+    const oldest = ended.values().next().value
+    if (oldest !== undefined) ended.delete(oldest)
+  }
   runs.delete(childId)
   collectIfIdle(childId)
 }
@@ -148,6 +169,32 @@ export function consumeSubagentStream(params: StreamParams): void {
   // 非连续事件先排空该子会话的在途增量：别的写入一换 messages 的引用，在途的批就被 store 的订阅丢弃
   messageDeltas.flush(childId)
   switch (event.method) {
+    case 'retry.changed': {
+      const incoming = { sessionId: childId, ...event.params }
+      const activeRunId = runs.get(childId)
+      // 先校验归属与水位，再决定是否激活直播桶：已结束或旧运行的迟到重试事件不得把子会话重新标为 running。
+      if (incoming.scope !== 'compaction' && incoming.runId !== undefined) {
+        if (activeRunId !== undefined && incoming.runId !== activeRunId) return
+        if (activeRunId === undefined && finishedRuns.get(childId)?.has(incoming.runId) === true) return
+      }
+      const existingBucket = useChatStore.getState().bySession[childId]
+      const slot = incoming.scope === 'compaction' ? 'compaction' : 'dialogue'
+      const current = existingBucket === undefined ? undefined : slot === 'compaction' ? existingBucket.runtime.compactionRetry : existingBucket.runtime.retry
+      const watermark = existingBucket?.runtime.retryWatermark?.[slot]
+      const next = applyRetryUpdate(current, watermark, incoming, { activeRunId })
+      if (next.state === undefined && next.watermark === watermark) return
+      if (next.state !== undefined) ensureLive(childId)
+      else if (existingBucket === undefined) return
+      useChatStore.setState((state) => patchBucket(state, childId, (bucket) => ({
+        ...bucket,
+        runtime: {
+          ...bucket.runtime,
+          ...(slot === 'compaction' ? { compactionRetry: next.state } : { retry: next.state }),
+          retryWatermark: { ...bucket.runtime.retryWatermark, [slot]: next.watermark }
+        }
+      })))
+      return
+    }
     case 'run.started': {
       // 改动回合 id 留给随后的输入气泡当回合身份（与转录投影里用户消息的 turnId 同一个值）
       runs.set(childId, event.params.runId)

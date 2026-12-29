@@ -7,7 +7,7 @@
  */
 import type { ChatMessage, SubagentCallRecord, SubagentState, ToolCallRecord } from '@/env.d'
 import { describe, expect, it } from 'vitest'
-import { appendToolStart, bindCallRows, completeTool, flatWithApprovals, flatWithCompaction, flattenSegments, replaceSubagentTranscript } from '@/stores/chat/flatten'
+import { appendInput, appendToolStart, bindCallRows, completeTool, flatWithApprovals, flatWithCompaction, flattenSegments, replaceRunTerminal, replaceSubagentTranscript } from '@/stores/chat/flatten'
 import type { ApprovalItem, MessageItem, PrunedItem, ToolItem } from '@/stores/chat/types'
 
 // ———— fixture 工厂 ————
@@ -263,5 +263,138 @@ describe('flatten：可视化引用随工具结果同形投影', () => {
     const failed = completeTool(appendToolStart([], { callId: 'c1', name: 'html_render', kind: 'read', summary: 'html_render()' }), { callId: 'c1', isError: true, summary: '未发布' })
     expect(failed[0]).not.toHaveProperty('htmlRender')
     expect(flattenSegments([segment('100', '', [call('c2', 'read')])])[0]).not.toHaveProperty('htmlRender')
+  })
+})
+
+describe('flatten：跨轮次复用 toolCallId 不错配工具卡与子会话绑定', () => {
+  const userMsg = (id: string, content: string): ChatMessage => ({ id, role: 'user', content, timestamp: 1 })
+  it('completeTool 仅更新当前运行内最新匹配的工具卡，不覆盖前一回合的引用', () => {
+    let list: MessageItem[] = [userMsg('u1', '第一轮')]
+    list = appendToolStart(list, { callId: 'dup', name: 'read', kind: 'read', summary: 'read("first.txt")' })
+    list = completeTool(list, { callId: 'dup', isError: false, summary: 'first', fileRefs: [{ path: '/ws/first.txt' }] })
+    list = appendInput(list, userMsg('u2', '第二轮'))
+    list = appendToolStart(list, { callId: 'dup', name: 'read', kind: 'read', summary: 'read("second.txt")' })
+    list = completeTool(list, { callId: 'dup', isError: false, summary: 'second', fileRefs: [{ path: '/ws/second.txt' }] })
+
+    const tools = list.filter((item): item is Extract<MessageItem, { type: 'tool' }> => item.type === 'tool')
+    expect(tools).toHaveLength(2)
+    expect(tools[0].fileRefs).toEqual([{ path: '/ws/first.txt' }])
+    expect(tools[0].resultSummary).toBe('first')
+    expect(tools[1].fileRefs).toEqual([{ path: '/ws/second.txt' }])
+    expect(tools[1].resultSummary).toBe('second')
+  })
+
+  it('bindCallRows 从尾部绑定，不误绑到先前同名未绑定的调用', () => {
+    const subagent = {
+      id: 'child-1',
+      parentSessionId: 'p1',
+      name: 'worker',
+      type: 'general',
+      description: 'job',
+      status: 'running' as const,
+      depth: 1,
+      fork: false,
+      background: false,
+      activations: 1,
+      createdAt: 1,
+      parentCallId: 'dup'
+    }
+    const list: MessageItem[] = [
+      userMsg('u1', '第一轮'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'old', status: 'error' },
+      userMsg('u2', '第二轮'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'new', status: 'running' }
+    ]
+    const bound = bindCallRows(list, [subagent])
+    expect(bound[1].type === 'tool' && bound[1].subagent).toBeUndefined()
+    expect(bound[3].type === 'tool' && bound[3].subagent?.childSessionId).toBe('child-1')
+  })
+
+  it('bindCallRows 遇到已绑定同一子会话的卡时消费记录，不再绑到更早的失败调用', () => {
+    const subagent = {
+      id: 'child-1',
+      parentSessionId: 'p1',
+      name: 'worker',
+      type: 'general',
+      description: 'job',
+      status: 'running' as const,
+      depth: 1,
+      fork: false,
+      background: false,
+      activations: 1,
+      createdAt: 1,
+      parentCallId: 'dup'
+    }
+    const list: MessageItem[] = [
+      userMsg('u1', '第一轮'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'old', status: 'error' },
+      userMsg('u2', '第二轮'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'new', status: 'ok', subagent: { childSessionId: 'child-1', name: 'worker', type: 'general' } }
+    ]
+    const bound = bindCallRows(list, [subagent])
+    expect(bound).toBe(list)
+    expect(bound[1].type === 'tool' && bound[1].subagent).toBeUndefined()
+  })
+
+  it('flatWithApprovals：同 callId 的两条审批各自锚定对应工具卡，不挤在同一张卡上', () => {
+    const flat: MessageItem[] = [
+      { id: 'dup', type: 'tool', name: 'edit', toolKind: 'edit', summary: 'edit(1)', status: 'error' },
+      { id: 'dup', type: 'tool', name: 'edit', toolKind: 'edit', summary: 'edit(2)', status: 'ok' }
+    ]
+    const kept: ApprovalItem[] = [
+      { id: 'a1', callId: 'dup', type: 'approval', toolName: 'edit', toolKind: 'edit', summary: 'edit(1)', status: 'denied' },
+      { id: 'a2', callId: 'dup', type: 'approval', toolName: 'edit', toolKind: 'edit', summary: 'edit(2)', status: 'approved' }
+    ]
+    const merged = flatWithApprovals(flat, kept)
+    expect(merged.map((m) => m.id)).toEqual(['a1', 'dup', 'a2', 'dup'])
+  })
+
+  it('replaceRunTerminal：同回合两张卡复用 callId 且仅第一张有审批时，审批仍锚定第一张卡', () => {
+    const live: MessageItem[] = [
+      userMsg('u1', '写两个文件'),
+      { id: 'a1', callId: 'dup', type: 'approval', toolName: 'write', toolKind: 'write', summary: 'write(ONE.txt)', status: 'approved' },
+      { id: 'dup', type: 'tool', name: 'write', toolKind: 'write', summary: 'write(ONE.txt)', status: 'ok' },
+      { id: 'dup', type: 'tool', name: 'write', toolKind: 'write', summary: 'write(TWO.txt)', status: 'ok' }
+    ]
+    const segments: ChatMessage[] = [
+      segment('s1', 'done', [
+        { callId: 'dup', name: 'write', kind: 'write', summary: 'write(ONE.txt)', status: 'ok' },
+        { callId: 'dup', name: 'write', kind: 'write', summary: 'write(TWO.txt)', status: 'ok' }
+      ])
+    ]
+    const replaced = replaceRunTerminal(live, segments)
+    expect(replaced.map((m) => (m.type === 'approval' ? `approval:${m.summary}` : m.type === 'tool' ? `tool:${m.summary}` : m.type === undefined ? m.role : m.type))).toEqual([
+      'user',
+      'approval:write(ONE.txt)',
+      'tool:write(ONE.txt)',
+      'tool:write(TWO.txt)',
+      'assistant'
+    ])
+  })
+
+  it('bindCallRows：先成功委派再发生同 callId 断流未执行调用时，未执行卡不被绑到已成功的子会话', () => {
+    const subagent = {
+      id: 'child-1',
+      parentSessionId: 'p1',
+      name: 'worker',
+      type: 'general',
+      description: 'job',
+      status: 'completed' as const,
+      depth: 1,
+      fork: false,
+      background: false,
+      activations: 1,
+      createdAt: 1,
+      parentCallId: 'dup'
+    }
+    const list: MessageItem[] = [
+      userMsg('u1', '第一次'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'ok', status: 'ok', subagent: { childSessionId: 'child-1', name: 'worker', type: 'general' } },
+      userMsg('u2', '第二次'),
+      { id: 'dup', type: 'tool', name: 'subagent', toolKind: 'exec', summary: 'aborted', status: 'error', resultSummary: '未执行（回答中断）' }
+    ]
+    const bound = bindCallRows(list, [subagent])
+    expect(bound).toBe(list)
+    expect(bound[3].type === 'tool' && bound[3].subagent).toBeUndefined()
   })
 })

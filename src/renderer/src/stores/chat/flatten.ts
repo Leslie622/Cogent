@@ -62,37 +62,92 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
  * 没有行要改时原样返回同一个数组（快照到达不换 messages 的引用）。
  */
 export function bindCallRows(list: MessageItem[], subagents: readonly SubagentState[]): MessageItem[] {
+  // 先排除已绑定在列表中的子会话 id：同一子会话已落到真实调用卡后，不得再绑到复用同一 callId 的未执行卡。
+  const alreadyBound = new Set<string>()
+  for (const item of list) {
+    if (item.type === 'tool' && item.subagent !== undefined) alreadyBound.add(item.subagent.childSessionId)
+  }
   const byCall = new Map<string, SubagentCallRecord>()
   for (const subagent of subagents) {
-    if (subagent.parentCallId !== undefined) byCall.set(subagent.parentCallId, { childSessionId: subagent.id, name: subagent.name, type: subagent.type })
+    if (subagent.parentCallId !== undefined && !alreadyBound.has(subagent.id)) {
+      byCall.set(subagent.parentCallId, { childSessionId: subagent.id, name: subagent.name, type: subagent.type })
+    }
   }
   if (byCall.size === 0) return list
   let bound: MessageItem[] | undefined
-  for (let i = 0; i < list.length; i++) {
+  // 从尾部向前绑定未执行的除外（断流未执行调用不可能是子会话发起方），并消费 callId 防旧失败行误绑。
+  for (let i = list.length - 1; i >= 0; i--) {
     const item = list[i]
     if (item.type !== 'tool' || item.subagent !== undefined || (item.name !== 'subagent' && item.name !== 'skill')) continue
+    if (item.resultSummary?.startsWith('未执行（') === true) continue
     const record = byCall.get(item.id)
     if (record === undefined) continue
+    byCall.delete(item.id)
     bound ??= [...list]
     bound[i] = { ...item, subagent: record }
+    if (byCall.size === 0) break
   }
   return bound ?? list
+}
+
+interface AnchoredApproval {
+  trace: ApprovalItem
+  /** 同 callId 工具卡在直播列表中的实例序数（由 replaceRunTerminal 提取，避免终态重新猜测） */
+  occurrence?: number
 }
 
 /**
  * 终态替换并回：审批痕迹行锚回各自工具卡之前（run.completed 内联逻辑提出，
  * 2026-11-12，行为不变 —— 单测直测）。kept = 替换区里要保留的痕迹行；
- * 新事件按 callId 精确关联，旧事件沿用名称与摘要锚位；配不上时退尾部保留。
+ * 优先按直播实例序数配对，其次按 callId + 名称 + 摘要精确匹配，每张工具卡至多被一条审批痕迹认领。
  */
-export function flatWithApprovals(flat: MessageItem[], kept: ApprovalItem[]): MessageItem[] {
+export function flatWithApprovals(flat: MessageItem[], kept: ApprovalItem[], occurrences?: readonly (number | undefined)[]): MessageItem[] {
   if (kept.length === 0) return flat
+  const entries: AnchoredApproval[] = kept.map((trace, idx) => ({ trace, occurrence: occurrences?.[idx] }))
   const anchored = [...flat]
-  for (const trace of kept) {
-    const at = anchored.findIndex(
-      (item) => item.type === 'tool' && (trace.callId !== undefined
-        ? item.id === trace.callId
-        : item.name === trace.toolName && item.summary === trace.summary)
-    )
+  const claimed = new Set<MessageItem>()
+  const nthToolByCallId = (callId: string, nth: number): number => {
+    let seen = 0
+    for (let i = 0; i < anchored.length; i++) {
+      const item = anchored[i]
+      if (item.type === 'tool' && item.id === callId) {
+        if (seen === nth) return i
+        seen += 1
+      }
+    }
+    return -1
+  }
+  // 先锚定带直播实例序数的审批（确定归属），再锚定其余审批。
+  const order = [...entries.entries()].sort((a, b) => Number(b[1].occurrence !== undefined) - Number(a[1].occurrence !== undefined) || b[0] - a[0])
+  for (const [, { trace, occurrence }] of order) {
+    let at = -1
+    if (trace.callId !== undefined && occurrence !== undefined) {
+      const candidate = nthToolByCallId(trace.callId, occurrence)
+      if (candidate >= 0 && !claimed.has(anchored[candidate])) at = candidate
+    }
+    if (at < 0 && trace.callId !== undefined) {
+      for (let i = anchored.length - 1; i >= 0; i--) {
+        const item = anchored[i]
+        if (item.type === 'tool' && item.id === trace.callId && item.name === trace.toolName && item.summary === trace.summary && !claimed.has(item)) {
+          at = i
+          break
+        }
+      }
+    }
+    if (at < 0) {
+      const match = (item: MessageItem): boolean =>
+        item.type === 'tool' && (trace.callId !== undefined
+          ? item.id === trace.callId
+          : item.name === trace.toolName && item.summary === trace.summary)
+      for (let i = anchored.length - 1; i >= 0; i--) {
+        if (match(anchored[i]) && !claimed.has(anchored[i])) {
+          at = i
+          break
+        }
+      }
+      if (at < 0) at = anchored.findLastIndex(match)
+    }
+    if (at >= 0) claimed.add(anchored[at])
     anchored.splice(at >= 0 ? at : anchored.length, 0, trace)
   }
   return anchored
@@ -145,12 +200,39 @@ export function replaceRunTerminal(list: MessageItem[], segments: ChatMessage[])
       break
     }
   }
-  const keptApprovals: ApprovalItem[] =
-    lastUser >= 0 ? list.slice(lastUser + 1).filter((m): m is ApprovalItem => m.type === 'approval') : []
+  const runSlice = lastUser >= 0 ? list.slice(lastUser + 1) : []
+  const keptApprovals: ApprovalItem[] = []
+  const approvalOccurrences: Array<number | undefined> = []
+  // 记录每条审批痕迹紧邻的同 callId 工具卡在本次 run 中的实例序数（避免终态按 id 重猜错配）。
+  for (let i = 0; i < runSlice.length; i++) {
+    const m = runSlice[i]
+    if (m.type !== 'approval') continue
+    keptApprovals.push(m)
+    if (m.callId === undefined) {
+      approvalOccurrences.push(undefined)
+      continue
+    }
+    let nextToolIndex = -1
+    for (let j = i + 1; j < runSlice.length; j++) {
+      const candidate = runSlice[j]
+      if (candidate.type === 'tool' && candidate.id === m.callId) {
+        nextToolIndex = j
+        break
+      }
+    }
+    if (nextToolIndex < 0) {
+      approvalOccurrences.push(undefined)
+      continue
+    }
+    let nth = 0
+    for (let j = 0; j < nextToolIndex; j++) {
+      const candidate = runSlice[j]
+      if (candidate.type === 'tool' && candidate.id === m.callId) nth += 1
+    }
+    approvalOccurrences.push(nth)
+  }
   const keptCompaction = (
-    lastUser >= 0
-      ? list.slice(lastUser + 1).filter((m) => m.type === 'pruned' || (m.type === undefined && m.role === 'compaction'))
-      : []
+    runSlice.filter((m) => m.type === 'pruned' || (m.type === undefined && m.role === 'compaction'))
   ) as Array<ChatMessage | PrunedItem> // 谓词保证形状，联合收窄用断言（filter 不做类型谓词）
   const mergedOrigin = segments[0]?.origin
   const head = lastUser >= 0
@@ -163,7 +245,7 @@ export function replaceRunTerminal(list: MessageItem[], segments: ChatMessage[])
   return lastUser >= 0
     ? [
         ...head,
-        ...flatWithApprovals(flatWithCompaction(flattenSegments(segments), keptCompaction), keptApprovals)
+        ...flatWithApprovals(flatWithCompaction(flattenSegments(segments), keptCompaction), keptApprovals, approvalOccurrences)
       ]
     : list
 }
@@ -198,23 +280,51 @@ export function appendInput(list: MessageItem[], input: ChatMessage): MessageIte
   return [...sealTrailingPlaceholder(list), input]
 }
 
-/** tool.completed：按 callId 把卡落成终态（结果摘要、diff、文件引用、MCP 富内容、嵌套子会话的绑定、可视化引用），流式尾部让位给结果 */
-export function completeTool(list: MessageItem[], params: ToolCompletedParams): MessageItem[] {
-  const { callId, isError, summary, diff, fileRefs, mcpResult, subagent, htmlRender } = params
-  // 带注解的中间变量锚定字面量联合：spread 字面量的属性会被 TS 展宽成 string
-  const status: ToolItem['status'] = isError ? 'error' : 'ok'
-  return list.map((m): MessageItem =>
-    m.type === 'tool' && m.id === callId
-      ? { ...m, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }), ...(htmlRender !== undefined && { htmlRender }) }
-      : m
-  )
+export function activeRunStart(list: readonly MessageItem[]): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i]
+    if (item.type === undefined && item.role === 'user') return i + 1
+  }
+  return 0
 }
 
-/** tool.progress：长时工具的流式尾部快照（整段替换非增量），只更新还在跑的卡 */
+function findActiveToolIndex(list: readonly MessageItem[], callId: string, runningOnly: boolean): number {
+  const start = activeRunStart(list)
+  for (let i = list.length - 1; i >= start; i--) {
+    const item = list[i]
+    if (item.type === 'tool' && item.id === callId && item.status === 'running') return i
+  }
+  if (runningOnly) return -1
+  for (let i = list.length - 1; i >= start; i--) {
+    const item = list[i]
+    if (item.type === 'tool' && item.id === callId) return i
+  }
+  return -1
+}
+
+/** tool.completed：仅在当前运行内（最后一条 user 之后）按 callId 更新最新匹配的工具卡，防止跨轮次复用 ID 覆盖历史卡片。 */
+export function completeTool(list: MessageItem[], params: ToolCompletedParams): MessageItem[] {
+  const index = findActiveToolIndex(list, params.callId, false)
+  if (index < 0) return list
+  const target = list[index]
+  if (target.type !== 'tool') return list
+  const { isError, summary, diff, fileRefs, mcpResult, subagent, htmlRender } = params
+  // 带注解的中间变量锚定字面量联合：spread 字面量的属性会被 TS 展宽成 string
+  const status: ToolItem['status'] = isError ? 'error' : 'ok'
+  const next = [...list]
+  next[index] = { ...target, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }), ...(htmlRender !== undefined && { htmlRender }) }
+  return next
+}
+
+/** tool.progress：仅更新当前运行内最新仍在跑的匹配工具卡。 */
 export function progressTool(list: MessageItem[], callId: string, text: string): MessageItem[] {
-  return list.map((m): MessageItem =>
-    m.type === 'tool' && m.id === callId && m.status === 'running' ? { ...m, progress: text } : m
-  )
+  const index = findActiveToolIndex(list, callId, true)
+  if (index < 0) return list
+  const target = list[index]
+  if (target.type !== 'tool') return list
+  const next = [...list]
+  next[index] = { ...target, progress: text }
+  return next
 }
 
 /**

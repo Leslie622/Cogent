@@ -17,6 +17,7 @@ import { useChatStore } from '@/stores/chat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { liveDurationPrecision, type DurationPrecision } from '@/lib/format-duration'
 import { subagentFaceState, subagentStatusText, subagentTitle, subagentTypeLabel } from '@/lib/subagents'
+import { formatRetryLine } from '@/lib/retry-display'
 import type { SubagentCallRecord } from '@/env.d'
 
 /** 子会话行：点击打开过程页；状态文案与浮窗共用 lib/subagents 的同一实现 */
@@ -33,11 +34,14 @@ export function SubagentRow({
   const precision = precisionProp ?? storedPrecision
   const subagent = useChatStore((s) => sessionId === undefined ? undefined : s.bySession[sessionId]?.subagents.find((state) => state.id === record.childSessionId))
   const activity = useChatStore((s) => sessionId === undefined ? undefined : s.bySession[sessionId]?.subagentActivity[record.childSessionId])
+  const bucketRetry = useChatStore((s) => s.bySession[record.childSessionId]?.runtime.retry ?? s.bySession[record.childSessionId]?.runtime.compactionRetry)
+  const childRetry = bucketRetry ?? subagent?.retries?.find((item) => item.status === 'waiting' || item.status === 'retrying')
   const live = subagent !== undefined && (subagent.status === 'running' || subagent.status === 'queued')
   const now = useLiveNow(live)
   const displayPrecision = live ? liveDurationPrecision(precision) : precision
   // 目录里没有记录 = 不可能在跑：Host 先落记录再启动，记录不在只剩「早已结束」一种解释
-  const status = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, now, displayPrecision)
+  const baseStatus = subagent === undefined ? '已结束' : subagentStatusText(subagent, activity, now, displayPrecision)
+  const status = live && childRetry !== undefined ? `${baseStatus} · ${formatRetryLine(childRetry)}` : baseStatus
   const type = subagent?.type ?? record.type
   const description = subagent?.description ?? ''
   const title = subagentTitle(subagent ?? record)

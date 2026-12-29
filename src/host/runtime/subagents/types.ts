@@ -136,6 +136,8 @@ export type ChildEvent =
   /** 审批或提问上浮到父会话面板：等待期间不算进展（不提醒、不看门狗），结束才算 */
   | { type: 'interactionStart'; kind: 'approval' | 'question' }
   | { type: 'interactionEnd' }
+  /** M0a：子会话对话或压缩重试状态（与主会话同形，经 subagents.stream 透出） */
+  | { type: 'retryChanged'; state: import('../../../protocol').RetryState }
   | { type: 'settled'; aborted: boolean; error?: string }
 
 /** 中止的发起方，决定激活的结束原因（completed 与 error 不经中止，不在这里） */

@@ -17,6 +17,8 @@ import { MessageScrollerPinnedRow } from '@/components/agent/message-scroller'
 import { useLiveNow } from '@/hooks/use-live-now'
 import { useAppearanceStore } from '@/stores/appearance'
 import { formatDuration, liveDurationPrecision, type DurationPrecision } from '@/lib/format-duration'
+import { extractNestedErrorMessage, formatRetryLine } from '@/lib/retry-display'
+import type { RetryState } from '@shared/renderer-contracts'
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -79,12 +81,13 @@ export function RunTrace({
       <TraceTitle>{headerLabel(phase, durationMs, precision)}</TraceTitle>
     </TraceLine>
   )
+  const nestedError = error !== undefined && error !== null ? extractNestedErrorMessage(error) : undefined
   const detail = error !== undefined && error !== null && error.trim() !== '' ? (
     <pre
       data-slot="run-error"
       role="alert"
       className="max-h-64 overflow-auto rounded-md border border-destructive/20 bg-destructive/5 px-2.5 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-destructive select-text"
-    >{error}</pre>
+    >{nestedError ?? error}</pre>
   ) : null
   // 无过程体且无错误详情：单行直出，不挂折叠机构（空折叠体 + 箭头是噪音）
   if (Children.count(children) === 0 && detail === null) return header
@@ -101,13 +104,14 @@ export function RunTrace({
 }
 
 /** 始终只有一份工作行；跟随时仅切换定位，收尾不等待正文视觉队列。 */
-export function WorkingLine({ startTs, stopping = false }: { startTs: number; stopping?: boolean }) {
+export function WorkingLine({ startTs, stopping = false, retry }: { startTs: number; stopping?: boolean; retry?: RetryState }) {
   const elapsed = useElapsed(startTs)
+  const title = stopping ? '正在停止' : retry !== undefined ? formatRetryLine(retry) : '工作中'
   return (
     <MessageScrollerPinnedRow>
       <TraceLine status="running">
         <TraceIcon><WorkingSpinner /></TraceIcon>
-        <TraceTitle>{stopping ? '正在停止' : '工作中'}</TraceTitle>
+        <TraceTitle>{title}</TraceTitle>
         <TraceDescription>{elapsed}</TraceDescription>
       </TraceLine>
     </MessageScrollerPinnedRow>

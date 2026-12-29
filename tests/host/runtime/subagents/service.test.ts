@@ -1115,4 +1115,32 @@ describe('执行闸门与并发边界回归', () => {
     expect(rejected.isError).toBe(true)
     expect(rejected.text).toContain('回退对话')
   })
+
+  it('子会话重试状态写入目录快照并在恢复或落定后清除', async () => {
+    const harness = setup()
+    const { run } = await launchBackground(harness, { name: 'retrying' })
+    const retry = {
+      sessionId: run.spec.childId,
+      itemId: 'retry:op1:r1',
+      operationId: 'op1',
+      requestId: 'r1',
+      revision: 1,
+      scope: 'subagent' as const,
+      retryIndex: 1,
+      maxRetries: 3,
+      retryDelayMs: 1500,
+      category: 'rate_limit' as const,
+      status: 'waiting' as const,
+      canRetryNow: false as const,
+      updatedAt: 10
+    }
+    run.emit({ type: 'retryChanged', state: retry })
+    expect(harness.service.states(PARENT)[0].retries).toEqual([retry])
+    expect(harness.service.states(PARENT).find((s) => s.id === run.spec.childId)?.retries).toEqual([retry])
+
+    run.emit({ type: 'retryChanged', state: { ...retry, revision: 2, status: 'recovered', retryDelayMs: undefined } })
+    expect(harness.service.states(PARENT)[0].retries).toBeUndefined()
+    run.emit({ type: 'settled', aborted: false })
+    run.finish()
+  })
 })

@@ -292,7 +292,7 @@ it('过程直播经会话管理器逐事件出门：历史快照 → 输入气�
   expect(started.params).toEqual({ runId, messages: [] })
   const scoped = stream.flatMap((item) => {
     const params = item.event.params
-    if ('runId' in params) return [params.runId]
+    if ('runId' in params && params.runId !== undefined) return [params.runId]
     return 'messageId' in params ? [params.messageId] : []
   })
   expect(scoped.length).toBeGreaterThan(1)

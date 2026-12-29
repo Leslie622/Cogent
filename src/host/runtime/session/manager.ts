@@ -435,7 +435,8 @@ export class SessionManager implements CogentKernel {
         // 没装配子会话座的 Host（嵌入与测试）没有 subagent 工具：点名只能拒绝，不能把原文当普通输入发给模型
         resolveNamedAgent: (session, requested) => owner().subagentService?.resolveNamedAgent(session.summary.id, requested)
           ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
-        syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi)
+        syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi),
+        onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId)
       })
     }
     {
@@ -491,6 +492,7 @@ export class SessionManager implements CogentKernel {
         translateEvent: owner().translateEvent.bind(owner()),
         onToolResultCommitted: (sessionId, message) => owner().events.committed(sessionId, message),
         attachInspector: owner().attachInspector.bind(owner()),
+        onCompactionRetry: (session, event) => owner().events.handleCompactionRetry(session, event),
         onContinuingTurnEnd: (sessionId) => owner().subagentService?.onParentToolBatchEnd(sessionId)
       })
     }
@@ -912,7 +914,7 @@ export class SessionManager implements CogentKernel {
     return [...prefix, ...segments]
   }
 
-  runtimeSnapshot(sessionId: string): { running: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending: boolean } {
+  runtimeSnapshot(sessionId: string): { running: boolean; compacting: boolean; runId?: string; turnId?: string; activeMessageId?: string; contextPending: boolean; retries?: import('../../../protocol').RetryState[] } {
     const session = this.requireSession(sessionId)
     const run = this.streaming.get(sessionId)
     const applied = session.appliedSelection?.selection.model
@@ -920,7 +922,14 @@ export class SessionManager implements CogentKernel {
     // 水合不能用上一模型的实报计算当前模型占比；首份新用量到达前保留待更新态。
     const contextPending = applied !== undefined && lastUsage?.role === 'assistant' &&
       (lastUsage.provider !== applied.provider || lastUsage.model !== applied.id)
-    return { running: run !== undefined, contextPending, ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }) }
+    const retries = this.events.activeRetries(sessionId)
+    return {
+      running: run !== undefined,
+      compacting: this.compacting.has(sessionId) || this.events.hasActiveCompaction(sessionId),
+      contextPending,
+      ...(run && { runId: run.runId, turnId: run.turnId, activeMessageId: run.messageId }),
+      ...(retries.length > 0 && { retries })
+    }
   }
 
   /** 系统提示词：活会话取 pi 当前渲染（含 pi 追加节），惰性会话回落自拼提示词（≈ 粗估）。 */
@@ -1206,6 +1215,7 @@ export class SessionManager implements CogentKernel {
 
   /** 会话删除时清理父会话和它名下子会话的转录缓存。 */
   private forgetFileSources(sessionId: string): void {
+    this.events.forgetSession(sessionId)
     for (const key of this.transcriptHistories.keys()) if (key === sessionId || key.startsWith(transcriptHistoryKey(sessionId, ''))) this.transcriptHistories.delete(key)
   }
 

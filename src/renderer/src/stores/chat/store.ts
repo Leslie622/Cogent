@@ -24,7 +24,7 @@ import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
 import { bindChatDraft, chatDraftId, restoreChatDraftBinding, useAttachmentStore } from '@/stores/attachments'
 import { unwrapIpcError } from '@/lib/ipc'
-import { bindCallRows, flattenSegments } from './flatten'
+import { activeRunStart, bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { defaultSelection, mergeSelection, waitForSelection } from './selection/state'
@@ -249,17 +249,39 @@ export const useChatStore = create<ChatState>((set, get) => ({
       historyLoads.delete(sessionId)
       if (desktopDraftId !== undefined) restoreChatDraftBinding(sessionId, desktopDraftId)
       messageDeltas.discard(sessionId)
-      set((state) => ({
-        ...(summary !== undefined && { sessions: state.sessions.map(item => item.id === sessionId ? mergeSelection(item, summary) : item) }),
-        bySession: {
+      const activeDialogueRetry = runtime?.retries?.find((item) => item.scope !== 'compaction' && (item.status === 'waiting' || item.status === 'retrying'))
+      const activeCompactionRetry = runtime?.retries?.find((item) => item.scope === 'compaction' && (item.status === 'waiting' || item.status === 'retrying'))
+      const { retries: _ignoredRetries, ...runtimeFields } = runtime ?? {}
+      const hydratedCompacting = runtime?.compacting === true || activeCompactionRetry !== undefined
+      set((state) => {
+        const nextBySession = {
           ...state.bySession,
           [sessionId]: { ...(state.bySession[sessionId] ?? emptyBucket()), historyLoaded: true,
             // 发起调用行按目录种子先绑到子会话（与 subagents.updated 同一手术；运行中的调用在快照里还没有绑定记录）
             messages: bindCallRows(flattenSegments(messages), subagents ?? []).map(item => item.type === undefined && item.role === 'assistant' && item.id === runtime?.activeMessageId ? { ...item, placeholder: true } : item), ...(todos !== undefined && { todos }), ...(subagents !== undefined && { subagents }),
-            runtime: { ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime), ...runtime, ...(appliedSelection !== undefined && { appliedSelection }) },
+            runtime: {
+              ...(state.bySession[sessionId]?.runtime ?? emptyBucket().runtime),
+              ...runtimeFields,
+              compacting: hydratedCompacting,
+              retry: activeDialogueRetry,
+              compactionRetry: activeCompactionRetry,
+              retryWatermark: {
+                dialogue: activeDialogueRetry === undefined
+                  ? state.bySession[sessionId]?.runtime.retryWatermark?.dialogue
+                  : { itemId: activeDialogueRetry.itemId, operationId: activeDialogueRetry.operationId, revision: activeDialogueRetry.revision },
+                compaction: activeCompactionRetry === undefined
+                  ? state.bySession[sessionId]?.runtime.retryWatermark?.compaction
+                  : { itemId: activeCompactionRetry.itemId, operationId: activeCompactionRetry.operationId, revision: activeCompactionRetry.revision }
+              },
+              ...(appliedSelection !== undefined && { appliedSelection })
+            },
             ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingSecrets: interactions.secrets ?? [], pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
         }
-      }))
+        return {
+          ...(summary !== undefined && { sessions: state.sessions.map(item => item.id === sessionId ? mergeSelection(item, summary) : item) }),
+          bySession: nextBySession
+        }
+      })
       // 重放期间若 session.rewound 把 historyLoaded 翻回 false，finishHistory 之后立即重拉（避免 selectSession 命中在途 task 形成死锁）。
       if (!finishHistory(sessionId, owner, eventWatermark) || get().bySession[sessionId]?.historyLoaded !== true) {
         set(state => patchBucket(state, sessionId, bucket => ({ ...bucket, historyLoaded: false })))
@@ -599,8 +621,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const sessionId = get().activeSessionId
     if (sessionId === null) return
     messageDeltas.flush(sessionId)
-    // 终态已经到达时不再产生停止请求；最终结果始终由事件给出。
-    if (get().bySession[sessionId]?.runtime.running !== true) return
+    // 终态已经到达时不再产生停止请求；手动压缩同样走 agent.abort，最终结果由事件给出。
+    const runtime = get().bySession[sessionId]?.runtime
+    if (runtime?.running !== true && runtime?.compacting !== true) return
     const stopRequestId = Symbol('abort')
     set((state) =>
       patchBucket(state, sessionId, (bucket) => ({
@@ -822,14 +845,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // spread 字面量不参与上下文类型，直接内联会被展宽成 string
         const status: ApprovalItem['status'] = approved ? 'approved' : 'denied'
         const trace: ApprovalItem = { ...settled, id: requestId, type: 'approval', status }
-        // 新事件按调用 ID 精确关联；旧事件只沿用原有的名称与摘要锚位。
+        // 仅在当前运行内（最后一条 user 之后）从尾部匹配审批对应工具卡，避免跨轮次复用 callId 插到上一轮。
         const list = [...target.messages]
-        const at = list.findIndex(
-          (m) =>
-            m.type === 'tool' && (settled.callId !== undefined
-              ? m.id === settled.callId
-              : m.status === 'running' && m.name === settled.toolName && m.summary === settled.summary)
-        )
+        const start = activeRunStart(list)
+        let at = -1
+        for (let i = list.length - 1; i >= start; i--) {
+          const m = list[i]
+          if (m.type === 'tool' && (settled.callId !== undefined
+            ? m.id === settled.callId && m.status === 'running'
+            : m.status === 'running' && m.name === settled.toolName && m.summary === settled.summary)) {
+            at = i
+            break
+          }
+        }
+        if (at < 0 && settled.callId !== undefined) {
+          for (let i = list.length - 1; i >= start; i--) {
+            const m = list[i]
+            if (m.type === 'tool' && m.id === settled.callId) {
+              at = i
+              break
+            }
+          }
+        }
         list.splice(at >= 0 ? at : list.length, 0, trace)
         bySession[sessionId] = { ...target, messages: list }
       }

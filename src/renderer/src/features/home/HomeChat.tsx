@@ -61,10 +61,13 @@ import {
   selectLastRunOutcome,
   selectLastError,
   selectCompacting,
+  selectCompactionRetry,
   selectRewinding,
+  selectRetry,
   selectTruncated,
   useChatStore,
 } from '@/stores/chat'
+import { formatRetryLine } from '@/lib/retry-display'
 import { useProjectStore } from '@/stores/project'
 import { ProjectPicker } from './ProjectPicker'
 import { ApprovalPanel } from './panels/ApprovalPanel'
@@ -140,11 +143,13 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
   const activeSessionId = useChatStore((s) => s.activeSessionId)
   const running = useChatStore(selectRunning)
   const stopping = useChatStore(selectStopping)
+  const retry = useChatStore(selectRetry)
   const lastRunOutcome = useChatStore(selectLastRunOutcome)
   const lastError = useChatStore(selectLastError)
   const truncated = useChatStore(selectTruncated)
   // 压缩进行中：started→completed 窗口，消息流内状态条
   const compacting = useChatStore(selectCompacting)
+  const compactionRetry = useChatStore(selectCompactionRetry)
   const rewinding = useChatStore(selectRewinding)
   const outputHistoryError = useChatStore((state) => activeSessionId === null ? undefined : state.bySession[activeSessionId]?.outputErrors.history)
   // 回退入口与确认框由本件持有：打开时锁定目标会话身份，切换会话时清掉待确认弹窗以免跨会话误回退。
@@ -192,14 +197,14 @@ const ChatMessages = memo(function ChatMessages({ dock }: { dock?: ReactNode }) 
 
   return (
     <>
-    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} lastRunOutcome={lastRunOutcome} lastError={lastError} dock={dock}
+    <ConversationStream sessionId={activeSessionId} running={running} stopping={stopping} retry={retry} lastRunOutcome={lastRunOutcome} lastError={lastError} dock={dock}
       onRewind={onRewind} rewindDisabled={running || stopping || compacting || rewinding}>
       {/* 压缩中状态条（Codex 两态的前态）：started→completed 窗口
           常驻行；摘要是一次秒级 LLM 调用，期间本条与流式占位/工具卡并存 */}
       {compacting && (
-        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <div data-slot="compaction-status" className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" aria-hidden="true" />
-          正在压缩上下文…
+          {compactionRetry !== undefined ? `正在压缩上下文 · ${formatRetryLine(compactionRetry)}` : '正在压缩上下文…'}
         </div>
       )}
       {/* 截断动作条：自动续写预算尽
@@ -402,7 +407,7 @@ function ChatComposer({
   }
 
   const send = (plain = false) => {
-    if (running || rewinding || blocked || isSelectionSaving(session)) return
+    if (running || compacting || rewinding || blocked || isSelectionSaving(session)) return
     // 同一事件批次的连按可能尚未重绘；先核对store的同步预约，避免替换首个提交身份。
     if (isChatSubmissionPending()) return
     const resolved = entities.map(entity => {
@@ -585,7 +590,7 @@ function ChatComposer({
                   Button 原语默认 cursor-default）；Hint 文案按双态切换 */}
               <ComposerSendButton
                 session={session}
-                running={running}
+                running={running || compacting}
                 disabled={blocked || rewinding || !hasSubmittableContent}
                 sendLabel={sendLabel}
                 onSend={() => send()}

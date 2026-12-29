@@ -220,6 +220,8 @@ export interface SubagentState {
    * 渲染层在工具结果返回前据它把运行中的调用行绑到子会话：前台的技能 fork 要等子会话结束，`skill` 调用才返回
    */
   parentCallId?: string
+  /** M0a：当前活跃的重试状态（对话或压缩；供重载恢复父会话目录、子会话过程页与状态条） */
+  retries?: import('./guardrails').RetryState[]
 }
 
 /**
@@ -377,6 +379,8 @@ export type SubagentStreamEvent =
   | { method: 'run.completed'; params: { runId: string; messages?: ChatMessage[] } }
   /** reason 与主会话的 run.failed 同义：error 带失败说明；aborted 是被停下（用户停止、轮数上限、运行时长上限、无活动看门狗） */
   | { method: 'run.failed'; params: { runId: string; reason: 'aborted' | 'error'; message: string; messages?: ChatMessage[] } }
+  /** 子会话重试或压缩重试状态（与主会话 session.retry.changed 同形，仅去 sessionId） */
+  | { method: 'retry.changed'; params: Omit<import('./guardrails').RetryState, 'sessionId'> }
 
 export interface AgentEvents {
   /**

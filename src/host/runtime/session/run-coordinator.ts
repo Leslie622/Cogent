@@ -84,6 +84,8 @@ interface RunCoordinatorContext {
   readonly resolveNamedAgent: (session: Session, requested: string) => AgentTypeResolution
   /** 回合开始前同步委派工具与当前配置（避免运行时启停导致提示词与工具脱节） */
   readonly syncDelegationTools?: (sessionId: string, pi: AgentSession) => void
+  /** M0a：用户停止时优先收口活跃重试状态为 stopped，防 pi 随后误报 success: true */
+  readonly onRetryStopped?: (sessionId: string) => void
 }
 export class RunCoordinator {
   constructor(private readonly context: RunCoordinatorContext) { }
@@ -96,7 +98,7 @@ export class RunCoordinator {
    * 异步段，落不到"受理即拒"的协议形态）。自动压缩（threshold/overflow）由
    * pi 在 prompt 生命周期内自管，不经此Map。对象身份保护迟到finally不释放新操作。
    */
-  compacting = new Map<string, { stopRequested: boolean }>()
+  compacting = new Map<string, { operationId: string; stopRequested: boolean }>()
 
   /**
    * length 续写剩余次数(按会话):submit/手动续写时重置为 3。
@@ -861,7 +863,7 @@ export class RunCoordinator {
     }
     const selection = this.context.selections.resolve(session)
     this.context.selections.accept(session, selection)
-    const operation = { stopRequested: false }
+    const operation = { operationId: crypto.randomUUID(), stopRequested: false }
     this.compacting.set(sessionId, operation)
     try {
       const pi = await this.context.ensurePiSession(session, selection)
@@ -905,6 +907,7 @@ export class RunCoordinator {
       streaming.attachmentPreparation?.abort()
     }
     if (compacting !== undefined) compacting.stopRequested = true
+    this.context.onRetryStopped?.(sessionId)
     // pi.abort 是 async（等 run 收尾）；受理即返回（同步合同）。挂起审批经
     // signal listener 收尾（见 decideApproval），run 必然落地终态
     if (session.pi !== undefined) void session.pi.abort()

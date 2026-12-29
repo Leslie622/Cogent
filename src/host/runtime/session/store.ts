@@ -45,7 +45,7 @@ interface SessionStoreContext {
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge } | undefined
   readonly releaseExtensionApi: (sessionId: string) => void
   readonly officeSkillsLoaded: Map<string, Set<string>>
-  readonly compacting: Map<string, { stopRequested: boolean }>
+  readonly compacting: Map<string, { operationId: string; stopRequested: boolean }>
   readonly hostRoot: string
   readonly inspectStore: InspectStore
   readonly directoryGrants: DirectoryGrants

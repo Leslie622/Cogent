@@ -113,6 +113,8 @@ interface ActiveActivation {
   missedSteers: string[]
   /** 投递时抛错的消息：放回收件箱，不自动唤醒以免对异常持续重试 */
   failedSteers: string[]
+  /** 当前活跃的对话/压缩重试状态（重载恢复目录与过程页用） */
+  retries?: { dialogue?: import('../../../protocol').RetryState; compaction?: import('../../../protocol').RetryState }
   /** finalize 异步窗口期间到达的续聊/子结算消息：等收口原子完成后再起下一轮激活 */
   deferredResumes: Array<{ text: string; usage: SubagentUsageSummary | undefined; callId: string | undefined }>
   /** 装配期间收到中止：运行就绪后立刻执行 */
@@ -981,6 +983,16 @@ export class SubagentService implements DelegationToolContext {
     }
     const stream = this.streamEvent(activation, event)
     if (stream !== undefined) this.emitStream(record, stream)
+    if (event.type === 'retryChanged') {
+      const slot = event.state.scope === 'compaction' ? 'compaction' : 'dialogue'
+      const active = event.state.status === 'waiting' || event.state.status === 'retrying'
+      const nextRetries = { ...activation.retries }
+      if (active) nextRetries[slot] = event.state
+      else delete nextRetries[slot]
+      activation.retries = nextRetries.dialogue !== undefined || nextRetries.compaction !== undefined ? nextRetries : undefined
+      this.publish(dir)
+      return
+    }
     if (event.type === 'turnStart') {
       // turn_start = 上一步的 steering 已被消费
       activation.pendingInputs = 0
@@ -1363,6 +1375,10 @@ export class SubagentService implements DelegationToolContext {
             ...(event.htmlRender !== undefined && { htmlRender: event.htmlRender })
           }
         }
+      case 'retryChanged': {
+        const { sessionId: _ignored, ...rest } = event.state
+        return { method: 'retry.changed', params: rest }
+      }
       case 'runStart':
       case 'turnStart':
       case 'turnEnd':
@@ -1561,6 +1577,9 @@ function liveStatus(record: ChildRecord): SubagentState['status'] {
 /** 父会话视角的快照行 */
 function project(parentSessionId: string, stored: StoredSubagent, activation: ActiveActivation | undefined): SubagentState {
   const waitingFor = activation?.ledger.waitingFor
+  const retries = activation?.retries === undefined
+    ? []
+    : [activation.retries.dialogue, activation.retries.compaction].filter((item): item is import('../../../protocol').RetryState => item !== undefined)
   return {
     id: stored.id,
     parentSessionId,
@@ -1579,6 +1598,7 @@ function project(parentSessionId: string, stored: StoredSubagent, activation: Ac
     ...(stored.stopReason !== undefined && { stopReason: stored.stopReason }),
     ...(waitingFor !== undefined && { waitingFor }),
     ...(activation !== undefined && { activity: activation.ledger.activity, changeTurnId: activation.changeTurn.turnId }),
+    ...(retries.length > 0 && { retries }),
     ...(stored.usage !== undefined && { usage: stored.usage }),
     ...(stored.color !== undefined && { color: stored.color }),
     ...(stored.skill !== undefined && { skill: stored.skill }),

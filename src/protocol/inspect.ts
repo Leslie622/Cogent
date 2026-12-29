@@ -58,6 +58,7 @@ export type InspectEntryKind =
   | 'document.imported'
   | 'title.started'
   | 'title.finished'
+  | 'retry.state'
 
 /**
  * 观测条目摘要（时间线一行）。刻意小体积：控制台未打开时引擎也在实时推送，

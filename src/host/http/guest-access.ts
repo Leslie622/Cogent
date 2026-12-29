@@ -55,6 +55,7 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'compaction.started': 'session',
   'compaction.completed': 'session',
   'compaction.pruned': 'session',
+  'session.retry.changed': 'session',
   'mcp.statusChanged': 'global',
   'mcp.elicitation.request': 'session',
   'mcp.elicitation.resolved': 'session',

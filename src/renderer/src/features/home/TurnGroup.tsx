@@ -27,7 +27,7 @@ import { SubagentLaunchCard, type BoundSubagentTool } from '@/components/agent/s
 import { SubagentDeliveryHeader } from '@/components/agent/subagent/subagent-delivery-header'
 import { HtmlRenderBlocks } from '@/components/agent/html-render/HtmlRenderBlocks'
 import { SUBAGENT_TURN_SURFACE, resolveTurnSubagent } from '@/lib/subagents'
-import type { ChatMessage, MessageUsage, SubagentState, SubagentTurnOrigin } from '@/env.d'
+import type { ChatMessage, MessageUsage, RetryState, SubagentState, SubagentTurnOrigin } from '@/env.d'
 import type { ApprovalItem, MessageItem, ToolItem } from '@/stores/chat'
 import { MessageRow, UsageLine, type MessageLike } from './MessageRow'
 import { ApprovalCard } from './panels/ApprovalCard'
@@ -349,10 +349,11 @@ function SubagentTurnShell({ origin, sessionId, children }: { origin: SubagentTu
   )
 }
 
-function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewind, rewindDisabled }: {
+function TurnGroupBody({ turn, phase, stopping = false, retry, sessionId, error, onRewind, rewindDisabled }: {
   turn: ChatTurn
   phase: TurnPhase
   stopping?: boolean
+  retry?: RetryState
   sessionId?: string
   error?: string | null
   /** 对话回退入口：主页活动会话传，子会话过程页不传 */
@@ -361,21 +362,64 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
 }) {
   const revealKey = useSearchStore((state) => state.target !== null && turn.items.some((item) =>
     item.type === undefined && item.sources?.some((source) => source.id === state.target!.hit.anchor.sourceId)) ? state.target.serial : undefined)
-  // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，
-  // 相同命令并行也不猜归属，旧事件或缺卡仍可独立查阅。
+  // 原始裁决继续留在会话桶；只合并有调用 ID 且工具仍在本回合的痕迹，按工具实例绑定
+  // （优先配对审批痕迹之后的最近同名 callId 工具卡，防同回合复用 ID 时双卡串标）。
   const { approvals, items, split } = useMemo(() => {
-    const toolIds = new Set(turn.items.filter((item) => item.type === 'tool').map((item) => item.id))
-    const approvalsMap = new Map<string, ApprovalItem>()
-    for (const item of turn.items) {
-      if (item.type === 'approval' && item.callId !== undefined && toolIds.has(item.callId)) {
-        approvalsMap.set(item.callId, item)
+    const matched = new Set<ApprovalItem>()
+    const approvalByTool = new WeakMap<ToolItem, ApprovalItem['status']>()
+    for (let i = 0; i < turn.items.length; i++) {
+      const item = turn.items[i]
+      if (item.type !== 'approval' || item.callId === undefined) continue
+      let target: ToolItem | undefined
+      for (let j = i + 1; j < turn.items.length; j++) {
+        const candidate = turn.items[j]
+        if (candidate.type === 'tool' && candidate.id === item.callId && !approvalByTool.has(candidate)) {
+          target = candidate
+          break
+        }
+      }
+      if (target === undefined) {
+        for (let j = turn.items.length - 1; j >= 0; j--) {
+          const candidate = turn.items[j]
+          if (candidate.type === 'tool' && candidate.id === item.callId) {
+            target = candidate
+            break
+          }
+        }
+      }
+      if (target !== undefined) {
+        approvalByTool.set(target, item.status)
+        matched.add(item)
       }
     }
-    const filtered = turn.items.filter((item) =>
-      item.type !== 'approval' || item.callId === undefined || approvalsMap.get(item.callId) !== item
-    )
-    return { approvals: approvalsMap, items: filtered, split: splitTurn(filtered) }
+    const filtered = turn.items.filter((item) => item.type !== 'approval' || !matched.has(item))
+    return { approvals: approvalByTool, items: filtered, split: splitTurn(filtered) }
   }, [turn.items])
+  // 段身份（渲染 key）：assistant 正文段用回合内段序数 —— live 占位的 id 是
+  // renderer 自造 uuid，终态被权威快照整段替换后对不上；序数在两条来源间天然
+  // 对齐（占位只在收到 delta 时建 = 段化只在有正文/思考时落段，flatten.ts）。
+  // 封段只翻 placeholder、终态换 id，序数都不变：正文段跨封段零重挂，终答行
+  // 跨终态保留旧 DOM（尾部渐显得以自然收完，见 turn-terminal 回归）。工具/审批/
+  // 裁剪/压缩条同回合内若复用 id 则追加序号防 React key 撞车。
+  // 须置于提前返回分支之前（独立压缩条分支也消费 keyOf 与 approvalOf）。
+  const keyOf = new WeakMap<MessageItem, string>()
+  const seenIds = new Map<string, number>()
+  let segmentSeq = 0
+  const itemKeys = items.map((item) => {
+    let key: string
+    if (item.type === undefined && item.role === 'assistant') {
+      key = `seg-${segmentSeq++}`
+    } else {
+      const count = seenIds.get(item.id) ?? 0
+      seenIds.set(item.id, count + 1)
+      key = count === 0 ? item.id : `${item.id}#${count}`
+    }
+    keyOf.set(item, key)
+    return key
+  })
+  const tailKey = `seg-${segmentSeq - 1}`
+  const approvalOf = (item: MessageItem): ApprovalItem['status'] | undefined =>
+    item.type === 'tool' ? approvals.get(item) : undefined
   // 可视化块由 html_render 的成功结果派生（写入转录后才带引用），按调用顺序排列、排在最终答复之前。
   // 常驻外层、不进过程折叠，挂在回合的列里（下面每个分支都是）：直播到终态它是同一个实例，页面不重载。
   // 直播态末尾正在流式的那段正文排在块之后 —— 与终态「块在终答之前」同一个次序，换相时块和它都不动
@@ -397,11 +441,11 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
     return (
       <div className="flex flex-col gap-2">
         {items.map((item) => (
-          <MessageScrollerItem key={item.id} messageId={item.id}>
+          <MessageScrollerItem key={keyOf.get(item) ?? item.id} messageId={item.id}>
             {item.type === undefined && item.role === 'compaction' ? (
               <CompactionBar message={item} />
             ) : (
-              <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
+              <ProcessItem item={item} approval={approvalOf(item)} sessionId={sessionId} />
             )}
           </MessageScrollerItem>
         ))}
@@ -421,18 +465,6 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
       </MessageScrollerItem><OutputCards /><TurnChangesBar /></>
     ) : null
   }
-  // 段身份（渲染 key）：assistant 正文段用回合内段序数 —— live 占位的 id 是
-  // renderer 自造 uuid，终态被权威快照整段替换后对不上；序数在两条来源间天然
-  // 对齐（占位只在收到 delta 时建 = 段化只在有正文/思考时落段，flatten.ts）。
-  // 封段只翻 placeholder、终态换 id，序数都不变：正文段跨封段零重挂，终答行
-  // 跨终态保留旧 DOM（尾部渐显得以自然收完，见 turn-terminal 回归）。zcode
-  // 对应物是协议 rowId（其轮/行 key 只依赖协议稳定 id）；工具/审批/裁剪/
-  // 压缩条自带协议稳定 id（callId 等），直接用。
-  let segmentSeq = 0
-  const itemKeys = items.map((item) =>
-    item.type === undefined && item.role === 'assistant' ? `seg-${segmentSeq++}` : item.id
-  )
-  const tailKey = `seg-${segmentSeq - 1}`
   const buildHeaderSlot = () =>
     visibleUser !== undefined ? (
       <MessageScrollerItem messageId={visibleUser.id}>
@@ -455,7 +487,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
         {item.type === undefined && item.role === 'assistant' ? (
           <MessageRow message={item} />
         ) : (
-          <ProcessItem item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
+          <ProcessItem item={item} approval={approvalOf(item)} sessionId={sessionId} />
         )}
       </MessageScrollerItem>
     ))),
@@ -477,7 +509,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
         <OutputCards />
         <TurnChangesBar />
         <div data-slot="live-working-line-source">
-          <WorkingLine startTs={turn.user?.timestamp ?? turn.startedAt ?? Date.now()} stopping={stopping} />
+          <WorkingLine startTs={turn.user?.timestamp ?? turn.startedAt ?? Date.now()} stopping={stopping} retry={retry} />
         </div>
       </>
     )
@@ -528,7 +560,7 @@ function TurnGroupBody({ turn, phase, stopping = false, sessionId, error, onRewi
         <RunTrace key="trace" phase={phase} durationMs={turnDurationMs(turn)} revealKey={revealKey} error={phase === 'failed' ? error : undefined}>
           {traceProcess.length > 0
             ? traceProcess.map((item) => (
-                <ProcessItem key={item.id} item={item} approval={approvals.get(item.id)?.status} sessionId={sessionId} />
+                <ProcessItem key={keyOf.get(item) ?? item.id} item={item} approval={approvalOf(item)} sessionId={sessionId} />
               ))
             : undefined}
         </RunTrace>
@@ -559,6 +591,7 @@ function TurnGroupImpl(props: {
   turn: ChatTurn
   phase: TurnPhase
   stopping?: boolean
+  retry?: RetryState
   sessionId?: string
   error?: string | null
   onRewind?: (message: MessageLike) => void
@@ -594,6 +627,7 @@ export const TurnGroup = memo(
     prev.phase === next.phase &&
     prev.sessionId === next.sessionId &&
     prev.stopping === next.stopping &&
+    prev.retry === next.retry &&
     prev.error === next.error &&
     prev.onRewind === next.onRewind &&
     prev.rewindDisabled === next.rewindDisabled &&

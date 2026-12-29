@@ -5,7 +5,9 @@ import type {
   AgentSessionEvent
 } from '@earendil-works/pi-coding-agent'
 import type {
+  CompactionReason,
   MessageUsage,
+  RetryState,
   SubagentOrigin,
   ToolCallRecord
 } from '../../../protocol'
@@ -18,6 +20,8 @@ import { SessionInspector } from '../inspector'
 import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
 import { OutputsService } from '../outputs/service'
+import { SessionRetryController, type CompactionRetryCallbackEvent } from '../resilience/retry-state'
+import { extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
 import { SUBAGENT_TOOL } from '../subagents/types'
 import { toolKindOf, toolMeta } from '../tool-meta'
 import { displaySegments } from './segments'
@@ -33,7 +37,7 @@ interface SessionEventProjectorContext {
   readonly outputs: OutputsService
   /** 对话内 HTML 可视化 owner：引用的转录提交确认与一轮结束时的收口 */
   readonly htmlRenders?: HtmlRenderService
-  readonly compacting: Map<string, { stopRequested: boolean }>
+  readonly compacting: Map<string, { operationId: string; stopRequested: boolean }>
   readonly finishRun: (session: Session, streaming: StreamingState, outcome: OutputOutcome, complete: () => void) => Promise<void>
   readonly lengthContinuable: (agent: Agent, sessionId: string) => boolean
   readonly ensureSystemPrompt: (session: Session) => string
@@ -47,6 +51,65 @@ export class SessionEventProjector {
 
   /** html_render 已完成、还在等转录提交的完成投影；随工具记录一起存活，运行结束即散。 */
   private readonly heldHtmlRenders = new WeakMap<ToolCallRecord, { summary: string; htmlRender: HtmlRenderReference }>()
+
+  /** M0a：每个会话共用的重试控制器（对话/压缩同操作身份、终态优先级、toolcall 部分输出与 message_end 提前收口）。 */
+  private readonly retryControllers = new Map<string, SessionRetryController>()
+  /** M1a：本轮工具调用完整观察（tool_execution_start 记参数、end 补完整结果，turn_end 交给 loopGuard）。 */
+  private readonly turnToolObservations = new Map<string, Map<string, {
+    name: string
+    arguments: unknown
+    isError?: boolean
+    resultText?: string
+    uncertain?: boolean
+    userRejectedOrAborted?: boolean
+  }>>()
+
+  private controllerOf(session: Session): SessionRetryController {
+    const sessionId = session.summary.id
+    let controller = this.retryControllers.get(sessionId)
+    if (controller === undefined) {
+      controller = new SessionRetryController({
+        sessionId,
+        dialogueScope: 'dialogue',
+        emit: (state) => this.context.notify('session.retry.changed', state),
+        recordTelemetry: (snapshot) => {
+          const live = this.context.sessions.get(sessionId)
+          live?.inspector?.retryTelemetry(snapshot)
+        }
+      })
+      this.retryControllers.set(sessionId, controller)
+    }
+    return controller
+  }
+
+  /** 当前会话尚未结束的重试快照（供 session.messages 水合）。 */
+  activeRetries(sessionId: string): RetryState[] {
+    return this.retryControllers.get(sessionId)?.activeRetries() ?? []
+  }
+
+  /** 当前会话是否存在活跃压缩操作（手动或自动；供 session.messages 重载恢复压缩条与停止钮）。 */
+  hasActiveCompaction(sessionId: string): boolean {
+    return this.context.compacting.has(sessionId) || this.retryControllers.get(sessionId)?.hasActiveCompaction() === true
+  }
+
+  /** 用户主动停止时优先收口活跃重试为 stopped，防 pi 随后误发 success: true。 */
+  markRetryStopped(sessionId: string): void {
+    this.retryControllers.get(sessionId)?.markStopped()
+  }
+
+  /** 删除会话时释放重试控制器与观测态。 */
+  forgetSession(sessionId: string): void {
+    this.retryControllers.delete(sessionId)
+    this.turnToolObservations.delete(sessionId)
+  }
+
+  /** 自定义 beforeCompact 的 RetryCallbacks 与回落默认压缩观测入口（不改变 pi 请求次数与策略）。 */
+  handleCompactionRetry(session: Session, event: CompactionRetryCallbackEvent): void {
+    const sessionId = session.summary.id
+    if (this.context.sessions.get(sessionId) !== session) return
+    const manual = this.context.compacting.get(sessionId)
+    this.controllerOf(session).onCompactionRetry(event, manual, manual?.stopRequested === true)
+  }
 
   /** 工具结果写入转录（kernel-bridge 的 onMessageCommitted）：html_render 的引用自此才发布。 */
   committed(sessionId: string, message: AgentMessage): void {
@@ -150,15 +213,19 @@ export class SessionEventProjector {
       case 'message_end': {
         const streaming = this.context.streaming.get(sessionId)
         if (streaming !== undefined && event.message.role === 'user') streaming.inputDelivered = true
+        if (streaming !== undefined && event.message.role === 'assistant') {
+          this.retryControllers.get(sessionId)?.onMessageEnd(event.message, streaming.runId, streaming.stopRequested)
+        }
         return
       }
       case 'message_update': {
-        // 正文/思考两路增量各自转发（kind 分流）；toolcall 的 UI 呈现是后续路线项
+        // 正文/思考两路增量各自转发（kind 分流）；toolcall_start/delta 也计入部分输出统计（先于早退）
         const delta = event.assistantMessageEvent
-        if (delta.type !== 'text_delta' && delta.type !== 'thinking_delta') return
-        const kind = delta.type === 'thinking_delta' ? ('thinking' as const) : ('text' as const)
         const streaming = this.context.streaming.get(sessionId)
         if (!streaming) return
+        this.controllerOf(session).onMessageUpdate(delta, streaming.runId)
+        if (delta.type !== 'text_delta' && delta.type !== 'thinking_delta') return
+        const kind = delta.type === 'thinking_delta' ? ('thinking' as const) : ('text' as const)
         // 首字：每个 assistant 请求只记一次（工具循环多轮各自有新的请求时间戳）
         if (streaming.firstTokenRequest !== delta.partial.timestamp) {
           streaming.firstTokenRequest = delta.partial.timestamp
@@ -176,7 +243,10 @@ export class SessionEventProjector {
       }
       case 'turn_start': {
         session.inspector?.turnStarted()
+        this.turnToolObservations.delete(sessionId)
         const streaming = this.context.streaming.get(sessionId)
+        streaming?.executionFileReferences?.clear()
+        this.controllerOf(session).onTurnStart(streaming?.runId)
         // turn_start = 上一步的 steering 已被消费：本轮以宿主消息开头，记一笔供封段时隔断
         if (streaming?.hostInputs !== undefined && streaming.hostInputs.seen < streaming.hostInputs.delivered) {
           streaming.hostInputs.seen = streaming.hostInputs.delivered
@@ -243,6 +313,31 @@ export class SessionEventProjector {
           }
           // 观测快照取 turn_end 终态消息（usage/stopReason/diagnostics 齐全）
           session.inspector?.turnCompleted(event.message)
+          // M1a：将本轮完整工具调用与结果交给循环软提醒（只入队隐藏提示，不触发硬熔断）
+          const observations = this.turnToolObservations.get(sessionId)
+          this.turnToolObservations.delete(sessionId)
+          if (streaming !== undefined && observations !== undefined && event.message.stopReason !== 'error' && event.message.stopReason !== 'aborted') {
+            const calls: ToolTurnCallObservation[] = []
+            for (const block of event.message.content) {
+              if (block.type !== 'toolCall') continue
+              const obs = observations.get(block.id)
+              if (obs === undefined || obs.isError === undefined || obs.resultText === undefined) continue
+              calls.push({
+                name: obs.name,
+                arguments: obs.arguments,
+                isError: obs.isError,
+                resultText: obs.resultText,
+                ...(obs.uncertain === true && { uncertain: true }),
+                ...(obs.userRejectedOrAborted === true && { userRejectedOrAborted: true })
+              })
+            }
+            if (calls.length > 0) {
+              streaming.loopGuard ??= new LoopSoftReminderGuard()
+              streaming.loopGuard.recordTurn({ calls })
+            }
+          }
+          // 终态优先级：只在非 error/非 aborted 的真实完成轮才判 recovered（避免取消后误报已恢复）
+          this.retryControllers.get(sessionId)?.onTurnEnd(event.message, streaming?.runId, streaming?.stopRequested === true)
         }
         return
       }
@@ -274,6 +369,19 @@ export class SessionEventProjector {
           startedAt: Date.now()
         }
         streaming.tools.push(record)
+        if (streaming.executionFileReferences !== undefined) {
+          for (const key of [...streaming.executionFileReferences.keys()]) {
+            if (key === event.toolCallId || key.startsWith(event.toolCallId + '/')) {
+              streaming.executionFileReferences.delete(key)
+            }
+          }
+        }
+        let obsMap = this.turnToolObservations.get(sessionId)
+        if (obsMap === undefined) {
+          obsMap = new Map()
+          this.turnToolObservations.set(sessionId, obsMap)
+        }
+        obsMap.set(event.toolCallId, { name: event.toolName, arguments: event.args })
         this.context.notify('tool.started', {
           sessionId,
           callId: event.toolCallId,
@@ -314,13 +422,26 @@ export class SessionEventProjector {
           return
         }
         if (!event.isError && (event.toolName === 'write' || event.toolName === 'edit') && streaming.turnId !== undefined) this.context.outputs.wrote(sessionId, streaming.turnId)
+        const obs = this.turnToolObservations.get(sessionId)?.get(event.toolCallId)
+        if (obs !== undefined) {
+          Object.assign(obs, extractToolObservation(event.result, event.isError, streaming.stopRequested))
+        }
         const summary = summarizeToolResult(event.result, event.toolName)
         const diff = extractResultDiff(event.result)
         const mcpResult = extractMcpResult(event.result, event.toolName)
         // subagent 调用与技能 fork（skill 工具）绑定的子会话（工具结果 details.subagent）：对话里的行据此跟随子会话状态
         const subagent = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
-        const record = streaming.tools.find((t) => t.callId === event.toolCallId)
-        const fileRefs = [...streaming.fileReferences].filter(([id]) => id === event.toolCallId || id.startsWith(event.toolCallId + '/')).flatMap(([, refs]) => refs)
+        const record = streaming.tools.findLast((t) => t.callId === event.toolCallId)
+        const execRefs = streaming.executionFileReferences
+        const fileRefs: NonNullable<ToolCallRecord['fileRefs']> = []
+        if (execRefs !== undefined) {
+          for (const [id, refs] of [...execRefs]) {
+            if (id === event.toolCallId || id.startsWith(event.toolCallId + '/')) {
+              fileRefs.push(...refs)
+              execRefs.delete(id)
+            }
+          }
+        }
         const bound = subagent === undefined ? undefined : { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type }
         if (record !== undefined) {
           if (fileRefs.length > 0) record.fileRefs = fileRefs
@@ -356,11 +477,14 @@ export class SessionEventProjector {
         // pi 压缩启动（manual = session.compact；threshold/overflow = pi 自动路，
         // 后者发生在 run 生命周期内，宿主据此可呈"压缩中"状态）
         const operation = this.context.compacting.get(sessionId)
+        this.controllerOf(session).onCompactionStart(event.reason, operation, operation?.stopRequested === true)
         if (event.reason === 'manual' && operation?.stopRequested === true) session.pi?.abortCompaction()
         this.context.notify('compaction.started', { sessionId, reason: event.reason })
         return
       }
       case 'compaction_end': {
+        const manualStop = this.context.compacting.get(sessionId)?.stopRequested === true
+        this.retryControllers.get(sessionId)?.onCompactionEnd(event, manualStop)
         if (event.errorMessage !== undefined) {
           this.context.notify('compaction.completed', {
             sessionId,
@@ -398,6 +522,31 @@ export class SessionEventProjector {
         })
         return
       }
+      case 'auto_retry_start': {
+        const streaming = this.context.streaming.get(sessionId)
+        if (streaming === undefined) return
+        this.controllerOf(session).onAutoRetryStart(streaming.runId, event, streaming.stopRequested)
+        return
+      }
+      case 'auto_retry_end': {
+        const streaming = this.context.streaming.get(sessionId)
+        this.retryControllers.get(sessionId)?.onAutoRetryEnd(streaming?.runId, event, streaming?.stopRequested === true)
+        return
+      }
+      case 'summarization_retry_scheduled': {
+        const manual = this.context.compacting.get(sessionId)
+        this.controllerOf(session).onSummarizationScheduled(event, manual, manual?.stopRequested === true)
+        return
+      }
+      case 'summarization_retry_attempt_start': {
+        const reason: CompactionReason = event.source === 'compaction' ? event.reason : 'manual'
+        this.controllerOf(session).onSummarizationAttemptStart(reason, this.context.compacting.get(sessionId))
+        return
+      }
+      case 'summarization_retry_finished': {
+        // 终态留待 compaction_end 按整个压缩操作（含自定义回落默认后）的最终结果收口，避免双终态。
+        return
+      }
       case 'agent_settled': {
         // 终态（每轮 prompt 生命周期恰一次，晚于全部内聚恢复/重试 —— 见类头
         // "终态纪律"）。正/负路径都在此收口
@@ -412,6 +561,12 @@ export class SessionEventProjector {
         if (event.aborted || errorMessage) {
           const reason = event.aborted ? 'aborted' : 'error'
           const message = errorMessage ?? '已停止'
+          this.retryControllers.get(sessionId)?.onSettled(streaming.runId, {
+            aborted: event.aborted,
+            stopRequested: streaming.stopRequested,
+            errorMessage: event.aborted ? undefined : message
+          })
+          this.turnToolObservations.delete(sessionId)
           session.inspector?.runFailed(message)
           // aborted/error 也会经过 turn_end，已封存段包含被打断那轮的正文与 usage。
           // Host 给完整快照，宿主不可再补一份流式占位；相邻纯文本段按完成路径合并。
@@ -429,6 +584,11 @@ export class SessionEventProjector {
         // 丢当前段（pi JSONL 已逐条落盘的除外），与"尽力落盘"语义一致可接受
         if (!streaming.stopRequested && session.pi !== undefined && this.context.lengthContinuable(session.pi.agent, sessionId)) return
 
+        this.retryControllers.get(sessionId)?.onSettled(streaming.runId, {
+          aborted: false,
+          stopRequested: streaming.stopRequested
+        })
+        this.turnToolObservations.delete(sessionId)
         // 运行真正收口：还在等转录提交的 HTML 引用没有被持久化，先按未发布收口，下面的分段封存带上最终记录
         this.flushHtmlRenders(sessionId)
         if (streaming.usage) {

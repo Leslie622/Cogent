@@ -751,4 +751,30 @@ describe('HomeChat 悬停滑动装配（输入区工具行 / 截断动作条）'
     expect(group.querySelectorAll('[data-hover-slide]')).toHaveLength(2)
     expect(screen.getByRole('button', { name: '立即压缩' })).toHaveClass('hover:bg-warning/10', 'hover:text-warning')
   })
+
+  it('手动压缩重试中主按钮切为停止并显示重试文案', () => {
+    setRuntime({
+      running: false,
+      compacting: true,
+      compactionRetry: {
+        sessionId: 's1',
+        itemId: 'retry:cmp-1:r1',
+        operationId: 'cmp-1',
+        requestId: 'r1',
+        revision: 1,
+        scope: 'compaction',
+        reason: 'manual',
+        retryIndex: 1,
+        maxRetries: 2,
+        retryDelayMs: 2000,
+        category: 'server_error',
+        status: 'waiting',
+        canRetryNow: false,
+        updatedAt: 100
+      }
+    })
+    render(<HomeChat />)
+    expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
+    expect(screen.getByText(/正在压缩上下文 · 正在重试（1\/2）· 服务异常/)).toBeInTheDocument()
+  })
 })
