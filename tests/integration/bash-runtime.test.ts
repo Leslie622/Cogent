@@ -71,7 +71,8 @@ it('真实 Host 长命令审批仍针对原文：拒绝不落盘，允许后完�
   const payload = '中文 Ω 引号 " \' $HOME `literal` \\\n' + 'A'.repeat(70_000)
   const allowed = `: ORIGINAL_ALLOWED; read -r value && exit 91; printf STDIN_EOF; cat > '完整 产物.txt' <<'COGENT_EOF'\n${payload}\nCOGENT_EOF\nprintf COMMAND_TAIL`
   const denied = ': ORIGINAL_DENIED; printf rejected > rejected.txt\n# ' + 'padding '.repeat(1200)
-  const actions = [denied, allowed]
+  writeFileSync(join(workspace, 'large.log'), 'prefix\n' + 'x'.repeat(300 * 1024 - 3) + 'END\n')
+  const actions = [denied, allowed, 'cat large.log']
   const requests: Array<{ messages?: unknown[] }> = []
   const server = createServer((request, response) => {
     let body = ''
@@ -104,11 +105,22 @@ it('真实 Host 长命令审批仍针对原文：拒绝不落盘，允许后完�
     expect(allowedApproval.params.summary).toContain('ORIGINAL_ALLOWED')
     expect((await engine.send('approval.respond', { requestId: allowedApproval.params.requestId, approved: true })).error).toBeUndefined()
     await engine.waitEvent('tool.completed', params => params.sessionId === session.id && params.isError === false)
+    const logApproval = await engine.waitEvent('approval.request', params => params.sessionId === session.id)
+    expect(logApproval.params.summary).toContain('cat large.log')
+    expect((await engine.send('approval.respond', { requestId: logApproval.params.requestId, approved: true })).error).toBeUndefined()
     await engine.waitEvent('run.completed', params => params.sessionId === session.id, 30_000)
     expect(readFileSync(join(workspace, '完整 产物.txt'), 'utf8')).toBe(payload + '\n')
     expect(readdirSync(temporary).filter(name => name.startsWith('cogent-bash-command-'))).toEqual([])
     const modelHistory = JSON.stringify(requests.at(-1)?.messages)
+    const log = readdirSync(temporary).find(file => file.startsWith('pi-bash-') && file.endsWith('.log'))
+    expect(log).toBeDefined()
+    const captured = readFileSync(join(temporary, log!), 'utf8')
+    // 随包 Bash 可能先向 stderr 打印 /tmp 警告，行号以合并后的日志为准。
+    expect(captured.endsWith(readFileSync(join(workspace, 'large.log'), 'utf8'))).toBe(true)
+    const lineNumber = captured.split('\n').length - 1
     expect(modelHistory).toContain('STDIN_EOFCOMMAND_TAIL')
     expect(modelHistory).not.toContain('__COGENT_BASH_COMMAND')
+    expect(modelHistory.includes('x'.repeat(50 * 1024 - 3) + 'END')).toBe(true)
+    expect(modelHistory.includes('Showing last 50.0KB of line ' + lineNumber + ' (line is 300.0KB)')).toBe(true)
   } finally { await engine.stop(); await closeLoopback(server); removeDir(home); removeDir(workspace) }
 }, 45_000)

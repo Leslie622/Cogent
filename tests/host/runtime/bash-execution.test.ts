@@ -66,6 +66,38 @@ it.skipIf(process.platform !== 'win32')('显式配置 Git 包装器时仍使用�
   expect(resolveCogentBash({ COGENT_BASH_PATH: wrapper })).toBe(actual)
 })
 
+it.each([
+  { label: '末尾换行', kib: 60, char: 'x', suffix: '\n', code: 0 },
+  { label: '中文及失败状态', kib: 96, char: '界', suffix: '\n', code: 37 },
+  { label: '滚动缓冲区只剩末行尾部', kib: 300, char: 'x', suffix: '\n', code: 0 },
+  { label: '无末尾换行', kib: 300, char: 'x', suffix: '', code: 0 },
+  { label: '超长行后有正常行', kib: 300, char: 'x', suffix: '\nFINAL\n', code: 0 }
+])('Bash 截断保留实际末行、字节数与完整日志：$label', async ({ kib, char, suffix, code }) => {
+  const { cwd } = workspaceAndTemp()
+  const width = Buffer.byteLength(char)
+  const line = char.repeat((kib * 1024 - 3) / width) + 'END'
+  const original = 'prefix\n' + line + suffix
+  writeFileSync(join(cwd, 'output.txt'), original)
+  const result = await createCogentBashTool(cwd).execute('long-output',
+    { command: 'cat output.txt; exit ' + code }, undefined, undefined, context)
+  const text = toolText(result)
+  expect(result.isError === true).toBe(code !== 0)
+  expect(result).toHaveProperty('structuredContent.exit_code', code)
+  if (code) expect(text).toContain('Command exited with code 37')
+  const path = text.match(/Full output: ([^\n]+)\]/)?.[1]
+  expect(path).toBeDefined()
+  expect(readFileSync(path!, 'utf8') === original).toBe(true)
+  const [body, note] = text.split('\n\n[Showing ')
+  if (suffix.includes('FINAL')) {
+    expect(body.trimEnd()).toBe('FINAL')
+    expect(note).toContain('lines 3-3 of 3')
+  } else {
+    const preview = char.repeat(Math.floor((50 * 1024 - 3) / width)) + 'END'
+    expect(body === preview).toBe(true)
+    expect(note).toContain('last 50.0KB of line 2 (line is ' + kib + '.0KB)')
+  }
+})
+
 it.each([9_000, 24_000, 70_000])('真实长 heredoc %i 字符完整写入，保留 Unicode/引号且 stdin 为 EOF', async size => {
   const { cwd, temporary } = workspaceAndTemp()
   const payload = '中文 Ω "quoted" \'single\' $HOME `literal` \\\n' + 'A'.repeat(size)
