@@ -32,7 +32,7 @@ const root = join(import.meta.dirname, '..', '..')
 const skip = new Set((process.env.COGENT_HOOK_SKIP ?? '').split(',').map(item => item.trim()).filter(Boolean))
 
 /** ESLint 平面配置里被忽略的路径：交给它等于白跑一次启动。判断与 eslint.config.mjs 的 ignores 保持一致。 */
-const eslintIgnoredPrefixes = ['out/', 'coverage/', 'dist/', 'docs/架构地图/dist/', 'tmp/', 'reference/', 'resources/', 'node_modules/', 'packaging/']
+const eslintIgnoredPrefixes = ['out/', 'coverage/', 'dist/', 'docs/架构地图/dist/', 'evals/', 'tmp/', 'reference/', 'resources/', 'node_modules/', 'packaging/']
 const eslintIgnoredExact = new Set(['eslint.config.mjs', 'tests/run-tests.mjs'])
 const codeExtension = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
 
@@ -207,7 +207,7 @@ if (!skip.has('typecheck')) {
       /^tests\/(?:electron|host|integration|shared|packaging)\//.test(file) ||
       [
         /^scripts\/plugin\/[^/]+\.d\.mts$/,
-        'vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts'
+        'vitest.config.ts', 'electron.vite.config.ts', 'tests/browser-harness.config.ts', 'scripts/build/pdf-assets.ts', 'scripts/build/playwright-injected.ts', 'scripts/build/preview-licenses.ts', 'scripts/build/renderer-csp.ts'
       ].some(rule => typeof rule === 'string' ? rule === file : rule.test(file))
     )
   )

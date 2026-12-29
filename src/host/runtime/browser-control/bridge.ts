@@ -52,6 +52,7 @@ export class BrowserBridge {
         this.notify('browser.control.cancel', { bindingId, requestId })
       }
       const timer = setTimeout(stop, timeout)
+      timer.unref()
       const isEvaluate = operation.type === 'execute' && this.evaluatePermits.has(operation.permit)
       this.pending.set(requestId, {
         resolve: (reply) => {

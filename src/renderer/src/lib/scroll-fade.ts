@@ -139,7 +139,15 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
     if (node.matches(SELECTOR)) fn(node)
     if (node.firstElementChild !== null) node.querySelectorAll(SELECTOR).forEach(fn)
   }
-  const observer = new MutationObserver((records) => {
+  const isHoverSlideProbe = (node: Node): boolean => node instanceof HTMLElement && node.hasAttribute('data-hover-slide-probe')
+  // 按 rAF 合并高频流式 DOM 变动，避免每条微任务批次都重复遍历与测量。
+  let pendingRecords: MutationRecord[] = []
+  let mutationFrame: number | undefined
+  const flushMutations = () => {
+    mutationFrame = undefined
+    if (typeof ResizeObserver === 'undefined') { pendingRecords = []; return }
+    const records = pendingRecords
+    pendingRecords = []
     const dirty = new Set<HTMLElement>()
     for (const record of records) {
       const target = record.target
@@ -151,19 +159,35 @@ export function startScrollFadeEdges(root: ParentNode = document.body): () => vo
         detach(target); attach(target)
         continue
       }
-      record.removedNodes.forEach((node) => visit(node, detach))
-      record.addedNodes.forEach((node) => visit(node, attach))
+      let structuralChange = false
+      for (const node of record.removedNodes) {
+        if (isHoverSlideProbe(node)) continue
+        structuralChange = true
+        visit(node, detach)
+      }
+      for (const node of record.addedNodes) {
+        if (isHoverSlideProbe(node)) continue
+        structuralChange = true
+        visit(node, attach)
+      }
+      if (!structuralChange) continue
       // 子树变动（列表过滤、折叠展开、整批替换）后让最近的受管容器重新量边；同批合并去重
       const owner = target.closest(SELECTOR)
       if (owner !== null && managed.has(owner as HTMLElement)) dirty.add(owner as HTMLElement)
     }
-    for (const owner of dirty) managed.get(owner)?.schedule()
+    for (const owner of dirty) managed.get(owner)?.measure()
+  }
+  const observer = new MutationObserver((records) => {
+    pendingRecords.push(...records)
+    mutationFrame ??= requestAnimationFrame(flushMutations)
   })
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
   visit(root, attach)
   if (!(root instanceof Element)) root.querySelectorAll(SELECTOR).forEach(attach)
   return () => {
     observer.disconnect()
+    if (mutationFrame !== undefined) { cancelAnimationFrame(mutationFrame); mutationFrame = undefined }
+    pendingRecords = []
     for (const subscription of managed.values()) subscription.stop()
     managed.clear()
   }

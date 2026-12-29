@@ -6,7 +6,7 @@ import { CallToolResultSchema, ReadResourceResultSchema } from '@modelcontextpro
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useChatStore } from '@/stores/chat'
-import { useAttachmentStore } from '@/stores/attachments'
+import { bindChatDraft, useAttachmentStore } from '@/stores/attachments'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import { unwrapIpcError } from '@/lib/ipc'
@@ -123,6 +123,14 @@ export function McpAppTab({ tab, active }: { tab: AppTab; active: boolean }) {
         const draft = useHomeStore.getState().newDraft
         if (draft.draftId !== current.scopeId.slice('draft:'.length)) throw new Error('面板所属草稿已结束，请重新打开面板')
         target = draft
+      }
+      if (target.kind === 'new') {
+        const draftKey = target.draftId ?? 'default'
+        const accepted = await useChatStore.getState().submitInput({ text, target, draftId: `new-${draftKey}` })
+        if (accepted === false) throw new Error('会话正在执行或提交已失效，请稍后重试')
+        bindChatDraft(accepted, `new-${draftKey}`)
+        useHomeStore.getState().finishNewChat(draftKey, accepted)
+        return {}
       }
       const accepted = await useChatStore.getState().submitInput({ text, target })
       if (accepted === false) throw new Error('会话正在执行或提交已失效，请稍后重试')

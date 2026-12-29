@@ -40,7 +40,7 @@ import { SkillStore } from '../skills/store'
 import type { AgentTypeResolution } from '../subagents/policy'
 import type { Delivery, HostPrefixMessage } from '../subagents/types'
 import { displaySegments } from './segments'
-import { AUTO_CONTINUE_LIMIT, INIT_COMMAND_PROMPT, noteHostOrigin, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
+import { AUTO_CONTINUE_LIMIT, consumeHostOrigin, INIT_COMMAND_PROMPT, noteHostOrigin, Session, StreamingState, TITLE_MAX_CHARS, WorkspaceSnapshot } from './state'
 import type { SessionSelectionService } from './selection/service'
 import { SessionTitleConfig } from './title-config'
 interface RunCoordinatorContext {
@@ -82,6 +82,8 @@ interface RunCoordinatorContext {
   readonly takeHostPrefix: (sessionId: string) => HostPrefixMessage[]
   /** 键入式点名（/agent:<类型> <任务>）的受理解析：与 subagent 工具同一套类型解析；解析不出即同步拒绝 */
   readonly resolveNamedAgent: (session: Session, requested: string) => AgentTypeResolution
+  /** 回合开始前同步委派工具与当前配置（避免运行时启停导致提示词与工具脱节） */
+  readonly syncDelegationTools?: (sessionId: string, pi: AgentSession) => void
 }
 export class RunCoordinator {
   constructor(private readonly context: RunCoordinatorContext) { }
@@ -426,6 +428,7 @@ export class RunCoordinator {
     if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
     await this.context.selections.apply(session, pi, selection, () => this.ownsRun(session, streaming) && !streaming.stopRequested, streaming.runId)
     if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
+    this.context.syncDelegationTools?.(session.summary.id, pi)
     this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
@@ -604,6 +607,17 @@ export class RunCoordinator {
       catch (requeueError) { process.stderr.write(`[host] 宿主消息交还失败（${session.summary.id}）: ${String(requeueError)}\n`) }
     }
     if (!this.ownsRun(session, streaming)) return Promise.resolve()
+    // 收口前排空 pi 残余 steering 队列：未消费的宿主通知交还队列（prefixOnly），防止泄漏到下次用户提交时丢失来源映射
+    if (session.pi !== undefined && typeof session.pi.clearQueue === 'function' &&
+      (session.pi.pendingMessageCount > 0 || session.pi.agent.peekQueuedMessages().length > 0)) {
+      const { steering } = session.pi.clearQueue()
+      for (const text of steering) {
+        const consumed = consumeHostOrigin(streaming, text)
+        if (!consumed.found || consumed.origin === undefined) continue
+        try { this.context.requeueHostMessage(session.summary.id, text, consumed.origin.names, consumed.origin.usage) }
+        catch (requeueError) { process.stderr.write(`[host] 队列残留宿主消息交还失败（${session.summary.id}）: ${String(requeueError)}\n`) }
+      }
+    }
     const outputsEmpty = streaming.turnId === undefined || this.context.outputs.finishEmpty(session.summary.id, streaming.turnId, streaming)
     const changesEmpty = streaming.turnId === undefined || this.context.changes.finishEmpty(session.summary.id, streaming.turnId, streaming)
     if (outputsEmpty && changesEmpty && !this.context.officeCandidates?.hasRun(session.summary.id, streaming)) {
@@ -780,6 +794,7 @@ export class RunCoordinator {
       thinking: '',
       tools: [],
     }
+    this.context.ensureInspector(session).runStarted(AUTO_CONTINUE_MESSAGE, this.context.ensureSystemPrompt(session), selection.thinkingLevel)
     this.context.artifacts.invalidate()
     this.streaming.set(sessionId, streaming)
     this.context.notify('run.started', { sessionId, runId: streaming.runId, turnId: streaming.turnId })
@@ -794,7 +809,7 @@ export class RunCoordinator {
       streaming.turnId = projected[userAt]?.turnId
       streaming.fileContext = projected[userAt]?.fileContext
       if (streaming.turnId !== undefined) {
-        this.context.outputs.begin(sessionId, streaming.turnId, streaming, true)
+        if (streaming.fileContext !== undefined) this.context.outputs.begin(sessionId, streaming.turnId, streaming, true)
         this.context.changes.begin(sessionId, streaming.turnId, streaming, workspace.roots, true)
       }
       streaming.baseSegments = projected.slice(userAt + 1).filter((message) => message.role === 'assistant')
@@ -808,6 +823,8 @@ export class RunCoordinator {
       }
       await this.context.selections.apply(session, pi, selection, () => this.ownsRun(session, streaming) && !streaming.stopRequested, streaming.runId)
       if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return { ok: true, runId: streaming.runId, turnId: streaming.turnId } }
+      this.context.syncDelegationTools?.(sessionId, pi)
+      this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
       await this.promptRun(session, pi, streaming, AUTO_CONTINUE_MESSAGE)
       await this.settleRun(session, pi, streaming)
     } catch (error) {

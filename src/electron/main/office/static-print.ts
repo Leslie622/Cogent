@@ -3,9 +3,16 @@ import { BrowserWindow, session, type Session } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { OfficePrintRequest } from '../../../protocol'
 
-const MAX_HTML = 4 * 1024 ** 2, MAX_PDF = 32 * 1024 ** 2
+const MAX_HTML = 4 * 1024 ** 2, MAX_PDF = 32 * 1024 ** 2, CLEAR_TIMEOUT_MS = 5_000
 export const STATIC_PRINT_SCHEME = 'cogent-print'
 export const STATIC_PRINT_CSP = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+
+function within(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, ms)
+    void promise.then(() => { clearTimeout(timer); resolve() }, () => { clearTimeout(timer); resolve() })
+  })
+}
 
 export function staticPrintHtml(html: string): string {
   if (Buffer.byteLength(html) > MAX_HTML) throw new Error('静态打印HTML超过4MiB')
@@ -94,10 +101,12 @@ export class StaticHtmlPrinter {
         new Promise<never>((_resolve, reject) => {
           const abort = () => { detachAbort?.(); destroy(); reject(signal?.reason instanceof Error ? signal.reason : new Error('静态打印已取消')) }
           const onClosed = () => { detachAbort?.(); reject(new Error('静态打印窗口已关闭')) }
-          detachAbort = () => { signal?.removeEventListener('abort', abort); win.removeListener('closed', onClosed) }
+          const onGone = (_event: unknown, details: { reason?: string }) => { detachAbort?.(); destroy(); reject(new Error(`静态打印渲染进程已退出（${details.reason ?? 'unknown'}）`)) }
+          detachAbort = () => { signal?.removeEventListener('abort', abort); win.removeListener('closed', onClosed); win.webContents.removeListener('render-process-gone', onGone) }
           signal?.addEventListener('abort', abort, { once: true })
           timer = setTimeout(() => { detachAbort?.(); destroy(); reject(new Error('静态打印超过60秒')) }, 60_000)
           win.once('closed', onClosed)
+          win.webContents.once('render-process-gone', onGone)
         })
       ])
     } finally {
@@ -106,10 +115,23 @@ export class StaticHtmlPrinter {
       this.documents.delete(request.requestId)
       this.activeUrls.delete(slot)
       destroy()
-      try { await profile.clearStorageData() }
+      try { await within(profile.clearStorageData(), CLEAR_TIMEOUT_MS) }
       finally { this.jobs.delete(request.requestId); this.slots.delete(slot) }
     }
   }
   cancel(requestId: string): void { const win = this.jobs.get(requestId); if (win !== undefined && !win.isDestroyed()) win.destroy() }
-  dispose(): void { this.disposed = true; this.documents.clear(); this.activeUrls.clear(); for (const win of this.jobs.values()) if (!win.isDestroyed()) win.destroy() }
+  async dispose(): Promise<void> {
+    this.disposed = true
+    this.documents.clear()
+    this.activeUrls.clear()
+    for (const win of this.jobs.values()) if (!win.isDestroyed()) win.destroy()
+    const profiles = [...this.profiles.values()]
+    this.profiles.clear()
+    await Promise.all(profiles.map(profile => {
+      const protocolApi = profile.protocol as { unhandle?: typeof profile.protocol.unhandle } | undefined
+      protocolApi?.unhandle?.(STATIC_PRINT_SCHEME)
+      profile.webRequest.onBeforeRequest(null)
+      return within(profile.clearStorageData(), CLEAR_TIMEOUT_MS)
+    }))
+  }
 }

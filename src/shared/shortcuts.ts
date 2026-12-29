@@ -340,7 +340,7 @@ export function shortcutCombosConflict(a: ShortcutCombo, b: ShortcutCombo): bool
   return keyTokensOverlap(left.key, right.key)
 }
 
-/** 同作用域里与给定组合冲突的另一个动作；无冲突返回 undefined */
+/** 同作用域或与全局作用域冲突的另一个动作；无冲突返回 undefined */
 export function findShortcutConflict(
   id: ShortcutId,
   combo: ShortcutCombo,
@@ -348,7 +348,8 @@ export function findShortcutConflict(
 ): ShortcutDefinition | undefined {
   const scope = SHORTCUT_SPECS[id].scope
   for (const definition of SHORTCUTS) {
-    if (definition.id === id || definition.scope !== scope) continue
+    if (definition.id === id) continue
+    if (definition.scope !== scope && scope !== 'global' && definition.scope !== 'global') continue
     if (effectiveShortcutCombos(definition.id, overrides).some((other) => shortcutCombosConflict(combo, other))) {
       return definition
     }

@@ -8,7 +8,7 @@ import { HTML_RENDER_LIMITS, type FileDescriptor } from '../../../../src/protoco
 import { HtmlRenderLibraryCatalog } from '../../../../src/host/runtime/html-render/libraries'
 import { HtmlRenderBridge } from '../../../../src/host/runtime/html-render/host-bridge'
 import { HtmlRenderService, type HtmlRenderCaller } from '../../../../src/host/runtime/html-render/service'
-import type { HtmlRenderMetadata } from '../../../../src/host/runtime/html-render/storage'
+import { HtmlRenderStorage, type HtmlRenderMetadata } from '../../../../src/host/runtime/html-render/storage'
 import { HTML_RENDER_DEFAULT_THEMES } from '../../../../src/shared/html-render/theme'
 import { referencedRenderIds } from '../../../../src/host/runtime/html-render/retention'
 
@@ -370,4 +370,18 @@ it('每根会话树的持久空间有预算：超出的在暂存时就拒绝，�
   // 别的树有自己的预算
   await expect(f.service.stage(f.caller({ sessionId: 'other', rootSessionId: 'other' }), 'free', { html: PAGE, title: '别的树' })).resolves.toBeUndefined()
   expect(await f.snapshots()).toHaveLength(1)
+})
+
+it('ready() 遇到瞬态列目录失败后清除缓存 Promise，后续请求可自动恢复', async () => {
+  const f = await fixture()
+  const listSpy = vi.spyOn(HtmlRenderStorage.prototype, 'list').mockRejectedValueOnce(new Error('EIO: transient'))
+  try {
+    await expect(f.service.stage(f.caller(), 'retry-1', { html: PAGE, title: '第一次失败' })).rejects.toThrow('EIO: transient')
+    // 第一次失败不应永久毒化索引：下一次调用重新执行 list 并正常发布
+    const published = await f.publish('retry-2', '恢复后发布')
+    expect(published.committed).toBe(true)
+    expect(listSpy).toHaveBeenCalledTimes(2)
+  } finally {
+    listSpy.mockRestore()
+  }
 })

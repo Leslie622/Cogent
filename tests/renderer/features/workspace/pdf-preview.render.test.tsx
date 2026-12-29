@@ -207,4 +207,41 @@ describe('PDF查看器合同', () => {
     act(() => { pdf.renders.at(-1)!.complete() })
     expect(viewport.scrollTop).toBe(765); expect(viewport.scrollLeft).toBe(8)
   })
+
+  it('连续拖拽视口宽度期间用 CSS transform 预览，停顿防抖后仅触发一次 PDF 重渲染', async () => {
+    let observedWidth = 640
+    const callbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+      observe() {}
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => observedWidth)
+    const view = render(<PdfPreview url="blob:drag-debounce" active />)
+    await loaded('blob:drag-debounce')
+    await screen.findByLabelText('PDF 第 1 页')
+    expect(pdf.renders).toHaveLength(1)
+    const initialScale = pdf.renders[0].scale
+
+    vi.useFakeTimers()
+    try {
+      for (const nextWidth of [600, 560, 520, 480]) {
+        observedWidth = nextWidth
+        act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+      }
+      // 拖拽期间零新增 PDF.js 渲染任务，仅通过 transform 即时缩放预览。
+      expect(pdf.renders).toHaveLength(1)
+      const transformEl = view.container.querySelector<HTMLElement>('.origin-top-left')!
+      expect(transformEl.style.transform).toContain('scale(')
+
+      act(() => { vi.advanceTimersByTime(179) })
+      expect(pdf.renders).toHaveLength(1)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(pdf.renders).toHaveLength(2)
+      expect(pdf.renders[1].scale).toBeCloseTo(initialScale * (480 - 24) / (640 - 24))
+      expect(transformEl.style.transform).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

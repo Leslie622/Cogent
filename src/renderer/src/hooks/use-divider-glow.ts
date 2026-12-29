@@ -26,37 +26,58 @@ export function useDividerGlow() {
     let dragging = false
     // 拖拽开始的瞬间没有指针事件可拿坐标，平时零成本记一下最后位置供点亮用
     let lastY = Number.NaN
+    // 拖拽仅沿水平方向移动，把手纵向包围盒在单次手势内不变；缓存 rect 并用 rAF 合并高频 pointermove，避免每事件强制布局。
+    let cachedTop = 0
+    let cachedHeight = 0
+    let frame: number | null = null
 
+    const cancelFrame = () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame)
+        frame = null
+      }
+    }
     const zero = () => {
+      cancelFrame()
       el.style.setProperty('--glow-strength', '0')
       el.style.setProperty('--glow-knob', '0')
     }
-    const apply = (y: number) => {
-      const rect = el.getBoundingClientRect()
-      el.style.setProperty('--glow-y', `${y - rect.top}px`)
+    const write = (y: number) => {
+      el.style.setProperty('--glow-y', `${y - cachedTop}px`)
       el.style.setProperty('--glow-strength', '1')
       // 把手只在光带纵向扫过线中央时染色：半高内满染，再往外按核心半长线性褪回灰
-      const knobDy = Math.abs(y - rect.top - rect.height / 2)
+      const knobDy = Math.abs(y - cachedTop - cachedHeight / 2)
       const knobT = Math.max(0, 1 - Math.max(0, knobDy - KNOB_HALF) / CORE_HALF)
       el.style.setProperty('--glow-knob', knobT.toFixed(3))
     }
+    const schedule = () => {
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        if (dragging && !Number.isNaN(lastY)) write(lastY)
+      })
+    }
     const onMove = (event: PointerEvent) => {
       lastY = event.clientY
-      if (dragging) apply(lastY)
+      if (dragging) schedule()
     }
     const observer = new MutationObserver(() => {
       const active = el.dataset.separator === 'active'
       if (active === dragging) return
       dragging = active
       if (active) {
-        if (!Number.isNaN(lastY)) apply(lastY)
+        const rect = el.getBoundingClientRect()
+        cachedTop = rect.top
+        cachedHeight = rect.height
+        if (!Number.isNaN(lastY)) write(lastY)
       } else {
         zero()
       }
     })
     observer.observe(el, { attributes: true, attributeFilter: ['data-separator'] })
-    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointermove', onMove, { passive: true })
     return () => {
+      cancelFrame()
       observer.disconnect()
       window.removeEventListener('pointermove', onMove)
     }

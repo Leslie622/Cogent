@@ -27,10 +27,10 @@ beforeEach(() => {
   mocks.probe = 'stale'; mocks.lstat.mockReset().mockReturnValue(identity()); mocks.unlink.mockClear()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
-it('成功与失败的监听都清掉临时error/listening监听，close撤销exit清理监听', async () => {
+it('成功时仅保留运行期 error 兜底监听、失败时清掉临时监听，close撤销exit清理监听', async () => {
   const exits = process.listenerCount('exit')
   const lease = await acquireStorageLease('/short', 'host')
-  expect(mocks.servers[0].listenerCount('error')).toBe(0)
+  expect(mocks.servers[0].listenerCount('error')).toBe(1)
   expect(mocks.servers[0].listenerCount('listening')).toBe(0)
   expect(process.listenerCount('exit')).toBe(exits + 1)
   await closeStorageLease(lease)

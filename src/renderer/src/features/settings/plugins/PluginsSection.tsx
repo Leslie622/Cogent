@@ -259,7 +259,7 @@ void runAction(async () => {
               )}
               {plugin.uninstallable && (
                 <Hint tip="卸载（保留插件数据目录）" side="top">
-                  <SettingsAction icon disabled={busy} onClick={() => uninstall(plugin)} aria-label={`卸载 ${plugin.name}`}>
+                  <SettingsAction icon destructive disabled={busy} onClick={() => uninstall(plugin)} aria-label={`卸载 ${plugin.name}`}>
                     <IconTrash className="size-4" />
                   </SettingsAction>
                 </Hint>

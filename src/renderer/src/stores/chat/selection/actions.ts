@@ -22,6 +22,18 @@ export function targetSelection(target: HomeSession): SessionSelection | undefin
   return target.kind === 'new' ? defaultSelection() : useChatStore.getState().sessions.find(item => item.id === target.chatId)?.selection
 }
 
+export function clearSelectionState(sessionId: string): void {
+  const key = `chat:${sessionId}`
+  useSelectionActions.setState((state) => {
+    if (state.errors[key] === undefined && state.pending[key] === undefined) return state
+    const errors = { ...state.errors }
+    const pending = { ...state.pending }
+    delete errors[key]
+    delete pending[key]
+    return { errors, pending }
+  })
+}
+
 export function chooseSelection(target: HomeSession, update: (previous: SessionSelection | undefined) => SessionSelection): Promise<void> {
   const key = selectionKey(target)
   const previous = selectionQueue.actions.get(key)

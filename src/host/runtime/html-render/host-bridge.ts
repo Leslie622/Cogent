@@ -103,14 +103,19 @@ export class HtmlRenderBridge {
   /** 执行器并发名额：测量整体占一个名额，它内部另按自己的并发加载；排队中可取消。 */
   private slot(signal: AbortSignal): Promise<() => void> {
     return new Promise<() => void>((resolve, reject) => {
+      let released = false
       const release = (): void => {
+        // 幂等释放，防止重复调用把 active 计数减穿
+        if (released) return
+        released = true
         const next = this.queue.shift()
         if (next === undefined) this.active--
         else next.admit()
       }
       if (this.active < HTML_RENDER_LIMITS.previews) { this.active++; resolve(release); return }
       const waiter: Waiter = {
-        admit: () => { signal.removeEventListener('abort', abort); this.active++; resolve(release) },
+        // 名额由 release 直接移交，active 保持不变，避免每次排队交接泄漏计数直至永久死锁
+        admit: () => { signal.removeEventListener('abort', abort); resolve(release) },
         reject: (error) => reject(error)
       }
       const abort = (): void => {

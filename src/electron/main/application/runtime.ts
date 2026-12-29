@@ -25,6 +25,7 @@ import { nativeWindow, type IpcDeps } from '../ipc/context'
 import { ApplicationHostLifecycle } from './host-lifecycle'
 import { HTML_RENDER_PLUGIN_SCHEME, HTML_RENDER_SCHEME } from '../../../protocol'
 import { sharedBrowserSettings } from '../browser/settings'
+import { sharedExternalBrowserManager } from '../browser/external/manager'
 import type { Im3PageRegistry } from '../browser/im3/discovery'
 
 export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'getNativeWindow'> & {
@@ -102,7 +103,12 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
     await lifecycle.restart()
     return host.getStatus()
   }
-  registerIpc({ ...options, host, mcpApps: sandbox, htmlRender, im3Browser: options.im3Browser }, credentials, restart, lifetime.signal)
+  const externalBrowser = sharedExternalBrowserManager({
+    userData: instance?.desktopUserData ?? app.getPath('userData'),
+    channel: app.isPackaged ? 'stable' : 'dev',
+    getProtectedPorts: () => { const port = host.getHttpPort(); return port === undefined ? [] : [port] }
+  })
+  registerIpc({ ...options, host, mcpApps: sandbox, htmlRender, im3Browser: options.im3Browser, externalBrowser }, credentials, restart, lifetime.signal)
   registerMcpIpc(host, mcpCredentials)
   registerNotifyIpc({ getWindow: () => nativeWindow(options) })
   hardenWebviewAttachment()
@@ -123,6 +129,7 @@ export function createApplicationRuntime(options: Pick<IpcDeps, 'getWindow' | 'g
         { name: 'HTML 可视化执行器', close: () => htmlRenderExecutor.dispose() },
         { name: 'HTML 展示授权', close: () => htmlRender.dispose() },
         { name: 'HTML 展示协议', close: () => { uninstallHtmlRender?.(); removeHtmlNavigationGuard() } },
+        { name: '外部浏览器桥', close: () => externalBrowser.dispose() },
         { name: 'IM 会话订阅', close: () => { unsubscribeIm?.() } },
         { name: 'MCP 入口', close: clearMcpAccessFile },
         { name: '实例撤销监听', close: () => { instance?.signal.removeEventListener('abort', revoked) } }

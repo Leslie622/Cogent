@@ -16,6 +16,7 @@ import type { HtmlRenderFonts } from '../html-render/fonts'
 import { checkCurrentCaller, documentGeneration, handleTrusted, isTrustedContents } from './trusted'
 import type { HostManager } from '../host/manager'
 import { showSaveDialog } from '../application/dialogs'
+import { instanceDisposer } from '../application/context'
 import { nativeWindow, type IpcDeps } from './context'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -39,8 +40,14 @@ export function createHtmlRenderDisplay(host: HostManager, fonts: HtmlRenderFont
   }, scheme)
 }
 
+function safeFrameUrl(frame: { url: string }): string | undefined {
+  try { return frame.url } catch { return undefined }
+}
+
 export function registerHtmlRenderIpc(deps: IpcDeps, display: HtmlRenderDisplay): void {
   const tracked = new WeakSet<Electron.WebContents>()
+  const listenerCleanups = new Set<() => void>()
+  instanceDisposer(() => { for (const cleanup of [...listenerCleanups]) cleanup() })
   /** 获准装载的 grant 页面：frame → 租约（frame 丢失通知要按它找出是哪一份展示文档） */
   const frameLeases = new WeakMap<Electron.WebFrameMain, string>()
   /** 旧代文档持有的授权作废，并通知 Host 撤销对应租约（重载、渲染进程崩溃、关闭）。 */
@@ -53,27 +60,45 @@ export function registerHtmlRenderIpc(deps: IpcDeps, display: HtmlRenderDisplay)
     if (tracked.has(sender)) return
     tracked.add(sender)
     // trusted.ts 先把文档代次加一，这里的监听后注册：按「不是当前代次」作废，不依赖事件先后
-    sender.on('did-start-navigation', () => releaseStale(sender.id, documentGeneration(sender)))
-    sender.on('render-process-gone', () => releaseStale(sender.id, documentGeneration(sender)))
-    sender.once('destroyed', () => releaseStale(sender.id, -1))
-    // 守卫在 registerTrustedContents 里先登记，这里后注册：获准装载（没被拦下）的 grant 页面才记 frame
-    sender.on('will-frame-navigate', (event) => {
+    const onNav = (): void => releaseStale(sender.id, documentGeneration(sender))
+    const onGone = (): void => releaseStale(sender.id, documentGeneration(sender))
+    const onDestroyed = (): void => { cleanup(); releaseStale(sender.id, -1) }
+    const onWillFrame = (event: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>): void => {
       if (event.isMainFrame || event.defaultPrevented || event.frame === null) return
       const leaseId = display.grants.leaseOf(event.url)
       if (leaseId !== undefined) frameLeases.set(event.frame, leaseId)
-    })
-    // 页面把自己导到外部地址时，父文档的 frame-src 先于导航守卫拦下（不发网络请求，守卫看不到这次导航），
-    // Chromium 仍会在该 frame 里落一页错误页：展示块从此空白，只能事后告知渲染端。原文档还在的失败不算丢失。
-    sender.on('did-fail-load', (_event, errorCode, _description, _validatedURL, isMainFrame, frameProcessId, frameRoutingId) => {
+    }
+    const onFailLoad = (_event: Electron.Event, errorCode: number, _description: string, _validatedURL: string, isMainFrame: boolean, frameProcessId: number, frameRoutingId: number): void => {
       if (isMainFrame || errorCode === NAVIGATION_ABORTED) return
       const frame = webFrameMain.fromId(frameProcessId, frameRoutingId)
       const leaseId = frame === undefined ? undefined : frameLeases.get(frame)
-      if (frame === undefined || leaseId === undefined || display.grants.leaseOf(frame.url) === leaseId) return
+      if (frame === undefined || leaseId === undefined) return
+      const currentUrl = safeFrameUrl(frame)
+      if (currentUrl !== undefined && display.grants.leaseOf(currentUrl) === leaseId) return
       frameLeases.delete(frame)
       const grant = display.grants.byLease(leaseId)
       if (grant === undefined || grant.binding.windowId !== sender.id || grant.binding.docGen !== documentGeneration(sender)) return
       sender.send(IPC.htmlRenderLost, { leaseId })
-    })
+    }
+    const cleanup = (): void => {
+      listenerCleanups.delete(cleanup)
+      if (!sender.isDestroyed()) {
+        sender.removeListener('did-start-navigation', onNav)
+        sender.removeListener('render-process-gone', onGone)
+        sender.removeListener('destroyed', onDestroyed)
+        sender.removeListener('will-frame-navigate', onWillFrame)
+        sender.removeListener('did-fail-load', onFailLoad)
+      }
+    }
+    listenerCleanups.add(cleanup)
+    sender.on('did-start-navigation', onNav)
+    sender.on('render-process-gone', onGone)
+    sender.once('destroyed', onDestroyed)
+    // 守卫在 registerTrustedContents 里先登记，这里后注册：获准装载（没被拦下）的 grant 页面才记 frame
+    sender.on('will-frame-navigate', onWillFrame)
+    // 页面把自己导到外部地址时，父文档的 frame-src 先于导航守卫拦下（不发网络请求，守卫看不到这次导航），
+    // Chromium 仍会在该 frame 里落一页错误页：展示块从此空白，只能事后告知渲染端。原文档还在的失败不算丢失。
+    sender.on('did-fail-load', onFailLoad)
   }
   /** 当前窗口当前文档持有的授权；别的窗口、旧文档或已释放的一律拒绝。 */
   const owned = (value: unknown, event: Electron.IpcMainInvokeEvent): HtmlRenderGrant => {

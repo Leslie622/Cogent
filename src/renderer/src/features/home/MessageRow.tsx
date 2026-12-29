@@ -140,7 +140,7 @@ function UserMessageFooter({ message, onRewind, rewindDisabled }: {
         className="size-6"
         data-hover-slide
         aria-label="复制"
-        onClick={() => void navigator.clipboard.writeText(message.content)}
+        onClick={() => void navigator.clipboard.writeText(message.content).catch((error: unknown) => console.error('复制消息失败', error))}
       >
         <IconCopy className="size-3.5" />
       </Button>

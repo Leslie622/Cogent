@@ -111,16 +111,38 @@ describe('文件导航数据所有者', () => {
     expect(request.mock.calls.some(([method]) => method === 'fileViews.search' || method === 'fileViews.listDirectory')).toBe(false)
   })
 
-  it('项目树只加载项目根，选过的单文件或目录不加入树且授权继续回传', async () => {
+  it('项目树只加载项目根，选过的单文件或目录不加入树且授权继续回传，导航根未变时不重扫整棵树', async () => {
     const external = { id: 'external', grantId: 'directory-grant', path: 'D:/外部', name: '外部', kind: 'directory' as const }
     const pdf = { id: 'pdf', grantId: 'pdf-grant', path: 'D:/外部/月报.pdf', name: '月报.pdf', kind: 'file' as const }
-    const { owner, request } = setup((method) => Promise.resolve(method === 'fileViews.openContext' ? { ...context(), roots: [root, external, pdf], grantIds: ['directory-grant', 'pdf-grant'] } : method === 'fileViews.listDirectory' ? directory([]) : { ok: true }))
+    let openCalls = 0
+    const { owner, request } = setup((method, params) => {
+      if (method === 'fileViews.openContext') {
+        openCalls++
+        return Promise.resolve({
+          ...context(`context-${openCalls}`),
+          roots: [root, external, pdf],
+          grantIds: openCalls === 1 ? ['directory-grant', 'pdf-grant'] : ['directory-grant', 'pdf-grant', 'extra-grant'],
+          selectedPaths: params.pick === 'file' ? [pdf.path] : []
+        })
+      }
+      if (method === 'fileViews.listDirectory') {
+        return Promise.resolve(params.directoryId === 'root' ? directory([entry('子目录', 'directory')]) : directory([entry('子目录/说明.md')]))
+      }
+      return Promise.resolve({ ok: true })
+    })
     await owner.initialize()
+    owner.setExpandedItems(['root', '子目录'])
+    await vi.waitFor(() => expect(owner.getChildren('子目录')).toEqual(['子目录/说明.md']))
     expect(owner.getSnapshot().roots).toEqual(['root'])
     expect(owner.getSnapshot().context?.grantIds).toEqual(['directory-grant', 'pdf-grant'])
-    expect(request.mock.calls.filter(([method]) => method === 'fileViews.listDirectory')).toEqual([['fileViews.listDirectory', expect.objectContaining({ directoryId: 'root' })]])
-    await owner.openContext('file')
-    expect(request).toHaveBeenLastCalledWith('fileViews.listDirectory', expect.objectContaining({ directoryId: 'root' }))
+    const listCountBefore = request.mock.calls.filter(([method]) => method === 'fileViews.listDirectory').length
+    const picked = await owner.openContext('file')
+    expect(picked?.contextId).toBe('context-2')
+    // 选择单文件不重扫目录树、不折叠已展开子目录，同时合并最新授权。
+    expect(request.mock.calls.filter(([method]) => method === 'fileViews.listDirectory')).toHaveLength(listCountBefore)
+    expect(owner.getSnapshot().expandedItems).toEqual(['root', '子目录'])
+    expect(owner.getChildren('子目录')).toEqual(['子目录/说明.md'])
+    expect(owner.getSnapshot().context?.grantIds).toEqual(['directory-grant', 'pdf-grant', 'extra-grant'])
     expect(request.mock.calls.filter(([method]) => method === 'fileViews.openContext').at(-1)?.[1]).toMatchObject({ grantIds: ['directory-grant', 'pdf-grant'], pick: 'file' })
   })
 
@@ -272,20 +294,59 @@ describe('文件导航数据所有者', () => {
     expect(request).toHaveBeenCalledWith('fileViews.closeContext', { contextId: 'context-2' })
   })
 
-  it('后台目录变更废弃旧游标，重新展开走刷新而非追加旧快照', async () => {
+  it('后台目录变更废弃旧游标，重新展开刷新途中保留旧条目并在完成后原子替换', async () => {
     let listings = 0
+    const nextListing = deferred<FileViewDirectory>()
     const { owner, request } = setup((method) => {
       if (method === 'fileViews.openContext') return Promise.resolve(context())
-      if (method === 'fileViews.listDirectory') return Promise.resolve(++listings === 1
-        ? { ...directory([entry('旧.md')], 'old-cursor'), generation: 100 } : { ...directory([entry('新.md')]), generation: 101 })
+      if (method === 'fileViews.listDirectory') return ++listings === 1
+        ? Promise.resolve({ ...directory([entry('旧.md')], 'old-cursor'), generation: 100 })
+        : nextListing.promise
       return Promise.resolve({ ok: true })
     })
     await owner.initialize()
     owner.directoryChanged({ contextId: 'context-1', directoryId: 'root', generation: 1 }, false)
     expect(owner.getSnapshot().directories.get('root')).toMatchObject({ dirty: true, nextCursor: undefined })
-    await owner.loadDirectory('root')
+    const refreshing = owner.loadDirectory('root')
+    // stale-while-revalidate：刷新在途保留既有条目可见，不先把目录清空成空树。
+    expect(owner.getSnapshot().directories.get('root')).toMatchObject({ status: 'loading' })
+    expect(owner.getChildren('root')).toEqual(['旧.md'])
+    nextListing.resolve({ ...directory([entry('新.md')]), generation: 101 })
+    await refreshing
     expect(request.mock.calls.filter(([method]) => method === 'fileViews.listDirectory').at(-1)?.[1]).toMatchObject({ refresh: true })
     expect(owner.getChildren('root')).toEqual(['新.md'])
+  })
+
+  it('前台活跃目录变更静默就地刷新：不闪脏提示、不清空列表、结果一致时不触发多余快照更新', async () => {
+    let listings = 0
+    const second = deferred<FileViewDirectory>(), third = deferred<FileViewDirectory>()
+    const { owner } = setup((method) => {
+      if (method === 'fileViews.openContext') return Promise.resolve(context())
+      if (method === 'fileViews.listDirectory') {
+        listings++
+        if (listings === 1) return Promise.resolve({ ...directory([entry('稳定.md')]), generation: 1 })
+        if (listings === 2) return second.promise
+        return third.promise
+      }
+      return Promise.resolve({ ok: true })
+    })
+    await owner.initialize()
+    const updates = vi.fn()
+    owner.subscribe(updates)
+
+    owner.directoryChanged({ contextId: 'context-1', directoryId: 'root', generation: 1 }, true)
+    expect(updates).not.toHaveBeenCalled()
+    expect(owner.getSnapshot().directories.get('root')).toMatchObject({ status: 'ready', dirty: false })
+    expect(owner.getChildren('root')).toEqual(['稳定.md'])
+    second.resolve({ ...directory([entry('稳定.md')]), generation: 2 })
+    await Promise.resolve(); await Promise.resolve()
+    // 条目未变化时静默吸收，零快照通知。
+    expect(updates).not.toHaveBeenCalled()
+
+    owner.directoryChanged({ contextId: 'context-1', directoryId: 'root', generation: 2 }, true)
+    third.resolve({ ...directory([entry('稳定.md'), entry('新增.md')]), generation: 3 })
+    await vi.waitFor(() => expect(owner.getChildren('root')).toEqual(['稳定.md', '新增.md']))
+    expect(updates).toHaveBeenCalledTimes(1)
   })
 
   it('草稿关联后复用同一目录owner，新会话删除能释放原上下文', async () => {

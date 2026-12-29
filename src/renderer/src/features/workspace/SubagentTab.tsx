@@ -11,7 +11,7 @@ import { Hint } from '@/components/Hint'
 import { MessageScrollerProvider } from '@/components/agent/message-scroller'
 import { SubagentFace } from '@/components/agent/subagent/subagent-face'
 import { ConversationStream } from '@/features/home/ConversationStream'
-import { bindCallRows, flattenSegments, patchBucket, stopSubagent, useChatStore, watchSubagent, type MessageItem } from '@/stores/chat'
+import { bindCallRows, flattenSegments, messageDeltas, patchBucket, stopSubagent, useChatStore, watchSubagent, type MessageItem } from '@/stores/chat'
 import { subagentFaceState, subagentTitle } from '@/lib/subagents'
 import { useWorkspaceStore, type WorkspaceTab } from '@/stores/workspace'
 import type { SubagentState } from '@/env.d'
@@ -69,6 +69,8 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
         if (seeded !== undefined) setSeedSubagent(seeded)
         // 回查在途期间 run.started / 终态 / 另一份种子已提供完整历史：手里的更新，迟到的转录丢弃
         if (useChatStore.getState().bySession[tab.subagentId]?.historyLoaded === true) return
+        // 替换 messages 引用前先冲刷在途流式增量，避免 store 订阅把未落桶的 delta 整批丢弃。
+        messageDeltas.flush(tab.subagentId)
         const siblingsSnapshot = useChatStore.getState().bySession[tab.sessionId]?.subagents
         const catalog = siblingsSnapshot ?? (seeded !== undefined ? [seeded] : [])
         const history = bindCallRows(flattenSegments(result.messages), catalog)

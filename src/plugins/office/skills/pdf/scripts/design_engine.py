@@ -1931,6 +1931,48 @@ def _prevent_orphan_chars(text):
     return text
 
 
+def _esc(value) -> str:
+    import html as _html
+    return _html.escape("" if value is None else str(value), quote=True)
+
+
+def _safe_token(value, default: str) -> str:
+    text = "" if value is None else str(value).strip()
+    return text if re.fullmatch(r"[a-zA-Z0-9_-]+", text) else default
+
+
+def _safe_css_val(value) -> str:
+    """剔除可逃逸 inline style 或执行脚本的字符与表达式。"""
+    if value is None:
+        return ""
+    text = re.sub(r"[;{}<>\"'\r\n\x00\\]", "", str(value)).strip()
+    if not text or re.search(r"(?:expression\s*\(|javascript:|vbscript:|data\s*:\s*(?:text/html|application/xhtml))", text, re.IGNORECASE):
+        return ""
+    return _esc(text)
+
+
+def _safe_url(value) -> str:
+    """仅允许相对路径、http(s)、file 与位图 data URI，拦截 javascript:/data:text/html 等危险协议。"""
+    from urllib.parse import urlsplit
+    raw = "" if value is None else str(value).strip()
+    if not raw or any(ord(ch) < 32 for ch in raw):
+        return ""
+    lower = raw.lower()
+    if lower.startswith("data:"):
+        return _esc(raw) if re.match(r"^data:image/(?:png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=\s]+$", lower) else ""
+    parsed = urlsplit(raw)
+    if parsed.scheme and parsed.scheme.lower() not in ("http", "https", "file"):
+        return ""
+    return _esc(raw)
+
+
+def _escape_heading(value) -> str:
+    """转义标题正文并仅保留 <br> 换行标签，最多连续两个。"""
+    escaped = _esc(value)
+    escaped = re.sub(r"&lt;br\s*/?&gt;", "<br>", escaped, flags=re.IGNORECASE)
+    return re.sub(r"(<br>){3,}", "<br><br>", escaped)
+
+
 def simple_markdown_to_html(md_text):
     """Lightweight markdown → HTML for Glass Canvas. Handles paragraphs, headers, bold, italic, lists, and inline code."""
     if not md_text:
@@ -1941,25 +1983,22 @@ def simple_markdown_to_html(md_text):
     in_list = False
     paragraph_buffer = []
 
-    def flush_paragraph():
-        nonlocal paragraph_buffer
-        if paragraph_buffer:
-            text = ' '.join(paragraph_buffer)
-            # Apply inline formatting
-            text = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', text)
-            text = re.sub(r'\*(.*?)\*', r'<em>\1</em>', text)
-            text = re.sub(r'`(.*?)`', r'<code style="background:var(--c-surface);padding:2px 6px;border-radius:3px;font-size:max(12px, 0.9em)">\1</code>', text)
-            # Anti-orphan: prevent single trailing character on last line
-            text = _prevent_orphan_chars(text)
-            html_parts.append(f'<p style="margin:0 0 12px 0;line-height:1.7">{text}</p>')
-            paragraph_buffer = []
-
     def apply_inline(text):
-        """Apply bold, italic, inline code."""
+        """先转义 HTML 元字符，再应用 bold、italic、inline code。"""
+        text = _esc(text)
         text = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', text)
         text = re.sub(r'\*(.*?)\*', r'<em>\1</em>', text)
         text = re.sub(r'`(.*?)`', r'<code style="background:var(--c-surface);padding:2px 6px;border-radius:3px;font-size:max(12px, 0.9em)">\1</code>', text)
         return text
+
+    def flush_paragraph():
+        nonlocal paragraph_buffer
+        if paragraph_buffer:
+            text = apply_inline(' '.join(paragraph_buffer))
+            # Anti-orphan: prevent single trailing character on last line
+            text = _prevent_orphan_chars(text)
+            html_parts.append(f'<p style="margin:0 0 12px 0;line-height:1.7">{text}</p>')
+            paragraph_buffer = []
 
     for line in lines:
         stripped = line.strip()
@@ -2383,26 +2422,25 @@ def render_component(comp):
     inner = ""
 
     if ctype == "Hero_Typography":
-        weight = comp.get("weight", "black")
+        weight = _safe_token(comp.get("weight", "black"), "black")
         heading = comp.get("heading", "")
         subheading = comp.get("subheading", "")
         # Fallback: if "content" is a plain string, use it as heading
         raw_content = comp.get("content", "")
         if not heading and isinstance(raw_content, str) and raw_content:
             heading = raw_content
-        # Sanitize consecutive <br> — collapse 3+ into max 2
-        heading = re.sub(r'(<br\s*/?>){3,}', '<br><br>', heading)
+        heading = _escape_heading(heading)
         if subheading:
-            subheading = re.sub(r'(<br\s*/?>){3,}', '<br><br>', subheading)
+            subheading = _escape_heading(subheading)
         scale = comp.get("scale", None)
         # Build inline style from both scale and custom style props
         style_parts = []
         if scale is not None and 1 <= int(scale) <= 6:
             style_parts.append(f"font-size: var(--text-scale-{int(scale)})")
-        heading_font_size = comp.get("heading_font_size", "")
-        heading_color = comp.get("heading_color", "")
-        heading_ls = comp.get("heading_letter_spacing", "")
-        text_align = comp.get("text_align", "")
+        heading_font_size = _safe_css_val(comp.get("heading_font_size", ""))
+        heading_color = _safe_css_val(comp.get("heading_color", ""))
+        heading_ls = _safe_css_val(comp.get("heading_letter_spacing", ""))
+        text_align = _safe_css_val(comp.get("text_align", ""))
         if heading_font_size:
             style_parts.append(f"font-size: {heading_font_size}")
         if heading_color:
@@ -2415,9 +2453,9 @@ def render_component(comp):
         inner = f'<h1 class="hero-type weight-{weight}"{h_style}>{heading}</h1>\n'
         if subheading:
             sub_style_parts = []
-            sub_fs = comp.get("subheading_font_size", "")
-            sub_color = comp.get("subheading_color", "")
-            sub_ls = comp.get("subheading_letter_spacing", "")
+            sub_fs = _safe_css_val(comp.get("subheading_font_size", ""))
+            sub_color = _safe_css_val(comp.get("subheading_color", ""))
+            sub_ls = _safe_css_val(comp.get("subheading_letter_spacing", ""))
             if sub_fs:
                 sub_style_parts.append(f"font-size: {sub_fs}")
             if sub_color:
@@ -2459,7 +2497,7 @@ def render_component(comp):
                     pass
 
         for prop in ["background", "border", "border_radius", "padding", "font_size", "color", "line_height", "text_align"]:
-            val = comp.get(prop, "")
+            val = _safe_css_val(comp.get(prop, ""))
             if val:
                 css_prop = prop.replace("_", "-")
                 gs_parts.append(f"{css_prop}: {val}")
@@ -2472,11 +2510,11 @@ def render_component(comp):
             inner = f'<div class="glass-canvas" style="{grid_style}">{html_content}</div>\n'
 
     elif ctype == "Floating_Meta":
-        pos = comp.get("position", "top-left")
-        items_html = "".join([f"<span>{item}</span>" for item in comp.get("items", [])])
+        pos = _safe_token(comp.get("position", "top-left"), "top-left")
+        items_html = "".join([f"<span>{_esc(item)}</span>" for item in comp.get("items", [])])
         fm_style_parts = []
         for prop in ["font_size", "color", "letter_spacing", "text_align"]:
-            val = comp.get(prop, "")
+            val = _safe_css_val(comp.get(prop, ""))
             if val:
                 fm_style_parts.append(f"{prop.replace('_', '-')}: {val}")
         fm_style = f' style="{"; ".join(fm_style_parts)}"' if fm_style_parts else ""
@@ -2484,25 +2522,25 @@ def render_component(comp):
 
     elif ctype == "Stat_Block":
         inner = f'''<div class="stat-block">
-            <div><span class="stat-num">{comp.get("number", "")}</span><span class="stat-unit">{comp.get("unit", "")}</span></div>
-            <span class="stat-label">{comp.get("label", "")}</span>
+            <div><span class="stat-num">{_esc(comp.get("number", ""))}</span><span class="stat-unit">{_esc(comp.get("unit", ""))}</span></div>
+            <span class="stat-label">{_esc(comp.get("label", ""))}</span>
         </div>\n'''
 
     elif ctype == "Hairline_Divider":
-        style = comp.get("style", "bleed")
+        style = _safe_token(comp.get("style", "bleed"), "bleed")
         inner = f'<hr class="hairline style-{style}">\n'
 
     elif ctype == "Page_Ghost_Number":
         # Ghost numbers are decorative overlays — still use absolute positioning
-        return f'<div class="page-ghost">{comp.get("number", "")}</div>\n'
+        return f'<div class="page-ghost">{_esc(comp.get("number", ""))}</div>\n'
 
     elif ctype == "Shaped_Canvas":
-        shape = comp.get("shape_keyword", "circle")
+        shape = _safe_token(comp.get("shape_keyword", "circle"), "circle")
         md = comp.get("markdown_content", "") or comp.get("body", "")
         html_content = simple_markdown_to_html(md)
         sc_style_parts = []
         for prop in ["background", "border", "border_radius", "padding"]:
-            val = comp.get(prop, "")
+            val = _safe_css_val(comp.get(prop, ""))
             if val:
                 sc_style_parts.append(f"{prop.replace('_', '-')}: {val}")
         sc_style = f' style="{"; ".join(sc_style_parts)}"' if sc_style_parts else ""
@@ -2512,26 +2550,26 @@ def render_component(comp):
 </div>\n'''
 
     elif ctype == "Image_Asset":
-        src = comp.get("src", "")
-        alt = comp.get("alt", "")
-        fit = comp.get("object_fit", "cover")
+        src = _safe_url(comp.get("src", ""))
+        alt = _esc(comp.get("alt", ""))
+        fit = _safe_css_val(comp.get("object_fit", "cover")) or "cover"
         inner = f'<img src="{src}" alt="{alt}" style="width:100%;height:100%;object-fit:{fit};border-radius:2px;" />\n'
 
     elif ctype == "Sidenote_Block":
         label = comp.get("label", "")
         body = comp.get("body", "") or comp.get("markdown_content", "")
         html_body = simple_markdown_to_html(body)
-        label_html = f'<span class="sidenote-label">{label}</span>' if label else ""
+        label_html = f'<span class="sidenote-label">{_esc(label)}</span>' if label else ""
         inner = f'<div class="sidenote">{label_html}{html_body}</div>\n'
         # Sidenotes bypass grid-item wrapping for Tufte layout — returned raw
         return inner
 
     elif ctype == "Delta_Widget":
-        metric = comp.get("metric", "")
-        value = comp.get("value", "")
-        delta = comp.get("delta", "")
+        metric = _esc(comp.get("metric", ""))
+        value = _esc(comp.get("value", ""))
+        delta = _esc(comp.get("delta", ""))
         trend = comp.get("trend", "up")  # up / down / flat
-        label = comp.get("label", "")
+        label = _esc(comp.get("label", ""))
         trend_symbol = {"up": "▲", "down": "▼", "flat": "─"}.get(trend, "")
         trend_color = {"up": "#22c55e", "down": "#ef4444", "flat": "var(--c-muted)"}.get(trend, "var(--c-muted)")
         inner = f'''<div class="delta-widget">
@@ -2545,13 +2583,13 @@ def render_component(comp):
         steps = comp.get("steps", [])
         steps_html = ""
         for i, step in enumerate(steps):
-            title = step.get("title", "")
-            desc = step.get("description", "")
+            title = _esc(step.get("title", ""))
+            desc = _esc(step.get("description", ""))
             steps_html += f'<li class="process-step"><span class="step-num">{i+1}</span><div><div class="step-title">{title}</div><div class="step-desc">{desc}</div></div></li>\n'
         inner = f'<div class="process-list-container"><ul class="process-list">{steps_html}</ul></div>\n'
 
     else:
-        return f"<!-- Unknown component: {ctype} -->\n"
+        return f"<!-- Unknown component: {_safe_token(ctype, 'unknown')} -->\n"
 
     return _wrap_grid_item(comp, inner)
 
@@ -2636,7 +2674,7 @@ def compile_blueprint(json_path, output_html_path):
     # html/body must match canvas size for full-bleed PDF output
     # Use min-height (not height) so content taller than canvas_h expands naturally
     override_css += f"html, body {{ width: {canvas_w}px; min-height: {canvas_h}px; }}\n"
-    bg_color = art.get("background_color", "")
+    bg_color = _safe_css_val(art.get("background_color", ""))
     if bg_color:
         override_css += f".canvas {{ background: {bg_color}; }}\n"
         override_css += f".continuous-canvas {{ background: {bg_color}; }}\n"
@@ -2652,7 +2690,7 @@ def compile_blueprint(json_path, output_html_path):
 <head>
     <meta charset="UTF-8">
     <link href="{font_url}" rel="stylesheet">
-    <title>{blueprint.get("document_meta", {}).get("title", "Document")}</title>
+    <title>{_esc(blueprint.get("document_meta", {}).get("title", "Document"))}</title>
     <style>
         {css_vars}
         {BASE_CSS}
@@ -2675,7 +2713,7 @@ def compile_blueprint(json_path, output_html_path):
 
         # Render each page as an absolutely-positioned section within the continuous canvas
         for page_idx, page in enumerate(pages):
-            archetype = page.get("archetype", "cover_hero")
+            archetype = _safe_token(page.get("archetype", "cover_hero"), "cover_hero")
             page_top = page_idx * canvas_h
 
             # Auto-assign grid areas
@@ -2743,7 +2781,7 @@ def compile_blueprint(json_path, output_html_path):
     else:
         # ═══ LEGACY PER-PAGE MODE (single-page documents) ═══
         for page_idx, page in enumerate(pages):
-            archetype = page.get("archetype", "cover_hero")
+            archetype = _safe_token(page.get("archetype", "cover_hero"), "cover_hero")
 
             _auto_assign_grid_areas(archetype, page.get("components", []))
 

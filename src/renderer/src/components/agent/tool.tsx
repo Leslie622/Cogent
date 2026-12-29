@@ -11,7 +11,7 @@
  * bash 的流式尾部快照收进折叠体：运行中默认仍是单行头行，用户主动展开才看输出，
  * 不再在头行下挂持续变化的进度行 / 扫光细条（避免行高跟着输出跳动）。
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { McpToolPresentation } from '@shared/mcp'
 import {
   CircleHelpIcon,
@@ -121,6 +121,8 @@ function DiffBlock({ diff }: { diff: string }) {
  *  时退化为纯文字 —— 悬停目标只属于有详情可看的场合 */
 function ErrorStatus({ message }: { message?: string }) {
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => { if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current) }, [])
   if (message === undefined || message === '') {
     return <TraceDescription>执行失败</TraceDescription>
   }
@@ -142,17 +144,20 @@ function ErrorStatus({ message }: { message?: string }) {
             </span>
             <Button
               variant="ghost"
-              size="icon-xs"
-              className="size-6 shrink-0 text-background/70 hover:bg-background/10 hover:text-background"
+              size="xs"
+              className="h-6 shrink-0 px-2 text-background/70 hover:bg-background/10 hover:text-background"
               aria-label="复制失败原因"
               onClick={() => {
                 void navigator.clipboard.writeText(message).then(() => {
                   setCopied(true)
-                  window.setTimeout(() => setCopied(false), 1500)
+                  if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+                  copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
+                }).catch((error: unknown) => {
+                  console.error('复制失败原因失败', error)
                 })
               }}
             >
-              {copied ? <span className="text-xs">已复制</span> : <span className="text-xs">复制</span>}
+              <span className="text-xs">{copied ? '已复制' : '复制'}</span>
             </Button>
           </div>
         </TooltipContent>
@@ -250,11 +255,11 @@ export function ToolCard({
 
   const hasResult = result !== undefined && result !== ''
   const hasDiff = diff !== undefined && diff !== ''
+  if (!hasResult && !hasDiff && mcpResult === undefined) return <div>{line}</div>
   return (
     <TraceCollapsible open={open} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      {(hasResult || hasDiff || mcpResult !== undefined) && (
-        <TraceCollapsibleContent>
+      <TraceCollapsibleContent>
           {/* diff 块在前（edit 的"改了什么"是主内容），结果摘要在后；
               失败原因已由行尾 Tooltip 承担，CodeBlock 统一 default 变体不再红 */}
           {hasDiff && <DiffBlock diff={diff} />}
@@ -272,8 +277,7 @@ export function ToolCard({
               </CodeBlock>
             )
           )}
-        </TraceCollapsibleContent>
-      )}
+      </TraceCollapsibleContent>
     </TraceCollapsible>
   )
 }

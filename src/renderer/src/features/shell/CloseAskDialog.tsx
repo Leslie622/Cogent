@@ -29,12 +29,21 @@ export function CloseAskDialog() {
   )
 
   const answer = (action: 'minimize' | 'quit' | 'cancel'): void => {
-    // 「不再询问」：固化所选动作，下次关窗 main 直接执行不再问
-    if (action !== 'cancel' && remember) {
-      useEngineStore.getState().setCloseBehavior(action)
-    }
     setOpen(false)
-    void window.cogent.confirmClose({ action, remember })
+    void (async () => {
+      // 「不再询问」：先等设置落盘完成再确认关窗，防止退出中断写盘；写盘失败仅记录而不阻塞退出。
+      if (action !== 'cancel' && remember) {
+        useEngineStore.setState({ closeBehavior: action })
+        try {
+          await window.cogent.saveSettings({ closeBehavior: action })
+        } catch (error) {
+          console.error('保存关闭窗口偏好失败', error)
+        }
+      }
+      await window.cogent.confirmClose({ action, remember }).catch((error: unknown) => {
+        console.error('回传关窗裁决失败', error)
+      })
+    })()
   }
 
   if (presentation.mode !== 'standalone') return null

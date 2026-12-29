@@ -98,6 +98,7 @@ function makeCoordinator(options: {
   subagents?: {
     discardedChildren: (sessionId: string, removedCallIds: ReadonlySet<string>) => Array<{ id: string; name: string; active: boolean }>
     onParentRewound: (sessionId: string, retainedCallIds: ReadonlySet<string>) => string[]
+    onRewindEnded?: (sessionId: string) => void
   }
 } = {}) {
   const target = options.session ?? session
@@ -243,5 +244,26 @@ describe('回退执行', () => {
     await coordinator.rewind(ID, 'u1')
     expect(readPiTranscript(cwd, hostRoot, ID)).toEqual([])
     expect(rewinding.has(ID)).toBe(false)
+  })
+
+  it('引用恢复失败抛 ProtocolError(InvalidParams)，且退出回退时调用 onRewindEnded', async () => {
+    const onRewindEnded = vi.fn()
+    const { coordinator, rewinding } = makeCoordinator({
+      subagents: { discardedChildren: () => [], onParentRewound: () => [], onRewindEnded }
+    })
+    // 成功路径：释放 rewinding 后调用 onRewindEnded
+    await coordinator.rewind(ID, 'u2')
+    expect(onRewindEnded).toHaveBeenCalledTimes(1)
+    expect(onRewindEnded).toHaveBeenCalledWith(ID)
+
+    // 引用损坏路径：抛 ProtocolError（InvalidParams）且同样释放并通知 onRewindEnded
+    const broken = [
+      header(cwd),
+      user('u1', null, '[cogent-reference-input:turn-1]\n正文', 1)
+    ]
+    writeFileSync(file, broken.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+    await expect(coordinator.rewind(ID, 'u1')).rejects.toMatchObject({ code: -32602 })
+    expect(rewinding.has(ID)).toBe(false)
+    expect(onRewindEnded).toHaveBeenCalledTimes(2)
   })
 })

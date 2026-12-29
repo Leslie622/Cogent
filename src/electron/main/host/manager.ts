@@ -568,13 +568,20 @@ export class HostManager {
     }
     const id = this.nextId++
     const frame: RpcRequest = { jsonrpc: '2.0', id, method, params }
+    // 先序列化再登记 pending，避免同步序列化失败泄漏挂起记录。
+    const serialized = JSON.stringify(frame) + '\n'
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
-      stdin.write(JSON.stringify(frame) + '\n', error => {
-        if (!error) return
+      try {
+        stdin.write(serialized, error => {
+          if (!error) return
+          this.pending.delete(id)
+          reject(error)
+        })
+      } catch (error) {
         this.pending.delete(id)
-        reject(error)
-      })
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
     })
   }
 

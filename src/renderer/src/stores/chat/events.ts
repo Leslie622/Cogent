@@ -214,7 +214,8 @@ export function bindEngineEvents(): () => void {
         // 发起方由 RPC 返回快照直接替换（rewinding 窗口内收到自己的广播时跳过）。
         if (bucket === undefined || bucket.runtime.rewinding) return
         useChatStore.setState((state) => patchBucket(state, sessionId, (b) => ({ ...b, historyLoaded: false })))
-        if (useChatStore.getState().activeSessionId === sessionId) {
+        // 重放期仍处于 finishHistory 内（historyTasks 尚未移除），此时不能重入 selectSession，由 hydrateSession 在重放后检测 historyLoaded===false 直接重拉。
+        if (!replaying && useChatStore.getState().activeSessionId === sessionId) {
           void useChatStore.getState().selectSession(sessionId).catch((error: unknown) => {
             console.error('对话回退后历史重拉失败', error)
           })
@@ -526,7 +527,7 @@ export function bindEngineEvents(): () => void {
             )
           }
         })
-        if (!replaying) void refreshSessionTitle()
+        if (!replaying) void refreshSessionTitle().catch((error: unknown) => console.error('终态刷新会话标题失败', error))
         if (!replaying) notifyEvent('turn-done', useEngineStore.getState().notify)
         return
       }

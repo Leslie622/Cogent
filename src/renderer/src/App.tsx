@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { HintProvider } from '@/components/Hint'
 import { Toaster } from '@/components/ui/sonner'
 import { StartupOverlay } from '@/components/StartupOverlay'
 import { useErrorToast } from '@/hooks/use-error-toast'
@@ -26,12 +27,18 @@ function EngineFailureBanner() {
   // 诊断补充：宿主侧引擎状态（失败原因/Node 版本）。getStatus 此前在 renderer
   // 零消费（空挂的声明），现在随横幅接上 —— 只在失败时查一次
   const [statusDetail, setStatusDetail] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
   useEffect(() => {
-    if (failure === null) return
+    if (failure === null) {
+      setStatusDetail(null)
+      return
+    }
+    let cancelled = false
     void window.cogent.getStatus().then(
-      (status) => setStatusDetail(status.error !== null ? `${status.state}：${status.error}` : status.state),
-      (error: unknown) => setStatusDetail(error instanceof Error ? error.message : String(error))
+      (status) => { if (!cancelled) setStatusDetail(status.error !== null ? `${status.state}：${status.error}` : status.state) },
+      (error: unknown) => { if (!cancelled) setStatusDetail(error instanceof Error ? error.message : String(error)) }
     )
+    return () => { cancelled = true }
   }, [failure])
 
   if (failure === null) return null
@@ -47,22 +54,30 @@ function EngineFailureBanner() {
       <Button
         variant="outline"
         size="xs"
+        disabled={retrying}
         onClick={() => {
           setStatusDetail(null)
+          setRetrying(true)
           void (async () => {
-            const status = await window.cogent.getStatus()
-            if (status.state !== 'running') await window.cogent.restartHost()
-            await Promise.all([
-              useEngineStore.getState().load(),
-              useChatStore.getState().load(),
-              useProjectStore.getState().load()
-            ])
-            const id = useChatStore.getState().activeSessionId
-            if (id) await useChatStore.getState().selectSession(id)
-          })().catch(error => useEngineStore.setState({ engineError: String(error) }))
+            try {
+              const status = await window.cogent.getStatus()
+              if (status.state !== 'running') await window.cogent.restartHost()
+              await Promise.all([
+                useEngineStore.getState().load(),
+                useChatStore.getState().load(),
+                useProjectStore.getState().load()
+              ])
+              const id = useChatStore.getState().activeSessionId
+              if (id) await useChatStore.getState().selectSession(id)
+            } catch (error) {
+              useEngineStore.setState({ engineError: String(error) })
+            } finally {
+              setRetrying(false)
+            }
+          })()
         }}
       >
-        重试
+        {retrying ? '重试中…' : '重试'}
       </Button>
     </div>
   )
@@ -110,12 +125,12 @@ export default function App() {
           顶部居中（2026-11-20 用户定调，跟 shadcn 文档 demo） */}
       <Toaster position="top-center" />
     </>
-  return <>
+  return <HintProvider>
     {/* 事件/初始化 owner 留在边界外；显示失败期间继续消费真实终态，重试不重发任务或初载。 */}
     <RootErrorBoundary onCaught={() => setPresentationFailed(true)}>
       {presentationFailed ? presentation : <StartupOverlay loading={startupPending}>{presentation}</StartupOverlay>}
     </RootErrorBoundary>
     {/* 关窗订阅独立于显示树，根错误期间仍可裁决 main 的 asking 状态。 */}
     <CloseAskDialog />
-  </>
+  </HintProvider>
 }

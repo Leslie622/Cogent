@@ -6,7 +6,7 @@ import type { FileKind } from '../shared/files'
 
 const windowsDevice = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/i
 const apiFor = (platform: NodeJS.Platform) => platform === 'win32' ? win32 : posix
-const executableExtensions = new Set(['.exe', '.com', '.msi', '.msp', '.bat', '.cmd', '.lnk', '.url', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.scr', '.pif', '.cpl', '.reg', '.chm', '.application', '.appref-ms', '.py', '.pyw', '.sh', '.bash', '.desktop', '.appimage', '.run', '.command'])
+const executableExtensions = new Set(['.exe', '.com', '.msi', '.msp', '.bat', '.cmd', '.lnk', '.url', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.mjs', '.cjs', '.mts', '.cts', '.wsf', '.wsh', '.hta', '.scr', '.pif', '.cpl', '.reg', '.chm', '.application', '.appref-ms', '.py', '.pyw', '.sh', '.bash', '.desktop', '.appimage', '.run', '.command'])
 const archiveExtensions = new Set(['.zip', '.gz', '.bz2', '.xz', '.7z', '.rar', '.tar', '.tgz', '.tbz2', '.zst'])
 
 /** 文件预览的“系统打开”只交付文档/媒体或归档；执行文件与快捷方式不能借这条出口启动。编辑器选择是独立原生操作。 */

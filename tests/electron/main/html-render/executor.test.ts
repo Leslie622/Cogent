@@ -116,7 +116,7 @@ const mock = vi.hoisted(() => {
       handle: (scheme: string, handler: unknown): void => { this.handlers.set(scheme, handler) },
       unhandle: (scheme: string): void => { this.handlers.delete(scheme) }
     }
-    readonly webRequest = { onBeforeRequest: (listener: Rule): void => { this.before = listener } }
+    readonly webRequest = { onBeforeRequest: (listener: Rule | null): void => { this.before = listener ?? undefined } }
     setPermissionRequestHandler(handler: NonNullable<Profile['permissionRequest']>): void { this.permissionRequest = handler }
     setPermissionCheckHandler(handler: NonNullable<Profile['permissionCheck']>): void { this.permissionCheck = handler }
     on(event: string, listener: NonNullable<Profile['download']>): this { if (event === 'will-download') this.download = listener; return this }
@@ -608,4 +608,28 @@ it('执行器 Session 的网络层：只放行正在装载的任务页面，其�
   // 没有在途任务：grant 已释放，连刚才的页面也取不到
   expect(decide('mainFrame', url)).toBe(false)
   expect(decide('font', `${base}font/inter`)).toBe(false)
+})
+
+it('排队任务超时立即摘队并回执失败，渲染进程崩溃立即失败', async () => {
+  mock.pages.loads.set('*', new Promise<void>(() => {}))
+  // 让占位任务走较长的 measure 预算，确保排队中的 preview 任务先到期时占位任务仍在途。
+  const rigged = rig({ previews: 1, previewTimeoutMs: 500, measureTimeoutMs: 10_000 })
+  const blocker = submit(rigged, 'html.measure.request', { requestId: randomUUID(), html: HTML, theme: THEME, widths: [728] })
+  const queued = submit(rigged, 'html.preview.request', previewParams())
+  await pause(5)
+  expect(rigged.executor.pending).toBe(2)
+  const queuedResult = await received(rigged.previews, queued)
+  expect(queuedResult.error).toContain('超过 0.5 秒未完成')
+  expect(mock.state.windows).toHaveLength(1)
+  rigged.executor.handle({ method: 'html.measure.cancel', params: { requestId: blocker } }, 7)
+  await drained(rigged)
+
+  // render-process-gone 快速失败
+  const crashRig = rig({ previewTimeoutMs: 10_000 })
+  const crashing = submit(crashRig, 'html.preview.request', previewParams())
+  await pause(5)
+  mock.state.windows.at(-1)?.webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+  const crashedResult = await received(crashRig.previews, crashing)
+  expect(crashedResult.error).toContain('渲染进程已退出（crashed）')
+  await drained(crashRig)
 })

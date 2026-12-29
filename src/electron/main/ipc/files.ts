@@ -48,13 +48,15 @@ export function fileActionRequest(raw: unknown): FileActionRequest {
 }
 export function registerFileIpc(deps: IpcDeps): void {
   const configure = async () => {
-    const result = await showOpenDialog(nativeWindow(deps)!, {
+    const parent = nativeWindow(deps)
+    const options: Electron.OpenDialogOptions = {
       title: '选择 VS Code 或 Cursor 的可执行文件',
       properties: ['openFile'],
       ...(process.platform === 'win32' && {
         filters: [{ name: '编辑器可执行文件', extensions: ['exe'] }]
       })
-    })
+    }
+    const result = await (parent && !parent.isDestroyed() ? showOpenDialog(parent, options) : showOpenDialog(options))
     checkCurrentCaller()
     if (result.canceled) return { canceled: true }
     writeSettingsFile({ fileEditor: result.filePaths[0] })
@@ -87,10 +89,12 @@ export function registerFileIpc(deps: IpcDeps): void {
     }
     if (request.action === 'save') {
       if (target.kind === 'directory') throw new Error('目录不支持另存为文件')
-      const result = await showSaveDialog(nativeWindow(deps)!, {
+      const parent = nativeWindow(deps)
+      const saveOptions: Electron.SaveDialogOptions = {
         title: '另存文件',
         defaultPath: target.name
-      })
+      }
+      const result = await (parent && !parent.isDestroyed() ? showSaveDialog(parent, saveOptions) : showSaveDialog(saveOptions))
       checkCurrentCaller()
       if (result.canceled) return { canceled: true }
       // 对话框期间文件可能被删除或替换，动作前重新向 Host 核对。

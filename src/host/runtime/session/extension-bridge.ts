@@ -2,6 +2,7 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type {
+  AgentSession,
   ExtensionAPI,
   ToolDefinition
 } from '@earendil-works/pi-coding-agent'
@@ -20,7 +21,11 @@ import { OFFICE_TOOL_NAMES } from '../tool-meta'
 import { OfficeSkillGuard, OFFICE_PRODUCTION_SKILLS, officeStaticToolsEnabled } from '../office/skills/guard'
 import type { LoadedSkillResult } from '../skills/store'
 import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
+import { DELEGATION_TOOLS, type ChildTool } from '../subagents/types'
+import { toPiTool } from './child-bridge'
 import { Session } from './state'
+
+const DELEGATION_TOOL_SET = new Set<string>(DELEGATION_TOOLS)
 interface SessionExtensionBridgeContext {
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge } | undefined
   readonly modelSupportsImage: (sessionId: string) => boolean
@@ -30,6 +35,7 @@ interface SessionExtensionBridgeContext {
   readonly ensureInspector: (session: Session) => SessionInspector
   readonly officeCandidates?: OfficeCandidates
   readonly streaming?: Map<string, StreamingState>
+  readonly delegationTools?: (sessionId: string) => ChildTool[]
 }
 export class SessionExtensionBridge {
   constructor(private readonly context: SessionExtensionBridgeContext) { }
@@ -90,6 +96,7 @@ export class SessionExtensionBridge {
       registered.add(name)
     }
     this.pageToolsRegistered.set(sessionId, registered)
+    this.syncDelegationTools(sessionId)
   }
 
 
@@ -154,6 +161,39 @@ export class SessionExtensionBridge {
     })) pi.registerTool(tool)
     this.officeToolsRegistered.add(sessionId)
     this.context.ensureInspector(session).skillLoaded({ name: OFFICE_TOOL_NAMES.join('/'), trigger: 'tool', origin: 'office-runtime', pluginId: 'bundled:office-runtime' })
+    this.syncDelegationTools(sessionId)
+  }
+
+  /**
+   * 同步主会话委派工具与当前配置（maxDepth / 可用定义）：
+   * 初始关闭时不预注册 schema；运行时开启则补注册并激活；运行时关闭则停用，避免与 <cogent_agents> 脱节。
+   * 在 syncPageTools / registerOfficeTools 后也重跑一次，防 pi._refreshToolRegistry 按 allowlist 自动重激活。
+   */
+  syncDelegationTools(sessionId: string, pi?: AgentSession): void {
+    if (this.context.delegationTools === undefined) return
+    const session = this.context.sessions.get(sessionId)
+    const target = pi ?? session?.pi
+    if (target === undefined || typeof target.getActiveToolNames !== 'function' || typeof target.getAllTools !== 'function' || typeof target.setActiveToolsByName !== 'function') return
+    const desired = this.context.delegationTools(sessionId)
+    if (desired.length === 0) {
+      const active = target.getActiveToolNames()
+      const next = active.filter((name) => !DELEGATION_TOOL_SET.has(name))
+      if (next.length !== active.length) target.setActiveToolsByName(next)
+      return
+    }
+    const known = new Set(target.getAllTools().map((tool) => tool.name))
+    const missing = desired.filter((tool) => !known.has(tool.name))
+    if (missing.length > 0) {
+      const ext = this.extensionApis.get(sessionId)
+      if (ext !== undefined) {
+        for (const tool of missing) ext.registerTool(toPiTool(tool))
+      }
+    }
+    const active = target.getActiveToolNames()
+    const activeSet = new Set(active)
+    const registered = new Set(target.getAllTools().map((tool) => tool.name))
+    const toEnable = desired.map((tool) => tool.name).filter((name) => registered.has(name) && !activeSet.has(name))
+    if (toEnable.length > 0) target.setActiveToolsByName([...active, ...toEnable])
   }
 
 

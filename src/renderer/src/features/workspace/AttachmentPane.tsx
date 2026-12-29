@@ -13,7 +13,7 @@ import { Hint } from '@/components/Hint'
 import { fileTypeVisual } from '@/components/FileTypeVisual'
 import { Button } from '@/components/ui/button'
 import { showErrorToast } from '@/components/ui/sonner'
-import { Spinner } from '@/components/ui/spinner'
+import { FileLoadingState } from '@/components/FileLoadingState'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { attachmentPreviewKind, formatAttachmentBytes, ATTACHMENT_LIMITS, type AttachmentPreviewKind } from '@shared/attachments'
 import { FILE_LIMITS } from '@shared/files'
@@ -152,10 +152,7 @@ export function AttachmentPane({ tab, active }: { tab: AttachmentTab; active: bo
         <Hint tip="另存为"><Button variant="ghost" size="icon-sm" aria-label="另存为" onClick={() => action('save')}><Download /></Button></Hint>
       </header>
       {loading && (
-        <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-          <Spinner aria-label="正在读取附件" className="size-5" />
-          正在读取附件…
-        </div>
+        <FileLoadingState path={tab.title} scopeKey={tab.id} label="正在读取附件" className="min-h-0 flex-1" />
       )}
       {!loading && unavailable !== null && (
         <Empty role="alert" className="p-6">
@@ -197,7 +194,7 @@ export function AttachmentPane({ tab, active }: { tab: AttachmentTab; active: bo
           {kind === 'image' && (
             <ImagePreview url={url} name={tab.title} tabId={tab.id} active={active} onSave={() => window.cogent.attachmentAction(tab.attachmentId, 'save')} />
           )}
-          {kind === 'pdf' && <PdfPreview url={url} tabId={tab.id} active={active} />}
+          {kind === 'pdf' && <PdfPreview url={url} name={tab.title} tabId={tab.id} active={active} />}
           {kind === 'office' && <OfficePreview url={url} name={tab.title} tabId={tab.id} active={active} onOpenUrl={openUrl} />}
           {(kind === 'audio' || kind === 'video') && (
             <div className="flex h-full items-center justify-center p-3">

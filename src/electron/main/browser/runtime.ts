@@ -537,7 +537,10 @@ export class BrowserTabRuntime {
     guest.on('will-attach-webview', event => event.preventDefault())
     guest.on('will-prevent-unload', event => {
       tab.control?.cancel('等待卸载确认')
-      const leave = dialog.showMessageBoxSync(this.window(tab), { type: 'question', title: '离开网页', message: '此网页可能有未保存的内容，仍然离开？', buttons: ['离开', '留在此页'], defaultId: 1, cancelId: 1 }) === 0
+      // Electron 的 will-prevent-unload 为同步事件契约，必须保留 showMessageBoxSync。
+      const win = this.instance ? this.instance.getContainer(tab.owner) : BrowserWindow.fromWebContents(tab.owner)
+      const options: Electron.MessageBoxSyncOptions = { type: 'question', title: '离开网页', message: '此网页可能有未保存的内容，仍然离开？', buttons: ['离开', '留在此页'], defaultId: 1, cancelId: 1 }
+      const leave = (win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)) === 0
       if (leave) event.preventDefault()
       else if (tab.closeAttempt !== undefined) tab.closeAttempt.canceled = true
     })
@@ -575,7 +578,7 @@ export class BrowserTabRuntime {
         tab.control.cancel('用户滚动接管网页，已停止当前操作')
       }
     })
-    guest.on('before-input-event', (event, input) => {
+    guest.on('before-input-event', (event, input) => inDesktopInstance(this.instance, () => {
       if (this.referenceOperations.ownsInput(tab)) return
       if (input.type !== 'keyDown' || !tab.state.active) return
       const shortcutEvent = { key: input.key, ctrlKey: input.control, metaKey: input.meta, shiftKey: input.shift, altKey: input.alt }
@@ -606,7 +609,7 @@ export class BrowserTabRuntime {
         tab.visibilityRevision = (tab.visibilityRevision ?? 0) + 1
         tab.control.cancel('用户键盘输入接管网页，已停止当前操作')
       }
-    })
+    }))
     this.installPopupSafety(tab, guest)
     guest.on('context-menu', (_event, params) => {
       if (this.referenceOperations.ownsInput(tab)) return
@@ -807,6 +810,11 @@ export class BrowserTabRuntime {
 
   private finish(tab: Tab): void {
     tab.control?.stop()
+    if (tab.closeResult !== undefined) {
+      const resolveClose = tab.closeResult
+      tab.closeResult = undefined
+      resolveClose({ closed: true, keepMounted: false })
+    }
     if (!this.tabs.delete(tab.state.lease)) return
     this.tabChanges.emit(tab.state.tabId)
     this.referenceOperations.cancel(tab)

@@ -180,6 +180,8 @@ export function attachmentHandlers(service: AttachmentService, config: Attachmen
     ['attachments.cancel', (raw) => { service.cancel(string(object(raw), 'id')); return { ok: true } }],
     ['attachments.release', (raw) => { service.release(string(object(raw), 'id'), (id) => config.references(id)); return { ok: true } }],
     ['attachments.resolve', (raw) => service.resolve(string(object(raw), 'id'))],
+    // 渲染层仅核对存在性与元数据，不暴露本地对象存储路径 path
+    ['attachments.exists', async (raw) => ({ ref: (await service.resolve(string(object(raw), 'id'))).ref })],
     ['attachments.copyToDraft', (raw) => {
       const p = object(raw), draftId = string(p, 'draftId'), sessionId = string(p, 'sessionId')
       if (sessionOfDraft(draftId) !== sessionId) throw new Error('草稿不属于该历史消息所在会话')

@@ -16,7 +16,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: node tests/run-tests.mjs run --project node --project integration
+      - run: node scripts/check/check-preview-patches.mjs
+      - run: npm --prefix evals run typecheck && npm --prefix evals test
+      - run: node tests/run-tests.mjs run --project node --project web --project integration
+      # 工具链下载与随包办公运行时测试体量大（数 GB），留在 package.yml 与本地环境验收；
+      # scripts/check/check-im3-sdk.mjs 需显式传 SDK tarball/SHA-256；evals/tests/test_*.py 依赖外部 harbor 包。
 
   check:
     runs-on: windows-latest

@@ -250,8 +250,13 @@ function useContentFillToViewport() {
   const { viewport, content } = React.useContext(ScrollerNodesContext)!
   React.useLayoutEffect(() => {
     if (viewport === null || content === null) return
+    let lastHeight = -1
     const apply = () => {
-      content.style.minHeight = `${viewport.getBoundingClientRect().height}px`
+      // 侧栏与工作区开合/拖拽只改变视口宽度，高度未变时跳过写入 minHeight，避免多余样式变更。
+      const height = viewport.getBoundingClientRect().height
+      if (height === lastHeight) return
+      lastHeight = height
+      content.style.minHeight = `${height}px`
     }
     apply()
     const observer = new ResizeObserver(apply)
@@ -510,7 +515,7 @@ function MessageScrollerButton({
         <>
           <ArrowDownIcon />
           <span className="sr-only">
-            {direction === "end" ? "Scroll to end" : "Scroll to start"}
+            {direction === "end" ? "滚动到底部" : "滚动到顶部"}
           </span>
         </>
       )}

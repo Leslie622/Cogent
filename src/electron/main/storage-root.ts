@@ -37,12 +37,16 @@ export function writeFileAtomic(path: string, content: string, options: AtomicWr
   writeAtomicFileSync(path, content, options)
 }
 
+/** 确保目录存在且仅当前用户可进入（POSIX 0o700；不依赖调用方处于 AsyncLocalStorage 上下文中）。 */
+export function ensureDir(dir: string): void {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
+  if (process.platform === 'win32') return
+  try { chmodSync(dir, 0o700) } catch { /* 不支持 chmod 的挂载：目录已存在即可用 */ }
+}
+
 /** 确保根目录存在且仅当前用户可进入（各 store 落盘前调用） */
 export function ensureRoot(): void {
-  const root = storageRoot()
-  if (!existsSync(root)) mkdirSync(root, { recursive: true, mode: 0o700 })
-  if (process.platform === 'win32') return
-  try { chmodSync(root, 0o700) } catch { /* 不支持 chmod 的挂载：目录已存在即可用 */ }
+  ensureDir(storageRoot())
 }
 
 /**

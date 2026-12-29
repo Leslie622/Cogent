@@ -10,7 +10,7 @@
  *   页面因此长高时放开吸底，读到的位置交给浏览器的滚动锚定。
  * - 网络查看器没有桌面壳：只显示标题占位，不申请授权、不请求页面字节。
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Maximize2, Monitor, RotateCw, TriangleAlert } from 'lucide-react'
 import type { HtmlRenderReference } from '@/env.d'
 import { HTML_RENDER_COLUMN_WIDTH, htmlRenderFrameHeight } from '@shared/html-render/reference'
@@ -64,6 +64,13 @@ export function HtmlRenderBlock({ reference, sessionId }: { reference: HtmlRende
   const [contentHeight, setContentHeight] = useState<number | undefined>(() => recalledHtmlRenderHeight(renderId, HTML_RENDER_COLUMN_WIDTH))
   const [fullscreen, setFullscreen] = useState(false)
   const [image, setImage] = useState<number>()
+  // 授权撤销或离场卸载时关闭全屏与图片浮层，避免滚动回来后已关闭的弹层意外重开。
+  useEffect(() => {
+    if (view === undefined || !near) {
+      setFullscreen(false)
+      setImage(undefined)
+    }
+  }, [view, near])
   // 回调里读最新值：页面的处理器必须是稳定引用，换了引用页面就重载
   const latest = useRef({ width, scroller, view })
   useLayoutEffect(() => {
@@ -196,6 +203,8 @@ export function HtmlRenderBlock({ reference, sessionId }: { reference: HtmlRende
           view={view}
           initialTheme={initialTheme}
           reference={reference}
+          onOpenLink={handlers.onOpenLink}
+          onOpenImage={handlers.onOpenImage}
           onClose={() => setFullscreen(false)}
         />
       )}

@@ -134,7 +134,7 @@ const formId = useId()
           {/* w-auto 覆盖面板默认的锚宽跟随（w-(--anchor-width)）—— 触发钮是
               「⋯」小钮，锚宽面板会把「删除 Provider」压折行 */}
           <DropdownMenuContent align="end" className="w-auto min-w-36">
-            <DropdownMenuItem onClick={() => onDelete(def.id)} className="text-destructive">
+            <DropdownMenuItem variant="destructive" onClick={() => onDelete(def.id)}>
               <IconTrash className="size-4" />
               删除 Provider
             </DropdownMenuItem>

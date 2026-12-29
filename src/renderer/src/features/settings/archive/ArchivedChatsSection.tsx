@@ -389,7 +389,7 @@ function ArchiveGroupCard({
                   >
                     取消归档
                   </SettingsAction>
-                  <SettingsAction icon
+                  <SettingsAction icon destructive
                     disabled={disabled}
                     aria-label={`永久删除 ${chat.title}`}
                     onClick={() => onAskDelete({ ids: [chat.id] })}

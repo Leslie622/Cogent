@@ -35,7 +35,7 @@ beforeEach(() => {
   useAttachmentStore.setState({ drafts: {}, chatDrafts: {} })
   request.mockReset().mockImplementation((method: string, params: { id?: string; composer?: { revision: number } }) => {
     if (method === 'attachments.draft') return Promise.resolve({ id: params.id, text: '', attachments: [] })
-    if (method === 'attachments.resolve') return Promise.resolve({ ref, path: 'managed-path' })
+    if (method === 'attachments.exists') return Promise.resolve({ ref })
     if (method === 'attachments.describe') return Promise.resolve({ name: ref.name, size: ref.size, mime: ref.mime })
     if (method === 'attachments.importPath') return Promise.resolve(ref)
     if (method === 'attachments.directory') return Promise.reject(new Error('路径已不是文件夹'))
@@ -225,7 +225,7 @@ describe('附件草稿', () => {
     const validation = new Promise<{ ref: AttachmentRef; path: string }>((resolve) => { finishValidation = resolve })
     const fallback = request.getMockImplementation()! as (method: string, params: unknown) => Promise<unknown>
     request.mockImplementation((method: string, params: unknown) => {
-      if (method !== 'attachments.resolve') return fallback(method, params)
+      if (method !== 'attachments.exists') return fallback(method, params)
       signalValidationStarted()
       return validation
     })
@@ -259,15 +259,30 @@ describe('附件草稿', () => {
   it('未完成导入重启后显示错误，既有原件缺失也不能变成 ready', async () => {
     localStorage.setItem('cogent.attachment-draft.interrupted', JSON.stringify({ version: 1, text: '原文', items: [{ key: 'pending', name: '导入中.txt', size: 3 }] }))
     await useAttachmentStore.getState().load('interrupted'); expect(draft('interrupted').items[0]).toMatchObject({ status: 'error' })
-    request.mockImplementation((method: string) => method === 'attachments.resolve' ? Promise.reject(new Error('ENOENT')) :
+    request.mockImplementation((method: string) => method === 'attachments.exists' ? Promise.reject(new Error('ENOENT')) :
       Promise.resolve(method === 'attachments.draft' ? { id: 'missing', text: '', attachments: [ref] } : {}))
     await useAttachmentStore.getState().load('missing'); expect(draft('missing').items[0].status).toBe('error'); expect(draft('missing').items[0].error).toContain('不可用')
   })
-  it('损坏恢复日志不会静默重建空草稿', async () => {
-    localStorage.setItem('cogent.attachment-draft.bad', '{broken')
-    await useAttachmentStore.getState().load('bad')
-    expect(draft('bad').loaded).toBe(false); expect(draft('bad').error).toContain('恢复失败')
-    expect(EMPTY_DRAFT.text).toBe('')
+  it('损坏恢复日志记诊断、清理损坏条目并从引擎记录恢复（不永久卡死）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      localStorage.setItem('cogent.attachment-draft.bad', '{broken')
+      await useAttachmentStore.getState().load('bad')
+      expect(draft('bad').loaded).toBe(true)
+      expect(draft('bad').error).toContain('日志损坏')
+      expect(localStorage.getItem('cogent.attachment-draft.bad')).toBeNull()
+      expect(warn).toHaveBeenCalled()
+      expect(EMPTY_DRAFT.text).toBe('')
+    } finally { warn.mockRestore() }
+  })
+  it('discardChat 同时清理 hostDraftSessions 标记，且无草稿调用 add/remove/retry 不抛异常', async () => {
+    useAttachmentStore.getState().setHostDraftSessions(['gone'])
+    expect(useAttachmentStore.getState().hostDraftSessions.gone).toBe(true)
+    await useAttachmentStore.getState().discardChat('gone')
+    expect(useAttachmentStore.getState().hostDraftSessions.gone).toBeUndefined()
+    expect(() => useAttachmentStore.getState().add('missing-draft', [])).not.toThrow()
+    expect(() => useAttachmentStore.getState().remove('missing-draft', 'k')).not.toThrow()
+    expect(() => useAttachmentStore.getState().retry('missing-draft', 'k')).not.toThrow()
   })
   it('100个普通文件不被20项截断，复制始终最多两项并发', async () => {
     let active = 0; let peak = 0

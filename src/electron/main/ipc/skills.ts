@@ -66,12 +66,13 @@ export function registerSkillsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.skillsImport, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseImportRequest(raw)
-    const win = nativeWindow(deps)!
-    const picked = await showOpenDialog(win, {
+    const win = nativeWindow(deps)
+    const options: Electron.OpenDialogOptions = {
       title: req.kind === 'zip' ? '选择技能压缩包（.zip）' : '选择技能目录',
       properties: req.kind === 'zip' ? ['openFile'] : ['openDirectory'],
       ...(req.kind === 'zip' && { filters: [{ name: '技能压缩包', extensions: ['zip'] }] })
-    })
+    }
+    const picked = await (win && !win.isDestroyed() ? showOpenDialog(win, options) : showOpenDialog(options))
     checkCurrentCaller()
     if (picked.canceled || picked.filePaths.length === 0) {
       return { canceled: true as const, imported: [] as string[], skipped: [] as string[] }
@@ -89,12 +90,13 @@ export function registerSkillsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.skillsExport, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseTargetRequest(raw)
-    const win = nativeWindow(deps)!
-    const picked = await showSaveDialog(win, {
+    const win = nativeWindow(deps)
+    const options: Electron.SaveDialogOptions = {
       title: '导出技能压缩包',
       defaultPath: `${req.name}.zip`,
       filters: [{ name: '技能压缩包', extensions: ['zip'] }]
-    })
+    }
+    const picked = await (win && !win.isDestroyed() ? showSaveDialog(win, options) : showSaveDialog(options))
     checkCurrentCaller()
     if (picked.canceled || picked.filePath.length === 0) {
       return { canceled: true as const }

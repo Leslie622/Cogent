@@ -57,7 +57,9 @@ describe('extractUsage', () => {
         }
       },
       // 间隔 10 分钟 (> 5 min)，不计入活跃时长
-      { type: 'message', id: 'u2', parentId: 'a1', timestamp: '2026-12-07T02:11:20.000Z', message: { role: 'user', content: '继续', timestamp: 4 } }
+      { type: 'message', id: 'u2', parentId: 'a1', timestamp: '2026-12-07T02:11:20.000Z', message: { role: 'user', content: '继续', timestamp: 4 } },
+      // 子会话宿主通知不得计为用户提示词（间隔 > 5 min 不改变上方 80_000 活跃时长断言）
+      { type: 'message', id: 'u_sub', parentId: 'u2', timestamp: '2026-12-07T02:25:00.000Z', message: { role: 'user', content: '[cogent:subagent]\n<system-reminder>done</system-reminder>', timestamp: 5 } }
     ] as never
     const out = extractSessionUsage('s1', entries, { 'deepseek/deepseek-chat': 64000 })
     expect(out.thinkingLevel).toBe('high')
@@ -68,6 +70,33 @@ describe('extractUsage', () => {
     expect(out.requests[0]?.model).toBe('deepseek-chat-sg')
     expect(out.requests[0]?.contextWindow).toBe(64000)
     expect(out.active.reduce((sum, a) => sum + a.activeMs, 0)).toBe(80_000)
+  })
+
+  it('子会话选项给条目加前缀、映射 kind=subagent 并跳过用户提示与活跃时长', () => {
+    const entries = [
+      { type: 'message', id: 'u1', parentId: null, timestamp: '2026-12-07T02:00:00.000Z', message: { role: 'user', content: '[来自智能体 main 的消息]\n任务', timestamp: 1 } },
+      {
+        type: 'message', id: 'a1', parentId: 'u1', timestamp: '2026-12-07T02:00:10.000Z',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: 'tc1', name: 'read', arguments: { path: 'a.ts' } }],
+          api: 'openai', provider: 'demo', model: 'm',
+          usage: { input: 30, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 40, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 } },
+          stopReason: 'stop', timestamp: 2
+        }
+      }
+    ] as never
+    const out = extractSessionUsage('parent-1', entries, { 'demo/m': 8000 }, {
+      entryIdPrefix: 'child-9:',
+      mainKind: 'subagent',
+      includePrompts: false,
+      includeActive: false
+    })
+    expect(out.requests).toHaveLength(1)
+    expect(out.requests[0]).toMatchObject({ sessionId: 'parent-1', entryId: 'child-9:a1', kind: 'subagent', contextWindow: 8000 })
+    expect(out.prompts).toEqual([])
+    expect(out.active).toEqual([])
+    expect(out.tools.map((t) => [t.name, t.count])).toEqual([['read', 1]])
   })
 })
 

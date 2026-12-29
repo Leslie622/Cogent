@@ -47,6 +47,14 @@ sys.path.insert(0, str(_archive_dir))
 from cogent_archive import atomic_pack_zip, safe_extract_zip, validate_zip
 
 
+def _safe_parse_xml(data: bytes):
+    """禁用 DTD/实体解析与外部网络访问，防止 OOXML 注入 XXE 或实体膨胀。"""
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", data, re.IGNORECASE):
+        raise ValueError("XML_DTD_FORBIDDEN")
+    from lxml import etree
+    return etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False))
+
+
 def _extract_headings_from_docx(docx_path: str, max_level: int = 3) -> list:
     """Extract headings from a DOCX file for auto-mode TOC generation.
 
@@ -176,7 +184,7 @@ def _verify_pdf_pages(docx_path: str, pdf_path: str, entries: list) -> None:
     validate_zip(docx_path)
     from lxml import etree
     with zipfile.ZipFile(docx_path) as archive:
-        root = etree.fromstring(archive.read("word/document.xml"))
+        root = _safe_parse_xml(archive.read("word/document.xml"))
     namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     cached = []
     for paragraph in root.xpath('//w:p[.//w:instrText[contains(text(), "PAGEREF ")]]', namespaces=namespace):
@@ -398,8 +406,7 @@ def _detect_toc_styles(styles_xml_path: Path) -> dict:
     if not styles_xml_path.exists():
         return {}
 
-    from lxml import etree
-    root = etree.fromstring(styles_xml_path.read_bytes())
+    root = _safe_parse_xml(styles_xml_path.read_bytes())
     W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     result = {}
     # 逐 style 节点读取，防止跨节点正则把前面的 Title 误认成后面的 TOC 样式。
@@ -421,7 +428,7 @@ def _toc_content_width(xml_content: str) -> int:
     from lxml import etree
 
     ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-    root = etree.fromstring(xml_content.encode('utf-8'))
+    root = _safe_parse_xml(xml_content.encode('utf-8'))
     body = root.find('w:body', ns)
     toc = root.xpath('//w:instrText[contains(text(), "TOC ")]', namespaces=ns)
     if not toc or body is None:
@@ -534,7 +541,7 @@ def _ensure_toc_styles(styles_xml_path: Path, toc_width: int) -> dict:
     # Word 更新目录会重新取样式；旧文档或节宽变化时不能留下过期页码 tab。
     from lxml import etree
 
-    root = etree.fromstring(styles_xml_path.read_bytes())
+    root = _safe_parse_xml(styles_xml_path.read_bytes())
     for style in root.findall(f'{{{W_NS}}}style'):
         if style.get(f'{{{W_NS}}}styleId') not in result.values():
             continue
@@ -621,7 +628,7 @@ def _insert_toc_placeholders(xml_content: str, entries: list = None, toc_style_m
     R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
     # Parse XML
-    root = etree.fromstring(xml_content.encode('utf-8'))
+    root = _safe_parse_xml(xml_content.encode('utf-8'))
     nsmap = {'w': W, 'r': R_NS}
 
     # ── Step 1: Add bookmarks to Heading paragraphs ──

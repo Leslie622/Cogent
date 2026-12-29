@@ -13,6 +13,7 @@ import type { ChatMessage } from '@/env.d'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProjectStore } from '@/stores/project'
 import { useHomeStore } from '@/stores/home'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { bindEngineEvents } from '@/stores/chat/events'
 import { emptyBucket, patchBucket, projectDefaultMode, useChatStore } from '@/stores/chat/store'
 import type { MessageItem } from '@/stores/chat/types'
@@ -92,6 +93,104 @@ describe('session.rewound 历史失效', () => {
     emit({ method: 'session.rewound', params: { sessionId: SID } })
     expect(useChatStore.getState().bySession[SID]?.historyLoaded).toBe(false)
     expect(engineRequest).not.toHaveBeenCalledWith('session.messages', { sessionId: SID })
+  })
+
+  it('历史水合在途时收到水位之后的 session.rewound，重放后立即重拉而非死锁', async () => {
+    let calls = 0
+    let resolveFirst!: (value: unknown) => void
+    engineRequest.mockImplementation((method) => {
+      if (method !== 'session.messages') return Promise.resolve([])
+      calls++
+      if (calls === 1) return new Promise((resolve) => { resolveFirst = resolve })
+      return Promise.resolve({ messages: [userMsg('回退后历史', 200)], runtime: { running: false }, eventWatermark: 20 })
+    })
+    const loading = useChatStore.getState().selectSession(SID)
+    emit({ method: 'session.rewound', sequence: 15, params: { sessionId: SID } })
+    resolveFirst({ messages: [userMsg('旧快照', 100)], runtime: { running: false }, eventWatermark: 10 })
+    await loading
+    expect(calls).toBe(2)
+    expect(messages().map((m) => (m as ChatMessage).content)).toEqual(['回退后历史'])
+    expect(useChatStore.getState().bySession[SID]?.historyLoaded).toBe(true)
+  })
+
+  it('subagents.stream 不进入父会话水合缓冲，超过 4096 条也不触发溢出重拉', async () => {
+    let calls = 0
+    let release!: (value: unknown) => void
+    engineRequest.mockImplementation((method) => {
+      if (method !== 'session.messages') return Promise.resolve([])
+      calls++
+      return new Promise((resolve) => { release = resolve })
+    })
+    const loading = useChatStore.getState().selectSession(SID)
+    for (let i = 0; i < 4200; i++) {
+      emit({ method: 'subagents.stream', params: { sessionId: SID, subagentId: 'c-flood', event: { method: 'message.delta', params: { messageId: 'm1', kind: 'text', delta: 'a' } } } })
+    }
+    release({ messages: [userMsg('父历史', 100)], runtime: { running: false }, eventWatermark: 1 })
+    await loading
+    expect(calls).toBe(1)
+    expect(useChatStore.getState().bySession[SID]?.historyLoaded).toBe(true)
+  })
+
+  it('rewind 清理被回退回合的产物/改动、轮换 owner、删除孤立子会话桶与工作区标签，且回退中拒绝 submitInput', async () => {
+    const keepUser = { ...userMsg('保留', 10), turnId: 't-keep' }
+    const dropUser = { ...userMsg('丢弃', 20), turnId: 't-drop' }
+    const subKeep = { id: 'sub-keep', parentSessionId: SID, name: 'k', type: 'explore', description: 'k', status: 'completed' as const, depth: 1, fork: false, background: true, activations: 1, createdAt: 1 }
+    const subDrop = { id: 'sub-drop', parentSessionId: SID, name: 'd', type: 'explore', description: 'd', status: 'completed' as const, depth: 1, fork: false, background: true, activations: 1, createdAt: 2 }
+    const initialOwner = {}
+    useHomeStore.setState({ session: { kind: 'chat', chatId: SID } })
+    useChatStore.setState((state) => ({
+      activeSessionId: SID,
+      bySession: {
+        ...state.bySession,
+        [SID]: {
+          ...emptyBucket(),
+          owner: initialOwner,
+          historyLoaded: true,
+          messages: [keepUser, dropUser],
+          subagents: [subKeep, subDrop],
+          outputs: {
+            't-keep': { sessionId: SID, turnId: 't-keep', revision: 1, active: [], stale: [] },
+            't-drop': { sessionId: SID, turnId: 't-drop', revision: 1, active: [], stale: [] }
+          } as unknown as ReturnType<typeof emptyBucket>['outputs'],
+          outputErrors: { 't-drop': 'old', history: 'err' },
+          changes: {
+            't-keep': { version: 1, sessionId: SID, turnId: 't-keep', revision: 1, state: 'ready', coverage: 'tools-only', totalAdded: 0, totalDeleted: 0, incompleteCount: 0, warnings: [], items: [] },
+            't-drop': { version: 1, sessionId: SID, turnId: 't-drop', revision: 1, state: 'ready', coverage: 'tools-only', totalAdded: 1, totalDeleted: 0, incompleteCount: 0, warnings: [], items: [] }
+          },
+          changeErrors: { 't-drop': 'old' }
+        },
+        'sub-keep': emptyBucket(),
+        'sub-drop': emptyBucket()
+      }
+    }))
+    useWorkspaceStore.getState().reset()
+    useWorkspaceStore.getState().openDiff({ sessionId: SID, turnId: 't-keep', changeId: 'c1', path: 'k.ts', absolutePath: '/k.ts', revision: 1 }, SID)
+    useWorkspaceStore.getState().openDiff({ sessionId: SID, turnId: 't-drop', changeId: 'c2', path: 'd.ts', absolutePath: '/d.ts', revision: 1 }, SID)
+    useWorkspaceStore.getState().openSubagent({ sessionId: SID, subagentId: 'sub-keep', title: 'k' }, SID)
+    useWorkspaceStore.getState().openSubagent({ sessionId: SID, subagentId: 'sub-drop', title: 'd' }, SID)
+
+    let resolveRewind!: (value: unknown) => void
+    engineRequest.mockImplementation((method) => {
+      if (method === 'session.rewind') return new Promise((resolve) => { resolveRewind = resolve })
+      return Promise.resolve([])
+    })
+    const rewinding = useChatStore.getState().rewind(SID, 'entry-1')
+    expect(await useChatStore.getState().submitInput({ text: '回退中发送' })).toBe(false)
+    resolveRewind({ messages: [keepUser], subagents: [subKeep], runtime: { running: false }, restore: { text: '丢弃' } })
+    await rewinding
+
+    const bucket = useChatStore.getState().bySession[SID]!
+    expect(bucket.owner).not.toBe(initialOwner)
+    expect(Object.keys(bucket.outputs)).toEqual(['t-keep'])
+    expect(bucket.outputErrors).toEqual({})
+    expect(Object.keys(bucket.changes)).toEqual(['t-keep'])
+    expect(bucket.changeErrors).toEqual({})
+    expect(useChatStore.getState().bySession['sub-keep']).toBeDefined()
+    expect(useChatStore.getState().bySession['sub-drop']).toBeUndefined()
+    const tabs = useWorkspaceStore.getState().scopes[SID].tabs
+    expect(tabs.filter((tab) => tab.kind === 'diff').map((tab) => tab.turnId)).toEqual(['t-keep'])
+    expect(tabs.filter((tab) => tab.kind === 'subagent').map((tab) => tab.subagentId)).toEqual(['sub-keep'])
+    useWorkspaceStore.getState().reset()
   })
 })
 

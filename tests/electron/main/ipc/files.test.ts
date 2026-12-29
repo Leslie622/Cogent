@@ -18,7 +18,7 @@ const frame = {}
 const sender = { mainFrame: frame }
 const trusted = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 const request = vi.fn().mockResolvedValue({ path: 'C:/actual/file.txt', name: 'file.txt', kind: 'text' })
-beforeEach(() => { vi.clearAllMocks(); mocks.handlers.clear(); registerFileIpc({ host: { request }, getWindow: () => ({ webContents: sender }) } as unknown as IpcDeps) })
+beforeEach(() => { vi.clearAllMocks(); mocks.handlers.clear(); registerFileIpc({ host: { request }, getWindow: () => ({ webContents: sender, isDestroyed: () => false }) } as unknown as IpcDeps) })
 describe('文件桌面边界', () => {
   it('guest 与 iframe 在询问 Host 前就被拒绝', async () => {
     const action = mocks.handlers.get('files:action')!

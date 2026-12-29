@@ -52,4 +52,36 @@ describe('打开方式服务', () => {
     const service = createFileOpenWithService({ adapter, getIcon })
     await expect(service.query('C:\\Docs\\a.md')).resolves.toEqual([])
   })
+
+  it('Windows 同扩展名查询命中短时缓存并合并并发，失败不缓存，open 始终绕过缓存重查', async () => {
+    const { adapter, query, open } = createAdapter()
+    let current = 1_000
+    const service = createFileOpenWithService({ adapter, getIcon, platform: 'win32', cacheTtlMs: 60_000, now: () => current })
+
+    // 首次失败不缓存，紧接着再查可恢复成功。
+    query.mockRejectedValueOnce(new Error('transient'))
+    await expect(service.query('C:\\Docs\\a.ts')).resolves.toEqual([])
+    const [first, second] = await Promise.all([
+      service.query('C:\\Docs\\a.ts'),
+      service.query('C:\\Other\\B.TS')
+    ])
+    expect(first).toEqual(second)
+    expect(query).toHaveBeenCalledTimes(2)
+
+    // TTL 内不同路径同扩展名直接命中缓存，不再拉起 PowerShell。
+    current += 30_000
+    await expect(service.query('D:\\Workspace\\c.ts')).resolves.toEqual(first)
+    expect(query).toHaveBeenCalledTimes(2)
+
+    // open 始终绕过缓存重查身份。
+    await service.open(applicationId('C:\\Apps\\Other.exe'), 'C:\\Docs\\a.ts')
+    expect(query).toHaveBeenCalledTimes(3)
+    expect(query.mock.lastCall).toEqual(['C:\\Docs\\a.ts', { includeIcons: false }])
+    expect(open).toHaveBeenCalledTimes(1)
+
+    // 超过 TTL 后重新查询。
+    current += 31_000
+    await service.query('D:\\Workspace\\d.ts')
+    expect(query).toHaveBeenCalledTimes(4)
+  })
 })

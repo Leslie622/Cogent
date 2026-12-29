@@ -58,9 +58,11 @@ describe('html-render/injectHtmlRenderBootstrap', () => {
     expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain('Element.prototype.scrollIntoView=')
   })
 
-  it('独立版和 IM3 展示域的主题样式表带受控字体，导出文件可用系统字体', () => {
-    const declared = `(location.protocol==="cogent-html:"||(location.protocol==="cogent-sandbox:"&&location.hostname.endsWith(".html-render")))?${JSON.stringify(HTML_RENDER_FONT_FACES)}:""`
-    expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain(`var F=${declared};if(F)s.textContent=F+s.textContent;`)
+  it('独立版和 IM3 展示域的主题样式表带受控字体，并收掉 WebRTC 构造器；导出文件可用系统字体', () => {
+    const isControlledOrigin = 'location.protocol==="cogent-html:"||(location.protocol==="cogent-sandbox:"&&location.hostname.endsWith(".html-render"))'
+    expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain(`var L=${isControlledOrigin};`)
+    expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain('delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;delete window.mozRTCPeerConnection')
+    expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain(`var F=L?${JSON.stringify(HTML_RENDER_FONT_FACES)}:"";if(F)s.textContent=F+s.textContent;`)
     // 主题更新时字体规则跟着重写，不被 applier 冲掉
     expect(HTML_RENDER_BOOTSTRAP_SCRIPT).toContain('s.textContent=F+c+"}"+b;')
     // 静态样式表供另存的成品使用，字体规则由脚本按来源写入。
@@ -139,7 +141,7 @@ describe('html-render/analyzePageResources', () => {
     const html = [
       '<link rel="stylesheet" href="https://cdn.example.com/a.css">',
       '<link rel="icon" href="data:image/png;base64,AA">',
-      '<style>@import "b.css"; .a{background:url(c.woff2)} .b{background:url("https://x.example/d.png")}</style>',
+      '<style>@import "b.css"; .a{background:url(c.woff2)} .b{background:url("https://x.example/d.png")} .c{background:url(\'https://x.example/single.png\')}</style>',
       '<iframe src="x.html"></iframe><video src="x.mp4" poster="p.png"></video>',
       '<img srcset="a.png 1x, b.png 2x">',
       '<img src=c.png><img src="d.png?v=1"><img src="\\\\server\\share\\e.png">'
@@ -157,6 +159,7 @@ describe('html-render/analyzePageResources', () => {
       '网络共享路径不读取：\\\\server\\share\\e.png',
       '样式引用的资源 c.woff2：请改用 data URI，或去掉这项引用',
       '样式引用的资源 https://x.example/d.png：请改用 data URI，或去掉这项引用',
+      '样式引用的资源 https://x.example/single.png：请改用 data URI，或去掉这项引用',
       '样式导入 b.css：请内联 <style>'
     ])
   })

@@ -18,6 +18,7 @@ import {
   $isTextNode,
   $setSelection,
   BLUR_COMMAND,
+  CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COPY_COMMAND,
   DRAGOVER_COMMAND,
@@ -185,6 +186,8 @@ export function EditorControllerPlugin({
     lastSyncedRef.current = { text, entities }
     writeDraftToEditor(editor, text, entities)
     if (draftSwitched) {
+      // 切换草稿时清空撤销栈，避免 Ctrl+Z 把上一会话的草稿恢复到当前会话。
+      editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
       dismissedSigRef.current = null
       setActiveTrigger(null)
       setPendingPrompt(null)

@@ -9,10 +9,20 @@
  * —— 停留才出提示，快速划过不弹（主流产品惯例 300–500ms 取中）；
  * closeDelay 0 保持即走即收。
  */
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactElement, type ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
 const HINT_DELAY_MS = 400
+const SharedHintProviderContext = createContext(false)
+
+/** 应用根级共享 TooltipProvider：避免侧栏/虚拟文件树上百行各自挂载独立 Provider 与计时器。 */
+export function HintProvider({ children }: { children: ReactNode }) {
+  return (
+    <SharedHintProviderContext.Provider value={true}>
+      <TooltipProvider delay={HINT_DELAY_MS}>{children}</TooltipProvider>
+    </SharedHintProviderContext.Provider>
+  )
+}
 
 export function Hint({
   tip,
@@ -21,15 +31,15 @@ export function Hint({
 }: {
   /** 气泡文案：简洁准确 —— 图标钮给名词（「运行时控制台」），内容件给一句话 */
   tip: ReactNode
-  children: React.ReactElement
+  children: ReactElement
   side?: 'top' | 'bottom' | 'left' | 'right'
 }) {
-  return (
-    <TooltipProvider delay={HINT_DELAY_MS}>
-      <Tooltip>
-        <TooltipTrigger render={children} />
-        <TooltipContent side={side}>{tip}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+  const shared = useContext(SharedHintProviderContext)
+  const tooltip = (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side}>{tip}</TooltipContent>
+    </Tooltip>
   )
+  return shared ? tooltip : <TooltipProvider delay={HINT_DELAY_MS}>{tooltip}</TooltipProvider>
 }

@@ -206,7 +206,8 @@ function createBuilderConfig({
   if (runtimeDirKey) {
     const toolchainSrc = wslMode ? `resources/runtime/toolchain/${runtimeDirKey}` : join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey)
     // 发布层（NOTICE / release-sources.json / runtime.json）在隔离暂存目录渲染，仓库缓存按 lockId 复用且零写入。
-    const overlayActive = Boolean(toolchainOverlayDir) && !wslMode
+    // WSL 路径下同样由调用方把 overlayDir 拷入舞台相对目录 toolchain-overlay 并经此处覆盖。
+    const overlayActive = Boolean(toolchainOverlayDir)
     extraResources.push({
       from: toolchainSrc,
       to: `runtime/toolchain/${runtimeDirKey}`,
@@ -421,7 +422,12 @@ async function buildDebViaWsl({
       recursive: true
     })
   }
+  const staged = runtimeDirKey
+    ? stageToolchainForPack({ repo: REPO_ROOT, projectConfig, targetPlatformKey, runtimeDirKey, stagingRoot, lockId: TOOLCHAIN_LOCK_ID })
+    : { overlayDir: null, release: null, notice: null }
+  if (staged.release) log(`发布层渲染：${staged.release.published ? staged.release.url : '未发布（本地构建）'}`)
   if (runtimeDirKey) cpSync(join(REPO_ROOT, 'resources/runtime/toolchain', runtimeDirKey), join(wslStageDir, 'resources/runtime/toolchain', runtimeDirKey), { recursive: true })
+  if (staged.overlayDir) cpSync(staged.overlayDir, join(wslStageDir, 'toolchain-overlay'), { recursive: true })
   cpSync(join(REPO_ROOT, 'resources/plugins'), join(wslStageDir, 'resources/plugins'), { recursive: true })
   // 审计脚本按仓库相对布局取工具链模块和锁表，WSL 舞台必须保留该布局。
   mkdirSync(join(wslStageDir, 'packaging/lib'), { recursive: true })
@@ -456,6 +462,7 @@ async function buildDebViaWsl({
     electronVersion,
     targetPlatformKey,
     runtimeDirKey,
+    toolchainOverlayDir: staged.overlayDir ? 'toolchain-overlay' : null,
     requiredExternalPackages,
     winFormats: [],
     linuxFormats: config.targets.linux.formats,

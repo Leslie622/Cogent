@@ -277,6 +277,7 @@ function ExternalBrowserRows() {
                     size="sm"
                     variant="ghost"
                     disabled={busy}
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive dark:hover:bg-destructive/20 dark:focus-visible:bg-destructive/20"
                     onClick={() => runAction(() => api.disconnect(p.installId, true), '已取消授权')}
                   >
                     撤销
@@ -315,7 +316,7 @@ function ExternalBrowserRows() {
             {(status?.directEndpoints ?? []).map((ep) => (
               <div key={ep.id} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs">
                 <span className="truncate">{ep.label} · {ep.url}（{ep.connected ? `在线 · ${ep.targetCount} 页` : '离线'}）</span>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => runAction(() => api.removeEndpoint(ep.id), '已断开并移除')}>断开</Button>
+                <Button size="sm" variant="ghost" disabled={busy} className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive dark:hover:bg-destructive/20 dark:focus-visible:bg-destructive/20" onClick={() => runAction(() => api.removeEndpoint(ep.id), '已断开并移除')}>断开</Button>
               </div>
             ))}
           </div>
@@ -367,7 +368,7 @@ function ExternalBrowserRows() {
                   >
                     {iso.running ? '新开空白页' : '启动'}
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => runAction(() => api.removeIsolated(iso.id), '已删除隔离资料')}>删除</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive dark:hover:bg-destructive/20 dark:focus-visible:bg-destructive/20" onClick={() => runAction(() => api.removeIsolated(iso.id), '已删除隔离资料')}>删除</Button>
                 </div>
               </div>
             ))}

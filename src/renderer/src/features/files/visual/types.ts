@@ -13,6 +13,7 @@ export interface VisualPreviewProps {
   active: boolean
   leaseId?: string
   version?: string
+  loadingElapsed?: number
   referenceView?: OfficeReferenceSurface
   referenceControls?: OfficeReferenceControls
   onReferenceAction?: (action: 'quote' | 'region') => void

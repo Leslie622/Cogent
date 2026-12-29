@@ -1883,10 +1883,11 @@ def convert_office(argv: list):
                 [office_bin, "convert", str(src.resolve()), "--to", "pdf", "--output", str(produced), "--timeout", "120000"],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                # 给子进程留 15s 退出宽限，避免抢先触发 TimeoutExpired（与 typst_kit/sheet_kit 对齐）。
+                timeout=135,
             )
         except subprocess.TimeoutExpired:
-            Output.error("Timeout", "Office conversion timed out (>120s)", code=4)
+            Output.error("Timeout", "Office conversion timed out (120s budget / 135s process timeout)", code=4)
         except OSError as exc:
             Output.error("ConvertError", f"Failed to invoke cogent-office: {exc}", code=4)
 

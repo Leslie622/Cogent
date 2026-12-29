@@ -3,9 +3,11 @@ const PORT_END = 19429
 const PROTOCOL_VERSION = 1
 const HEARTBEAT_MS = 20000
 const CONNECT_TIMEOUT_MS = 1200
+const TOKEN_KEY = 'reconnectToken'
 
 const ALLOWED_CDP_METHODS = new Set([
   'Page.enable',
+  'Page.reload',
   'Page.getFrameTree',
   'Page.createIsolatedWorld',
   'Page.captureScreenshot',
@@ -42,6 +44,7 @@ let ws = null
 let activePort = null
 let heartbeatTimer = null
 let connecting = false
+let lastError = null
 const attachedTabs = new Map() // tabId -> true
 let downloadListenerInstalled = false
 
@@ -49,7 +52,7 @@ function browserHint() {
   return navigator.userAgent.includes('Edg/') ? 'edge' : 'chrome'
 }
 
-function tokenStorageKey(port) {
+function legacyTokenStorageKey(port) {
   return 'reconnectToken_' + port
 }
 
@@ -79,17 +82,31 @@ async function setManualDisconnected(value) {
 }
 
 async function getSavedToken(port) {
-  const key = tokenStorageKey(port)
-  const data = await chrome.storage.local.get(key)
-  return typeof data[key] === 'string' ? data[key] : null
+  const legacyKey = legacyTokenStorageKey(port)
+  const data = await chrome.storage.local.get([TOKEN_KEY, legacyKey])
+  if (typeof data[TOKEN_KEY] === 'string' && data[TOKEN_KEY].length > 0) {
+    return { token: data[TOKEN_KEY], fromLegacyKey: null }
+  }
+  if (typeof data[legacyKey] === 'string' && data[legacyKey].length > 0) {
+    return { token: data[legacyKey], fromLegacyKey: legacyKey }
+  }
+  return { token: null, fromLegacyKey: null }
 }
 
-async function saveToken(port, token) {
-  await chrome.storage.local.set({ [tokenStorageKey(port)]: token })
+async function removeLegacyTokenKeys() {
+  const all = await chrome.storage.local.get(null)
+  const legacyKeys = Object.keys(all).filter((key) => key.startsWith('reconnectToken_'))
+  if (legacyKeys.length > 0) await chrome.storage.local.remove(legacyKeys)
 }
 
-async function clearToken(port) {
-  await chrome.storage.local.remove(tokenStorageKey(port))
+async function saveToken(token) {
+  await chrome.storage.local.set({ [TOKEN_KEY]: token })
+  await removeLegacyTokenKeys()
+}
+
+async function clearToken() {
+  await chrome.storage.local.remove(TOKEN_KEY)
+  await removeLegacyTokenKeys()
 }
 
 function sendJson(obj) {
@@ -330,8 +347,8 @@ async function handleRpc(msg) {
         await setManualDisconnected(true)
         await chrome.alarms.clear('reconnect')
         await detachAll('manual-disconnect')
-        if (params.revoke && activePort !== null) {
-          await clearToken(activePort)
+        if (params.revoke) {
+          await clearToken()
         }
         sendJson({ type: 'response', id, result: { disconnected: true, revoked: Boolean(params.revoke) } })
         if (ws) {
@@ -360,9 +377,12 @@ function clearHeartbeat() {
 function tryConnect(port) {
   return new Promise((resolve) => {
     let settled = false
+    let welcomed = false
+
     const finish = (ok) => {
       if (settled) return
       settled = true
+      clearTimeout(timer)
       resolve(ok)
     }
     let socket
@@ -373,19 +393,22 @@ function tryConnect(port) {
       return
     }
     const timer = setTimeout(() => {
-      try { socket.close() } catch { /* ignore */ }
-      finish(false)
+      if (!welcomed) {
+        try { socket.close(4000, 'Welcome timeout') } catch { /* ignore */ }
+        finish(false)
+      }
     }, CONNECT_TIMEOUT_MS)
 
     socket.onopen = async () => {
-      clearTimeout(timer)
-      ws = socket
-      activePort = port
-      const [installId, runtimeInstanceId, reconnectToken] = await Promise.all([
+      const [installId, runtimeInstanceId, saved] = await Promise.all([
         getInstallId(),
         getRuntimeInstanceId(),
         getSavedToken(port)
       ])
+      if (socket.readyState !== WebSocket.OPEN) {
+        finish(false)
+        return
+      }
       socket.send(JSON.stringify({
         type: 'hello',
         protocolVersion: PROTOCOL_VERSION,
@@ -393,15 +416,9 @@ function tryConnect(port) {
         installId,
         runtimeInstanceId,
         browserHint: browserHint(),
-        reconnectToken,
+        reconnectToken: saved.token,
         attachedTabs: [...attachedTabs.keys()]
       }))
-      clearHeartbeat()
-      heartbeatTimer = setInterval(() => {
-        sendJson({ type: 'heartbeat', ts: Date.now() })
-      }, HEARTBEAT_MS)
-      void ensureDownloadListener()
-      finish(true)
     }
 
     socket.onmessage = async (event) => {
@@ -411,22 +428,50 @@ function tryConnect(port) {
       } catch {
         return
       }
-      if (msg.type === 'welcome' && typeof msg.token === 'string' && activePort !== null) {
-        await saveToken(activePort, msg.token)
-      } else if (msg.type === 'rpc') {
+      if (!msg || typeof msg !== 'object') return
+
+      if (msg.type === 'welcome' && !welcomed) {
+        if (typeof msg.token !== 'string' || !msg.token) {
+          lastError = 'auth-failed'
+          try { socket.close(4001, 'Invalid welcome') } catch { /* ignore */ }
+          finish(false)
+          return
+        }
+        await saveToken(msg.token)
+        welcomed = true
+        lastError = null
+        ws = socket
+        activePort = port
+        clearHeartbeat()
+        heartbeatTimer = setInterval(() => {
+          sendJson({ type: 'heartbeat', ts: Date.now() })
+        }, HEARTBEAT_MS)
+        void ensureDownloadListener()
+        finish(true)
+        return
+      }
+
+      if (msg.type === 'rpc') {
+        // 未完成 welcome 握手前不执行任何 RPC。
+        if (!welcomed || ws !== socket) return
         void handleRpc(msg)
       }
     }
 
     socket.onerror = () => {
-      clearTimeout(timer)
-      finish(false)
+      if (!welcomed) finish(false)
     }
 
-    socket.onclose = () => {
-      clearTimeout(timer)
+    socket.onclose = (ev) => {
+      if (!welcomed) {
+        if (ev && ev.code === 4001) lastError = 'auth-failed'
+        else if (ev && ev.code === 4002) lastError = 'protocol-mismatch'
+        finish(false)
+        return
+      }
       if (ws === socket) {
         ws = null
+        activePort = null
         clearHeartbeat()
         void detachAll('ws-closed')
         void isManualDisconnected().then((dis) => {
@@ -477,7 +522,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           port: activePort,
           attachedCount: attachedTabs.size,
           manualDisconnect,
-          downloadsGranted
+          downloadsGranted,
+          lastError
         })
       }
     )
@@ -495,6 +541,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (ws) {
           const closing = ws
           ws = null
+          activePort = null
           closing.close(1000, 'popup disconnect')
         }
         sendResponse({ ok: true })

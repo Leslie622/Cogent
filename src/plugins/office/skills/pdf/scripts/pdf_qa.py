@@ -559,8 +559,8 @@ def check_content_fill_ratio(doc, result):
                 img_rects = page.get_image_rects(img[0])
                 for r in img_rects:
                     max_y = max(max_y, r.y1)
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"WARNING: failed to read image bounds on page {i + 1}: {exc}", file=sys.stderr)
 
         if max_y == 0:
             continue
@@ -632,8 +632,8 @@ def check_cover_bleed(doc, result, poster=False):
                     max_x = max(max_x, r.x1)
                     max_y = max(max_y, r.y1)
                     has_content = True
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"WARNING: failed to read cover/poster image bounds on page {page_idx + 1}: {exc}", file=sys.stderr)
 
         page_label = f"Page {page_idx + 1}" if poster else "Cover page (p1)"
 

@@ -288,7 +288,7 @@ const next = configured.filter((s) => s.name !== summary.name).map((s) => s.def)
                   >
                     <IconPencil className="size-4" />
                   </SettingsAction>
-                  <SettingsAction icon disabled={busy} onClick={() => remove(s)} aria-label={`删除 ${s.name}`}>
+                  <SettingsAction icon destructive disabled={busy} onClick={() => remove(s)} aria-label={`删除 ${s.name}`}>
                     <IconTrash className="size-4" />
                   </SettingsAction>
                 </>

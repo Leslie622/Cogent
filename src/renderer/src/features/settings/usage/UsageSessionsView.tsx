@@ -4,7 +4,7 @@
  * 7×24 按时段热图、最耗会话（Token/费用/活跃）、会话形态分布、常用 Skills、
  * Tool 使用分布与周趋势，以及可搜索的最近会话列表（含上下文峰值与弹窗入口）。
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type {
   CustomProviderDef,
   ProjectSummary,
@@ -126,6 +126,11 @@ export function UsageSessionsView({
   const [activityMetric, setActivityMetric] = useState<ActivityMetric>('tokens')
   const [topBy, setTopBy] = useState<TopBy>('tokens')
   const [shapeBy, setShapeBy] = useState<ShapeBy>('messages')
+
+  // 切换数据、范围或筛选条件时重置分页，避免停留在空页或超长列表。
+  useEffect(() => {
+    setShownCount(SESSIONS_PAGE_SIZE)
+  }, [data, range, selectedProvider, selectedModel, selectedProject])
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects])
   const now = useMemo(() => Date.now(), [data])
@@ -320,9 +325,9 @@ function SessionActivityChart({ days, metric, onMetric }: {
   const [hoverBar, setHoverBar] = useState<SideHoverState<{ bucket: UsageSessionDayPoint; weekly: boolean }> | null>(null)
   const [hoverDay, setHoverDay] = useState<SideHoverState<UsageSessionDayPoint> | null>(null)
   const shape = sessionActivityShape(days.length)
-
-  if (shape === 'calendar') {
-    const { weeks, months } = calendarWeeksOf(days)
+  const calendar = useMemo(() => (shape === 'calendar' ? calendarWeeksOf(days) : null), [days, shape])
+  const calendarStats = useMemo(() => {
+    if (shape !== 'calendar') return null
     const { level } = heatLevelsOfValues(days.map((d) => metricValueOf(d, metric)))
     const activeDays = days.filter((d) => d.tokens > 0 || d.messages > 0 || d.activeMs > 0).length
     let streak = 0
@@ -335,6 +340,12 @@ function SessionActivityChart({ days, metric, onMetric }: {
       const v = metricValueOf(day, metric)
       if (v > 0 && (busiest === null || v > metricValueOf(busiest, metric))) busiest = day
     }
+    return { level, activeDays, longest, busiest }
+  }, [days, metric, shape])
+
+  if (shape === 'calendar' && calendar !== null && calendarStats !== null) {
+    const { weeks, months } = calendar
+    const { level, activeDays, longest, busiest } = calendarStats
 
     return (
       <div className="mt-4 rounded-xl border bg-card p-4">
@@ -411,7 +422,7 @@ function SessionActivityChart({ days, metric, onMetric }: {
             )}
           </div>
         </div>
-        <SideHoverPortal hover={hoverDay}>
+        <SideHoverPortal hover={hoverDay} onDismiss={() => setHoverDay(null)}>
           {(point) => <DayTooltipContent point={point} weekly={false} />}
         </SideHoverPortal>
       </div>
@@ -482,7 +493,7 @@ function SessionActivityChart({ days, metric, onMetric }: {
           )
         })}
       </div>
-      <SideHoverPortal hover={hoverBar}>
+      <SideHoverPortal hover={hoverBar} onDismiss={() => setHoverBar(null)}>
         {(data) => <DayTooltipContent point={data.bucket} weekly={data.weekly} />}
       </SideHoverPortal>
     </div>
@@ -573,20 +584,22 @@ function BreakdownCard({ title, items, selectedValue, onToggle }: {
 function HourlyHeatmapCard({ hours }: { hours: readonly (readonly number[])[] }) {
   const [hover, setHover] = useState<SideHoverState<{ wd: number; hr: number; ms: number }> | null>(null)
   const tz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || '', [])
-  const flat = hours.flat()
-  const total = flat.reduce((sum, v) => sum + v, 0)
-  const { level } = useMemo(() => heatLevelsOfValues(flat), [flat])
-
-  let bestWd = 0
-  let bestHr = 0
-  for (let wd = 0; wd < 7; wd += 1) {
-    for (let hr = 0; hr < 24; hr += 1) {
-      if ((hours[wd]?.[hr] ?? 0) > (hours[bestWd]?.[bestHr] ?? 0)) {
-        bestWd = wd
-        bestHr = hr
+  const { total, level, bestWd, bestHr } = useMemo(() => {
+    const flat = hours.flat()
+    const total = flat.reduce((sum, v) => sum + v, 0)
+    const { level } = heatLevelsOfValues(flat)
+    let bestWd = 0
+    let bestHr = 0
+    for (let wd = 0; wd < 7; wd += 1) {
+      for (let hr = 0; hr < 24; hr += 1) {
+        if ((hours[wd]?.[hr] ?? 0) > (hours[bestWd]?.[bestHr] ?? 0)) {
+          bestWd = wd
+          bestHr = hr
+        }
       }
     }
-  }
+    return { total, level, bestWd, bestHr }
+  }, [hours])
   const hh = (hr: number) => `${String(hr).padStart(2, '0')}:00`
 
   return (
@@ -632,7 +645,7 @@ function HourlyHeatmapCard({ hours }: { hours: readonly (readonly number[])[] })
             <span>最忙：{HEAT_WEEKDAYS[bestWd]} {hh(bestHr)}</span>
             <HeatLegend />
           </div>
-          <SideHoverPortal hover={hover}>
+          <SideHoverPortal hover={hover} onDismiss={() => setHover(null)}>
             {(item) => (
               <div>
                 <div className="font-medium">{HEAT_WEEKDAYS[item.wd]} {hh(item.hr)}</div>
@@ -783,7 +796,7 @@ function SessionShapeCard({ shape, by, onBy }: {
             })}
           </div>
           <div className="mt-2.5 text-xs text-muted-foreground">{SHAPE_AXIS_COPY[by]}</div>
-          <SideHoverPortal hover={hover}>
+          <SideHoverPortal hover={hover} onDismiss={() => setHover(null)}>
             {(item) => (
               <div>
                 <div className="font-medium">{item.label}</div>
@@ -1072,7 +1085,7 @@ function Spark({ points }: { points: Array<{ t: number; tokens: number }> }) {
   if (points.length < 2) return <span className="text-xs text-muted-foreground">—</span>
   const peak = Math.max(1, ...points.map((point) => point.tokens))
   const step = 58 / (points.length - 1)
-  const path = points.map((point, index) => `${(index * step).toFixed(1)},${(16 - (point.tokens / peak) * 14).toFixed(1)}`).join(' L')
+  const path = points.map((point, index) => `${(index * step).toFixed(1)},${(16 - (point.tokens / peak) * 14).toFixed(1)}`).join(' ')
   return (
     <svg viewBox="0 0 58 18" className="h-4 w-14 overflow-visible" aria-hidden="true">
       <polyline points={path} fill="none" stroke="var(--chart-7)" strokeWidth={1.3} strokeLinejoin="round" />

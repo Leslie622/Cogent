@@ -80,6 +80,9 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
   // ———— toast：只展示，不判条件（单一判定源在 renderer）————
   handleTrusted(IPC.notifyToast, (_event, raw: unknown) => {
     // 信任边界：载荷收窄（约定 §1.1）
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('notify:toast 载荷必须是 { title: string, body: string }')
+    }
     const payload = raw as Partial<NotifyToastPayload>
     if (typeof payload.title !== 'string' || typeof payload.body !== 'string') {
       throw new Error('notify:toast 载荷必须是 { title: string, body: string }')
@@ -173,7 +176,7 @@ export function registerNotifyIpc(deps: { getWindow: () => BrowserWindow | null 
         'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications',
         '/v',
         'ToastEnabled'
-      ])
+      ], { windowsHide: true, timeout: 5000 })
       const match = /ToastEnabled\s+REG_DWORD\s+0x([01])/i.exec(stdout)
       return { enabled: match === null ? null : match[1] === '1' }
     } catch (error) {

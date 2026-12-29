@@ -2,7 +2,7 @@
  * 用量 worker：独占派生账本；按会话修订增量提取转录，聚合汇总 / 会话。
  * Host 事件侧的首字耗时经 op=timing 写入（按会话 + 请求时间戳，不依赖条目 id）。
  */
-import { statSync, unlinkSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, unlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import type {
@@ -10,7 +10,7 @@ import type {
   UsageSeries, UsageSeriesKind, UsageSeriesPoint, UsageSessionsParams,
   UsageSessionsResult, UsageSummaryParams, UsageSummaryResult, UsageTotals
 } from '../../../protocol'
-import { findPiTranscriptFile, readSessionBranch } from '../../kernel/transcript'
+import { findPiTranscriptFile, PI_AGENT_DIR_NAME, piSubagentsDir, readSessionBranch } from '../../kernel/transcript'
 import { extractSessionUsage } from './extract'
 import { UsageLedger, type RequestDbRow } from './ledger'
 import { buildSessionsResult } from './sessions-overview'
@@ -44,6 +44,31 @@ function revisionOf(file: string): string {
   return `${file}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
 }
 
+/** 列出父会话目录下的全部子转录文件（只读扫描，不触发索引旁置或修改） */
+function listSubagentTranscriptFiles(parentSessionId: string): string[] {
+  const dir = join(piSubagentsDir(join(root, PI_AGENT_DIR_NAME)), parentSessionId)
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
+    .map((entry) => join(dir, entry.name))
+    .sort()
+}
+
+function readTranscriptHeader(file: string, fallbackCwd: string): { id: string; cwd: string } {
+  const firstLine = readFileSync(file, 'utf8').split('\n', 1)[0] ?? ''
+  const parsed = JSON.parse(firstLine) as { type?: unknown; id?: unknown; cwd?: unknown } | null
+  if (parsed?.type !== 'session' || typeof parsed.id !== 'string' || parsed.id === '') {
+    throw new Error(`子会话转录头损坏：${file}`)
+  }
+  return { id: parsed.id, cwd: typeof parsed.cwd === 'string' && parsed.cwd !== '' ? parsed.cwd : fallbackCwd }
+}
+
 function sync(descriptors: UsageDescriptor[], windows: Record<string, number>): { pending: number } {
   const active = new Set(descriptors.map((descriptor) => descriptor.id))
   let pending = 0
@@ -61,14 +86,38 @@ function sync(descriptors: UsageDescriptor[], windows: Record<string, number>): 
         ...(descriptor.projectName !== undefined ? { projectName: descriptor.projectName } : {}),
         ...(descriptor.workspaceCwd !== undefined ? { workspaceCwd: descriptor.workspaceCwd } : {})
       }
-      const revision = revisionOf(file)
+      const childFiles = listSubagentTranscriptFiles(descriptor.id)
+      const revision = [revisionOf(file), ...childFiles.map(revisionOf)].join('\n')
       if (ledger!.revision(descriptor.id) === revision) {
         ledger!.updateMeta(meta)
         continue
       }
       const entries = readSessionBranch(file, descriptor.cwd, descriptor.id)
       const extracted = extractSessionUsage(descriptor.id, entries, windows)
-      ledger!.syncSession(meta, revision, extracted)
+      // 直接扫描子转录真实请求行（跳过父转录里的聚合摘要），同时覆盖前后台、嵌套子智能体与技能 fork
+      let childFailed = false
+      for (const childFile of childFiles) {
+        try {
+          const header = readTranscriptHeader(childFile, descriptor.cwd)
+          const childEntries = readSessionBranch(childFile, header.cwd, header.id)
+          const childExtracted = extractSessionUsage(descriptor.id, childEntries, windows, {
+            entryIdPrefix: `${header.id}:`,
+            mainKind: 'subagent',
+            includePrompts: false,
+            includeActive: false
+          })
+          extracted.requests.push(...childExtracted.requests)
+          extracted.tools.push(...childExtracted.tools)
+          extracted.skills.push(...childExtracted.skills)
+          if (childExtracted.lastTs > extracted.lastTs) extracted.lastTs = childExtracted.lastTs
+        } catch (childError) {
+          childFailed = true
+          pending += 1
+          process.stderr.write(`[usage] 同步子会话失败 ${descriptor.id} (${childFile})：${childError instanceof Error ? childError.message : String(childError)}\n`)
+        }
+      }
+      // 单份子转录损坏时不锁定 revision，以便修复后下次同步自动补齐
+      ledger!.syncSession(meta, childFailed ? '' : revision, extracted)
     } catch (error) {
       pending += 1
       process.stderr.write(`[usage] 同步会话失败 ${descriptor.id}：${error instanceof Error ? error.message : String(error)}\n`)
@@ -223,6 +272,7 @@ function seriesOf(rows: readonly Row[], bucket: Exclude<UsageBucket, 'auto'>): U
 
 const typeLabel = (kind: string): string => {
   if (kind === 'main') return '主对话'
+  if (kind === 'subagent') return '子智能体'
   if (kind === 'compaction') return '压缩摘要'
   if (kind === 'summary') return '分支摘要'
   if (kind === 'tool') return '工具'

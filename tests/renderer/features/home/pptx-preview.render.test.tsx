@@ -198,4 +198,34 @@ describe('PPTX视觉内容与页资源归属', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(view.container.querySelector('[data-rendered-slide]')).toBeInTheDocument()
   })
+
+  it('缩略图宽度变化仅调整 CSS transform，不销毁重绘幻灯片缩略图', async () => {
+    const resizeCallbacks: ResizeObserverCallback[] = []
+    let thumbWidth = 96
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) { resizeCallbacks.push(cb) }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private cb: IntersectionObserverCallback) {}
+      observe(target: Element) { this.cb([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-pptx-thumbnail') ? thumbWidth : 960
+    })
+    const view = render(<PptxPreview buffer={buffer()} name="deck.pptx" tabId={tabId} active onOpenUrl={vi.fn()} />)
+    await ready(view.container)
+    // 1 个主画布 + 3 张可见缩略图 = 4 次 renderSlide
+    const initialRenders = mocks.render.mock.calls.length
+    expect(initialRenders).toBe(4)
+    const initialDisposes = handles.reduce((sum, handle) => sum + handle.dispose.mock.calls.length, 0)
+
+    thumbWidth = 112
+    act(() => { for (const cb of resizeCallbacks) cb([], {} as ResizeObserver) })
+    expect(mocks.render).toHaveBeenCalledTimes(initialRenders)
+    expect(handles.reduce((sum, handle) => sum + handle.dispose.mock.calls.length, 0)).toBe(initialDisposes)
+  })
 })

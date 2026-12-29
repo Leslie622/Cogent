@@ -13,6 +13,7 @@ import { sanitizeDocxStyles } from './docx-style-guard'
 import { useOfficeTextReference } from '../../references/office/use-office-text'
 import { useVisualScroll } from '../use-visual-scroll'
 import LegacyDocPreview from './LegacyDocPreview'
+import { OfficeLoadingState } from './OfficeLoadingState'
 import type { VisualPreviewProps } from '../types'
 const DOCX_OPTIONS = {
   breakPages: true, experimental: true,
@@ -141,6 +142,8 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   const [natural, setNatural] = useState<NaturalSize>({ width: 0, height: 0, available: 0 })
   const host = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  const scaledFrame = useRef<HTMLDivElement>(null)
+  const zoomLabel = useRef<HTMLSpanElement>(null)
   const ready = rendered?.buffer === buffer
   useOfficeTextReference(props.referenceView, active, 'office-text', () => {
     const node = host.current?.firstElementChild?.shadowRoot?.lastElementChild
@@ -151,7 +154,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   const fit = natural.width > 0 && natural.available > 0 ? Math.min(1, natural.available / natural.width) : 1
   const scale = zoom ?? fit
   const scroll = useVisualScroll(tabId, active, ready)
-  const runtime = useRef({ rendered, scale }); runtime.current = { rendered, scale }
+  const runtime = useRef({ rendered, scale, zoom, natural }); runtime.current = { rendered, scale, zoom, natural }
 
   useEffect(() => { if (active) setRequested(buffer) }, [active, buffer])
   useEffect(() => {
@@ -205,6 +208,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   useLayoutEffect(() => {
     if (!active || !ready) return
     let current = true
+    let viewportTimer: ReturnType<typeof setTimeout> | null = null
     const viewport = scroll.ref.current!, paper = content.current!
     const shadow = host.current?.firstElementChild?.shadowRoot ?? null
     let syncingTabs = false
@@ -214,29 +218,67 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       try { reconcileDocxTabStops(shadow, paper) }
       finally { observerTabs?.takeRecords(); syncingTabs = false }
     }
-    const measure = (): void => {
+    const measurePaper = (): void => {
       syncTabs()
       if (!current || viewport.clientWidth === 0 || paper.offsetWidth === 0 || paper.offsetHeight === 0) return
       const next = { width: paper.offsetWidth, height: paper.offsetHeight, available: viewport.clientWidth - 24 }
       setNatural(previous => previous.width === next.width && previous.height === next.height && previous.available === next.available ? previous : next)
     }
+    // 视口宽度变化（拖拽面板/侧栏）不改变文档纸张本身几何，严禁在此重跑 reconcileDocxTabStops；
+    // 适配模式下直接写缩放容器样式并防抖回写 state，做到拖拽 0 次 React 重渲染与 0 次制表位回流。
+    const measureViewport = (): void => {
+      if (!current || viewport.clientWidth === 0) return
+      const available = viewport.clientWidth - 24
+      const state = runtime.current
+      if (state.natural.width === 0 || state.natural.available === 0) {
+        if (paper.offsetWidth === 0 || paper.offsetHeight === 0) return
+        const next = { width: paper.offsetWidth, height: paper.offsetHeight, available }
+        setNatural(previous => previous.width === next.width && previous.height === next.height && previous.available === next.available ? previous : next)
+        return
+      }
+      if (state.zoom === null) {
+        const liveScale = Math.min(1, available / state.natural.width)
+        if (scaledFrame.current !== null) {
+          scaledFrame.current.style.width = `${state.natural.width * liveScale}px`
+          scaledFrame.current.style.height = `${state.natural.height * liveScale}px`
+        }
+        paper.style.transform = `scale(${liveScale})`
+        if (zoomLabel.current !== null) zoomLabel.current.textContent = `${Math.round(liveScale * 100)}%`
+      }
+      if (viewportTimer !== null) clearTimeout(viewportTimer)
+      viewportTimer = setTimeout(() => {
+        viewportTimer = null
+        if (!current || viewport.clientWidth === 0) return
+        const latestAvailable = viewport.clientWidth - 24
+        setNatural(previous => previous.available === latestAvailable ? previous : { ...previous, available: latestAvailable })
+      }, 150)
+    }
     const observerTabs = shadow === null ? null : new MutationObserver(() => {
       if (!syncingTabs) syncTabs()
     })
     if (observerTabs !== null && shadow !== null) observerTabs.observe(shadow, { subtree: true, attributes: true, attributeFilter: ['style'] })
-    measure()
-    const observer = new ResizeObserver(measure)
+    measurePaper()
+    const observer = new ResizeObserver(entries => {
+      const paperChanged = entries.length === 0 || entries.some(entry => entry.target === paper)
+      if (paperChanged) measurePaper()
+      else measureViewport()
+    })
     observer.observe(viewport); observer.observe(paper)
     // 嵌入字体被样式加入后才会开始加载；字体就绪须按真实尺寸重新适配，而非沿用占位字体宽度。
     const fonts = (document as Partial<Pick<Document, 'fonts'>>).fonts
-    if (fonts !== undefined) void fonts.ready.then(measure, measure)
-    return () => { current = false; observer.disconnect(); observerTabs?.disconnect() }
+    if (fonts !== undefined) void fonts.ready.then(measurePaper, measurePaper)
+    return () => {
+      current = false
+      if (viewportTimer !== null) clearTimeout(viewportTimer)
+      observer.disconnect()
+      observerTabs?.disconnect()
+    }
   }, [active, ready, rendered, scroll.ref])
 
   useLayoutEffect(() => {
     if (!active || !ready) return
     scroll.restore()
-  }, [active, ready, scale, natural.height, scroll.restore])
+  }, [active, ready, zoom, natural.height, scroll.restore])
 
   const saveScroll = (): void => {
     scroll.onScroll()
@@ -258,10 +300,13 @@ function ModernDocxPreview(props: VisualPreviewProps) {
   }
   const setZoom = (value: number | null): void => useFileViewStateStore.getState().setView(tabId, { zoom: value })
   const error = failure?.buffer === buffer ? failure.message : null
-  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-2 bg-muted/30 p-2" data-visual-docx aria-label={name} aria-busy={!ready && error === null}>
+  return <div className="relative flex h-full min-h-0 min-w-0 flex-col gap-2 bg-muted/30 p-2" data-visual-docx aria-label={name} aria-busy={!ready && error === null}>
+    {!ready && error === null && (
+      <OfficeLoadingState name={name} scopeKey={tabId} initialElapsedMs={props.loadingElapsed} label="正在渲染文档" className="pointer-events-none absolute inset-0 z-20" />
+    )}
     {error !== null && <p role="alert" className="break-words p-3 text-sm">无法预览 {name}：{error}</p>}
     <div ref={scroll.ref} onScroll={saveScroll} className="scrollbar-native min-h-0 min-w-0 flex-1 overflow-auto rounded-lg p-3" aria-hidden={!ready}>
-      <div className="relative mx-auto" data-docx-scaled-frame style={ready && natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
+      <div ref={scaledFrame} className="relative mx-auto" data-docx-scaled-frame style={ready && natural.width > 0 ? { width: natural.width * scale, height: natural.height * scale } : undefined}>
         <div ref={content} data-docx-content className="w-max select-text" style={ready && natural.width > 0 ? { position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: 'top left' } : undefined}>
           <div ref={host} />
         </div>
@@ -276,7 +321,7 @@ function ModernDocxPreview(props: VisualPreviewProps) {
       <Separator orientation="vertical" className="mx-1 h-4.5 data-[orientation=vertical]:self-center" />
       <div className="flex shrink-0 flex-nowrap items-center gap-1">
         <Hint tip="缩小"><Button variant="ghost" size="icon" aria-label="缩小" onClick={() => setZoom(Math.max(0.1, scale - 0.25))}><ZoomOut className="size-4.5" /></Button></Hint>
-        <Hint tip="适配"><Button variant="ghost" size="default" aria-label="适配" onClick={() => setZoom(null)}><span className="min-w-11 text-center text-sm tabular-nums">{Math.round(scale * 100)}%</span></Button></Hint>
+        <Hint tip="适配"><Button variant="ghost" size="default" aria-label="适配" onClick={() => setZoom(null)}><span ref={zoomLabel} className="min-w-11 text-center text-sm tabular-nums">{Math.round(scale * 100)}%</span></Button></Hint>
         <Hint tip="放大"><Button variant="ghost" size="icon" aria-label="放大" onClick={() => setZoom(Math.min(4, scale + 0.25))}><ZoomIn className="size-4.5" /></Button></Hint>
       </div>
       {referenceControls?.quote?.enabled && <>

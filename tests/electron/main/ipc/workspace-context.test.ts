@@ -87,14 +87,13 @@ it('100 个桌面文档逐一销毁后，工作区查询计时器与订阅回到
   try {
     for (let index = 0; index < 100; index++) {
       const { contents, event } = page()
-      const baseline = events.map(event => contents.listenerCount(event))
       const sessionId = `lifecycle-${index}`
       const binding = await ctx.submit(event, sessionId)
       ctx.query(sessionId, binding, `query-${index}`)
       expect(vi.getTimerCount()).toBe(1)
       contents.emit('destroyed')
       expect(vi.getTimerCount()).toBe(0)
-      expect(events.map(event => contents.listenerCount(event))).toEqual([...baseline.slice(0, -1), 0])
+      expect(events.map(event => contents.listenerCount(event))).toEqual([0, 0, 0])
     }
     expect(ctx.request.mock.calls.filter(([method]) => method === 'workspace.status.revoke')).toHaveLength(100)
   } finally { ctx.lifecycle.abort() }

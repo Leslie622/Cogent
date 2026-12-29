@@ -46,4 +46,14 @@ it('NAT64 与 IPv4-mapped 归一：元数据映射写法被拒，映射的公网
   // 未压缩的 mapped/translated 写法不能绕过内嵌 IPv4 判定；公网映射仍按 IPv4 放行。
   for (const address of ['0:0:0:0:0:ffff:a9fe:a9fe', '0:0:0:0:ffff:0:a9fe:a9fe', '0:0:0:ffff:0:0:a9fe:a9fe']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
   for (const address of ['0:0:0:0:0:ffff:0808:0808', '0:0:0:0:ffff:0:0808:0808', '0:0:0:ffff:0:0:0808:0808']) expect(() => assertEndpointAddress(address, 443)).not.toThrow()
+  // 6to4 与弃用的 IPv4-compatible IPv6 同样按特殊/内嵌地址拦截，::1 回环保持可用。
+  for (const address of ['2002:a9fe:a9fe::1', '::169.254.169.254', '::a9fe:a9fe']) expect(() => assertEndpointAddress(address, 443)).toThrow('特殊网络地址')
+  expect(() => assertEndpointAddress('::1', 443)).not.toThrow()
+  const releaseLoopback = reserveInternalEndpoint(23124)
+  try {
+    expect(() => assertEndpointAddress('::127.0.0.1', 23124)).toThrow('内部服务')
+    expect(() => assertEndpointAddress('::1', 23124)).toThrow('内部服务')
+  } finally {
+    releaseLoopback()
+  }
 })

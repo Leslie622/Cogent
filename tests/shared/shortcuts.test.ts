@@ -117,6 +117,8 @@ describe('快捷键登记表', () => {
     expect(findShortcutConflict('workspace.newTab', ['primary', 'w'], { 'workspace.closeTab': ['primary', 'j'] })).toBeUndefined()
     expect(findShortcutConflict('workspace.newTab', ['primary', '5'])?.id).toBe('workspace.switchTabRange')
     expect(findShortcutConflict('workspace.newTab', ['primary', 'w'])?.id).toBe('workspace.closeTab')
+    expect(findShortcutConflict('workspace.newTab', ['primary', 'k'])?.id).toBe('search.open')
+    expect(findShortcutConflict('search.open', ['primary', 't'])?.id).toBe('workspace.newTab')
 
     expect(isValidShortcutOverrides({ 'search.open': ['primary', 'j'] })).toBe(true)
     expect(isValidShortcutOverrides({ 'workspace.newTab': ['primary', 'w'] })).toBe(false)

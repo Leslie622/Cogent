@@ -79,6 +79,7 @@ export class UsageService {
     return new Promise((resolve, reject) => {
       const id = ++this.nextId
       const timer = setTimeout(() => this.resetWorker(new Error('用量账本超时，请重试或重建')), 60_000)
+      timer.unref()
       this.pending.set(id, { resolve, reject, timer })
       try { worker.postMessage({ id, ...payload } satisfies UsageWorkerRequest) }
       catch (error) {

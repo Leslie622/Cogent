@@ -9,7 +9,7 @@
  * 但必须留日志痕迹，否则用户偏好无端丢失无从排障。
  */
 import { handleTrusted } from './trusted'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { IPC, type RendererSettingsPatch, type SettingsFile } from '../../../shared/ipc'
@@ -21,18 +21,40 @@ function filePath(): string {
   return join(storageRoot(), 'settings.json')
 }
 
+const settingsCache = new Map<string, { mtimeMs: number; ctimeMs: number; size: number; ino: number; value: SettingsFile }>()
+
 function readAll(): SettingsFile {
+  const path = filePath()
   // 迁移源与其他 store 统一：老版本存 userData（app.getPath），不是手拼 APPDATA
   // 路径 —— 非 Windows 上 APPDATA 为空时会得到碰运气的相对路径 'Electron'
-  if (!existsSync(filePath())) return { version: 1 }
+  let info: ReturnType<typeof statSync>
   try {
-    const raw = JSON.parse(readFileSync(filePath(), 'utf-8')) as Omit<Partial<SettingsFile>, 'externalMcp'> & { externalMcp?: SettingsFile['externalMcp'] | null }
+    info = statSync(path)
+  } catch (error) {
+    settingsCache.delete(path)
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1 }
+    console.warn(`[main] settings.json 状态读取失败，按默认处理（${path}）: ${(error as Error).message}`)
+    return { version: 1 }
+  }
+  const cached = settingsCache.get(path)
+  if (
+    cached !== undefined &&
+    cached.mtimeMs === info.mtimeMs &&
+    cached.ctimeMs === info.ctimeMs &&
+    cached.size === info.size &&
+    cached.ino === info.ino
+  ) {
+    return { ...cached.value, ...(cached.value.shortcuts !== undefined ? { shortcuts: { ...cached.value.shortcuts } } : {}), ...(cached.value.externalMcp !== undefined ? { externalMcp: { ...cached.value.externalMcp } } : {}) }
+  }
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf-8')) as Omit<Partial<SettingsFile>, 'externalMcp'> & { externalMcp?: SettingsFile['externalMcp'] | null }
     if (raw.version !== 1) {
       // 版本不认识 = 未来版本写的文件或手改，按可再生数据记痕回默认（不静默）
-      console.warn(`[main] settings.json 版本不认识（${raw.version}），按默认处理: ${filePath()}`)
+      console.warn(`[main] settings.json 版本不认识（${raw.version}），按默认处理: ${path}`)
+      settingsCache.delete(path)
       return { version: 1 }
     }
-    return {
+    const parsed: SettingsFile = {
       version: 1,
       fileEditor: typeof raw.fileEditor === 'string' ? raw.fileEditor : undefined,
       activeModelId: raw.activeModelId,
@@ -82,8 +104,11 @@ function readAll(): SettingsFile {
           ? { enabled: raw.externalMcp.enabled, allowWrites: raw.externalMcp.allowWrites }
           : undefined
     }
+    settingsCache.set(path, { mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, size: info.size, ino: info.ino, value: parsed })
+    return { ...parsed, ...(parsed.shortcuts !== undefined ? { shortcuts: { ...parsed.shortcuts } } : {}), ...(parsed.externalMcp !== undefined ? { externalMcp: { ...parsed.externalMcp } } : {}) }
   } catch (error) {
-    console.warn(`[main] settings.json 损坏，按默认处理（${filePath()}）: ${(error as Error).message}`)
+    settingsCache.delete(path)
+    console.warn(`[main] settings.json 损坏，按默认处理（${path}）: ${(error as Error).message}`)
     return { version: 1 }
   }
 }
@@ -95,8 +120,10 @@ export function readSettingsFile(): SettingsFile {
 
 function writeAll(settings: SettingsFile): void {
   ensureRoot()
+  const path = filePath()
   // 原子写：偏好虽可再生，但截断文件会在下次启动多一条 warn —— 顺手堵住（见 storage-root）
-  writeFileAtomic(filePath(), JSON.stringify(settings, null, 2))
+  writeFileAtomic(path, JSON.stringify(settings, null, 2))
+  settingsCache.delete(path)
 }
 
 // 普通设置只写偏好；编辑器和提示音文件由 main 的原生选择与清除入口提交。

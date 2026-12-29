@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import ts from 'typescript'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { pdfAssets } from './scripts/build/pdf-assets'
 import { playwrightInjectedAsset } from './scripts/build/playwright-injected'
@@ -12,21 +13,76 @@ import { rendererCsp } from './scripts/build/renderer-csp'
 /** 合并 SDK 后仍以原包定位资源，避免图片 worker、扩展别名和包元数据指向 out/。 */
 function preservePiModuleUrls(): Plugin {
   const sdkDirectory = dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')))
+  const renames: Readonly<Record<string, string>> = {
+    __filename: '__cogentPiFilename',
+    __dirname: '__cogentPiDirname'
+  }
+  const isSkippedIdentifier = (node: ts.Identifier): boolean => {
+    const parent = node.parent
+    if (ts.isPropertyAccessExpression(parent) && parent.name === node) return true
+    if (ts.isPropertyAssignment(parent) && parent.name === node) return true
+    if (ts.isMethodDeclaration(parent) && parent.name === node) return true
+    if (ts.isPropertyDeclaration(parent) && parent.name === node) return true
+    if (ts.isGetAccessorDeclaration(parent) && parent.name === node) return true
+    if (ts.isSetAccessorDeclaration(parent) && parent.name === node) return true
+    if (ts.isQualifiedName(parent) && parent.right === node) return true
+    if (ts.isImportSpecifier(parent) && parent.propertyName === node) return true
+    if (ts.isExportSpecifier(parent) && parent.propertyName === node) return true
+    if (ts.isMetaProperty(parent)) return true
+    if ((ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent)) && parent.label === node) return true
+    return false
+  }
   return {
     name: 'cogent:pi-resource-urls',
     enforce: 'pre',
     transform(code, id) {
-      const modulePath = relative(sdkDirectory, id).replaceAll('\\', '/')
-      if (modulePath.startsWith('..') || !modulePath.endsWith('.js') || !code.includes('import.meta.url')) return null
+      const cleanId = id.split('?', 1)[0]
+      const modulePath = relative(sdkDirectory, cleanId).replaceAll('\\', '/')
+      if (modulePath.startsWith('..') || !modulePath.endsWith('.js')) return null
+      if (!code.includes('import.meta.url') && !code.includes('__filename') && !code.includes('__dirname')) return null
+      // 用 TypeScript AST 定位真实语法节点，避免字符串、注释、正则或属性名被误改写。
+      const sourceFile = ts.createSourceFile(cleanId, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+      const replacements: Array<{ start: number; end: number; text: string }> = []
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isPropertyAccessExpression(node) &&
+          ts.isMetaProperty(node.expression) &&
+          node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+          node.expression.name.text === 'meta' &&
+          node.name.text === 'url'
+        ) {
+          replacements.push({ start: node.getStart(sourceFile), end: node.getEnd(), text: '__cogentPiModuleUrl' })
+          return
+        }
+        if (ts.isIdentifier(node) && Object.hasOwn(renames, node.text) && !isSkippedIdentifier(node)) {
+          const replacement = renames[node.text]
+          const text = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+            ? `${node.text}: ${replacement}`
+            : replacement
+          replacements.push({ start: node.getStart(sourceFile), end: node.getEnd(), text })
+          return
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(sourceFile)
+      if (replacements.length === 0) return null
+      // 倒序替换保证前段字符偏移不受影响；shebang 须留在文件首行。
+      let out = code
+      for (let i = replacements.length - 1; i >= 0; i--) {
+        const { start, end, text } = replacements[i]
+        out = out.slice(0, start) + text + out.slice(end)
+      }
+      if (!replacements.some(item => item.text === '__cogentPiModuleUrl')) return { code: out, map: null }
       // 只解析公开入口，不执行原包入口；保留原始 URL，SDK 自己的资源加载规则不变。
       // SDK 的局部路径变量另命名，避免与 electron-vite 注入的 CJS shim 重名。
-      return {
-        code: `const __cogentPiModuleUrl = new URL(${JSON.stringify(modulePath)}, import.meta.resolve('@earendil-works/pi-coding-agent')).href;\n` + code
-          .replaceAll('import.meta.url', '__cogentPiModuleUrl')
-          .replaceAll('__filename', '__cogentPiFilename')
-          .replaceAll('__dirname', '__cogentPiDirname'),
-        map: null
+      const decl = `const __cogentPiModuleUrl = new URL(${JSON.stringify(modulePath)}, import.meta.resolve('@earendil-works/pi-coding-agent')).href;\n`
+      if (out.startsWith('#!')) {
+        const newline = out.indexOf('\n')
+        out = newline >= 0 ? `${out.slice(0, newline + 1)}${decl}${out.slice(newline + 1)}` : `${out}\n${decl}`
+      } else {
+        out = decl + out
       }
+      return { code: out, map: null }
     }
   }
 }

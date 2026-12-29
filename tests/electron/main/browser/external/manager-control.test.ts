@@ -75,6 +75,7 @@ async function attachFakeExtension(
     ws.once('open', () => resolve())
     ws.once('error', reject)
   })
+  const existingToken = manager.store.getToken(installId)
 
   ws.on('message', raw => {
     const msg = rawToJson(raw) as { type: string; id?: number; method?: string; params?: Record<string, unknown> }
@@ -124,8 +125,19 @@ async function attachFakeExtension(
   })
 
   const welcome = new Promise<void>((resolve, reject) => {
-    ws.once('message', () => resolve())
-    ws.once('close', (code) => reject(new Error(`closed:${code}`)))
+    const onMsg = (data: WebSocket.RawData) => {
+      if (rawToJson(data).type === 'welcome') {
+        ws.off('close', onClose)
+        ws.off('message', onMsg)
+        resolve()
+      }
+    }
+    const onClose = (code: number) => {
+      ws.off('message', onMsg)
+      reject(new Error(`closed:${code}`))
+    }
+    ws.on('message', onMsg)
+    ws.once('close', onClose)
   })
   ws.send(JSON.stringify({
     type: 'hello',
@@ -134,7 +146,7 @@ async function attachFakeExtension(
     installId,
     runtimeInstanceId: `rt-${installId}`,
     browserHint: browser,
-    reconnectToken: manager.store.getToken(installId) ?? null,
+    ...(existingToken !== undefined && { reconnectToken: existingToken }),
     attachedTabs: []
   }))
   await welcome
@@ -641,6 +653,90 @@ describe('ExternalBrowserControlSession', () => {
       }
     }
     expect(ext.groupCalls).toHaveLength(1)
+    session.close()
+  })
+
+  it('单标签 detach 不误断同资料下其他已附着标签，且重叠 execute 请求被显式拒绝', async () => {
+    const { manager } = makeManager(19810)
+    let releaseReload!: () => void
+    const ext = await attachFakeExtension(manager, 'prof-multi', 'edge', [
+      { id: 41, windowId: 9, url: 'https://a.example/1', title: 'A', active: true, status: 'complete', groupId: -1, incognito: false },
+      { id: 42, windowId: 9, url: 'https://b.example/2', title: 'B', active: false, status: 'complete', groupId: -1, incognito: false }
+    ], {
+      onCdp: method => {
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f-root' } } }
+        if (method === 'Page.createIsolatedWorld') return { executionContextId: 9 }
+        return {}
+      }
+    })
+    const snap = await manager.snapshot()
+    if (snap.status !== 'ok') throw new Error('expected ok')
+    const targetA = snap.tabs.find(t => t.url === 'https://a.example/1')!.target!
+    const targetB = snap.tabs.find(t => t.url === 'https://b.example/2')!.target!
+    const session = new ExternalBrowserControlSession({
+      manager,
+      isEnabled: () => ({ allowed: true }),
+      defaultOpenBrowser: () => 'edge',
+      signal: new AbortController().signal,
+      generation: 1
+    })
+
+    // 附着 A 与 B
+    for (const target of [targetA, targetB]) {
+      const prep = await session.request({
+        bindingId: 'b1', requestId: `p-${target}`, sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+        operation: { type: 'prepare', command: { kind: 'act', target, action: 'reload', returnObservation: 'none' } }
+      })
+      if (prep.state === 'prepared') {
+        await session.request({
+          bindingId: 'b1', requestId: `e-${target}`, sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+          operation: { type: 'execute', permit: prep.permit }
+        })
+      }
+    }
+    // 仅 detach 标签 41，不应清除标签 42 的弹窗监听/附着状态
+    ext.ws.send(JSON.stringify({ type: 'event', event: 'debuggerDetach', tabId: 41, reason: 'target_closed' }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    ext.ws.send(JSON.stringify({
+      type: 'event', event: 'cdp', tabId: 42, method: 'Page.javascriptDialogOpening',
+      params: { type: 'alert', message: '保留监听' }
+    }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    const checkB = await session.request({
+      bindingId: 'b1', requestId: 'chk-b-p', sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+      operation: { type: 'prepare', command: { kind: 'act', target: targetB, action: 'reload', returnObservation: 'none' } }
+    })
+    if (checkB.state === 'prepared') {
+      const res = await session.request({
+        bindingId: 'b1', requestId: 'chk-b-e', sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+        operation: { type: 'execute', permit: checkB.permit }
+      })
+      expect(res.state).toBe('blocked')
+      if (res.state === 'blocked') expect(res.reason).toContain('alert 弹窗')
+    }
+
+    // 重叠 execute 拒绝
+    vi.spyOn(manager, 'displayPage').mockImplementationOnce(() => new Promise<void>(resolve => { releaseReload = resolve }))
+    const ovPrep = await session.request({
+      bindingId: 'b1', requestId: 'ov-p', sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+      operation: { type: 'prepare', command: { kind: 'act', target: targetA, action: 'display' } }
+    })
+    expect(ovPrep.state).toBe('prepared')
+    if (ovPrep.state === 'prepared') {
+      const first = session.request({
+        bindingId: 'b1', requestId: 'ov-e1', sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+        operation: { type: 'execute', permit: ovPrep.permit }
+      })
+      const second = await session.request({
+        bindingId: 'b1', requestId: 'ov-e2', sessionId: 's1', runId: 'run1', deadline: Date.now() + 10000,
+        operation: { type: 'execute', permit: ovPrep.permit }
+      })
+      expect(second.state).toBe('blocked')
+      if (second.state === 'blocked') expect(second.reason).toContain('正在执行其他操作')
+      releaseReload()
+      await first
+    }
     session.close()
   })
 })

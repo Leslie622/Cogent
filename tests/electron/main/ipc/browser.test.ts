@@ -9,7 +9,7 @@ import { registerBrowserIpc } from '../../../../src/electron/main/ipc/browser'
 const frame = {}, sender = { mainFrame: frame }, event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
 beforeEach(() => {
   vi.resetAllMocks(); mocks.handlers.clear(); mocks.state.mockReturnValue({ lease: 'browser' }); mocks.resolve.mockResolvedValue({ kind: 'current' }); mocks.localPreview.mockResolvedValue({ lease: 'browser', url: '' })
-  registerBrowserIpc({ host: { getHttpPort: () => 19000 }, getWindow: () => ({ webContents: sender }), resolveBrowserPreview: mocks.resolve } as unknown as BrowserIpcDeps)
+  registerBrowserIpc({ host: { getHttpPort: () => 19000 }, getWindow: () => ({ webContents: sender, isDestroyed: () => false }), resolveBrowserPreview: mocks.resolve } as unknown as BrowserIpcDeps)
 })
 describe('HTML资源目录IPC', () => {
   it('只传递原生选择的目录，renderer伪造路径被剥除', async () => {

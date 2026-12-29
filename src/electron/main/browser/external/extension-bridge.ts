@@ -2,6 +2,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import WebSocket, { WebSocketServer, type RawData } from 'ws'
+import { reserveInternalEndpoint } from '../../../../node/endpoint-policy'
 import type { CdpDetachListener, CdpEventListener, CdpTransport } from '../inspection/transport'
 import {
   EXTENSION_BRIDGE_PATH,
@@ -89,6 +90,7 @@ interface ConnectedClient {
   connectedAt: number
   pending: Map<number, PendingRpc>
   helloDone: boolean
+  helloTimer: ReturnType<typeof setTimeout> | null
 }
 
 function rawDataToString(data: RawData): string {
@@ -110,7 +112,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function listenOnFreePort(
   start: number,
   end: number,
-  verifyClient: (info: { req: IncomingMessage }, done: (ok: boolean, code?: number, message?: string) => void) => void
+  verifyClient: (info: { req: IncomingMessage }, done: (ok: boolean, code?: number, message?: string) => void) => void,
+  onListening: (wss: WebSocketServer, port: number) => void
 ): Promise<{ wss: WebSocketServer; port: number }> {
   return new Promise((resolve, reject) => {
     let port = start
@@ -138,7 +141,11 @@ function listenOnFreePort(
       wss.once('error', onError)
       wss.once('listening', () => {
         wss.removeListener('error', onError)
-        resolve({ wss, port: candidate })
+        const address = wss.address()
+        const actualPort = typeof address === 'object' && address !== null ? address.port : candidate
+        // 必须在 resolve 之前挂载 connection/error 处理并公布端口，消除首连竞态。
+        onListening(wss, actualPort)
+        resolve({ wss, port: actualPort })
       })
     }
     tryNext()
@@ -153,10 +160,12 @@ export class ExtensionBridge {
   private readonly rpcTimeoutMs: number
   private readonly authStore: ExtensionAuthStore
   private readonly clients = new Map<string, ConnectedClient>()
+  private readonly pendingSockets = new Map<WebSocket, ConnectedClient>()
   private readonly lastRuntimeByInstall = new Map<string, string>()
   private readonly listeners = new Set<(event: ExtensionBridgeEvent) => void>()
   private wss: WebSocketServer | null = null
   private port: number | null = null
+  private releasePort: (() => void) | null = null
   private nextRpcId = 1
   private starting: Promise<number> | null = null
 
@@ -179,7 +188,7 @@ export class ExtensionBridge {
     this.starting = (async () => {
       const expectedOrigin = `chrome-extension://${this.expectedExtId}`
       let boundPort = 0
-      const { wss, port } = await listenOnFreePort(
+      const { port } = await listenOnFreePort(
         this.portStart,
         this.portEnd,
         ({ req }, done) => {
@@ -193,17 +202,23 @@ export class ExtensionBridge {
             done(false, 403, 'Bad Origin')
             return
           }
-          if (this.clients.size >= this.maxClients) {
+          if (this.clients.size >= this.maxClients || this.pendingSockets.size >= this.maxClients) {
             done(false, 503, 'Too many clients')
             return
           }
           done(true)
+        },
+        (wss, actualPort) => {
+          boundPort = actualPort
+          this.wss = wss
+          this.port = actualPort
+          this.releasePort = reserveInternalEndpoint(actualPort)
+          wss.on('error', err => {
+            console.warn('[external-browser] 连接桥 WebSocketServer 异常:', err)
+          })
+          wss.on('connection', socket => this.handleConnection(socket))
         }
       )
-      boundPort = port
-      this.wss = wss
-      this.port = port
-      wss.on('connection', socket => this.handleConnection(socket))
       return port
     })().finally(() => {
       this.starting = null
@@ -295,9 +310,17 @@ export class ExtensionBridge {
       attachedTabs: new Set(),
       connectedAt: Date.now(),
       pending: new Map(),
-      helloDone: false
+      helloDone: false,
+      helloTimer: null
     }
-    const helloTimer = setTimeout(() => {
+    this.pendingSockets.set(ws, client)
+    // 持久化 socket 错误监听，避免畸形帧或对端异常重置导致未捕获崩溃。
+    ws.on('error', () => {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        try { ws.close(1011, 'Socket error') } catch { /* 即将触发 close */ }
+      }
+    })
+    client.helloTimer = setTimeout(() => {
       if (!client.helloDone) ws.close(4000, 'Hello timeout')
     }, 5000)
 
@@ -310,7 +333,10 @@ export class ExtensionBridge {
       }
       if (!isObject(msg) || typeof msg.type !== 'string') return
       if (msg.type === 'hello' && !client.helloDone) {
-        clearTimeout(helloTimer)
+        if (client.helloTimer !== null) {
+          clearTimeout(client.helloTimer)
+          client.helloTimer = null
+        }
         this.handleHello(client, msg)
         return
       }
@@ -331,7 +357,11 @@ export class ExtensionBridge {
     })
 
     ws.on('close', () => {
-      clearTimeout(helloTimer)
+      if (client.helloTimer !== null) {
+        clearTimeout(client.helloTimer)
+        client.helloTimer = null
+      }
+      this.pendingSockets.delete(ws)
       for (const pending of client.pending.values()) {
         clearTimeout(pending.timer)
         pending.reject(new Error('浏览器扩展连接已断开'))
@@ -353,7 +383,12 @@ export class ExtensionBridge {
     const installId = typeof msg.installId === 'string' ? msg.installId : ''
     const runtimeInstanceId = typeof msg.runtimeInstanceId === 'string' ? msg.runtimeInstanceId : ''
     const protocolVersion = msg.protocolVersion
-    if (extId !== this.expectedExtId || !installId || !runtimeInstanceId || protocolVersion !== EXTENSION_PROTOCOL_VERSION) {
+    if (
+      extId !== this.expectedExtId ||
+      !installId || installId.length > 128 ||
+      !runtimeInstanceId || runtimeInstanceId.length > 128 ||
+      protocolVersion !== EXTENSION_PROTOCOL_VERSION
+    ) {
       client.ws.close(4002, 'Invalid hello')
       return
     }
@@ -366,6 +401,7 @@ export class ExtensionBridge {
     const token = existingToken ?? randomUUID()
     if (existingToken === undefined) this.authStore.setToken(installId, token)
 
+    this.pendingSockets.delete(client.ws)
     const previous = this.clients.get(installId)
     if (previous && previous !== client) {
       previous.ws.close(1000, 'Replaced by newer connection')
@@ -528,7 +564,19 @@ export class ExtensionBridge {
   }
 
   async close(): Promise<void> {
+    for (const client of [...this.pendingSockets.values()]) {
+      if (client.helloTimer !== null) {
+        clearTimeout(client.helloTimer)
+        client.helloTimer = null
+      }
+      client.ws.close(1000, 'Bridge closed')
+    }
+    this.pendingSockets.clear()
     for (const client of [...this.clients.values()]) {
+      if (client.helloTimer !== null) {
+        clearTimeout(client.helloTimer)
+        client.helloTimer = null
+      }
       for (const pending of client.pending.values()) {
         clearTimeout(pending.timer)
         pending.reject(new Error('外部浏览器连接桥已关闭'))
@@ -538,8 +586,11 @@ export class ExtensionBridge {
     }
     this.clients.clear()
     const wss = this.wss
+    const releasePort = this.releasePort
     this.wss = null
     this.port = null
+    this.releasePort = null
+    releasePort?.()
     if (!wss) return
     await new Promise<void>(resolve => { wss.close(() => resolve()) })
   }

@@ -50,6 +50,7 @@ interface RewindCoordinatorContext {
       removedCallIds: ReadonlySet<string>
     ) => Array<{ id: string; name: string; active: boolean }>
     readonly onParentRewound: (sessionId: string, removedCallIds: ReadonlySet<string>) => string[]
+    readonly onRewindEnded?: (sessionId: string) => void
   }
   /** 测试注入；缺省走真实转录手术 */
   readonly planTranscript?: (file: string, entryId: string) => RewindPlan
@@ -79,7 +80,7 @@ function restoreInputOf(message: AttachmentMessage): RewindComposerInput {
   const skill = message.skillInput
   const mcp = message.mcpInput
   const agent = message.agentInput
-  if (message.referenceError === true) throw new Error('引用记录未能恢复，无法回填此消息')
+  if (message.referenceError === true) throw new ProtocolError(RpcErrorCode.InvalidParams, '引用记录未能恢复，无法回填此消息')
   const text = message.referenceInput?.text ?? input?.text ?? skill?.text ?? mcp?.text ?? agent?.text ?? userMessageText(message)
   const attachments: AttachmentRef[] | undefined = input?.attachments.map((ref) => ({ ...ref }))
   const directories: DirectoryRef[] | undefined = input?.directories?.map((ref) => ({ ...ref }))
@@ -112,6 +113,8 @@ export class RewindCoordinator {
       return await this.execute(session, sessionId, entryId, draftId)
     } finally {
       this.context.rewinding.delete(sessionId)
+      try { this.context.subagents?.onRewindEnded?.(sessionId) }
+      catch (error) { process.stderr.write(`[host] 对话回退结束后的子会话通知路由失败（${sessionId}）: ${messageOf(error)}\n`) }
     }
   }
 
@@ -191,7 +194,9 @@ export class RewindCoordinator {
         const removed = this.context.subagents.onParentRewound(sessionId, plan.removedCallIds)
         if (removed.length > 0) process.stderr.write(`[host] 对话回退移除了子会话目录记录（${sessionId}）: ${removed.join('、')}\n`)
       } catch (error) {
-        process.stderr.write(`[host] 对话回退后的子会话目录清理失败（${sessionId}）: ${messageOf(error)}\n`)
+        const detail = messageOf(error)
+        const tag = detail.includes('仍在运行或排队') ? '严重冲突（转录已提交但子会话仍活动）' : '子会话目录清理失败'
+        process.stderr.write(`[host] 对话回退后的${tag}（${sessionId}）: ${detail}\n`)
       }
     }
     try {

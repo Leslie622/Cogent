@@ -30,7 +30,7 @@ afterEach(() => { vi.runOnlyPendingTimers(); vi.useRealTimers() })
 
 function owner(): EventEmitter {
   hardenWebviewAttachment()
-  const contents = new EventEmitter()
+  const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false })
   mocks.app.on.mock.calls[0][1]({}, contents)
   return contents
 }

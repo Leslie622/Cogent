@@ -4,7 +4,7 @@ import { createMermaidPlugin } from '@streamdown/mermaid'
 import mermaid from 'mermaid'
 import 'katex/dist/katex.min.css'
 import { Markdown } from '@/components/agent/markdown'
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { useFileReference } from '../references/FileReferenceContext'
 import { readTextSurface } from '../references/text/dom-text'
 import { findQuotedText, findRelatedText } from '../references/text/text-reference'
@@ -35,7 +35,7 @@ const documentPlugins = {
   }
 }
 
-export default function DocumentMarkdown({ content, active = true }: { content: string; active?: boolean }) {
+export default memo(function DocumentMarkdown({ content, active = true }: { content: string; active?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const highlight = useTextHighlight(active)
   const quote = useFileReference('markdown', active, async (target, signal, material) => {
@@ -57,4 +57,4 @@ export default function DocumentMarkdown({ content, active = true }: { content: 
     {quote.enabled && <style>{highlight.css}</style>}
     <div ref={root}><Markdown content={content} documentPlugins={documentPlugins} /></div>
   </>
-}
+})

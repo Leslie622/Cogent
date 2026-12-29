@@ -2,8 +2,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
-import { writeFileAtomic } from '../storage-root'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { storageRoot, writeFileAtomic } from '../storage-root'
+import { desktopInstance, instanceDisposer } from '../application/context'
 import type { FileViewRoot } from '../../../shared/file-views'
 import { assertLocalPath, localRealpath } from '../../../node/local-path'
 interface Grant { id: string; path: string; realPath: string; kind: 'file' | 'directory' }
@@ -77,9 +78,25 @@ export class FileViewGrants {
         if (normTarget === normRoot) return true
       } else {
         const rel = relative(normRoot, normTarget)
-        if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return true
+        if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) return true
       }
     }
     return false
   }
+}
+
+const sharedByRoot = new Map<string, FileViewGrants>()
+
+/** 按存储根共享授权表，保证文件视图授权变更对浏览器上传鉴权即时可见，并在插件实例销毁时释放。 */
+export function sharedFileViewGrants(root = storageRoot()): FileViewGrants {
+  let instance = sharedByRoot.get(root)
+  if (!instance) {
+    instance = new FileViewGrants(root)
+    sharedByRoot.set(root, instance)
+    if (desktopInstance() !== undefined) {
+      const created = instance
+      instanceDisposer(() => { if (sharedByRoot.get(root) === created) sharedByRoot.delete(root) })
+    }
+  }
+  return instance
 }

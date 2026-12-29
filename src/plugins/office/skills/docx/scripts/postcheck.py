@@ -33,6 +33,26 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+# 独立导出技能携带同目录 helper；源码运行只回到固定 office/python，不从用户 cwd 找实现。
+_here = Path(__file__).resolve()
+_archive_dir = _here.parent
+if not (_archive_dir / "cogent_archive.py").is_file() and len(_here.parents) > 3:
+    _archive_dir = _here.parents[3] / "python"
+if not (_archive_dir / "cogent_archive.py").is_file():
+    raise ImportError("Bundled cogent_archive.py is missing")
+if str(_archive_dir) not in sys.path:
+    sys.path.insert(0, str(_archive_dir))
+from cogent_archive import UnsafeArchive, validate_zip
+
+
+def _safe_parse_xml(data: bytes | str) -> ET.Element:
+    """使用 defusedxml 并拒绝 DTD/ENTITY 声明，避免 XXE 与实体膨胀。"""
+    raw = data.encode("utf-8") if isinstance(data, str) else data
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", raw, re.IGNORECASE):
+        raise ValueError("XML_DTD_FORBIDDEN")
+    from defusedxml import ElementTree as DefusedET
+    return DefusedET.fromstring(raw)
+
 NS = {
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -64,8 +84,9 @@ class CheckResult:
 
 def read_document_xml(docx_path: str) -> ET.Element:
     """Read document.xml and return the root element"""
+    validate_zip(docx_path)
     with zipfile.ZipFile(docx_path, "r") as z:
-        return ET.fromstring(z.read("word/document.xml"))
+        return _safe_parse_xml(z.read("word/document.xml"))
 
 
 def get_sections(root: ET.Element) -> list:
@@ -309,7 +330,7 @@ def check_image_overflow(root: ET.Element) -> CheckResult:
     )
 
 
-def check_image_aspect_ratio(docx_path: str, root: ET.Element) -> CheckResult:
+def check_image_aspect_ratio(docx_path: str, root: ET.Element, *, _validated: bool = False) -> CheckResult:
     """Check whether images are stretched/distorted (aspect ratio drift).
 
     Compares the original aspect ratio of embedded images with the display aspect ratio set in wp:extent.
@@ -321,11 +342,13 @@ def check_image_aspect_ratio(docx_path: str, root: ET.Element) -> CheckResult:
     # We need to parse word/_rels/document.xml.rels
     rid_to_path = {}
     try:
+        if not _validated:
+            validate_zip(docx_path)
         with _zf.ZipFile(docx_path, 'r') as z:
             rels_path = 'word/_rels/document.xml.rels'
             if rels_path in z.namelist():
                 rels_xml = z.read(rels_path)
-                rels_root = ET.fromstring(rels_xml)
+                rels_root = _safe_parse_xml(rels_xml)
                 rels_ns = 'http://schemas.openxmlformats.org/package/2006/relationships'
                 for rel in rels_root.findall(f'{{{rels_ns}}}Relationship'):
                     rid = rel.get('Id', '')
@@ -374,7 +397,8 @@ def check_image_aspect_ratio(docx_path: str, root: ET.Element) -> CheckResult:
                     orig_w, orig_h = pil_img.size
                     if orig_w == 0 or orig_h == 0:
                         continue
-                except Exception:
+                except Exception as exc:
+                    print(f"WARNING: failed to inspect image dimensions for {img_zip_path}: {exc}", file=sys.stderr)
                     continue
 
                 # Compare aspect ratios
@@ -390,11 +414,13 @@ def check_image_aspect_ratio(docx_path: str, root: ET.Element) -> CheckResult:
                         f"display ratio={display_ratio:.2f}, distortion {pct:.0f}%"
                     )
 
-    except Exception:
+    except UnsafeArchive:
+        raise
+    except Exception as exc:
         return CheckResult(
-            "image-aspect-ratio", True,
-            "Cannot check image aspect ratio (zip read error)",
-            "info"
+            "image-aspect-ratio", False,
+            f"Cannot check image aspect ratio: {exc}",
+            "warning"
         )
 
     if distorted:
@@ -428,8 +454,8 @@ def _bundled_font_families() -> set[str]:
                 families = {entry["family"] for entry in spec.get("roles", {}).values() if isinstance(entry, dict) and entry.get("family")}
                 aliases = {name for name in spec.get("aliases", {}).keys()}
                 return families | aliases
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"WARNING: failed to load bundled font roles from {candidate}: {exc}", file=sys.stderr)
     return {"Noto Sans SC", "Noto Serif SC", "Carlito", "Caladea", "LXGW WenKai", "JetBrains Mono", "STIX Two Math", "Noto Sans Symbols 2"}
 
 
@@ -528,7 +554,7 @@ def check_shading_type(root: ET.Element) -> CheckResult:
 
 
 
-def check_toc(root: ET.Element, docx_path: str = "") -> CheckResult:
+def check_toc(root: ET.Element, docx_path: str = "", *, _validated: bool = False) -> CheckResult:
     """Check TOC quality: field existence, headings presence, outlineLvl, updateFields."""
     body = root.find(".//w:body", NS)
     if body is None:
@@ -600,12 +626,12 @@ def check_toc(root: ET.Element, docx_path: str = "") -> CheckResult:
     # Check 3 & 4: Read styles.xml and settings.xml from DOCX (only when TOC exists)
     if has_toc and docx_path:
         try:
-            import zipfile
+            if not _validated:
+                validate_zip(docx_path)
             with zipfile.ZipFile(docx_path, 'r') as zf:
                 # Check 3: outlineLvl missing in Heading styles
                 if 'word/styles.xml' in zf.namelist():
-                    styles_content = zf.read('word/styles.xml').decode('utf-8')
-                    styles_root = ET.fromstring(styles_content)
+                    styles_root = _safe_parse_xml(zf.read('word/styles.xml'))
 
                     missing_outline = []
                     for level in sorted(heading_levels_used):
@@ -741,7 +767,7 @@ def check_cover_overflow(root: ET.Element) -> CheckResult:
     return CheckResult("cover-overflow", True, "Cover section layout looks OK")
 
 
-def _style_after_defaults(docx_path: str) -> tuple[int, dict[str, int]]:
+def _style_after_defaults(docx_path: str, *, _validated: bool = False) -> tuple[int, dict[str, int]]:
     """Read docDefaults and per-style w:after twips from word/styles.xml when available."""
     default_after = 0
     style_after: dict[str, int] = {}
@@ -749,11 +775,16 @@ def _style_after_defaults(docx_path: str) -> tuple[int, dict[str, int]]:
         return default_after, style_after
     w_ns = NS["w"]
     try:
+        if not _validated:
+            validate_zip(docx_path)
         with zipfile.ZipFile(docx_path, "r") as zf:
             if "word/styles.xml" not in zf.namelist():
                 return default_after, style_after
-            styles_root = ET.fromstring(zf.read("word/styles.xml"))
-    except Exception:
+            styles_root = _safe_parse_xml(zf.read("word/styles.xml"))
+    except UnsafeArchive:
+        raise
+    except Exception as exc:
+        print(f"WARNING: failed to read word/styles.xml defaults from {docx_path}: {exc}", file=sys.stderr)
         return default_after, style_after
 
     doc_def_spacing = styles_root.find(f".//{{{w_ns}}}docDefaults/{{{w_ns}}}pPrDefault/{{{w_ns}}}pPr/{{{w_ns}}}spacing")
@@ -774,10 +805,10 @@ def _style_after_defaults(docx_path: str) -> tuple[int, dict[str, int]]:
     return default_after, style_after
 
 
-def check_border_spacing(root: ET.Element, docx_path: str = "") -> CheckResult:
+def check_border_spacing(root: ET.Element, docx_path: str = "", *, _validated: bool = False) -> CheckResult:
     """Check whether paragraph bottom border space exceeds spacing.after and risks overlapping next paragraph."""
     w_ns = NS["w"]
-    default_after, style_after = _style_after_defaults(docx_path)
+    default_after, style_after = _style_after_defaults(docx_path, _validated=_validated)
     containers = []
     body = root.find(".//w:body", NS)
     if body is not None:
@@ -874,19 +905,19 @@ def run_all_checks(docx_path: str) -> list[CheckResult]:
 
     # TOC check needs both root and docx_path
     try:
-        results.append(check_toc(root, docx_path))
+        results.append(check_toc(root, docx_path, _validated=True))
     except Exception as e:
         results.append(CheckResult("toc", False, f"Check error: {e}", "error"))
 
     # Border spacing check uses both root and word/styles.xml when docx_path is passed
     try:
-        results.append(check_border_spacing(root, docx_path))
+        results.append(check_border_spacing(root, docx_path, _validated=True))
     except Exception as e:
         results.append(CheckResult("border-spacing", False, f"Check error: {e}", "error"))
 
     # Image aspect ratio check needs both root and docx_path
     try:
-        results.append(check_image_aspect_ratio(docx_path, root))
+        results.append(check_image_aspect_ratio(docx_path, root, _validated=True))
     except Exception as e:
         results.append(CheckResult("image-aspect-ratio", False, f"Check error: {e}", "error"))
 

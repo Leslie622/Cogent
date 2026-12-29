@@ -14,7 +14,7 @@ let statusTimer: ReturnType<typeof setTimeout> | undefined
 let infoOpen = false
 let searchOpen = false
 let current: OfficeDocumentState | undefined, model: DocumentModel | undefined, receiveGeneration = 0
-let reportSeq = Date.now(), reportTimer: ReturnType<typeof setTimeout> | undefined, active = false
+let reportSeq = 0, reportTimer: ReturnType<typeof setTimeout> | undefined, active = false
 let displayedGeneration = 0
 const showStatus = (message: string, kind: 'info' | 'error' | 'success'): void => {
   clearTimeout(statusTimer)
@@ -86,6 +86,7 @@ app.ontoolresult = result => {
       model = parsed
     }
     current = state
+    if (state.report !== undefined) reportSeq = Math.max(reportSeq, state.report.seq)
     document.querySelector('#title')!.textContent = state.name
     statusSummary = `只读 · ${state.version.slice(0, 12)}${state.warnings.length ? ` · ${state.warnings.join('；')}` : ''}`
     if (status.dataset.kind !== 'error' && status.dataset.kind !== 'success') showStatus(statusSummary, 'info')

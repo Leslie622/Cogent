@@ -10,6 +10,7 @@ import { useFileViewStateStore, type FileViewState } from '@/stores/file-view-st
 import { installDocumentLinks } from '../links'
 import { randomVisualId } from '../opaque-id'
 import { useVisualScroll } from '../use-visual-scroll'
+import { OfficeLoadingState } from './OfficeLoadingState'
 import type { VisualPreviewProps } from '../types'
 
 // WASM 源是一次性全局配置：挪到首次渲染 .doc 时执行（静态引入后模块顶层调用会先于
@@ -33,7 +34,13 @@ function LegacyParser(props: VisualPreviewProps) {
   useEffect(() => { if (props.active) setStarted(true) }, [props.active])
   const { model, error, isLoading } = useDocxModel(started ? props.buffer : undefined)
   if (error !== undefined) return <p role="alert" className="break-words p-3 text-sm">无法预览 {props.name}：{error.message}</p>
-  if (model === undefined || isLoading) return <div data-visual-doc aria-busy="true" />
+  if (model === undefined || isLoading) {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-muted/30 p-2" data-visual-doc aria-busy="true">
+        <OfficeLoadingState name={props.name} scopeKey={props.tabId} initialElapsedMs={props.loadingElapsed} label="正在解析文档" className="min-h-0 flex-1" />
+      </div>
+    )
+  }
   return <LegacyDocument {...props} model={model} />
 }
 

@@ -26,6 +26,7 @@ CLI:
   cogent-python cover_render.py --demo            # renders all 9 with sample content
 """
 import os, sys, json, argparse, subprocess
+from xml.sax.saxutils import escape as _xml_escape
 from reportlab.pdfgen import canvas
 from reportlab.lib.colors import HexColor, Color
 from reportlab.pdfbase import pdfmetrics
@@ -209,13 +210,18 @@ def _style(font, size, color, leading=None, align=TA_LEFT):
     return ParagraphStyle('s', fontName=font, fontSize=size, leading=leading or size * 1.2,
                           textColor=color, alignment=align, wordWrap='CJK')
 
+def _escape_para(text):
+    """转义用户文本后再交给 ReportLab Paragraph，避免 &, <, > 触发 XML 解析崩溃。"""
+    return "" if text is None else _xml_escape(str(text)).replace("\n", "<br/>")
+
 def para(c, text, x_px, top_px, w_px, font, size, color, line_h=1.2, align=TA_LEFT, fauxbold=0.0):
     st = _style(font, size, color, leading=size * line_h, align=align)
+    safe = _escape_para(text)
     w = LW(w_px); x = X(x_px)
-    p = Paragraph(text, st); _, h = p.wrap(w, H); y = YT(top_px) - h
+    p = Paragraph(safe, st); _, h = p.wrap(w, H); y = YT(top_px) - h
     if fauxbold > 0:
         for dx, dy in [(0, 0), (fauxbold, 0), (0, fauxbold), (fauxbold, fauxbold), (fauxbold / 2, fauxbold / 2)]:
-            pp = Paragraph(text, st); pp.wrap(w, H); pp.drawOn(c, x + dx, y - dy)
+            pp = Paragraph(safe, st); pp.wrap(w, H); pp.drawOn(c, x + dx, y - dy)
     else:
         p.drawOn(c, x, y)
     return h
@@ -314,17 +320,18 @@ def _t04_museum(c, ct, F, P):
     ]
     paras = []; total = 0
     for tx, fn, sz, col, lh, gap, wpx, fb in styles:
+        safe = _escape_para(tx)
         st = _style(fn, sz, col, leading=sz * lh, align=TA_CENTER)
-        p = Paragraph(tx, st); _, hh = p.wrap(LW(wpx), H)
-        paras.append((tx, st, hh, gap, wpx, fb)); total += hh + VH(gap)
+        p = Paragraph(safe, st); _, hh = p.wrap(LW(wpx), H)
+        paras.append((safe, st, hh, gap, wpx, fb)); total += hh + VH(gap)
     y = H / 2 + total / 2
-    for tx, st, hh, gap, wpx, fb in paras:
+    for safe, st, hh, gap, wpx, fb in paras:
         x0 = (W - LW(wpx)) / 2
         if fb > 0:
             for dx, dy in [(0, 0), (fb, 0), (0, fb), (fb, fb), (fb / 2, fb / 2)]:
-                pp = Paragraph(tx, st); pp.wrap(LW(wpx), H); pp.drawOn(c, x0 + dx, y - hh - dy)
+                pp = Paragraph(safe, st); pp.wrap(LW(wpx), H); pp.drawOn(c, x0 + dx, y - hh - dy)
         else:
-            pp = Paragraph(tx, st); pp.wrap(LW(wpx), H); pp.drawOn(c, x0, y - hh)
+            pp = Paragraph(safe, st); pp.wrap(LW(wpx), H); pp.drawOn(c, x0, y - hh)
         y -= hh + VH(gap)
 
 def _t05_sidebar(c, ct, F, P):
@@ -348,16 +355,17 @@ def _t05_sidebar(c, ct, F, P):
     ]
     paras = []; total = 0
     for tx, fn, sz, col, lh, gap, fb in items:
+        safe = _escape_para(tx)
         st = _style(fn, sz, col, leading=sz * lh, align=TA_LEFT)
-        pp = Paragraph(tx, st); _, hh = pp.wrap(LW(blk_w), H)
-        paras.append((tx, st, hh, gap, fb)); total += hh + VH(gap)
+        pp = Paragraph(safe, st); _, hh = pp.wrap(LW(blk_w), H)
+        paras.append((safe, st, hh, gap, fb)); total += hh + VH(gap)
     y = H / 2 + total / 2
-    for tx, st, hh, gap, fb in paras:
+    for safe, st, hh, gap, fb in paras:
         if fb > 0:
             for dx, dy in [(0, 0), (fb, 0), (0, fb), (fb, fb), (fb / 2, fb / 2)]:
-                pp = Paragraph(tx, st); pp.wrap(LW(blk_w), H); pp.drawOn(c, X(le) + dx, y - hh - dy)
+                pp = Paragraph(safe, st); pp.wrap(LW(blk_w), H); pp.drawOn(c, X(le) + dx, y - hh - dy)
         else:
-            pp = Paragraph(tx, st); pp.wrap(LW(blk_w), H); pp.drawOn(c, X(le), y - hh)
+            pp = Paragraph(safe, st); pp.wrap(LW(blk_w), H); pp.drawOn(c, X(le), y - hh)
         y -= hh + VH(gap)
     if ct.get("footer_left"):
         line_text(c, ct["footer_left"], le, 0.90 * PXH - 26, F["sans"], 16, mut, alpha=0.9)
@@ -391,7 +399,7 @@ def _centered_dark(c, ct, F, P, divider_px, keywords):
               (ct.get("subtitle", ""), F["sans"], 13, mut, 1.5, 40)]
     paras = []; total = 0
     for tx0, fn, sz, col, lh, gap in blocks:
-        pp = Paragraph(tx0, _style(fn, sz, col, leading=sz * lh, align=TA_CENTER))
+        pp = Paragraph(_escape_para(tx0), _style(fn, sz, col, leading=sz * lh, align=TA_CENTER))
         _, hh = pp.wrap(LW(inner), H); paras.append((pp, hh, gap)); total += hh + VH(gap)
     if keywords:
         tail = ct.get("keywords_lines", []); tail_h = len(tail) * 11 * 1.8
@@ -406,16 +414,16 @@ def _centered_dark(c, ct, F, P, divider_px, keywords):
     y -= VH(40)
     if keywords:
         for ln in ct.get("keywords_lines", []):
-            pp = Paragraph(ln, _style(F["sans"], 11, mut, leading=11 * 1.8, align=TA_CENTER))
+            pp = Paragraph(_escape_para(ln), _style(F["sans"], 11, mut, leading=11 * 1.8, align=TA_CENTER))
             _, hh = pp.wrap(LW(inner), H); pp.drawOn(c, (W - LW(inner)) / 2, y - hh); y -= hh
     else:
-        pp = Paragraph(ct.get("authors", ""), _style(F["sans"], 12, tx, leading=12 * 1.2, align=TA_CENTER))
+        pp = Paragraph(_escape_para(ct.get("authors", "")), _style(F["sans"], 12, tx, leading=12 * 1.2, align=TA_CENTER))
         _, hh = pp.wrap(LW(inner), H); pp.drawOn(c, (W - LW(inner)) / 2, y - hh); y -= hh + VH(12)
-        pp = Paragraph(ct.get("institution", ""), _style(F["sans"], 10, mut, leading=10 * 1.4, align=TA_CENTER))
+        pp = Paragraph(_escape_para(ct.get("institution", "")), _style(F["sans"], 10, mut, leading=10 * 1.4, align=TA_CENTER))
         _, hh = pp.wrap(LW(inner), H); pp.drawOn(c, (W - LW(inner)) / 2, y - hh)
     foot = " · ".join([s for s in [ct.get("footer_left"), ct.get("footer_right")] if s])
     if foot:
-        pp = Paragraph(foot, _style(F["sans"], 9, mut, leading=9 * 1.2, align=TA_CENTER))
+        pp = Paragraph(_escape_para(foot), _style(F["sans"], 9, mut, leading=9 * 1.2, align=TA_CENTER))
         pp.wrap(LW(inner), H); pp.drawOn(c, (W - LW(inner)) / 2, YT(PXH - 57))
 
 def _t07_academic_symmetric(c, ct, F, P): _centered_dark(c, ct, F, P, 114, keywords=False)
@@ -439,7 +447,7 @@ def _t09_institutional(c, ct, F, P):
     for lbl, val in ct.get("fields", []):
         line_text(c, lbl, fld_x, y, F["sans"], 14, black, ls_px=2)
         vx = fld_x + label_w + 12; vw = fld_w - label_w - 12
-        pp = Paragraph(val, _style(F["sans"], 14, black, leading=14 * 1.2, align=TA_CENTER))
+        pp = Paragraph(_escape_para(val), _style(F["sans"], 14, black, leading=14 * 1.2, align=TA_CENTER))
         _, hh = pp.wrap(LW(vw), H); pp.drawOn(c, X(vx), YT(y) - hh)
         hline(c, vx, y + 26, vw, 1, linec); y += 58
     if ct.get("date"):

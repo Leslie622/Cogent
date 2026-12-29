@@ -100,8 +100,34 @@ const emptyDirectory = (): NavigatorDirectory => ({
   error: null, operationId: null, generation: 0, dirty: false
 })
 
+function sameEntry(a: FileViewEntry, b: FileViewEntry): boolean {
+  return a.id === b.id && a.rootId === b.rootId && a.path === b.path && a.relativePath === b.relativePath &&
+    a.name === b.name && a.kind === b.kind && a.symlink === b.symlink && a.blockedReason === b.blockedReason
+}
+
+function sameDirectoryListing(
+  previous: NavigatorDirectory,
+  nodes: ReadonlyMap<string, NavigatorItem>,
+  nextIds: readonly string[],
+  nextEntries: readonly FileViewEntry[],
+  result: { complete: boolean; nextCursor?: string; truncated: boolean; warning?: string }
+): boolean {
+  if (previous.status !== 'ready' || previous.error !== null || previous.dirty) return false
+  if (previous.complete !== result.complete || previous.nextCursor !== result.nextCursor ||
+    previous.truncated !== result.truncated || previous.warning !== result.warning) return false
+  if (previous.entries.length !== nextIds.length) return false
+  for (let i = 0; i < nextIds.length; i++) if (previous.entries[i] !== nextIds[i]) return false
+  for (const entry of nextEntries) {
+    const existing = nodes.get(entry.id)
+    if (existing?.type !== 'entry' || !sameEntry(existing.entry, entry)) return false
+  }
+  return true
+}
+
 /** 上下文可被已打开的文件继续使用；卸载导航视图不是关闭上下文。 */
 export class FileNavigatorOwner {
+  /** 稳定实例标识：草稿转会话复用同一 owner 时，视图可保留已挂载树与滚动位置。 */
+  readonly id = crypto.randomUUID()
   private listeners = new Set<() => void>()
   private contexts = new Set<string>()
   private epoch = 0
@@ -114,6 +140,7 @@ export class FileNavigatorOwner {
   private lastSearchPage: { pageIndex: number; cursor?: string } | null = null
   private directoryEvents = new Map<string, number>()
   private directoryLoads = new Map<string, Promise<void>>()
+  private directoryOperations = new Map<string, string>()
   private snapshot: NavigatorSnapshot = {
     context: null, opening: false, error: null, notice: null, nodes: new Map(), roots: [],
     directories: new Map(), expandedItems: [], focusedItem: null, query: '',
@@ -142,9 +169,11 @@ export class FileNavigatorOwner {
 
   private cancelPending(): void {
     this.cancelSearch()
-    for (const directory of this.snapshot.directories.values()) {
-      if (directory.operationId !== null) this.cancelOperation(directory.operationId, this.snapshot.context!.contextId)
+    const contextId = this.snapshot.context?.contextId
+    for (const operationId of this.directoryOperations.values()) {
+      if (contextId !== undefined) this.cancelOperation(operationId, contextId)
     }
+    this.directoryOperations.clear()
   }
 
   initialize = (): Promise<void> => {
@@ -175,6 +204,24 @@ export class FileNavigatorOwner {
         await this.request('fileViews.closeContext', { contextId: result.contextId })
         return null
       }
+      const navigationRoots = projectFileRoots(result.roots)
+      // 通过系统选择器挑选单个外部文件只增加文件授权，不改变项目导航根：保留现有目录树、展开状态与已加载节点，
+      // 仅合并 grantIds 并把新上下文交回调用方打开所选文件，避免点选文件时把整棵树清空折叠重扫。
+      if (pick === 'file' && this.snapshot.context !== null) {
+        const currentRoots = this.snapshot.roots
+          .map((id) => this.snapshot.nodes.get(id))
+          .filter((item): item is Extract<NavigatorItem, { type: 'root' }> => item?.type === 'root')
+        const sameNavRoots = currentRoots.length === navigationRoots.length &&
+          currentRoots.every((item, index) => sameNavigatorPath(item.root.path, navigationRoots[index].path) && item.root.kind === navigationRoots[index].kind)
+        if (sameNavRoots) {
+          this.update({
+            context: { ...this.snapshot.context, grantIds: result.grantIds },
+            opening: false,
+            error: null
+          })
+          return result
+        }
+      }
       this.cancelPending()
       this.directoryEvents.clear()
       this.searchPages.clear()
@@ -182,7 +229,6 @@ export class FileNavigatorOwner {
       this.lastSearchPage = null
       const nodes = new Map<string, NavigatorItem>()
       const directories = new Map<string, NavigatorDirectory>()
-      const navigationRoots = projectFileRoots(result.roots)
       for (const root of navigationRoots) {
         nodes.set(root.id, { id: root.id, type: 'root', root })
         if (root.kind === 'directory') directories.set(root.id, emptyDirectory())
@@ -251,7 +297,7 @@ export class FileNavigatorOwner {
     this.update({ nodes, directories, focusedItem })
   }
 
-  async loadDirectory(id: string, refresh = false): Promise<void> {
+  async loadDirectory(id: string, refresh = false, silent = false): Promise<void> {
     const context = this.snapshot.context
     const previous = this.snapshot.directories.get(id)
     if (context === null || previous === undefined) return
@@ -262,10 +308,24 @@ export class FileNavigatorOwner {
     refresh ||= previous.dirty
     if (!refresh && previous.complete) return
     const operationId = crypto.randomUUID()
-    if (previous.operationId !== null) this.cancelOperation(previous.operationId, context.contextId)
+    const previousOp = this.directoryOperations.get(id) ?? previous.operationId
+    if (previousOp !== null) this.cancelOperation(previousOp, context.contextId)
+    this.directoryOperations.set(id, operationId)
     const epoch = this.epoch
-    const entries = refresh ? [] : previous.entries
-    this.writeDirectory(id, { ...previous, entries, status: 'loading', error: null, operationId, dirty: false })
+    // 刷新采用 stale-while-revalidate：请求在途期间保留现有条目可见，不先把目录清空成空树或把子节点整片闪没；
+    // silent 模式用于前台活跃目录的后台 watcher 自动刷新，避免短暂重扫闪烁转圈与重排。
+    const baseEntries = refresh ? [] : previous.entries
+    if (!silent) {
+      this.writeDirectory(id, {
+        ...previous,
+        entries: previous.entries,
+        nextCursor: refresh ? undefined : previous.nextCursor,
+        status: 'loading',
+        error: null,
+        operationId,
+        dirty: false
+      })
+    }
     const task = (async () => {
       try {
         const result = await this.request('fileViews.listDirectory', {
@@ -273,16 +333,23 @@ export class FileNavigatorOwner {
           ...(!refresh && previous.nextCursor !== undefined && { cursor: previous.nextCursor }),
           ...(refresh && { refresh: true })
         })
-        if (this.disposed || epoch !== this.epoch || this.snapshot.directories.get(id)?.operationId !== operationId) return
-        const ids = [...new Set([...entries, ...result.entries.map((entry) => entry.id)])]
+        if (this.disposed || epoch !== this.epoch || this.directoryOperations.get(id) !== operationId) return
+        this.directoryOperations.delete(id)
+        const ids = [...new Set([...baseEntries, ...result.entries.map((entry) => entry.id)])]
+        const current = this.snapshot.directories.get(id)
+        if (silent && current !== undefined && sameDirectoryListing(current, this.snapshot.nodes, ids, result.entries, result)) {
+          return
+        }
         this.writeDirectory(id, {
           entries: ids, rows: [], status: 'ready', complete: result.complete,
           nextCursor: result.nextCursor, truncated: result.truncated, warning: result.warning,
           error: null, operationId: null, generation: result.generation, dirty: false
         }, result.entries)
       } catch (error) {
-        if (epoch !== this.epoch || this.snapshot.directories.get(id)?.operationId !== operationId) return
-        this.writeDirectory(id, { ...previous, entries, status: 'error', error: message(error), operationId: null })
+        if (this.disposed || epoch !== this.epoch || this.directoryOperations.get(id) !== operationId) return
+        this.directoryOperations.delete(id)
+        const current = this.snapshot.directories.get(id) ?? previous
+        this.writeDirectory(id, { ...current, status: 'error', error: message(error), operationId: null, dirty: false })
       }
     })()
     this.directoryLoads.set(id, task)
@@ -477,9 +544,17 @@ export class FileNavigatorOwner {
     const lastEvent = this.directoryEvents.get(event.directoryId)
     if (lastEvent !== undefined && event.generation <= lastEvent) return
     this.directoryEvents.set(event.directoryId, event.generation)
-    if (page.operationId !== null) this.cancelOperation(page.operationId, event.contextId)
+    // 前台已展开目录直接就地后台刷新，不再先闪一帧「目录已变化，重新加载」或把条目清空。
+    if (active && this.snapshot.expandedItems.includes(event.directoryId)) {
+      void this.loadDirectory(event.directoryId, true, page.status === 'ready')
+      return
+    }
+    const previousOp = this.directoryOperations.get(event.directoryId) ?? page.operationId
+    if (previousOp !== null) {
+      this.cancelOperation(previousOp, event.contextId)
+      this.directoryOperations.delete(event.directoryId)
+    }
     this.writeDirectory(event.directoryId, { ...page, dirty: true, nextCursor: undefined, complete: false, status: 'idle', operationId: null })
-    if (active && this.snapshot.expandedItems.includes(event.directoryId)) void this.loadDirectory(event.directoryId, true)
   }
 
   private restoredGrants: string[] | null = null

@@ -97,8 +97,17 @@ function ShortcutRow({
       setHeldTokens([])
       triggerRef.current?.focus()
     }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (isShortcutModifierKey(event.key)) {
+        setHeldTokens(shortcutModifierTokensFromEvent(event))
+      }
+    }
     window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+    }
   }, [recording, overrides, shortcut.id, setOverride])
 
   const activeLabels = comboLabels(effectiveShortcutCombos(shortcut.id, overrides)[0])

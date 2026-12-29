@@ -10,7 +10,7 @@ import type { Server } from 'node:net'
 import { storageRoot, migrateFromUserData } from './storage-root'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { getAppDisplayName } from '../../shared/brand'
 import { readSettingsFile } from './ipc/settings'
 import { ensureTray, installCloseBehavior, registerCloseBehavior, restoreMainWindow, showWindowInFront } from './window-close'
@@ -54,6 +54,18 @@ registerApplicationSchemes()
 
 let mainWindow: BrowserWindow | null = null
 let applicationRuntime: ReturnType<typeof createApplicationRuntime> | undefined
+let appQuitting = false
+
+// 主进程兜底诊断：记录未捕获异常、未处理拒绝与子进程异常退出，避免静默死亡。
+process.on('uncaughtException', error => {
+  console.error('[main] uncaughtException:', error)
+})
+process.on('unhandledRejection', reason => {
+  console.error('[main] unhandledRejection:', reason)
+})
+app.on('child-process-gone', (_event, details) => {
+  console.error('[main] child-process-gone:', details.type, details.reason, details.exitCode)
+})
 
 function createWindow(): void {
   const windowIcon = resolveExistingIconPath('window')
@@ -134,6 +146,27 @@ function createWindow(): void {
 
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
+  })
+
+  // 独立版主窗自身不含 WebRTC 业务，收紧非代理 UDP 策略降低内联可视化 iframe 的 ICE 暴露面。
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+
+  // 渲染进程异常退出时给出恢复选项，避免窗口长期停在白屏。
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (appQuitting || win.isDestroyed() || details.reason === 'clean-exit') return
+    console.error('[main] mainWindow render-process-gone:', details.reason, details.exitCode)
+    void dialog.showMessageBox(win, {
+      type: 'error',
+      title: getAppDisplayName(),
+      message: `界面进程意外退出（${details.reason}）`,
+      buttons: ['重新加载', '关闭窗口'],
+      defaultId: 0,
+      cancelId: 1
+    }).then(result => {
+      if (win.isDestroyed()) return
+      if (result.response === 0) win.webContents.reload()
+      else win.close()
+    }).catch(() => {})
   })
 
   // 「关闭窗口时」分流（quit 放行 / minimize 藏到托盘 / ask 推 renderer 弹窗）
@@ -239,6 +272,7 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault()
     if (quitTask !== undefined) return
     quitting = true
+    appQuitting = true
     applicationRuntime?.revoke()
     quitTask = (async () => {
       try {

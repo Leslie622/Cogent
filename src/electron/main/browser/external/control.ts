@@ -61,7 +61,7 @@ export class ExternalBrowserControlSession {
   private permit?: ExternalPermit
   private task?: { id: string; cancel: AbortController }
   private readonly observations = new Map<string, Observation>()
-  private readonly preWriteSnapshots = new Map<string, Map<number, PreWriteField>>()
+  private readonly preWriteSnapshots = new Map<string, { obsId: string; fields: Map<number, PreWriteField> }>()
   private readonly secretByDoc = new Map<string, { document: number; identities: Set<string> }>()
   private readonly attachedTransports = new Map<string, { transport: CdpTransport; offEvent: () => void }>()
   private readonly activeDialogs = new Map<string, DialogState>()
@@ -72,12 +72,13 @@ export class ExternalBrowserControlSession {
   private stopped = false
 
   constructor(private readonly deps: ExternalControlDeps) {
-    this.offDetach = deps.manager.onDebuggerDetach((installId, _tabId, reason) => {
+    this.offDetach = deps.manager.onDebuggerDetach((installId, tabId, reason) => {
       if (reason === 'canceled_by_user') {
         this.canceledProfiles.add(installId)
       }
+      // 仅移除被 detach 的特定 tabId，不能误清同一资料下其他仍附着的标签。
       for (const [pkey, attached] of [...this.attachedTransports.entries()]) {
-        if (pkey.startsWith(`ext:${installId}:`)) {
+        if (pkey.startsWith(`ext:${installId}:`) && pkey.endsWith(`:${tabId}`)) {
           attached.offEvent()
           this.attachedTransports.delete(pkey)
           this.activeDialogs.delete(pkey)
@@ -202,6 +203,7 @@ export class ExternalBrowserControlSession {
     if (obsId !== undefined && obs.id !== obsId) return undefined
     if (obs.lease !== page.lease || obs.document !== page.document()) {
       this.observations.delete(scope)
+      this.preWriteSnapshots.delete(scope)
       return undefined
     }
     return obs
@@ -224,14 +226,20 @@ export class ExternalBrowserControlSession {
         selectedValue: el.field.selectedValue
       })
     }
-    this.preWriteSnapshots.set(snapshot.id, fields)
+    this.preWriteSnapshots.delete(snapshot.scope)
+    this.preWriteSnapshots.set(snapshot.scope, { obsId: snapshot.id, fields })
+    while (this.preWriteSnapshots.size > 16) {
+      const oldest = this.preWriteSnapshots.keys().next().value
+      if (oldest === undefined) break
+      this.preWriteSnapshots.delete(oldest)
+    }
   }
 
   /** 写前轻量核对：仅在首次交互前比对目标控件的 value/checked/selectedValue，避免 options 与 onFocus 格式化误报。 */
   private async checkBorrowedFieldUnchanged(layout: FrameLayout, snapshot: Observation, command: BrowserCommand): Promise<string | undefined> {
     if (command.kind !== 'act') return undefined
-    const recorded = this.preWriteSnapshots.get(snapshot.id)
-    if (!recorded) return undefined
+    const recorded = this.preWriteSnapshots.get(snapshot.scope)
+    if (!recorded || recorded.obsId !== snapshot.id) return undefined
     const targets: Array<{ control: number; op: 'fill' | 'select' | 'check' }> = []
     if (command.action === 'fill' || command.action === 'select' || command.action === 'check') {
       targets.push({ control: command.control, op: command.action })
@@ -246,7 +254,7 @@ export class ExternalBrowserControlSession {
     const root = await layout.root().catch(() => undefined)
     if (!root) return undefined
     for (const target of targets) {
-      const before = recorded.get(target.control)
+      const before = recorded.fields.get(target.control)
       const meta = snapshot.controls.at(target.control - 1)
       if (!before || !meta || meta.worldId !== root.world.id) continue
       const current = await layout.inspector.query(root.world, 'field', meta.nodeId).catch(() => undefined)
@@ -308,13 +316,16 @@ export class ExternalBrowserControlSession {
       try { return this.prepare(request.operation.command) }
       catch (error) { return browserBlocked(error instanceof Error ? error.message : '外部浏览器操作不可用') }
     }
+    if (this.stopped || this.task) return browserBlocked('外部页面会话已停止或正在执行其他操作')
     const op = request.operation
     const permit = this.permit
     this.permit = undefined
     if (!permit || permit.id !== op.permit) return browserBlocked('外部网页操作许可已失效，请重新观察后重试')
 
     const controller = new AbortController()
-    this.task = { id: request.requestId, cancel: controller }
+    const taskId = request.requestId
+    this.task = { id: taskId, cancel: controller }
+    const deadlineTimer = setTimeout(() => controller.abort(), Math.max(0, request.deadline - Date.now()))
     const signal = controller.signal
     const command = permit.command
     let dispatched = false
@@ -382,7 +393,9 @@ export class ExternalBrowserControlSession {
           this.attachedTransports.delete(entry.physicalKey)
         }
         this.activeDialogs.delete(entry.physicalKey)
-        this.observations.delete(`ext-${this.deps.generation}-${entry.page.slice(5)}:${entry.document}`)
+        const closeScope = `ext-${this.deps.generation}-${entry.page.slice(5)}:${entry.document}`
+        this.observations.delete(closeScope)
+        this.preWriteSnapshots.delete(closeScope)
         this.secretByDoc.delete(entry.physicalKey)
         dispatched = true
         await this.deps.manager.closePage(entry)
@@ -521,7 +534,11 @@ export class ExternalBrowserControlSession {
           layout, inspector, page, steps, snapshot, request.requestId, deadline, signal, current, current,
           item => page.markSecret(item.identity)
         )
-        if (outcome.navigated) this.observations.delete(observationScope(page))
+        if (outcome.navigated) {
+          const scope = observationScope(page)
+          this.observations.delete(scope)
+          this.preWriteSnapshots.delete(scope)
+        }
         const { dispatch, incomplete, meta } = summarizeStepOutcome(outcome, {
           sourcePage: entry.page,
           ...(outcome.navigated && entry.isAlive() && { navigatedUrl: sanitizeExternalUrl(entry.url()) })
@@ -564,8 +581,9 @@ export class ExternalBrowserControlSession {
             : '外部浏览器操作中断，请先核对页面状态'
       return { state: 'blocked', reason, ...(dispatched ? {} : { unsent: true }) }
     } finally {
+      clearTimeout(deadlineTimer)
       if (acquiredWrite) this.deps.manager.releaseWrite(this.writerId)
-      if (this.task.id === request.requestId) this.task = undefined
+      if (this.task.id === taskId) this.task = undefined
     }
   }
 }

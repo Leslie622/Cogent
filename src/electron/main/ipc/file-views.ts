@@ -8,8 +8,8 @@ import { basename, isAbsolute } from 'node:path'
 import { FILE_VIEWS_CHANNEL, FILE_VIEW_FORWARD_METHODS, type FileViewOpenResult, type FileViewRoot } from '../../../shared/file-views'
 import { toUserFileError } from '../../../shared/file-errors'
 import { fileViewObject, fileViewString } from '../../../shared/file-views'
-import { FileViewGrants } from '../file-views/grants'
-import { storageRoot } from '../storage-root'
+import { sharedFileViewGrants } from '../file-views/grants'
+import { instanceDisposer } from '../application/context'
 import { requireFileWindow } from './files'
 import { readSettingsFile, writeSettingsFile } from './settings'
 import type { IpcDeps } from './context'
@@ -19,10 +19,12 @@ import { createFileOpenWithService } from '../file-open-with'
 import { captureReferenceRect } from '../application/reference-capture'
 
 export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
-  const grants = new FileViewGrants(storageRoot())
+  const grants = sharedFileViewGrants()
   // 一次注册共享一份服务：非 Windows 的图标缓存随之复用，不跨窗口持久化。
   const openWith = createFileOpenWithService()
   const registeredWindows = new Map<number, { epoch: number; closed: boolean; ready: Promise<void> }>()
+  const listenerCleanups = new Set<() => void>()
+  instanceDisposer(() => { for (const cleanup of [...listenerCleanups]) cleanup() })
   handleTrusted(FILE_VIEWS_CHANNEL, async (event, raw: unknown) => {
     const payload = fileViewObject(raw); const method = fileViewString(payload, 'method'); const params = fileViewObject(payload.params)
     if (signal.aborted && registeredWindows.has(event.sender.id) &&
@@ -48,9 +50,19 @@ export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
         registeredWindows.delete(windowId)
         await deps.host.request('fileViews.releaseWindow', { windowId })
       }
+      const onStartNavigation = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean) => { if (mainFrame && !inPlace) reset() }
+      const onDestroyed = () => { cleanupListeners(); void release().catch(() => {}) }
+      const cleanupListeners = () => {
+        listenerCleanups.delete(cleanupListeners)
+        if (typeof win.webContents.isDestroyed === 'function' && win.webContents.isDestroyed()) return
+        win.webContents.removeListener('render-process-gone', reset)
+        win.webContents.removeListener('did-start-navigation', onStartNavigation)
+        win.webContents.removeListener('destroyed', onDestroyed)
+      }
+      listenerCleanups.add(cleanupListeners)
       win.webContents.on('render-process-gone', reset)
-      win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) reset() })
-      win.webContents.once('destroyed', () => { void release().catch(() => {}) })
+      win.webContents.on('did-start-navigation', onStartNavigation)
+      win.webContents.once('destroyed', onDestroyed)
     }
     const windowEpoch = document.epoch
     const assertActive = () => {
@@ -91,7 +103,9 @@ export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
       const selectedGrants: string[] = []
       if (params.pick !== undefined) {
         if (params.pick !== 'file' && params.pick !== 'directory') throw new Error('文件选择类型不合法')
-        const result = await active(showOpenDialog(nativeWindow(deps)!, { title: params.pick === 'file' ? '选择文件' : '选择目录', properties: [params.pick === 'file' ? 'openFile' : 'openDirectory', 'multiSelections'] }))
+        const parent = nativeWindow(deps)
+        const openOpts: Electron.OpenDialogOptions = { title: params.pick === 'file' ? '选择文件' : '选择目录', properties: [params.pick === 'file' ? 'openFile' : 'openDirectory', 'multiSelections'] }
+        const result = await active(parent && !parent.isDestroyed() ? showOpenDialog(parent, openOpts) : showOpenDialog(openOpts))
         // 取消没有获得新授权，不能创建调用方不会登记的 Host 上下文。
         if (result.canceled) return { canceled: true, selectedPaths: [] } satisfies FileViewOpenResult
         selectedPaths = result.filePaths
@@ -143,13 +157,17 @@ export function registerFileViewsIpc(deps: IpcDeps, signal: AbortSignal): void {
       if (action === 'open') { assertSystemOpenAllowed(target.path, target.kind); const error = await active(shell.openPath(target.path)); if (error !== '') throw new Error(error); return { canceled: false } }
       if (action === 'save') {
         if (target.kind === 'directory') throw new Error('目录不支持另存')
-        const selected = await active(showSaveDialog(nativeWindow(deps)!, { title: '另存文件', defaultPath: target.name }))
+        const parent = nativeWindow(deps)
+        const saveOpts: Electron.SaveDialogOptions = { title: '另存文件', defaultPath: target.name }
+        const selected = await active(parent && !parent.isDestroyed() ? showSaveDialog(parent, saveOpts) : showSaveDialog(saveOpts))
         if (selected.canceled) return { canceled: true }
         const checked = await active(deps.host.request('fileViews.actionTarget', { windowId, windowEpoch, leaseId }))
         await active(copyFile(checked.path, selected.filePath).catch((error) => { throw toUserFileError(error, 'file') })); return { canceled: false }
       }
       if (readSettingsFile().fileEditor === undefined) {
-        const selected = await active(showOpenDialog(nativeWindow(deps)!, { title: '选择 VS Code 或 Cursor 的可执行文件', properties: ['openFile'] }))
+        const parent = nativeWindow(deps)
+        const openOpts: Electron.OpenDialogOptions = { title: '选择 VS Code 或 Cursor 的可执行文件', properties: ['openFile'] }
+        const selected = await active(parent && !parent.isDestroyed() ? showOpenDialog(parent, openOpts) : showOpenDialog(openOpts))
         if (selected.canceled) return { canceled: true }
         writeSettingsFile({ fileEditor: selected.filePaths[0] })
       }

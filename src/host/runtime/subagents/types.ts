@@ -289,6 +289,8 @@ export interface SubagentServicePorts {
   readonly parentState: (parentSessionId: string) => 'active' | 'archived' | 'missing'
   /** 父会话此刻在回合中（流式回复或手动压缩） */
   readonly parentBusy: (parentSessionId: string) => boolean
+  /** 父会话正在回退对话：子会话暂停准入与自动续跑，防回退窗口内唤醒被丢弃子会话 */
+  readonly isParentRewinding?: (parentSessionId: string) => boolean
   /**
    * 父会话当前回合的身份：同一回合内恒为同一个对象，空闲时 undefined。定义快照按它刷新
    * （回合内固定用一份快照）；本座只比较对象身份，不关心它是什么

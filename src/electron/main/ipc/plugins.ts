@@ -40,12 +40,13 @@ export function registerPluginsIpc(deps: IpcDeps): void {
   handleTrusted(IPC.pluginsInstall, async (event, raw: unknown) => {
     requireFileWindow(event, deps)
     const req = parseInstallRequest(raw)
-    const win = nativeWindow(deps)!
-    const picked = await showOpenDialog(win, {
+    const win = nativeWindow(deps)
+    const options: Electron.OpenDialogOptions = {
       title: req.kind === 'zip' ? '选择插件压缩包（.zip）' : '选择插件目录',
       properties: req.kind === 'zip' ? ['openFile'] : ['openDirectory'],
       ...(req.kind === 'zip' && { filters: [{ name: '插件压缩包', extensions: ['zip'] }] })
-    })
+    }
+    const picked = await (win && !win.isDestroyed() ? showOpenDialog(win, options) : showOpenDialog(options))
     checkCurrentCaller()
     if (picked.canceled || picked.filePaths.length === 0) {
       return { canceled: true as const, pluginId: '', storageKey: '', skills: [], mcpServers: [], diagnostics: [] }

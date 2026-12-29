@@ -26,7 +26,9 @@ import { bindChatDraft, chatDraftId, restoreChatDraftBinding, useAttachmentStore
 import { unwrapIpcError } from '@/lib/ipc'
 import { bindCallRows, flattenSegments } from './flatten'
 import { createDeltaBatcher } from './delta-batcher'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { defaultSelection, mergeSelection, waitForSelection } from './selection/state'
+import { clearSelectionState } from './selection/actions'
 import type { ApprovalItem, ChatState, PendingApproval, RunOutcome, SessionBucket } from './types'
 import { clearWorkspaceStatusRevision } from '@/stores/workspace-context'
 
@@ -258,10 +260,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(interactions && { pendingApprovals: interactions.approvals.map(p => ({ ...p, toolKind: p.kind })), pendingQuestions: interactions.questions, pendingSecrets: interactions.secrets ?? [], pendingPlans: interactions.plans, pendingElicitations: interactions.elicitations ?? [] }) }
         }
       }))
-      if (!finishHistory(sessionId, owner, eventWatermark)) {
+      // 重放期间若 session.rewound 把 historyLoaded 翻回 false，finishHistory 之后立即重拉（避免 selectSession 命中在途 task 形成死锁）。
+      if (!finishHistory(sessionId, owner, eventWatermark) || get().bySession[sessionId]?.historyLoaded !== true) {
         set(state => patchBucket(state, sessionId, bucket => ({ ...bucket, historyLoaded: false })))
         if (attempt >= 2) throw new Error('会话持续更新，历史暂未加载完整，请重试')
-        return get().hydrateSession(sessionId, attempt + 1)
+        return get().hydrateSession(sessionId, attempt + 1, true)
       }
       messageDeltas.flush(sessionId)
       const bucket = get().bySession[sessionId]!
@@ -360,6 +363,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         state.sessions.find(item => item.id === summary.id) ?? summary)) }))
       return
     }
+    clearSelectionState(sessionId)
     set((state) => ({
       sessions: state.sessions.filter((s) => s.id !== sessionId),
       activeSessionId: state.activeSessionId === sessionId ? null : state.activeSessionId
@@ -376,6 +380,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!(await disposeWorkspaceScope(sessionId))) return
     await window.cogent.engineRequest('session.delete', { sessionId })
     clearWorkspaceStatusRevision(sessionId)
+    clearSelectionState(sessionId)
     historyLoads.delete(sessionId)
     cancelHistory(sessionId)
     messageDeltas.discard(sessionId)
@@ -419,7 +424,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 着陆页直发，此前是静默 return 丢消息）才兜底建。
     const home = target ?? useHomeStore.getState().session
     const key = submissionKey(home)
-    if (submissionLocks.has(key) || (home.kind === 'chat' && get().bySession[home.chatId]?.runtime.running === true)) return false
+    if (submissionLocks.has(key) || (home.kind === 'chat' && (get().bySession[home.chatId]?.runtime.running === true || get().bySession[home.chatId]?.runtime.rewinding === true))) return false
     const lock = Symbol('submit')
     submissionLocks.set(key, lock)
     const release = (): void => { if (submissionLocks.get(key) === lock) submissionLocks.delete(key) }
@@ -638,34 +643,69 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const result = await window.cogent.engineRequest('session.rewind', { sessionId, entryId,
         ...(window.cogent.workspaceContext !== undefined && { draftId: chatDraftId(sessionId) }) })
       messageDeltas.discard(sessionId)
+      const survivingTurnIds = new Set<string>()
+      const messages = bindCallRows(flattenSegments(result.messages), result.subagents ?? [])
+      for (const item of messages) {
+        if (item.type === undefined && item.turnId !== undefined) survivingTurnIds.add(item.turnId)
+        if (item.type === undefined && item.role === 'user') survivingTurnIds.add(item.id)
+      }
+      const nextSubagents = result.subagents ?? []
+      const survivingSubagents = new Set(nextSubagents.map((subagent) => subagent.id))
+      const removedChildren: string[] = []
       set((state) => {
         const current = state.bySession[sessionId]
         if (current === undefined) return state
-        // 新快照与 hydrateSession 同一条投影手术；历史桶的 owner 不变，迟到历史查询仍作废。
-        const messages = bindCallRows(flattenSegments(result.messages), result.subagents ?? [])
+        for (const childId of childBucketIds(current)) {
+          if (!survivingSubagents.has(childId)) {
+            messageDeltas.discard(childId)
+            removedChildren.push(childId)
+          }
+        }
+        const pickSurviving = <T,>(record: Record<string, T>): Record<string, T> =>
+          Object.fromEntries(Object.entries(record).filter(([key]) => survivingTurnIds.has(key)))
+        // 轮换 owner 使回退前在途的 outputs.get / changes.get 与提交确认失效，并清掉已回退回合的产物/改动与孤立子会话桶。
         const runtime = { ...emptyBucket().runtime, ...result.runtime, rewinding: false,
           ...(result.appliedSelection !== undefined && { appliedSelection: result.appliedSelection }) }
+        const bySession = { ...state.bySession }
+        for (const childId of removedChildren) delete bySession[childId]
+        bySession[sessionId] = {
+          ...current,
+          owner: {},
+          outputs: pickSurviving(current.outputs),
+          outputErrors: pickSurviving(current.outputErrors),
+          changes: pickSurviving(current.changes),
+          changeErrors: pickSurviving(current.changeErrors),
+          historyLoaded: true,
+          messages,
+          todos: result.todos ?? [],
+          subagents: nextSubagents,
+          subagentActivity: {},
+          turnOutcomes: {},
+          runtime,
+          pendingApprovals: result.interactions?.approvals.map((p) => ({ ...p, toolKind: p.kind })) ?? [],
+          pendingQuestions: result.interactions?.questions ?? [],
+          pendingSecrets: result.interactions?.secrets ?? [],
+          pendingPlans: result.interactions?.plans ?? [],
+          pendingElicitations: result.interactions?.elicitations ?? []
+        }
         return {
-          ...patchBucket(state, sessionId, () => ({
-            ...current,
-            historyLoaded: true,
-            messages,
-            todos: result.todos ?? [],
-            subagents: result.subagents ?? [],
-            subagentActivity: {},
-            turnOutcomes: {},
-            runtime,
-            pendingApprovals: result.interactions?.approvals.map((p) => ({ ...p, toolKind: p.kind })) ?? [],
-            pendingQuestions: result.interactions?.questions ?? [],
-            pendingSecrets: result.interactions?.secrets ?? [],
-            pendingPlans: result.interactions?.plans ?? [],
-            pendingElicitations: result.interactions?.elicitations ?? []
-          })),
+          bySession,
           ...(result.summary !== undefined && {
             sessions: state.sessions.map((item) => item.id === sessionId ? mergeSelection(result.summary!, item) : item)
           })
         }
       })
+      const orphanedTabIds: string[] = []
+      for (const scope of Object.values(useWorkspaceStore.getState().scopes)) {
+        for (const tab of scope.tabs) {
+          if (tab.kind === 'diff' && tab.sessionId === sessionId && !survivingTurnIds.has(tab.turnId)) {
+            orphanedTabIds.push(tab.id)
+          } else if (tab.kind === 'subagent' && tab.sessionId === sessionId && !survivingSubagents.has(tab.subagentId)) {
+            orphanedTabIds.push(tab.id)
+          }
+        }
+      }
+      if (orphanedTabIds.length > 0) useWorkspaceStore.getState().removeMany(orphanedTabIds, false)
       return result.restore
     } catch (error) {
       set((state) => state.bySession[sessionId] === undefined ? state

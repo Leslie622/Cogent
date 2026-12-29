@@ -252,7 +252,12 @@ export class FileViewsService {
       const watcher = watch(pathFor(context.roots, directoryId).path, { persistent: false })
       const entry = { context, watcher, timer: undefined as ReturnType<typeof setTimeout> | undefined }
       this.watchers.set(key, entry)
-      watcher.on('change', () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => { if (!context.closing) this.changed?.({ contextId: context.id, directoryId, generation: ++this.generation }) }, 75) })
+      watcher.on('change', (eventType) => {
+        // 目录枚举只含条目名、类型与符号链接状态；普通文件内容改写（change）不改变条目清单，过滤掉可避免每次保存/编辑触发整棵树重扫。
+        if (eventType !== 'rename') return
+        clearTimeout(entry.timer)
+        entry.timer = setTimeout(() => { if (!context.closing) this.changed?.({ contextId: context.id, directoryId, generation: ++this.generation }) }, 75)
+      })
       watcher.once('error', (error) => { clearTimeout(entry.timer); watcher.close(); this.watchers.delete(key); if (!context.closing) this.changed?.({ contextId: context.id, directoryId, generation: ++this.generation, error: error.message }) })
     } catch (error) { this.changed?.({ contextId: context.id, directoryId, generation: ++this.generation, error: error instanceof Error ? error.message : String(error) }) }
   }

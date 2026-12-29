@@ -8,10 +8,17 @@ import { IPC } from '../../../shared/ipc'
 import type { CredentialStore } from '../credentials/store'
 import type { HostManager } from '../host/manager'
 
+function requireObject(raw: unknown, label: string): Record<string, unknown> {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`${label} 需要对象载荷`)
+  }
+  return raw as Record<string, unknown>
+}
+
 export function registerCredentialsIpc(host: HostManager, store: CredentialStore): void {
   // 信任边界：providerId/apiKey 形状校验；业务语义（provider 是否存在）由引擎报错
   handleTrusted(IPC.credentialsSet, async (_event, raw: unknown) => {
-    const payload = raw as Partial<{ providerId: unknown; apiKey: unknown }>
+    const payload = requireObject(raw, 'credentials:set')
     if (typeof payload.providerId !== 'string' || payload.providerId.length === 0 || typeof payload.apiKey !== 'string') {
       throw new Error('credentials:set 需要 { providerId: string, apiKey: string }')
     }
@@ -27,7 +34,7 @@ export function registerCredentialsIpc(host: HostManager, store: CredentialStore
   })
 
   handleTrusted(IPC.credentialsRemove, async (_event, raw: unknown) => {
-    const payload = raw as Partial<{ providerId: unknown }>
+    const payload = requireObject(raw, 'credentials:remove')
     if (typeof payload.providerId !== 'string' || payload.providerId.length === 0) {
       throw new Error('credentials:remove 需要 { providerId: string }')
     }
@@ -37,7 +44,7 @@ export function registerCredentialsIpc(host: HostManager, store: CredentialStore
   })
 
   handleTrusted(IPC.credentialsGet, (_event, raw: unknown) => {
-    const payload = raw as Partial<{ providerId: unknown }>
+    const payload = requireObject(raw, 'credentials:get')
     if (typeof payload.providerId !== 'string' || payload.providerId.length === 0) {
       throw new Error('credentials:get 需要 { providerId: string }')
     }

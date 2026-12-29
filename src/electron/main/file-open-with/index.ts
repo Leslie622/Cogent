@@ -57,13 +57,33 @@ export interface FileOpenWithService {
   open(appId: string, path: string): Promise<void>
 }
 
+const QUERY_CACHE_TTL_MS = 60_000
+const QUERY_CACHE_MAX_ENTRIES = 128
+
+function queryCacheKey(path: string, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    // Windows SHAssocEnumHandlers 仅按扩展名枚举关联应用；同扩展名共享短时缓存，避免每次点文件都拉起 PowerShell + csc 编译。
+    const ext = win32.extname(path).toLowerCase()
+    return ext !== '' ? `ext:${ext}` : `path:${win32.normalize(path).toLowerCase()}`
+  }
+  return `path:${path}`
+}
+
 export function createFileOpenWithService(options: {
   adapter?: FileApplicationAdapter
   getIcon?: (path: string) => Promise<string | null>
+  platform?: NodeJS.Platform
+  cacheTtlMs?: number
+  now?: () => number
 } = {}): FileOpenWithService {
   const adapter = options.adapter ?? createNativeAdapter()
   const getIcon = options.getIcon ?? readFileIconDataUrl
-  const query = async (path: string): Promise<FileApplicationInfo[]> => {
+  const platform = options.platform ?? process.platform
+  const cacheTtlMs = options.cacheTtlMs ?? QUERY_CACHE_TTL_MS
+  const now = options.now ?? Date.now
+  const cache = new Map<string, { expiresAt: number; apps: FileApplicationInfo[] }>()
+  const inflight = new Map<string, Promise<FileApplicationInfo[]>>()
+  const fetchApplications = async (path: string): Promise<FileApplicationInfo[]> => {
     const applications = deduplicateApplications(sanitizeApplications(await adapter.query(path, { includeIcons: true })))
     return Promise.all(applications.map(async (application) => {
       const icon = application.iconDataUrl
@@ -75,19 +95,49 @@ export function createFileOpenWithService(options: {
   }
   return {
     async query(path) {
-      // 系统查询失败不是"没有应用"：由调用方决定是否展示，这里把错误原样抛出。
-      try {
-        return await query(path)
-      } catch (error) {
-        console.warn('[file-open-with] 查询系统关联失败', String(error))
-        return []
+      const key = queryCacheKey(path, platform)
+      const currentTime = now()
+      const cached = cache.get(key)
+      if (cached !== undefined) {
+        if (cached.expiresAt > currentTime) {
+          // 命中后移至末尾实现 LRU 续期
+          cache.delete(key)
+          cache.set(key, cached)
+          return cached.apps
+        }
+        cache.delete(key)
       }
+      const running = inflight.get(key)
+      if (running !== undefined) return running
+      const task = (async () => {
+        try {
+          const apps = await fetchApplications(path)
+          if (cacheTtlMs > 0) {
+            cache.delete(key)
+            cache.set(key, { expiresAt: now() + cacheTtlMs, apps })
+            while (cache.size > QUERY_CACHE_MAX_ENTRIES) {
+              const oldest = cache.keys().next().value
+              if (oldest === undefined) break
+              cache.delete(oldest)
+            }
+          }
+          return apps
+        } catch (error) {
+          // 查询失败不写入缓存，用户稍后打开菜单仍可重试。
+          console.warn('[file-open-with] 查询系统关联失败', String(error))
+          return []
+        } finally {
+          inflight.delete(key)
+        }
+      })()
+      inflight.set(key, task)
+      return task
     },
     async open(appId, path) {
       if (!isApplicationId(appId)) throw new Error('打开方式标识不合法')
       const absolute = process.platform === 'win32' ? win32.isAbsolute(path) : isAbsolute(path)
       if (typeof path !== 'string' || path.length === 0 || path.length > 32768 || path.includes('\0') || !absolute) throw new Error('打开目标必须是本机绝对路径')
-      // 打开只需重查身份，不重复解码图标。
+      // 打开时始终绕过缓存重新枚举身份，不重复解码图标，守住应用卸载/关联变化的信任边界。
       const applications = deduplicateApplications(sanitizeApplications(await adapter.query(path, { includeIcons: false })))
       const application = applications.find(item => applicationId(item.key) === appId)
       if (application === undefined) throw new Error('该应用已不可用，请重新选择打开方式')

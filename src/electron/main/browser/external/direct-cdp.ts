@@ -1,4 +1,5 @@
 /** P6.2 / P6.3 直连 CDP 浏览器级 WebSocket 多路复用客户端（仅限已校验的本机回环端点）。 */
+import type { LookupOptions } from 'node:dns'
 import { lookup } from 'node:dns/promises'
 import { request as httpRequest } from 'node:http'
 import WebSocket, { type RawData } from 'ws'
@@ -12,6 +13,8 @@ export interface ValidatedLoopbackEndpoint {
   host: string
   port: number
   wsUrl?: string
+  /** localhost 核验后的全部回环解析地址（保留双栈回退），消除 fetch 与 WebSocket 之间的 DNS 重绑定窗口。 */
+  resolvedAddresses?: Array<{ address: string; family: 4 | 6 }>
 }
 
 export interface DirectTargetInfo {
@@ -50,27 +53,62 @@ export async function validateLoopbackCdpEndpoint(
   const port = Number(parsed.port)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('调试端口须为 1 到 65535 的整数')
   if (protectedPorts.includes(port)) throw new Error('不能连接 Cogent 内部受保护端口')
+  let resolvedAddresses: Array<{ address: string; family: 4 | 6 }> | undefined
   if (host === 'localhost') {
-    const resolved = await lookup(host)
-    if (!isLoopbackIp(resolved.address)) throw new Error('localhost 解析结果不是本机回环地址')
+    const answers = await lookup(host, { all: true })
+    if (answers.length === 0 || answers.some(item => !isLoopbackIp(item.address))) {
+      throw new Error('localhost 解析结果不是本机回环地址')
+    }
+    resolvedAddresses = answers.map(item => ({
+      address: item.address,
+      family: item.family === 6 ? 6 : 4
+    }))
   }
   const canonicalHost = host === '::1' || host === '[::1]' ? '[::1]' : host
   return {
     origin: `http://${canonicalHost}:${port}`,
     host: canonicalHost,
     port,
-    ...(parsed.protocol === 'ws:' && { wsUrl: parsed.href })
+    ...(parsed.protocol === 'ws:' && { wsUrl: parsed.href }),
+    ...(resolvedAddresses !== undefined && { resolvedAddresses })
+  }
+}
+
+function pinnedLookup(endpoint: ValidatedLoopbackEndpoint) {
+  const answers = endpoint.resolvedAddresses
+  if (!answers || answers.length === 0) return undefined
+  return (
+    _hostname: string,
+    options: LookupOptions,
+    callback: (err: NodeJS.ErrnoException | null, address: string | Array<{ address: string; family: number }>, family?: number) => void
+  ): void => {
+    const requestedFamily = options.family === 4 || options.family === 'IPv4'
+      ? 4
+      : options.family === 6 || options.family === 'IPv6'
+        ? 6
+        : undefined
+    const matches = requestedFamily !== undefined
+      ? answers.filter(item => item.family === requestedFamily)
+      : answers
+    if (matches.length === 0) {
+      callback(Object.assign(new Error('localhost 未解析到匹配地址族的回环地址'), { code: 'ENOTFOUND' }), '', 0)
+      return
+    }
+    if (options.all) callback(null, matches)
+    else callback(null, matches[0].address, matches[0].family)
   }
 }
 
 function fetchJsonVersion(endpoint: ValidatedLoopbackEndpoint): Promise<{ webSocketDebuggerUrl?: string; Browser?: string }> {
   return new Promise((resolve, reject) => {
+    const lookupFn = pinnedLookup(endpoint)
     const req = httpRequest({
       hostname: endpoint.host.replace(/^\[|\]$/g, ''),
       port: endpoint.port,
       path: '/json/version',
       method: 'GET',
-      timeout: 3000
+      timeout: 3000,
+      ...(lookupFn && { lookup: lookupFn })
     }, res => {
       if (res.statusCode !== 200) {
         res.resume()
@@ -143,6 +181,7 @@ export class DirectCdpClient {
   ) {
     this.ws = ws
     ws.on('message', raw => this.onMessage(raw))
+    ws.on('error', () => this.onSocketClose())
     ws.on('close', () => this.onSocketClose())
   }
 
@@ -167,10 +206,18 @@ export class DirectCdpClient {
       }
       wsUrl = discovered.href
     }
-    const ws = new WebSocket(wsUrl, { maxPayload: MAX_PAYLOAD_BYTES, handshakeTimeout: 4000 })
+    const wsHost = normalizeHost(new URL(wsUrl).hostname).replace(/^\[|\]$/g, '')
+    const lookupFn = wsHost === 'localhost' ? pinnedLookup(endpoint) : undefined
+    const ws = new WebSocket(wsUrl, {
+      maxPayload: MAX_PAYLOAD_BYTES,
+      handshakeTimeout: 4000,
+      ...(lookupFn && { lookup: lookupFn })
+    })
     await new Promise<void>((resolve, reject) => {
-      ws.once('open', () => resolve())
-      ws.once('error', err => reject(err))
+      const onOpen = () => { ws.removeListener('error', onError); resolve() }
+      const onError = (err: Error) => { ws.removeListener('open', onOpen); reject(err) }
+      ws.once('open', onOpen)
+      ws.once('error', onError)
     })
     const client = new DirectCdpClient(ws, options.ownsInstance, browserLabel, wsUrl)
     await client.sendBrowser('Target.setDiscoverTargets', { discover: true })
@@ -208,7 +255,12 @@ export class DirectCdpClient {
     }
     this.rootSessionByTarget.clear()
     this.targetBySession.clear()
-    for (const listener of [...this.closeListeners]) listener()
+    this.targets.clear()
+    const closeListeners = [...this.closeListeners]
+    this.eventListeners.clear()
+    this.detachListeners.clear()
+    this.closeListeners.clear()
+    for (const listener of closeListeners) listener()
   }
 
   private onMessage(raw: RawData): void {

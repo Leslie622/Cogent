@@ -12,6 +12,7 @@ interface Identity { role: Role; document: string; generation: number; owner?: W
 const callers = new AsyncLocalStorage<() => void>()
 export function checkCurrentCaller(): void { callers.getStore()?.() }
 const identities = new WeakMap<WebContents, Identity>()
+const ipcContentsByInstance = new WeakMap<DesktopInstance, Set<WebContents>>()
 const fixedDocuments = new Map<string, string>()
 
 function documentKey(raw: string): string {
@@ -82,18 +83,33 @@ export function registerTrustedContents(contents: WebContents, role: Role, docum
     const navigation = { url: event.url, frameUrl: frameUrl(event.frame) }
     if (subframeGuards.get(instance)?.(navigation, contents) === false) event.preventDefault()
   }
+  const onStartNavigation = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => { if (mainFrame && !inPlace) identity.generation++ }
+  const onRenderProcessGone = (): void => { identity.generation++ }
   contents.on('will-frame-navigate', guardNavigation)
   contents.on('will-redirect', guardNavigation)
-  contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) identity.generation++ })
-  contents.on('render-process-gone', () => { identity.generation++ })
+  contents.on('did-start-navigation', onStartNavigation)
+  contents.on('render-process-gone', onRenderProcessGone)
   const release = (): void => {
+    if (!contents.isDestroyed()) {
+      contents.removeListener('will-frame-navigate', guardNavigation)
+      contents.removeListener('will-redirect', guardNavigation)
+      contents.removeListener('did-start-navigation', onStartNavigation)
+      contents.removeListener('render-process-gone', onRenderProcessGone)
+    }
     if (identities.get(contents) === identity) identities.delete(contents)
     instance?.contents.delete(contents)
   }
   const unregister = instanceDisposer(release)
-  contents.once('destroyed', () => { unregister(); release() })
+  contents.once('destroyed', () => {
+    unregister()
+    release()
+    if (instance) ipcContentsByInstance.get(instance)?.delete(contents)
+  })
   if (instance) {
     instance.contents.add(contents)
+    let tracked = ipcContentsByInstance.get(instance)
+    if (!tracked) { tracked = new Set(); ipcContentsByInstance.set(instance, tracked) }
+    tracked.add(contents)
     bindTrustedIpc(contents, instance)
   }
 }
@@ -140,7 +156,9 @@ export function handleTrusted(channel: string, listener: Parameters<typeof ipcMa
     for (const contents of instance.contents) if (!contents.isDestroyed()) contents.ipc.handle(channel, handler)
     instance.disposers.push(() => {
       instance.handlers.delete(channel)
-      for (const contents of instance.contents) if (!contents.isDestroyed()) contents.ipc.removeHandler(channel)
+      // 独立快照集合不受 LIFO release 顺序影响，确保所有仍存活的 contents 都移除 IPC handler。
+      const targets = new Set([...instance.contents, ...(ipcContentsByInstance.get(instance) ?? [])])
+      for (const contents of targets) if (!contents.isDestroyed()) contents.ipc.removeHandler(channel)
     })
   } else ipcMain.handle(channel, handler)
 }

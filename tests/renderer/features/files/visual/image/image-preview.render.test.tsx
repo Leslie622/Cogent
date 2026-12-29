@@ -115,7 +115,7 @@ describe('图片与SVG的显示和交互', () => {
       return <div ref={host}><ImagePreview url="blob:cached" name="cached.png" tabId={tabId} active onSave={vi.fn()} /></div>
     }
     const view = render(<CachedImage />)
-    expect(screen.queryByText('正在解码图片…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
     if (event === 'load') {
       // 适配由 CSS 承接：位图只写自己的逻辑尺寸，容器缩放不经过 React。
       expect(view.container.querySelector('img')).toHaveClass('h-auto', 'max-h-full', 'max-w-full', 'object-contain')

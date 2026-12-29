@@ -1061,8 +1061,11 @@ export class LogoDots {
     const budgetDpr = Math.sqrt(pixelBudget / Math.max(1, bounds.width * bounds.height));
     const deviceDpr = window.devicePixelRatio || 1;
     this.dpr = Math.max(0.35, Math.min(deviceDpr, maxDpr, budgetDpr));
-    this.canvas.width = Math.max(1, Math.round(bounds.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.round(bounds.height * this.dpr));
+    // 像素尺寸未变时不重写 canvas.width/height：Chromium 会无条件重分配整张后备缓冲，拖拉面板时导致掉帧。
+    const nextWidth = Math.max(1, Math.round(bounds.width * this.dpr));
+    const nextHeight = Math.max(1, Math.round(bounds.height * this.dpr));
+    if (this.canvas.width !== nextWidth) this.canvas.width = nextWidth;
+    if (this.canvas.height !== nextHeight) this.canvas.height = nextHeight;
 
     const viewportPixels = this.w * this.h * deviceDpr ** 2;
     this.frameInterval = this.decorations && viewportPixels > LARGE_VIEWPORT_PIXELS ? SOFTWARE_FRAME_INTERVAL : 0;

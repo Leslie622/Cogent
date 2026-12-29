@@ -323,3 +323,26 @@ it('父桶未加载时使用回查返回的 subagent 还原头像/停止钮并�
   fireEvent.click(screen.getByRole('button', { name: '停止' }))
   await waitFor(() => expect(engineRequest).toHaveBeenCalledWith('session.subagentInterrupt', { sessionId: SESSION, subagentId: CHILD }))
 })
+
+it('种子回查落桶前先冲刷在途流式增量，不丢尚未落桶的文本', async () => {
+  vi.useFakeTimers()
+  try {
+    seed([state({ status: 'running', startedAt: Date.now() })])
+    let release!: (value: unknown) => void
+    engineRequest.mockImplementation((method) =>
+      method === 'session.subagentMessages' ? new Promise((resolve) => { release = resolve }) : Promise.resolve({})
+    )
+    render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+    await act(async () => { await Promise.resolve() })
+    // 增量入队但 30ms 定时器尚未触发
+    stream({ method: 'message.delta', params: { messageId: RUN, delta: '缓冲尾字', kind: 'text' } })
+    await act(async () => {
+      release({ messages: [{ id: 'u1', role: 'user', content: '任务', timestamp: 1 }] })
+      await Promise.resolve()
+    })
+    expect(bucket()?.historyLoaded).toBe(true)
+    expect(bucket()?.messages.some((m) => m.type === undefined && m.content.includes('缓冲尾字'))).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})

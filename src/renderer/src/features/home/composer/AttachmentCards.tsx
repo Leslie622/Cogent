@@ -52,7 +52,7 @@ function AttachmentCard({ item, onRemove, onRetry, history = false }: {
           if (lifetime.active) setError(undefined)
           return
         }
-        await window.cogent.engineRequest('attachments.resolve', { id: ref!.id })
+        await window.cogent.engineRequest('attachments.exists', { id: ref!.id })
         if (image) { const value = await window.cogent.attachmentPreview(ref!.id, true); if (lifetime.active) setThumbnail(value) }
       } catch (cause) { if (lifetime.active) setError(`${directory === undefined ? '附件' : '文件夹'}不可用：${unwrapIpcError(cause)}`) }
     })()
