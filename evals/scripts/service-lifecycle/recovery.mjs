@@ -1,12 +1,12 @@
+// 对照错误反馈、完整日志回读和失败后的继续执行。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { probe } from './loopback.mjs'
+import { bashTool } from './clients.mjs'
 
 const observed = {}
 async function* recovery(tools) {
-  const shell = tools.find(t => t.name.toLowerCase() === 'bash')
-  const bash = command => ({ name: shell.name, args: { command,
-    ...('description' in shell.parameters.properties ? { description: 'Check error recovery' } : {}) } })
+  const { call: bash } = bashTool(tools, 'Check error recovery')
   const fail = yield bash('echo OUT_OK; echo STDERR_CAUSE >&2; exit 37')
   observed.short = { stdout: fail.includes('OUT_OK'), stderr: fail.includes('STDERR_CAUSE'), status: /\b37\b/.test(fail) }
   const missing = yield bash('missing_command_fixture_123')

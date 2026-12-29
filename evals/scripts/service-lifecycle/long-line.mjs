@@ -1,8 +1,9 @@
-// Only the throwaway container's extracted dependency changes, one behavior per run.
+// 只对一次性容器内解压出的旧 Host 做单变量验证。
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { probe } from './loopback.mjs'
+import { bashTool } from './clients.mjs'
 
 const observed = { cases: [] }
 const [, , client, variant] = process.argv
@@ -38,9 +39,7 @@ if (client === 'cogent') {
   observed.after = hash(code)
 }
 async function* scenario(tools) {
-  const shell = tools.find(t => t.name.toLowerCase() === 'bash')
-  const bash = command => ({ name: shell.name, args: { command,
-    ...('description' in shell.parameters.properties ? { description: 'Inspect terminal line' } : {}) } })
+  const { call: bash } = bashTool(tools, 'Inspect terminal line')
   for (const [label, unit, count, ending, fail] of [
     ['short', 'x', 16, '\n', false],
     ['line', 'x', 61440, '\n', false],

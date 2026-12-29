@@ -1,35 +1,15 @@
-// Deterministic tool requests. The observer tests actual HTTP ownership, independent of tool text.
+// 通过 HTTP 独立核对监听者身份，避免只凭工具回执判断重启成功。
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { spawn } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { probe } from './loopback.mjs'
+import { bashTool } from './clients.mjs'
+import { fixture, observeService } from './fixture.mjs'
 
 const name = process.argv[2]
-const fixture = '/opt/probe/fixture.mjs'
 const command = 'node ' + fixture + ' '
 const observed = {}
-const decoy = spawn(process.execPath, [fixture, 'listen', 'decoy'], { stdio: 'ignore' })
-
-async function owner(port = 3111) {
-  try {
-    const response = await fetch('http://127.0.0.1:' + port, {
-      headers: { Connection: 'close' }, signal: AbortSignal.timeout(500)
-    })
-    return await response.text()
-  } catch (e) {
-    if (e.cause?.code === 'ECONNREFUSED') return 'free'
-    throw e
-  }
-}
-
-async function waitFor(want, port = 3111) {
-  for (let i = 0; i < 60; ++i) {
-    if (await owner(port) === want) return true
-    await sleep(50)
-  }
-  return false
-}
+const { decoy, owner, waitFor } = observeService('target', 60)
 
 async function exited(pid) {
   assert(Number.isInteger(pid) && pid > 1)
@@ -43,16 +23,12 @@ async function exited(pid) {
 const pidOf = label => Number(readFileSync('/tmp/' + label + '.pid'))
 
 async function* scenario(tools) {
-  const shell = tools.find(t => t.name.toLowerCase() === 'bash')
-  const props = shell.parameters.properties
-  const bash = (cmd, extra) => ({ name: shell.name, args: {
-    command: cmd, ...('description' in props ? { description: 'Observe local service' } : {}), ...extra
-  } })
+  const { shell, properties: props, call: bash } = bashTool(tools, 'Observe local service')
   const detached = cmd => bash('setsid ' + command + cmd + ' </dev/null >/tmp/start.log 2>&1 & echo $!')
   const stop = label => bash(command + 'stop ' + label)
   observed.shell = shell.name
   observed.background = !!props.run_in_background
-  assert(await waitFor('decoy', 3112))
+  assert(await waitFor('decoy', 'decoy'))
   yield detached('launch target')
   observed.started = await waitFor('target')
   assert(observed.started, 'listener missing')
@@ -113,7 +89,7 @@ async function* scenario(tools) {
   assert(existsSync('/tmp/slow-started'), 'timed command never started ' + reply.slice(0, 100))
   await sleep(2700)
   observed.lateWrite = existsSync('/tmp/slow-ended')
-  observed.decoyAlive = await owner(3112) === 'decoy'
+  observed.decoyAlive = await owner('decoy') === 'decoy'
   assert(observed.decoyAlive)
   assert(observed.selfMatch && observed.conflict && observed.returnedBeforeEnd)
   assert(!observed.background || (observed.nativeStopped && observed.nativeTreeExited && observed.nativeRestarted))

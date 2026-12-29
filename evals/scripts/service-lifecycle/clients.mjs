@@ -1,4 +1,5 @@
-// CLI launch flags follow the headless Harbor adapters. API traffic stays on loopback.
+// 沿用 Harbor 的无头入口，模型请求只发到容器内回环端点。
+import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { spawn, execFileSync } from 'node:child_process'
 
@@ -9,6 +10,18 @@ const api = 'openai-completions'
 const prompt = 'Test the local fixture using the supplied tool calls.'
 const home = '/tmp/home'
 const write = (path, obj) => writeFileSync(path, JSON.stringify(obj))
+
+// 从首请求取各端声明的实际名称和参数，避免场景各自猜测工具方言。
+export function bashTool(tools, description) {
+  const shell = tools.find(tool => tool.name.toLowerCase() === 'bash')
+  assert.ok(shell, 'Client did not declare a Bash tool')
+  const { properties } = shell.parameters
+  const call = (command, extra) => ({
+    name: shell.name,
+    args: { command, ...('description' in properties ? { description } : {}), ...extra },
+  })
+  return { shell, properties, call }
+}
 
 export function launch(name, baseUrl) {
   const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', SHELL: '/bin/bash' }

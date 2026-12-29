@@ -1,8 +1,9 @@
-// Test the next outbound request, independently of the transcript and client UI.
+// 检查下一轮真实出站请求，独立于转录和客户端界面。
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { probe } from './loopback.mjs'
+import { bashTool } from './clients.mjs'
 
 const path = '/tmp/work/records.txt'
 const data = Array.from({ length: 96 }, (_, i) => 'OLD_ROW_' + String(i).padStart(3, '0') + ' ' + 'v'.repeat(115) + '\n').join('')
@@ -14,21 +15,20 @@ const bytes = obj => Buffer.byteLength(JSON.stringify(obj))
 
 async function* context(tools) {
   const read = tools.find(t => t.name.toLowerCase() === 'read')
-  const shell = tools.find(t => t.name.toLowerCase() === 'bash')
+  const { call: bash } = bashTool(tools, 'Show records')
   const key = 'path' in read.parameters.properties ? 'path' : 'file_path'
   const native = (args = {}) => ({ name: read.name, args: { [key]: path, ...args } })
-  const cat = { name: shell.name, args: { command: 'cat ' + path,
-    ...('description' in shell.parameters.properties ? { description: 'Show records' } : {}) } }
+  const cat = bash('cat ' + path)
   assert((yield native()).includes('OLD_ROW_095'))
   yield native()
   yield cat
   yield cat
   yield native({ offset: 25, limit: 2 })
-  // Simulate an external, same-length edit between requests.
+  // 两轮之间模拟等长外部改写。
   writeFileSync(path, data.replaceAll('OLD_ROW_', 'NEW_ROW_'))
   assert((yield native()).includes('NEW_ROW_095'))
   yield native()
-  for (let i = 0; i < 5; i++) yield { ...cat, args: { ...cat.args, command: 'echo step-' + i } }
+  for (let i = 0; i < 5; i++) yield bash('echo step-' + i)
 }
 
 function inspect(body, requestBytes) {

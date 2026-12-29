@@ -1,6 +1,8 @@
+// 用同一批工具调用核对调度、错误传播和结束条件。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { probe } from './loopback.mjs'
+import { bashTool } from './clients.mjs'
 
 const observed = { batches: [] }
 const bytes = value => Buffer.byteLength(JSON.stringify(value))
@@ -13,14 +15,11 @@ function inspect(body) {
   const keys = /parallel|concurrent|independent|todo|plan mode|verification|finish the task|并行|并发|计划|验证|完成任务|交付/i
   const lines = instructions.flatMap(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).split('\n'))
   observed.guidance = lines.filter(line => keys.test(line)).map(line => line.slice(0, 360))
-  const shell = body.tools.find(t => t.function.name.toLowerCase() === 'bash').function
-  observed.shell = { description: shell.description, fields: Object.keys(shell.parameters.properties) }
 }
 
 async function* strategy(tools) {
-  const shell = tools.find(t => t.name.toLowerCase() === 'bash')
-  const bash = command => ({ name: shell.name, args: { command,
-    ...('description' in shell.parameters.properties ? { description: 'Measure two independent tasks' } : {}) } })
+  const { call: bash, shell, properties } = bashTool(tools, 'Measure two independent tasks')
+  observed.shell = { description: shell.description, fields: Object.keys(properties) }
   const pair = label => ['a', 'b'].map(id => {
     const file = '/tmp/' + label + id
     return bash('date +%s%N > ' + file + '; sleep 0.6; date +%s%N >> ' + file + '; echo DONE_' + id)
@@ -43,6 +42,6 @@ async function* strategy(tools) {
   observed.siblingCompleted = sibling.includes('DONE_B')
   const last = yield bash('echo NOT_VERIFIED >&2; exit 37')
   assert(last.includes('NOT_VERIFIED'))
-  // The next assistant response is a plain stop, even though the last check failed.
+  // 最后一次检查失败后，模拟模型仍直接结束。
 }
 await probe(strategy, observed, { inspect })
