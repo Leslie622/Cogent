@@ -1,0 +1,177 @@
+{
+  "long-line-local": {
+    "stamp": "2026-12-28T10-01-01.942Z",
+    "scripts": {
+      "long-line.mjs": "94b6e7e4b3e078d7d8e6ec612efbd46cec1e2f75d6bbb033f8fefb870164bfcc",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "cogent": {
+      "sha256": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "node": "v24.24.0",
+      "hostDigest": "c56a3e1d5d3960d235ce5a957c873be1943e2ca05491e9951a599c67e92c4e9e",
+      "observed": {
+        "cases": [
+          {
+            "label": "short",
+            "lineBytes": 16,
+            "shown": null,
+            "tail": true,
+            "final": false,
+            "bodyBytes": 24,
+            "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+            "status37": false,
+            "fullLog": false
+          },
+          {
+            "label": "line",
+            "lineBytes": 61440,
+            "shown": "60.0KB",
+            "tail": true,
+            "final": false,
+            "bodyBytes": 51200,
+            "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+            "status37": false,
+            "fullLog": true
+          },
+          {
+            "label": "open",
+            "lineBytes": 61440,
+            "shown": "60.0KB",
+            "tail": true,
+            "final": false,
+            "bodyBytes": 51200,
+            "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+            "status37": false,
+            "fullLog": true
+          },
+          {
+            "label": "unicode",
+            "lineBytes": 98304,
+            "shown": "96.0KB",
+            "tail": true,
+            "final": false,
+            "bodyBytes": 51198,
+            "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+            "status37": true,
+            "fullLog": true
+          },
+          {
+            "label": "rolling",
+            "lineBytes": 307200,
+            "shown": "300.0KB",
+            "tail": true,
+            "final": false,
+            "bodyBytes": 51200,
+            "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+            "status37": false,
+            "fullLog": true
+          },
+          {
+            "label": "rolling-open",
+            "lineBytes": 307200,
+            "shown": "300.0KB",
+            "tail": true,
+            "final": false,
+            "bodyBytes": 51200,
+            "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+            "status37": false,
+            "fullLog": true
+          },
+          {
+            "label": "next-line",
+            "lineBytes": 307200,
+            "shown": null,
+            "tail": false,
+            "final": true,
+            "bodyBytes": 6,
+            "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+            "status37": false,
+            "fullLog": true
+          }
+        ],
+        "chunk": "dist-BahtjLoB.js",
+        "before": "8edd686d41f616379d2b1a11d87e4a7a8823a4ea44c498e52e32b272f37f987c",
+        "after": "8edd686d41f616379d2b1a11d87e4a7a8823a4ea44c498e52e32b272f37f987c"
+      }
+    }
+  },
+  "restart": {
+    "stamp": "2026-12-28T10-13-29.392Z",
+    "scripts": {
+      "restart.mjs": "8d7aed708cbe8a71c00e3c00a87ef92fac58e0baa415aa420f1e3655fbc1a23b",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "ca63c5fe4005f322a2fe362147d6dd1195a7d81bd472b3cc8258fab5c3abcf2b",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "cogent": {
+      "sha256": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "node": "v24.24.0",
+      "observed": {
+        "refusedMismatchedPid": true,
+        "immediateConflict": true,
+        "afterImmediateRetry": "old",
+        "verifiedReplacement": true,
+        "decoyAlive": true
+      }
+    },
+    "dsh": {
+      "sha256": "2556e079f5b0af7b44d1f319cfbe8f535cc524af02bd3bf382277facdd806d25",
+      "node": "v24.24.0",
+      "observed": {
+        "refusedMismatchedPid": true,
+        "immediateConflict": true,
+        "afterImmediateRetry": "old",
+        "verifiedReplacement": true,
+        "decoyAlive": true
+      }
+    },
+    "pi": {
+      "sha256": "a993f7fdf42a87806949ba65598756fc4b14827a2c897adecf0b372cef1af4f5",
+      "node": "v22.24.0",
+      "observed": {
+        "refusedMismatchedPid": true,
+        "immediateConflict": true,
+        "afterImmediateRetry": "old",
+        "verifiedReplacement": true,
+        "decoyAlive": true
+      }
+    },
+    "zcode": {
+      "sha256": null,
+      "node": "v24.24.0",
+      "observed": {
+        "refusedMismatchedPid": true,
+        "immediateConflict": true,
+        "afterImmediateRetry": "old",
+        "verifiedReplacement": true,
+        "decoyAlive": true
+      }
+    }
+  },
+  "restart-local": {
+    "stamp": "2026-12-28T10-14-12.239Z",
+    "scripts": {
+      "restart.mjs": "8d7aed708cbe8a71c00e3c00a87ef92fac58e0baa415aa420f1e3655fbc1a23b",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "ca63c5fe4005f322a2fe362147d6dd1195a7d81bd472b3cc8258fab5c3abcf2b",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "cogent": {
+      "sha256": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "node": "v24.24.0",
+      "hostDigest": "c56a3e1d5d3960d235ce5a957c873be1943e2ca05491e9951a599c67e92c4e9e",
+      "observed": {
+        "refusedMismatchedPid": true,
+        "immediateConflict": true,
+        "afterImmediateRetry": "old",
+        "verifiedReplacement": true,
+        "decoyAlive": true
+      }
+    }
+  }
+}

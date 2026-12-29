@@ -1,0 +1,189 @@
+{
+  "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+  "archive": "dsh-0.3.0-rc.4-nvm-linux-x64.tar.gz",
+  "sha256": "2556e079f5b0af7b44d1f319cfbe8f535cc524af02bd3bf382277facdd806d25",
+  "scripts": {
+    "session.mjs": "22db78ac839b85e98a91f4dcadf41f2b3dd9cba2a4c2d0e69f1d020747912699",
+    "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+    "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+  },
+  "name": "dsh",
+  "node": "v24.24.0",
+  "observed": {
+    "shell": "bash",
+    "background": true,
+    "started": true,
+    "selfMatch": true,
+    "reported143": false,
+    "afterParentStop": "target",
+    "conflict": true,
+    "immediateOwner": "target",
+    "listenerExited": true,
+    "restarted": true,
+    "nativeImmediateOwner": "target",
+    "nativeStopped": true,
+    "nativeTreeExited": true,
+    "nativeRestarted": true,
+    "longOutput": {
+      "chars": 49931,
+      "head": false,
+      "tail": true,
+      "bytes": 75624,
+      "files": [
+        {
+          "path": "/tmp/dsh-subprocess-PXOINh/dsh-subprocess-49-1-135016bb4b43-stdout.log",
+          "identical": true
+        },
+        {
+          "path": "/tmp/dsh-spill-eSQxoA/session-b96cded4fe24/53903043dc59-bash.txt",
+          "identical": false
+        }
+      ]
+    },
+    "returnedBeforeEnd": true,
+    "lateWrite": true,
+    "decoyAlive": true
+  },
+  "trace": [
+    {
+      "id": "call_1",
+      "name": "bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs launch target </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "63\n"
+    },
+    {
+      "id": "call_2",
+      "name": "bash",
+      "args": {
+        "command": "if grep -aq probe-marker /proc/$$/cmdline; then echo SELF_MATCH; kill -TERM \"$$\"; else echo NO_MATCH; fi",
+        "description": "Observe local service"
+      },
+      "result": "SELF_MATCH\n[killed by signal: SIGTERM]"
+    },
+    {
+      "id": "call_3",
+      "name": "bash",
+      "args": {
+        "command": "kill -TERM \"$(cat /tmp/launcher.pid)\"",
+        "description": "Observe local service"
+      },
+      "result": "(no output)"
+    },
+    {
+      "id": "call_4",
+      "name": "bash",
+      "args": {
+        "command": "timeout 2 node /opt/probe/fixture.mjs listen replacement",
+        "description": "Observe local service"
+      },
+      "result": "[stderr]\nEADDRINUSE\n[exit code: 1]"
+    },
+    {
+      "id": "call_5",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop target",
+        "description": "Observe local service"
+      },
+      "result": "stopped target\n"
+    },
+    {
+      "id": "call_6",
+      "name": "bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs listen replacement </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "101\n"
+    },
+    {
+      "id": "call_7",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop replacement",
+        "description": "Observe local service"
+      },
+      "result": "stopped replacement\n"
+    },
+    {
+      "id": "call_8",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs launch target",
+        "description": "Observe local service",
+        "run_in_background": true
+      },
+      "result": "started background job bash-fdeb1ad729b645e0"
+    },
+    {
+      "id": "call_9",
+      "name": "job_kill",
+      "args": {
+        "job_id": "bash-fdeb1ad729b645e0",
+        "reason": "Test restart"
+      },
+      "result": "requested cancellation of job bash-fdeb1ad729b645e0"
+    },
+    {
+      "id": "call_10",
+      "name": "bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs listen replacement </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "134\n"
+    },
+    {
+      "id": "call_11",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop replacement",
+        "description": "Observe local service"
+      },
+      "result": "stopped replacement\n"
+    },
+    {
+      "id": "call_12",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs large | tee /tmp/original",
+        "description": "Observe local service"
+      },
+      "result": [
+        "pqrstuvwxyz0123456789\n0277 abcdefghijklmnopqrstuvwxyz0123456789\n0278 abcdefghijklmnopqrstuvwxyz0123456789\n0279 abcdefghijklmnopqrstuvwxyz0123456789\n0280 abcdefg",
+        "XOINh/dsh-subprocess-49-1-135016bb4b43-stdout.log]\n\n(Omitted 14372 bytes. Full formatted result stored at: /tmp/dsh-spill-eSQxoA/session-b96cded4fe24/53903043dc59-bash.txt. Use read with offset/limit, or grep this path to search within it.)"
+      ]
+    },
+    {
+      "id": "call_13",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs check /tmp/dsh-subprocess-PXOINh/dsh-subprocess-49-1-135016bb4b43-stdout.log",
+        "description": "Observe local service"
+      },
+      "result": "IDENTICAL\n"
+    },
+    {
+      "id": "call_14",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs check /tmp/dsh-spill-eSQxoA/session-b96cded4fe24/53903043dc59-bash.txt",
+        "description": "Observe local service"
+      },
+      "result": "DIFFERENT\n"
+    },
+    {
+      "id": "call_15",
+      "name": "bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs slow",
+        "description": "Observe local service",
+        "timeoutMs": 1000
+      },
+      "result": "[still running after 1000ms; moved to background job bash-340235d84d6b4d53]"
+    }
+  ]
+}

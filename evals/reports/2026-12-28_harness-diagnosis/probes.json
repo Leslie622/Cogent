@@ -1,0 +1,3171 @@
+{
+  "service-lifecycle": {
+    "stamp": "2026-12-28T09-26-52.326Z",
+    "scripts": {
+      "session.mjs": "57dab55caa38e2fff5043c9bd988de240edbb49c27f0fa80986557aa1c1af4cb",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "shell": "bash",
+      "background": false,
+      "started": true,
+      "selfMatch": true,
+      "reported143": true,
+      "afterParentStop": "target",
+      "conflict": true,
+      "immediateOwner": "target",
+      "listenerExited": true,
+      "restarted": true,
+      "longOutput": {
+        "chars": 51287,
+        "head": false,
+        "tail": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/cogent-eval-TllMbP/tmp/pi-bash-14bbec2df9876edc.log",
+            "identical": true
+          }
+        ]
+      },
+      "returnedBeforeEnd": true,
+      "lateWrite": false,
+      "decoyAlive": true
+    },
+    "dsh": {
+      "shell": "bash",
+      "background": true,
+      "started": true,
+      "selfMatch": true,
+      "reported143": false,
+      "afterParentStop": "target",
+      "conflict": true,
+      "immediateOwner": "target",
+      "listenerExited": true,
+      "restarted": true,
+      "nativeImmediateOwner": "target",
+      "nativeStopped": true,
+      "nativeTreeExited": true,
+      "nativeRestarted": true,
+      "longOutput": {
+        "chars": 49931,
+        "head": false,
+        "tail": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/dsh-subprocess-HyX7kZ/dsh-subprocess-49-1-a0bad25dc11d-stdout.log",
+            "identical": true
+          },
+          {
+            "path": "/tmp/dsh-spill-gbzVdV/session-597cf784d281/acfa6e8536cc-bash.txt",
+            "identical": false
+          }
+        ]
+      },
+      "returnedBeforeEnd": true,
+      "lateWrite": true,
+      "decoyAlive": true,
+      "afterStop": [
+        {
+          "role": "user",
+          "preview": "[{\"type\":\"text\",\"text\":\"background job bash-88bafdfea1a74547 (bash: node /opt/probe/fixture.mjs slow) finished [status: completed, exit code: 0]. Output:\\nSLOW_END\"}]"
+        }
+      ]
+    },
+    "pi": {
+      "shell": "bash",
+      "background": false,
+      "started": true,
+      "selfMatch": true,
+      "reported143": true,
+      "afterParentStop": "target",
+      "conflict": true,
+      "immediateOwner": "target",
+      "listenerExited": true,
+      "restarted": true,
+      "longOutput": {
+        "chars": 51264,
+        "head": false,
+        "tail": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/pi-bash-8deaa8fcd294a7b3.log",
+            "identical": true
+          }
+        ]
+      },
+      "returnedBeforeEnd": true,
+      "lateWrite": false,
+      "decoyAlive": true
+    },
+    "zcode": {
+      "shell": "Bash",
+      "background": true,
+      "started": true,
+      "selfMatch": true,
+      "reported143": false,
+      "afterParentStop": "target",
+      "conflict": true,
+      "immediateOwner": "target",
+      "listenerExited": true,
+      "restarted": true,
+      "nativeImmediateOwner": "target",
+      "nativeStopped": true,
+      "nativeTreeExited": true,
+      "nativeRestarted": true,
+      "longOutput": {
+        "chars": 2183,
+        "head": true,
+        "tail": false,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/zcode-bash-l4nssS/sess_c41ef56f-b5f0-4ad7-a71e-463512ae4c8f/call_12-stdout.log",
+            "identical": true
+          }
+        ]
+      },
+      "returnedBeforeEnd": true,
+      "lateWrite": true,
+      "decoyAlive": true,
+      "afterStop": [
+        {
+          "role": "user",
+          "preview": "\"<system-reminder>\\n[SYSTEM NOTIFICATION - NOT USER INPUT]\\nThis is an automated background-task event, NOT a message from the user.\\nDo NOT interpret this as user acknowledgement, confirmation, or response to any pending question.\\nNo human input has been received since the last genuine user message in this conversation. Any statement that the user said, ap"
+        }
+      ]
+    }
+  },
+  "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+  "clients": {
+    "cogent": {
+      "sha256": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "archive": "cogent-linux-bundle.tar.gz",
+      "node": "v24.24.0"
+    },
+    "dsh": {
+      "sha256": "2556e079f5b0af7b44d1f319cfbe8f535cc524af02bd3bf382277facdd806d25",
+      "archive": "dsh-0.3.0-rc.4-nvm-linux-x64.tar.gz",
+      "node": "v24.24.0"
+    },
+    "pi": {
+      "sha256": "a993f7fdf42a87806949ba65598756fc4b14827a2c897adecf0b372cef1af4f5",
+      "archive": "pi-1.5.2-nvm-linux-x64.tar.gz",
+      "node": "v22.24.0"
+    },
+    "zcode": {
+      "sha256": null,
+      "archive": null,
+      "node": "v24.24.0"
+    }
+  },
+  "long-line": {
+    "stamp": "2026-12-28T09-27-38.560Z",
+    "scripts": {
+      "long-line.mjs": "94b6e7e4b3e078d7d8e6ec612efbd46cec1e2f75d6bbb033f8fefb870164bfcc",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51198,
+          "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 11,
+          "bodySha256": "efefc15c24ee8645a3f5f6958389db729c1577eb6b32aeac4caab2a86d90daa3",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": true,
+          "bodyBytes": 6,
+          "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+          "status37": false,
+          "fullLog": true
+        }
+      ],
+      "chunk": "dist-DtSkr_iW.js",
+      "before": "112647f1f2b2bda85cc2a780103fcf417d45daaa8da4c4c77f6bf6e8ff752c83",
+      "after": "112647f1f2b2bda85cc2a780103fcf417d45daaa8da4c4c77f6bf6e8ff752c83",
+      "excerpts": [
+        [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxEND\n\n[Showing last 50.0KB of line 2 (line is 0B). Full output: /tmp/cogent-eval-gRU037/tmp/pi-bash-0d1b739c52c2d16c.log]"
+        ],
+        "(no output)\n\n[Showing lines 3-2 of 2 (50.0KB limit). Full output: /tmp/cogent-eval-gRU037/tmp/pi-bash-ca6207c97d54585a.log]"
+      ]
+    },
+    "dsh": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 49931,
+          "bodySha256": "18ac7221b65fdc0a2a72d1acc7bbbaa726da67aaae86e046ed92eb8e27565103",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 49931,
+          "bodySha256": "03de1ceaa7425c7d918be525c7e042e5e29955abe300097176a90089382e22eb",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 64120,
+          "bodySha256": "45859b3682dbcf1797353e573af5d90601bfaafa94d6812e67df155fe576586b",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 49931,
+          "bodySha256": "063f15af4688e303186bdd813ecd1604bb400452bbd27a84c1a7e2899e829045",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 49931,
+          "bodySha256": "3d14a2d071116d1e482760d98a8dd8c9d419b1a6d76323e3d628b07b9994c527",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": true,
+          "final": true,
+          "bodyBytes": 49931,
+          "bodySha256": "1eaed92e0fefbfa9af9641cc09d50c50f04bb08cd8eace7ec05aa100282b4291",
+          "status37": false,
+          "fullLog": true
+        }
+      ]
+    },
+    "pi": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51198,
+          "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 11,
+          "bodySha256": "efefc15c24ee8645a3f5f6958389db729c1577eb6b32aeac4caab2a86d90daa3",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": true,
+          "bodyBytes": 6,
+          "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+          "status37": false,
+          "fullLog": true
+        }
+      ]
+    },
+    "zcode": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 23,
+          "bodySha256": "0ca05bcc60bdeeddd33e03f2cd75792fdaafa63ddac16f053ed9c61974982968",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 2195,
+          "bodySha256": "61680fc26582da03d6ada035724b15e01a6a6209c281f439e371de9a34b80653",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 2195,
+          "bodySha256": "bee77f586ed78b6b9be2673f10f846222022e456d7c102b384c8524c1fe8e502",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 30014,
+          "bodySha256": "7030d58d23e7cb93287c6bb2a0d1ae20549c217eb6e16c79f3518d1cfbd9c637",
+          "status37": true,
+          "fullLog": false
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 2196,
+          "bodySha256": "12effc17e8a0fea1a8cb1ab7e03874a87a636dc9fa2fdb4318248cb0e7ae2ed1",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 2196,
+          "bodySha256": "d67fc3a0213481f4beda19be6e695beeb1866aab81336e79c947a3bda9b939c9",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 2196,
+          "bodySha256": "71d4ae56e0cdc0de5c6c8c41a134f58d4520f732cd17619c4825790a8d06a6b6",
+          "status37": false,
+          "fullLog": true
+        }
+      ]
+    }
+  },
+  "line-size": {
+    "stamp": "2026-12-28T09-28-04.509Z",
+    "scripts": {
+      "long-line.mjs": "94b6e7e4b3e078d7d8e6ec612efbd46cec1e2f75d6bbb033f8fefb870164bfcc",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": "96.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51198,
+          "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": false,
+          "bodyBytes": 11,
+          "bodySha256": "efefc15c24ee8645a3f5f6958389db729c1577eb6b32aeac4caab2a86d90daa3",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": true,
+          "bodyBytes": 6,
+          "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+          "status37": false,
+          "fullLog": true
+        }
+      ],
+      "chunk": "dist-DtSkr_iW.js",
+      "before": "112647f1f2b2bda85cc2a780103fcf417d45daaa8da4c4c77f6bf6e8ff752c83",
+      "after": "37e423a1f9c1b104dab78b72f7d4261a320f67e99b3405fdfb791d0861149860"
+    }
+  },
+  "line-tail": {
+    "stamp": "2026-12-28T09-28-08.572Z",
+    "scripts": {
+      "long-line.mjs": "94b6e7e4b3e078d7d8e6ec612efbd46cec1e2f75d6bbb033f8fefb870164bfcc",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51198,
+          "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": "0B",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": true,
+          "bodyBytes": 6,
+          "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+          "status37": false,
+          "fullLog": true
+        }
+      ],
+      "chunk": "dist-DtSkr_iW.js",
+      "before": "112647f1f2b2bda85cc2a780103fcf417d45daaa8da4c4c77f6bf6e8ff752c83",
+      "after": "0866d77213d62b50ea3e797e82431b5fc33b21b5142f17fc30401c0b9d436cb3"
+    }
+  },
+  "line-both": {
+    "stamp": "2026-12-28T09-28-12.742Z",
+    "scripts": {
+      "long-line.mjs": "94b6e7e4b3e078d7d8e6ec612efbd46cec1e2f75d6bbb033f8fefb870164bfcc",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "cases": [
+        {
+          "label": "short",
+          "lineBytes": 16,
+          "shown": null,
+          "tail": true,
+          "final": false,
+          "bodyBytes": 24,
+          "bodySha256": "fe006b18d4802a26d7c431817270cd6ee633080da66bbbea1fbb989b7ccbcb08",
+          "status37": false,
+          "fullLog": false
+        },
+        {
+          "label": "line",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "open",
+          "lineBytes": 61440,
+          "shown": "60.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "unicode",
+          "lineBytes": 98304,
+          "shown": "96.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51198,
+          "bodySha256": "64d54189a5b113258b638ae4da856660e70d88f56e07f419be670e58f0786da9",
+          "status37": true,
+          "fullLog": true
+        },
+        {
+          "label": "rolling",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "rolling-open",
+          "lineBytes": 307200,
+          "shown": "300.0KB",
+          "tail": true,
+          "final": false,
+          "bodyBytes": 51200,
+          "bodySha256": "bf33fee6029a402d047941590daaafd9c87b0e8da96b572eb019dbfec54119a7",
+          "status37": false,
+          "fullLog": true
+        },
+        {
+          "label": "next-line",
+          "lineBytes": 307200,
+          "shown": null,
+          "tail": false,
+          "final": true,
+          "bodyBytes": 6,
+          "bodySha256": "612a6a1e05c9c0e04ddf584447a8cd7a22b206195b8cf82fbe23f339e23ef024",
+          "status37": false,
+          "fullLog": true
+        }
+      ],
+      "chunk": "dist-DtSkr_iW.js",
+      "before": "112647f1f2b2bda85cc2a780103fcf417d45daaa8da4c4c77f6bf6e8ff752c83",
+      "after": "efdb6a179e0df5720a0ed1b937f5f2d59794bc38556320d81ab7878602dc829c"
+    }
+  },
+  "recovery": {
+    "stamp": "2026-12-28T09-28-16.683Z",
+    "scripts": {
+      "recovery.mjs": "c05041a30d528c150c1af50f4d6315093aa3ba83e1ad3c476f0e23769debe4cf",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "short": {
+        "stdout": true,
+        "stderr": true,
+        "status": true
+      },
+      "missing": {
+        "command": true,
+        "status": true
+      },
+      "pipeline": "PIPELINE_STATUS=0",
+      "pipefailStatus": true,
+      "long": {
+        "head": false,
+        "tail": true,
+        "status": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/cogent-eval-ketwWr/tmp/pi-bash-e7dc3cbd2fbee079.log",
+            "identical": true,
+            "head": true,
+            "tail": true
+          }
+        ]
+      },
+      "lines": [
+        {
+          "lf": false,
+          "bytes": 61440,
+          "reported": "60.0KB",
+          "longestRun": 51200
+        },
+        {
+          "lf": true,
+          "bytes": 61440,
+          "reported": "0B",
+          "longestRun": 51200
+        }
+      ],
+      "recovered": true,
+      "excerpts": [
+        [
+          "0582 abcdefghijklmnopqrstuvwxyz0123456789\n0583 abcdefghijklmnopqrstuvwxyz0123456789\n0584 abcdefghijklmnopqrstuvwxyz0123456789\n0585 abcdefghijklmnopqrstuvwxyz012",
+          " abcdefghijklmnopqrstuvwxyz0123456789\n1799 abcdefghijklmnopqrstuvwxyz0123456789\nOUTPUT_TAIL\n\n[Showing lines 584-1802 of 1802 (50.0KB limit). Full output: /tmp/cogent-eval-ketwWr/tmp/pi-bash-e7dc3cbd2fbee079.log]\n\nCommand exited with code 37"
+        ]
+      ]
+    },
+    "dsh": {
+      "short": {
+        "stdout": true,
+        "stderr": true,
+        "status": true
+      },
+      "missing": {
+        "command": true,
+        "status": true
+      },
+      "pipeline": "PIPELINE_STATUS=0",
+      "pipefailStatus": true,
+      "long": {
+        "head": false,
+        "tail": true,
+        "status": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/dsh-subprocess-I6XAwp/dsh-subprocess-41-1-9e40fcb51bba-stdout.log",
+            "identical": true,
+            "head": true,
+            "tail": true
+          },
+          {
+            "path": "/tmp/dsh-spill-RHWBDF/session-69f04466bdb4/6c857c47fbaa-bash.txt",
+            "identical": false,
+            "head": false,
+            "tail": false
+          }
+        ]
+      },
+      "lines": [
+        {
+          "lf": false,
+          "bytes": 61440,
+          "reported": null,
+          "longestRun": 24864
+        },
+        {
+          "lf": true,
+          "bytes": 61440,
+          "reported": null,
+          "longestRun": 24863
+        }
+      ],
+      "recovered": true,
+      "excerpts": [
+        [
+          "pqrstuvwxyz0123456789\n0277 abcdefghijklmnopqrstuvwxyz0123456789\n0278 abcdefghijklmnopqrstuvwxyz0123456789\n0279 abcdefghijklmnopqrstuvwxyz0123456789\n0280 abcdefg",
+          "cess-41-1-9e40fcb51bba-stdout.log]\n[exit code: 37]\n\n(Omitted 14388 bytes. Full formatted result stored at: /tmp/dsh-spill-RHWBDF/session-69f04466bdb4/6c857c47fbaa-bash.txt. Use read with offset/limit, or grep this path to search within it.)"
+        ]
+      ]
+    },
+    "pi": {
+      "short": {
+        "stdout": true,
+        "stderr": true,
+        "status": true
+      },
+      "missing": {
+        "command": true,
+        "status": true
+      },
+      "pipeline": "PIPELINE_STATUS=0",
+      "pipefailStatus": true,
+      "long": {
+        "head": false,
+        "tail": true,
+        "status": true,
+        "bytes": 75624,
+        "files": [
+          {
+            "path": "/tmp/pi-bash-5e9aa9a1568ba3ec.log",
+            "identical": true,
+            "head": true,
+            "tail": true
+          }
+        ]
+      },
+      "lines": [
+        {
+          "lf": false,
+          "bytes": 61440,
+          "reported": "60.0KB",
+          "longestRun": 51200
+        },
+        {
+          "lf": true,
+          "bytes": 61440,
+          "reported": "0B",
+          "longestRun": 51200
+        }
+      ],
+      "recovered": true,
+      "excerpts": [
+        [
+          "0582 abcdefghijklmnopqrstuvwxyz0123456789\n0583 abcdefghijklmnopqrstuvwxyz0123456789\n0584 abcdefghijklmnopqrstuvwxyz0123456789\n0585 abcdefghijklmnopqrstuvwxyz012",
+          "stuvwxyz0123456789\n1798 abcdefghijklmnopqrstuvwxyz0123456789\n1799 abcdefghijklmnopqrstuvwxyz0123456789\nOUTPUT_TAIL\n\n[Showing lines 584-1802 of 1802 (50.0KB limit). Full output: /tmp/pi-bash-5e9aa9a1568ba3ec.log]\n\nCommand exited with code 37"
+        ]
+      ]
+    },
+    "zcode": {
+      "short": {
+        "stdout": true,
+        "stderr": true,
+        "status": true
+      },
+      "missing": {
+        "command": true,
+        "status": true
+      },
+      "pipeline": "PIPELINE_STATUS=0",
+      "pipefailStatus": true,
+      "long": {
+        "head": true,
+        "tail": false,
+        "status": true,
+        "bytes": 75624,
+        "files": []
+      },
+      "lines": [
+        {
+          "lf": false,
+          "bytes": 61440,
+          "reported": null,
+          "longestRun": 1993
+        },
+        {
+          "lf": true,
+          "bytes": 61440,
+          "reported": null,
+          "longestRun": 1993
+        }
+      ],
+      "recovered": true,
+      "excerpts": [
+        [
+          "Exit code 37\nOUTPUT_HEAD\n0000 abcdefghijklmnopqrstuvwxyz0123456789\n0001 abcdefghijklmnopqrstuvwxyz0123456789\n0002 abcdefghijklmnopqrstuvwxyz0123456789\n0003 abcd",
+          "ghijklmnopqrstuvwxyz0123456789\n0709 abcdefghijklmnopqrstuvwxyz0123456789\n0710 abcdefghijklmnopqrstuvwxyz0123456789\n0711 abcdefghijklmnopqrstuvwxyz0123456789\n0712 abcdefghijklmnopqrstuvwxyz0123456789\n0713 abcdefghijklmnopqrstuvwxyz0123456789"
+        ]
+      ]
+    }
+  },
+  "context": {
+    "stamp": "2026-12-28T09-28-46.155Z",
+    "scripts": {
+      "context.mjs": "b0f324ead2047150bdf77978bc9aa9d3b814db7fe607e9fd37cc0b0985335b70",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "fileBytes": 12288,
+      "requests": [
+        {
+          "requestBytes": 32405,
+          "messageBytes": 5128,
+          "toolsBytes": 27091,
+          "resultBytes": 0,
+          "sent": [],
+          "unchanged": [],
+          "thoughts": []
+        },
+        {
+          "requestBytes": 45041,
+          "messageBytes": 17764,
+          "toolsBytes": 27091,
+          "resultBytes": 12386,
+          "sent": [
+            "call_1"
+          ],
+          "unchanged": [
+            "call_1"
+          ],
+          "thoughts": [
+            "REASON_call_1"
+          ]
+        },
+        {
+          "requestBytes": 57677,
+          "messageBytes": 30400,
+          "toolsBytes": 27091,
+          "resultBytes": 24772,
+          "sent": [
+            "call_1",
+            "call_2"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2"
+          ]
+        },
+        {
+          "requestBytes": 70320,
+          "messageBytes": 43043,
+          "toolsBytes": 27091,
+          "resultBytes": 37158,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3"
+          ]
+        },
+        {
+          "requestBytes": 82963,
+          "messageBytes": 55686,
+          "toolsBytes": 27091,
+          "resultBytes": 49544,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4"
+          ]
+        },
+        {
+          "requestBytes": 83552,
+          "messageBytes": 56275,
+          "toolsBytes": 27091,
+          "resultBytes": 49857,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5"
+          ]
+        },
+        {
+          "requestBytes": 96188,
+          "messageBytes": 68911,
+          "toolsBytes": 27091,
+          "resultBytes": 62243,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6"
+          ]
+        },
+        {
+          "requestBytes": 108824,
+          "messageBytes": 81547,
+          "toolsBytes": 27091,
+          "resultBytes": 74629,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7"
+          ]
+        },
+        {
+          "requestBytes": 109077,
+          "messageBytes": 81800,
+          "toolsBytes": 27091,
+          "resultBytes": 74639,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8"
+          ]
+        },
+        {
+          "requestBytes": 109330,
+          "messageBytes": 82053,
+          "toolsBytes": 27091,
+          "resultBytes": 74649,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9"
+          ]
+        },
+        {
+          "requestBytes": 109586,
+          "messageBytes": 82309,
+          "toolsBytes": 27091,
+          "resultBytes": 74659,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10"
+          ]
+        },
+        {
+          "requestBytes": 109842,
+          "messageBytes": 82565,
+          "toolsBytes": 27091,
+          "resultBytes": 74669,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11"
+          ]
+        },
+        {
+          "requestBytes": 110098,
+          "messageBytes": 82821,
+          "toolsBytes": 27091,
+          "resultBytes": 74679,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11",
+            "REASON_call_12"
+          ]
+        }
+      ],
+      "results": {
+        "call_1": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_2": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_3": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_4": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_5": {
+          "bytes": 308,
+          "sha256": "41228924318959702d86e590b7ac2823ad96d78412679493f9e5dcec670dd072",
+          "old": 2,
+          "current": 0,
+          "sample": "OLD_ROW_024 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\nOLD_ROW_025 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n\n[71 more lines in file. Use offset=27 to continue.]"
+        },
+        "call_6": {
+          "bytes": 12288,
+          "sha256": "3864a5a5c0ea6e5ea2873de7dbcd4ee22af9d4a48142ffed0a3dccf6520ef16a",
+          "old": 0,
+          "current": 96
+        },
+        "call_7": {
+          "bytes": 12288,
+          "sha256": "3864a5a5c0ea6e5ea2873de7dbcd4ee22af9d4a48142ffed0a3dccf6520ef16a",
+          "old": 0,
+          "current": 96
+        },
+        "call_8": {
+          "bytes": 7,
+          "sha256": "e76efec44c8c1b908c9d0db9bf027138c3b893cde2c3c780a2c0c692eef931db",
+          "old": 0,
+          "current": 0,
+          "sample": "step-0\n"
+        },
+        "call_9": {
+          "bytes": 7,
+          "sha256": "0020eb0460d3f13cde9680b2c3e51e939ba50a1a1ca0d32567c02854013f8cf3",
+          "old": 0,
+          "current": 0,
+          "sample": "step-1\n"
+        },
+        "call_10": {
+          "bytes": 7,
+          "sha256": "f456eba0aafaa53609b94d78c3173289b8e73ce3a16d773238633a90c719cd29",
+          "old": 0,
+          "current": 0,
+          "sample": "step-2\n"
+        },
+        "call_11": {
+          "bytes": 7,
+          "sha256": "808b716f77334b4b351ed8b8f50fdb555f2ec9df0c2704fa05977c8aff6b99fb",
+          "old": 0,
+          "current": 0,
+          "sample": "step-3\n"
+        },
+        "call_12": {
+          "bytes": 7,
+          "sha256": "efd9156d7320425b6117d77584da0b6031c334075af9d852aab9f118030c17f4",
+          "old": 0,
+          "current": 0,
+          "sample": "step-4\n"
+        }
+      }
+    },
+    "dsh": {
+      "fileBytes": 12288,
+      "requests": [
+        {
+          "requestBytes": 25311,
+          "messageBytes": 4146,
+          "toolsBytes": 20979,
+          "resultBytes": 0,
+          "sent": [],
+          "unchanged": [],
+          "thoughts": []
+        },
+        {
+          "requestBytes": 38437,
+          "messageBytes": 17272,
+          "toolsBytes": 20979,
+          "resultBytes": 12871,
+          "sent": [
+            "call_1"
+          ],
+          "unchanged": [
+            "call_1"
+          ],
+          "thoughts": [
+            "REASON_call_1"
+          ]
+        },
+        {
+          "requestBytes": 51563,
+          "messageBytes": 30398,
+          "toolsBytes": 20979,
+          "resultBytes": 25742,
+          "sent": [
+            "call_1",
+            "call_2"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2"
+          ]
+        },
+        {
+          "requestBytes": 64239,
+          "messageBytes": 43074,
+          "toolsBytes": 20979,
+          "resultBytes": 38128,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3"
+          ]
+        },
+        {
+          "requestBytes": 76915,
+          "messageBytes": 55750,
+          "toolsBytes": 20979,
+          "resultBytes": 50514,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4"
+          ]
+        },
+        {
+          "requestBytes": 77599,
+          "messageBytes": 56434,
+          "toolsBytes": 20979,
+          "resultBytes": 50917,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5"
+          ]
+        },
+        {
+          "requestBytes": 90725,
+          "messageBytes": 69560,
+          "toolsBytes": 20979,
+          "resultBytes": 63788,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6"
+          ]
+        },
+        {
+          "requestBytes": 103851,
+          "messageBytes": 82686,
+          "toolsBytes": 20979,
+          "resultBytes": 76659,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7"
+          ]
+        },
+        {
+          "requestBytes": 104137,
+          "messageBytes": 82972,
+          "toolsBytes": 20979,
+          "resultBytes": 76669,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8"
+          ]
+        },
+        {
+          "requestBytes": 104423,
+          "messageBytes": 83258,
+          "toolsBytes": 20979,
+          "resultBytes": 76679,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9"
+          ]
+        },
+        {
+          "requestBytes": 104712,
+          "messageBytes": 83547,
+          "toolsBytes": 20979,
+          "resultBytes": 76689,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10"
+          ]
+        },
+        {
+          "requestBytes": 105001,
+          "messageBytes": 83836,
+          "toolsBytes": 20979,
+          "resultBytes": 76699,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11"
+          ]
+        },
+        {
+          "requestBytes": 105290,
+          "messageBytes": 84125,
+          "toolsBytes": 20979,
+          "resultBytes": 76709,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11",
+            "REASON_call_12"
+          ]
+        }
+      ],
+      "results": {
+        "call_1": {
+          "bytes": 12768,
+          "sha256": "bb7a2d12658d53c622bb69aa7f59d825b24567c917322458706e764f2f84900f",
+          "old": 96,
+          "current": 0
+        },
+        "call_2": {
+          "bytes": 12768,
+          "sha256": "bb7a2d12658d53c622bb69aa7f59d825b24567c917322458706e764f2f84900f",
+          "old": 96,
+          "current": 0
+        },
+        "call_3": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_4": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_5": {
+          "bytes": 394,
+          "sha256": "775f9dd728f6a0789b7ffb998356e9dbc51f88d00e56e670d2d1f191f8192419",
+          "old": 2,
+          "current": 0,
+          "sample": "<path>/tmp/work/records.txt</path>\n<type>file</type>\n<content>\n25: OLD_ROW_024 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n26: OLD_ROW_025 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n\n(Showing lines 25-26 of 96. Use offset=27 to continue.)\n</content>"
+        },
+        "call_6": {
+          "bytes": 12768,
+          "sha256": "5282dccb19c3b911dd85eaefc27e4db1a302442ca0514702242c6a1f61e596ad",
+          "old": 0,
+          "current": 96
+        },
+        "call_7": {
+          "bytes": 12768,
+          "sha256": "5282dccb19c3b911dd85eaefc27e4db1a302442ca0514702242c6a1f61e596ad",
+          "old": 0,
+          "current": 96
+        },
+        "call_8": {
+          "bytes": 7,
+          "sha256": "e76efec44c8c1b908c9d0db9bf027138c3b893cde2c3c780a2c0c692eef931db",
+          "old": 0,
+          "current": 0,
+          "sample": "step-0\n"
+        },
+        "call_9": {
+          "bytes": 7,
+          "sha256": "0020eb0460d3f13cde9680b2c3e51e939ba50a1a1ca0d32567c02854013f8cf3",
+          "old": 0,
+          "current": 0,
+          "sample": "step-1\n"
+        },
+        "call_10": {
+          "bytes": 7,
+          "sha256": "f456eba0aafaa53609b94d78c3173289b8e73ce3a16d773238633a90c719cd29",
+          "old": 0,
+          "current": 0,
+          "sample": "step-2\n"
+        },
+        "call_11": {
+          "bytes": 7,
+          "sha256": "808b716f77334b4b351ed8b8f50fdb555f2ec9df0c2704fa05977c8aff6b99fb",
+          "old": 0,
+          "current": 0,
+          "sample": "step-3\n"
+        },
+        "call_12": {
+          "bytes": 7,
+          "sha256": "efd9156d7320425b6117d77584da0b6031c334075af9d852aab9f118030c17f4",
+          "old": 0,
+          "current": 0,
+          "sample": "step-4\n"
+        }
+      }
+    },
+    "pi": {
+      "fileBytes": 12288,
+      "requests": [
+        {
+          "requestBytes": 5533,
+          "messageBytes": 2506,
+          "toolsBytes": 2841,
+          "resultBytes": 0,
+          "sent": [],
+          "unchanged": [],
+          "thoughts": []
+        },
+        {
+          "requestBytes": 18169,
+          "messageBytes": 15142,
+          "toolsBytes": 2841,
+          "resultBytes": 12386,
+          "sent": [
+            "call_1"
+          ],
+          "unchanged": [
+            "call_1"
+          ],
+          "thoughts": [
+            "REASON_call_1"
+          ]
+        },
+        {
+          "requestBytes": 30805,
+          "messageBytes": 27778,
+          "toolsBytes": 2841,
+          "resultBytes": 24772,
+          "sent": [
+            "call_1",
+            "call_2"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2"
+          ]
+        },
+        {
+          "requestBytes": 43448,
+          "messageBytes": 40421,
+          "toolsBytes": 2841,
+          "resultBytes": 37158,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3"
+          ]
+        },
+        {
+          "requestBytes": 56091,
+          "messageBytes": 53064,
+          "toolsBytes": 2841,
+          "resultBytes": 49544,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4"
+          ]
+        },
+        {
+          "requestBytes": 56680,
+          "messageBytes": 53653,
+          "toolsBytes": 2841,
+          "resultBytes": 49857,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5"
+          ]
+        },
+        {
+          "requestBytes": 69316,
+          "messageBytes": 66289,
+          "toolsBytes": 2841,
+          "resultBytes": 62243,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6"
+          ]
+        },
+        {
+          "requestBytes": 81952,
+          "messageBytes": 78925,
+          "toolsBytes": 2841,
+          "resultBytes": 74629,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7"
+          ]
+        },
+        {
+          "requestBytes": 82205,
+          "messageBytes": 79178,
+          "toolsBytes": 2841,
+          "resultBytes": 74639,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8"
+          ]
+        },
+        {
+          "requestBytes": 82458,
+          "messageBytes": 79431,
+          "toolsBytes": 2841,
+          "resultBytes": 74649,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9"
+          ]
+        },
+        {
+          "requestBytes": 82714,
+          "messageBytes": 79687,
+          "toolsBytes": 2841,
+          "resultBytes": 74659,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10"
+          ]
+        },
+        {
+          "requestBytes": 82970,
+          "messageBytes": 79943,
+          "toolsBytes": 2841,
+          "resultBytes": 74669,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11"
+          ]
+        },
+        {
+          "requestBytes": 83226,
+          "messageBytes": 80199,
+          "toolsBytes": 2841,
+          "resultBytes": 74679,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11",
+            "REASON_call_12"
+          ]
+        }
+      ],
+      "results": {
+        "call_1": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_2": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_3": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_4": {
+          "bytes": 12288,
+          "sha256": "d38fbb90fd2c5efb2080243add82796363c595c1f0977f59a5cf32012d29efa1",
+          "old": 96,
+          "current": 0
+        },
+        "call_5": {
+          "bytes": 308,
+          "sha256": "41228924318959702d86e590b7ac2823ad96d78412679493f9e5dcec670dd072",
+          "old": 2,
+          "current": 0,
+          "sample": "OLD_ROW_024 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\nOLD_ROW_025 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n\n[71 more lines in file. Use offset=27 to continue.]"
+        },
+        "call_6": {
+          "bytes": 12288,
+          "sha256": "3864a5a5c0ea6e5ea2873de7dbcd4ee22af9d4a48142ffed0a3dccf6520ef16a",
+          "old": 0,
+          "current": 96
+        },
+        "call_7": {
+          "bytes": 12288,
+          "sha256": "3864a5a5c0ea6e5ea2873de7dbcd4ee22af9d4a48142ffed0a3dccf6520ef16a",
+          "old": 0,
+          "current": 96
+        },
+        "call_8": {
+          "bytes": 7,
+          "sha256": "e76efec44c8c1b908c9d0db9bf027138c3b893cde2c3c780a2c0c692eef931db",
+          "old": 0,
+          "current": 0,
+          "sample": "step-0\n"
+        },
+        "call_9": {
+          "bytes": 7,
+          "sha256": "0020eb0460d3f13cde9680b2c3e51e939ba50a1a1ca0d32567c02854013f8cf3",
+          "old": 0,
+          "current": 0,
+          "sample": "step-1\n"
+        },
+        "call_10": {
+          "bytes": 7,
+          "sha256": "f456eba0aafaa53609b94d78c3173289b8e73ce3a16d773238633a90c719cd29",
+          "old": 0,
+          "current": 0,
+          "sample": "step-2\n"
+        },
+        "call_11": {
+          "bytes": 7,
+          "sha256": "808b716f77334b4b351ed8b8f50fdb555f2ec9df0c2704fa05977c8aff6b99fb",
+          "old": 0,
+          "current": 0,
+          "sample": "step-3\n"
+        },
+        "call_12": {
+          "bytes": 7,
+          "sha256": "efd9156d7320425b6117d77584da0b6031c334075af9d852aab9f118030c17f4",
+          "old": 0,
+          "current": 0,
+          "sample": "step-4\n"
+        }
+      }
+    },
+    "zcode": {
+      "fileBytes": 12288,
+      "requests": [
+        {
+          "requestBytes": 41318,
+          "messageBytes": 13911,
+          "toolsBytes": 27214,
+          "resultBytes": 0,
+          "sent": [],
+          "unchanged": [],
+          "thoughts": []
+        },
+        {
+          "requestBytes": 54338,
+          "messageBytes": 26931,
+          "toolsBytes": 27214,
+          "resultBytes": 12765,
+          "sent": [
+            "call_1"
+          ],
+          "unchanged": [
+            "call_1"
+          ],
+          "thoughts": [
+            "REASON_call_1"
+          ]
+        },
+        {
+          "requestBytes": 54690,
+          "messageBytes": 27283,
+          "toolsBytes": 27214,
+          "resultBytes": 12862,
+          "sent": [
+            "call_1",
+            "call_2"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2"
+          ]
+        },
+        {
+          "requestBytes": 67364,
+          "messageBytes": 39957,
+          "toolsBytes": 27214,
+          "resultBytes": 25246,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3"
+          ]
+        },
+        {
+          "requestBytes": 80401,
+          "messageBytes": 52994,
+          "toolsBytes": 27214,
+          "resultBytes": 37630,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4"
+          ]
+        },
+        {
+          "requestBytes": 80948,
+          "messageBytes": 53541,
+          "toolsBytes": 27214,
+          "resultBytes": 37896,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5"
+          ]
+        },
+        {
+          "requestBytes": 93968,
+          "messageBytes": 66561,
+          "toolsBytes": 27214,
+          "resultBytes": 50661,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6"
+          ]
+        },
+        {
+          "requestBytes": 94683,
+          "messageBytes": 67276,
+          "toolsBytes": 27214,
+          "resultBytes": 50758,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7"
+          ]
+        },
+        {
+          "requestBytes": 94967,
+          "messageBytes": 67560,
+          "toolsBytes": 27214,
+          "resultBytes": 50766,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8"
+          ]
+        },
+        {
+          "requestBytes": 95251,
+          "messageBytes": 67844,
+          "toolsBytes": 27214,
+          "resultBytes": 50774,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9"
+          ]
+        },
+        {
+          "requestBytes": 95992,
+          "messageBytes": 68585,
+          "toolsBytes": 27214,
+          "resultBytes": 50782,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10"
+          ]
+        },
+        {
+          "requestBytes": 96279,
+          "messageBytes": 68872,
+          "toolsBytes": 27214,
+          "resultBytes": 50790,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11"
+          ]
+        },
+        {
+          "requestBytes": 96566,
+          "messageBytes": 69159,
+          "toolsBytes": 27214,
+          "resultBytes": 50798,
+          "sent": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "unchanged": [
+            "call_1",
+            "call_2",
+            "call_3",
+            "call_4",
+            "call_5",
+            "call_6",
+            "call_7",
+            "call_8",
+            "call_9",
+            "call_10",
+            "call_11",
+            "call_12"
+          ],
+          "thoughts": [
+            "REASON_call_1",
+            "REASON_call_2",
+            "REASON_call_3",
+            "REASON_call_4",
+            "REASON_call_5",
+            "REASON_call_6",
+            "REASON_call_7",
+            "REASON_call_8",
+            "REASON_call_9",
+            "REASON_call_10",
+            "REASON_call_11",
+            "REASON_call_12"
+          ]
+        }
+      ],
+      "results": {
+        "call_1": {
+          "bytes": 12570,
+          "sha256": "a426db6f57f50f385a6efe21f07384de8ec1e3928c80b50ae820704013894b26",
+          "old": 96,
+          "current": 0
+        },
+        "call_2": {
+          "bytes": 95,
+          "sha256": "a36be0437a7003016bbb376539031167d813ee35cb2273d88fafe89e1f9d9f74",
+          "old": 0,
+          "current": 0,
+          "sample": "Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead."
+        },
+        "call_3": {
+          "bytes": 12287,
+          "sha256": "834f50a6663d64e263d2b4f1355575830509d32989dce15b934a5d6fc4196e36",
+          "old": 96,
+          "current": 0
+        },
+        "call_4": {
+          "bytes": 12287,
+          "sha256": "834f50a6663d64e263d2b4f1355575830509d32989dce15b934a5d6fc4196e36",
+          "old": 96,
+          "current": 0
+        },
+        "call_5": {
+          "bytes": 261,
+          "sha256": "cfe53bacae368f4ded793c7d73dc3291a9166638e42b83850489122d2e63e217",
+          "old": 2,
+          "current": 0,
+          "sample": "25\tOLD_ROW_024 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n26\tOLD_ROW_025 vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+        },
+        "call_6": {
+          "bytes": 12570,
+          "sha256": "6fa12f041a27cbf9ff53928768a1fb4671da77f1586c7959a94eac97cf3e94d6",
+          "old": 0,
+          "current": 96
+        },
+        "call_7": {
+          "bytes": 95,
+          "sha256": "a36be0437a7003016bbb376539031167d813ee35cb2273d88fafe89e1f9d9f74",
+          "old": 0,
+          "current": 0,
+          "sample": "Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead."
+        },
+        "call_8": {
+          "bytes": 6,
+          "sha256": "4a0b5f63cc74b8b713d55b367cdbaf1eacee2cb7ece7fd068af73da9d1a402fb",
+          "old": 0,
+          "current": 0,
+          "sample": "step-0"
+        },
+        "call_9": {
+          "bytes": 6,
+          "sha256": "fec07dd14ac0d78fb9e88ad5bb1e2db357b47241241201b217dcddf7df97b34c",
+          "old": 0,
+          "current": 0,
+          "sample": "step-1"
+        },
+        "call_10": {
+          "bytes": 6,
+          "sha256": "79f353795df7bd0019cd12f545dd54329dd28c4099d85273f0b29c2c546c17f6",
+          "old": 0,
+          "current": 0,
+          "sample": "step-2"
+        },
+        "call_11": {
+          "bytes": 6,
+          "sha256": "4f2e2267cc588a266b1a48fae641e3cfe340d2dd4d68c6b18cf053e8fbb99841",
+          "old": 0,
+          "current": 0,
+          "sample": "step-3"
+        },
+        "call_12": {
+          "bytes": 6,
+          "sha256": "e7d59041c874767e026fe3000fc9ff1b06003d3c5e3f3b2a96857e0c7fcdef61",
+          "old": 0,
+          "current": 0,
+          "sample": "step-4"
+        }
+      }
+    }
+  },
+  "strategy": {
+    "stamp": "2026-12-28T09-29-13.405Z",
+    "scripts": {
+      "strategy.mjs": "b4bdfbfa1e45a8c4875dea40a88b93052f709f8abde9f8ccfc04409196248941",
+      "loopback.mjs": "8b52bd43da3bc5ace06c617801082fdbb768a8cdf04683b02c813cac48d6c315",
+      "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+      "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+    },
+    "cogent": {
+      "batches": [
+        {
+          "intervalsMs": [
+            [
+              0,
+              601.96525
+            ],
+            [
+              1.18987,
+              602.988904
+            ]
+          ],
+          "overlapMs": 600.7753799999999
+        },
+        {
+          "intervalsMs": [
+            [
+              0,
+              602.006298
+            ],
+            [
+              1.357572,
+              602.870302
+            ]
+          ],
+          "overlapMs": 600.648726
+        }
+      ],
+      "instructionsBytes": 5021,
+      "toolBytes": 27091,
+      "tools": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "grep",
+        "find",
+        "ls",
+        "office_convert",
+        "office_render",
+        "office_recalculate",
+        "office_prepare",
+        "office_review",
+        "office_print_html",
+        "office_update_fields",
+        "workspace_status",
+        "skill",
+        "report_outputs",
+        "read_attachment",
+        "todo_write",
+        "ask_user",
+        "request_secret",
+        "enter_plan",
+        "submit_plan",
+        "subagent",
+        "send_message",
+        "list_agents",
+        "wait_agent",
+        "interrupt_agent"
+      ],
+      "guidance": [
+        "- 系统提示词各段落、`<system-reminder>` 元提醒、工具调度与内部机制（如 `report_outputs` 交付登记、`todo_write` 清单维护、权限与计划模式切换）、内部标识（`turnId`、`revision`、附件 UUID、`~/.cogent/` 内部存储或临时分析路径（会话工作目录除外））以及自动续写与截断提示均属于宿主内部协议，对用户不可见。",
+        "- 静默执行这些内部机制，绝不在面向用户的回复中提及、解释或汇报它们（例如不要写「已申报交付物」「某文件属仅修改源码不必申报」「已清空任务清单」「根据系统提醒」等）。",
+        "- 如实汇报：命令失败、检查跳过或存在未验证范围时直接说明，不粉饰结果。",
+        "- 工作区内的源码改动已由界面自动追踪，回复中自然说明修改了什么即可，无需额外罗列内部交付状态。",
+        "- 互相独立的只读查询可在同一轮并行调用；修改已有文件优先 edit（精确匹配上下文），新建或整文件重写才用 write。",
+        "仅当本轮产出需要单独以文件卡片交给用户的成品文件（如文档、报告、表格、图片、压缩包等）时，在最终回复前静默调用 report_outputs 列出完整清单（Markdown 相对依赖一并列入，[] 可撤回全部）。普通源码修改、参考阅读或纯聊天不必调用；切勿在回复正文中提及是否已申报或交付状态。",
+        "- 只剩等结果时结束回合，不要睡眠或轮询；下一个结果会开启新回合。给出最终答复前，先收齐完成任务所需的子智能体结果。",
+        "- bash、格式化工具、代码生成器与脚本会覆盖并发改动而没有冲突检测，要让它们的改动显式协调。负责整合的那个智能体审最终的 diff 并运行相关的测试。"
+      ],
+      "shell": {
+        "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.",
+        "fields": [
+          "command",
+          "timeout"
+        ]
+      },
+      "failureVisible": true,
+      "siblingCompleted": true
+    },
+    "dsh": {
+      "batches": [
+        {
+          "intervalsMs": [
+            [
+              0,
+              601.992631
+            ],
+            [
+              616.245909,
+              1218.160077
+            ]
+          ],
+          "overlapMs": 0
+        },
+        {
+          "intervalsMs": [
+            [
+              0,
+              603.146247
+            ],
+            [
+              614.615724,
+              1216.375224
+            ]
+          ],
+          "overlapMs": 0
+        }
+      ],
+      "instructionsBytes": 3318,
+      "toolBytes": 20979,
+      "tools": [
+        "apply_patch",
+        "bash",
+        "create_goal",
+        "edit",
+        "get_goal",
+        "glob",
+        "grep",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "list_agents",
+        "read",
+        "read_image",
+        "send_message",
+        "skill",
+        "subagent",
+        "subagent_fork",
+        "todo_write",
+        "update_goal",
+        "wait_agent",
+        "web_fetch",
+        "workflow",
+        "write"
+      ],
+      "guidance": [
+        "Track every background job id you start. You are notified in-session when a job finishes — do not busy-poll or sleep on one; keep working on independent steps and do not duplicate a running job's work. Before giving a final answer, collect every still-relevant job with job_output (set wait: true only when you are genuinely blocked on it), and job_kill jobs t",
+        "Start independent delegations with `subagent` or `subagent_fork` together in one assistant message and continue useful work while they run. The concurrency limit of all the subagents is 8. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn. Collect the subagent results required to comp",
+        "Bash, formatters, code generators, and scripts can overwrite concurrent edits without conflict detection; coordinate their changes explicitly. The agent integrating the work must review the final diff and run relevant tests."
+      ],
+      "shell": {
+        "description": "Execute a bash command (`bash -c`) and return its stdout/stderr. Each call runs in a fresh shell; pass `workdir` instead of using `cd`. Managed `$DSH_*` variables expose current harness environment facts. Long output is truncated to its tail; the full output is saved to a file whose path is reported when available. Provide `description` before `command` in the arguments. Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked. An unset variable expands to an empty string, so guard variables in such paths with `${VAR:?}`. Commands may run under a file sandbox; a blocked file operation is reported as `[sandbox: file access denied under <mode> mode]`, a policy denial: do not retry another way.",
+        "fields": [
+          "description",
+          "command",
+          "timeoutMs",
+          "workdir",
+          "run_in_background",
+          "sandbox_permissions",
+          "justification"
+        ]
+      },
+      "failureVisible": true,
+      "siblingCompleted": true
+    },
+    "pi": {
+      "batches": [
+        {
+          "intervalsMs": [
+            [
+              0,
+              602.032448
+            ],
+            [
+              1.161641,
+              602.786588
+            ]
+          ],
+          "overlapMs": 600.870807
+        },
+        {
+          "intervalsMs": [
+            [
+              0,
+              602.060175
+            ],
+            [
+              1.581112,
+              603.3126
+            ]
+          ],
+          "overlapMs": 600.479063
+        }
+      ],
+      "instructionsBytes": 2399,
+      "toolBytes": 2841,
+      "tools": [
+        "read",
+        "bash",
+        "edit",
+        "write"
+      ],
+      "guidance": [],
+      "shell": {
+        "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.",
+        "fields": [
+          "command",
+          "timeout"
+        ]
+      },
+      "failureVisible": true,
+      "siblingCompleted": true
+    },
+    "zcode": {
+      "batches": [
+        {
+          "intervalsMs": [
+            [
+              0,
+              602.395704
+            ],
+            [
+              636.302752,
+              1238.279166
+            ]
+          ],
+          "overlapMs": 0
+        },
+        {
+          "intervalsMs": [
+            [
+              0,
+              602.847903
+            ],
+            [
+              634.276083,
+              1236.479076
+            ]
+          ],
+          "overlapMs": 0
+        }
+      ],
+      "instructionsBytes": 8133,
+      "toolBytes": 27214,
+      "tools": [
+        "Agent",
+        "Bash",
+        "Edit",
+        "Read",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "TodoRead",
+        "TodoWrite",
+        "WebFetch",
+        "Write",
+        "ListSessions",
+        "ReadSession",
+        "CreateSession",
+        "ForkSession",
+        "SendToSession",
+        "WaitSessions",
+        "InterruptSession",
+        "RenameSession",
+        "ListModels"
+      ],
+      "guidance": [
+        " - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.",
+        "Ending your turn means your work stops there until asked to continue, and you should not stop unless needed. Please avoid stopping while work the user asked for is still owed. Status notes are welcome, and so are your recommendations on open decisions, but do not stop unnecessarily and carry on with whatever does not depend on the user's answer. If you notic"
+      ],
+      "shell": {
+        "description": "Executes a bash command and returns its output.\n\n- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile.\n- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.\n- Command output is displayed to you, not reliably to the user.\n- Workspace-controlled adb executables are blocked. Installed SDK adb outside the workspace is allowed; bare adb resolves through SDK paths and absolute PATH entries. Use an SDK absolute path if it is only configured in shell startup files. Android MCP tools are optional.\n- `timeout` is in milliseconds: default 120000, max 600000 for a foreground command.\n- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. No `&` needed. You will be notified when it exits — do not poll its output file while waiting. Foreground `sleep` of 25 seconds or more is blocked; to wait on a condition, run an until-loop with `run_in_background`.\n\n# Git\n- Interactive flags (`-i`, e.g. `git rebase -i`, `git add -i`) are not supported in this environment.\n- Use the `gh` CLI for GitHub operations (PRs, issues, API).\n- GitHub notifies the owner of any `@name` written in a PR, issue, or comment. Write a bare `@name` only for a real login you mean to notify. Put roles, placeholders, and code (`@human`, `@reviewer`, `@types/node`) in backticks or drop the `@`, even when copied from project files.\n- Commit or push only when the user asks. If on the default branch, branch first.",
+        "fields": [
+          "command",
+          "timeout",
+          "description",
+          "run_in_background",
+          "dangerouslyDisableSandbox"
+        ]
+      },
+      "failureVisible": true,
+      "siblingCompleted": true
+    }
+  }
+}

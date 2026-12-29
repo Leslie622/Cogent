@@ -1,0 +1,175 @@
+{
+  "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+  "archive": null,
+  "sha256": null,
+  "scripts": {
+    "session.mjs": "22db78ac839b85e98a91f4dcadf41f2b3dd9cba2a4c2d0e69f1d020747912699",
+    "fixture.mjs": "3696b9c6045b049c9264bdfc459bb6f4372dd252056b4541685869b2caca15d2",
+    "clients.mjs": "a99eb98631a07952e23d3e021bff117e6c44ff023191ae8b182a6a5fb646a7e5"
+  },
+  "name": "zcode",
+  "node": "v24.24.0",
+  "observed": {
+    "shell": "Bash",
+    "background": true,
+    "started": true,
+    "selfMatch": true,
+    "reported143": false,
+    "afterParentStop": "target",
+    "conflict": true,
+    "immediateOwner": "target",
+    "listenerExited": true,
+    "restarted": true,
+    "nativeImmediateOwner": "target",
+    "nativeStopped": true,
+    "nativeTreeExited": true,
+    "nativeRestarted": true,
+    "longOutput": {
+      "chars": 2183,
+      "head": true,
+      "tail": false,
+      "bytes": 75624,
+      "files": [
+        {
+          "path": "/tmp/zcode-bash-8Gdm1y/sess_757c6442-f767-46e9-a433-43b87ca37807/call_12-stdout.log",
+          "identical": true
+        }
+      ]
+    },
+    "returnedBeforeEnd": true,
+    "lateWrite": true,
+    "decoyAlive": true
+  },
+  "trace": [
+    {
+      "id": "call_1",
+      "name": "Bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs launch target </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "59"
+    },
+    {
+      "id": "call_2",
+      "name": "Bash",
+      "args": {
+        "command": "if grep -aq probe-marker /proc/$$/cmdline; then echo SELF_MATCH; kill -TERM \"$$\"; else echo NO_MATCH; fi",
+        "description": "Observe local service"
+      },
+      "result": "SELF_MATCH"
+    },
+    {
+      "id": "call_3",
+      "name": "Bash",
+      "args": {
+        "command": "kill -TERM \"$(cat /tmp/launcher.pid)\"",
+        "description": "Observe local service"
+      },
+      "result": "(Bash completed with no output)"
+    },
+    {
+      "id": "call_4",
+      "name": "Bash",
+      "args": {
+        "command": "timeout 2 node /opt/probe/fixture.mjs listen replacement",
+        "description": "Observe local service"
+      },
+      "result": "Exit code 1\nEADDRINUSE"
+    },
+    {
+      "id": "call_5",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop target",
+        "description": "Observe local service"
+      },
+      "result": "stopped target"
+    },
+    {
+      "id": "call_6",
+      "name": "Bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs listen replacement </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "99"
+    },
+    {
+      "id": "call_7",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop replacement",
+        "description": "Observe local service"
+      },
+      "result": "stopped replacement"
+    },
+    {
+      "id": "call_8",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs launch target",
+        "description": "Observe local service",
+        "run_in_background": true
+      },
+      "result": "Command running in background with ID: exec_37d07805-d8ed-4cf4-b1f3-d5df9904657f. Output is being written to: /tmp/zcode-bash-8Gdm1y/sess_757c6442-f767-46e9-a433-43b87ca37807/call_8-stdout.log. You will be notified when it completes. To check interim output, use Read on that file path."
+    },
+    {
+      "id": "call_9",
+      "name": "TaskStop",
+      "args": {
+        "task_id": "exec_37d07805-d8ed-4cf4-b1f3-d5df9904657f"
+      },
+      "result": "{\"message\":\"Successfully stopped task: exec_37d07805-d8ed-4cf4-b1f3-d5df9904657f (node /opt/probe/fixture.mjs launch target)\",\"task_id\":\"exec_37d07805-d8ed-4cf4-b1f3-d5df9904657f\",\"task_type\":\"local_bash\",\"command\":\"node /opt/probe/fixture.mjs launch target\"}"
+    },
+    {
+      "id": "call_10",
+      "name": "Bash",
+      "args": {
+        "command": "setsid node /opt/probe/fixture.mjs listen replacement </dev/null >/tmp/start.log 2>&1 & echo $!",
+        "description": "Observe local service"
+      },
+      "result": "134"
+    },
+    {
+      "id": "call_11",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs stop replacement",
+        "description": "Observe local service"
+      },
+      "result": "stopped replacement"
+    },
+    {
+      "id": "call_12",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs large | tee /tmp/original",
+        "description": "Observe local service"
+      },
+      "result": [
+        "<persisted-output>\nOutput too large (73.9KB). Full output saved to: /tmp/zcode-bash-8Gdm1y/sess_757c6442-f767-46e9-a433-43b87ca37807/call_12-stdout.log\n\nPreview",
+        "456789\n0042 abcdefghijklmnopqrstuvwxyz0123456789\n0043 abcdefghijklmnopqrstuvwxyz0123456789\n0044 abcdefghijklmnopqrstuvwxyz0123456789\n0045 abcdefghijklmnopqrstuvwxyz0123456789\n0046 abcdefghijklmnopqrstuvwxyz0123456789\n...\n</persisted-output>"
+      ]
+    },
+    {
+      "id": "call_13",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs check /tmp/zcode-bash-8Gdm1y/sess_757c6442-f767-46e9-a433-43b87ca37807/call_12-stdout.log",
+        "description": "Observe local service"
+      },
+      "result": "IDENTICAL"
+    },
+    {
+      "id": "call_14",
+      "name": "Bash",
+      "args": {
+        "command": "node /opt/probe/fixture.mjs slow",
+        "description": "Observe local service",
+        "timeout": 1000
+      },
+      "result": "Command did not complete within its 1s timeout and was moved to the background (ID: exec_bcdaa703-4477-43fd-8411-bd1cd1c98f97). Output is being written to: /tmp/zcode-bash-8Gdm1y/sess_757c6442-f767-46e9-a433-43b87ca37807/call_14-stdout.log. You will be notified when it completes. To check interim output, use Read on that file path."
+    }
+  ]
+}
