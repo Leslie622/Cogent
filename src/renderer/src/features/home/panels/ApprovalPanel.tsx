@@ -42,6 +42,13 @@ interface ApprovalOption {
   switcher?: boolean
 }
 
+function splitTargetPath(raw: string): { fileName: string; dir: string } {
+  const parts = raw.split(/[\\/]/).filter(Boolean)
+  const fileName = parts.at(-1) ?? raw
+  const dir = parts.length > 1 ? `${parts.slice(0, -1).join('/')}/` : ''
+  return { fileName, dir }
+}
+
 /**
  * 从引擎摘要（write(path, content…)）提取目标路径再拆 文件名/目录：参数行
  * 参考图形态是「文件名深色 + 路径灰」。write 参数序 path 在前，取首个逗号前
@@ -51,15 +58,13 @@ function splitPath(summary: string): { fileName: string; dir: string } {
   const inner = summary.slice(summary.indexOf('(') + 1, summary.lastIndexOf(')'))
   const raw = inner.split(', ')[0]?.trim() ?? ''
   if (raw === '') return { fileName: summary, dir: '' }
-  const parts = raw.split(/[\\/]/).filter(Boolean)
-  const fileName = parts.at(-1) ?? raw
-  const dir = parts.length > 1 ? `${parts.slice(0, -1).join('/')}/` : ''
-  return { fileName, dir }
+  return splitTargetPath(raw)
 }
 
 function PendingApprovalCard({
   requestId,
   summary,
+  targetPath,
   hasRoots,
   browser,
   outsideRoots,
@@ -70,6 +75,7 @@ function PendingApprovalCard({
 }: {
   requestId: string
   summary: string
+  targetPath?: string
   mcpMeta?: PendingApproval['mcpMeta']
   toolKind?: string
   /** 子会话发起的审批：标题行下多一条来源（子会话座） */
@@ -166,7 +172,13 @@ function PendingApprovalCard({
     }
   }
 
-  const { fileName, dir } = browser ? { fileName: summary, dir: '内置浏览器' } : mcpMeta === undefined ? splitPath(summary) : { fileName: `${mcpMeta.serverName} · ${mcpMeta.originalToolName}`, dir: mcpMeta.destructive ? '高风险外部写入或破坏性操作' : toolKind === 'read' ? '只读外部工具' : '外部工具操作' }
+  const { fileName, dir } = browser
+    ? { fileName: summary, dir: '内置浏览器' }
+    : mcpMeta !== undefined
+      ? { fileName: `${mcpMeta.serverName} · ${mcpMeta.originalToolName}`, dir: mcpMeta.destructive ? '高风险外部写入或破坏性操作' : toolKind === 'read' ? '只读外部工具' : '外部工具操作' }
+      : targetPath !== undefined
+        ? splitTargetPath(targetPath)
+        : splitPath(summary)
 
   return (
     <div
@@ -182,12 +194,12 @@ function PendingApprovalCard({
         <SubagentSourceLine source={source} className="mt-0.5 text-xs text-muted-foreground" />
       )}
       {/* 参数行：铅笔 + 等待确认状态 + 文件图标 + 文件名（深）+ 路径（灰） */}
-      <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-sm">
+      <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-sm" title={targetPath ?? summary}>
         <IconPencil className="size-4 shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-muted-foreground">等待确认</span>
         <IconFileText className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{fileName}</span>
-        {dir !== '' && <span className="truncate text-muted-foreground">{dir}</span>}
+        <span className="max-w-[75%] shrink-0 truncate font-medium text-foreground">{fileName}</span>
+        {dir !== '' && <span className="min-w-0 truncate text-muted-foreground">{dir}</span>}
       </div>
       {/* 选项列表：竖排全宽条状，序号 + 主文案 + 说明灰字；选中态浅灰底
           （键盘 ↑↓/鼠标 hover 点亮，hover 走 CSS —— 移开即消，选中走 state）。
@@ -309,6 +321,7 @@ export function ApprovalPanel() {
             key={p.requestId}
             requestId={p.requestId}
             summary={p.summary}
+            targetPath={p.targetPath}
             hasRoots={hasRoots}
             browser={p.toolName.startsWith('browser_')}
             outsideRoots={p.outsideRoots === true}

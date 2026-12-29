@@ -203,6 +203,6 @@ export const TITLE_MAX_CHARS = 24
 /** 拒绝附言截断上限（防长附言打爆工具结果，与截断纪律同源） */
 export const APPROVAL_MESSAGE_MAX_CHARS = 2_000
 
-export const DEFAULT_MODEL = 'claude-sonnet-4-5'
+export const DEFAULT_MODEL = 'claude-sonnet-4-6'
 
 export const DEFAULT_PROVIDER = 'anthropic'

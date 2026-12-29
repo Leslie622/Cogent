@@ -124,7 +124,7 @@ describe('RunCoordinator 收口与续写加固', () => {
               content: [{ type: 'text', text: '半截正文' }],
               api: 'anthropic-messages',
               provider: 'anthropic',
-              model: 'claude-sonnet-4-5',
+              model: 'claude-sonnet-4-6',
               timestamp: 2,
               usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
             }
@@ -138,7 +138,7 @@ describe('RunCoordinator 收口与续写加固', () => {
     const session: Session = { summary: { id: 's1', title: 't', createdAt: 1, updatedAt: 1 }, todos: [], pi }
     const coordinator = new RunCoordinator({
       selections: {
-        resolve: () => ({ model: { provider: 'anthropic', id: 'claude-sonnet-4-5' }, thinkingLevel: 'off' }),
+        resolve: () => ({ model: { provider: 'anthropic', id: 'claude-sonnet-4-6' }, thinkingLevel: 'off' }),
         accept: () => {},
         apply: () => Promise.resolve()
       } as never,
@@ -264,7 +264,7 @@ describe('SessionManager.replaceProjectRoots 与子会话', () => {
       }
       const hasActive = vi.spyOn(internal.subagentService, 'hasActive').mockReturnValue(true)
       const onParentRunEnded = vi.spyOn(internal.subagentService, 'onParentRunEnded')
-      expect(builtinModels().getModel('anthropic', 'claude-sonnet-4-5')).toBeDefined()
+      expect(builtinModels().getModel('anthropic', 'claude-sonnet-4-6')).toBeDefined()
 
       await expect(manager.updateProject(project.id, 'proj', [join(root, 'next')])).rejects.toThrow('子智能体')
       expect(onParentRunEnded).not.toHaveBeenCalled()

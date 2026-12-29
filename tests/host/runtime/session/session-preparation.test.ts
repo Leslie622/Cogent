@@ -97,7 +97,7 @@ beforeEach(async () => {
   setModel = vi.fn<AgentSession['setModel']>().mockResolvedValue(undefined)
   coreListeners = new Set()
   shutdownExtension = vi.fn().mockResolvedValue(undefined)
-  let currentModel = builtinModels().getModel('anthropic', 'claude-sonnet-4-5')!
+  let currentModel = builtinModels().getModel('anthropic', 'claude-sonnet-4-6')!
   let currentThinking: import('@earendil-works/pi-agent-core').ThinkingLevel = 'off'
   setModel.mockImplementation(model => { currentModel = model as typeof currentModel; return Promise.resolve() })
   const pi = { get model() { return currentModel }, get thinkingLevel() { return currentThinking },
@@ -152,7 +152,7 @@ it.each([0, 1, 2])('引用配图和两个目录在第 %i 个认领写点失败�
   })
   const input: AgentSubmitParams = {
     sessionId: sid, inputId, draftId, text: '比较这份材料', directories, attachmentIds: [picture.id],
-    model: 'claude-sonnet-4-5', provider: 'anthropic',
+    model: 'claude-sonnet-4-6', provider: 'anthropic',
     references: { version: 1, items: [{ at: 2, refId: 'contract', label: '合同', capturedAt: 1, excerpt: '合同付款条件',
       source: { kind: 'office', tabId: 'contract', viewId: 'doc', anchor: 'page:1', version: 'test-version' },
       image: { attachmentId: picture.id, kind: 'selection' } }] }
@@ -425,7 +425,7 @@ describe('Host 准备阶段停止与运行预约', () => {
     // 与当前装配模型不同，确保经过真实模型切换的 await。
     const changed = deferred<void>()
     setModel.mockReturnValueOnce(changed.promise)
-    manager.submit(sid, '切模型期间停止', 'claude-sonnet-4-6', undefined, 'anthropic')
+    manager.submit(sid, '切模型期间停止', 'claude-opus-4-5', undefined, 'anthropic')
     build.resolve(); await tick()
     expect(setModel).toHaveBeenCalledOnce()
     manager.abort(sid)

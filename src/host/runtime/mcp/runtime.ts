@@ -600,7 +600,7 @@ export class McpRuntimeManager {
         params._meta = { ...(meta._meta ?? {}), ...(meta.progressToken !== undefined && { progressToken: meta.progressToken }) }
       }
       const result = await client.request<unknown>('tools/call', params, { signal: context.signal, timeoutMs: (record.entry.config.timeout ?? 60) * 1000 })
-      // pi-mcp 1.5.2 接受省略 content 与任意 JSON structuredContent；保留该兼容合同。
+      // pi-mcp 1.12.0 接受省略 content 与任意 JSON structuredContent；保留该兼容合同。
       const parsed = CallToolResultSchema.omit({ structuredContent: true }).partial({ content: true }).passthrough().parse(result)
       return { ...parsed, content: parsed.content ?? [] }
     })

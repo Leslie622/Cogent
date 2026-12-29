@@ -58,6 +58,7 @@ import { DELEGATION_TOOLS } from '../runtime/subagents/types'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
 import { createCogentBashTool } from '../runtime/bash-execution'
+import { createCogentEditTool } from '../runtime/edit-execution'
 import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
@@ -78,8 +79,8 @@ export type { AgentInput, AttachmentMessage, CompactionBarSource, SkillInput } f
  * 工具不执行（agent-loop 的 await 钩子）；signal abort 时桥方负责 resolve
  * （block '已中止'），否则中止后 Promise 永悬、run 永不结束。
  */
-export type { ApprovalBridge } from './approval-bridge'
-import type { ApprovalBridge } from './approval-bridge'
+export type { ApprovalBridge, ApprovalDecision, ApprovedEditTarget } from './approval-bridge'
+import type { ApprovalBridge, ApprovedEditTarget } from './approval-bridge'
 
 /**
  * 子会话的装配材料（子会话座）。每一项都是父会话在子会话创建时刻的快照：
@@ -263,6 +264,15 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     opts.onMessageCommitted?.(message, id)
     return id
   }
+  const editTargets = new Map<string, ApprovedEditTarget>()
+  const boundApproval: ApprovalBridge = {
+    decide: async (toolName, toolCallId, args, signal) => {
+      editTargets.delete(toolCallId)
+      const verdict = await opts.approval.decide(toolName, toolCallId, args, signal)
+      if (!verdict.block && verdict.editTarget !== undefined) editTargets.set(toolCallId, verdict.editTarget)
+      return verdict
+    }
+  }
   // 扩展结果事件覆盖直接和嵌套工具；只记录成功且有明确路径的操作，不碰摘要文本。
   const fileHooks: import('@earendil-works/pi-coding-agent').InlineExtension = {
     name: 'cogent-file-references', factory: (pi) => {
@@ -272,7 +282,10 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
         const last = branch.findLast((entry) => entry.type === 'custom' && entry.customType === 'cogent.file-context.v1')
         if (last?.type !== 'custom') return
         const context = { ...(last.data as FileContext), cwd: ctx.cwd }
-        const refs = toolFileReferences(event.toolName, event.input, context)
+        const boundEdit = event.toolName === 'edit' ? editTargets.get(event.toolCallId) : undefined
+        const refs = boundEdit !== undefined
+          ? [{ path: boundEdit.candidate, turnId: context.turnId }]
+          : toolFileReferences(event.toolName, event.input, context)
         if (refs.length === 0) return
         piSessionManager.appendCustomEntry('cogent.file-refs.v1', { callId: event.toolCallId, refs })
         opts.onFileReferences?.(event.toolCallId, refs)
@@ -375,7 +388,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
             ? () => opts.sections!(buildShadowSessionAssetsSection(piSessionManager.getBranch(), opts.attachmentPath))
             : undefined,
         onSystemPromptRendered: opts.onSystemPromptRendered,
-        nestedApproval: opts.approval,
+        nestedApproval: boundApproval,
         browserToolsAvailable: opts.browserToolsAvailable,
         onPressureCheck: runPressureCheck,
         beforeCompact: async (event) => {
@@ -430,7 +443,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   const model = selected !== undefined
     ? opts.modelRuntime.getModel(selected.provider, selected.id)
     : (saved !== undefined ? opts.modelRuntime.getModel(saved.provider, saved.modelId) : undefined)
-      ?? opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-5')
+      ?? opts.modelRuntime.getModel('anthropic', 'claude-sonnet-4-6')
   if (selected !== undefined && model === undefined) throw new Error(`模型不存在或已禁用：${selected.provider}/${selected.id}`)
   const { session } = await createAgentSession({
     cwd: opts.cwd,
@@ -450,7 +463,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // 不列名则 direct 档 mcp__ 工具注册但不声明给模型，见 tool-meta 注释）。
     // 交互座（4c）：customTools 的名称并入白名单（customTools 同样过
     // _isAllowedTool 过滤，不列名 = 注册不激活）
-    customTools: [createCogentBashTool(opts.cwd), ...(opts.customTools ?? [])],
+    customTools: [createCogentBashTool(opts.cwd), createCogentEditTool(opts.cwd, editTargets), ...(opts.customTools ?? [])],
     ...(child === undefined
       ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
       // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
@@ -463,6 +476,8 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   // （zcode a4b444514 core/runtime/methods/runtime-command-active-loop.ts:22-91 同则：排队的通知一次排空）。
   // 只设在 agent 上、不写设置：这是 Cogent 的固定策略；Host 不调 session.reload()，不会被设置同步覆盖
   session.agent.steeringMode = 'all'
+  const disposeWithCleanup = session.dispose.bind(session)
+  session.dispose = () => { editTargets.clear(); disposeWithCleanup() }
   if (opts.mcpRuntime !== undefined) {
     const releaseMcpScope = opts.mcpRuntime.retainScope({ cwd: opts.cwd, projectId: opts.projectId })
     const dispose = session.dispose.bind(session)
@@ -481,57 +496,61 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   catch (error) { session.dispose(); throw error }
 
   // 直接调用保留 core signal，嵌套调用另走上面的官方事件；共用审批桥且不重复询问。
-  session.agent.beforeToolCall = wrapApprovalChain(session.agent.beforeToolCall, opts.approval)
+  session.agent.beforeToolCall = wrapApprovalChain(session.agent.beforeToolCall, boundApproval)
   const afterToolCall = session.agent.afterToolCall
   session.agent.afterToolCall = async (context, signal) => {
     let result: import('@earendil-works/pi-agent-core').AfterToolCallResult | undefined
-    try { result = await afterToolCall?.(context, signal) }
-    catch (error) {
-      if (context.toolCall.name === 'report_outputs') await opts.settleOutput?.(context.toolCall.id, false)
-      if (context.toolCall.name === HTML_RENDER_TOOL_NAME) await opts.settleHtmlRender?.(context.toolCall.id, false, signal)
-      if (context.toolCall.name.startsWith('office_')) await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, false, [])
-      throw error
-    }
-    if (context.toolCall.name === 'report_outputs') {
-      const successful = !(result?.isError ?? context.isError) && !signal?.aborted
-      const receipt = await opts.settleOutput?.(context.toolCall.id, successful)
-      if (!successful) return { ...result, isError: true }
-      return receipt === undefined ? result : { ...result, ...receipt }
-    }
-    // html_render：完整扩展链给出最终 verdict 后才发布；未通过时换成明确的未发布回执，不带引用
-    if (context.toolCall.name === HTML_RENDER_TOOL_NAME) {
-      const settled = await opts.settleHtmlRender?.(context.toolCall.id, !(result?.isError ?? context.isError) && !signal?.aborted, signal)
-      return settled === undefined ? result : { ...result, ...settled }
-    }
-    const isError = result?.isError ?? context.isError
-    if (context.toolCall.name.startsWith('office_')) {
-      const events = await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, !isError && !signal?.aborted, result?.content ?? context.result.content,
-        { autoResizeImages: settingsManager.getImageAutoResize(), resizeOptions: session.model?.inputLimits?.images?.resize })
-      for (const event of events ?? []) piSessionManager.appendCustomEntry('cogent.office-preview.v1', event)
-    }
-    if (isMcpResultTool(context.toolCall.name)) {
-      const content = result?.content ?? context.result.content
-      const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: artifactSessionId })
-      const structured = result?.structuredContent !== undefined ? result.structuredContent : context.result.structuredContent
-      const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot, artifactSessionId)
-      const originalDetails: unknown = result?.details !== undefined ? result.details : context.result.details
-      const details = typeof originalDetails === 'object' && originalDetails !== null && !Array.isArray(originalDetails)
-        ? originalDetails as Record<string, unknown> : undefined
-      const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot, artifactSessionId)
-      if (spilled !== undefined || structuredSpill !== undefined || detailsSpill !== undefined) {
-        const bounded = spilled?.content ?? content
-        const fullOutputPath = structuredSpill?.fullOutputPath ?? spilled?.artifactPath ?? detailsSpill?.fullOutputPath
-        return {
-          ...result,
-          content: bounded,
-          ...(structuredSpill === undefined ? {} : {
-            structuredContent: JSON.parse(JSON.stringify({ content: bounded, ...structuredSpill, isError })) as import('@earendil-works/pi-ai').JsonValue
-          }),
-          details: { ...details, ...(detailsSpill === undefined ? {} : { structuredContent: detailsSpill }), ...(fullOutputPath === undefined ? {} : { fullOutputPath }) }
+    try {
+      try { result = await afterToolCall?.(context, signal) }
+      catch (error) {
+        if (context.toolCall.name === 'report_outputs') await opts.settleOutput?.(context.toolCall.id, false)
+        if (context.toolCall.name === HTML_RENDER_TOOL_NAME) await opts.settleHtmlRender?.(context.toolCall.id, false, signal)
+        if (context.toolCall.name.startsWith('office_')) await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, false, [])
+        throw error
+      }
+      if (context.toolCall.name === 'report_outputs') {
+        const successful = !(result?.isError ?? context.isError) && !signal?.aborted
+        const receipt = await opts.settleOutput?.(context.toolCall.id, successful)
+        if (!successful) return { ...result, isError: true }
+        return receipt === undefined ? result : { ...result, ...receipt }
+      }
+      // html_render：完整扩展链给出最终 verdict 后才发布；未通过时换成明确的未发布回执，不带引用
+      if (context.toolCall.name === HTML_RENDER_TOOL_NAME) {
+        const settled = await opts.settleHtmlRender?.(context.toolCall.id, !(result?.isError ?? context.isError) && !signal?.aborted, signal)
+        return settled === undefined ? result : { ...result, ...settled }
+      }
+      const isError = result?.isError ?? context.isError
+      if (context.toolCall.name.startsWith('office_')) {
+        const events = await opts.settleOfficeTool?.(context.toolCall.id, context.toolCall.name, !isError && !signal?.aborted, result?.content ?? context.result.content,
+          { autoResizeImages: settingsManager.getImageAutoResize(), resizeOptions: session.model?.inputLimits?.images?.resize })
+        for (const event of events ?? []) piSessionManager.appendCustomEntry('cogent.office-preview.v1', event)
+      }
+      if (isMcpResultTool(context.toolCall.name)) {
+        const content = result?.content ?? context.result.content
+        const spilled = spillMcpToolResult(context.toolCall.name, content, opts.hostRoot, { sessionId: artifactSessionId })
+        const structured = result?.structuredContent !== undefined ? result.structuredContent : context.result.structuredContent
+        const structuredSpill = spillMcpStructuredResult(context.toolCall.name, structured, opts.hostRoot, artifactSessionId)
+        const originalDetails: unknown = result?.details !== undefined ? result.details : context.result.details
+        const details = typeof originalDetails === 'object' && originalDetails !== null && !Array.isArray(originalDetails)
+          ? originalDetails as Record<string, unknown> : undefined
+        const detailsSpill = details === undefined ? undefined : spillMcpStructuredResult(context.toolCall.name, details.structuredContent, opts.hostRoot, artifactSessionId)
+        if (spilled !== undefined || structuredSpill !== undefined || detailsSpill !== undefined) {
+          const bounded = spilled?.content ?? content
+          const fullOutputPath = structuredSpill?.fullOutputPath ?? spilled?.artifactPath ?? detailsSpill?.fullOutputPath
+          return {
+            ...result,
+            content: bounded,
+            ...(structuredSpill === undefined ? {} : {
+              structuredContent: JSON.parse(JSON.stringify({ content: bounded, ...structuredSpill, isError })) as import('@earendil-works/pi-ai').JsonValue
+            }),
+            details: { ...details, ...(detailsSpill === undefined ? {} : { structuredContent: detailsSpill }), ...(fullOutputPath === undefined ? {} : { fullOutputPath }) }
+          }
         }
       }
+      return result
+    } finally {
+      editTargets.delete(context.toolCall.id)
     }
-    return result
   }
 
   // 保留pi的请求准备钩子；已在启动交接时收到的取消，不再进入provider。

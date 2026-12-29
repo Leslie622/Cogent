@@ -2,7 +2,7 @@ import { ChangeEvaluator, sameSide } from './evaluator'
 /** 本轮改动列表 Host 服务：预约回合、审批放行后按需捕获、收尾净差结算、按需读取与会话隔离清理。 */
 import { dirname, resolve } from 'node:path'
 import type { ChangeCoverage, ChangeOutcome, TurnChangeItem, TurnChangesSummary, TurnFileDiff } from '../../../shared/changes'
-import { resolveToolFilePath } from '../files/paths'
+import { resolveToolFilePathForOperation } from '../files/paths'
 import { toolMeta } from '../tool-meta'
 import { createDefaultDiffCalculator, type DiffCalculator } from './diff-client'
 import { decodeBuffer } from './diff-core'
@@ -203,7 +203,8 @@ export class WorkspaceChangesService {
     toolName: string,
     args: Record<string, unknown>,
     cwd: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    resolvedPath?: string
   ): Promise<void> {
     if (toolMeta(toolName)?.kind === 'read') return
     const run = this.getRun(sessionId, turnId, owner)
@@ -214,8 +215,8 @@ export class WorkspaceChangesService {
       await this.ensurePrepared(run)
 
       if (FILE_TOOLS.has(toolName)) {
-        if (typeof args.path !== 'string') return
-        const resolved = resolveToolFilePath(args.path, { cwd, platform: process.platform })
+        if (resolvedPath === undefined && typeof args.path !== 'string') return
+        const resolved = resolvedPath ?? resolveToolFilePathForOperation(toolName, args.path as string, { cwd, platform: process.platform })
         const canon = canonicalPath(resolved)
         run.observedTools.add(canon)
         if (!run.baseline.has(canon)) {
@@ -260,13 +261,14 @@ export class WorkspaceChangesService {
     owner: object,
     toolName: string,
     args: Record<string, unknown>,
-    cwd: string
+    cwd: string,
+    resolvedPath?: string
   ): Promise<void> {
-    if (!FILE_TOOLS.has(toolName) || typeof args.path !== 'string') return
+    if (!FILE_TOOLS.has(toolName) || (resolvedPath === undefined && typeof args.path !== 'string')) return
     const run = this.runs.get(key(sessionId, turnId))
     if (run === undefined || run.owner !== owner) return
     await this.enqueue(run, () => {
-      const resolved = resolveToolFilePath(args.path as string, { cwd, platform: process.platform })
+      const resolved = resolvedPath ?? resolveToolFilePathForOperation(toolName, args.path as string, { cwd, platform: process.platform })
       run.observedTools.add(canonicalPath(resolved))
       return Promise.resolve()
     })

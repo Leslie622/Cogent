@@ -1572,7 +1572,8 @@ export class SessionManager implements CogentKernel {
     kind: ToolKind,
     args: Record<string, unknown>,
     signal: AbortSignal | undefined,
-    changeTurn?: ChildChangeTurn
+    changeTurn?: ChildChangeTurn,
+    resolvedPath?: string
   ): Promise<{ block: boolean; reason?: string }> {
     if (signal?.aborted) return { block: true, reason: '已中止' }
     if (kind === 'read') return { block: false }
@@ -1583,7 +1584,7 @@ export class SessionManager implements CogentKernel {
     const active = this.streaming.get(session.summary.id)
     const cwd = changeTurn !== undefined || active === undefined ? this.captureWorkspace(session).cwd : active.fileContext?.cwd ?? active.workspace.cwd
     try {
-      await this.changes.beforeTool(session.summary.id, target.turnId, target.owner, toolName, args, cwd, signal)
+      await this.changes.beforeTool(session.summary.id, target.turnId, target.owner, toolName, args, cwd, signal, resolvedPath)
       return { block: false }
     } catch (error) {
       if (signal?.aborted) return { block: true, reason: '已中止' }
@@ -1703,7 +1704,7 @@ export class SessionManager implements CogentKernel {
     signal: AbortSignal | undefined,
     child?: ChildApprovalSource,
     onPending?: () => void
-  ): Promise<{ block: boolean; reason?: string }> {
+  ): Promise<import('../../kernel/approval-bridge').ApprovalDecision> {
     return this.interactions.decideApproval(session, toolName, callId, args, signal, child, onPending)
   }
 

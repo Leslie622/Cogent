@@ -10,7 +10,7 @@ import type { Session } from '../../../../../src/host/runtime/session/state'
 import { SessionSelectionService } from '../../../../../src/host/runtime/session/selection/service'
 import { asStoredSession } from '../../../../../src/host/runtime/session/storage'
 
-const a: SessionSelection = { model: { provider: 'anthropic', id: 'claude-sonnet-4-5' }, thinkingLevel: 'high' }
+const a: SessionSelection = { model: { provider: 'anthropic', id: 'claude-sonnet-4-6' }, thinkingLevel: 'high' }
 const b: SessionSelection = { ...a, thinkingLevel: 'low' }
 let root: string
 let session: Session
@@ -54,7 +54,7 @@ describe('会话选择提交', () => {
 
   it('缺凭据、模型和非法档位均不发布', () => {
     expect(() => service.set(session, { ...a, model: { ...a.model, id: 'missing' } })).toThrow('不存在')
-    expect(() => service.set(session, { ...a, thinkingLevel: 'max' })).toThrow('不支持')
+    expect(() => service.set(session, { model: { provider: 'anthropic', id: 'claude-haiku-4-5' }, thinkingLevel: 'max' })).toThrow('不支持')
     credentials.delete('anthropic')
     expect(() => service.set(session, a)).toThrow('凭据')
     expect(write).not.toHaveBeenCalled()

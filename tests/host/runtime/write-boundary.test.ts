@@ -23,7 +23,7 @@ it('保留目标所在的根，拒绝仅有同名前缀的兄弟路径', () => {
   expect(matchingWriteRoots('../second/file.txt', one, [one, two])).toEqual([two])
   expect(matchingWriteRoots(join(one + '-private', 'file.txt'), one, [one, two])).toEqual([])
   expect(matchingWriteRoots('.', one, [one, two])).toEqual([one])
-  expect(matchingWriteRoots('@' + pathToFileURL(join(two, 'file.txt')).href, one, [one])).toEqual([])
+  expect(matchingWriteRoots(pathToFileURL(join(two, 'file.txt')).href, one, [one])).toEqual([])
 })
 
 it('大小写比较遵循运行平台的路径规则', () => {
@@ -70,10 +70,19 @@ it('小写 file URI 不把根外 URL 当根内相对文件名', () => {
   expect(matchingWriteRoots(target, one, [one, two])).toEqual([two])
 })
 
-it.each(['FILE', 'FiLe', '@FILE'])('%s URI 不匹配持久许可，不能与 pi 的相对路径解析产生分歧', scheme => {
+it.each(['FILE', 'FiLe'])('%s URI 不匹配持久许可，不能与 pi 的相对路径解析产生分歧', scheme => {
   const { one } = directories()
   const target = pathToFileURL(join(one, 'new file.txt')).href.replace(/^file/, scheme)
   expect(matchingWriteRoots(target, one, [one])).toEqual([])
+})
+
+it('edit 按候选解析检查真实边界，write 仍只检查原拼写', () => {
+  const { one, two } = directories()
+  writeFileSync(join(two, 'outside.md'), 'outside')
+  linkDirectory(two, join(one, '会議 フォルダ'))
+  expect(matchingWriteRoots('会議\u3000フォルダ/outside.md', one, [one], 'edit')).toEqual([])
+  expect(matchingWriteRoots('会議\u3000フォルダ/outside.md', one, [one], 'write')).toEqual([one])
+  expect(matchingWriteRoots(pathToFileURL(join(one, '会議\u3000フォルダ', 'outside.md')).href, one, [one], 'edit')).toEqual([])
 })
 
 it.skipIf(process.platform !== 'win32')('Windows 本地扩展前缀与大小写同身份，设备名与 ADS 不命中许可', () => {

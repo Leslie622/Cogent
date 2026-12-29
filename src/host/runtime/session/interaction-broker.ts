@@ -9,10 +9,12 @@ import type {
   ToolKind
 } from '../../../protocol'
 import { isBrowserTool, ProtocolError, RpcErrorCode } from '../../../protocol'
+import type { ApprovalDecision, ApprovedEditTarget } from '../../kernel/approval-bridge'
 import type { KernelNotifier } from '../../kernel/contract'
 import type { ApprovalRegistry } from '../approvals'
 import type { FileLeaseBridge } from '../file-views/lease-bridge'
-import { resolveToolFilePath } from '../files/paths'
+import { isAbsolute, relative } from 'node:path'
+import { resolveExistingToolFileEntry, resolveToolFilePathForOperation } from '../files/paths'
 import { SessionInspector } from '../inspector'
 import {
   secretOutcomeNote,
@@ -53,7 +55,8 @@ interface InteractionBrokerContext {
     kind: ToolKind,
     args: Record<string, unknown>,
     signal: AbortSignal | undefined,
-    changeTurn: ChildChangeTurn | undefined
+    changeTurn: ChildChangeTurn | undefined,
+    resolvedPath?: string
   ) => Promise<{ block: boolean; reason?: string }>
   readonly sessions: Map<string, Session>
   readonly writeSession: (session: Session, deleted?: boolean) => void
@@ -81,9 +84,17 @@ export class InteractionBroker {
       toolName: string
       callId: string
       summary: string
+      targetPath?: string
       ruleRoots: string[]
       ruleRootIdentities: Array<string | undefined>
-      fileTarget?: { input: string; cwd: string; identity: string | undefined }
+      fileTarget?: {
+        toolName: string
+        input: string
+        cwd: string
+        candidate: string
+        status: 'present' | 'missing' | 'error'
+        identity: string | undefined
+      }
       withinRoots: boolean
       mcpMeta?: { serverName: string; originalToolName: string; destructive: boolean; openWorld: boolean }
       /** 子会话发起的调用带来源（快照回查时面板仍能显示「来自子智能体」） */
@@ -137,7 +148,7 @@ export class InteractionBroker {
 
   interactionSnapshot(sessionId: string) {
     return {
-      approvals: [...this.pendingApprovals].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, callId: p.callId, toolName: p.toolName, kind: p.kind, summary: p.summary, outsideRoots: !p.withinRoots, ...(p.mcpMeta !== undefined && { mcpMeta: p.mcpMeta }), ...(p.source !== undefined && { source: p.source }) })),
+      approvals: [...this.pendingApprovals].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, callId: p.callId, toolName: p.toolName, kind: p.kind, summary: p.summary, ...(p.targetPath !== undefined && { targetPath: p.targetPath }), outsideRoots: !p.withinRoots, ...(p.mcpMeta !== undefined && { mcpMeta: p.mcpMeta }), ...(p.source !== undefined && { source: p.source }) })),
       questions: [...this.pendingQuestions].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, questions: p.questions, ...(p.source !== undefined && { source: p.source }) })),
       plans: [...this.pendingPlans].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({ sessionId, requestId, plan: p.plan })),
       secrets: [...this.pendingSecrets].filter(([, p]) => p.sessionId === sessionId).map(([requestId, p]) => ({
@@ -168,10 +179,19 @@ export class InteractionBroker {
       throw new ProtocolError(RpcErrorCode.InvalidParams, `审批请求不存在或已被裁决: ${requestId}`)
     }
     const session = this.context.requireSession(pending.sessionId)
-    if (approved && pending.fileTarget !== undefined &&
-      approvalTargetIdentity(pending.fileTarget.input, pending.fileTarget.cwd) !== pending.fileTarget.identity) {
-      // 人批准的是请求时的文件位置，不能在等待期间把同一路径换成另一个链接目标后继续执行。
-      throw new ProtocolError(RpcErrorCode.InvalidParams, '审批目标路径已变化，请拒绝本次并重新发起工具调用')
+    if (approved && pending.fileTarget !== undefined) {
+      const saved = pending.fileTarget
+      const current = saved.toolName === 'edit'
+        ? resolveExistingToolFileEntry(saved.input, { cwd: saved.cwd, platform: process.platform })
+        : { path: resolveToolFilePathForOperation(saved.toolName, saved.input, { cwd: saved.cwd, platform: process.platform }), status: 'missing' as const, fallback: false }
+      const currentIdentity = approvalTargetIdentity(saved.input, saved.cwd, saved.toolName)
+      const changed = current.path !== saved.candidate
+        || currentIdentity !== saved.identity
+        || (saved.toolName === 'edit' && current.status !== saved.status)
+      if (changed) {
+        // 人批准的是请求时的候选和真实位置；等待期间出现更高优先原拼写、候选消失或换链均不能沿用旧授权。
+        throw new ProtocolError(RpcErrorCode.InvalidParams, '审批目标路径已变化，请拒绝本次并重新发起工具调用')
+      }
     }
     if (mcpAlways !== undefined) {
       if (!approved || pending.mcpMeta === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '此审批不支持 MCP 会话授权')
@@ -238,7 +258,7 @@ export class InteractionBroker {
     signal: AbortSignal | undefined,
     child?: ChildApprovalSource,
     onPending?: () => void
-  ): Promise<{ block: boolean; reason?: string }> {
+  ): Promise<ApprovalDecision> {
     const browser = isBrowserTool(toolName)
     if (toolName.startsWith('browser_') && (!browser || child !== undefined || typeof args.summary !== 'string'))
       return Promise.resolve({ block: true, reason: '网页操作需要当前主会话和有效的桌面许可' })
@@ -267,7 +287,7 @@ export class InteractionBroker {
     if (['read', 'write', 'edit'].includes(toolName) && typeof args.path === 'string') {
       try {
         // 必须先于档位/持久规则放行；不支持的 URI 拼法也不能经单次审批执行。
-        resolveToolFilePath(args.path, { cwd: this.context.captureWorkspace(session).cwd, platform: process.platform })
+        resolveToolFilePathForOperation(toolName, args.path, { cwd: this.context.captureWorkspace(session).cwd, platform: process.platform })
       } catch {
         if (kind !== 'read') audit.approvalDecided({ toolName, verdict: 'denied' })
         return Promise.resolve({ block: true, reason: '文件工具路径无法解析，请检查路径或使用小写 file:// URI' })
@@ -276,7 +296,28 @@ export class InteractionBroker {
     const mode = child?.mode ?? session.summary.permissionMode ?? 'ask'
     const planEnabled = child?.planOnly ?? session.summary.planEnabled === true
     const changeTurn = child?.changeTurn
-    const prepare = (): Promise<{ block: boolean; reason?: string }> => this.context.prepareToolChanges(session, toolName, kind, args, signal, changeTurn)
+    const isFileWrite = kind === 'write' || kind === 'edit'
+    const cwd = this.context.captureWorkspace(session).cwd
+    const resolvedEditEntry = toolName === 'edit' && typeof args.path === 'string'
+      ? resolveExistingToolFileEntry(args.path, { cwd, platform: process.platform })
+      : undefined
+    const fileTarget = isFileWrite && typeof args.path === 'string'
+      ? {
+          toolName,
+          input: args.path,
+          cwd,
+          candidate: resolvedEditEntry?.path ?? resolveToolFilePathForOperation(toolName, args.path, { cwd, platform: process.platform }),
+          status: resolvedEditEntry?.status ?? 'missing',
+          identity: approvalTargetIdentity(args.path, cwd, toolName)
+        }
+      : undefined
+    const boundEditTarget: ApprovedEditTarget | undefined = toolName === 'edit' && fileTarget !== undefined
+      ? { input: fileTarget.input, cwd: fileTarget.cwd, candidate: fileTarget.candidate, status: fileTarget.status, identity: fileTarget.identity }
+      : undefined
+    const prepare = async (): Promise<ApprovalDecision> => {
+      const prepared = await this.context.prepareToolChanges(session, toolName, kind, args, signal, changeTurn, fileTarget?.candidate)
+      return prepared.block ? prepared : { ...prepared, ...(boundEditTarget !== undefined && { editTarget: boundEditTarget }) }
+    }
     // 页面工具：ask 档下即使只读也询问（支持会话内记忆）；计划模式放行只读、拦截其余
     if (kind === 'read' && (browser || page !== undefined) && (mode !== 'ask' || planEnabled)) {
       audit.approvalDecided({ toolName, verdict: planEnabled ? 'plan' : mode === 'auto' ? 'auto' : 'autonomous' })
@@ -300,12 +341,8 @@ export class InteractionBroker {
     // 写类根内判定（软边界瘦身为"规则适用域"）：越界与否不再决定放拦，
     // 只决定 ask 是否可吃「始终允许」规则 —— 信任记忆的范围 = 根内写
     const roots = this.context.workspaceRoots(session)
-    const isFileWrite = kind === 'write' || kind === 'edit'
-    const fileTarget = isFileWrite && typeof args.path === 'string'
-      ? { input: args.path, cwd: this.context.captureWorkspace(session).cwd, identity: approvalTargetIdentity(args.path, this.context.captureWorkspace(session).cwd) }
-      : undefined
     const targetRoots = isFileWrite && typeof args.path === 'string'
-      ? matchingWriteRoots(args.path, this.context.captureWorkspace(session).cwd, roots.length > 0 ? roots : [homedir()])
+      ? matchingWriteRoots(args.path, cwd, roots.length > 0 ? roots : [homedir()], toolName)
       : []
     const withinRoots = !isFileWrite || targetRoots.length > 0
     // 自主模式（已定稿）：文件写信任放行（不限根内 —— 越界也放，F6 定稿），
@@ -325,7 +362,12 @@ export class InteractionBroker {
     if (signal?.aborted) return Promise.resolve({ block: true, reason: '已中止' })
     const requestId = `appr-${crypto.randomUUID()}`
     const sessionId = session.summary.id
-    const summary = browser && typeof args.summary === 'string' ? args.summary : meta !== undefined ? meta.summarize(args) : `${toolName}(?)`
+    const relTarget = resolvedEditEntry?.fallback === true ? relative(cwd, resolvedEditEntry.path) : ''
+    const summaryArgs = resolvedEditEntry?.fallback === true
+      ? { ...args, path: relTarget !== '' && !relTarget.startsWith('..') && !isAbsolute(relTarget) ? relTarget : resolvedEditEntry.path }
+      : args
+    const targetPath = fileTarget?.candidate
+    const summary = browser && typeof args.summary === 'string' ? args.summary : meta !== undefined ? meta.summarize(summaryArgs) : `${toolName}(?)`
     return new Promise<{ block: boolean; reason?: string }>((resolve) => {
       const finish = (verdict: { block: boolean; reason?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(verdict) }
       const onAbort = (): void => {
@@ -338,7 +380,7 @@ export class InteractionBroker {
       // 先登记再发事件：respondApproval 走这张表找 resolver，时序上不存在
       // 「事件未到、respond 先行」的窗口（宿主是收到事件才可能裁决）
       this.pendingApprovals.set(requestId, {
-        sessionId, kind, toolName, callId, summary, ruleRoots: roots,
+        sessionId, kind, toolName, callId, summary, ...(targetPath !== undefined && { targetPath }), ruleRoots: roots,
         ruleRootIdentities: roots.map(approvalRootIdentity), ...(fileTarget !== undefined && { fileTarget }),
         withinRoots, resolve: finish, ...(mcpMeta !== undefined && { mcpMeta }),
         ...(child !== undefined && { source: child.origin })
@@ -353,6 +395,7 @@ export class InteractionBroker {
         toolName,
         kind,
         summary,
+        ...(targetPath !== undefined && { targetPath }),
         ...(!withinRoots && { outsideRoots: true }),
         ...(mcpMeta !== undefined && { mcpMeta }),
         ...(child !== undefined && { source: child.origin })

@@ -243,6 +243,8 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
     toolName: string
     kind: ToolKind
     summary: string
+    /** 文件写/编辑审批的完整实际目标路径（未经 60 字符摘要截断，供面板无歧义展示）。 */
+    targetPath?: string
     /**
      * 写类目标在工作区根之外（ask 越界写照常弹面板、用户允许即执行 ——
      * 人是最终裁决者；宿主据此隐藏「始终允许此工作区」：规则是根内信任

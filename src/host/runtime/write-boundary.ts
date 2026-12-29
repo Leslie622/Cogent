@@ -8,7 +8,7 @@
  */
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { lstatSync, realpathSync, statSync } from 'node:fs'
-import { resolveToolFilePath } from './files/paths'
+import { resolveToolFilePathForOperation } from './files/paths'
 
 /** 规则位置的词法口径；旧盘路径只按此比较，绝不在加载时跟随后来被替换的链接。 */
 export function normalizeApprovalPath(input: string): string | undefined {
@@ -38,9 +38,9 @@ export function approvalRootIdentity(root: string): string | undefined {
 }
 
 /** 新文件逐级向上寻找真实祖先；悬空链接、非目录祖先或不可访问节点都不能当作新目录。 */
-export function approvalTargetIdentity(input: string, cwd: string): string | undefined {
+export function approvalTargetIdentity(input: string, cwd: string, toolName = 'write'): string | undefined {
   try {
-    let path = normalizeApprovalPath(resolveToolFilePath(input, { cwd, platform: process.platform }))
+    let path = normalizeApprovalPath(resolveToolFilePathForOperation(toolName, input, { cwd, platform: process.platform }))
     if (path === undefined) return undefined
     const missing: string[] = []
     for (;;) {
@@ -64,8 +64,8 @@ export function approvalTargetIdentity(input: string, cwd: string): string | und
 /**
  * 返回实际包含目标的工作区原根字符串，供会话合同使用；持久许可另存真实位置。
  */
-export function matchingWriteRoots(input: string, cwd: string, roots: string[]): string[] {
-  const absolute = approvalTargetIdentity(input, cwd)
+export function matchingWriteRoots(input: string, cwd: string, roots: string[], toolName = 'write'): string[] {
+  const absolute = approvalTargetIdentity(input, cwd, toolName)
   if (absolute === undefined) return []
   return roots.filter((root) => {
     const realRoot = approvalRootIdentity(root)

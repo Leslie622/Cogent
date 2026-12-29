@@ -3,15 +3,21 @@
     "url": "https://github.com/earendil-works/pi",
     "strategy": "tag",
     "package": "@earendil-works/pi-coding-agent",
-    "tag": "v1.5.2",
-    "commit": "b4afdddf44e059c67ccf5097e5317d913521b470",
-    "syncedAt": "2026-11-28",
+    "tag": "v1.12.0",
+    "commit": "145f6b3a1f9239e82e587ad60a17290227ae1b55",
+    "syncedAt": "2026-12-29",
     "sparse": [
       "packages/agent",
       "packages/ai",
-      "packages/coding-agent"
+      "packages/coding-agent",
+      "packages/mcp"
     ],
     "history": [
+      {
+        "commit": "b4afdddf44e059c67ccf5097e5317d913521b470",
+        "tag": "v1.5.2",
+        "until": "2026-12-29"
+      },
       {
         "commit": "74dcca7d4140403eaa81c3e7124e73b63a0cb106",
         "until": "2026-11-28",

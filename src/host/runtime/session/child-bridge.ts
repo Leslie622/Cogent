@@ -101,7 +101,7 @@ export interface ChildBridgeContext {
     signal: AbortSignal | undefined,
     child: ChildApprovalSource | undefined,
     onPending: () => void
-  ) => Promise<{ block: boolean; reason?: string }>
+  ) => Promise<import('../../kernel/approval-bridge').ApprovalDecision>
   /** 子会话的 ask_user 上浮父会话的提问面板，question.asked 带 source */
   readonly askUser: (
     session: Session,

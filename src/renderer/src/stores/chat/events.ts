@@ -250,7 +250,7 @@ export function bindEngineEvents(): () => void {
         return
       }
       case 'approval.request': {
-        const { sessionId, requestId, callId, toolName, kind, summary, outsideRoots, mcpMeta, source } = event.params
+        const { sessionId, requestId, callId, toolName, kind, summary, targetPath, outsideRoots, mcpMeta, source } = event.params
         useChatStore.setState((state) =>
           // pending 不进消息流 —— 会话桶的挂起位，确认面板（ApprovalPanel）
           // 是唯一呈现位；数组追加（并行写工具会并发多个请求）
@@ -258,7 +258,7 @@ export function bindEngineEvents(): () => void {
             ...bucket,
             pendingApprovals: [
               ...bucket.pendingApprovals,
-              { requestId, callId, toolName, toolKind: kind, summary, ...(outsideRoots === true && { outsideRoots: true }), ...(mcpMeta !== undefined && { mcpMeta }), ...(source !== undefined && { source }) }
+              { requestId, callId, toolName, toolKind: kind, summary, ...(targetPath !== undefined && { targetPath }), ...(outsideRoots === true && { outsideRoots: true }), ...(mcpMeta !== undefined && { mcpMeta }), ...(source !== undefined && { source }) }
             ]
           }))
         )

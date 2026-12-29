@@ -107,6 +107,8 @@ export interface PendingApproval {
   toolKind: string
   /** 参数一行摘要（引擎生成，与工具卡标题同源） */
   summary: string
+  /** 文件写/编辑审批的完整实际目标路径（未经 60 字符摘要截断） */
+  targetPath?: string
   /** 写类目标在工作区根之外（引擎标记）：面板据此隐藏「始终允许此工作区」
       （规则 = 根内信任记忆，永不覆盖越界；允许并切换为不受影响） */
   outsideRoots?: boolean

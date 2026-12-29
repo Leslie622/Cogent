@@ -89,6 +89,31 @@ describe('ApprovalPanel 档位交互回归钉', () => {
     expect(screen.getByText('需要权限')).toBeInTheDocument()
   })
 
+  it('优先展示完整 targetPath（不受摘要 60 字符截断与文件名逗号影响），悬停提示完整路径', () => {
+    const longDir = 'C:/workspace/very-long-directory-segment-for-approval-panel-0123456789/nested-dir'
+    const fileName = 'plan, final-notes.txt'
+    const fullPath = `${longDir}/${fileName}`
+    useChatStore.setState({
+      activeSessionId: SID,
+      sessions: [],
+      bySession: { [SID]: {
+        ...emptyBucket(),
+        pendingApprovals: [{
+          requestId: 'req-long',
+          toolName: 'edit',
+          toolKind: 'edit',
+          summary: `edit(${fullPath.slice(0, 60)}…)`,
+          targetPath: fullPath
+        }]
+      } },
+      respondApproval: vi.fn()
+    })
+    render(<ApprovalPanel />)
+    expect(screen.getByText(fileName)).toBeInTheDocument()
+    expect(screen.getByText(`${longDir}/`)).toBeInTheDocument()
+    expect(screen.getByTitle(fullPath)).toBeInTheDocument()
+  })
+
   it('子智能体发起的调用带来源行（子会话座）：面板标出是谁在请求，裁决仍走同一通道', () => {
     const respondApproval = vi.fn()
     useChatStore.setState({

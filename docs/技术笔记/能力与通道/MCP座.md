@@ -7,7 +7,7 @@
 旧版按会话调用 pi `createMcpExtension`，配置固定在装配快照中，设置页看不到连接本体。
 当前 `McpRuntimeManager` 在 Host 统一持有连接；`createCogentMcpExtension` 负责将当前作用域
 可用工具、资源及提示段装进 pi 会话，所有工具调用继续经过 `beforeToolCall` 和宿主审批。
-复用 `@earendil-works/pi-mcp@1.5.2` 的客户端、stdio/HTTP 传输和 OAuth；Legacy SSE 为
+复用 `@earendil-works/pi-mcp@1.12.0` 的客户端、stdio/HTTP 传输和 OAuth；Legacy SSE 为
 应用层适配，不另外实现 JSON-RPC、MCP 握手、分页或授权协议。
 
 ```text

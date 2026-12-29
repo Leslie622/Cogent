@@ -1,11 +1,11 @@
 /** 真实目录链接驱动公开审批桥；等待用户裁决期间换根/换目标不能把许可转给新位置。 */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createWriteTool, ModelRuntime, type AgentSession } from '@earendil-works/pi-coding-agent'
+import { createEditTool, createWriteTool, ModelRuntime, type AgentSession } from '@earendil-works/pi-coding-agent'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import type { PermissionMode, ProtocolEvents } from '../../../../src/protocol'
 import { createPiSession, type PiSessionOptions } from '../../../../src/host/kernel/pi-session-factory'
@@ -35,7 +35,7 @@ beforeEach(async () => {
   mkdirSync(workspace); mkdirSync(outside)
   requests = []; events = {}
   const waiting = new Promise<void>(resolve => { release = resolve })
-  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-5'), thinkingLevel: 'off',
+  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-6'), thinkingLevel: 'off',
     agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
     prompt: () => waiting, abort: () => Promise.resolve(), dispose: () => {},
     extensionRunner: { emit: () => Promise.resolve() } }
@@ -90,9 +90,88 @@ it.each(['ask', 'auto', 'autonomous'] as const)('%s 在工具入口拒绝 pi 不
   expect(verdict.block).toBe(true)
   expect(verdict.reason).toContain('file://')
   expect(writes).toEqual([])
-  expect(await options.approval.decide('edit', 'edit-call', { path: uri.replace(/^FILE/, '@FiLe') }, undefined)).toMatchObject({ block: true })
+  expect(await options.approval.decide('edit', 'edit-call', { path: uri }, undefined)).toMatchObject({ block: true })
   expect(await options.approval.decide('read', 'read-call', { path: uri }, undefined)).toMatchObject({ block: true })
   expect(requests).toHaveLength(0)
+})
+
+it('edit 回退目标与 pi 真实写入、审批摘要一致，挂起期间候选变化拒绝沿用旧授权', async () => {
+  const fullwidth = join(workspace, '会議\u3000メモ.md')
+  const ascii = join(workspace, '会議 メモ.md')
+  writeFileSync(ascii, 'before\n')
+  await start()
+  const editor = createEditTool(workspace)
+
+  // 1) 回退选中普通空格文件：摘要和 targetPath 显示实际目标，返回绑定 editTarget，放行后真实写入同一文件
+  const okPending = options.approval.decide('edit', 'edit-fallback', { path: '会議\u3000メモ.md', edits: [{ oldText: 'before', newText: 'after' }] }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  expect(requests[0].summary).toContain('会議 メモ.md')
+  expect(requests[0].targetPath).toBe(ascii)
+  expect(requests[0].outsideRoots).toBeUndefined()
+  manager.respondApproval(requests[0].requestId, true)
+  expect(await okPending).toMatchObject({ block: false, editTarget: { candidate: ascii, status: 'present' } })
+  await editor.execute('edit-fallback', { path: '会議\u3000メモ.md', edits: [{ oldText: 'before', newText: 'after' }] })
+  expect(readFileSync(ascii, 'utf8')).toBe('after\n')
+  expect(existsSync(fullwidth)).toBe(false)
+
+  // 2) 等待期间出现更高优先原拼写文件：拒绝沿用旧授权
+  const shadowed = options.approval.decide('edit', 'edit-shadow', { path: '会議\u3000メモ.md', oldText: 'after', newText: 'shadow' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  writeFileSync(fullwidth, 'higher-priority\n')
+  expect(() => manager.respondApproval(requests[1].requestId, true)).toThrow('目标路径已变化')
+  manager.respondApproval(requests[1].requestId, false)
+  expect((await shadowed).block).toBe(true)
+
+  // 3) 等待期间已选原拼写文件消失：拒绝沿用旧授权
+  const removed = options.approval.decide('edit', 'edit-removed', { path: '会議\u3000メモ.md', oldText: 'higher', newText: 'gone' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(3))
+  rmSync(fullwidth)
+  expect(() => manager.respondApproval(requests[2].requestId, true)).toThrow('目标路径已变化')
+  manager.respondApproval(requests[2].requestId, false)
+  expect((await removed).block).toBe(true)
+
+  // 4) 等待期间回退文件被删：拒绝沿用旧授权
+  const fallbackGone = options.approval.decide('edit', 'edit-fallback-gone', { path: '会議\u3000メモ.md', oldText: 'after', newText: 'gone' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(4))
+  rmSync(ascii)
+  expect(() => manager.respondApproval(requests[3].requestId, true)).toThrow('目标路径已变化')
+  manager.respondApproval(requests[3].requestId, false)
+  expect((await fallbackGone).block).toBe(true)
+
+  // 5) file:// 编码全角空格：仅普通空格文件存在时 edit 回退并匹配 pi 真实写入，write 仍只认原拼写
+  writeFileSync(ascii, 'url-before\n')
+  const fullwidthUrl = pathToFileURL(fullwidth).href
+  const urlPending = options.approval.decide('edit', 'edit-url-fallback', { path: fullwidthUrl, edits: [{ oldText: 'url-before', newText: 'url-after' }] }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(5))
+  expect(requests[4].summary).toContain('会議 メモ.md')
+  expect(requests[4].targetPath).toBe(ascii)
+  manager.respondApproval(requests[4].requestId, true)
+  expect(await urlPending).toMatchObject({ block: false, editTarget: { candidate: ascii, status: 'present' } })
+  await editor.execute('edit-url-fallback', { path: fullwidthUrl, edits: [{ oldText: 'url-before', newText: 'url-after' }] })
+  expect(readFileSync(ascii, 'utf8')).toBe('url-after\n')
+  expect(existsSync(fullwidth)).toBe(false)
+
+  const writer = createWriteTool(workspace)
+  const writeUrlPending = options.approval.decide('write', 'write-url-exact', { path: fullwidthUrl, content: 'exact' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(6))
+  expect(requests[5].targetPath).toBe(fullwidth)
+  manager.respondApproval(requests[5].requestId, true)
+  expect(await writeUrlPending).toEqual({ block: false })
+  await writer.execute('write-url-exact', { path: fullwidthUrl, content: 'exact' })
+  expect(readFileSync(fullwidth, 'utf8')).toBe('exact')
+  expect(readFileSync(ascii, 'utf8')).toBe('url-after\n')
+
+  // 6) 回退到指向根外的目录链接内文件：即使已有工作区规则仍标记 outsideRoots 且拒绝保存工作区规则
+  writeFileSync(join(outside, 'target.md'), 'outside\n')
+  linkDirectory(outside, join(workspace, '会議 フォルダ'))
+  registry.add([workspace], 'edit')
+  const escaped = options.approval.decide('edit', 'edit-escape', { path: '会議\u3000フォルダ/target.md', oldText: 'outside', newText: 'hack' }, undefined)
+  await vi.waitFor(() => expect(requests).toHaveLength(7))
+  expect(requests[6].outsideRoots).toBe(true)
+  expect(requests[6].summary).toContain('会議 フォルダ')
+  expect(() => manager.respondApproval(requests[6].requestId, true, undefined, 'workspace')).toThrow('只能裁决本次')
+  manager.respondApproval(requests[6].requestId, false)
+  expect((await escaped).block).toBe(true)
 })
 
 it.skipIf(process.platform === 'win32')('POSIX 的 FILE: 链接不能把大写 URI 的根内许可转给根外，正常小写 URI 仍可执行', async () => {

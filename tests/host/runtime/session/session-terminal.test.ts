@@ -64,7 +64,7 @@ beforeEach(async () => {
   release = deferred()
   prompt = vi.fn<AgentSession['prompt']>(async () => { entered.resolve(); await release.promise })
   abort = vi.fn<AgentSession['abort']>().mockResolvedValue(undefined)
-  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-5'), thinkingLevel: 'off',
+  const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-6'), thinkingLevel: 'off',
     sessionManager: PiSessionManager.inMemory(root),
     agent: { state, subscribe: vi.fn(() => () => {}) }, systemPrompt: 'test', prompt, abort, dispose: vi.fn(), extensionRunner: { emit: vi.fn().mockResolvedValue(undefined) } }
   vi.mocked(createPiSession).mockImplementation((value) => {

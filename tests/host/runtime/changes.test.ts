@@ -86,6 +86,23 @@ describe('WorkspaceChangesService', () => {
     expect((await service.get('outsider'))[0].items).toEqual([])
   })
 
+  it('edit 回退普通空格变体时改动采集命中真实文件而非原拼写', async () => {
+    const { ws, service } = await setup(), owner = {}
+    const ascii = join(ws, '会議 メモ.md')
+    const fullwidth = join(ws, '会議\u3000メモ.md')
+    await writeFile(ascii, 'before\n')
+    service.begin('edit-fallback', 'turn', owner, [])
+    await service.beforeTool('edit-fallback', 'turn', owner, 'edit', { path: '会議\u3000メモ.md' }, ws)
+    await writeFile(ascii, 'after\n')
+    await service.afterTool('edit-fallback', 'turn', owner, 'edit', { path: '会議\u3000メモ.md' }, ws)
+    await service.finalize('edit-fallback', 'turn', owner, 'completed')
+    const [summary] = await service.get('edit-fallback')
+    expect(summary.items.map(item => item.absolutePath)).toEqual([ascii])
+    expect(summary.items.some(item => item.absolutePath === fullwidth)).toBe(false)
+    const diff = await service.diff('edit-fallback', 'turn', summary.revision, summary.items[0].changeId)
+    expect(diff).toMatchObject({ status: 'text', beforeText: 'before\n', afterText: 'after\n' })
+  })
+
   it('活跃捕获已发布但未登记基线的 blob 不被 changes.get 当孤儿删除', async () => {
     const { ws, service } = await setup(), owner = {}
     await writeFile(join(ws, 'race.txt'), 'before\n')

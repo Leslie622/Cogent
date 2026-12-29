@@ -7,12 +7,9 @@
  * 分别运行 PowerShell 7 与 Windows PowerShell 5.1，在工具内确认版本与可执行文件。
  * 机器缺少 PowerShell 7 时只执行 5.1，不把同一 shell 算作两份覆盖。
  */
-// 深路径直连而非包根 import：pi-coding-agent@1.5.2 根入口连带其嵌套
-// undici 8.12.3，后者模块初始化里的 createZstdDecompress.bind 在
-// node <22.15（zlib 无 zstd，开发机 22.14）直接 TypeError —— 引擎侧
-// 不受影响（esbuild 打包把 undici 摇掉，out/main/host.js 零命中），只有
-// 本测试这种「vitest 进程内直接 import 包根」踩雷。dist/core/tools 子树
-// 不引 undici；包 exports 未暴露此子路径，用相对路径绕过（版本已锁 1.5.2）
+// 深路径直连而非包根 import：历史版本（1.5.2）根入口连带其嵌套 undici 8.12.3，
+// 模块初始化里的 createZstdDecompress.bind 在 node <22.15 直接 TypeError。
+// 1.11.0+ 包根已不再连带加载 undici；按升级方案 §4 本轮保留深路径导入（版本已锁 1.12.0）。
 import { createPowerShellTool } from '../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/index.js'
 import { getPowerShellConfig } from '../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js'
 import { existsSync } from 'node:fs'
