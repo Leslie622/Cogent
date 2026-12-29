@@ -10,6 +10,7 @@ import { StandaloneImSession } from '../../../src/electron/main/application/im-s
 import type { createApplicationRuntime } from '../../../src/electron/main/application/runtime'
 import { runShutdownSteps } from '../../../src/node/shutdown'
 import { IPC } from '../../../src/shared/ipc'
+import { matchesShortcut } from '../../../src/shared/shortcuts'
 
 function startup() {
   const noop = () => {}
@@ -61,6 +62,7 @@ function startup() {
     '../../node/shutdown': { runShutdownSteps },
     '../../shared/brand': { getAppDisplayName: () => 'Cogent' },
     '../../shared/ipc': { IPC },
+    '../../shared/shortcuts': { matchesShortcut },
     './storage-root': { storageRoot: () => '/isolated-home', migrateFromUserData: noop },
     './application/runtime': { createApplicationRuntime: createRuntime },
     './application/im-session': { StandaloneImSession },

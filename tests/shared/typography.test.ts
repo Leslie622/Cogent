@@ -1,7 +1,7 @@
 /** 通过真实 CLI 验证字号门禁，包含带前缀、模板、CSS 和颜色类的代表场景。 */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 
@@ -17,6 +17,10 @@ it.each([
   ['property.tsx', 'const view = <span style={{ ["fontSize"]: 13 }} />', false],
   ['bracket.ts', 'document.body.style["fontSize"] = "13px"', false],
   ['mutate.ts', 'document.body.style.setProperty(property, "13px")', false],
+  ['src/renderer/src/lib/appearance-dom.ts', 'const setVar = (key, value) => root.style.setProperty(key, value); setVar("--ui-font-size", "14px")', true],
+  ['src/renderer/src/lib/appearance-dom.ts', 'setVar(dynamicName, "13px")', false],
+  ['src/renderer/src/lib/appearance-dom.ts', 'setVar("--text-sm", "13px")', false],
+  ['src/renderer/src/lib/appearance-dom.ts', 'root.style.removeProperty(dynamicName)', false],
   ['variable.css', '.label { --text-sm: 13px; }', false],
   ['color.tsx', 'const view = <span className="hover:text-[color:var(--brand)] text-xs!" />', true],
   ['download.woff2', '<!doctype html><title>GitHub download page</title>', false],
@@ -25,8 +29,9 @@ it.each([
   const directory = mkdtempSync(join(tmpdir(), 'cogent-typography-'))
   const file = join(directory, filename)
   try {
+    mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, source)
-    const result = spawnSync(process.execPath, ['scripts/check/check-typography.mjs', file], { encoding: 'utf8' })
+    const result = spawnSync(process.execPath, [resolve('scripts/check/check-typography.mjs'), filename], { cwd: directory, encoding: 'utf8' })
     expect(result.status, result.stderr).toBe(allowed ? 0 : 1)
     if (!allowed) expect(result.stderr).toContain(`${filename}:1:`)
   } finally {

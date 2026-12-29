@@ -106,6 +106,7 @@ for (const file of files) {
     continue
   }
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const appearance = localPath === `${root}/lib/appearance-dom.ts`
   const visit = node => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       checkClasses(file, source, node)
@@ -131,11 +132,19 @@ for (const file of files) {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isElementAccessExpression(node.left) && /\.style$/.test(node.left.expression.getText()) && ts.isStringLiteral(node.left.argumentExpression) && ['fontSize', 'font'].includes(node.left.argumentExpression.text)) {
       report(file, source, node.getStart(), '禁止直接写 DOM 字号；使用统一外观投影。')
     }
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ['setProperty', 'removeProperty'].includes(node.expression.name.text)) {
+    // 外观投影统一经 setVar 去重，静态检查移到它的调用点，仍拒绝动态键和额外字号变量。
+    const projection = appearance && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'setVar'
+    const mutation = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ['setProperty', 'removeProperty'].includes(node.expression.name.text)
+    if (projection || mutation) {
       const property = node.arguments[0]
       const name = property && ts.isStringLiteral(property) ? property.text : ''
-      const projected = localPath === `${root}/lib/appearance-dom.ts` && ['--ui-font-size', '--app-code-size'].includes(name)
-      if ((!name && /\.style$/.test(node.expression.expression.getText())) || (!projected && /^(?:font-size|font|--(?:ui-font-size|ui-text-.+|text-.+|app-code-size))$/.test(name))) {
+      const scope = appearance && mutation && ts.findAncestor(node, ts.isFunctionLike)
+      const projectionKey = scope && ts.isArrowFunction(scope) && ts.isVariableDeclaration(scope.parent)
+        && scope.parent.name.getText() === 'setVar' && node.expression.expression.getText() === 'root.style'
+        && property && ts.isIdentifier(property) && property.text === scope.parameters[0]?.name.getText()
+      const projected = appearance && ['--ui-font-size', '--app-code-size'].includes(name)
+      const dynamic = !name && (projection || (!projectionKey && /\.style$/.test(node.expression.expression.getText())))
+      if (dynamic || (!projected && /^(?:font-size|font|--(?:ui-font-size|ui-text-.+|text-.+|app-code-size))$/.test(name))) {
         report(file, source, node.getStart(), '字号变量只能由统一外观投影更新。')
       }
     }
