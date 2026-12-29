@@ -3,7 +3,7 @@
  * - 从当前用户本机 %USERPROFILE%/.cogent 读取指定 provider（默认 Magpie / auto/deepseek-v4.1-flash）的元数据与系统加密凭据密文，
  *   仅复制 Local State 的 os_crypt 段至隔离 userData 目录以完成 DPAPI 解密，全程不打印/不落盘明文密钥。
  * - 按轮次交替执行 baseline(A) 与 candidate(B)，以独立服务端记录与会话 JSONL 脱敏核验打分。
- * - 用法：node scripts/probes/browser-bench/run-eval.mjs --baseline tmp/browser-bench/baseline-785075f5 --candidate . --runs 3 [--only t01,t02,t03,t05,t07] [--label tier3]
+ * - 用法：node scripts/probes/browser-bench/run-eval.mjs --baseline <已构建的基线项目根目录> --candidate . --runs 3 [--only t01,t02,t03,t05,t07] [--label tier3]
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -452,8 +452,16 @@ if (!process.versions.electron) {
     return idx >= 0 && args[idx + 1] ? args[idx + 1] : fallback
   }
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-  const baselineRoot = resolve(repoRoot, argOf('baseline', 'tmp/browser-bench/baseline-785075f5'))
-  const candidateRoot = resolve(repoRoot, argOf('candidate', '.'))
+  const baseline = argOf('baseline', '')
+  assert.ok(baseline.trim() && !baseline.startsWith('--'), '请用 --baseline 指定已构建的基线项目根目录')
+  const variants = [
+    { name: 'baseline', root: resolve(repoRoot, baseline) },
+    { name: 'candidate', root: resolve(repoRoot, argOf('candidate', '.')) }
+  ]
+  for (const v of variants) {
+    const entry = join(v.root, 'out/main/index.js')
+    assert.ok(existsSync(entry), '缺失构建产物: ' + entry)
+  }
   const runs = Math.max(1, Number(argOf('runs', '3')))
   const only = argOf('only', '')
   const tasks = only ? only.split(',').filter(Boolean) : DEFAULT_TASKS
@@ -478,14 +486,6 @@ if (!process.versions.electron) {
   const jsonlPath = join(outDir, `tier3-${label}.jsonl`)
   const htmlPath = join(outDir, `tier3-${label}.html`)
   const records = []
-
-  const variants = [
-    { name: 'baseline', root: baselineRoot },
-    { name: 'candidate', root: candidateRoot }
-  ]
-  for (const v of variants) {
-    assert.ok(existsSync(join(v.root, 'out/main/index.js')), '缺失构建产物: ' + join(v.root, 'out/main/index.js'))
-  }
 
   for (let r = 1; r <= runs; r++) {
     const order = r % 2 === 1 ? variants : [variants[1], variants[0]]

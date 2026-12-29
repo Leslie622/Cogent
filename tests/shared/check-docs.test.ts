@@ -98,6 +98,29 @@ it('链接目标以 git 为准：被忽略的本地产物和参照仓放行，�
   expect(ci.stderr).not.toContain('reference/up')
 })
 
+it('临时目录可写结果，不能承载文档链接或复跑脚本', () => {
+  const root = fixture({
+    'AGENTS.md': '[验收](docs/验收.md)',
+    'docs/验收.md': [
+      '运行 `node tmp/check.mjs`。',
+      '```powershell',
+      'python .\\tmp\\run.py',
+      '```',
+      '[报告](../tmp/report.json)',
+      '`node scripts/check.mjs --out tmp/result.json`',
+    ].join('\n'),
+    'tmp/check.mjs': '',
+    'tmp/report.json': '{}',
+    'scripts/check.mjs': '',
+  })
+  const result = check(root)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('验收.md:1 文档不能依赖临时脚本')
+  expect(result.stderr).toContain('验收.md:3 文档不能依赖临时脚本')
+  expect(result.stderr).toContain('验收.md:5 链接指向临时目录')
+  expect(result.stderr).not.toContain('验收.md:6')
+})
+
 it('行数超出预算只提示，不判失败', () => {
   const root = fixture({
     'AGENTS.md': '[模块](docs/模块/长页.md)\n',

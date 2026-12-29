@@ -62,25 +62,12 @@
 
 ## 验证记录与未测范围
 
-收口回归的自动化入口与证据范围如下；完整四关的本轮实际结果保留在交付报告与 `tmp/mcp-*`，
-不使用精简前的检查结果替代当前代码验证。
-
-2026-11-28：lint、Node/Web 类型、生产构建通过；显式产品 Node 22.23.5 下全量串行
-223 文件、1706 项通过。Node 24 首轮附件 worker 原生退出、重建后单文件通过的记录，以及
-Windows 损坏凭据启动与实际加密读写证据，见[实施方案验收记录](../模块/MCP座.md)。
-
-2026-11-28（验收后修复）：缺省 `COGENT_HOME` 下，用户主目录会话把用户级服务读成未受信项目定义（MCP-08）。
-修复后 `tests/host/runtime/mcp/mcp-config.test.ts`、`mcp-runtime.test.ts` 含回归（去掉去重即失败）；
-`tests/integration/mcp.test.ts` 与真实 Host 复验 `tmp/mcp-real/home-collision-verify.mjs` 13/13（mock stdio、
-mock 模型）。仅定向验证，未重跑完整四关。
-
-2026-11-28（附件读取与 MCP 解耦）：完整四关与真实 Host 复验结果见
-[方案验收记录](../模块/图片与文件附件.md)；MCP-35 的真实模型手测待执行。
+MCP-08 覆盖缺省 `COGENT_HOME` 下工作目录与用户主目录重合的情况。用户级服务不能再次作为未受信的项目定义加载。见[配置回归](../../tests/host/runtime/mcp/mcp-config.test.ts)和[运行时回归](../../tests/host/runtime/mcp/mcp-runtime.test.ts)。MCP-35 的真实模型手测待执行。
 
 | 自动检查 | 覆盖范围 |
 | --- | --- |
 | `tests/electron/main/credentials/mcp-store.test.ts`、`host/manager.test.ts`、`ipc/mcp.test.ts` | 读取故障不挡启动、不改旧文件、显式写入自愈、严格加密及同代私有确认；删除的密钥渠道不再注册 |
-| `tests/host/runtime/mcp-*.test.ts` | 配置原定义保存、环境变量/项目路径、stdio环境清洗、作用域与信任、OAuth状态及连接复用、输入与交互原语 |
+| `tests/host/runtime/mcp/*.test.ts` | 配置原定义保存、环境变量/项目路径、stdio环境清洗、作用域与信任、OAuth状态及连接复用、输入与交互原语 |
 | `tests/integration/mcp-oauth.test.ts` | 本地mock DCR/PKCE与受保护Streamable HTTP：needs-auth→回调换token→模拟壳侧私有持久化确认→自动重连和工具调用→登出回落needs-auth；Electron单测另验加密调用及失败契约，真实系统加密由隔离探针验证 |
 | `tests/integration/mcp.test.ts`、`mcp-primitives.test.ts` | 真实Host与stdio/SSE夹具、tool_search、摘要信任、资源/提示词、交互取消，以及附件带路径直接调用与审批允许/拒绝/停止 |
 | `tests/renderer/features/settings/` | 无密钥/附件绑定入口、OAuth登出条件、用户/项目事件匹配和搜索目录 |

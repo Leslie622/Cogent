@@ -1,6 +1,6 @@
 # IM3 通用插件平台与 Cogent 接入选型
 
-2026-12-12 选型依据与实测记录。执行时从 [v3.0 实施总纲](IM3插件化接入方案.md) 开始。以[跨仓合同](跨仓接口与制品合同.md)和各步执行单为准。既有 v2.1 的逐项缺陷见[复审报告](实施记录/IM3插件化接入方案-v2.1复审.md)。
+2026-12-12 选型依据与实测记录。执行时从 [v3.0 实施总纲](IM3插件化接入方案.md) 开始。以[跨仓合同](跨仓接口与制品合同.md)和各步执行单为准。
 
 ## 1. 先决定使用体验
 
@@ -105,7 +105,7 @@ Electron 的 `WebContentsView` 接收本应用里的 `WebContents` 对象。官�
 
 选人窗口现有固定 ID 与 `dialog_return_data` 回调需要客户端适配并发、取消、切号和调用页失效。只向原请求的有效调用方返回选择结果。内嵌主页面不能关闭 IM3。弹出、收回和关闭旧容器时检查从属窗口的父窗归属，见下文窗口实验。
 
-**本地验证。** 2026-12-12，Windows x64、Electron 40.9.3，使用两仓编译后的 preload、相同本地测试 HTML 和模拟 IM 配置。一次运行中 Main PID 为 35352，IM 主壳和内嵌工作区的渲染 PID 分别为 37348 和 31128。工作区弹出后 PID、文档标记和 `WebContents` ID 保持。控制台与工作区使用相同 preload 和 Session，可以读到同源存储标记，但无法直接读到另一个页面的 `window` 标记。IM 页面使用另一分区，同名存储键互不覆盖。PID 是本次观察，运行时可以重新分配。详见本机[测试脚本](../../../tmp/im3-preload-20261212/probe.cjs)和[结果](../../../tmp/im3-preload-20261212/result.json)。测试不含真实选人回调和完整双 Main 装配。
+**本地验证。** 2026-12-12，Windows x64、Electron 40.9.3，使用两仓编译后的 preload、相同本地测试 HTML 和模拟 IM 配置。一次运行中 Main PID 为 35352，IM 主壳和内嵌工作区的渲染 PID 分别为 37348 和 31128。工作区弹出后 PID、文档标记和 `WebContents` ID 保持。控制台与工作区使用相同 preload 和 Session，可以读到同源存储标记，但无法直接读到另一个页面的 `window` 标记。IM 页面使用另一分区，同名存储键互不覆盖。PID 是本次观察，运行时可以重新分配。测试不含真实选人回调和完整双 Main 装配。
 
 ### 4.3 双仓独立开发与联调
 
@@ -117,7 +117,7 @@ Electron 的 `WebContentsView` 接收本应用里的 `WebContents` 对象。官�
 
 **实现依据与验证边界。** 当前 Cogent `electron-vite@6.0.0` 的 `createServer` 在 `rendererOnly` 下仍执行 `startElectron`。插件开发命令需单独调用 Vite 并监听构建，不能照搬独立版命令。IM3 `4da123561` 的 `package.json:16–18` 和 `electron/scripts/bundle.js:14–49` 已有本地壳构建与启动流程，可在开发启动时增加通用来源解析。生产转换和开发页面认证还需改造 [trusted.ts](../../../src/electron/main/ipc/trusted.ts#L30) 与 [控制台地址](../../../src/electron/main/ipc/console.ts#L71)，避免全局 `ELECTRON_RENDERER_URL` 影响其他插件。
 
-Windows Electron 40.9.3、Vite 8.3.6 的[本机开发服务实验](../../../tmp/im3-devlink-20261212/run.mjs)使用隐藏壳和[插件测试页](../../../tmp/im3-devlink-20261212/probe.cjs)，分别加载 IM3 与 Cogent 编译的 preload，宿主状态查询用桩。修改 React 组件后文本更新、计数保留，壳与插件页各只加载一次。替换带版本标记的 preload 后，当前页面仍读到旧标记，单独重载插件页后新版本生效，组件计数重置，壳页草稿标记保留。见[实验结果](../../../tmp/im3-devlink-20261212/result.json)。尚未验证完整双仓开发命令、真实登录与选人回调、完整工作区热更新和正式插件交付。
+Windows Electron 40.9.3、Vite 8.3.6 的本机开发服务实验使用隐藏壳和插件测试页，分别加载 IM3 与 Cogent 编译的 preload，宿主状态查询用桩。修改 React 组件后文本更新、计数保留，壳与插件页各只加载一次。替换带版本标记的 preload 后，当前页面仍读到旧标记，单独重载插件页后新版本生效，组件计数重置，壳页草稿标记保留。尚未验证完整双仓开发命令、真实登录与选人回调、完整工作区热更新和正式插件交付。
 
 ## 5. 用陌生插件验证通用性
 
@@ -132,7 +132,7 @@ Windows Electron 40.9.3、Vite 8.3.6 的[本机开发服务实验](../../../tmp/
 | 页面专属调用 | 两个页面共用 `review:status`。测试绑定根据真实页面选择 `expenses/status` 和 `calendar/status`。首次调用前两个服务均未运行，调用后启动。同窗、分窗、收回三阶段共六次查询均发往正确服务，各页面只加载一次 | 平台 preload 可以固定。该实验验证页面到服务的寻址，现有同名服务冲突仍需修复 |
 | IPC 传播 | 同名全局 `invoke` 处理器命中 0 次。一次 `send` 同时触发页面与全局监听各一次 | 明确请求和事件的不同路由语义，保留调用身份检查 |
 
-本机忽略目录保留[现有管理器实验](../../../tmp/im3-platform-20261212/probe-platform.cjs)、[原始结果](../../../tmp/im3-platform-20261212/platform-current.json)、[页面专属 IPC 实验](../../../tmp/im3-platform-20261212/scope.cjs)与[查询结果](../../../tmp/im3-platform-20261212/platform-scoped.json)。样例只证明所述行为。通用安装器、生产授权、双 Main 装配、真实账号切换、远程页面兼容和 Linux 客户包仍需后续验证。
+通用安装器、生产授权、双 Main 装配、真实账号切换、远程页面兼容和 Linux 客户包仍需后续验证。
 
 ## 6. 哪些证据还不足以定版
 
@@ -153,8 +153,6 @@ Windows Electron 40.9.3、Vite 8.3.6 的[本机开发服务实验](../../../tmp/
 | 关停 | 已挂载且收到事件的适配组在停止 Host 时仍发起 `plugins.list`，返回 `host closed`。Host 最终进入 stopped。未观察到由此造成的数据丢失 | [失效事件](../../../src/electron/main/host/manager.ts#L448)会触发[工作区刷新](../../../src/renderer/src/features/workspace/WorkspaceFrame.tsx#L50)。区分可恢复的 Host 重启与真正退出，停止发起新请求后再关闭 Host |
 
 Electron 40.9.3 源码中，[View 加入窗口](https://github.com/electron/electron/blob/v40.9.3/shell/browser/api/electron_api_web_contents_view.cc#L115-L125)会更新该 View 的窗口归属。[guest 创建时](https://github.com/electron/electron/blob/v40.9.3/shell/browser/api/electron_api_web_contents.cc#L985-L996)读取的是当时的嵌入方窗口。以上代码和实验支持分别跟踪 View、guest 与子窗的结论。
-
-本机材料包括[启动与构建夹具](../../../tmp/im3-feasibility-20261212/run.mjs)、[测试入口](../../../tmp/im3-feasibility-20261212/main.cjs)、[六组结果](../../../tmp/im3-feasibility-20261212/summary.json)、[对照断言](../../../tmp/im3-feasibility-20261212/verify.mjs)。文件仅用于复审，断言覆盖了正向与预期失败结果。生产代码没有修改。
 
 ### 6.2 哪些结果会改变技术路线
 

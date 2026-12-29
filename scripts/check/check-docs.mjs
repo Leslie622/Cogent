@@ -142,7 +142,14 @@ function classify(file) {
 const reachable = new Map(documents.map(file => [file, new Set()]))
 const references = []
 for (const file of documents) {
-  for (const { number, text } of proseLines(readFileSync(file, 'utf8'))) {
+  const content = readFileSync(file, 'utf8')
+  // 复跑命令常写在行内代码或命令围栏中，须在剥离 Markdown 前检查。
+  content.split('\n').forEach((line, index) => {
+    if (/(?:^|[\s`"'=(/\\])tmp[/\\][^\s`"'<>|]+\.(?:[cm]?[jt]sx?|py|ps1|sh|bat|cmd)\b/i.test(line)) {
+      fail(`${show(file)}:${index + 1} 文档不能依赖临时脚本，请使用入库入口或手测步骤`)
+    }
+  })
+  for (const { number, text } of proseLines(content)) {
     for (const match of text.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
       const target = match[1]
       if (/^(?:https?:|mailto:)/.test(target)) continue
@@ -155,6 +162,10 @@ for (const file of documents) {
 const ignored = ignoredPaths(references.map(reference => show(reference.resolved)))
 
 for (const { file, number, target, location, resolved, anchor } of references) {
+  if (/^tmp(?:\/|$)/i.test(show(resolved))) {
+    fail(`${show(file)}:${number} 链接指向临时目录：${target}`)
+    continue
+  }
   // 可达性只看链接关系；目标没入库另行报告，不重复算成不可达。
   if (reachable.has(resolved)) reachable.get(file).add(resolved)
   // 文内锚点指向本文，本文已在受检之列，不必再问 git。
