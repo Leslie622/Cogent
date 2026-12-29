@@ -23,6 +23,13 @@ from harbor.models.job.config import JobConfig, migrate_legacy_job_config
 from harbor.models.task.task import Task
 from yaml import safe_dump
 
+from harbor_evidence import (
+    effective_task_instruction,
+    task_instruction_sha256,
+    time_limit_notice,
+    verify_time_limit_instructions,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 EVALS = ROOT / "evals"
 sys.path.insert(0, str(ROOT))
@@ -235,7 +242,9 @@ async def prepare(batch: str) -> Path:
             raise ValueError("Cogent bundle differs from the frozen retest bundle")
 
     checksums: dict[str, str] = {}
+    instruction_hashes: dict[str, str] = {}
     task_paths: dict[str, Path] = {}
+    extra_instructions = [time_limit_notice(TIMEOUT_SEC)]
     for spec in EXPANSION_TASKS:
         task = spec["task"]
         path = EVALS / "datasets/terminal-bench-cpu-only" / task
@@ -287,6 +296,7 @@ async def prepare(batch: str) -> Path:
                 "jobs_dir": (output / "jobs").as_posix(),
                 "n_samples": 1,
                 "n_concurrent_trials": n_conc,
+                "extra_instructions": extra_instructions,
                 "retry": {"max_retries": 0},
                 "tasks": [{"path": task_paths[task].as_posix()}],
                 "agents": [agent.model_dump(mode="json", exclude_unset=True) for agent in selected],
@@ -294,6 +304,12 @@ async def prepare(batch: str) -> Path:
             (await validate_job_config(config)).raise_for_errors()
             (await validate_local_sources(config)).raise_for_errors()
             planned = JobPlan.build_trial_configs(config, config.tasks, job_id=UUID(int=0))
+            verify_time_limit_instructions(config, TIMEOUT_SEC)
+            instruction_hash = task_instruction_sha256(effective_task_instruction(config))
+            if instruction_hashes.setdefault(task, instruction_hash) != instruction_hash:
+                raise ValueError(f"{task}: effective task instruction differs between rounds")
+            for trial in planned:
+                verify_time_limit_instructions(trial, TIMEOUT_SEC)
             planned_tags = [t.agent.base_url.split("/tag/", 1)[1].split("/", 1)[0] for t in planned]
             if planned_tags != [t["proxy_tag"] for t in trials] or tags.intersection(planned_tags):
                 raise ValueError(f"{job}: unexpected or duplicate proxy tags in native Harbor trial plan")
@@ -341,6 +357,7 @@ async def prepare(batch: str) -> Path:
             for s in EXPANSION_TASKS
         ],
         "task_checksums": checksums,
+        "task_instruction_sha256": instruction_hashes,
         "cogent_bundle": BUNDLE,
         "cogent_bundle_sha256": BUNDLE_SHA256,
         "jobs": jobs,

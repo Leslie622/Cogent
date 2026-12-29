@@ -26,13 +26,17 @@ from statistics import median
 from typing import Any
 
 from harbor_evidence import (
+    TIME_LIMIT_NOTICE_PREFIX,
     classify_pi_error_name,
+    effective_task_instruction,
     effective_error_kind,
     inspect_pi_terminal_error,
     normalize_model_id,
     pi_session_has_metered_usage,
+    task_instruction_sha256,
     trace_usage,
     verify_execution_count,
+    verify_time_limit_instructions,
     verify_trial_evidence,
 )
 
@@ -416,6 +420,7 @@ def build_snapshot(
     rescore_of: str | None = None,
     grader_version: str = "harbor-native-v2",
     proxy_reconcile_ref: str | None = None,
+    instruction_sha256: str | None = None,
 ) -> dict[str, Any]:
     job_res = job_dir / "result.json"
     job_meta = json.loads(job_res.read_text(encoding="utf-8")) if job_res.is_file() else {}
@@ -477,6 +482,8 @@ def build_snapshot(
         "trialCount": len(rows),
         "trials": rows,
     }
+    if instruction_sha256:
+        snap["taskInstructionSha256"] = instruction_sha256
     if any("usage_complete" in r for r in exec_rows):
         snap["usageCompleteCount"] = sum(1 for r in exec_rows if r.get("usage_complete") is True)
         snap["usageIncompleteCount"] = sum(1 for r in exec_rows if r.get("usage_complete") is False)
@@ -588,6 +595,8 @@ def render_markdown(snap: dict[str, Any]) -> str:
         f"- **Alignment note**: {snap['alignmentNote']}",
         f"- **Raw evidence (local)**: `{snap['jobDirRef']}`",
     ]
+    if snap.get("taskInstructionSha256"):
+        lines.append(f"- **Effective task instruction SHA-256**: `{snap['taskInstructionSha256']}`")
     if snap.get("regradeCount"):
         lines.append(f"- **Regrade rows excluded from execution/token/cost totals**: **{snap['regradeCount']}** (never double-counted)")
     if snap.get("recoveredCount"):
@@ -969,6 +978,43 @@ def verify_evidence(
             raise ValueError(f"inconsistent agent_version within job for {agent_name}: {sorted(ver_set)}")
 
 
+def verify_instruction_evidence(
+    job_dir: Path,
+    rows: list[dict[str, Any]],
+    timeout_sec: int,
+    frozen_sha256: str | None = None,
+) -> str | None:
+    from harbor.models.job.config import JobConfig
+    from harbor.models.trial.config import TrialConfig
+
+    config_path = job_dir / "config.json"
+    config_data = json.loads(config_path.read_bytes()) if config_path.is_file() else {}
+    notices = config_data.get("extra_instructions") or []
+    if frozen_sha256 is None and not any(text.startswith(TIME_LIMIT_NOTICE_PREFIX) for text in notices):
+        return None
+    config = JobConfig.model_validate(config_data)
+    verify_time_limit_instructions(config, timeout_sec)
+    expected_sha256 = task_instruction_sha256(effective_task_instruction(config))
+    if frozen_sha256 is not None and expected_sha256 != frozen_sha256:
+        raise ValueError("effective task instruction differs from the frozen digest")
+    for row in rows:
+        if row.get("is_regrade") or row["error_kind"] == "setup_error":
+            continue
+        trial_dir = job_dir / row["trial_dir"]
+        trial = TrialConfig.model_validate_json((trial_dir / "config.json").read_bytes())
+        verify_time_limit_instructions(trial, timeout_sec)
+        if (
+            trial.extra_instructions != config.extra_instructions
+            or trial.extra_instruction_paths != config.extra_instruction_paths
+        ):
+            raise ValueError(f"{row['trial_dir']}: extra instructions differ from the job config")
+        trajectory = json.loads((trial_dir / "agent" / "trajectory.json").read_bytes())
+        message = next((s.get("message") for s in trajectory["steps"] if s["source"] == "user"), None)
+        if not isinstance(message, str) or task_instruction_sha256(message) != expected_sha256:
+            raise ValueError(f"{row['trial_dir']}: ATIF user message differs from the effective task instruction")
+    return expected_sha256
+
+
 def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_traces: bool) -> int:
     snap = json.loads((archive / "runs.json").read_text(encoding="utf-8"))
     if snap.get("schemaVersion") != SCHEMA_VERSION:
@@ -986,6 +1032,9 @@ def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_trac
     rows, duplicates = load_trials(job_dir, repo_root, proxy_reconcile=proxy_reconcile)
     if not rows:
         raise ValueError("no trial results found")
+    instruction_sha256 = verify_instruction_evidence(
+        job_dir, rows, snap["timeoutSec"], snap.get("taskInstructionSha256"),
+    )
     rebuilt = build_snapshot(
         run_id=snap["runId"], job_dir=job_dir, repo_root=repo_root, rows=rows,
         duplicate_count=duplicates, dataset=snap["dataset"], timeout_sec=snap["timeoutSec"],
@@ -993,6 +1042,7 @@ def verify_archive(job_dir: Path, archive: Path, repo_root: Path, *, verify_trac
         alignment_note=snap["alignmentNote"], config_ref=snap["configRef"],
         rescore_of=snap["rescoreOf"], grader_version=snap["graderVersion"],
         proxy_reconcile_ref=snap.get("proxyReconcileRef"),
+        instruction_sha256=instruction_sha256,
     )
     # 重算时的归档时间、脚本版本及本机路径会因复查环境变化。
     local_fields = {"archivedAt", "archiverGitSha", "jobDirRef", "trials"}
@@ -1049,6 +1099,7 @@ def main() -> None:
     )
     ap.add_argument("--dataset", type=str, default="terminal-bench/terminal-bench-cpu-only")
     ap.add_argument("--timeout-sec", type=int, default=900)
+    ap.add_argument("--task-instruction-sha256", help="Expected digest of the effective instruction in the frozen run plan.")
     ap.add_argument("--reasoning-effort", type=str, default="unverified")
     ap.add_argument(
         "--budget-note",
@@ -1092,6 +1143,12 @@ def main() -> None:
         else:
             proxy_reconcile_ref = _repo_rel(pr_path, repo_root)
     rows, dupes = load_trials(job_dir, repo_root, proxy_reconcile=proxy_reconcile)
+    try:
+        instruction_sha256 = verify_instruction_evidence(
+            job_dir, rows, args.timeout_sec, args.task_instruction_sha256,
+        )
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise SystemExit(f"Verification failed: {exc}") from exc
     should_verify = args.verify_traces or (bool(args.archive) and not args.no_verify_traces)
     if should_verify:
         try:
@@ -1120,6 +1177,7 @@ def main() -> None:
         config_ref=config_ref,
         rescore_of=args.rescore_of,
         proxy_reconcile_ref=proxy_reconcile_ref,
+        instruction_sha256=instruction_sha256,
     )
     md = render_markdown(snap)
     html_text = render_html(snap)

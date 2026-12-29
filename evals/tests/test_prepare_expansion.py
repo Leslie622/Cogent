@@ -2,23 +2,44 @@
 
 from __future__ import annotations
 
-import importlib.util
+from importlib import import_module
 import sys
 import unittest
 from pathlib import Path
+from uuid import UUID
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location(
-    "prepare_harbor_expansion",
-    REPO_ROOT / "evals/scripts/prepare-harbor-expansion.py",
-)
-assert _spec and _spec.loader
-exp_mod = importlib.util.module_from_spec(_spec)
-sys.modules["prepare_harbor_expansion"] = exp_mod
-_spec.loader.exec_module(exp_mod)
+from harbor.job_plan import JobPlan
+from harbor.models.job.config import JobConfig
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+exp_mod = import_module("prepare-harbor-expansion")
 
 
 class PrepareExpansionTests(unittest.TestCase):
+    def test_notice_matches_all_harbor_execution_limits(self) -> None:
+        timeout = exp_mod.TIMEOUT_SEC
+        config = JobConfig.model_validate({
+            "tasks": [{"path": "example"}],
+            "agents": [
+                {"name": "cogent", "override_timeout_sec": timeout + 80, "kwargs": {"max_wall_sec": timeout}},
+                {"name": "pi", "override_timeout_sec": timeout},
+                {"name": "deepseek-harness", "override_timeout_sec": timeout},
+            ],
+            "extra_instructions": [exp_mod.time_limit_notice(timeout)],
+        })
+        exp_mod.verify_time_limit_instructions(config, timeout)
+        trials = JobPlan.build_trial_configs(config, config.tasks, job_id=UUID(int=0))
+        self.assertEqual(len(trials), 3)
+        for trial in trials:
+            self.assertEqual(trial.extra_instructions, config.extra_instructions)
+            exp_mod.verify_time_limit_instructions(trial, timeout)
+        config.agents[0].max_timeout_sec = timeout - 1
+        with self.assertRaisesRegex(ValueError, "execution timeout differs"):
+            exp_mod.verify_time_limit_instructions(config, timeout)
+        config.extra_instructions = [exp_mod.time_limit_notice(28_800)]
+        with self.assertRaisesRegex(ValueError, "expected exactly one"):
+            exp_mod.verify_time_limit_instructions(config, timeout)
+
     def test_rotation_balances_every_task_across_three_rounds(self) -> None:
         identities = list(exp_mod.AGENTS)
         canonical_index = {spec["task"]: idx for idx, spec in enumerate(exp_mod.EXPANSION_TASKS)}

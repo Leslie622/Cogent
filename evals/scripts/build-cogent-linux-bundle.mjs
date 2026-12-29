@@ -4,6 +4,7 @@
  * 及 host.js 实际依赖的 external node_modules（保留 linux-x64 原生预编译，剔除 win32/darwin/arm64）。
  */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -116,21 +117,99 @@ function readJsonVersion(filePath) {
   }
 }
 
-function getGitSha() {
-  try {
-    return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim()
-  } catch {
-    return 'unknown'
+const BUILD_INPUT_PATHS = [
+  'src',
+  'scripts/build',
+  'evals/src',
+  'evals/scripts/build-cogent-linux-bundle.mjs',
+  'evals/package.json',
+  'package.json',
+  'package-lock.json',
+  'patches',
+  'electron.vite.config.ts',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'evals/tsconfig.json',
+]
+
+function sha256File(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex')
+}
+
+function getGitValue(root, args) {
+  return execFileSync('git', ['-C', root, ...args], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+}
+
+export function collectBuildProvenance(root = repoRoot, { allowDirty = false } = {}) {
+  // 即使工作树已删除输入，Git 仍须检查该路径。禁用重命名折叠，保证每项只有一个路径。
+  const gitShaFull = getGitValue(root, ['rev-parse', '--verify', 'HEAD']).trim()
+  const status = ['status', '--porcelain=v1', '--no-renames', '-z']
+  const repoDirty = getGitValue(root, status).length > 0
+  const dirtyBuildInputs = getGitValue(root, [...status, '-uall', '--', ...BUILD_INPUT_PATHS])
+    .split('\0').filter(Boolean).sort()
+  const gitDirty = dirtyBuildInputs.length > 0
+  let gitDiffSha256 = null
+  if (gitDirty) {
+    if (!allowDirty) {
+      throw new Error(
+        `构建输入存在未提交改动（${dirtyBuildInputs.length} 项），拒绝生成不可追溯运行包。` +
+        `请先提交，或显式传入 --allow-dirty 标记为不可由 HEAD 单独复现的实验包：\n` +
+        dirtyBuildInputs.slice(0, 10).join('\n'),
+      )
+    }
+    const hasher = createHash('sha256')
+    hasher.update('DIFF\0')
+    hasher.update(getGitValue(root, ['diff', '--binary', '--no-renames', 'HEAD', '--', ...BUILD_INPUT_PATHS]))
+    for (const entry of dirtyBuildInputs) {
+      if (!entry.startsWith('?? ')) continue
+      const rel = entry.slice(3)
+      hasher.update(`\0UNTRACKED:${rel}\0`)
+      hasher.update(sha256File(join(root, rel)))
+    }
+    gitDiffSha256 = hasher.digest('hex')
+  }
+
+  const artifactRelPaths = [
+    'out/main/host.js',
+    'evals/dist/cogent-runner.js',
+    'node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js',
+    'node_modules/@earendil-works/pi-coding-agent/package.json',
+  ]
+  const artifacts = {}
+  for (const rel of artifactRelPaths) {
+    const full = join(root, rel)
+    if (existsSync(full) && statSync(full).isFile()) {
+      artifacts[rel] = sha256File(full)
+    }
+  }
+
+  return {
+    gitSha: gitShaFull.slice(0, 12),
+    gitShaFull,
+    repoDirty,
+    gitDirty,
+    reproducibleFromGitSha: !gitDirty,
+    buildInputs: BUILD_INPUT_PATHS,
+    dirtyBuildInputs,
+    gitDiffSha256,
+    artifacts,
   }
 }
 
-function main() {
+function main(argv = process.argv.slice(2)) {
+  const allowDirty = argv.includes('--allow-dirty')
   if (!existsSync(join(outMainDir, 'host.js'))) {
     throw new Error(`找不到 ${join(outMainDir, 'host.js')}，请先在根目录执行 npm run build`)
   }
   if (!existsSync(join(evalsDistDir, 'cogent-runner.js'))) {
     throw new Error(`找不到 ${join(evalsDistDir, 'cogent-runner.js')}，请先执行 npm --prefix evals run build`)
   }
+
+  // 在打包前校验源码溯源；脏构建输入默认拒绝，除非显式传 --allow-dirty。
+  const provenance = collectBuildProvenance(repoRoot, { allowDirty })
 
   rmSync(stageDir, { recursive: true, force: true })
   mkdirSync(stageDir, { recursive: true })
@@ -181,7 +260,7 @@ function main() {
   // 5. 写入 manifest.json
   const manifest = {
     builtAt: new Date().toISOString(),
-    gitSha: getGitSha(),
+    ...provenance,
     cogentVersion: rootPkg.version ?? 'unknown',
     piVersion: readJsonVersion(join(nmDir, '@earendil-works', 'pi-coding-agent', 'package.json')),
     directPackages: [...direct].sort(),
@@ -215,7 +294,12 @@ function main() {
   rmSync(stageDir, { recursive: true, force: true })
 
   const sizeMb = (statSync(archivePath).size / 1024 / 1024).toFixed(2)
-  console.log(`Built ${archivePath} (${sizeMb} MB), packages=${allPkgs.size}, git=${manifest.gitSha}, pi=${manifest.piVersion}`)
+  const archiveSha256 = sha256File(archivePath)
+  console.log(
+    `Built ${archivePath} (${sizeMb} MB), sha256=${archiveSha256}, packages=${allPkgs.size}, ` +
+    `git=${manifest.gitSha}, dirty=${manifest.gitDirty}, reproducible=${manifest.reproducibleFromGitSha}, pi=${manifest.piVersion}`,
+  )
 }
 
-main()
+const isEntrypoint = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isEntrypoint) main()

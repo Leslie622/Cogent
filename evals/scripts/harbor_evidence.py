@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any, Iterator, NamedTuple
+from typing import TYPE_CHECKING, Any, Iterator, NamedTuple
+
+if TYPE_CHECKING:
+    from harbor.models.job.config import JobConfig
+    from harbor.models.trial.config import TrialConfig
 
 _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
@@ -17,6 +22,54 @@ from evals.harbor.pi_trace import (
     is_unmetered_pi_error_message,
     pi_session_has_metered_usage,
 )
+
+
+TIME_LIMIT_NOTICE_PREFIX = "Time limit for this evaluation: "
+
+
+def time_limit_notice(timeout_sec: int) -> str:
+    return (
+        f"{TIME_LIMIT_NOTICE_PREFIX}you have {timeout_sec} seconds to complete the task. "
+        "This is the total time available and overrides the time limit in the original task statement."
+    )
+
+
+def task_instruction_sha256(instruction: str) -> str:
+    # ATIF adapters may trim the outer whitespace of the user message.
+    text = instruction.replace("\r\n", "\n").strip()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def verify_time_limit_instructions(config: JobConfig | TrialConfig, timeout_sec: int) -> None:
+    notices = [text for text in config.extra_instructions if text.startswith(TIME_LIMIT_NOTICE_PREFIX)]
+    if notices != [time_limit_notice(timeout_sec)]:
+        raise ValueError(f"expected exactly one evaluation time limit notice for {timeout_sec}s")
+    multiplier = config.agent_timeout_multiplier
+    if multiplier is None:
+        multiplier = config.timeout_multiplier
+    agents = config.agents if hasattr(config, "agents") else [config.agent]
+    for agent in agents:
+        if agent.override_timeout_sec is None:
+            raise ValueError("missing Harbor execution timeout")
+        harbor_timeout = min(agent.override_timeout_sec, agent.max_timeout_sec or float("inf")) * multiplier
+        limit = agent.kwargs.get("max_wall_sec", harbor_timeout)
+        if limit != timeout_sec or harbor_timeout < limit:
+            raise ValueError(f"agent execution timeout differs from the {timeout_sec}s notice")
+
+
+def effective_task_instruction(config: JobConfig) -> str:
+    from harbor.models.task.task import Task
+
+    if len(config.tasks) != 1 or config.tasks[0].path is None or config.user_agent is not None:
+        raise ValueError("instruction verification requires one local task sent directly to the agent")
+    task = Task(
+        config.tasks[0].path,
+        extra_instruction_paths=config.extra_instruction_paths,
+        extra_instructions=config.extra_instructions,
+    )
+    if task.has_steps:
+        raise ValueError("instruction verification requires a single-step task")
+    return task.instruction
 
 
 def read_jsonl(path: Path) -> Iterator[dict[str, Any]]:

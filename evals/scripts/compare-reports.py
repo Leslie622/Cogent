@@ -4,7 +4,7 @@ Fixes implemented per M1 reliability plan (Gate C):
 - Groups repeated trials per (task, agent) as lists (NEVER overwriting an earlier pass/fail).
 - Deduplicates identical records by ``trial_id`` so re-submitted rows never double-count cost.
 - Distinguishes setup errors, runtime errors, invalid rewards, and valid timeouts.
-- Checks dataset, timeoutSec, models, reasoningEffort, and per-task task_checksum;
+- Checks dataset, timeoutSec, models, reasoningEffort, task instructions and per-task task_checksum;
   excludes mismatched tasks from strict paired deltas (agentVersions are reported as the
   declared change variable).
 - Reports token/cost coverage honestly; suppresses misleading % savings deltas whenever
@@ -91,6 +91,8 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
         global_mismatches.append(f"Dataset changed: `{base.get('dataset')}` → `{curr.get('dataset')}`")
     if base.get("timeoutSec") != curr.get("timeoutSec"):
         global_mismatches.append(f"Timeout changed: `{base.get('timeoutSec')}s` → `{curr.get('timeoutSec')}s`")
+    if base.get("taskInstructionSha256") != curr.get("taskInstructionSha256"):
+        global_mismatches.append("Effective task instruction changed or is unrecorded on one side.")
     if base.get("models") != curr.get("models"):
         global_mismatches.append(f"Models changed: `{base.get('models')}` → `{curr.get('models')}`")
     if base.get("reasoningEffort", "unspecified") != curr.get("reasoningEffort", "unspecified"):
@@ -174,6 +176,8 @@ def compare(base: dict[str, Any], curr: dict[str, Any]) -> str:
         lines.append("")
     if not global_mismatches and not checksum_missing and not checksum_diffs and not only_base and not only_curr:
         lines.append("> Comparability check: dataset, timeout, models, reasoning effort, and task checksums all match.")
+        if base.get("taskInstructionSha256"):
+            lines.append("> Effective task instruction digests match.")
         lines.append("")
 
     if strict_tasks:

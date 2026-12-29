@@ -29,6 +29,8 @@ DOCKER_BIN = Path("D:/Docker/app/resources/bin")
 
 sys.path.insert(0, str(REPO_ROOT / "evals/scripts"))
 
+from harbor_evidence import effective_task_instruction, task_instruction_sha256, verify_time_limit_instructions
+
 
 def _load_script(name: str, filename: str):
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "evals/scripts" / filename)
@@ -233,6 +235,20 @@ def _run_one_job(
     reconcile_out = batch_dir / f"{job_name}.proxy-reconcile.json"
     archive_id = f"{archive_prefix}_{job_name}"
     archive_dir = REPO_ROOT / "evals/reports" / archive_id
+    expected_instructions = plan.get("task_instruction_sha256")
+    is_expansion = plan.get("batch") == "m1-low-12x3x3" or "task_catalog" in plan
+    if not install_only and is_expansion and not expected_instructions:
+        raise RuntimeError("This expansion plan predates the time limit notice. Generate a new batch.")
+    expected_instruction = None
+    if not install_only and expected_instructions is not None:
+        from harbor.cli.config_sources import load_config_source
+        from harbor.models.job.config import JobConfig
+
+        config = JobConfig.model_validate(load_config_source(yaml_path))
+        verify_time_limit_instructions(config, plan["timeout_sec"])
+        expected_instruction = expected_instructions[task_name]
+        if task_instruction_sha256(effective_task_instruction(config)) != expected_instruction:
+            raise ValueError(f"{job_name}: effective task instruction differs from the frozen plan")
 
     for path in (job_dir, proxy_log, reconcile_out):
         if path.exists():
@@ -331,6 +347,7 @@ def _run_one_job(
             "--proxy-reconcile", str(reconcile_out),
             "--timeout-sec", timeout_sec,
             "--reasoning-effort", effort,
+            *(["--task-instruction-sha256", expected_instruction] if expected_instruction else []),
             "--budget-note", budget_note,
             "--alignment-note", alignment_note,
         ],

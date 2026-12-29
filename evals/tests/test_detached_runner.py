@@ -23,6 +23,20 @@ _spec.loader.exec_module(runner_mod)
 
 
 class DetachedRunnerTests(unittest.TestCase):
+    def test_stale_expansion_plan_is_rejected_before_starting_a_job(self) -> None:
+        with tempfile.TemporaryDirectory() as td, patch.object(runner_mod.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "predates the time limit notice"):
+                runner_mod._run_one_job(
+                    plan={"batch": "m1-low-12x3x3"},
+                    batch_dir=Path(td),
+                    entry={"job": "nextjs-performance-r3"},
+                    archive_prefix="test",
+                    use_proxy=True,
+                    install_only=False,
+                    listen_port=3426,
+                )
+            run.assert_not_called()
+
     def test_worker_honors_stop_flag_and_records_atomic_state(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

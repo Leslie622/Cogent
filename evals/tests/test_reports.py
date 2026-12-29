@@ -9,9 +9,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from uuid import UUID
+
+from harbor.job_plan import JobPlan
+from harbor.models.job.config import JobConfig
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+
+from harbor_evidence import time_limit_notice
 
 
 def _load_mod(name: str, filename: str):
@@ -100,6 +106,53 @@ def _snap(run_id: str, trials: list[dict], **overrides) -> dict:
 
 
 class GateCReportTests(unittest.TestCase):
+    def test_archive_checks_instruction_recorded_in_trajectory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            job = repo / "job"
+            trial = job / "trial"
+            task = repo / "task"
+            (trial / "agent").mkdir(parents=True)
+            task.mkdir()
+            (task / "task.toml").write_text("", encoding="utf-8")
+            (task / "tests").mkdir()
+            (task / "tests" / "test.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            statement = "You have 28800 seconds to complete this task."
+            (task / "instruction.md").write_text(statement, encoding="utf-8")
+            notice = time_limit_notice(1800)
+            config = JobConfig.model_validate({
+                "tasks": [{"path": str(task)}],
+                "agents": [{"name": "pi", "override_timeout_sec": 1800}],
+                "extra_instructions": [notice],
+            })
+            (job / "config.json").write_text(config.model_dump_json(), encoding="utf-8")
+            planned, = JobPlan.build_trial_configs(config, config.tasks, job_id=UUID(int=0))
+            (trial / "config.json").write_text(planned.model_dump_json(), encoding="utf-8")
+            trajectory = trial / "agent" / "trajectory.json"
+            rows = [_trial(trial_id="trial", agent="pi")]
+            trajectory.write_text(json.dumps({"steps": [
+                {"source": "user", "message": f"{statement}\n\n{notice}"},
+            ]}), encoding="utf-8")
+            digest = sum_mod.verify_instruction_evidence(job, rows, 1800)
+            self.assertIsNotNone(digest)
+            self.assertEqual(sum_mod.verify_instruction_evidence(job, rows, 1800, digest), digest)
+            with self.assertRaisesRegex(ValueError, "differs from the frozen digest"):
+                sum_mod.verify_instruction_evidence(job, rows, 1800, "wrong")
+            trajectory.write_text(json.dumps({"steps": [
+                {"source": "user", "message": statement},
+            ]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ATIF user message differs"):
+                sum_mod.verify_instruction_evidence(job, rows, 1800, digest)
+
+    def test_changed_or_missing_instruction_digest_blocks_strict_pairing(self) -> None:
+        base = _snap("base", [_trial(trial_id="a")])
+        curr = _snap("curr", [_trial(trial_id="b")], taskInstructionSha256="a" * 64)
+        self.assertIn("Strict Pairing Blocked", cmp_mod.compare(base, curr))
+        base["taskInstructionSha256"] = "b" * 64
+        self.assertIn("Strict Pairing Blocked", cmp_mod.compare(base, curr))
+        base["taskInstructionSha256"] = curr["taskInstructionSha256"]
+        self.assertIn("Effective task instruction digests match", cmp_mod.compare(base, curr))
+
     def test_archive_verifies_rendered_files_and_independent_trial_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp)
