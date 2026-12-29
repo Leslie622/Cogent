@@ -1,5 +1,5 @@
-/** 三栏阅读界面：左侧为「架构地图 + 专题流程 + IM3 插件系统」导航，中栏画布，右栏职责/契约/来源说明。 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+/** 三栏阅读界面：左侧视图导航，中栏画布，右栏职责、契约和来源说明。 */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import type { DetailMode, ViewFilterMode } from './网格布局'
 import { getEdgeDetail, moduleDetails, viewDetails, type EdgeDetail } from './模块说明'
@@ -74,9 +74,11 @@ export function App() {
   const [viewId, setViewId] = useState<ViewId>(initialView)
   const [filter, setFilter] = useState<ViewFilterMode>('all')
   const [detailMode, setDetailMode] = useState<DetailMode>('logic')
-  const [routeEnabled, setRouteEnabled] = useState(false)
+  const [routeEnabled, setRouteEnabled] = useState(true)
   const [activeRouteId, setActiveRouteId] = useState<string | null>(null)
-  const [origin, setOrigin] = useState<{ view: ViewId; node: string | null } | null>(null)
+  const [origin, setOrigin] = useState<{ view: ViewId; node: string | null; route: string | null } | null>(() =>
+    viewId === 'officeBenchmark' ? { view: 'harnessBenchmark', node: null, route: null } : null,
+  )
   const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
   const compact = useWindowMediaQuery('(max-width: 999px)')
   const narrow = useWindowMediaQuery('(max-width: 699px)')
@@ -119,7 +121,9 @@ export function App() {
 
   function openView(id: ViewId, drillFromNode?: string) {
     if (id === viewId && selectedId === null && selectedEdge === null) return
-    setOrigin(drillFromNode !== undefined && drilldownViewIds.has(id) ? { view: viewId, node: drillFromNode } : null)
+    setOrigin(drilldownViewIds.has(id) && (drillFromNode !== undefined || id === 'officeBenchmark')
+      ? { view: viewId, node: drillFromNode ?? null, route: activeRouteId }
+      : null)
     setSelectedId(null)
     setSelectedEdge(null)
     setReturnFocusId(null)
@@ -135,6 +139,7 @@ export function App() {
   function returnToSource() {
     const node = origin?.node ?? null
     setViewId(origin?.view ?? 'overview')
+    setActiveRouteId(origin?.route ?? null)
     setSelectedId(node)
     setSelectedEdge(null)
     setReturnFocusId(node)
@@ -205,10 +210,14 @@ export function App() {
   const codeViewId = flowCodeViewMap[viewId]
   const activeViewId: ViewId = detailMode === 'code' && codeViewId !== undefined ? codeViewId : viewId
   const routePlan = viewRoutePlans[activeViewId]
-  const routeHighlight = routeEnabled && routePlan !== undefined
-    ? { plan: routePlan, activeRouteId }
-    : undefined
-  const activeDetail = selectedId === null ? viewDetails[activeViewId] : moduleDetails[selectedId]
+  const officePlan = activeViewId === 'officeBenchmark'
+  const activeFilter = officePlan ? 'all' : filter
+  const routeHighlight = useMemo(
+    () => routeEnabled && routePlan !== undefined ? { plan: routePlan, activeRouteId } : undefined,
+    [routeEnabled, routePlan, activeRouteId],
+  )
+  const detailId = selectedId ?? routeHighlight?.plan.routes.find(route => route.id === activeRouteId)?.detailNode
+  const activeDetail = detailId === undefined ? viewDetails[activeViewId] : moduleDetails[detailId]
   const activeEdgeDetail: EdgeDetail | null = selectedEdge === null
     ? null
     : getEdgeDetail(selectedEdge.source, selectedEdge.target)
@@ -255,7 +264,7 @@ export function App() {
                         : group.title === '评测蓝图'
                           ? ListChecksIcon
                           : LayersIcon
-                    const active = viewId === id
+                    const active = viewId === id || (officePlan && id === 'harnessBenchmark')
                     return (
                       <Button
                         key={id}
@@ -276,14 +285,17 @@ export function App() {
           </aside>
         </CollapsiblePanel>
 
-        <main id="main-content" className="architecture-main" aria-label="架构画布" inert={narrow && (leftOpen || rightOpen)}>
+        <main id="main-content" className="architecture-main" data-view={activeViewId} data-routes={routePlan !== undefined} aria-label="架构画布" inert={narrow && (leftOpen || rightOpen)}>
           <h1 ref={heading} tabIndex={-1} className="sr-only">{viewNames[activeViewId]} · Cogent 项目地图</h1>
           <ReactFlowProvider key={activeViewId}>
             <ArchitectureCanvas
               viewId={activeViewId}
-              filter={filter}
+              filter={activeFilter}
               routeHighlight={routeHighlight}
-              onSelectRoute={setActiveRouteId}
+              onSelectRoute={(id) => {
+                setActiveRouteId(id)
+                selectModule(null)
+              }}
               selectedId={selectedId}
               selectedEdgeId={selectedEdge?.id ?? null}
               onSelect={selectModule}
@@ -335,44 +347,48 @@ export function App() {
                   <Separator orientation="vertical" className="mx-0.5 h-4" />
                 </>
               )}
-              <div className="flex items-center gap-1" role="group" aria-label="完成度筛选">
-                {([
-                  ['all', '全部'],
-                  ['implemented', '仅已实现'],
-                  ['gaps', '高亮缺口'],
-                ] as const).map(([mode, label]) => (
-                  <Button
-                    key={mode}
-                    variant={filter === mode ? 'secondary' : 'ghost'}
-                    size="sm"
-                    aria-pressed={filter === mode}
-                    onClick={() => {
-                      setFilter(mode)
-                      if (mode === 'implemented') {
-                        setRouteEnabled(false)
-                        if (selectedId !== null && moduleDetails[selectedId].status === 'planned') {
-                          setSelectedId(null)
+              {officePlan ? (
+                <span className="px-2 text-xs text-muted-foreground">四端专项 · 规划中</span>
+              ) : (
+                <div className="flex items-center gap-1" role="group" aria-label="完成度筛选">
+                  {([
+                    ['all', '全部'],
+                    ['implemented', '仅已实现'],
+                    ['gaps', '高亮缺口'],
+                  ] as const).map(([mode, label]) => (
+                    <Button
+                      key={mode}
+                      variant={filter === mode ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-pressed={filter === mode}
+                      onClick={() => {
+                        setFilter(mode)
+                        if (mode === 'implemented') {
+                          setActiveRouteId(null)
+                          if (selectedId !== null && moduleDetails[selectedId].status === 'planned') {
+                            setSelectedId(null)
+                          }
+                          setSelectedEdge(null)
                         }
-                        setSelectedEdge(null)
-                      }
-                    }}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
               {routePlan !== undefined && (
                 <>
                   <Separator orientation="vertical" className="mx-0.5 h-4" />
                   <Button
-                    variant={routeEnabled ? 'secondary' : 'ghost'}
+                    variant={routeEnabled && activeFilter !== 'implemented' ? 'secondary' : 'ghost'}
                     size="sm"
-                    aria-pressed={routeEnabled}
+                    aria-pressed={routeEnabled && activeFilter !== 'implemented'}
                     onClick={() => {
-                      const next = !routeEnabled
+                      const next = !routeEnabled || activeFilter === 'implemented'
                       setRouteEnabled(next)
                       setActiveRouteId(null)
-                      if (next && filter === 'implemented') setFilter('all')
+                      if (next && activeFilter === 'implemented') setFilter('all')
                     }}
                   >
                     <RouteIcon className="size-3.5" />
@@ -408,7 +424,7 @@ export function App() {
           <ModulePanel
             detail={activeDetail}
             edgeDetail={activeEdgeDetail}
-            isViewOverview={selectedId === null && activeEdgeDetail === null}
+            isViewOverview={detailId === undefined && activeEdgeDetail === null}
             headingRef={panelHeading}
             onClose={closeRight}
             onNavigate={(target) => openView(target, selectedId ?? undefined)}

@@ -1,5 +1,5 @@
 /**
- * Cogent 唯一无头评测入口（蓝图 §3.2.1）：
+ * Cogent 唯一无头评测入口：
  * - 从空环境按平台允许列表构造环境变量，绝不透传 process.env；
  * - 凭据仅经一次性 stdio initialize/credentials.set 注入内存，不落命令行参数、环境变量或磁盘；
  * - 先监听事件再提交；处理 ask_user（含连续跳过上限）、secret.requested（立即 decline）、

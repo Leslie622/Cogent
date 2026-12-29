@@ -22,6 +22,8 @@ export interface ViewLayoutSpec {
   notes?: Record<string, string>
   /** 泳道左侧或顶部标签（仅用于无跨行容器的平行泳道图）。 */
   laneLabels?: Record<number, string>
+  /** 左侧多路汇入的目标，标签沿来源列对齐，转弯留在目标列前。 */
+  mergeTargets?: readonly string[]
 }
 
 export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
@@ -777,26 +779,63 @@ export const viewLayouts: Record<ViewId, ViewLayoutSpec> = {
     },
   },
 
-  // 纯 Agent 能力评测：6 列 3 行全满对称布局，中轴直线推进，离线复评直连，产品修复回流题源。
   harnessBenchmark: {
+    mergeTargets: ['ev.analysis.evidence'],
     slots: {
-      'ev.s.priv': { col: 0, lane: 0 },
-      'ev.s.pub': { col: 0, lane: 1 },
-      'ev.s.web': { col: 0, lane: 2 },
-      'ev.gate': { col: 1, lane: 1 },
-      'ev.t.ho': { col: 2, lane: 0 },
-      'ev.t.pr': { col: 2, lane: 1 },
-      'ev.t.dk': { col: 2, lane: 2 },
-      'ev.g.e': { col: 3, lane: 1 },
-      'ev.g.c': { col: 3, lane: 2 },
-      'ev.results': { col: 4, lane: 1 },
-      'ev.l.internal': { col: 5, lane: 0 },
-      'ev.l.public': { col: 5, lane: 1 },
-      'ev.l.fx': { col: 5, lane: 2 },
+      'ev.scenario.tools': { col: 0, lane: 0 },
+      'ev.scenario.context': { col: 0, lane: 1 },
+      'ev.scenario.office': { col: 0, lane: 2 },
+      'ev.scenario.terminal': { col: 0, lane: 3 },
+      'ev.scenario.web': { col: 0, lane: 4 },
+      'ev.check.tools': { col: 1, lane: 0 },
+      'ev.check.context': { col: 1, lane: 1 },
+      'ev.check.office': { col: 1, lane: 2 },
+      'ev.check.terminal': { col: 1, lane: 3 },
+      'ev.check.web': { col: 1, lane: 4 },
+      'ev.analysis.clients': { col: 2, lane: 0 },
+      'ev.analysis.evidence': { col: 2, lane: 1 },
+      'ev.analysis.cause': { col: 2, lane: 2 },
+      'ev.analysis.change': { col: 2, lane: 3 },
+      'ev.analysis.regression': { col: 2, lane: 4 },
+      'ev.outcome.missing': { col: 3, lane: 0 },
+      'ev.outcome.regrade': { col: 3, lane: 1 },
+      'ev.outcome.stop': { col: 3, lane: 2 },
+      'ev.outcome.revert': { col: 3, lane: 3 },
+      'ev.outcome.keep': { col: 3, lane: 4 },
+    },
+    stages: {
+      'ev.scenario': [{
+        label: 'Cogent · pi · DeepSeek Harness · ZCode',
+        nodes: ['ev.scenario.tools', 'ev.scenario.context', 'ev.scenario.office', 'ev.scenario.terminal', 'ev.scenario.web'],
+      }],
     },
     notes: {
-      'ev.t': '仅 Cogent 两张产品卡已实现',
-      'ev.g': '原始转录真源 · 未知不记零',
+      'ev.scenario': '按问题选择场景，保留原生工具',
+      'ev.check': '可核验的结果与主观偏好分别记录',
+      'ev.analysis': '先核验分项结果与轨迹，再归因',
+      'ev.outcome': '保留原始证据及各次复评结果',
+    },
+  },
+  officeBenchmark: {
+    mergeTargets: ['artifact.result.combine'],
+    slots: {
+      'artifact.file.docx': { col: 0, lane: 0 },
+      'artifact.file.pdf': { col: 0, lane: 1 },
+      'artifact.file.pptx': { col: 0, lane: 2 },
+      'artifact.file.xlsx': { col: 0, lane: 3 },
+      'artifact.score.docx': { col: 1, lane: 0 },
+      'artifact.score.pdf': { col: 1, lane: 1 },
+      'artifact.score.pptx': { col: 1, lane: 2 },
+      'artifact.score.xlsx': { col: 1, lane: 3 },
+      'artifact.result.review': { col: 2, lane: 0 },
+      'artifact.result.combine': { col: 2, lane: 1 },
+      'artifact.result.costs': { col: 2, lane: 2 },
+      'artifact.result.evidence': { col: 2, lane: 3 },
+    },
+    notes: {
+      'artifact.file': '文件缺交或不可用，按题目规则记分',
+      'artifact.score': '分别保留客观错误和评阅意见',
+      'artifact.result': '核验通过后回到总图定位差异与用户损失',
     },
   },
 }

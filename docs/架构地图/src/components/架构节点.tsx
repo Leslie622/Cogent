@@ -158,13 +158,13 @@ export function RelationshipEdge({ id, data, label, selected }: EdgeProps<Archit
           strokeWidth="6"
         />
       )}
-      {activeRouteEdge && (routeFocused === true || routeTone === 'route1') && (
+      {activeRouteEdge && routeFocused === true && (
         <path
           d={path}
           fill="none"
           pointerEvents="none"
-          stroke={`color-mix(in srgb, var(--route-${routeTone}) ${routeFocused === true ? '28%' : '20%'}, transparent)`}
-          strokeWidth={routeFocused === true ? '14' : '11'}
+          stroke={`color-mix(in srgb, var(--route-${routeTone}) 28%, transparent)`}
+          strokeWidth="14"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -175,7 +175,7 @@ export function RelationshipEdge({ id, data, label, selected }: EdgeProps<Archit
         fill="none"
         pointerEvents="none"
         stroke={selected === true ? 'var(--foreground)' : routeStroke ?? (highlighted ? '#d97706' : 'currentColor')}
-        strokeWidth={selected === true ? '2.25' : activeRouteEdge ? (routeFocused === true || routeTone === 'route1' ? '3.6' : '2.8') : '1.5'}
+        strokeWidth={selected === true ? '2.25' : activeRouteEdge ? (routeFocused === true ? '3.6' : '2.8') : '1.5'}
         strokeDasharray={effectiveLine === 'dotted' ? '4 6' : effectiveLine === 'dashed' ? '10 7' : undefined}
         strokeLinecap={effectiveLine === 'dotted' ? 'round' : undefined}
         markerEnd={head === 'none' ? undefined : `url(#${arrowMarker})`}

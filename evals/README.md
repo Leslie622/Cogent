@@ -2,6 +2,25 @@
 
 Cogent-harness-benchmark 的独立评测工程，不打进 Electron 发行包。
 
+按[评测蓝图](../docs/计划/Cogent-harness-benchmark蓝图.md)从一个具体问题开始。先看[证据索引](reports/README.md)，再用现有的四端回环实验复现。
+
+## 四端离线对照
+
+现有驱动在隔离容器中通过本地模拟端点调用真实客户端。复跑先核对各端启动参数、版本、原始请求里的工具和执行条件。[运行与复跑](reports/2026-12-28_service-lifecycle/summary.md#接线及复跑边界) · [四端启动配置](scripts/service-lifecycle/clients.mjs)
+
+| 入口 | 已核对的无头配置 |
+| --- | --- |
+| Cogent Host | 关闭自动标题。无预设答案时驱动跳过提问。`office_print_html` 出现在首请求里，执行需要 Electron 桌面壳。 |
+| pi 非交互模式 | 隔离配置，首请求声明读、编辑、写入和 Bash。 |
+| DeepSeek Harness headless | 关闭模型生成标题。首请求有后台作业工具。 |
+| ZCode 无头模式 | 启动参数显式禁用提问、进入及退出计划模式。 |
+
+上述装配来自已归档的 Linux 实验。涉及提问、计划、标题、桌面能力或辅助请求的对照，按相应入口补证据。首请求的工具清单只反映模型看见的定义。[请求证据](reports/2026-12-28_harness-diagnosis/summary.md#3-任务执行策略) · [Cogent 打印执行边界](../src/host/runtime/office/print/host-bridge.ts#L28)
+
+短命令等待时间已完成三组离线对照。结果和复跑命令见[短命令计时](reports/2026-12-28_short-bash/summary.md)。
+
+沿用历史入口 [service-lifecycle/run.mjs](scripts/service-lifecycle/run.mjs) 选择场景。需要验证本地 Cogent 时，先构建再传 `--local-host`，保留冻结的 Linux 运行包和既有数据。[开发集复算](scripts/diagnose-dev-traces.py)只读历史轨迹，复查命令见[四端诊断](reports/2026-12-28_harness-diagnosis/summary.md#复查)。
+
 ## 目录说明
 
 - `src/types.ts`：版本化任务、证据、计费、判分与预算数据契约
@@ -29,9 +48,9 @@ npm --prefix evals test
 node evals/dist/cogent-runner.js --spec=path/to/trial.json
 ```
 
-## M1 公开无头基准准备（D 盘 Docker + Harbor）
+## 历史 M1 终端基准复跑准备（D 盘 Docker + Harbor）
 
-本机 `C:` 盘仅余约 20 GB，`D:` 盘空余约 700 GB；CPU（i7-12650H）已开启硬件虚拟化，但当前非管理员会话无法直接启用 WSL2 与安装 Docker Desktop，需以**管理员 PowerShell**手动执行：
+新环境先检查 Docker 和 Harbor 版本。仅在缺少 WSL2 或 Docker Desktop 时，按实际磁盘空间选择安装目录，用管理员 PowerShell 执行相应安装步骤。已有可用环境可直接从第 3 步开始。
 
 1. **启用 WSL2（完成后按提示重启电脑）**：
    ```powershell
@@ -60,24 +79,31 @@ node evals/dist/cogent-runner.js --spec=path/to/trial.json
 
 ## 三组重复性复测准备
 
+Terminal-Bench 扩题和 R3 已暂停。以下命令保存历史批次的复跑条件。实际运行与限时见[批次检查点](../docs/计划/Cogent-harness-benchmark扩测12题方案与预检.md#5-r1r2-执行进度检查点2026-12-28已观测)。
+
 从仓库根运行配置准备脚本。脚本用 Harbor 0.31.0 验证配置和本地任务，核对 Gate B 的题目校验和、Oracle/Nop 结果以及 Cogent 运行包摘要，然后生成配置和清单。这个命令只写本地计划，不启动 Docker、代理或模型请求。
 
 ```powershell
 .\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-retest.py m1-low-3x3x3
 # 12 题扩展批（6 能力方向 × 2 题，6 dev + 6 holdout，按预检并发策略生成 36 作业 / 108 标签）：
-.\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-expansion.py m1-low-12x3x3
+.\evals\.venv-harbor\Scripts\python.exe -B -X utf8 evals\scripts\prepare-harbor-expansion.py m1-low-12x3x3-budget
 ```
 
 `evals/runs/harbor-retest/<batch>/plan.json` 记录任务、执行顺序、预期版本、代理标签和运行包摘要。Cogent 使用本轮核对过的 `68b99a300ccb-pi1.5.2` 运行包，pi 固定 `1.5.2`，DeepSeek Harness 固定 `0.3.0-rc.4`。三组配置同一个模型和 `low` 档，声明 100 万上下文、12.8 万输出上限和 1800 秒答题预算。Cogent 外层额外 80 秒用于退出和写证据。实际出站参数和使用量以逐请求对账为准。
 
-获准开跑后按 `plan.json` 的 `jobs` 顺序派发。每个原生 Harbor 作业只含一题一轮，三组串行执行。每次试验有独立代理标签，每个作业也分配一份新的代理日志。保持源任务和运行包不变。
+新配置 `m1-low-12x3x3-budget` 通过 Harbor 原生 `extra_instructions` 给三端追加实际限时，覆盖原题的 28800 秒说明。历史 `m1-low-12x3x3` 的 R1、R2 未追加该说明，不能把新配置的成绩并入旧批次。准备脚本核对原题校验和与三端执行上限，在清单中冻结追加说明后的题面 SHA-256。后台托管器开跑前核对该摘要，归档器用 ATIF 首条用户消息复核，并将摘要写入 `runs.json`。
+
+获准开跑后按 `plan.json` 的 `jobs` 顺序派发。每个原生 Harbor 作业只含一题一轮，三端并发数取该作业的配置。每次试验有独立代理标签，每个作业也分配一份新的代理日志。
 
 1. 从仓库根执行 Harbor CLI 时，将仓库根加入当前进程的 `PYTHONPATH`，供 Harbor 导入本地 Cogent 与 pi 适配器。启动现有元数据代理，将单个作业的日志写入 `<batch>/<job>.proxy.jsonl`，监听 3426，转发本机 Magpie 3425。使用 `harbor job start --config <job>.yaml` 执行该作业，结束后关闭代理。
 2. 使用 `reconcile-proxy-usage.py` 按作业对账，再用 `summarize-harbor-job.py --verify-traces` 校验判分并归档。归档参数使用该作业的原 YAML、`--timeout-sec 1800 --reasoning-effort low` 及唯一编号。复核归档中的题目校验和、版本和试验数与清单一致。逐请求确认档位、模型、输出上限、流结束与用量。
 3. 有安装、判分、配置或对账异常时先保留证据并暂停后续作业。记录原尝试，补跑使用新编号、新代理标签和新日志。有效的答题超时或有效零分按原判分计入。因中途取消而缺少最终用量的请求在计量记录中标记为不完整。
-4. 保留批次 `plan.json`、各作业精简档案和成功对账的脱敏摘要。按题和客户端统计三次尝试的通过数、耗时和用量，并标明覆盖率。推送后从远端核验档案；原始会话、命令参数、产物和完整代理日志保存在受控的原始证据目录。[归档与中断对账](reports/README.md#归档与中断对账) · [代理用量对账](reports/README.md#代理用量对账)
+4. 保留批次 `plan.json`、各作业精简档案和成功对账的脱敏摘要。分列计划次数与有效次数，标明覆盖率。原始会话、命令参数、产物和完整代理日志保存在受控的原始证据目录。经授权推送后从远端核验档案。[归档与中断对账](reports/README.md#归档与中断对账) · [代理用量对账](reports/README.md#代理用量对账)
+5. 按[逐题对照](reports/README.md#逐题对照)复盘可比的各端，给出可复现的问题或明确的待验证解释。增加轮次前先说明新试验能区分哪些解释。
 
 ## 离线运行依赖缓存与脱离会话托管
+
+[Linux 运行包脚本](scripts/build-cogent-linux-bundle.mjs)会替换缓存中的 Cogent 归档。历史复跑使用原包，先核对冻结摘要。制作新包时先重新构建应用和评测工程，脚本检查 Git 构建输入并记录关键文件摘要。输入有改动时默认拒绝，显式传 `--allow-dirty` 可生成带差异摘要的实验包。Git 状态不能证明已有构建产物与源码一致。
 
 每次试验依然创建干净的 Docker 容器（不挂载可写共享目录），运行时依赖改为从本地 `evals/runs/runtime-cache/` 校验 `.sha256` 后解包到容器 `$HOME/.nvm`，避免反复联网下载：
 

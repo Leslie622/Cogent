@@ -87,7 +87,7 @@ describe('图码保真校验', () => {
       expect(existsSync(abs), `${owner} 引用了不存在的文件: ${ref.path}`).toBe(true)
 
       // 对代码文件剥离注释后逐一核对非中文代码标识符与 Class.method 分量（防止被注释里的退役说明兜底）。
-      if (ref.path.startsWith('src/') || ref.path.startsWith('scripts/')) {
+      if (ref.path.startsWith('src/') || ref.path.startsWith('scripts/') || /^evals\/scripts\/.+\.mjs$/.test(ref.path)) {
         let codeTokens = cache.get(abs)
         if (codeTokens === undefined) {
           codeTokens = collectCodeTokens(readFileSync(abs, 'utf8'), abs)
@@ -163,7 +163,7 @@ describe('图码保真校验', () => {
       const edgeKeys = new Set(view.edges.map((e) => `${e.source}>${e.target}`))
       const seenRouteIds = new Set<string>()
 
-      for (const route of plan!.routes) {
+      for (const route of plan.routes) {
         expect(seenRouteIds.has(route.id), `${viewId} 存在重复路线 ID: ${route.id}`).toBe(false)
         seenRouteIds.add(route.id)
         const routeNodes = new Set<string>()
@@ -171,6 +171,9 @@ describe('图码保真校验', () => {
           expect(leafIds.has(nodeId), `${viewId} 路线 ${route.id} 引用了非叶子或不存在节点: ${nodeId}`).toBe(true)
           expect(routeNodes.has(nodeId), `${viewId} 路线 ${route.id} 内节点重复: ${nodeId}`).toBe(false)
           routeNodes.add(nodeId)
+        }
+        if (route.detailNode !== undefined) {
+          expect(routeNodes.has(route.detailNode), `${viewId} 详情节点不在路线 ${route.id} 中`).toBe(true)
         }
         const routeEdges = new Set<string>()
         for (const edgeKey of route.edges) {

@@ -30,7 +30,7 @@ const views = [
   { name: 'IM3 宿主插件平台', id: 'pluginPlatform', nodes: 13, edges: 9 },
   { name: 'Cogent 接入 IM3 架构', id: 'pluginIm3Bridge', nodes: 13, edges: 12 },
   { name: 'IM3 ⇄ Cogent 交互闭环', id: 'pluginIm3Interaction', nodes: 12, edges: 9 },
-  { name: 'Cogent 评测蓝图', id: 'harnessBenchmark', nodes: 17, edges: 17 },
+  { name: 'Cogent 评测蓝图', id: 'harnessBenchmark', nodes: 24, edges: 20 },
 ]
 
 await mkdir(output, { recursive: true })
@@ -67,6 +67,10 @@ try {
 
   async function fitDiagram() {
     await page.getByRole('button', { name: '适应画布', exact: true }).click()
+    await expectDiagramInView()
+  }
+
+  async function expectDiagramInView() {
     await page.waitForFunction(() => {
       const canvas = document.querySelector('.architecture-canvas').getBoundingClientRect()
       return Array.from(document.querySelectorAll('.react-flow__node')).every(node => {
@@ -166,27 +170,118 @@ try {
     await page.getByRole('group', { name: '逻辑版与源码版切换', exact: true }).getByRole('button', { name: '逻辑版', exact: true }).click()
   }
 
-  // 2c. 验证通用「路线高亮」功能：未配置视图不显示，已配置视图支持全路线与单条端到端路线聚焦且零裁切
-  await switchView('架构总览')
-  assert.equal(await page.getByRole('button', { name: '路线高亮', exact: true }).count(), 0, '未配置路线的视图不应显示路线高亮按钮')
+  // 2c. 按任务高亮验收与复测，检查规划项和已实跑证据的边界。
   await switchView('Cogent 评测蓝图')
+  const clients = page.locator('.react-flow__node[data-id="ev.scenario"] .architecture-stage')
+  async function checkBenchmarkClients() {
+    await clients.waitFor({ state: 'visible' })
+    assert.equal(await clients.innerText(), 'Cogent · pi · DeepSeek Harness · ZCode')
+    assert.ok(await clients.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), '四端名单须完整显示')
+    const names = await clients.boundingBox()
+    const firstCard = await page.locator('.react-flow__node[data-id="ev.scenario.tools"]').boundingBox()
+    assert.ok(names.y + names.height < firstCard.y, '四端名单不应遮挡首张场景卡')
+  }
+  await checkBenchmarkClients()
   const routeButton = page.getByRole('button', { name: '路线高亮', exact: true })
-  await routeButton.click()
   const routeGroup = page.getByRole('group', { name: '路线高亮选择', exact: true })
+  assert.equal(await routeButton.getAttribute('aria-pressed'), 'true')
+  await routeButton.click()
+  assert.equal(await routeGroup.count(), 0)
+  await routeButton.click()
   await routeGroup.waitFor()
   await noOverflow()
   await fitDiagram()
   await screenshot('视图-harnessBenchmark-routes.png')
-  await routeGroup.getByRole('button', { name: '公开网页横评', exact: true }).click()
-  assert.equal(await page.locator('.react-flow__node[data-id="ev.s.priv"] .architecture-node').getAttribute('data-route-dimmed'), 'true')
-  assert.equal(await page.locator('.react-flow__node[data-id="ev.gate"] .architecture-node').getAttribute('data-route-tone'), 'route3')
-  assert.equal(await page.locator('.react-flow__node[data-id="ev.l.public"] .architecture-node').getAttribute('data-route-focused'), 'true')
+  const routeNode = id => page.locator(`.react-flow__node[data-id="ev.check.${id}"] .architecture-node`)
+  for (const [id, label] of [
+    ['tools', '工具执行'], ['context', '上下文管理'], ['terminal', '终端任务'], ['web', '网页操作'], ['office', '办公产物'],
+  ]) {
+    await routeGroup.getByRole('button', { name: label, exact: true }).click()
+    assert.equal(await routeNode(id).getAttribute('data-route-focused'), 'true')
+    assert.equal(await routeNode(id === 'tools' ? 'web' : 'tools').getAttribute('data-route-dimmed'), 'true')
+  }
+  await expectDiagramInView()
+  await checkBenchmarkClients()
   await screenshot('视图-harnessBenchmark-route-focus.png')
-  await routeGroup.getByRole('button', { name: '全部路线', exact: true }).click()
+  await routeNode('office').click()
+  const officeScore = id => page.locator(`.react-flow__node[data-id="artifact.score.${id}"] .architecture-node`)
+  const backToBenchmark = page.getByRole('button', { name: '返回Cogent 评测蓝图', exact: true })
+  await panel.getByRole('heading', { name: '办公产物评测', exact: true }).waitFor()
+  await expectDiagramInView()
+  await noOverflow()
+  assert.equal(await page.locator('.react-flow__node').count(), 15)
+  assert.equal(await page.locator('.react-flow__edge').count(), 11)
+  assert.equal(await page.locator('.architecture-node[data-status="planned"]').count(), 12)
+  assert.ok(page.url().endsWith('#view=officeBenchmark'))
+  await screenshot('视图-officeBenchmark.png')
+  for (const id of ['pdf', 'pptx', 'xlsx', 'docx']) {
+    await routeGroup.getByRole('button', { name: id.toUpperCase(), exact: true }).click()
+    assert.equal(await officeScore(id).getAttribute('data-route-focused'), 'true')
+    assert.equal(await officeScore(id === 'pdf' ? 'xlsx' : 'pdf').getAttribute('data-route-dimmed'), 'true')
+  }
+  await officeScore('docx').click()
+  await panel.getByRole('heading', { name: '公文与报告评分', exact: true }).waitFor()
+  await panel.getByText(/独立评阅/).waitFor()
+  await page.waitForFunction(() => Number.parseInt(document.querySelector('[aria-label="当前缩放"]').textContent, 10) > 100)
+  await screenshot('视图-officeBenchmark-detail.png')
+  await panel.getByRole('tab', { name: '源码', exact: true }).click()
+  await panel.getByText('办公产物评分依据', { exact: true }).waitFor()
+  await screenshot('视图-officeBenchmark-sources.png')
+  await routeGroup.getByRole('button', { name: 'XLSX', exact: true }).click()
+  await panel.getByRole('heading', { name: '公式重算与回读', exact: true }).waitFor()
+  await expectDiagramInView()
   await page.getByRole('button', { name: '切换深色', exact: true }).click()
+  await screenshot('视图-officeBenchmark-xlsx-dark.png')
+  await page.getByRole('button', { name: '切换浅色', exact: true }).click()
+  await backToBenchmark.click()
+  await routeNode('office').waitFor()
+  assert.equal(await routeNode('office').getAttribute('data-route-focused'), 'true')
+  await routeGroup.getByRole('button', { name: '全部路线', exact: true }).click()
+  await panel.getByRole('heading', { name: 'Cogent 评测蓝图', exact: true }).waitFor()
+  await expectDiagramInView()
+  await panel.getByRole('tab', { name: '开源对照', exact: true }).click()
+  await page.getByRole('button', { name: '切换深色', exact: true }).click()
+  await fitDiagram()
   await screenshot('视图-harnessBenchmark-routes-dark.png')
   await page.getByRole('button', { name: '切换浅色', exact: true }).click()
-  await routeButton.click()
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await routeGroup.getByRole('button', { name: '办公产物', exact: true }).click()
+    await fitDiagram()
+    await noOverflow()
+    const legend = await routeGroup.boundingBox()
+    const toolbar = await page.locator('.canvas-top-controls').boundingBox()
+    assert.ok(legend.y >= toolbar.y + toolbar.height, '路线须在工具栏下方')
+    await screenshot(`视图-harnessBenchmark-${width}.png`)
+    await routeNode('office').click()
+    await backToBenchmark.waitFor()
+    await officeScore('pdf').waitFor()
+    await expectDiagramInView()
+    await noOverflow()
+    const officeLegend = await routeGroup.boundingBox()
+    const officeToolbar = await page.locator('.canvas-top-controls').boundingBox()
+    assert.ok(officeLegend.y >= officeToolbar.y + officeToolbar.height, '办公路线与返回工具栏不重叠')
+    assert.ok(await routeGroup.locator('.route-legend-pills').evaluate(el => el.scrollWidth <= el.clientWidth), '四种格式应同时可见')
+    await screenshot(`视图-officeBenchmark-${width}.png`)
+    await backToBenchmark.click()
+    await routeNode('office').waitFor()
+    await routeGroup.getByRole('button', { name: '全部路线', exact: true }).click()
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await fold('left', false)
+  await fold('right', false)
+  await page.getByRole('button', { name: '仅已实现', exact: true }).click()
+  assert.equal(await routeNode('office').count(), 0)
+  await checkBenchmarkClients()
+  assert.equal(await routeGroup.count(), 0)
+  await page.getByRole('button', { name: '全部', exact: true }).click()
+  await routeGroup.getByRole('button', { name: '全部路线', exact: true }).waitFor()
+  assert.equal(await routeNode('office').count(), 1)
+  await routeNode('office').click()
+  await backToBenchmark.waitFor()
+  await page.reload()
+  await backToBenchmark.click()
+  await panel.getByRole('heading', { name: 'Cogent 评测蓝图', exact: true }).waitFor()
 
   // 3. 总览：阶段标题、KernelRunner、下钻桌面壳与返回、连线契约、状态筛选
   await switchView('架构总览')

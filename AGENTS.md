@@ -20,6 +20,7 @@ Cogent 是 Electron + pi 的本地优先桌面 Agent 客户端。开发从对应
 | 看目标接线、画流程图、查优化进度 | [架构地图](docs/架构地图/README.md)、[流程图指南](docs/架构地图/流程图指南.md)、[审查与修复方案](docs/计划/全项目架构审查与修复方案.md) |
 | 改界面 | [UI 布局](docs/UI布局.md)，同时读对应模块页 |
 | 验证行为 | [测试命令与分层](docs/模块/测试.md)、[手测入口](docs/模块/测试.md#手测入口) |
+| 做 benchmark、复盘评测 | [评测蓝图](docs/计划/Cogent-harness-benchmark蓝图.md) → [离线入口](evals/README.md) · [核验纪律](evals/reports/README.md#数据核验与汇报纪律)。从具体用户问题出发，平等对照四端，用 Cogent 改前改后验证收益 |
 | 查设计依据 | [决定](docs/决定.md)、[技术笔记](docs/技术笔记/索引.md) |
 
 ## 怎么改

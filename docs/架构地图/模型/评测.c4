@@ -1,66 +1,106 @@
-// Cogent 评测蓝图逻辑模型：专注 Agent 能力评测，沿 6 列 3 行主中轴对称推进。
+// 每类任务各自验收，和同一批的运行记录一起解释用户损失。
 model {
   ev = system 'Cogent 评测蓝图' {
-    s = system '1. 能力题源' {
-      technology '内部回归与公开基准'
-      priv = component '内部评测' { #planned }
-      pub = component '公开无头基准' { #planned }
-      web = component '公开网页基准' { #planned }
+    scenario = system '1. 四端复现' {
+      technology '同一起点与任务'
+      tools = component '工具执行'
+      context = component '上下文管理'
+      office = component '办公产物' { #planned }
+      terminal = component '终端任务'
+      web = component '网页操作'
+    }
+    check = system '2. 分项验收' {
+      technology '独立核对结果'
+      tools = component '执行耗时与恢复'
+      context = component '历史与用量核验'
+      office = component '办公产物评测' { #planned }
+      terminal = component '终端结果判分'
+      web = component '页面与业务状态'
+    }
+    analysis = system '3. 归因与复测' {
+      technology '同条件对照'
+      clients = component '四端入口与权限'
+      evidence = component '校验轨迹与判分'
+      cause = component '定位差异与用户损失'
+      change = component 'Cogent 单变量复测'
+      regression = component '变体与相邻回归'
+    }
+    outcome = system '4. 改动取舍' {
+      technology '按证据决定'
+      missing = component '标明缺测范围'
+      regrade = component '复评原始产物'
+      stop = component '停止调查'
+      revert = component '回退候选改动'
+      keep = component '保留改动与用例'
     }
 
-    gate = component '隔离与分配' { #planned }
+    scenario.tools -[call]-> check.tools '调用与响应'
+    scenario.terminal -[call]-> check.terminal '工作区与日志'
+    scenario.context -[call]-> check.context '逐轮请求'
+    scenario.office -[call]-> check.office '原件与交付物' { #planned }
+    scenario.web -[call]-> check.web '操作与回读'
 
-    t = system '2. 被测系统' {
-      technology '保留各自原生工具'
-      ho = component 'Cogent 无头引擎'
-      pr = component '主流产品对照' { #planned }
-      dk = component 'Cogent 桌面与浏览器'
+    check.tools -[call]-> analysis.evidence '等待与重试'
+    check.context -[call]-> analysis.evidence '历史与费用'
+    check.office -[call]-> analysis.evidence '分项评分' { #planned }
+    check.terminal -[call]-> analysis.evidence '失败子项'
+    check.web -[call]-> analysis.evidence '实际业务结果'
+
+    analysis.clients -[call]-> analysis.evidence '可比记录'
+    analysis.evidence -[call]-> analysis.cause '核验通过'
+    analysis.cause -[call]-> analysis.change '值得改进'
+    analysis.change -[call]-> analysis.regression '收益稳定'
+    analysis.clients -[call]-> outcome.missing '条件不齐'
+    analysis.evidence -[call]<-> outcome.regrade '更正判分'
+    analysis.cause -[call]-> outcome.stop '影响很小'
+    analysis.change -[call]-> outcome.revert '收益不稳'
+    analysis.regression -[call]-> outcome.revert '能力退化'
+    analysis.regression -[call]-> outcome.keep '回归通过'
+  }
+
+  artifact = system '办公产物评测' {
+    file = system '1. 文件可用性' {
+      technology 'OmegaUse-OfficeVal'
+      docx = component 'DOCX · Word 文档' { #planned }
+      pdf = component 'PDF · 定稿' { #planned }
+      pptx = component 'PPTX · 演示文稿' { #planned }
+      xlsx = component 'XLSX · 工作簿' { #planned }
     }
-
-    g = system '3. 证据与判分' {
-      technology '同题共用口径'
-      e = component '证据收集与计量' { #planned }
-      c = component '独立判分' { #planned }
+    score = system '2. 专项评分' {
+      technology '按交付要求选用'
+      docx = component '公文与报告评分' { #planned }
+      pdf = component '逐页检查与合规' { #planned }
+      pptx = component '演示质量评分' { #planned }
+      xlsx = component '公式重算与回读' { #planned }
     }
-
-    results = component '逐题结果表' { #planned }
-
-    l = system '4. 报告与闭环' {
-      technology '输出结论与复测'
-      internal = component '内部改善报告' { #planned }
-      public = component '公开横评报告' { #planned }
-      fx = component '归因与复测' { #planned }
+    result = system '3. 任务验收' {
+      technology '同一次交付'
+      review = component 'GDPval 式匿名盲审' { #planned }
+      combine = component '汇总分项结果' { #planned }
+      costs = component '分列质量与效率' { #planned }
+      evidence = component '校验轨迹与判分' { #planned }
     }
-
-    s.priv -[call]-> gate '定向微批 / 回归' { #planned }
-    s.pub -[call]-> gate '无头公开套件' { #planned }
-    s.web -[call]-> gate '网页公开套件' { #planned }
-
-    gate -[call]-> t.ho '无头管道驱动' { #planned }
-    gate -[call]-> t.pr '原生对照入口' { #planned }
-    gate -[call]-> t.dk '隔离真实窗口' { #planned }
-
-    t.ho -[call]-> g.e '引擎证据与用量' { #planned }
-    t.pr -[call]-> g.e '对照证据与用量' { #planned }
-    t.dk -[call]-> g.e '桌面证据与用量' { #planned }
-
-    g.e -[call]<-> g.c '交付约束 / 判分费' { #planned }
-
-    g.e -[call]-> results '全量证据与开销' { #planned }
-    g.c -[call]-> results '原生分与附检' { #planned }
-
-    results -[call]-> l.internal '版本对照' { #planned }
-    results -[call]-> l.public '合规可比项' { #planned }
-    results -[call]-> l.fx '异常与抽检' { #planned }
-
-    l.fx -[configuration]-> g.c '冻结证据离线复评' { #planned }
-    l.fx -[configuration]-> s '产品修复按来源复跑' { #planned }
+    file.docx -[call]-> score.docx '原稿与成稿' { #planned }
+    file.pdf -[call]-> score.pdf '逐页渲染' { #planned }
+    file.pptx -[call]-> score.pptx '页面与对象' { #planned }
+    file.xlsx -[call]-> score.xlsx '工作簿副本' { #planned }
+    score.docx -[call]-> result.combine '事实与格式' { #planned }
+    score.pdf -[call]-> result.combine '页面缺陷' { #planned }
+    score.pptx -[call]-> result.combine '三维评分' { #planned }
+    score.xlsx -[call]-> result.combine '单元格差异' { #planned }
+    result.review -[call]-> result.combine '按需附评语' { #planned }
+    result.combine -[call]-> result.costs '任务结果' { #planned }
+    result.costs -[call]-> result.evidence '同次记录' { #planned }
   }
 }
 
 views {
   view harnessBenchmark {
     title 'Cogent 评测蓝图'
-    include ev.*, ev.s.*, ev.t.*, ev.g.*, ev.l.*
+    include ev.*, ev.scenario.*, ev.check.*, ev.analysis.*, ev.outcome.*
+  }
+  view officeBenchmark {
+    title '办公产物评测'
+    include artifact.*, artifact.file.*, artifact.score.*, artifact.result.*
   }
 }

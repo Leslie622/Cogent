@@ -65,7 +65,7 @@ function billed(
   }
 }
 
-describe('蓝图 §5.4 手算样例：G1 初报 → G2 离线复评', () => {
+describe('历史批次手算样例：G1 初报 → G2 离线复评', () => {
   const evidences: TrialEvidence[] = [
     ev({
       trialId: 'A1',
@@ -266,7 +266,7 @@ describe('历史浏览器回归与统计边界', () => {
   })
 })
 
-describe('零 LLM 确定性 JSON 提取器（蓝图 §4.3 / F3）', () => {
+describe('零 LLM 确定性 JSON 提取器', () => {
   it('接受唯一裸 JSON 与唯一 json 围栏代码块，拒绝冲突与缺字段', () => {
     const raw = extractStructuredJson('{"task_type":"navigate","status":"SUCCESS","retrieved_data":null,"error_details":null}')
     expect(raw.ok && raw.source === 'raw_object').toBe(true)

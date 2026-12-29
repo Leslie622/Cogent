@@ -2,7 +2,27 @@
 
 本目录保存可跨版本复查的精简档案。只有推送并核对远端提交后，才能确认精简档案已在异地留存。原始证据另存，精简档案无法还原逐轮操作或完整复评。
 
+## 按问题查证据
+
+- **Bash 执行和恢复**涵盖短命令等待时间、输出截断、超时、日志回读及服务停启。[短命令计时](2026-12-28_short-bash/summary.md) · [四端诊断](2026-12-28_harness-diagnosis/summary.md#1-执行工具) · [服务启停实验](2026-12-28_service-lifecycle/summary.md)
+- **上下文和调度**涵盖工具结果保留、重复读取、并行调度与实际请求开销。[上下文管理](2026-12-28_harness-diagnosis/summary.md#2-上下文管理) · [任务执行策略](2026-12-28_harness-diagnosis/summary.md#3-任务执行策略)
+- **交付与版本验证**涵盖交付物一致性、Bash 修复回归和未见变体。[单变量验证](2026-12-28_harness-diagnosis/summary.md#4-单变量验证与取舍)
+
+## 逐题对照
+
+从[评测目标](../../docs/计划/Cogent-harness-benchmark蓝图.md#1-目标与决策边界)出发，先写清要解决的用户问题和能判断改进的行为。复盘按题组织，横向看同题各端，纵向看同一端的重复尝试。只用开发集追查轨迹，留出集只看预定的汇总指标。
+
+1. **列齐同批各端。** 核对题面、起点、模型、实际档位、预算、并发、权限和判分，列出各自版本与原生工具差异。逐端列出通过次数与分母、失败子项、超时、耗时和用量完整性。缺席、条件不同或缺证据时注明原因，不跨批补位。三端批包括 Cogent、pi、DeepSeek Harness，四端批还包括 ZCode。
+2. **找到过程差异。** 对同一个子目标，沿输入、工具参数、返回、恢复动作、最终产物和官方判分找出可核验的分歧，附试验目录及原始字段或行号。对照成功路径，也看同分时的无效重试、上下文、交付和权限代价。各端工具事件口径可能不同，不能把调用总数直接当作效率。
+3. **检验解释。** 共同失分先查是否踩中同一子项，保留模型、采样、题意、环境、判分和共享实现等解释。同端有成有败时先对照两次行为。某端独有的现象也要追到实跑版本的接线，区分模型选择了什么、工具实际做了什么。按[数据核验与汇报纪律](#数据核验与汇报纪律)标注证据等级。
+4. **落到可验证的决定。** 写明 Cogent 值得保留或怀疑的行为、反证、最小复现与下一项能区分解释的实验。复现时先固定输入或工具调用。确认产品收益时再做同条件、单变量的改前改后对照，并验未见变体、相邻回归和代价。说明保留、回退或继续调查的理由。若仍缺证据，指出缺哪一项及它会改变什么决定。
+
 ## 现有档案
+
+Terminal-Bench 扩题和 R3 已暂停。复算历史成绩时使用当批版本与冻结条件。[历史批次统计口径](../../docs/计划/Cogent-harness-benchmark终端评测复测计划.md#4-判分统计与改进) · [R1/R2 条件和进度](../../docs/计划/Cogent-harness-benchmark扩测12题方案与预检.md#5-r1r2-执行进度检查点2026-12-28已观测)
+
+- [四端 Harness 排查与开发题复算](2026-12-28_harness-diagnosis/summary.md)按执行工具、上下文、任务策略、单变量验证追查 Bash 截断、输入增长与交付校验，附[真实任务明细](2026-12-28_harness-diagnosis/trials.json)和[离线回环证据](2026-12-28_harness-diagnosis/probes.json)。
+- [Linux 服务启停四端离线对照](2026-12-28_service-lifecycle/summary.md)固定工具调用，核验子进程残留、停止回执、超时后的写入和日志回读。独立于原题成绩。
 
 - [`2026-12-25_tb41-cpu-10x4-900s/`](2026-12-25_tb41-cpu-10x4-900s/summary.md)：原始冻结 900 秒探索批（40 次，不改动原档；旧统计漏读两题分组子项，且当时四组思考档位未对齐）。
 - [`2026-12-25_tb41-cpu-10x4-900s_rescore-v2/`](2026-12-25_tb41-cpu-10x4-900s_rescore-v2/summary.md)：同一 40 次原始记录的离线 v2 复评（恢复嵌套 `components[].detail.criteria`，按真实阶段区分故障，不覆盖原档）。
@@ -16,6 +36,8 @@
 - M1 并发摸底（2 题 × 3 并发 × 3 产品 = 18 次有效试验、296 次逐请求代理对账通过、0 错、`c=3` 较 `c=1` 省 59.0% 墙钟耗时，`2989.8s → 1226.3s`）：[swd-c1](2026-12-27_m1-low-concurrency-2x3_swd-c1/summary.md)、[swd-c2](2026-12-27_m1-low-concurrency-2x3_swd-c2/summary.md)、[swd-c3](2026-12-27_m1-low-concurrency-2x3_swd-c3/summary.md)、[edm-c1](2026-12-27_m1-low-concurrency-2x3_edm-c1/summary.md)、[edm-c2](2026-12-27_m1-low-concurrency-2x3_edm-c2/summary.md)、[edm-c3](2026-12-27_m1-low-concurrency-2x3_edm-c3/summary.md)（6/6 通过严格 `--verify-traces`）。
 - M1 12 题扩测第 1 轮（`m1-low-12x3x3` R1，6 `dev` + 6 `holdout` = 36 次有效试验，三端均为 `5/12`；`30/36` 用量完整，`6/36` 超时边界不完整已于归档与看板标 `†`；`1,343` 条代理记录含 `1,336` 对账一致、`4` 超时切断在途、`3` 超时后未落盘、`0` 上游错）：[batched-eval-parity-r1](2026-12-27_m1-low-12x3x3_batched-eval-parity-r1/summary.md)、[mvcc-lsm-compaction-r1](2026-12-27_m1-low-12x3x3_mvcc-lsm-compaction-r1/summary.md)、[bun-sourcemap-leak-r1](2026-12-27_m1-low-12x3x3_bun-sourcemap-leak-r1/summary.md)、[react-lead-form-r1](2026-12-27_m1-low-12x3x3_react-lead-form-r1/summary.md)、[cargo-flight-dispatch-r1](2026-12-27_m1-low-12x3x3_cargo-flight-dispatch-r1/summary.md)、[freight-dispatch-shift-r1](2026-12-27_m1-low-12x3x3_freight-dispatch-shift-r1/summary.md)、[mp-checkpoint-consolidation-r1](2026-12-27_m1-low-12x3x3_mp-checkpoint-consolidation-r1/summary.md)、[telecom-entity-resolution-r1](2026-12-27_m1-low-12x3x3_telecom-entity-resolution-r1/summary.md)、[nextjs-performance-r1](2026-12-27_m1-low-12x3x3_nextjs-performance-r1/summary.md)、[intrastat-meldung-r1](2026-12-27_m1-low-12x3x3_intrastat-meldung-r1/summary.md)、[risk-scorer-replay-r1](2026-12-27_m1-low-12x3x3_risk-scorer-replay-r1/summary.md)、[wal-recovery-ordering-r1](2026-12-27_m1-low-12x3x3_wal-recovery-ordering-r1/summary.md)（注：R1 生成时存在任务偏移与产品偏移抵消缺陷，已完成修复并仅对 R2/R3 生效以保留 R1 原样证据）。
 - [M1 12 题扩测 R1+R2 汇总（72 次有效试验）](2026-12-28_m1-low-12x3x3_r1r2-summary/summary.md)（结构化真源 [r1r2.json](2026-12-28_m1-low-12x3x3_r1r2-summary/r1r2.json)）：汇总全部 24 份 R1/R2 单作业档案及原始 `nextjs-performance-r2` 保留的 `pi` 有效试验（`cogent 12/24`、`pi 10/24`、`deepseek-harness 9/24`；`60/72` 用量完整，`12/72` 超时边界不完整已标 `†`；另有 5 次基础设施/429 配额故障已排除并留档）。R2 12 份单作业报告：[cargo-flight-dispatch-r2](2026-12-27_m1-low-12x3x3_cargo-flight-dispatch-r2/summary.md)、[freight-dispatch-shift-r2](2026-12-27_m1-low-12x3x3_freight-dispatch-shift-r2/summary.md)（已补录归档后落盘的第 53 条 `deepseek-harness` 响应并重建为 `0/3` 完整）、[mp-checkpoint-consolidation-r2](2026-12-27_m1-low-12x3x3_mp-checkpoint-consolidation-r2/summary.md)、[telecom-entity-resolution-r2](2026-12-27_m1-low-12x3x3_telecom-entity-resolution-r2/summary.md)、[batched-eval-parity-r2](2026-12-28_m1-low-12x3x3_batched-eval-parity-r2/summary.md)、[bun-sourcemap-leak-r2-retry1](2026-12-28_m1-low-12x3x3_bun-sourcemap-leak-r2-retry1/summary.md)、[intrastat-meldung-r2](2026-12-28_m1-low-12x3x3_intrastat-meldung-r2/summary.md)、[mvcc-lsm-compaction-r2](2026-12-28_m1-low-12x3x3_mvcc-lsm-compaction-r2/summary.md)、[nextjs-performance-r2-retry1](2026-12-28_m1-low-12x3x3_nextjs-performance-r2-retry1/summary.md)（补跑 `cogent` 与 `deepseek-harness`，保留原 `pi`）、[react-lead-form-r2](2026-12-28_m1-low-12x3x3_react-lead-form-r2/summary.md)、[risk-scorer-replay-r2](2026-12-28_m1-low-12x3x3_risk-scorer-replay-r2/summary.md)、[wal-recovery-ordering-r2](2026-12-28_m1-low-12x3x3_wal-recovery-ordering-r2/summary.md)。
+
+- [Next.js 开发题复盘](2026-12-28_m1-low-12x3x3_r1r2-summary/Next.js开发题复盘.md)记录两轮服务启停、原始用量对账及思考历史回环抓包。
 
 | 层级 | 目录 | 是否入 Git | 存什么 |
 | --- | --- | --- | --- |
@@ -78,6 +100,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 `compare-reports.py`（v2）将同题多次尝试按列表保留（不覆盖先成功再失败），按 `trial_id` 去重，并与汇总脚本严格保持同一有效性规则（`reward_valid=false` 永不计入通过或有效分母，即使同时超时）。当 `dataset`、`timeoutSec`、`models`、`reasoningEffort` 不一致时会阻止严格配对差值；单题 `task_checksum` **变化或缺失**都会将该题移出严格配对统计；`agentVersions` 变化允许配对并显式标注。任一侧用量/费用缺失或存在超时边界不完整标记（`usage_complete=false`、`proxy_timeout_aborted>0`、`proxy_post_timeout_unflushed>0`）时屏蔽百分比节省；含恢复补评记录时会显式披露。
 
 代理收尾使用 `magpie-metadata-proxy.py` 的 `stop_proxy()` 排空在途请求后才允许运行对账与归档（`detached-harbor-runner.py` 默认等待 `60s`，超时仍未排空时拒绝归档）。
+
+12 题扩测启用实际限时说明后，`runs.json` 增记 `taskInstructionSha256`。题目目录校验和相同的情况下，摘要不一致或仅一方留有摘要，比较脚本也会阻止严格配对。摘要来自 Harbor 渲染的题面，归档时与 ATIF 首条用户消息核对。
 
 ## 数据核验与汇报纪律
 

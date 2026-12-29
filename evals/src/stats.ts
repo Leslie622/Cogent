@@ -1,4 +1,4 @@
-/** 确定性统计核与离线复评引擎（蓝图 §5.2–5.4）。纯函数，零 LLM。 */
+/** 确定性统计核与离线复评引擎（docs/计划/Cogent-harness-benchmark终端评测复测计划.md §4.2–4.4）。纯函数，零 LLM。 */
 import { dedupeBillingEvents } from './billing.js'
 import type { BillingEvent, TrialEvidence, TrialGrade } from './types.js'
 
@@ -114,7 +114,7 @@ function round6(value: number): number {
 }
 
 /**
- * 耗时中位数（蓝图 §5.3 / §5.4）：
+ * 耗时中位数（历史批次统计口径 §4.3–4.4）：
  * - 绝不把 null / 无效时间填 0；
  * - 保留超时下界（`isLowerBound`）；若中位位置落到下界样本，则输出下界标记。
  */
@@ -314,7 +314,7 @@ export function computeBatchStats(bundle: FrozenEvidenceBundle, activeGraderVers
     ? eligibleTasks.reduce((sum, t) => sum + t.passPowerK!, 0) / eligibleTasks.length
     : null
 
-  // 每成功一次产品成本的暂缓判定（蓝图 §5.3 / §5.4 + 反例 §5）。
+  // 每成功一次产品成本的暂缓判定（历史批次统计口径 §4.3–4.4 和调研反例 §5）。
   let costPerSuccess: number | null = null
   let costPerSuccessDeferredReason: string | null = null
   if (invalidTotal > 0 || pendingTotal > 0 || missingTotal > 0) {

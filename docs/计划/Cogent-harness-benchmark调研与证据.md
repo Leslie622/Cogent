@@ -1,6 +1,6 @@
 # Cogent-harness-benchmark 调研与证据
 
-> 2026-12-25 · 配套[评测蓝图](Cogent-harness-benchmark蓝图.md)与[架构地图](../架构地图/README.md)（`#view=harnessBenchmark`）。
+> 2026-12-25 · 立项调研与历史证据。现行方法见[评测蓝图](Cogent-harness-benchmark蓝图.md)。
 > 本文沉淀立项价值判断、仓内旧结果复算、本地参照仓源码核验、业界框架与公开基准实查、统计器验收反例及替代路线权衡，方便后续随时查证或调整方案。
 
 ## 1. 立项价值判断与反陷阱
@@ -12,7 +12,7 @@
   3. 不控变量（单次随机、不锁模型与思考档、透传本机环境或拷贝 `~/.cogent` 密文）；
   4. 拿旧浏览器临时探针充当长期全能基准；
   5. 只刷公开榜，过度拟合题库却未改善真实工程/办公体验。
-- **止损底线**：复用业界现成底座与公开题库，首期只建薄无头驱动 + 统计/复评核；若连续迭代只能产出榜分而不能支持「保留 / 回退 / 继续调查」决策，先修题与判分器，不扩预算。
+- **止损底线**：复用业界现成底座与公开题库，首期只建薄无头驱动 + 统计/复评核；若连续迭代只能产出榜分，先按[逐题对照](../../evals/reports/README.md#逐题对照)查明缺少什么证据。发现题目或判分有误时修正评测，有产品差异时复现机制，证据不足时先说明哪项实验能区分解释。
 
 ## 2. 仓内历史实证复算与旧探针缺陷
 
@@ -86,9 +86,23 @@
 | **浏览器** | **WebArena-Verified v1.2.3**、**REAL**、**Online-Mind2Web v2** | WebArena-Verified（全 812 / Hard 258）用 `agent_response.json + network.har` 确定性判分，但[网络轨迹不能证明前台展示](https://servicenow.github.io/webarena-verified/latest/evaluation/network_event_based_evaluation/#what-network-traces-cannot-validate)；Online-Mind2Web v2 要求逐步 `action + screenshot` 且 `thought: null`，与 Cogent 批量动作冲突，归 M3 可选 |
 | **长上下文与子会话** | 参考 **LongMemEval-V2** + 私有确定性集 | 跨历史记忆分不能替代压缩保真与后台子会话调度验收 |
 
+### 办公产物评分依据
+
+四端办公专项处于规划阶段。选取与问题有关的交付物，固定同一题的材料、交付要求、模型、权限、时限与评分版本。每端保留原生工具。可参考[历史办公实测](AI办公路线调研与实证.md#73-独立验收与实测结果)设计反例。
+
+| 参考方法 | 用在哪一步 | 需要另外核对 |
+| --- | --- | --- |
+| [OmegaUse-OfficeVal](https://github.com/baidu-frontier-research/OmegaUse-OfficeVal) · [逐题规则](https://huggingface.co/datasets/baidu-frontier-research/OmegaUse-OfficeVal) | 逐文件查能否打开、读取、编辑，再按题目细则记录得分与扣分。[Word 改稿示例](https://github.com/baidu-frontier-research/OmegaUse-OfficeVal/blob/main/data/rubrics/officeval_001.json)检查保留的标题和可编辑表格 | 有 6 个判分器依赖 Windows 上的 Microsoft Office。缺环境时标明未测，保留其他文件的有效结果 |
+| [GDPval](https://openai.com/index/gdpval/) | 开放交付物按需交给领域专家匿名比较，交换展示顺序，保留优、平、劣和理由 | 单独核对关键事实、金额、落款、附件与编辑范围。内部评阅结果不作官方成绩 |
+| [veraPDF](https://docs.verapdf.org/validation/) | 题目要求归档或无障碍时按指定 PDF/A 或 PDF/UA 规范检查 | 逐页看实际渲染，查缺字、裁切和错位。PDF/UA 还需人工核对非机器可验项 |
+| [PPTEval](https://aclanthology.org/2025.emnlp-main.728/) | 内容、设计与叙事连贯性各评 1 至 5 分，注明问题页 | 独立检查演讲备注、可编辑对象及图表数据，避免整页图片蒙混过关 |
+| [SpreadsheetBench 2 Verified](https://spreadsheetbench.github.io/blog/spreadsheetbench-2-verified/) | 用同版本引擎重算输入、参考和提交副本，按题目容差逐格核对 | 该版未覆盖图表，也不普遍要求公式存在。要求公式时另验公式，并改动输入检查跨表引用、图表联动和非目标区域 |
+
+多文件任务逐文件报告质量，跨文件复核一致性。任务是否按时交付、耗时、Token、费用、重试和返工分别记录。同次请求只计一次，保留失败开销。原始判分与附加检查分开，核验轨迹和判分后再归因。
+
 ## 5. 统计器验收反例（费用未知与覆盖不足）
 
-除[蓝图 §5.4](Cogent-harness-benchmark蓝图.md#54-给复审者的手算样例) 的 G1→G2 离线复评样例外，M0 统计器单测还须通过以下 **2 题 × 计划 `k = 3`** 混合反例（超时 120s）：
+除[历史批次统计口径 §4.4](Cogent-harness-benchmark终端评测复测计划.md#44-给复审者的手算样例) 的 G1→G2 离线复评样例外，M0 统计器单测还须通过以下 **2 题 × 计划 `k = 3`** 混合反例（超时 120s）：
 
 - **题 T1（无定价模型）**：3 次全成功（`30s / 40s / 50s`），`usage.cost` 缺失致账本落盘占位 `0`（`costFromProvider = false`，tokens > 0），判分与环境费 `$0.02 × 3 = $0.06`。
 - **题 T2（定价已知 + 1 次容器 OOM 无效）**：`B1` 成功（`50s`，产品 `$0.10`，判分 `$0.02`）；`B2` 超时有效失败（`≥120s`，产品 `$0.15`，判分 `$0.01`）；`B3` 容器 OOM 属环境无效（时间无效，中止未回报用量 → 产品费 `unknown`，环境 `$0.01`）。
@@ -102,9 +116,11 @@
 
 ## 6. 可替代路线权衡
 
+下表记录立项时的备选路线。实际进展见[终端扩测检查点](Cogent-harness-benchmark扩测12题方案与预检.md#5-r1r2-执行进度检查点2026-12-28已观测)。
+
 | 路线 | 做法 | 优点 | 代价与适用时机 |
 | --- | --- | --- | --- |
-| **路线 A（当前蓝图默认）** | M0 建单一 `evals/cogent-runner` 与统计/复评核；M1 **并行试跑**「Terminal-Bench 非 GPU 子集（Harbor）」与「WebArena-Verified 自托管网页」 | 同时检验最受关注的终端基线与近期重点投入的浏览器操作优化 | M1 同时面对「Linux 容器跨平台构建」和「桌面 + 站点代理 HAR」两套基建 |
+| **路线 A（立项时的默认设想）** | M0 建单一 `evals/cogent-runner` 与统计/复评核；M1 **并行试跑**「Terminal-Bench 非 GPU 子集（Harbor）」与「WebArena-Verified 自托管网页」 | 同时检验最受关注的终端基线与近期重点投入的浏览器操作优化 | M1 同时面对「Linux 容器跨平台构建」和「桌面 + 站点代理 HAR」两套基建 |
 | **路线 B（单主干先跑透）** | M0 相同；M1 **只跑通** Harbor + Terminal-Bench 15–20 题无头闭环，桌面浏览器后移至 M1.5 | 前期基建与排障复杂度减半，最快产出第一份同条件横评与改前/改后决策 | 浏览器优化的标准化横评延后半个阶段 |
 
 ## 7. 本机环境核验现状（2026-12-25）

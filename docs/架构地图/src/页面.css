@@ -23,7 +23,9 @@
   --chrome-accent: #171717;
   --route-route1: #059669;
   --route-route2: #2563eb;
-  --route-route3: #d97706;
+  --route-route3: #b45309;
+  --route-route4: #7c3aed;
+  --route-route5: #be345c;
   font-family: 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-size: 14px;
   color-scheme: light;
@@ -45,6 +47,8 @@
   --route-route1: #34d399;
   --route-route2: #60a5fa;
   --route-route3: #fbbf24;
+  --route-route4: #c4b5fd;
+  --route-route5: #fb93af;
   color-scheme: dark;
 }
 
@@ -185,33 +189,20 @@ code {
   border-width: 1.5px;
 }
 .architecture-node[data-route-dimmed='true'] { opacity: 0.18; }
-.architecture-node[data-route-tone='route1']:not([data-route-dimmed='true']) .ui-card {
-  background: color-mix(in srgb, var(--card) 93%, var(--route-route1) 7%);
+[data-route-tone='route1'] { --route-color: var(--route-route1); }
+[data-route-tone='route2'] { --route-color: var(--route-route2); }
+[data-route-tone='route3'] { --route-color: var(--route-route3); }
+[data-route-tone='route4'] { --route-color: var(--route-route4); }
+[data-route-tone='route5'] { --route-color: var(--route-route5); }
+.architecture-node[data-route-tone]:not([data-route-dimmed='true']) .ui-card {
+  background: color-mix(in srgb, var(--card) 93%, var(--route-color) 7%);
   border-style: solid;
-  border-color: var(--route-route1);
-  border-width: 2px;
-}
-.architecture-node[data-route-tone='route2']:not([data-route-dimmed='true']) .ui-card {
-  background: color-mix(in srgb, var(--card) 94%, var(--route-route2) 6%);
-  border-style: solid;
-  border-color: var(--route-route2);
-  border-width: 2px;
-}
-.architecture-node[data-route-tone='route3']:not([data-route-dimmed='true']) .ui-card {
-  background: color-mix(in srgb, var(--card) 94%, var(--route-route3) 6%);
-  border-style: solid;
-  border-color: var(--route-route3);
+  border-color: var(--route-color);
   border-width: 2px;
 }
 .architecture-node[data-route-focused='true'] .ui-card {
   border-width: 2.5px;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--route-route1) 18%, transparent);
-}
-.architecture-node[data-route-focused='true'][data-route-tone='route2'] .ui-card {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--route-route2) 18%, transparent);
-}
-.architecture-node[data-route-focused='true'][data-route-tone='route3'] .ui-card {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--route-route3) 18%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--route-color) 18%, transparent);
 }
 .architecture-node[data-selected='true']::after {
   content: '';
@@ -353,15 +344,31 @@ code {
   color: var(--foreground);
   font-weight: 600;
 }
-.route-pill[data-route-tone='route1'][data-active='true'] { border-color: var(--route-route1); color: var(--route-route1); }
-.route-pill[data-route-tone='route2'][data-active='true'] { border-color: var(--route-route2); color: var(--route-route2); }
-.route-pill[data-route-tone='route3'][data-active='true'] { border-color: var(--route-route3); color: var(--route-route3); }
+.route-pill[data-route-tone][data-active='true'] { border-color: var(--route-color); color: var(--route-color); }
 .route-legend-summary {
   display: inline-block;
   align-self: flex-start;
   padding: 2px 10px;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--background) 90%, transparent);
+}
+/* 窄画布将路线放到工具栏下方，单行横向浏览，保留点击和键盘焦点。 */
+@container (max-width: 690px) {
+  .architecture-main[data-routes='true'] .canvas-top-controls { gap: 4px; }
+  .architecture-main[data-routes='true'] .canvas-top-controls > div:nth-child(2) {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 2px;
+  }
+  .architecture-main[data-routes='true'] .canvas-top-controls .ui-button-sm { padding-inline: 0.25rem; }
+  .architecture-main[data-routes='true'] :is(.canvas-legend, .route-legend) { top: 100px; }
+  .architecture-main[data-view='officeBenchmark'] .canvas-top-controls > div:first-child > span { display: none; }
+  .architecture-main[data-view='officeBenchmark'] .route-pill { padding-inline: 6px; gap: 4px; }
+  .architecture-main[data-view='officeBenchmark'] .route-pill svg { width: 16px; }
+  .route-legend-pills { flex-wrap: nowrap; overflow-x: auto; padding-block: 3px; }
+  .route-pill { flex-shrink: 0; }
+  .route-legend-summary { display: none; }
 }
 .canvas-controls { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); }
 

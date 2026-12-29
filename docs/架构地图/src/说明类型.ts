@@ -14,7 +14,7 @@ export interface SourceRef {
 }
 
 export interface PeerComparison {
-  repo: 'deepseek-harness' | 'zcode'
+  repo: 'pi' | 'deepseek-harness' | 'zcode'
   approach: string
   diff: string
 }
@@ -39,7 +39,7 @@ export interface ModuleDetail {
   summary: string
   responsibilities: string[]
   boundary: string
-  /** 开源仓同主题对照（仅基于实读源码的 deepseek-harness 与 zcode）。 */
+  /** 开源仓同主题对照，仅收录实读源码。 */
   comparisons?: PeerComparison[]
   sources: SourceRef[]
   navigateTo?: ViewId

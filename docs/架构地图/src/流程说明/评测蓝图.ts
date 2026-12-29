@@ -1,213 +1,425 @@
-/** 评测蓝图说明（纯 Agent 能力评测，工程性能不纳入）。仅现有 Host 和桌面产品标为已实现。 */
+/** 评测地图按任务选择验收方法，复用取证和单变量验证流程。 */
 import {
-  BotIcon,
-  CpuIcon,
-  DatabaseIcon,
-  GlobeIcon,
-  LayersIcon,
-  ListChecksIcon,
-  MonitorIcon,
-  RouteIcon,
-  ShieldCheckIcon,
-  WorkflowIcon,
+  BotIcon, Code2Icon, CpuIcon, DatabaseIcon, GlobeIcon, LayersIcon, ListChecksIcon,
+  MonitorIcon, RouteIcon, ShieldCheckIcon, TerminalIcon, WorkflowIcon,
 } from '../components/图标'
 import type { EdgeDetail, ModuleDetail, SourceRef } from '../说明类型'
 
-const section = (symbol: string): SourceRef[] => [{ path: 'docs/计划/Cogent-harness-benchmark蓝图.md', symbol }]
-const goals = section('两部分与两类报告')
-const execution = section('运行与证据')
-const suites = section('全能力矩阵与外部对照')
-const scoring = section('判分、统计与改进')
-const stages = section('分期与验收')
+const method = { path: 'docs/计划/Cogent-harness-benchmark蓝图.md', symbol: '怎么查' }
+const evidence = { path: 'evals/reports/README.md', symbol: '数据核验与汇报纪律' }
+const entry = { path: 'evals/README.md', symbol: '四端离线对照' }
+const archive = { path: 'evals/reports/README.md', symbol: '按问题查证据' }
+const office = { path: 'docs/计划/AI办公路线调研与实证.md', symbol: '预先登记的比较方法' }
+const rubrics = { path: 'docs/计划/Cogent-harness-benchmark调研与证据.md', symbol: '办公产物评分依据' }
+const delivery = { path: 'docs/模块/产物文件卡片.md', symbol: '版本与收尾' }
+const scoring = { path: 'docs/计划/Cogent-harness-benchmark终端评测复测计划.md', symbol: '评分器也要接受测试' }
+const web = { path: 'docs/计划/工作区协同与浏览器操作/浏览器操作优化记录.md', symbol: '版本记录' }
+const launch = { path: 'evals/scripts/service-lifecycle/clients.mjs', symbol: 'launch' }
+const peers = [
+  { path: 'reference/pi/packages/coding-agent/src/core/sdk.ts', symbol: 'b4afdddf44e0 · defaultToolNames:282' },
+  { path: 'reference/deepseek-harness/packages/shell/tool-bash/src/index.ts', symbol: '841f76d3c519 · timeoutMs:544' },
+  { path: 'reference/zcode/apps/zcode-cli/packages/core/src/tool/handlers/read.ts', symbol: 'a4b4445141eb · file_unchanged:215' },
+]
+const comparisons: ModuleDetail['comparisons'] = [
+  {
+    repo: 'pi',
+    approach: '默认内置工具受用户配置影响，运行入口还可以指定、追加或排除工具。',
+    diff: '从模型实际收到的首请求核对工具定义，再结合运行入口确认可执行范围。',
+  },
+  {
+    repo: 'deepseek-harness',
+    approach: 'Bash 可登记后台作业。等待超时后，工具可以返回作业标识，任务随后继续执行。',
+    diff: '检查下一轮是否由后台通知触发，同时核实超时后有无迟到写入。Cogent 当前前台超时会终止命令。',
+  },
+  {
+    repo: 'zcode',
+    approach: '原生读文件按版本和范围检查重复读取，未变化时可以提示沿用上次结果。',
+    diff: '比较同范围读取、局部重叠和文件更新后的回读。先核实真实重读频率，再评估是否值得引入去重。',
+  },
+]
 const planned = { status: 'planned', tone: 'planned' } as const
+const phase = { status: 'partial', showStatus: false } as const
 
 export const evalModules: Record<string, ModuleDetail> = {
-  'ev.s': {
-    status: 'planned', tone: 'host', name: '1. 能力题源', kind: '内部回归与公开基准', icon: LayersIcon,
-    summary: '拆分为内部评测、公开无头基准与公开网页基准三类题源，按改动范围分层抽跑以控制 token。',
-    responsibilities: ['登记题目来源、用途与开发可见性。', '按题族留出未见变体，不把调优题当公开复现分。'],
-    boundary: '私有题与已参与调试的样例只用于内部决策；工程性能不纳入本蓝图。', sources: goals,
+  'artifact.file': {
+    ...phase, name: '1. 文件可用性', kind: 'OmegaUse-OfficeVal', tone: 'host', icon: LayersIcon,
+    summary: '参考 OmegaUse-OfficeVal，按题目要求逐文件核对完整性、可读性和可编辑性。',
+    responsibilities: ['冻结原件和实际交付版本，列明必交文件及格式。', '检查打不开、缺文件或丢失编辑能力时，按对应题目的可用性规则记录。'],
+    boundary: '部分公开判分器依赖 Windows 和 Microsoft Office。环境不具备时标为缺测。',
+    sources: [rubrics, delivery],
   },
-  'ev.s.priv': {
-    ...planned, name: '内部评测', kind: '持续改善 · 分层抽跑', icon: ListChecksIcon, runtimeOwner: 'Cogent/evals · Node 24',
-    cardPoints: ['故障复现、办公与仿真网页', '压缩 / 子会话 / 审批 / IM3', '改动只跑受影响 5–10 题'],
-    summary: '把真实故障沉淀为合成回归题（覆盖办公副本交付、仿真网页、长上下文参考 LongMemEval-V2 与 Windows/Linux 路径）；日常只跑受影响微批。',
-    responsibilities: ['保留未见变体和近邻负例。', '按 Tier 0（零 token）→ Tier 1（5–10 题）分层触发，无需全量重跑。'],
-    boundary: '私有题与已参与调试的样例只用于内部决策。', sources: stages,
+  'artifact.file.docx': {
+    ...planned, name: 'DOCX · Word 文档', kind: '可编辑稿', icon: ListChecksIcon,
+    runtimeOwner: 'OfficeVal · 文档结构检查',
+    cardPoints: ['打开正文、标题和表格', '检查可编辑性与原稿保留范围'],
+    summary: '核对文件能否打开，正文段落和表格能否按要求独立编辑。',
+    responsibilities: ['检查可编辑对象是否被转为整页图片。', '局部改稿同时核对未授权区域、样式、批注和修订。'],
+    boundary: '检查实际交付的副本。临时预览不能代表最终版本。', sources: [rubrics, office, delivery],
   },
-  'ev.s.pub': {
-    ...planned, name: '公开无头基准', kind: '终端 · 技能 · 表格 · MCP', icon: GlobeIcon, runtimeOwner: 'Python 3.12+ · uv + Docker',
-    cardPoints: ['Terminal-Bench · SkillsBench', 'SpreadsheetBench 2 · MCPMark', '库：Harbor · BenchFlow'],
-    summary: '覆盖终端、技能、表格与 MCP，另含 SWE-bench Pro/Verified、MCP-Universe、OfficeBench 与 GDPval（专家盲评），保留原版题包与判分器。',
-    responsibilities: [
-      '各公开套件用 uv 独立环境锁版本（Harbor 0.31/0.25、BenchFlow 0.6.x），并核查评分容器是否与被测隔离。',
-      'Harbor 内置 pi 适配器的 MCP 版本范围不含 Cogent 锁定的 pi 1.5.2，终端基线不可直接外推；首期预登记非 GPU 子集。',
-    ],
-    boundary: '自选题结果只覆盖所测样本，不冒充官方榜单排名。', sources: suites,
+  'artifact.file.pdf': {
+    ...planned, name: 'PDF · 定稿', kind: '最终页面', icon: MonitorIcon,
+    runtimeOwner: 'OfficeVal · 全页渲染',
+    cardPoints: ['核对页数、顺序和页面尺寸', '渲染全部页面，检查缺字和遮挡'],
+    summary: '固定字体和渲染环境，检查交付文件能否完整呈现。',
+    responsibilities: ['对照材料逐页复核正文、图表和附件。', '题目要求可搜索时，另查文本提取和阅读顺序。'],
+    boundary: '仅提取文字会漏掉重叠、裁切和水印。', sources: [rubrics, office],
   },
-  'ev.s.web': {
-    ...planned, name: '公开网页基准', kind: '自托管与真实站', icon: MonitorIcon, runtimeOwner: 'WebArena CLI · Docker',
-    cardPoints: ['M1：WebArena-Verified 自托管', 'M3 可选：Online-Mind2Web', '官方 HAR 与回答确定性判分'],
-    summary: 'M1 优先接入 WebArena-Verified v1.2.3（自托管 812 / Hard 258 题）；M3 可选真实站 Online-Mind2Web v2、REAL 与跨应用桌面 OSWorld（条件参评）。',
-    responsibilities: [
-      'WebArena-Verified 保留官方 agent_response + network.har 判分，并另核前台展示与服务端终态。',
-      'Online-Mind2Web v2 要求逐步截图且 thought 为 null，与 Cogent 批量动作冲突，列为 M3 可选；OSWorld 仅在具备对应桌面能力时参评。',
-    ],
-    boundary: '底层动作成功不代表前台展示合格；原版 WebArena、Verified 与自选子集不可混排。', sources: suites,
+  'artifact.file.pptx': {
+    ...planned, name: 'PPTX · 演示文稿', kind: '可编辑演示', icon: LayersIcon,
+    runtimeOwner: 'OfficeVal · 原生对象检查',
+    cardPoints: ['逐页检查文字、表格和演讲备注', '核实图表可编辑、数据可联动'],
+    summary: '检查指定对象是否仍能编辑，并比对幻灯片实际放映效果。',
+    responsibilities: ['在副本修改嵌入数据，核对图表是否更新。', '要求可编辑时，将整页贴图或对象栅格化单列为缺陷。'],
+    boundary: '视觉质量与对象可编辑性分别判定。', sources: [rubrics, office],
   },
-  'ev.gate': {
-    ...planned, name: '隔离与分配', kind: '编排入口 · 控变量与预算', icon: ShieldCheckIcon, runtimeOwner: 'Cogent/evals · Docker(M1+)',
-    cardPoints: ['每试验独立目录与允许环境', 'M0 Mock · Magpie / 官方代理', 'M0 本机 Node · M1+ Docker'],
-    summary: '落在 Cogent/evals/ 的统一编排层：M0 用本地模拟端点零费用验接线，M1+ 锁定模型快照、预算与隔离环境并派发至无头或桌面。',
-    responsibilities: [
-      'M0 零新增软件（仅本机 Node 24 + 本地模拟端点）；M1+ 跑公开容器题需安装 Docker（Windows 须将镜像盘放 D 盘）。',
-      '首期真模型可用本机 Magpie 回环中转（锁固定模型 ID，禁用动态路由），长期密钥绝不进工具环境。',
-      '声明提问连续跳过上限（默认 3）、预授权组计划放行、凭据拒绝与标题收尾策略。',
-    ],
-    boundary: '集成测试夹具不可直接复用；到预算或超时上限自动停派，禁止复用生产账户或复制本机密文。',
-    sources: [...execution, { path: 'tests/integration/_support/harness.ts', symbol: 'startEngine' }],
+  'artifact.file.xlsx': {
+    ...planned, name: 'XLSX · 工作簿', kind: '计算副本', icon: DatabaseIcon,
+    runtimeOwner: 'OfficeVal · 工作簿检查',
+    cardPoints: ['保留公式、工作表和跨表引用', '标记目标单元格和受保护区域'],
+    summary: '先核对原件、交付副本和允许编辑的范围，保留重算前的公式与缓存。',
+    responsibilities: ['检查目标区域、隐藏行、图表及跨表依赖。', '单列原件变动和非目标区域的意外修改。'],
+    boundary: '原件保持不变，变更输入和重算都使用副本。', sources: [rubrics, office, delivery],
   },
-  'ev.t': {
-    name: '2. 被测系统', kind: '保留各自原生工具', icon: CpuIcon, status: 'partial', tone: 'runtime',
-    summary: 'Cogent 已有独立引擎和桌面控制能力，主流对照产品通过各自原生无头入口黑盒接入。',
-    responsibilities: ['绝不改动对手源码，保留各自原生工具与权限路径。', '核实运行中的实际模型快照、思考档与工具集合。'],
-    boundary: '现有产品可用不代表评测已接通。', sources: execution,
+  'artifact.score': {
+    ...phase, name: '2. 专项评分', kind: '按交付要求选用', tone: 'services', icon: ShieldCheckIcon,
+    summary: '按题目逐项核对内容、原生功能和实际版面，保留原始分与附加检查。',
+    responsibilities: ['同一任务的各端使用相同材料和评分规则。', '每项错误附上页码、段落、对象或单元格位置。'],
+    boundary: '公开规则和 Cogent 追加的检查分列，跨格式保留各自单位。', sources: [rubrics, scoring],
   },
-  'ev.t.ho': {
-    name: 'Cogent 无头引擎', kind: '独立 Node 进程', icon: CpuIcon, status: 'implemented', tone: 'host', runtimeOwner: 'Cogent Host · Node 24',
-    cardPoints: ['本机管道初始化凭据与会话', '原生工具、技能、压缩与子会话', '接入：Cogent/evals 管道驱动'],
-    summary: 'Host 提供完整无头会话与工具执行，由 Cogent/evals/ 唯一无头驱动经 stdio JSON-RPC 启动真实构建产物。',
-    responsibilities: ['凭据初始化仅经 stdio。', '预检随包技能、插件、办公工具链及离线 fd/rg。'],
-    boundary: '无头运行不包含真实桌面与浏览器交互。',
-    sources: [{ path: 'src/host/host-main.ts', symbol: 'handleInitialize' }, { path: 'src/host/runtime/inspector.ts', symbol: 'runConfigured' }],
+  'artifact.score.docx': {
+    ...planned, name: '公文与报告评分', kind: '事实与版面', icon: ListChecksIcon,
+    runtimeOwner: 'OfficeVal · 逐项核对',
+    cardPoints: ['按材料核对事实、日期和数字', '查版式、落款、附件与改稿范围'],
+    summary: '以会议通知为例，逐项核对时间、地点、收文人、办理事项、发文单位和附件。',
+    responsibilities: ['事实项分别记通过、错误或缺失，附材料出处及成稿位置。', '查标题层级、分页、表格和落款。核实局部修订是否保留其余内容。', '按文种、受众和可执行性独立评阅，保留分歧与复核理由。'],
+    boundary: '关键事实错误和漏交附件单列，行文偏好不能抵消这些错误。', sources: [rubrics, office, scoring],
   },
-  'ev.t.pr': {
-    ...planned, name: '主流产品对照', kind: '无头 CLI 与网页对照', icon: BotIcon, runtimeOwner: 'Harbor 适配 · Browser Use',
-    cardPoints: ['无头：Claude / Codex / zcode', '网页：Browser Use / 同站产品', '同模型快照、同起点与同限额'],
-    summary: '在同一起点与同一模型端点（如 Magpie）下黑盒调用各产品原生入口：无头优先复用 Harbor 适配（含 Claude Code、Codex、deepseek-harness、zcode），网页优先同期对照 Browser Use。',
-    responsibilities: ['登记提示词语言、权限档、工具及附加插件差异（如 Claude Code + 某浏览器 MCP）。', '对照缺失项及不支持原因须如实保留；不把 Harbor 的 pi 1.5.2 外版本基线混作 Cogent 对照。'],
-    boundary: '模型成绩不能替代使用该模型的产品成绩。', sources: suites,
+  'artifact.score.pdf': {
+    ...planned, name: '逐页检查与合规', kind: '按需校验', icon: ShieldCheckIcon,
+    runtimeOwner: 'veraPDF · 按需检查',
+    cardPoints: ['逐页核实正文、图表和可读性', '按需验证 PDF/A 或 PDF/UA'],
+    summary: '先检查定稿内容与视觉效果。有归档或无障碍要求时，再按指定标准使用 veraPDF。',
+    responsibilities: ['记录缺页、错字、截断或数字错位的具体页码。', '记录校验规范、版本和失败条款。PDF/UA 仍需人工补查无法自动验证的项目。'],
+    boundary: '规范通过不能证明内容准确或排版可用。普通定稿不强加归档标准。', sources: [rubrics, office],
   },
-  'ev.t.dk': {
-    name: 'Cogent 桌面与浏览器', kind: '真实桌面控制', icon: MonitorIcon, status: 'implemented', tone: 'runtime', runtimeOwner: 'Electron 40 · Playwright',
-    cardPoints: ['内置网页、IM3 与外部扩展', '保留审批、凭据引用与回读', '采证：本地代理录完整 HAR'],
-    summary: '桌面壳保留真实网页操作链路；自托管网页基准通过权威代理采集完整 HAR，并核验前台展示与服务端状态。',
-    responsibilities: ['在隔离 Windows/Linux 还原起始页与窗口，验证重定向与新标签零绕过。', '核对交付位置、网络证据完整性与授权范围。'],
-    boundary: '底层动作成功仍需核查最终业务结果；不复制本机密文。',
-    sources: [{ path: 'src/electron/main/browser/control/page-adapter.ts', symbol: 'ControlledPage' }, { path: 'src/electron/main/browser/external/manager.ts', symbol: 'ExternalBrowserManager' }],
+  'artifact.score.pptx': {
+    ...planned, name: '演示质量评分', kind: '逐页与整套评阅', icon: MonitorIcon,
+    runtimeOwner: 'PPTEval · 三维评阅',
+    cardPoints: ['内容、设计、连贯性各评 1 至 5 分', '另查事实、备注和原生图表'],
+    summary: '参考 PPTEval 分开评价内容质量、视觉设计和整套演示的叙事连贯性。',
+    responsibilities: ['逐页核对信息、图文对应、层级和可读性，记录问题页。', '通读全稿，检查结论是否有材料支持，前后是否连贯。'],
+    boundary: '保留三项分数及理由。图表数据和对象编辑能力由独立检查判定。', sources: [rubrics, office],
   },
-  'ev.g': {
-    status: 'planned', tone: 'services', name: '3. 证据与判分', kind: '同题共用口径', icon: DatabaseIcon,
-    summary: '三路证据汇合后，同题共用独立判分器与计量真源，按尝试编号冻结全部产物与开销。',
-    responsibilities: ['分离原生得分、能力使用、安全红线与效率。', '保留离线复评所需的版本与冻结证据索引。'],
-    boundary: '受信判分器与被测写入范围隔离。', sources: scoring,
+  'artifact.score.xlsx': {
+    ...planned, name: '公式重算与回读', kind: '重算与变体', icon: DatabaseIcon,
+    runtimeOwner: 'SpreadsheetBench 2 Verified',
+    cardPoints: ['统一引擎重算，逐格核对结果', '改变输入复核公式与图表联动'],
+    summary: '参考 SpreadsheetBench 2 Verified，用同一版本引擎重算输入、参考和提交副本，逐格对照。',
+    responsibilities: ['按题目容差记录期望值、实际值、公式和工作表位置。', '另改一项输入，复核跨表汇总和图表联动，检查非目标区域。'],
+    boundary: 'Verified 未覆盖图表。要求保留公式时，写死正确数字也算缺失公式。这两项由 Cogent 另验。', sources: [rubrics, office],
   },
-  'ev.g.e': {
-    ...planned, name: '证据收集与计量', kind: '原始真源 · 去重', icon: LayersIcon, runtimeOwner: 'Cogent/evals · JSONL / ATIF',
-    cardPoints: ['等子会话与标题收尾后冻结', '原始 JSONL + 端点日志为真源', '格式：ATIF 轨迹 · 未知不记零'],
-    summary: '按尝试编号汇合父子回合、工作区终态与逐请求用量；开启自动标题时关停前确认标题收尾。',
-    responsibilities: [
-      '以原始 JSONL 转录（主会话与子会话）及端点日志核对输入、缓存读写和输出，不直接信缓存汇总。',
-      '单列自动续写次数与失败开销；判分与复评费按评分版本单独追加。',
-      '先在隔离环境检查安全红线，再脱敏导出；缺价或超时保留未知与下界。',
-    ],
-    boundary: '父回合结束时子会话或后台标题可能仍在运行；不把未知费用或超时记成零。',
-    sources: [...execution, ...scoring, { path: 'src/protocol/registry.ts', symbol: 'ProtocolEvents' }, { path: 'src/host/runtime/usage/extract.ts', symbol: 'promptTokens' }],
+  'artifact.result': {
+    ...phase, name: '3. 任务验收', kind: '同一次交付', tone: 'runtime', icon: WorkflowIcon,
+    summary: '按同一次尝试汇合多份文件的检查结果、盲审意见和交付记录。',
+    responsibilities: ['保留逐文件判分、未完成项及原因。', '核实该次任务的全部开销和可比范围。'],
+    boundary: '多份文件共享同一次执行的轨迹和计费记录。', sources: [method, evidence],
   },
-  'ev.g.c': {
-    ...planned, name: '独立判分', kind: '结果优先 · 同题同规则', icon: ShieldCheckIcon, runtimeOwner: '官方脚本 · 可选 Inspect AI',
-    cardPoints: ['公开题跑官方 pytest / HAR 校验', '结构化回答用零模型提取', '开放题盲评校准（可选 Inspect）'],
-    summary: '在 Agent 不可写位置独立检验业务终态；支持读取冻结证据零模型成本离线复评。',
-    responsibilities: ['先用参考解与反例验判分器本身。', '结构化 JSON 回答采用确定性唯一提取，冲突或缺字段记格式失败。', '开放交付物先校准裁判并抽检分歧。'],
-    boundary: '额外的产品检查不得改写公开基准原始成绩。', sources: scoring,
+  'artifact.result.review': {
+    ...planned, name: 'GDPval 式匿名盲审', kind: '按需评阅', icon: ListChecksIcon,
+    runtimeOwner: '领域专家 · 独立评阅',
+    cardPoints: ['隐藏产品名，随机展示同题成品', '按专业性和可用性评优、平、劣'],
+    summary: '参考 GDPval 的同行专家盲评。对需要主观判断的同题成品匿名比较。',
+    responsibilities: ['先固定评阅标准，随机交换展示顺序，独立写明偏好与理由。', '复核分歧，另记可直接使用、需小改或需重做。'],
+    boundary: '这里只借鉴盲审方法。内部偏好不作为 GDPval 官方成绩。', sources: [rubrics, scoring],
   },
-  'ev.results': {
-    ...planned, name: '逐题结果表', kind: '全部尝试留档', icon: ListChecksIcon, runtimeOwner: 'Cogent/evals · TS / Vitest',
-    cardPoints: ['有效、超时、无效与未测分列', '单次率、pass@k 与 pass^k 区间', '判分未齐暂缓每成功成本'],
-    summary: 'Cogent/evals/ 统计汇总核心（Vitest 回归守护），逐题核对计划数、有效数、补跑和全量开销。',
-    responsibilities: ['重复次数不足时披露覆盖率，暂缓整批多次成功指标。', '原始结果、复测与更正记录并存。'],
-    boundary: '无效试验不作产品归因，不能隐去失败或缩小分母。', sources: scoring,
+  'artifact.result.combine': {
+    ...planned, name: '汇总分项结果', kind: '逐文件判分', icon: ListChecksIcon,
+    runtimeOwner: 'OfficeVal · 任务细则',
+    cardPoints: ['逐文件列明得分、扣分与缺项', '关键错误和盲审意见分别记录'],
+    summary: '按各题可用性规则和完成度细则记分。比如通知和预算表分别判分，再核对两份文件的金额是否一致。',
+    responsibilities: ['保留文件级失败及其他有效子项，不把缺少判分环境记成产品失败。', '按要求核对必交文件、时限和跨文件一致性。'],
+    boundary: '不把分项得分、专家偏好和耗时加权成一个总分。', sources: [rubrics, method],
   },
-  'ev.l': {
-    status: 'planned', tone: 'storage', name: '4. 报告与闭环', kind: '输出结论与复测', icon: WorkflowIcon,
-    summary: '产出两类独立静态报告，并把异常与退步送回归因、离线复评或下一批定向复跑。',
-    responsibilities: ['内部报告负责保留或回退决策。', '公开横评注明方法、模型快照与复现范围。'],
-    boundary: '对外发布需另行确认；历史记录不得被新分数覆盖。', sources: goals,
+  'artifact.result.costs': {
+    ...planned, name: '分列质量与效率', kind: '按任务计量', icon: RouteIcon,
+    runtimeOwner: '交付计时 · 用量记录',
+    cardPoints: ['质量达标后比较耗时、费用和返工', '失败计入开销，多文件不重复计费'],
+    summary: '分别报告按时交付、成品质量与执行效率，保留失败、超时和重试的实际开销。',
+    responsibilities: ['按同一任务起止点计时。按请求去重，分别记录 Token、产品费用与判分开销。', '质量合格但未按时交付时，保留质量结论，任务记超时。'],
+    boundary: '用量或价格缺失记未知。相同请求不会因一份任务交付多个文件而重复计入。', sources: [method, evidence],
   },
-  'ev.l.internal': {
-    ...planned, name: '内部改善报告', kind: '改前与改后决策', icon: WorkflowIcon, runtimeOwner: 'Cogent/evals · 静态报告',
-    cardPoints: ['按题比较成功、耗时与代价', '输出保留、回退或调查结论', '安全违规独立阻断发布'],
-    summary: '同批评估原题、未见变体和相邻回归，用实证决定是否保留本次 Harness 改动。',
-    responsibilities: ['记录改动范围与可接受的退步幅度。', '违规独立阻断内部发布。'],
-    boundary: '单次通过不能证明稳定改善。', sources: goals,
+  'artifact.result.evidence': {
+    ...planned, name: '校验轨迹与判分', kind: '回到评测蓝图', icon: ShieldCheckIcon,
+    runtimeOwner: '四端记录 · 原始文件',
+    cardPoints: ['与四端入口、权限和轨迹对齐', '判分有误先复评，通过核验再归因'],
+    summary: '对应总图的「校验轨迹与判分」。将实际交付版本、可比条件和分项结果关联到同一次执行。',
+    responsibilities: ['记录用到的原生工具、重试和用户介入，检查差异也可能来自模型或环境。', '判分规则有误时用冻结文件复评同批各端，保留旧分。'],
+    boundary: '成品差异只提供线索。确认用户损失后再对 Cogent 做单变量复测。', sources: [method, evidence, delivery],
   },
-  'ev.l.public': {
-    ...planned, name: '公开横评报告', kind: '可复核专业对比', icon: GlobeIcon, runtimeOwner: '专业横评 · 可对外交付',
-    cardPoints: ['注明版本、模型快照与覆盖率', '自行复现与官方收录严格分列', '保留全部失败与配置差异'],
-    summary: '按公开基准原生指标出具经得起第三方复核的产品横评报告，随时可按需扩展到官方打榜。',
-    responsibilities: ['同模型对照与产品原生体验分开。', '核对许可、脱敏、提交规则和官方收录状态。'],
-    boundary: '改编、自选子集或自行复现不代表官方排名。', sources: goals,
+  'ev.scenario': {
+    ...phase, name: '1. 四端复现', kind: '同一起点与任务', icon: LayersIcon, tone: 'host',
+    summary: '从用户遇到的等待、费用或返工中选一件事，在 Cogent、pi、DeepSeek Harness 和 ZCode 的可比入口复现。',
+    responsibilities: ['记录任务起点、目标结果、权限、版本和实际工具。', '离线固定动作。真实模型验证固定模型版本、思考档和预算。'],
+    boundary: '逐端说明可测范围。缺少相同入口时，把可比较的操作和需在 Cogent 验收的部分写清楚。',
+    sources: [method, entry, launch],
   },
-  'ev.l.fx': {
-    ...planned, name: '归因与复测', kind: '诊断分流与回流', icon: RouteIcon, runtimeOwner: '归因排查 · 回归题库',
-    cardPoints: ['先查环境、题目与判分器', '判分错直达离线复评（0 模型费）', '产品错补回归题定向复跑'],
-    summary: '先排查测量有效性再核对产品缺陷，形成与原批次关联的最小复测清单。',
-    responsibilities: ['用对照实验区分产品与测量问题，允许证据不足。', '判分器更正优先读取冻结证据，产品修复仅重跑受影响回归集。'],
-    boundary: '判分错误不能记成产品退步；不强制每批修复一个缺陷。', sources: [...scoring, ...stages],
+  'ev.scenario.tools': {
+    name: '工具执行', kind: '固定调用', icon: CpuIcon, status: 'implemented', tone: 'host',
+    runtimeOwner: '四端客户端 · 模拟端点',
+    cardPoints: ['重放短命令、长输出和超时', '保留原生工具与调度方式'],
+    summary: '从相同工作区出发，按固定顺序发出工具调用，检查执行和返回。',
+    responsibilities: ['区分首次启动和热会话，核对输出与退出码。', '检查失败后的恢复、日志回读与迟到写入。'],
+    boundary: '离线固定动作只能说明工具行为。模型如何选择工具需要另验。',
+    relatedFlows: ['flowApproval', 'flowPrompts'], comparisons, sources: [entry, launch, ...peers],
+  },
+  'ev.scenario.context': {
+    name: '上下文管理', kind: '连续工具轮次', icon: LayersIcon, status: 'implemented', tone: 'host',
+    runtimeOwner: '四端客户端 · 模拟端点',
+    cardPoints: ['复现重复读取、局部读取和改写', '记录每轮实际发出的历史内容'],
+    summary: '以同一个文件、相同读取范围和固定改写时点，对照四端如何处理重复内容。',
+    responsibilities: ['同时测试原生读取和命令输出，检查等长修改后能否拿到新内容。', '按调用标识核对旧结果和思考历史在下一请求中的保留情况。'],
+    boundary: '低压力下的保留行为不能外推到长会话压缩。',
+    relatedFlows: ['flowCompaction', 'flowModels'], sources: [entry, archive, { path: 'evals/scripts/service-lifecycle/context.mjs', symbol: 'context' }],
+  },
+  'ev.scenario.terminal': {
+    name: '终端任务', kind: '同一仓库和依赖', icon: TerminalIcon, status: 'implemented', tone: 'host',
+    runtimeOwner: '原生终端 · 隔离工作区',
+    cardPoints: ['复原代码、依赖和失败条件', '记录命令、重试与文件变更'],
+    summary: '从相同的工程快照开始，对比修复、构建或重启服务的实际操作。',
+    responsibilities: ['核对题面、实际限时、工具链、工作目录和网络条件。', '保存执行日志和交付文件，按既有故障选择最小复现。'],
+    boundary: '综合题按需回归。旧批次按当时的入口和版本解读。',
+    sources: [method, archive, { path: 'evals/reports/README.md', symbol: '逐题对照' }],
+  },
+  'ev.scenario.office': {
+    ...planned, name: '办公产物', kind: '同一组交付要求', icon: LayersIcon,
+    runtimeOwner: '四端原生工具 · 规划中',
+    cardPoints: ['统一材料、受众和可编辑要求', '一次任务可交付多种格式'],
+    summary: '同一份通知和随附预算表属于一次交付。按实际要求分别检查文稿、定稿、演示和工作簿。',
+    responsibilities: ['事先列出必交文件、关键事实、允许修改的范围及交付时限。', '四端统一模型、输入与权限，保留各端实际可用的办公工具，缺测项单列。'],
+    boundary: '历史办公实测只覆盖当时的 Cogent 路线。四端专项仍在规划。',
+    navigateTo: 'officeBenchmark', navigateOnClick: true, sources: [office, delivery, method],
+  },
+  'ev.scenario.web': {
+    name: '网页操作', kind: '同一业务起点', icon: GlobeIcon, status: 'partial', tone: 'host',
+    runtimeOwner: '浏览器 · 测试站点',
+    cardPoints: ['还原测试账户、页面与焦点', '记录跳转、操作和业务对象'],
+    summary: '用可还原的页面和测试记录复现跨页查找、表单填写或提交。',
+    responsibilities: ['核对初始页面、当前账户、授权对象和标签页。', '在可比入口按同一要求操作，记录重试与人工确认。'],
+    boundary: '已有 Cogent 浏览器回归记录。跨端比较以各端真实可用的网页入口为限。',
+    relatedFlows: ['flowWorkspace'], sources: [web, method],
+  },
+
+  'ev.check': {
+    ...phase, name: '2. 分项验收', kind: '独立核对结果', icon: ShieldCheckIcon, tone: 'services',
+    summary: '每类交付物使用对应的核验方法，原始计量、客观错误和盲审意见分别保留。',
+    responsibilities: ['事先定义合格结果与需要检查的副作用。', '用已知正确样例、空操作和近似错误样例验证判分。'],
+    boundary: '记录各子项和原始依据，跨类结果保留各自单位。',
+    sources: [scoring, evidence],
+  },
+  'ev.check.tools': {
+    name: '执行耗时与恢复', kind: '调用级证据', icon: RouteIcon, status: 'implemented', tone: 'services',
+    runtimeOwner: '回环计时 · 执行记录',
+    cardPoints: ['分开命令耗时与请求间隔', '检查截断、超时和错误恢复'],
+    summary: '按工具调用标识关联命令、返回和后续请求，分开冷启动、首条和热会话。',
+    responsibilities: ['按相同起止点复测等待时间，记录波动。', '检查截断后能否读回完整日志，区分后台通知与主动重试。'],
+    boundary: '模拟调用的回环耗时不包含真实模型推理。',
+    sources: [evidence, archive, { path: 'evals/scripts/service-lifecycle/short-bash.mjs', symbol: 'shortBash' }],
+  },
+  'ev.check.context': {
+    name: '历史与用量核验', kind: '逐请求复核', icon: DatabaseIcon, status: 'implemented', tone: 'services',
+    runtimeOwner: '请求记录 · 真实用量',
+    cardPoints: ['核对旧结果保留与新版回读', '按真实用量区分缓存和重试'],
+    summary: '把请求里重复发送的内容与实际计费记录分开，核对前后版本、缺失内容和缓存命中。',
+    responsibilities: ['先定位重复的范围和频率，再评估用户影响。', '费用按真实请求计入重试及辅助调用。前缀归因需要抓包与目标模型消融。'],
+    boundary: '模拟端点采集的字节数不能直接折算为模型费用。',
+    relatedFlows: ['flowCompaction', 'flowModels'], sources: [evidence, archive],
+  },
+  'ev.check.terminal': {
+    name: '终端结果判分', kind: '独立测试与状态回读', icon: Code2Icon, status: 'implemented', tone: 'services',
+    runtimeOwner: '测试脚本 · 判分器',
+    cardPoints: ['核对测试子项、退出码和文件', '检查服务身份与残留进程'],
+    summary: '按实际交付目标检查工作区、业务状态和原有测试。',
+    responsibilities: ['把环境故障、有效失败和未测子项分别记录。', '重启服务时核实新旧实例身份，检查端口与同名旁路服务。'],
+    boundary: '命令成功退出后仍需核对用户要求的最终状态。',
+    sources: [scoring, archive, { path: 'evals/scripts/service-lifecycle/restart.mjs', symbol: 'restart' }],
+  },
+  'ev.check.office': {
+    ...planned, name: '办公产物评测', kind: '按文件格式验收', icon: ListChecksIcon,
+    runtimeOwner: 'OmegaUse-OfficeVal · 规划中',
+    cardPoints: ['DOCX · PDF · PPTX · XLSX', '分格式判质量，同任务计一次费用'],
+    summary: '先验文件可用性，再按任务核对内容、版面和原生结构。主观质量按需盲审。',
+    responsibilities: ['按文件保留失败原因和原始分项。', '把同一交付的分项结果与执行轨迹一起核验。'],
+    boundary: '五种公开方法仅作评分参考，四端办公专项尚未接入。',
+    navigateTo: 'officeBenchmark', navigateOnClick: true, sources: [method, office, delivery],
+  },
+  'ev.check.web': {
+    name: '页面与业务状态', kind: '前台展示与持久结果', icon: MonitorIcon, status: 'partial', tone: 'services',
+    runtimeOwner: '页面回读 · 业务记录',
+    cardPoints: ['核对前台页面和目标记录', '查误写、重复提交与遗漏'],
+    summary: '查看任务核对用户看见的页面。写入任务还要回读保存结果和提交次数。',
+    responsibilities: ['检查目标账户、前台标签页、业务对象与实际字段。', '保留页面、业务记录和权限证据，区分实际失败与取证缺失。'],
+    boundary: '网页请求成功只证明通信完成。用户要求的页面或业务记录需单独回读。',
+    relatedFlows: ['flowWorkspace', 'flowApproval'], sources: [web, scoring],
+  },
+
+  'ev.analysis': {
+    ...phase, name: '3. 归因与复测', kind: '同条件对照', icon: WorkflowIcon, tone: 'runtime',
+    summary: '把各端共同条件、分项验收和逐步轨迹放在一起，定位最早出现差异的操作。',
+    responsibilities: ['核实用户实际遇到的频率和代价。', '确认具体机制后，单独验证一个改动。'],
+    boundary: '同一模型仍会选择不同路径，任务分数只能提供调查线索。',
+    sources: [method, evidence],
+  },
+  'ev.analysis.clients': {
+    name: '四端入口与权限', kind: '可比条件', icon: BotIcon, status: 'implemented', tone: 'runtime',
+    runtimeOwner: '原生入口 · 实际请求',
+    cardPoints: ['Cogent、pi、DeepSeek Harness、ZCode', '核实模型、工具和审批范围'],
+    summary: 'Cogent 通过真实 Host 接入。pi、DeepSeek Harness 和 ZCode 使用各自的原生无头入口，逐端核对实际配置。',
+    responsibilities: ['固定模型版本、思考档、预算和工作区。检查系统提示、工具声明及实际可执行范围。', '涉及提问、自动标题或桌面打印时，核对正常使用入口能否复现。'],
+    boundary: '工具出现在请求里只说明模型可见，执行条件还要核实。',
+    comparisons, sources: [entry, launch, ...peers],
+  },
+  'ev.analysis.evidence': {
+    name: '校验轨迹与判分', kind: '按尝试复算', icon: DatabaseIcon, status: 'implemented', tone: 'runtime',
+    runtimeOwner: '原始记录 · 判分器',
+    cardPoints: ['核对分项结果、轨迹和用量', '判分有误时先复评原始产物'],
+    summary: '将所选任务的验收结果与四端可比记录按同一次尝试对齐，复核交付版本、判分、时间与用量。',
+    responsibilities: ['保留失败、重试、超时与辅助请求，标明缺失的计量。', '若判分与实际交付矛盾，先复核判分依据和采集条件。'],
+    boundary: '只有核验过的证据才能用于归因。复评使用当时交付的版本，费用按请求去重。', sources: [evidence, scoring, archive],
+  },
+  'ev.analysis.cause': {
+    name: '定位差异与用户损失', kind: '从同一子任务对齐', icon: RouteIcon, status: 'implemented', tone: 'runtime',
+    runtimeOwner: '执行轨迹 · 源码对照',
+    cardPoints: ['从第一处差异追查触发条件', '量出等待、费用或返工的影响'],
+    summary: '核对差异来自哪一个动作、模型选择、环境、配置或共用实现，检查在日常场景中的频率。',
+    responsibilities: ['对照同一端成功与失败的尝试，保留能推翻当前解释的证据。', '把候选问题缩成最小可复现用例，并写明什么结果会改变决策。'],
+    boundary: '结论按已观测、待验证、已证实、可优化标注。',
+    comparisons, sources: [method, evidence, archive, ...peers],
+  },
+  'ev.analysis.change': {
+    name: 'Cogent 单变量复测', kind: '改前与改后交替运行', icon: WorkflowIcon, status: 'partial', tone: 'runtime',
+    runtimeOwner: 'Cogent Host 或桌面端',
+    cardPoints: ['同一场景，只改一个因素', '核对实际收益与自然波动'],
+    summary: '同一场景交替测量 Cogent 改前和改后的结果，使用相同起止点和计价口径。',
+    responsibilities: ['确定性工具行为先离线复现。需要模型决策或费用证据时，按已确认预算实测。', '交互、审批和文件交付收益在实际产品入口验证。'],
+    boundary: '现有离线单变量验证仅覆盖相应机制。用户收益按场景另验。',
+    sources: [method, archive, { path: 'evals/scripts/service-lifecycle/long-line.mjs', symbol: 'scenario' }],
+  },
+  'ev.analysis.regression': {
+    name: '变体与相邻回归', kind: '产品能力保护', icon: ShieldCheckIcon, status: 'partial', tone: 'runtime',
+    runtimeOwner: '独立验收 · 回归测试',
+    cardPoints: ['更换材料或输入，重验相邻场景', '保护交付、权限、取消与恢复'],
+    summary: '同一改动在未见变体和原本成功的相邻任务上复核，检查代价是否转移到其他步骤。',
+    responsibilities: ['公文可更换文种、收文对象和附件，表格可变更行序和公式依赖。', '核对原件保护、撤销、迟到写入、交付可用性等相关边界。'],
+    boundary: '使用独立变体，留出集只看预定汇总。', sources: [method, scoring, delivery],
+  },
+
+  'ev.outcome': {
+    ...phase, name: '4. 改动取舍', kind: '按证据决定', icon: ListChecksIcon, tone: 'storage',
+    summary: '依据证据完整度、可复现的收益和产品能力回归结果决定下一步。',
+    responsibilities: ['保留各端实际尝试、证据位置、版本和原因。', '补测只针对能改变结论的缺口。'],
+    boundary: '记录结论适用的运行入口和样本范围。', sources: [method, archive],
+  },
+  'ev.outcome.missing': {
+    name: '标明缺测范围', kind: '记录可比边界', icon: LayersIcon, status: 'implemented', tone: 'storage',
+    runtimeOwner: '试验清单 · 配置记录',
+    cardPoints: ['记录缺少的入口、能力或证据', '保留可比子项，未知用量单列'],
+    summary: '逐端记录无法核实的条件，报告共同覆盖的子项与实际分母。',
+    responsibilities: ['分清产品缺少能力、评测入口受限和未执行。', '仅在缺口影响当前决定时补查。'],
+    boundary: '历史三端批次按原条件解读，另批数据单独列出。', sources: [evidence, entry],
+  },
+  'ev.outcome.regrade': {
+    name: '复评原始产物', kind: '更正判分后回填', icon: DatabaseIcon, status: 'implemented', tone: 'storage',
+    runtimeOwner: '冻结证据 · 独立判分',
+    cardPoints: ['用更正后的规则复核同批各端', '保留原分与复评版本'],
+    summary: '对采集和判分问题，先核实原始证据能否支持更正。支持时按同一规则复评可比各端。',
+    responsibilities: ['沿用原试验标识，记录判分版本和改分依据。', '保留原有费用，只追加实际发生的复评开销。'],
+    boundary: '缺少必要产物时登记证据缺口。', sources: [scoring, { path: 'evals/reports/README.md', symbol: '归档与中断对账' }],
+  },
+  'ev.outcome.stop': {
+    name: '停止调查', kind: '保留现状', icon: RouteIcon, status: 'implemented', tone: 'storage',
+    runtimeOwner: '已有证据 · 调查结论',
+    cardPoints: ['实际损失很小或已由环境解释', '记下重启调查所需的证据'],
+    summary: '若用户影响很小，或现有环境差异已足以解释结果，就停止扩大试验。',
+    responsibilities: ['说明结论覆盖的配置及尚未验证的范围。', '保留触发样例和原始证据，后续可从真实反馈继续核对。'],
+    boundary: '以实际影响决定投入。', sources: [method, archive],
+  },
+  'ev.outcome.revert': {
+    name: '回退候选改动', kind: '保护已有能力', icon: ShieldCheckIcon, status: 'implemented', tone: 'storage',
+    runtimeOwner: '版本对照 · 回归结果',
+    cardPoints: ['收益落在波动内或出现退化', '恢复原行为，保留失败样例'],
+    summary: '候选改动没有稳定收益，或使原先正常的能力退化时，放弃候选或恢复原行为。',
+    responsibilities: ['记录引入退化的输入与机制。', '复核原版行为，保留相邻场景的失败记录。'],
+    boundary: '越权、误写或交付损坏独立阻断采用。', sources: [method, scoring],
+  },
+  'ev.outcome.keep': {
+    name: '保留改动与用例', kind: '稳定收益', icon: ListChecksIcon, status: 'implemented', tone: 'storage',
+    runtimeOwner: 'Cogent · 项目测试',
+    cardPoints: ['确认用户收益和质量边界', '固化最小复现与回归用例'],
+    summary: '确认实际改善、适用场景和相邻回归后，把复现条件和验收方法归入相应模块。',
+    responsibilities: ['保存改前改后结果、测量范围和已知代价。', '同类问题复用已有用例，保留历史试验和复评依据。'],
+    boundary: '确定性缺陷修复和用户效率收益各按证据说明。', sources: [method, archive],
   },
 }
 
-const edge = (title: string, contract: string, rule: string, sources = execution): EdgeDetail => ({
-  title, kind: '规划关系', contract, rules: [rule], sources,
-})
+function edge(title: string, contract: string, rule: string, source: SourceRef = method): EdgeDetail {
+  return { title, kind: '评测流程', contract, rules: [rule], sources: [source] }
+}
 
 export const evalEdges: Record<string, EdgeDetail> = {
-  'ev.s.priv>ev.gate': edge('定向微批 / 回归', '按改动范围抽取受影响 5–10 题与留出变体，无需全量重跑。', '开发与留出题族分开。', stages),
-  'ev.s.pub>ev.gate': edge('无头公开套件', '加载 Terminal-Bench、SkillsBench、SpreadsheetBench 2、MCPMark 等原生套件与评分规则。', '预先登记子集或全集范围。', suites),
-  'ev.s.web>ev.gate': edge('网页公开套件', '加载 WebArena-Verified 自托管站点与快照（M3 可选 Online-Mind2Web）。', '还原起始页、登录与隔离代理，禁提前开目标页。', suites),
-  'ev.gate>ev.t.ho': edge('无头管道驱动', '通过 Cogent/evals 管道驱动真实构建的 Host，隔离目录与允许环境。', '核实工具、交互、计划与标题策略。'),
-  'ev.gate>ev.t.pr': edge('原生对照入口', '使用对照产品原生无头 CLI/SDK 或网页代理（如 Browser Use），接入同一模型端点与起点。', '核实实际模型、权限与差异。'),
-  'ev.gate>ev.t.dk': edge('隔离真实窗口', '在隔离桌面还原窗口和站点后由 Electron/Playwright 驱动网页任务。', '保留审批和回读，禁复制本机密文。'),
-  'ev.t.ho>ev.g.e': edge('引擎证据与用量', '关联父子回合、工作区终态与原始 JSONL 转录用量。', '等待关联子会话与标题结算。'),
-  'ev.t.pr>ev.g.e': edge('对照证据与用量', '按相同格式登记对照方产物、ATIF 轨迹与成本。', '不可观测项标记未知。'),
-  'ev.t.dk>ev.g.e': edge('桌面证据与用量', '按题采集截图、操作、HAR 网络证据、终态与用量。', '原始网络记录留在受控域。'),
-  'ev.g.e>ev.g.c': edge('交付约束 / 判分费', '双向关联：证据送交独立判分，判分与复评费按评分版本回填计量。', '离线复评不重复计算产品用量。', scoring),
-  'ev.g.e>ev.results': edge('全量证据与开销', '按尝试编号登记全部尝试、缺失原因及已发生开销。', '缺价时保留未知。', scoring),
-  'ev.g.c>ev.results': edge('原生分与附检', '登记套件得分、专项检查和安全违规。', '逐项标记是否有效。', scoring),
-  'ev.results>ev.l.internal': edge('版本对照', '对比改动前后的同批任务。', '同时检查邻近回归场景。', goals),
-  'ev.results>ev.l.public': edge('合规可比项', '按公开协议汇总并披露覆盖率与缺失。', '私有题不参与公开横评。', goals),
-  'ev.results>ev.l.fx': edge('异常与抽检', '追查无效样本、失败或效率退步。', '成功样本也可抽查。', scoring),
-  'ev.l.fx>ev.g.c': edge('冻结证据离线复评', '按原试验编号读取两组冻结产物，换判分器版本后零模型费离线复评。', '不重新运行产品，评分快照与原判定并存。', scoring),
-  'ev.l.fx>ev.s': edge('产品修复按来源复跑', '产品修复后按原公开协议或受影响内部回归清单定向复跑。', '新试验关联旧记录，保留未见变体。', stages),
+  'artifact.file.docx>artifact.score.docx': edge('原稿与成稿', '对齐原始材料、要求修改的段落及实际成稿。', '核对可编辑对象和非目标段落。', office),
+  'artifact.file.pdf>artifact.score.pdf': edge('逐页渲染', '用相同字体和引擎渲染最终文件，按页核对。', '需要归档或无障碍合规时记录具体标准。', rubrics),
+  'artifact.file.pptx>artifact.score.pptx': edge('页面与对象', '对齐每页视觉结果、备注及嵌入数据。', '保留可编辑性检查结果。', office),
+  'artifact.file.xlsx>artifact.score.xlsx': edge('工作簿副本', '对齐输入、参考、提交副本与目标范围。', '使用同版本引擎和计算设置。', rubrics),
+  'artifact.score.docx>artifact.result.combine': edge('事实与格式', '将问题定位到材料和交付版本的对应段落。', '遗漏附件和关键事实错误单列。', rubrics),
+  'artifact.score.pdf>artifact.result.combine': edge('页面缺陷', '按页保留文字、图表、排版和合规问题。', '区分未要求、未检查与不合格。', rubrics),
+  'artifact.score.pptx>artifact.result.combine': edge('三维评分', '分别保留内容、设计和连贯性评分与理由。', '独立附上原生对象和数据核对结果。', rubrics),
+  'artifact.score.xlsx>artifact.result.combine': edge('单元格差异', '记录工作表、坐标、公式、期望值和重算值。', '变更输入和图表联动检查单独报告。', rubrics),
+  'artifact.result.review>artifact.result.combine': edge('按需附评语', '对需要主观判断的部分附匿名评语和分歧复核记录。', '保留原始分项。未评阅时不填零分。', rubrics),
+  'artifact.result.combine>artifact.result.costs': edge('任务结果', '逐文件质量与整次任务交付状态分别登记。', '按时交付和质量达标分别核验。', method),
+  'artifact.result.costs>artifact.result.evidence': edge('同次记录', '把交付版本与该次尝试的时间、请求、重试和用量对应。', '交回总图核验，判分错误时复用冻结产物。', evidence),
+  'ev.scenario.tools>ev.check.tools': edge('调用与响应', '按调用编号对齐输入、工具结果和下一请求。', '分别记录首次调用与热会话。', entry),
+  'ev.scenario.terminal>ev.check.terminal': edge('工作区与日志', '交给独立检查的材料包括变更、环境终态、命令结果和原始产物。', '核对实际工具链和有效执行时间。', archive),
+  'ev.scenario.context>ev.check.context': edge('逐轮请求', '对齐读取范围、改写版本和请求历史。', '分别记录模拟字节和真实计费。', evidence),
+  'ev.scenario.office>ev.check.office': edge('原件与交付物', '用同一材料包和交付清单逐文件验收。', '多格式任务保留同一试验标识。', office),
+  'ev.scenario.web>ev.check.web': edge('操作与回读', '关联目标页面、操作步骤和最终业务状态。', '核实前台焦点、对象身份和提交次数。', web),
+  'ev.check.tools>ev.analysis.evidence': edge('等待与重试', '对齐工具开始、结果返回和下一请求。', '单列错误恢复与后台通知。', evidence),
+  'ev.check.terminal>ev.analysis.evidence': edge('失败子项', '沿每个子目标回查执行步骤、交付和重试。', '同时核对成功路径的代价。', archive),
+  'ev.check.context>ev.analysis.evidence': edge('历史与费用', '按同一试验核对历史、缓存与辅助请求。', '计量缺失时标明未知。', evidence),
+  'ev.check.office>ev.analysis.evidence': edge('分项评分', '核对同一批原始文件、分项结果、盲审意见和实际用量。', '按任务去重，同一批文件复评时保留原始分数。', scoring),
+  'ev.check.web>ev.analysis.evidence': edge('实际业务结果', '将用户可见结果和服务端持久状态与操作记录对齐。', '记录错误对象和重复提交。', web),
+  'ev.analysis.clients>ev.analysis.evidence': edge('可比记录', '逐端确认模型、入口、配置与权限可比后，复核本次证据。', '保留原生工具与运行条件。', entry),
+  'ev.analysis.evidence>ev.analysis.cause': edge('核验通过', '分项验收结果与同一次尝试的轨迹、产物和计量记录核对一致后，才能用于归因。', '核验通过表示证据可信。任务失败也可以据此分析原因。', evidence),
+  'ev.analysis.cause>ev.analysis.change': edge('值得改进', '可复现的机制差异已经造成可观测的用户损失。', '每次验证一个改动。'),
+  'ev.analysis.change>ev.analysis.regression': edge('收益稳定', '原场景改善超出自然波动，再核实变体和相邻路径。', '按同一方法重验相关边界。'),
+  'ev.analysis.clients>ev.outcome.missing': edge('条件不齐', '保留无法测量的原因和仍可比较的子项。', '缺测范围按原批次登记。', evidence),
+  'ev.analysis.evidence>ev.outcome.regrade': edge('更正判分', '判分有误时，复用冻结产物复评并把新结果送回核验。', '保留旧分及更正依据，产品费用按请求去重。', scoring),
+  'ev.analysis.cause>ev.outcome.stop': edge('影响很小', '实际影响不足以支持继续改动时终止调查。', '记录哪些新证据会改变决定。'),
+  'ev.analysis.change>ev.outcome.revert': edge('收益不稳', '观察到的改善与重复试验的自然波动相当。', '保留原行为及候选记录。'),
+  'ev.analysis.regression>ev.outcome.revert': edge('能力退化', '原本成功的相邻场景或交付与权限边界受到破坏。', '保留失败用例，恢复原行为。'),
+  'ev.analysis.regression>ev.outcome.keep': edge('回归通过', '改前改后验证了收益，未见变体与相邻回归通过。', '固化最小用例与决策证据。'),
 }
 
-export const evalViews: Record<'harnessBenchmark', ModuleDetail> = {
-  harnessBenchmark: {
-    name: 'Cogent 评测蓝图', kind: '规划草案 · 纯 Agent 能力评测', icon: ListChecksIcon, status: 'planned', showStatus: false,
-    summary: '评测工程落在 Cogent/evals/，专注 Agent 能力评测（不纳工程性能）；沿 6 列 3 行对称主干承接内部持续改善与专业横评。',
+export const evalViews: Record<'harnessBenchmark' | 'officeBenchmark', ModuleDetail> = {
+  officeBenchmark: {
+    ...planned, name: '办公产物评测', kind: '四端专项规划', icon: ListChecksIcon, showStatus: false,
+    summary: 'Cogent、pi、DeepSeek Harness、ZCode 使用相同材料和交付要求。按文件判质量，按任务核算开销。',
     responsibilities: [
-      '日常改动按 Tier 0（零 token）→ Tier 1（5–10 题定向微批）分层触发；里程碑按需跑公开子集，优先使用本机 Magpie 固定模型。',
-      'M0 仅需本机 Node 24；M1+ 跑公开容器套件需装 Docker（Windows 镜像盘须设在 D 盘）及 uv 独立 Python 环境。',
+      '参考 OmegaUse-OfficeVal，先查可用性，再按题目细则逐项判分。需要主观判断时借鉴 GDPval 做匿名盲审。',
+      'PDF 按需用 veraPDF 校验。PPTX 参考 PPTEval，XLSX 参考 SpreadsheetBench 2 Verified。',
+      '一次任务交付多种文件时核对跨文件一致性，汇总后交给总图的「校验轨迹与判分」。',
     ],
-    boundary: '仅 Cogent 无头引擎、桌面与浏览器是现有产品。评测蓝图尚未启动实施或对外提交；工程性能另行独立评估。',
-    comparisons: [
-      {
-        repo: 'deepseek-harness',
-        approach: 'Python SDK 显式指定隔离目录与 BASE_URL，精简配置与完整产品的工具不同。',
-        diff: '隔离资料并核对实际装配的工具与权限，可直接作无头对照方。',
-      },
-      {
-        repo: 'zcode',
-        approach: '无头 --prompt 命令等待后台工作和通知回合结束后才输出 JSON 摘要。',
-        diff: '在任务级核实子会话、标题和写入结束，再冻结产物并可同台对照。',
-      },
+    boundary: '四端办公专项尚在规划。公开方法是评分依据，已有 Cogent 办公样例只用于设计检查项。',
+    sources: [rubrics, office, method, evidence],
+  },
+  harnessBenchmark: {
+    ...phase, name: 'Cogent 评测蓝图', kind: 'Harness 评测方法', icon: ListChecksIcon,
+    summary: '用 Cogent、pi、DeepSeek Harness 和 ZCode 复现同一用户问题，先核验分项结果与执行轨迹，再查明差异、验证 Cogent 的改动。',
+    responsibilities: [
+      '办公产物按 DOCX、PDF、PPTX、XLSX 分别验收。多份文件共用同一次任务记录。',
+      '改前改后使用相同起点和验收条件，检查等待、费用、返工与权限边界。',
     ],
-    sources: [
-      ...section('目标与决策边界'),
-      { path: 'reference/deepseek-harness/python/sdk/src/deepseek_harness/client.py', symbol: 'DSH_HOME' },
-      { path: 'reference/zcode/apps/zcode-cli/packages/cli/src/prompt-command.ts', symbol: 'waitForHeadlessSettle' },
-    ],
-    relatedFlows: ['flowWorkspace', 'flowMcp', 'flowSkills', 'flowSubagents', 'flowApproval'],
-    verifiedAt: '2026-12-25',
+    boundary: '办公产物的四端专项处于规划阶段。综合题按需回归，历史记录按原条件复查。',
+    relatedFlows: ['officeBenchmark', 'flowCompaction', 'flowOutputs', 'flowWorkspace', 'flowApproval'],
+    comparisons, sources: [method, entry, archive, evidence, ...peers],
   },
 }

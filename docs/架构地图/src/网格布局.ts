@@ -368,8 +368,9 @@ export function projectLayout(
 
   const hiddenNodesCount = ordered.filter((b) => !b.compound && !visibleBoxIds.has(b.id)).length
 
-  const nodeRouteMap = new Map<string, { tone: RouteTone }>()
-  const edgeRouteMap = new Map<string, { tone: RouteTone; dash: RouteDash }>()
+  // 全部路线里保留共用步骤的原色，单选时才将它们染成该路线的颜色。
+  const nodeRouteMap = new Map<string, RouteTone | null>()
+  const edgeRouteMap = new Map<string, { tone: RouteTone; dash: RouteDash } | null>()
   const activeRoute = filter === 'implemented' ? undefined : routeHighlight
   if (activeRoute !== undefined) {
     const selectedRoutes = activeRoute.activeRouteId === null
@@ -378,12 +379,10 @@ export function projectLayout(
     const singleFocus = activeRoute.activeRouteId !== null
     for (const route of selectedRoutes) {
       for (const nid of route.nodes) {
-        if (!nodeRouteMap.has(nid)) nodeRouteMap.set(nid, { tone: route.tone })
+        nodeRouteMap.set(nid, nodeRouteMap.has(nid) ? null : route.tone)
       }
       for (const ekey of route.edges) {
-        if (!edgeRouteMap.has(ekey)) {
-          edgeRouteMap.set(ekey, { tone: route.tone, dash: singleFocus ? 'solid' : route.dash })
-        }
+        edgeRouteMap.set(ekey, edgeRouteMap.has(ekey) ? null : { tone: route.tone, dash: singleFocus ? 'solid' : route.dash })
       }
     }
   }
@@ -421,7 +420,7 @@ export function projectLayout(
           tone: nodeTone(box.id, status, box.compound),
           dimmed,
           highlighted,
-          routeTone: routeEntry?.tone,
+          routeTone: routeEntry ?? undefined,
           routeDimmed,
           routeFocused,
           boundaryNote: spec.notes?.[box.id],
@@ -461,6 +460,12 @@ export function projectLayout(
     const { edge, points: route, planned } = item
     const box = labels.get(edge.id)
     const labelBox = box === undefined ? null : { x: box.x + 6, y: box.y + 6, width: box.width - 12, height: box.height - 12 }
+    if (labelBox && spec.mergeTargets?.includes(edge.target) && route[0].x < route[1].x) {
+      const source = boxes.get(edge.source)!
+      const parent = source.parent === null ? undefined : boxes.get(source.parent)
+      labelBox.x = right(parent ?? source) + 8
+      labelBox.y = route[0].y - labelBox.height - 8
+    }
     const { dimmed, highlighted } = edgeFilterState(planned, filter)
     const routeEntry = edgeRouteMap.get(`${edge.source}>${edge.target}`)
     const routeDimmed = activeRoute !== undefined && routeEntry === undefined
@@ -485,7 +490,7 @@ export function projectLayout(
         dimmed,
         highlighted,
         routeTone: routeEntry?.tone,
-        routeDash: routeEntry === undefined ? undefined : (edge.line !== 'solid' ? edge.line : routeEntry.dash),
+        routeDash: routeEntry == null ? undefined : (edge.line !== 'solid' ? edge.line : routeEntry.dash),
         routeDimmed,
         routeFocused,
         line: edge.line,
@@ -564,6 +569,7 @@ function routeAllEdges(
 
   const exitPoints: XYPoint[] = new Array<XYPoint>(edges.length)
   const entryPoints: XYPoint[] = new Array<XYPoint>(edges.length)
+  const mergeInsets = new Map<number, number>()
 
   for (const [key, indices] of sideGroups) {
     const [nodeId, side] = key.split(':') as [string, Side]
@@ -595,6 +601,10 @@ function routeAllEdges(
     sorted.forEach((edgeIdx, rank) => {
       const otherId = edges[edgeIdx].source === nodeId ? edges[edgeIdx].target : edges[edgeIdx].source
       const other = boxes.get(otherId)!
+      // 从两端向内错开转弯位置，给来源侧的标签留出连续空白。
+      if (side === 'left' && spec.mergeTargets?.includes(nodeId) && edges[edgeIdx].target === nodeId) {
+        mergeInsets.set(edgeIdx, Math.min(rank, count - 1 - rank) * 2 * trackStep)
+      }
       // 单条且正对中心时直接对准中心；若本端是大容器且对端中心落在容器边内，直接平齐避免无谓小折角。
       const otherCenter = isHorizontal ? centerY(other) : centerX(other)
       const boxCenter = isHorizontal ? centerY(box) : centerX(box)
@@ -660,6 +670,11 @@ function routeAllEdges(
     const { sSide, tSide } = sideChoices[idx]
     const pStart = exitPoints[idx]
     const pEnd = entryPoints[idx]
+    // 同行且只有一个出口时，直接对齐汇入端口，避免折线压住下一条入边。
+    if (mergeInsets.has(idx) && sSide === 'right' && sideGroups.get(`${s.id}:right`)?.length === 1
+      && pEnd.y >= s.y + portCornerMargin && pEnd.y <= bottom(s) - portCornerMargin) {
+      pStart.y = pEnd.y
+    }
     const nonEndpointObstacles = obstacles.filter((o) => o.id !== s.id && o.id !== t.id)
 
     let points: XYPoint[]
@@ -702,7 +717,8 @@ function routeAllEdges(
       const tParent = t.parent !== null && t.parent !== s.parent ? boxes.get(t.parent) : undefined
       const safeRight = tParent !== undefined && tParent.x > gapLeft + 24 ? tParent.x - 16 : gapRight - 8
       // 判断是否直落相邻垂直走廊，且沿路无中间障碍
-      const midXPreferred = Math.min((gapLeft + gapRight) / 2, safeRight - 4)
+      const inset = mergeInsets.get(idx)
+      const midXPreferred = inset === undefined ? Math.min((gapLeft + gapRight) / 2, safeRight - 4) : safeRight - 4 - inset
       const directVerticalFree = !verticalBlocked(pStart.y, pEnd.y, midXPreferred, nonEndpointObstacles)
       const firstLegFree = !horizontalBlocked(pStart.x, midXPreferred, pStart.y, nonEndpointObstacles)
       const secondLegFree = !horizontalBlocked(midXPreferred, pEnd.x, pEnd.y, nonEndpointObstacles)

@@ -99,64 +99,92 @@ describe('总览结构与状态筛选', () => {
   })
 })
 
-describe('评测蓝图的任务分流与结果汇合', () => {
-  function expectPath(...steps: string[]): void {
-    const { edges } = projectLayout(views.harnessBenchmark)
-    for (let i = 1; i < steps.length; i++) {
-      const from = steps[i - 1]
-      const to = steps[i]
-      const edge = edges.find(e => e.source === `ev.${from}` && e.target === `ev.${to}`)
-      expect(edge?.data?.planned, `缺少规划连线 ${from} → ${to}`).toBe(true)
-    }
-  }
+describe('评测蓝图', () => {
+  const plan = viewRoutePlans.harnessBenchmark!
+  const categories = ['tools', 'context', 'office', 'terminal', 'web']
 
-  it('三路共用证据计量与独立判分，所有尝试入表，异常分流不阻断出报', () => {
-    expectPath('s.web', 'gate', 't.dk', 'g.e')
-    expectPath('s.pub', 'gate', 't.pr', 'g.e')
-    expectPath('s.priv', 'gate', 't.ho', 'g.e')
-    expectPath('g.e', 'g.c', 'results', 'l.public')
-    expectPath('g.e', 'results', 'l.internal')
-    expectPath('g.e', 'results', 'l.fx')
-    const { edges } = projectLayout(views.harnessBenchmark)
-    const scoringLink = edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.g.c')
-    expect(scoringLink?.data?.bidirectional).toBe(true)
-    const implemented = projectLayout(views.harnessBenchmark, 'implemented')
-    expect(implemented.nodes.filter(n => !n.data.compound).map(n => n.id).sort()).toEqual(['ev.t.dk', 'ev.t.ho'])
-    expect(implemented.edges).toHaveLength(0)
+  it('五路验收与四端记录汇入核验，只有核验通过的证据进入归因', () => {
+    const graph = projectLayout(views.harnessBenchmark)
+    const links = graph.edges.map(e => `${e.source}>${e.target}`)
+    expect(plan.routes.map(route => route.id)).toEqual(categories)
+    for (const id of categories) {
+      expect(links).toContain(`ev.scenario.${id}>ev.check.${id}`)
+      expect(links).toContain(`ev.check.${id}>ev.analysis.evidence`)
+    }
+    expect(links).toContain('ev.analysis.clients>ev.analysis.evidence')
+    expect(graph.edges.filter(e => e.target === 'ev.analysis.cause').map(e => [e.source, e.label]))
+      .toEqual([['ev.analysis.evidence', '核验通过']])
+    expect(links).toContain('ev.analysis.cause>ev.outcome.stop')
+    expect(links).toContain('ev.analysis.regression>ev.outcome.revert')
+    expect(links).toContain('ev.analysis.regression>ev.outcome.keep')
+    expect(graph.edges.find(e => e.target === 'ev.outcome.regrade')?.data?.bidirectional).toBe(true)
+    expect(graph.edges.flatMap(e => e.data!.crossings)).toEqual([])
   })
 
-  it('判分修正横穿离线复评，产品修复按来源回流能力题源，全图零交叉', () => {
-    expectPath('l.fx', 'g.c', 'results')
-    expectPath('l.fx', 's')
-    const { edges } = projectLayout(views.harnessBenchmark)
-    const returns = edges.filter(e => e.source === 'ev.l.fx')
-    expect(returns).toHaveLength(2)
-    expect(returns.every(e => e.data?.kind === 'configuration')).toBe(true)
-    expect(edges.flatMap(e => e.data!.crossings)).toEqual([])
+  it.each(['harnessBenchmark', 'officeBenchmark'] as const)('%s 验收标签避开相邻连线和汇合箭头', (viewId) => {
+    for (const filter of ['all', 'implemented'] as const) {
+      const { edges } = projectLayout(views[viewId], filter)
+      const inputs = edges.filter(e => e.source.startsWith('ev.check.') || e.source.startsWith('artifact.score.'))
+      for (const input of inputs) {
+        const label = input.data!.labelBox!
+        expect(label).toBeTruthy()
+        const clearance = { x: label.x - 6, y: label.y - 6, width: label.width + 12, height: label.height + 12 }
+        for (const edge of inputs) {
+          const points = edge.data!.route
+          for (let i = 1; i < points.length; i++) {
+            expect(segmentHitsInterior(points[i - 1], points[i], clearance), `${input.source} 的标签遮挡 ${edge.source} 的连线`).toBe(false)
+          }
+        }
+      }
+    }
   })
 
-  it('通用路线高亮不改变节点坐标与路由，并支持高亮单条完整端到端路线', () => {
-    const plan = viewRoutePlans.harnessBenchmark!
-    const base = projectLayout(views.harnessBenchmark)
-    const allRoutes = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: null })
-    const webRoute = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: 'web-public' })
+  it('仅已实现时隐藏规划中的办公入口，保留其余可核验的路径', () => {
+    const graph = projectLayout(views.harnessBenchmark, 'implemented')
+    const ids = graph.nodes.map(n => n.id)
+    expect(ids).toContain('ev.check.terminal')
+    expect(ids).toContain('ev.check.context')
+    expect(ids).not.toContain('ev.scenario.office')
+    expect(ids).not.toContain('ev.check.office')
+    expect(graph.edges.every(e => ids.includes(e.source) && ids.includes(e.target) && !e.data?.planned)).toBe(true)
+  })
 
-    expect(allRoutes.nodeBounds).toEqual(base.nodeBounds)
-    expect(allRoutes.edges.map(e => e.data!.route)).toEqual(base.edges.map(e => e.data!.route))
-    expect(allRoutes.nodes.filter(n => !n.data.compound).every(n => !n.data.routeDimmed)).toBe(true)
-
-    // 聚焦「公开网页横评」时，整条端到端链路（含共享中间节点）统一用 route3 实线高亮，无关节点淡出。
-    for (const id of ['ev.s.web', 'ev.gate', 'ev.t.dk', 'ev.g.e', 'ev.g.c', 'ev.results', 'ev.l.public']) {
-      const node = webRoute.nodes.find(n => n.id === id)
-      expect(node?.data.routeTone, `${id} 应高亮`).toBe('route3')
-      expect(node?.data.routeFocused, `${id} 应处于聚焦态`).toBe(true)
-      expect(node?.data.routeDimmed, `${id} 不应淡出`).toBe(false)
+  it('办公产物按四种格式独立验收，共享盲审、计量与核验，全部标明规划状态', () => {
+    const officePlan = viewRoutePlans.officeBenchmark!
+    const graph = projectLayout(views.officeBenchmark)
+    expect(moduleDetails['ev.check.office'].navigateTo).toBe('officeBenchmark')
+    expect(officePlan.routes.map(r => r.id)).toEqual(['docx', 'pdf', 'pptx', 'xlsx'])
+    expect(graph.nodes.filter(n => !n.data.compound).every(n => n.data.status === 'planned')).toBe(true)
+    expect(graph.edges.every(e => e.data?.planned)).toBe(true)
+    expect(graph.edges.flatMap(e => e.data!.crossings)).toEqual([])
+    const all = projectLayout(views.officeBenchmark, 'all', { plan: officePlan, activeRouteId: null })
+    expect(all.edges.every(e => !e.data?.routeDimmed)).toBe(true)
+    for (const { id } of officePlan.routes) {
+      const focus = projectLayout(views.officeBenchmark, 'all', { plan: officePlan, activeRouteId: id })
+      expect(focus.nodeBounds).toEqual(graph.nodeBounds)
+      expect(focus.edges.filter(e => e.data?.routeFocused).map(e => `${e.source}>${e.target}`).sort()).toEqual([
+        `artifact.file.${id}>artifact.score.${id}`, `artifact.score.${id}>artifact.result.combine`,
+        'artifact.result.review>artifact.result.combine', 'artifact.result.combine>artifact.result.costs',
+        'artifact.result.costs>artifact.result.evidence',
+      ].sort())
     }
-    expect(webRoute.nodes.find(n => n.id === 'ev.s.priv')?.data.routeDimmed).toBe(true)
-    expect(webRoute.nodes.find(n => n.id === 'ev.t.ho')?.data.routeDimmed).toBe(true)
-    expect(webRoute.edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.results')?.data?.routeTone).toBe('route3')
-    expect(webRoute.edges.find(e => e.source === 'ev.g.e' && e.target === 'ev.results')?.data?.routeDash).toBe('solid')
-    expect(webRoute.edges.find(e => e.source === 'ev.s.priv' && e.target === 'ev.gate')?.data?.routeDimmed).toBe(true)
+  })
+
+  it('单选时只突出本场景和共用步骤，全部路线覆盖每条连线，切换不改变布局', () => {
+    const all = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: null })
+    expect(all.edges.every(e => !e.data?.routeDimmed)).toBe(true)
+    expect(all.nodes.find(n => n.id === 'ev.analysis.change')?.data.routeTone).toBeUndefined()
+    expect(all.edges.find(e => e.target === 'ev.outcome.keep')?.data?.routeTone).toBeUndefined()
+    for (const route of plan.routes) {
+      const focus = projectLayout(views.harnessBenchmark, 'all', { plan, activeRouteId: route.id })
+      expect(focus.nodeBounds).toEqual(all.nodeBounds)
+      expect(focus.edges.map(e => e.data!.route)).toEqual(all.edges.map(e => e.data!.route))
+      for (const id of categories) {
+        expect(focus.nodes.find(n => n.id === `ev.check.${id}`)?.data.routeDimmed).toBe(id !== route.id)
+      }
+      expect(focus.nodes.find(n => n.id === 'ev.analysis.change')?.data.routeTone).toBe(route.tone)
+      expect(focus.edges.find(e => e.target === 'ev.outcome.keep')?.data?.routeFocused).toBe(true)
+    }
   })
 })
 

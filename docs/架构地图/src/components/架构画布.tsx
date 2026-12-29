@@ -1,11 +1,10 @@
 /** 确定性网格布局画布：React Flow 负责平移缩放、连线点选与泳道/图例呈现。 */
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import {
   Background,
   BackgroundVariant,
   MiniMap,
   ReactFlow,
-  useNodesInitialized,
   useReactFlow,
   useViewport,
   useViewportStore,
@@ -19,7 +18,7 @@ import {
   type ArchitectureNode,
   type ViewFilterMode,
 } from '../网格布局'
-import type { RouteHighlightState } from '../路线配置'
+import { routeTones, type RouteHighlightState } from '../路线配置'
 import type { ViewId } from '../视图'
 import { CheckIcon, MinusIcon, PlusIcon, ScanIcon, Undo2Icon } from './图标'
 import { IconButton } from './图标按钮'
@@ -28,7 +27,7 @@ import { Separator } from './UI'
 
 const nodeTypes: NodeTypes = { module: ModuleNode, boundary: BoundaryNode }
 const edgeTypes: EdgeTypes = { relationship: RelationshipEdge }
-const canvasPadding = { top: 120, bottom: 80, left: 32, right: 32 }
+const defaultPadding = { top: 120, bottom: 80, left: 32, right: 32 }
 
 export function ArchitectureCanvas({
   viewId,
@@ -77,7 +76,10 @@ export function ArchitectureCanvas({
   const { zoom, x: panX, y: panY } = useViewport()
   const width = useViewportStore((state) => state.width)
   const height = useViewportStore((state) => state.height)
-  const initialized = useNodesInitialized()
+  const canvasPadding = (viewId === 'harnessBenchmark' || viewId === 'officeBenchmark') && width <= 690
+    ? { ...defaultPadding, top: 166 }
+    : defaultPadding
+  const overview = useRef<'fit' | 'read'>(routeHighlight ? 'fit' : 'read')
   const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220
 
   const fitsCanvas = graph.bounds.width * zoom <= width && graph.bounds.height * zoom <= height
@@ -86,10 +88,12 @@ export function ArchitectureCanvas({
   const minimapWidth = 288
 
   function fit() {
+    overview.current = 'fit'
     void flow.fitBounds(graph.bounds, { padding: canvasPadding, duration })
   }
 
   function read() {
+    overview.current = 'read'
     if (width <= 0 || height <= 0) return
     const bounds = graph.bounds
     const availableWidth = width - canvasPadding.left - canvasPadding.right
@@ -109,16 +113,24 @@ export function ArchitectureCanvas({
     if (selectedId !== null) {
       const box = graph.nodeBounds.get(selectedId)
       if (box !== undefined) void flow.fitBounds(box, { padding: canvasPadding, duration })
+    } else if (overview.current === 'fit') {
+      fit()
     } else {
       read()
     }
   })
 
   useEffect(() => {
-    if (!initialized || width <= 0 || height <= 0) return
+    // 布局已提供绝对边界，受控节点重建时无需等待 React Flow 再次测量。
+    if (!flow.viewportInitialized || width <= 0 || height <= 0) return
     const frame = window.requestAnimationFrame(() => position())
     return () => window.cancelAnimationFrame(frame)
-  }, [selectedId, initialized, graph, width, height])
+  }, [selectedId, flow.viewportInitialized, graph, width, height])
+
+  function selectRoute(id: string | null) {
+    overview.current = 'fit'
+    onSelectRoute?.(id)
+  }
 
   function reset() {
     onSelect(null)
@@ -136,7 +148,7 @@ export function ArchitectureCanvas({
           <marker id="architecture-arrow-open" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </marker>
-          {(['route1', 'route2', 'route3'] as const).map((tone) => (
+          {routeTones.map((tone) => (
             <marker
               key={tone}
               id={`architecture-arrow-route-${tone}`}
@@ -231,7 +243,7 @@ export function ArchitectureCanvas({
               className="route-pill text-xs"
               data-active={routeHighlight.activeRouteId === null}
               aria-pressed={routeHighlight.activeRouteId === null}
-              onClick={() => onSelectRoute?.(null)}
+              onClick={() => selectRoute(null)}
             >
               全部路线
             </button>
@@ -246,7 +258,7 @@ export function ArchitectureCanvas({
                   data-route-tone={route.tone}
                   data-active={active}
                   aria-pressed={active}
-                  onClick={() => onSelectRoute?.(active ? null : route.id)}
+                  onClick={() => selectRoute(active ? null : route.id)}
                 >
                   <svg viewBox="0 0 28 10" className="h-2.5 w-7 shrink-0" aria-hidden="true">
                     <path

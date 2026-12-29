@@ -1,4 +1,4 @@
-/** 地图视图注册表：左侧栏分为「架构地图」「专题流程」「IM3 插件系统」三组，支持总览下钻与全量逻辑/源码双视图。 */
+/** 地图视图注册表。源码图和办公产物专项从对应主图打开，不重复占用左栏。 */
 export const architectureViewIds = ['overview', 'desktopShell', 'services', 'capabilities', 'storage'] as const
 export const flowViewIds = [
   'flowAuth',
@@ -40,6 +40,7 @@ export const viewIds = [
   ...pluginViewIds,
   ...pluginCodeViewIds,
   ...evalViewIds,
+  'officeBenchmark',
 ] as const
 
 export type ViewId = typeof viewIds[number]
@@ -81,6 +82,7 @@ export const viewNames: Record<ViewId, string> = {
   pluginIm3Interaction: 'IM3 ⇄ Cogent 交互闭环',
   pluginIm3InteractionCode: 'IM3 ⇄ Cogent 交互闭环（源码调用图）',
   harnessBenchmark: 'Cogent 评测蓝图',
+  officeBenchmark: '办公产物评测',
 }
 
 export const flowCodeViewMap: Partial<Record<ViewId, ViewId>> = {
@@ -108,5 +110,5 @@ export const viewGroups: readonly { title: string; ids: readonly ViewId[] }[] = 
   { title: '评测蓝图', ids: evalViewIds },
 ]
 
-export const drilldownViewIds = new Set<ViewId>(['desktopShell', 'services', 'capabilities'])
+export const drilldownViewIds = new Set<ViewId>(['desktopShell', 'services', 'capabilities', 'officeBenchmark'])
 export const isFlowView = (id: ViewId): boolean => (flowViewIds as readonly string[]).includes(id)

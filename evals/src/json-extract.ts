@@ -1,4 +1,4 @@
-/** 零 LLM 确定性 JSON 提取器（蓝图 §4.3 / F3）：严格匹配唯一合法 JSON 对象或唯一 json 代码块。 */
+/** 零 LLM 确定性 JSON 提取器：严格匹配唯一合法 JSON 对象或唯一 json 代码块。 */
 
 export interface ExtractedAgentResponse {
   task_type: string
