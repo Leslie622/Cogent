@@ -28,6 +28,10 @@ export interface RewindPlan {
   removedCallIds: ReadonlySet<string>
   /** 保留条目里出现过的工具调用 id（同上） */
   retainedCallIds: ReadonlySet<string>
+  /** 被丢弃条目里记录的后台 Shell 作业 id（精确匹配，防止跨回合复用 callId 误删更早作业） */
+  removedShellJobIds?: ReadonlySet<string>
+  /** 被丢弃条目里出现的回合 id（cogent.file-context.v1） */
+  removedTurnIds?: ReadonlySet<string>
   /** 保留链里最后一条成功的 todo_write 清单；没有 = 空 */
   todos: TodoItem[]
 }
@@ -80,6 +84,31 @@ function toolCallIds(entries: readonly SessionEntry[]): Set<string> {
     for (const block of entry.message.content) {
       if (block.type === 'toolCall' && block.id !== '') ids.add(block.id)
     }
+  }
+  return ids
+}
+
+function shellJobIdsIn(entries: readonly SessionEntry[]): Set<string> {
+  const ids = new Set<string>()
+  for (const entry of entries) {
+    // 只认后台 bash 启动回执（details.backgroundJob.jobId）；shell_output/shell_stop 顶层 details.jobId 只是引用，不是创建归属。
+    if (entry.type !== 'message' || entry.message.role !== 'toolResult' || entry.message.toolName !== 'bash') continue
+    const details: unknown = entry.message.details
+    if (typeof details !== 'object' || details === null || !('backgroundJob' in details)) continue
+    const backgroundJob = (details as { backgroundJob?: unknown }).backgroundJob
+    if (typeof backgroundJob !== 'object' || backgroundJob === null || !('jobId' in backgroundJob)) continue
+    const jobId = (backgroundJob as { jobId?: unknown }).jobId
+    if (typeof jobId === 'string' && jobId !== '') ids.add(jobId)
+  }
+  return ids
+}
+
+function turnIdsIn(entries: readonly SessionEntry[]): Set<string> {
+  const ids = new Set<string>()
+  for (const entry of entries) {
+    if (entry.type !== 'custom' || entry.customType !== 'cogent.file-context.v1') continue
+    const data = entry.data as { turnId?: unknown } | null
+    if (typeof data?.turnId === 'string' && data.turnId !== '') ids.add(data.turnId)
   }
   return ids
 }
@@ -138,6 +167,8 @@ export function planRewind(file: string, targetEntryId: string): RewindPlan {
     targetTimestamp: timestamp,
     removedCallIds: toolCallIds(removed),
     retainedCallIds: toolCallIds(retained),
+    removedShellJobIds: shellJobIdsIn(removed),
+    removedTurnIds: turnIdsIn(removed),
     todos: lastTodos(retained)
   }
 }

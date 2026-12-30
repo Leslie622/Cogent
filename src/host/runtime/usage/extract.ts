@@ -3,7 +3,7 @@
  * 首字耗时不在转录里，由 Host 事件侧单独记入账本的 timings 表（按会话 + 请求时间戳）。
  */
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { UsageRequestRow } from '../../../protocol'
+import { readInlineShellOrigin, type UsageRequestRow } from '../../../protocol'
 import { isHostInternalMessage } from '../prompts/reminders'
 
 export interface UsagePromptRow {
@@ -170,8 +170,13 @@ export function extractSessionUsage(
   const includePrompts = options.includePrompts ?? true
   const includeActive = options.includeActive ?? true
   const omitted = new Set<string>()
+  const shellOriginIds = new Set<string>()
   for (const entry of entries) {
     if (entry.type === 'context_edit' && entry.replacement === null) omitted.add(entry.targetId)
+    if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
+      const userEntryId = (entry.data as { userEntryId?: unknown } | null)?.userEntryId
+      if (typeof userEntryId === 'string') shellOriginIds.add(userEntryId)
+    }
   }
 
   const initial = initialModelOf(entries)
@@ -231,7 +236,8 @@ export function extractSessionUsage(
     if (entry.type === 'message') {
       const message = entry.message
       if (message.role === 'user') {
-        if (includePrompts && !isInternalUserMessage(message.content)) {
+        // 仅凭结构化来源（正文内嵌 cogentShellOrigin 或 cogent.shell-origin.v1）排除后台 Shell 通知，保留用户本人输入的同前缀文本。
+        if (includePrompts && !shellOriginIds.has(entry.id) && readInlineShellOrigin(message) === undefined && !isInternalUserMessage(message.content)) {
           prompts.push({ sessionId, entryId: reqIdOf(entry.id), ts, provider: currentProvider, model: currentModel, requestedModel: currentRequestedModel })
         }
         continue

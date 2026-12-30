@@ -33,6 +33,7 @@ function describe(tab: WorkspaceTab): WorkspaceStatusTab | undefined {
     case 'start': title = '新标签页'; break
     case 'files': title = '文件列表'; break
     case 'subagent': title = '子任务'; break
+    case 'shell': title = '后台日志'; break
     case 'browser': {
       if (tab.privateGroupId !== undefined) return
       let host = '网页'

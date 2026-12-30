@@ -30,6 +30,7 @@ import type { BrowserState } from '@shared/browser'
 import DiffPreview from '@/features/files/DiffPreview'
 import { McpAppTab } from './McpAppTab'
 import { SubagentTab } from './SubagentTab'
+import { ShellLogTab } from './ShellLogTab'
 import { AttachmentPane } from './AttachmentPane'
 
 function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'browser' }>; active: boolean }) {
@@ -75,7 +76,7 @@ function BrowserOwnedPane({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 
     onReleased={() => releaseHeldTab(tab.id)} /></div>
   </div>
 }
-function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'attachment' }>; active: boolean }) {
+function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'shell' | 'attachment' }>; active: boolean }) {
   const [visited, setVisited] = useState(active)
   useEffect(() => { if (active) setVisited(true) }, [active])
   // 后台 webview 保有布局尺寸，才能读取其真实 DOM 与控件，同时不参与前台命中或焦点。
@@ -91,6 +92,8 @@ function WorkspacePanel({ tab, active }: { tab: Extract<WorkspaceTab, { kind: 's
           ? <McpAppTab tab={tab} active={active} />
         : tab.kind === 'subagent'
           ? <SubagentTab tab={tab} active={active} />
+        : tab.kind === 'shell'
+          ? <ShellLogTab tab={tab} active={active} />
         : tab.kind === 'diff'
           ? <DiffPreview tab={tab} active={active} />
         : tab.kind === 'attachment'
@@ -237,7 +240,7 @@ export const WorkspaceSurface = memo(function WorkspaceSurface({ contentWidth, v
     const all = [...new Map([...Object.values(scopes).flatMap(s => s.tabs), ...Object.values(held)].map(tab => [tab.id, tab])).values()]
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     const files: Extract<WorkspaceTab, { kind: 'file' | 'files' }>[] = []
-    const others: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'attachment' }>[] = []
+    const others: Extract<WorkspaceTab, { kind: 'start' | 'browser' | 'diff' | 'mcp-app' | 'subagent' | 'shell' | 'attachment' }>[] = []
     for (const tab of all) {
       if (tab.kind === 'file' || tab.kind === 'files') files.push(tab)
       else others.push(tab)

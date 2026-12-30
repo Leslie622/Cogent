@@ -17,7 +17,7 @@ export interface WorkspaceObservation {
   browser?: BrowserRun
   restrict?: () => void
   query: (observationId: string, cursor?: string, signal?: AbortSignal, source?: WorkspaceStatusSource) => Promise<WorkspaceStatus['status']>
-  project: (messages: AgentMessage[]) => AgentMessage[]
+  project: (messages: AgentMessage[], isInternalUser?: (message: AgentMessage) => boolean) => AgentMessage[]
   close: () => void
 }
 
@@ -172,7 +172,7 @@ export class WorkspaceStatusBridge {
         }
         return result.status
       },
-      project: messages => {
+      project: (messages, isInternalUser) => {
         const hasSummary = summary !== undefined && summary.status !== 'disabled'
         const im3Hint = this.isIm3GuideEnabled()
         if (!hasSummary && !im3Hint && results.size === 0) return messages
@@ -188,12 +188,12 @@ export class WorkspaceStatusBridge {
             role: 'custom' as const, customType: 'cogent-workspace-observation', display: false, timestamp: 0,
             content
           }
-          // 固定插在本轮真实用户消息附近（跳过宿主续写等内部 user 消息），保证重试和续写时
-          // 发送时摘要位置不变，继续满足 append-only 前缀缓存。
+          // 固定插在本轮真实用户消息附近（跳过宿主续写与结构化标记的 Shell 内部通知），保证重试、续写及
+          // 同回合合流提醒时发送时摘要位置不变，继续满足 append-only 前缀缓存。
           let lastUserIndex = -1
           for (let i = messages.length - 1; i >= 0; i--) {
             const message = messages[i]
-            if (message.role === 'user' && !isHostInternalMessage(userMessageText(message).trimStart())) {
+            if (message.role === 'user' && isInternalUser?.(message) !== true && !isHostInternalMessage(userMessageText(message).trimStart())) {
               lastUserIndex = i
               break
             }

@@ -16,7 +16,8 @@ export const SYSTEM_REMINDER_SOURCES = [
   'auto_continue',
   'subagent_notice',
   'subagent_message',
-  'subagent_stall'
+  'subagent_stall',
+  'shell_event'
 ] as const
 
 export type SystemReminderSource = (typeof SYSTEM_REMINDER_SOURCES)[number]
@@ -30,9 +31,13 @@ export const AUTO_CONTINUE_PREFIX = '[cogent:continue]'
  */
 export const SUBAGENT_NOTICE_PREFIX = '[cogent:subagent]'
 
+/** 后台 Shell 作业宿主通知的隐藏前缀（不出泡，隔断相邻合并，开启独立合成回合） */
+export const SHELL_NOTICE_PREFIX = '[cogent:shell]'
+
 /**
- * 宿主内部消息的统一判定（历史投影、来源追踪与流式快照三处同一口径）：
+ * 宿主内部消息的统一判定（仅限既有续写指令与子会话座 prefix）：
  * 续写指令与子会话座的宿主消息都不成用户气泡。
+ * 后台 Shell 通知改由转录上的结构化 `shellOrigin` 条目判定，绝不能仅凭 `[cogent:shell]` 文本前缀隐藏普通用户输入。
  */
 export function isHostInternalMessage(text: string): boolean {
   return text.startsWith(AUTO_CONTINUE_PREFIX) || text.startsWith(SUBAGENT_NOTICE_PREFIX)

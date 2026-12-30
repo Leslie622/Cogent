@@ -4,7 +4,7 @@ import type {
   AgentSession
 } from '@earendil-works/pi-coding-agent'
 import type {
-  ChatMessage, McpPromptRef, McpResourceRef, MessageUsage, SessionSummary, SubagentTurnOrigin, SubagentUsageSummary, SubmittedSkillRef, TodoItem,
+  ChatMessage, McpPromptRef, McpResourceRef, MessageUsage, SessionSummary, SubagentUsageSummary, SubmittedSkillRef, TodoItem,
   ToolCallRecord
 } from '../../../protocol'
 import type { AttachmentRef, DirectoryRef } from '../../../shared/attachments'
@@ -12,6 +12,9 @@ import type { FileContext, FileReference } from '../../../shared/files'
 import type { KernelNotifier } from '../../kernel/contract'
 import { SessionInspector } from '../inspector'
 import type { HostMessageOrigin } from '../subagents/types'
+import type { ShellTurnOrigin } from '../../../protocol'
+
+export type RecordedHostOrigin = HostMessageOrigin | ShellTurnOrigin
 import {
   type PlanRecord
 } from '../interact-tools'
@@ -51,6 +54,8 @@ export interface Session {
   inspector?: SessionInspector
   /** 系统提示词缓存（首用现算；会话生命周期内不变 —— AGENTS.md 改动不热更） */
   systemPrompt?: string
+  /** 最近一次用户回合是否由受信桌面发起（stdio）；桌面续写时才可延续后台 Shell 能力。 */
+  lastTurnFromDesktop?: boolean
 }
 
 /**
@@ -131,10 +136,16 @@ export interface StreamingState {
   /** 模型 id（末轮记录） */
   model?: string
   /**
-   * 合成回合的来源（子会话座的宿主消息起的回合，run.started.origin 同值）；用户回合缺省。
-   * 本回合首段 assistant 携带它（ChatMessage.origin），历史投影从转录的自定义条目读回同一个值
+   * 合成回合的来源（子会话座或后台 Shell 的宿主消息起的回合，run.started.origin 同值）；用户回合缺省。
+   * 本回合首段 assistant 携带它（ChatMessage.origin）
    */
-  origin?: SubagentTurnOrigin
+  origin?: import('../../../protocol').TurnOrigin
+  /** 本轮是否由受信桌面主会话发起（stdio）；网络/Guest/子会话一律为 false，防复用 pi 实例越权。 */
+  desktopOrigin?: boolean
+  /** 本次合成回合携带的后台 Shell 作业 ID（未拿到回答就失败时交还 pending）。 */
+  shellDeliveryIds?: string[]
+  /** 本回合工具结果已返回终态、等待转录提交确认的 Shell 作业（callId -> jobIds）。 */
+  pendingShellCalls?: Map<string, string[]>
   /** 合成回合首条宿主消息自身携带的子会话用量（与 run 级 subagentUsage 分离，防止首条入库前后续合流 steer 到来时被双记） */
   originUsage?: SubagentUsageSummary
   /** 本回合归集到的子会话用量合计（MessageUsage.subagents，run 级）；父自己的 input/output 口径不变 */
@@ -166,19 +177,27 @@ export interface StreamingState {
    * 结算通知带来源，内核在落盘那条用户条目时写来源条目（cogent.subagent-origin.v1），历史投影据它还原
    * 子会话用量；前缀代送的失联说明没有来源（null）。同文两条消息按入队顺序各自消费，不互相覆盖。
    */
-  hostOrigins?: Map<string, Array<HostMessageOrigin | null>>
+  hostOrigins?: Map<string, Array<RecordedHostOrigin | null>>
 }
 
 /** 登记一条将要落盘的宿主消息的来源（同文正文按队列排在尾部，落盘按 FIFO 消费） */
-export function noteHostOrigin(run: StreamingState, text: string, origin: HostMessageOrigin | null): void {
+export function noteHostOrigin(run: StreamingState, text: string, origin: RecordedHostOrigin | null): void {
   run.hostOrigins ??= new Map()
   const queue = run.hostOrigins.get(text)
   if (queue === undefined) run.hostOrigins.set(text, [origin])
   else queue.push(origin)
 }
 
+/** 读取（不消费）最先登记的同文宿主消息来源，用于在正文落盘前原子挂载结构化标识。 */
+export function peekHostOrigin(run: StreamingState, text: string): { found: boolean; origin?: RecordedHostOrigin } {
+  const queue = run.hostOrigins?.get(text)
+  if (queue === undefined || queue.length === 0) return { found: false }
+  const origin = queue[0] ?? undefined
+  return { found: true, ...(origin !== undefined && { origin }) }
+}
+
 /** 消费最先登记的同文宿主消息来源；found 为真表示确属已登记的宿主消息（origin 可能为空） */
-export function consumeHostOrigin(run: StreamingState, text: string): { found: boolean; origin?: HostMessageOrigin } {
+export function consumeHostOrigin(run: StreamingState, text: string): { found: boolean; origin?: RecordedHostOrigin } {
   const queue = run.hostOrigins?.get(text)
   if (queue === undefined || queue.length === 0) return { found: false }
   const origin = queue.shift() ?? undefined

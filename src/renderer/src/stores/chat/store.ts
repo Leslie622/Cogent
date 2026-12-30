@@ -18,7 +18,7 @@
  */
 import { beginHistory, cancelHistory, finishHistory } from './hydration'
 import { create } from 'zustand'
-import type { ChatMessage, PermissionMode, SubmittedSkillRef } from '@/env.d'
+import type { ChatMessage, PermissionMode, ShellJobSummary, SubmittedSkillRef } from '@/env.d'
 import { useHomeStore, type HomeSession } from '@/stores/home'
 import { disposeWorkspaceScope } from '@/lib/workspace-runtime'
 import { useProjectStore } from '@/stores/project'
@@ -665,6 +665,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const result = await window.cogent.engineRequest('session.rewind', { sessionId, entryId,
         ...(window.cogent.workspaceContext !== undefined && { draftId: chatDraftId(sessionId) }) })
+      const shellGenBefore = get().bySession[sessionId]?.shellConnectionGen ?? 0
+      let nextShellJobs: ShellJobSummary[] = []
+      let fetchedShellJobs = false
+      try {
+        const shellList = await window.cogent.engineRequest('shell.list', { sessionId }) as { jobs?: ShellJobSummary[] } | undefined
+        if (Array.isArray(shellList?.jobs)) {
+          nextShellJobs = shellList.jobs
+          fetchedShellJobs = true
+        }
+      } catch {
+        nextShellJobs = []
+      }
+      const shellGenChanged = (get().bySession[sessionId]?.shellConnectionGen ?? 0) !== shellGenBefore
+      const survivingShellJobs = shellGenChanged ? new Set<string>() : new Set(nextShellJobs.map((job) => job.jobId))
       messageDeltas.discard(sessionId)
       const survivingTurnIds = new Set<string>()
       const messages = bindCallRows(flattenSegments(result.messages), result.subagents ?? [])
@@ -703,6 +717,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           todos: result.todos ?? [],
           subagents: nextSubagents,
           subagentActivity: {},
+          shellJobs: shellGenChanged ? current.shellJobs : (fetchedShellJobs ? nextShellJobs : []),
+          shellJobSeq: {},
+          shellEventSeq: (current.shellEventSeq ?? 0) + 1,
+          shellConnectionGen: (current.shellConnectionGen ?? 0) + 1,
           turnOutcomes: {},
           runtime,
           pendingApprovals: result.interactions?.approvals.map((p) => ({ ...p, toolKind: p.kind })) ?? [],
@@ -725,10 +743,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
             orphanedTabIds.push(tab.id)
           } else if (tab.kind === 'subagent' && tab.sessionId === sessionId && !survivingSubagents.has(tab.subagentId)) {
             orphanedTabIds.push(tab.id)
+          } else if (tab.kind === 'shell' && tab.sessionId === sessionId && !survivingShellJobs.has(tab.jobId)) {
+            orphanedTabIds.push(tab.id)
           }
         }
       }
       if (orphanedTabIds.length > 0) useWorkspaceStore.getState().removeMany(orphanedTabIds, false)
+      useWorkspaceStore.setState((ws) => {
+        const filtered = ws.recent.filter((tab) => !(tab.kind === 'shell' && tab.sessionId === sessionId && !survivingShellJobs.has(tab.jobId)))
+        return filtered.length === ws.recent.length ? ws : { recent: filtered }
+      })
       return result.restore
     } catch (error) {
       set((state) => state.bySession[sessionId] === undefined ? state

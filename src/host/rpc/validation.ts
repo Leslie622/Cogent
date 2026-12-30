@@ -23,6 +23,14 @@ const schemas: Record<string, z.ZodType> = {
   'session.rewind': z.object({ ...session, entryId: id, draftId: id.optional() }),
   'session.compact': z.object({ ...session, instructions: z.string().optional() }),
   'agent.abort': z.object(session),
+  'shell.list': z.object(session),
+  'shell.output': z.object({
+    ...session,
+    jobId: id,
+    offset: z.number().int().min(0).optional(),
+    maxBytes: z.number().int().min(4).max(65_536).optional()
+  }),
+  'shell.stop': z.object({ ...session, jobId: id }),
   'agent.submit': z.object({ ...session, text: z.string() }).passthrough(),
   'project.delete': z.object(project),
   'project.rename': z.object({ ...project, name: id }),

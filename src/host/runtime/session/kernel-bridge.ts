@@ -8,10 +8,14 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type {
-  SessionSummary,
-  SessionSelection,
-  SubagentOrigin
+import {
+  isBrowserTool,
+  readInlineShellOrigin,
+  REFERENCE_MEDIA_ENTRY,
+  type InlineShellOrigin,
+  type SessionSummary,
+  type SessionSelection,
+  type SubagentOrigin
 } from '../../../protocol'
 import type { FileContext } from '../../../shared/files'
 import type { KernelNotifier } from '../../kernel/contract'
@@ -53,16 +57,15 @@ import {
 import { filterIm3GuideSkills, formatSkillsSection, IM3_GUIDE_SKILL_NAME } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
 import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
+import type { BackgroundShellService } from '../shells'
 import type { ChildApprovalSource, ChildTool } from '../subagents/types'
 import { userMessageText } from '../message-projection'
 import { toPiTool } from './child-bridge'
-import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { consumeHostOrigin, peekHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
 import { CompactionCircuitBreaker } from './guardrails'
 import { createBrowserTools } from '../browser-control/tools'
-import { isBrowserTool } from '../../../protocol'
 import { createWorkspaceStatusTool } from '../workspace-context/status'
 import { referenceImageBlocks, referenceTurn } from '../../kernel/reference-encoding'
-import { REFERENCE_MEDIA_ENTRY } from '../../../protocol'
 import { recoverReferenceInputs, syncTranscript } from '../../kernel/reference-recovery'
 interface SessionKernelBridgeContext {
   readonly sessions: Map<string, Session>
@@ -129,6 +132,8 @@ interface SessionKernelBridgeContext {
   readonly attachInspector: (agent: Agent, session: Session) => void
   readonly onCompactionRetry?: (session: Session, event: import('../resilience/retry-state').CompactionRetryCallbackEvent) => void
   readonly onContinuingTurnEnd?: (sessionId: string) => Promise<void> | void
+  /** 后台 Shell 作业服务（仅主会话装配；子会话绝不传入后台 bash 或 shell_* 工具）。 */
+  readonly shells?: BackgroundShellService
 }
 export class SessionKernelBridge {
   constructor(private readonly context: SessionKernelBridgeContext) { }
@@ -195,6 +200,13 @@ export class SessionKernelBridge {
     const forkSkill = this.context.forkSkill
     // 对话内 HTML 可视化：owner 缺省或没有桌面执行器时两个工具都不注册
     const htmlRenders = this.context.htmlRenders?.available === true ? this.context.htmlRenders : undefined
+    // 只认当前实例刚写入或已落盘的 cogent.shell-origin.v1 宿主条目。
+    // pi 的 context 扩展钩子会 structuredClone(messages)，因此额外记录 (timestamp, text) 键；
+    // 普通用户手输相同前缀不带结构化来源，也不会命中历史时间戳。
+    const shellNotices = new WeakMap<object, readonly string[]>()
+    const shellOriginKeys = new Set<string>()
+    const shellMessageKey = (message: AgentMessage): string =>
+      message.role === 'user' ? `${message.timestamp}\u0000${userMessageText(message.content)}` : ''
     const { session: pi } = await createPiSession({
       selection: selection ?? session.summary.selection,
       // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
@@ -224,12 +236,33 @@ export class SessionKernelBridge {
       onContextGovernance: metrics => session.inspector?.contextGovernance(metrics),
       mcpRuntime: this.context.mcpRuntime,
       allowDelegationTools: this.context.hasSubagents === true,
+      allowBackgroundShellTools: this.context.shells !== undefined,
       onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi),
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps }),
       projectId: this.context.projectIdOf(session),
       onBeforeUserEntry: (message) => {
         if (session.pi === undefined) return
         const run = this.context.streaming.get(sessionId)
+        if (run !== undefined) {
+          const text = userMessageText(message.content)
+          const peeked = peekHostOrigin(run, text)
+          if (peeked.found && peeked.origin !== undefined && 'jobIds' in peeked.origin) {
+            (message as { cogentShellOrigin?: InlineShellOrigin }).cogentShellOrigin = {
+              version: 1 as const,
+              jobIds: peeked.origin.jobIds,
+              ...(peeked.origin.status !== undefined && { status: peeked.origin.status }),
+              ...(peeked.origin.summary !== undefined && { summary: peeked.origin.summary })
+            }
+          } else if (!peeked.found && run.input !== null && run.fileContext === undefined && run.origin?.kind === 'shell') {
+            (message as { cogentShellOrigin?: InlineShellOrigin }).cogentShellOrigin = {
+              version: 1 as const,
+              turn: true as const,
+              jobIds: run.origin.jobIds,
+              ...(run.origin.status !== undefined && { status: run.origin.status }),
+              ...(run.origin.summary !== undefined && { summary: run.origin.summary })
+            }
+          }
+        }
         if (run?.referenceInput === undefined || run.referenceImages === undefined || run.fileContext !== undefined ||
             referenceTurn(userMessageText(message.content)) !== run.turnId) return
         const images = referenceImageBlocks(run.referenceInput, run.referenceImages)
@@ -251,6 +284,18 @@ export class SessionKernelBridge {
         if (consumed.found) {
           const merged = consumed.origin
           if (merged === undefined) return undefined
+          if ('jobIds' in merged) {
+            shellNotices.set(message, merged.jobIds)
+            shellOriginKeys.add(shellMessageKey(message))
+            return {
+              shellOrigin: {
+                version: 1 as const,
+                jobIds: merged.jobIds,
+                ...(merged.status !== undefined && { status: merged.status }),
+                ...(merged.summary !== undefined && { summary: merged.summary })
+              }
+            }
+          }
           return {
             subagentOrigin: {
               version: 1 as const,
@@ -265,7 +310,7 @@ export class SessionKernelBridge {
             (run.referenceInput !== undefined && referenceTurn(text) !== run.turnId)) return undefined
         // 宿主内部消息（子会话座赶在模型请求前送入的通知、续写指令）不是用户输入：不绑定回合来源、
         // 不触发自动标题。例外是合成回合自己的首条消息（带隐藏前缀的宿主消息）——它要回合身份与来源标注
-        const host = isHostInternalMessage(text)
+        const host = isHostInternalMessage(text) || run.origin?.kind === 'shell'
         if (host && run.origin === undefined) return undefined
         const fileContext: FileContext = { version: 1, turnId: run.turnId!, userEntryId: entryId, cwd, roots: [...run.workspace.roots], platform: process.platform }
         run.fileContext = fileContext
@@ -308,7 +353,7 @@ export class SessionKernelBridge {
           // 键入式点名：模型收到的是改写后的回合指令，原文随首条用户条目落盘供历史回显
           ...(namedIn !== undefined && !namedIn.bound && ((namedIn.bound = true), { agentInput: { version: 1 as const, text: run.input.text, type: namedIn.type } })),
           // 子会话座的宿主消息起的合成回合：来源标注随首条用户条目落盘（turn：它开启了这个回合），历史投影据此还原 origin 与本批子会话用量（后续合流另有自己的来源条目）
-          ...(run.origin !== undefined && {
+          ...(run.origin?.kind === 'subagent' && {
             subagentOrigin: {
               version: 1 as const,
               turn: true as const,
@@ -317,7 +362,19 @@ export class SessionKernelBridge {
               ...(run.origin.summary !== undefined && { summary: run.origin.summary }),
               ...(run.originUsage !== undefined && { usage: run.originUsage })
             }
-          })
+          }),
+          ...(run.origin?.kind === 'shell' && (() => {
+            shellOriginKeys.add(shellMessageKey(message))
+            return {
+              shellOrigin: {
+                version: 1 as const,
+                turn: true as const,
+                jobIds: run.origin.jobIds,
+                ...(run.origin.status !== undefined && { status: run.origin.status }),
+                ...(run.origin.summary !== undefined && { summary: run.origin.summary })
+              }
+            }
+          })())
         }
       },
       onFileReferences: (callId, refs) => {
@@ -479,7 +536,9 @@ export class SessionKernelBridge {
       browserToolsAvailable: () => browser()?.availableToolNames ?? [],
       projectWorkspaceContext: messages => {
         const observation = this.context.streaming.get(sessionId)?.workspaceObservation
-        const projected = observation?.project(messages) ?? messages
+        const isInternalShell = (message: AgentMessage): boolean =>
+          message.role === 'user' && (shellNotices.has(message) || shellOriginKeys.has(shellMessageKey(message)) || readInlineShellOrigin(message) !== undefined)
+        const projected = observation?.project(messages, isInternalShell) ?? messages
         return observation?.browser?.project(projected) ?? projected
       },
       approval: {
@@ -496,13 +555,28 @@ export class SessionKernelBridge {
       onMessageCommitted: (message, sourceId) => {
         if (session.pi === undefined) return
         this.context.messageSources.set(message, sourceId)
-        // 工具结果真正进了转录：html_render 的引用从这里才放开投影（此前 tool_execution_end 暂存了这次完成）
-        if (message.role === 'toolResult') this.context.onToolResultCommitted?.(sessionId, message)
+        const noticed = shellNotices.get(message)
+        if (noticed !== undefined) {
+          this.context.shells?.confirmDelivered(sessionId, noticed, 'pending')
+          return
+        }
+        // 工具结果真正进了转录：html_render 的引用从这里才放开投影，后台 Shell 终态读取确认已送达模型
+        if (message.role === 'toolResult') {
+          this.context.onToolResultCommitted?.(sessionId, message)
+          const pending = this.context.streaming.get(sessionId)?.pendingShellCalls
+          const shellIds = pending?.get(message.toolCallId)
+          if (pending !== undefined && shellIds !== undefined) {
+            pending.delete(message.toolCallId)
+            // 取消或工具钩子可能将原结果替换为错误，不能把错误回执当成已读终态。
+            if (message.isError) this.context.shells?.releaseDelivery(sessionId, shellIds)
+            else this.context.shells?.confirmDelivered(sessionId, shellIds)
+          }
+        }
         // 宿主内部消息（续写指令、子会话座的宿主消息）没有可见气泡，不能覆盖上一条可见消息的来源；
         // 纯工具/思考消息没有正文节点，同理
-        if (message.role === 'user' && isHostInternalMessage(userMessageText(message.content))) return
-        if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
         const run = this.context.streaming.get(sessionId)
+        if (message.role === 'user' && (isHostInternalMessage(userMessageText(message.content)) || run?.origin?.kind === 'shell')) return
+        if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
         if (run?.referenceInput !== undefined && run.fileContext?.userEntryId === sourceId && run.turnId !== undefined) {
           try {
             syncTranscript(session.pi.sessionManager.getSessionFile())
@@ -529,6 +603,25 @@ export class SessionKernelBridge {
         updateConfig: (entry, patch) => this.context.mcpConfig.applyPatch(entry, patch)
       }
     })
+
+    // 从已有转录预热结构化 Shell 来源键，避免恢复旧会话后投影把历史内部通知误当作用户消息。
+    const existingEntries = pi.sessionManager.getEntries()
+    const restoredShellEntryIds = new Set<string>()
+    for (const entry of existingEntries) {
+      if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
+        const data = entry.data as { userEntryId?: unknown } | null
+        if (typeof data?.userEntryId === 'string') restoredShellEntryIds.add(data.userEntryId)
+      } else if (entry.type === 'message' && entry.message.role === 'user' && readInlineShellOrigin(entry.message) !== undefined) {
+        shellOriginKeys.add(shellMessageKey(entry.message))
+      }
+    }
+    if (restoredShellEntryIds.size > 0) {
+      for (const entry of existingEntries) {
+        if (entry.type === 'message' && entry.message.role === 'user' && restoredShellEntryIds.has(entry.id)) {
+          shellOriginKeys.add(shellMessageKey(entry.message))
+        }
+      }
+    }
 
     // 删除/退出会使等待装配的owner失效，旧转录也不能在这里被重新导入；
     // ensurePiSession的唯一接收点会dispose此实例。

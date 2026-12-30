@@ -33,6 +33,7 @@ import {
   summarizeWaitAgentArgs
 } from './subagents/tools'
 import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
+import { SHELL_LIST_TOOL, SHELL_OUTPUT_TOOL, SHELL_STOP_TOOL, shellToolDeclarations } from './shells/tools'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
 export const SHELL_TOOL_NAME = 'bash'
@@ -115,7 +116,21 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   ls: { kind: 'read', summarize: (a) => summarizeArgs('ls', a) },
   write: { kind: 'write', summarize: (a) => summarizeArgs('write', a) },
   edit: { kind: 'edit', summarize: (a) => summarizeArgs('edit', a) },
-  bash: { kind: 'exec', summarize: (a) => summarizeArgs('bash', a) },
+  [SHELL_LIST_TOOL]: { kind: 'read', summarize: () => 'shell_list()' },
+  [SHELL_OUTPUT_TOOL]: { kind: 'read', summarize: (a) => summarizeArgs(SHELL_OUTPUT_TOOL, a) },
+  [SHELL_STOP_TOOL]: { kind: 'exec', summarize: (a) => summarizeArgs(SHELL_STOP_TOOL, a) },
+  bash: {
+    kind: 'exec',
+    summarize: (a) => {
+      const record = typeof a === 'object' && a !== null ? (a as Record<string, unknown>) : {}
+      if (record.run_in_background === true) {
+        const timeout = typeof record.timeout === 'number' ? `, timeout=${record.timeout}s` : ''
+        const command = typeof record.command === 'string' ? (record.command.length > 60 ? `${record.command.slice(0, 60)}…` : record.command) : ''
+        return `bash[后台运行，可能跨回合存活${timeout}](${command})`
+      }
+      return summarizeArgs('bash', a)
+    }
+  },
   powershell: { kind: 'exec', summarize: (a) => summarizeArgs('powershell', a) },
   // MCP 资源三件（pi extensions/mcp/resources.ts，带资源的 server 连上时按其
   // exposure 注册）：只读拉取 server 资源，read 档放行
@@ -199,6 +214,7 @@ export function toolDeclarations(extra: ReadonlyArray<{ name: string; descriptio
     ...interactToolDeclarations(),
     ...delegationToolDeclarations(),
     attachmentToolDeclaration(), outputToolDeclaration(), skillToolDeclaration(),
+    ...shellToolDeclarations(),
     ...extra
   ]
 }

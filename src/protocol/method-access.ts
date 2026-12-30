@@ -222,7 +222,12 @@ export const METHOD_ACCESS = {
   'fileViews.releaseWindow': { rendererAllowed: false },
   'fileViews.cloneLease': { rendererAllowed: false },
   'fileViews.previewResource': { rendererAllowed: false },
-  'fileViews.actionTarget': { rendererAllowed: false }
+  'fileViews.actionTarget': { rendererAllowed: false },
+
+  // ———— 后台 Shell（仅桌面主窗 stdio，绝不开放 HTTP/WS/Guest） ————
+  'shell.list': { rendererAllowed: true },
+  'shell.output': { rendererAllowed: true },
+  'shell.stop': { rendererAllowed: true }
 } as const satisfies Record<keyof ProtocolMethods, MethodAccessSpec>
 
 /** 派生给 HTTP/WS 入口的最低 scope 表；未登记 httpScope 的方法拒绝网络访问。 */

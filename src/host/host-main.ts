@@ -627,7 +627,8 @@ export async function startHost(): Promise<ImChatClient> {
       'capability.revoke', 'mcp.secrets.sync', 'mcp.oauth.persistResult', 'mcp.elicitation.respond',
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
       'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
-      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state'
+      'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state',
+      'shell.list', 'shell.output', 'shell.stop'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
     }
@@ -636,10 +637,12 @@ export async function startHost(): Promise<ImChatClient> {
     }
     const handler = frame.method === 'initialize'
       ? (params: unknown) => handleInitialize(params, transport)
-      : frame.method === 'agent.submit' ? (params: unknown) => sessionRpc.submit(params, allowIm3Browser)
-        : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
-          : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)
-            : handlers.get(frame.method)
+      : frame.method === 'agent.submit' ? (params: unknown) => sessionRpc.submit(params, allowIm3Browser, transport === 'stdio')
+        : frame.method === 'session.continue' ? (params: unknown) => sessionRpc.continueSession(params, transport === 'stdio')
+          : frame.method === 'session.setSelection' ? (params: unknown) => sessionRpc.setSelection(params, transport === 'stdio')
+            : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
+              : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)
+                : handlers.get(frame.method)
     if (!handler) {
       return {
         jsonrpc: '2.0',

@@ -37,7 +37,7 @@ export function registerEngineIpc(deps: IpcDeps, signal: AbortSignal): void {
       throw new Error(`engine:request 非法调用：params 必须是对象`)
     }
     const method = payload.method as keyof ProtocolMethods
-    if (method.startsWith('files.') || method.startsWith('outputs.') || method.startsWith('changes.')) requireFileWindow(event, deps)
+    if (method.startsWith('files.') || method.startsWith('outputs.') || method.startsWith('changes.') || method.startsWith('shell.')) requireFileWindow(event, deps)
     if (method === 'project.create' || method === 'project.update' || method === 'session.create') {
       const draftId = 'draftId' in params ? params.draftId : undefined
       const promote = method === 'session.create' && typeof draftId === 'string' ? browserDraftPromotion(event.sender, draftId) : undefined

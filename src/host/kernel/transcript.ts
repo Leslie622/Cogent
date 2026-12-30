@@ -7,7 +7,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
-import { isSubagentUsage, isWorkspaceId, parseReferenceInput, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type ReferenceInput } from '../../protocol'
+import { isSubagentUsage, isWorkspaceId, parseReferenceInput, readInlineShellOrigin, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type ReferenceInput } from '../../protocol'
 import { referenceTurn, withoutReferenceMarker } from './reference-encoding'
 
 /** 只校验呈现消费的磁盘字段；其他内核消息仍由 pi 按原格式保留。 */
@@ -110,6 +110,7 @@ export type AttachmentMessage = AgentMessage & {
   mcpInput?: McpInput
   agentInput?: AgentInput
   subagentOrigin?: SubagentOriginInput
+  shellOrigin?: ShellOriginInput
   fileContext?: FileContext
   toolFileRefs?: Record<string, FileReference[]>
 }
@@ -147,6 +148,17 @@ export interface SubagentOriginInput {
   /** 有值 = 这条宿主消息开启了一个合成回合 */
   turn?: true
   status?: import('../../protocol').SubagentStatus
+  summary?: string
+}
+
+/** 后台 Shell 合成回合的转录来源标注：仅凭此结构化条目隐藏并还原来源，不按文本前缀猜测。 */
+export interface ShellOriginInput {
+  version: 1
+  userEntryId: string
+  jobIds: string[]
+  /** 有值 = 开启独立的后台 Shell 合成回合；缺省 = 伴随用户回合前置带入的提醒（隐藏但不标回合来源） */
+  turn?: true
+  status?: import('../../protocol').ShellTerminalStatus
   summary?: string
 }
 
@@ -230,6 +242,7 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
   const mcpInputs = new Map<string, McpInput>()
   const agentInputs = new Map<string, AgentInput>()
   const origins = new Map<string, SubagentOriginInput>()
+  const shellOrigins = new Map<string, ShellOriginInput>()
   const contexts = new Map<string, FileContext>()
   for (const entry of branch) {
     if (entry.type === 'custom' && entry.customType === REFERENCE_MEDIA_ENTRY) {
@@ -255,6 +268,15 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
         (data.summary !== undefined && typeof data.summary !== 'string') ||
         (usage !== undefined && (!isSubagentUsage(usage) || typeof usage.calls !== 'number'))) throw new Error('子会话来源元数据损坏')
       origins.set(data.userEntryId, data as SubagentOriginInput)
+    }
+    if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
+      const data = entry.data as Partial<ShellOriginInput>
+      const turn: unknown = data.turn
+      if (data.version !== 1 || typeof data.userEntryId !== 'string' || (turn !== undefined && turn !== true) ||
+        !Array.isArray(data.jobIds) || !data.jobIds.every((id) => typeof id === 'string') ||
+        (data.status !== undefined && typeof data.status !== 'string') ||
+        (data.summary !== undefined && typeof data.summary !== 'string')) throw new Error('后台 Shell 来源元数据损坏')
+      shellOrigins.set(data.userEntryId, data as ShellOriginInput)
     }
     if (entry.type === 'custom' && entry.customType === 'cogent.file-context.v1') {
       const data = entry.data as Partial<FileContext>
@@ -329,6 +351,8 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
       const message = referenceError && entry.message.role === 'user'
         ? { ...entry.message, content: withoutReferenceMarker(rawText).split('\n\n<user-references>')[0] }
         : entry.message
+      const inlineShellOrigin = entry.message.role === 'user' ? readInlineShellOrigin(entry.message) : undefined
+      const shellOrigin = shellOrigins.get(entry.id) ?? (inlineShellOrigin === undefined ? undefined : { ...inlineShellOrigin, userEntryId: entry.id })
       messages.push({
         ...message,
         sourceId: entry.id,
@@ -340,6 +364,7 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
         ...(mcpInputs.has(entry.id) && { mcpInput: mcpInputs.get(entry.id) }),
         ...(agentInputs.has(entry.id) && { agentInput: agentInputs.get(entry.id) }),
         ...(origins.has(entry.id) && { subagentOrigin: origins.get(entry.id) }),
+        ...(shellOrigin !== undefined && { shellOrigin }),
         ...(context !== undefined && { fileContext: context }),
         ...(entry.message.role === 'assistant' && currentRefs !== undefined && { toolFileRefs: currentRefs })
       })

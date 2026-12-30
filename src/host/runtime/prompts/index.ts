@@ -31,6 +31,7 @@ export {
 export {
   AUTO_CONTINUE_MESSAGE,
   AUTO_CONTINUE_PREFIX,
+  SHELL_NOTICE_PREFIX,
   SUBAGENT_NOTICE_PREFIX,
   escapeSystemReminderTags,
   formatAttachmentsBlock,
@@ -112,8 +113,8 @@ export const PROMPT_INVENTORY = {
   ],
   reminders: [
     'output_reminder', 'attachments_meta', 'directory_references', 'auto_continue',
-    // 子会话座进入父会话的宿主消息：结算与失联说明、子智能体来信、停滞提醒
-    'subagent_notice', 'subagent_message', 'subagent_stall'
+    // 子会话座进入父会话的宿主消息：结算与失联说明、子智能体来信、停滞提醒；后台 Shell 终态通知
+    'subagent_notice', 'subagent_message', 'subagent_stall', 'shell_event'
   ],
   /**
    * subagent-system = 子会话系统提示词（prompts/subagent.ts）：核心提示 + 类型正文 + 子智能体须知，不进主会话；

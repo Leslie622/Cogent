@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DndContext, PointerSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronsDown, Expand, File, FileDiff, Folder, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, X } from 'lucide-react'
+import { ChevronsDown, Expand, File, FileDiff, Folder, LoaderCircle, Minimize2, PanelRightClose, Plus, Search, Terminal, X } from 'lucide-react'
 import { CapabilityIcon } from '@/components/CapabilityIcon'
 import { Tabs, TabsItem, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from 'cn'
@@ -36,7 +36,7 @@ function SubagentTabFace({ tab }: { tab: Extract<WorkspaceTab, { kind: 'subagent
 /** 浏览器标签的兜底图标用透明底地球标记：窗口造型在 16px 下细节糊成一团，地球在这个尺寸仍可辨；有站点 favicon 时仍优先显示 favicon。 */
 function TabIcon({ tab }: { tab: WorkspaceTab }) {
   if (tab.kind === 'subagent') return <SubagentTabFace tab={tab} />
-  const Icon = tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : File
+  const Icon = tab.kind === 'files' ? Folder : tab.kind === 'diff' ? FileDiff : tab.kind === 'shell' ? Terminal : File
   return tab.kind === 'browser' && tab.loading ? <LoaderCircle className="size-4 animate-spin" /> : tab.kind === 'browser' && tab.favicon != null && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd.microsoft.icon);base64,/.test(tab.favicon) ? <img src={tab.favicon} alt="" className="size-4" /> : tab.kind === 'browser' ? <CapabilityIcon kind="browser-globe" className="size-4" /> : <Icon className="size-4" />
 }
 

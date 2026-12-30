@@ -25,14 +25,15 @@ import type { CredentialsListResult, CredentialsRemoveParams, CredentialsRemoveR
 import type { SkillDeleteParams, SkillExportParams, SkillImportParams, SkillImportResult, SkillListResult, SkillReadResult, SkillRevealResult, SkillSaveParams, SkillSetEnabledParams, SkillWriteResult } from './skills'
 import type { InspectEntriesParams, InspectEntriesResult, InspectEntryDetail, InspectEntryParams, InspectEntrySummary } from './inspect'
 import type { CapabilityIssueParams, CapabilityIssueResult, CapabilityRevokeParams } from './auth'
-import type { AgentEvents, AgentMethods, SubagentOrigin, SubagentTurnOrigin } from './agents'
+import type { AgentEvents, AgentMethods, SubagentOrigin } from './agents'
 import type { RetryState } from './guardrails'
 import type { AppliedSessionSelection, SessionSetSelectionParams } from './session'
+import type { ShellEvents, ShellMethods } from './shells'
 
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods {
+export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods, ShellMethods {
   'agent.submitDesktop': { params: { input: AgentSubmitParams; workspace?: DesktopWorkspaceInput }; result: AgentSubmitResult }
   'agent.desktopSubmission': { params: { sessionId: string; inputId: string }; result: DesktopSubmissionStatus }
   'browser.control.result': { params: BrowserResult; result: { ok: true } }
@@ -138,7 +139,7 @@ export interface DesktopWorkspaceInput {
   browser?: BrowserCapabilities
 }
 
-export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents, WorkspaceContextEvents {
+export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents, McpEvents, PluginEvents, McpAppsEvents, HtmlRenderEvents, AgentEvents, WorkspaceContextEvents, ShellEvents {
   'session.selectionApplied': { sessionId: string; runId?: string; appliedSelection: AppliedSessionSelection }
   'project.changed': { projectId: string; summary?: ProjectSummary }
   'session.defaultsChanged': SessionDefaults
@@ -155,7 +156,7 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
    * origin（子会话座，additive）：本回合由子会话结算通知触发、没有用户输入。
    * 缺省 = 普通的用户回合。
    */
-  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number; references?: ChatMessage['references']; attachments?: ChatMessage['attachments']; directories?: ChatMessage['directories'] }; origin?: SubagentTurnOrigin }
+  'run.started': { sessionId: string; turnId?: string; runId?: string; input?: { text: string; timestamp: number; references?: ChatMessage['references']; attachments?: ChatMessage['attachments']; directories?: ChatMessage['directories'] }; origin?: import('./shells').TurnOrigin }
   'run.completed': {
     runId?: string
     turnId?: string

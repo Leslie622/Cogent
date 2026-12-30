@@ -193,7 +193,7 @@ export interface ChatMessage {
    * 本回合由子会话结算触发（additive；见 run.started.origin）：合成回合的首条 assistant 消息携带；
    * 回合进行中挂在它的边界条目（下一条 hidden 的用户消息）上，渲染层据此在直播期就标注来源
    */
-  origin?: import('./agents').SubagentTurnOrigin
+  origin?: import('./shells').TurnOrigin
   /**
    * 回合边界条目（additive，子会话座）：合成回合的宿主消息不渲染，但要在消息流里占一个回合边界——
    * 上一回合的回答不能被这次终态替换掉，分组、来源标注与终态归属都靠它。只在回合进行中出现

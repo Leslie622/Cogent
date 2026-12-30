@@ -14,7 +14,7 @@ export type WorkspaceExternalBrowser = typeof WORKSPACE_EXTERNAL_BROWSERS[number
 export const WORKSPACE_EXTERNAL_CONNECTIONS = ['extension', 'isolated', 'direct'] as const
 export type WorkspaceExternalConnection = typeof WORKSPACE_EXTERNAL_CONNECTIONS[number]
 
-const tabKinds = ['start', 'files', 'file', 'diff', 'attachment', 'subagent', 'browser', 'mcp-app'] as const
+const tabKinds = ['start', 'files', 'file', 'diff', 'attachment', 'subagent', 'shell', 'browser', 'mcp-app'] as const
 const panels = ['visible', 'collapsed', 'background', 'hidden', 'unknown'] as const
 const failures = ['disabled', 'unavailable', 'timeout', 'cancelled', 'changed'] as const
 

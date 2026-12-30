@@ -201,7 +201,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       optional 字段逐个独立守卫（TS 控制流只在独立 if 中窄化，复合 || 不窄化）。
       thinkingLevel 值域与协议 ThinkingLevelWithOff 对齐（satisfies 钉住，防白名单与
       枚举漂移）——'off' 是 pi 原生档（关闭思考），漏收它会把滑杆默认档拒之门外 */
-  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false, allowIm3Browser = false) {
+  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false, allowIm3Browser = false, allowBackgroundShell = desktop) {
     const p = params as Partial<{
       sessionId: unknown
       text: unknown
@@ -309,7 +309,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
         sessionId: p.sessionId, text: p.text, model: p.model, thinkingLevel: p.thinkingLevel, provider: p.provider,
         attachmentIds: p.attachmentIds, inputId: p.inputId, directories, skills, command, ...mcpRefs,
         draftId: p.draftId, expectedSelectionRevision: p.expectedSelectionRevision, references
-      }, observation)
+      }, observation, allowBackgroundShell)
       return { accepted: true as const, ...run }
     } catch (error) {
       observation?.close()
@@ -465,12 +465,12 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
 
   /** session.continue 入口校验：sessionId 非空 string（手动续写）。
       异步 handler —— 与 compact 同形，dispatch 对结果 await，拒绝转错误帧 */
-  function handleSessionContinue(params: unknown) {
+  function handleSessionContinue(params: unknown, desktop = false) {
     const p = params as Partial<SessionContinueParams>
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.continue 需要 { sessionId: string }')
     }
-    return sessions.continueSession(p.sessionId)
+    return sessions.continueSession(p.sessionId, desktop)
   }
 
 
@@ -597,6 +597,17 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     }
     return sessions.inspectDetail(p.sessionId, p.seq)
   }
+
+  function handleSessionSetSelection(params: unknown, fromDesktop = true) {
+    if (typeof params !== 'object' || params === null) throw new ProtocolError(RpcErrorCode.InvalidParams, '会话模型选择格式不合法')
+    const p = params as Partial<import('../../protocol').SessionSetSelectionParams>
+    if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || !isSessionSelection(p.selection)) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.setSelection 需要合法的 sessionId 和完整模型选择')
+    }
+    assertSelectionRevision(p.expectedSelectionRevision)
+    return { summary: sessions.setSelection(p.sessionId, p.selection, p.expectedSelectionRevision, fromDesktop) }
+  }
+
   return {
     handlers: new Map<string, (params: unknown) => unknown>([['session.list', () => sessions.list()],
     ['session.drafts', () => sessions.draftSessions()],
@@ -626,18 +637,10 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['session.archive', handleSessionArchive],
     ['session.listArchived', () => sessions.listArchived()],
     ['session.setPermission', handleSessionSetPermission],
-    ['session.setSelection', (params) => {
-      if (typeof params !== 'object' || params === null) throw new ProtocolError(RpcErrorCode.InvalidParams, '会话模型选择格式不合法')
-      const p = params as Partial<import('../../protocol').SessionSetSelectionParams>
-      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || !isSessionSelection(p.selection)) {
-        throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.setSelection 需要合法的 sessionId 和完整模型选择')
-      }
-      assertSelectionRevision(p.expectedSelectionRevision)
-      return { summary: sessions.setSelection(p.sessionId, p.selection, p.expectedSelectionRevision) }
-    }],
+    ['session.setSelection', (params) => handleSessionSetSelection(params, false)],
     ['session.setPlanMode', handleSessionSetPlanMode],
     ['session.compact', handleSessionCompact],
-    ['session.continue', handleSessionContinue],
+    ['session.continue', (params) => handleSessionContinue(params, false)],
     ['agent.submit', handleAgentSubmit],
     ['agent.submitDesktop', handleDesktopSubmit],
     ['agent.desktopSubmission', (raw) => {
@@ -651,6 +654,38 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
         throw new ProtocolError(RpcErrorCode.InvalidParams, 'agent.abort 需要 { sessionId: string }')
       }
       return { aborted: sessions.abort(p.sessionId) }
+    }],
+    ['shell.list', (params) => {
+      const p = params as Partial<{ sessionId: unknown }>
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'shell.list 需要 { sessionId: string }')
+      }
+      return { jobs: sessions.listShellJobs(p.sessionId) }
+    }],
+    ['shell.output', async (params) => {
+      const p = params as Partial<{ sessionId: unknown; jobId: unknown; offset?: unknown; maxBytes?: unknown }>
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.jobId !== 'string' || p.jobId.length === 0) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'shell.output 需要 { sessionId: string, jobId: string }')
+      }
+      if (p.offset !== undefined && (typeof p.offset !== 'number' || !Number.isSafeInteger(p.offset) || p.offset < 0)) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'shell.output 的 offset 必须是非负整数')
+      }
+      if (p.maxBytes !== undefined && (typeof p.maxBytes !== 'number' || !Number.isFinite(p.maxBytes))) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'shell.output 的 maxBytes 必须是有限数值')
+      }
+      return {
+        output: await sessions.readShellOutput(p.sessionId, p.jobId, {
+          ...(p.offset !== undefined && { offset: p.offset }),
+          ...(p.maxBytes !== undefined && { maxBytes: p.maxBytes })
+        })
+      }
+    }],
+    ['shell.stop', async (params) => {
+      const p = params as Partial<{ sessionId: unknown; jobId: unknown }>
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || typeof p.jobId !== 'string' || p.jobId.length === 0) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'shell.stop 需要 { sessionId: string, jobId: string }')
+      }
+      return { job: await sessions.stopShellJob(p.sessionId, p.jobId) }
     }],
     ['approval.respond', handleApprovalRespond],
     ['question.respond', handleQuestionRespond],
@@ -668,6 +703,8 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['inspect.entry', handleInspectEntry]]),
     search: handleSessionSearch,
     messages: handleSessionMessages,
-    submit: (params: unknown, allowIm3Browser = false) => handleAgentSubmit(params, undefined, false, allowIm3Browser)
+    submit: (params: unknown, allowIm3Browser = false, allowBackgroundShell = false) => handleAgentSubmit(params, undefined, false, allowIm3Browser, allowBackgroundShell),
+    continueSession: (params: unknown, desktop = false) => handleSessionContinue(params, desktop),
+    setSelection: (params: unknown, fromDesktop = false) => handleSessionSetSelection(params, fromDesktop)
   }
 }

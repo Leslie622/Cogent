@@ -368,6 +368,11 @@ export class SubagentService implements DelegationToolContext {
     return true
   }
 
+  /** 当前是否有可立即起合成回合的待送子会话通知（Shell 空闲通知据此让路，不合并两类来源）。 */
+  hasPending(parentSessionId: string): boolean {
+    return this.directories.get(parentSessionId)?.queue.hasRoutable === true
+  }
+
   /** M1b：父会话熔断后暂缓结算/消息/停滞提醒自动唤醒，持久化并保留通知直到下一次用户主动输入。 */
   deferParentDelivery(parentSessionId: string): void {
     this.deferredParents.add(parentSessionId)

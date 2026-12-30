@@ -64,6 +64,11 @@ export class SettlementQueue {
     return this.deferred
   }
 
+  /** 当前是否有可立即起合成回合的待投递条目（用于与后台 Shell 错开，不合并两类来源）。 */
+  get hasRoutable(): boolean {
+    return !this.deferred && this.items.some((item) => !item.prefixOnly)
+  }
+
   /** 从持久化索引静默恢复暂缓状态与队列（不触发回写）。 */
   hydrate(deferred: boolean, items: readonly PersistedQueueItem[]): void {
     this.deferred = deferred

@@ -159,6 +159,8 @@ interface BuildInput {
   targetTokens: number
   /** 所选请求的助手消息（回放时的「回复」）；缺省不取，此时「回复」是全部回复 */
   replyMessage?: AgentMessage
+  /** 结构化标识的前置/同轮后台 Shell 内部提醒消息下标（不新增用户对话轮） */
+  shellReminderIndices?: ReadonlySet<number>
 }
 
 const PROMPT_PREVIEW = 80
@@ -290,7 +292,8 @@ export function buildContextView(input: BuildInput): ContextView {
 
   // ———— 消息流：对话轮、工具结果、提醒状态 ————
   const callArgs = new Map<string, Record<string, unknown>>()
-  for (const message of input.messages) {
+  for (let messageIndex = 0; messageIndex < input.messages.length; messageIndex += 1) {
+    const message = input.messages[messageIndex]
     if (message.role === 'system') {
       const text = textOf((message as { content: string }).content).trim()
       if (text.length > 0 && systemText !== text) {
@@ -303,7 +306,8 @@ export function buildContextView(input: BuildInput): ContextView {
       const images = imagesOf(message.content)
       const continuation = text.trimStart().startsWith('[cogent:continue]')
       const reminderOnly = text.trimStart().startsWith('<system-reminder>') && text.trimEnd().endsWith('</system-reminder>')
-      if (reminderOnly) {
+      const shellReminder = input.shellReminderIndices?.has(messageIndex) === true
+      if (reminderOnly || shellReminder) {
         add('memory', '系统提醒', { tag: 'reminder' }, { role: 'system', name: '系统提醒', text, tokens: tokensOfText(text) })
         continue
       }

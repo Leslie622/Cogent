@@ -4,7 +4,7 @@
  * 会话桶（SessionBucket —— 全部 per-session 状态的单一容器）与 ChatState。
  * 纯类型与载荷形状，无逻辑。
  */
-import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RetryState, RewindComposerInput, SecretRequestedEvent, SecretRespondAnswer, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, SubagentTurnOrigin, TodoItem, ThinkingLevelWithOff } from '@/env.d'
+import type { ChatMessage, HtmlRenderReference, MessageUsage, PermissionMode, RetryState, RewindComposerInput, SecretRequestedEvent, SecretRespondAnswer, SessionSummary, SubmittedSkillRef, SubagentActivity, SubagentCallRecord, SubagentState, SubagentOrigin, TodoItem, ThinkingLevelWithOff, TurnOrigin } from '@/env.d'
 import type { AttachmentRef, DirectoryRef } from '@shared/attachments'
 import type { FileReference } from '@shared/files'
 import type { McpElicitationRequest, McpPromptRef, McpResourceRef } from '@shared/mcp'
@@ -69,7 +69,7 @@ export interface ToolItem {
    *  后台形态下工具调用立即返回，子会话还在跑 */
   subagent?: SubagentCallRecord
   /** 合成回合的历史首项标记：纯工具段被展平省去空正文段时，保住该回合在渲染期分组的起点 */
-  origin?: SubagentTurnOrigin
+  origin?: TurnOrigin
 }
 
 /**
@@ -238,6 +238,13 @@ export interface SessionBucket {
   subagents: SubagentState[]
   /** 子会话的实时活动（subagents.activity，按子会话 id 镜像；不进父转录） */
   subagentActivity: Partial<Record<string, SubagentActivity>>
+  /** 后台 Shell 作业快照（M1 受控试用：shell.list / shell.updated 维护） */
+  shellJobs?: import('@/env.d').ShellJobSummary[]
+  /** 后台 Shell 事件序号（防止旧 shell.list 快照覆盖较新的 shell.updated 事件）。 */
+  shellEventSeq?: number
+  shellJobSeq?: Partial<Record<string, number>>
+  /** 后台 Shell 连接代次（host.disconnected 递增，丢弃断连前在途的 shell.list 回包）。 */
+  shellConnectionGen?: number
   runtime: SessionRuntime
   /** 挂起审批（ApprovalPanel 数据源；run 终态兜底清空 —— 引擎侧挂起审批在
       run 终态前必被 resolve，此清是防御不是常态路径） */

@@ -9,7 +9,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { SessionManager as PiSessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import { estimateContextTokens, estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
-import type { ContextPoint } from '../../../protocol'
+import { readInlineShellOrigin, type ContextPoint } from '../../../protocol'
 import { convertToLlmMessages } from '../compaction'
 import { piTriggerRatio } from '../compaction'
 import { findPiTranscriptFile, readSessionBranch } from '../../kernel/transcript'
@@ -34,6 +34,8 @@ export interface ContextSnapshot {
   /** 快照锚点（null = 当前） */
   at: string | null
   reply: AgentMessage | undefined
+  /** 结构化标识的前置/同轮后台 Shell 内部提醒下标（turn !== true），不计为用户对话轮。 */
+  shellReminderIndices: ReadonlySet<number>
 }
 
 interface LoadInput {
@@ -106,6 +108,7 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
   const counted = !approximate && usageMatchesModel
 
   const series = buildSeries(entries, messages, window)
+  const shellReminderIndices = findShellReminderIndices(entries, messages)
   // 回放锚点是一次 assistant 请求时，回复就是这条消息自己（不从投影里取末条，避免带上下文编辑时错位）。
   const reply = anchor !== undefined && anchor.type === 'message' && anchor.message.role === 'assistant' ? anchor.message : undefined
 
@@ -124,8 +127,63 @@ export function loadContextSnapshot(input: LoadInput): ContextSnapshot {
     cacheAverage: cacheRead > 0 && cacheDen > 0 ? cacheRead / cacheDen : null,
     detail,
     at: at ?? null,
-    reply
+    reply,
+    shellReminderIndices
   }
+}
+
+function userTextKey(message: AgentMessage): string {
+  if (message.role !== 'user') return ''
+  const text = typeof message.content === 'string'
+    ? message.content
+    : message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
+  return `${message.timestamp}\u0000${text}`
+}
+
+/** 仅凭结构化 cogent.shell-origin.v1（且非独立合成回合 turn: true）定位前置及同轮提醒，不误伤用户手输前缀。 */
+function findShellReminderIndices(entries: readonly SessionEntry[], messages: readonly AgentMessage[]): Set<number> {
+  const reminderEntryIds = new Set<string>()
+  for (const entry of entries) {
+    if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
+      const data = entry.data as { userEntryId?: unknown; turn?: unknown } | null
+      if (typeof data?.userEntryId === 'string' && data.turn !== true) {
+        reminderEntryIds.add(data.userEntryId)
+      }
+    } else if (entry.type === 'message' && entry.message.role === 'user') {
+      const inline = readInlineShellOrigin(entry.message)
+      if (inline !== undefined && inline.turn !== true) {
+        reminderEntryIds.add(entry.id)
+      }
+    }
+  }
+  const indices = new Set<number>()
+  if (reminderEntryIds.size === 0) return indices
+  const reminderRefs = new WeakSet<AgentMessage>()
+  const reminderKeys = new Map<string, number>()
+  for (const entry of entries) {
+    if (entry.type !== 'message' || entry.message.role !== 'user') continue
+    if (!reminderEntryIds.has(entry.id)) continue
+    reminderRefs.add(entry.message)
+    const key = userTextKey(entry.message)
+    reminderKeys.set(key, (reminderKeys.get(key) ?? 0) + 1)
+  }
+  for (let i = 0; i < messages.length; i += 1) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    const key = userTextKey(message)
+    if (reminderRefs.has(message)) {
+      const remaining = reminderKeys.get(key) ?? 0
+      if (remaining > 0) reminderKeys.set(key, remaining - 1)
+      indices.add(i)
+      continue
+    }
+    const remaining = reminderKeys.get(key) ?? 0
+    if (remaining > 0) {
+      reminderKeys.set(key, remaining - 1)
+      indices.add(i)
+    }
+  }
+  return indices
 }
 
 function readEntries(session: Session, input: LoadInput): SessionEntry[] {

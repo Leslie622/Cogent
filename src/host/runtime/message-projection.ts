@@ -1,6 +1,6 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import { htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord } from '../../protocol'
+import { htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord, type TurnOrigin } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
 import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
@@ -238,7 +238,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
   const result: ChatMessage[] = []
   // 宿主消息（子会话座）开启的合成回合：其后的首条 assistant 带 origin 与这次结算的子会话用量，
   // 与事件路径（run.started.origin、段上的 usage.subagents）同形
-  let pendingOrigin: SubagentTurnOrigin | undefined
+  let pendingOrigin: TurnOrigin | undefined
   let currentTurnOriginIndex: number | undefined
   let pendingUsage: SubagentUsageSummary | undefined
   // 宿主消息隔断相邻 assistant 合并：它开启的是一个独立的可见回合，不与之前的回答并成一条
@@ -280,6 +280,21 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
     if (pendingBar !== undefined && message.timestamp > pendingBar.timestamp) flushBar()
     if (message.role === 'user') {
       const text = userMessageText(message.content)
+      // 后台 Shell 宿主消息只认结构化 shellOrigin 条目，绝不按 `[cogent:shell]` 文本前缀误隐普通用户输入。
+      const shellMarked = (message as AttachmentMessage).shellOrigin
+      if (shellMarked !== undefined) {
+        if (shellMarked.turn === true) {
+          pendingOrigin = {
+            kind: 'shell',
+            jobIds: [...shellMarked.jobIds],
+            ...(shellMarked.status !== undefined && { status: shellMarked.status }),
+            ...(shellMarked.summary !== undefined && { summary: shellMarked.summary })
+          }
+          currentTurnOriginIndex = undefined
+        }
+        barrier = true
+        continue
+      }
       // 宿主内部消息不单独成泡。续写指令（R6③）：跳过它让截断段与续写段在投影里相邻，
       // 由下方 assistant 分支合并（保真在转录，聚合在投影）。子会话座的宿主消息则是隔断：
       // 带来源条目的，其后的首条 assistant 据此还原——turn（合成回合自己的首条消息）给来源标注，
@@ -296,11 +311,11 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
             }
             currentTurnOriginIndex = undefined
           } else if (marked !== undefined) {
-            if (pendingOrigin !== undefined) {
+            if (pendingOrigin?.kind === 'subagent') {
               pendingOrigin = mergeSubagentTurnOrigin(pendingOrigin, marked)
             } else if (currentTurnOriginIndex !== undefined) {
               const anchor = result.at(currentTurnOriginIndex)
-              if (anchor?.origin !== undefined) {
+              if (anchor?.origin?.kind === 'subagent') {
                 result[currentTurnOriginIndex] = { ...anchor, origin: mergeSubagentTurnOrigin(anchor.origin, marked) }
               }
             }

@@ -9,7 +9,7 @@ import { RunCoordinator } from './run-coordinator'
 import { SessionSelectionService } from './selection/service'
 import type { SessionSelection } from '../../../protocol'
 import { displaySegments } from './segments'
-import { Notify, noteHostOrigin, Session, StreamingState, unnoteHostOrigin, WorkspaceSnapshot } from './state'
+import { Notify, noteHostOrigin, RecordedHostOrigin, Session, StreamingState, unnoteHostOrigin, WorkspaceSnapshot } from './state'
 import { SessionStore } from './store'
 import { SessionTitleCoordinator } from './title-coordinator'
 export { toChatMessages } from '../message-projection'
@@ -53,7 +53,8 @@ import { SubagentPersistence } from '../subagents/persistence'
 import { childOfChangeTurn } from '../subagents/policy'
 import type { AgentRegistry } from '../subagents/registry'
 import { SubagentService } from '../subagents/service'
-import type { ChildApprovalSource, ChildChangeTurn, HostMessageOrigin, SubagentUsageSource } from '../subagents/types'
+import { BackgroundShellService, createShellTools, formatBackgroundStartResult, isBackgroundShellEnabled, ShellStorage } from '../shells'
+import type { ChildApprovalSource, ChildChangeTurn, SubagentUsageSource } from '../subagents/types'
 import { SessionChildBridge } from './child-bridge'
 
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
@@ -193,6 +194,8 @@ export class SessionManager implements CogentKernel {
 
   /** 子会话座（docs/模块/子会话座.md）：宿主给了子智能体注册表才装配；服务经端口回借本管理器的能力 */
   private readonly subagentService: SubagentService | undefined
+  /** 后台 Shell 作业服务（M1 受控试用开关 COGENT_BACKGROUND_SHELL=1 开启时才装配）。 */
+  readonly shellService: BackgroundShellService | undefined
   private models: MutableModels
   private customProviders: CustomProviderRegistry
   /** 项目注册表（构造注入；submit/buildPiSession 时解析 projectId → 项目多根目录） */
@@ -230,7 +233,9 @@ export class SessionManager implements CogentKernel {
     /** MCP Apps 宿主 / 办公运行时 / 文件租约桥（插件座 M2/M3；缺省 = 未装配，相关工具不注册）；对话内 HTML 可视化 owner 同批装配 */
     private apps?: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge; htmlRenders?: HtmlRenderService },
     /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
-    agentRegistry?: AgentRegistry
+    agentRegistry?: AgentRegistry,
+    /** M1 后台 Shell 受控试用开关；缺省读 COGENT_BACKGROUND_SHELL === '1'。 */
+    backgroundShellEnabled: boolean = isBackgroundShellEnabled()
   ) {
     this.projects = projects
     this.approvals = approvals
@@ -247,6 +252,23 @@ export class SessionManager implements CogentKernel {
       (id, turn) => this.attachments.submissions.get(id, turn)?.directoryIds)
     this.directoryGrants.pruneUncommitted()
     this.fileRoots = new FileRootRegistry(storage)
+    this.shellService = backgroundShellEnabled
+      ? new BackgroundShellService({
+          parentState: (sessionId) => this.subagentParentState(sessionId),
+          parentBusy: (sessionId) => this.streaming.has(sessionId) || this.compacting.has(sessionId) || this.rewinding.has(sessionId),
+          hasPendingSubagent: (sessionId) => this.subagentService?.hasPending(sessionId) === true,
+          canAutoWake: (sessionId) => this.sessions.get(sessionId)?.lastTurnFromDesktop === true,
+          deliver: (sessionId, text, origin, jobIds) => {
+            const outcome = this.runs.deliver(sessionId, text, origin, undefined, {
+              shellJobIds: jobIds,
+              desktopOrigin: this.sessions.get(sessionId)?.lastTurnFromDesktop === true
+            })
+            return outcome === 'steered' ? 'started' : outcome
+          },
+          onJobUpdated: (job) => this.notify('shell.updated', { sessionId: job.sessionId, job }),
+          hostRoot
+        })
+      : undefined
     if (apps !== undefined) this.initializeOfficeCandidates(apps.office)
     this.outputs = new OutputsService(hostRoot, (doc) => this.notify('outputs.updated', doc), {
       resolveOfficeCandidate: (sessionId, turnId, owner, path, signal) => this.officeCandidates?.resolve(sessionId, turnId, owner, path, signal) ?? Promise.resolve(undefined)
@@ -333,7 +355,18 @@ export class SessionManager implements CogentKernel {
             onParentRewound: (sessionId, removedCallIds) => subagents.onParentRewound(sessionId, removedCallIds),
             onRewindEnded: (sessionId) => subagents.onParentRunEnded(sessionId)
           }
-        })
+        }),
+        shells: {
+          hasActive: (sessionId) => owner().shellService?.hasActive(sessionId) === true,
+          prepareRewind: (sessionId, target) => owner().shellService !== undefined
+            ? owner().shellService!.prepareRewind(sessionId, target)
+            : new ShellStorage(owner().hostRoot).prepareRewind(sessionId, target),
+          onParentRewound: (sessionId, target) => {
+            if (owner().shellService !== undefined) owner().shellService!.onParentRewound(sessionId, target)
+            else new ShellStorage(owner().hostRoot).rewindSession(sessionId, target)
+          },
+          onRewindEnded: (sessionId) => owner().shellService?.routeIdle(sessionId)
+        }
       })
     }
     // pi 内置全部 provider 的模型目录（UI 下拉 + submit 模型解析仍走它）；
@@ -373,7 +406,51 @@ export class SessionManager implements CogentKernel {
         workspaceRoots: owner().workspaceRoots.bind(owner()),
         get skillStore() { return owner().skillStore },
         ensureInspector: owner().ensureInspector.bind(owner()),
-        delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? []
+        delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? [],
+        shellToolSupport: this.shellService === undefined ? undefined : {
+            cwdOf: (session) => owner().captureWorkspace(session).cwd,
+            bashPort: (sessionId) => ({
+              isAllowed: () => owner().streaming.get(sessionId)?.desktopOrigin === true,
+              start: async ({ callId, command, cwd, timeoutSec, signal }) => {
+                const service = owner().shellService
+                if (service === undefined) throw new Error('后台 Shell 试用开关未启用')
+                const run = owner().streaming.get(sessionId)
+                const started = await service.start({
+                  sessionId,
+                  ...(run?.turnId !== undefined && { turnId: run.turnId }),
+                  callId,
+                  command,
+                  cwd,
+                  ...(timeoutSec !== undefined && { timeoutSec }),
+                  ...(signal !== undefined && { signal }),
+                  isAllowed: () => owner().streaming.get(sessionId)?.desktopOrigin === true
+                })
+                if (started.deliveredJobIds.length > 0 && run !== undefined) {
+                  run.pendingShellCalls ??= new Map()
+                  run.pendingShellCalls.set(callId, started.deliveredJobIds)
+                }
+                return {
+                  text: formatBackgroundStartResult(started.summary, started.outputTail),
+                  details: { backgroundJob: started.summary }
+                }
+              }
+            }),
+            tools: (sessionId) => {
+              const service = owner().shellService
+              if (service === undefined) return []
+              return createShellTools({
+                service,
+                sessionId,
+                isAllowed: () => owner().streaming.get(sessionId)?.desktopOrigin === true,
+                onDelivered: (callId, jobIds) => {
+                  const run = owner().streaming.get(sessionId)
+                  if (run === undefined) return
+                  run.pendingShellCalls ??= new Map()
+                  run.pendingShellCalls.set(callId, jobIds)
+                }
+              })
+            }
+          }
       })
     }
     this.secrets = new SecretRequests({ hostRoot })
@@ -395,7 +472,9 @@ export class SessionManager implements CogentKernel {
         prepareToolChanges: owner().prepareToolChanges.bind(owner()),
         get sessions() { return owner().sessions },
         writeSession: owner().writeSession.bind(owner()),
-        get secrets() { return owner().secrets }
+        get secrets() { return owner().secrets },
+        shellCommandSummary: (sessionId, jobId) =>
+          owner().shellService?.list(sessionId).find((item) => item.jobId === jobId)?.commandSummary
       })
     }
     {
@@ -431,13 +510,39 @@ export class SessionManager implements CogentKernel {
         messages: sessionId => owner().messages(sessionId),
         projectBusy: (session) => session.summary.projectId !== undefined && owner().changingProjects.has(session.summary.projectId),
         requeueHostMessage: (sessionId, text, names, usage) => owner().subagentService?.requeueHostMessage(sessionId, text, names, usage),
-        takeHostPrefix: (sessionId) => owner().subagentService?.takeHostPrefix(sessionId) ?? [],
+        requeueShellMessage: (sessionId, jobIds) => owner().shellService?.requeueDelivery(sessionId, jobIds),
+        confirmShellDelivered: (sessionId, jobIds) => owner().shellService?.confirmDelivered(sessionId, jobIds),
+        releaseShellDelivery: (sessionId, jobIds) => owner().shellService?.releaseDelivery(sessionId, jobIds),
+        onShellDeferred: (sessionId) => owner().shellService?.deferDelivery(sessionId),
+        onShellUserSubmit: (sessionId) => owner().shellService?.onUserSubmit(sessionId),
+        confirmShellPrefix: (sessionId, jobIds, kind) => owner().shellService?.confirmHostPrefix(sessionId, jobIds, kind),
+        onCompactEnded: (sessionId) => {
+          if (owner().shuttingDown) return
+          try { owner().subagentService?.onParentRunEnded(sessionId) }
+          catch (error) { process.stderr.write(`[host] 压缩结束后的子会话通知路由失败（${sessionId}）: ${String(error)}\n`) }
+          try { owner().shellService?.routeIdle(sessionId) }
+          catch (error) { process.stderr.write(`[host] 压缩结束后的后台作业通知路由失败（${sessionId}）: ${String(error)}\n`) }
+        },
+        takeHostPrefix: (sessionId, desktopOrigin) => [
+          ...(owner().subagentService?.takeHostPrefix(sessionId) ?? []),
+          ...(desktopOrigin
+            ? (owner().shellService?.peekHostPrefix(sessionId) ?? []).map((item) => ({
+                text: item.text,
+                ...(item.origin !== undefined && { shellOrigin: item.origin }),
+                shellConfirm: { jobIds: item.jobIds, kind: item.kind }
+              }))
+            : [])
+        ],
         // 没装配子会话座的 Host（嵌入与测试）没有 subagent 工具：点名只能拒绝，不能把原文当普通输入发给模型
         resolveNamedAgent: (session, requested) => owner().subagentService?.resolveNamedAgent(session.summary.id, requested)
           ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
         syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi),
+        syncShellTools: (sessionId, desktopOrigin, pi) => owner().extensions.syncShellTools(sessionId, desktopOrigin, pi),
         onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId),
-        onGuardrailTripped: (sessionId) => owner().subagentService?.deferParentDelivery(sessionId),
+        onGuardrailTripped: (sessionId) => {
+          owner().subagentService?.deferParentDelivery(sessionId)
+          owner().shellService?.deferDelivery(sessionId)
+        },
         onUserSubmit: (sessionId) => owner().subagentService?.resumeParentDelivery(sessionId)
       })
     }
@@ -495,7 +600,8 @@ export class SessionManager implements CogentKernel {
         onToolResultCommitted: (sessionId, message) => owner().events.committed(sessionId, message),
         attachInspector: owner().attachInspector.bind(owner()),
         onCompactionRetry: (session, event) => owner().events.handleCompactionRetry(session, event),
-        onContinuingTurnEnd: (sessionId) => owner().subagentService?.onParentToolBatchEnd(sessionId)
+        onContinuingTurnEnd: (sessionId) => owner().onToolBatchEnd(sessionId),
+        shells: owner().shellService
       })
     }
     {
@@ -532,7 +638,12 @@ export class SessionManager implements CogentKernel {
         settleInteractions: owner().settleInteractions.bind(owner()),
         releaseSecrets: owner().deleteSessionSecrets.bind(owner()),
         forgetFileSources: owner().forgetFileSources.bind(owner()),
-        onParentDeleted: (sessionId) => owner().subagentService?.stopParentForDelete(sessionId) ?? Promise.resolve(),
+        onParentDeleted: (sessionId) => Promise.all([
+          owner().subagentService?.stopParentForDelete(sessionId) ?? Promise.resolve(),
+          owner().shellService !== undefined
+            ? owner().shellService!.stopParentForDelete(sessionId)
+            : Promise.resolve().then(() => new ShellStorage(owner().hostRoot).removeSessionDir(sessionId))
+        ]).then(() => undefined),
         get approvals() { return owner().approvals },
         get apps() { return owner().apps },
         releaseExtensionApi: owner().releaseExtensionApi.bind(owner()),
@@ -561,9 +672,12 @@ export class SessionManager implements CogentKernel {
         const stored = this.storage.get(SESSION_COLLECTION, id)
         const doc = asStoredSession(stored, id)
         if (stored?.deleted === true) {
-          // 上次没删完的会话：子会话目录一并级联清理（与 delete 同一路）
+          // 上次没删完的会话：子会话与后台 Shell 目录一并级联清理（与 delete 同一路，独立于试用开关）。
           this.subagentService?.onParentDeleted(id)
-          this.trackDeletion(id, this.cleanupDeleted(id, doc.piCwd ?? this.projectByIdOrCwd(doc.summary.cwd, doc.summary.projectId)?.cwds[0] ?? doc.summary.cwd ?? homedir()))
+          const shellCleanup = this.shellService !== undefined
+            ? this.shellService.stopParentForDelete(id)
+            : Promise.resolve().then(() => new ShellStorage(hostRoot).removeSessionDir(id))
+          this.trackDeletion(id, shellCleanup.then(() => this.cleanupDeleted(id, doc.piCwd ?? this.projectByIdOrCwd(doc.summary.cwd, doc.summary.projectId)?.cwds[0] ?? doc.summary.cwd ?? homedir())))
           continue
         }
         this.sessions.set(doc.summary.id, {
@@ -677,6 +791,8 @@ export class SessionManager implements CogentKernel {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话正在工作，请先停止或等待完成后再修改目录')
     if (affected.some(session => this.subagentService?.hasActive(session.summary.id) === true))
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话仍有运行中的子智能体，请先停止或等待完成后再修改目录')
+    if (affected.some(session => this.shellService?.hasActive(session.summary.id) === true))
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目中的会话仍有运行中或待清理的后台 Shell 作业，请先停止后再修改目录')
     this.changingProjects.add(projectId)
     try {
       for (const session of affected) {
@@ -698,14 +814,40 @@ export class SessionManager implements CogentKernel {
       const failed = results.find(result => result.status === 'rejected')
       if (failed?.status === 'rejected') throw failed.reason
       if (this.shuttingDown) throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，项目目录未切换')
-      return commit()
+      const preparedShellRetires: Array<{ rollback: () => void }> = []
+      let committed: T
+      try {
+        for (const session of affected) {
+          const prepared = this.shellService !== undefined
+            ? this.shellService.prepareRetire(session.summary.id)
+            : new ShellStorage(this.hostRoot).prepareRetire(session.summary.id)
+          if (prepared !== undefined) preparedShellRetires.push(prepared)
+        }
+        committed = commit()
+      } catch (error) {
+        for (const item of preparedShellRetires.reverse()) item.rollback()
+        if (error instanceof ProtocolError) throw error
+        throw new ProtocolError(RpcErrorCode.InvalidRequest, `后台 Shell 待清理状态无法落盘，项目目录未切换：${error instanceof Error ? error.message : String(error)}`)
+      }
+      // 换根或移除项目提交成功后，独立于试用开关退场旧工作区的后台作业历史与待送通知（保留转录与聊天历史）。
+      for (const session of affected) {
+        try {
+          if (this.shellService !== undefined) this.shellService.retireSession(session.summary.id)
+          else new ShellStorage(this.hostRoot).retireSession(session.summary.id)
+        } catch (error) {
+          process.stderr.write(`[host] 项目换根后的后台作业退场失败（${session.summary.id}）: ${String(error)}\n`)
+        }
+      }
+      return committed
     } finally {
       this.changingProjects.delete(projectId)
-      // 换根窗口期间到达的子会话通知此时再路由一次，避免滞留在结算队列里
+      // 换根窗口期间到达的通知此时再路由一次（换根提交成功后旧 Shell 通知已退场，不会泄漏到新工作区）。
       if (!this.shuttingDown) {
         for (const session of affected) {
           try { this.subagentService?.onParentRunEnded(session.summary.id) }
           catch (error) { process.stderr.write(`[host] 项目目录变更后的子会话通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
+          try { this.shellService?.routeIdle(session.summary.id) }
+          catch (error) { process.stderr.write(`[host] 项目目录变更后的后台作业通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
         }
       }
     }
@@ -785,8 +927,11 @@ export class SessionManager implements CogentKernel {
 
   create(params: SessionCreateParams = {}): SessionSummary { return this.repository.create(params) }
 
-  setSelection(sessionId: string, selection: SessionSelection, expectedRevision?: number): SessionSummary {
-    const summary = this.selections.set(this.requireSession(sessionId), selection, expectedRevision)
+  setSelection(sessionId: string, selection: SessionSelection, expectedRevision?: number, fromDesktop = true): SessionSummary {
+    const session = this.requireSession(sessionId)
+    const summary = this.selections.set(session, selection, expectedRevision)
+    // 非受信通道改写了会话模型后，禁止后续自动把桌面后台作业通知发给新模型。
+    if (!fromDesktop) session.lastTurnFromDesktop = false
     try { this.subagentService?.onParentRunEnded(sessionId) }
     catch (error) { process.stderr.write(`[host] 模型选择已保存，宿主消息重试失败：${String(error)}\n`) }
     return summary
@@ -846,7 +991,46 @@ export class SessionManager implements CogentKernel {
   archive(sessionId: string, archived: boolean): SessionSummary {
     const summary = this.repository.archive(sessionId, archived)
     this.subagentService?.onParentArchived(sessionId, archived)
+    if (archived) void this.shellService?.stopAllForSession(sessionId, 'lifecycle')
     return summary
+  }
+
+  /** 后台 Shell 独立列表（仅桌面主窗 stdio；未开启试用开关时返回空）。 */
+  listShellJobs(sessionId: string): import('../../../protocol').ShellJobSummary[] {
+    this.requireSession(sessionId)
+    return this.shellService?.list(sessionId) ?? []
+  }
+
+  /** 后台 Shell 只读输出（仅桌面主窗 stdio；不消费模型通知）。 */
+  async readShellOutput(
+    sessionId: string,
+    jobId: string,
+    options?: { offset?: number; maxBytes?: number }
+  ): Promise<import('../../../protocol').ShellOutputResult> {
+    this.requireSession(sessionId)
+    if (this.shellService === undefined) throw new ProtocolError(RpcErrorCode.InvalidRequest, '后台 Shell 试用开关未启用')
+    try {
+      return (await this.shellService.readOutput({
+        sessionId,
+        jobId,
+        ...(options?.offset !== undefined && { offset: options.offset }),
+        ...(options?.maxBytes !== undefined && { maxBytes: options.maxBytes }),
+        forModel: false
+      })).result
+    } catch (error) {
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /** 后台 Shell 独立停止（用户主动停止，不触发自动唤醒；未开启试用开关时拒绝）。 */
+  async stopShellJob(sessionId: string, jobId: string): Promise<import('../../../protocol').ShellJobSummary> {
+    this.requireSession(sessionId)
+    if (this.shellService === undefined) throw new ProtocolError(RpcErrorCode.InvalidRequest, '后台 Shell 试用开关未启用')
+    try {
+      return (await this.shellService.stop(sessionId, jobId, 'user')).summary
+    } catch (error) {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, error instanceof Error ? error.message : String(error))
+    }
   }
 
   /** 彻底删除：子会话目录与待送达的通知一并级联清理（由 store.onParentDeleted 等待子会话收尾后再删盘）。回退在途拒绝删除（清理会删转录） */
@@ -979,6 +1163,7 @@ export class SessionManager implements CogentKernel {
         systemPrompt: snapshot.systemPrompt,
         tools: snapshot.tools,
         targetTokens: snapshot.tokens,
+        shellReminderIndices: snapshot.shellReminderIndices,
         ...(snapshot.reply !== undefined ? { replyMessage: snapshot.reply } : {})
       })
     }
@@ -1366,8 +1551,8 @@ export class SessionManager implements CogentKernel {
     return this.submitInput({ sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision })
   }
 
-  submitInput(input: Parameters<RunCoordinator['submit']>[0], observation?: StreamingState['workspaceObservation']) {
-    return this.runs.submit(input, observation)
+  submitInput(input: Parameters<RunCoordinator['submit']>[0], observation?: StreamingState['workspaceObservation'], desktopOrigin = false) {
+    return this.runs.submit(input, observation, desktopOrigin)
   }
 
   private get attachmentDrafts(): AttachmentConfig {
@@ -1417,6 +1602,8 @@ export class SessionManager implements CogentKernel {
     return this.runs.finishRun(session, streaming, outcome, complete).finally(() => {
       try { this.subagentService?.onParentRunEnded(session.summary.id) }
       catch (error) { process.stderr.write(`[host] 回合结束后的子会话通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
+      try { this.shellService?.routeIdle(session.summary.id) }
+      catch (error) { process.stderr.write(`[host] 回合结束后的后台作业通知路由失败（${session.summary.id}）: ${String(error)}\n`) }
     })
   }
 
@@ -1437,7 +1624,7 @@ export class SessionManager implements CogentKernel {
    * 新一段(run.started + 新 streaming),完成后 run.completed 的 stopReason
    * 非 length 会自然熄掉宿主的截断提示。
    */
-  async continueSession(sessionId: string): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId) }
+  async continueSession(sessionId: string, desktopOrigin = false): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId, desktopOrigin) }
 
   /** 对话回退（session.rewind）：只回退对话与派生状态，不动工作区文件（Phase 1 边界）。 */
   async rewind(sessionId: string, entryId: string, draftId?: string): Promise<RewindOutcome> {
@@ -1468,11 +1655,12 @@ export class SessionManager implements CogentKernel {
       const pi = session.pi ?? await session.piBuilding
       if (pi) await shutdownPiSession(pi)
     })
-    // 子会话的在跑激活全部置 interrupted（不发通知），各自释放 pi 实例；与主会话的退出并行等待
+    // 子会话的在跑激活全部置 interrupted（不发通知），各自释放 pi 实例；后台 Shell 并行停止（不唤醒）
     const children = this.subagentService?.shutdown()
+    const shellsStopping = this.shellService?.shutdown() ?? Promise.resolve()
     let timer: ReturnType<typeof setTimeout> | undefined
     const drain = async () => {
-      const results = await Promise.allSettled(children === undefined ? work : [...work, children])
+      const results = await Promise.allSettled(children === undefined ? [...work, shellsStopping] : [...work, children, shellsStopping])
       for (const result of results) if (result.status === 'rejected') process.stderr.write(`[host] 会话退出失败: ${String(result.reason)}\n`)
       await Promise.all([...this.streaming.values()].flatMap(run => run.finalization ? [run.finalization] : []))
       await Promise.allSettled(this.deletionTasks.values())
@@ -1762,13 +1950,29 @@ export class SessionManager implements CogentKernel {
     return session === undefined ? undefined : { cwd: this.captureWorkspace(session).cwd, roots: [...this.workspaceRoots(session)] }
   }
 
+  /** 仅复用本来就有的下一次模型请求。子会话已合流时让路，纯文本收尾仍走空闲通知。 */
+  private async onToolBatchEnd(sessionId: string): Promise<void> {
+    const run = this.streaming.get(sessionId)
+    await this.subagentService?.onParentToolBatchEnd(sessionId)
+    if (this.shellService === undefined || run?.desktopOrigin !== true || run.origin !== undefined ||
+        run.turnId === undefined || run.stopRequested || this.streaming.get(sessionId) !== run ||
+        this.pendingHostInput(sessionId) || this.subagentService?.hasPending(sessionId)) return
+    const notice = this.shellService.peekTurnCompletions(sessionId, run.turnId)
+    if (notice === undefined) return
+    try {
+      await this.steerParent(sessionId, notice.text, notice.origin)
+    } catch (error) {
+      process.stderr.write(`[host] 后台作业通知保留到空闲时投递（${sessionId}）：${String(error)}\n`)
+    }
+  }
+
   /**
    * 往在跑的父回合合流一条宿主消息：pi 的 steer 队列，下一步模型请求前与当前工具结果一起送达
    * （工厂把 steer 模式设成 all：队列里的全部在同一步合流）。来源按正文登记，内核落盘这条时写来源条目。
    * 进不去运行循环的几种情形返回 false，由调用方放回队列稍后再投：内核未装好、手动压缩中、
    * 运行已越过最后一次模型请求（收尾中——这时进的是没人消费的待发队列）。
    */
-  private async steerParent(sessionId: string, text: string, origin: HostMessageOrigin): Promise<boolean> {
+  private async steerParent(sessionId: string, text: string, origin: RecordedHostOrigin): Promise<boolean> {
     const session = this.sessions.get(sessionId)
     const run = this.streaming.get(sessionId)
     const pi = session?.pi
@@ -1776,7 +1980,10 @@ export class SessionManager implements CogentKernel {
     if (run.stopRequested || pi.agent.signal?.aborted) return false
     if (run.disposition === 'started' && !pi.isStreaming) return false
     noteHostOrigin(run, text, origin)
-    const disposition = await pi.steer(text, undefined, { source: 'extension' })
+    const disposition = await pi.steer(text, undefined, { source: 'extension' }).catch((error: unknown) => {
+      unnoteHostOrigin(run, text)
+      throw error
+    })
     // pi 一旦收下，消息就在它的队列里：哪怕回合刚换了接收方，也不能报拒收让对方再投一遍
     if (disposition !== 'queued') {
       // 没收下：撤回登记（这条会放回队列，之后经合成回合或再次合流时重新登记）
@@ -1786,7 +1993,7 @@ export class SessionManager implements CogentKernel {
     if (this.streaming.get(sessionId) === run) {
       run.hostInputs ??= { delivered: 0, seen: 0, steered: false, barriers: new Set() }
       run.hostInputs.delivered++
-      if (run.origin !== undefined) {
+      if (run.origin?.kind === 'subagent' && 'names' in origin) {
         run.origin = mergeSubagentTurnOrigin(run.origin, origin)
         if (run.segments.length > 0) run.segments[0] = { ...run.segments[0], origin: run.origin }
         this.notify('subagents.originUpdated', { sessionId, turnId: run.turnId, origin: run.origin })

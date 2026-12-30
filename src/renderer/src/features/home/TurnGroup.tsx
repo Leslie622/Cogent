@@ -27,7 +27,7 @@ import { SubagentLaunchCard, type BoundSubagentTool } from '@/components/agent/s
 import { SubagentDeliveryHeader } from '@/components/agent/subagent/subagent-delivery-header'
 import { HtmlRenderBlocks } from '@/components/agent/html-render/HtmlRenderBlocks'
 import { SUBAGENT_TURN_SURFACE, resolveTurnSubagent } from '@/lib/subagents'
-import type { ChatMessage, MessageUsage, RetryState, SubagentState, SubagentTurnOrigin } from '@/env.d'
+import type { ChatMessage, MessageUsage, RetryState, SubagentState, SubagentTurnOrigin, TurnOrigin } from '@/env.d'
 import type { ApprovalItem, MessageItem, ToolItem } from '@/stores/chat'
 import { MessageRow, UsageLine, type MessageLike } from './MessageRow'
 import { ApprovalCard } from './panels/ApprovalCard'
@@ -281,7 +281,7 @@ function isBoundSubagentCall(item: MessageItem): item is BoundSubagentTool {
   return item.type === 'tool' && (item.name === 'subagent' || item.name === 'skill') && item.subagent !== undefined
 }
 
-function turnOrigin(turn: ChatTurn): SubagentTurnOrigin | undefined {
+function turnOrigin(turn: ChatTurn): TurnOrigin | undefined {
   if (turn.user?.origin !== undefined) return turn.user.origin
   for (const item of turn.items) {
     if ((item.type === 'tool' || item.type === undefined) && item.origin !== undefined) {
@@ -470,12 +470,16 @@ function TurnGroupBody({ turn, phase, stopping = false, retry, sessionId, error,
       <MessageScrollerItem messageId={visibleUser.id}>
         <MessageRow message={visibleUser} sessionId={sessionId} onRewind={onRewind} rewindDisabled={rewindDisabled} />
       </MessageScrollerItem>
-    ) : origin !== undefined ? (
+    ) : origin?.kind === 'subagent' ? (
       <SubagentDeliveryHeader origin={origin} sessionId={sessionId} />
+    ) : origin?.kind === 'shell' ? (
+      <div data-shell-turn className="text-xs text-muted-foreground">
+        后台 Shell 作业通知{origin.summary ? ` · ${origin.summary}` : ''}
+      </div>
     ) : null
 
   const wrapTurn = (content: ReactNode) =>
-    origin !== undefined ? (
+    origin?.kind === 'subagent' ? (
       <SubagentTurnShell origin={origin} sessionId={sessionId}>{content}</SubagentTurnShell>
     ) : content
 

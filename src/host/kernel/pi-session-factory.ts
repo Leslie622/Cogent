@@ -57,13 +57,14 @@ import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '.
 import { DELEGATION_TOOLS } from '../runtime/subagents/types'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
-import { createCogentBashTool } from '../runtime/bash-execution'
+import { createCogentBashTool, type BackgroundBashPort } from '../runtime/bash-execution'
+import { SHELL_TOOLS } from '../runtime/shells/tools'
 import { createCogentEditTool } from '../runtime/edit-execution'
 import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
-import { HTML_RENDER_TOOL_NAME, REFERENCE_ENTRY, type SessionSelection } from '../../protocol'
+import { HTML_RENDER_TOOL_NAME, readInlineShellOrigin, REFERENCE_ENTRY, type SessionSelection } from '../../protocol'
 import { toolFileReferences } from '../runtime/files/paths'
 import { buildPreviewHistoryFromBranch, type OfficePreviewEvent } from '../runtime/office/candidates/preview-history'
 import { installRequestMediaSeat, type RequestMediaSeatOptions } from '../runtime/attachments/request-media-seat'
@@ -127,6 +128,8 @@ export interface PiSessionOptions {
     fileContext?: FileContext
     /** 子会话座的宿主消息起的合成回合：跟随本条用户条目的来源标注（transcript.ts 的 SubagentOriginInput） */
     subagentOrigin?: Omit<SubagentOriginInput, 'userEntryId'>
+    /** 后台 Shell 合成回合的宿主消息来源标注（transcript.ts 的 ShellOriginInput） */
+    shellOrigin?: Omit<import('./transcript').ShellOriginInput, 'userEntryId'>
   } | undefined
   onFileReferences?: (callId: string, refs: FileReference[]) => void
   /** 本次工作主根（工具、配置和项目发现）；转录目录由独立锚点决定。 */
@@ -210,6 +213,10 @@ export interface PiSessionOptions {
   }
   /** 是否允许主会话后续动态注册委派工具（仅在挂载子会话座时放行白名单，初始禁用时不预注册 schema） */
   allowDelegationTools?: boolean
+  /** 仅受信桌面主会话装配：允许 bash 的 run_in_background 分支；子会话必须缺省。 */
+  backgroundBash?: BackgroundBashPort
+  /** 是否允许主会话后续动态注册/切换后台 Shell 工具（仅在 M1 试用开关开启时放行白名单）。 */
+  allowBackgroundShellTools?: boolean
   /** 子会话分支（子会话座）。缺省 = 主会话装配；给定时按 PiChildOptions 的快照装配 */
   child?: PiChildOptions
 }
@@ -269,6 +276,16 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       if (input?.agentInput !== undefined) piSessionManager.appendCustomEntry('cogent.agent-input.v1', { ...input.agentInput, userEntryId: id })
       if (input?.fileContext !== undefined) piSessionManager.appendCustomEntry('cogent.file-context.v1', input.fileContext)
       if (input?.subagentOrigin !== undefined) piSessionManager.appendCustomEntry('cogent.subagent-origin.v1', { ...input.subagentOrigin, userEntryId: id })
+      if (input?.shellOrigin !== undefined) {
+        const hasInlineOrigin = readInlineShellOrigin(message) !== undefined
+        try {
+          piSessionManager.appendCustomEntry('cogent.shell-origin.v1', { ...input.shellOrigin, userEntryId: id })
+        } catch (error) {
+          // 结构化来源已随正文原子落盘时，镜像条目写入失败不应中断确认导致重试双投。
+          if (!hasInlineOrigin) throw error
+          process.stderr.write(`[host] 后台 Shell 来源镜像条目写入失败（已随正文落盘，entry=${id}）：${String(error)}\n`)
+        }
+      }
     }
     opts.onMessageCommitted?.(message, id)
     return id
@@ -512,9 +529,15 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     // 不列名则 direct 档 mcp__ 工具注册但不声明给模型，见 tool-meta 注释）。
     // 交互座（4c）：customTools 的名称并入白名单（customTools 同样过
     // _isAllowedTool 过滤，不列名 = 注册不激活）
-    customTools: [createCogentBashTool(opts.cwd), createCogentEditTool(opts.cwd, editTargets), ...(opts.customTools ?? [])],
+    // 启用后台 Shell 试用开关的主会话中，bash 改为通过 ExtensionAPI.registerTool 注册（避免 _customTools 覆盖
+    // 同名工具，使桌面/HTTP 回合可动态切换是否暴露 run_in_background 参数）。关闭时与子会话维持原 customTools。
+    customTools: [
+      ...(child === undefined && opts.allowBackgroundShellTools === true ? [] : [createCogentBashTool(opts.cwd)]),
+      createCogentEditTool(opts.cwd, editTargets),
+      ...(opts.customTools ?? [])
+    ],
     ...(child === undefined
-      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
+      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.allowBackgroundShellTools === true ? SHELL_TOOLS : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
       // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
       : { tools: child.toolNames, excludeTools: child.excludeTools })
   })

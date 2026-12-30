@@ -20,6 +20,8 @@ export type WorkspaceTab =
   | (TabBase & { kind: 'attachment'; attachmentId: string; mime: string; size: number })
   /** 子会话过程页（子会话座）：父会话 + 子会话 id；消息在子会话自己的会话桶里（过程直播，stores/chat/subagent-stream.ts），没有桶时经 session.subagentMessages 回查 */
   | (TabBase & { kind: 'subagent'; sessionId: string; subagentId: string })
+  /** 后台 Shell 只读日志页（M2）：只存会话与作业 id，日志按需通过 shell.output 读取，不广播正文。 */
+  | (TabBase & { kind: 'shell'; sessionId: string; jobId: string })
   | (TabBase & { kind: 'browser'; url: string; privateGroupId?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean; openedInBackground?: boolean })
   /** MCP Apps 面板标签（docs/模块/MCPApps.md）：instanceId 对应 Host 实例；fileSource 为 file-route 来源（lease 由面板自取） */
   | (TabBase & {
@@ -68,6 +70,8 @@ export interface WorkspaceState {
   openDiff: (params: { sessionId: string; turnId: string; changeId: string; path: string; absolutePath: string; revision: number }, scopeId?: string) => string
   /** 打开（或聚焦）子会话的过程页（子会话座）：同父会话 + 同子会话 id 去重（一个子会话一个标签） */
   openSubagent: (params: { sessionId: string; subagentId: string; title: string }, scopeId?: string) => string
+  /** 打开（或聚焦）后台 Shell 只读日志页：同会话 + 同作业 id 去重。 */
+  openShellLog: (params: { sessionId: string; jobId: string; title: string }, scopeId?: string) => string
   navigateFile: (id: string, source: FileTabSource) => boolean
   identifyFile: (id: string, canonicalKey: string, descriptor: FileDescriptor) => string
   updateBrowser: (id: string, patch: { title?: string; url?: string; history?: BrowserHistory; previewSource?: FileTabSource; favicon?: string | null; loading?: boolean }) => void
@@ -230,6 +234,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const existing = scope.tabs.find((t): t is Extract<WorkspaceTab, { kind: 'subagent' }> => t.kind === 'subagent' && t.sessionId === params.sessionId && t.subagentId === params.subagentId)
       if (existing !== undefined) { get().activate(existing.id); return existing.id }
       const tab: WorkspaceTab = { id: crypto.randomUUID(), scopeId, createdAt: Date.now(), kind: 'subagent', sessionId: params.sessionId, subagentId: params.subagentId, title: params.title }
+      set(state => ({ activeScopeId: scopeId, autoCollapsed: false, scopes: { ...state.scopes, [scopeId]: insert(scope, tab) } }))
+      return tab.id
+    },
+    openShellLog: (params, scopeId = get().activeScopeId) => {
+      const scope = get().scopes[scopeId] ?? initialScope()
+      const existing = scope.tabs.find((t): t is Extract<WorkspaceTab, { kind: 'shell' }> => t.kind === 'shell' && t.sessionId === params.sessionId && t.jobId === params.jobId)
+      if (existing !== undefined) { get().activate(existing.id); return existing.id }
+      const tab: WorkspaceTab = { id: crypto.randomUUID(), scopeId, createdAt: Date.now(), kind: 'shell', sessionId: params.sessionId, jobId: params.jobId, title: params.title }
       set(state => ({ activeScopeId: scopeId, autoCollapsed: false, scopes: { ...state.scopes, [scopeId]: insert(scope, tab) } }))
       return tab.id
     },

@@ -16,8 +16,106 @@ import { emptyBucket, invalidateHistories, messageDeltas, patchBucket, recordTur
 import { notifyEvent } from '@/lib/notify'
 import { useEngineStore } from '@/stores/engine'
 import { useProjectStore } from '@/stores/project'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { invalidateProjectNavigators } from '@/lib/files/navigator-owner'
-import type { ChatMessage } from '@/env.d'
+import type { ChatMessage, ShellJobSummary } from '@/env.d'
+
+const SHELL_TERMINAL_HISTORY_LIMIT = 20
+
+function clearShellTabsForSessions(sessionIds: ReadonlySet<string>): void {
+  const ws = useWorkspaceStore.getState()
+  const orphanedTabIds: string[] = []
+  for (const scope of Object.values(ws.scopes)) {
+    for (const tab of scope.tabs) {
+      if (tab.kind === 'shell' && sessionIds.has(tab.sessionId)) {
+        orphanedTabIds.push(tab.id)
+      }
+    }
+  }
+  if (orphanedTabIds.length > 0) ws.removeMany(orphanedTabIds, false)
+  useWorkspaceStore.setState((state) => {
+    const filtered = state.recent.filter((tab) => !(tab.kind === 'shell' && sessionIds.has(tab.sessionId)))
+    return filtered.length === state.recent.length ? state : { recent: filtered }
+  })
+}
+
+function isActiveShellJob(status: ShellJobSummary['status']): boolean {
+  return status === 'starting' || status === 'running' || status === 'stopping' || status === 'cleanup_failed'
+}
+
+/** 保留全部活跃/待清理作业，终态最多保留最近 20 条。 */
+export function pruneShellJobs(jobs: readonly ShellJobSummary[]): ShellJobSummary[] {
+  const active: ShellJobSummary[] = []
+  const terminal: ShellJobSummary[] = []
+  for (const job of jobs) {
+    if (isActiveShellJob(job.status)) active.push(job)
+    else terminal.push(job)
+  }
+  active.sort((a, b) => a.startedAt - b.startedAt)
+  terminal.sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
+  return [...active, ...terminal.slice(0, SHELL_TERMINAL_HISTORY_LIMIT)]
+}
+
+function shellStatusRank(status: ShellJobSummary['status']): number {
+  switch (status) {
+    case 'starting': return 0
+    case 'running': return 1
+    case 'stopping': return 2
+    case 'exited':
+    case 'failed':
+    case 'stopped':
+    case 'cleanup_failed':
+    case 'lost': return 3
+  }
+}
+
+/** 合并 shell.stop 回执到会话桶：推进作业序号防旧列表倒退，同时保留期间到达的更晚终态/清理异常事件。 */
+export function applyShellStopReply(
+  bucket: SessionBucket,
+  updated: ShellJobSummary,
+  requestSeq: number,
+  requestGen: number
+): SessionBucket {
+  if ((bucket.shellConnectionGen ?? 0) !== requestGen) return bucket
+  const current = bucket.shellJobs ?? []
+  const index = current.findIndex((item) => item.jobId === updated.jobId)
+  const existing = index >= 0 ? current[index] : undefined
+  if ((bucket.shellJobSeq?.[updated.jobId] ?? 0) > requestSeq) {
+    if (existing === undefined || shellStatusRank(existing.status) >= 3 || shellStatusRank(updated.status) < shellStatusRank(existing.status)) {
+      return bucket
+    }
+  }
+  const nextList = index >= 0 ? current.map((item, i) => (i === index ? updated : item)) : [...current, updated]
+  const nextJobs = pruneShellJobs(nextList)
+  const nextSeq = (bucket.shellEventSeq ?? 0) + 1
+  const keptIds = new Set(nextJobs.map((item) => item.jobId))
+  const nextJobSeq: Partial<Record<string, number>> = { ...bucket.shellJobSeq, [updated.jobId]: nextSeq }
+  for (const id of Object.keys(nextJobSeq)) {
+    if (!keptIds.has(id)) delete nextJobSeq[id]
+  }
+  return { ...bucket, shellJobs: nextJobs, shellEventSeq: nextSeq, shellJobSeq: nextJobSeq }
+}
+
+/** 用 shell.list 快照合并进会话桶，保留请求期间被更新的 shell.updated 条目。 */
+export function mergeShellJobSnapshot(
+  current: readonly ShellJobSummary[],
+  snapshot: readonly ShellJobSummary[],
+  jobSeq: Partial<Record<string, number>> | undefined,
+  requestSeq: number
+): ShellJobSummary[] {
+  const merged = new Map<string, ShellJobSummary>()
+  for (const job of snapshot) {
+    if ((jobSeq?.[job.jobId] ?? 0) <= requestSeq) {
+      merged.set(job.jobId, job)
+    }
+  }
+  for (const job of current) {
+    if ((jobSeq?.[job.jobId] ?? 0) > requestSeq) {
+      merged.set(job.jobId, job)
+    }
+  }
+  return pruneShellJobs([...merged.values()])
+}
 import type { ApprovalItem, MessageItem, SessionBucket, SessionRuntime } from './types'
 import { mergeSelection, resetSelectionActions } from './selection/actions'
 import { applyRetryUpdate } from '@/lib/retry-display'
@@ -54,8 +152,32 @@ export function bindEngineEvents(): () => void {
       case 'project.changed': {
         const { projectId, summary } = event.params
         const previous = useProjectStore.getState().projects.find(project => project.id === projectId)
-        if (JSON.stringify(previous?.cwds) !== JSON.stringify(summary?.cwds))
+        const rootsChanged = JSON.stringify(previous?.cwds) !== JSON.stringify(summary?.cwds)
+        if (rootsChanged) {
           void invalidateProjectNavigators(projectId).catch((error: unknown) => console.error('项目旧目录清理失败', error))
+          // 项目换根或移除提交成功后，清空归属会话旧工作区的后台作业并递增代次，拒绝迟到的旧列表回包。
+          const affectedIds = new Set(useChatStore.getState().sessions.filter((s) => s.projectId === projectId).map((s) => s.id))
+          if (affectedIds.size > 0) {
+            useChatStore.setState((state) => {
+              const bySession = { ...state.bySession }
+              let changed = false
+              for (const id of affectedIds) {
+                const bucket = bySession[id]
+                if (bucket === undefined) continue
+                bySession[id] = {
+                  ...bucket,
+                  shellJobs: [],
+                  shellJobSeq: {},
+                  shellEventSeq: (bucket.shellEventSeq ?? 0) + 1,
+                  shellConnectionGen: (bucket.shellConnectionGen ?? 0) + 1
+                }
+                changed = true
+              }
+              return changed ? { bySession } : state
+            })
+            clearShellTabsForSessions(affectedIds)
+          }
+        }
         useProjectStore.setState(state => ({ projects: summary === undefined
           ? state.projects.filter(project => project.id !== projectId)
           : state.projects.some(project => project.id === projectId)
@@ -203,6 +325,7 @@ export function bindEngineEvents(): () => void {
         invalidateHistories()
         messageDeltas.flushAll()
         useChatStore.setState(state => ({ bySession: Object.fromEntries(Object.entries(state.bySession).map(([id, bucket]) => [id, bucket && { ...bucket, historyLoaded: false,
+          shellJobs: [], shellJobSeq: {}, shellEventSeq: (bucket.shellEventSeq ?? 0) + 1, shellConnectionGen: (bucket.shellConnectionGen ?? 0) + 1,
           pendingApprovals: [], pendingQuestions: [], pendingSecrets: [], pendingPlans: [], pendingElicitations: [], runtime: { ...bucket.runtime, running: false, stopping: false, compacting: false,
             runRequestId: null, stopRequestId: null, lastRunOutcome: null, retry: undefined, compactionRetry: undefined, retryWatermark: undefined, lastError: bucket.runtime.running ? '连接已断开，运行结果待确认' : bucket.runtime.lastError } }])) }))
         // 子会话过程直播的桶是缓存：终态可能在断开期间错过，整批回收，重连后由过程页回查
@@ -214,7 +337,15 @@ export function bindEngineEvents(): () => void {
         const bucket = useChatStore.getState().bySession[sessionId]
         // 发起方由 RPC 返回快照直接替换（rewinding 窗口内收到自己的广播时跳过）。
         if (bucket === undefined || bucket.runtime.rewinding) return
-        useChatStore.setState((state) => patchBucket(state, sessionId, (b) => ({ ...b, historyLoaded: false })))
+        useChatStore.setState((state) => patchBucket(state, sessionId, (b) => ({
+          ...b,
+          historyLoaded: false,
+          shellJobs: [],
+          shellJobSeq: {},
+          shellEventSeq: (b.shellEventSeq ?? 0) + 1,
+          shellConnectionGen: (b.shellConnectionGen ?? 0) + 1
+        })))
+        clearShellTabsForSessions(new Set([sessionId]))
         // 重放期仍处于 finishHistory 内（historyTasks 尚未移除），此时不能重入 selectSession，由 hydrateSession 在重放后检测 historyLoaded===false 直接重拉。
         if (!replaying && useChatStore.getState().activeSessionId === sessionId) {
           void useChatStore.getState().selectSession(sessionId).catch((error: unknown) => {
@@ -663,6 +794,23 @@ export function bindEngineEvents(): () => void {
         if (reason !== 'aborted') {
           if (!replaying) notifyEvent('turn-done', useEngineStore.getState().notify, true)
         }
+        return
+      }
+      case 'shell.updated': {
+        const { sessionId, job } = event.params
+        useChatStore.setState((state) => patchBucket(state, sessionId, (bucket) => {
+          const nextSeq = (bucket.shellEventSeq ?? 0) + 1
+          const current = bucket.shellJobs ?? []
+          const index = current.findIndex((item) => item.jobId === job.jobId)
+          const updated = index >= 0 ? current.map((item, i) => (i === index ? job : item)) : [...current, job]
+          const nextJobs = pruneShellJobs(updated)
+          const keptIds = new Set(nextJobs.map((item) => item.jobId))
+          const nextJobSeq: Partial<Record<string, number>> = { ...bucket.shellJobSeq, [job.jobId]: nextSeq }
+          for (const id of Object.keys(nextJobSeq)) {
+            if (!keptIds.has(id)) delete nextJobSeq[id]
+          }
+          return { ...bucket, shellJobs: nextJobs, shellEventSeq: nextSeq, shellJobSeq: nextJobSeq }
+        }))
         return
       }
       default:

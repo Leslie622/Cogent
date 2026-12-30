@@ -32,6 +32,7 @@ import { SECRET_VALUE_MAX_CHARS } from '../../../shared/secrets'
 import type { ProjectRegistry } from '../project'
 import type { ChildApprovalSource, ChildChangeTurn } from '../subagents/types'
 import { toolMeta } from '../tool-meta'
+import { SHELL_STOP_TOOL } from '../shells/tools'
 import { approvalRootIdentity, approvalTargetIdentity, matchingWriteRoots } from '../write-boundary'
 import { APPROVAL_MESSAGE_MAX_CHARS, Session, WorkspaceSnapshot } from './state'
 interface InteractionBrokerContext {
@@ -61,6 +62,7 @@ interface InteractionBrokerContext {
   readonly sessions: Map<string, Session>
   readonly writeSession: (session: Session, deleted?: boolean) => void
   readonly secrets: SecretRequests
+  readonly shellCommandSummary?: (sessionId: string, jobId: string) => string | undefined
 }
 
 type SecretRequestView = Omit<SecretRequestedEvent, 'sessionId' | 'requestId' | 'source'>
@@ -367,7 +369,16 @@ export class InteractionBroker {
       ? { ...args, path: relTarget !== '' && !relTarget.startsWith('..') && !isAbsolute(relTarget) ? relTarget : resolvedEditEntry.path }
       : args
     const targetPath = fileTarget?.candidate
-    const summary = browser && typeof args.summary === 'string' ? args.summary : meta !== undefined ? meta.summarize(summaryArgs) : `${toolName}(?)`
+    const shellStopSummary = toolName === SHELL_STOP_TOOL && typeof args.job_id === 'string'
+      ? (() => {
+          const jobId = args.job_id.trim()
+          const cmd = this.context.shellCommandSummary?.(sessionId, jobId)
+          if (cmd === undefined || cmd === '') return undefined
+          const shortCmd = cmd.length > 60 ? `${cmd.slice(0, 60)}…` : cmd
+          return `${SHELL_STOP_TOOL}(${jobId}, ${shortCmd})`
+        })()
+      : undefined
+    const summary = shellStopSummary ?? (browser && typeof args.summary === 'string' ? args.summary : meta !== undefined ? meta.summarize(summaryArgs) : `${toolName}(?)`)
     return new Promise<{ block: boolean; reason?: string }>((resolve) => {
       const finish = (verdict: { block: boolean; reason?: string }): void => { signal?.removeEventListener('abort', onAbort); resolve(verdict) }
       const onAbort = (): void => {

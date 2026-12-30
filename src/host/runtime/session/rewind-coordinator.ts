@@ -52,6 +52,28 @@ interface RewindCoordinatorContext {
     readonly onParentRewound: (sessionId: string, removedCallIds: ReadonlySet<string>) => string[]
     readonly onRewindEnded?: (sessionId: string) => void
   }
+  readonly shells?: {
+    readonly hasActive: (sessionId: string) => boolean
+    readonly prepareRewind?: (
+      sessionId: string,
+      target: {
+        removedCallIds: ReadonlySet<string>
+        retainedCallIds?: ReadonlySet<string>
+        removedShellJobIds?: ReadonlySet<string>
+        removedTurnIds?: ReadonlySet<string>
+      }
+    ) => { rollback: () => void } | undefined
+    readonly onParentRewound: (
+      sessionId: string,
+      target: {
+        removedCallIds: ReadonlySet<string>
+        retainedCallIds?: ReadonlySet<string>
+        removedShellJobIds?: ReadonlySet<string>
+        removedTurnIds?: ReadonlySet<string>
+      }
+    ) => void
+    readonly onRewindEnded?: (sessionId: string) => void
+  }
   /** 测试注入；缺省走真实转录手术 */
   readonly planTranscript?: (file: string, entryId: string) => RewindPlan
   readonly commitTranscript?: (plan: RewindPlan, options: { backupDir: string }) => { backupPath?: string }
@@ -108,6 +130,9 @@ export class RewindCoordinator {
     if (this.context.projectBusy(session)) {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '项目目录正在切换，请稍后再回退')
     }
+    if (this.context.shells?.hasActive(sessionId) === true) {
+      throw new ProtocolError(RpcErrorCode.InvalidRequest, '会话仍有运行中或待清理的后台 Shell 作业，请先停止后再回退')
+    }
     this.context.rewinding.add(sessionId)
     try {
       return await this.execute(session, sessionId, entryId, draftId)
@@ -115,6 +140,8 @@ export class RewindCoordinator {
       this.context.rewinding.delete(sessionId)
       try { this.context.subagents?.onRewindEnded?.(sessionId) }
       catch (error) { process.stderr.write(`[host] 对话回退结束后的子会话通知路由失败（${sessionId}）: ${messageOf(error)}\n`) }
+      try { this.context.shells?.onRewindEnded?.(sessionId) }
+      catch (error) { process.stderr.write(`[host] 对话回退结束后的后台作业通知路由失败（${sessionId}）: ${messageOf(error)}\n`) }
     }
   }
 
@@ -139,7 +166,7 @@ export class RewindCoordinator {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '目标消息已不在当前对话，请重新加载后再试')
     }
     const restore = restoreInputOf(target)
-    if (isHostInternalMessage(restore.text)) {
+    if (isHostInternalMessage(restore.text) || target.shellOrigin !== undefined) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '宿主内部消息不能作为回退点')
     }
     let plan: RewindPlan
@@ -170,6 +197,20 @@ export class RewindCoordinator {
     if (this.context.shuttingDown()) {
       throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，回退未完成')
     }
+    const rewindShellTarget = {
+      removedCallIds: plan.removedCallIds,
+      retainedCallIds: plan.retainedCallIds,
+      ...(plan.removedShellJobIds !== undefined && { removedShellJobIds: plan.removedShellJobIds }),
+      ...(plan.removedTurnIds !== undefined && { removedTurnIds: plan.removedTurnIds })
+    }
+    let preparedShellRewind: { rollback: () => void } | undefined
+    if (this.context.shells?.prepareRewind !== undefined) {
+      try {
+        preparedShellRewind = this.context.shells.prepareRewind(sessionId, rewindShellTarget)
+      } catch (error) {
+        throw new ProtocolError(RpcErrorCode.InvalidRequest, `后台 Shell 待清理状态无法落盘，已取消回退：${messageOf(error)}`)
+      }
+    }
     try {
       const commit = () => (this.context.commitTranscript ?? commitRewind)(plan, { backupDir: join(dirname(file), '.rewinds', sessionId) })
       if (draftId !== undefined && restore.directories !== undefined && this.context.directoryGrants !== undefined && target.attachmentInput !== undefined) {
@@ -177,6 +218,7 @@ export class RewindCoordinator {
           { kind: 'session', sessionId, turnId: target.attachmentInput.inputId }, draftId, directories => { commit(); return directories })
       } else commit()
     } catch (error) {
+      preparedShellRewind?.rollback()
       throw new ProtocolError(RpcErrorCode.InvalidRequest, `对话回退失败：${messageOf(error)}`)
     }
 
@@ -198,6 +240,12 @@ export class RewindCoordinator {
         const tag = detail.includes('仍在运行或排队') ? '严重冲突（转录已提交但子会话仍活动）' : '子会话目录清理失败'
         process.stderr.write(`[host] 对话回退后的${tag}（${sessionId}）: ${detail}\n`)
       }
+    }
+    if (this.context.shells !== undefined) {
+      try {
+        this.context.shells.onParentRewound(sessionId, rewindShellTarget)
+      }
+      catch (error) { process.stderr.write(`[host] 对话回退后的后台作业过滤失败（${sessionId}）: ${messageOf(error)}\n`) }
     }
     try {
       this.context.notify('session.rewound', { sessionId })

@@ -28,6 +28,7 @@ export const EVENT_ACCESS: Readonly<Partial<Record<string, EventAccess>>> = {
   'outputs.error': 'desktop',
   'changes.updated': 'desktop',
   'changes.error': 'desktop',
+  'shell.updated': 'desktop',
   'run.started': 'session',
   'run.completed': 'session',
   'run.failed': 'session',

@@ -22,10 +22,13 @@ import { OfficeSkillGuard, OFFICE_PRODUCTION_SKILLS, officeStaticToolsEnabled } 
 import type { LoadedSkillResult } from '../skills/store'
 import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import { DELEGATION_TOOLS, type ChildTool } from '../subagents/types'
+import { createCogentBashTool, type BackgroundBashPort } from '../bash-execution'
+import { SHELL_TOOLS } from '../shells/tools'
 import { toPiTool } from './child-bridge'
 import { Session } from './state'
 
 const DELEGATION_TOOL_SET = new Set<string>(DELEGATION_TOOLS)
+const SHELL_TOOL_SET = new Set<string>(SHELL_TOOLS)
 interface SessionExtensionBridgeContext {
   readonly apps: { mcpApps: McpAppsOwner; office: OfficeRuntimeOwner; leaseBridge: FileLeaseBridge; htmlPrinter?: OfficeHtmlPrintBridge } | undefined
   readonly modelSupportsImage: (sessionId: string) => boolean
@@ -36,6 +39,11 @@ interface SessionExtensionBridgeContext {
   readonly officeCandidates?: OfficeCandidates
   readonly streaming?: Map<string, StreamingState>
   readonly delegationTools?: (sessionId: string) => ChildTool[]
+  readonly shellToolSupport?: {
+    bashPort: (sessionId: string) => BackgroundBashPort
+    tools: (sessionId: string) => ToolDefinition[]
+    cwdOf: (session: Session) => string
+  }
 }
 export class SessionExtensionBridge {
   constructor(private readonly context: SessionExtensionBridgeContext) { }
@@ -52,6 +60,9 @@ export class SessionExtensionBridge {
 
   /** 会话 → 已注册的 app__* 页面工具限定名 */
   readonly pageToolsRegistered = new Map<string, Set<string>>()
+  /** 会话 → 最近一次同步给模型的 bash/shell 工具是否处于受信桌面模式 */
+  private readonly shellDesktopMode = new Map<string, boolean>()
+  private readonly shellToolsRegistered = new Set<string>()
 
 
   // ———— MCP Apps 页面工具 / 办公生产工具（插件座 §5.4 / §6.2）————
@@ -67,6 +78,10 @@ export class SessionExtensionBridge {
     const tools = this.context.apps?.mcpApps.pageToolsOf(sessionId) ?? []
     if (tools.length > 0) this.syncPageTools(sessionId)
     if (officeStaticToolsEnabled() || (this.officeSkillsLoaded.get(sessionId)?.size ?? 0) > 0) this.registerOfficeTools(sessionId)
+    // 启用后台 Shell 试用开关的主会话中，bash 改为通过扩展 API 注册；初始按当前回合来源（默认非桌面）挂载。
+    if (this.context.shellToolSupport !== undefined) {
+      this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
+    }
   }
 
 
@@ -75,6 +90,8 @@ export class SessionExtensionBridge {
     this.officeToolsRegistered.delete(sessionId)
     this.officeGuards.delete(sessionId)
     this.pageToolsRegistered.delete(sessionId)
+    this.shellDesktopMode.delete(sessionId)
+    this.shellToolsRegistered.delete(sessionId)
   }
 
 
@@ -97,6 +114,7 @@ export class SessionExtensionBridge {
     }
     this.pageToolsRegistered.set(sessionId, registered)
     this.syncDelegationTools(sessionId)
+    this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
   }
 
 
@@ -162,6 +180,40 @@ export class SessionExtensionBridge {
     this.officeToolsRegistered.add(sessionId)
     this.context.ensureInspector(session).skillLoaded({ name: OFFICE_TOOL_NAMES.join('/'), trigger: 'tool', origin: 'office-runtime', pluginId: 'bundled:office-runtime' })
     this.syncDelegationTools(sessionId)
+    this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
+  }
+
+  /**
+   * 按本轮是否为受信桌面来源动态切换 bash 声明（是否含 run_in_background）和 shell_* 可见性。
+   * 仅在启用 M1 受控试用开关时生效；非桌面回合（HTTP/WS/Guest）绝对看不到后台参数和 shell_* 工具声明。
+   */
+  syncShellTools(sessionId: string, desktopOrigin: boolean, pi?: AgentSession): void {
+    const support = this.context.shellToolSupport
+    if (support === undefined) return
+    const session = this.context.sessions.get(sessionId)
+    const ext = this.extensionApis.get(sessionId)
+    if (session === undefined || ext === undefined) return
+    const cwd = support.cwdOf(session)
+    if (this.shellDesktopMode.get(sessionId) !== desktopOrigin) {
+      ext.registerTool(createCogentBashTool(cwd, desktopOrigin ? support.bashPort(sessionId) : undefined))
+      this.shellDesktopMode.set(sessionId, desktopOrigin)
+    }
+    if (desktopOrigin && !this.shellToolsRegistered.has(sessionId)) {
+      for (const tool of support.tools(sessionId)) ext.registerTool(tool)
+      this.shellToolsRegistered.add(sessionId)
+    }
+    const target = pi ?? session.pi
+    if (target === undefined || typeof target.getActiveToolNames !== 'function' || typeof target.getAllTools !== 'function' || typeof target.setActiveToolsByName !== 'function') return
+    const active = target.getActiveToolNames()
+    if (!desktopOrigin) {
+      const next = active.filter((name) => !SHELL_TOOL_SET.has(name))
+      if (next.length !== active.length) target.setActiveToolsByName(next)
+      return
+    }
+    const activeSet = new Set(active)
+    const registered = new Set(target.getAllTools().map((tool) => tool.name))
+    const toEnable = SHELL_TOOLS.filter((name) => registered.has(name) && !activeSet.has(name))
+    if (toEnable.length > 0) target.setActiveToolsByName([...active, ...toEnable])
   }
 
   /**
