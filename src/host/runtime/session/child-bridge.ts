@@ -23,9 +23,9 @@ import {
   type SessionEntry,
   type ToolDefinition
 } from '@earendil-works/pi-coding-agent'
-import { HTML_RENDER_TOOL_NAME, htmlRenderOf, type HtmlRenderReference, type MessageUsage, type SubagentOrigin } from '../../../protocol'
+import { HTML_RENDER_TOOL_NAME, htmlRenderOf, type GuardrailReason, type HtmlRenderReference, type MessageUsage, type SubagentOrigin } from '../../../protocol'
 import { SessionRetryController } from '../resilience/retry-state'
-import { extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
+import { CompactionCircuitBreaker, extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
 import type { FileContext, FileReference } from '../../../shared/files'
 import type { HtmlRenderService } from '../html-render/service'
 import { createHtmlRenderTools } from '../html-render/tools'
@@ -342,6 +342,7 @@ export class SessionChildBridge {
 
     let activeSession: AgentSession | undefined
     const loopGuard = new LoopSoftReminderGuard()
+    const compactionGuard = new CompactionCircuitBreaker()
     const turnToolObservations = new Map<string, {
       name: string
       arguments: unknown
@@ -391,7 +392,10 @@ export class SessionChildBridge {
                 ...(obs.userRejectedOrAborted === true && { userRejectedOrAborted: true })
               })
             }
-            if (calls.length > 0) loopGuard.recordTurn({ calls })
+            if (calls.length > 0) {
+              loopGuard.recordTurn({ calls })
+              compactionGuard.recordToolTurn()
+            }
           }
           turnToolObservations.clear()
           retryController.onTurnEnd(event.message, spec.changeTurn.turnId, state.abortRequested)
@@ -471,9 +475,19 @@ export class SessionChildBridge {
         case 'compaction_start':
           retryController.onCompactionStart(event.reason, undefined, state.abortRequested)
           return
-        case 'compaction_end':
+        case 'compaction_end': {
+          const tripped = compactionGuard.recordCompactionEnd({
+            reason: event.reason,
+            succeeded: event.result !== undefined && event.errorMessage === undefined && !event.aborted,
+            aborted: event.aborted,
+            errorMessage: event.errorMessage
+          }, state.abortRequested)
+          if (tripped !== undefined && event.reason !== 'manual') {
+            void activeSession?.abort().catch(() => {})
+          }
           retryController.onCompactionEnd(event, state.abortRequested)
           return
+        }
         case 'auto_retry_start':
           retryController.onAutoRetryStart(spec.changeTurn.turnId, event, state.abortRequested)
           return
@@ -488,15 +502,17 @@ export class SessionChildBridge {
           return
         case 'summarization_retry_finished':
           return
-        case 'agent_settled':
-          state.aborted = event.aborted
+        case 'agent_settled': {
+          const tripped = compactionGuard.tripped
+          state.aborted = tripped === undefined ? event.aborted : false
           turnToolObservations.clear()
           retryController.onSettled(spec.changeTurn.turnId, {
-            aborted: event.aborted,
-            stopRequested: state.abortRequested,
-            errorMessage: event.aborted ? undefined : activeSession?.agent.state.errorMessage
+            aborted: tripped === undefined ? event.aborted : false,
+            stopRequested: tripped === undefined ? state.abortRequested : false,
+            errorMessage: tripped?.message ?? (event.aborted ? undefined : activeSession?.agent.state.errorMessage)
           })
           return
+        }
         default:
       }
     }
@@ -660,6 +676,14 @@ export class SessionChildBridge {
       // 观测：子会话的模型请求/响应/分片挂到父会话的时间线上，来源标在条目键值位（链式包裹 pi 的钩子）
       observe: (agent) => this.context.observeChild(agent, parent, spec.origin),
       loopReminder: () => loopGuard.consumePendingReminder(),
+      compactionGuardrail: {
+        beforeAutoCompaction: () => {
+          if (compactionGuard.tripped !== undefined) return compactionGuard.tripped
+          if (state.abortRequested) return undefined
+          return compactionGuard.checkBeforeAutoCompaction()
+        },
+        tripped: () => compactionGuard.tripped
+      },
       onCompactionRetry: (retryEvent) => {
         retryController.onCompactionRetry(retryEvent, undefined, state.abortRequested)
       },
@@ -682,20 +706,30 @@ export class SessionChildBridge {
       throw error
     }
 
-    const done = (async (): Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }> => {
-      let outcome: { aborted: boolean; error?: string }
+    const done = (async (): Promise<{ aborted: boolean; error?: string; guardrailReason?: GuardrailReason; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }> => {
+      let outcome: { aborted: boolean; error?: string; guardrailReason?: GuardrailReason }
       try {
         // 过程直播从这里开始：先于首条消息的任何 pi 事件，服务据此先发 run.started
         sink({ type: 'runStart' })
         await session.prompt(spec.prompt + (transferredInputs.length === 0 ? '' : `\n\nHost 已转授只读办公输入（输入参数用{delegationHandle}，不预读父表数据）：${JSON.stringify(transferredInputs)}`), { expandPromptTemplates: false })
-        // 中止不是失败：pi 中止后 errorMessage 是 "Request aborted"，发起过中止就不把它当错误
-        const error = state.abortRequested ? undefined : session.agent.state.errorMessage
-        outcome = { aborted: state.aborted || state.abortRequested, ...(error !== undefined && { error }) }
+        const tripped = compactionGuard.tripped
+        if (tripped !== undefined) {
+          outcome = { aborted: false, error: tripped.message, guardrailReason: tripped.reason }
+        } else {
+          // 中止不是失败：pi 中止后 errorMessage 是 "Request aborted"，发起过中止就不把它当错误
+          const error = state.abortRequested ? undefined : session.agent.state.errorMessage
+          outcome = { aborted: state.aborted || state.abortRequested, ...(error !== undefined && { error }) }
+        }
       } catch (error) {
-        // 准备期被中止时 prompt 直接抛（还没进运行循环），同样归中止
-        outcome = state.abortRequested
-          ? { aborted: true }
-          : { aborted: false, error: error instanceof Error ? error.message : String(error) }
+        const tripped = compactionGuard.tripped
+        if (tripped !== undefined) {
+          outcome = { aborted: false, error: tripped.message, guardrailReason: tripped.reason }
+        } else {
+          // 准备期被中止时 prompt 直接抛（还没进运行循环），同样归中止
+          outcome = state.abortRequested
+            ? { aborted: true }
+            : { aborted: false, error: error instanceof Error ? error.message : String(error) }
+        }
       }
       // 先落闸拒收新的 steer，等已经在途的 session.steer 完成入队后再读未消费队列——两边合起来不丢不重
       let accepted: string[] = []
@@ -705,11 +739,20 @@ export class SessionChildBridge {
       lifetime.abort(); skillGuard.clear()
       if (accepted.length > 0) sink({ type: 'textDelta', delta: `\nHost 已验收候选，交付归父会话申报：${accepted.join('；')}\n` })
       while (inFlightSteers.size > 0) await Promise.allSettled([...inFlightSteers])
-      const undelivered = session.agent.peekQueuedMessages().flatMap(queuedText)
+      // pi 在 message_start 才从 AgentSession._steeringMessages 移除；若熔断发生在底层队列已 drain 但尚未送达模型之间，
+      // peekQueuedMessages() 已为空，须通过 clearQueue() 回收未消费消息（与主会话 RunCoordinator 同口径）。
+      const fromAgent = session.agent.peekQueuedMessages().flatMap(queuedText)
+      const fromSession = typeof session.clearQueue === 'function' ? session.clearQueue().steering : []
+      const undelivered = fromSession.length > 0 ? fromSession : fromAgent
       // 还在等子转录提交的 HTML 引用没有被持久化：按未发布收口后再报落定
       htmlRenders?.finishRun(spec.childId)
       for (const [callId] of heldHtmlRenders) releaseHeldHtmlRender(callId, HTML_RENDER_TOOL_NAME, '可视化未发布：转录没有保存这次结果')
-      sink({ type: 'settled', aborted: outcome.aborted, ...(outcome.error !== undefined && { error: outcome.error }) })
+      sink({
+        type: 'settled',
+        aborted: outcome.aborted,
+        ...(outcome.error !== undefined && { error: outcome.error }),
+        ...(outcome.guardrailReason !== undefined && { guardrailReason: outcome.guardrailReason })
+      })
       // 清理超时不改运行结论：settled 已发出，实例在 pi-lifecycle 的 finally 里总会 dispose
       await shutdownPiSession(session).catch((error: unknown) => {
         process.stderr.write(`[host] 子会话 ${spec.childId} 内核清理未正常完成：${error instanceof Error ? error.message : String(error)}\n`)

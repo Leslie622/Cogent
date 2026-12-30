@@ -186,6 +186,8 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
     message: string
     /** run 级终态原因；缺省按 error 消费，不能用宿主停止按钮或错误文本猜中止。 */
     reason?: 'aborted' | 'error'
+    /** M1b：硬熔断收尾原因（与 reason: 'error' 配套；不含原始错误正文）。 */
+    guardrailReason?: import('./guardrails').GuardrailReason
     /**
      * 本次显示替换范围的完整终态分段快照，包含 aborted/error 封存尾段；
      * 手动续写还包含此前assistant前缀，不能用空快照删除已有截断正文。

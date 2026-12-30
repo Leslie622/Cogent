@@ -152,6 +152,8 @@ export interface StreamingState {
   turnHostUsage?: SubagentUsageSummary
   /** M1a：本回合的循环防呆软提醒状态（随用户 submit 新建、auto-continue 复用，不触发硬熔断）。 */
   loopGuard?: import('./guardrails').LoopSoftReminderGuard
+  /** M1b：本回合的压缩硬熔断状态（随运行新建、auto-continue 复用；熔断后阻止后续模型请求与子通知唤醒）。 */
+  compactionGuard?: import('./guardrails').CompactionCircuitBreaker
   /**
    * 宿主消息在本回合的投递账（子会话座经 steer 合流进来的消息；没有就缺省）。
    * delivered = 已合流条数；seen 在每个 turn_start 对齐 delivered——turn_start 即上一步的 steering

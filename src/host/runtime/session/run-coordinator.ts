@@ -86,6 +86,10 @@ interface RunCoordinatorContext {
   readonly syncDelegationTools?: (sessionId: string, pi: AgentSession) => void
   /** M0a：用户停止时优先收口活跃重试状态为 stopped，防 pi 随后误报 success: true */
   readonly onRetryStopped?: (sessionId: string) => void
+  /** M1b：压缩硬熔断时暂缓子会话通知自动唤醒父会话（早于 finishRun.finally 的 onParentRunEnded）。 */
+  readonly onGuardrailTripped?: (sessionId: string) => void
+  /** M1b：用户主动提交新消息时解除子会话通知暂缓态（随后经 takeHostPrefix 一并送达）。 */
+  readonly onUserSubmit?: (sessionId: string) => void
 }
 export class RunCoordinator {
   constructor(private readonly context: RunCoordinatorContext) { }
@@ -538,6 +542,9 @@ export class RunCoordinator {
       assertNewImageMessage(streaming.images.length + (streaming.referenceImages?.size ?? 0), pi.model)
       prompt += prepared.text
     }
+    // 仅用户主动输入进入实际发送前才解除 M1b 暂缓态：准备期失败或中止不误触发合成回合唤醒；
+    // 紧接着 takeHostPrefix 按序一并带走暂存与交还的通知。
+    if (streaming.origin === undefined) this.context.onUserSubmit?.(session.summary.id)
     // 子会话座赶在首次模型请求前送达的宿主消息（重启对账的失联说明、挂起与交还的通知）：直接进转录，
     // 不另起回合——紧接着的这次请求本来就要发生，这就是最早的送达时机
     this.prependHostMessages(session.summary.id, pi, streaming, this.context.takeHostPrefix(session.summary.id))
@@ -595,6 +602,9 @@ export class RunCoordinator {
     streaming.workspaceObservation?.close()
     if (outcome === 'aborted' && this.context.titleTasks.get(session.summary.id)?.owner === streaming) this.context.cancelTitle(session.summary.id, '首轮已停止')
     if (streaming.finalization !== undefined) return streaming.finalization
+    if (streaming.compactionGuard?.tripped !== undefined && this.ownsRun(session, streaming)) {
+      this.context.onGuardrailTripped?.(session.summary.id)
+    }
     // 合成回合没等到任何一段回答就收场（装配或请求失败、准备期被停）：宿主消息没进模型，交还子会话座，
     // 由它在下一回合首次模型请求前再送——结算通知没有用户来重试。用户主动停止、或已有完整段
     // （模型处理过这条消息）的不重送

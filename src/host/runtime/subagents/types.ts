@@ -138,7 +138,7 @@ export type ChildEvent =
   | { type: 'interactionEnd' }
   /** M0a：子会话对话或压缩重试状态（与主会话同形，经 subagents.stream 透出） */
   | { type: 'retryChanged'; state: import('../../../protocol').RetryState }
-  | { type: 'settled'; aborted: boolean; error?: string }
+  | { type: 'settled'; aborted: boolean; error?: string; guardrailReason?: import('../../../protocol').GuardrailReason }
 
 /** 中止的发起方，决定激活的结束原因（completed 与 error 不经中止，不在这里） */
 export type ChildStopRequest = Extract<SubagentStopReason, 'max_turns' | 'inactivity' | 'timeout' | 'cancelled' | 'host_restart'>
@@ -239,7 +239,7 @@ export interface ChildRun {
    * undelivered = 已被 steer 接收、却没来得及在本次运行里消费的消息：同样放回收件箱，
    * 下次激活首先送达——发信方得到过的「已接收」不许丢。
    */
-  done: Promise<{ aborted: boolean; error?: string; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }>
+  done: Promise<{ aborted: boolean; error?: string; guardrailReason?: import('../../../protocol').GuardrailReason; delivered: boolean; undelivered: string[]; officeCandidates?: string[] }>
 }
 
 // ———— 服务端口（由 SessionManager 实现）————

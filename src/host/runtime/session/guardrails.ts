@@ -3,6 +3,7 @@
  * 只产生注入给模型的隐藏提醒文本（不产生用户气泡、不触发硬熔断）。
  */
 import { createHash } from 'node:crypto'
+import type { CompactionReason, GuardrailReason } from '../../../protocol'
 
 export const TOOL_TURN_REMINDER_AT = 40
 export const REPEAT_REMINDER_COUNTS = [3, 5] as const
@@ -261,5 +262,124 @@ export class LoopSoftReminderGuard {
     const joined = this.pendingReminders.join('\n')
     this.pendingReminders = []
     return joined
+  }
+}
+
+export const COMPACTION_RAPID_REFILL_MAX_TOOL_TURNS = 3
+export const COMPACTION_RAPID_REFILL_LIMIT = 3
+export const COMPACTION_FAILURE_LIMIT = 3
+
+export interface CompactionTripState {
+  reason: GuardrailReason
+  message: string
+}
+
+export interface CompactionCircuitBreakerOptions {
+  /** 两次自动压缩成功之间少于该工具轮次数视为快速回填（默认 3）。 */
+  rapidRefillMaxToolTurns?: number
+  /** 连续快速回填达到该次数时在摘要前硬熔断（默认 3；第 1 次成功只建基线）。 */
+  rapidRefillLimit?: number
+  /** 自动压缩整个操作连续失败达到该次数时硬熔断（默认 3；失败不计入快速回填）。 */
+  failureLimit?: number
+}
+
+function compactionTripMessage(reason: GuardrailReason, limit: number): string {
+  switch (reason) {
+    case 'compaction_rapid_refill':
+      return `自动压缩后连续 ${limit} 次迅速填满，已停止。可能是某个文件或输出太大，建议分段读取或新开会话。`
+    case 'compaction_failed':
+      return `自动压缩连续 ${limit} 次失败，已停止。可能是模型服务异常或上下文过长，建议稍后重试或新开会话。`
+  }
+}
+
+/**
+ * M1b 压缩硬熔断（纯状态机，零 pi 依赖）：
+ * - 第 1 次自动压缩成功只建基线；此后不足 rapidRefillMaxToolTurns 个工具轮次又触发自动压缩，
+ *   连续第 rapidRefillLimit 次在鉴权与摘要请求前直接拦截；
+ * - 自动压缩整个操作（含自定义失败回落默认后）最终结果连续失败 failureLimit 次熔断；
+ * - 失败不计入快速回填；手动压缩不计，成功手动压缩重置基线；用户主动中止不计失败。
+ */
+export class CompactionCircuitBreaker {
+  private readonly rapidRefillMaxToolTurns: number
+  private readonly rapidRefillLimit: number
+  private readonly failureLimit: number
+
+  private hasBaseline = false
+  private toolTurnsSinceCompaction = 0
+  private rapidRefillStreak = 0
+  private consecutiveFailures = 0
+  private tripState: CompactionTripState | undefined
+
+  constructor(options: CompactionCircuitBreakerOptions = {}) {
+    this.rapidRefillMaxToolTurns = options.rapidRefillMaxToolTurns ?? COMPACTION_RAPID_REFILL_MAX_TOOL_TURNS
+    this.rapidRefillLimit = options.rapidRefillLimit ?? COMPACTION_RAPID_REFILL_LIMIT
+    this.failureLimit = options.failureLimit ?? COMPACTION_FAILURE_LIMIT
+  }
+
+  get tripped(): CompactionTripState | undefined {
+    return this.tripState
+  }
+
+  recordToolTurn(): void {
+    this.toolTurnsSinceCompaction += 1
+  }
+
+  private trip(reason: GuardrailReason): CompactionTripState {
+    if (this.tripState !== undefined) return this.tripState
+    const limit = reason === 'compaction_rapid_refill' ? this.rapidRefillLimit : this.failureLimit
+    this.tripState = { reason, message: compactionTripMessage(reason, limit) }
+    return this.tripState
+  }
+
+  /** 在自动压缩进入鉴权与摘要请求前检查；返回非空表示已触发硬熔断，须立即取消并停止本轮。 */
+  checkBeforeAutoCompaction(): CompactionTripState | undefined {
+    if (this.tripState !== undefined) return this.tripState
+    if (this.failureLimit > 0 && this.consecutiveFailures >= this.failureLimit) {
+      return this.trip('compaction_failed')
+    }
+    if (
+      this.hasBaseline &&
+      this.rapidRefillLimit > 0 &&
+      this.toolTurnsSinceCompaction < this.rapidRefillMaxToolTurns &&
+      this.rapidRefillStreak + 1 >= this.rapidRefillLimit
+    ) {
+      return this.trip('compaction_rapid_refill')
+    }
+    return undefined
+  }
+
+  /** 记录一次完整压缩操作（含自定义回落默认后）的最终结果。 */
+  recordCompactionEnd(
+    event: { reason: CompactionReason; succeeded: boolean; aborted: boolean; errorMessage?: string },
+    stopRequested: boolean
+  ): CompactionTripState | undefined {
+    if (event.reason === 'manual') {
+      if (event.succeeded) {
+        this.hasBaseline = false
+        this.toolTurnsSinceCompaction = 0
+        this.rapidRefillStreak = 0
+        this.consecutiveFailures = 0
+      }
+      return this.tripState
+    }
+    if (this.tripState !== undefined) return this.tripState
+    if (stopRequested || (event.aborted && event.errorMessage === undefined)) return undefined
+    if (event.succeeded) {
+      this.consecutiveFailures = 0
+      if (this.hasBaseline && this.toolTurnsSinceCompaction < this.rapidRefillMaxToolTurns) {
+        this.rapidRefillStreak += 1
+      } else {
+        this.rapidRefillStreak = 0
+      }
+      this.hasBaseline = true
+      this.toolTurnsSinceCompaction = 0
+      return undefined
+    }
+    // 失败不计入快速回填，仅计一次完整自动压缩操作失败。
+    this.consecutiveFailures += 1
+    if (this.failureLimit > 0 && this.consecutiveFailures >= this.failureLimit) {
+      return this.trip('compaction_failed')
+    }
+    return undefined
   }
 }

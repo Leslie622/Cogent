@@ -21,7 +21,7 @@ import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
 import { OutputsService } from '../outputs/service'
 import { SessionRetryController, type CompactionRetryCallbackEvent } from '../resilience/retry-state'
-import { extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
+import { CompactionCircuitBreaker, extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
 import { SUBAGENT_TOOL } from '../subagents/types'
 import { toolKindOf, toolMeta } from '../tool-meta'
 import { displaySegments } from './segments'
@@ -334,6 +334,8 @@ export class SessionEventProjector {
             if (calls.length > 0) {
               streaming.loopGuard ??= new LoopSoftReminderGuard()
               streaming.loopGuard.recordTurn({ calls })
+              streaming.compactionGuard ??= new CompactionCircuitBreaker()
+              streaming.compactionGuard.recordToolTurn()
             }
           }
           // 终态优先级：只在非 error/非 aborted 的真实完成轮才判 recovered（避免取消后误报已恢复）
@@ -483,23 +485,41 @@ export class SessionEventProjector {
         return
       }
       case 'compaction_end': {
+        const streaming = this.context.streaming.get(sessionId)
         const manualStop = this.context.compacting.get(sessionId)?.stopRequested === true
+        const stopRequested = manualStop || streaming?.stopRequested === true
+        const compactionGuard =
+          streaming === undefined
+            ? undefined
+            : event.reason === 'manual'
+              ? streaming.compactionGuard
+              : (streaming.compactionGuard ??= new CompactionCircuitBreaker())
+        const tripped = compactionGuard?.recordCompactionEnd({
+          reason: event.reason,
+          succeeded: event.result !== undefined && event.errorMessage === undefined && !event.aborted,
+          aborted: event.aborted,
+          errorMessage: event.errorMessage
+        }, stopRequested)
+        if (tripped !== undefined && event.reason !== 'manual') {
+          void session.pi?.abort().catch(() => {})
+        }
         this.retryControllers.get(sessionId)?.onCompactionEnd(event, manualStop)
+        const guardrailError = event.reason !== 'manual' ? tripped?.message : undefined
         if (event.errorMessage !== undefined) {
           this.context.notify('compaction.completed', {
             sessionId,
             reason: event.reason,
-            error: event.errorMessage
+            error: guardrailError ?? event.errorMessage
           })
           return
         }
         if (event.result === undefined) {
           // 类型面允许（pi 溢出恢复二次失败时 result 缺省 + errorMessage 已带，
-          // 走不到这）；aborted 单独到此 —— 诚实报因
+          // 走不到这）；aborted 或 M1b 扩展取消到此 —— 优先使用 Host 记录的熔断文案
           this.context.notify('compaction.completed', {
             sessionId,
             reason: event.reason,
-            error: event.aborted ? '压缩已中止' : '压缩未产生结果'
+            error: guardrailError ?? (event.aborted ? '压缩已中止' : '压缩未产生结果')
           })
           return
         }
@@ -558,13 +578,15 @@ export class SessionEventProjector {
         // 停止事实取公开终态字段，不能从一条消息或界面的停止按钮反推。
         const pi = session.pi
         const errorMessage = pi?.agent.state.errorMessage
-        if (event.aborted || errorMessage) {
-          const reason = event.aborted ? 'aborted' : 'error'
-          const message = errorMessage ?? '已停止'
+        const guardrail = streaming.compactionGuard?.tripped
+        if (guardrail !== undefined || event.aborted || errorMessage) {
+          const reason = guardrail !== undefined ? 'error' : event.aborted ? 'aborted' : 'error'
+          const message = guardrail?.message ?? errorMessage ?? '已停止'
+          const guardrailReason = guardrail?.reason
           this.retryControllers.get(sessionId)?.onSettled(streaming.runId, {
-            aborted: event.aborted,
-            stopRequested: streaming.stopRequested,
-            errorMessage: event.aborted ? undefined : message
+            aborted: guardrail === undefined && event.aborted,
+            stopRequested: guardrail === undefined && streaming.stopRequested,
+            errorMessage: reason === 'aborted' ? undefined : message
           })
           this.turnToolObservations.delete(sessionId)
           session.inspector?.runFailed(message)
@@ -575,7 +597,15 @@ export class SessionEventProjector {
           }
           // 还在等转录提交的 HTML 引用没有被持久化：先按未发布收口，终态快照里带上最终记录
           this.flushHtmlRenders(sessionId)
-          void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', { runId: streaming.runId, turnId: streaming.turnId, sessionId, reason, message, messages: displaySegments(streaming) }))
+          void this.context.finishRun(session, streaming, reason === 'aborted' ? 'aborted' : 'error', () => this.context.notify('run.failed', {
+            runId: streaming.runId,
+            turnId: streaming.turnId,
+            sessionId,
+            reason,
+            message,
+            ...(guardrailReason !== undefined && { guardrailReason }),
+            messages: displaySegments(streaming)
+          }))
           return
         }
         // length 截断可续写：抑制终态、streaming 保活 ——

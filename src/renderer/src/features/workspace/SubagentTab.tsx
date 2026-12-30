@@ -78,11 +78,30 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
         const history = bindCallRows(flattenSegments(result.messages), catalog)
         useChatStore.setState((state) => {
           if (state.bySession[tab.subagentId]?.historyLoaded === true) return state
-          return patchBucket(state, tab.subagentId, (current) => ({
-            ...current,
-            historyLoaded: true,
-            messages: mergeSeedWithLive(history, current.messages)
-          }))
+          const effectiveSubagent = seeded ?? siblingsSnapshot?.find((entry) => entry.id === tab.subagentId)
+          return patchBucket(state, tab.subagentId, (current) => {
+            const messages = mergeSeedWithLive(history, current.messages)
+            const lastUser = messages.findLast((item) => item.type === undefined && item.role === 'user')
+            const lastTurnUser = messages.findLast((item) => item.type === undefined && item.role === 'user' && item.turnId !== undefined)
+            const failedTurnId = effectiveSubagent?.status === 'failed' ? effectiveSubagent.changeTurnId : undefined
+            // 仅当末次失败激活的回合身份确已进入转录时才标记末回合失败，避免把上一轮成功回答误标为出错。
+            const shouldMarkFailed =
+              failedTurnId !== undefined &&
+              lastUser !== undefined &&
+              lastTurnUser !== undefined &&
+              lastTurnUser.type === undefined &&
+              lastTurnUser.turnId === failedTurnId &&
+              current.turnOutcomes[lastUser.id] === undefined &&
+              !current.runtime.running
+            return {
+              ...current,
+              historyLoaded: true,
+              messages,
+              ...(shouldMarkFailed && {
+                turnOutcomes: { ...current.turnOutcomes, [lastUser.id]: 'failed' as const }
+              })
+            }
+          })
         })
         setSeedError(null)
       },
@@ -91,7 +110,17 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
     return () => { alive = false }
   }, [tab.sessionId, tab.subagentId, historyLoaded, revision])
 
-  const error = seedError ?? bucket?.runtime.lastError ?? null
+  const lastUser = bucket?.messages.findLast((item) => item.type === undefined && item.role === 'user')
+  const lastTurnFailed = lastUser !== undefined && bucket?.turnOutcomes[lastUser.id] === 'failed'
+  const bucketError = bucket?.runtime.lastError ?? null
+  const subagentFuseError = !running && resolvedSubagent?.status === 'failed' ? resolvedSubagent.lastError ?? null : null
+  // 仅当末回合明确标为 failed 且非运行中时，才将失败详情落入 RunTrace；
+  // 停止请求被拒（运行中）或新激活未接收输入就失败（末回合未标 failed）时保留页头独立提示，不吞错也不误标旧回合。
+  const traceError = !running && lastTurnFailed ? (bucketError ?? subagentFuseError) : null
+  const error = seedError ?? (traceError === null ? (bucketError ?? subagentFuseError) : null)
+  const lastRunOutcome =
+    bucket?.runtime.lastRunOutcome ??
+    (!running && lastTurnFailed ? 'failed' : null)
   const siblingIndex = siblings.findIndex((entry) => entry.id === tab.subagentId)
   const prevSibling = siblingIndex > 0 ? siblings[siblingIndex - 1] : undefined
   const nextSibling = siblingIndex >= 0 && siblingIndex < siblings.length - 1 ? siblings[siblingIndex + 1] : undefined
@@ -166,7 +195,8 @@ export function SubagentTab({ tab, active }: { tab: Extract<WorkspaceTab, { kind
           running={running}
           stopping={bucket?.runtime.stopping === true}
           retry={retry}
-          lastRunOutcome={bucket?.runtime.lastRunOutcome ?? null}
+          lastRunOutcome={lastRunOutcome}
+          lastError={traceError}
           empty={active ? <p className="text-sm text-muted-foreground">还没有消息。</p> : undefined}
         />
       </MessageScrollerProvider>

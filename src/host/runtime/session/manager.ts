@@ -436,7 +436,9 @@ export class SessionManager implements CogentKernel {
         resolveNamedAgent: (session, requested) => owner().subagentService?.resolveNamedAgent(session.summary.id, requested)
           ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
         syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi),
-        onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId)
+        onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId),
+        onGuardrailTripped: (sessionId) => owner().subagentService?.deferParentDelivery(sessionId),
+        onUserSubmit: (sessionId) => owner().subagentService?.resumeParentDelivery(sessionId)
       })
     }
     {

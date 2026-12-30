@@ -207,6 +207,8 @@ function receiptDelivery(outcome: 'started' | 'steered' | 'queued' | 'busy' | 'h
 
 export class SubagentService implements DelegationToolContext {
   private readonly directories = new Map<string, ParentDirectory>()
+  /** M1b：刚触发压缩硬熔断的父会话集合；即便目录稍后才懒建，也保持暂缓唤醒直到用户下次主动输入。 */
+  private readonly deferredParents = new Set<string>()
   /** Host 全局正在执行的激活数（执行闸门的全局侧） */
   private globalRunning = 0
   private shuttingDown = false
@@ -366,6 +368,22 @@ export class SubagentService implements DelegationToolContext {
     return true
   }
 
+  /** M1b：父会话熔断后暂缓结算/消息/停滞提醒自动唤醒，持久化并保留通知直到下一次用户主动输入。 */
+  deferParentDelivery(parentSessionId: string): void {
+    this.deferredParents.add(parentSessionId)
+    const dir = this.directories.get(parentSessionId)
+      ?? (this.context.persistence.exists(parentSessionId) ? this.directory(parentSessionId) : undefined)
+    dir?.queue.setDeferred(true)
+  }
+
+  /** M1b：用户主动输入时解除父会话暂缓态，通知随即由 takeHostPrefix 按序随本回合送达。 */
+  resumeParentDelivery(parentSessionId: string): void {
+    this.deferredParents.delete(parentSessionId)
+    const dir = this.directories.get(parentSessionId)
+      ?? (this.context.persistence.exists(parentSessionId) ? this.directory(parentSessionId) : undefined)
+    dir?.queue.setDeferred(false)
+  }
+
   /** 父回合结束：挂起的条目再路由一次（父会话已空闲即起合成回合）。退出中不路由——合成回合没有接收方 */
   onParentRunEnded(parentSessionId: string): void {
     if (this.shuttingDown) return
@@ -396,6 +414,7 @@ export class SubagentService implements DelegationToolContext {
 
   /** 彻底删除父会话：中止在跑的子会话、丢弃待送达的通知、级联删除子目录 */
   onParentDeleted(parentSessionId: string): void {
+    this.deferredParents.delete(parentSessionId)
     const dir = this.directories.get(parentSessionId)
     if (dir !== undefined) {
       dir.closed = true
@@ -411,6 +430,7 @@ export class SubagentService implements DelegationToolContext {
    * 随后在有界超时内等子会话 pi 实例释放后再删子目录，避免 Windows 句柄占用与清理竞态。
    */
   stopParentForDelete(parentSessionId: string, timeoutMs = 5_000): Promise<void> {
+    this.deferredParents.delete(parentSessionId)
     const dir = this.directories.get(parentSessionId)
     const actives: ActiveActivation[] = []
     if (dir !== undefined) {
@@ -539,8 +559,8 @@ export class SubagentService implements DelegationToolContext {
       status: 'queued',
       color: pickInstanceColor(dir, definition.color)
     }
-    // 先持久化再发布：索引写不进去就没有这个子会话
-    const index: SubagentIndex = { version: 1, seq: dir.index.seq, subagents: [...dir.index.subagents, stored] }
+    // 先持久化再发布：索引写不进去就没有这个子会话（保留 deferred / pendingQueue 等既有索引字段）
+    const index: SubagentIndex = { ...dir.index, subagents: [...dir.index.subagents, stored] }
     try {
       this.context.persistence.write(caller.parentSessionId, index)
     } catch (error) {
@@ -624,8 +644,8 @@ export class SubagentService implements DelegationToolContext {
       color: pickInstanceColor(dir),
       skill: request.skill
     }
-    // 先持久化再发布：索引写不进去就没有这个子会话
-    const index: SubagentIndex = { version: 1, seq: dir.index.seq, subagents: [...dir.index.subagents, stored] }
+    // 先持久化再发布：索引写不进去就没有这个子会话（保留 deferred / pendingQueue 等既有索引字段）
+    const index: SubagentIndex = { ...dir.index, subagents: [...dir.index.subagents, stored] }
     try {
       this.context.persistence.write(caller.parentSessionId, index)
     } catch (error) {
@@ -711,7 +731,8 @@ export class SubagentService implements DelegationToolContext {
     if (target.stored.skill !== undefined && (target.activation === undefined || target.activation.settled)) {
       return failure(`"${to}" 是一次性的技能执行，已经结束，不能再续聊；需要再做一次就重新调用 skill 工具`)
     }
-    const delivery = receiptDelivery(this.deliverToChild(dir, target, formatAgentMessage(caller.selfName, args.message), undefined, callId))
+    const source: 'auto' | 'explicit' = caller.childId === undefined ? 'explicit' : 'auto'
+    const delivery = receiptDelivery(this.deliverToChild(dir, target, formatAgentMessage(caller.selfName, args.message), undefined, callId, source))
     return { text: messageReceipt(messageId, to, delivery), details: { messageId, delivery } }
   }
 
@@ -795,9 +816,14 @@ export class SubagentService implements DelegationToolContext {
     if (stored.parentCallId === '' && input.callId !== undefined) stored.parentCallId = input.callId
     delete stored.stopReason
     delete stored.endedAt
-    // 收件箱里的旧消息（上次没来得及消费的投递）首先送达，新消息排在其后
+    delete stored.guardrailDeferred
+    delete stored.guardrailReason
+    delete stored.lastError
+    // 收件箱里的旧消息（上次没来得及消费的投递）首先送达，新消息排在其后；随信暂存的用量一并转入本次激活且只消费一次
     const inbox = stored.inbox ?? []
+    const inboxUsage = stored.inboxUsage
     stored.inbox = []
+    delete stored.inboxUsage
     const outcome = deferred<ActivationOutcome>()
     const activation: ActiveActivation = {
       controller: new AbortController(),
@@ -824,7 +850,7 @@ export class SubagentService implements DelegationToolContext {
       done: outcome.promise,
       resolveOutcome: outcome.resolve,
       waiters: new Set(),
-      nested: [],
+      nested: inboxUsage === undefined ? [] : [inboxUsage],
       phase: 'queued',
       run: undefined,
       preStart: [],
@@ -1056,6 +1082,15 @@ export class SubagentService implements DelegationToolContext {
     stored.status = statusForStopReason(outcome.stopReason)
     stored.stopReason = outcome.stopReason
     stored.endedAt = this.now()
+    if (outcome.guardrailReason !== undefined) {
+      stored.guardrailReason = outcome.guardrailReason
+      if (outcome.error !== undefined) stored.lastError = outcome.error
+      stored.guardrailDeferred = true
+    } else {
+      delete stored.guardrailReason
+      delete stored.lastError
+      delete stored.guardrailDeferred
+    }
     // 过程直播收尾：以权威转录整段替换此前的直播项（pi 实例已释放，转录在此刻定稿）。
     // 排队中被停、装配前就失败的激活没有直播（streamOpen 为假），不发终态
     if (activation.streamOpen) {
@@ -1106,22 +1141,26 @@ export class SubagentService implements DelegationToolContext {
           ...(summary !== undefined && { summary })
         })
       } else {
-        this.deliverToChild(dir, launcher, text, usage, undefined)
+        this.deliverToChild(dir, launcher, text, usage, undefined, 'auto')
       }
     }
     const hasWakeLeftover =
       outcome.stopReason === 'completed' &&
       done?.delivered === true &&
       stored.skill === undefined &&
+      stored.guardrailDeferred !== true &&
       (undelivered.length > 0 || missedSteers.length > 0 || preStart.length > 0)
     const deferredResumes = activation.deferredResumes.splice(0)
     if (deferredResumes.length > 0) {
-      if (this.canAutoResume(dir) && stored.skill === undefined) {
+      if (this.canAutoResume(dir) && stored.skill === undefined && stored.guardrailDeferred !== true) {
         for (const pending of deferredResumes) {
-          this.deliverToChild(dir, record, pending.text, pending.usage, pending.callId)
+          this.deliverToChild(dir, record, pending.text, pending.usage, pending.callId, 'auto')
         }
       } else if (!dir.closed && this.context.ports.parentState(dir.parentSessionId) !== 'missing') {
         stored.inbox = [...(stored.inbox ?? []), ...deferredResumes.map((pending) => pending.text)]
+        for (const pending of deferredResumes) {
+          if (pending.usage !== undefined) stored.inboxUsage = addSubagentUsageSummary(stored.inboxUsage, pending.usage)
+        }
         this.persist(dir)
       }
     } else if (hasWakeLeftover && (stored.inbox?.length ?? 0) > 0 && this.canAutoResume(dir)) {
@@ -1149,7 +1188,8 @@ export class SubagentService implements DelegationToolContext {
     target: ChildRecord,
     text: string,
     usage: SubagentUsageSummary | undefined,
-    callId: string | undefined
+    callId: string | undefined,
+    source: 'auto' | 'explicit'
   ): ChildDelivery {
     const activation = target.activation
     if (activation !== undefined) {
@@ -1157,10 +1197,11 @@ export class SubagentService implements DelegationToolContext {
         activation.deferredResumes.push({ text, usage, callId })
         return 'queued'
       }
-      if (!this.canAutoResume(dir)) {
-        // 退出、归档或回退窗口内不向在跑子会话 steer，改为落盘收件箱留待恢复
+      if (!this.canAutoResume(dir) || (source === 'auto' && target.stored.guardrailDeferred === true)) {
+        // 退出、归档、回退窗口或子会话熔断暂缓态内不向在跑子会话自动 steer，改为落盘收件箱留待显式恢复
         if (!dir.closed && this.context.ports.parentState(dir.parentSessionId) !== 'missing') {
           target.stored.inbox = [...(target.stored.inbox ?? []), text]
+          if (usage !== undefined) target.stored.inboxUsage = addSubagentUsageSummary(target.stored.inboxUsage, usage)
           this.persist(dir)
         }
         return 'queued'
@@ -1171,10 +1212,11 @@ export class SubagentService implements DelegationToolContext {
       else void this.deliverSteer(dir, target, activation, activation.run, text)
       return activation.run === undefined ? 'queued' : 'steered'
     }
-    if (!this.canAutoResume(dir)) {
-      // 退出、归档、已删或回退窗口内绝不新起激活（也不把状态写成 queued）
+    if (!this.canAutoResume(dir) || (source === 'auto' && target.stored.guardrailDeferred === true)) {
+      // 退出、归档、已删、回退窗口或子会话熔断暂缓态内绝不自动新起激活（也不把状态写成 queued）
       if (!dir.closed && this.context.ports.parentState(dir.parentSessionId) !== 'missing') {
         target.stored.inbox = [...(target.stored.inbox ?? []), text]
+        if (usage !== undefined) target.stored.inboxUsage = addSubagentUsageSummary(target.stored.inboxUsage, usage)
         this.persist(dir)
       }
       return 'queued'
@@ -1217,8 +1259,9 @@ export class SubagentService implements DelegationToolContext {
       return
     }
     if (rejectedGracefully && record.stored.skill === undefined && this.canAutoResume(dir) &&
+      record.stored.guardrailDeferred !== true &&
       (record.activation !== undefined || record.stored.stopReason === 'completed')) {
-      this.deliverToChild(dir, record, text, undefined, undefined)
+      this.deliverToChild(dir, record, text, undefined, undefined, 'auto')
       return
     }
     if (!dir.closed && this.context.ports.parentState(dir.parentSessionId) !== 'missing') {
@@ -1394,7 +1437,16 @@ export class SubagentService implements DelegationToolContext {
     const runId = activation.changeTurn.turnId
     const snapshot = messages === undefined ? {} : { messages }
     if (outcome.stopReason === 'error') {
-      return { method: 'run.failed', params: { runId, reason: 'error', message: outcome.error ?? '子会话运行失败', ...snapshot } }
+      return {
+        method: 'run.failed',
+        params: {
+          runId,
+          reason: 'error',
+          ...(outcome.guardrailReason !== undefined && { guardrailReason: outcome.guardrailReason }),
+          message: outcome.error ?? '子会话运行失败',
+          ...snapshot
+        }
+      }
     }
     if (outcome.stopReason === 'completed') return { method: 'run.completed', params: { runId, ...snapshot } }
     const note =
@@ -1432,11 +1484,12 @@ export class SubagentService implements DelegationToolContext {
     if (this.context.ports.parentState(parentSessionId) === 'missing') return undefined
     const existing = this.directories.get(parentSessionId)
     if (existing !== undefined) return existing
+    const index = this.context.persistence.read(parentSessionId) ?? { version: 1, seq: 0, subagents: [] }
     const dir: ParentDirectory = {
       parentSessionId,
-      index: this.context.persistence.read(parentSessionId) ?? { version: 1, seq: 0, subagents: [] },
+      index,
       records: [],
-      queue: new SettlementQueue(parentSessionId, this.context.ports),
+      queue: new SettlementQueue(parentSessionId, this.context.ports, () => this.syncQueue(dir)),
       running: new Set(),
       waiting: [],
       turnKey: undefined,
@@ -1446,8 +1499,20 @@ export class SubagentService implements DelegationToolContext {
       closed: false
     }
     dir.records = dir.index.subagents.map((stored) => ({ dir, stored, activation: undefined }))
+    dir.queue.hydrate(index.deferred === true || this.deferredParents.has(parentSessionId), index.pendingQueue ?? [])
     this.directories.set(parentSessionId, dir)
     return dir
+  }
+
+  /** 将父会话暂缓态与待送达队列同步写回 index.json，避免 Host 重启丢失通知或解除熔断保护。 */
+  private syncQueue(dir: ParentDirectory): void {
+    if (dir.closed) return
+    if (dir.queue.isDeferred) dir.index.deferred = true
+    else delete dir.index.deferred
+    const pending = dir.queue.snapshot()
+    if (pending.length > 0) dir.index.pendingQueue = pending
+    else delete dir.index.pendingQueue
+    this.persist(dir)
   }
 
   /** 准入：退出中、父会话已删或已归档时拒绝新的启动与投递（在跑的照旧收尾） */
@@ -1597,8 +1662,13 @@ function project(parentSessionId: string, stored: StoredSubagent, activation: Ac
     ...(stored.lastActivityAt !== undefined && { lastActivityAt: stored.lastActivityAt }),
     ...(stored.stopReason !== undefined && { stopReason: stored.stopReason }),
     ...(waitingFor !== undefined && { waitingFor }),
-    ...(activation !== undefined && { activity: activation.ledger.activity, changeTurnId: activation.changeTurn.turnId }),
+    ...(activation !== undefined && { activity: activation.ledger.activity }),
+    ...(activation !== undefined
+      ? { changeTurnId: activation.changeTurn.turnId }
+      : stored.lastSeq > 0 ? { changeTurnId: changeTurnId(stored.id, stored.lastSeq) } : {}),
     ...(retries.length > 0 && { retries }),
+    ...(stored.guardrailReason !== undefined && { guardrailReason: stored.guardrailReason }),
+    ...(stored.lastError !== undefined && { lastError: stored.lastError }),
     ...(stored.usage !== undefined && { usage: stored.usage }),
     ...(stored.color !== undefined && { color: stored.color }),
     ...(stored.skill !== undefined && { skill: stored.skill }),

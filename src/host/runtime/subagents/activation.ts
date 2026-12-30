@@ -14,7 +14,7 @@
  *
  * 状态不另设状态机：是否在跑、是否在等审批、结束原因都从事件派生（方案 §3.1）。
  */
-import type { MessageUsage, SubagentActivity, SubagentStopReason, SubagentUsage } from '../../../protocol'
+import type { GuardrailReason, MessageUsage, SubagentActivity, SubagentStopReason, SubagentUsage } from '../../../protocol'
 import type { ActivationLimits, ChildEvent, ChildStopRequest, StopInitiator } from './types'
 
 /** 前台无活动看门狗：600 秒没有任何活动就中止（zcode core/subagent/runner.ts 同值） */
@@ -37,6 +37,8 @@ export interface ActivationOutcome {
   durationMs: number
   /** 结束原因为 error 时的说明 */
   error: string | undefined
+  /** M1b：硬熔断收尾原因（无原始错误体） */
+  guardrailReason?: GuardrailReason
   /** stopReason === 'cancelled' 时的中止发起方；缺席表示归档或未标明的中止 */
   stopInitiator?: StopInitiator
   /** 临结束前最后一个是给父会话发的消息、之后没有再给出正文：结算通知据此省略结尾 */
@@ -58,6 +60,7 @@ export class Activation {
   private stopRequest: ChildStopRequest | undefined
   private stopInitiator: StopInitiator | undefined
   private failure: string | undefined
+  private guardrailReason: GuardrailReason | undefined
   private aborted = false
   private settled = false
   /** 挂起中的审批与提问个数（可并行工具调用各挂一个） */
@@ -165,6 +168,7 @@ export class Activation {
         this.settled = true
         this.aborted = event.aborted
         this.failure = event.error
+        this.guardrailReason = event.guardrailReason
         this.disarmTimers()
         return
     }
@@ -205,6 +209,7 @@ export class Activation {
       usage: this.usage === undefined ? undefined : toSubagentUsage(this.usage),
       durationMs: Date.now() - this.startedAt,
       error: this.failure,
+      ...(this.guardrailReason !== undefined && { guardrailReason: this.guardrailReason }),
       endedWithMessage: this.messageSeq !== undefined && this.messageSeq > this.closingSeq
     }
   }

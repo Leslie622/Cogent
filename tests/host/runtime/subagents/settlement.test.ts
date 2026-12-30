@@ -170,6 +170,30 @@ describe('代送与等待', () => {
     expect(queue.pending).toBe(0)
   })
 
+  it('交还消息保留原始投递顺序，不被后到的普通通知插到前面', () => {
+    const { queue, state } = setup()
+    state.parent = 'archived'
+    queue.enqueue(item('完成通知'))
+    queue.requeue(item('进度消息-1'))
+    queue.requeue(item('进度消息-2'))
+    expect(queue.takePrefix().map((entry) => entry.text)).toEqual(['进度消息-1', '进度消息-2', '完成通知'])
+    expect(queue.pending).toBe(0)
+  })
+
+  it('snapshot 与 hydrate 过滤临时 stall 提醒，防止过期提醒在重启后复活', () => {
+    const { queue, state } = setup()
+    state.parent = 'archived'
+    queue.enqueue({ kind: 'stall', text: '旧停滞提醒', names: ['worker'], usage: undefined })
+    queue.enqueue(item('正式结算'))
+    expect(queue.snapshot().map((entry) => entry.text)).toEqual(['正式结算'])
+
+    queue.hydrate(true, [
+      { kind: 'stall', text: '磁盘旧停滞提醒', names: ['worker'], prefixOnly: false },
+      { kind: 'settlement', text: '磁盘正式结算', names: ['worker'], prefixOnly: false }
+    ])
+    expect(queue.takePrefix().map((entry) => entry.text)).toEqual(['磁盘正式结算'])
+  })
+
   it('takePrefix 也核对时效；交出的条目不再留在队列里', () => {
     const { queue } = setup()
     queue.enqueue(item('作废', { prefixOnly: true, valid: () => false }))

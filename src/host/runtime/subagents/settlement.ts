@@ -14,6 +14,7 @@
  */
 import type { SubagentStatus, SubagentTurnOrigin, SubagentUsageSummary } from '../../../protocol'
 import { addSubagentUsageSummary } from '../message-projection'
+import type { PersistedQueueItem } from './persistence'
 import { oneLineSummary } from './result'
 import type { Delivery, SubagentServicePorts } from './types'
 
@@ -49,11 +50,49 @@ export class SettlementQueue {
   private waiters = new Set<() => void>()
   /** 正在执行工具批次边界的 steer 排空（保证先后与并发串行） */
   private draining: Promise<void> | undefined
+  /** M1b：父会话熔断后暂缓自动唤醒与批次注入，直到下一次用户主动输入时解除。 */
+  private deferred = false
 
   constructor(
     private readonly parentSessionId: string,
-    private readonly ports: SubagentServicePorts
+    private readonly ports: SubagentServicePorts,
+    private readonly onChange?: () => void
   ) {}
+
+  /** 当前是否处于熔断暂缓自动唤醒态。 */
+  get isDeferred(): boolean {
+    return this.deferred
+  }
+
+  /** 从持久化索引静默恢复暂缓状态与队列（不触发回写）。 */
+  hydrate(deferred: boolean, items: readonly PersistedQueueItem[]): void {
+    this.deferred = deferred
+    // 临时 stall 提醒的 valid 回调无法跨重启恢复，丢弃以免过期提醒复活
+    this.items = items
+      .filter((item) => item.kind !== 'stall')
+      .map((item) => ({
+        ...item,
+        names: [...item.names],
+        usage: item.usage,
+        seq: ++this.seq,
+        valid: undefined
+      }))
+  }
+
+  /** 导出当前仍有效的队列项（按原始投递顺序，供持久化；跳过临时 stall 提醒）。 */
+  snapshot(): PersistedQueueItem[] {
+    return this.items
+      .filter((item) => item.kind !== 'stall' && item.valid?.() !== false)
+      .map((item) => ({
+        kind: item.kind,
+        text: item.text,
+        names: [...item.names],
+        ...(item.usage !== undefined && { usage: item.usage }),
+        ...(item.status !== undefined && { status: item.status }),
+        ...(item.summary !== undefined && { summary: item.summary }),
+        prefixOnly: item.prefixOnly
+      }))
+  }
 
   /** 待送达的条数（含挂起与只走前缀的） */
   get pending(): number {
@@ -63,18 +102,31 @@ export class SettlementQueue {
   /** 入队并立刻尝试路由；返回这条消息此刻的去向 */
   enqueue(item: Omit<QueueItem, 'seq' | 'prefixOnly' | 'valid'> & { prefixOnly?: boolean; valid?: () => boolean }): QueueOutcome {
     this.items.push({ prefixOnly: false, valid: undefined, ...item, seq: ++this.seq })
+    this.onChange?.()
     for (const wake of this.waiters) wake()
     this.waiters.clear()
     return this.route()
   }
 
-  /** 失败交还：留在队列里，等下一回合首次模型请求前再送 */
+  /** 失败交还：留在队列头部（现有 prefixOnly 之后、后到的普通通知之前），保留原始投递顺序。 */
   requeue(item: Omit<QueueItem, 'seq' | 'prefixOnly' | 'valid'>): void {
-    this.items.push({ ...item, prefixOnly: true, valid: undefined, seq: ++this.seq })
+    const entry: QueueItem = { ...item, prefixOnly: true, valid: undefined, seq: ++this.seq }
+    const insertAt = this.items.findIndex((existing) => !existing.prefixOnly)
+    if (insertAt === -1) this.items.push(entry)
+    else this.items.splice(insertAt, 0, entry)
+    this.onChange?.()
+  }
+
+  /** 暂缓或恢复自动唤醒路由；暂缓期间入队的通知完整保留，等用户下次主动输入经 takePrefix 一并送达。 */
+  setDeferred(deferred: boolean): void {
+    if (this.deferred === deferred) return
+    this.deferred = deferred
+    this.onChange?.()
   }
 
   /** 父回合结束、父会话恢复时调用：有可路由的条目就再投一次（空闲即起合成回合） */
   flush(): void {
+    if (this.deferred) return
     if (this.items.some((item) => !item.prefixOnly)) this.route()
   }
 
@@ -83,20 +135,27 @@ export class SettlementQueue {
    * 紧接着的这次模型请求本来就要发生，所以不必再分「能否路由」——这就是最早的送达时机
    */
   takePrefix(): QueueItem[] {
+    if (this.items.length === 0) return []
     const taken = this.items.filter((item) => item.valid?.() !== false)
     this.items = []
+    this.onChange?.()
     return taken
   }
 
   /** 父会话被彻底删除：没有接收方 */
   dropAll(): void {
+    if (this.items.length === 0) return
     this.items = []
+    this.onChange?.()
   }
 
   /** 父会话回退：丢弃被移除子会话仍挂着的结算/消息/提醒（按来源名字精确匹配，不碰保留子会话） */
   dropFor(names: ReadonlySet<string>): void {
     if (names.size === 0) return
-    this.items = this.items.filter((item) => !item.names.some((name) => names.has(name)))
+    const next = this.items.filter((item) => !item.names.some((name) => names.has(name)))
+    if (next.length === this.items.length) return
+    this.items = next
+    this.onChange?.()
   }
 
   /** 等新的输入入队；有入队返回 true，等到超时仍没有返回 false。等待不消费输入 */
@@ -123,6 +182,7 @@ export class SettlementQueue {
    * 纯文本回复收尾不调此方法，避免把后台通知强行并入无关的用户回合。
    */
   async drainForActiveToolBatch(): Promise<void> {
+    if (this.deferred) return
     if (this.draining !== undefined) {
       await this.draining
       return
@@ -150,6 +210,7 @@ export class SettlementQueue {
   }
 
   private route(): QueueOutcome {
+    if (this.deferred) return 'held'
     const routable = this.items.filter((item) => !item.prefixOnly)
     if (routable.length === 0) return this.items.length > 0 ? 'held' : 'dropped'
     const state = this.ports.parentState(this.parentSessionId)
@@ -198,17 +259,25 @@ export class SettlementQueue {
   }
 
   private dropStaleRoutable(): void {
-    this.items = this.items.filter((item) => item.prefixOnly || item.valid?.() !== false)
+    const next = this.items.filter((item) => item.prefixOnly || item.valid?.() !== false)
+    if (next.length === this.items.length) return
+    this.items = next
+    this.onChange?.()
   }
 
   private dropRouted(items: QueueItem[]): void {
     const dropped = new Set(items)
-    this.items = this.items.filter((item) => !dropped.has(item))
+    const next = this.items.filter((item) => !dropped.has(item))
+    if (next.length === this.items.length) return
+    this.items = next
+    this.onChange?.()
   }
 
   private putBack(batch: QueueItem[]): void {
+    if (batch.length === 0) return
     // 它们的序号最小：放回队首，后到的不插队
     this.items = [...batch, ...this.items]
+    this.onChange?.()
   }
 }
 

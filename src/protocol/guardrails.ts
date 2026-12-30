@@ -1,5 +1,5 @@
 /**
- * 运行时重试可见性与防循环细分原因的纯线型契约（M0a；见 docs/计划/主循环运行时韧性与成本护栏方案.md v6）。
+ * 运行时重试状态与压缩熔断原因的协议定义，见 docs/模块/会话与对话.md「运行时重试与软提醒」。
  * 只放纯类型与常量，不含运行时状态机或分类逻辑。
  */
 
@@ -17,6 +17,9 @@ export type RetryCategory =
   | 'unknown'
 
 export type CompactionReason = 'manual' | 'threshold' | 'overflow'
+
+/** M1b：硬熔断停止原因（无原始错误体、无 Token/USD 预算上限）。 */
+export type GuardrailReason = 'compaction_rapid_refill' | 'compaction_failed'
 
 /**
  * 稳定身份原地流转的重试状态（对齐 t3code 同 ID 更新语义）：

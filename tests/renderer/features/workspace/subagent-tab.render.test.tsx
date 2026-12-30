@@ -373,3 +373,115 @@ it('重载后直播桶尚未建运行态时，过程页依据快照中的活跃�
   expect(await within(content()).findByText('正在重试（1/2）· 限流，约 5s 后重试')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument()
 })
+
+it('子会话熔断原因在直播态与重开历史回看态均落入 RunTrace，不在页头重复展示', async () => {
+  const fuseMessage = '自动压缩后连续 3 次迅速填满，已停止。可能是某个文件或输出太大，建议分段读取或新开会话。'
+  engineRequest.mockImplementation((method) => Promise.resolve(
+    method === 'session.subagentMessages'
+      ? {
+          subagent: state({ id: CHILD, status: 'failed', stopReason: 'error', changeTurnId: 'sub-c1-1', guardrailReason: 'compaction_rapid_refill', lastError: fuseMessage }),
+          messages: [{ id: 'u1', role: 'user', turnId: 'sub-c1-1', content: '检查大文件', timestamp: 1 }]
+        }
+      : { ok: true }
+  ))
+  // 直播态
+  seed([state({ id: CHILD, status: 'failed', stopReason: 'error', changeTurnId: 'sub-c1-1', guardrailReason: 'compaction_rapid_refill', lastError: fuseMessage })])
+  stream({ method: 'run.started', params: { runId: RUN, messages: [] } })
+  stream({ method: 'input.delivered', params: { messageId: `${RUN}:u1`, text: '检查大文件', timestamp: 1 } })
+  stream({ method: 'run.failed', params: { runId: RUN, reason: 'error', guardrailReason: 'compaction_rapid_refill', message: fuseMessage } })
+  const first = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  const liveAlert = await within(content()).findByRole('alert')
+  expect(liveAlert.getAttribute('data-slot')).toBe('run-error')
+  expect(liveAlert.textContent).toContain(fuseMessage)
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  first.unmount()
+
+  // 重开历史回看态（清空直播桶，仅靠 session.subagentMessages 返回的脱敏 lastError 与匹配的 changeTurnId）
+  useChatStore.setState({ bySession: {} })
+  engineRequest.mockImplementation((method) => Promise.resolve(
+    method === 'session.subagentMessages'
+      ? {
+          subagent: state({ id: CHILD, status: 'failed', stopReason: 'error', changeTurnId: 'sub-c1-1', guardrailReason: 'compaction_rapid_refill', lastError: fuseMessage }),
+          messages: [{ id: 'u1', role: 'user', turnId: 'sub-c1-1', content: '检查大文件', timestamp: 1 }]
+        }
+      : { ok: true }
+  ))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  const historyAlert = await within(content()).findByRole('alert')
+  expect(historyAlert.getAttribute('data-slot')).toBe('run-error')
+  expect(historyAlert.textContent).toContain(fuseMessage)
+  expect(within(content()).getByText('出错了')).toBeInTheDocument()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+})
+
+it('子会话停止被拒、未接收输入即失败与重开时均不吞错、也不误标上一轮成功回答', async () => {
+  // 1. 停止请求被引擎拒绝（运行中）：错误显示在页头 alert
+  seed([state({ id: CHILD, status: 'running', startedAt: 1 })])
+  stream({ method: 'run.started', params: { runId: RUN, messages: [] } })
+  stream({ method: 'input.delivered', params: { messageId: `${RUN}:u1`, text: '运行中', timestamp: 1 } })
+  engineRequest.mockImplementation((method) =>
+    method === 'session.subagentInterrupt'
+      ? Promise.reject(new Error('停止被拒绝'))
+      : Promise.resolve({ messages: [] })
+  )
+  const stopView = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  fireEvent.click(screen.getByRole('button', { name: '停止' }))
+  const stopAlert = await screen.findByRole('alert')
+  expect(stopAlert.textContent).toContain('停止被拒绝')
+  stopView.unmount()
+  await act(async () => { await Promise.resolve() })
+
+  // 2. 新激活未接收输入就失败（已有上一轮成功历史，直播态）：先挂载观看再收终态，错误落页头，上一轮保持「用时」
+  useChatStore.setState({ bySession: {} })
+  seed([state({ id: CHILD, status: 'running', changeTurnId: 'sub-c1-2' })])
+  stream({
+    method: 'run.started',
+    params: {
+      runId: 'sub-c1-2',
+      messages: [
+        { id: 'u1', role: 'user', turnId: 'sub-c1-1', content: '第一轮', timestamp: 1 },
+        { id: 'a1', role: 'assistant', turnId: 'sub-c1-1', content: '完成', durationMs: 1000, timestamp: 2 }
+      ]
+    }
+  })
+  const unstartedLive = render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  act(() => {
+    useChatStore.setState((prev) => ({
+      bySession: {
+        ...prev.bySession,
+        [SESSION]: {
+          ...(prev.bySession[SESSION] ?? emptyBucket()),
+          subagents: [state({ id: CHILD, status: 'failed', stopReason: 'error', changeTurnId: 'sub-c1-2' })]
+        }
+      }
+    }))
+    stream({ method: 'run.failed', params: { runId: 'sub-c1-2', reason: 'error', message: '鉴权失败' } })
+  })
+  const liveErr = await screen.findByRole('alert')
+  expect(liveErr.getAttribute('data-slot')).toBeNull()
+  expect(liveErr.textContent).toContain('鉴权失败')
+  expect(within(content()).getByText('用时 1.00 秒')).toBeInTheDocument()
+  expect(within(content()).queryByText('出错了')).toBeNull()
+  unstartedLive.unmount()
+  await act(async () => { await Promise.resolve() })
+
+  // 3. 重开上述会话（changeTurnId 为 sub-c1-2，但转录末轮仍是 sub-c1-1）：上一轮不被误标「出错了」
+  useChatStore.setState({ bySession: {} })
+  engineRequest.mockImplementation((method) => Promise.resolve(
+    method === 'session.subagentMessages'
+      ? {
+          subagent: state({ id: CHILD, status: 'failed', stopReason: 'error', changeTurnId: 'sub-c1-2', guardrailReason: 'compaction_failed', lastError: '熔断说明' }),
+          messages: [
+            { id: 'u1', role: 'user', turnId: 'sub-c1-1', content: '第一轮', timestamp: 1 },
+            { id: 'a1', role: 'assistant', turnId: 'sub-c1-1', content: '完成', durationMs: 1000, timestamp: 2 }
+          ]
+        }
+      : { ok: true }
+  ))
+  render(<SubagentTab tab={tab(CHILD, 'reviewer')} active />)
+  const reopenedErr = await screen.findByRole('alert')
+  expect(reopenedErr.getAttribute('data-slot')).toBeNull()
+  expect(reopenedErr.textContent).toContain('熔断说明')
+  expect(within(content()).getByText('用时 1.00 秒')).toBeInTheDocument()
+  expect(within(content()).queryByText('出错了')).toBeNull()
+})

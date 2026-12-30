@@ -10,7 +10,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentColor, SubagentStatus, SubagentStopReason, SubagentUsage } from '../../../protocol'
+import type { AgentColor, GuardrailReason, SubagentStatus, SubagentStopReason, SubagentUsage, SubagentUsageSummary } from '../../../protocol'
 import { AGENT_COLORS, AGENT_INSTANCE_NAME_PATTERN, isSubagentUsage } from '../../../protocol'
 import { writeAtomicFileSync } from '../../../node/atomic-file'
 import { preserveCorruptFile } from '../../../node/corrupt-file'
@@ -20,6 +20,19 @@ import { isRecord } from '../../../shared/guards'
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 const STATUSES: readonly SubagentStatus[] = ['queued', 'running', 'completed', 'failed', 'interrupted', 'max_turns', 'lost']
 const STOP_REASONS: readonly SubagentStopReason[] = ['completed', 'error', 'max_turns', 'cancelled', 'inactivity', 'timeout', 'host_restart']
+const GUARDRAIL_REASONS: readonly GuardrailReason[] = ['compaction_rapid_refill', 'compaction_failed']
+const QUEUE_KINDS = ['settlement', 'message', 'stall', 'notice'] as const
+
+/** M1b：暂缓或交还期间落盘保存的父会话通知队列项（不含内存态 valid 回调与 seq）。 */
+export interface PersistedQueueItem {
+  kind: (typeof QUEUE_KINDS)[number]
+  text: string
+  names: string[]
+  usage?: SubagentUsageSummary
+  status?: SubagentStatus
+  summary?: string
+  prefixOnly: boolean
+}
 
 /** 父会话目录里的一条子会话记录：重启与冷恢复要用的持久事实（运行态不在这里） */
 export interface StoredSubagent {
@@ -63,8 +76,16 @@ export interface StoredSubagent {
    * ——发信方得到过的「已接收」不许丢，所以随索引落盘
    */
   inbox?: string[]
+  /** M1b：随暂存消息一并保留的子会话用量汇总（下次激活消费并清除，防丢失或重复记账）。 */
+  inboxUsage?: SubagentUsageSummary
   /** 重启对账标了 lost、一次性说明还没送到该父会话：下一回合首次模型请求前送达后清除 */
   lostNoticePending?: boolean
+  /** M1b：子会话触发硬熔断后进入暂缓态，阻止孙任务结算等自动通知将其重新唤醒（显式主会话投递/重激活清除）。 */
+  guardrailDeferred?: boolean
+  /** M1b：脱敏后的硬熔断原因枚举（历史回看用）。 */
+  guardrailReason?: GuardrailReason
+  /** M1b：脱敏后的硬熔断说明（仅在 guardrailReason 在场时落盘，不存原始错误正文）。 */
+  lastError?: string
 }
 
 export interface SubagentIndex {
@@ -72,6 +93,44 @@ export interface SubagentIndex {
   /** 激活序号的发号器（SubagentOrigin.activationSeq） */
   seq: number
   subagents: StoredSubagent[]
+  /** M1b：父会话熔断后的暂缓唤醒标记（重启后仍保持暂缓，直到下一次用户主动输入解除）。 */
+  deferred?: boolean
+  /** M1b：暂缓或交还期间尚未送达的父会话通知队列（保序持久化）。 */
+  pendingQueue?: PersistedQueueItem[]
+}
+
+function isUsageSummary(value: unknown): value is SubagentUsageSummary {
+  if (!isRecord(value)) return false
+  return ['calls', 'input', 'output', 'cacheRead', 'cacheWrite', 'totalTokens'].every(
+    (key) => typeof value[key] === 'number' && Number.isFinite(value[key])
+  ) && (value.reasoning === undefined || (typeof value.reasoning === 'number' && Number.isFinite(value.reasoning)))
+    && (value.totalCost === undefined || (typeof value.totalCost === 'number' && Number.isFinite(value.totalCost)))
+    && (value.totalCostFromProvider === undefined || typeof value.totalCostFromProvider === 'boolean')
+}
+
+function parsePendingQueue(raw: unknown): { items: PersistedQueueItem[]; errors: string[] } {
+  if (!Array.isArray(raw)) return { items: [], errors: raw === undefined ? [] : ['pendingQueue 不是数组'] }
+  const items: PersistedQueueItem[] = []
+  const errors: string[] = []
+  for (const entry of raw) {
+    if (!isRecord(entry)) { errors.push('pendingQueue 条目不是对象'); continue }
+    if (!QUEUE_KINDS.includes(entry.kind as PersistedQueueItem['kind'])) { errors.push(`pendingQueue kind 无法识别：${JSON.stringify(entry.kind)}`); continue }
+    if (typeof entry.text !== 'string') { errors.push('pendingQueue 缺少 text'); continue }
+    if (!Array.isArray(entry.names) || !entry.names.every((n) => typeof n === 'string')) { errors.push('pendingQueue names 不是字符串数组'); continue }
+    if (entry.usage !== undefined && !isUsageSummary(entry.usage)) { errors.push('pendingQueue usage 无效'); continue }
+    if (entry.status !== undefined && !STATUSES.includes(entry.status as SubagentStatus)) { errors.push('pendingQueue status 无效'); continue }
+    if (entry.summary !== undefined && typeof entry.summary !== 'string') { errors.push('pendingQueue summary 不是字符串'); continue }
+    items.push({
+      kind: entry.kind as PersistedQueueItem['kind'],
+      text: entry.text,
+      names: [...entry.names],
+      ...(entry.usage !== undefined && { usage: entry.usage }),
+      ...(entry.status !== undefined && { status: entry.status as SubagentStatus }),
+      ...(entry.summary !== undefined && { summary: entry.summary }),
+      prefixOnly: entry.prefixOnly === true
+    })
+  }
+  return { items, errors }
 }
 
 export function isSessionId(value: unknown): value is string {
@@ -94,6 +153,9 @@ function parseEntry(raw: unknown): StoredSubagent | string {
   if (raw.usage !== undefined && !isSubagentUsage(raw.usage)) return `${raw.name} 的用量不是数字`
   if (raw.color !== undefined && !(AGENT_COLORS as readonly string[]).includes(raw.color as AgentColor)) return `${raw.name} 的颜色无法识别：${JSON.stringify(raw.color)}`
   if (raw.inbox !== undefined && (!Array.isArray(raw.inbox) || !raw.inbox.every((item) => typeof item === 'string'))) return `${raw.name} 的收件箱不是字符串数组`
+  if (raw.inboxUsage !== undefined && !isUsageSummary(raw.inboxUsage)) return `${raw.name} 的收件箱用量无效`
+  if (raw.guardrailReason !== undefined && !GUARDRAIL_REASONS.includes(raw.guardrailReason as GuardrailReason)) return `${raw.name} 的熔断原因无法识别：${JSON.stringify(raw.guardrailReason)}`
+  const guardrailReason = raw.guardrailReason as GuardrailReason | undefined
   for (const key of ['startedAt', 'endedAt', 'lastActivityAt'] as const) {
     if (raw[key] !== undefined && typeof raw[key] !== 'number') return `${raw.name} 的 ${key} 不是时间戳`
   }
@@ -120,7 +182,11 @@ function parseEntry(raw: unknown): StoredSubagent | string {
     ...(raw.color !== undefined && { color: raw.color as AgentColor }),
     ...(typeof raw.skill === 'string' && raw.skill !== '' && { skill: raw.skill }),
     ...(Array.isArray(raw.inbox) && { inbox: raw.inbox }),
-    ...(raw.lostNoticePending === true && { lostNoticePending: true })
+    ...(isUsageSummary(raw.inboxUsage) && { inboxUsage: raw.inboxUsage }),
+    ...(raw.lostNoticePending === true && { lostNoticePending: true }),
+    ...(raw.guardrailDeferred === true && { guardrailDeferred: true }),
+    ...(guardrailReason !== undefined && { guardrailReason }),
+    ...(guardrailReason !== undefined && typeof raw.lastError === 'string' && raw.lastError !== '' && { lastError: raw.lastError })
   }
 }
 
@@ -160,12 +226,20 @@ export class SubagentPersistence {
       if (typeof entry === 'string') errors.push(entry)
       else subagents.push(entry)
     }
+    const queue = parsePendingQueue(parsed.pendingQueue)
+    errors.push(...queue.errors)
     if (errors.length > 0) {
       const detail = errors.join('；')
       process.stderr.write(`[host] 子会话索引条目损坏已剔除（${parentSessionId}）: ${detail}\n`)
       this.diagnostics.set(parentSessionId, detail)
     }
-    return { version: 1, seq: parsed.seq, subagents }
+    return {
+      version: 1,
+      seq: parsed.seq,
+      subagents,
+      ...(parsed.deferred === true && { deferred: true }),
+      ...(queue.items.length > 0 && { pendingQueue: queue.items })
+    }
   }
 
   /** 写一个父会话的目录（原子替换）。I/O 失败即抛，调用方据此保持内存态不变 */

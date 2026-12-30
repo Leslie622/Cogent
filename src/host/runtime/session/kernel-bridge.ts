@@ -57,6 +57,7 @@ import type { ChildApprovalSource, ChildTool } from '../subagents/types'
 import { userMessageText } from '../message-projection'
 import { toPiTool } from './child-bridge'
 import { consumeHostOrigin, Session, StreamingState, WorkspaceSnapshot } from './state'
+import { CompactionCircuitBreaker } from './guardrails'
 import { createBrowserTools } from '../browser-control/tools'
 import { isBrowserTool } from '../../../protocol'
 import { createWorkspaceStatusTool } from '../workspace-context/status'
@@ -464,6 +465,17 @@ export class SessionKernelBridge {
         return run?.turnId === undefined ? Promise.resolve(undefined) : this.context.outputs.reminder(sessionId, run.turnId)
       },
       loopReminder: () => this.context.streaming.get(sessionId)?.loopGuard?.consumePendingReminder(),
+      compactionGuardrail: {
+        beforeAutoCompaction: () => {
+          const run = this.context.streaming.get(sessionId)
+          if (run === undefined) return undefined
+          run.compactionGuard ??= new CompactionCircuitBreaker()
+          if (run.compactionGuard.tripped !== undefined) return run.compactionGuard.tripped
+          if (run.stopRequested) return undefined
+          return run.compactionGuard.checkBeforeAutoCompaction()
+        },
+        tripped: () => this.context.streaming.get(sessionId)?.compactionGuard?.tripped
+      },
       browserToolsAvailable: () => browser()?.availableToolNames ?? [],
       projectWorkspaceContext: messages => {
         const observation = this.context.streaming.get(sessionId)?.workspaceObservation

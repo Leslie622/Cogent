@@ -180,6 +180,11 @@ export interface PiSessionOptions {
   outputReminder?: () => Promise<string | undefined>
   /** M1a：在下一次逻辑请求前取出待注入的隐藏循环软提醒文本（不落盘、不生成用户气泡）。 */
   loopReminder?: () => string | undefined
+  /** M1b：自动压缩硬熔断端口（早于鉴权/摘要拦截快速回填与已熔断态，并在外层阻止下一请求）。 */
+  compactionGuardrail?: {
+    beforeAutoCompaction: () => import('../runtime/session/guardrails').CompactionTripState | undefined
+    tripped: () => import('../runtime/session/guardrails').CompactionTripState | undefined
+  }
   browserToolsAvailable?: () => readonly string[]
   projectWorkspaceContext?: (messages: AgentMessage[]) => AgentMessage[]
   approval: ApprovalBridge
@@ -396,6 +401,13 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
         browserToolsAvailable: opts.browserToolsAvailable,
         onPressureCheck: runPressureCheck,
         beforeCompact: async (event) => {
+          if (event.reason !== 'manual') {
+            const tripped = opts.compactionGuardrail?.beforeAutoCompaction()
+            if (tripped !== undefined) {
+              void sessionRef.current?.abort().catch(() => {})
+              return { cancel: true }
+            }
+          }
           const activeModel = sessionRef.current?.model
           if (activeModel === undefined) return undefined
           const authResult = await opts.modelRuntime.getAuth(activeModel, { signal: event.signal })
@@ -591,7 +603,38 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
   }
 
   // 保留pi的请求准备钩子；已在启动交接时收到的取消，不再进入provider。
-  session.agent.prepareRequest = wrapRequestCancellation(session.agent.prepareRequest)
+  const piPrepareRequest = wrapRequestCancellation(session.agent.prepareRequest)
+  if (opts.compactionGuardrail !== undefined) {
+    const guardrail = opts.compactionGuardrail
+    const abortIfCompactionTripped = (): void => {
+      const tripped = guardrail.tripped()
+      if (tripped === undefined) return
+      void session.abort().catch(() => {})
+      throw new Error(tripped.message)
+    }
+    // 必须在 createAgentSession 返回之后包在外层：pi 构造期安装的 _installAgentNextTurnRefresh
+    // 会先调 _compactBeforeNextAssistantResponse，唯有外层才能抢先拦截已熔断回合。
+    const piPrepareNextTurnWithContext =
+      session.agent.prepareNextTurnWithContext ??
+      (session.agent.prepareNextTurn !== undefined
+        ? async (_turn: Parameters<NonNullable<Agent['prepareNextTurnWithContext']>>[0], signal?: AbortSignal) =>
+            session.agent.prepareNextTurn?.(signal)
+        : undefined)
+    session.agent.prepareNextTurnWithContext = async (turn, signal) => {
+      abortIfCompactionTripped()
+      const snapshot = await piPrepareNextTurnWithContext?.(turn, signal)
+      abortIfCompactionTripped()
+      return snapshot
+    }
+    session.agent.prepareRequest = async (request, signal) => {
+      abortIfCompactionTripped()
+      const update = await piPrepareRequest(request, signal)
+      abortIfCompactionTripped()
+      if (update !== undefined) return update
+    }
+  } else {
+    session.agent.prepareRequest = piPrepareRequest
+  }
 
   // 工具批次边界（zcode tool_batch 对齐）：只在有工具执行且未中止/未 terminate（或扩展显式 continue）时
   // 让宿主把等待中的后台通知经 steer 并入下一步请求前；纯文本回复结束后直接收尾，不被后台通知劫持。
