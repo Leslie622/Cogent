@@ -28,7 +28,23 @@ describe('环境白名单隔离', () => {
     expect(env.HOME).toBe(paths.homeDir)
     expect(env.USERPROFILE).toBe(paths.homeDir)
     expect(env.PI_OFFLINE).toBe('1')
+    expect(env.COGENT_BACKGROUND_SHELL).toBeUndefined()
     expect(findLeakedMarkers([JSON.stringify(env)], [canary])).toEqual([])
+
+    const leakedAttempt = buildAllowlistEnv({
+      paths,
+      platform: 'win32',
+      hostEnv: { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32', COGENT_BACKGROUND_SHELL: '1' },
+    })
+    expect(leakedAttempt.COGENT_BACKGROUND_SHELL).toBeUndefined()
+
+    const enabled = buildAllowlistEnv({
+      paths,
+      platform: 'win32',
+      backgroundShell: true,
+      hostEnv: { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' },
+    })
+    expect(enabled.COGENT_BACKGROUND_SHELL).toBe('1')
   })
 })
 

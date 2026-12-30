@@ -1,7 +1,7 @@
 /** M0 离线退出清单端到端验收：真构建 out/main/host.js + 本地模拟 SSE 端点（零 Token）。 */
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runCogentTrial } from '../src/cogent-runner.js'
 import { startMockEndpoint, type MockEndpointHandle } from '../src/mock-endpoint.js'
@@ -321,5 +321,80 @@ describe('M0 离线退出清单（真实 Host 构建 + 本地模拟端点）', (
         expect(req.body.reasoning_effort).toBe(expected)
       }
     }
+  })
+
+  it('显式开启 backgroundShell 后暴露后台工具，并在跨回合静默等待期间收齐自动唤醒回合', async () => {
+    const ws = makeDir('cogent-bg-ws-')
+    const art = makeDir('cogent-bg-art-')
+    const activeNode = process.platform === 'win32'
+      ? resolve('..', 'resources', 'runtime', 'win-x64', 'bin', 'node.exe')
+      : process.execPath
+    const quote = (s: string): string => `'${s.replaceAll('\\', '/').replaceAll("'", "'\\''")}'`
+    const firstTools: string[] = []
+    let hasRunInBg = false
+    let jobId = ''
+    let step = 0
+
+    const server = await startMockEndpoint((req) => {
+      if (step === 0) {
+        const tools = Array.isArray(req.body.tools) ? req.body.tools as Array<{ function: { name: string; parameters?: { properties?: Record<string, unknown> } } }> : []
+        firstTools.push(...tools.map((t) => t.function.name))
+        hasRunInBg = tools.find((t) => t.function.name === 'bash')?.function.parameters?.properties?.run_in_background !== undefined
+        step = 1
+        return {
+          toolCalls: [{
+            id: 'bg-start',
+            name: 'bash',
+            arguments: { command: `${quote(activeNode)} -e "setTimeout(()=>console.log('BG_TEST_DONE'), 700)"`, run_in_background: true },
+          }],
+        }
+      }
+      if (step === 1) {
+        const toolMsg = (req.body.messages as Array<{ role: string; content: unknown }>).findLast((m) => m.role === 'tool')
+        jobId = /jobId=([0-9a-f-]+)/.exec(String(toolMsg?.content ?? ''))?.[1] ?? ''
+        step = 2
+        return { text: '已后台启动测试，先结束本回合' }
+      }
+      if (step === 2) {
+        step = 3
+        return {
+          toolCalls: [{ id: 'bg-read', name: 'shell_output', arguments: { job_id: jobId } }],
+        }
+      }
+      const toolMsg = (req.body.messages as Array<{ role: string; content: unknown }>).findLast((m) => m.role === 'tool')
+      expect(String(toolMsg?.content ?? '')).toContain('BG_TEST_DONE')
+      return { text: '已收取 BG_TEST_DONE' }
+    })
+    servers.push(server)
+
+    const ev = await runCogentTrial(baseSpec({
+      trialId: 'bg-cross-turn-1',
+      baseUrl: server.baseUrl,
+      workspaceDir: ws,
+      artifactDir: art,
+      ...(process.platform === 'win32'
+        ? { bundledResources: { runtimeResourcesDir: resolve('..', 'resources', 'runtime') } }
+        : {}),
+      policy: {
+        permissionMode: 'autonomous',
+        allowWrite: true,
+        askSkipLimit: 3,
+        autoTitle: false,
+        maxWallMs: 25_000,
+        cleanupMs: 3_000,
+        offline: true,
+        backgroundShell: true,
+        waitForShellIdleMs: 1_200,
+      },
+    }))
+
+    expect(firstTools).toEqual(expect.arrayContaining(['shell_list', 'shell_output', 'shell_stop']))
+    expect(hasRunInBg).toBe(true)
+    expect(ev.runStatus).toBe('completed')
+    expect(ev.runCompletions?.length).toBeGreaterThanOrEqual(2)
+    expect(ev.runCompletions?.[1]?.originKind).toBe('shell')
+    expect(ev.finalText).toContain('BG_TEST_DONE')
+    expect(ev.shellJobsFinal?.some((j) => j.jobId === jobId && j.status === 'exited')).toBe(true)
+    expect(ev.missingReasons).toEqual([])
   })
 })

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 2,
+  "enabled": false,
+  "status": "disabled",
+  "referenceReport": "evals/reports/2026-12-28_m1-low-12x3x3_r1r2-summary/summary.md",
+  "r1ObservedSummary": {
+    "date": "2026-12-30",
+    "trials": 12,
+    "requests": 77,
+    "totalEstUsd": 0.03225,
+    "maxSingleTrialEstUsd": 0.00401,
+    "meanBCTrialEstUsd": 0.00293
+  },
+  "isolation": {
+    "runtime": "docker-ephemeral",
+    "image": "zcode-probe-cache:local",
+    "bundleArchive": "evals/runs/runtime-cache/cogent-linux-bundle.tar.gz",
+    "pidsLimit": 256,
+    "memory": "2g"
+  },
+  "model": {
+    "id": "workbuddy/deepseek-v4.1-flash",
+    "thinkingLevel": "low",
+    "contextWindow": 1000000,
+    "maxTokens": 128000
+  },
+  "budget": {
+    "autoRetry": false
+  },
+  "matrix": {
+    "scenarios": [
+      "service-restart-plain",
+      "long-test-parallel-edit",
+      "cross-turn-followup"
+    ],
+    "retainedFixtures": [
+      "service-restart",
+      "service-restart-unseen",
+      "short-command"
+    ],
+    "arms": [
+      {
+        "id": "B",
+        "name": "improved-fg",
+        "backgroundShell": false
+      },
+      {
+        "id": "C",
+        "name": "improved-bg",
+        "backgroundShell": true
+      }
+    ],
+    "repeatsPerCell": 3
+  },
+  "authorizationNote": "本专项默认关闭。经授权后启用 enabled，并显式指定 --mode=live --confirm-paid。轮次是本次采样计划，不设金额或次数上限，逐请求保留用量与估算费用。"
+}

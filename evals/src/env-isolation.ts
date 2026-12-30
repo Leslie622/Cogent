@@ -55,6 +55,7 @@ export interface AllowlistEnvOptions {
   hostEnv?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   offline?: boolean
+  backgroundShell?: boolean
   bundledResources?: {
     skillsDir?: string
     pluginsDir?: string
@@ -97,6 +98,9 @@ export function buildAllowlistEnv(options: AllowlistEnvOptions): NodeJS.ProcessE
 
   if (options.offline === true) {
     env.PI_OFFLINE = '1'
+  }
+  if (options.backgroundShell === true) {
+    env.COGENT_BACKGROUND_SHELL = '1'
   }
 
   const res = options.bundledResources

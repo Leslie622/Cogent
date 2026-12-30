@@ -11,6 +11,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -144,6 +145,42 @@ def _proxy_rec(
 
 
 class MagpieMetadataProxyTests(unittest.TestCase):
+    def test_private_trial_proxy_requires_tag_and_does_not_forward_trial_key(self) -> None:
+        received = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_POST(self) -> None:
+                received.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream, tempfile.TemporaryDirectory() as td:
+            threading.Thread(target=upstream.serve_forever, daemon=True).start()
+            log = Path(td) / "private.jsonl"
+            proxy, _ = proxy_mod.start_proxy(upstream_url=f"http://127.0.0.1:{upstream.server_port}",
+                                              log_path=log, listen_host="127.0.0.1", trial_bearer="test-only-key")
+            try:
+                base = f"http://127.0.0.1:{proxy.server_port}"
+                path = "/v1/chat/completions"
+                headers = {"Authorization": "Bearer test-only-key"}
+                for url, auth in [(base + path, headers), (base + "/tag/t" + path, {})]:
+                    with self.assertRaises(HTTPError) as err:
+                        urlopen(Request(url, data=b"{}", headers=auth), timeout=3)
+                    self.assertEqual(err.exception.code, 403)
+                    err.exception.close()
+                with urlopen(Request(base + "/tag/t" + path, data=b"{}", headers=headers), timeout=3) as response:
+                    self.assertEqual(response.read(), b"{}")
+                self.assertEqual(received, [(path, "Bearer magpie-local-no-auth")])
+                self.assertNotIn("test-only-key", log.read_text(encoding="utf-8"))
+            finally:
+                proxy_mod.stop_proxy(proxy)
+                upstream.shutdown()
+
     def test_existing_log_is_preserved_when_proxy_refuses_to_start(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             log_path = Path(td) / "meta.jsonl"

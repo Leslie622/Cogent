@@ -17,7 +17,9 @@ import { scanCogentRawJsonl } from './billing.js'
 import { buildAllowlistEnv, createIsolatedPaths, findLeakedMarkers } from './env-isolation.js'
 import type {
   InteractionRecord,
+  RunCompletionRecord,
   RunnerOutputSummary,
+  ShellEventRecord,
   TitleTraceSummary,
   TrialEvidence,
   TrialRunStatus,
@@ -47,6 +49,7 @@ interface InspectEntrySummary {
 }
 
 const TERMINAL_SUBAGENT_STATUSES = new Set(['completed', 'failed', 'interrupted', 'max_turns', 'lost'])
+const ACTIVE_SHELL_STATUSES = new Set(['starting', 'running', 'stopping', 'cleanup_failed'])
 
 function defaultRepoRoot(): string {
   const here = dirname(fileURLToPath(import.meta.url))
@@ -243,18 +246,27 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
   const env = buildAllowlistEnv({
     paths,
     offline: spec.policy.offline,
+    backgroundShell: spec.policy.backgroundShell,
     bundledResources: spec.bundledResources,
   })
   const nodeBin = spec.nodeBinPath ?? defaultNodeBin(repoRoot)
 
   const missingReasons: string[] = []
   const interactions: InteractionRecord[] = []
+  const shellEvents: ShellEventRecord[] = []
+  const shellJobs = new Map<string, { jobId: string; status: string; commandSummary: string; exitCode?: number | null; stopReason?: string }>()
+  let shellJobsFinal: TrialEvidence['shellJobsFinal']
+  const runCompletions: RunCompletionRecord[] = []
   const handledRequests = new Set<string>()
   const questionQueue = [...(spec.policy.questionAnswers ?? [])]
   let consecutiveSkips = 0
   let planModeEntered = false
   let planText: string | null = null
   let activeSubagents = 0
+  let inFlightRun = false
+  let lastRunCompletedAt = 0
+  let lastShellEventAt = 0
+  let followupFailureStatus: TrialRunStatus | undefined
   let runStatus: TrialRunStatus = 'completed'
   let stopReason: string | null = null
   let finalText = ''
@@ -416,23 +428,62 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
       return
     }
 
+    if (ev.method === 'shell.updated' && evSessionId === sessionId) {
+      const job = p.job as { jobId?: unknown; status?: unknown; commandSummary?: unknown; exitCode?: unknown; stopReason?: unknown } | undefined
+      if (job !== undefined && typeof job.jobId === 'string' && typeof job.status === 'string') {
+        const entry = {
+          jobId: job.jobId,
+          status: job.status,
+          commandSummary: typeof job.commandSummary === 'string' ? job.commandSummary : '',
+          ...(job.exitCode === null || typeof job.exitCode === 'number' ? { exitCode: job.exitCode } : {}),
+          ...(typeof job.stopReason === 'string' ? { stopReason: job.stopReason } : {}),
+        }
+        shellJobs.set(job.jobId, entry)
+        shellEvents.push({ ...entry, atMs: Date.now() - taskStartedAt })
+        lastShellEventAt = Date.now()
+      }
+      return
+    }
+
+    if (ev.method === 'run.started' && evSessionId === sessionId) {
+      inFlightRun = true
+      return
+    }
+
     if (ev.method === 'run.completed' && evSessionId === sessionId) {
+      inFlightRun = false
+      lastRunCompletedAt = Date.now()
       stopReason = typeof p.stopReason === 'string' ? p.stopReason : 'stop'
-      const msg = p.message as { content?: unknown } | undefined
+      let originKind: string | undefined
+      const msg = p.message as { content?: unknown; origin?: { kind?: unknown } } | undefined
+      if (typeof msg?.origin?.kind === 'string') originKind = msg.origin.kind
       if (typeof msg?.content === 'string') finalText = msg.content
       else if (Array.isArray(p.messages)) {
-        const texts = (p.messages as Array<{ content?: unknown }>).map((m) => (typeof m.content === 'string' ? m.content : ''))
+        const msgs = p.messages as Array<{ content?: unknown; origin?: { kind?: unknown } }>
+        const originMsg = msgs.find((m) => typeof m.origin?.kind === 'string')
+        if (originKind === undefined && typeof originMsg?.origin?.kind === 'string') originKind = originMsg.origin.kind
+        const texts = msgs.map((m) => (typeof m.content === 'string' ? m.content : ''))
         finalText = texts.filter(Boolean).join('\n')
       }
+      runCompletions.push({
+        turn: runCompletions.length + 1,
+        atMs: lastRunCompletedAt - taskStartedAt,
+        stopReason,
+        ...(originKind !== undefined ? { originKind } : {}),
+      })
       finishRun('completed')
       return
     }
 
     if (ev.method === 'run.failed' && evSessionId === sessionId) {
+      inFlightRun = false
+      lastRunCompletedAt = Date.now()
       const reason = typeof p.reason === 'string' ? p.reason : 'error'
       stopReason = reason
       if (typeof p.message === 'string') missingReasons.push(p.message)
-      finishRun(reason === 'aborted' ? 'aborted' : 'driver_error')
+      const status: TrialRunStatus = reason === 'aborted' ? 'aborted' : 'driver_error'
+      if (terminalDone) followupFailureStatus = status
+      finishRun(status)
     }
   })
 
@@ -528,6 +579,7 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
     }
     productExecuted = true
 
+    const deadlineAt = taskStartedAt + spec.policy.maxWallMs
     let wallTimer: ReturnType<typeof setTimeout> | undefined
     const outcome = await Promise.race([
       terminalPromise,
@@ -541,8 +593,59 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
     if (wallTimer !== undefined) clearTimeout(wallTimer)
 
     runStatus = outcome
+    const shellIdleMs = spec.policy.waitForShellIdleMs ?? 0
+    const activeShellCount = (): number =>
+      [...shellJobs.values()].filter((job) => ACTIVE_SHELL_STATUSES.has(job.status)).length
+
+    // 跨回合后台 Shell 场景：首个 run.completed 不能立刻关停 Host，
+    // 需继续等待活跃作业结算、自动唤醒回合完成并经过安静窗。
+    if (runStatus === 'completed' && shellIdleMs > 0) {
+      while (Date.now() < deadlineAt) {
+        if (followupFailureStatus !== undefined) {
+          runStatus = followupFailureStatus
+          break
+        }
+        const activeCount = activeShellCount()
+        const lastActivity = Math.max(lastRunCompletedAt, lastShellEventAt)
+        if (activeCount === 0 && !inFlightRun && Date.now() - lastActivity >= shellIdleMs) {
+          break
+        }
+        await new Promise((r) => setTimeout(r, 60))
+      }
+      if (runStatus === 'completed' && (activeShellCount() > 0 || inFlightRun)) {
+        safeRespond('agent.abort', { sessionId })
+        runStatus = 'timeout'
+        missingReasons.push(`跨回合后台作业或唤醒回合未在总预算内结束（活跃作业=${activeShellCount()}, inFlightRun=${String(inFlightRun)}）`)
+      }
+    }
+
     elapsedMs = Date.now() - taskStartedAt
-    elapsedIsLowerBound = outcome === 'timeout'
+    elapsedIsLowerBound = runStatus === 'timeout'
+
+    if (spec.policy.backgroundShell === true) {
+      try {
+        const listed = await client.send<{ jobs?: Array<{ jobId: string; status: string; commandSummary: string; exitCode?: number | null; stopReason?: string }> }>(
+          'shell.list',
+          { sessionId },
+          5_000,
+        )
+        if (listed.error || !Array.isArray(listed.result?.jobs)) throw new Error(listed.error?.message ?? '未返回作业列表')
+        const jobs = listed.result.jobs
+        shellJobsFinal = jobs.map((job) => ({
+          jobId: job.jobId,
+          status: job.status,
+          commandSummary: job.commandSummary,
+          ...(job.exitCode !== undefined ? { exitCode: job.exitCode } : {}),
+          ...(job.stopReason !== undefined ? { stopReason: job.stopReason } : {}),
+        }))
+        const leftover = shellJobsFinal.filter((job) => ACTIVE_SHELL_STATUSES.has(job.status))
+        if (leftover.length > 0 && runStatus === 'completed') {
+          missingReasons.push(`关闭 Host 前仍有未结束后台作业: ${leftover.map((j) => `${j.jobId}(${j.status})`).join(', ')}`)
+        }
+      } catch (err) {
+        missingReasons.push(`读取 shell.list 失败: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
 
     // 收尾阶段：单独计时，等待子会话与自动标题收尾。
     const cleanupStart = Date.now()
@@ -624,6 +727,9 @@ export async function runCogentTrial(spec: TrialSpec): Promise<TrialEvidence> {
     evidenceDir: paths.evidenceDir,
     missingReasons,
     productExecuted,
+    ...(shellEvents.length > 0 ? { shellEvents } : {}),
+    ...(shellJobsFinal !== undefined ? { shellJobsFinal } : {}),
+    ...(runCompletions.length > 0 ? { runCompletions } : {}),
     ...(spec.retryOf !== undefined ? { retryOf: spec.retryOf } : {}),
   }
 

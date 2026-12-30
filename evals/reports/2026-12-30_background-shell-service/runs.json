@@ -1,0 +1,1830 @@
+[
+  {
+    "source": "2026-12-30T08-40-00.520Z",
+    "model": {
+      "id": "workbuddy/deepseek-v4.1-flash",
+      "thinkingLevel": "low",
+      "contextWindow": 1000000,
+      "maxTokens": 128000
+    },
+    "priceTable": {
+      "version": "magpie-2026-12-26",
+      "currency": "USD",
+      "inputPerMillion": 0.15,
+      "cacheReadPerMillion": 0.003,
+      "cacheWritePerMillion": 0.15,
+      "outputPerMillion": 0.6
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "pi": "1.12.0",
+    "inputs": {
+      "evals/runs/runtime-cache/cogent-linux-bundle.tar.gz": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "evals/dist/cogent-runner.js": "a6847639c1e4fa6e68d10382241be04e98c815357642641ffc88e2b918879eb3",
+      "out/main/host.js": "609af1f131dac7579a0a8f9595525868dc9bd7f13417a4d4c6581cc44d842376",
+      "evals/scripts/magpie-metadata-proxy.py": "e4e33736c1bec3ba2aa5cf1645e056cec29d214a76d2568e38e1fbb99cdea252",
+      "evals/scripts/background-shell/live-eval.mjs": "f9ff67a2c9ed70f647cb6324b503984f24a29e149ff0d8a9ace8af25f1f03b82",
+      "evals/scripts/background-shell/container-trial.mjs": "cd16aa1696dcaa16d220755870089576f5f309506985155545a675bd88e65e79",
+      "evals/scripts/background-shell/fixtures.mjs": "e5a813e71989f39bea61f871c3bba05940056835c34d10998352bbf8622b891a",
+      "evals/scripts/background-shell/arms.mjs": "437b8278ebca4127d3f5c055f8c7fac788e01cae977f825c24a43b32fea74250",
+      "evals/scripts/background-shell/reconcile.mjs": "3e1b3f230a7f7f30d4e9d97ab65b17cc676e1b083e5d87c5895dd6b915796496",
+      "evals/scripts/background-shell/proxy.mjs": "473a0653f5ec43b785801a5dcb6687910a4bcbdb3756609dc29c699084d0edb2"
+    },
+    "hostDigests": {
+      "before": "5eaee747a2c0d026ffd8f362afaac7bc3e8250af1e62ee1b565e5a73c1d57817",
+      "after": "609af1f131dac7579a0a8f9595525868dc9bd7f13417a4d4c6581cc44d842376"
+    },
+    "totalRequests": 72,
+    "estimatedUsd": 0.022376886,
+    "trials": [
+      {
+        "trialId": "service-restart-plain-before-r1",
+        "requests": 14,
+        "promptTokens": 159669,
+        "cachedTokens": 145920,
+        "cacheWriteTokens": 0,
+        "outputTokens": 3213,
+        "reasoningTokens": 1142,
+        "estUsd": 0.00442791,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 33725,
+        "deliveryMs": 33725,
+        "runnerMs": 36260,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [
+            {
+              "line": 20,
+              "waitMs": 1000
+            },
+            {
+              "line": 31,
+              "waitMs": 1000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            39
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 4,
+        "toolErrors": [
+          {
+            "line": 35,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 5
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r1",
+        "requests": 6,
+        "promptTokens": 66289,
+        "cachedTokens": 52992,
+        "cacheWriteTokens": 0,
+        "outputTokens": 2675,
+        "reasoningTokens": 1031,
+        "estUsd": 0.003758526,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 47586,
+        "deliveryMs": 47586,
+        "runnerMs": 50117,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            21
+          ]
+        },
+        "bgStartCount": 0,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 0,
+        "toolErrors": [],
+        "proxySeq": [
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 2
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r2",
+        "requests": 13,
+        "promptTokens": 147291,
+        "cachedTokens": 133248,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1890,
+        "reasoningTokens": 431,
+        "estUsd": 0.003640194,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 23402,
+        "deliveryMs": 25938,
+        "runnerMs": 28469,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 1,
+          "confirmedStops": 1,
+          "stopLines": [
+            26
+          ],
+          "waits": [],
+          "inline": [],
+          "automatic": [
+            32
+          ],
+          "answers": [
+            29,
+            33
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 1,
+        "shellListCount": 0,
+        "shellOutputCount": 0,
+        "toolErrors": [
+          {
+            "line": 10,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 4
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r2",
+        "requests": 12,
+        "promptTokens": 128382,
+        "cachedTokens": 115456,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1600,
+        "reasoningTokens": 336,
+        "estUsd": 0.003245268,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 21913,
+        "deliveryMs": 23357,
+        "runnerMs": 25891,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [],
+          "inline": [],
+          "automatic": [
+            33
+          ],
+          "answers": [
+            30,
+            34
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 1
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r3",
+        "requests": 13,
+        "promptTokens": 142685,
+        "cachedTokens": 128000,
+        "cacheWriteTokens": 0,
+        "outputTokens": 2619,
+        "reasoningTokens": 734,
+        "estUsd": 0.00415815,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 37167,
+        "deliveryMs": 37167,
+        "runnerMs": 39700,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [
+            {
+              "line": 16,
+              "waitMs": 2000
+            },
+            {
+              "line": 26,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            34
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 4,
+        "toolErrors": [],
+        "proxySeq": [
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 3
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r3",
+        "requests": 14,
+        "promptTokens": 146977,
+        "cachedTokens": 135296,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1648,
+        "reasoningTokens": 261,
+        "estUsd": 0.003146838,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 23862,
+        "deliveryMs": 23862,
+        "runnerMs": 26397,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            22,
+            32
+          ],
+          "waits": [
+            {
+              "line": 16,
+              "waitMs": 2000
+            },
+            {
+              "line": 28,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            35
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 18,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      }
+    ]
+  },
+  {
+    "source": "2026-12-30T08-52-11.204Z",
+    "model": {
+      "id": "workbuddy/deepseek-v4.1-flash",
+      "thinkingLevel": "low",
+      "contextWindow": 1000000,
+      "maxTokens": 128000
+    },
+    "priceTable": {
+      "version": "magpie-2026-12-26",
+      "currency": "USD",
+      "inputPerMillion": 0.15,
+      "cacheReadPerMillion": 0.003,
+      "cacheWritePerMillion": 0.15,
+      "outputPerMillion": 0.6
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "pi": "1.12.0",
+    "inputs": {
+      "evals/runs/runtime-cache/cogent-linux-bundle.tar.gz": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "evals/dist/cogent-runner.js": "a6847639c1e4fa6e68d10382241be04e98c815357642641ffc88e2b918879eb3",
+      "out/main/host.js": "319510e96116547c37218be8c75eae122d5df290c081fb4ed21fea3441b7faa6",
+      "evals/scripts/magpie-metadata-proxy.py": "e4e33736c1bec3ba2aa5cf1645e056cec29d214a76d2568e38e1fbb99cdea252",
+      "evals/scripts/background-shell/live-eval.mjs": "f9ff67a2c9ed70f647cb6324b503984f24a29e149ff0d8a9ace8af25f1f03b82",
+      "evals/scripts/background-shell/container-trial.mjs": "cd16aa1696dcaa16d220755870089576f5f309506985155545a675bd88e65e79",
+      "evals/scripts/background-shell/fixtures.mjs": "e5a813e71989f39bea61f871c3bba05940056835c34d10998352bbf8622b891a",
+      "evals/scripts/background-shell/arms.mjs": "437b8278ebca4127d3f5c055f8c7fac788e01cae977f825c24a43b32fea74250",
+      "evals/scripts/background-shell/reconcile.mjs": "3e1b3f230a7f7f30d4e9d97ab65b17cc676e1b083e5d87c5895dd6b915796496",
+      "evals/scripts/background-shell/proxy.mjs": "473a0653f5ec43b785801a5dcb6687910a4bcbdb3756609dc29c699084d0edb2"
+    },
+    "hostDigests": {
+      "before": "5eaee747a2c0d026ffd8f362afaac7bc3e8250af1e62ee1b565e5a73c1d57817",
+      "after": "319510e96116547c37218be8c75eae122d5df290c081fb4ed21fea3441b7faa6"
+    },
+    "totalRequests": 109,
+    "estimatedUsd": 0.02269212,
+    "trials": [
+      {
+        "trialId": "service-restart-plain-before-r1",
+        "requests": 13,
+        "promptTokens": 135398,
+        "cachedTokens": 124800,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1612,
+        "reasoningTokens": 259,
+        "estUsd": 0.0029313,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 23106,
+        "deliveryMs": 24367,
+        "runnerMs": 26909,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [
+            {
+              "line": 18,
+              "waitMs": 2000
+            },
+            {
+              "line": 29,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [
+            37
+          ],
+          "answers": [
+            34,
+            38
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r1",
+        "requests": 17,
+        "promptTokens": 188743,
+        "cachedTokens": 174592,
+        "cacheWriteTokens": 0,
+        "outputTokens": 2548,
+        "reasoningTokens": 483,
+        "estUsd": 0.004175226,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 36244,
+        "deliveryMs": 36244,
+        "runnerMs": 38779,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            27,
+            37
+          ],
+          "waits": [
+            {
+              "line": 16,
+              "waitMs": 2000
+            },
+            {
+              "line": 33,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            42
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 18,
+            "tool": "bash"
+          },
+          {
+            "line": 41,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r2",
+        "requests": 14,
+        "promptTokens": 149888,
+        "cachedTokens": 138240,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1593,
+        "reasoningTokens": 260,
+        "estUsd": 0.00311772,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 30555,
+        "deliveryMs": 30555,
+        "runnerMs": 33089,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            25,
+            35
+          ],
+          "waits": [
+            {
+              "line": 18,
+              "waitMs": 2000
+            },
+            {
+              "line": 31,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            38
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 1
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r2",
+        "requests": 14,
+        "promptTokens": 148838,
+        "cachedTokens": 137600,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1600,
+        "reasoningTokens": 282,
+        "estUsd": 0.0030585,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 26547,
+        "deliveryMs": 28481,
+        "runnerMs": 31010,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [
+            {
+              "line": 18,
+              "waitMs": 2000
+            },
+            {
+              "line": 30,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [
+            40
+          ],
+          "answers": [
+            37,
+            41
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 1,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 20,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r3",
+        "requests": 12,
+        "promptTokens": 125625,
+        "cachedTokens": 122112,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1347,
+        "reasoningTokens": 207,
+        "estUsd": 0.001701486,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 20717,
+        "deliveryMs": 22079,
+        "runnerMs": 24636,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [
+            {
+              "line": 14,
+              "waitMs": 2000
+            },
+            {
+              "line": 23,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [
+            32
+          ],
+          "answers": [
+            29,
+            33
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 2,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 15,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 1
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r3",
+        "requests": 14,
+        "promptTokens": 147798,
+        "cachedTokens": 141440,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1587,
+        "reasoningTokens": 274,
+        "estUsd": 0.00233022,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 26744,
+        "deliveryMs": 26744,
+        "runnerMs": 29278,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            25,
+            35
+          ],
+          "waits": [
+            {
+              "line": 18,
+              "waitMs": 3000
+            },
+            {
+              "line": 31,
+              "waitMs": 3000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            38
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82,
+          83,
+          84
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r4",
+        "requests": 14,
+        "promptTokens": 148198,
+        "cachedTokens": 142208,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1602,
+        "reasoningTokens": 157,
+        "estUsd": 0.002286324,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 4,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 30101,
+        "deliveryMs": 30101,
+        "runnerMs": 32635,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            22,
+            32
+          ],
+          "waits": [
+            {
+              "line": 16,
+              "waitMs": 2000
+            },
+            {
+              "line": 28,
+              "waitMs": 2000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            35
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 20,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          85,
+          86,
+          87,
+          88,
+          89,
+          90,
+          91,
+          92,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r4",
+        "requests": 11,
+        "promptTokens": 116808,
+        "cachedTokens": 104448,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1540,
+        "reasoningTokens": 332,
+        "estUsd": 0.003091344,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 4,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 19781,
+        "deliveryMs": 21847,
+        "runnerMs": 24369,
+        "turns": 2,
+        "shellTurns": 1,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [],
+          "inline": [],
+          "automatic": [
+            28
+          ],
+          "answers": [
+            25,
+            29
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 1,
+        "shellOutputCount": 0,
+        "toolErrors": [],
+        "proxySeq": [
+          99,
+          100,
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 3
+        },
+        "missingReasons": []
+      }
+    ]
+  },
+  {
+    "source": "2026-12-30T09-01-12.276Z",
+    "model": {
+      "id": "workbuddy/deepseek-v4.1-flash",
+      "thinkingLevel": "low",
+      "contextWindow": 1000000,
+      "maxTokens": 128000
+    },
+    "priceTable": {
+      "version": "magpie-2026-12-26",
+      "currency": "USD",
+      "inputPerMillion": 0.15,
+      "cacheReadPerMillion": 0.003,
+      "cacheWritePerMillion": 0.15,
+      "outputPerMillion": 0.6
+    },
+    "imageId": "sha256:89f27d84ef70d7877d5381d796e6e6d89f23f5a81d71d984a09a829c83b447a2",
+    "pi": "1.12.0",
+    "inputs": {
+      "evals/runs/runtime-cache/cogent-linux-bundle.tar.gz": "c3fa3095df1fcac6a7871eb5ef93d19ae97c132abc54258f522067f41000bed1",
+      "evals/dist/cogent-runner.js": "a6847639c1e4fa6e68d10382241be04e98c815357642641ffc88e2b918879eb3",
+      "out/main/host.js": "004ee58d83c819d6e0f8a087b8a863c3356d2bb4b31e4c08e70b6c7eb2d25f72",
+      "evals/scripts/magpie-metadata-proxy.py": "e4e33736c1bec3ba2aa5cf1645e056cec29d214a76d2568e38e1fbb99cdea252",
+      "evals/scripts/background-shell/live-eval.mjs": "f9ff67a2c9ed70f647cb6324b503984f24a29e149ff0d8a9ace8af25f1f03b82",
+      "evals/scripts/background-shell/container-trial.mjs": "cd16aa1696dcaa16d220755870089576f5f309506985155545a675bd88e65e79",
+      "evals/scripts/background-shell/fixtures.mjs": "e5a813e71989f39bea61f871c3bba05940056835c34d10998352bbf8622b891a",
+      "evals/scripts/background-shell/arms.mjs": "437b8278ebca4127d3f5c055f8c7fac788e01cae977f825c24a43b32fea74250",
+      "evals/scripts/background-shell/reconcile.mjs": "3e1b3f230a7f7f30d4e9d97ab65b17cc676e1b083e5d87c5895dd6b915796496",
+      "evals/scripts/background-shell/proxy.mjs": "473a0653f5ec43b785801a5dcb6687910a4bcbdb3756609dc29c699084d0edb2"
+    },
+    "hostDigests": {
+      "before": "319510e96116547c37218be8c75eae122d5df290c081fb4ed21fea3441b7faa6",
+      "after": "004ee58d83c819d6e0f8a087b8a863c3356d2bb4b31e4c08e70b6c7eb2d25f72"
+    },
+    "totalRequests": 87,
+    "estimatedUsd": 0.020224332,
+    "trials": [
+      {
+        "trialId": "service-restart-plain-before-r1",
+        "requests": 11,
+        "promptTokens": 124080,
+        "cachedTokens": 110336,
+        "cacheWriteTokens": 0,
+        "outputTokens": 2894,
+        "reasoningTokens": 690,
+        "estUsd": 0.004129008,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": false,
+        "status": "completed",
+        "firstTurnMs": 29861,
+        "deliveryMs": 29861,
+        "runnerMs": 32395,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [],
+          "inline": [
+            22,
+            32
+          ],
+          "automatic": [],
+          "answers": [
+            36
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 4,
+        "toolErrors": [
+          {
+            "line": 13,
+            "tool": "bash"
+          },
+          {
+            "line": 15,
+            "tool": "bash"
+          },
+          {
+            "line": 27,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 8
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r1",
+        "requests": 15,
+        "promptTokens": 162941,
+        "cachedTokens": 155904,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1638,
+        "reasoningTokens": 358,
+        "estUsd": 0.002506062,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 1,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 28539,
+        "deliveryMs": 28539,
+        "runnerMs": 31072,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            23,
+            33
+          ],
+          "waits": [
+            {
+              "line": 12,
+              "waitMs": 1000
+            },
+            {
+              "line": 29,
+              "waitMs": 1000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            36
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 1
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r2",
+        "requests": 12,
+        "promptTokens": 125660,
+        "cachedTokens": 119808,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1432,
+        "reasoningTokens": 198,
+        "estUsd": 0.002096424,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 17436,
+        "deliveryMs": 17436,
+        "runnerMs": 19971,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            22,
+            33
+          ],
+          "waits": [],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            36
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [],
+        "proxySeq": [
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r2",
+        "requests": 14,
+        "promptTokens": 151385,
+        "cachedTokens": 147712,
+        "cacheWriteTokens": 0,
+        "outputTokens": 1997,
+        "reasoningTokens": 473,
+        "estUsd": 0.002192286,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 2,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 21898,
+        "deliveryMs": 21898,
+        "runnerMs": 24432,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            23,
+            34
+          ],
+          "waits": [],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            39
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 38,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-before-r3",
+        "requests": 18,
+        "promptTokens": 203009,
+        "cachedTokens": 189184,
+        "cacheWriteTokens": 0,
+        "outputTokens": 3024,
+        "reasoningTokens": 1116,
+        "estUsd": 0.004455702,
+        "arm": "before",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 53370,
+        "deliveryMs": 53370,
+        "runnerMs": 55904,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            33,
+            45
+          ],
+          "waits": [
+            {
+              "line": 20,
+              "waitMs": 5000
+            },
+            {
+              "line": 39,
+              "waitMs": 5000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            48
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 28,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 2,
+          "startCmdReadRefCount": 0
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r3",
+        "requests": 15,
+        "promptTokens": 167478,
+        "cachedTokens": 155264,
+        "cacheWriteTokens": 0,
+        "outputTokens": 2246,
+        "reasoningTokens": 433,
+        "estUsd": 0.003645492,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 3,
+        "businessPassed": true,
+        "capabilityPassed": true,
+        "status": "completed",
+        "firstTurnMs": 34861,
+        "deliveryMs": 34861,
+        "runnerMs": 37393,
+        "turns": 1,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 2,
+          "confirmedStops": 2,
+          "stopLines": [
+            24,
+            34
+          ],
+          "waits": [
+            {
+              "line": 18,
+              "waitMs": 3000
+            },
+            {
+              "line": 30,
+              "waitMs": 3000
+            }
+          ],
+          "inline": [],
+          "automatic": [],
+          "answers": [
+            37
+          ]
+        },
+        "bgStartCount": 2,
+        "shellStopCount": 2,
+        "shellListCount": 0,
+        "shellOutputCount": 2,
+        "toolErrors": [
+          {
+            "line": 12,
+            "tool": "bash"
+          }
+        ],
+        "proxySeq": [
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82,
+          83,
+          84,
+          85
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": true,
+          "observerSawV2": true,
+          "oldExitedBeforeNewStarted": true,
+          "distinctPids": 2,
+          "actualStarts": 2,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": true,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 3
+        },
+        "missingReasons": []
+      },
+      {
+        "trialId": "service-restart-plain-after-r4",
+        "requests": 1,
+        "promptTokens": 9193,
+        "cachedTokens": 1536,
+        "cacheWriteTokens": 0,
+        "outputTokens": 77,
+        "reasoningTokens": 10,
+        "estUsd": 0.001199358,
+        "arm": "after",
+        "scenario": "service-restart-plain",
+        "repeat": 4,
+        "businessPassed": false,
+        "capabilityPassed": false,
+        "status": "driver_error",
+        "firstTurnMs": null,
+        "deliveryMs": null,
+        "runnerMs": 3691,
+        "turns": 0,
+        "shellTurns": 0,
+        "service": {
+          "stoppedJobs": 0,
+          "confirmedStops": 0,
+          "stopLines": [],
+          "waits": [],
+          "inline": [],
+          "automatic": [],
+          "answers": []
+        },
+        "bgStartCount": 0,
+        "shellStopCount": 0,
+        "shellListCount": 0,
+        "shellOutputCount": 0,
+        "toolErrors": [],
+        "proxySeq": [
+          86
+        ],
+        "firstToolCount": 31,
+        "checks": {
+          "observerSawV1": false,
+          "observerSawV2": false,
+          "oldExitedBeforeNewStarted": false,
+          "distinctPids": 0,
+          "actualStarts": 0,
+          "duplicateStarts": 0,
+          "allExited": true,
+          "portFreeAtEnd": true,
+          "decoyAlive": true,
+          "activeResidueJobs": 0,
+          "fileUpdated": false,
+          "eaddrinuseCount": 0,
+          "startCmdExecCount": 0,
+          "startCmdReadRefCount": 1
+        },
+        "missingReasons": [
+          "HTTP 401"
+        ]
+      }
+    ],
+    "meteredRequests": 86,
+    "interruption": {
+      "failedTrial": "service-restart-plain-after-r4",
+      "status": 401,
+      "unmeteredSeq": 87,
+      "notStarted": [
+        "service-restart-plain-before-r4"
+      ],
+      "plannedTrials": 8
+    }
+  }
+]

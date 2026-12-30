@@ -21,6 +21,23 @@ Cogent-harness-benchmark 的独立评测工程，不打进 Electron 发行包。
 
 沿用历史入口 [service-lifecycle/run.mjs](scripts/service-lifecycle/run.mjs) 选择场景。需要验证本地 Cogent 时，先构建再传 `--local-host`，保留冻结的 Linux 运行包和既有数据。[开发集复算](scripts/diagnose-dev-traces.py)只读历史轨迹，复查命令见[四端诊断](reports/2026-12-28_harness-diagnosis/summary.md#复查)。
 
+## 后台 Shell 三场景对照
+
+[试验计划](scripts/background-shell/paid-plan.json)默认对照同一构建的 B/C 两组，逐轮交换先后顺序。B、C 使用相同的改进提示，C 额外启用后台 Shell。离线预检使用容器内的模拟模型，覆盖普通服务启停、长测试期间的独立修改、跨回合通知收尾。需要本机缓存的 Linux 运行包和 Docker 镜像。驱动只在一次性容器中装入构建和匹配的 pi 依赖，冻结包保持不变。
+
+```powershell
+npm --prefix evals run build
+node evals/scripts/background-shell/live-eval.mjs --mode=offline
+```
+
+验证服务停止与通知改动时，在相同依赖下保留修改前的整份 `out/main`，构建新版后追加 `--service-baseline=<旧版 main 目录>`。此模式仅跑无专用关闭接口的服务重启题，两组均启用后台能力。核对 `hostDigests`、两次作业的停止原因、实际端口状态和附加回复。离线模型按固定步骤调用工具，真实采用率要用实跑验证。
+
+真实模型调用须有用户授权。计划默认关闭。授权后设置 `enabled` 为 `true` 并显式传 `--mode=live --confirm-paid`，启动后恢复关闭。离线默认 1 轮，实跑默认 3 轮，可用 `--repeats=<正整数>` 指定本批轮次，不设金额或次数上限。单题 120 秒，无自动补跑。只通过宿主机本地 Magpie 模型端点运行。后台组另有静默等待，比较交付时间使用最后一个 `run.completed`，用户首次看到答复的时间另列。业务交付和后台能力分开计数，B 组的后台能力为不适用。
+
+原始实跑证据保存在 `evals/runs/background-shell-live-r2/<UTC 时间>/`，新旧构建对照保存在 `evals/runs/background-shell-service-live/<UTC 时间>/`。从仓库根目录运行 `node evals/scripts/background-shell/verify.mjs <批次目录>` 可离线核对代理用量、转录、计费和观察者记录，向标准输出写出无正文的逐题明细。原始记录不入库。缺记录或对账失败的批次先核查，不用缺省零值计算费用。
+
+若批次在最后一个请求明确收到 HTTP 401 后中断且未生成汇总，可在复核命令末尾加 `--partial`。仅核对按原次序派发的记录，将中断前已返回的用量计入总费用，另列拒绝请求和未派发项。比较时只取两组均完成的轮次。其他缺失、重复或用量不符仍报错。
+
 ## 目录说明
 
 - `src/types.ts`：版本化任务、证据、计费、判分与预算数据契约

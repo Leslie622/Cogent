@@ -61,6 +61,10 @@ export interface TrialPolicy {
   cleanupMs: number
   /** 离线工具预检（PI_OFFLINE=1 且验证 find/grep 可用）。 */
   offline?: boolean
+  /** 显式控制 Host 的 COGENT_BACKGROUND_SHELL（默认不设置，绝不继承宿主环境变量）。 */
+  backgroundShell?: boolean
+  /** 跨回合后台 Shell 静默等待窗（ms）：>0 时首个 run.completed 后若仍有活跃作业或刚落终态，继续等待作业结束与自动唤醒回合收尾。 */
+  waitForShellIdleMs?: number
 }
 
 export interface TrialSpec {
@@ -139,6 +143,22 @@ export interface TitleTraceSummary {
   waitedMs: number
 }
 
+export interface ShellEventRecord {
+  jobId: string
+  status: string
+  commandSummary: string
+  exitCode?: number | null
+  stopReason?: string
+  atMs: number
+}
+
+export interface RunCompletionRecord {
+  turn: number
+  atMs: number
+  stopReason: string | null
+  originKind?: string
+}
+
 export interface TrialEvidence {
   schemaVersion: typeof EVAL_SCHEMA_VERSION
   batchId: string
@@ -171,6 +191,15 @@ export interface TrialEvidence {
   missingReasons: string[]
   /** 是否在本次执行中发生了真实产品请求（离线复评不会递增）。 */
   productExecuted: boolean
+  shellEvents?: ShellEventRecord[]
+  shellJobsFinal?: Array<{
+    jobId: string
+    status: string
+    commandSummary: string
+    exitCode?: number | null
+    stopReason?: string
+  }>
+  runCompletions?: RunCompletionRecord[]
   retryOf?: string
   preflight?: {
     findOk: boolean

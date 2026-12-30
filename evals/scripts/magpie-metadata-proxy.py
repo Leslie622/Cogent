@@ -208,6 +208,7 @@ def start_proxy(
     log_path: Path,
     listen_host: str = "0.0.0.0",
     listen_port: int = 0,
+    trial_bearer: str | None = None,
 ) -> tuple[_DrainingThreadingHTTPServer, threading.Thread]:
     parsed_up = urlsplit(upstream_url)
     up_scheme = parsed_up.scheme or "http"
@@ -237,6 +238,14 @@ def start_proxy(
             if m:
                 tag, fwd_path = m.group(1), m.group(2)
 
+            # 后台 Shell 容器需要跨宿主网络访问。仅接收本批临时凭据和带试验标签的模型请求。
+            if trial_bearer is not None and (
+                not tag or method != "POST" or fwd_path != "/v1/chat/completions"
+                or self.headers.get("Authorization") != "Bearer " + trial_bearer
+            ):
+                self.send_error(403)
+                return
+
             content_len = int(self.headers.get("Content-Length", "0") or 0)
             req_bytes = self.rfile.read(content_len) if content_len > 0 else b""
             req_body: dict[str, Any] = {}
@@ -255,6 +264,9 @@ def start_proxy(
             fwd_headers = {
                 k: v for k, v in self.headers.items() if k.lower() not in _HOP_BY_HOP
             }
+            if trial_bearer is not None:
+                fwd_headers = {k: v for k, v in fwd_headers.items() if k.lower() != "authorization"}
+                fwd_headers["Authorization"] = "Bearer magpie-local-no-auth"
             if req_bytes:
                 fwd_headers["Content-Length"] = str(len(req_bytes))
 

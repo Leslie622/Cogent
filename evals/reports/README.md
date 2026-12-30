@@ -4,6 +4,8 @@
 
 ## 按问题查证据
 
+- **后台 Shell**　[前台与后台对照](2026-12-30_background-shell-r2/summary.md)比较服务重启、长测试期间修改和跨回合收尾。[服务重启与完成通知](2026-12-30_background-shell-service/summary.md)核对停止工具的采用、退出后额外回复、就绪等待和费用。
+
 - **Bash 执行和恢复**涵盖短命令等待时间、输出截断、超时、日志回读及服务停启。[短命令计时](2026-12-28_short-bash/summary.md) · [四端诊断](2026-12-28_harness-diagnosis/summary.md#1-执行工具) · [服务启停实验](2026-12-28_service-lifecycle/summary.md)
 - **上下文和调度**涵盖工具结果保留、重复读取、并行调度与实际请求开销。[上下文管理](2026-12-28_harness-diagnosis/summary.md#2-上下文管理) · [任务执行策略](2026-12-28_harness-diagnosis/summary.md#3-任务执行策略)
 - **交付与版本验证**涵盖交付物一致性、Bash 修复回归和未见变体。[单变量验证](2026-12-28_harness-diagnosis/summary.md#4-单变量验证与取舍)
