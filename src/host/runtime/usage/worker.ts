@@ -277,6 +277,7 @@ const typeLabel = (kind: string): string => {
   if (kind === 'summary') return '分支摘要'
   if (kind === 'tool') return '工具'
   if (kind === 'aux_title') return '标题生成'
+  if (kind === 'aux_web_search') return '联网搜索'
   return kind
 }
 

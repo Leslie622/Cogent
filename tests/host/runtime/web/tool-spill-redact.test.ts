@@ -62,6 +62,13 @@ describe('URL 与 Inspector 脱敏', () => {
     expect(toolMeta('web_fetch')?.kind).toBe('read')
     expect(toolMeta('web_fetch')?.summarize({ url: raw })).not.toContain('K1')
     expect(toolMeta('web_fetch')?.summarize({ url: raw })).not.toContain('AIza123')
+    expect(toolMeta('web_search')?.kind).toBe('read')
+    expect(toolMeta('web_search')?.summarize({ queries: ['TOP_SECRET_QUERY'] })).toBe('web_search(1 条查询)')
+    expect(sanitizeWebToolArgs({ queries: ['TOP_SECRET_QUERY'], allowed_domains: ['example.com'] })).toEqual({
+      queryCount: 1,
+      hasDomainFilter: true,
+      omitted: 'web-search-queries-minimized'
+    })
 
     expect(sanitizeWebToolArgs({ url: raw })).toEqual({ url: 'https://docs.example/page?page=2#tab=info' })
     const inspected = sanitizeWebToolResultForInspect({

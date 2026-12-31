@@ -101,7 +101,7 @@ export function GeneralSection() {
           <Switch
             checked={nativeWebEnabled}
             onCheckedChange={(checked) => { void setNativeWebEnabled(checked).catch(() => {}) }}
-            aria-label="允许原生网页读取"
+            aria-label="允许原生联网"
           />
         </SettingsRow>
       </SettingsGroup>

@@ -120,13 +120,29 @@ import type { HtmlRenderService } from '../html-render/service'
 import type { HtmlRenderMetadata } from '../html-render/storage'
 import { SecretRequestError, SecretRequests } from '../secrets/service'
 import { htmlRenderToolDeclarations } from '../html-render/tools'
+import { hasDeepSeekSearchAdapter } from '../../../shared/models/hosted-search'
 import { hasRemoteInternalEndpointSnapshot } from '../../../node/endpoint-policy'
-import { createWebFetchTool, isNativeWebEnvDisabled, webFetchToolDeclaration, WebRuntime, type WebCallerKind, type WebReadinessContext } from '../web'
+import {
+  createWebFetchTool,
+  createWebSearchTool,
+  DEEPSEEK_SEARCH_DEFAULT_MODEL,
+  hasVerifiedSearchCost,
+  type WebCallContext,
+  isNativeWebEnvDisabled,
+  SUBAGENT_WEB_SEARCH_QUERY_BUDGET,
+  webFetchToolDeclaration,
+  WebRuntime,
+  webSearchToolDeclaration,
+  type WebCallerKind,
+  type WebReadinessContext,
+  type WebSearchUsageRecord
+} from '../web'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
   isHostInternalMessage,
-  renderPromptWithSections
+  renderPromptWithSections,
+  webSearchSectionText
 } from '../prompts'
 import { filterIm3GuideSkills, formatSkillsSection } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
@@ -315,8 +331,9 @@ export class SessionManager implements CogentKernel {
             ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
         webToolSupport: {
           canFetch: (callerKind) => owner().webRuntime.canFetch(owner().webReadiness(callerKind)),
+          canSearch: (callerKind, model) => owner().webRuntime.canSearch(owner().webReadiness(callerKind, owner().effectiveWebModelOf(model.provider, model.id, model.baseUrl))),
           parentCallerKind: (parentSessionId) => owner().streaming.get(parentSessionId)?.webCallerKind ?? 'restricted',
-          tool: (childSessionId, callerKind, canReadSpill, isAlive) => createWebFetchTool({
+          fetchTool: (childSessionId, callerKind, canReadSpill, isAlive) => createWebFetchTool({
             runtime: owner().webRuntime,
             readiness: () => owner().webReadiness(callerKind),
             callContext: () => ({
@@ -327,7 +344,20 @@ export class SessionManager implements CogentKernel {
               hostRoot: owner().hostRoot,
               isAuthorized: () => isAlive() && owner().webRuntime.canFetch(owner().webReadiness(callerKind))
             })
-          })
+          }),
+          searchTool: (parentSessionId, childId, origin, callerKind, model, getChildSession, isAlive) => {
+            const grant = owner().credentials.hostedSearchGrant(model.provider)
+            const modelOf = () => owner().effectiveWebModelOf(model.provider, model.id, model.baseUrl)
+            return createWebSearchTool({
+              runtime: owner().webRuntime,
+              readiness: () => owner().webReadiness(callerKind, modelOf()),
+              callContext: () => owner().searchCallContext(childId, callerKind, modelOf, grant, isAlive,
+                (record) => owner().recordWebSearchUsage(parentSessionId, getChildSession(), record, origin), {
+                  reserve: (requested) => owner().subagentService?.reserveWebSearchQueries(parentSessionId, childId, requested, SUBAGENT_WEB_SEARCH_QUERY_BUDGET) ?? 0,
+                  releaseUndispatched: (count) => owner().subagentService?.releaseWebSearchQueries(parentSessionId, childId, count)
+                })
+            })
+          }
         }
       })
       this.subagentService = new SubagentService({
@@ -476,7 +506,8 @@ export class SessionManager implements CogentKernel {
           },
         webToolSupport: {
           canFetch: (callerKind) => owner().webRuntime.canFetch(owner().webReadiness(callerKind)),
-          tool: (sessionId) => createWebFetchTool({
+          canSearch: (targetSessionId, callerKind, pi) => owner().webRuntime.canSearch(owner().webReadiness(callerKind, owner().activeWebModelOf(targetSessionId, pi))),
+          fetchTool: (sessionId) => createWebFetchTool({
             runtime: owner().webRuntime,
             readiness: () => owner().webReadiness(owner().streaming.get(sessionId)?.webCallerKind ?? 'restricted'),
             callContext: () => {
@@ -496,6 +527,23 @@ export class SessionManager implements CogentKernel {
                   !run.stopRequested &&
                   owner().webRuntime.canFetch(owner().webReadiness(callerKind))
               }
+            }
+          }),
+          searchTool: (sessionId) => createWebSearchTool({
+            runtime: owner().webRuntime,
+            readiness: () => {
+              const run = owner().streaming.get(sessionId)
+              const callerKind = run?.webCallerKind ?? 'restricted'
+              return owner().webReadiness(callerKind, owner().activeWebModelOf(sessionId))
+            },
+            callContext: () => {
+              const run = owner().streaming.get(sessionId)
+              const callerKind = run?.webCallerKind ?? 'restricted'
+              const session = owner().sessions.get(sessionId)
+              return owner().searchCallContext(sessionId, callerKind, () => owner().activeWebModelOf(sessionId),
+                run?.webSearchGrant,
+                () => run !== undefined && owner().streaming.get(sessionId) === run && !run.stopRequested,
+                (record) => owner().recordWebSearchUsage(sessionId, session?.pi, record))
             }
           })
         }
@@ -586,7 +634,12 @@ export class SessionManager implements CogentKernel {
           ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
         syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi),
         syncShellTools: (sessionId, desktopOrigin, pi) => owner().extensions.syncShellTools(sessionId, desktopOrigin, pi),
-        syncWebTools: (sessionId, callerKind, pi) => owner().extensions.syncWebTools(sessionId, callerKind, pi),
+        syncWebTools: (sessionId, callerKind, pi) => {
+          const run = owner().streaming.get(sessionId)
+          const model = owner().activeWebModelOf(sessionId, pi)
+          if (run) run.webSearchGrant = model && owner().credentials.hostedSearchGrant(model.provider)
+          owner().extensions.syncWebTools(sessionId, callerKind, pi)
+        },
         onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId),
         onGuardrailTripped: (sessionId) => {
           owner().subagentService?.deferParentDelivery(sessionId)
@@ -641,6 +694,7 @@ export class SessionManager implements CogentKernel {
         delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? [],
         hasSubagents: this.subagentService !== undefined,
         hasWebTools: true,
+        webSearchSection: (sessionId) => owner().webSearchSectionOf(sessionId),
         // 主会话里 skill 工具的 fork 入口：根会话身份（名字 main、深度 0、本回合的类型快照）
         forkSkill: (session, request, signal, callId) =>
           owner().subagentService?.forkFromRoot(session.summary.id, request, signal, callId)
@@ -1189,6 +1243,8 @@ export class SessionManager implements CogentKernel {
         skillsSection: formatSkillsSection(filterIm3GuideSkills(this.skillStore.snapshotMany(roots).skills, this.isIm3GuideEnabled())),
         todosSection: todosSectionText(session.todos),
         planSection: session.plan !== undefined ? planSectionText(session.plan) : null,
+        agentsSection: null,
+        webSearchSection: this.webSearchSectionOf(session.summary.id),
         runtimeSection: this.runtimeSection
       })
     )
@@ -1207,7 +1263,8 @@ export class SessionManager implements CogentKernel {
         const htmlRenders = this.apps?.htmlRenders
         const extra = [
           ...(htmlRenders?.available === true ? htmlRenderToolDeclarations(htmlRenders.libraries) : []),
-          ...(this.businessConfig.defaults.nativeWebEnabled !== false && !isNativeWebEnvDisabled() ? [webFetchToolDeclaration()] : [])
+          ...(this.businessConfig.defaults.nativeWebEnabled !== false && !isNativeWebEnvDisabled() ? [webFetchToolDeclaration()] : []),
+          ...(this.webSearchSectionOf(sessionId) !== null ? [webSearchToolDeclaration()] : [])
         ]
         return extra.length > 0 ? toolDeclarations(extra) : toolDeclarations()
       },
@@ -1613,13 +1670,125 @@ export class SessionManager implements CogentKernel {
     return this.submitInput({ sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision })
   }
 
-  private webReadiness(callerKind: WebCallerKind): WebReadinessContext {
+  /**
+   * 始终对照当前生效模型目录核验端点；当回合中覆盖了 baseUrl（与运行期模型实例不一致）
+   * 或移除了模型时返回 undefined，杜绝把新密钥发往旧官方端点。
+   */
+  private effectiveWebModelOf(provider: string, id: string, expectedBaseUrl?: string): WebReadinessContext['model'] {
+    const catalog = this.models.getModel(provider, id)
+    if (catalog === undefined) return undefined
+    if (expectedBaseUrl !== undefined && catalog.baseUrl !== expectedBaseUrl) return undefined
+    return {
+      provider: catalog.provider,
+      id: catalog.id,
+      api: catalog.api,
+      supportsWebSearch: catalog.supportsWebSearch ?? hasDeepSeekSearchAdapter(catalog),
+      ...(typeof catalog.baseUrl === 'string' && { baseUrl: catalog.baseUrl })
+    }
+  }
+
+  private activeWebModelOf(sessionId: string, pi?: AgentSession): WebReadinessContext['model'] {
+    const session = this.sessions.get(sessionId)
+    const live = (pi ?? session?.pi)?.model
+    if (live !== undefined) {
+      return this.effectiveWebModelOf(live.provider, live.id, typeof live.baseUrl === 'string' ? live.baseUrl : undefined)
+    }
+    const sel = this.streaming.get(sessionId)?.selection?.model ?? session?.summary.selection?.model
+    if (sel === undefined) return undefined
+    return this.effectiveWebModelOf(sel.provider, sel.id)
+  }
+
+  /** 主、子会话在回合开始时绑定授权，工具调用再固定模型与定价，建隧后复查。 */
+  private searchCallContext(
+    sessionId: string,
+    callerKind: WebCallerKind,
+    modelOf: () => WebReadinessContext['model'],
+    grant: symbol | undefined,
+    alive: () => boolean,
+    recordSearchUsage: NonNullable<WebCallContext['recordSearchUsage']>,
+    searchBudget?: WebCallContext['searchBudget']
+  ): WebCallContext {
+    const model = modelOf()
+    const searchModel = model && this.verifiedSearchModel(model)
+    const apiKey = model && this.credentials.get(model.provider)
+    return {
+      sessionId, callerKind, allowSpill: false, canReadSpill: false, hostRoot: this.hostRoot,
+      getCredential: (id) => id === model?.provider ? apiKey : undefined,
+      getModelCost: (id, candidate) => id === model?.provider && candidate === searchModel?.id ? searchModel.cost : undefined,
+      recordSearchUsage, searchBudget,
+      isAuthorized: () => {
+        if (!alive() || !model || !searchModel || !grant || this.credentials.hostedSearchGrant(model.provider) !== grant) return false
+        const current = modelOf()
+        if (!current || current.provider !== model.provider || current.id !== model.id ||
+          current.baseUrl !== model.baseUrl || current.api !== model.api) return false
+        const readiness = this.webReadiness(callerKind, current)
+        return readiness.verifiedSearchModelId === searchModel.id && this.webRuntime.canSearch(readiness)
+      }
+    }
+  }
+
+  private verifiedSearchModel(active: NonNullable<WebReadinessContext['model']>) {
+    if (!active.supportsWebSearch || !hasDeepSeekSearchAdapter(active)) return undefined
+    // 自定义供应商只在已注册、启用且端点匹配的模型中选择。原始目录仅提供单价。
+    for (const id of new Set([DEEPSEEK_SEARCH_DEFAULT_MODEL, active.id])) {
+      const candidate = this.models.getModel(active.provider, id)
+      if (!candidate || candidate.baseUrl !== active.baseUrl || candidate.supportsWebSearch === false ||
+        !hasDeepSeekSearchAdapter(candidate)) continue
+      const cost = this.customProviders.builtinCost('deepseek', id)
+      if (hasVerifiedSearchCost(cost)) return { id, cost }
+    }
+    return undefined
+  }
+
+  private webSearchSectionOf(sessionId: string): string | null {
+    const callerKind = this.streaming.get(sessionId)?.webCallerKind ?? this.sessions.get(sessionId)?.lastWebCallerKind ?? 'restricted'
+    const model = this.activeWebModelOf(sessionId)
+    return this.webRuntime.canSearch(this.webReadiness(callerKind, model)) ? webSearchSectionText() : null
+  }
+
+  private recordWebSearchUsage(
+    inspectorSessionId: string,
+    targetPi: AgentSession | undefined,
+    record: WebSearchUsageRecord,
+    origin?: import('../../../protocol').SubagentOrigin
+  ): void {
+    try {
+      if (record.usage) targetPi?.sessionManager.appendUsage('aux_web_search', record.provider, record.model, record.usage)
+    } catch (error) {
+      process.stderr.write(`[host] 联网搜索用量写入转录失败（${inspectorSessionId}）：${error instanceof Error ? error.message : String(error)}\n`)
+    }
+    const inspectorSession = this.sessions.get(inspectorSessionId)
+    if (inspectorSession !== undefined) {
+      this.ensureInspector(inspectorSession).webSearchAux({
+        provider: record.provider,
+        model: record.model,
+        status: record.status,
+        resultCount: record.resultCount,
+        ...(record.serverSearchCount !== undefined && { serverSearchCount: record.serverSearchCount }),
+        ...(record.serverSearchSuccessCount !== undefined && { serverSearchSuccessCount: record.serverSearchSuccessCount }),
+        durationMs: record.durationMs,
+        totalTokens: record.usage?.totalTokens,
+        totalCost: record.usage?.cost.total,
+        ...(record.reason !== undefined && { reason: record.reason }),
+        ...(origin !== undefined && { origin })
+      })
+    }
+  }
+
+  private webReadiness(callerKind: WebCallerKind, model?: WebReadinessContext['model']): WebReadinessContext {
+    const verifiedSearchModelId = model && this.verifiedSearchModel(model)?.id
     return {
       callerKind,
       nativeWebEnabled: this.businessConfig.defaults.nativeWebEnabled !== false,
       envDisabled: isNativeWebEnvDisabled(),
       desktopMode: this.desktopMode,
-      portSnapshotReady: hasRemoteInternalEndpointSnapshot()
+      portSnapshotReady: hasRemoteInternalEndpointSnapshot(),
+      ...(model !== undefined && {
+        model,
+        hasProviderCredential: this.credentials.has(model.provider),
+        hostedSearchAuthorized: this.credentials.hostedSearchGrant(model.provider) !== undefined,
+        ...(verifiedSearchModelId !== undefined && { verifiedSearchModelId })
+      })
     }
   }
 

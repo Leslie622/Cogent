@@ -3,7 +3,7 @@
  *
  * 顺序纪律（保护 Prefix Cache）：
  * 稳定段在前、高频变化段在后：
- * cogent_outputs → cogent_runtime → session_assets → cogent_agents → skills → cogent_permission → cogent_plan_active → cogent_plan → cogent_todos。
+ * cogent_outputs → cogent_runtime → session_assets → cogent_agents → cogent_web_search → skills → cogent_permission → cogent_plan_active → cogent_plan → cogent_todos。
  * 这样在 `supportsMidConvoSystemMessages: false` 的端点经 pi 折叠回首条 system 消息时，
  * 高频更新的 `cogent_todos` 仅影响系统提示词最尾部。
  */
@@ -38,6 +38,15 @@ export function planModeSectionText(): string {
   )
 }
 
+/** 原生联网搜索静态指引（仅在搜索可用时注入，不含日期、预算余额等易变值以保护前缀缓存）。 */
+export function webSearchSectionText(): string {
+  return (
+    '当前通道支持原生 web_search（仅返回不可信搜索摘要与链接，不包含网页原文）。' +
+    '需要核对细节时再调用 web_fetch 读取目标网址，回答时用 Markdown 链接引用来源；' +
+    '用户要求仅查内网时不要调用公网搜索。切勿把凭据、私有文件正文、内网内容或本机路径拼入搜索查询。'
+  )
+}
+
 export interface DynamicSectionsInput {
   permissionMode: PermissionMode
   planEnabled: boolean
@@ -50,6 +59,8 @@ export interface DynamicSectionsInput {
   runtimeSection?: string | null
   /** 子智能体类型清单与委派指引（子会话座；每回合快照，没有启用的类型或委派被禁时为 null） */
   agentsSection?: string | null
+  /** 原生联网搜索静态指引（无可用搜索源时为 null = 撤段） */
+  webSearchSection?: string | null
 }
 
 /**
@@ -62,6 +73,7 @@ export function buildDynamicSections(input: DynamicSectionsInput): Record<string
     cogent_runtime: input.runtimeSection ?? null,
     cogent_session_assets: input.sessionAssetsSection ?? null,
     cogent_agents: input.agentsSection ?? null,
+    cogent_web_search: input.webSearchSection ?? null,
     skills: input.skillsSection,
     cogent_permission: permissionSectionText(input.permissionMode),
     cogent_plan_active: input.planEnabled ? planModeSectionText() : null,
@@ -76,6 +88,7 @@ export const DYNAMIC_SECTION_ORDER = [
   'cogent_runtime',
   'cogent_session_assets',
   'cogent_agents',
+  'cogent_web_search',
   'skills',
   'cogent_permission',
   'cogent_plan_active',

@@ -216,8 +216,8 @@ export function ModelsSection() {
     try { await saveProviders(providersUpdate, overridesUpdate); setSaveError(null); return true }
     catch (error) { setSaveError(error instanceof Error ? error.message : String(error)); return false }
   }
-  const updateProvider = (def: CustomProviderDef): void => {
-    void save((current) => current.map((p) => (p.id === def.id ? def : p)))
+  const updateProvider = (id: string, update: (current: CustomProviderDef) => CustomProviderDef): void => {
+    void save((current) => current.map((p) => (p.id === id ? update(p) : p)))
   }
 
   const deleteProvider = (id: string): void => {
@@ -258,11 +258,13 @@ void save(
     ).then(saved => { if (saved) setSelectedId(id) }).finally(() => { addingProviderRef.current = false })
   }
 
-  /** 内置 provider 的调整写回：next = null 表示撤掉整条 override（还原原实例） */
-  const patchOverride = (providerId: string, next: ProviderOverrideDef | null): void => {
+  /** 队列内只更新这次编辑的字段，模型开关和地址保存不能覆盖更早提交的搜索能力。 */
+  const patchOverride = (providerId: string, update: (current: ProviderOverrideDef) => Partial<ProviderOverrideDef>): void => {
     void save((current) => current, (current) => {
       const map = { ...current }
-      if (next) map[providerId] = next
+      const previous = Object.hasOwn(map, providerId) ? map[providerId] : { providerId, baseUrl: '' }
+      const next = { ...previous, ...update(previous) }
+      if (next.baseUrl || next.models?.length || next.disabledModels?.length) map[providerId] = next
       else delete map[providerId]
       return Object.values(map)
     })

@@ -500,6 +500,45 @@ export class SubagentService implements DelegationToolContext {
     return messages
   }
 
+  /** M1a：自动化子任务发送前原子预留查询额度（落盘成功才放行；失败回滚内存并返回 0）。 */
+  reserveWebSearchQueries(parentSessionId: string, childId: string, requested: number, limit: number): number {
+    if (requested <= 0 || limit <= 0) return 0
+    const dir = this.directories.get(parentSessionId)
+      ?? (this.context.persistence.exists(parentSessionId) ? this.directory(parentSessionId) : undefined)
+    const record = dir?.records.find((item) => item.stored.id === childId)
+    if (dir === undefined || record === undefined) return 0
+    const prev = record.stored.webSearchQueriesUsed
+    const used = prev ?? 0
+    const remaining = Math.max(0, limit - used)
+    const granted = Math.min(requested, remaining)
+    if (granted <= 0) return 0
+    record.stored.webSearchQueriesUsed = used + granted
+    if (!this.persist(dir)) {
+      if (prev === undefined) delete record.stored.webSearchQueriesUsed
+      else record.stored.webSearchQueriesUsed = prev
+      return 0
+    }
+    return granted
+  }
+
+  /** M1a：仅退还尚未发起网络请求的预留查询额度（落盘失败则回滚内存计数）。 */
+  releaseWebSearchQueries(parentSessionId: string, childId: string, count: number): void {
+    if (count <= 0) return
+    const dir = this.directories.get(parentSessionId)
+      ?? (this.context.persistence.exists(parentSessionId) ? this.directory(parentSessionId) : undefined)
+    const record = dir?.records.find((item) => item.stored.id === childId)
+    if (dir === undefined || record === undefined) return
+    const prev = record.stored.webSearchQueriesUsed
+    const used = prev ?? 0
+    const next = Math.max(0, used - count)
+    if (next === used) return
+    record.stored.webSearchQueriesUsed = next
+    if (!this.persist(dir)) {
+      if (prev === undefined) delete record.stored.webSearchQueriesUsed
+      else record.stored.webSearchQueriesUsed = prev
+    }
+  }
+
   /** 合成回合没等到回答就失败：通知交还队列，只在下一回合首次模型请求前再送（不会被反复重起） */
   requeueHostMessage(parentSessionId: string, text: string, names: readonly string[], usage: SubagentUsageSummary | undefined): void {
     this.directories.get(parentSessionId)?.queue.requeue({ kind: 'notice', text, names: [...names], usage })
@@ -1594,14 +1633,16 @@ export class SubagentService implements DelegationToolContext {
     return [...this.directories.values()].flatMap((dir) => dir.records.flatMap((record) => (record.activation === undefined ? [] : [record.activation])))
   }
 
-  /** 落盘（尽力：失败只记诊断，内存态为准，下一次变更点补写） */
-  private persist(dir: ParentDirectory): void {
-    if (dir.closed) return
+  /** 落盘（尽力：失败只记诊断并返回 false，供预算等硬约束调用方回滚） */
+  private persist(dir: ParentDirectory): boolean {
+    if (dir.closed) return false
     dir.index.subagents = dir.records.map((record) => record.stored)
     try {
       this.context.persistence.write(dir.parentSessionId, dir.index)
+      return true
     } catch (error) {
       process.stderr.write(`[host] 子会话索引写入失败（${dir.parentSessionId}）: ${messageOf(error)}\n`)
+      return false
     }
   }
 

@@ -1,9 +1,14 @@
 /** credentials领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
 import type { ProviderSummary } from './models'
 
-export interface CredentialsSetParams {
-  providerId: string
+/** 授权只随当前凭据走私有通道，普通 Key 写入不沿用旧授权。 */
+export interface ModelCredential {
   apiKey: string
+  hostedSearch?: 'deepseek-official'
+}
+
+export interface CredentialsSetParams extends ModelCredential {
+  providerId: string
 }
 
 export interface CredentialsSetResult {

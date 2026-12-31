@@ -41,7 +41,7 @@ it('原生网页读取开关通过 session.defaults.set 局部更新，不改动
   useEngineStore.setState({ defaultPermissionMode: 'ask', nativeWebEnabled: true })
 
   render(<GeneralSection />)
-  const toggle = screen.getByRole('switch', { name: '允许原生网页读取' })
+  const toggle = screen.getByRole('switch', { name: '允许原生联网' })
   expect(toggle).toBeChecked()
 
   await user.click(toggle)

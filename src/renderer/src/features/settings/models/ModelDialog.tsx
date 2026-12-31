@@ -8,6 +8,7 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { IconAlertCircle, IconCheck, IconChevronDown, IconLock, IconSparkles } from '@tabler/icons-react'
+import { hasDeepSeekSearchAdapter } from '@shared/models/hosted-search'
 import { Hint } from '@/components/Hint'
 import { Button } from '@/components/ui/button'
 import { SettingsAction } from '@/features/settings/SettingsAction'
@@ -155,6 +156,7 @@ export function ModelDialog({
   onClose,
   initial,
   catalog,
+  baseUrl,
   apiFormat,
   onSave,
 }: {
@@ -166,6 +168,7 @@ export function ModelDialog({
   catalog: Map<string, ModelSummary>
   /** 当前供应商 API 格式（用于匹配家族预设与过滤 compat 选项） */
   apiFormat?: ApiFormat
+  baseUrl?: string
   onSave: (def: ModelDef, originalId: string | null) => void
 }) {
   const fieldId = useId()
@@ -173,6 +176,7 @@ export function ModelDialog({
   const [id, setId] = useState('')
   const [context, setContext] = useState(200_000)
   const [maxTokens, setMaxTokens] = useState('')
+  const [searchOverride, setSearchOverride] = useState<boolean>()
   const [imageInput, setImageInput] = useState(false)
   const [reasoning, setReasoning] = useState(false)
   const [thinking, setThinking] = useState<ThinkingDraft>(() => draftFromMap(DEFAULT_REASONING_MAP))
@@ -186,6 +190,8 @@ export function ModelDialog({
 
   const trimmedId = id.trim()
   const catalogHit = catalog.get(trimmedId)
+  const adapted = hasDeepSeekSearchAdapter({ id: trimmedId, baseUrl, api: apiFormat ?? 'openai-completions' })
+  const searchDeclared = searchOverride ?? catalogHit?.supportsWebSearch ?? adapted
   const presetHit = catalogHit === undefined ? matchModelPreset(trimmedId, apiFormat) : undefined
   const lockId = initial !== null && catalogHit !== undefined && catalogHit.userDefined !== true
   const lockOffDisabled = lockId && !catalogHit.thinkingLevels.includes('off')
@@ -195,6 +201,7 @@ export function ModelDialog({
     setTab('basic')
     const hit = initial ? catalog.get(initial.id) : undefined
     setId(initial?.id ?? '')
+    setSearchOverride(initial?.supportsWebSearch)
     setContext(initial?.contextWindow ?? hit?.contextWindow ?? 200_000)
     const effectiveMaxTokens = initial?.maxTokens ?? hit?.maxTokens
     setMaxTokens(effectiveMaxTokens !== undefined ? String(effectiveMaxTokens) : '')
@@ -284,6 +291,7 @@ export function ModelDialog({
         contextWindow: context,
         ...(maxTokensValue !== undefined && { maxTokens: maxTokensValue }),
         // 显式 text 覆盖目录 image；省略会重新继承，无法真正关闭图片。
+        ...(searchOverride !== undefined && { supportsWebSearch: searchOverride }),
         input: imageInput ? ['text', 'image'] : ['text'],
         ...(reasoning && { reasoning: true }),
         ...(reasoning && { thinkingLevelMap: draftToMap(thinking) }),
@@ -321,7 +329,7 @@ export function ModelDialog({
             <Input
               id={`${fieldId}-id`}
               value={id}
-              onChange={(event) => setId(event.target.value)}
+              onChange={(event) => { setId(event.target.value); setSearchOverride(undefined) }}
               onBlur={() => applyPrefill(id)}
               placeholder="如 deepseek-v4-pro / gpt-5.4 / claude-opus-4-7"
               autoComplete="off"
@@ -380,7 +388,7 @@ export function ModelDialog({
               </section>
               <Separator />
               <section className="flex flex-col gap-5" aria-labelledby={`${fieldId}-input`}>
-                <h3 id={`${fieldId}-input`} className="text-xs text-muted-foreground">输入能力</h3>
+                <h3 id={`${fieldId}-input`} className="text-xs text-muted-foreground">模型能力</h3>
                 <div className="flex items-center justify-between gap-4">
                   <span className={FIELD_LABEL}>文本输入</span>
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -391,6 +399,15 @@ export function ModelDialog({
                 <div className="flex items-center justify-between gap-4">
                   <label htmlFor={`${fieldId}-image`} className={FIELD_LABEL}>支持图片输入</label>
                   <Switch id={`${fieldId}-image`} checked={imageInput} onCheckedChange={setImageInput} />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor={`${fieldId}-search`} className={FIELD_LABEL}>支持原生联网搜索</label>
+                    <p className="text-xs text-muted-foreground">
+                      {adapted ? '使用时还需为当前 API Key 开启「允许托管搜索」。' : '当前通道尚未适配。勾选只保存能力声明，不会发起搜索。'}
+                    </p>
+                  </div>
+                  <Switch id={`${fieldId}-search`} checked={searchDeclared} onCheckedChange={setSearchOverride} />
                 </div>
               </section>
             </div>

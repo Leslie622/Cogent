@@ -51,6 +51,28 @@ it('替换与删除落盘失败保留旧 key，重试只在提交成功后发布
   expect(store.listConfigured()).toEqual([])
 })
 
+it('搜索授权跟随凭据重启恢复，换 Key 或删除后重填不继承，旧界面不能授权新 Key', () => {
+  const store = new CredentialStore()
+  store.write('p', 'first')
+  const before = store.listConfigured()[0]
+  expect(before.hostedSearch).toBeUndefined()
+  store.setHostedSearch('p', before.revision!, true)
+  expect(store.listConfigured()[0]).not.toHaveProperty('apiKey')
+  const loaded = new CredentialStore()
+  expect(loaded.readAll()).toEqual({ p: { apiKey: 'first', hostedSearch: 'deepseek-official' } })
+  const revision = loaded.listConfigured()[0].revision!
+  write.mockImplementationOnce(() => { throw new Error('写入失败') })
+  expect(() => loaded.setHostedSearch('p', revision, false)).toThrow('写入失败')
+  expect(loaded.listConfigured()[0].hostedSearch).toBe('deepseek-official')
+  loaded.write('p', 'second')
+  expect(() => loaded.setHostedSearch('p', revision, true)).toThrow('凭据已变更')
+  expect(loaded.readAll()).toEqual({ p: { apiKey: 'second' } })
+  loaded.setHostedSearch('p', loaded.listConfigured()[0].revision!, true)
+  loaded.remove('p')
+  loaded.write('p', 'second')
+  expect(new CredentialStore().readAll()).toEqual({ p: { apiKey: 'second' } })
+})
+
 it('Linux basic_text 即使报告加密可用也拒绝写入与删除，保留旧文件和缓存', () => {
   vi.stubGlobal('process', { ...process, platform: 'linux' })
   const store = new CredentialStore()

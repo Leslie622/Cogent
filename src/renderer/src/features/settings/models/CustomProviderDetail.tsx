@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { useEngineStore } from '@/stores/engine'
 import type { CustomProviderDef, ModelDef } from '@/env.d'
+import { HostedSearchField } from './HostedSearchField'
 import { ApiKeyField } from './ApiKeyField'
 import { CompatFields } from './CompatFields'
 import { FormatSelect } from './FormatSelect'
@@ -47,7 +48,7 @@ export function CustomProviderDetail({
   onDelete,
 }: {
   def: CustomProviderDef
-  onChange: (def: CustomProviderDef) => void
+  onChange: (id: string, update: (current: CustomProviderDef) => CustomProviderDef) => void
   onDelete: (id: string) => void
 }) {
 const formId = useId()
@@ -70,38 +71,36 @@ const formId = useId()
   const [discoverOpen, setDiscoverOpen] = useState(false)
   const apiFormat = def.apiFormat ?? 'openai-completions'
 
-  const patch = (partial: Partial<CustomProviderDef>): void => onChange({ ...def, ...partial })
+  const patch = (partial: Partial<CustomProviderDef> | ((current: CustomProviderDef) => Partial<CustomProviderDef>)): void =>
+    onChange(def.id, (current) => ({ ...current, ...(typeof partial === 'function' ? partial(current) : partial) }))
   const disabled = new Set(def.disabledModels ?? [])
   // 开关的禁用集增删与"改名清旧禁用记录"与内置详情同语义，收敛在
   // ProviderModelRow 的共享 helper 里，此处只负责接 CustomProviderDef 的字段
   const toggleModel = (modelId: string, on: boolean): void =>
-    patch({ disabledModels: toggleDisabledModel(def.disabledModels ?? [], modelId, on) })
+    patch((current) => ({ disabledModels: toggleDisabledModel(current.disabledModels ?? [], modelId, on) }))
   // 保存：id 升级为完整定义（从简写 models 移出，避免双处出现）；改名时旧禁用
   // 记录清理（disabledAfterRename）
   const saveModel = (model: ModelDef, originalId: string | null): void => {
-    patch({
-      models: def.models.filter((m) => m !== model.id && m !== originalId),
-      modelDefs: [
-        ...(def.modelDefs ?? []).filter((d) => d.id !== originalId && d.id !== model.id),
-        model
-      ],
-      disabledModels: disabledAfterRename(def.disabledModels, originalId, model.id)
-    })
+    patch((current) => ({
+      models: current.models.filter((m) => m !== model.id && m !== originalId),
+      modelDefs: [...(current.modelDefs ?? []).filter((d) => d.id !== originalId && d.id !== model.id), model],
+      disabledModels: disabledAfterRename(current.disabledModels, originalId, model.id)
+    }))
   }
   const deleteModel = (modelId: string): void => {
-    patch({
-      models: def.models.filter((m) => m !== modelId),
-      modelDefs: (def.modelDefs ?? []).filter((d) => d.id !== modelId),
-      disabledModels: (def.disabledModels ?? []).filter((id) => id !== modelId)
-    })
+    patch((current) => ({
+      models: current.models.filter((m) => m !== modelId),
+      modelDefs: (current.modelDefs ?? []).filter((d) => d.id !== modelId),
+      disabledModels: (current.disabledModels ?? []).filter((id) => id !== modelId)
+    }))
   }
   const applyDiscovered = (addedDefs: ModelDef[]): void => {
     if (addedDefs.length === 0) return
     const addedIds = new Set(addedDefs.map((d) => d.id))
-    patch({
-      models: def.models.filter((id) => !addedIds.has(id)),
-      modelDefs: [...(def.modelDefs ?? []), ...addedDefs]
-    })
+    patch((current) => ({
+      models: current.models.filter((id) => !addedIds.has(id)),
+      modelDefs: [...(current.modelDefs ?? []), ...addedDefs.filter((added) => !current.modelDefs?.some((m) => m.id === added.id))]
+    }))
   }
 
   return (
@@ -160,6 +159,7 @@ const formId = useId()
       </div>
 
       <ApiKeyField providerId={def.id} />
+      <HostedSearchField providerId={def.id} baseUrl={baseUrl.trim()} api={apiFormat} />
 
       {/* 模型列表：开关关 = 进 disabledModels（可逆，引擎不注册该模型） */}
       <div className={FIELD_GAP}>
@@ -213,6 +213,7 @@ const formId = useId()
         open={dialog !== null}
         initial={dialog?.initial ?? null}
         catalog={catalog}
+        baseUrl={baseUrl.trim()}
         apiFormat={apiFormat}
         onClose={() => setDialog(null)}
         onSave={saveModel}

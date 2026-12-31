@@ -2,6 +2,7 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import { registerCredentialsIpc } from '../../../../src/electron/main/ipc/credentials'
 import { IPC } from '../../../../src/shared/ipc'
 const { handlers } = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>() }))
 vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(channel, handler) } }))
@@ -40,6 +41,21 @@ it('控制台可读观测，不能读取密钥或修改会话', async () => {
   await expect(handlers.get(IPC.credentialsGet)!(consolePage.event)).rejects.toThrow('未获授权')
   await expect(handlers.get(IPC.engineRequest)!(consolePage.event, { method: 'inspect.entries' })).resolves.toBe('inspect.entries')
   await expect(handlers.get(IPC.engineRequest)!(consolePage.event, { method: 'session.delete' })).rejects.toThrow('无权')
+})
+
+it('托管搜索授权只允许主窗写，校验版本并仅将保存结果交给 Host', async () => {
+  const setHostedSearch = vi.fn().mockReturnValue({ apiKey: 'test-key', hostedSearch: 'deepseek-official' })
+  const applyCredential = vi.fn().mockResolvedValue(undefined)
+  registerCredentialsIpc({ applyCredential } as never, { setHostedSearch } as never)
+  const invoke = handlers.get(IPC.credentialsHostedSearch)!
+  const input = { providerId: 'custom/p', revision: 'rev-1', enabled: true }
+  await expect(invoke(page('guest').event, input)).rejects.toThrow('未获授权')
+  await expect(invoke(page('console').event, input)).rejects.toThrow('未获授权')
+  await expect(invoke(page().event, { ...input, enabled: 'true' })).rejects.toThrow('托管搜索授权')
+  expect(setHostedSearch).not.toHaveBeenCalled()
+  await expect(invoke(page().event, input)).resolves.toEqual({ ok: true })
+  expect(setHostedSearch).toHaveBeenCalledExactlyOnceWith('custom/p', 'rev-1', true)
+  expect(applyCredential).toHaveBeenCalledExactlyOnceWith('custom/p', 'test-key', 'deepseek-official')
 })
 
 it('同 URL 重载使在途请求和异步写入失效', async () => {

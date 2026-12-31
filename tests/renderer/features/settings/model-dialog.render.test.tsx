@@ -36,6 +36,24 @@ const catalog = new Map([
 ])
 
 describe('模型输入声明与思考档位编辑', () => {
+  it('官方模型默认声明搜索能力，显式关闭可保存，其他端点手动声明不表示已适配', () => {
+    const save = vi.fn()
+    const props = { open: true, onClose: () => {}, catalog, onSave: save, initial: { id: reasonerModel.id } }
+    const view = render(<ModelDialog {...props} baseUrl="https://api.deepseek.com" />)
+    const toggle = () => screen.getByRole('switch', { name: '支持原生联网搜索' })
+    expect(toggle()).toBeChecked()
+    fireEvent.click(toggle())
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(save.mock.calls[0][0]).toMatchObject({ supportsWebSearch: false })
+    view.unmount()
+    render(<ModelDialog {...props} baseUrl="https://relay.example" />)
+    expect(toggle()).not.toBeChecked()
+    fireEvent.click(toggle())
+    expect(screen.getByText(/只保存能力声明/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(save.mock.calls[1][0]).toMatchObject({ supportsWebSearch: true })
+  })
+
   it('继承目录 image 回显，关闭后明确保存 text', () => {
     const save = vi.fn<(def: ModelDef, original: string | null) => void>()
     render(<ModelDialog open onClose={() => {}} initial={{ id: visionModel.id }} catalog={catalog} onSave={save} />)

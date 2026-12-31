@@ -19,10 +19,19 @@ export function redactSensitiveUrlsInText(text: string): string {
   })
 }
 
-export function sanitizeWebToolArgs(args: unknown): { url?: string; omitted?: string } {
+export function sanitizeWebToolArgs(args: unknown): { url?: string; queryCount?: number; hasDomainFilter?: boolean; omitted?: string } {
   if (typeof args !== 'object' || args === null) return { omitted: 'invalid-args' }
-  const url = (args as { url?: unknown }).url
-  if (typeof url === 'string') return { url: sanitizeWebUrl(url) }
+  const rec = args as { url?: unknown; queries?: unknown; allowed_domains?: unknown; blocked_domains?: unknown }
+  if (typeof rec.url === 'string') return { url: sanitizeWebUrl(rec.url) }
+  if (Array.isArray(rec.queries)) {
+    const hasDomainFilter = (Array.isArray(rec.allowed_domains) && rec.allowed_domains.length > 0)
+      || (Array.isArray(rec.blocked_domains) && rec.blocked_domains.length > 0)
+    return {
+      queryCount: rec.queries.length,
+      ...(hasDomainFilter && { hasDomainFilter: true }),
+      omitted: 'web-search-queries-minimized'
+    }
+  }
   return { omitted: 'web-args-minimized' }
 }
 
@@ -52,6 +61,14 @@ export function extractWebResult(result: unknown): WebToolResult | undefined {
     ...(record.inlineTruncated === true && { inlineTruncated: true }),
     ...(record.spilled === true && { spilled: true }),
     ...(typeof record.reason === 'string' && { reason: redactSensitiveUrlsInText(record.reason).slice(0, 200) }),
+    ...(typeof record.queryCount === 'number' && Number.isInteger(record.queryCount) && record.queryCount >= 0 && { queryCount: record.queryCount }),
+    ...(typeof record.executedQueries === 'number' && Number.isInteger(record.executedQueries) && record.executedQueries >= 0 && { executedQueries: record.executedQueries }),
+    ...(typeof record.serverSearchCount === 'number' && Number.isInteger(record.serverSearchCount) && record.serverSearchCount >= 0 && { serverSearchCount: record.serverSearchCount }),
+    ...(typeof record.serverSearchCountMissing === 'number' && Number.isInteger(record.serverSearchCountMissing) && record.serverSearchCountMissing > 0 && { serverSearchCountMissing: record.serverSearchCountMissing }),
+    ...(typeof record.serverSearchSuccessCount === 'number' && Number.isInteger(record.serverSearchSuccessCount) && record.serverSearchSuccessCount >= 0 && { serverSearchSuccessCount: record.serverSearchSuccessCount }),
+    ...(typeof record.serverSearchSuccessCountMissing === 'number' && Number.isInteger(record.serverSearchSuccessCountMissing) && record.serverSearchSuccessCountMissing > 0 && { serverSearchSuccessCountMissing: record.serverSearchSuccessCountMissing }),
+    ...(record.partialFailure === true && { partialFailure: true }),
+    ...(typeof record.unexecutedCount === 'number' && Number.isInteger(record.unexecutedCount) && record.unexecutedCount >= 0 && { unexecutedCount: record.unexecutedCount }),
     ...(Array.isArray(record.sources) && {
       sources: record.sources
         .filter((s): s is { url: string; title?: string } => typeof s === 'object' && s !== null && typeof (s as { url?: unknown }).url === 'string')
@@ -79,6 +96,14 @@ export function sanitizeWebToolResultForInspect(result: unknown, isError: boolea
     ...(web.inlineTruncated && { inlineTruncated: true }),
     ...(web.spilled && { spilled: true }),
     ...(web.reason !== undefined && { reason: web.reason }),
+    ...(web.queryCount !== undefined && { queryCount: web.queryCount }),
+    ...(web.executedQueries !== undefined && { executedQueries: web.executedQueries }),
+    ...(web.serverSearchCount !== undefined && { serverSearchCount: web.serverSearchCount }),
+    ...(web.serverSearchCountMissing !== undefined && { serverSearchCountMissing: web.serverSearchCountMissing }),
+    ...(web.serverSearchSuccessCount !== undefined && { serverSearchSuccessCount: web.serverSearchSuccessCount }),
+    ...(web.serverSearchSuccessCountMissing !== undefined && { serverSearchSuccessCountMissing: web.serverSearchSuccessCountMissing }),
+    ...(web.partialFailure && { partialFailure: true }),
+    ...(web.unexecutedCount !== undefined && { unexecutedCount: web.unexecutedCount }),
     omitted: '网页正文不入 inspect'
   }
 }

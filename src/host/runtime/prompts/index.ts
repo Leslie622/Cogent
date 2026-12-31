@@ -25,6 +25,7 @@ export {
   permissionSectionText,
   planModeSectionText,
   renderPromptWithSections,
+  webSearchSectionText,
   type DynamicSectionsInput
 } from './sections'
 

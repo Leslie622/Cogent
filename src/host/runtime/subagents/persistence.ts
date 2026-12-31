@@ -86,6 +86,8 @@ export interface StoredSubagent {
   guardrailReason?: GuardrailReason
   /** M1b：脱敏后的硬熔断说明（仅在 guardrailReason 在场时落盘，不存原始错误正文）。 */
   lastError?: string
+  /** M1a：自动化子任务累计已预留/发出的原生联网搜索查询条数（跨续写/重激活/重启不重置）。 */
+  webSearchQueriesUsed?: number
 }
 
 export interface SubagentIndex {
@@ -155,6 +157,8 @@ function parseEntry(raw: unknown): StoredSubagent | string {
   if (raw.inbox !== undefined && (!Array.isArray(raw.inbox) || !raw.inbox.every((item) => typeof item === 'string'))) return `${raw.name} 的收件箱不是字符串数组`
   if (raw.inboxUsage !== undefined && !isUsageSummary(raw.inboxUsage)) return `${raw.name} 的收件箱用量无效`
   if (raw.guardrailReason !== undefined && !GUARDRAIL_REASONS.includes(raw.guardrailReason as GuardrailReason)) return `${raw.name} 的熔断原因无法识别：${JSON.stringify(raw.guardrailReason)}`
+  if (raw.webSearchQueriesUsed !== undefined && (typeof raw.webSearchQueriesUsed !== 'number' ||
+    !Number.isSafeInteger(raw.webSearchQueriesUsed) || raw.webSearchQueriesUsed < 0)) return `${raw.name} 的联网搜索查询计数无效`
   const guardrailReason = raw.guardrailReason as GuardrailReason | undefined
   for (const key of ['startedAt', 'endedAt', 'lastActivityAt'] as const) {
     if (raw[key] !== undefined && typeof raw[key] !== 'number') return `${raw.name} 的 ${key} 不是时间戳`
@@ -186,7 +190,8 @@ function parseEntry(raw: unknown): StoredSubagent | string {
     ...(raw.lostNoticePending === true && { lostNoticePending: true }),
     ...(raw.guardrailDeferred === true && { guardrailDeferred: true }),
     ...(guardrailReason !== undefined && { guardrailReason }),
-    ...(guardrailReason !== undefined && typeof raw.lastError === 'string' && raw.lastError !== '' && { lastError: raw.lastError })
+    ...(guardrailReason !== undefined && typeof raw.lastError === 'string' && raw.lastError !== '' && { lastError: raw.lastError }),
+    ...(raw.webSearchQueriesUsed !== undefined && { webSearchQueriesUsed: raw.webSearchQueriesUsed })
   }
 }
 

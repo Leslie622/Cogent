@@ -8,7 +8,7 @@
  * 折叠体 keepMounted 收起常驻（trace.render.test.tsx 钉）；简洁模式移除详情，
  * 切回详细可继续查看原来的展开内容。
  */
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ToolCard } from '@/components/agent/tool'
@@ -191,6 +191,48 @@ describe('ToolCard 输出详细程度', () => {
     expect(screen.getByText('内网/本机 · 可能发给模型')).toBeVisible()
     expect(screen.getByText('已阻止')).toBeVisible()
     expect(screen.getByText('禁止访问云元数据地址')).toBeVisible()
+  })
+
+  it('web_search 展示部分结果/无结果状态、搜索截断文案与未回报计数', async () => {
+    const user = userEvent.setup()
+    render(<>
+      <ToolCard
+        name="web_search"
+        summary="web_search(2 条查询)"
+        status="ok"
+        webResult={{
+          kind: 'search',
+          provider: 'deepseek-official',
+          target: '2 条查询',
+          status: 'partial',
+          queryCount: 2,
+          executedQueries: 2,
+          serverSearchCount: 3,
+          serverSearchCountMissing: 1,
+          serverSearchSuccessCount: 1,
+          serverSearchSuccessCountMissing: 1,
+          sourceTruncated: true,
+          sources: [{ url: 'https://docs.example/a', title: 'Doc A' }]
+        }}
+      />
+      <ToolCard
+        name="web_search"
+        summary="web_search(1 条查询)"
+        status="ok"
+        webResult={{ kind: 'search', provider: 'deepseek-official', target: '1 条查询', status: 'empty', queryCount: 1, executedQueries: 1 }}
+      />
+    </>)
+    expect(screen.getByText('部分结果')).toBeVisible()
+    expect(screen.queryByText('部分读取')).not.toBeInTheDocument()
+    expect(screen.getByText('无结果')).toBeVisible()
+    const trigger = screen.getByRole('button', { name: /2 条查询/ })
+    await user.click(trigger)
+    const card = trigger.closest<HTMLElement>('[data-slot="trace-collapsible"]')!
+    expect(within(card).getByText('DeepSeek 官方托管搜索')).toBeVisible()
+    expect(screen.getByText(/服务端搜索尝试 3 次（另有 1 条查询未回报）/)).toBeVisible()
+    expect(screen.getByText(/有效结果请求 1 次（另有 1 条查询未回报）/)).toBeVisible()
+    expect(screen.getByText('搜索结果已按上限截断或仅部分完成。')).toBeVisible()
+    expect(screen.queryByText(/HTML 输入超过转换上限/)).not.toBeInTheDocument()
   })
 })
 

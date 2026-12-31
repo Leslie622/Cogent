@@ -1,5 +1,6 @@
 /** core领域的wire契约；只依赖协议内类型，运行时实现留在负责进程。 */
 import type { ImSessionState } from './im-session'
+import type { ModelCredential } from './credentials'
 
 
 /** 协议版本：语义承诺 = 帧格式与既有 method 语义不变，新增能力走可选字段/新 method */
@@ -105,7 +106,7 @@ export interface InitializeParams {
    * stdio 宿主可在握手时注入凭据到引擎内存表。HTTP/WS 握手只读。
    * optional：老宿主/冒烟脚本可以不带；key 只在引擎内存存活，不落引擎侧磁盘。
    */
-  credentials?: Record<string, { apiKey: string }>
+  credentials?: Record<string, ModelCredential>
   mcpOAuthStates?: Record<string, unknown>
   imSession?: ImSessionState
   /** stdio 宿主声明当前运行在 IM3 插件态，可按开关挂载 IM3 业务页操作能力。 */

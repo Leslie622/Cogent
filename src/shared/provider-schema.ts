@@ -27,6 +27,7 @@ const compat = z.object({
   supportsTemperature: z.boolean().optional()
 })
 const model = z.object({ id: z.string().min(1), name: z.string().optional(), contextWindow: positive.optional(), maxTokens: positive.optional(),
+  supportsWebSearch: z.boolean().optional(),
   reasoning: z.boolean().optional(), input: z.array(z.enum(['text', 'image'])).min(1).optional(),
   thinkingLevels: z.array(z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])).optional(),
   thinkingLevelMap,

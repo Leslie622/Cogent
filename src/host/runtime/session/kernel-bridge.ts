@@ -124,6 +124,7 @@ interface SessionKernelBridgeContext {
   readonly delegationTools: (sessionId: string) => ChildTool[]
   readonly hasSubagents?: boolean
   readonly hasWebTools?: boolean
+  readonly webSearchSection?: (sessionId: string) => string | null
   /** skill 工具对 `context: fork` 技能的执行入口（子会话座提供）；座未装配时缺省，技能只能在会话内加载 */
   readonly forkSkill?: (session: Session, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
   readonly messageSources: WeakMap<AgentMessage, string>
@@ -403,6 +404,7 @@ export class SessionKernelBridge {
           sessionAssetsSection,
           // 子会话类型清单：与 subagent 工具用同一份回合快照（回合内改定义文件下一回合生效）
           agentsSection: this.context.agentsSection(sessionId),
+          webSearchSection: this.context.webSearchSection?.(sessionId) ?? null,
           runtimeSection: this.context.runtimeSection
         }),
       // 压缩后的资产索引带原件路径：记录和原件都在才给，模型据此用工具读取早期附件。

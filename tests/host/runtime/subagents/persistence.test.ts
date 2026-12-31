@@ -79,7 +79,8 @@ it('坏条目逐条剔除、好条目保留；诊断点名原因，下一次成�
       record(),
       record({ id: 'child-2', name: 'Bad Name' }),
       record({ id: 'child-3', name: 'other', status: 'nonsense' as never }),
-      record({ id: 'child-4', name: 'third', usage: { input: 'x' } as never })
+      record({ id: 'child-4', name: 'third', usage: { input: 'x' } as never }),
+      record({ id: 'child-5', name: 'fourth', webSearchQueriesUsed: -1 })
     ]
   }))
   const index = persistence.read(PARENT)
@@ -87,6 +88,7 @@ it('坏条目逐条剔除、好条目保留；诊断点名原因，下一次成�
   expect(persistence.diagnostics.get(PARENT)).toMatch(/名字不合法/)
   expect(persistence.diagnostics.get(PARENT)).toMatch(/状态无法识别/)
   expect(persistence.diagnostics.get(PARENT)).toMatch(/用量不是数字/)
+  expect(persistence.diagnostics.get(PARENT)).toMatch(/联网搜索查询计数无效/)
   // 修好的索引写入前，原文件另存一份现场（不让修好的索引直接盖掉坏件）
   persistence.write(PARENT, { version: 1, seq: 4, subagents: [] })
   expect(existsSync(`${file}.corrupt`)).toBe(true)

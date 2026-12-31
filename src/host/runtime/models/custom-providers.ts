@@ -39,6 +39,7 @@ declare module '@earendil-works/pi-ai' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface Model<TApi extends Api> {
     thinkingBudgets?: ThinkingBudgets
+    supportsWebSearch?: boolean
   }
 }
 
@@ -137,6 +138,7 @@ function buildModel(
     api,
     provider: providerId,
     baseUrl,
+    ...(def.supportsWebSearch !== undefined && { supportsWebSearch: def.supportsWebSearch }),
     reasoning,
     input: def.input ?? catalogBase?.input ?? ['text'],
     ...(thinkingLevelMap !== undefined && { thinkingLevelMap }),
@@ -171,6 +173,11 @@ export class CustomProviderRegistry {
     for (const provider of this.models.getProviders()) {
       this.originals.set(provider.id, provider)
     }
+  }
+
+  /** 只借用原始目录的单价，辅助请求仍用当前通道的模型与凭据。 */
+  builtinCost(providerId: string, modelId: string): Model<Api>['cost'] | undefined {
+    return this.originals.get(providerId)?.getModels().find((model) => model.id === modelId)?.cost
   }
 
   /**

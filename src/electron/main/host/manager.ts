@@ -29,6 +29,7 @@ import {
   type ImChatSession,
   type ImSessionRequest,
   type ImSessionState,
+  type ModelCredential,
   type CapabilityIssueResult,
   type CapabilityConstraints,
   type HtmlMeasureResult,
@@ -94,8 +95,8 @@ export interface HostOptions {
    * 握手时注入引擎的凭据（宿主持久化存储 → 引擎内存表）。
    * optional：冒烟脚本/老宿主可不带。
    */
-  handshakeCredentials?: Record<string, { apiKey: string }>
-  readCredentials?: () => Record<string, { apiKey: string }>
+  handshakeCredentials?: Record<string, ModelCredential>
+  readCredentials?: () => Record<string, ModelCredential>
   /** MCP 凭据由壳侧加密存储，重启时现读，明文仅经同代 stdio 交接。 */
   readMcpCredentials?: () => McpCredentialSnapshot
   imSession?: Pick<ImSessionSource, 'state' | 'read'>
@@ -505,14 +506,14 @@ export class HostManager {
   }
 
   /** 安全存储已提交后登记；离线只保存，下次启动现读，不让旧代队列越过进程身份。 */
-  applyCredential(providerId: string, apiKey?: string): Promise<void> {
+  applyCredential(providerId: string, apiKey?: string, hostedSearch?: ModelCredential['hostedSearch']): Promise<void> {
     if (this.closed) return Promise.resolve()
     const generation = this.generation, child = this.child, initialized = this.initialized
     const operation = this.credentialsTail.catch(() => {}).then(async () => {
       await initialized
       if (this.child !== child || this.generation !== generation || this.closed) throw new Error('host closed')
       if (apiKey === undefined) await this.send('credentials.remove', { providerId })
-      else await this.send('credentials.set', { providerId, apiKey })
+      else await this.send('credentials.set', { providerId, apiKey, ...(hostedSearch && { hostedSearch }) })
     })
     this.credentialsTail = operation.catch(() => {})
     return operation.catch(cause => { throw new Error(`凭据已保存，应用到引擎失败: ${(cause as Error).message}`, { cause }) })

@@ -4,6 +4,7 @@
  */
 import { getSupportedThinkingLevels, type Api, type Model } from '@earendil-works/pi-ai'
 import type { ModelSummary, ProviderCompatDef } from '../../../protocol'
+import { hasDeepSeekSearchAdapter } from '../../../shared/models/hosted-search'
 import { piTriggerRatio } from '../compaction'
 
 const COMPAT_KEYS: ReadonlyArray<keyof ProviderCompatDef> = [
@@ -38,6 +39,7 @@ export function projectModelSummaries(
       id: m.id,
       name: m.name,
       provider: m.provider,
+      supportsWebSearch: m.supportsWebSearch ?? hasDeepSeekSearchAdapter(m),
       reasoning: m.reasoning,
       input: m.input,
       thinkingLevels: getSupportedThinkingLevels(m),

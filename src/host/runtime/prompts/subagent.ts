@@ -124,6 +124,8 @@ export interface ChildSectionsInput {
   planOnly: boolean
   /** MCP 目录段：只列子会话可用的延迟工具；没有可用工具时为 null（撤掉 MCP 扩展写入的全量目录） */
   mcpCatalog: string | null
+  /** 原生联网搜索静态指引（无可用搜索源时为 null） */
+  webSearchSection?: string | null
 }
 
 /**
@@ -136,6 +138,7 @@ export function buildChildSections(input: ChildSectionsInput): Record<string, st
     cogent_runtime: input.runtimeSection,
     cogent_session_assets: null,
     cogent_agents: input.agentsSection,
+    cogent_web_search: input.webSearchSection ?? null,
     skills: input.skillsSection,
     cogent_permission: permissionSectionText(input.mode),
     cogent_plan_active: input.planOnly ? childPlanSectionText() : null,

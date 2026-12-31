@@ -252,6 +252,8 @@ const api = {
     ipcRenderer.invoke(IPC.credentialsGet, { providerId }),
 
   /** 查询 key 配置状态（只回 providerId + keyConfigured 布尔位） */
+  setHostedSearch: (providerId: string, revision: string, enabled: boolean): Promise<{ ok: true }> =>
+    ipcRenderer.invoke(IPC.credentialsHostedSearch, { providerId, revision, enabled }),
   listApiKeys: (): Promise<ApiKeyStatus[]> => ipcRenderer.invoke(IPC.credentialsList),
 
   /** 凭据链路健康状态（启动期降级的 UI 呈现源；error 为 null = 健康） */

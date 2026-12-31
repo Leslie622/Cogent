@@ -1,7 +1,7 @@
 /**
  * credentials 域 IPC：API key 的写入、删除、单取与状态查询。
  * main 是 key 明文的唯一的家：safeStorage 落盘 + 推给引擎内存；批量状态只回
- * 布尔位，明文只经 credentials:get 按 provider 单取（设置页全量回显，产品决策）。
+ * 状态和版本，明文只经 credentials:get 按 provider 单取（设置页全量回显，产品决策）。
  */
 import { handleTrusted } from './trusted'
 import { IPC } from '../../../shared/ipc'
@@ -27,9 +27,19 @@ export function registerCredentialsIpc(host: HostManager, store: CredentialStore
     if (payload.apiKey.length === 0) {
       throw new Error('apiKey 不能为空串；删除 key 请调用 credentials:remove')
     }
-    store.write(payload.providerId, payload.apiKey)
+    const saved = store.write(payload.providerId, payload.apiKey)
     // 引擎未运行时（启动失败）仅落盘：下次握手注入；这里不阻塞保存动作本身
-    await host.applyCredential(payload.providerId, payload.apiKey)
+    await host.applyCredential(payload.providerId, payload.apiKey, saved.hostedSearch)
+    return { ok: true as const }
+  })
+
+  handleTrusted(IPC.credentialsHostedSearch, async (_event, raw: unknown) => {
+    const { providerId, revision, enabled } = requireObject(raw, 'credentials:hosted-search')
+    if (typeof providerId !== 'string' || !providerId || typeof revision !== 'string' || typeof enabled !== 'boolean') {
+      throw new Error('托管搜索授权需要供应商、凭据版本和开关状态')
+    }
+    const saved = store.setHostedSearch(providerId, revision, enabled)
+    await host.applyCredential(providerId, saved.apiKey, saved.hostedSearch)
     return { ok: true as const }
   })
 

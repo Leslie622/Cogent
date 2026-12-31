@@ -24,7 +24,7 @@ import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import { DELEGATION_TOOLS, type ChildTool } from '../subagents/types'
 import { createCogentBashTool, type BackgroundBashPort } from '../bash-execution'
 import { SHELL_TOOLS } from '../shells/tools'
-import { WEB_FETCH_TOOL_NAME, type WebCallerKind } from '../web/types'
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME, type WebCallerKind } from '../web/types'
 import { toPiTool } from './child-bridge'
 import { Session } from './state'
 
@@ -47,7 +47,9 @@ interface SessionExtensionBridgeContext {
   }
   readonly webToolSupport?: {
     canFetch: (callerKind: WebCallerKind) => boolean
-    tool: (sessionId: string) => ToolDefinition
+    canSearch: (sessionId: string, callerKind: WebCallerKind, pi?: AgentSession) => boolean
+    fetchTool: (sessionId: string) => ToolDefinition
+    searchTool: (sessionId: string) => ToolDefinition
   }
 }
 export class SessionExtensionBridge {
@@ -68,7 +70,7 @@ export class SessionExtensionBridge {
   /** 会话 → 最近一次同步给模型的 bash/shell 工具是否处于受信桌面模式 */
   private readonly shellDesktopMode = new Map<string, boolean>()
   private readonly shellToolsRegistered = new Set<string>()
-  private readonly webToolsRegistered = new Set<string>()
+  private readonly webToolsRegistered = new Map<string, Set<string>>()
 
 
   // ———— MCP Apps 页面工具 / 办公生产工具（插件座 §5.4 / §6.2）————
@@ -196,8 +198,8 @@ export class SessionExtensionBridge {
   }
 
   /**
-   * 按本轮原生联网调用主体与生效配置动态启停 web_fetch：
-   * 关闭或受限入口（Guest/HTTP/未启用无头 stdio/等待端口快照）时立即撤下，不留活跃声明。
+   * 按本轮原生联网调用主体、生效配置与当前模型通道独立启停 web_fetch 与 web_search：
+   * 无搜索源不影响抓取；关闭或受限入口立即撤下对应工具，不留活跃声明。
    */
   syncWebTools(sessionId: string, callerKind: WebCallerKind, pi?: AgentSession): void {
     const support = this.context.webToolSupport
@@ -205,21 +207,34 @@ export class SessionExtensionBridge {
     const session = this.context.sessions.get(sessionId)
     const ext = this.extensionApis.get(sessionId)
     if (session === undefined || ext === undefined) return
-    const enabled = support.canFetch(callerKind)
-    if (enabled && !this.webToolsRegistered.has(sessionId)) {
-      ext.registerTool(support.tool(sessionId))
-      this.webToolsRegistered.add(sessionId)
-    }
     const target = pi ?? session.pi
+    const fetchEnabled = support.canFetch(callerKind)
+    const searchEnabled = support.canSearch(sessionId, callerKind, target)
+    let registeredSet = this.webToolsRegistered.get(sessionId)
+    if (registeredSet === undefined) {
+      registeredSet = new Set<string>()
+      this.webToolsRegistered.set(sessionId, registeredSet)
+    }
+    if (fetchEnabled && !registeredSet.has(WEB_FETCH_TOOL_NAME)) {
+      ext.registerTool(support.fetchTool(sessionId))
+      registeredSet.add(WEB_FETCH_TOOL_NAME)
+    }
+    if (searchEnabled && !registeredSet.has(WEB_SEARCH_TOOL_NAME)) {
+      ext.registerTool(support.searchTool(sessionId))
+      registeredSet.add(WEB_SEARCH_TOOL_NAME)
+    }
     if (target === undefined || typeof target.getActiveToolNames !== 'function' || typeof target.getAllTools !== 'function' || typeof target.setActiveToolsByName !== 'function') return
     const active = target.getActiveToolNames()
-    if (!enabled) {
-      const next = active.filter((name) => name !== WEB_FETCH_TOOL_NAME)
-      if (next.length !== active.length) target.setActiveToolsByName(next)
-      return
+    const registeredNames = new Set(target.getAllTools().map((tool) => tool.name))
+    const next = active.filter((name) => (name !== WEB_FETCH_TOOL_NAME || fetchEnabled) && (name !== WEB_SEARCH_TOOL_NAME || searchEnabled))
+    if (fetchEnabled && !next.includes(WEB_FETCH_TOOL_NAME) && registeredNames.has(WEB_FETCH_TOOL_NAME)) {
+      next.push(WEB_FETCH_TOOL_NAME)
     }
-    if (!active.includes(WEB_FETCH_TOOL_NAME) && target.getAllTools().some((tool) => tool.name === WEB_FETCH_TOOL_NAME)) {
-      target.setActiveToolsByName([...active, WEB_FETCH_TOOL_NAME])
+    if (searchEnabled && !next.includes(WEB_SEARCH_TOOL_NAME) && registeredNames.has(WEB_SEARCH_TOOL_NAME)) {
+      next.push(WEB_SEARCH_TOOL_NAME)
+    }
+    if (next.length !== active.length || next.some((name, idx) => name !== active[idx])) {
+      target.setActiveToolsByName(next)
     }
   }
 

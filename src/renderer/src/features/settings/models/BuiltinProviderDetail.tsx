@@ -6,6 +6,7 @@ import { useId } from 'react'
  * 增改走 ModelDialog。
  */
 import { useMemo, useState } from 'react'
+import { HostedSearchField } from './HostedSearchField'
 import { Input } from '@/components/ui/input'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { useEngineStore } from '@/stores/engine'
@@ -32,12 +33,13 @@ export function BuiltinProviderDetail({
   providerId: string
   name: string
   override: ProviderOverrideDef | null
-  onPatchOverride: (providerId: string, next: ProviderOverrideDef | null) => void
+  onPatchOverride: (providerId: string, update: (current: ProviderOverrideDef) => Partial<ProviderOverrideDef>) => void
 }) {
 const formId = useId()
 
   const [value, setValue] = useState(override?.baseUrl ?? '')
   const models = useEngineStore((s) => s.models)
+  const baseUrl = value.trim() || (providerId === 'deepseek' ? 'https://api.deepseek.com' : '')
   const catalog = useMemo(
     () => models.filter((m) => m.provider === providerId),
     [models, providerId]
@@ -87,42 +89,23 @@ const formId = useId()
     return rows.sort((a, b) => a.def.id.localeCompare(b.def.id))
   }, [catalog, customModels, catalogMap, disabledIds])
 
-  // 空调整（无 baseUrl / 无自定义模型 / 无禁用）= 撤掉整条 override 通道
-  const commitOverride = (next: ProviderOverrideDef): void => {
-    const empty =
-      next.baseUrl.length === 0 &&
-      (next.models?.length ?? 0) === 0 &&
-      (next.disabledModels?.length ?? 0) === 0
-    onPatchOverride(providerId, empty ? null : next)
-  }
-
-  // 开关的禁用集增删与"改名清旧禁用记录"与自定义详情同语义，收敛在
-  // ProviderModelRow 的共享 helper 里，此处只负责组 override 提交
   const toggleModel = (modelId: string, on: boolean): void => {
-    commitOverride({
-      providerId,
-      baseUrl: value,
-      models: override?.models,
-      disabledModels: toggleDisabledModel(disabledIds, modelId, on)
-    })
+    onPatchOverride(providerId, (current) => ({
+      disabledModels: toggleDisabledModel(current.disabledModels ?? [], modelId, on)
+    }))
   }
-  // 保存：目录行编辑 → 覆盖（shadow）；改名时旧禁用记录清理（disabledAfterRename）
   const saveModel = (model: ModelDef, originalId: string | null): void => {
-    commitOverride({
-      providerId,
-      baseUrl: value,
-      models: [...(override?.models ?? []).filter((m) => m.id !== originalId && m.id !== model.id), model],
-      disabledModels: disabledAfterRename(override?.disabledModels, originalId, model.id)
-    })
+    onPatchOverride(providerId, (current) => ({
+      models: [...(current.models ?? []).filter((m) => m.id !== originalId && m.id !== model.id), model],
+      disabledModels: disabledAfterRename(current.disabledModels, originalId, model.id)
+    }))
   }
-  // 删除 = 移除覆盖（被覆盖的目录模型还原目录值；目录外新增则移除）
+  // 删除目录模型的覆盖时还原目录能力。
   const deleteModel = (modelId: string): void => {
-    commitOverride({
-      providerId,
-      baseUrl: value,
-      models: customModels.filter((m) => m.id !== modelId),
-      disabledModels: (override?.disabledModels ?? []).filter((id) => id !== modelId)
-    })
+    onPatchOverride(providerId, (current) => ({
+      models: (current.models ?? []).filter((m) => m.id !== modelId),
+      disabledModels: (current.disabledModels ?? []).filter((id) => id !== modelId)
+    }))
   }
 
   return (
@@ -141,18 +124,15 @@ const formId = useId()
           onChange={(event) => setValue(event.target.value)}
           onBlur={() =>
             value.trim() !== (override?.baseUrl ?? '') &&
-            commitOverride({
-              providerId,
-              baseUrl: value.trim(),
-              models: override?.models,
-              disabledModels: override?.disabledModels
-            })
+            onPatchOverride(providerId, () => ({ baseUrl: value.trim() }))
           }
           placeholder="留空走官方端点；填中转/代理地址覆盖"
           className="mt-1.5 rounded-lg text-sm"
           autoComplete="off"
         />
       </div>
+
+      <HostedSearchField providerId={providerId} baseUrl={baseUrl} api="openai-completions" />
 
       {/* 模型列表：目录行（编辑=覆盖 / 开关=禁用）+ 新增行（可删） */}
       <div className={FIELD_GAP}>
@@ -187,6 +167,7 @@ const formId = useId()
         open={dialog !== null}
         initial={dialog?.initial ?? null}
         catalog={catalogMap}
+        baseUrl={baseUrl}
         onClose={() => setDialog(null)}
         onSave={saveModel}
       />

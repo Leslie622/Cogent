@@ -54,7 +54,7 @@ import {
   planContextGovernance
 } from '../runtime/compaction'
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
-import { WEB_FETCH_TOOL_NAME } from '../runtime/web/types'
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../runtime/web/types'
 import { canonicalRealpath } from '../../node/local-path'
 import { DELEGATION_TOOLS } from '../runtime/subagents/types'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
@@ -219,7 +219,7 @@ export interface PiSessionOptions {
   backgroundBash?: BackgroundBashPort
   /** 是否允许主会话后续动态注册/切换后台 Shell 工具（仅在 M1 试用开关开启时放行白名单）。 */
   allowBackgroundShellTools?: boolean
-  /** 是否允许主会话按调用主体动态注册/启停原生联网工具（web_fetch）。 */
+  /** 是否允许主会话按调用主体动态注册/启停原生联网工具（web_fetch / web_search）。 */
   allowWebTools?: boolean
   /** 子会话分支（子会话座）。缺省 = 主会话装配；给定时按 PiChildOptions 的快照装配 */
   child?: PiChildOptions
@@ -556,7 +556,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       ...(opts.customTools ?? [])
     ],
     ...(child === undefined
-      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.allowBackgroundShellTools === true ? SHELL_TOOLS : []), ...(opts.allowWebTools === true ? [WEB_FETCH_TOOL_NAME] : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
+      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.allowBackgroundShellTools === true ? SHELL_TOOLS : []), ...(opts.allowWebTools === true ? [WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME] : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
       // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
       : { tools: child.toolNames, excludeTools: child.excludeTools })
   })

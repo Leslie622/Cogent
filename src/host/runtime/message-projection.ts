@@ -1,6 +1,6 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import { htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord, type TurnOrigin } from '../../protocol'
+import { webStatusLabel, htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord, type TurnOrigin } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
 import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
@@ -50,16 +50,7 @@ function toolResultText(result: unknown, separator: string): string {
 }
 
 function formatWebToolSummary(web: WebToolResult): string {
-  const statusLabel = web.status === 'ok'
-    ? (web.kind === 'search' ? '仅摘要' : '已读正文')
-    : web.status === 'partial'
-      ? '部分读取'
-      : web.status === 'empty'
-        ? '无正文'
-        : web.status === 'blocked'
-          ? '已阻止'
-          : '读取失败'
-  const parts: string[] = [statusLabel]
+  const parts: string[] = [webStatusLabel(web)]
   if (web.httpStatus !== undefined) parts.push(`HTTP ${web.httpStatus}`)
   const title = web.sources?.[0]?.title
   if (title !== undefined && title !== '') parts.push(title)

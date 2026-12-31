@@ -695,6 +695,36 @@ export class SessionInspector {
     return undefined
   }
 
+  /** 原生联网搜索辅助请求脱敏观测：只记模型、状态、计数、耗时与用量，绝不落原始查询、密钥或正文。 */
+  webSearchAux(info: {
+    provider: string
+    model: string
+    status: string
+    resultCount: number
+    serverSearchCount?: number
+    serverSearchSuccessCount?: number
+    durationMs: number
+    totalTokens?: number
+    totalCost?: number
+    reason?: string
+    origin?: SubagentOrigin
+  }): void {
+    const overview: Array<{ label: string; value: string }> = [
+      ...(info.origin !== undefined ? subagentSource(info.origin) : []),
+      { label: 'Provider', value: info.provider },
+      { label: '模型', value: info.model },
+      { label: '状态', value: info.status },
+      { label: '结果数', value: String(info.resultCount) },
+      { label: '服务端搜索尝试次数', value: info.serverSearchCount !== undefined ? String(info.serverSearchCount) : '未知' },
+      { label: '服务端成功搜索次数', value: info.serverSearchSuccessCount !== undefined ? String(info.serverSearchSuccessCount) : '未知' },
+      { label: '总 tokens', value: info.totalTokens?.toLocaleString() ?? '未知' },
+      { label: '估价', value: info.totalCost === undefined ? '未知' : `≈ $${info.totalCost.toFixed(6)}` },
+      { label: '耗时', value: `${info.durationMs} ms` },
+      ...(info.reason !== undefined && info.reason !== '' ? [{ label: '说明', value: info.reason.slice(0, 120) }] : [])
+    ]
+    this.record('tool.completed', `联网搜索辅助请求 · ${info.provider} · ${info.status}`, overview)
+  }
+
   /** M0a 脱敏重试分布埋点：仅记录分类、次数、计划/实际等待、部分输出与回退计数，不含响应头/错误原文/工具输入。 */
   retryTelemetry(snapshot: RetryTelemetrySnapshot, origin?: SubagentOrigin): void {
     const scopeLabel = snapshot.scope === 'compaction'

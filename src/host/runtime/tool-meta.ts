@@ -34,7 +34,7 @@ import {
 } from './subagents/tools'
 import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
 import { SHELL_LIST_TOOL, SHELL_OUTPUT_TOOL, SHELL_STOP_TOOL, shellToolDeclarations } from './shells/tools'
-import { WEB_FETCH_TOOL_NAME } from './web/types'
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from './web/types'
 import { sanitizeWebUrl } from './web/redact'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
@@ -128,6 +128,14 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
       if (typeof url !== 'string' || url.trim() === '') return `${WEB_FETCH_TOOL_NAME}()`
       const clean = sanitizeWebUrl(url.trim())
       return `${WEB_FETCH_TOOL_NAME}(${clean.length > 80 ? `${clean.slice(0, 80)}…` : clean})`
+    }
+  },
+  [WEB_SEARCH_TOOL_NAME]: {
+    kind: 'read',
+    summarize: (a) => {
+      const queries = typeof a === 'object' && a !== null ? (a as { queries?: unknown }).queries : undefined
+      if (!Array.isArray(queries) || queries.length === 0) return `${WEB_SEARCH_TOOL_NAME}()`
+      return `${WEB_SEARCH_TOOL_NAME}(${queries.length} 条查询)`
     }
   },
   bash: {

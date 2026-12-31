@@ -46,6 +46,7 @@ import {
 } from '../message-projection'
 import type { McpRuntimeManager, McpRuntimeScope, McpRuntimeTool } from '../mcp/runtime'
 import { buildChildSections, buildChildSystemPrompt } from '../prompts/subagent'
+import { webSearchSectionText } from '../prompts/sections'
 import { buildWorkspaceEnvironmentSection, buildWorkspaceInstructionsSection } from '../prompts/system'
 import { filterIm3GuideSkills, formatSkillsSection } from '../skills/prompt'
 import { SkillStore, type DiscoveredSkill, type LoadedSkillResult } from '../skills/store'
@@ -133,11 +134,21 @@ export interface ChildBridgeContext {
    * 调用方身份由 bridge 按本次激活给出：子会话自己的名字、深度与类型快照
    */
   readonly forkSkill?: (caller: DelegationCaller, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
-  /** 原生联网工具端口：子会话激活时从父运行快照调用主体，按生效配置决定是否暴露 web_fetch */
+  /** 原生联网工具端口：子会话激活时从父运行快照调用主体，按生效配置与子模型独立决定 web_fetch / web_search */
   readonly webToolSupport?: {
     canFetch: (callerKind: WebCallerKind) => boolean
+    canSearch: (callerKind: WebCallerKind, model: { provider: string; id: string; baseUrl?: string }) => boolean
     parentCallerKind: (parentSessionId: string) => WebCallerKind
-    tool: (sessionId: string, callerKind: WebCallerKind, canReadSpill: boolean, isAlive: () => boolean) => ToolDefinition
+    fetchTool: (sessionId: string, callerKind: WebCallerKind, canReadSpill: boolean, isAlive: () => boolean) => ToolDefinition
+    searchTool: (
+      parentSessionId: string,
+      childId: string,
+      origin: SubagentOrigin,
+      callerKind: WebCallerKind,
+      model: { provider: string; id: string; baseUrl?: string },
+      getSession: () => AgentSession | undefined,
+      isAlive: () => boolean
+    ) => ToolDefinition
   }
 }
 
@@ -548,14 +559,28 @@ export class SessionChildBridge {
       })
     }
 
-    const childWebCallerKind: WebCallerKind = this.context.webToolSupport?.parentCallerKind(spec.parentSessionId) ?? 'restricted'
-    const childWebTool = this.context.webToolSupport !== undefined &&
-      surface.tools.includes('web_fetch') &&
-      this.context.webToolSupport.canFetch(childWebCallerKind)
-      ? [this.context.webToolSupport.tool(spec.childId, childWebCallerKind, surface.tools.includes('read'), alive)]
-      : []
+    const webToolSupport = this.context.webToolSupport
+    const childWebCallerKind: WebCallerKind = webToolSupport?.parentCallerKind(spec.parentSessionId) ?? 'restricted'
+    const childModelRef = {
+      provider: model.provider,
+      id: model.id,
+      ...(typeof model.baseUrl === 'string' && { baseUrl: model.baseUrl })
+    }
+    const childSearchEnabled = webToolSupport !== undefined &&
+      surface.tools.includes('web_search') &&
+      webToolSupport.canSearch(childWebCallerKind, childModelRef)
+    const childWebTools: ToolDefinition[] = [
+      ...(webToolSupport !== undefined &&
+        surface.tools.includes('web_fetch') &&
+        webToolSupport.canFetch(childWebCallerKind)
+        ? [webToolSupport.fetchTool(spec.childId, childWebCallerKind, surface.tools.includes('read'), alive)]
+        : []),
+      ...(childSearchEnabled
+        ? [webToolSupport.searchTool(spec.parentSessionId, spec.childId, spec.origin, childWebCallerKind, childModelRef, () => activeSession, alive)]
+        : [])
+    ]
     const customTools: ToolDefinition[] = [
-      ...childWebTool,
+      ...childWebTools,
       ...(surface.tools.includes('ask_user')
         ? [createAskTool({
             ask: async (questions, signal) => {
@@ -633,6 +658,7 @@ export class SessionChildBridge {
         return buildChildSections({
           runtimeSection: this.context.runtimeSection,
           agentsSection: spec.agentsSection,
+          webSearchSection: childSearchEnabled ? webSearchSectionText() : null,
           skillsSection: surface.tools.includes('skill') ? this.skillsSection(roots, allowedSkills) : null,
           mode: effective.mode,
           planOnly: effective.planOnly,

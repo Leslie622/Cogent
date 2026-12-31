@@ -2,8 +2,7 @@
 import {
   ProtocolError,
   RpcErrorCode,
-  type CredentialsListResult,
-  type CredentialsSetParams
+  type CredentialsListResult
 } from '../../protocol'
 import type { RuntimeRpcContext } from './context'
 export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentials" | "applyRuntimeKey"> & { onConfigured?: (providerId: string) => void }) {
@@ -12,14 +11,17 @@ export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentia
 
   /** credentials.set 入口校验：providerId/apiKey 均为非空 string */
   async function handleCredentialsSet(params: unknown): Promise<{ ok: true }> {
-    const p = params as Partial<CredentialsSetParams>
-    if (typeof p.providerId !== 'string' || p.providerId.length === 0 || typeof p.apiKey !== 'string') {
+    const p = params as { providerId?: unknown; apiKey?: unknown; hostedSearch?: unknown } | null
+    if (typeof p?.providerId !== 'string' || p.providerId.length === 0 || typeof p.apiKey !== 'string') {
       throw new ProtocolError(
         RpcErrorCode.InvalidParams,
         'credentials.set 需要 { providerId: string, apiKey: string }'
       )
     }
-    credentials.set(p.providerId, p.apiKey)
+    if (p.hostedSearch !== undefined && p.hostedSearch !== 'deepseek-official') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '不支持的托管搜索授权')
+    }
+    credentials.set(p.providerId, p.apiKey, p.hostedSearch)
     await applyRuntimeKey(p.providerId, p.apiKey)
     context.onConfigured?.(p.providerId)
     return { ok: true }

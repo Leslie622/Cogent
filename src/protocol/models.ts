@@ -33,6 +33,8 @@ export type ThinkingFormat =
 
 /** 模型摘要（models.list 返回；模型选择下拉的数据源） */
 export interface ModelSummary {
+  /** 有效的搜索能力声明，独立于账号授权。 */
+  supportsWebSearch?: boolean
   input?: Array<'text' | 'image'>
   id: string
   name: string
@@ -96,6 +98,8 @@ export type ThinkingLevelWithOff = 'off' | ThinkingLevel
  * pi 的输入模态只有 text | image（视频/PDF 无对应字段），故只列这两项。
  */
 export interface ModelDef {
+  /** 未设置时按已适配的官方通道判断。声明本身不授予搜索权限。 */
+  supportsWebSearch?: boolean
   /** 模型 id（provider 内唯一；请求体 model 字段的值） */
   id: string
   /** 显示名；缺省 = id */

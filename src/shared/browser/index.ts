@@ -124,6 +124,25 @@ const SENSITIVE_KEY_PATTERN = SENSITIVE_QUERY_KEYS.map((k) => k.replace(/[.*+?^$
 const SENSITIVE_HASH_REGEX = new RegExp(`(^|[&?])(?:${SENSITIVE_KEY_PATTERN})=[^&#]*`, 'gi')
 const SENSITIVE_FALLBACK_REGEX = new RegExp(`([?&#](?:${SENSITIVE_KEY_PATTERN})=)[^&#\\s]+`, 'gi')
 
+/** 判断 URL 是否包含内嵌账密或敏感 query/hash 参数，供查询隐私校验复用敏感键表。 */
+export function hasSensitiveUrlParts(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl)
+    if (url.username !== '' || url.password !== '') return true
+    for (const key of url.searchParams.keys()) {
+      if (SENSITIVE_QUERY_KEY_SET.has(key.toLowerCase())) return true
+    }
+    if (url.hash && url.hash.includes('=')) {
+      SENSITIVE_HASH_REGEX.lastIndex = 0
+      return SENSITIVE_HASH_REGEX.test(url.hash.slice(1))
+    }
+    return false
+  } catch {
+    SENSITIVE_FALLBACK_REGEX.lastIndex = 0
+    return SENSITIVE_FALLBACK_REGEX.test(rawUrl)
+  }
+}
+
 /** 抹掉 URL 内嵌账密及敏感 query/hash 参数（如 IM3 的 access_token、签名与密钥参数），仅供展示、模型回读与诊断输出，不影响真实请求。 */
 export function stripUrlSensitiveQuery(rawUrl: string): string {
   const scrubbed = stripUrlCredentials(rawUrl)

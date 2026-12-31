@@ -12,8 +12,9 @@
  * 不再在头行下挂持续变化的进度行 / 扫光细条（避免行高跟着输出跳动）。
  */
 import { useEffect, useRef, useState } from 'react'
+import { DEEPSEEK_SEARCH_PROVIDER_ID } from '@shared/models/hosted-search'
 import type { McpToolPresentation } from '@shared/mcp'
-import type { WebToolResult } from '../../../../protocol'
+import { webStatusLabel, type WebToolResult } from '../../../../protocol'
 import {
   CircleHelpIcon,
   GlobeIcon,
@@ -86,14 +87,31 @@ function safeExternalUrl(raw: string): string | undefined {
   }
 }
 
-function webStatusLabel(webResult: WebToolResult): string | undefined {
-  switch (webResult.status) {
-    case 'ok': return webResult.kind === 'search' ? '仅摘要' : '已读正文'
-    case 'partial': return '部分读取'
-    case 'empty': return '无正文'
-    case 'blocked': return '已阻止'
-    case 'error': return undefined
+function searchCountSummary(webResult: WebToolResult): string {
+  const parts: string[] = []
+  if (webResult.queryCount !== undefined) {
+    parts.push(`查询 ${webResult.executedQueries ?? webResult.queryCount}/${webResult.queryCount} 条`)
   }
+  if (webResult.serverSearchCount !== undefined) {
+    parts.push(
+      webResult.serverSearchCountMissing !== undefined && webResult.serverSearchCountMissing > 0
+        ? `服务端搜索尝试 ${webResult.serverSearchCount} 次（另有 ${webResult.serverSearchCountMissing} 条查询未回报）`
+        : `服务端搜索尝试 ${webResult.serverSearchCount} 次`
+    )
+  } else if (webResult.serverSearchCountMissing !== undefined && webResult.serverSearchCountMissing > 0) {
+    parts.push(`服务端搜索尝试次数未知（${webResult.serverSearchCountMissing} 条查询未回报）`)
+  }
+  if (webResult.serverSearchSuccessCount !== undefined) {
+    parts.push(
+      webResult.serverSearchSuccessCountMissing !== undefined && webResult.serverSearchSuccessCountMissing > 0
+        ? `有效结果请求 ${webResult.serverSearchSuccessCount} 次（另有 ${webResult.serverSearchSuccessCountMissing} 条查询未回报）`
+        : `有效结果请求 ${webResult.serverSearchSuccessCount} 次`
+    )
+  }
+  if (webResult.unexecutedCount !== undefined && webResult.unexecutedCount > 0) {
+    parts.push(`未执行 ${webResult.unexecutedCount} 条`)
+  }
+  return parts.join(' · ')
 }
 
 function WebResultBlock({ webResult }: { webResult: WebToolResult }) {
@@ -101,6 +119,7 @@ function WebResultBlock({ webResult }: { webResult: WebToolResult }) {
     .map((source) => ({ ...source, href: safeExternalUrl(source.url) }))
     .filter((source): source is { url: string; title?: string; href: string } => source.href !== undefined)
   const localScope = webResult.scope === 'private' || webResult.scope === 'loopback'
+  const countLine = webResult.kind === 'search' ? searchCountSummary(webResult) : ''
   return (
     <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2 text-xs text-muted-foreground">
       {webResult.reason !== undefined && webResult.reason !== '' && (
@@ -109,9 +128,13 @@ function WebResultBlock({ webResult }: { webResult: WebToolResult }) {
       {localScope && (
         <div>内网或本机正文可能随会话发送给当前模型。</div>
       )}
+      {webResult.provider === DEEPSEEK_SEARCH_PROVIDER_ID && <div>DeepSeek 官方托管搜索</div>}
+      {countLine !== '' && <div>{countLine}</div>}
       {(webResult.sourceTruncated || webResult.inlineTruncated) && (
         <div>
-          {webResult.sourceTruncated ? 'HTML 输入超过转换上限已截断。' : ''}
+          {webResult.sourceTruncated
+            ? (webResult.kind === 'search' ? '搜索结果已按上限截断或仅部分完成。' : 'HTML 输入超过转换上限已截断。')
+            : ''}
           {webResult.inlineTruncated
             ? (webResult.spilled ? ' 正文已截断内联，完整提取文本已转存供模型分页读取。' : ' 正文已截断内联（未落盘全文）。')
             : ''}
@@ -298,7 +321,7 @@ export function ToolCard({
         </span>
       )}
       {approval !== undefined && <ApprovalMark status={approval} />}
-      {webResult !== undefined && webStatusLabel(webResult) !== undefined && (
+      {webResult !== undefined && webResult.status !== 'error' && (
         <TraceDescription className="shrink-0">{webStatusLabel(webResult)}</TraceDescription>
       )}
       {status === 'error' && webResult?.status !== 'blocked' && <ErrorStatus message={showDetails ? result : undefined} />}
