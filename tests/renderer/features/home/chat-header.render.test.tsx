@@ -7,7 +7,11 @@ import { useHomeStore } from '@/stores/home'
 import { useProjectStore } from '@/stores/project'
 
 beforeEach(() => {
-  window.cogent = { onEngineEvent: () => () => {}, onBrowserEvent: () => () => {} } as unknown as typeof window.cogent
+  window.cogent = {
+    onEngineEvent: () => () => {},
+    onBrowserEvent: () => () => {},
+    engineRequest: () => Promise.resolve({ jobs: [] })
+  } as unknown as typeof window.cogent
   useProjectStore.setState({ projects: [{ id: 'p1', name: 'Cogent', cwds: ['C:/cogent'], createdAt: 1 }] })
 })
 afterEach(() => { cleanup(); useProjectStore.setState({ projects: [] }) })

@@ -815,7 +815,6 @@ export class SessionManager implements CogentKernel {
       if (failed?.status === 'rejected') throw failed.reason
       if (this.shuttingDown) throw new ProtocolError(RpcErrorCode.InvalidRequest, '引擎正在退出，项目目录未切换')
       const preparedShellRetires: Array<{ rollback: () => void }> = []
-      let committed: T
       try {
         for (const session of affected) {
           const prepared = this.shellService !== undefined
@@ -823,11 +822,17 @@ export class SessionManager implements CogentKernel {
             : new ShellStorage(this.hostRoot).prepareRetire(session.summary.id)
           if (prepared !== undefined) preparedShellRetires.push(prepared)
         }
-        committed = commit()
       } catch (error) {
         for (const item of preparedShellRetires.reverse()) item.rollback()
         if (error instanceof ProtocolError) throw error
         throw new ProtocolError(RpcErrorCode.InvalidRequest, `后台 Shell 待清理状态无法落盘，项目目录未切换：${error instanceof Error ? error.message : String(error)}`)
+      }
+      let committed: T
+      try {
+        committed = commit()
+      } catch (error) {
+        for (const item of preparedShellRetires.reverse()) item.rollback()
+        throw error
       }
       // 换根或移除项目提交成功后，独立于试用开关退场旧工作区的后台作业历史与待送通知（保留转录与聊天历史）。
       for (const session of affected) {

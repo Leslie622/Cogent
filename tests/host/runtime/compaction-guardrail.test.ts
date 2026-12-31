@@ -428,7 +428,7 @@ describe('SettlementQueue 与 SubagentService M1b 暂缓唤醒', () => {
     await coordinator.driveRun(session, 'hi', { model: { provider: 'a', id: 'b' }, thinkingLevel: 'off' }, abortedRun)
     expect(onUserSubmit).not.toHaveBeenCalled()
 
-    // 正常用户主动输入：先解除暂缓，再经 takeHostPrefix 一并带走
+    // 正常用户主动输入：先经 takeHostPrefix 一并带走前缀，写入成功后再解除暂缓（防前缀写入抛错时误解除）
     const fakePi = {
       ...session.pi!,
       agent: { subscribe: () => () => {}, peekQueuedMessages: () => [] },
@@ -438,7 +438,7 @@ describe('SettlementQueue 与 SubagentService M1b 暂缓唤醒', () => {
     coordinator.streaming.set('p-1', nextRun)
     session.pi = fakePi as never
     await coordinator.driveRun(session, 'continue', { model: { provider: 'a', id: 'b' }, thinkingLevel: 'off' }, nextRun)
-    expect(events.slice(-2)).toEqual(['resume', 'takePrefix'])
+    expect(events.slice(-2)).toEqual(['takePrefix', 'resume'])
   })
 })
 

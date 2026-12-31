@@ -37,6 +37,7 @@ beforeEach(async () => {
   const waiting = new Promise<void>(resolve => { release = resolve })
   const pi = { model: builtinModels().getModel('anthropic', 'claude-sonnet-4-6'), thinkingLevel: 'off',
     agent: { state: { messages: [] }, subscribe: () => () => {} }, systemPrompt: 'test',
+    sessionManager: { getEntries: () => [] },
     prompt: () => waiting, abort: () => Promise.resolve(), dispose: () => {},
     extensionRunner: { emit: () => Promise.resolve() } }
   vi.mocked(createPiSession).mockImplementation(value => {
