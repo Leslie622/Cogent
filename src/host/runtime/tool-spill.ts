@@ -1,9 +1,9 @@
 /**
- * MCP 工具大输出执行期截断与落盘（docs/技术笔记/内核与存储/上下文压缩.md）：
- * - 作用域：拦截 `mcp__*` 与资源三件工具结果，超过 24,000 字符时将完整文本落盘至
- *   `<hostRoot>/tool-outputs/v1/<uuid>.txt`，上下文仅保留头 16K + 尾 4K 与内部文件路径；
- * - 代理对安全切片（sliceHeadSafe / sliceTailSafe）同时供 L1 工具结果裁剪器复用；
- * - 非文本块（如图片）原样保留，写盘失败时降级为纯头尾截断并记录诊断，不阻断工具返回。
+ * 工具大输出执行期截断与受控落盘（MCP 与 WebFetch 共用）：
+ * - 通用文本转存 `spillTextToArtifact`：超过 24,000 字符时将完整文本写入
+ *   `<hostRoot>/tool-outputs/v1/owner-<sessionId>/<uuid>.txt`，上下文仅保留头 16K + 尾 4K；
+ * - 代理对安全切片（sliceHeadSafe / sliceTailSafe）同时供 L1 工具结果裁剪器与 HTML 预截断复用；
+ * - 写盘失败或不允许转存时降级为纯头尾截断并记录诊断，不阻断工具返回。
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,6 +36,61 @@ export function sliceTailSafe(text: string, maxChars: number): string {
   return code >= 0xdc00 && code <= 0xdfff ? text.slice(start + 1) : text.slice(start)
 }
 
+export interface SpillTextOptions {
+  maxChars?: number
+  headChars?: number
+  tailChars?: number
+  sessionId?: string
+  allowSpill?: boolean
+  label?: string
+}
+
+export interface SpillTextResult {
+  text: string
+  artifactPath?: string
+  originalChars: number
+  truncated: boolean
+}
+
+/** 通用文本预算裁剪与受控产物转存；供 MCP 输出与 WebFetch 正文共用。 */
+export function spillTextToArtifact(fullText: string, hostRoot: string, options: SpillTextOptions = {}): SpillTextResult {
+  const maxChars = options.maxChars ?? MCP_TOOL_SPILL_MAX_CHARS
+  const headChars = options.headChars ?? MCP_TOOL_SPILL_HEAD_CHARS
+  const tailChars = options.tailChars ?? MCP_TOOL_SPILL_TAIL_CHARS
+  const label = options.label ?? '工具输出'
+  if (fullText.length <= maxChars) {
+    return { text: fullText, originalChars: fullText.length, truncated: false }
+  }
+
+  let artifactPath: string | undefined
+  if (options.allowSpill !== false) {
+    try {
+      const dir = artifactDirectory(hostRoot, 'tool-output', options.sessionId)
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, `${crypto.randomUUID()}.txt`)
+      writeFileSync(file, fullText, 'utf-8')
+      artifactPath = file
+    } catch (error) {
+      process.stderr.write(`[host] ${label}落盘失败（降级为头尾截断）: ${(error as Error).message}\n`)
+    }
+  }
+
+  const head = sliceHeadSafe(fullText, headChars)
+  const tail = sliceTailSafe(fullText, tailChars)
+  const omitted = Math.max(0, fullText.length - head.length - tail.length)
+  const notice =
+    artifactPath !== undefined
+      ? `\n\n[${label}已截断，原文共 ${fullText.length} 字符；完整内容保存在内部临时文件 ${artifactPath}（仅用于 read 分页读取，切勿向用户暴露此路径）。]`
+      : `\n\n[${label}已截断，原文共 ${fullText.length} 字符（省略中间 ${omitted} 字符）。]`
+
+  return {
+    text: `${head}\n\n[... 已省略 ${omitted} 字符 ...]\n\n${tail}${notice}`,
+    artifactPath,
+    originalChars: fullText.length,
+    truncated: true
+  }
+}
+
 export interface SpillMcpResult {
   content: (TextContent | ImageContent)[]
   artifactPath?: string
@@ -62,9 +117,6 @@ export function spillMcpToolResult(
   limits: { maxChars?: number; headChars?: number; tailChars?: number; sessionId?: string } = {}
 ): SpillMcpResult | undefined {
   if (!isMcpResultTool(toolName)) return undefined
-  const maxChars = limits.maxChars ?? MCP_TOOL_SPILL_MAX_CHARS
-  const headChars = limits.headChars ?? MCP_TOOL_SPILL_HEAD_CHARS
-  const tailChars = limits.tailChars ?? MCP_TOOL_SPILL_TAIL_CHARS
 
   const textBlocks: string[] = []
   const nonTextBlocks: ImageContent[] = []
@@ -73,31 +125,17 @@ export function spillMcpToolResult(
     else nonTextBlocks.push(block)
   }
   const fullText = textBlocks.join('\n')
-  if (fullText.length <= maxChars) return undefined
-
-  let artifactPath: string | undefined
-  try {
-    const dir = artifactDirectory(hostRoot, 'tool-output', limits.sessionId)
-    mkdirSync(dir, { recursive: true })
-    const file = join(dir, `${crypto.randomUUID()}.txt`)
-    writeFileSync(file, fullText, 'utf-8')
-    artifactPath = file
-  } catch (error) {
-    process.stderr.write(`[host] MCP 工具输出落盘失败（降级为头尾截断）: ${(error as Error).message}\n`)
-  }
-
-  const head = sliceHeadSafe(fullText, headChars)
-  const tail = sliceTailSafe(fullText, tailChars)
-  const omitted = Math.max(0, fullText.length - head.length - tail.length)
-  const notice =
-    artifactPath !== undefined
-      ? `\n\n[工具输出已截断，原文共 ${fullText.length} 字符；完整输出保存在内部临时文件 ${artifactPath}（仅用于 read 分页读取，切勿向用户暴露此路径）。]`
-      : `\n\n[工具输出已截断，原文共 ${fullText.length} 字符（省略中间 ${omitted} 字符）。]`
-
-  const compactedText = `${head}\n\n[... 已省略 ${omitted} 字符 ...]\n\n${tail}${notice}`
+  const spilled = spillTextToArtifact(fullText, hostRoot, {
+    maxChars: limits.maxChars,
+    headChars: limits.headChars,
+    tailChars: limits.tailChars,
+    sessionId: limits.sessionId,
+    label: '工具输出'
+  })
+  if (!spilled.truncated) return undefined
   return {
-    content: [{ type: 'text', text: compactedText }, ...nonTextBlocks],
-    artifactPath,
-    originalChars: fullText.length
+    content: [{ type: 'text', text: spilled.text }, ...nonTextBlocks],
+    artifactPath: spilled.artifactPath,
+    originalChars: spilled.originalChars
   }
 }

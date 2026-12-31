@@ -34,6 +34,8 @@ import { createAgentsRpc } from './rpc/agents'
 import { mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { appendRotatingLog } from '../node/rotating-log'
+import { applyRemoteInternalEndpointDelta, hasRemoteInternalEndpointSnapshot, syncRemoteInternalEndpoints } from '../node/endpoint-policy'
+import { isHeadlessNativeWebEnabled, type WebCallerKind } from './runtime/web/types'
 import { RuntimeToolchainManager, verifyRuntimeCore, verifyRuntimeIntegrityAsync } from '../node/runtime-toolchain'
 import { runShutdownSteps } from '../node/shutdown'
 import { acquireStorageLease, closeStorageLease } from '../node/storage-lease'
@@ -284,6 +286,14 @@ export async function startHost(): Promise<ImChatClient> {
   const htmlBridge = new HtmlRenderBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), process.env.COGENT_DESKTOP_USER_DATA !== undefined)
   const browserBridge = new BrowserBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]))
   const workspaceBridge = new WorkspaceStatusBridge((method, value) => notify(method, value as ProtocolEvents[typeof method]), browserBridge)
+  const desktopHostEnv = process.env.COGENT_DESKTOP_USER_DATA !== undefined
+  let desktopHandshakeVerified = false
+  const resolveWebCallerKind = (transport: 'stdio' | 'network'): WebCallerKind => {
+    if (transport !== 'stdio') return 'restricted'
+    if (desktopHostEnv && desktopHandshakeVerified && hasRemoteInternalEndpointSnapshot()) return 'desktop'
+    if (!desktopHostEnv && isHeadlessNativeWebEnabled()) return 'headless-stdio'
+    return 'restricted'
+  }
   const sessions = new SessionManager(
     credentials,
     storage,
@@ -299,7 +309,9 @@ export async function startHost(): Promise<ImChatClient> {
     mcpElicitation,
     // MCP Apps 三件随后经 attachAppServices 装配；子智能体注册表在这里给，子会话座才装配
     undefined,
-    agentRegistry
+    agentRegistry,
+    undefined,
+    desktopHostEnv
   )
   sessions.isIm3GuideEnabled = () => workspaceBridge.isIm3GuideEnabled()
   browserBridge.setSecretConsumer((refs, sessionId, validate) => sessions.consumeSecrets(refs, sessionId, validate))
@@ -478,6 +490,29 @@ export async function startHost(): Promise<ImChatClient> {
     if (p.im3BrowserEnabled !== undefined && transport !== 'stdio') {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'IM3 页面开关状态只接受宿主管道')
     }
+    if (p.internalEndpoints !== undefined && transport !== 'stdio') {
+      throw new ProtocolError(RpcErrorCode.InvalidParams, '内部端口快照只接受宿主管道')
+    }
+    if (p.internalEndpoints !== undefined) {
+      const snap: unknown = p.internalEndpoints
+      if (
+        typeof snap !== 'object' ||
+        snap === null ||
+        Array.isArray(snap) ||
+        typeof (snap as { generationId?: unknown }).generationId !== 'string' ||
+        ((snap as { generationId: string }).generationId.length === 0) ||
+        typeof (snap as { seq?: unknown }).seq !== 'number' ||
+        !Number.isSafeInteger((snap as { seq: number }).seq) ||
+        (snap as { seq: number }).seq < 0 ||
+        !Array.isArray((snap as { ports?: unknown }).ports) ||
+        !(snap as { ports: unknown[] }).ports.every((port) => typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535)
+      ) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'internalEndpoints 快照格式非法')
+      }
+      const verified = snap as { generationId: string; seq: number; ports: number[] }
+      syncRemoteInternalEndpoints(verified)
+      if (desktopHostEnv && p.client === 'cogent-main') desktopHandshakeVerified = true
+    }
     // optional 凭据注入：宿主持久化的 key 灌进引擎内存表（老宿主可不带）。
     // 同步 runtime overlay 后再回握手响应 —— 全部 key 已在 pi 运行时生效
     if (p.credentials !== undefined) {
@@ -511,7 +546,7 @@ export async function startHost(): Promise<ImChatClient> {
       ...(httpPort !== undefined ? { httpPort } : {})
     }
   }
-  const sessionRpc = createSessionRpc({ sessions, fileViews, files, notify, getEventWatermark: () => eventWatermark }, workspaceBridge)
+  const sessionRpc = createSessionRpc({ sessions, fileViews, files, notify, getEventWatermark: () => eventWatermark }, workspaceBridge, () => resolveWebCallerKind('stdio'))
   const projectRpc = createProjectRpc({ sessions, projects, notify })
   const credentialsRpc = createCredentialsRpc({ credentials, applyRuntimeKey, onConfigured: providerId => sessions.retryPendingSelections(providerId) })
   const modelsRpc = createModelsRpc({ sessions, notify })
@@ -540,6 +575,32 @@ export async function startHost(): Promise<ImChatClient> {
       const enabled = (params as { enabled?: unknown }).enabled === true
       workspaceBridge.setIm3BrowserEnabled(enabled)
       return { ok: true as const }
+    }],
+    ['internal.endpoints.update', (params) => {
+      const delta = params as { generationId?: unknown; seq?: unknown; op?: unknown; port?: unknown }
+      if (
+        typeof delta.generationId !== 'string' ||
+        delta.generationId.length === 0 ||
+        typeof delta.seq !== 'number' ||
+        !Number.isSafeInteger(delta.seq) ||
+        delta.seq < 0 ||
+        (delta.op !== 'add' && delta.op !== 'remove') ||
+        typeof delta.port !== 'number' ||
+        !Number.isInteger(delta.port) ||
+        delta.port < 1 ||
+        delta.port > 65535
+      ) {
+        throw new ProtocolError(RpcErrorCode.InvalidParams, 'internal.endpoints.update 参数非法')
+      }
+      return {
+        ok: true as const,
+        applied: applyRemoteInternalEndpointDelta({
+          generationId: delta.generationId,
+          seq: delta.seq,
+          op: delta.op,
+          port: delta.port
+        })
+      }
     }],
     ...projectRpc.handlers,
     ...credentialsRpc.handlers,
@@ -628,6 +689,7 @@ export async function startHost(): Promise<ImChatClient> {
       'office.print.result', 'im.session.state', 'im.session.result', 'html.preview.result', 'html.measure.result',
       'htmlRenders.acquire', 'htmlRenders.release', 'htmlRenders.releaseDocument', 'htmlRenders.setTheme',
       'agent.submitDesktop', 'agent.desktopSubmission', 'browser.control.result', 'browser.control.interrupt', 'workspace.status.result', 'workspace.status.revoke', 'im3.browser.state',
+      'internal.endpoints.update',
       'shell.list', 'shell.output', 'shell.stop'
     ].includes(frame.method)) {
       return { jsonrpc: '2.0', id: frame.id, error: { code: RpcErrorCode.InvalidRequest, message: '此方法只允许宿主专属通道调用' } }
@@ -637,8 +699,8 @@ export async function startHost(): Promise<ImChatClient> {
     }
     const handler = frame.method === 'initialize'
       ? (params: unknown) => handleInitialize(params, transport)
-      : frame.method === 'agent.submit' ? (params: unknown) => sessionRpc.submit(params, allowIm3Browser, transport === 'stdio')
-        : frame.method === 'session.continue' ? (params: unknown) => sessionRpc.continueSession(params, transport === 'stdio')
+      : frame.method === 'agent.submit' ? (params: unknown) => sessionRpc.submit(params, allowIm3Browser, transport === 'stdio', resolveWebCallerKind(transport))
+        : frame.method === 'session.continue' ? (params: unknown) => sessionRpc.continueSession(params, transport === 'stdio', resolveWebCallerKind(transport))
           : frame.method === 'session.setSelection' ? (params: unknown) => sessionRpc.setSelection(params, transport === 'stdio')
             : frame.method === 'session.search' ? (params: unknown) => sessionRpc.search(params, allowedSessionIds, searchSource)
               : frame.method === 'session.messages' && transport === 'stdio' ? (params: unknown) => sessionRpc.messages(params, true)

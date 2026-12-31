@@ -4,7 +4,8 @@ import { htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReferen
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
 import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
-import type { McpToolPresentation, ToolKind } from '../../protocol'
+import { extractWebResult, redactSensitiveUrlsInText } from './web/redact'
+import type { McpToolPresentation, ToolKind, WebToolResult } from '../../protocol'
 
 /** 用户消息的纯文本（pi 的字符串正文与文本块数组两种形态；steer 进队列的消息是后者） */
 export function userMessageText(content: string | ReadonlyArray<{ type: string; text?: string }>): string {
@@ -48,17 +49,43 @@ function toolResultText(result: unknown, separator: string): string {
     .join(separator)
 }
 
+function formatWebToolSummary(web: WebToolResult): string {
+  const statusLabel = web.status === 'ok'
+    ? (web.kind === 'search' ? '仅摘要' : '已读正文')
+    : web.status === 'partial'
+      ? '部分读取'
+      : web.status === 'empty'
+        ? '无正文'
+        : web.status === 'blocked'
+          ? '已阻止'
+          : '读取失败'
+  const parts: string[] = [statusLabel]
+  if (web.httpStatus !== undefined) parts.push(`HTTP ${web.httpStatus}`)
+  const title = web.sources?.[0]?.title
+  if (title !== undefined && title !== '') parts.push(title)
+  if (web.reason !== undefined && web.reason !== '') parts.push(web.reason)
+  parts.push(web.target)
+  const text = redactSensitiveUrlsInText(parts.join(' · ')).replace(/\s+/g, ' ').trim()
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text
+}
+
 /**
  * 工具结果 → 展示摘要（tool.completed 事件与 ToolCallRecord.resultSummary 共用）。
  * - 常规工具：压平单行并截 200 字符（"一眼看懂发生了什么"）；
- * - `skill` 工具：保留换行并放宽至 4000 字符，供技能卡展开查阅 `<skill_content>`。
+ * - `skill` 工具：保留换行并放宽至 4000 字符，供技能卡展开查阅 `<skill_content>`；
+ * - `web_fetch` / `web_search`：有 `details.webResult` 时仅投影脱敏元数据（不把网页正文或回显参数带入摘要），否则对文本内嵌 URL 脱敏。
  */
 export function summarizeToolResult(result: unknown, toolName?: string): string {
   if (toolName === 'skill') {
     const text = toolResultText(result, '\n').trim()
     return text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text
   }
-  const text = toolResultText(result, ' ').replace(/\s+/g, ' ').trim()
+  if (toolName === 'web_fetch' || toolName === 'web_search') {
+    const web = extractWebResult(result)
+    if (web !== undefined) return formatWebToolSummary(web)
+  }
+  const raw = toolResultText(result, ' ').replace(/\s+/g, ' ').trim()
+  const text = toolName === 'web_fetch' || toolName === 'web_search' ? redactSensitiveUrlsInText(raw) : raw
   return text.length > 200 ? `${text.slice(0, 200)}…` : text
 }
 
@@ -373,7 +400,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
       // 防止跨轮次复用同一 toolCallId 时把后续轮次的结果倒填给前面未执行的调用。
       const localResults = new Map<
         string,
-        { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; subagent?: SubagentFacts; htmlRender?: HtmlRenderReference }
+        { isError: boolean; text: string; diff?: string; startedAt?: number; endedAt?: number; kind?: ToolKind; mcpResult?: McpToolPresentation; webResult?: WebToolResult; subagent?: SubagentFacts; htmlRender?: HtmlRenderReference }
       >()
       for (let j = i + 1; j < messages.length; j++) {
         const follower = messages[j]
@@ -383,10 +410,11 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
         const htmlRender = follower.isError ? undefined : htmlRenderOf(follower.toolName, follower.details)
         localResults.set(follower.toolCallId, {
           isError: follower.isError,
-          text: summarizeToolResult({ content: follower.content }, follower.toolName),
+          text: summarizeToolResult({ content: follower.content, details: follower.details }, follower.toolName),
           diff: extractResultDiff({ details: follower.details }),
           kind: follower.toolName.startsWith('mcp__') ? persistedMcpKind(follower.details) : undefined,
           mcpResult: extractMcpResult(follower, follower.toolName),
+          webResult: follower.toolName === 'web_fetch' || follower.toolName === 'web_search' ? extractWebResult({ details: follower.details }) : undefined,
           subagent: extractSubagentDetails({ details: follower.details }),
           ...(htmlRender !== undefined && { htmlRender }),
           endedAt: follower.timestamp,
@@ -420,6 +448,7 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
           status,
           resultSummary,
           ...(paired?.mcpResult !== undefined && { mcpResult: paired.mcpResult }),
+          ...(paired?.webResult !== undefined && { webResult: paired.webResult }),
           ...(paired?.htmlRender !== undefined && { htmlRender: paired.htmlRender }),
           ...(subagent !== undefined && { subagent: { childSessionId: subagent.childSessionId, name: subagent.name, type: subagent.type } }),
           diff: paired?.diff,

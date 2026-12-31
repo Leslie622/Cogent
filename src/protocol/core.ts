@@ -112,6 +112,8 @@ export interface InitializeParams {
   im3BrowserAvailable?: boolean
   /** stdio 宿主同步当前 IM3 操作开关实值（总开关 && IM3 子开关），用于联动 im3-guide 技能与提示词。 */
   im3BrowserEnabled?: boolean
+  /** stdio 宿主在握手中传入主进程已登记的内部受保护端口快照（防桌面抓取访问隔离浏览器 CDP 等端口）。 */
+  internalEndpoints?: import('./web').InternalEndpointsSnapshot
 }
 
 export interface InitializeResult {

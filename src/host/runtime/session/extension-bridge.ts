@@ -24,6 +24,7 @@ import type { OfficeHtmlPrintBridge } from '../office/print/host-bridge'
 import { DELEGATION_TOOLS, type ChildTool } from '../subagents/types'
 import { createCogentBashTool, type BackgroundBashPort } from '../bash-execution'
 import { SHELL_TOOLS } from '../shells/tools'
+import { WEB_FETCH_TOOL_NAME, type WebCallerKind } from '../web/types'
 import { toPiTool } from './child-bridge'
 import { Session } from './state'
 
@@ -44,6 +45,10 @@ interface SessionExtensionBridgeContext {
     tools: (sessionId: string) => ToolDefinition[]
     cwdOf: (session: Session) => string
   }
+  readonly webToolSupport?: {
+    canFetch: (callerKind: WebCallerKind) => boolean
+    tool: (sessionId: string) => ToolDefinition
+  }
 }
 export class SessionExtensionBridge {
   constructor(private readonly context: SessionExtensionBridgeContext) { }
@@ -63,6 +68,7 @@ export class SessionExtensionBridge {
   /** 会话 → 最近一次同步给模型的 bash/shell 工具是否处于受信桌面模式 */
   private readonly shellDesktopMode = new Map<string, boolean>()
   private readonly shellToolsRegistered = new Set<string>()
+  private readonly webToolsRegistered = new Set<string>()
 
 
   // ———— MCP Apps 页面工具 / 办公生产工具（插件座 §5.4 / §6.2）————
@@ -82,6 +88,9 @@ export class SessionExtensionBridge {
     if (this.context.shellToolSupport !== undefined) {
       this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
     }
+    if (this.context.webToolSupport !== undefined) {
+      this.syncWebTools(sessionId, this.context.streaming?.get(sessionId)?.webCallerKind ?? 'restricted')
+    }
   }
 
 
@@ -92,6 +101,7 @@ export class SessionExtensionBridge {
     this.pageToolsRegistered.delete(sessionId)
     this.shellDesktopMode.delete(sessionId)
     this.shellToolsRegistered.delete(sessionId)
+    this.webToolsRegistered.delete(sessionId)
   }
 
 
@@ -115,6 +125,7 @@ export class SessionExtensionBridge {
     this.pageToolsRegistered.set(sessionId, registered)
     this.syncDelegationTools(sessionId)
     this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
+    this.syncWebTools(sessionId, this.context.streaming?.get(sessionId)?.webCallerKind ?? 'restricted')
   }
 
 
@@ -181,6 +192,35 @@ export class SessionExtensionBridge {
     this.context.ensureInspector(session).skillLoaded({ name: OFFICE_TOOL_NAMES.join('/'), trigger: 'tool', origin: 'office-runtime', pluginId: 'bundled:office-runtime' })
     this.syncDelegationTools(sessionId)
     this.syncShellTools(sessionId, this.context.streaming?.get(sessionId)?.desktopOrigin === true)
+    this.syncWebTools(sessionId, this.context.streaming?.get(sessionId)?.webCallerKind ?? 'restricted')
+  }
+
+  /**
+   * 按本轮原生联网调用主体与生效配置动态启停 web_fetch：
+   * 关闭或受限入口（Guest/HTTP/未启用无头 stdio/等待端口快照）时立即撤下，不留活跃声明。
+   */
+  syncWebTools(sessionId: string, callerKind: WebCallerKind, pi?: AgentSession): void {
+    const support = this.context.webToolSupport
+    if (support === undefined) return
+    const session = this.context.sessions.get(sessionId)
+    const ext = this.extensionApis.get(sessionId)
+    if (session === undefined || ext === undefined) return
+    const enabled = support.canFetch(callerKind)
+    if (enabled && !this.webToolsRegistered.has(sessionId)) {
+      ext.registerTool(support.tool(sessionId))
+      this.webToolsRegistered.add(sessionId)
+    }
+    const target = pi ?? session.pi
+    if (target === undefined || typeof target.getActiveToolNames !== 'function' || typeof target.getAllTools !== 'function' || typeof target.setActiveToolsByName !== 'function') return
+    const active = target.getActiveToolNames()
+    if (!enabled) {
+      const next = active.filter((name) => name !== WEB_FETCH_TOOL_NAME)
+      if (next.length !== active.length) target.setActiveToolsByName(next)
+      return
+    }
+    if (!active.includes(WEB_FETCH_TOOL_NAME) && target.getAllTools().some((tool) => tool.name === WEB_FETCH_TOOL_NAME)) {
+      target.setActiveToolsByName([...active, WEB_FETCH_TOOL_NAME])
+    }
   }
 
   /**

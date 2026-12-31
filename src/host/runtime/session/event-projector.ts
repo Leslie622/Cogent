@@ -19,6 +19,7 @@ import type { HtmlRenderService } from '../html-render/service'
 import { SessionInspector } from '../inspector'
 import { McpRuntimeManager } from '../mcp/runtime'
 import { accumulateUsage, addSubagentUsageSummary, extractMcpResult, extractResultDiff, extractSubagentDetails, projectUsage, summarizeToolResult, sumOptional, tailToolResult, withSubagentUsage } from '../message-projection'
+import { extractWebResult } from '../web/redact'
 import { OutputsService } from '../outputs/service'
 import { SessionRetryController, type CompactionRetryCallbackEvent } from '../resilience/retry-state'
 import { CompactionCircuitBreaker, extractToolObservation, LoopSoftReminderGuard, type ToolTurnCallObservation } from './guardrails'
@@ -431,6 +432,7 @@ export class SessionEventProjector {
         const summary = summarizeToolResult(event.result, event.toolName)
         const diff = extractResultDiff(event.result)
         const mcpResult = extractMcpResult(event.result, event.toolName)
+        const webResult = event.toolName === 'web_fetch' || event.toolName === 'web_search' ? extractWebResult(event.result) : undefined
         // subagent 调用与技能 fork（skill 工具）绑定的子会话（工具结果 details.subagent）：对话里的行据此跟随子会话状态
         const subagent = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
         const record = streaming.tools.findLast((t) => t.callId === event.toolCallId)
@@ -450,6 +452,7 @@ export class SessionEventProjector {
           record.status = event.isError ? 'error' : 'ok'
           record.resultSummary = summary
           if (mcpResult !== undefined) record.mcpResult = mcpResult
+          if (webResult !== undefined) record.webResult = webResult
           if (diff !== undefined) record.diff = diff
           if (bound !== undefined) record.subagent = bound
           // 区间终点（与 startedAt 同为引擎打点；历史回查路径另从 toolResult
@@ -469,6 +472,7 @@ export class SessionEventProjector {
           isError: event.isError,
           summary,
           ...(mcpResult !== undefined && { mcpResult }),
+          ...(webResult !== undefined && { webResult }),
           ...(fileRefs.length > 0 && { fileRefs }),
           diff,
           ...(bound !== undefined && { subagent: bound })

@@ -62,7 +62,13 @@ import {
   type ChildTool,
   type DelegationCaller
 } from '../subagents/types'
-import { summarizeArgs, toolKindOf, toolMeta } from '../tool-meta'
+import {
+  summarizeArgs,
+  toolKindOf,
+  toolMeta
+} from '../tool-meta'
+import { extractWebResult } from '../web/redact'
+import type { WebCallerKind } from '../web/types'
 import { Session, WorkspaceSnapshot } from './state'
 import { createOfficeTools, officeInputResolver } from '../office/tools'
 import type { OfficeRuntimeOwner } from '../office/runtime-owner'
@@ -127,6 +133,12 @@ export interface ChildBridgeContext {
    * 调用方身份由 bridge 按本次激活给出：子会话自己的名字、深度与类型快照
    */
   readonly forkSkill?: (caller: DelegationCaller, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
+  /** 原生联网工具端口：子会话激活时从父运行快照调用主体，按生效配置决定是否暴露 web_fetch */
+  readonly webToolSupport?: {
+    canFetch: (callerKind: WebCallerKind) => boolean
+    parentCallerKind: (parentSessionId: string) => WebCallerKind
+    tool: (sessionId: string, callerKind: WebCallerKind, canReadSpill: boolean, isAlive: () => boolean) => ToolDefinition
+  }
 }
 
 /** 模型可见的 MCP 工具（与 cogent-mcp-extension 的注册过滤同口径） */
@@ -450,6 +462,7 @@ export class SessionChildBridge {
             }
           }
           const nested = event.toolName === SUBAGENT_TOOL || event.toolName === 'skill' ? extractSubagentDetails(event.result) : undefined
+          const webResult = event.toolName === 'web_fetch' || event.toolName === 'web_search' ? extractWebResult(event.result) : undefined
           sink({
             type: 'toolEnd',
             callId: event.toolCallId,
@@ -459,6 +472,7 @@ export class SessionChildBridge {
             diff: extractResultDiff(event.result),
             fileRefs,
             mcpResult: extractMcpResult(event.result, event.toolName),
+            ...(webResult !== undefined && { webResult }),
             subagent: nested === undefined ? undefined : { childSessionId: nested.childSessionId, name: nested.name, type: nested.type },
             ...(htmlRender !== undefined && { htmlRender })
           })
@@ -534,7 +548,14 @@ export class SessionChildBridge {
       })
     }
 
+    const childWebCallerKind: WebCallerKind = this.context.webToolSupport?.parentCallerKind(spec.parentSessionId) ?? 'restricted'
+    const childWebTool = this.context.webToolSupport !== undefined &&
+      surface.tools.includes('web_fetch') &&
+      this.context.webToolSupport.canFetch(childWebCallerKind)
+      ? [this.context.webToolSupport.tool(spec.childId, childWebCallerKind, surface.tools.includes('read'), alive)]
+      : []
     const customTools: ToolDefinition[] = [
+      ...childWebTool,
       ...(surface.tools.includes('ask_user')
         ? [createAskTool({
             ask: async (questions, signal) => {

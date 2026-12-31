@@ -110,38 +110,45 @@ export function stripUrlCredentials(rawUrl: string): string {
   }
 }
 
-const SENSITIVE_QUERY_KEYS = new Set([
-  'access_token', 'token', 'auth_token', 'id_token', 'refresh_token',
-  'ticket', 'code', 'secret', 'password', 'apikey', 'api_key',
-  'sig', 'signature', 'auth', 'session', 'sessionid', 'cookie'
-])
+const SENSITIVE_QUERY_KEYS = [
+  'access_token', 'token', 'auth_token', 'id_token', 'refresh_token', 'oauth_token',
+  'ticket', 'code', 'secret', 'client_secret', 'password', 'passwd', 'pwd', 'pass',
+  'apikey', 'api_key', 'access_key', 'secret_key', 'private_key', 'key',
+  'sig', 'signature', 'x-amz-signature', 'x-amz-security-token', 'x-amz-credential',
+  'x-goog-signature', 'x-goog-credential',
+  'auth', 'authorization', 'jwt', 'bearer', 'proxy_auth',
+  'session', 'sessionid', 'session_id', 'sid', 'cookie', 'csrf', 'csrftoken', 'xsrf'
+] as const
+const SENSITIVE_QUERY_KEY_SET = new Set<string>(SENSITIVE_QUERY_KEYS)
+const SENSITIVE_KEY_PATTERN = SENSITIVE_QUERY_KEYS.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+const SENSITIVE_HASH_REGEX = new RegExp(`(^|[&?])(?:${SENSITIVE_KEY_PATTERN})=[^&#]*`, 'gi')
+const SENSITIVE_FALLBACK_REGEX = new RegExp(`([?&#](?:${SENSITIVE_KEY_PATTERN})=)[^&#\\s]+`, 'gi')
 
-/** 抹掉 URL 内嵌账密及敏感 query/hash 参数（如 IM3 的 access_token），仅供模型回读与诊断输出，不影响真实导航。 */
+/** 抹掉 URL 内嵌账密及敏感 query/hash 参数（如 IM3 的 access_token、签名与密钥参数），仅供展示、模型回读与诊断输出，不影响真实请求。 */
 export function stripUrlSensitiveQuery(rawUrl: string): string {
   const scrubbed = stripUrlCredentials(rawUrl)
   try {
     const url = new URL(scrubbed)
-    let changed = false
+    let queryChanged = false
     for (const key of [...new Set(url.searchParams.keys())]) {
-      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      if (SENSITIVE_QUERY_KEY_SET.has(key.toLowerCase())) {
         url.searchParams.delete(key)
-        changed = true
+        queryChanged = true
       }
     }
+    let hashChanged = false
     if (url.hash && url.hash.includes('=')) {
       const hashBody = url.hash.slice(1)
-      const nextHash = hashBody.replace(
-        /(^|[&?])(access_token|token|auth_token|id_token|refresh_token|ticket|code|secret|password|apikey|api_key|sig|signature|auth|session|sessionid|cookie)=[^&#]*/gi,
-        (_m, sep: string) => { changed = true; return `${sep}` }
-      ).replace(/^&+|&+(?=&)|&+$/g, '')
-      if (changed) url.hash = nextHash ? `#${nextHash}` : ''
+      const strippedHash = hashBody.replace(SENSITIVE_HASH_REGEX, (_m, sep: string) => sep)
+      hashChanged = strippedHash !== hashBody
+      if (hashChanged) {
+        const nextHash = strippedHash.replace(/^&+|&+(?=&)|&+$/g, '')
+        url.hash = nextHash ? `#${nextHash}` : ''
+      }
     }
-    return changed ? url.href : scrubbed
+    return queryChanged || hashChanged ? url.href : scrubbed
   } catch {
-    return scrubbed.replace(
-      /([?&#](?:access_token|token|auth_token|id_token|refresh_token|ticket|code|secret|password|apikey|api_key|sig|signature|auth|session|sessionid|cookie)=)[^&#\s]+/gi,
-      '$1[已隐藏]'
-    )
+    return scrubbed.replace(SENSITIVE_FALLBACK_REGEX, '$1[已隐藏]')
   }
 }
 

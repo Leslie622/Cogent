@@ -143,7 +143,10 @@ export default defineConfig({
           '@earendil-works/pi-telemetry',
           'jiti',
           'quickjs-wasi',
-          '@silvia-odwyer/photon-node'
+          '@silvia-odwyer/photon-node',
+          'turndown',
+          '@joplin/turndown-plugin-gfm',
+          '@mixmark-io/domino'
         ]
       },
       rollupOptions: {

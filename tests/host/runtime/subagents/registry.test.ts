@@ -146,7 +146,7 @@ describe('AgentRegistry · 定义清单与快照', () => {
     expect(Object.keys(general)).toEqual(['name', 'description', 'source', 'origin', 'readonly', 'enabled'])
     expect(general).toMatchObject({ source: 'builtin', origin: 'cogent', readonly: true, enabled: true })
     expect(Object.keys(explore)).toEqual(['name', 'description', 'source', 'origin', 'tools', 'injectAgentsMd', 'readonly', 'enabled'])
-    expect(explore).toMatchObject({ tools: ['read', 'grep', 'find', 'ls', 'tool_search'], injectAgentsMd: false, readonly: true, enabled: true })
+    expect(explore).toMatchObject({ tools: ['read', 'grep', 'find', 'ls', 'tool_search', 'web_fetch', 'web_search'], injectAgentsMd: false, readonly: true, enabled: true })
     expect(extract).toMatchObject({ source: 'plugin', pluginId: 'bundled:pdf', readonly: true, path: join(root, 'plugins', 'pdf', 'agents', 'extract.md') })
     expect(eco).toMatchObject({ source: 'user', origin: 'claude', readonly: true, path: join(root, 'claude', 'agents', 'eco.md') })
     expect(mine).toEqual({

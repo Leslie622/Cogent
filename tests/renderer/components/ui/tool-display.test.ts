@@ -11,6 +11,7 @@ describe('toolKindLabel', () => {
     // 子会话座的五个委派工具：subagent 在消息流里另成一行（SubagentRow），其余四个是通用单行卡
     ['subagent', '子智能体'], ['send_message', '发信'], ['list_agents', '智能体'], ['wait_agent', '等待'], ['interrupt_agent', '中止'],
     ['list_mcp_resources', 'MCP'], ['list_mcp_resource_templates', 'MCP'], ['read_mcp_resource', 'MCP'],
+    ['web_fetch', '网页'], ['web_search', '联网'],
     ['mcp__image_search__search_image', 'MCP'], ['旧历史名', '工具'], ['constructor', '工具']
   ])('%s 按用途归类为 %s', (name, label) => {
     expect(toolKindLabel(name)).toBe(label)

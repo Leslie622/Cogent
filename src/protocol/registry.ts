@@ -29,11 +29,12 @@ import type { AgentEvents, AgentMethods, SubagentOrigin } from './agents'
 import type { RetryState } from './guardrails'
 import type { AppliedSessionSelection, SessionSetSelectionParams } from './session'
 import type { ShellEvents, ShellMethods } from './shells'
+import type { WebInternalMethods, WebToolResult } from './web'
 
 /**
  * method 注册表：键名即线上协议。新增 method = 在此加一行 + 服务端加 handler。
  */
-export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods, ShellMethods {
+export interface ProtocolMethods extends OfficePrintMethods, ImSessionMethods, McpMethods, PluginMethods, McpAppsMethods, HtmlRenderMethods, DefaultsMethods, AttachmentMethods, FileMethods, FileInternalMethods, OutputMethods, ChangeMethods, FileViewHostMethods, SessionTitleMethods, SessionSearchMethods, AgentMethods, ShellMethods, WebInternalMethods {
   'agent.submitDesktop': { params: { input: AgentSubmitParams; workspace?: DesktopWorkspaceInput }; result: AgentSubmitResult }
   'agent.desktopSubmission': { params: { sessionId: string; inputId: string }; result: DesktopSubmissionStatus }
   'browser.control.result': { params: BrowserResult; result: { ok: true } }
@@ -230,7 +231,7 @@ export interface ProtocolEvents extends BrowserControlEvents, OfficePrintEvents,
    * htmlRender = `html_render` 的持久引用（与 ToolCallRecord.htmlRender 同源）：本工具的 tool.completed
    * 在转录落盘之后才发，带引用即表示页面已持久提交；非桌面查看器只显示占位。
    */
-  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation; subagent?: import('./agents').SubagentCallRecord; htmlRender?: import('./html-render').HtmlRenderReference }
+  'tool.completed': { sessionId: string; callId: string; isError: boolean; summary: string; diff?: string; fileRefs?: FileReference[]; mcpResult?: import('./mcp').McpToolPresentation; subagent?: import('./agents').SubagentCallRecord; htmlRender?: import('./html-render').HtmlRenderReference; webResult?: WebToolResult }
   /**
    * 工具执行中的流式进度（已定稿，additive）：长时工具
    *（当前 = bash）的尾部输出快照，引擎侧 100ms 节流。text = 滚动快照全文

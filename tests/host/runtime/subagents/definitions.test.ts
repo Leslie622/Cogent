@@ -163,7 +163,7 @@ describe('discoverAgentDefinitions · 发现', () => {
     expect(agents.map((agent) => agent.name)).toEqual(['general', 'explore'])
     expect(agents[0]).toMatchObject({ source: 'builtin', origin: 'cogent', injectAgentsMd: true, readonly: true })
     expect(agents[0]?.tools).toBeUndefined()
-    expect(agents[1]).toMatchObject({ tools: ['read', 'grep', 'find', 'ls', 'tool_search'], injectAgentsMd: false, readonly: true })
+    expect(agents[1]).toMatchObject({ tools: ['read', 'grep', 'find', 'ls', 'tool_search', 'web_fetch', 'web_search'], injectAgentsMd: false, readonly: true })
     expect(agents[1]?.systemPrompt).toContain('严格只读')
   })
 

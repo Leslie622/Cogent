@@ -34,6 +34,8 @@ import {
 } from './subagents/tools'
 import { skillToolDeclaration, summarizeSkillArgs } from './skills/tool'
 import { SHELL_LIST_TOOL, SHELL_OUTPUT_TOOL, SHELL_STOP_TOOL, shellToolDeclarations } from './shells/tools'
+import { WEB_FETCH_TOOL_NAME } from './web/types'
+import { sanitizeWebUrl } from './web/redact'
 
 /** 全平台默认 shell 工具名（allowlist 与元数据表共用） */
 export const SHELL_TOOL_NAME = 'bash'
@@ -119,6 +121,15 @@ const TOOL_METAS: Record<string, { kind: ToolKind; summarize: (args: unknown) =>
   [SHELL_LIST_TOOL]: { kind: 'read', summarize: () => 'shell_list()' },
   [SHELL_OUTPUT_TOOL]: { kind: 'read', summarize: (a) => summarizeArgs(SHELL_OUTPUT_TOOL, a) },
   [SHELL_STOP_TOOL]: { kind: 'exec', summarize: (a) => summarizeArgs(SHELL_STOP_TOOL, a) },
+  [WEB_FETCH_TOOL_NAME]: {
+    kind: 'read',
+    summarize: (a) => {
+      const url = typeof a === 'object' && a !== null ? (a as { url?: unknown }).url : undefined
+      if (typeof url !== 'string' || url.trim() === '') return `${WEB_FETCH_TOOL_NAME}()`
+      const clean = sanitizeWebUrl(url.trim())
+      return `${WEB_FETCH_TOOL_NAME}(${clean.length > 80 ? `${clean.slice(0, 80)}…` : clean})`
+    }
+  },
   bash: {
     kind: 'exec',
     summarize: (a) => {

@@ -31,7 +31,8 @@ import {
 import { isDirectoryRef } from '../../shared/attachments'
 import { isSessionSelection } from '../../shared/models/selection'
 import { parseSecretRespondParams } from '../../shared/secrets'
-import { defaultsSchema } from '../runtime/business-config'
+import { defaultsPatchSchema } from '../runtime/business-config'
+import type { WebCallerKind } from '../runtime/web/types'
 import { parseMcpReferences } from '../runtime/mcp/handlers'
 import { validateSearchQuery } from '../runtime/search/validation'
 import { validateTitleSettings } from '../runtime/session/title-config'
@@ -44,7 +45,11 @@ function assertSelectionRevision(value: unknown): asserts value is number | unde
 import { randomUUID } from 'node:crypto'
 import { BROWSER_ACTIONS, BROWSER_FEATURES } from '../../protocol'
 
-export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">, workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge) {
+export function createSessionRpc(
+  context: Pick<RuntimeRpcContext, "sessions" | "fileViews" | "files" | "notify" | "getEventWatermark">,
+  workspaceBridge?: import('../runtime/workspace-context/status').WorkspaceStatusBridge,
+  desktopWebCallerKind: () => WebCallerKind = () => 'restricted'
+) {
   const { sessions, fileViews, files, notify, getEventWatermark } = context
 
 
@@ -201,7 +206,14 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       optional 字段逐个独立守卫（TS 控制流只在独立 if 中窄化，复合 || 不窄化）。
       thinkingLevel 值域与协议 ThinkingLevelWithOff 对齐（satisfies 钉住，防白名单与
       枚举漂移）——'off' 是 pi 原生档（关闭思考），漏收它会把滑杆默认档拒之门外 */
-  function handleAgentSubmit(params: unknown, workspace?: import('../../protocol').DesktopWorkspaceInput, desktop = false, allowIm3Browser = false, allowBackgroundShell = desktop) {
+  function handleAgentSubmit(
+    params: unknown,
+    workspace?: import('../../protocol').DesktopWorkspaceInput,
+    desktop = false,
+    allowIm3Browser = false,
+    allowBackgroundShell = desktop,
+    webCallerKind: WebCallerKind = 'restricted'
+  ) {
     const p = params as Partial<{
       sessionId: unknown
       text: unknown
@@ -309,7 +321,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
         sessionId: p.sessionId, text: p.text, model: p.model, thinkingLevel: p.thinkingLevel, provider: p.provider,
         attachmentIds: p.attachmentIds, inputId: p.inputId, directories, skills, command, ...mcpRefs,
         draftId: p.draftId, expectedSelectionRevision: p.expectedSelectionRevision, references
-      }, observation, allowBackgroundShell)
+      }, observation, allowBackgroundShell, webCallerKind)
       return { accepted: true as const, ...run }
     } catch (error) {
       observation?.close()
@@ -321,7 +333,8 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     if (typeof raw !== 'object' || raw === null || !('input' in raw) ||
         typeof raw.input !== 'object' || raw.input === null || Array.isArray(raw.input))
       throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面提交需要输入对象')
-    if (!('workspace' in raw) || raw.workspace === undefined) return handleAgentSubmit(raw.input, undefined, true)
+    const desktopKind = desktopWebCallerKind()
+    if (!('workspace' in raw) || raw.workspace === undefined) return handleAgentSubmit(raw.input, undefined, true, false, true, desktopKind)
     const { workspace } = raw
     if (typeof workspace !== 'object' || workspace === null || !('snapshot' in workspace) ||
         !('bindingId' in workspace) || !isWorkspaceId(workspace.bindingId))
@@ -329,7 +342,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     const snapshot = parseWorkspaceStatus(workspace.snapshot, WORKSPACE_SUMMARY_LIMIT)
     if (snapshot === undefined) throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面工作区格式不合法')
     const browser = 'browser' in workspace ? workspace.browser : undefined
-    if (browser === undefined) return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot }, true)
+    if (browser === undefined) return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot }, true, false, true, desktopKind)
     if (!browser || typeof browser !== 'object' || !('version' in browser) || browser.version !== 1 ||
         !('actions' in browser) || !Array.isArray(browser.actions) || !browser.actions.every((action: unknown): action is typeof BROWSER_ACTIONS[number] => BROWSER_ACTIONS.some(known => known === action)))
       throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面网页能力格式无效')
@@ -337,7 +350,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
       ? (Array.isArray(browser.features) && browser.features.every((f: unknown): f is typeof BROWSER_FEATURES[number] => BROWSER_FEATURES.some(known => known === f))
         ? browser.features : (() => { throw new ProtocolError(RpcErrorCode.InvalidParams, '桌面网页特性格式无效') })())
       : undefined
-    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot, browser: { version: 1, actions: browser.actions, ...(features && { features }) } }, true)
+    return handleAgentSubmit(raw.input, { bindingId: workspace.bindingId, snapshot, browser: { version: 1, actions: browser.actions, ...(features && { features }) } }, true, false, true, desktopKind)
   }
 
 
@@ -465,12 +478,12 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
 
   /** session.continue 入口校验：sessionId 非空 string（手动续写）。
       异步 handler —— 与 compact 同形，dispatch 对结果 await，拒绝转错误帧 */
-  function handleSessionContinue(params: unknown, desktop = false) {
+  function handleSessionContinue(params: unknown, desktop = false, webCallerKind: WebCallerKind = 'restricted') {
     const p = params as Partial<SessionContinueParams>
     if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, 'session.continue 需要 { sessionId: string }')
     }
-    return sessions.continueSession(p.sessionId, desktop)
+    return sessions.continueSession(p.sessionId, desktop, webCallerKind)
   }
 
 
@@ -693,7 +706,7 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['secret.respond', handleSecretRespond],
     ['session.defaults.get', () => ({ ...sessions.businessConfig.defaults })],
     ['session.defaults.set', params => {
-      const parsed = defaultsSchema.safeParse(params)
+      const parsed = defaultsPatchSchema.safeParse(params)
       if (!parsed.success) throw new ProtocolError(RpcErrorCode.InvalidParams, parsed.error.message)
       const result = sessions.businessConfig.setDefaults(parsed.data)
       notify('session.defaultsChanged', result)
@@ -703,8 +716,10 @@ export function createSessionRpc(context: Pick<RuntimeRpcContext, "sessions" | "
     ['inspect.entry', handleInspectEntry]]),
     search: handleSessionSearch,
     messages: handleSessionMessages,
-    submit: (params: unknown, allowIm3Browser = false, allowBackgroundShell = false) => handleAgentSubmit(params, undefined, false, allowIm3Browser, allowBackgroundShell),
-    continueSession: (params: unknown, desktop = false) => handleSessionContinue(params, desktop),
+    submit: (params: unknown, allowIm3Browser = false, allowBackgroundShell = false, webCallerKind: WebCallerKind = 'restricted') =>
+      handleAgentSubmit(params, undefined, false, allowIm3Browser, allowBackgroundShell, webCallerKind),
+    continueSession: (params: unknown, desktop = false, webCallerKind: WebCallerKind = 'restricted') =>
+      handleSessionContinue(params, desktop, webCallerKind),
     setSelection: (params: unknown, fromDesktop = false) => handleSessionSetSelection(params, fromDesktop)
   }
 }

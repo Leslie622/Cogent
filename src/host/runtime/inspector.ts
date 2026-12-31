@@ -34,6 +34,13 @@ import type { ProviderResponse } from '@earendil-works/pi-ai'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { projectInspectPayload } from './inspect-payload'
 import type { RequestMediaObservation } from './attachments/request-media-seat'
+import {
+  sanitizeWebPayloadForInspect,
+  sanitizeWebStreamChunksForInspect,
+  sanitizeWebToolArgs,
+  sanitizeWebToolResultForInspect,
+  sanitizeWebTurnSnapshotForInspect
+} from './web/redact'
 
 /** 一轮的终态快照（pi AssistantMessage 的投影口径）：主会话与子会话的 turnCompleted 共用 */
 export interface TurnSnapshot {
@@ -382,7 +389,7 @@ export class SessionInspector {
       'turn.completed',
       `turn ${this.runTurns} · ${message.stopReason}`,
       [...turnOverview(message), ...media.overview],
-      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }, ...media.blocks]
+      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(sanitizeWebTurnSnapshotForInspect(message)) }, ...media.blocks]
     )
   }
 
@@ -448,7 +455,7 @@ export class SessionInspector {
       'turn.completed',
       `子会话 ${origin.name} · ${message.stopReason}`,
       [...subagentSource(origin), ...turnOverview(message), ...media.overview],
-      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(message) }, ...media.blocks]
+      [{ name: 'assistant 消息（pi 归一化终态）', format: 'json', content: safeStringify(sanitizeWebTurnSnapshotForInspect(message)) }, ...media.blocks]
     )
   }
 
@@ -525,7 +532,7 @@ export class SessionInspector {
     if (agg.chunks.length === 0) return
     const firstDelay = agg.firstChunkAt !== undefined ? agg.firstChunkAt - agg.requestTs : undefined
     let content = ''
-    for (const chunk of agg.chunks) {
+    for (const chunk of sanitizeWebStreamChunksForInspect(agg.chunks)) {
       let text: string
       try { text = String(JSON.stringify(chunk)) }
       catch { text = '(不可序列化分片)' }
@@ -571,7 +578,7 @@ export class SessionInspector {
       'tool.started',
       `工具 · ${toolName}`,
       overview.length > 0 ? overview : undefined,
-      [{ name: '调用参数', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { omitted: '页面工具参数仅记录名称，选区正文不入 inspect' } : args) }]
+      [{ name: '调用参数', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { omitted: '页面工具参数仅记录名称，选区正文不入 inspect' } : (toolName === 'web_fetch' || toolName === 'web_search' ? sanitizeWebToolArgs(args) : args)) }]
     )
   }
 
@@ -584,7 +591,7 @@ export class SessionInspector {
         ...(durationMs !== undefined ? [{ label: '耗时', value: `${durationMs} ms` }] : []),
         ...(info?.callId !== undefined ? [{ label: '调用标识', value: info.callId }] : [])
       ],
-      [{ name: '执行结果', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { isError, omitted: '页面工具内容不入 inspect' } : result) }]
+      [{ name: '执行结果', format: 'json', content: safeStringify(toolName.startsWith('app__') ? { isError, omitted: '页面工具内容不入 inspect' } : (toolName === 'web_fetch' || toolName === 'web_search' ? sanitizeWebToolResultForInspect(result, isError) : result)) }]
     )
   }
 
@@ -713,16 +720,17 @@ export class SessionInspector {
   // ———— 内部 ————
 
   private requestPayload(payload: unknown): { body: string; name: string; binary?: InspectBinaryBlob[] } {
+    const sanitized = sanitizeWebPayloadForInspect(payload)
     if (process.env.COGENT_INSPECT_BINARY_PROJECTION !== '0') {
       try {
-        const projection = projectInspectPayload(payload)
+        const projection = projectInspectPayload(sanitized)
         if (projection.binary.length > 0) return {
           body: safeStringify({ observation: '请求观测投影；真实请求未修改', originalBytes: projection.originalBytes, payload: projection.value }),
           name: '请求观测投影（含原始字节数与SHA-256；二进制随详情闭包导出）', binary: projection.binary
         }
       } catch (error) { process.stderr.write(`[host] inspect 二进制投影回退: ${String(error)}\n`) }
     }
-    return { body: safeStringify(payload), name: '请求体（厂商原生 JSON，含 system/messages/tools）' }
+    return { body: safeStringify(sanitized), name: '请求体（厂商原生 JSON，含 system/messages/tools）' }
   }
 
   private retainDetail(detail: InspectEntryDetail): void {

@@ -132,6 +132,8 @@ export type ChildEvent =
       subagent: SubagentCallRecord | undefined
       /** 子会话发布的可视化引用：子转录提交确认后才带它发出，展示在子会话自己的过程页 */
       htmlRender?: HtmlRenderReference
+      /** 原生联网工具的有界脱敏结果投影（实时与历史回查同形） */
+      webResult?: import('../../../protocol').WebToolResult
     }
   /** 审批或提问上浮到父会话面板：等待期间不算进展（不提醒、不看门狗），结束才算 */
   | { type: 'interactionStart'; kind: 'approval' | 'question' }

@@ -354,7 +354,12 @@ export function bindEngineEvents(): () => void {
         }
         return
       }
-      case 'session.defaultsChanged': useEngineStore.setState({ defaultPermissionMode: event.params.defaultPermissionMode }); return
+      case 'session.defaultsChanged':
+        useEngineStore.setState({
+          defaultPermissionMode: event.params.defaultPermissionMode,
+          nativeWebEnabled: event.params.nativeWebEnabled !== false
+        })
+        return
       case 'providers.custom.changed': void useEngineStore.getState().load(); return
       case 'tool.started': {
         // 封段接力与工具卡的落法在 flatten.ts（与子会话的过程直播共用同一份）。

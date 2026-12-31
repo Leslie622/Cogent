@@ -81,7 +81,7 @@ export function builtinAgentDefinitions(): AgentDefinition[] {
       source: 'builtin',
       origin: 'cogent',
       systemPrompt: EXPLORE_AGENT_PROMPT,
-      tools: ['read', 'grep', 'find', 'ls', 'tool_search'],
+      tools: ['read', 'grep', 'find', 'ls', 'tool_search', 'web_fetch', 'web_search'],
       injectAgentsMd: false,
       planOnly: false,
       unsupportedFields: [],

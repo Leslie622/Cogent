@@ -123,6 +123,7 @@ interface SessionKernelBridgeContext {
   readonly agentsSection: (sessionId: string) => string | null
   readonly delegationTools: (sessionId: string) => ChildTool[]
   readonly hasSubagents?: boolean
+  readonly hasWebTools?: boolean
   /** skill 工具对 `context: fork` 技能的执行入口（子会话座提供）；座未装配时缺省，技能只能在会话内加载 */
   readonly forkSkill?: (session: Session, request: SkillForkRequest, signal: AbortSignal | undefined, callId: string) => Promise<SkillForkResult>
   readonly messageSources: WeakMap<AgentMessage, string>
@@ -237,6 +238,7 @@ export class SessionKernelBridge {
       mcpRuntime: this.context.mcpRuntime,
       allowDelegationTools: this.context.hasSubagents === true,
       allowBackgroundShellTools: this.context.shells !== undefined,
+      allowWebTools: this.context.hasWebTools === true,
       onExtensionApi: (pi: ExtensionAPI) => this.context.attachExtensionApi(sessionId, pi),
       ...(this.context.apps !== undefined && { mcpApps: this.context.apps.mcpApps }),
       projectId: this.context.projectIdOf(session),

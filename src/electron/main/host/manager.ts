@@ -16,6 +16,8 @@
  * - 引擎崩溃不拖垮壳：状态置 failed、在途请求全部拒绝，UI 呈现，重启策略后续加。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { listLocalInternalEndpoints, onInternalEndpointsChanged, type InternalEndpointDeltaOp } from '../../../node/endpoint-policy'
 import { STDERR_MAX_LINE_BYTES, splitLines } from './line-splitter'
 import { endProcess } from './process-lifecycle'
 import {
@@ -141,6 +143,11 @@ export class HostManager {
   private starting: Promise<void> | null = null
   private replacingEntry: Promise<void> | null = null
   private credentialsTail: Promise<void> = Promise.resolve()
+  private portsTail: Promise<void> = Promise.resolve()
+  private portsInFlight = 0
+  private endpointSyncId: string | null = null
+  private endpointSeq = 0
+  private detachEndpointSync: (() => void) | null = null
   private shutdownPromise: Promise<void> | null = null
   private termination: Promise<void> | null = null
   private manualStop = false
@@ -308,6 +315,12 @@ export class HostManager {
     if (!this.closed) return // start 是一次性语义，进行中/已启动时静默幂等
     const generation = ++this.generation
     this.credentialsTail = Promise.resolve()
+    this.portsTail = Promise.resolve()
+    this.portsInFlight = 0
+    this.detachEndpointSync?.()
+    this.detachEndpointSync = null
+    this.endpointSyncId = null
+    this.endpointSeq = 0
     this.shutdownPromise = null
     this.manualStop = false
     this.closed = false
@@ -370,6 +383,14 @@ export class HostManager {
       mcpSnapshot = this.opts.readMcpCredentials?.()
     }
     catch (error) { void this.terminate((error as Error).message); throw error }
+    // 先挂监听再拍初始快照：启动期间新增/释放的端口会按 seq 排在 initialize 之后重放，不会丢失。
+    const endpointSyncId = randomUUID()
+    this.endpointSyncId = endpointSyncId
+    this.endpointSeq = 0
+    this.detachEndpointSync = onInternalEndpointsChanged((event) => {
+      this.enqueueEndpointDelta(event.op, event.port, generation, child, endpointSyncId)
+    })
+    const initialPorts = listLocalInternalEndpoints()
     const handshake = withTimeout(
       this.send('initialize', {
         client: 'cogent-main',
@@ -380,7 +401,8 @@ export class HostManager {
         ...(this.opts.im3BrowserAvailable && {
           im3BrowserAvailable: true,
           im3BrowserEnabled: this.opts.readIm3BrowserEnabled?.() === true
-        })
+        }),
+        internalEndpoints: { generationId: endpointSyncId, seq: 0, ports: initialPorts }
       }),
       this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS,
       () => `引擎握手超时（${this.opts.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS}ms）；最后阶段：${startupStage}`
@@ -415,6 +437,10 @@ export class HostManager {
     try {
       let tail: Promise<void>
       do { tail = this.credentialsTail; await tail } while (tail !== this.credentialsTail)
+      while (this.portsInFlight > 0) {
+        const pTail = this.portsTail
+        await pTail
+      }
     } catch (error) {
       if (this.generation === generation && this.child === child) void this.terminate((error as Error).message)
       throw error
@@ -451,8 +477,10 @@ export class HostManager {
     const generation = this.generation
     const startup = this.starting
     const changes = this.credentialsTail
+    const waitPorts = this.portsInFlight > 0 ? this.portsTail : null
     if (startup) await startup
     await changes
+    if (waitPorts !== null) await waitPorts
     this.assertActive()
     if (generation !== this.generation || this.closed || this.shutdownPromise || this.isReplacingEntry()) throw new Error('host closed')
     this.opts.beforeSend?.()
@@ -536,6 +564,31 @@ export class HostManager {
   updateImSession(snapshot: ImSessionState): void {
     if (!this.child || this.closed || this.shutdownPromise) return
     void this.send('im.session.state', snapshot).catch(() => console.error('[main] IM 会话状态交接失败'))
+  }
+
+  private enqueueEndpointDelta(
+    op: InternalEndpointDeltaOp,
+    port: number,
+    generation: number,
+    child: ChildProcess,
+    syncId: string
+  ): void {
+    if (this.closed || this.child !== child || this.generation !== generation || this.endpointSyncId !== syncId) return
+    const seq = ++this.endpointSeq
+    const initialized = this.initialized
+    this.portsInFlight++
+    const operation = this.portsTail.catch(() => {}).then(async () => {
+      await initialized
+      if (!this.ownsProcess(child, generation) || this.endpointSyncId !== syncId) return
+      await this.send('internal.endpoints.update', { generationId: syncId, seq, op, port })
+    })
+    this.portsTail = operation.catch((cause) => {
+      if (this.ownsProcess(child, generation) && this.endpointSyncId === syncId) {
+        console.error(`[main] 内部端口同步失败（${op} ${port}）:`, cause instanceof Error ? cause.message : String(cause))
+      }
+    }).finally(() => {
+      if (this.endpointSyncId === syncId && this.portsInFlight > 0) this.portsInFlight--
+    })
   }
 
   updateIm3BrowserEnabled(enabled: boolean): void {
@@ -638,6 +691,9 @@ export class HostManager {
         : { jsonrpc: '2.0', method: 'html.measure.cancel', params: { requestId } }, this.generation)
     }
     this.htmlRenderJobs.clear()
+    this.detachEndpointSync?.()
+    this.detachEndpointSync = null
+    this.endpointSyncId = null
     this.httpPort = undefined
     for (const pending of this.pending.values()) {
       pending.reject(new Error(error ? `host closed: ${error}` : 'host closed'))

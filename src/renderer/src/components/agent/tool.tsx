@@ -13,8 +13,10 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { McpToolPresentation } from '@shared/mcp'
+import type { WebToolResult } from '../../../../protocol'
 import {
   CircleHelpIcon,
+  GlobeIcon,
   KeyRoundIcon,
   FileDiffIcon,
   BanIcon,
@@ -70,7 +72,69 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
   send_message: <SendIcon />,
   list_agents: <ListIcon />,
   wait_agent: <TimerIcon />,
-  interrupt_agent: <BanIcon />
+  interrupt_agent: <BanIcon />,
+  web_fetch: <GlobeIcon />,
+  web_search: <SearchIcon />
+}
+
+function safeExternalUrl(raw: string): string | undefined {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function webStatusLabel(webResult: WebToolResult): string | undefined {
+  switch (webResult.status) {
+    case 'ok': return webResult.kind === 'search' ? '仅摘要' : '已读正文'
+    case 'partial': return '部分读取'
+    case 'empty': return '无正文'
+    case 'blocked': return '已阻止'
+    case 'error': return undefined
+  }
+}
+
+function WebResultBlock({ webResult }: { webResult: WebToolResult }) {
+  const safeSources = (webResult.sources ?? [])
+    .map((source) => ({ ...source, href: safeExternalUrl(source.url) }))
+    .filter((source): source is { url: string; title?: string; href: string } => source.href !== undefined)
+  const localScope = webResult.scope === 'private' || webResult.scope === 'loopback'
+  return (
+    <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2 text-xs text-muted-foreground">
+      {webResult.reason !== undefined && webResult.reason !== '' && (
+        <div className="break-words text-foreground/90">{webResult.reason}</div>
+      )}
+      {localScope && (
+        <div>内网或本机正文可能随会话发送给当前模型。</div>
+      )}
+      {(webResult.sourceTruncated || webResult.inlineTruncated) && (
+        <div>
+          {webResult.sourceTruncated ? 'HTML 输入超过转换上限已截断。' : ''}
+          {webResult.inlineTruncated
+            ? (webResult.spilled ? ' 正文已截断内联，完整提取文本已转存供模型分页读取。' : ' 正文已截断内联（未落盘全文）。')
+            : ''}
+        </div>
+      )}
+      {safeSources.length > 0 && (
+        <div className="space-y-1">
+          {safeSources.map((source, index) => (
+            <div key={`${source.href}-${index}`} className="truncate">
+              <a
+                href={source.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-foreground/90 underline decoration-border underline-offset-2 hover:text-foreground"
+              >
+                {source.title ? `${source.title} · ${source.href}` : source.href}
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** skill 工具专属展开体：顶栏展示「技能 [name]」徽章，下方保留换行展示 `<skill_content>` */
@@ -171,6 +235,7 @@ export function ToolCard({
   summary,
   status,
   mcpResult,
+  webResult,
   result,
   progress,
   diff,
@@ -184,6 +249,7 @@ export function ToolCard({
   /** 结果一行摘要（截断；错误时为失败原因 —— Tooltip 内容源） */
   result?: string
   mcpResult?: McpToolPresentation
+  webResult?: WebToolResult
   /** 执行中的流式尾部快照（bash；终态由 result 接管） */
   progress?: string
   /** edit 的展示 diff（带行号 +-/ 上下文） */
@@ -205,6 +271,14 @@ export function ToolCard({
       : name)
   const counts = showDetails && diff !== undefined ? diffCount(diff) : undefined
 
+  const webLocalScope = webResult !== undefined
+    && (webResult.scope === 'private' || webResult.scope === 'loopback')
+    && webResult.status !== 'error'
+    && webResult.status !== 'blocked'
+  const webCompactReason = !showDetails && (webResult?.status === 'blocked' || webResult?.status === 'error')
+    ? webResult.reason
+    : undefined
+
   /** 头行（icon + 类别词 + 主文案 + 尾标）；running 的扫光由 TraceLine
    *  data-status=running 对 trace-title 的 shimmer 带出（类别词即标题） */
   const line = (
@@ -224,7 +298,18 @@ export function ToolCard({
         </span>
       )}
       {approval !== undefined && <ApprovalMark status={approval} />}
-      {status === 'error' && <ErrorStatus message={showDetails ? result : undefined} />}
+      {webResult !== undefined && webStatusLabel(webResult) !== undefined && (
+        <TraceDescription className="shrink-0">{webStatusLabel(webResult)}</TraceDescription>
+      )}
+      {status === 'error' && webResult?.status !== 'blocked' && <ErrorStatus message={showDetails ? result : undefined} />}
+      {webCompactReason !== undefined && webCompactReason !== '' && (
+        <span className="min-w-0 truncate text-xs text-muted-foreground" title={webCompactReason}>
+          {webCompactReason}
+        </span>
+      )}
+      {!showDetails && webLocalScope && (
+        <TraceDescription className="shrink-0">内网/本机 · 可能发给模型</TraceDescription>
+      )}
       {status === 'blocked' && <TraceDescription>已拒绝</TraceDescription>}
     </TraceLine>
   )
@@ -255,7 +340,7 @@ export function ToolCard({
 
   const hasResult = result !== undefined && result !== ''
   const hasDiff = diff !== undefined && diff !== ''
-  if (!hasResult && !hasDiff && mcpResult === undefined) return <div>{line}</div>
+  if (!hasResult && !hasDiff && mcpResult === undefined && webResult === undefined) return <div>{line}</div>
   return (
     <TraceCollapsible open={open} onOpenChange={setOpen}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
@@ -263,6 +348,7 @@ export function ToolCard({
           {/* diff 块在前（edit 的"改了什么"是主内容），结果摘要在后；
               失败原因已由行尾 Tooltip 承担，CodeBlock 统一 default 变体不再红 */}
           {hasDiff && <DiffBlock diff={diff} />}
+          {webResult !== undefined && <WebResultBlock webResult={webResult} />}
           {mcpResult?.structuredContent !== undefined && <CodeBlock size="sm"><CodeBlockContent wrap className="max-h-64">{JSON.stringify(mcpResult.structuredContent, null, 2)}</CodeBlockContent></CodeBlock>}
           {mcpResult?.images?.map((image, index) => <img key={index} alt={`MCP 返回的图片 ${index + 1}`} src={`data:${image.mimeType};base64,${image.data}`} className="max-h-80 max-w-full rounded-lg border object-contain" />)}
           {mcpResult?.resourceLinks?.map((resource) => <div key={resource.uri} className="rounded-lg border p-3 text-sm"><div>{resource.name}</div><div className="break-all text-xs text-muted-foreground">{resource.uri}</div>{resource.description && <p className="text-xs">{resource.description}</p>}</div>)}

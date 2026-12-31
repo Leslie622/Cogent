@@ -63,7 +63,7 @@ const isMcpTool = (name: string): boolean => name.startsWith('mcp__')
  * 才注册（cogent-mcp-extension 的 needsSearch）。定义点了名而父会话此刻没有，静默去掉，
  * 不算 unknown；内置 explore 就带着它，没连 MCP 的父会话里也得能启动。
  */
-const OPTIONAL_TOOLS: readonly string[] = [TOOL_SEARCH]
+const OPTIONAL_TOOLS: readonly string[] = [TOOL_SEARCH, 'web_fetch', 'web_search']
 
 export interface ChildToolSurfaceInput {
   /** 父会话当前可见的工具名：活动工具 + 已注册的 MCP 工具（MCP 以创建时为准，之后出现的对子会话不可见） */

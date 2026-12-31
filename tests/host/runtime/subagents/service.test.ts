@@ -490,7 +490,7 @@ describe('技能 fork（技能座 context: fork）', () => {
 
     const { promise, run } = await startFork(harness, { agent: 'explore' }, 'call-2')
     expect(run.spec.definition).toMatchObject({
-      name: 'skill:review', systemPrompt: INSTRUCTIONS, tools: ['read', 'grep', 'find', 'ls', 'tool_search'], injectAgentsMd: false, source: 'builtin'
+      name: 'skill:review', systemPrompt: INSTRUCTIONS, tools: ['read', 'grep', 'find', 'ls', 'tool_search', 'web_fetch', 'web_search'], injectAgentsMd: false, source: 'builtin'
     })
     // 深度未到上限也不再委派：技能 fork 是一次性的工作者，不会成为任何子会话的启动方
     expect(run.spec.tools).toEqual([])

@@ -170,6 +170,28 @@ describe('ToolCard 输出详细程度', () => {
     expect(screen.queryByText('具体失败原因')).not.toBeInTheDocument()
     expect(screen.queryByText('private.ts')).not.toBeInTheDocument()
   })
+
+  it('简洁档下 web_fetch 保留成功/阻止状态、阻止原因与内网数据去向提示', () => {
+    useAppearanceStore.getState().setOutputVerbosity('low')
+    render(<>
+      <ToolCard
+        name="web_fetch"
+        summary="web_fetch(http://wiki/guide)"
+        status="ok"
+        webResult={{ kind: 'fetch', provider: 'local-http', target: 'http://wiki/guide', status: 'ok', httpStatus: 200, scope: 'private' }}
+      />
+      <ToolCard
+        name="web_fetch"
+        summary="web_fetch(http://169.254.169.254/)"
+        status="error"
+        webResult={{ kind: 'fetch', provider: 'local-http', target: 'http://169.254.169.254/', status: 'blocked', reason: '禁止访问云元数据地址' }}
+      />
+    </>)
+    expect(screen.getByText('已读正文')).toBeVisible()
+    expect(screen.getByText('内网/本机 · 可能发给模型')).toBeVisible()
+    expect(screen.getByText('已阻止')).toBeVisible()
+    expect(screen.getByText('禁止访问云元数据地址')).toBeVisible()
+  })
 })
 
 describe('ToolCard 类别与审批结果分离', () => {

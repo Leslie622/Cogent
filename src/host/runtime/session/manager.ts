@@ -120,6 +120,8 @@ import type { HtmlRenderService } from '../html-render/service'
 import type { HtmlRenderMetadata } from '../html-render/storage'
 import { SecretRequestError, SecretRequests } from '../secrets/service'
 import { htmlRenderToolDeclarations } from '../html-render/tools'
+import { hasRemoteInternalEndpointSnapshot } from '../../../node/endpoint-policy'
+import { createWebFetchTool, isNativeWebEnvDisabled, webFetchToolDeclaration, WebRuntime, type WebCallerKind, type WebReadinessContext } from '../web'
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
@@ -216,6 +218,8 @@ export class SessionManager implements CogentKernel {
   runtimeSection: string | null = null
   /** IM3 业务页操作开关读取器（host-main 接线至 WorkspaceStatusBridge；默认关 = im3-guide 0 token） */
   isIm3GuideEnabled: () => boolean = () => false
+  readonly webRuntime: WebRuntime = new WebRuntime()
+  private readonly desktopMode: boolean
 
   constructor(
     private credentials: CredentialRegistry,
@@ -235,8 +239,11 @@ export class SessionManager implements CogentKernel {
     /** 子智能体注册表（子会话座；缺省 = 不装配该座，委派工具不注册） */
     agentRegistry?: AgentRegistry,
     /** M1 后台 Shell 受控试用开关；缺省读 COGENT_BACKGROUND_SHELL === '1'。 */
-    backgroundShellEnabled: boolean = isBackgroundShellEnabled()
+    backgroundShellEnabled: boolean = isBackgroundShellEnabled(),
+    /** 是否由桌面 Electron Main 拉起（决定桌面抓取是否须等待 Main 内部端口快照）。 */
+    desktopMode = false
   ) {
+    this.desktopMode = desktopMode
     this.projects = projects
     this.approvals = approvals
     this.mcpConfig = mcpConfig
@@ -305,7 +312,23 @@ export class SessionManager implements CogentKernel {
         // 子会话里 skill 工具的 fork 入口：调用方身份（子会话自己的名字、深度与类型快照）由 bridge 给出
         forkSkill: (caller, request, signal, callId) =>
           owner().subagentService?.runSkill(caller, request, signal, callId)
-            ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' })
+            ?? Promise.resolve({ kind: 'unavailable', reason: '当前 Host 未装配子会话座' }),
+        webToolSupport: {
+          canFetch: (callerKind) => owner().webRuntime.canFetch(owner().webReadiness(callerKind)),
+          parentCallerKind: (parentSessionId) => owner().streaming.get(parentSessionId)?.webCallerKind ?? 'restricted',
+          tool: (childSessionId, callerKind, canReadSpill, isAlive) => createWebFetchTool({
+            runtime: owner().webRuntime,
+            readiness: () => owner().webReadiness(callerKind),
+            callContext: () => ({
+              sessionId: childSessionId,
+              callerKind,
+              allowSpill: true,
+              canReadSpill,
+              hostRoot: owner().hostRoot,
+              isAuthorized: () => isAlive() && owner().webRuntime.canFetch(owner().webReadiness(callerKind))
+            })
+          })
+        }
       })
       this.subagentService = new SubagentService({
         registry: agentRegistry,
@@ -450,7 +473,32 @@ export class SessionManager implements CogentKernel {
                 }
               })
             }
-          }
+          },
+        webToolSupport: {
+          canFetch: (callerKind) => owner().webRuntime.canFetch(owner().webReadiness(callerKind)),
+          tool: (sessionId) => createWebFetchTool({
+            runtime: owner().webRuntime,
+            readiness: () => owner().webReadiness(owner().streaming.get(sessionId)?.webCallerKind ?? 'restricted'),
+            callContext: () => {
+              const run = owner().streaming.get(sessionId)
+              const callerKind = run?.webCallerKind ?? 'restricted'
+              const session = owner().sessions.get(sessionId)
+              const canReadSpill = session?.pi?.getActiveToolNames().includes('read') === true
+              return {
+                sessionId,
+                callerKind,
+                allowSpill: true,
+                canReadSpill,
+                hostRoot: owner().hostRoot,
+                isAuthorized: () =>
+                  run !== undefined &&
+                  owner().streaming.get(sessionId) === run &&
+                  !run.stopRequested &&
+                  owner().webRuntime.canFetch(owner().webReadiness(callerKind))
+              }
+            }
+          })
+        }
       })
     }
     this.secrets = new SecretRequests({ hostRoot })
@@ -538,6 +586,7 @@ export class SessionManager implements CogentKernel {
           ?? { ok: false, error: '子智能体委派不可用：当前 Host 未装配子会话座' },
         syncDelegationTools: (sessionId, pi) => owner().extensions.syncDelegationTools(sessionId, pi),
         syncShellTools: (sessionId, desktopOrigin, pi) => owner().extensions.syncShellTools(sessionId, desktopOrigin, pi),
+        syncWebTools: (sessionId, callerKind, pi) => owner().extensions.syncWebTools(sessionId, callerKind, pi),
         onRetryStopped: (sessionId) => owner().events.markRetryStopped(sessionId),
         onGuardrailTripped: (sessionId) => {
           owner().subagentService?.deferParentDelivery(sessionId)
@@ -591,6 +640,7 @@ export class SessionManager implements CogentKernel {
         agentsSection: (sessionId) => owner().subagentService?.agentsSection(sessionId) ?? null,
         delegationTools: (sessionId) => owner().subagentService?.createTools(sessionId) ?? [],
         hasSubagents: this.subagentService !== undefined,
+        hasWebTools: true,
         // 主会话里 skill 工具的 fork 入口：根会话身份（名字 main、深度 0、本回合的类型快照）
         forkSkill: (session, request, signal, callId) =>
           owner().subagentService?.forkFromRoot(session.summary.id, request, signal, callId)
@@ -936,7 +986,10 @@ export class SessionManager implements CogentKernel {
     const session = this.requireSession(sessionId)
     const summary = this.selections.set(session, selection, expectedRevision)
     // 非受信通道改写了会话模型后，禁止后续自动把桌面后台作业通知发给新模型。
-    if (!fromDesktop) session.lastTurnFromDesktop = false
+    if (!fromDesktop) {
+      session.lastTurnFromDesktop = false
+      session.lastWebCallerKind = 'restricted'
+    }
     try { this.subagentService?.onParentRunEnded(sessionId) }
     catch (error) { process.stderr.write(`[host] 模型选择已保存，宿主消息重试失败：${String(error)}\n`) }
     return summary
@@ -1152,7 +1205,11 @@ export class SessionManager implements CogentKernel {
       // 可视化两个工具只在桌面执行器在位时注册，上下文明细按同一条件估算它们的声明
       toolDeclarations: () => {
         const htmlRenders = this.apps?.htmlRenders
-        return htmlRenders?.available === true ? toolDeclarations(htmlRenderToolDeclarations(htmlRenders.libraries)) : toolDeclarations()
+        const extra = [
+          ...(htmlRenders?.available === true ? htmlRenderToolDeclarations(htmlRenders.libraries) : []),
+          ...(this.businessConfig.defaults.nativeWebEnabled !== false && !isNativeWebEnvDisabled() ? [webFetchToolDeclaration()] : [])
+        ]
+        return extra.length > 0 ? toolDeclarations(extra) : toolDeclarations()
       },
       windowOf: (model) => {
         const found = this.models
@@ -1556,8 +1613,23 @@ export class SessionManager implements CogentKernel {
     return this.submitInput({ sessionId, text, model, thinkingLevel, provider, attachmentIds, inputId, directories, skills, command, mcpResources, mcpPrompts, draftId, expectedSelectionRevision })
   }
 
-  submitInput(input: Parameters<RunCoordinator['submit']>[0], observation?: StreamingState['workspaceObservation'], desktopOrigin = false) {
-    return this.runs.submit(input, observation, desktopOrigin)
+  private webReadiness(callerKind: WebCallerKind): WebReadinessContext {
+    return {
+      callerKind,
+      nativeWebEnabled: this.businessConfig.defaults.nativeWebEnabled !== false,
+      envDisabled: isNativeWebEnvDisabled(),
+      desktopMode: this.desktopMode,
+      portSnapshotReady: hasRemoteInternalEndpointSnapshot()
+    }
+  }
+
+  submitInput(
+    input: Parameters<RunCoordinator['submit']>[0],
+    observation?: StreamingState['workspaceObservation'],
+    desktopOrigin = false,
+    webCallerKind: WebCallerKind = 'restricted'
+  ) {
+    return this.runs.submit(input, observation, desktopOrigin, webCallerKind)
   }
 
   private get attachmentDrafts(): AttachmentConfig {
@@ -1629,7 +1701,13 @@ export class SessionManager implements CogentKernel {
    * 新一段(run.started + 新 streaming),完成后 run.completed 的 stopReason
    * 非 length 会自然熄掉宿主的截断提示。
    */
-  async continueSession(sessionId: string, desktopOrigin = false): Promise<{ ok: true; runId?: string; turnId?: string }> { return this.runs.continueSession(sessionId, desktopOrigin) }
+  async continueSession(
+    sessionId: string,
+    desktopOrigin = false,
+    webCallerKind: WebCallerKind = 'restricted'
+  ): Promise<{ ok: true; runId?: string; turnId?: string }> {
+    return this.runs.continueSession(sessionId, desktopOrigin, webCallerKind)
+  }
 
   /** 对话回退（session.rewind）：只回退对话与派生状态，不动工作区文件（Phase 1 边界）。 */
   async rewind(sessionId: string, entryId: string, draftId?: string): Promise<RewindOutcome> {

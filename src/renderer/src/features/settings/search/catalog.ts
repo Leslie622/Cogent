@@ -54,6 +54,10 @@ export const SETTING_COPY = {
     title: '默认权限',
     desc: '开启后新会话默认以完全访问运行（写操作无需确认）；关闭则新会话默认写入前询问',
   },
+  'general.native-web': {
+    title: '允许原生网页读取',
+    desc: '开启后桌面会话可匿名读取公网、内网与本机网页；关闭后立即停用 web_fetch。内网与本机正文可能随会话发送给当前模型服务',
+  },
   'general.auto-title': {
     title: '自动生成会话名称',
     desc: '根据第一条消息概括名称，会额外调用一次模型；手动命名优先。',
@@ -334,6 +338,7 @@ function item(
 export const SETTING_ITEM_ENTRIES: readonly SettingItemEntry[] = [
   // 常规
   item('general.default-permission', 'general', '权限', ['自动批准', '完全访问', '写入前询问', 'permission'], 1),
+  item('general.native-web', 'general', '权限', ['联网', '网页读取', 'web_fetch', '内网', '抓取', 'network'], 2),
   item('general.auto-title', 'general', '对话', ['会话标题', '自动命名', '标题生成'], 2),
   item('general.output-verbosity', 'general', '对话', ['简洁模式', '详细模式', '工具详情', 'verbosity'], 3),
   item('general.process-usage', 'general', '对话', ['token', '成本', '耗时', '过程统计', 'usage'], 4),

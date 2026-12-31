@@ -41,6 +41,7 @@ export interface ChatSubmission {
  */
 export interface ToolItem {
   mcpResult?: import('../../../../protocol').McpToolPresentation
+  webResult?: import('../../../../protocol').WebToolResult
   fileRefs?: FileReference[]
   /** html_render 成功发布的页面引用；流式事件（转录提交后才发布）与历史回查双来源同形，对话内的可视化块据此派生 */
   htmlRender?: HtmlRenderReference

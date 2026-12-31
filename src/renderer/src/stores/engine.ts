@@ -136,6 +136,8 @@ interface EngineState {
   /** 新会话默认权限（设置页「默认权限」开关两态，开 = auto /
    *  关/缺省 = ask；chat store createSession 在显式选择缺席时消费） */
   defaultPermissionMode: 'ask' | 'auto'
+  /** 原生网页读取开关（session-defaults.json 的 nativeWebEnabled；缺省开，关闭后即时撤下 web_fetch） */
+  nativeWebEnabled: boolean
   /** 聊天输入框发送组合键（设置页「发送快捷键」；HomeChat keydown 消费，
    *  选中组合发送、其余 Enter 组合换行；缺省 = enter 即首发行为） */
   sendShortcut: SendShortcut
@@ -167,6 +169,8 @@ interface EngineState {
   saveDefaultSelection: (selection: SessionSelection, owns?: () => boolean) => Promise<void>
   /** 设置页「默认权限」开关：落盘 + 内存态（新会话物化缺省随动） */
   setDefaultPermissionMode: (mode: 'ask' | 'auto') => Promise<void>
+  /** 设置页「原生网页读取」开关：落盘 + 下回合即时启停 web_fetch */
+  setNativeWebEnabled: (enabled: boolean) => Promise<void>
   /** 设置页「发送快捷键」下拉：落盘 + 内存态（输入框 keydown 即时随动） */
   setSendShortcut: (shortcut: EngineState['sendShortcut']) => void
   /** 键盘快捷键：写入单个动作覆盖（null = 恢复默认）并落 settings.json */
@@ -298,6 +302,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   defaultProviderId: null,
   defaultThinkingLevel: 'off',
   defaultPermissionMode: 'ask',
+  nativeWebEnabled: true,
   sendShortcut: 'enter',
   shortcutOverrides: {},
   closeBehavior: 'ask',
@@ -338,6 +343,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
         ...(selectionRevision === defaultSelectionRevision && { defaultModelId: resolvedModelId,
           defaultProviderId: resolvedProviderId, defaultThinkingLevel: resolvedThinkingLevel }),
         defaultPermissionMode: defaults.defaultPermissionMode,
+        nativeWebEnabled: defaults.nativeWebEnabled !== false,
         sendShortcut: settings.sendShortcut ?? 'enter',
         shortcutOverrides: settings.shortcuts ?? {},
         closeBehavior: settings.closeBehavior ?? 'ask',
@@ -402,6 +408,15 @@ export const useEngineStore = create<EngineState>((set, get) => ({
     try {
       const result = await window.cogent.engineRequest('session.defaults.set', { defaultPermissionMode })
       set({ defaultPermissionMode: result.defaultPermissionMode })
+    } catch (error) {
+      set({ engineError: error instanceof Error ? error.message : String(error) })
+      throw error
+    }
+  },
+  setNativeWebEnabled: async (nativeWebEnabled) => {
+    try {
+      const result = await window.cogent.engineRequest('session.defaults.set', { nativeWebEnabled })
+      set({ nativeWebEnabled: result.nativeWebEnabled !== false })
     } catch (error) {
       set({ engineError: error instanceof Error ? error.message : String(error) })
       throw error

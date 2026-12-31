@@ -308,6 +308,7 @@ const ProcessItem = memo(function ProcessItem({ item, approval, sessionId }: { i
         status={item.status}
         result={item.resultSummary}
         mcpResult={item.mcpResult}
+        webResult={item.webResult}
         progress={item.progress}
         diff={item.diff}
         approval={approval}

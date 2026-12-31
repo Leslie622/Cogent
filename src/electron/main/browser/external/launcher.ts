@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { reserveInternalEndpoint } from '../../../../node/endpoint-policy'
 import { DirectCdpClient, validateLoopbackCdpEndpoint } from './direct-cdp'
 import type { ExternalBrowserBrand } from './extension-bridge'
 
@@ -180,27 +181,45 @@ export async function launchIsolatedBrowser(options: LaunchOptions): Promise<Lau
     })
 
     const validated = await validateLoopbackCdpEndpoint(wsUrl, options.protectedPorts)
-    const client = await DirectCdpClient.connect(validated, {
-      ownsInstance: true,
-      browserLabel: options.brand === 'chrome' ? 'Chrome · 隔离环境' : 'Edge · 隔离环境'
-    })
-
-    let closed = false
-    const close = async () => {
-      if (closed) return
-      closed = true
-      await client.close()
-      const exitedGracefully = await waitProcessExit(proc, 3000)
-      if (!exitedGracefully) {
-        await killProcessTree(proc)
-        await waitProcessExit(proc, 3000)
-      }
-      if (ephemeral && proc.exitCode !== null) {
-        try { rmSync(userDataDir, { recursive: true, force: true }) } catch { /* 残留目录交由系统清理 */ }
-      }
+    // 立即登记隔离浏览器的本机 CDP 端口，进程退出即释放，避免网页抓取读取 DevTools 接口。
+    const releaseEndpoint = reserveInternalEndpoint(validated.port)
+    let endpointReleased = false
+    const releaseOnce = (): void => {
+      if (endpointReleased) return
+      endpointReleased = true
+      releaseEndpoint()
     }
+    proc.once('exit', releaseOnce)
+    if (proc.exitCode !== null) releaseOnce()
+    try {
+      const client = await DirectCdpClient.connect(validated, {
+        ownsInstance: true,
+        browserLabel: options.brand === 'chrome' ? 'Chrome · 隔离环境' : 'Edge · 隔离环境'
+      })
 
-    return { brand: options.brand, client, userDataDir, ephemeral, close }
+      let closed = false
+      const close = async () => {
+        if (closed) return
+        closed = true
+        await client.close()
+        const exitedGracefully = await waitProcessExit(proc, 3000)
+        if (!exitedGracefully) {
+          await killProcessTree(proc)
+          await waitProcessExit(proc, 3000)
+        }
+        if (proc.exitCode !== null) releaseOnce()
+        if (ephemeral && proc.exitCode !== null) {
+          try { rmSync(userDataDir, { recursive: true, force: true }) } catch { /* 残留目录交由系统清理 */ }
+        }
+      }
+
+      return { brand: options.brand, client, userDataDir, ephemeral, close }
+    } catch (connectError) {
+      await killProcessTree(proc)
+      await waitProcessExit(proc, 2000)
+      if (proc.exitCode !== null) releaseOnce()
+      throw connectError
+    }
   } catch (error) {
     await killProcessTree(proc)
     await waitProcessExit(proc, 2000)

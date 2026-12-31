@@ -35,3 +35,4 @@ export type { ReferenceBox, WebElementAnchor, WebReferenceMode } from './workspa
 export * from './workspace-context/draft'
 export * from './guardrails'
 export * from './shells'
+export * from './web'

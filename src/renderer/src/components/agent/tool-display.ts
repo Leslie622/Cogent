@@ -39,7 +39,9 @@ const KIND_LABELS: Record<string, string> = {
   submit_plan: '计划',
   list_mcp_resources: 'MCP',
   list_mcp_resource_templates: 'MCP',
-  read_mcp_resource: 'MCP'
+  read_mcp_resource: 'MCP',
+  web_fetch: '网页',
+  web_search: '联网'
 }
 
 /** MCP 工具按来源归类，具体 server.tool 身份由主文案保留。 */

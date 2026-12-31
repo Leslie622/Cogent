@@ -22,7 +22,7 @@
  *   设置、上下文文件与工具面都取调用方备好的父会话快照（见 PiChildOptions）——
  *   装配材料由 session/child-bridge.ts 解析，这里只负责按分支装配。
  */
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import {
@@ -54,6 +54,8 @@ import {
   planContextGovernance
 } from '../runtime/compaction'
 import { isMcpResultTool, spillMcpStructuredResult, spillMcpToolResult } from '../runtime/tool-spill'
+import { WEB_FETCH_TOOL_NAME } from '../runtime/web/types'
+import { canonicalRealpath } from '../../node/local-path'
 import { DELEGATION_TOOLS } from '../runtime/subagents/types'
 import type { McpSettingsPatch } from '../runtime/mcp/config'
 import { COGENT_TOOL_NAMES, MCP_TOOL_ALLOWLIST } from '../runtime/tool-meta'
@@ -217,6 +219,8 @@ export interface PiSessionOptions {
   backgroundBash?: BackgroundBashPort
   /** 是否允许主会话后续动态注册/切换后台 Shell 工具（仅在 M1 试用开关开启时放行白名单）。 */
   allowBackgroundShellTools?: boolean
+  /** 是否允许主会话按调用主体动态注册/启停原生联网工具（web_fetch）。 */
+  allowWebTools?: boolean
   /** 子会话分支（子会话座）。缺省 = 主会话装配；给定时按 PiChildOptions 的快照装配 */
   child?: PiChildOptions
 }
@@ -300,6 +304,20 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
     }
   }
   // 扩展结果事件覆盖直接和嵌套工具；只记录成功且有明确路径的操作，不碰摘要文本。
+  // 排除 Host 内部 tool-outputs/v1 转存目录，防止模型 read 网页/MCP 转存文件时向用户暴露内部文件链接。
+  const toolOutputsRoot = resolve(opts.hostRoot, 'tool-outputs', 'v1')
+  const toolOutputsRealRoot = canonicalRealpath(toolOutputsRoot)
+  const isInternalToolOutputPath = (targetPath: string): boolean => {
+    const candidates = [resolve(targetPath), canonicalRealpath(targetPath)]
+    const roots = [toolOutputsRoot, toolOutputsRealRoot]
+    for (const candidate of candidates) {
+      for (const root of roots) {
+        const rel = relative(root, candidate)
+        if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return true
+      }
+    }
+    return false
+  }
   const fileHooks: import('@earendil-works/pi-coding-agent').InlineExtension = {
     name: 'cogent-file-references', factory: (pi) => {
       pi.on('tool_result', (event, ctx) => {
@@ -309,9 +327,10 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
         if (last?.type !== 'custom') return
         const context = { ...(last.data as FileContext), cwd: ctx.cwd }
         const boundEdit = event.toolName === 'edit' ? editTargets.get(event.toolCallId) : undefined
-        const refs = boundEdit !== undefined
+        const rawRefs = boundEdit !== undefined
           ? [{ path: boundEdit.candidate, turnId: context.turnId }]
           : toolFileReferences(event.toolName, event.input, context)
+        const refs = rawRefs.filter((ref) => !isInternalToolOutputPath(ref.path))
         if (refs.length === 0) return
         piSessionManager.appendCustomEntry('cogent.file-refs.v1', { callId: event.toolCallId, refs })
         opts.onFileReferences?.(event.toolCallId, refs)
@@ -537,7 +556,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       ...(opts.customTools ?? [])
     ],
     ...(child === undefined
-      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.allowBackgroundShellTools === true ? SHELL_TOOLS : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
+      ? { tools: [...new Set([...COGENT_TOOL_NAMES, ...MCP_TOOL_ALLOWLIST, ...(opts.allowDelegationTools === true ? DELEGATION_TOOLS : []), ...(opts.allowBackgroundShellTools === true ? SHELL_TOOLS : []), ...(opts.allowWebTools === true ? [WEB_FETCH_TOOL_NAME] : []), ...(opts.customTools?.map((t) => t.name) ?? [])])] }
       // 子会话：工具面是调用方算好的显式名单，之后按 excludeTools 整体剔除
       : { tools: child.toolNames, excludeTools: child.excludeTools })
   })

@@ -90,6 +90,7 @@ export const METHOD_ACCESS = {
   'workspace.status.result': { rendererAllowed: false },
   'workspace.status.revoke': { rendererAllowed: false },
   'im3.browser.state': { rendererAllowed: false },
+  'internal.endpoints.update': { rendererAllowed: false },
   'agent.abort': { httpScope: 'write', rendererAllowed: true },
   'approval.respond': { httpScope: 'write', rendererAllowed: false },
   'question.respond': { httpScope: 'write', rendererAllowed: false },

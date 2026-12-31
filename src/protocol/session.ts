@@ -149,6 +149,8 @@ export interface ToolCallRecord {
    * 非发布调用、失败与旧转录缺省，UI 不渲染块。
    */
   htmlRender?: import('./html-render').HtmlRenderReference
+  /** 原生联网工具（web_fetch / web_search）的有界脱敏投影；流式与历史回查同形。 */
+  webResult?: import('./web').WebToolResult
 }
 
 /**

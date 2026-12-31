@@ -105,6 +105,8 @@ interface RunCoordinatorContext {
   readonly syncDelegationTools?: (sessionId: string, pi: AgentSession) => void
   /** 回合开始前按本轮来源同步 bash（是否含 run_in_background）与 shell_* 工具声明 */
   readonly syncShellTools?: (sessionId: string, desktopOrigin: boolean, pi: AgentSession) => void
+  /** 回合开始前按本轮调用主体与生效配置同步原生联网工具 */
+  readonly syncWebTools?: (sessionId: string, callerKind: import('../web/types').WebCallerKind, pi: AgentSession) => void
   /** M0a：用户停止时优先收口活跃重试状态为 stopped，防 pi 随后误报 success: true */
   readonly onRetryStopped?: (sessionId: string) => void
   /** M1b：压缩硬熔断时暂缓子会话通知自动唤醒父会话（早于 finishRun.finally 的 onParentRunEnded）。 */
@@ -173,7 +175,8 @@ export class RunCoordinator {
   submit(
     input: Omit<AgentSubmitParams, 'thinkingLevel'> & { thinkingLevel?: string },
     workspaceObservation?: StreamingState['workspaceObservation'],
-    desktopOrigin = false
+    desktopOrigin = false,
+    webCallerKind: import('../web/types').WebCallerKind = 'restricted'
   ): { runId: string; turnId: string } {
     const {
       sessionId, text, model, thinkingLevel, provider, attachmentIds = [], inputId = crypto.randomUUID(),
@@ -286,9 +289,11 @@ export class RunCoordinator {
       tools: [],
       explicitSkills,
       ...(namedAgent !== undefined && { namedAgent }),
-      desktopOrigin
+      desktopOrigin,
+      webCallerKind
     }
     session.lastTurnFromDesktop = desktopOrigin
+    session.lastWebCallerKind = webCallerKind
     if (mcpResources.length > 0 || mcpPrompts.length > 0) streaming.mcpInput = { text, resources: mcpResources, prompts: mcpPrompts, bound: false }
     if (skills.length > 0 || command !== undefined) {
       streaming.skillInput = {
@@ -400,7 +405,7 @@ export class RunCoordinator {
     text: string,
     origin: TurnOrigin,
     usage: SubagentUsageSummary | undefined,
-    options?: { shellJobIds?: string[]; desktopOrigin?: boolean }
+    options?: { shellJobIds?: string[]; desktopOrigin?: boolean; webCallerKind?: import('../web/types').WebCallerKind }
   ): Delivery {
     const session = this.context.sessions.get(sessionId)
     if (session === undefined) return 'dropped'
@@ -444,7 +449,8 @@ export class RunCoordinator {
       origin,
       ...(usage !== undefined && { originUsage: usage, subagentUsage: usage, turnHostUsage: usage }),
       ...(options?.shellJobIds !== undefined && { shellDeliveryIds: options.shellJobIds }),
-      desktopOrigin: options?.desktopOrigin === true
+      desktopOrigin: options?.desktopOrigin === true,
+      webCallerKind: options?.webCallerKind ?? session.lastWebCallerKind ?? 'restricted'
     }
     this.context.artifacts.invalidate()
     this.streaming.set(sessionId, streaming)
@@ -471,6 +477,7 @@ export class RunCoordinator {
     if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return }
     this.context.syncDelegationTools?.(session.summary.id, pi)
     this.context.syncShellTools?.(session.summary.id, streaming.desktopOrigin === true, pi)
+    this.context.syncWebTools?.(session.summary.id, streaming.webCallerKind ?? 'restricted', pi)
     this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
     // 显式技能触发（结构化 `$skill` 实体或 `/skill:name args`）：统一改写为引导模型
     // 先调专用 `skill` 工具的回合指令（对标 zcode `buildManualSkillPrompt`），确保手动
@@ -847,7 +854,11 @@ export class RunCoordinator {
    * 新一段(run.started + 新 streaming),完成后 run.completed 的 stopReason
    * 非 length 会自然熄掉宿主的截断提示。
    */
-  async continueSession(sessionId: string, desktopOrigin = false): Promise<{ ok: true; runId?: string; turnId?: string }> {
+  async continueSession(
+    sessionId: string,
+    desktopOrigin = false,
+    webCallerKind: import('../web/types').WebCallerKind = 'restricted'
+  ): Promise<{ ok: true; runId?: string; turnId?: string }> {
     const session = this.context.requireSession(sessionId)
     this.context.assertWorkspaceAvailable(session)
     if (this.busy(sessionId)) {
@@ -883,7 +894,13 @@ export class RunCoordinator {
       thinking: '',
       tools: [],
       // 只有受信桌面发起的续写，且上一轮本身也是受信桌面回合时，才延续后台 Shell 能力。
-      desktopOrigin: desktopOrigin && session.lastTurnFromDesktop === true
+      desktopOrigin: desktopOrigin && session.lastTurnFromDesktop === true,
+      // 续写只能继承不高于当前入口且上一轮已具备的联网调用主体，不能凭上一轮桌面身份越权。
+      webCallerKind: webCallerKind === 'desktop' && session.lastWebCallerKind === 'desktop'
+        ? 'desktop'
+        : webCallerKind === 'headless-stdio' && session.lastWebCallerKind === 'headless-stdio'
+          ? 'headless-stdio'
+          : 'restricted'
     }
     this.context.ensureInspector(session).runStarted(AUTO_CONTINUE_MESSAGE, this.context.ensureSystemPrompt(session), selection.thinkingLevel)
     this.context.artifacts.invalidate()
@@ -916,6 +933,7 @@ export class RunCoordinator {
       if (this.finishPreparingRun(session, pi, streaming)) { await streaming.finalization; return { ok: true, runId: streaming.runId, turnId: streaming.turnId } }
       this.context.syncDelegationTools?.(sessionId, pi)
       this.context.syncShellTools?.(sessionId, streaming.desktopOrigin === true, pi)
+      this.context.syncWebTools?.(sessionId, streaming.webCallerKind ?? 'restricted', pi)
       this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
       await this.promptRun(session, pi, streaming, AUTO_CONTINUE_MESSAGE)
       await this.settleRun(session, pi, streaming)

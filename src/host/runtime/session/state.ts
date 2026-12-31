@@ -56,6 +56,8 @@ export interface Session {
   systemPrompt?: string
   /** 最近一次用户回合是否由受信桌面发起（stdio）；桌面续写时才可延续后台 Shell 能力。 */
   lastTurnFromDesktop?: boolean
+  /** 最近一次用户回合的原生联网调用方身份（与 lastTurnFromDesktop 独立，防普通 stdio 冒充桌面）。 */
+  lastWebCallerKind?: import('../web/types').WebCallerKind
 }
 
 /**
@@ -142,6 +144,8 @@ export interface StreamingState {
   origin?: import('../../../protocol').TurnOrigin
   /** 本轮是否由受信桌面主会话发起（stdio）；网络/Guest/子会话一律为 false，防复用 pi 实例越权。 */
   desktopOrigin?: boolean
+  /** 本轮原生联网调用主体（desktop / headless-stdio / restricted）；缺省按 restricted 处理。 */
+  webCallerKind?: import('../web/types').WebCallerKind
   /** 本次合成回合携带的后台 Shell 作业 ID（未拿到回答就失败时交还 pending）。 */
   shellDeliveryIds?: string[]
   /** 本回合工具结果已返回终态、等待转录提交确认的 Shell 作业（callId -> jobIds）。 */

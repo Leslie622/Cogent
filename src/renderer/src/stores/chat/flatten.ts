@@ -34,6 +34,7 @@ export function flattenSegments(segments: ChatMessage[]): MessageItem[] {
         status: call.status,
         resultSummary: call.resultSummary,
         ...(call.mcpResult !== undefined && { mcpResult: call.mcpResult }),
+        ...(call.webResult !== undefined && { webResult: call.webResult }),
         ...(call.htmlRender !== undefined && { htmlRender: call.htmlRender }),
         diff: call.diff,
         fileRefs: call.fileRefs,
@@ -308,11 +309,11 @@ export function completeTool(list: MessageItem[], params: ToolCompletedParams): 
   if (index < 0) return list
   const target = list[index]
   if (target.type !== 'tool') return list
-  const { isError, summary, diff, fileRefs, mcpResult, subagent, htmlRender } = params
+  const { isError, summary, diff, fileRefs, mcpResult, webResult, subagent, htmlRender } = params
   // 带注解的中间变量锚定字面量联合：spread 字面量的属性会被 TS 展宽成 string
   const status: ToolItem['status'] = isError ? 'error' : 'ok'
   const next = [...list]
-  next[index] = { ...target, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(subagent !== undefined && { subagent }), ...(htmlRender !== undefined && { htmlRender }) }
+  next[index] = { ...target, status, resultSummary: summary, diff, fileRefs, progress: undefined, ...(mcpResult !== undefined && { mcpResult }), ...(webResult !== undefined && { webResult }), ...(subagent !== undefined && { subagent }), ...(htmlRender !== undefined && { htmlRender }) }
   return next
 }
 

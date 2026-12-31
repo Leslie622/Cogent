@@ -42,4 +42,11 @@ export const providersSchema: z.ZodType<ProvidersCustomSyncParams> = z.object({
   for (const ids of [value.providers.map(p => p.id), value.overrides.map(p => p.providerId)])
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: '供应商配置身份重复' })
 })
-export const defaultsSchema = z.object({ defaultPermissionMode: z.enum(['ask', 'auto']) })
+export const defaultsSchema = z.object({
+  defaultPermissionMode: z.enum(['ask', 'auto']),
+  nativeWebEnabled: z.boolean().optional()
+})
+export const defaultsPatchSchema = z.object({
+  defaultPermissionMode: z.enum(['ask', 'auto']).optional(),
+  nativeWebEnabled: z.boolean().optional()
+}).strict()
