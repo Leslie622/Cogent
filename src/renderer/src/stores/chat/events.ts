@@ -356,8 +356,7 @@ export function bindEngineEvents(): () => void {
       }
       case 'session.defaultsChanged':
         useEngineStore.setState({
-          defaultPermissionMode: event.params.defaultPermissionMode,
-          nativeWebEnabled: event.params.nativeWebEnabled !== false
+          defaultPermissionMode: event.params.defaultPermissionMode
         })
         return
       case 'providers.custom.changed': void useEngineStore.getState().load(); return

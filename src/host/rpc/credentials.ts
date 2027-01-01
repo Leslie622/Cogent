@@ -11,17 +11,14 @@ export function createCredentialsRpc(context: Pick<RuntimeRpcContext, "credentia
 
   /** credentials.set 入口校验：providerId/apiKey 均为非空 string */
   async function handleCredentialsSet(params: unknown): Promise<{ ok: true }> {
-    const p = params as { providerId?: unknown; apiKey?: unknown; hostedSearch?: unknown } | null
+    const p = params as { providerId?: unknown; apiKey?: unknown } | null
     if (typeof p?.providerId !== 'string' || p.providerId.length === 0 || typeof p.apiKey !== 'string') {
       throw new ProtocolError(
         RpcErrorCode.InvalidParams,
         'credentials.set 需要 { providerId: string, apiKey: string }'
       )
     }
-    if (p.hostedSearch !== undefined && p.hostedSearch !== 'deepseek-official') {
-      throw new ProtocolError(RpcErrorCode.InvalidParams, '不支持的托管搜索授权')
-    }
-    credentials.set(p.providerId, p.apiKey, p.hostedSearch)
+    credentials.set(p.providerId, p.apiKey)
     await applyRuntimeKey(p.providerId, p.apiKey)
     context.onConfigured?.(p.providerId)
     return { ok: true }

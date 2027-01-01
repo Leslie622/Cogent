@@ -104,13 +104,11 @@ export const IPC = {
   secretRespond: 'secret:respond',
   /** renderer → main：写入 API key（safeStorage 落盘 + 推给引擎） */
   credentialsSet: 'credentials:set',
-  /** 仅授权当前版本的凭据使用已适配的托管搜索。 */
-  credentialsHostedSearch: 'credentials:hosted-search',
   /** renderer → main：删除单条 API key（壳侧落盘移除 + 引擎内存表移除） */
   credentialsRemove: 'credentials:remove',
   /** renderer → main：读单个 provider 的 key 明文（设置页全量回显用） */
   credentialsGet: 'credentials:get',
-  /** renderer → main：查询 key 配置状态与版本 */
+  /** renderer → main：查询 key 是否已配置 */
   credentialsList: 'credentials:list',
   /** renderer → main：凭据链路健康状态（损坏降级/safeStorage 不可用的 UI 呈现源） */
   credentialsStatus: 'credentials:status',
@@ -267,10 +265,8 @@ export interface GuestCredentialsResult {
   scope: 'readonly' | 'write'
 }
 
-/** key 配置状态（credentials:list 响应）：含不透明版本与授权；明文只走 credentials:get 单取 */
+/** key 配置状态（credentials:list 响应）：只返回是否已配置；明文只走 credentials:get 单取 */
 export interface ApiKeyStatus {
-  revision?: string
-  hostedSearch?: import('../protocol').ModelCredential['hostedSearch']
   providerId: string
   keyConfigured: boolean
 }

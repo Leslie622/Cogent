@@ -146,8 +146,6 @@ export interface StreamingState {
   desktopOrigin?: boolean
   /** 本轮原生联网调用主体（desktop / headless-stdio / restricted）；缺省按 restricted 处理。 */
   webCallerKind?: import('../web/types').WebCallerKind
-  /** 回合首次请求前绑定的凭据授权，跨异步只比较身份，不保存 Key。 */
-  webSearchGrant?: symbol
   /** 本次合成回合携带的后台 Shell 作业 ID（未拿到回答就失败时交还 pending）。 */
   shellDeliveryIds?: string[]
   /** 本回合工具结果已返回终态、等待转录提交确认的 Shell 作业（callId -> jobIds）。 */

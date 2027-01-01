@@ -8,7 +8,7 @@ import { writeAtomicFileSync } from '../../node/atomic-file'
 import { preserveCorruptFile } from '../../node/corrupt-file'
 
 import { providersSchema, defaultsSchema } from '../../shared/provider-schema'
-export { providersSchema, defaultsSchema, defaultsPatchSchema } from '../../shared/provider-schema'
+export { providersSchema, defaultsSchema } from '../../shared/provider-schema'
 
 export class BusinessConfig {
   defaults: SessionDefaults
@@ -39,19 +39,10 @@ export class BusinessConfig {
     mkdirSync(this.root, { recursive: true })
     writeAtomicFileSync(join(this.root, name), JSON.stringify({ version: 1, ...value }, null, 2))
   }
-  setDefaults(patch: Partial<SessionDefaults>): SessionDefaults {
-    // 局部更新保留未传字段，防止只提交 defaultPermissionMode 时重置 nativeWebEnabled。
-    const next: SessionDefaults = {
-      defaultPermissionMode: patch.defaultPermissionMode ?? this.defaults.defaultPermissionMode,
-      ...(patch.nativeWebEnabled !== undefined
-        ? { nativeWebEnabled: patch.nativeWebEnabled }
-        : this.defaults.nativeWebEnabled !== undefined
-          ? { nativeWebEnabled: this.defaults.nativeWebEnabled }
-          : {})
-    }
-    this.write('session-defaults.json', next)
-    this.defaults = next
-    return { ...next }
+  setDefaults(value: SessionDefaults): SessionDefaults {
+    this.write('session-defaults.json', value)
+    this.defaults = value
+    return { ...value }
   }
   setProviders(value: ProvidersCustomSyncParams, prepare: () => () => number): number {
     const commit = prepare()

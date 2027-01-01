@@ -31,7 +31,7 @@ import {
 import { isDirectoryRef } from '../../shared/attachments'
 import { isSessionSelection } from '../../shared/models/selection'
 import { parseSecretRespondParams } from '../../shared/secrets'
-import { defaultsPatchSchema } from '../runtime/business-config'
+import { defaultsSchema } from '../runtime/business-config'
 import type { WebCallerKind } from '../runtime/web/types'
 import { parseMcpReferences } from '../runtime/mcp/handlers'
 import { validateSearchQuery } from '../runtime/search/validation'
@@ -706,7 +706,7 @@ export function createSessionRpc(
     ['secret.respond', handleSecretRespond],
     ['session.defaults.get', () => ({ ...sessions.businessConfig.defaults })],
     ['session.defaults.set', params => {
-      const parsed = defaultsPatchSchema.safeParse(params)
+      const parsed = defaultsSchema.safeParse(params)
       if (!parsed.success) throw new ProtocolError(RpcErrorCode.InvalidParams, parsed.error.message)
       const result = sessions.businessConfig.setDefaults(parsed.data)
       notify('session.defaultsChanged', result)

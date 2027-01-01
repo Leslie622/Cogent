@@ -6,7 +6,6 @@ import { useId } from 'react'
  * 增改走 ModelDialog。
  */
 import { useMemo, useState } from 'react'
-import { HostedSearchField } from './HostedSearchField'
 import { Input } from '@/components/ui/input'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { useEngineStore } from '@/stores/engine'
@@ -132,7 +131,6 @@ const formId = useId()
         />
       </div>
 
-      <HostedSearchField providerId={providerId} baseUrl={baseUrl} api="openai-completions" />
 
       {/* 模型列表：目录行（编辑=覆盖 / 开关=禁用）+ 新增行（可删） */}
       <div className={FIELD_GAP}>

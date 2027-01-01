@@ -23,37 +23,9 @@ afterEach(() => {
   window.cogent = bridge
   cleanup()
   useAppearanceStore.setState(defaults)
-  useEngineStore.setState({ defaultPermissionMode: 'ask', nativeWebEnabled: true, engineError: null })
+  useEngineStore.setState({ defaultPermissionMode: 'ask', engineError: null })
   localStorage.removeItem(storageKey)
   vi.useRealTimers()
-})
-
-it('原生网页读取开关通过 session.defaults.set 局部更新，不改动默认权限', async () => {
-  const user = userEvent.setup()
-  const engineRequest = vi.fn((method: string, params?: unknown) => {
-    if (method === 'session.defaults.set') {
-      const patch = params as { nativeWebEnabled?: boolean }
-      return Promise.resolve({ defaultPermissionMode: 'ask', nativeWebEnabled: patch.nativeWebEnabled ?? true })
-    }
-    return Promise.resolve({ enabled: true })
-  })
-  window.cogent = { ...bridge, engineRequest } as typeof window.cogent
-  useEngineStore.setState({ defaultPermissionMode: 'ask', nativeWebEnabled: true })
-
-  render(<GeneralSection />)
-  const toggle = screen.getByRole('switch', { name: '允许原生联网' })
-  expect(toggle).toBeChecked()
-
-  await user.click(toggle)
-  await waitFor(() => expect(toggle).not.toBeChecked())
-  expect(engineRequest).toHaveBeenCalledWith('session.defaults.set', { nativeWebEnabled: false })
-  expect(useEngineStore.getState().nativeWebEnabled).toBe(false)
-  expect(useEngineStore.getState().defaultPermissionMode).toBe('ask')
-
-  await user.click(toggle)
-  await waitFor(() => expect(toggle).toBeChecked())
-  expect(engineRequest).toHaveBeenCalledWith('session.defaults.set', { nativeWebEnabled: true })
-  expect(useEngineStore.getState().nativeWebEnabled).toBe(true)
 })
 
 it('对话区块缺省详细 / 两位小数，实际选择即时保存，重读后仍保留', async () => {

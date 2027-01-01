@@ -25,7 +25,6 @@ import { Switch } from '@/components/ui/switch'
 import { ProviderLogo } from '@/components/ProviderLogo'
 import { useEngineStore } from '@/stores/engine'
 import type { CustomProviderDef, ModelDef } from '@/env.d'
-import { HostedSearchField } from './HostedSearchField'
 import { ApiKeyField } from './ApiKeyField'
 import { CompatFields } from './CompatFields'
 import { FormatSelect } from './FormatSelect'
@@ -159,7 +158,6 @@ const formId = useId()
       </div>
 
       <ApiKeyField providerId={def.id} />
-      <HostedSearchField providerId={def.id} baseUrl={baseUrl.trim()} api={apiFormat} />
 
       {/* 模型列表：开关关 = 进 disabledModels（可逆，引擎不注册该模型） */}
       <div className={FIELD_GAP}>

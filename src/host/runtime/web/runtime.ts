@@ -58,15 +58,11 @@ export class WebRuntime {
         provider: 'none',
         finalUrl: input.url.slice(0, 2_048),
         status: 'blocked',
-        reason: readiness.envDisabled
-          ? '原生联网已被启动环境强制关闭'
-          : !readiness.nativeWebEnabled
-            ? '原生联网总开关已关闭'
-            : readiness.callerKind === 'restricted'
-              ? '当前调用来源无权使用原生网页读取'
-              : readiness.desktopMode && !readiness.portSnapshotReady
-                ? '正在等待主进程内部端口保护快照，暂不可抓取网页'
-                : '当前没有可用的网页抓取提供方'
+        reason: readiness.callerKind === 'restricted'
+          ? '当前调用来源无权使用原生网页读取'
+          : readiness.desktopMode && !readiness.portSnapshotReady
+            ? '正在等待主进程内部端口保护快照，暂不可抓取网页'
+            : '当前没有可用的网页抓取提供方'
       }
     }
     return await provider.fetch(input, call, signal)
@@ -81,15 +77,11 @@ export class WebRuntime {
         status: 'blocked',
         sources: [],
         truncated: false,
-        reason: readiness.envDisabled
-          ? '原生联网已被启动环境强制关闭'
-          : !readiness.nativeWebEnabled
-            ? '原生联网总开关已关闭'
-            : readiness.callerKind === 'restricted'
-              ? '当前调用来源无权使用原生联网搜索'
-              : readiness.desktopMode && !readiness.portSnapshotReady
-                ? '正在等待主进程内部端口保护快照，暂不可联网搜索'
-                : '当前模型通道未启用可用的托管搜索'
+        reason: readiness.callerKind === 'restricted'
+          ? '当前调用来源无权使用原生联网搜索'
+          : readiness.desktopMode && !readiness.portSnapshotReady
+            ? '正在等待主进程内部端口保护快照，暂不可联网搜索'
+            : '当前模型通道没有可用的托管搜索'
       }
     }
     return await provider.search(input, readiness, call, signal)

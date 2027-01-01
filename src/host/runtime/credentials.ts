@@ -10,28 +10,20 @@
  * pi 对接：Agent 构造时的 getApiKey 回调直接查本表
  * （agent-loop.js:275 每轮请求前解析 provider → key）。
  */
-import type { ModelCredential, ProviderSummary } from '../../protocol'
+import type { ProviderSummary } from '../../protocol'
 
 export class CredentialRegistry {
-  private keys = new Map<string, { apiKey: string; grant?: symbol }>()
+  private keys = new Map<string, string>()
 
   /** 握手批量注入（initialize）；运行中的单条更新走 set */
-  loadAll(credentials: Record<string, ModelCredential>): void {
+  loadAll(credentials: Record<string, { apiKey: string }>): void {
     for (const [providerId, credential] of Object.entries(credentials)) {
-      this.set(providerId, credential.apiKey, credential.hostedSearch)
+      this.set(providerId, credential.apiKey)
     }
   }
 
-  set(providerId: string, apiKey: string, hostedSearch?: ModelCredential['hostedSearch']): void {
-    this.keys.set(providerId, {
-      apiKey,
-      ...(hostedSearch === 'deepseek-official' && apiKey && { grant: Symbol(hostedSearch) })
-    })
-  }
-
-  /** 只比较本次激活和发请求时的凭据身份，撤权或重配后旧引用失效。 */
-  hostedSearchGrant(providerId: string): symbol | undefined {
-    return this.keys.get(providerId)?.grant
+  set(providerId: string, apiKey: string): void {
+    this.keys.set(providerId, apiKey)
   }
 
   /** 删除单条（credentials.remove）：真删而非写空串 —— 空串会让"已配置(空)"
@@ -42,12 +34,12 @@ export class CredentialRegistry {
 
   /** 供 pi getApiKey 每轮解析（agent-loop.js 每次请求调用，支持过期 token 场景） */
   get(providerId: string): string | undefined {
-    return this.keys.get(providerId)?.apiKey
+    return this.keys.get(providerId)
   }
 
   /** provider 摘要列表（credentials.list 响应）；只回布尔位，不回 key */
   summaries(): ProviderSummary[] {
-    return Array.from(this.keys.entries(), ([id, { apiKey }]) => ({
+    return Array.from(this.keys.entries(), ([id, apiKey]) => ({
       id,
       name: id,
       keyConfigured: apiKey.length > 0

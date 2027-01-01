@@ -1,4 +1,4 @@
-/** Host 与模型编辑器共用的离线能力判断。声明、协议适配、凭据授权分别判断。 */
+/** Host 与模型编辑器共用的离线能力判断。能力声明、协议适配与凭据可用性分别判断。 */
 export const DEEPSEEK_SEARCH_PROVIDER_ID = 'deepseek-official'
 export const DEEPSEEK_SEARCH_DEFAULT_MODEL = 'deepseek-flash'
 

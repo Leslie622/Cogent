@@ -128,7 +128,6 @@ export interface CogentApi {
   removeApiKey: (providerId: string) => Promise<{ ok: true }>
   getApiKey: (providerId: string) => Promise<string>
   listApiKeys: () => Promise<import('./ipc').ApiKeyStatus[]>
-  setHostedSearch: (providerId: string, revision: string, enabled: boolean) => Promise<{ ok: true }>
   getCredentialsStatus: () => Promise<{ error: string | null }>
   getCustomProviders: () => Promise<CustomProvidersPayload>
   setCustomProviders: (

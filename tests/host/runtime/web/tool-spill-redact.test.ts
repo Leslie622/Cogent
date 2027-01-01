@@ -148,23 +148,26 @@ describe('URL 与 Inspector 脱敏', () => {
   })
 })
 
-describe('配置迁移、局部保存与 explore 可选声明', () => {
-  it('旧 session-defaults.json 无字段兼容，局部更新权限档不重置 nativeWebEnabled', () => {
+describe('废弃配置清理与 explore 可选声明', () => {
+  it('忽略旧联网开关，保存权限档时不再持久化废弃字段', () => {
     const root = makeTempDir()
-    writeFileSync(join(root, 'session-defaults.json'), JSON.stringify({ version: 1, defaultPermissionMode: 'ask' }))
+    writeFileSync(join(root, 'session-defaults.json'), JSON.stringify({
+      version: 1,
+      defaultPermissionMode: 'ask',
+      nativeWebEnabled: false
+    }))
     const config = new BusinessConfig(root)
-    expect(config.defaults.nativeWebEnabled).toBeUndefined()
+    expect(config.defaults).toEqual({ defaultPermissionMode: 'ask' })
 
-    const disabled = config.setDefaults({ nativeWebEnabled: false })
-    expect(disabled).toEqual({ defaultPermissionMode: 'ask', nativeWebEnabled: false })
-
-    // 模拟设置页只提交 defaultPermissionMode
     const updatedMode = config.setDefaults({ defaultPermissionMode: 'auto' })
-    expect(updatedMode).toEqual({ defaultPermissionMode: 'auto', nativeWebEnabled: false })
+    expect(updatedMode).toEqual({ defaultPermissionMode: 'auto' })
+    expect(JSON.parse(readFileSync(join(root, 'session-defaults.json'), 'utf8'))).toEqual({
+      version: 1,
+      defaultPermissionMode: 'auto'
+    })
 
-    // 重启后仍保留
     const reloaded = new BusinessConfig(root)
-    expect(reloaded.defaults).toEqual({ defaultPermissionMode: 'auto', nativeWebEnabled: false })
+    expect(reloaded.defaults).toEqual({ defaultPermissionMode: 'auto' })
   })
 
   it('explore 在缺少联网工具时仍可启动，且不会借可选声明扩大 MCP 权限', () => {

@@ -99,37 +99,22 @@ describe('IPv6 作用域与内部端口保护', () => {
     const runtime = new WebRuntime([new HttpFetchProvider()])
     expect(runtime.canFetch({
       callerKind: 'desktop',
-      nativeWebEnabled: true,
-      envDisabled: false,
       desktopMode: true,
       portSnapshotReady: false
     })).toBe(false)
     expect(runtime.canFetch({
       callerKind: 'desktop',
-      nativeWebEnabled: true,
-      envDisabled: false,
       desktopMode: true,
       portSnapshotReady: true
     })).toBe(true)
     expect(runtime.canFetch({
       callerKind: 'headless-stdio',
-      nativeWebEnabled: true,
-      envDisabled: false,
       desktopMode: false,
       portSnapshotReady: false
     })).toBe(true)
     expect(runtime.canFetch({
       callerKind: 'restricted',
-      nativeWebEnabled: true,
-      envDisabled: false,
       desktopMode: false,
-      portSnapshotReady: true
-    })).toBe(false)
-    expect(runtime.canFetch({
-      callerKind: 'desktop',
-      nativeWebEnabled: true,
-      envDisabled: true,
-      desktopMode: true,
       portSnapshotReady: true
     })).toBe(false)
   })

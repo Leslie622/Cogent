@@ -51,13 +51,10 @@ afterEach(async () => {
 
 const deepseekReady: WebReadinessContext = {
   callerKind: 'desktop',
-  nativeWebEnabled: true,
-  envDisabled: false,
   desktopMode: false,
   portSnapshotReady: true,
   model: { provider: 'deepseek', id: 'deepseek-flash', baseUrl: 'https://api.deepseek.com' },
   hasProviderCredential: true,
-  hostedSearchAuthorized: true,
   verifiedSearchModelId: 'deepseek-flash'
 }
 
@@ -76,7 +73,7 @@ function makeCallCtx(overrides: Partial<WebCallContext> = {}): WebCallContext {
 }
 
 describe('DeepSeek 官方通道判定与响应解析', () => {
-  it('仅放行官方 DeepSeek 域名，且分离能力、显式授权与已核实定价', () => {
+  it('按官方 DeepSeek 通道、模型能力、凭据与已核实定价自动启用', () => {
     expect(isOfficialDeepSeekBaseUrl('https://api.deepseek.com')).toBe(true)
     expect(isOfficialDeepSeekBaseUrl('https://api.deepseek.com/v1')).toBe(true)
     expect(isOfficialDeepSeekBaseUrl('https://api.deepseek.com/anthropic/v1')).toBe(true)
@@ -97,15 +94,12 @@ describe('DeepSeek 官方通道判定与响应解析', () => {
     expect(provider.ready({ ...deepseekReady, model: { ...model, supportsWebSearch: false } })).toBe(false)
     expect(provider.ready({ ...deepseekReady, model: { ...model, supportsWebSearch: true, baseUrl: 'https://relay.example' } })).toBe(false)
     expect(provider.ready({ ...deepseekReady, model: { ...model, id: 'other' } })).toBe(false)
-    // 缺显式授权、缺已核实定价模型均不得自动放行
-    expect(provider.ready({ ...deepseekReady, hostedSearchAuthorized: undefined })).toBe(false)
-    expect(provider.ready({ ...deepseekReady, hostedSearchAuthorized: false })).toBe(false)
+    // 缺已核实定价模型或凭据时不得放行。
     expect(provider.ready({ ...deepseekReady, verifiedSearchModelId: undefined })).toBe(false)
     expect(provider.ready({ ...deepseekReady, hasProviderCredential: false })).toBe(false)
     expect(provider.ready({ ...deepseekReady, model: { provider: 'deepseek', id: 'deepseek-flash', baseUrl: 'https://relay.example.com' } })).toBe(false)
     expect(provider.ready({ ...deepseekReady, model: { provider: 'anthropic', id: 'claude-sonnet-4-6', baseUrl: 'https://api.anthropic.com' } })).toBe(false)
     expect(provider.ready({ ...deepseekReady, callerKind: 'restricted' })).toBe(false)
-    expect(provider.ready({ ...deepseekReady, nativeWebEnabled: false })).toBe(false)
   })
 
   it('严格解析 web_search_tool_result：拒绝裸文本冒充、工具错误受控脱敏、解析 tool_search 与 max_tokens/pause_turn', () => {

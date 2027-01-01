@@ -68,8 +68,6 @@ async function startServer(handler: (req: IncomingMessage, res: ServerResponse) 
 
 const readyCtx: WebReadinessContext = {
   callerKind: 'desktop',
-  nativeWebEnabled: true,
-  envDisabled: false,
   desktopMode: false,
   portSnapshotReady: true
 }

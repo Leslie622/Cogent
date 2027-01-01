@@ -6,7 +6,7 @@
  *   2) 旁路辅助请求只含查询（无聊天记录/工作区路径），带 web_search_20250305 / max_uses / disabled thinking；
  *   3) ask 档零审批、aux_web_search 入账、工具摘要与 Inspector 不泄漏原始查询或 API Key；
  *   4) 切到非官方通道（custom/other）下回合立即撤下 web_search（0 旁路请求），但 web_fetch 仍可用；
- *   5) 关闭 nativeWebEnabled 同时撤下 web_search 与 web_fetch。
+ *   5) 配好 Key 即可搜索，能力声明关闭则隐藏；建隧期间换 Key 仍拦截发送。
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -86,7 +86,7 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
     const DS_KEY = 'sk-deepseek-int-secret'
 
     const replies: Array<string | { name: string; arguments: string }> = [
-      'no-opt-in-ok',
+      'configured-key-ok',
       { name: 'web_search', arguments: JSON.stringify({ queries: [SECRET_QUERY] }) },
       'search-done',
       { name: 'web_search', arguments: JSON.stringify({ queries: ['post-tunnel-revoke-query'] }) },
@@ -237,23 +237,18 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
 
       const session = (await engine.send<SessionSummary>('session.create', { cwd: ws, permissionMode: 'ask' })).result!
 
-      // 0. 默认未显式授权：即使有 DeepSeek Key 且总开关开启，也不暴露 web_search
+      // 0. DeepSeek 官方通道配好 Key 即暴露搜索，无额外授权操作
       const done0 = engine.waitEvent('run.completed', (p) => p.sessionId === session.id)
       expect((await engine.send('agent.submit', {
         sessionId: session.id,
-        text: '默认未授权',
+        text: '检查已配置通道',
         provider: 'deepseek',
         model: 'deepseek-flash'
       })).error).toBeUndefined()
       await done0
-      expect(toolNamesOf(mainRequests[0])).not.toContain('web_search')
+      expect(toolNamesOf(mainRequests[0])).toContain('web_search')
       expect(toolNamesOf(mainRequests[0])).toContain('web_fetch')
       expect(sideRequests).toHaveLength(0)
-
-      const authorize = async (providerId: string, apiKey: string) => {
-        expect((await engine.send('credentials.set', { providerId, apiKey, hostedSearch: 'deepseek-official' })).error).toBeUndefined()
-      }
-      await authorize('deepseek', DS_KEY)
 
       // 1. DeepSeek 官方通道：主请求只含普通 web_search，旁路请求隔离上下文，零审批
       const done1 = engine.waitEvent('run.completed', (p) => p.sessionId === session.id)
@@ -341,9 +336,9 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
       expect(toolNamesOf(otherRequests[0])).toContain('web_fetch')
       expect(sideRequests).toHaveLength(1)
 
-      // 3. 建隧期间关闭总开关：CONNECT 完成后复检拦截，0 条 POST 发往官方端点
+      // 3. 建隧期间换 Key：CONNECT 完成后复检拦截，0 条 POST 发往官方端点
       onConnectHold = async () => {
-        expect((await engine.send('session.defaults.set', { nativeWebEnabled: false })).error).toBeUndefined()
+        expect((await engine.send('credentials.set', { providerId: 'deepseek', apiKey: 'sk-replaced-during-tunnel' })).error).toBeUndefined()
       }
       const doneRevoke = engine.waitEvent('run.completed', (p) => p.sessionId === session.id)
       expect((await engine.send('agent.submit', {
@@ -362,8 +357,8 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
         webResult: { kind: 'search', status: 'blocked', executedQueries: 0 }
       })
 
-      // 4. 恢复总开关后，回合中途切换 baseUrl 到中转站并换 Key：严禁把新 Key 发往旧官方端点
-      expect((await engine.send('session.defaults.set', { nativeWebEnabled: true })).error).toBeUndefined()
+      // 4. 恢复 Key 后，回合中途切换 baseUrl 到中转站并换 Key：严禁把新 Key 发往旧官方端点
+      expect((await engine.send('credentials.set', { providerId: 'deepseek', apiKey: DS_KEY })).error).toBeUndefined()
       onBeforeReply = async (reqIdx) => {
         if (reqIdx === 5) {
           expect((await engine.send('providers.custom.sync', {
@@ -391,7 +386,7 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
       })
       onBeforeReply = undefined
 
-      // 同一官方地址，换 Key 或撤销后再授权都不能让上一回合切换到新凭据。
+      // 模型能力、凭据和用量相互独立；自定义官方通道只用自己的 Key 和已启用模型。
       const custom = { id: 'custom/direct', name: 'DS', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-v4-pro'] }
       const other = { id: 'custom/other', name: 'Other', baseUrl: `http://127.0.0.1:${otherPort}/v1`, models: ['m-other'] }
       const sync = async (supportsWebSearch?: boolean) => {
@@ -413,28 +408,13 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
         return toolNamesOf(mainRequests[index])
       }
       await sync()
-      await authorize('deepseek', DS_KEY)
-      onBeforeReply = async () => {
-        onBeforeReply = undefined
-        expect((await engine.send('credentials.set', { providerId: 'deepseek', apiKey: 'new-key' })).error).toBeUndefined()
-      }
-      expect(await turn('deepseek', 'change key')).toContain('web_search')
-      expect(await turn('deepseek')).not.toContain('web_search')
-      await authorize('deepseek', DS_KEY)
-      onBeforeReply = async () => {
-        onBeforeReply = undefined
-        expect((await engine.send('credentials.remove', { providerId: 'deepseek' })).error).toBeUndefined()
-        await authorize('deepseek', DS_KEY)
-      }
-      expect(await turn('deepseek', 're-authorized')).toContain('web_search')
-      expect(sideRequests).toHaveLength(1)
-
-      // 自定义通道只用自己的 Key 和已启用的模型。权限、能力、用量相互独立。
+      expect((await engine.send('credentials.set', { providerId: 'deepseek', apiKey: DS_KEY })).error).toBeUndefined()
       expect((await engine.send('credentials.set', { providerId: custom.id, apiKey: 'custom-key' })).error).toBeUndefined()
-      expect(await turn(custom.id)).not.toContain('web_search')
-      await authorize(custom.id, 'custom-key')
+      expect(await turn(custom.id)).toContain('web_search')
       await sync(false)
       expect(await turn(custom.id)).not.toContain('web_search')
+      await sync(true)
+      expect(await turn(custom.id)).toContain('web_search')
       await sync()
       expect(await turn(custom.id, '文件位置：C:\\Users\\example\\report.pdf')).toContain('web_search')
       expect(await turn(custom.id, '请查找/home/example/proj/notes.txt')).toContain('web_search')
@@ -473,20 +453,16 @@ describe('WebSearch 端到端集成（DeepSeek 官方托管搜索旁路）', () 
       expect(sideRequests[3].body).not.toContain('HISTORY_ONLY_MARKER')
       const total = await usageFor('deepseek')
       expect(total?.points.reduce((sum, point) => sum + point.tokens, 0)).toBe(1500)
-      expect(engine.events.filter((e) => e.method === 'approval.request')).toHaveLength(0)
 
-      // 5. 关闭原生联网总开关：两者均撤下
-      expect((await engine.send('session.defaults.set', { nativeWebEnabled: false })).error).toBeUndefined()
-      const done3 = engine.waitEvent('run.completed', (p) => p.sessionId === session.id)
-      expect((await engine.send('agent.submit', {
-        sessionId: session.id,
-        text: 'hello disabled',
-        provider: 'custom/other',
-        model: 'm-other'
-      })).error).toBeUndefined()
-      await done3
-      expect(toolNamesOf(otherRequests[1])).not.toContain('web_search')
-      expect(toolNamesOf(otherRequests[1])).not.toContain('web_fetch')
+      // 换 Key 后的新调用直接使用新凭据，无需重建会话或补充授权。
+      const updatedKey = 'replacement-test-key'
+      expect((await engine.send('credentials.set', { providerId: 'deepseek', apiKey: updatedKey })).error).toBeUndefined()
+      expect(await turn('deepseek', 'updated credentials check')).toContain('web_search')
+      expect(sideRequests).toHaveLength(5)
+      expect(sideRequests[4].headers['x-api-key']).toBe(updatedKey)
+      const updatedUsage = await usageFor('deepseek')
+      expect(updatedUsage?.points.reduce((sum, point) => sum + point.tokens, 0)).toBe(2000)
+      expect(engine.events.filter((e) => e.method === 'approval.request')).toHaveLength(0)
     } finally {
       await engine.stop()
       await closeLoopback(mockDeepSeek)

@@ -14,11 +14,9 @@
 
 export interface SessionDefaults {
   defaultPermissionMode: 'ask' | 'auto'
-  /** 原生联网总开关（缺省按启用处理，保持旧盘兼容；启动环境变量可强制关闭）。 */
-  nativeWebEnabled?: boolean
 }
 
 export interface DefaultsMethods {
   'session.defaults.get': { params: Record<string, never>; result: SessionDefaults }
-  'session.defaults.set': { params: Partial<SessionDefaults>; result: SessionDefaults }
+  'session.defaults.set': { params: SessionDefaults; result: SessionDefaults }
 }

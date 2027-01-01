@@ -404,7 +404,7 @@ export function ModelDialog({
                   <div className="space-y-1">
                     <label htmlFor={`${fieldId}-search`} className={FIELD_LABEL}>支持原生联网搜索</label>
                     <p className="text-xs text-muted-foreground">
-                      {adapted ? '使用时还需为当前 API Key 开启「允许托管搜索」。' : '当前通道尚未适配。勾选只保存能力声明，不会发起搜索。'}
+                      {adapted ? '搜索使用当前通道的 API Key，按辅助请求消耗模型 Token，不按次收费。' : '当前通道尚未适配。勾选只保存能力声明，不会发起搜索。'}
                     </p>
                   </div>
                   <Switch id={`${fieldId}-search`} checked={searchDeclared} onCheckedChange={setSearchOverride} />

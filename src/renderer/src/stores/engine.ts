@@ -6,7 +6,7 @@
 import type { SessionSelection } from '@shared/models/selection'
 import { THINKING_ORDER } from '@shared/model-presets'
 import { create } from 'zustand'
-import { NOTIFY_SOUND_FILE_FIELDS, type ApiKeyStatus, type NotifyKind, type SoundFileField } from '@shared/ipc'
+import { NOTIFY_SOUND_FILE_FIELDS, type NotifyKind, type SoundFileField } from '@shared/ipc'
 import type {
   CustomProviderDef,
   CustomProvidersPayload,
@@ -121,9 +121,6 @@ interface EngineState {
   models: ModelSummary[]
   /** providerId → 是否已配 key（credentials.list + listApiKeys 合并） */
   keyConfigured: Record<string, boolean>
-  /** 桌面凭据状态，授权修改绑定用户看到的那一版 Key。 */
-  credentialStatus: Partial<Record<string, ApiKeyStatus>>
-  setHostedSearch: (providerId: string, revision: string, enabled: boolean) => Promise<void>
   /** 自定义 provider 定义（设置页编辑的数据源） */
   customProviders: CustomProviderDef[]
   /** 内置 provider 的本地调整（baseUrl 覆盖 + 模型增删），providerId → 完整定义 */
@@ -139,8 +136,6 @@ interface EngineState {
   /** 新会话默认权限（设置页「默认权限」开关两态，开 = auto /
    *  关/缺省 = ask；chat store createSession 在显式选择缺席时消费） */
   defaultPermissionMode: 'ask' | 'auto'
-  /** 原生联网总开关（默认开启，托管搜索另需授权） */
-  nativeWebEnabled: boolean
   /** 聊天输入框发送组合键（设置页「发送快捷键」；HomeChat keydown 消费，
    *  选中组合发送、其余 Enter 组合换行；缺省 = enter 即首发行为） */
   sendShortcut: SendShortcut
@@ -172,8 +167,6 @@ interface EngineState {
   saveDefaultSelection: (selection: SessionSelection, owns?: () => boolean) => Promise<void>
   /** 设置页「默认权限」开关：落盘 + 内存态（新会话物化缺省随动） */
   setDefaultPermissionMode: (mode: 'ask' | 'auto') => Promise<void>
-  /** 设置页「允许原生联网」开关，同时控制 web_fetch 与 web_search */
-  setNativeWebEnabled: (enabled: boolean) => Promise<void>
   /** 设置页「发送快捷键」下拉：落盘 + 内存态（输入框 keydown 即时随动） */
   setSendShortcut: (shortcut: EngineState['sendShortcut']) => void
   /** 键盘快捷键：写入单个动作覆盖（null = 恢复默认）并落 settings.json */
@@ -299,14 +292,12 @@ function normalizeThinkingLevel(value: string | undefined): EngineState['default
 export const useEngineStore = create<EngineState>((set, get) => ({
   models: [],
   keyConfigured: {},
-  credentialStatus: {},
   customProviders: [],
   overrides: {},
   defaultModelId: '',
   defaultProviderId: null,
   defaultThinkingLevel: 'off',
   defaultPermissionMode: 'ask',
-  nativeWebEnabled: true,
   sendShortcut: 'enter',
   shortcutOverrides: {},
   closeBehavior: 'ask',
@@ -341,14 +332,12 @@ export const useEngineStore = create<EngineState>((set, get) => ({
       set({
         models: modelsResult.models,
         keyConfigured: keys,
-        credentialStatus: Object.fromEntries(keyStatus.map((entry) => [entry.providerId, entry])),
         customProviders: customPayload.providers,
         overrides: toOverrideMap(customPayload),
         // 原样回填身份；模型改名、删除或失去凭据时留给菜单解释并重选。
         ...(selectionRevision === defaultSelectionRevision && { defaultModelId: resolvedModelId,
           defaultProviderId: resolvedProviderId, defaultThinkingLevel: resolvedThinkingLevel }),
         defaultPermissionMode: defaults.defaultPermissionMode,
-        nativeWebEnabled: defaults.nativeWebEnabled !== false,
         sendShortcut: settings.sendShortcut ?? 'enter',
         shortcutOverrides: settings.shortcuts ?? {},
         closeBehavior: settings.closeBehavior ?? 'ask',
@@ -364,11 +353,7 @@ export const useEngineStore = create<EngineState>((set, get) => ({
   },
 
   refreshKeys: async () => {
-    const status = await window.cogent.listApiKeys()
-    set({
-      keyConfigured: toKeyMap(status),
-      credentialStatus: Object.fromEntries(status.map((entry) => [entry.providerId, entry]))
-    })
+    set({ keyConfigured: toKeyMap(await window.cogent.listApiKeys()) })
   },
 
   refreshModels: async () => {
@@ -396,18 +381,6 @@ export const useEngineStore = create<EngineState>((set, get) => ({
     keysSaved.set(providerId, saved)
     return saved
   },
-  setHostedSearch: (providerId, revision, enabled) => {
-    const saved = (keysSaved.get(providerId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      try {
-        await window.cogent.setHostedSearch(providerId, revision, enabled)
-      } finally {
-        // 落盘成功但引擎同步失败时也要刷新当前版本，避免界面继续显示旧授权。
-        await get().refreshKeys()
-      }
-    })
-    keysSaved.set(providerId, saved)
-    return saved
-  },
   testModel: async (providerId, modelId) => {
     await Promise.all([providersSaved, keysSaved.get(providerId)])
     return window.cogent.engineRequest('models.test', { providerId, modelId })
@@ -429,15 +402,6 @@ export const useEngineStore = create<EngineState>((set, get) => ({
     try {
       const result = await window.cogent.engineRequest('session.defaults.set', { defaultPermissionMode })
       set({ defaultPermissionMode: result.defaultPermissionMode })
-    } catch (error) {
-      set({ engineError: error instanceof Error ? error.message : String(error) })
-      throw error
-    }
-  },
-  setNativeWebEnabled: async (nativeWebEnabled) => {
-    try {
-      const result = await window.cogent.engineRequest('session.defaults.set', { nativeWebEnabled })
-      set({ nativeWebEnabled: result.nativeWebEnabled !== false })
     } catch (error) {
       set({ engineError: error instanceof Error ? error.message : String(error) })
       throw error

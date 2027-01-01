@@ -359,7 +359,7 @@ async function postJson(
         tlsSocket.destroy()
         throw signalAbortError(signal)
       }
-      // 建隧期间配置或授权可能已变化，发送 POST 请求体前必须再次核验。
+      // 建隧期间通道或凭据可能已变化，发送 POST 请求体前必须再次核验。
       if (!isAuthorized()) {
         tlsSocket.destroy()
         return undefined
@@ -482,18 +482,16 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
   }
 
   ready(ctx: WebReadinessContext): boolean {
-    if (ctx.envDisabled || !ctx.nativeWebEnabled) return false
     if (ctx.callerKind === 'restricted') return false
     if (ctx.desktopMode && !ctx.portSnapshotReady) return false
     if (ctx.hasProviderCredential !== true) return false
-    if (ctx.hostedSearchAuthorized !== true) return false
     if (!ctx.model || ctx.model.supportsWebSearch === false || !hasDeepSeekSearchAdapter(ctx.model)) return false
     return typeof ctx.verifiedSearchModelId === 'string' && ctx.verifiedSearchModelId.length > 0
   }
 
   async search(input: WebSearchRequest, readiness: WebReadinessContext, ctx: WebCallContext, signal: AbortSignal): Promise<WebSearchResponse> {
     if (!this.ready(readiness) || !ctx.isAuthorized()) {
-      return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '当前通道未启用、未显式授权或无权使用 DeepSeek 官方托管搜索' }
+      return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '当前通道不支持或无权使用 DeepSeek 官方托管搜索' }
     }
     if ((input.allowedDomains?.length ?? 0) > 0 || (input.blockedDomains?.length ?? 0) > 0) {
       return {
@@ -544,7 +542,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     try {
       combinedSignal.throwIfAborted()
       if (!ctx.isAuthorized()) {
-        return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '原生联网授权或通道已变化，搜索已取消' }
+        return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '当前调用、模型通道或凭据已变化，搜索已取消' }
       }
       const response = await postJson(
         endpoint,
@@ -564,7 +562,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
         () => { dispatched = true }
       )
       if (response.blocked) {
-        return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '原生联网授权或通道已变化，搜索已取消' }
+        return { ok: false, provider: this.id, status: 'blocked', dispatched: false, sources: [], truncated: false, reason: '当前调用、模型通道或凭据已变化，搜索已取消' }
       }
       const { status, body } = response
 

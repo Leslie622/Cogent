@@ -38,8 +38,6 @@ export type WebSearchBillingMode = 'token-only' | 'per-search' | 'quota'
  */
 export interface WebReadinessContext {
   readonly callerKind: WebCallerKind
-  readonly nativeWebEnabled: boolean
-  readonly envDisabled: boolean
   readonly desktopMode: boolean
   readonly portSnapshotReady: boolean
   /** 当前会话生效的模型通道（用于托管搜索能力判定；抓取不依赖此字段） */
@@ -52,8 +50,6 @@ export interface WebReadinessContext {
   }
   /** 当前通道是否已配置可用凭据（仅布尔位，不向 ready 传明文密钥） */
   readonly hasProviderCredential?: boolean
-  /** 当前通道是否已由用户显式授权启用托管搜索（默认 false，不随总开关自动放行） */
-  readonly hostedSearchAuthorized?: boolean
   /** 当前通道下已核实目录定价、可用作托管搜索辅助请求的模型 ID（缺失或无定价时停用） */
   readonly verifiedSearchModelId?: string
 }
@@ -167,12 +163,6 @@ export interface WebSearchProvider {
   readonly backingMcp?: { readonly serverName: string; readonly qualifiedName: string }
   ready(ctx: WebReadinessContext): boolean
   search(input: WebSearchRequest, readiness: WebReadinessContext, ctx: WebCallContext, signal: AbortSignal): Promise<WebSearchResponse>
-}
-
-/** 启动环境可强制关闭原生联网（优先于持久化配置，但不能放宽主体权限）。 */
-export function isNativeWebEnvDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const flag = env.COGENT_NATIVE_WEB?.trim().toLowerCase()
-  return flag === '0' || flag === 'false' || env.COGENT_DISABLE_NATIVE_WEB === '1'
 }
 
 /** 无头独立 stdio 仅在显式启动配置下开放原生联网。 */

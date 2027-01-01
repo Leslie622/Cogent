@@ -62,8 +62,6 @@ export function GeneralSection() {
   // 落 ~/.cogent/settings.json，chat store createSession 在显式选择缺席时消费
   const defaultPermissionMode = useEngineStore((s) => s.defaultPermissionMode)
   const setDefaultPermissionMode = useEngineStore((s) => s.setDefaultPermissionMode)
-  const nativeWebEnabled = useEngineStore((s) => s.nativeWebEnabled)
-  const setNativeWebEnabled = useEngineStore((s) => s.setNativeWebEnabled)
   // 「发送快捷键」：输入框按下所选组合发送、其余 Enter 组合换行（HomeChat 消费）
   const sendShortcut = useEngineStore((s) => s.sendShortcut)
   const setSendShortcut = useEngineStore((s) => s.setSendShortcut)
@@ -91,17 +89,6 @@ export function GeneralSection() {
             checked={defaultPermissionMode === 'auto'}
             onCheckedChange={(checked) => { void setDefaultPermissionMode(checked ? 'auto' : 'ask').catch(() => {}) }}
             aria-label="默认权限"
-          />
-        </SettingsRow>
-        <SettingsRow
-          searchId="general.native-web"
-          title={SETTING_COPY['general.native-web'].title}
-          desc={SETTING_COPY['general.native-web'].desc}
-        >
-          <Switch
-            checked={nativeWebEnabled}
-            onCheckedChange={(checked) => { void setNativeWebEnabled(checked).catch(() => {}) }}
-            aria-label="允许原生联网"
           />
         </SettingsRow>
       </SettingsGroup>

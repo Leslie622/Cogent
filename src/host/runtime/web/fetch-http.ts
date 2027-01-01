@@ -422,7 +422,6 @@ export class HttpFetchProvider implements WebFetchProvider {
   }
 
   ready(ctx: WebReadinessContext): boolean {
-    if (ctx.envDisabled || !ctx.nativeWebEnabled) return false
     if (ctx.callerKind === 'restricted') return false
     // 桌面模式下必须先收到 Main 的初始内部端口快照；显式启用的无头独立 stdio 无 Main，不阻塞。
     if (ctx.desktopMode && !ctx.portSnapshotReady) return false
@@ -471,7 +470,7 @@ export class HttpFetchProvider implements WebFetchProvider {
       for (let hops = 0; hops <= WEB_FETCH_MAX_REDIRECTS; hops++) {
         combinedSignal.throwIfAborted()
         if (!ctx.isAuthorized()) {
-          return { ok: false, provider: this.id, finalUrl: stripUrlCredentials(currentUrl.href), status: 'blocked', reason: '原生联网授权已撤销' }
+          return { ok: false, provider: this.id, finalUrl: stripUrlCredentials(currentUrl.href), status: 'blocked', reason: '当前调用已结束或无权读取网页' }
         }
         try {
           assertEndpointUrl(currentUrl, TARGET_LABEL)

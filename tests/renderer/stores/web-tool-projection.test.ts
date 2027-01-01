@@ -9,7 +9,7 @@ import type { WebToolResult } from '../../../src/protocol'
 const originalCogent = window.cogent
 afterEach(() => {
   window.cogent = originalCogent
-  useEngineStore.setState({ defaultPermissionMode: 'ask', nativeWebEnabled: true })
+  useEngineStore.setState({ defaultPermissionMode: 'ask' })
 })
 
 describe('webResult 投影一致性', () => {
@@ -61,7 +61,7 @@ describe('webResult 投影一致性', () => {
     expect(flattened[0]).toMatchObject({ type: 'tool', id: 'c1', status: 'ok', webResult })
   })
 
-  it('session.defaultsChanged 广播同步 nativeWebEnabled 与 defaultPermissionMode', () => {
+  it('session.defaultsChanged 广播同步 defaultPermissionMode', () => {
     let emit: ((event: EngineEvent) => void) | undefined
     window.cogent = {
       ...originalCogent,
@@ -72,16 +72,11 @@ describe('webResult 投影一致性', () => {
     }
     const unbind = bindEngineEvents()
     try {
-      emit?.({ method: 'session.defaultsChanged', params: { defaultPermissionMode: 'auto', nativeWebEnabled: false } })
+      emit?.({ method: 'session.defaultsChanged', params: { defaultPermissionMode: 'auto' } })
       expect(useEngineStore.getState().defaultPermissionMode).toBe('auto')
-      expect(useEngineStore.getState().nativeWebEnabled).toBe(false)
-
-      emit?.({ method: 'session.defaultsChanged', params: { defaultPermissionMode: 'ask', nativeWebEnabled: true } })
-      expect(useEngineStore.getState().defaultPermissionMode).toBe('ask')
-      expect(useEngineStore.getState().nativeWebEnabled).toBe(true)
 
       emit?.({ method: 'session.defaultsChanged', params: { defaultPermissionMode: 'ask' } })
-      expect(useEngineStore.getState().nativeWebEnabled).toBe(true)
+      expect(useEngineStore.getState().defaultPermissionMode).toBe('ask')
     } finally {
       unbind()
     }

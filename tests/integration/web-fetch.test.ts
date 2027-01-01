@@ -3,7 +3,7 @@
  * - 桌面宿主（COGENT_DESKTOP_USER_DATA + internalEndpoints 快照）在 ask 档免审批读取本机网页，
  *   tool.completed 与历史回查同形携带 webResult；
  * - 主进程初始端口快照与运行期增量 internal.endpoints.update 均能拦截受保护端口（0 请求）；
- * - 开关关闭与 HTTP 非桌面入口均撤下 web_fetch；
+ * - HTTP 非桌面入口撤下 web_fetch；
  * - 未显式启用的无头 stdio 不暴露 web_fetch（即使伪造 client/internalEndpoints）。
  */
 import { createServer } from 'node:http'
@@ -55,7 +55,7 @@ function hasWebFetch(req: MockRequestBody | undefined): boolean {
 }
 
 describe('WebFetch 端到端集成', () => {
-  it('桌面模式免审批读取本机页、拦截快照与增量内部端口、开关与 HTTP 隔离生效', async () => {
+  it('桌面模式免审批读取本机页、拦截快照与增量内部端口、HTTP 隔离生效', async () => {
     const home = makeTempDir('cogent-webfetch-int-')
     const ws = makeTempDir('cogent-webfetch-ws-')
     tempDirs.push(home, ws)
@@ -79,7 +79,6 @@ describe('WebFetch 端到端集成', () => {
       'ok-2',
       { name: 'web_fetch', arguments: JSON.stringify({ url: `http://127.0.0.1:${lateProtectedPort}/json/list` }) },
       'ok-3',
-      'disabled-turn',
       'http-turn'
     ]
     const mock = startMockModel(responses)
@@ -160,17 +159,7 @@ describe('WebFetch 端到端集成', () => {
         }
       }
 
-      // 4. 关闭总开关：下回合撤下 web_fetch，且保留原默认权限档
-      const beforeCount = mock.seenRequests.length
-      expect((await engine.send('session.defaults.set', { nativeWebEnabled: false })).result).toEqual({
-        defaultPermissionMode: 'ask',
-        nativeWebEnabled: false
-      })
-      await runTurn('disabled check')
-      expect(hasWebFetch(mock.seenRequests[beforeCount])).toBe(false)
-
-      // 5. 重新开启后走 HTTP write token 提交：仍不暴露 web_fetch
-      expect((await engine.send('session.defaults.set', { nativeWebEnabled: true })).error).toBeUndefined()
+      // 4. 同一会话改走 HTTP write token 提交：不暴露 web_fetch
       const issued = (await engine.send<{ ticket: string }>('capability.issue', { scope: 'write' })).result!
       const exchangeRes = await fetch(`http://127.0.0.1:${httpPort}/auth/exchange`, {
         method: 'POST',

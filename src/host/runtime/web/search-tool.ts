@@ -278,13 +278,9 @@ export function createWebSearchTool(port: WebSearchToolPort): ToolDefinition {
       const call = port.callContext()
       const selected = port.runtime.selectSearch(readiness)
       if (selected === undefined || !call.isAuthorized()) {
-        const reason = readiness.envDisabled
-          ? '原生联网已被启动环境强制关闭'
-          : !readiness.nativeWebEnabled
-            ? '原生联网总开关已关闭'
-            : readiness.callerKind === 'restricted'
-              ? '当前调用来源无权使用原生联网搜索'
-              : '当前模型通道未启用可用的托管搜索'
+        const reason = readiness.callerKind === 'restricted'
+          ? '当前调用来源无权使用原生联网搜索'
+          : '当前模型通道没有可用的托管搜索'
         const webResult: WebToolResult = {
           kind: 'search',
           provider: 'none',
