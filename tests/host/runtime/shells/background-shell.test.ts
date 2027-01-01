@@ -16,7 +16,8 @@ import {
 } from '../../../../src/host/runtime/shells'
 import { createCogentBashTool, resolveCogentBash } from '../../../../src/host/runtime/bash-execution'
 import { toolMeta } from '../../../../src/host/runtime/tool-meta'
-import { SHELL_NOTICE_PREFIX, isHostInternalMessage } from '../../../../src/host/runtime/prompts'
+import { SHELL_NOTICE_PREFIX } from '../../../../src/host/runtime/prompts'
+import { isStructuredHostMessage } from '../../../../src/protocol'
 import { SUPERVISOR_SCRIPT, WINDOWS_JOB_SUPERVISOR_SCRIPT } from '../../../../src/host/runtime/shells/supervisor'
 import { resolveWindowsJobPython } from '../../../../src/host/runtime/shells/environment'
 
@@ -334,7 +335,7 @@ describe('BackgroundShellService lifecycle & process tree', () => {
     service.routeIdle('s1')
     expect(deliveries).toHaveLength(1)
     expect(deliveries[0].text.startsWith(SHELL_NOTICE_PREFIX)).toBe(true)
-    expect(isHostInternalMessage(deliveries[0].text)).toBe(false)
+    expect(isStructuredHostMessage({ role: 'user', content: deliveries[0].text })).toBe(false)
     expect(deliveries[0].text).not.toContain('DONE_OK') // 不内联原始命令输出
 
     // 提交确认后不再重复投递

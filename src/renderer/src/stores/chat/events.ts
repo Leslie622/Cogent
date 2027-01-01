@@ -240,23 +240,19 @@ export function bindEngineEvents(): () => void {
         const { sessionId, turnId, runId, input, origin } = event.params
         useChatStore.setState(state => patchBucket(state, sessionId, bucket => {
           const matched = turnId === undefined ? undefined : bucket.messages.find(item => item.type === undefined && item.role === 'user' && (item.id === turnId || item.turnId === turnId))
-          // 宿主内部消息不渲染（事件先于历史水合到达的边角）。续写指令直接跳过：截断段与续写段相邻、由终态整段替换成一个回合。
-          // 子会话座的合成回合（RunCoordinator.deliver 仅带 origin、无 input）留一条隐藏的用户条目当回合边界：
-          // 它开启的是独立回合，上一回合的回答不能被这次终态替换掉，分组与来源标注也要有边界可依
-          // （历史快照为进行中的合成回合补同一条目，两条路径同形）
-          const synthetic = origin !== undefined || (input !== undefined && input.text.startsWith('[cogent:subagent]'))
-          const internal = synthetic || (input !== undefined && input.text.startsWith('[cogent:continue]'))
-          const messages = synthetic
+          // 宿主内部消息不渲染（事件先于历史水合到达的边角）：合成回合以结构化 origin 标识，
+          // 手动续写（continueSession）不带 input 也不带 origin；普通用户输入始终带 input 且不带 origin，不按正文前缀误判。
+          const messages = origin !== undefined
             ? (matched
-                ? bucket.messages.map(item => item === matched ? { ...item, turnId, hidden: true, ...(origin !== undefined && { origin }) } : item)
+                ? bucket.messages.map(item => item === matched ? { ...item, turnId, hidden: true, origin } : item)
                 : turnId !== undefined
-                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input?.text ?? '', timestamp: input?.timestamp ?? Date.now(), hidden: true, ...(origin !== undefined && { origin }) }]
+                  ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input?.text ?? '', timestamp: input?.timestamp ?? Date.now(), hidden: true, origin }]
                   : bucket.messages)
-            : internal
+            : input === undefined
               ? bucket.messages
               : matched
                 ? bucket.messages.map(item => item === matched ? { ...item, turnId } : item)
-                : input && turnId
+                : turnId !== undefined
                   ? [...bucket.messages, { id: turnId, turnId, role: 'user' as const, content: input.text, timestamp: input.timestamp, references: input.references, attachments: input.attachments, directories: input.directories }]
                   : bucket.messages
           return { ...bucket, messages, runtime: { ...bucket.runtime, runId, turnId, running: true, stopping: false, lastRunOutcome: null, lastError: null, truncated: false, retry: undefined } }

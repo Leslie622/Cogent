@@ -76,3 +76,117 @@ describe('createCogentHooks 浏览器工具协商裁剪', () => {
     expect(event3.systemPromptOptions.selectedTools).toEqual(['read'])
   })
 })
+
+describe('createCogentHooks 回合内权限与计划切换同步', () => {
+  it('状态未变零开销；回合内切换按原始锚点 append-only 注入简短状态覆盖，不重播旧计划且不反复触发', async () => {
+    const handlers = new Map<string, (event: unknown) => unknown>()
+    let state: {
+      role: 'main'
+      permissionMode: 'auto' | 'ask'
+      planEnabled: boolean
+    } = { role: 'main', permissionMode: 'auto', planEnabled: false }
+    let injectObsAfterLast = false
+
+    const ext = createCogentHooks({
+      permissionState: () => state,
+      context: (messages) => {
+        if (!injectObsAfterLast) return undefined
+        return [...messages, { role: 'custom', customType: 'cogent-workspace-observation', content: 'obs', display: false, timestamp: 0 }]
+      }
+    })
+    const register = (name: string, fn: (event: unknown) => unknown) => { handlers.set(name, fn) }
+    if (typeof ext === 'function') void ext({ on: register } as never)
+    else void ext.factory({ on: register } as never)
+
+    const beforeStart = handlers.get('before_agent_start')!
+    const onContext = handlers.get('context')!
+
+    const u1 = { role: 'user', content: '先做规划再执行', timestamp: 1 }
+    const a1 = { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'enter_plan', arguments: {} }], timestamp: 2 }
+    const tr1 = { role: 'toolResult', toolCallId: 'c1', toolName: 'enter_plan', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 3 }
+    const a2 = { role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'read', arguments: {} }], timestamp: 4 }
+    const tr2 = { role: 'toolResult', toolCallId: 'c2', toolName: 'read', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 5 }
+    const a3 = { role: 'assistant', content: [{ type: 'toolCall', id: 'c3', name: 'submit_plan', arguments: {} }], timestamp: 6 }
+    const tr3 = { role: 'toolResult', toolCallId: 'c3', toolName: 'submit_plan', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 7 }
+
+    // 回合开始记基线（auto, plan=false）
+    beforeStart({ systemPrompt: '', systemPromptOptions: { selectedTools: [], sections: {} } })
+    expect(await onContext({ messages: [u1] })).toBeUndefined()
+
+    // 调用 enter_plan 后状态切为 plan=true，且测试紧跟工具结果的观察不被拆分
+    state = { role: 'main', permissionMode: 'auto', planEnabled: true }
+    injectObsAfterLast = true
+    const afterEnter = (await onContext({ messages: [u1, a1, tr1] })) as { messages: Array<{ role: string; customType?: string; content?: unknown }> }
+    expect(afterEnter.messages.map((m) => m.role === 'custom' ? m.customType : m.role))
+      .toEqual(['user', 'assistant', 'toolResult', 'cogent-workspace-observation', 'cogent-state-update'])
+    expect(String(afterEnter.messages[4].content)).toContain('<system-reminder>')
+    expect(String(afterEnter.messages[4].content)).toContain('只读限制')
+    expect(String(afterEnter.messages[4].content)).not.toContain('所有工具调用直接执行')
+
+    // 下一工具轮状态不变：state-update 稳固留在原锚点（索引 3），保持 append-only 前缀缓存
+    injectObsAfterLast = false
+    const afterRead = (await onContext({ messages: [u1, a1, tr1, a2, tr2] })) as { messages: Array<{ role: string; customType?: string }> }
+    expect(afterRead.messages.map((m) => m.role === 'custom' ? m.customType : m.role))
+      .toEqual(['user', 'assistant', 'toolResult', 'cogent-state-update', 'assistant', 'toolResult'])
+
+    // 同回合 submit_plan 获批退出：在末尾追加第二条简短覆盖提醒（不重播完整旧计划），第一条位置不动
+    state = { role: 'main', permissionMode: 'auto', planEnabled: false }
+    const afterApprove = (await onContext({ messages: [u1, a1, tr1, a2, tr2, a3, tr3] })) as { messages: Array<{ role: string; customType?: string; content?: unknown }> }
+    expect(afterApprove.messages.map((m) => m.role === 'custom' ? m.customType : m.role))
+      .toEqual(['user', 'assistant', 'toolResult', 'cogent-state-update', 'assistant', 'toolResult', 'assistant', 'toolResult', 'cogent-state-update'])
+    expect(afterApprove.messages.slice(0, 6)).toEqual(afterRead.messages)
+    expect(String(afterApprove.messages[8].content)).toContain('所有工具调用直接执行')
+    expect(String(afterApprove.messages[8].content)).toContain('勿将无关旧计划当作当前任务')
+
+    // 回合内压缩缩短消息数组：若当前状态与基线（auto, plan=false）一致，不再冗余重插提醒；若不同于基线才补一次
+    expect(await onContext({ messages: [u1, a1] })).toBeUndefined()
+    state = { role: 'main', permissionMode: 'auto', planEnabled: true }
+    const afterCompactChanged = (await onContext({ messages: [u1] })) as { messages: Array<{ role: string; customType?: string; content?: unknown }> }
+    expect(afterCompactChanged.messages.map((m) => m.role === 'custom' ? m.customType : m.role))
+      .toEqual(['user', 'cogent-state-update'])
+
+    // 紧邻上一轮 submit_plan 获批退出后立即重开计划模式：仅在紧接这一轮补一次简短覆盖提醒
+    state = { role: 'main', permissionMode: 'auto', planEnabled: true }
+    beforeStart({ systemPrompt: '', systemPromptOptions: { selectedTools: [], sections: {} } })
+    const trApproved = {
+      role: 'toolResult', toolCallId: 'c3', toolName: 'submit_plan',
+      content: [{ type: 'text', text: '用户已批准你的计划，已退出计划模式' }],
+      details: { approved: true }, isError: false, timestamp: 7
+    }
+    const u2 = { role: 'user', content: '改一下文件', timestamp: 8 }
+    const a4 = { role: 'assistant', content: [{ type: 'text', text: '收到' }], timestamp: 9 }
+    const u3 = { role: 'user', content: '只输出 123', timestamp: 10 }
+    const reopened = (await onContext({ messages: [u1, a3, trApproved, u2] })) as { messages: Array<{ role: string; customType?: string; content?: unknown }> }
+    expect(reopened.messages.map((m) => m.role === 'custom' ? m.customType : m.role))
+      .toEqual(['user', 'assistant', 'toolResult', 'user', 'cogent-state-update'])
+    expect(String(reopened.messages[4].content)).toContain('只读限制')
+
+    // 再过一轮无关对话：上一轮已无相反计划回执，绝不再重复触发状态提醒
+    beforeStart({ systemPrompt: '', systemPromptOptions: { selectedTools: [], sections: {} } })
+    expect(await onContext({ messages: [u1, a3, trApproved, u2, a4, u3] })).toBeUndefined()
+
+    // 上一轮在 submit_plan 获批后被 length 截断并经自动续写完成：续写消息属同一回合，重开计划仍补一次覆盖提醒
+    state = { role: 'main', permissionMode: 'auto', planEnabled: true }
+    beforeStart({ systemPrompt: '', systemPromptOptions: { selectedTools: [], sections: {} } })
+    const aTrunc = { role: 'assistant', content: [{ type: 'text', text: '前半段' }], timestamp: 8 }
+    const uCont = {
+      role: 'user', content: '[cogent:continue]\n<system-reminder>续写</system-reminder>', timestamp: 9,
+      cogentHostOrigin: { version: 1 as const, kind: 'continue' as const }
+    }
+    const aCont = { role: 'assistant', content: [{ type: 'text', text: '后半段' }], timestamp: 10 }
+    const uAfterCont = { role: 'user', content: '新任务', timestamp: 11 }
+    const reopenedAfterCont = (await onContext({ messages: [u1, a3, trApproved, aTrunc, uCont, aCont, uAfterCont] })) as {
+      messages: Array<{ role: string; customType?: string; content?: unknown }>
+    }
+    expect(reopenedAfterCont.messages.at(-1)).toMatchObject({ role: 'custom', customType: 'cogent-state-update' })
+    expect(String(reopenedAfterCont.messages.at(-1)?.content)).toContain('只读限制')
+
+    // 若中间隔了一个独立合成回合（turn: true），则不再跨过该回合边界误触发旧计划回执覆盖
+    beforeStart({ systemPrompt: '', systemPromptOptions: { selectedTools: [], sections: {} } })
+    const uSyntheticTurn = {
+      role: 'user', content: '[cogent:subagent] done', timestamp: 10,
+      cogentHostOrigin: { version: 1 as const, kind: 'subagent' as const, turn: true as const, names: ['worker'] }
+    }
+    expect(await onContext({ messages: [u1, a3, trApproved, uSyntheticTurn, a4, uAfterCont] })).toBeUndefined()
+  })
+})

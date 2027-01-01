@@ -17,8 +17,12 @@ describe('M1a LoopSoftReminderGuard', () => {
     expect(guard.recordTurn({ calls: batch1Reordered })).toEqual([])
     expect(guard.recordTurn({ calls: batch1 })).toEqual(['repeat'])
     const msg = guard.consumePendingReminder()
+    expect(msg?.startsWith('<system-reminder>\n')).toBe(true)
+    expect(msg?.endsWith('\n</system-reminder>')).toBe(true)
+    expect(msg).toContain('宿主内部提醒（非用户发言）')
     expect(msg).toContain('连续 3 轮')
     expect(msg).not.toContain('same-head-1')
+    expect(msg?.match(/<\/system-reminder>/g)).toHaveLength(1)
 
     // 尾部变化应重置计数
     expect(guard.recordTurn({ calls: [readCall('a.ts', 'same-head-2'), readCall('b.ts', 'body-b')] })).toEqual([])

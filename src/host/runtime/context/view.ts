@@ -10,7 +10,7 @@
  */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
-import type { ContextPart, ContextPartKind, ContextPiece, ContextPieceRole, ContextItem } from '../../../protocol'
+import { readInlineHostOrigin, type ContextPart, type ContextPartKind, type ContextPiece, type ContextPieceRole, type ContextItem, type InlineHostOrigin } from '../../../protocol'
 
 interface ToolDeclLike {
   name: string
@@ -159,19 +159,22 @@ interface BuildInput {
   targetTokens: number
   /** 所选请求的助手消息（回放时的「回复」）；缺省不取，此时「回复」是全部回复 */
   replyMessage?: AgentMessage
+  /** 结构化标识的宿主内部消息来源映射（下标 -> InlineHostOrigin），不凭文本前缀或标签猜测 */
+  hostOrigins?: ReadonlyMap<number, InlineHostOrigin>
   /** 结构化标识的前置/同轮后台 Shell 内部提醒消息下标（不新增用户对话轮） */
   shellReminderIndices?: ReadonlySet<number>
 }
 
 const PROMPT_PREVIEW = 80
 
-/** 轮的首行预览：去掉开头的系统提醒与续写标记，空白折叠成一行。 */
-function previewOf(text: string): string | undefined {
-  const flat = text
-    .replace(/^\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*/, '')
-    .replace(/^\[cogent:continue\]\s*/, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+/** 轮的首行预览：仅对宿主注入消息剥离内部包装，真实用户原文按原样折叠空白。 */
+function previewOf(text: string, stripHostWrapper = false): string | undefined {
+  const base = stripHostWrapper
+    ? text
+        .replace(/^\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*/, '')
+        .replace(/^\[cogent:continue\]\s*/, '')
+    : text
+  const flat = base.replace(/\s+/g, ' ').trim()
   if (flat.length === 0) return undefined
   return flat.length > PROMPT_PREVIEW ? `${flat.slice(0, PROMPT_PREVIEW)}…` : flat
 }
@@ -304,10 +307,11 @@ export function buildContextView(input: BuildInput): ContextView {
     if (message.role === 'user') {
       const text = textOf(message.content)
       const images = imagesOf(message.content)
-      const continuation = text.trimStart().startsWith('[cogent:continue]')
-      const reminderOnly = text.trimStart().startsWith('<system-reminder>') && text.trimEnd().endsWith('</system-reminder>')
-      const shellReminder = input.shellReminderIndices?.has(messageIndex) === true
-      if (reminderOnly || shellReminder) {
+      const hostOrigin = input.hostOrigins?.get(messageIndex) ?? readInlineHostOrigin(message)
+      const continuation = hostOrigin?.kind === 'continue'
+      const hostReminder = (hostOrigin !== undefined && hostOrigin.kind !== 'continue' && hostOrigin.turn !== true) ||
+        input.shellReminderIndices?.has(messageIndex) === true
+      if (hostReminder) {
         add('memory', '系统提醒', { tag: 'reminder' }, { role: 'system', name: '系统提醒', text, tokens: tokensOfText(text) })
         continue
       }
@@ -322,7 +326,7 @@ export function buildContextView(input: BuildInput): ContextView {
       currentTurn = { kind: 'chat', name: `第 ${turn} 轮`, turn, n: 1, tokens: 0, pieces: [] }
       index.set(`chat:${turn}`, currentTurn)
       accs.push(currentTurn)
-      const preview = previewOf(text)
+      const preview = previewOf(text, hostOrigin !== undefined)
       if (preview !== undefined) turnPrompts.set(turn, preview)
       if (!continuation) {
         currentTurn.pieces.push({ role: 'user', name: `第 ${turn} 轮`, text, tokens: tokensOfText(text) })

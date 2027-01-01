@@ -1,5 +1,5 @@
 /** 每次输入独占许可与临时证据。取消立即中断在途操作，不进入等待人工交还状态。 */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isSecretRef } from '../../../shared/secrets'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import {
@@ -229,6 +229,9 @@ export class BrowserRun {
   private reads = new Set<string>()
   private readonly evidence = new Map<string, { name: BrowserTool; data: string; image?: string; page: string }>()
   private readonly evalEvidence = new Map<string, string>()
+  /** 仅留存不可逆 SHA-256 摘要（不保留原文或原图）：收紧/撤销清空明文后，在途请求的诊断脱敏依旧可识别。 */
+  private readonly observationHashes = new Set<string>()
+  private readonly imageHashes = new Set<string>()
   private evalBytes = 0
   constructor(private readonly request: Request, private readonly release: () => void, private readonly features: readonly BrowserFeature[] = [], private readonly consumeSecrets?: RunSecretConsumer) {}
 
@@ -336,6 +339,8 @@ export class BrowserRun {
     if (signal.aborted || reply.state === 'prepared') return result('网页操作已中断，请先核对实际结果')
     if (reply.state === 'blocked') return result(reply.reason)
     const observationId = randomUUID()
+    this.observationHashes.add(sha256Text(reply.data.replaceAll('<', '\\u003c')))
+    if (reply.image) this.imageHashes.add(sha256Text(reply.image))
     if (name === 'browser_evaluate') {
       const bytes = Buffer.byteLength(reply.data, 'utf8')
       if (this.evalBytes + bytes <= BrowserRun.MAX_EVAL_RUN_BYTES) {
@@ -459,8 +464,22 @@ export class BrowserRun {
     }]
   }
 
+  hasObservation(inner: string): boolean {
+    return this.observationHashes.has(sha256Text(inner))
+  }
+
   redact(value: string) {
     for (const item of this.evidence.values()) if (item.image && value.includes(item.image)) return '[网页截图]'
+    if (this.imageHashes.size > 0) {
+      const marker = ';base64,'
+      const idx = value.startsWith('data:image/') ? value.indexOf(marker) : -1
+      const candidate = idx >= 0 ? value.slice(idx + marker.length) : value
+      if (this.imageHashes.has(sha256Text(candidate))) return '[网页截图]'
+    }
     return value
   }
+}
+
+function sha256Text(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex')
 }

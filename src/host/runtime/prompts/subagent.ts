@@ -10,7 +10,7 @@
  */
 import type { AgentDefinitionSummary, PermissionMode, SubagentActivity, SubagentStopReason } from '../../../protocol'
 import { SUBAGENT_NOTICE_PREFIX, wrapSystemReminder } from './reminders'
-import { buildCoreSystemPrompt } from './system'
+import { buildCoreSystemPrompt, type CoreToolGuidance } from './system'
 import { permissionSectionText } from './sections'
 
 /** 内置 general：继承全部工具的通用子会话 */
@@ -69,6 +69,8 @@ export interface ChildSystemPromptInput {
   canAsk: boolean
   /** 从父转录分叉而来：更早的对话是已继承的上下文 */
   forked: boolean
+  /** 当前子会话实际工具面与读写分类（缺省沿用默认内置工具说明） */
+  toolGuidance?: CoreToolGuidance
 }
 
 /**
@@ -92,7 +94,7 @@ export function buildChildSystemPrompt(input: ChildSystemPromptInput): string {
     '- 与用户沟通不使用表情符号。'
   ]
   const parts = [
-    buildCoreSystemPrompt(input.workspaceSection !== null, input.fallbackRoot),
+    buildCoreSystemPrompt(input.workspaceSection !== null, input.fallbackRoot, { toolGuidance: input.toolGuidance }),
     `# 角色\n${input.persona}`,
     `# 子智能体须知\n${notes.join('\n')}`
   ]
@@ -140,7 +142,7 @@ export function buildChildSections(input: ChildSectionsInput): Record<string, st
     cogent_agents: input.agentsSection,
     cogent_web_search: input.webSearchSection ?? null,
     skills: input.skillsSection,
-    cogent_permission: permissionSectionText(input.mode),
+    cogent_permission: permissionSectionText(input.mode, input.planOnly),
     cogent_plan_active: input.planOnly ? childPlanSectionText() : null,
     cogent_plan: null,
     cogent_todos: null,

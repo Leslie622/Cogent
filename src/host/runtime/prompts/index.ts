@@ -21,12 +21,15 @@ export {
 export {
   buildDynamicSections,
   DYNAMIC_SECTION_ORDER,
+  effectivePermissionStateKey,
+  formatMidRunPermissionUpdate,
   outputsSectionText,
   permissionSectionText,
   planModeSectionText,
   renderPromptWithSections,
   webSearchSectionText,
-  type DynamicSectionsInput
+  type DynamicSectionsInput,
+  type EffectivePermissionState
 } from './sections'
 
 export {
@@ -37,7 +40,6 @@ export {
   escapeSystemReminderTags,
   formatAttachmentsBlock,
   formatDirectoryReferencesBlock,
-  isHostInternalMessage,
   outputReminderText,
   SYSTEM_REMINDER_SOURCES,
   wrapSystemReminder,
@@ -97,8 +99,10 @@ export const PROMPT_INVENTORY = {
     'preamble',
     'cwd',
     'cogent_outputs',
+    'cogent_runtime',
     'cogent_session_assets',
     'cogent_agents',
+    'cogent_web_search',
     'skills',
     'cogent_permission',
     'cogent_plan_active',
@@ -114,8 +118,10 @@ export const PROMPT_INVENTORY = {
   ],
   reminders: [
     'output_reminder', 'attachments_meta', 'directory_references', 'auto_continue',
-    // 子会话座进入父会话的宿主消息：结算与失联说明、子智能体来信、停滞提醒；后台 Shell 终态通知
-    'subagent_notice', 'subagent_message', 'subagent_stall', 'shell_event'
+    // 子会话座进入父会话的宿主消息：结算与失联说明、子智能体来信、停滞提醒；后台 Shell 终态通知；
+    // 工作区静态摘要、循环软提醒与回合内权限/计划覆盖提醒
+    'subagent_notice', 'subagent_message', 'subagent_stall', 'shell_event',
+    'workspace_summary', 'loop_reminder', 'state_update'
   ],
   /**
    * subagent-system = 子会话系统提示词（prompts/subagent.ts）：核心提示 + 类型正文 + 子智能体须知，不进主会话；

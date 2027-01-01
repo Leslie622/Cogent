@@ -20,7 +20,6 @@ import type { KernelNotifier } from '../../kernel/contract'
 import { shutdownPiSession } from '../../kernel/pi-lifecycle'
 import { findPiTranscriptFile, readPiTranscript, type AttachmentMessage } from '../../kernel/transcript'
 import { commitRewind, planRewind, TranscriptRewindError, type RewindPlan } from '../../kernel/transcript-rewind'
-import { isHostInternalMessage } from '../prompts'
 import type { DirectoryGrants } from '../attachments/directory-grants'
 import type { Session, StreamingState } from './state'
 
@@ -166,7 +165,7 @@ export class RewindCoordinator {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '目标消息已不在当前对话，请重新加载后再试')
     }
     const restore = restoreInputOf(target)
-    if (isHostInternalMessage(restore.text) || target.shellOrigin !== undefined) {
+    if (target.hostOrigin !== undefined || target.subagentOrigin !== undefined || target.shellOrigin !== undefined) {
       throw new ProtocolError(RpcErrorCode.InvalidParams, '宿主内部消息不能作为回退点')
     }
     let plan: RewindPlan

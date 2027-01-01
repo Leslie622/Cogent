@@ -632,6 +632,8 @@ export class SessionChildBridge {
       }, htmlRenders.libraries).filter((tool) => surface.tools.includes(tool.name)))
     ]
 
+    const mcpByName = new Map(mcpTools.map((tool) => [tool.qualifiedName, tool]))
+    const hasWriteOrExecTools = surface.tools.some((name) => toolKindOf(name, mcpByName.get(name)) !== 'read')
     let session: AgentSession
     try {
       activationSignal.throwIfAborted()
@@ -651,7 +653,8 @@ export class SessionChildBridge {
         instructionsSection: spec.definition.injectAgentsMd ? buildWorkspaceInstructionsSection(roots) : null,
         canMessage: surface.tools.includes(SEND_MESSAGE_TOOL),
         canAsk: surface.tools.includes('ask_user'),
-        forked
+        forked,
+        toolGuidance: { availableTools: surface.tools, hasWriteOrExec: hasWriteOrExecTools }
       }),
       sections: () => {
         const effective = permission()
@@ -664,6 +667,14 @@ export class SessionChildBridge {
           planOnly: effective.planOnly,
           mcpCatalog: mcpCatalog()
         })
+      },
+      permissionState: () => {
+        const effective = permission()
+        return {
+          role: 'child',
+          permissionMode: effective.mode,
+          planEnabled: effective.planOnly
+        }
       },
       customTools,
       onExtensionApi: pi => { generation.pi = pi; if (officeStaticToolsEnabled()) registerOffice() },

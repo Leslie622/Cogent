@@ -14,7 +14,7 @@ import { SessionInspector } from '../inspector'
 import type { HostMessageOrigin } from '../subagents/types'
 import type { ShellTurnOrigin } from '../../../protocol'
 
-export type RecordedHostOrigin = HostMessageOrigin | ShellTurnOrigin
+export type RecordedHostOrigin = HostMessageOrigin | ShellTurnOrigin | { kind: 'continue' }
 import {
   type PlanRecord
 } from '../interact-tools'

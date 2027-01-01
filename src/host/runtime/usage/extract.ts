@@ -3,8 +3,7 @@
  * 首字耗时不在转录里，由 Host 事件侧单独记入账本的 timings 表（按会话 + 请求时间戳）。
  */
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import { readInlineShellOrigin, type UsageRequestRow } from '../../../protocol'
-import { isHostInternalMessage } from '../prompts/reminders'
+import { parseCustomHostOriginEntry, readInlineHostOrigin, type UsageRequestRow } from '../../../protocol'
 
 export interface UsagePromptRow {
   sessionId: string
@@ -73,13 +72,6 @@ const textOf = (content: unknown): string => {
     )
     .map((block) => block.text)
     .join('\n')
-}
-
-const isInternalUserMessage = (content: unknown): boolean => {
-  const trimmed = textOf(content).trim()
-  if (trimmed === '') return true
-  if (isHostInternalMessage(trimmed)) return true
-  return trimmed.startsWith('<system-reminder>') && trimmed.endsWith('</system-reminder>')
 }
 
 /** 兼容旧会话：模型通过 read 工具直接读 SKILL.md 时的技能名识别（对齐 magpie piSkillRead）。 */
@@ -170,12 +162,12 @@ export function extractSessionUsage(
   const includePrompts = options.includePrompts ?? true
   const includeActive = options.includeActive ?? true
   const omitted = new Set<string>()
-  const shellOriginIds = new Set<string>()
+  const hostOriginIds = new Set<string>()
   for (const entry of entries) {
     if (entry.type === 'context_edit' && entry.replacement === null) omitted.add(entry.targetId)
-    if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
-      const userEntryId = (entry.data as { userEntryId?: unknown } | null)?.userEntryId
-      if (typeof userEntryId === 'string') shellOriginIds.add(userEntryId)
+    if (entry.type === 'custom') {
+      const parsed = parseCustomHostOriginEntry(entry.customType, entry.data)
+      if (parsed !== undefined) hostOriginIds.add(parsed.userEntryId)
     }
   }
 
@@ -236,8 +228,8 @@ export function extractSessionUsage(
     if (entry.type === 'message') {
       const message = entry.message
       if (message.role === 'user') {
-        // 仅凭结构化来源（正文内嵌 cogentShellOrigin 或 cogent.shell-origin.v1）排除后台 Shell 通知，保留用户本人输入的同前缀文本。
-        if (includePrompts && !shellOriginIds.has(entry.id) && readInlineShellOrigin(message) === undefined && !isInternalUserMessage(message.content)) {
+        // 仅凭结构化来源（正文内嵌 cogentHostOrigin 或来源自定义条目）排除宿主内部消息，保留用户本人输入的任何文本。
+        if (includePrompts && !hostOriginIds.has(entry.id) && readInlineHostOrigin(message) === undefined && textOf(message.content).trim() !== '') {
           prompts.push({ sessionId, entryId: reqIdOf(entry.id), ts, provider: currentProvider, model: currentModel, requestedModel: currentRequestedModel })
         }
         continue

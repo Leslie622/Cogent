@@ -8,9 +8,19 @@
  * 高频更新的 `cogent_todos` 仅影响系统提示词最尾部。
  */
 import type { PermissionMode, TodoItem } from '../../../protocol'
+import { wrapSystemReminder } from './reminders'
 
-/** 权限模式通告段：三档全设正向文案，切换即替换。 */
-export function permissionSectionText(mode: PermissionMode): string {
+const PERMISSION_MODE_LABEL: Record<PermissionMode, string> = {
+  auto: '完全访问模式',
+  autonomous: '自主模式',
+  ask: '变更前确认模式'
+}
+
+/** 权限模式通告段：与 InteractionBroker 裁决顺序一致，planEnabled=true 时只读限制优先于底层档位。 */
+export function permissionSectionText(mode: PermissionMode, planEnabled = false): string {
+  if (planEnabled) {
+    return `当前已开启只读限制（底层权限档：${PERMISSION_MODE_LABEL[mode]}，当前暂不生效，退出只读后恢复）：文件写入与命令执行会被拒绝，只允许只读类操作。`
+  }
   switch (mode) {
     case 'auto':
       return '当前会话处于完全访问模式：所有工具调用直接执行，无需用户逐次确认。'
@@ -19,6 +29,41 @@ export function permissionSectionText(mode: PermissionMode): string {
     default:
       return '当前会话处于变更前确认模式：文件写入和命令执行会先请求用户批准，可按需正常调用工具。'
   }
+}
+
+export interface EffectivePermissionState {
+  permissionMode: PermissionMode
+  planEnabled: boolean
+  /** 主会话走 submit_plan 闭环，子会话将方案写入最终答复 */
+  role: 'main' | 'child'
+}
+
+/** 判断回合内有效权限/计划状态是否发生变化的稳定键。 */
+export function effectivePermissionStateKey(state: EffectivePermissionState): string {
+  return `${state.role}|${state.permissionMode}|${state.planEnabled ? 'plan' : 'normal'}`
+}
+
+/**
+ * 回合内权限或计划发生切换时的 append-only 覆盖提醒：
+ * pi 仅在 before_agent_start 刷新系统段；用本提醒在工具结果后明确覆盖早先段，
+ * 既不改 pi 私有状态，也不打穿整段 Prefix Cache。
+ * 只同步有效权限与本次切换，绝不重复注入历史计划正文。
+ */
+export function formatMidRunPermissionUpdate(state: EffectivePermissionState): string {
+  const lines = [
+    '宿主状态更新（非用户发言）：当前有效权限或计划状态已变更，以下最新状态立即生效，覆盖本回合早先的系统提示权限/计划段或上一轮计划工具回执：',
+    permissionSectionText(state.permissionMode, state.planEnabled)
+  ]
+  if (state.planEnabled) {
+    lines.push(
+      state.role === 'main'
+        ? '计划模式已开启：旧的已批准计划暂不适用；请只做只读调研，调研充分后调用 submit_plan 提交新计划。'
+        : '只读约束已开启：请只做只读调研，并将方案写入最终答复。'
+    )
+  } else if (state.role === 'main') {
+    lines.push('计划模式已关闭，当前恢复上方权限档生效（仅对本轮新获批的计划或用户最新指示执行，勿将无关旧计划当作当前任务）。')
+  }
+  return wrapSystemReminder('state_update', lines)
 }
 
 /** 成品交付段：精简产品语义 + 静默执行约束，去除内部实现术语。 */
@@ -75,9 +120,10 @@ export function buildDynamicSections(input: DynamicSectionsInput): Record<string
     cogent_agents: input.agentsSection ?? null,
     cogent_web_search: input.webSearchSection ?? null,
     skills: input.skillsSection,
-    cogent_permission: permissionSectionText(input.permissionMode),
+    cogent_permission: permissionSectionText(input.permissionMode, input.planEnabled),
     cogent_plan_active: input.planEnabled ? planModeSectionText() : null,
-    cogent_plan: input.planSection,
+    // 开启计划模式（只读）时撤掉旧已批准计划，防止重开规划与“按旧计划推进执行”冲突。
+    cogent_plan: input.planEnabled ? null : input.planSection,
     cogent_todos: input.todosSection
   }
 }

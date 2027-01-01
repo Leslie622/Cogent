@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, ImageContent, Model, TextContent } from '@earendil-works/pi-ai'
+import { isStructuredHostMessage } from '../../../protocol'
 
 export const HOST_REQUEST_MEDIA_BUDGET_BYTES = 40 * 1024 * 1024
 
@@ -76,9 +77,7 @@ function imageContent(message: AgentMessage): readonly (TextContent | ImageConte
   return typeof message.content === 'string' ? undefined : message.content
 }
 function isReminder(message: AgentMessage): boolean {
-  if (message.role !== 'user') return false
-  const text = typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
-  return /^\s*<system-reminder>[\s\S]*<\/system-reminder>\s*$/.test(text)
+  return message.role === 'user' && isStructuredHostMessage(message)
 }
 function collectImages(messages: readonly AgentMessage[], metadataFor: (image: ImageContent) => ImageMetadata): ImageRef[] {
   return messages.flatMap((message, messageIndex) => (imageContent(message) ?? []).flatMap((block, blockIndex) => {

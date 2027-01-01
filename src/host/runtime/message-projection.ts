@@ -1,8 +1,7 @@
 /** 历史呈现与搜索共用的纯投影；不装配模型、不做磁盘或上下文估算。 */
 import type { Usage } from '@earendil-works/pi-ai'
-import { webStatusLabel, htmlRenderOf, isSubagentUsage, type ChatMessage, type HtmlRenderReference, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord, type TurnOrigin } from '../../protocol'
+import { webStatusLabel, htmlRenderOf, isSubagentUsage, readInlineHostOrigin, type ChatMessage, type HtmlRenderReference, type InlineHostOrigin, type MessageUsage, type SubagentStatus, type SubagentTurnOrigin, type SubagentUsage, type SubagentUsageSummary, type ToolCallRecord, type TurnOrigin } from '../../protocol'
 import type { AttachmentMessage, CompactionBarSource } from '../kernel/transcript'
-import { SUBAGENT_NOTICE_PREFIX, isHostInternalMessage } from './prompts/reminders'
 import { toolMeta } from './tool-meta'
 import { extractWebResult, redactSensitiveUrlsInText } from './web/redact'
 import type { McpToolPresentation, ToolKind, WebToolResult } from '../../protocol'
@@ -298,49 +297,66 @@ export function toChatMessages(messages: Array<AttachmentMessage | CompactionBar
     if (pendingBar !== undefined && message.timestamp > pendingBar.timestamp) flushBar()
     if (message.role === 'user') {
       const text = userMessageText(message.content)
-      // 后台 Shell 宿主消息只认结构化 shellOrigin 条目，绝不按 `[cogent:shell]` 文本前缀误隐普通用户输入。
-      const shellMarked = (message as AttachmentMessage).shellOrigin
-      if (shellMarked !== undefined) {
-        if (shellMarked.turn === true) {
-          pendingOrigin = {
-            kind: 'shell',
-            jobIds: [...shellMarked.jobIds],
-            ...(shellMarked.status !== undefined && { status: shellMarked.status }),
-            ...(shellMarked.summary !== undefined && { summary: shellMarked.summary })
-          }
-          currentTurnOriginIndex = undefined
-        }
-        barrier = true
-        continue
-      }
-      // 宿主内部消息不单独成泡。续写指令（R6③）：跳过它让截断段与续写段在投影里相邻，
-      // 由下方 assistant 分支合并（保真在转录，聚合在投影）。子会话座的宿主消息则是隔断：
-      // 带来源条目的，其后的首条 assistant 据此还原——turn（合成回合自己的首条消息）给来源标注，
-      // 用量不分哪一路（合流、前缀代送进来的结算通知也带），都记到其后的首条 assistant
-      if (isHostInternalMessage(text)) {
-        if (text.startsWith(SUBAGENT_NOTICE_PREFIX)) {
-          const marked = (message as AttachmentMessage).subagentOrigin
-          if (marked?.turn === true) {
+      const typed = message as AttachmentMessage
+      // 宿主内部消息只认结构化来源契约（hostOrigin / 内嵌 cogentHostOrigin / shellOrigin / subagentOrigin），
+      // 绝不凭 `[cogent:continue]` / `[cogent:subagent]` / `[cogent:shell]` 文本前缀误隐普通用户输入。
+      const hostOrigin: InlineHostOrigin | undefined = typed.hostOrigin ?? readInlineHostOrigin(message) ?? (
+        typed.shellOrigin !== undefined
+          ? {
+              version: 1,
+              kind: 'shell',
+              jobIds: typed.shellOrigin.jobIds,
+              ...(typed.shellOrigin.turn === true && { turn: true as const }),
+              ...(typed.shellOrigin.status !== undefined && { status: typed.shellOrigin.status }),
+              ...(typed.shellOrigin.summary !== undefined && { summary: typed.shellOrigin.summary })
+            }
+          : typed.subagentOrigin !== undefined
+            ? {
+                version: 1,
+                kind: 'subagent',
+                names: typed.subagentOrigin.names,
+                ...(typed.subagentOrigin.turn === true && { turn: true as const }),
+                ...(typed.subagentOrigin.status !== undefined && { status: typed.subagentOrigin.status }),
+                ...(typed.subagentOrigin.summary !== undefined && { summary: typed.subagentOrigin.summary }),
+                ...(typed.subagentOrigin.usage !== undefined && { usage: typed.subagentOrigin.usage })
+              }
+            : undefined
+      )
+      if (hostOrigin !== undefined) {
+        if (hostOrigin.kind === 'continue') continue
+        if (hostOrigin.kind === 'shell') {
+          if (hostOrigin.turn === true) {
             pendingOrigin = {
-              kind: 'subagent',
-              names: [...marked.names],
-              ...(marked.status !== undefined && { status: marked.status }),
-              ...(marked.summary !== undefined && { summary: marked.summary })
+              kind: 'shell',
+              jobIds: [...hostOrigin.jobIds],
+              ...(hostOrigin.status !== undefined && { status: hostOrigin.status }),
+              ...(hostOrigin.summary !== undefined && { summary: hostOrigin.summary })
             }
             currentTurnOriginIndex = undefined
-          } else if (marked !== undefined) {
-            if (pendingOrigin?.kind === 'subagent') {
-              pendingOrigin = mergeSubagentTurnOrigin(pendingOrigin, marked)
-            } else if (currentTurnOriginIndex !== undefined) {
-              const anchor = result.at(currentTurnOriginIndex)
-              if (anchor?.origin?.kind === 'subagent') {
-                result[currentTurnOriginIndex] = { ...anchor, origin: mergeSubagentTurnOrigin(anchor.origin, marked) }
-              }
+          }
+          barrier = true
+          continue
+        }
+        if (hostOrigin.turn === true) {
+          pendingOrigin = {
+            kind: 'subagent',
+            names: [...hostOrigin.names],
+            ...(hostOrigin.status !== undefined && { status: hostOrigin.status }),
+            ...(hostOrigin.summary !== undefined && { summary: hostOrigin.summary })
+          }
+          currentTurnOriginIndex = undefined
+        } else if (hostOrigin.names.length > 0 || hostOrigin.status !== undefined || hostOrigin.summary !== undefined) {
+          if (pendingOrigin?.kind === 'subagent') {
+            pendingOrigin = mergeSubagentTurnOrigin(pendingOrigin, hostOrigin)
+          } else if (currentTurnOriginIndex !== undefined) {
+            const anchor = result.at(currentTurnOriginIndex)
+            if (anchor?.origin?.kind === 'subagent') {
+              result[currentTurnOriginIndex] = { ...anchor, origin: mergeSubagentTurnOrigin(anchor.origin, hostOrigin) }
             }
           }
-          if (marked?.usage !== undefined) pendingUsage = addSubagentUsageSummary(pendingUsage, marked.usage)
-          barrier = true
         }
+        if (hostOrigin.usage !== undefined) pendingUsage = addSubagentUsageSummary(pendingUsage, hostOrigin.usage)
+        barrier = true
         continue
       }
       pendingOrigin = undefined

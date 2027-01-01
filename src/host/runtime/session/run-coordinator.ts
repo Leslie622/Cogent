@@ -842,7 +842,19 @@ export class RunCoordinator {
       if (streaming.disposition === 'queued') return
       if (!this.lengthContinuable(pi.agent, sessionId)) return
       this.continuationBudget.set(sessionId, (this.continuationBudget.get(sessionId) ?? 0) - 1)
+      await this.promptContinuation(session, pi, streaming)
+    }
+  }
+
+  /** 以结构化 continue 来源标记触发一次自动/手动续写，未写入转录前异常时回滚登记。 */
+  private async promptContinuation(session: Session, pi: AgentSession, streaming: StreamingState): Promise<void> {
+    noteHostOrigin(streaming, AUTO_CONTINUE_MESSAGE, { kind: 'continue' })
+    const beforeCount = streaming.hostOrigins?.get(AUTO_CONTINUE_MESSAGE)?.length ?? 0
+    try {
       await this.promptRun(session, pi, streaming, AUTO_CONTINUE_MESSAGE)
+    } finally {
+      const afterCount = streaming.hostOrigins?.get(AUTO_CONTINUE_MESSAGE)?.length ?? 0
+      if (afterCount >= beforeCount) unnoteHostOrigin(streaming, AUTO_CONTINUE_MESSAGE)
     }
   }
 
@@ -935,7 +947,7 @@ export class RunCoordinator {
       this.context.syncShellTools?.(sessionId, streaming.desktopOrigin === true, pi)
       this.context.syncWebTools?.(sessionId, streaming.webCallerKind ?? 'restricted', pi)
       this.context.ensureInspector(session).runConfigured(pi.thinkingLevel)
-      await this.promptRun(session, pi, streaming, AUTO_CONTINUE_MESSAGE)
+      await this.promptContinuation(session, pi, streaming)
       await this.settleRun(session, pi, streaming)
     } catch (error) {
       // pi.prompt 前置拒绝（鉴权/压缩窗口竞态等）：run.started 已发，宿主等

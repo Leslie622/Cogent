@@ -10,9 +10,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   isBrowserTool,
-  readInlineShellOrigin,
+  isStructuredHostMessage,
+  parseCustomHostOriginEntry,
+  readInlineHostOrigin,
   REFERENCE_MEDIA_ENTRY,
-  type InlineShellOrigin,
+  stampInlineHostOrigin,
+  type InlineHostOrigin,
   type SessionSummary,
   type SessionSelection,
   type SubagentOrigin
@@ -50,10 +53,7 @@ import type { OfficeRuntimeOwner } from '../office/runtime-owner'
 import { OutputsService } from '../outputs/service'
 import { createReportOutputsTool, outputReceipt } from '../outputs/tool'
 import type { OfficeCandidates } from '../office/candidates/service'
-import {
-  buildDynamicSections,
-  isHostInternalMessage
-} from '../prompts'
+import { buildDynamicSections } from '../prompts'
 import { filterIm3GuideSkills, formatSkillsSection, IM3_GUIDE_SKILL_NAME } from '../skills/prompt'
 import { SkillStore } from '../skills/store'
 import { createSkillTool, type SkillForkRequest, type SkillForkResult } from '../skills/tool'
@@ -202,13 +202,9 @@ export class SessionKernelBridge {
     const forkSkill = this.context.forkSkill
     // 对话内 HTML 可视化：owner 缺省或没有桌面执行器时两个工具都不注册
     const htmlRenders = this.context.htmlRenders?.available === true ? this.context.htmlRenders : undefined
-    // 只认当前实例刚写入或已落盘的 cogent.shell-origin.v1 宿主条目。
-    // pi 的 context 扩展钩子会 structuredClone(messages)，因此额外记录 (timestamp, text) 键；
-    // 普通用户手输相同前缀不带结构化来源，也不会命中历史时间戳。
+    // 记录本实例刚写入、待提交确认送达的后台 Shell 提醒对象（对象级 WeakMap，不做文本/时间戳猜测）。
+    // 宿主消息身份统一由内嵌在消息本体上的 cogentHostOrigin 携带（structuredClone 自动保真）。
     const shellNotices = new WeakMap<object, readonly string[]>()
-    const shellOriginKeys = new Set<string>()
-    const shellMessageKey = (message: AgentMessage): string =>
-      message.role === 'user' ? `${message.timestamp}\u0000${userMessageText(message.content)}` : ''
     const { session: pi } = await createPiSession({
       selection: selection ?? session.summary.selection,
       // pi 的 cwd = 工作区主根（无绑定时主目录兜底，同 toolRoots 语义）：
@@ -249,20 +245,51 @@ export class SessionKernelBridge {
         if (run !== undefined) {
           const text = userMessageText(message.content)
           const peeked = peekHostOrigin(run, text)
-          if (peeked.found && peeked.origin !== undefined && 'jobIds' in peeked.origin) {
-            (message as { cogentShellOrigin?: InlineShellOrigin }).cogentShellOrigin = {
-              version: 1 as const,
-              jobIds: peeked.origin.jobIds,
-              ...(peeked.origin.status !== undefined && { status: peeked.origin.status }),
-              ...(peeked.origin.summary !== undefined && { summary: peeked.origin.summary })
+          if (peeked.found) {
+            const origin = peeked.origin
+            if (origin !== undefined && 'kind' in origin && origin.kind === 'continue') {
+              stampInlineHostOrigin(message, { version: 1, kind: 'continue' })
+            } else if (origin !== undefined && 'jobIds' in origin) {
+              stampInlineHostOrigin(message, {
+                version: 1,
+                kind: 'shell',
+                jobIds: origin.jobIds,
+                ...(origin.status !== undefined && { status: origin.status }),
+                ...(origin.summary !== undefined && { summary: origin.summary })
+              })
+            } else if (origin !== undefined && 'names' in origin) {
+              stampInlineHostOrigin(message, {
+                version: 1,
+                kind: 'subagent',
+                names: origin.names,
+                ...(origin.status !== undefined && { status: origin.status }),
+                ...(origin.summary !== undefined && { summary: origin.summary }),
+                ...(origin.usage !== undefined && { usage: origin.usage })
+              })
+            } else {
+              // 失联说明等无明细来源的前缀宿主消息：随正文原子落结构化标识，重启后仍可准确识别
+              stampInlineHostOrigin(message, { version: 1, kind: 'subagent', names: [] })
             }
-          } else if (!peeked.found && run.input !== null && run.fileContext === undefined && run.origin?.kind === 'shell') {
-            (message as { cogentShellOrigin?: InlineShellOrigin }).cogentShellOrigin = {
-              version: 1 as const,
-              turn: true as const,
-              jobIds: run.origin.jobIds,
-              ...(run.origin.status !== undefined && { status: run.origin.status }),
-              ...(run.origin.summary !== undefined && { summary: run.origin.summary })
+          } else if (run.input !== null && run.fileContext === undefined && run.origin !== undefined) {
+            if (run.origin.kind === 'shell') {
+              stampInlineHostOrigin(message, {
+                version: 1,
+                kind: 'shell',
+                turn: true,
+                jobIds: run.origin.jobIds,
+                ...(run.origin.status !== undefined && { status: run.origin.status }),
+                ...(run.origin.summary !== undefined && { summary: run.origin.summary })
+              })
+            } else {
+              stampInlineHostOrigin(message, {
+                version: 1,
+                kind: 'subagent',
+                turn: true,
+                names: run.origin.names,
+                ...(run.origin.status !== undefined && { status: run.origin.status }),
+                ...(run.origin.summary !== undefined && { summary: run.origin.summary }),
+                ...(run.originUsage !== undefined && { usage: run.originUsage })
+              })
             }
           }
         }
@@ -280,16 +307,15 @@ export class SessionKernelBridge {
         const run = this.context.streaming.get(sessionId)
         if (run === undefined) return undefined
         const text = userMessageText(message.content)
-        // 登记过的宿主消息都不是本回合的输入：前缀代送的失联说明（无来源）只跳过；steer 合流、前缀代送的
-        // 结算通知带来源——来源条目随它落盘，历史投影据它还原子会话用量。先于下面两道早退判断：
-        // 前缀消息排在回合输入之前，合流的消息排在回合身份已绑定之后
+        // 登记过的宿主消息都不是本回合的输入：续写指令与前缀代送的失联说明已内嵌 cogentHostOrigin，
+        // 不必另写镜像条目；steer 合流、前缀代送的结算通知同时落镜像来源条目。先于下面两道早退判断：
+        // 前缀消息排在回合输入之前，合流/续写消息排在回合身份已绑定之后。
         const consumed = consumeHostOrigin(run, text)
         if (consumed.found) {
           const merged = consumed.origin
-          if (merged === undefined) return undefined
+          if (merged === undefined || ('kind' in merged && merged.kind === 'continue')) return undefined
           if ('jobIds' in merged) {
             shellNotices.set(message, merged.jobIds)
-            shellOriginKeys.add(shellMessageKey(message))
             return {
               shellOrigin: {
                 version: 1 as const,
@@ -311,9 +337,8 @@ export class SessionKernelBridge {
         }
         if (run.input === null || run.fileContext !== undefined ||
             (run.referenceInput !== undefined && referenceTurn(text) !== run.turnId)) return undefined
-        // 宿主内部消息（子会话座赶在模型请求前送入的通知、续写指令）不是用户输入：不绑定回合来源、
-        // 不触发自动标题。例外是合成回合自己的首条消息（带隐藏前缀的宿主消息）——它要回合身份与来源标注
-        const host = isHostInternalMessage(text) || run.origin?.kind === 'shell'
+        // 宿主内部消息只认结构化来源（正文内嵌 cogentHostOrigin 或合成回合 run.origin），绝不凭文本前缀猜测。
+        const host = readInlineHostOrigin(message) !== undefined || run.origin !== undefined
         if (host && run.origin === undefined) return undefined
         const fileContext: FileContext = { version: 1, turnId: run.turnId!, userEntryId: entryId, cwd, roots: [...run.workspace.roots], platform: process.platform }
         run.fileContext = fileContext
@@ -366,18 +391,15 @@ export class SessionKernelBridge {
               ...(run.originUsage !== undefined && { usage: run.originUsage })
             }
           }),
-          ...(run.origin?.kind === 'shell' && (() => {
-            shellOriginKeys.add(shellMessageKey(message))
-            return {
-              shellOrigin: {
-                version: 1 as const,
-                turn: true as const,
-                jobIds: run.origin.jobIds,
-                ...(run.origin.status !== undefined && { status: run.origin.status }),
-                ...(run.origin.summary !== undefined && { summary: run.origin.summary })
-              }
+          ...(run.origin?.kind === 'shell' && {
+            shellOrigin: {
+              version: 1 as const,
+              turn: true as const,
+              jobIds: run.origin.jobIds,
+              ...(run.origin.status !== undefined && { status: run.origin.status }),
+              ...(run.origin.summary !== undefined && { summary: run.origin.summary })
             }
-          })())
+          })
         }
       },
       onFileReferences: (callId, refs) => {
@@ -407,6 +429,11 @@ export class SessionKernelBridge {
           webSearchSection: this.context.webSearchSection?.(sessionId) ?? null,
           runtimeSection: this.context.runtimeSection
         }),
+      permissionState: () => ({
+        role: 'main',
+        permissionMode: session.summary.permissionMode ?? 'ask',
+        planEnabled: session.summary.planEnabled === true
+      }),
       // 压缩后的资产索引带原件路径：记录和原件都在才给，模型据此用工具读取早期附件。
       attachmentPath: (id) => this.context.attachments.existingPath(id),
       onSystemPromptRendered: (rendered) => {
@@ -540,9 +567,9 @@ export class SessionKernelBridge {
       browserToolsAvailable: () => browser()?.availableToolNames ?? [],
       projectWorkspaceContext: messages => {
         const observation = this.context.streaming.get(sessionId)?.workspaceObservation
-        const isInternalShell = (message: AgentMessage): boolean =>
-          message.role === 'user' && (shellNotices.has(message) || shellOriginKeys.has(shellMessageKey(message)) || readInlineShellOrigin(message) !== undefined)
-        const projected = observation?.project(messages, isInternalShell) ?? messages
+        const isInternalHost = (message: AgentMessage): boolean =>
+          message.role === 'user' && (shellNotices.has(message) || isStructuredHostMessage(message))
+        const projected = observation?.project(messages, isInternalHost) ?? messages
         return observation?.browser?.project(projected) ?? projected
       },
       approval: {
@@ -576,10 +603,10 @@ export class SessionKernelBridge {
             else this.context.shells?.confirmDelivered(sessionId, shellIds)
           }
         }
-        // 宿主内部消息（续写指令、子会话座的宿主消息）没有可见气泡，不能覆盖上一条可见消息的来源；
+        // 宿主内部消息（续写指令、子会话座与后台 Shell 宿主消息）没有可见气泡，不能覆盖上一条可见消息的来源；
         // 纯工具/思考消息没有正文节点，同理
         const run = this.context.streaming.get(sessionId)
-        if (message.role === 'user' && (isHostInternalMessage(userMessageText(message.content)) || run?.origin?.kind === 'shell')) return
+        if (message.role === 'user' && (readInlineHostOrigin(message) !== undefined || run?.origin !== undefined)) return
         if (message.role === 'assistant' && !message.content.some((block) => block.type === 'text' && block.text !== '')) return
         if (run?.referenceInput !== undefined && run.fileContext?.userEntryId === sourceId && run.turnId !== undefined) {
           try {
@@ -608,22 +635,21 @@ export class SessionKernelBridge {
       }
     })
 
-    // 从已有转录预热结构化 Shell 来源键，避免恢复旧会话后投影把历史内部通知误当作用户消息。
+    // 仅对历史上仅带自定义镜像条目（尚缺内嵌 cogentHostOrigin）的条目按精确 entry.id 在内存中补齐内嵌标识，
+    // 让后续 context 钩子克隆直接读取单一真源 cogentHostOrigin，完全无需按 (timestamp, text) 键猜测。
     const existingEntries = pi.sessionManager.getEntries()
-    const restoredShellEntryIds = new Set<string>()
+    const restoredOriginsByEntryId = new Map<string, InlineHostOrigin>()
     for (const entry of existingEntries) {
-      if (entry.type === 'custom' && entry.customType === 'cogent.shell-origin.v1') {
-        const data = entry.data as { userEntryId?: unknown } | null
-        if (typeof data?.userEntryId === 'string') restoredShellEntryIds.add(data.userEntryId)
-      } else if (entry.type === 'message' && entry.message.role === 'user' && readInlineShellOrigin(entry.message) !== undefined) {
-        shellOriginKeys.add(shellMessageKey(entry.message))
-      }
+      if (entry.type !== 'custom') continue
+      const parsed = parseCustomHostOriginEntry(entry.customType, entry.data)
+      if (parsed !== undefined) restoredOriginsByEntryId.set(parsed.userEntryId, parsed.origin)
     }
-    if (restoredShellEntryIds.size > 0) {
+    if (restoredOriginsByEntryId.size > 0) {
       for (const entry of existingEntries) {
-        if (entry.type === 'message' && entry.message.role === 'user' && restoredShellEntryIds.has(entry.id)) {
-          shellOriginKeys.add(shellMessageKey(entry.message))
-        }
+        if (entry.type !== 'message' || entry.message.role !== 'user') continue
+        if (readInlineHostOrigin(entry.message) !== undefined) continue
+        const origin = restoredOriginsByEntryId.get(entry.id)
+        if (origin !== undefined) stampInlineHostOrigin(entry.message, origin)
       }
     }
 

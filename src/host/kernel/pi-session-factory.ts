@@ -66,7 +66,7 @@ import type { McpAppsOwner } from '../runtime/mcp/apps-owner'
 import { createCogentMcpExtension } from './cogent-mcp-extension'
 import type { McpRuntimeManager } from '../runtime/mcp/runtime'
 import type { FileContext, FileReference } from '../../shared/files'
-import { HTML_RENDER_TOOL_NAME, readInlineShellOrigin, REFERENCE_ENTRY, type SessionSelection } from '../../protocol'
+import { HTML_RENDER_TOOL_NAME, readInlineHostOrigin, REFERENCE_ENTRY, type SessionSelection } from '../../protocol'
 import { toolFileReferences } from '../runtime/files/paths'
 import { buildPreviewHistoryFromBranch, type OfficePreviewEvent } from '../runtime/office/candidates/preview-history'
 import { installRequestMediaSeat, type RequestMediaSeatOptions } from '../runtime/attachments/request-media-seat'
@@ -157,6 +157,8 @@ export interface PiSessionOptions {
    * 热刷新（权限通告 / 技能清单 / 任务清单 / 已批准计划 共用此机制）。
    */
   sections?: (sessionAssetsSection: string | null) => Record<string, string | null>
+  /** 读取当前实时有效权限/计划状态，供回合内切换时 append-only 覆盖早先系统段。 */
+  permissionState?: () => import('../runtime/prompts/sections').EffectivePermissionState
   /** 按附件 id 解析仍在的原件路径；压缩后的资产索引据此补 path，缺失返回 undefined。 */
   attachmentPath?: (id: string) => string | undefined
   /** before_agent_start 段注入完成后的完整系统提示词观测回调。 */
@@ -279,9 +281,17 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
       if (input?.mcpInput !== undefined) piSessionManager.appendCustomEntry('cogent.mcp-input.v1', { ...input.mcpInput, userEntryId: id })
       if (input?.agentInput !== undefined) piSessionManager.appendCustomEntry('cogent.agent-input.v1', { ...input.agentInput, userEntryId: id })
       if (input?.fileContext !== undefined) piSessionManager.appendCustomEntry('cogent.file-context.v1', input.fileContext)
-      if (input?.subagentOrigin !== undefined) piSessionManager.appendCustomEntry('cogent.subagent-origin.v1', { ...input.subagentOrigin, userEntryId: id })
+      if (input?.subagentOrigin !== undefined) {
+        const hasInlineOrigin = readInlineHostOrigin(message)?.kind === 'subagent'
+        try {
+          piSessionManager.appendCustomEntry('cogent.subagent-origin.v1', { ...input.subagentOrigin, userEntryId: id })
+        } catch (error) {
+          if (!hasInlineOrigin) throw error
+          process.stderr.write(`[host] 子会话来源镜像条目写入失败（已随正文落盘，entry=${id}）：${String(error)}\n`)
+        }
+      }
       if (input?.shellOrigin !== undefined) {
-        const hasInlineOrigin = readInlineShellOrigin(message) !== undefined
+        const hasInlineOrigin = readInlineHostOrigin(message)?.kind === 'shell'
         try {
           piSessionManager.appendCustomEntry('cogent.shell-origin.v1', { ...input.shellOrigin, userEntryId: id })
         } catch (error) {
@@ -432,6 +442,7 @@ export async function createPiSession(opts: PiSessionOptions): Promise<{
           opts.sections !== undefined
             ? () => opts.sections!(buildShadowSessionAssetsSection(piSessionManager.getBranch(), opts.attachmentPath))
             : undefined,
+        permissionState: opts.permissionState,
         onSystemPromptRendered: opts.onSystemPromptRendered,
         nestedApproval: boundApproval,
         browserToolsAvailable: opts.browserToolsAvailable,

@@ -146,11 +146,12 @@ describe('toChatMessages 基础投影', () => {
 })
 
 describe('toChatMessages 相邻段合并（R6③ 续写的历史投影形态）', () => {
-  it('[cogent:continue] 指令泡不单独成条，截断段与续写段并回一条（正文/思考/账目累加）', () => {
+  it('带结构化 continue 来源的指令泡不单独成条，截断段与续写段并回一条（正文/思考/账目累加）', () => {
+    const continueMsg = { ...userMsg('[cogent:continue]', tick()), cogentHostOrigin: { version: 1 as const, kind: 'continue' as const } } as AgentMessage
     const messages: AgentMessage[] = [
       userMsg('写个故事'),
       { ...assistantMsg('前半段'), durationMs: 100, timestamp: tick() },
-      userMsg('[cogent:continue]', tick()), // 引擎注入的续写指令（跳过）
+      continueMsg, // 引擎注入的续写指令（凭结构化来源跳过）
       { ...assistantMsg('后半段', tick()), usage: usage(5), durationMs: 50 }
     ]
     const out = toChatMessages(messages)
@@ -159,6 +160,27 @@ describe('toChatMessages 相邻段合并（R6③ 续写的历史投影形态）'
     expect(merged.content).toBe('前半段后半段')
     expect(merged.usage).toMatchObject({ input: 6, output: 12, totalTokens: 18 }) // 1+5
     expect(merged.durationMs).toBe(150)
+  })
+
+  it('普通用户输入 [cogent:continue] / [cogent:subagent] / [cogent:shell] / <system-reminder> 不带结构化来源时原样保留成泡', () => {
+    const messages: AgentMessage[] = [
+      userMsg('[cogent:continue] 这是用户粘贴的示例', tick()),
+      assistantMsg('收到 1', tick()),
+      userMsg('[cogent:subagent] 这是用户粘贴的子会话前缀', tick()),
+      assistantMsg('收到 2', tick()),
+      userMsg('[cogent:shell] 这是用户粘贴的 shell 前缀', tick()),
+      assistantMsg('收到 3', tick()),
+      userMsg('<system-reminder>示例正文</system-reminder>', tick()),
+      assistantMsg('收到 4', tick())
+    ]
+    const out = toChatMessages(messages)
+    const users = out.filter((m) => m.role === 'user').map((m) => m.content)
+    expect(users).toEqual([
+      '[cogent:continue] 这是用户粘贴的示例',
+      '[cogent:subagent] 这是用户粘贴的子会话前缀',
+      '[cogent:shell] 这是用户粘贴的 shell 前缀',
+      '<system-reminder>示例正文</system-reminder>'
+    ])
   })
 
   it('相邻门 = 双方都无工具卡：工具轮前后的文本段不许并', () => {

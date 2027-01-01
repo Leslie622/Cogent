@@ -34,7 +34,7 @@ describe('extractUsage', () => {
     const entries = [
       { type: 'thinking_level_change', id: 'th1', parentId: null, timestamp: '2026-12-07T02:00:00.000Z', thinkingLevel: 'high' },
       { type: 'message', id: 'u1', parentId: 'th1', timestamp: '2026-12-07T02:00:10.000Z', message: { role: 'user', content: '帮我调研', timestamp: 1 } },
-      { type: 'message', id: 'u_cont', parentId: 'u1', timestamp: '2026-12-07T02:00:20.000Z', message: { role: 'user', content: '[cogent:continue]\n<system-reminder>x</system-reminder>', timestamp: 2 } },
+      { type: 'message', id: 'u_cont', parentId: 'u1', timestamp: '2026-12-07T02:00:20.000Z', message: { role: 'user', content: '[cogent:continue]\n<system-reminder>x</system-reminder>', timestamp: 2, cogentHostOrigin: { version: 1, kind: 'continue' } } },
       {
         type: 'message',
         id: 'a1',
@@ -59,7 +59,7 @@ describe('extractUsage', () => {
       // 间隔 10 分钟 (> 5 min)，不计入活跃时长
       { type: 'message', id: 'u2', parentId: 'a1', timestamp: '2026-12-07T02:11:20.000Z', message: { role: 'user', content: '继续', timestamp: 4 } },
       // 子会话宿主通知不得计为用户提示词（间隔 > 5 min 不改变上方 80_000 活跃时长断言）
-      { type: 'message', id: 'u_sub', parentId: 'u2', timestamp: '2026-12-07T02:25:00.000Z', message: { role: 'user', content: '[cogent:subagent]\n<system-reminder>done</system-reminder>', timestamp: 5 } }
+      { type: 'message', id: 'u_sub', parentId: 'u2', timestamp: '2026-12-07T02:25:00.000Z', message: { role: 'user', content: '[cogent:subagent]\n<system-reminder>done</system-reminder>', timestamp: 5, cogentHostOrigin: { version: 1, kind: 'subagent', names: ['worker'] } } }
     ] as never
     const out = extractSessionUsage('s1', entries, { 'deepseek/deepseek-chat': 64000 })
     expect(out.thinkingLevel).toBe('high')
@@ -70,6 +70,16 @@ describe('extractUsage', () => {
     expect(out.requests[0]?.model).toBe('deepseek-chat-sg')
     expect(out.requests[0]?.contextWindow).toBe(64000)
     expect(out.active.reduce((sum, a) => sum + a.activeMs, 0)).toBe(80_000)
+  })
+
+  it('用户手输 [cogent:*] 前缀与 <system-reminder> 示例不带结构化来源时正常计入提示词', () => {
+    const entries = [
+      { type: 'message', id: 'u1', parentId: null, timestamp: '2026-12-07T02:00:00.000Z', message: { role: 'user', content: '[cogent:continue] 用户提问', timestamp: 1 } },
+      { type: 'message', id: 'u2', parentId: 'u1', timestamp: '2026-12-07T02:00:05.000Z', message: { role: 'user', content: '[cogent:subagent] 用户提问', timestamp: 2 } },
+      { type: 'message', id: 'u3', parentId: 'u2', timestamp: '2026-12-07T02:00:10.000Z', message: { role: 'user', content: '<system-reminder>用户粘贴的标签</system-reminder>', timestamp: 3 } }
+    ] as never
+    const out = extractSessionUsage('s-plain', entries, {})
+    expect(out.prompts.map((p) => p.entryId)).toEqual(['u1', 'u2', 'u3'])
   })
 
   it('子会话选项给条目加前缀、映射 kind=subagent 并跳过用户提示与活跃时长', () => {

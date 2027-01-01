@@ -7,7 +7,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Usage } from '@earendil-works/pi-ai'
 import { isAttachmentRef, isDirectoryRef, type AttachmentRef, type DirectoryRef } from '../../shared/attachments'
 import type { FileContext, FileReference } from '../../shared/files'
-import { isSubagentUsage, isWorkspaceId, parseReferenceInput, readInlineShellOrigin, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type ReferenceInput } from '../../protocol'
+import { isSubagentUsage, isWorkspaceId, parseReferenceInput, readInlineHostOrigin, REFERENCE_ENTRY, REFERENCE_MEDIA_ENTRY, type InlineHostOrigin, type ReferenceInput } from '../../protocol'
 import { referenceTurn, withoutReferenceMarker } from './reference-encoding'
 
 /** 只校验呈现消费的磁盘字段；其他内核消息仍由 pi 按原格式保留。 */
@@ -111,6 +111,7 @@ export type AttachmentMessage = AgentMessage & {
   agentInput?: AgentInput
   subagentOrigin?: SubagentOriginInput
   shellOrigin?: ShellOriginInput
+  hostOrigin?: InlineHostOrigin
   fileContext?: FileContext
   toolFileRefs?: Record<string, FileReference[]>
 }
@@ -347,12 +348,47 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
         ? typeof entry.message.content === 'string' ? entry.message.content : entry.message.content.find(block => block.type === 'text')?.text ?? ''
         : ''
       const referenceError = referenceInput === null || (referenceInput === undefined && referenceTurn(rawText) !== undefined)
-      if (entry.message.role === 'user') context = contexts.get(entry.id) ?? (typeof entry.message.content === 'string' && entry.message.content.startsWith('[cogent:continue]') ? context : undefined)
+      const inlineHostOrigin = entry.message.role === 'user' ? readInlineHostOrigin(entry.message) : undefined
+      const customSubagentOrigin = origins.get(entry.id)
+      const customShellOrigin = shellOrigins.get(entry.id)
+      const shellOrigin = customShellOrigin ?? (inlineHostOrigin?.kind === 'shell' ? {
+        version: 1 as const,
+        userEntryId: entry.id,
+        jobIds: inlineHostOrigin.jobIds,
+        ...(inlineHostOrigin.turn === true && { turn: true as const }),
+        ...(inlineHostOrigin.status !== undefined && { status: inlineHostOrigin.status }),
+        ...(inlineHostOrigin.summary !== undefined && { summary: inlineHostOrigin.summary })
+      } : undefined)
+      const subagentOrigin = customSubagentOrigin ?? (inlineHostOrigin?.kind === 'subagent' && (inlineHostOrigin.turn === true || inlineHostOrigin.names.length > 0 || inlineHostOrigin.usage !== undefined) ? {
+        version: 1 as const,
+        userEntryId: entry.id,
+        names: inlineHostOrigin.names,
+        ...(inlineHostOrigin.turn === true && { turn: true as const }),
+        ...(inlineHostOrigin.status !== undefined && { status: inlineHostOrigin.status }),
+        ...(inlineHostOrigin.summary !== undefined && { summary: inlineHostOrigin.summary }),
+        ...(inlineHostOrigin.usage !== undefined && { usage: inlineHostOrigin.usage })
+      } : undefined)
+      const hostOrigin: InlineHostOrigin | undefined = inlineHostOrigin
+        ?? (customShellOrigin !== undefined ? {
+          version: 1 as const,
+          kind: 'shell' as const,
+          jobIds: customShellOrigin.jobIds,
+          ...(customShellOrigin.turn === true && { turn: true as const }),
+          ...(customShellOrigin.status !== undefined && { status: customShellOrigin.status }),
+          ...(customShellOrigin.summary !== undefined && { summary: customShellOrigin.summary })
+        } : customSubagentOrigin !== undefined ? {
+          version: 1 as const,
+          kind: 'subagent' as const,
+          names: customSubagentOrigin.names,
+          ...(customSubagentOrigin.turn === true && { turn: true as const }),
+          ...(customSubagentOrigin.status !== undefined && { status: customSubagentOrigin.status }),
+          ...(customSubagentOrigin.summary !== undefined && { summary: customSubagentOrigin.summary }),
+          ...(customSubagentOrigin.usage !== undefined && { usage: customSubagentOrigin.usage })
+        } : undefined)
+      if (entry.message.role === 'user') context = contexts.get(entry.id) ?? (hostOrigin?.kind === 'continue' ? context : undefined)
       const message = referenceError && entry.message.role === 'user'
         ? { ...entry.message, content: withoutReferenceMarker(rawText).split('\n\n<user-references>')[0] }
         : entry.message
-      const inlineShellOrigin = entry.message.role === 'user' ? readInlineShellOrigin(entry.message) : undefined
-      const shellOrigin = shellOrigins.get(entry.id) ?? (inlineShellOrigin === undefined ? undefined : { ...inlineShellOrigin, userEntryId: entry.id })
       messages.push({
         ...message,
         sourceId: entry.id,
@@ -363,8 +399,9 @@ function readTranscriptFile(file: string, cwd: string, sessionId: string): Attac
         ...(skillInput !== undefined && { skillInput }),
         ...(mcpInputs.has(entry.id) && { mcpInput: mcpInputs.get(entry.id) }),
         ...(agentInputs.has(entry.id) && { agentInput: agentInputs.get(entry.id) }),
-        ...(origins.has(entry.id) && { subagentOrigin: origins.get(entry.id) }),
+        ...(subagentOrigin !== undefined && { subagentOrigin }),
         ...(shellOrigin !== undefined && { shellOrigin }),
+        ...(hostOrigin !== undefined && { hostOrigin }),
         ...(context !== undefined && { fileContext: context }),
         ...(entry.message.role === 'assistant' && currentRefs !== undefined && { toolFileRefs: currentRefs })
       })

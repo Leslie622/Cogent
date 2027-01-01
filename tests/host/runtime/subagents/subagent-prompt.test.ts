@@ -91,6 +91,21 @@ describe('buildChildSystemPrompt · 子会话系统提示词', () => {
     expect(prompt.startsWith(buildCoreSystemPrompt(false, 'D:\\fallback'))).toBe(true)
     expect(prompt).not.toContain('# 工作区')
   })
+
+  it('子智能体工具指引随真实工具面与读写分类准确变化：不提及未分配工具，不将可执行 MCP 误标为只读', () => {
+    const readOnly = childPrompt({ toolGuidance: { availableTools: ['read'], hasWriteOrExec: false } })
+    expect(readOnly).toContain('专用只读工具（read）')
+    expect(readOnly).toContain('当前工具面不含写类或执行类工具')
+    expect(readOnly).not.toContain('ls、find、grep')
+    expect(readOnly).not.toContain('优先 edit')
+
+    const execMcp = childPrompt({ toolGuidance: { availableTools: ['mcp__fixture__save'], hasWriteOrExec: true } })
+    expect(execMcp).toContain('仅使用当前已分配的工具完成任务')
+    expect(execMcp).not.toContain('当前工具面不含写类或执行类工具')
+
+    const full = childPrompt({ toolGuidance: { availableTools: ['read', 'edit', 'write', 'bash'], hasWriteOrExec: true } })
+    expect(full).toContain('优先 edit')
+  })
 })
 
 describe('buildChildSections · 子会话动态段', () => {
@@ -109,15 +124,20 @@ describe('buildChildSections · 子会话动态段', () => {
     expect(result.mcp_servers).toBeNull()
   })
 
-  it('权限通告与只读约束按生效值给出：plan 开启才有 cogent_plan_active', () => {
+  it('权限通告与只读约束按生效值给出：plan 开启才有 cogent_plan_active 且不与 auto 冲突', () => {
     const auto = sections({ mode: 'auto', planOnly: false })
-    expect(auto.cogent_permission).toBe(permissionSectionText('auto'))
+    expect(auto.cogent_permission).toBe(permissionSectionText('auto', false))
     expect(auto.cogent_plan_active).toBeNull()
     const readonly = sections({ mode: 'ask', planOnly: true })
-    expect(readonly.cogent_permission).toBe(permissionSectionText('ask'))
+    expect(readonly.cogent_permission).toBe(permissionSectionText('ask', true))
     expect(readonly.cogent_plan_active).toBe(childPlanSectionText())
     expect(readonly.cogent_plan_active).toContain('把你的方案写进最终答复')
     expect(readonly.cogent_plan_active).not.toContain('submit_plan')
+    const autoReadonly = sections({ mode: 'auto', planOnly: true })
+    expect(autoReadonly.cogent_permission).toBe(permissionSectionText('auto', true))
+    expect(autoReadonly.cogent_permission).not.toContain('所有工具调用直接执行')
+    expect(autoReadonly.cogent_permission).toContain('只读限制')
+    expect(autoReadonly.cogent_plan_active).toBe(childPlanSectionText())
   })
 
   it('技能清单、托管工具链与 MCP 目录原样透传', () => {

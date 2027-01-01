@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { CompactionReason, GuardrailReason } from '../../../protocol'
+import { wrapSystemReminder } from '../prompts/reminders'
 
 export const TOOL_TURN_REMINDER_AT = 40
 export const REPEAT_REMINDER_COUNTS = [3, 5] as const
@@ -121,13 +122,13 @@ function reminderMessage(kind: SoftReminderKind, count: number, toolNames: reado
   const label = [...new Set(toolNames)].slice(0, 3).join(', ')
   switch (kind) {
     case 'tool_turns':
-      return `系统提示：本回合已执行 ${count} 轮工具调用。请先核对当前进展，若已接近完成请收尾；若遇阻塞请换一种做法或说明卡点，避免盲目继续调用。`
+      return `宿主内部提醒（非用户发言）：本回合已执行 ${count} 轮工具调用。请先核对当前进展，若已接近完成请收尾；若遇阻塞请换一种做法或说明卡点，避免盲目继续调用。`
     case 'repeat':
-      return `系统提示：连续 ${count} 轮发起了完全相同的工具调用且得到了相同结果（${label}）。不要原样重复该调用，请基于已有结果推进下一步、换一种方式，或向用户说明阻塞原因。`
+      return `宿主内部提醒（非用户发言）：连续 ${count} 轮发起了完全相同的工具调用且得到了相同结果（${label}）。不要原样重复该调用，请基于已有结果推进下一步、换一种方式，或向用户说明阻塞原因。`
     case 'ab_repeat':
-      return `系统提示：最近连续出现 ${count} 个交替重复的工具调用周期且结果未变化（${label}）。请跳出当前循环，重新检查前提或换一个思路。`
+      return `宿主内部提醒（非用户发言）：最近连续出现 ${count} 个交替重复的工具调用周期且结果未变化（${label}）。请跳出当前循环，重新检查前提或换一个思路。`
     case 'failure_streak':
-      return `系统提示：已连续 ${count} 轮工具调用全部失败（${label}）。请停下来核对报错根因、参数或环境前提，再决定下一步操作。`
+      return `宿主内部提醒（非用户发言）：已连续 ${count} 轮工具调用全部失败（${label}）。请停下来核对报错根因、参数或环境前提，再决定下一步操作。`
   }
 }
 
@@ -256,12 +257,12 @@ export class LoopSoftReminderGuard {
     return emitted
   }
 
-  /** 在下一次逻辑请求前取出并清空待注入的隐藏提醒文本。 */
+  /** 在下一次逻辑请求前取出并清空待注入的隐藏提醒文本（统一经 <system-reminder> 封装）。 */
   consumePendingReminder(): string | undefined {
     if (this.pendingReminders.length === 0) return undefined
-    const joined = this.pendingReminders.join('\n')
+    const wrapped = wrapSystemReminder('loop_reminder', this.pendingReminders)
     this.pendingReminders = []
-    return joined
+    return wrapped
   }
 }
 

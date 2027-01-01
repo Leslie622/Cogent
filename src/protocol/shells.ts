@@ -112,7 +112,29 @@ export interface InlineShellOrigin {
 }
 
 export function readInlineShellOrigin(message: unknown): InlineShellOrigin | undefined {
-  if (typeof message !== 'object' || message === null || !('cogentShellOrigin' in message)) return undefined
+  if (typeof message !== 'object' || message === null) return undefined
+  const hostData = 'cogentHostOrigin' in message ? (message as { cogentHostOrigin?: unknown }).cogentHostOrigin : undefined
+  if (typeof hostData === 'object' && hostData !== null) {
+    const rec = hostData as Record<string, unknown>
+    if (
+      rec.version === 1 &&
+      rec.kind === 'shell' &&
+      (rec.turn === undefined || rec.turn === true) &&
+      Array.isArray(rec.jobIds) &&
+      rec.jobIds.every((id) => typeof id === 'string') &&
+      (rec.status === undefined || typeof rec.status === 'string') &&
+      (rec.summary === undefined || typeof rec.summary === 'string')
+    ) {
+      return {
+        version: 1,
+        jobIds: rec.jobIds,
+        ...(rec.turn === true && { turn: true as const }),
+        ...(rec.status !== undefined && { status: rec.status as ShellTerminalStatus }),
+        ...(rec.summary !== undefined && { summary: rec.summary })
+      }
+    }
+  }
+  if (!('cogentShellOrigin' in message)) return undefined
   const data = (message as { cogentShellOrigin?: unknown }).cogentShellOrigin
   if (typeof data !== 'object' || data === null) return undefined
   const record = data as Record<string, unknown>

@@ -299,6 +299,8 @@ export function createEnterPlanTool(bridge: EnterPlanBridge): ToolDefinition {
     label: '开启计划模式',
     description: ENTER_PLAN_DESCRIPTION,
     parameters: ENTER_PLAN_PARAMS,
+    // pi 并行批次会先裁决全部工具。同批后续调用需要等只读开关生效再裁决。
+    executionMode: 'sequential',
     execute: async () => {
       await bridge.enterPlan()
       return {

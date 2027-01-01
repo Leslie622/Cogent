@@ -28,14 +28,22 @@ it('旧 pi 格式只在内存迁移，多次读取给出稳定来源，不写空
   }
 })
 
-it('历史助手续写合并时来源区间一同平移，内部续写指令不进入语料', () => {
+it('历史助手续写合并时来源区间一同平移，内部续写指令不进入语料；用户手输同前缀正文正常保留', () => {
   const assistant = (text: string): AssistantMessage => ({ role: 'assistant', content: [{ type: 'text', text }], provider: 'a', model: 'm', api: 'openai-completions', timestamp: 2, stopReason: 'stop',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } })
-  const source = legacyMessages([{ role: 'user', content: '你好', timestamp: 1 }, assistant('第一段'), { role: 'user', content: '[cogent:continue] continue', timestamp: 3 }, assistant('第二段')])
+  const continueMessage = { role: 'user', content: '[cogent:continue] continue', timestamp: 3, cogentHostOrigin: { version: 1, kind: 'continue' } } as unknown as Parameters<typeof legacyMessages>[0][number]
+  const source = legacyMessages([
+    { role: 'user', content: '你好', timestamp: 1 },
+    assistant('第一段'),
+    continueMessage,
+    assistant('第二段'),
+    { role: 'user', content: '[cogent:continue] 用户示例', timestamp: 4 }
+  ])
   const messages = toChatMessages(source)
-  expect(messages).toHaveLength(2)
+  expect(messages).toHaveLength(3)
   expect(messages[1].content).toBe('第一段第二段')
   expect(messages[1].sources).toEqual([{ id: source[1].sourceId, start: 0, end: 3 }, { id: source[3].sourceId, start: 3, end: 6 }])
+  expect(messages[2]).toMatchObject({ role: 'user', content: '[cogent:continue] 用户示例' })
 })
 
 it('形状损坏的消息不能被当作空会话成功索引', () => {

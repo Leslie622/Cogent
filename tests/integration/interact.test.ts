@@ -5,7 +5,9 @@
  * question.respond 作答回灌 / abort 取消收口不永悬 / 重复回答 InvalidParams）。
  * mock 单桩：LLM（OpenAI SSE，18970）。临时 COGENT_HOME 隔离。
  */
+import { existsSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import type { AskQuestionParam, SessionMessagesResult, TodoItem } from '../../src/protocol'
 import {
@@ -26,9 +28,11 @@ const ws = makeTempDir('cogent-interact-ws-')
 
 // ———— mock LLM：动作队列（请求序 = 动作序，串行驱动确定） ————
 
+type ToolCall = { callId: string; tool: string; args: Record<string, unknown> }
 type Action =
   | { type: 'text'; text: string }
-  | { type: 'toolCall'; callId: string; tool: string; args: Record<string, unknown> }
+  | ({ type: 'toolCall' } & ToolCall)
+  | { type: 'batch'; calls: ToolCall[] }
 const text = (t: string): Action => ({ type: 'text', text: t })
 const ACTIONS: Action[] = [
   // 一轮：todo_write 全量落两件（含 in_progress/pending 两态）
@@ -95,6 +99,7 @@ const ACTIONS: Action[] = [
     args: { plan: '## 目标\n实现存储层。\n\n## 步骤\n1. 建 schema\n2. 写迁移' }
   },
   text('S4 收尾'), // S4 批准后的收尾轮（工具结果已含批准文案）
+  text('按计划开工'), // S4 的新 run，不能提前消费 S5 的 submit_plan
   // S5：ask 档直接调 submit_plan（非 plan 档拒绝路径）
   {
     type: 'toolCall',
@@ -102,7 +107,17 @@ const ACTIONS: Action[] = [
     tool: 'submit_plan',
     args: { plan: '不该出现的方案' }
   },
-  text('S5 收尾')
+  text('S5 收尾'),
+  {
+    type: 'batch',
+    calls: [
+      { callId: 'plan-on', tool: 'enter_plan', args: {} },
+      { callId: 'plan-write', tool: 'write', args: { path: 'blocked.txt', content: 'unexpected' } },
+      { callId: 'plan-exec', tool: 'bash', args: { command: 'echo unexpected' } },
+      { callId: 'plan-read', tool: 'read', args: { path: 'input.txt' } }
+    ]
+  },
+  text('S6 收尾')
 ]
 let actionIndex = 0
 /** LLM 请求体留存（断言段注入与工具结果回灌） */
@@ -118,13 +133,14 @@ const server: Server = createServer((req, res) => {
     const action = ACTIONS[actionIndex++] ?? text('fallback')
     actionLog.push(action.type === 'toolCall' ? `${action.type}:${action.tool}` : action.type)
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
-    if (action.type === 'toolCall') {
+    if (action.type !== 'text') {
+      const calls = action.type === 'batch' ? action.calls : [action]
       res.write(
         sse(
           chunk({
-            tool_calls: [
-              { index: 0, id: action.callId, type: 'function', function: { name: action.tool, arguments: JSON.stringify(action.args) } }
-            ]
+            tool_calls: calls.map(({ callId, tool, args }, index) => ({
+              index, id: callId, type: 'function', function: { name: tool, arguments: JSON.stringify(args) }
+            }))
           })
         )
       )
@@ -275,8 +291,18 @@ describe('交互座集成（customTools 注入 + todo_write 全链）', () => {
       s4All.includes(approvedFragment),
       s4All.slice(0, 200)
     )
+    const afterEnterBody = JSON.stringify(requestBodies[7] ?? {})
+    const afterApproveBody = JSON.stringify(requestBodies[8] ?? {})
+    check(
+      '13b. 回合内 enter_plan / submit_plan 切换经 append-only <system-reminder> 同步覆盖旧段',
+      afterEnterBody.includes('宿主状态更新（非用户发言）') &&
+        afterEnterBody.includes('只读限制') &&
+        afterApproveBody.includes('计划模式已关闭') &&
+        afterApproveBody.includes('实现存储层'),
+      afterApproveBody.slice(0, 260)
+    )
     await engine.send('agent.submit', { sessionId, text: '按计划开工', model: 'mock' })
-    await engine.waitEvent('run.completed', (p) => p.sessionId === sessionId, 30_000).catch(() => undefined)
+    await engine.waitEvent('run.completed', (p) => p.sessionId === sessionId, 30_000)
     const afterPlan = requestBodies.at(-1) as { messages?: Array<{ role: string }> } | undefined
     const afterSystem = JSON.stringify((afterPlan?.messages ?? []).filter((m) => m.role === 'system'))
     check(
@@ -308,6 +334,22 @@ describe('交互座集成（customTools 注入 + todo_write 全链）', () => {
       rejected.params.isError === true && (rejected.params.summary ?? '').includes('未开启计划模式'),
       JSON.stringify(rejected.params)
     )
-    await engine.waitEvent('run.completed', (p) => p.sessionId === sessionId, 30_000).catch(() => undefined)
+    await engine.waitEvent('run.completed', (p) => p.sessionId === sessionId, 30_000)
+
+    // S6：同一条助手消息中，enter_plan 后的工具必须按已开启的只读状态裁决。
+    writeFileSync(join(ws, 'input.txt'), 'PLAN_READ_OK')
+    const autoId = (await engine.send('session.create', { cwd: ws, permissionMode: 'auto' })).result?.id
+    if (autoId === undefined) throw new Error('创建 auto 会话失败')
+    await engine.send('agent.submit', { sessionId: autoId, text: '进入计划模式，只读调研', model: 'mock' })
+    await engine.waitEvent('run.completed', (p) => p.sessionId === autoId, 30_000)
+    const events = engine.events.filter(e => e.params.sessionId === autoId)
+    const completed = (id: string) => events.find(e => e.method === 'tool.completed' && e.params.callId === id)?.params
+    check('17. 同批开启计划成功', completed('plan-on')?.isError === false)
+    for (const id of ['plan-write', 'plan-exec']) {
+      const result = completed(id)
+      check(`18. 同批 ${id} 被计划模式拦截`, result?.isError === true && result.summary?.includes('计划模式'), JSON.stringify(result))
+    }
+    check('19. 不弹审批、不写文件', !events.some(e => e.method === 'approval.request') && !existsSync(join(ws, 'blocked.txt')))
+    check('20. 同批读取仍成功', completed('plan-read')?.isError === false && JSON.stringify(requestBodies.at(-1)).includes('PLAN_READ_OK'))
   }, 180_000)
 })

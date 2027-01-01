@@ -148,7 +148,12 @@ describe('请求级媒体投影', () => {
 
   it('custom/nextTurn 关联图片计入并硬保护，不让系统提醒伪装最新用户', () => {
     const real = picture('real'), injected = picture('injected')
-    const reminder: UserMessage = { role: 'user', content: [{ type: 'text', text: '<system-reminder>内部提醒</system-reminder>' }, injected], timestamp: 2 }
+    const reminder = {
+      role: 'user' as const,
+      content: [{ type: 'text' as const, text: '<system-reminder>内部提醒</system-reminder>' }, injected],
+      timestamp: 2,
+      cogentHostOrigin: { version: 1 as const, kind: 'subagent' as const, names: ['worker'] }
+    } as AgentMessage
     const result = projectRequestMedia([user(real), reminder], model({ maxPerRequest: 1 }))
     expect(result.expectedImageSha256s).toEqual([hash(real)])
     expect(() => projectRequestMedia([user(real), custom(injected)], model({ maxPerRequest: 1 }))).toThrow('当前用户输入图片')
@@ -250,5 +255,24 @@ describe('候选回执原子投影与恢复建议', () => {
     const result = projectRequestMedia([user(), tool('pages', ...images)], model({ maxPerMessage: 1 }), { receipts: [receipt('pages', images)] })
     expect(result.omittedImages).toBe(2)
     expect(result.metrics.receiptOmissions[0].reason).toBe('max-per-message')
+  })
+
+  it('只凭结构化宿主来源跳过内部提醒；用户发送 <system-reminder> 文本与图片时仍按最新真实用户输入硬保护', () => {
+    const earlierPic = picture('earlier')
+    const currentPic = picture('current')
+    const userWithTag: UserMessage = {
+      role: 'user',
+      content: [{ type: 'text', text: '<system-reminder>用户粘贴的示例</system-reminder>' }, currentPic],
+      timestamp: 2
+    }
+    const hostContinuation = {
+      role: 'user' as const,
+      content: '[cogent:continue]\n<system-reminder>续写</system-reminder>',
+      timestamp: 3,
+      cogentHostOrigin: { version: 1 as const, kind: 'continue' as const }
+    } as AgentMessage
+    const projected = projectRequestMedia([user(earlierPic), userWithTag, hostContinuation], model({ maxPerRequest: 1 }))
+    expect(projected.expectedImageSha256s).toEqual([hash(currentPic)])
+    expect(projected.omittedImages).toBe(1)
   })
 })

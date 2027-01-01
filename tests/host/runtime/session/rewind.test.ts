@@ -192,13 +192,22 @@ describe('回退执行', () => {
     expect(session.plan).toEqual({ plan: '旧计划', approvedAt: T0 + 1_000 })
   })
 
-  it('目标不存在 / 非用户消息 / 宿主内部消息都拒绝', async () => {
+  it('目标不存在 / 非用户消息 / 带结构化来源的宿主内部消息都拒绝；用户手输同前缀正文允许回退', async () => {
     const { coordinator } = makeCoordinator()
     await expect(coordinator.rewind(ID, 'missing')).rejects.toThrow('目标消息已不在当前对话')
     await expect(coordinator.rewind(ID, 'a1')).rejects.toThrow('目标消息已不在当前对话')
-    const withInternal = [header(cwd), user('u1', null, '[cogent:continue] 续写', 1)]
+    const internalEntry = {
+      ...user('u1', null, '[cogent:continue] 续写', 1),
+      message: { role: 'user', content: '[cogent:continue] 续写', timestamp: 1, cogentHostOrigin: { version: 1, kind: 'continue' } }
+    }
+    const withInternal = [header(cwd), internalEntry]
     writeFileSync(file, withInternal.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
     await expect(coordinator.rewind(ID, 'u1')).rejects.toThrow('宿主内部消息不能作为回退点')
+
+    const plainUserPrefixed = [header(cwd), user('u-plain', null, '[cogent:continue] 用户示例', 2)]
+    writeFileSync(file, plainUserPrefixed.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+    const outcome = await coordinator.rewind(ID, 'u-plain')
+    expect(outcome.restore.text).toBe('[cogent:continue] 用户示例')
   })
 
   it('有运行/排队中的被丢弃子会话时拒绝，且不动转录', async () => {

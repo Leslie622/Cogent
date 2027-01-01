@@ -27,7 +27,7 @@ import { SUBAGENT_TOOL } from '../subagents/types'
 import { toolKindOf, toolMeta } from '../tool-meta'
 import { displaySegments } from './segments'
 import { Session, StreamingState } from './state'
-import { omitWorkspaceObservation } from '../workspace-context/status'
+import { omitWorkspaceObservation, type WorkspaceObservation } from '../workspace-context/status'
 interface SessionEventProjectorContext {
   readonly ensureInspector: (session: Session) => SessionInspector
   readonly sessions: Map<string, Session>
@@ -183,8 +183,23 @@ export class SessionEventProjector {
    */
   attachInspector(agent: Agent, session: Session): void {
     const inspector = (): SessionInspector => this.context.ensureInspector(session)
-    agent.onPayload = guardAttachmentPayload(agent.onPayload, (payload, model) => {
-      inspector().apiRequest(omitWorkspaceObservation(payload, this.context.streaming.get(session.summary.id)?.workspaceObservation?.browser), model)
+    const previousPayload = agent.onPayload
+    // 将 WorkspaceObservation 绑定到当次 onPayload 同步入口：即使前驱异步挂起期间发生 restrict/revoke 或回合结束，
+    // 诊断脱敏仍沿用该次请求对应的观察哈希集，不因撤绑清空而漏脱敏。
+    const inFlightObservations = new WeakMap<object, WorkspaceObservation | undefined>()
+    let lastCapturedObservation: WorkspaceObservation | undefined
+    const capturingPrevious: NonNullable<Agent['onPayload']> = (payload, model) => {
+      const captured = this.context.streaming.get(session.summary.id)?.workspaceObservation
+      lastCapturedObservation = captured
+      if (typeof payload === 'object' && payload !== null) inFlightObservations.set(payload, captured)
+      return previousPayload?.(payload, model)
+    }
+    agent.onPayload = guardAttachmentPayload(capturingPrevious, (payload, model) => {
+      const bound = (typeof payload === 'object' && payload !== null ? inFlightObservations.get(payload) : undefined)
+        ?? lastCapturedObservation
+        ?? this.context.streaming.get(session.summary.id)?.workspaceObservation
+      lastCapturedObservation = undefined
+      inspector().apiRequest(bound === undefined ? payload : omitWorkspaceObservation(payload, bound), model)
     })
     const prevResponse = agent.onResponse
     agent.onResponse = (response, model) => {

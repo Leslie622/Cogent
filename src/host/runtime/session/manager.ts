@@ -139,7 +139,6 @@ import {
 import type { ProjectRegistry } from '../project'
 import {
   buildDynamicSections,
-  isHostInternalMessage,
   renderPromptWithSections,
   webSearchSectionText
 } from '../prompts'
@@ -1182,8 +1181,8 @@ export class SessionManager implements CogentKernel {
     if (!run) return history
     const userAt = history.findLastIndex(message => message.role === 'user' && message.turnId === run.turnId)
     let prefix = userAt >= 0 ? history.slice(0, userAt + 1) : [...history]
-    // 宿主内部消息（合成回合带的隐藏前缀正文、失联说明）不成用户气泡
-    if (userAt < 0 && run.input !== null && !isHostInternalMessage(run.input.text)) prefix.push({
+    // 宿主内部消息（合成回合带的 run.origin）不成用户气泡；普通用户输入无论文本内容为何均正常展示
+    if (userAt < 0 && run.input !== null && run.origin === undefined) prefix.push({
       id: run.turnId!, turnId: run.turnId, role: 'user', content: run.input.text, timestamp: run.input.timestamp,
       attachments: run.attachmentInput?.attachments, directories: run.attachmentInput?.directories, references: run.referenceInput
     })
@@ -1274,6 +1273,7 @@ export class SessionManager implements CogentKernel {
         systemPrompt: snapshot.systemPrompt,
         tools: snapshot.tools,
         targetTokens: snapshot.tokens,
+        hostOrigins: snapshot.hostOrigins,
         shellReminderIndices: snapshot.shellReminderIndices,
         ...(snapshot.reply !== undefined ? { replyMessage: snapshot.reply } : {})
       })

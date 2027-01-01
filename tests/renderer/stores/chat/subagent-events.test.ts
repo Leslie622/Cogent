@@ -139,11 +139,22 @@ describe('合成回合的边界条目', () => {
     expect(bucket().messages.map((item) => item.id)).toEqual(['turn-s', 'a1'])
   })
 
-  it('续写指令不成边界：它要与截断段合成一个回合，由终态整段替换', () => {
+  it('续写指令不成边界（run.started 无 input 且无 origin）：它要与截断段合成一个回合，由终态整段替换', () => {
     seed()
-    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-c', turnId: 'turn-c', input: { text: '[cogent:continue] 继续写', timestamp: 10 } } })
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-c', turnId: 'turn-c' } })
     expect(bucket().messages).toEqual([])
     expect(bucket().runtime.running).toBe(true)
+  })
+
+  it('普通用户手输 [cogent:continue] 或 [cogent:subagent]（带 input 且无 origin）正常渲染为可见用户气泡', () => {
+    seed()
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-u1', turnId: 'turn-u1', input: { text: '[cogent:continue] 用户提问', timestamp: 10 } } })
+    emit({ method: 'run.started', params: { sessionId: SID, runId: 'run-u2', turnId: 'turn-u2', input: { text: '[cogent:subagent] 用户提问', timestamp: 20 } } })
+    expect(bucket().messages).toMatchObject([
+      { id: 'turn-u1', role: 'user', content: '[cogent:continue] 用户提问' },
+      { id: 'turn-u2', role: 'user', content: '[cogent:subagent] 用户提问' }
+    ])
+    expect(bucket().messages.every((item) => item.type === undefined && item.hidden !== true)).toBe(true)
   })
 
   it('合成回合途中合流第二个子智能体：subagents.originUpdated 与 run.completed 同步更新边界来源', () => {

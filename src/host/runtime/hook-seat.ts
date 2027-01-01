@@ -22,7 +22,7 @@
  * 上下文注入（context）：每次已有 LLM 请求前检查一次条件产物提醒；不另起模型请求，
  * 不把提醒永久追加到用户转录。工具/工作区长期规则仍走系统提示段。
  */
-import { isBrowserTool } from '../../protocol'
+import { isBrowserTool, readInlineHostOrigin } from '../../protocol'
 import type { Agent, AgentMessage, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
 import type {
   InlineExtension,
@@ -30,6 +30,103 @@ import type {
   SessionBeforeCompactResult
 } from '@earendil-works/pi-coding-agent'
 import type { ApprovalBridge } from '../kernel/approval-bridge'
+import {
+  effectivePermissionStateKey,
+  formatMidRunPermissionUpdate,
+  type EffectivePermissionState
+} from './prompts/sections'
+
+const TRANSIENT_CONTEXT_CUSTOM_TYPES = new Set([
+  'cogent-workspace-observation',
+  'cogent-output-reminder',
+  'cogent-loop-reminder'
+])
+
+function isTransientContextMessage(message: AgentMessage): boolean {
+  return message.role === 'custom' && TRANSIENT_CONTEXT_CUSTOM_TYPES.has(message.customType)
+}
+
+function isObservationCustomMessage(message: AgentMessage): boolean {
+  return message.role === 'custom' && message.customType === 'cogent-workspace-observation'
+}
+
+/** 仅真实用户输入与独立合成回合（turn: true）作为回合边界；自动/手动续写与同轮提醒属于同一回合。 */
+function isTurnBoundaryUser(message: AgentMessage): boolean {
+  if (message.role !== 'user') return false
+  const origin = readInlineHostOrigin(message)
+  return origin === undefined || (origin.kind !== 'continue' && origin.turn === true)
+}
+
+/**
+ * 仅检查紧邻本回合之前的上一轮（跨过同回合续写与同轮提醒，遇真实用户或独立合成回合边界停止）
+ * 是否留下与当前 planEnabled 矛盾的 enter_plan / submit_plan(approved) 工具回执。
+ * 这样只对刚发生过的反向切换补一次简短覆盖，绝不在后续无关轮次反复触发。
+ */
+function previousTurnPlanContradicts(messages: readonly AgentMessage[], planEnabled: boolean): boolean {
+  let i = messages.length - 1
+  // 跳过当前回合末尾的 user / custom 消息，定位到紧邻上一轮的尾部。
+  while (i >= 0 && (messages[i].role === 'user' || messages[i].role === 'custom')) i -= 1
+  for (; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (isTurnBoundaryUser(message)) break
+    if (message.role !== 'toolResult' || message.isError) continue
+    if (message.toolName === 'enter_plan') return !planEnabled
+    if (message.toolName === 'submit_plan') {
+      const details = message.details as { approved?: unknown } | undefined
+      if (details?.approved === true) return planEnabled
+    }
+  }
+  return false
+}
+
+function spliceMidRunStateUpdates(
+  projected: AgentMessage[],
+  updates: readonly { at: number; content: string }[]
+): AgentMessage[] {
+  if (updates.length === 0) return projected
+  const result: AgentMessage[] = []
+  let baseSeen = 0
+  let nextUpdate = 0
+  const flushDue = (): void => {
+    while (nextUpdate < updates.length && updates[nextUpdate].at === baseSeen) {
+      result.push({
+        role: 'custom' as const,
+        customType: 'cogent-state-update',
+        content: updates[nextUpdate].content,
+        display: false,
+        timestamp: 0
+      })
+      nextUpdate += 1
+    }
+  }
+  flushDue()
+  for (let i = 0; i < projected.length; i += 1) {
+    const message = projected[i]
+    result.push(message)
+    if (!isTransientContextMessage(message)) {
+      baseSeen += 1
+      if (nextUpdate < updates.length && updates[nextUpdate].at === baseSeen) {
+        // 紧随该条基础消息的工作区/网页观察先放完，避免把工具结果与观察拆开。
+        while (i + 1 < projected.length && isObservationCustomMessage(projected[i + 1])) {
+          i += 1
+          result.push(projected[i])
+        }
+        flushDue()
+      }
+    }
+  }
+  while (nextUpdate < updates.length) {
+    result.push({
+      role: 'custom' as const,
+      customType: 'cogent-state-update',
+      content: updates[nextUpdate].content,
+      display: false,
+      timestamp: 0
+    })
+    nextUpdate += 1
+  }
+  return result
+}
 
 /** 钩子座的注入面（pi-session-factory 装配时传入；undefined 项 = 该钩子不挂） */
 export interface CogentHooksOptions {
@@ -46,6 +143,8 @@ export interface CogentHooksOptions {
   sections?: () => Record<string, string | null> | undefined
   /** 回合前段注入完成后回传 pi 完整渲染的系统提示词（供观测控制台对齐真实发送面）。 */
   onSystemPromptRendered?: (systemPrompt: string) => void
+  /** 读取当前实时有效权限/计划状态：before_agent_start 记基线，回合内切换时以 append-only 提醒覆盖旧段。 */
+  permissionState?: () => EffectivePermissionState
   /** 每次请求的上下文注入；支持异步读取交付状态，返回数组整体替换 messages。 */
   context?: (messages: AgentMessage[]) => AgentMessage[] | void | Promise<AgentMessage[] | void>
   /** 回合前与工具轮结束后执行上下文压力检查（L1 零成本工具结果裁剪）。 */
@@ -61,6 +160,11 @@ export function createCogentHooks(opts: CogentHooksOptions): InlineExtension {
   return {
     name: 'cogent-hooks',
     factory: (pi) => {
+      let baselinePermissionKey: string | undefined
+      let lastPermissionKey: string | undefined
+      let lastBaseMessageCount = 0
+      let midRunUpdates: Array<{ at: number; content: string }> = []
+
       if (opts.nestedApproval !== undefined) {
         pi.on('tool_call', async (event, ctx) => {
           if (event.parentToolCallId === undefined) return
@@ -88,6 +192,12 @@ export function createCogentHooks(opts: CogentHooksOptions): InlineExtension {
           }
           event.systemPromptOptions.sections = sections
         }
+        if (opts.permissionState !== undefined) {
+          baselinePermissionKey = effectivePermissionStateKey(opts.permissionState())
+          lastPermissionKey = baselinePermissionKey
+          lastBaseMessageCount = 0
+          midRunUpdates = []
+        }
         opts.onSystemPromptRendered?.(event.systemPrompt)
       })
       if (opts.onPressureCheck !== undefined) {
@@ -98,9 +208,32 @@ export function createCogentHooks(opts: CogentHooksOptions): InlineExtension {
       if (opts.beforeCompact !== undefined) {
         pi.on('session_before_compact', async (event) => opts.beforeCompact?.(event))
       }
-      if (opts.context !== undefined) {
+      if (opts.context !== undefined || opts.permissionState !== undefined) {
         pi.on('context', async (event) => {
+          const baseCount = event.messages.length
+          if (opts.permissionState !== undefined && baselinePermissionKey !== undefined) {
+            const firstRequestOfRun = lastBaseMessageCount === 0
+            // 回合内触发压缩会缩短消息数组：清空旧锚点，若实时状态仍不同于基线则在当前末尾重新补一条。
+            if (baseCount < lastBaseMessageCount) {
+              midRunUpdates = []
+              lastPermissionKey = baselinePermissionKey
+            }
+            lastBaseMessageCount = baseCount
+            const current = opts.permissionState()
+            const currentKey = effectivePermissionStateKey(current)
+            if (
+              currentKey !== lastPermissionKey ||
+              (firstRequestOfRun && current.role === 'main' && previousTurnPlanContradicts(event.messages, current.planEnabled))
+            ) {
+              lastPermissionKey = currentKey
+              midRunUpdates.push({ at: baseCount, content: formatMidRunPermissionUpdate(current) })
+            }
+          }
           const replaced = await opts.context?.(event.messages)
+          const projected = replaced ?? event.messages
+          if (midRunUpdates.length > 0) {
+            return { messages: spliceMidRunStateUpdates(projected, midRunUpdates) }
+          }
           if (replaced !== undefined) return { messages: replaced }
         })
       }
